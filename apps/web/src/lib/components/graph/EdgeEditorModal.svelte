@@ -63,11 +63,13 @@
     <div
       role="dialog"
       aria-modal="true"
+      aria-labelledby="edge-editor-title"
       tabindex="-1"
       class="relative bg-theme-surface border border-theme-primary p-6 shadow-2xl w-full max-w-md"
       transition:fly={{ y: 20, duration: 300 }}
     >
       <h2
+        id="edge-editor-title"
         class="text-theme-primary font-header font-bold text-sm uppercase tracking-[0.2em] mb-4"
       >
         {vault.isGuest ? "Connection details" : "Update Connection"}
@@ -78,8 +80,9 @@
           <label
             for="edge-label"
             class="block text-micro font-bold text-theme-muted uppercase mb-1"
-            >Label</label
           >
+            Label
+          </label>
           <input
             id="edge-label"
             type="text"
@@ -94,8 +97,9 @@
           <label
             for="edge-type"
             class="block text-micro font-bold text-theme-muted uppercase mb-1"
-            >Relationship Nature</label
           >
+            Relationship Nature
+          </label>
           {#if vault.isGuest}
             <input
               id="edge-type"
