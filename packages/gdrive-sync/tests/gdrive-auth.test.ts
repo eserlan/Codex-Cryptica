@@ -212,7 +212,7 @@ describe("GDriveAuthService", () => {
         return el;
       }),
     };
-    vi.stubGlobal("document", {
+    const fakeDocument = {
       head: fakeHead,
       createElement: vi.fn(() => ({
         src: "",
@@ -229,40 +229,38 @@ describe("GDriveAuthService", () => {
           appendedScript = null;
         }),
       })),
+    } as unknown as Pick<Document, "head" | "createElement">;
+
+    const freshService = new GDriveAuthService(undefined, {
+      getDocument: () => fakeDocument,
+    });
+    const tokenPromise = freshService.getAccessToken();
+
+    await vi.waitFor(() => expect(appendedScript).not.toBeNull());
+    expect(appendedScript.src).toBe("https://accounts.google.com/gsi/client");
+
+    (globalThis as any).google = {
+      accounts: {
+        oauth2: {
+          initTokenClient: vi.fn().mockImplementation(({ callback }) => {
+            (globalThis as any)._gisCallback = callback;
+            return { requestAccessToken: vi.fn() };
+          }),
+          revoke: vi.fn(),
+        },
+      },
+    };
+    listeners.get("load")?.forEach((cb) => cb());
+
+    await vi.waitFor(() =>
+      expect((freshService as any).resolvers.length).toBe(1),
+    );
+    (globalThis as any)._gisCallback({
+      access_token: "lazy-token",
+      expires_in: "3600",
     });
 
-    try {
-      const freshService = new GDriveAuthService();
-      const tokenPromise = freshService.getAccessToken();
-
-      await vi.waitFor(() => expect(appendedScript).not.toBeNull());
-      expect(appendedScript.src).toBe("https://accounts.google.com/gsi/client");
-
-      (globalThis as any).google = {
-        accounts: {
-          oauth2: {
-            initTokenClient: vi.fn().mockImplementation(({ callback }) => {
-              (globalThis as any)._gisCallback = callback;
-              return { requestAccessToken: vi.fn() };
-            }),
-            revoke: vi.fn(),
-          },
-        },
-      };
-      listeners.get("load")?.forEach((cb) => cb());
-
-      await vi.waitFor(() =>
-        expect((freshService as any).resolvers.length).toBe(1),
-      );
-      (globalThis as any)._gisCallback({
-        access_token: "lazy-token",
-        expires_in: "3600",
-      });
-
-      await expect(tokenPromise).resolves.toBe("lazy-token");
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    await expect(tokenPromise).resolves.toBe("lazy-token");
   });
 
   it("rejects and removes the GIS script if lazy-loading fails", async () => {
@@ -276,7 +274,7 @@ describe("GDriveAuthService", () => {
     const removeSpy = vi.fn(() => {
       appendedScript = null;
     });
-    vi.stubGlobal("document", {
+    const fakeDocument = {
       head: {
         querySelector: vi.fn(() => appendedScript),
         appendChild: vi.fn((el: any) => {
@@ -297,22 +295,20 @@ describe("GDriveAuthService", () => {
         }),
         remove: removeSpy,
       })),
+    } as unknown as Pick<Document, "head" | "createElement">;
+
+    const freshService = new GDriveAuthService(undefined, {
+      getDocument: () => fakeDocument,
     });
+    const tokenPromise = freshService.getAccessToken();
 
-    try {
-      const freshService = new GDriveAuthService();
-      const tokenPromise = freshService.getAccessToken();
+    await vi.waitFor(() => expect(appendedScript).not.toBeNull());
+    listeners.get("error")?.forEach((cb) => cb());
 
-      await vi.waitFor(() => expect(appendedScript).not.toBeNull());
-      listeners.get("error")?.forEach((cb) => cb());
-
-      await expect(tokenPromise).rejects.toThrow(
-        "Google Identity Services library failed to load",
-      );
-      expect(removeSpy).toHaveBeenCalledOnce();
-      expect(appendedScript).toBeNull();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    await expect(tokenPromise).rejects.toThrow(
+      "Google Identity Services library failed to load",
+    );
+    expect(removeSpy).toHaveBeenCalledOnce();
+    expect(appendedScript).toBeNull();
   });
 });
