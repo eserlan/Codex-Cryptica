@@ -24,6 +24,47 @@ function spyOnCollection(cy: cytoscape.Core, method: "removeStyle" | "stop") {
 afterEach(() => vi.restoreAllMocks());
 
 describe("NodeHighlight", () => {
+  it.each([
+    { padding: 12, opacity: 0.2 },
+    { padding: "12px", opacity: "0.2" },
+    { padding: undefined, opacity: undefined },
+    { padding: 0, opacity: 0 },
+    { padding: null, opacity: null },
+  ])(
+    "restores the original underlay and removes pulse overrides: %j",
+    ({ padding, opacity }) => {
+      const animate = vi.fn();
+      const removeStyle = vi.fn();
+      const node: any = {
+        animate,
+        removeStyle,
+        style: (name: string) =>
+          name === "underlay-padding" ? padding : opacity,
+      };
+      const cy = graph();
+      const highlight = new NodeHighlight();
+      highlight.pulse(cy, node, "n3");
+
+      expect(animate).toHaveBeenCalledWith(
+        { style: { "underlay-padding": 24, "underlay-opacity": 0.5 } },
+        expect.objectContaining({ duration: 250, easing: "ease-out" }),
+      );
+      animate.mock.calls[0][1].complete();
+      expect(animate).toHaveBeenLastCalledWith(
+        {
+          style: {
+            "underlay-padding": padding === undefined ? 8 : padding,
+            "underlay-opacity": opacity === undefined ? 0.3 : opacity,
+          },
+        },
+        expect.objectContaining({ duration: 250, easing: "ease-in" }),
+      );
+      expect(removeStyle).not.toHaveBeenCalled();
+      animate.mock.calls[1][1].complete();
+      expect(removeStyle).toHaveBeenCalledOnce();
+    },
+  );
+
   it("clears style bypasses from the highlighted node only", () => {
     const cy = graph();
     const removed = spyOnCollection(cy, "removeStyle");

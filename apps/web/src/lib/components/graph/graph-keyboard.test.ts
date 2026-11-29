@@ -2,7 +2,85 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import {
   handleGraphDeleteShortcut,
   handleGraphActionShortcut,
+  createGraphKeyboardHandler,
 } from "./graph-keyboard";
+
+describe("graph view keyboard wiring", () => {
+  function setup() {
+    const controller: any = {
+      cy: { $: () => [], elements: () => ({ unselect: vi.fn() }) },
+      selectedId: "a",
+      selectedCount: 1,
+      applyCurrentLayout: vi.fn(),
+    };
+    const deps: any = {
+      vault: { isGuest: false, deleteEntity: vi.fn() },
+      graph: {
+        toggleTimeline: vi.fn(),
+        toggleLabels: vi.fn(),
+        toggleImages: vi.fn(),
+      },
+      modalUIStore: { isAnyModalOpen: false },
+      notificationStore: { confirm: vi.fn().mockResolvedValue(true) },
+      connectionModeStore: {
+        isConnecting: false,
+        showSelectionConnector: false,
+        toggleConnectMode: vi.fn(),
+      },
+    };
+    return {
+      controller,
+      deps,
+      handle: createGraphKeyboardHandler(controller, deps),
+    };
+  }
+
+  it("uses the current selection and clears it after confirmed deletion", async () => {
+    const { controller, deps, handle } = setup();
+    controller.selectedId = "b";
+    await handle(new KeyboardEvent("keydown", { key: "Delete" }));
+    expect(deps.vault.deleteEntity).toHaveBeenCalledWith("b");
+    expect(controller.selectedId).toBeNull();
+  });
+
+  it("keeps selection when deletion is cancelled", async () => {
+    const { controller, deps, handle } = setup();
+    deps.notificationStore.confirm.mockResolvedValue(false);
+    await handle(new KeyboardEvent("keydown", { key: "Delete" }));
+    expect(deps.vault.deleteEntity).not.toHaveBeenCalled();
+    expect(controller.selectedId).toBe("a");
+  });
+
+  it("blocks shortcuts while a modal is open and tolerates missing keys", async () => {
+    const { deps, handle } = setup();
+    await handle({} as KeyboardEvent);
+    deps.modalUIStore.isAnyModalOpen = true;
+    await handle(new KeyboardEvent("keydown", { key: "t" }));
+    await handle(new KeyboardEvent("keydown", { key: "Delete" }));
+    expect(deps.graph.toggleTimeline).not.toHaveBeenCalled();
+    expect(deps.notificationStore.confirm).not.toHaveBeenCalled();
+  });
+
+  it("wires timeline, labels, images and connection controls", async () => {
+    const { controller, deps, handle } = setup();
+    for (const key of ["t", "l", "i", "c"])
+      await handle(new KeyboardEvent("keydown", { key }));
+    expect(deps.graph.toggleTimeline).toHaveBeenCalledOnce();
+    expect(controller.applyCurrentLayout).toHaveBeenCalledWith({
+      reason: "Keyboard Shortcut (T)",
+      isForced: true,
+    });
+    expect(deps.graph.toggleLabels).toHaveBeenCalledOnce();
+    expect(deps.graph.toggleImages).toHaveBeenCalledOnce();
+    expect(deps.connectionModeStore.toggleConnectMode).toHaveBeenCalledOnce();
+    controller.selectedCount = 2;
+    await handle(new KeyboardEvent("keydown", { key: "c" }));
+    expect(deps.connectionModeStore.showSelectionConnector).toBe(true);
+    deps.vault.isGuest = true;
+    await handle(new KeyboardEvent("keydown", { key: "c" }));
+    expect(deps.connectionModeStore.showSelectionConnector).toBe(true);
+  });
+});
 
 describe("handleGraphDeleteShortcut", () => {
   let confirm: ReturnType<typeof vi.fn>;
