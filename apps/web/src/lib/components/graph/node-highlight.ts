@@ -1,4 +1,27 @@
-import type { Core } from "cytoscape";
+import type { AnimationOptions, Core, NodeCollection } from "cytoscape";
+
+type UnderlayStyle = {
+  "underlay-padding": number;
+  "underlay-opacity": number;
+};
+
+function readUnderlay(
+  node: NodeCollection,
+  name: keyof UnderlayStyle,
+  fallback: number,
+) {
+  const value = node.style(name);
+  return value === undefined ? fallback : value;
+}
+
+function animateUnderlay(
+  node: NodeCollection,
+  style: UnderlayStyle,
+  easing: AnimationOptions["easing"],
+  complete: () => void,
+) {
+  node.animate({ style }, { duration: 250, easing, complete });
+}
 
 /**
  * Tracks the node carrying the selection pulse, so clearing it touches only
@@ -15,6 +38,25 @@ export class NodeHighlight {
   /** Records the node about to receive the pulse. */
   mark(nodeId: string): void {
     this.nodeId = nodeId;
+  }
+
+  /** Restores the stylesheet after both halves of the selection pulse. */
+  pulse(cy: Core, node: NodeCollection, nodeId: string): void {
+    this.clear(cy);
+    this.mark(nodeId);
+    const originalStyle = {
+      "underlay-padding": readUnderlay(node, "underlay-padding", 8),
+      "underlay-opacity": readUnderlay(node, "underlay-opacity", 0.3),
+    };
+    animateUnderlay(
+      node,
+      { "underlay-padding": 24, "underlay-opacity": 0.5 },
+      "ease-out",
+      () =>
+        animateUnderlay(node, originalStyle, "ease-in", () =>
+          node.removeStyle(),
+        ),
+    );
   }
 
   /** Stops running animations and clears the previous pulse's bypass styles. */

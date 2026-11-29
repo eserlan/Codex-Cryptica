@@ -1,4 +1,7 @@
 import type { Core } from "cytoscape";
+import type { GraphViewDependencies } from "./graph-view-types";
+import type { GraphViewController } from "./graph-view-controller.svelte";
+import type { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 
 export interface GraphDeleteShortcutDependencies {
   cy?: Core;
@@ -152,4 +155,56 @@ export async function handleGraphDeleteShortcut(
   deps.clearSelectedId();
   deps.cy?.elements().unselect();
   return true;
+}
+
+/** Supplies live view state to the shared shortcut handlers for each key press. */
+export function createGraphKeyboardHandler(
+  controller: Pick<
+    GraphViewController,
+    "cy" | "selectedId" | "selectedCount" | "applyCurrentLayout"
+  >,
+  deps: Pick<
+    GraphViewDependencies,
+    "graph" | "vault" | "modalUIStore" | "connectionModeStore"
+  > & {
+    notificationStore: typeof notificationStore;
+  },
+) {
+  return async (e: KeyboardEvent) => {
+    if (!e.key) return;
+    if (deps.modalUIStore.isAnyModalOpen) return;
+
+    const handledDelete = await handleGraphDeleteShortcut(e, {
+      cy: controller.cy,
+      selectedId: controller.selectedId,
+      isGuest: deps.vault.isGuest,
+      confirm: (params) => deps.notificationStore.confirm(params),
+      deleteEntity: (id) => deps.vault.deleteEntity(id),
+      clearSelectedId: () => {
+        controller.selectedId = null;
+      },
+    });
+
+    if (handledDelete) return;
+
+    handleGraphActionShortcut(e, {
+      isGuest: deps.vault.isGuest,
+      selectedCount: controller.selectedCount,
+      isConnecting: deps.connectionModeStore.isConnecting,
+      toggleTimeline: () => deps.graph.toggleTimeline(),
+      applyTimelineLayout: () => {
+        controller.applyCurrentLayout({
+          reason: "Keyboard Shortcut (T)",
+          isForced: true,
+        });
+      },
+      toggleConnectMode: () => deps.connectionModeStore.toggleConnectMode(),
+      toggleSelectionConnector: () => {
+        deps.connectionModeStore.showSelectionConnector =
+          !deps.connectionModeStore.showSelectionConnector;
+      },
+      toggleLabels: () => deps.graph.toggleLabels(),
+      toggleImages: () => deps.graph.toggleImages(),
+    });
+  };
 }
