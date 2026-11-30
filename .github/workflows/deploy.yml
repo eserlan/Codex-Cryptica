@@ -55,6 +55,7 @@ jobs:
       lint_types: ${{ steps.select.outputs.lint_types }}
       web: ${{ steps.select.outputs.web }}
       full: ${{ steps.select.outputs.full }}
+      artwork_engine_changed: ${{ steps.select.outputs.artwork_engine_changed }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -70,10 +71,18 @@ jobs:
         id: select
         env:
           EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BASE_REF: ${{ inputs.base_ref }}
           FORCE_FULL: ${{ inputs.full_validation }}
         run: |
+          if [ "$EVENT_NAME" = "push" ] && ! git diff --quiet "$PUSH_BEFORE" "$PUSH_SHA" -- packages/adventure-artwork-engine/; then
+            echo "artwork_engine_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "artwork_engine_changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
           if [ "$EVENT_NAME" = "push" ] || [ "$FORCE_FULL" = "true" ]; then
             bun scripts/affected-workspaces.mjs --full | tee selection.txt
           elif [ "$EVENT_NAME" = "pull_request" ]; then
@@ -318,7 +327,11 @@ jobs:
       - name: Install Dependencies
         run: bun install --frozen-lockfile
 
+      # The key includes the run id, so saving adds a new ~60 MB cache on
+      # every run. Pull requests only restore, which keeps them off the
+      # repository cache limit and saves time at the end of the job.
       - name: Cache build artifacts
+        if: github.event_name != 'pull_request'
         uses: actions/cache@v6
         with:
           path: |
@@ -330,8 +343,37 @@ jobs:
             ${{ runner.os }}-build-${{ github.ref_name }}-
             ${{ runner.os }}-build-
 
+      - name: Restore build artifacts
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            apps/web/.svelte-kit
+            apps/web/node_modules/.vite
+          key: ${{ runner.os }}-build-${{ github.ref_name }}-${{ hashFiles('**/bun.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-build-${{ github.ref_name }}-${{ hashFiles('**/bun.lock') }}-
+            ${{ runner.os }}-build-${{ github.ref_name }}-
+            ${{ runner.os }}-build-
+
+      # Inlining critical CSS takes ~45 s and only matters for pages people
+      # visit, so pull request builds skip it unless the PR could change it.
+      - name: Decide whether to inline critical CSS
+        id: critical_css
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff --quiet "$BASE_SHA" HEAD -- apps/web/scripts/critical-css.mjs apps/web/package.json bun.lock; then
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+            echo "Skipping critical CSS inlining for this pull request build."
+          else
+            echo "This pull request changes critical CSS inputs; inlining it."
+          fi
+
       - name: Build Application
         env:
+          SKIP_CRITICAL_CSS: ${{ steps.critical_css.outputs.skip }}
           VITE_PUBLIC_APP_URL: "https://codexcryptica.com"
           VITE_ROBOTS_DIRECTIVE: "index, follow"
           VITE_GEMINI_API_KEY: ${{ secrets.VITE_GEMINI_API_KEY }}
@@ -428,8 +470,9 @@ jobs:
       ) &&
       needs.build.result == 'success' &&
       (needs.lint.result == 'success' || needs.lint.result == 'skipped') &&
-      (needs.type-check.result == 'success' || needs.type-check.result == 'skipped')
-    needs: [build, lint, type-check]
+      (needs.type-check.result == 'success' || needs.type-check.result == 'skipped') &&
+      (needs.deploy-worker.result == 'success' || needs.deploy-worker.result == 'skipped')
+    needs: [build, lint, type-check, deploy-worker]
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -559,3 +602,12 @@ jobs:
           check "/answers/how-do-you-run-a-heist-in-a-tabletop-rpg" "200"
           # A representative generator landing page.
           check "/generators/heist" "200"
+
+  deploy-worker:
+    name: Deploy Worker before staging client
+    if: github.event_name == 'push' && github.ref_name == 'staging' && needs.select-validation.outputs.artwork_engine_changed == 'true'
+    needs: [select-validation]
+    uses: ./.github/workflows/deploy-worker.yml
+    with:
+      environment: staging
+    secrets: inherit
