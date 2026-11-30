@@ -1,7 +1,9 @@
+import { fileURLToPath } from "node:url";
 import eslint from "@eslint/js";
 import tseslint from "typescript-eslint";
 import sveltePlugin from "eslint-plugin-svelte";
 import svelteParser from "svelte-eslint-parser";
+import oxlint from "eslint-plugin-oxlint";
 import globals from "globals";
 
 export default tseslint.config(
@@ -69,4 +71,14 @@ export default tseslint.config(
       ".worktrees/**",
     ],
   },
+  // Oxlint already lints .svelte.ts rune modules, so ESLint skips the rules it covers.
+  // Not applied to .svelte files: Oxlint ignores them, so ESLint keeps those rules there.
+  ...oxlint
+    .buildFromOxlintConfigFile(
+      fileURLToPath(new URL("./.oxlintrc.json", import.meta.url)),
+    )
+    .map((config) => ({
+      ...config,
+      files: ["**/*.svelte.ts", "**/*.svelte.js"],
+    })),
 );
