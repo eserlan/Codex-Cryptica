@@ -206,7 +206,7 @@ When working with AI coding assistants:
 | --------------------------------- | ---------------------------------------- |
 | `turbo.json`                      | Turborepo pipeline configuration         |
 | `package.json`                    | Root workspace configuration             |
-| `.prettierrc`                     | Code formatting rules                    |
+| `.oxfmtrc.json`                   | Code formatting rules                    |
 | `.commitlintrc.json`              | Gitmoji commit validation                |
 | `eslint.config.js`                | ESLint configuration                     |
 | `.specify/memory/constitution.md` | Engineering principles (source of truth) |
