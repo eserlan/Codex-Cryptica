@@ -14,6 +14,12 @@ export interface AdventureLightboxItem {
 
 const LIGHTBOX_CONTEXT_KEY = Symbol("adventure-artwork-lightbox");
 
+function artworkIdentity(item: AdventureLightboxItem): string {
+  return item.key.startsWith("monster:")
+    ? item.key
+    : item.alt || item.src || item.key;
+}
+
 export class AdventureLightboxController {
   show = $state(false);
   activeIndex = $state(0);
@@ -25,7 +31,7 @@ export class AdventureLightboxController {
     const seen = new Set<string>();
     const unique: AdventureLightboxItem[] = [];
     for (const entry of this.registered) {
-      const dedupKey = entry.item.alt || entry.item.src || entry.item.key;
+      const dedupKey = artworkIdentity(entry.item);
       if (seen.has(dedupKey)) continue;
       seen.add(dedupKey);
       unique.push(entry.item);
@@ -54,10 +60,9 @@ export class AdventureLightboxController {
   }
 
   open(item: AdventureLightboxItem): void {
-    const targetKey = item.alt || item.src || item.key;
+    const targetKey = artworkIdentity(item);
     let idx = this.items.findIndex(
-      (existing) =>
-        (existing.alt || existing.src || existing.key) === targetKey,
+      (existing) => artworkIdentity(existing) === targetKey,
     );
     if (idx === -1) {
       this.registered = [
@@ -65,8 +70,7 @@ export class AdventureLightboxController {
         { id: Symbol("lightbox-opened"), item },
       ];
       idx = this.items.findIndex(
-        (existing) =>
-          (existing.alt || existing.src || existing.key) === targetKey,
+        (existing) => artworkIdentity(existing) === targetKey,
       );
     }
     this.activeIndex = Math.max(0, idx);

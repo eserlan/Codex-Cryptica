@@ -24,8 +24,7 @@ import {
 } from "./current-place-selection";
 import {
   filterHereCharacters,
-  presentCharacterSubjects,
-  type PresentCharacterSubject,
+  resolvePresentMonsterArtwork,
   resolvePresentNpcArtwork,
   type NpcArtworkResolution,
   type ArtworkNpcEntity,
@@ -250,32 +249,16 @@ function summarizeNpc(
 }
 
 function summarizeMonsterSubject(
-  subject: PresentCharacterSubject,
-  enabled: boolean,
+  resolution: NpcArtworkResolution,
   entityNames: ReadonlySet<string>,
-): (CueSummarySlot & { name: string }) | undefined {
-  if (subject.category.kind !== "monster") return undefined;
-  const hasImage =
-    enabled && subject.entityState.ok && !!subject.entityState.entity?.image;
+): CueSummarySlot & { name: string } {
+  const rawCues = resolution.facts.flatMap((fact) => fact.cues ?? []);
   return {
-    subjectKey: subject.subjectKey,
-    name: subject.person.name,
-    cues: subject.category.cues,
-    unmappedCues: collectUnmappedStructuredCues(
-      subject.facts.flatMap((fact) => fact.cues ?? []),
-      entityNames,
-    ),
-    hasUnreviewedCue: hasUnreviewedCue(
-      subject.facts.flatMap((fact) => fact.cues ?? []),
-    ),
-    match: hasImage ? "vault:custom" : null,
-    reason: !enabled
-      ? "disabled"
-      : !subject.entityState.ok
-        ? "invalid-source"
-        : hasImage
-          ? "vault-image"
-          : "no-match",
+    name: resolution.name,
+    cues: flattenVisualCues(resolution.projection),
+    unmappedCues: collectUnmappedStructuredCues(rawCues, entityNames),
+    hasUnreviewedCue: hasUnreviewedCue(rawCues),
+    ...summarizeResolution(resolution),
   };
 }
 
@@ -364,9 +347,16 @@ function summarizeCharacters(
       catalogue,
     ),
   ].map((resolution) => summarizeNpc(resolution, entityNames));
-  const monsters = presentCharacterSubjects(session, entities)
-    .map((subject) => summarizeMonsterSubject(subject, enabled, entityNames))
-    .filter((slot): slot is NonNullable<typeof slot> => slot !== undefined);
+  const monsters = [
+    ...resolvePresentMonsterArtwork(
+      session,
+      session.vaultId,
+      entities,
+      enabled,
+      theme,
+      catalogue,
+    ),
+  ].map((resolution) => summarizeMonsterSubject(resolution, entityNames));
   return { npcs, ...(monsters.length ? { monsters } : {}) };
 }
 

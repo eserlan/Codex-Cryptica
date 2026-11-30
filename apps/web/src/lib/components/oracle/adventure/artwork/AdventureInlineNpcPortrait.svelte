@@ -4,6 +4,8 @@
 
   let {
     name,
+    subjectType,
+    subjectKey,
     alt,
     aiLabel,
     credits,
@@ -12,6 +14,8 @@
     loadFull,
   }: {
     name: string;
+    subjectType?: "monster";
+    subjectKey?: string;
     alt: string;
     aiLabel?: string;
     credits?: string;
@@ -44,6 +48,8 @@
   {#if src}
     <AdventureNpcPortrait
       {name}
+      {subjectType}
+      {subjectKey}
       {src}
       {alt}
       {aiLabel}

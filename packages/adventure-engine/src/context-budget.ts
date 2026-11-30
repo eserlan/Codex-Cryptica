@@ -19,8 +19,9 @@ export interface PromptDirectorMeta {
 
 /** The most the two rendered package blocks may take in the prompt. */
 export const MAX_ADVENTURE_PACKAGE_PROMPT_CHARS = 6_000;
-/** Upper bound for the system behavior prompt so combined worldEntry + scenarios never truncate. */
-export const MAX_BEHAVIOR_PROMPT_CHARS = 20_000;
+/** Headroom for the combined worldEntry, scenarios and visual cue instructions.
+ * Prompt construction is regression-tested to preserve the final schema instruction. */
+export const MAX_BEHAVIOR_PROMPT_CHARS = 24_000;
 
 const PACKAGE_PLAYER_SAFE_KEY = "Adventure package (player-safe source)";
 const PACKAGE_GM_ONLY_KEY = "GM-ONLY adventure package";

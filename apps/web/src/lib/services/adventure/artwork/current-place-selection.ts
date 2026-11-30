@@ -1,7 +1,6 @@
 import {
   ArtworkAssociationSchema,
   artworkDataUnchanged,
-  readAdventureArtworkState,
   type ArtworkAssociation,
 } from "schema";
 import {
@@ -12,6 +11,7 @@ import {
   type ArtworkSubjectResolution,
   type ArtworkAsset,
 } from "@codex/adventure-artwork-engine";
+import { readSubjectArtworkAssociation } from "./subject-artwork-association";
 import { describeVisiblePlace } from "./artwork-resolver";
 
 type Place = {
@@ -47,26 +47,6 @@ export type PlaceSelectionResult =
       subjectKey: string;
       alt: string;
     };
-
-function readRawAssociation(
-  session: ArtworkPlaceSession,
-  placeId: string,
-  entity: ArtworkPlaceEntity | undefined,
-): { ok: true; raw: unknown } | { ok: false } {
-  if (entity?.adventureArtwork !== undefined) {
-    return { ok: true, raw: entity.adventureArtwork };
-  }
-  const state = readAdventureArtworkState(session.artwork);
-  if (state.kind === "opaque") return { ok: false };
-  const raw =
-    state.kind === "known"
-      ? state.value.associations.find(
-          (entry) =>
-            entry.subject.kind === "place" && entry.subject.id === placeId,
-        )?.association
-      : undefined;
-  return { ok: true, raw };
-}
 
 function findEligibleLocationAsset(
   catalogue: readonly ArtworkAsset[],
@@ -108,7 +88,12 @@ function parsePlaceAssociation(
   placeId: string,
   entity: ArtworkPlaceEntity | undefined,
 ): { ok: true; association: ArtworkAssociation | undefined } | { ok: false } {
-  const rawState = readRawAssociation(session, placeId, entity);
+  const rawState = readSubjectArtworkAssociation(
+    session.artwork,
+    "place",
+    placeId,
+    entity,
+  );
   if (!rawState.ok) return { ok: false };
   if (rawState.raw === undefined) return { ok: true, association: undefined };
   const parsed = ArtworkAssociationSchema.safeParse(rawState.raw);

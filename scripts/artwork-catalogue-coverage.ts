@@ -22,6 +22,7 @@ const GENRES = [
 function counts(assets: readonly ArtworkAsset[]) {
   return {
     location: assets.filter((asset) => asset.type === "location").length,
+    monster: assets.filter((asset) => asset.type === "monster").length,
     npc: assets.filter((asset) => asset.type === "npc").length,
     scene: assets.filter((asset) => asset.type === "scene").length,
     atmosphere: assets.filter((asset) => asset.type === "atmosphere").length,

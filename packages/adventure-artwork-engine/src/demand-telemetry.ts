@@ -23,7 +23,7 @@ import {
 import { isCreatureAnchor, isCreatureCue } from "./creature-cues";
 
 /** Bump when matching, cue extraction or selection semantics change. */
-export const ARTWORK_MATCHER_VERSION = 7;
+export const ARTWORK_MATCHER_VERSION = 8;
 export const ARTWORK_DEMAND_PROTOCOL = 2;
 export const ARTWORK_DEMAND_TYPES = [
   "location",
@@ -116,8 +116,8 @@ export function publicDemandCues(
     .slice(0, demographic ? 8 : 16);
 }
 
-/** Monster catalogue assets are not supported yet. A demand must have a
- * reviewed identity anchor, not merely a size or location. */
+/** Historical protocols predate monster catalogue assets; preserve their
+ * private/no-match contract and reviewed identity requirement. */
 function validMonsterDemand(
   cues: readonly string[],
   matchedAssetId: string | null,
@@ -283,10 +283,23 @@ function compatibleAssetGenre(
   );
 }
 
+function supportedPublicAsset(
+  payload: ClassifiedArtworkDemand,
+  asset: ArtworkAsset,
+): boolean {
+  return (
+    asset.type !== "monster" ||
+    (payload.matcherVersion >= 8 &&
+      !asset.withdrawn &&
+      asset.review.status === "approved")
+  );
+}
+
 function compatiblePublicAsset(
   payload: ClassifiedArtworkDemand,
   asset: ArtworkAsset,
 ): boolean {
+  if (!supportedPublicAsset(payload, asset)) return false;
   if (
     payload.selectedAssetType !== asset.type ||
     payload.matchedAssetId !== asset.id

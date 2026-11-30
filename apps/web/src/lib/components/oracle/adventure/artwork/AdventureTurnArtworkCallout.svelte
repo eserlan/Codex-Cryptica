@@ -5,6 +5,7 @@
 
   let {
     kind,
+    subjectKey,
     name,
     alt,
     title,
@@ -14,7 +15,8 @@
     preview,
     loadFull,
   }: {
-    kind: "location" | "npc";
+    kind: "location" | "npc" | "monster";
+    subjectKey?: string;
     name: string;
     alt: string;
     title: string;
@@ -33,7 +35,7 @@
   const lightboxItem = $derived(
     handle
       ? {
-          key: `${kind}:${name}:${alt}`,
+          key: `${kind}:${subjectKey ?? name}:${alt}`,
           src: handle.url,
           alt,
           title,
@@ -47,7 +49,7 @@
   const label = $derived(
     kind === "location"
       ? `Show illustration of ${name}`
-      : `Show portrait of ${name}, ${cue}`,
+      : `Show ${kind === "monster" ? "creature illustration" : "portrait"} of ${name}, ${cue}`,
   );
 
   $effect(() => {
@@ -98,7 +100,9 @@
           {alt}
           width="36"
           height="36"
-          class="h-9 w-9 shrink-0 rounded-full object-cover"
+          class={kind === "monster"
+            ? "h-9 w-9 shrink-0 rounded object-cover"
+            : "h-9 w-9 shrink-0 rounded-full object-cover"}
           onerror={failed}
         />
         <span class="truncate">

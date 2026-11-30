@@ -51,6 +51,8 @@
     ) => void;
     portrait?: {
       name: string;
+      subjectType?: "monster";
+      subjectKey?: string;
       src: string | null | undefined;
       alt: string;
       aiLabel?: string;
@@ -97,6 +99,10 @@
 {#if portrait?.src}
   <AdventureNpcPortrait
     name={portrait.name}
+    subjectType={portrait.subjectType}
+    subjectKey={portrait.subjectType === "monster"
+      ? portrait.subjectKey
+      : undefined}
     src={portrait.src}
     alt={portrait.alt}
     aiLabel={portrait.aiLabel}

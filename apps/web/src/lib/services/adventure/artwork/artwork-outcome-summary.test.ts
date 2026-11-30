@@ -42,7 +42,8 @@ describe("artwork quality in the visible diagnostic projection", () => {
       visibleState: {
         situation: {
           id: "s",
-          text: "You linger in the forest",
+          text: "You establish a camp in the forest",
+          sceneEvent: "camp",
           source: "provisional" as const,
         },
       },
@@ -78,6 +79,7 @@ describe("artwork quality in the visible diagnostic projection", () => {
           id: "s",
           text: "A forest campsite",
           source: "provisional",
+          sceneEvent: "camp",
           cues: ["hopeful", "night"],
         },
       },

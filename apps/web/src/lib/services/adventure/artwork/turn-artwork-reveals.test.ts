@@ -439,3 +439,77 @@ it("replays committed scene and atmosphere beats once without projecting the fin
     asset: { type: "location" },
   });
 });
+
+it("reveals a creature once by stable identity, not from later or absent facts", () => {
+  const wolf = {
+    id: "wolf",
+    text: "Fang, a wolf",
+    source: "canonical" as const,
+    visualSubject: "monster" as const,
+    sourceRecordId: "creature",
+    placeId: "place-2",
+    cues: ["wolf"],
+  };
+  const enter = {
+    ...emptyPatch(),
+    location: {
+      id: "loc-2",
+      text: "Old Mill",
+      source: "provisional" as const,
+      placeId: "place-2",
+    },
+    activeCharacters: {
+      add: [wolf, { ...wolf, id: "wolf-duplicate" }],
+      update: [],
+      removeIds: [],
+    },
+  };
+  const session = makeSession([
+    makeTurn(0, {
+      narration: "A wolf",
+      visiblePatch: {
+        ...emptyPatch(),
+        location: {
+          id: "loc-1",
+          text: "Kettleford",
+          source: "provisional",
+          placeId: "place-1",
+        },
+      },
+    }),
+    makeTurn(1, { visiblePatch: enter }),
+    makeTurn(2, {
+      narration: "Fang snarls",
+      visiblePatch: {
+        ...emptyPatch(),
+        activeCharacters: {
+          add: [{ ...wolf, id: "wolf-again" }],
+          update: [],
+          removeIds: [],
+        },
+      },
+    }),
+  ]);
+  session.currentPlaceId = "place-2";
+  session.visibleState.location = enter.location;
+  session.visibleState.activeCharacters = [wolf];
+  const reveals = computeTurnArtworkReveals({
+    session,
+    activeVaultId: "vault-1",
+    entities: {
+      creature: { id: "creature", type: "creature", image: "images/wolf.webp" },
+    },
+    enabled: true,
+    theme: "fantasy",
+    catalogue: [],
+  });
+  expect(reveals.get(0)?.monsters).toBeUndefined();
+  expect(reveals.get(1)?.npcs).toEqual([]);
+  expect(reveals.get(1)?.monsters).toHaveLength(1);
+  expect(reveals.get(1)?.monsters?.[0]?.selection).toMatchObject({
+    kind: "vault",
+    subjectKey: "entity:creature",
+    subjectType: "monster",
+  });
+  expect(reveals.get(2)?.monsters).toBeUndefined();
+});

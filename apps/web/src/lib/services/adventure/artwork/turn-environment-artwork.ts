@@ -173,3 +173,25 @@ export function computeTurnLandscapeReveals(
   }
   return reveals;
 }
+
+/** A final location must not be used for a creature in an earlier scene. */
+export function replayTurnPlaceIds(
+  session: AdventureSession & ArtworkPlaceSession,
+  turns: readonly CommittedAdventureTurn[],
+): Map<number, string | undefined> {
+  const initial = initialLocation(session, turns);
+  const state: ReplayState = {
+    location: initial,
+    placeId: initial
+      ? findPlace(session, initial)
+      : turns.some((turn) => turn.visiblePatch?.location !== undefined)
+        ? undefined
+        : session.currentPlaceId,
+  };
+  const ids = new Map<number, string | undefined>();
+  for (const turn of turns) {
+    advanceReplay(session, state, turn.visiblePatch);
+    ids.set(turn.sequence, state.placeId);
+  }
+  return ids;
+}

@@ -252,6 +252,12 @@ export class AdventureFocusArtwork {
     }
     this.portrait = {
       name: selection.name,
+      ...(selection.subjectType === "monster"
+        ? {
+            subjectType: selection.subjectType,
+            subjectKey: selection.subjectKey,
+          }
+        : {}),
       src: url,
       alt: selection.alt,
       description: selection.description,
@@ -278,6 +284,12 @@ export class AdventureFocusArtwork {
     retain(handle);
     this.portrait = {
       name: selection.name,
+      ...(selection.subjectType === "monster"
+        ? {
+            subjectType: selection.subjectType,
+            subjectKey: selection.subjectKey,
+          }
+        : {}),
       src: handle.url,
       alt: selection.alt,
       aiLabel: selection.aiLabel,

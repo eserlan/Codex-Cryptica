@@ -13,6 +13,8 @@ import {
 } from "./cues";
 import { partitionVisualCues } from "./visual-cues";
 
+import { compatibleMonsterIdentity } from "./monster-matching";
+
 export type ArtworkGenre =
   | ArtworkAsset["genres"][number]
   | "unsupported"
@@ -27,6 +29,7 @@ export interface ArtworkCues {
   demographicCues?: readonly string[];
   /** An explicit structured person descriptor is outside the reviewed vocabulary. */
   hasUnmappedPersonCue?: boolean;
+  hasUnmappedCreatureCue?: boolean;
 }
 
 export interface ArtworkMatchEvidence {
@@ -235,6 +238,28 @@ function atmosphericConflict(sets: QuerySets, context: string[]): boolean {
   );
 }
 
+function compatibleSubject(
+  asset: ArtworkAsset,
+  cues: ArtworkCues,
+  sets: QuerySets,
+): boolean {
+  switch (asset.type) {
+    case "monster":
+      return compatibleMonsterIdentity(
+        [...sets.primary],
+        asset.primaryCues,
+        cues.hasUnmappedCreatureCue,
+      );
+    case "npc":
+      return !conflictsWithNpc(asset, sets);
+    case "scene":
+    case "atmosphere":
+      return !conflictsWithEnvironment(asset, sets);
+    default:
+      return true;
+  }
+}
+
 function eligibleGenre(
   asset: ArtworkAsset,
   cues: ArtworkCues,
@@ -242,12 +267,7 @@ function eligibleGenre(
 ): ArtworkMatchEvidence["genre"] | null {
   if (!isReviewedType(asset, cues.type)) return null;
   if (asset.excludes.some((cue) => sets.all.has(cue))) return null;
-  if (asset.type === "npc" && conflictsWithNpc(asset, sets)) return null;
-  if (
-    (asset.type === "scene" || asset.type === "atmosphere") &&
-    conflictsWithEnvironment(asset, sets)
-  )
-    return null;
+  if (!compatibleSubject(asset, cues, sets)) return null;
   return compatibleGenre(asset, cues.genre ?? "neutral");
 }
 
