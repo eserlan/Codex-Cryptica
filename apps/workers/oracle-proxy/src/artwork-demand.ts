@@ -5,50 +5,44 @@ import type { Env } from "./env";
 // Public framework-free contract shared with the browser; do not duplicate the privacy allowlist.
 import {
   ARTWORK_DEMAND_PROTOCOL,
+  effectiveResolutionStatus,
   isCatalogueVersion,
   isMatcherVersion,
   isDemandType,
   isDemandGenre,
-  isDemandStatus,
-  publicArtworkIds,
   publicDemandCues,
   validPublicDemandSelection,
   type ArtworkDemandType,
-  type ArtworkDemandGenre,
-  type ArtworkDemandStatus,
   type VersionedArtworkDemand,
 } from "@codex/adventure-artwork-engine/demand";
-// Reviewed public seed only, needed to reject arbitrary/private asset IDs.
-import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
+import {
+  CLASSIFIED_DEMAND_KEYS,
+  CLASSIFIED_DEMAND_PROTOCOL,
+  classifiedPublicCues,
+  validClassifiedDemand,
+  type ClassifiedArtworkDemand,
+} from "@codex/adventure-artwork-engine/demand";
+import {
+  jsonResponse,
+  parseMatch,
+  publicAssets,
+} from "./artwork-demand-public";
+import { handleArtworkDemandGet } from "./artwork-demand-query";
+export { handleArtworkDemandGet } from "./artwork-demand-query";
 
 type LegacyPayload = Omit<
   VersionedArtworkDemand,
   "catalogueVersion" | "matcherVersion" | "resolutionStatus"
 >;
-type ArtworkDemandPayload = LegacyPayload | VersionedArtworkDemand;
-
-interface ArtworkDemandRow {
-  signature: string;
-  type: ArtworkDemandType;
-  genre: ArtworkDemandGenre;
-  known_cues: string;
-  unmapped_cues: string;
-  demographic_cues: string;
-  matched_asset_id: string | null;
-  hit_count: number;
-  last_seen_at: string;
-  catalogue_version: string | null;
-  matcher_version: number | null;
-  resolution_status: ArtworkDemandStatus | "legacy";
-}
+type ArtworkDemandPayload =
+  | LegacyPayload
+  | VersionedArtworkDemand
+  | ClassifiedArtworkDemand;
 
 interface ArtworkDemandDeps {
   now?: () => string;
 }
 
-const DEFAULT_LIMIT = 50;
-const MAX_LIMIT = 100;
-const PUBLIC_ASSET_IDS = publicArtworkIds(seedArtwork);
 const LEGACY_KEYS = [
   "type",
   "genre",
@@ -64,22 +58,6 @@ const VERSION_KEYS = [
   "resolutionStatus",
 ];
 
-function jsonResponse(
-  request: Request,
-  env: Env,
-  body: unknown,
-  status = 200,
-): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      Vary: "Origin",
-      ...getCorsHeaders(request.headers, env),
-    },
-  });
-}
-
 /** Even old writers may only submit reviewed cues; historical unknown text is never reclassified. */
 function sanitizeCueArray(
   raw: unknown,
@@ -88,17 +66,15 @@ function sanitizeCueArray(
 ): string[] | null {
   if (raw === undefined) return [];
   if (!Array.isArray(raw) || raw.length > (demographic ? 8 : 16)) return null;
-  if (!raw.every((item): item is string => typeof item === "string"))
+  if (
+    !raw.every(
+      (item): item is string => typeof item === "string" && item.length <= 64,
+    )
+  )
     return null;
   const normalized = [...new Set(raw.map((item) => item.trim().toLowerCase()))];
   const cues = publicDemandCues(normalized, demographic, type);
   return cues.length === normalized.length ? cues : null;
-}
-
-function parseMatch(raw: unknown): string | null | undefined {
-  if (raw === undefined || raw === null) return null;
-  if (typeof raw !== "string") return undefined;
-  return raw === "vault-custom" || PUBLIC_ASSET_IDS.has(raw) ? raw : undefined;
 }
 
 function parsePublicCues(
@@ -117,12 +93,16 @@ function parsePublicCues(
   return { knownCues, unmappedCues: [], demographicCues };
 }
 
-function parseBase(record: Record<string, unknown>): LegacyPayload | null {
+function parseBase(
+  record: Record<string, unknown>,
+  classified = false,
+): LegacyPayload | null {
   if (!isDemandType(record.type) || !isDemandGenre(record.genre)) return null;
   const cues = parsePublicCues(record, record.type);
   const matchedAssetId = parseMatch(record.matchedAssetId);
   if (!cues || matchedAssetId === undefined) return null;
   if (
+    !classified &&
     !validPublicDemandSelection(
       record.type,
       cues.knownCues,
@@ -132,13 +112,6 @@ function parseBase(record: Record<string, unknown>): LegacyPayload | null {
   )
     return null;
   return { type: record.type, genre: record.genre, ...cues, matchedAssetId };
-}
-
-function expectedResolutionStatus(
-  matchedAssetId: string | null,
-): ArtworkDemandStatus {
-  if (matchedAssetId === null) return "no-match";
-  return matchedAssetId === "vault-custom" ? "private" : "catalogue-match";
 }
 
 function parseVersioned(
@@ -151,7 +124,7 @@ function parseVersioned(
     !isMatcherVersion(record.matcherVersion)
   )
     return null;
-  const resolutionStatus = expectedResolutionStatus(base.matchedAssetId);
+  const resolutionStatus = effectiveResolutionStatus(base.matchedAssetId);
   if (record.resolutionStatus !== resolutionStatus) return null;
   // Undefined is not a valid explicit selection in v2.
   if (record.matchedAssetId === undefined) return null;
@@ -163,17 +136,53 @@ function parseVersioned(
   };
 }
 
+function parseClassified(
+  record: Record<string, unknown>,
+  base: VersionedArtworkDemand,
+): ClassifiedArtworkDemand | null {
+  if (!CLASSIFIED_DEMAND_KEYS.every((key) => Object.hasOwn(record, key)))
+    return null;
+  if (
+    base.matcherVersion < 5 ||
+    base.knownCues.length !==
+      classifiedPublicCues(base.type, base.knownCues).length ||
+    base.demographicCues.length !==
+      classifiedPublicCues(base.type, base.demographicCues, true).length
+  )
+    return null;
+  const payload = {
+    ...base,
+    outcome: record.outcome,
+    gap: record.gap,
+    candidateQuality: record.candidateQuality,
+    selectionSource: record.selectionSource,
+    selectedAssetType: record.selectedAssetType,
+    displayStatus: record.displayStatus,
+  } as ClassifiedArtworkDemand;
+  const asset = payload.matchedAssetId
+    ? publicAssets.get(payload.matchedAssetId)
+    : undefined;
+  return validClassifiedDemand(payload, asset) ? payload : null;
+}
+
 export function parseArtworkDemandPayload(
   raw: unknown,
   versioned = false,
+  classified = false,
 ): ArtworkDemandPayload | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const record = raw as Record<string, unknown>;
-  const keys = versioned ? VERSION_KEYS : LEGACY_KEYS;
+  const keys = classified
+    ? [...VERSION_KEYS, ...CLASSIFIED_DEMAND_KEYS]
+    : versioned
+      ? VERSION_KEYS
+      : LEGACY_KEYS;
   if (Object.keys(record).some((key) => !keys.includes(key))) return null;
-  const base = parseBase(record);
+  const base = parseBase(record, classified);
   if (!base) return null;
-  return versioned ? parseVersioned(record, base) : base;
+  if (!versioned && !classified) return base;
+  const version = parseVersioned(record, base);
+  return version && classified ? parseClassified(record, version) : version;
 }
 
 /** Preserve the exact old signature format. New observations never join legacy rows. */
@@ -195,6 +204,9 @@ async function computeDemandSignature(
           payload.catalogueVersion,
           payload.matcherVersion,
           payload.resolutionStatus,
+          ...("outcome" in payload
+            ? CLASSIFIED_DEMAND_KEYS.map((key) => payload[key])
+            : []),
         ]
       : tuple,
   );
@@ -206,19 +218,35 @@ async function computeDemandSignature(
   );
 }
 
+function versionValues(payload: ArtworkDemandPayload) {
+  return "catalogueVersion" in payload
+    ? [
+        payload.catalogueVersion,
+        payload.matcherVersion,
+        payload.resolutionStatus,
+      ]
+    : [null, null, "legacy"];
+}
+
+function classifiedValues(payload: ArtworkDemandPayload) {
+  return "outcome" in payload
+    ? CLASSIFIED_DEMAND_KEYS.map((key) => payload[key])
+    : ["unclassified", null, null, null, null, null];
+}
+
 async function writeDemand(
   db: D1DatabaseLike,
   payload: ArtworkDemandPayload,
   signature: string,
   now: string,
 ): Promise<boolean> {
-  const versioned = "catalogueVersion" in payload;
   const result = await db
     .prepare(
       `INSERT INTO artwork_cue_demand (
       signature, type, genre, known_cues, unmapped_cues, demographic_cues,
-      matched_asset_id, hit_count, last_seen_at, catalogue_version, matcher_version, resolution_status
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+      matched_asset_id, hit_count, last_seen_at, catalogue_version, matcher_version, resolution_status,
+      outcome, gap, candidate_quality, selection_source, selected_asset_type, display_status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(signature) DO UPDATE SET
       hit_count = hit_count + 1,
       last_seen_at = excluded.last_seen_at`,
@@ -232,9 +260,8 @@ async function writeDemand(
       JSON.stringify(payload.demographicCues),
       payload.matchedAssetId,
       now,
-      versioned ? payload.catalogueVersion : null,
-      versioned ? payload.matcherVersion : null,
-      versioned ? payload.resolutionStatus : "legacy",
+      ...versionValues(payload),
+      ...classifiedValues(payload),
     )
     .run();
   return (
@@ -250,6 +277,7 @@ function writeFailure(
   env: Env,
   versioned: boolean,
   prewrite: boolean,
+  classified = false,
 ): Response {
   return jsonResponse(
     request,
@@ -259,7 +287,12 @@ function writeFailure(
         ? "Database unavailable"
         : "Artwork demand write unconfirmed",
       ...(versioned
-        ? { protocolVersion: ARTWORK_DEMAND_PROTOCOL, retryable: prewrite }
+        ? {
+            protocolVersion: classified
+              ? CLASSIFIED_DEMAND_PROTOCOL
+              : ARTWORK_DEMAND_PROTOCOL,
+            retryable: prewrite,
+          }
         : {}),
     },
     versioned && prewrite ? 503 : 500,
@@ -271,16 +304,17 @@ export async function handleArtworkDemandPost(
   env: Env,
   deps: ArtworkDemandDeps = {},
   versioned = false,
+  classified = false,
 ): Promise<Response> {
   const db = env.ANSWER_AGGREGATES;
-  if (!db) return writeFailure(request, env, versioned, true);
+  if (!db) return writeFailure(request, env, versioned, true, classified);
   let body: unknown;
   try {
     body = await request.json();
   } catch {
     return jsonResponse(request, env, { error: "Invalid JSON body" }, 400);
   }
-  const payload = parseArtworkDemandPayload(body, versioned);
+  const payload = parseArtworkDemandPayload(body, versioned, classified);
   if (!payload)
     return jsonResponse(
       request,
@@ -295,179 +329,19 @@ export async function handleArtworkDemandPost(
       return jsonResponse(request, env, {
         ok: true,
         signature,
-        ...(versioned ? { protocolVersion: ARTWORK_DEMAND_PROTOCOL } : {}),
+        ...(versioned
+          ? {
+              protocolVersion: classified
+                ? CLASSIFIED_DEMAND_PROTOCOL
+                : ARTWORK_DEMAND_PROTOCOL,
+            }
+          : {}),
       });
     }
   } catch {
     /* A failed write or lost acknowledgement may have committed; do not advertise a retry. */
   }
-  return writeFailure(request, env, versioned, false);
-}
-
-function parseLimit(raw: string | null): number {
-  if (!raw) return DEFAULT_LIMIT;
-  const parsed = Number.parseInt(raw, 10);
-  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_LIMIT;
-  return Math.min(parsed, MAX_LIMIT);
-}
-
-function parseJsonArray(raw: string): string[] {
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.filter((item): item is string => typeof item === "string")
-      : [];
-  } catch {
-    return [];
-  }
-}
-
-type QueryFilter = { condition: string; value?: string | number };
-
-function parseIdentityFilters(params: URLSearchParams): QueryFilter[] | null {
-  const type = params.get("type");
-  const genre = params.get("genre");
-  if (type && !isDemandType(type)) return null;
-  if (genre && !isDemandGenre(genre)) return null;
-  return [
-    ...(type ? [{ condition: "type = ?", value: type }] : []),
-    ...(genre ? [{ condition: "genre = ?", value: genre }] : []),
-  ];
-}
-
-function parseVersionFilters(params: URLSearchParams): QueryFilter[] | null {
-  const catalogue = params.get("catalogueVersion");
-  const matcherRaw = params.get("matcherVersion");
-  const matcher = matcherRaw === null ? null : Number(matcherRaw);
-  if (catalogue !== null && !isCatalogueVersion(catalogue)) return null;
-  if (
-    matcherRaw !== null &&
-    (!/^\d+$/.test(matcherRaw) || !isMatcherVersion(matcher))
-  )
-    return null;
-  return [
-    ...(catalogue
-      ? [{ condition: "catalogue_version = ?", value: catalogue }]
-      : []),
-    ...(matcher !== null
-      ? [{ condition: "matcher_version = ?", value: matcher }]
-      : []),
-  ];
-}
-
-const MATCH_FILTERS = new Map<string, string>([
-  ["missing", "matched_asset_id IS NULL"],
-  ["matched", "matched_asset_id IS NOT NULL"],
-  ["all", ""],
-]);
-const SOURCE_FILTERS = new Map<string, string>([
-  ["legacy", "resolution_status = 'legacy'"],
-  ["versioned", "resolution_status <> 'legacy'"],
-  ["all", ""],
-]);
-
-function parseResolutionFilter(
-  resolution: string | null,
-): QueryFilter[] | null {
-  if (resolution === null) return [];
-  if (resolution !== "legacy" && !isDemandStatus(resolution)) return null;
-  return [{ condition: "resolution_status = ?", value: resolution }];
-}
-
-function parseStatusFilters(params: URLSearchParams): QueryFilter[] | null {
-  const match = MATCH_FILTERS.get(params.get("status") ?? "missing");
-  const source = SOURCE_FILTERS.get(params.get("source") ?? "all");
-  const resolution = parseResolutionFilter(params.get("resolutionStatus"));
-  if (match === undefined || source === undefined || !resolution) return null;
-  return [
-    ...[match, source].filter(Boolean).map((condition) => ({ condition })),
-    ...resolution,
-  ];
-}
-
-function parseQuery(params: URLSearchParams): QueryFilter[] | null {
-  const identities = parseIdentityFilters(params);
-  const versions = parseVersionFilters(params);
-  const statuses = parseStatusFilters(params);
-  return identities && versions && statuses
-    ? [...identities, ...versions, ...statuses]
-    : null;
-}
-
-function summarizeRows(rows: ArtworkDemandRow[]) {
-  const unmappedCounts = new Map<string, number>();
-  const items = rows.map((row) => {
-    const unmappedCues = parseJsonArray(row.unmapped_cues);
-    for (const cue of unmappedCues)
-      unmappedCounts.set(cue, (unmappedCounts.get(cue) ?? 0) + row.hit_count);
-    return {
-      signature: row.signature,
-      type: row.type,
-      genre: row.genre,
-      knownCues: parseJsonArray(row.known_cues),
-      unmappedCues,
-      demographicCues: parseJsonArray(row.demographic_cues),
-      matchedAssetId: row.matched_asset_id,
-      hitCount: row.hit_count,
-      observationCount: row.hit_count,
-      lastSeenAt: row.last_seen_at,
-      catalogueVersion: row.catalogue_version,
-      matcherVersion: row.matcher_version,
-      resolutionStatus: row.resolution_status,
-    };
-  });
-  const unmappedSummary = [...unmappedCounts.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .slice(0, 30)
-    .map(([cue, hitCount]) => ({ cue, hitCount }));
-  return {
-    items,
-    unmappedSummary,
-    countUnit: "observations",
-    protocolVersion: ARTWORK_DEMAND_PROTOCOL,
-  };
-}
-
-export async function handleArtworkDemandGet(
-  request: Request,
-  env: Env,
-): Promise<Response> {
-  const db = env.ANSWER_AGGREGATES;
-  if (!db)
-    return jsonResponse(request, env, { error: "Database unavailable" }, 500);
-  const params = new URL(request.url).searchParams;
-  const filters = parseQuery(params);
-  if (!filters)
-    return jsonResponse(
-      request,
-      env,
-      { error: "Invalid artwork demand filter" },
-      400,
-    );
-  const where = filters.length
-    ? `WHERE ${filters.map((filter) => filter.condition).join(" AND ")}`
-    : "";
-  const values = filters.flatMap((filter) =>
-    filter.value === undefined ? [] : [filter.value],
-  );
-  try {
-    const { results } = await db
-      .prepare(
-        `SELECT signature, type, genre, known_cues, unmapped_cues, demographic_cues, matched_asset_id,
-        hit_count, last_seen_at, catalogue_version, matcher_version, resolution_status
-      FROM artwork_cue_demand ${where} ORDER BY hit_count DESC, last_seen_at DESC, signature ASC LIMIT ?`,
-      )
-      .bind(...values, parseLimit(params.get("limit")))
-      .all<ArtworkDemandRow>();
-    return jsonResponse(request, env, summarizeRows(results));
-  } catch {
-    return jsonResponse(
-      request,
-      env,
-      { error: "Artwork demand unavailable" },
-      500,
-    );
-  }
+  return writeFailure(request, env, versioned, false, classified);
 }
 
 function checkOriginAllowed(request: Request, env: Env): Response | null {
@@ -485,7 +359,8 @@ export async function handleArtworkDemandRoute(
   pathname: string,
   deps: ArtworkDemandDeps = {},
 ): Promise<Response | undefined> {
-  const versioned = pathname === "/api/artwork-demand/v2";
+  const classified = pathname === "/api/artwork-demand/v3";
+  const versioned = classified || pathname === "/api/artwork-demand/v2";
   if (!versioned && pathname !== "/api/artwork-demand") return undefined;
   const forbidden = checkOriginAllowed(request, env);
   if (forbidden) return forbidden;
@@ -498,7 +373,7 @@ export async function handleArtworkDemandRoute(
       "/api/artwork-demand",
     );
     if (rateLimitResponse) return rateLimitResponse;
-    return handleArtworkDemandPost(request, env, deps, versioned);
+    return handleArtworkDemandPost(request, env, deps, versioned, classified);
   }
   return new Response("Method not allowed", {
     status: 405,

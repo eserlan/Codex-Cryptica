@@ -46,6 +46,8 @@
               theme={themeStore.worldThemeId}
               mutate={(...args) => manager.mutateLocalArtwork(...args)}
               portrait={artwork.portrait}
+              onLocationDisplay={(sessionId, observation) =>
+                artwork.recordLocationDisplay(sessionId, observation)}
             />
           {/if}
         {/snippet}

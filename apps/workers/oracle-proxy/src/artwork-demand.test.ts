@@ -20,7 +20,10 @@ function createD1(migrate = true): D1DatabaseLike & { sqlite: DatabaseSync } {
   const sqlite = new DatabaseSync(":memory:");
   databases.push(sqlite);
   sqlite.exec(migration("0002_artwork_cue_demand.sql"));
-  if (migrate) sqlite.exec(migration("0003_artwork_demand_versions.sql"));
+  if (migrate) {
+    sqlite.exec(migration("0003_artwork_demand_versions.sql"));
+    sqlite.exec(migration("0004_artwork_demand_outcomes.sql"));
+  }
   return {
     sqlite,
     prepare(query) {
@@ -59,8 +62,17 @@ const v2 = {
   resolutionStatus: "no-match",
 };
 const now = () => "2026-11-24T00:00:00.000Z";
-function post(db: D1DatabaseLike, body: unknown, versioned = false) {
-  const path = versioned ? "/api/artwork-demand/v2" : "/api/artwork-demand";
+function post(
+  db: D1DatabaseLike,
+  body: unknown,
+  versioned: boolean | 3 = false,
+) {
+  const path =
+    versioned === 3
+      ? "/api/artwork-demand/v3"
+      : versioned
+        ? "/api/artwork-demand/v2"
+        : "/api/artwork-demand";
   const request = new Request(`https://oracle-proxy.test${path}`, {
     method: "POST",
     body: JSON.stringify(body),
@@ -119,6 +131,7 @@ describe("artwork demand", () => {
         now(),
       );
     db.sqlite.exec(migration("0003_artwork_demand_versions.sql"));
+    db.sqlite.exec(migration("0004_artwork_demand_outcomes.sql"));
     const historical = (await (
       await get(db, "source=legacy&status=missing")
     ).json()) as {
@@ -136,9 +149,19 @@ describe("artwork demand", () => {
         observationCount: 25,
       }),
     ]);
-    expect(historical.unmappedSummary).toEqual([
-      { cue: "salt garden", hitCount: 25 },
-    ]);
+    expect(historical.unmappedSummary).toEqual([]);
+    expect(historical.items[0]).toMatchObject({
+      outcome: "unclassified",
+      displayStatus: null,
+      unmappedCues: [],
+    });
+    expect(
+      db.sqlite
+        .prepare(
+          "SELECT unmapped_cues FROM artwork_cue_demand WHERE signature = 'historic'",
+        )
+        .get(),
+    ).toEqual({ unmapped_cues: '["salt garden"]' });
     expect(historical.countUnit).toBe("observations");
     expect((await post(db, legacy))?.status).toBe(200);
     expect((await post(db, v2, true))?.status).toBe(200);
@@ -312,4 +335,167 @@ it("admits creature taxonomy only in monster demand and rejects private names an
       matchedAssetId: "npc-fantasy-scholar-01",
     }),
   ).toBeNull();
+});
+
+const classified = {
+  ...v2,
+  matcherVersion: 5,
+  outcome: "catalogue-gap",
+  gap: "catalogue-gap",
+  candidateQuality: "none",
+  selectionSource: "none",
+  selectedAssetType: null,
+  displayStatus: "not-observed",
+};
+
+it("keeps v2 observations unclassified, supports true gaps, scene fallbacks, and load failures", async () => {
+  const db = createD1();
+  const fallback = {
+    ...classified,
+    type: "scene",
+    knownCues: ["forest", "night"],
+    matchedAssetId: "loc-fantasy-forest-01",
+    resolutionStatus: "catalogue-match",
+    outcome: "fallback",
+    selectionSource: "catalogue",
+    selectedAssetType: "location",
+  };
+  expect((await post(db, v2, true))?.status).toBe(200);
+  expect((await post(db, classified, 3))?.status).toBe(200);
+  expect((await post(db, fallback, 3))?.status).toBe(200);
+  const exact = {
+    ...classified,
+    type: "scene",
+    knownCues: ["forest", "wilderness", "exterior", "hopeful", "night"],
+    matchedAssetId: "scene-fantasy-camp-01",
+    resolutionStatus: "catalogue-match",
+    outcome: "exact",
+    gap: "none",
+    candidateQuality: "exact",
+    selectionSource: "catalogue",
+    selectedAssetType: "scene",
+  };
+  expect((await post(db, exact, 3))?.status).toBe(200);
+  for (const invalid of [
+    { type: "npc" },
+    { genre: "horror" },
+    { selectedAssetType: "location" },
+    { matchedAssetId: "loc-fantasy-forest-01", selectedAssetType: "location" },
+    { gap: "catalogue-gap" },
+    { knownCues: ["forest", "town-hall"] },
+  ])
+    expect((await post(db, { ...exact, ...invalid }, 3))?.status).toBe(400);
+  const failure = { ...exact, displayStatus: "failed" };
+  expect((await post(db, failure, 3))?.status).toBe(200);
+  for (const [query, expected] of [
+    ["outcome=unclassified", "unclassified"],
+    ["outcome=catalogue-gap&type=location&genre=fantasy", "catalogue-gap"],
+    ["outcome=fallback&type=scene&genre=fantasy", "fallback"],
+    ["gap=catalogue-gap&type=scene", "fallback"],
+    ["outcome=exact&displayStatus=failed", "exact"],
+  ]) {
+    const result = (await (await get(db, query!)).json()) as {
+      items: unknown[];
+    };
+    expect(result.items).toEqual([
+      expect.objectContaining({ outcome: expected, observationCount: 1 }),
+    ]);
+  }
+  expect((await get(db, "outcome=imaginary")).status).toBe(400);
+  expect((await get(db, "displayStatus=pending")).status).toBe(400);
+});
+
+it("rejects private or contradictory classified tuples, but accepts anonymous unresolved vocabulary", async () => {
+  const db = createD1();
+  const vocabulary = {
+    ...classified,
+    type: "npc",
+    knownCues: [],
+    outcome: "vocabulary-gap",
+    gap: "vocabulary-gap",
+  };
+  expect((await post(db, vocabulary, 3))?.status).toBe(200);
+  for (const invalid of [
+    { knownCues: ["Zerrel Nox"] },
+    { unmappedCues: ["secret pact"] },
+    { matchedAssetId: "images/private.webp", selectionSource: "private" },
+    { selectionSource: "private" },
+    { outcome: "exact" },
+    { outcome: "catalogue-gap" },
+    { knownCues: ["wolf"] },
+    { type: "scene", knownCues: ["wizard"] },
+    { type: "location", demographicCues: ["female"] },
+    { displayStatus: "failed" },
+    { selectionSource: "vault" },
+    { selectedAssetType: "private-data" },
+    { candidateQuality: "secret short phrase" },
+    { matcherVersion: 4 },
+    { outcome: "dismissed" },
+    { gap: "catalogue-gap" },
+    { gap: "private name" },
+    { subjectKey: "private-record" },
+    {
+      outcome: "exact",
+      selectionSource: "catalogue",
+      selectedAssetType: "npc",
+      knownCues: ["orc", "wizard"],
+      matchedAssetId: "npc-fantasy-elf-wizard-01",
+      resolutionStatus: "catalogue-match",
+    },
+  ])
+    expect((await post(db, { ...vocabulary, ...invalid }, 3))?.status).toBe(
+      400,
+    );
+  expect((await post(db, vocabulary, true))?.status).toBe(400);
+  expect(
+    db.sqlite.prepare("SELECT COUNT(*) AS count FROM artwork_cue_demand").get(),
+  ).toMatchObject({ count: 1 });
+});
+
+it("leaves pre-0004 versioned rows and signatures intact and does not expose historical raw labels", async () => {
+  const db = createD1(false);
+  db.sqlite.exec(migration("0003_artwork_demand_versions.sql"));
+  db.sqlite
+    .prepare(`INSERT INTO artwork_cue_demand (
+    signature, type, genre, known_cues, unmapped_cues, demographic_cues, matched_asset_id,
+    hit_count, last_seen_at, catalogue_version, matcher_version, resolution_status
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(
+      "old-v2",
+      "scene",
+      "fantasy",
+      '["forest","Zerrel Nox"]',
+      '["secret pact"]',
+      "[]",
+      "loc-fantasy-forest-01",
+      18,
+      now(),
+      v2.catalogueVersion,
+      4,
+      "catalogue-match",
+    );
+  db.sqlite.exec(migration("0004_artwork_demand_outcomes.sql"));
+  const body = (await (
+    await get(db, "outcome=unclassified&type=scene")
+  ).json()) as { items: unknown[] };
+  expect(body.items).toEqual([
+    expect.objectContaining({
+      signature: "old-v2",
+      observationCount: 18,
+      outcome: "unclassified",
+      gap: null,
+      displayStatus: null,
+      resolutionStatus: "catalogue-match",
+      knownCues: ["forest"],
+      unmappedCues: [],
+    }),
+  ]);
+  expect(JSON.stringify(body)).not.toMatch(/Zerrel Nox|secret pact/);
+  expect(
+    db.sqlite
+      .prepare(
+        "SELECT hit_count, unmapped_cues FROM artwork_cue_demand WHERE signature = 'old-v2'",
+      )
+      .get(),
+  ).toMatchObject({ hit_count: 18, unmapped_cues: '["secret pact"]' });
 });

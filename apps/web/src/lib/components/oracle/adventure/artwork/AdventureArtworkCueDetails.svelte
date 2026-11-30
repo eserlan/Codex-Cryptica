@@ -1,5 +1,9 @@
 <script lang="ts">
-  import type { ArtworkSelectionReason } from "@codex/adventure-artwork-engine";
+  import type {
+    ArtworkAssessment,
+    ArtworkOutcome,
+    ArtworkSelectionReason,
+  } from "@codex/adventure-artwork-engine";
   import type { ArtworkCueIndicator } from "#lib/services/adventure/artwork/artwork-cue-summary.js";
 
   let { summary }: { summary: ArtworkCueIndicator | null } = $props();
@@ -49,13 +53,103 @@
     return formatMatch(match, reason);
   }
 
+  const outcomeLabels: Record<ArtworkOutcome, string> = {
+    exact: "Exact match",
+    partial: "Partial match",
+    fallback: "Fallback image",
+    "catalogue-gap": "No suitable catalogue image",
+    "vocabulary-gap": "Unrecognised visual details",
+    "detection-failure": "Not enough visual details",
+    private: "Your image",
+    "saved-override": "Your chosen image",
+    unavailable: "Matching unavailable",
+    disabled: "Artwork disabled",
+    dismissed: "Artwork dismissed",
+  };
+
+  const assessmentReasonLabels: Partial<
+    Record<ArtworkAssessment["reason"], string>
+  > = {
+    ...abstentionLabels,
+    "unknown-genre": "genre not supported",
+    "catalogue-unavailable": "catalogue not ready",
+    "neutral-genre": "genre-neutral image",
+    "required-missing": "required details not covered",
+  };
+
+  function coverageDetails(assessment: ArtworkAssessment): string[] {
+    const coverage = assessment.coverage;
+    if (!coverage) return [];
+    const parts: string[] = [];
+    if (coverage.requiredMissing.length)
+      parts.push(
+        `missing required details: ${coverage.requiredMissing.join(", ")}`,
+      );
+    if (coverage.optionalMissing.length)
+      parts.push(
+        `missing optional details: ${coverage.optionalMissing.join(", ")}`,
+      );
+    return parts;
+  }
+
+  function fallbackGapLabel(assessment: ArtworkAssessment): string | null {
+    if (assessment.outcome !== "fallback") return null;
+    const labels = {
+      "catalogue-gap": "no suitable subject image",
+      "vocabulary-gap": "unrecognised subject details",
+      "detection-failure": "not enough subject details",
+      none: null,
+      "not-evaluable": null,
+    };
+    return labels[assessment.gap];
+  }
+
+  function describeAssessment(assessment: ArtworkAssessment): string {
+    const source =
+      assessment.selectedAssetType && assessment.selectionSource === "catalogue"
+        ? `${assessment.selectedAssetType} image`
+        : null;
+    const display = {
+      "not-observed": "display not observed",
+      pending: "image loading",
+      loaded: "image loaded",
+      failed: "image could not load",
+    }[assessment.displayStatus];
+    const parts = [
+      outcomeLabels[assessment.outcome],
+      assessmentReasonLabels[assessment.reason],
+      source,
+    ];
+    if (assessment.selectionSource !== "none") parts.push(display);
+    if (
+      assessment.candidateQuality !== "none" &&
+      assessment.candidateQuality !== assessment.outcome
+    )
+      parts.push(`catalogue candidate: ${assessment.candidateQuality}`);
+    return [
+      ...parts,
+      fallbackGapLabel(assessment),
+      ...coverageDetails(assessment),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+
   function formatCueLine(slot: {
     cues: readonly string[];
     match: string | null;
     candidateId?: string | null;
     reason?: ArtworkSelectionReason;
+    assessment?: ArtworkAssessment;
+    unmappedCues?: readonly string[];
   }) {
     const tagText = slot.cues.length ? slot.cues.join(", ") : "none";
+    if (slot.assessment) {
+      const unknown = slot.unmappedCues?.length
+        ? ` · unrecognised: ${slot.unmappedCues.join(", ")}`
+        : "";
+      return `${tagText} — ${describeAssessment(slot.assessment)}${unknown}`;
+    }
     const matchText = formatSlotMatch(slot.match, slot.reason);
     const candidate =
       slot.candidateId && slot.candidateId !== slot.match
@@ -89,6 +183,18 @@
         <p>
           <span class="font-medium">Place ({summary.place.name}):</span>
           {formatCueLine(summary.place)}
+        </p>
+      {/if}
+      {#if summary.scene}
+        <p>
+          <span class="font-medium">Scene:</span>
+          {formatCueLine(summary.scene)}
+        </p>
+      {/if}
+      {#if summary.atmosphere}
+        <p>
+          <span class="font-medium">Atmosphere:</span>
+          {formatCueLine(summary.atmosphere)}
         </p>
       {/if}
       {#each summary.npcs as npc (npc.subjectKey ?? npc.name)}

@@ -3,7 +3,14 @@ import {
   readyArtworkCatalogue,
   type ArtworkCatalogueReadiness,
 } from "@codex/adventure-artwork-engine/demand";
-import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
+import {
+  contextualArtworkSummary,
+  type ArtworkDisplayObservation,
+} from "#lib/services/adventure/artwork/artwork-cue-assessment.js";
+import type {
+  ArtworkDisplayStatus,
+  ArtworkAsset,
+} from "@codex/adventure-artwork-engine";
 import type { AdventureSession } from "@codex/adventure-engine";
 import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
@@ -52,6 +59,12 @@ export class AdventureFocusArtwork {
     status: "loading",
   });
   private display = $state<ArtworkDisplayService>();
+  private locationObservation = $state.raw<
+    (ArtworkDisplayObservation & { sessionId: string }) | null
+  >(null);
+  private portraitObservation = $state.raw<
+    (ArtworkDisplayObservation & { sessionId: string }) | null
+  >(null);
   portrait =
     $state<ComponentProps<typeof AdventureArtworkFeature>["portrait"]>(null);
   private selection = $derived.by(() =>
@@ -59,13 +72,20 @@ export class AdventureFocusArtwork {
       ? this.dependencies.selectPortrait(...this.matchArguments)
       : null,
   );
-  cueSummary = $derived.by(() => {
-    if (!this.flagEnabled) return null;
-    const summary = this.dependencies.summarize(...this.matchArguments);
-    return summary
-      ? { ...summary, catalogueStatus: this.catalogueReadiness.status }
-      : null;
-  });
+  private baseCueSummary = $derived.by(() =>
+    this.flagEnabled
+      ? this.dependencies.summarize(...this.matchArguments)
+      : null,
+  );
+  cueSummary = $derived.by(() =>
+    this.baseCueSummary
+      ? contextualArtworkSummary(
+          this.baseCueSummary,
+          this.catalogueReadiness.status,
+          this.currentObservations,
+        )
+      : null,
+  );
 
   constructor(
     private readonly getContext: () => ArtworkContext,
@@ -103,6 +123,22 @@ export class AdventureFocusArtwork {
       theme,
       this.catalogue,
     ] as const;
+  }
+
+  private get currentObservations(): ArtworkDisplayObservation[] {
+    const sessionId = this.getContext().session?.id;
+    return [this.locationObservation, this.portraitObservation].filter(
+      (item): item is ArtworkDisplayObservation & { sessionId: string } =>
+        !!item && item.sessionId === sessionId,
+    );
+  }
+
+  recordLocationDisplay(
+    sessionId: string,
+    observation: ArtworkDisplayObservation,
+  ): void {
+    if (sessionId !== this.getContext().session?.id) return;
+    this.locationObservation = { ...observation, sessionId };
   }
 
   private reportDemand(): void {
@@ -164,14 +200,29 @@ export class AdventureFocusArtwork {
     const selection = this.selection;
     const display = this.display;
     this.portrait = null;
+    this.portraitObservation = null;
     if (!selection) return;
     const controller = new AbortController();
     let owned: ArtworkBlobHandle | null = null;
+    const sessionId = this.getContext().session?.id;
+    const observe = (status: ArtworkDisplayStatus) => {
+      if (!sessionId || controller.signal.aborted) return;
+      this.portraitObservation = {
+        sessionId,
+        subjectKey: selection.subjectKey,
+        match: selection.kind === "vault" ? "vault:custom" : selection.asset.id,
+        status,
+      };
+    };
     if (selection.kind === "vault") {
-      void this.loadPrivatePortrait(selection, controller.signal).catch(
-        () => {},
-      );
+      observe("pending");
+      void this.loadPrivatePortrait(
+        selection,
+        controller.signal,
+        observe,
+      ).catch(() => observe("failed"));
     } else if (display) {
+      observe("pending");
       void this.loadPublicPortrait(
         selection,
         display,
@@ -179,7 +230,8 @@ export class AdventureFocusArtwork {
         (handle) => {
           owned = handle;
         },
-      ).catch(() => {});
+        observe,
+      ).catch(() => observe("failed"));
     }
     return () => {
       controller.abort();
@@ -190,14 +242,20 @@ export class AdventureFocusArtwork {
   private async loadPrivatePortrait(
     selection: Extract<NpcPortraitSelection, { kind: "vault" }>,
     signal: AbortSignal,
+    observe: (status: ArtworkDisplayStatus) => void,
   ): Promise<void> {
     const url = await this.dependencies.resolveImage(selection.image);
-    if (signal.aborted || !url) return;
+    if (signal.aborted) return;
+    if (!url) {
+      observe("failed");
+      return;
+    }
     this.portrait = {
       name: selection.name,
       src: url,
       alt: selection.alt,
       description: selection.description,
+      onDisplayStatus: observe,
     };
   }
 
@@ -206,13 +264,17 @@ export class AdventureFocusArtwork {
     display: ArtworkDisplayService,
     signal: AbortSignal,
     retain: (handle: ArtworkBlobHandle) => void,
+    observe: (status: ArtworkDisplayStatus) => void,
   ): Promise<void> {
     const handle = await display.load(selection.asset, signal, "preview");
     if (signal.aborted) {
       handle?.release();
       return;
     }
-    if (!handle) return;
+    if (!handle) {
+      observe("failed");
+      return;
+    }
     retain(handle);
     this.portrait = {
       name: selection.name,
@@ -221,6 +283,7 @@ export class AdventureFocusArtwork {
       aiLabel: selection.aiLabel,
       credits: selection.credits,
       description: selection.description,
+      onDisplayStatus: observe,
       loadFull: (fullSignal) =>
         display.load(selection.asset, fullSignal, "display"),
     };

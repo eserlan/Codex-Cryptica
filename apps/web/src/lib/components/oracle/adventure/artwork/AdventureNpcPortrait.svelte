@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ArtworkDisplayStatus } from "@codex/adventure-artwork-engine";
   import { getAdventureLightbox } from "./adventure-artwork-lightbox.svelte.js";
 
   let {
@@ -10,6 +11,7 @@
     description,
     size = "compact",
     loadFull,
+    onDisplayStatus,
   }: {
     name: string;
     src: string | null | undefined;
@@ -18,6 +20,7 @@
     credits?: string;
     description?: string;
     size?: "compact" | "inline";
+    onDisplayStatus?: (status: ArtworkDisplayStatus) => void;
     loadFull?: (
       signal: AbortSignal,
     ) => Promise<{ url: string; release: () => void } | null>;
@@ -72,6 +75,8 @@
         height={imgHeight}
         loading="lazy"
         class={imgClass}
+        onload={() => onDisplayStatus?.("loaded")}
+        onerror={() => onDisplayStatus?.("failed")}
       />
     </button>
     <figcaption class="min-w-0 space-y-0.5 text-xs">
