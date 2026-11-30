@@ -53,4 +53,5 @@ export {
   MAX_VISUAL_CUES,
   MAX_FACT_VISUAL_CUE_CHARS,
   MAX_PLACE_VISUAL_CUE_CHARS,
+  VISUAL_CHARACTER_SUBJECTS,
 } from "@codex/adventure-artwork-engine/cues";

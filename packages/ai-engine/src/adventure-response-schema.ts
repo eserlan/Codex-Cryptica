@@ -3,6 +3,7 @@ import {
   MAX_VISUAL_CUES,
   MAX_FACT_VISUAL_CUE_CHARS,
   MAX_PLACE_VISUAL_CUE_CHARS,
+  VISUAL_CHARACTER_SUBJECTS,
   type AdventureTurnProposal,
 } from "@codex/adventure-engine";
 
@@ -44,11 +45,17 @@ const factCuesSchema = {
   items: { type: "string", minLength: 1, maxLength: MAX_FACT_VISUAL_CUE_CHARS },
 } as const;
 
+const visualSubjectSchema = {
+  type: "string",
+  enum: VISUAL_CHARACTER_SUBJECTS,
+} as const;
+
 const activeCharacterSchema = {
   ...stateFactSchema,
   properties: {
     ...stateFactSchema.properties,
     cues: factCuesSchema,
+    visualSubject: visualSubjectSchema,
   },
 } as const;
 
@@ -57,6 +64,14 @@ const newVisualFactSchema = {
   properties: {
     ...newStateFactSchema.properties,
     cues: factCuesSchema,
+  },
+} as const;
+
+const newActiveCharacterSchema = {
+  ...newVisualFactSchema,
+  properties: {
+    ...newVisualFactSchema.properties,
+    visualSubject: visualSubjectSchema,
   },
 } as const;
 
@@ -395,7 +410,7 @@ export const adventureTurnResponseSchema = {
             situation: { anyOf: [newVisualFactSchema, { type: "null" }] },
             objectives: patchSchema(newStateFactSchema, stateFactSchema),
             activeCharacters: patchSchema(
-              newVisualFactSchema,
+              newActiveCharacterSchema,
               activeCharacterSchema,
             ),
             knownFacts: patchSchema(newStateFactSchema, stateFactSchema),

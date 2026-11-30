@@ -278,3 +278,38 @@ describe("artwork demand", () => {
     expect(resBadJson.status).toBe(400);
   });
 });
+
+it("admits creature taxonomy only in monster demand and rejects private names and NPC roles", () => {
+  expect(
+    parseArtworkDemandPayload({
+      ...legacy,
+      type: "monster",
+      knownCues: ["spider", "giant", "cave"],
+    }),
+  ).toMatchObject({
+    type: "monster",
+    knownCues: ["cave", "giant", "spider"],
+    unmappedCues: [],
+  });
+  for (const knownCues of [
+    ["SecretCampaignName"],
+    ["large", "cave"],
+    ["spider", "scholar"],
+    ["spider", "goblin"],
+  ]) {
+    expect(
+      parseArtworkDemandPayload({ ...legacy, type: "monster", knownCues }),
+    ).toBeNull();
+  }
+  expect(
+    parseArtworkDemandPayload({ ...legacy, type: "npc", knownCues: ["wolf"] }),
+  ).toBeNull();
+  expect(
+    parseArtworkDemandPayload({
+      ...legacy,
+      type: "monster",
+      knownCues: ["wolf"],
+      matchedAssetId: "npc-fantasy-scholar-01",
+    }),
+  ).toBeNull();
+});

@@ -69,8 +69,8 @@ describe("harvestSnapshot", () => {
       {
         type: "monster",
         genre: "fantasy",
-        knownCues: [],
-        unmappedCues: ["monster"],
+        knownCues: ["creature"],
+        unmappedCues: [],
         demographicCues: [],
         matchedAssetId: null,
       },
@@ -212,4 +212,37 @@ it("uses current visible context instead of obsolete legacy weather", () => {
     "forest",
     "hopeful",
   ]);
+});
+
+it("replays distinct visible creature identities and drops remote, absent and hidden facts", () => {
+  const items = harvestSnapshot({
+    state: {
+      currentPlaceId: "p",
+      places: [
+        { id: "p", name: "Here" },
+        { id: "q", name: "Away" },
+      ],
+      visibleState: {
+        activeCharacters: [
+          { id: "1", sourceRecordId: "r", text: "A wolf", cues: ["wolf"] },
+          {
+            id: "2",
+            sourceRecordId: "r",
+            text: "A wolf watches",
+            cues: ["beast"],
+          },
+          { id: "3", text: "No dragon is here", cues: ["dragon"] },
+          { id: "4", placeId: "q", text: "A spider", cues: ["spider"] },
+        ],
+      },
+    },
+  });
+  const creatures = items.filter((item) => item.type === "monster");
+  expect(creatures).toHaveLength(1);
+  expect(creatures[0]?.knownCues).toEqual(["beast", "wolf"]);
+  expect(toPublicLegacyDemand(creatures[0]!)).toMatchObject({
+    type: "monster",
+    knownCues: ["beast", "wolf"],
+    unmappedCues: [],
+  });
 });

@@ -97,6 +97,12 @@
           {formatCueLine(npc)}
         </p>
       {/each}
+      {#each summary.monsters ?? [] as creature (creature.subjectKey ?? creature.name)}
+        <p>
+          <span class="font-medium">Creature ({creature.name}):</span>
+          {formatCueLine(creature)}
+        </p>
+      {/each}
     </div>
   </details>
 {/if}

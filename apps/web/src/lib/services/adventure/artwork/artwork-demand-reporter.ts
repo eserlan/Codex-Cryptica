@@ -10,6 +10,7 @@ import {
   isCatalogueVersion,
   isDemandGenre,
   publicDemandCues,
+  validPublicDemandSelection,
   type ArtworkCatalogueReadiness,
   type ArtworkDemandGenre,
   type VersionedArtworkDemand,
@@ -69,9 +70,17 @@ function buildPayload(
   if (slot.reason && !isArtworkDemandOutcome(slot.reason)) return null;
   const matchedAssetId = normalizeMatch(slot.match, catalogue);
   if (matchedAssetId === undefined) return null;
-  const knownCues = publicDemandCues(slot.cues);
-  const demographicCues = publicDemandCues(slot.demographicCues, true);
-  if (!knownCues.length && !demographicCues.length) return null;
+  const knownCues = publicDemandCues(slot.cues, false, type);
+  const demographicCues = publicDemandCues(slot.demographicCues, true, type);
+  if (
+    !validPublicDemandSelection(
+      type,
+      knownCues,
+      demographicCues,
+      matchedAssetId,
+    )
+  )
+    return null;
   return {
     type,
     genre,

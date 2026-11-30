@@ -490,7 +490,7 @@ export const ARTWORK_EVALUATION_FIXTURES: readonly ArtworkEvaluationFixture[] =
       subject: "monster",
       characters: [fact("A giant spider blocks the door", ["giant spider"])],
       expected: {
-        required: ["giant spider"],
+        required: ["spider", "giant"],
         suitable: [],
         gap: "catalogue-gap",
         reason: "Species-specific cue without a broad marker.",

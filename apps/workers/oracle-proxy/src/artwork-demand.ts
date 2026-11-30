@@ -12,6 +12,7 @@ import {
   isDemandStatus,
   publicArtworkIds,
   publicDemandCues,
+  validPublicDemandSelection,
   type ArtworkDemandType,
   type ArtworkDemandGenre,
   type ArtworkDemandStatus,
@@ -80,13 +81,17 @@ function jsonResponse(
 }
 
 /** Even old writers may only submit reviewed cues; historical unknown text is never reclassified. */
-function sanitizeCueArray(raw: unknown, demographic = false): string[] | null {
+function sanitizeCueArray(
+  raw: unknown,
+  demographic = false,
+  type?: ArtworkDemandType,
+): string[] | null {
   if (raw === undefined) return [];
   if (!Array.isArray(raw) || raw.length > (demographic ? 8 : 16)) return null;
   if (!raw.every((item): item is string => typeof item === "string"))
     return null;
   const normalized = [...new Set(raw.map((item) => item.trim().toLowerCase()))];
-  const cues = publicDemandCues(normalized, demographic);
+  const cues = publicDemandCues(normalized, demographic, type);
   return cues.length === normalized.length ? cues : null;
 }
 
@@ -98,6 +103,7 @@ function parseMatch(raw: unknown): string | null | undefined {
 
 function parsePublicCues(
   record: Record<string, unknown>,
+  type: ArtworkDemandType,
 ): Pick<
   LegacyPayload,
   "knownCues" | "unmappedCues" | "demographicCues"
@@ -105,18 +111,26 @@ function parsePublicCues(
   const raw = record.unmappedCues;
   // Free-form labels and arbitrary text cannot be made anonymous by a regex.
   if (raw !== undefined && (!Array.isArray(raw) || raw.length)) return null;
-  const knownCues = sanitizeCueArray(record.knownCues);
-  const demographicCues = sanitizeCueArray(record.demographicCues, true);
+  const knownCues = sanitizeCueArray(record.knownCues, false, type);
+  const demographicCues = sanitizeCueArray(record.demographicCues, true, type);
   if (!knownCues || !demographicCues) return null;
-  if (knownCues.length + demographicCues.length === 0) return null;
   return { knownCues, unmappedCues: [], demographicCues };
 }
 
 function parseBase(record: Record<string, unknown>): LegacyPayload | null {
   if (!isDemandType(record.type) || !isDemandGenre(record.genre)) return null;
-  const cues = parsePublicCues(record);
+  const cues = parsePublicCues(record, record.type);
   const matchedAssetId = parseMatch(record.matchedAssetId);
   if (!cues || matchedAssetId === undefined) return null;
+  if (
+    !validPublicDemandSelection(
+      record.type,
+      cues.knownCues,
+      cues.demographicCues,
+      matchedAssetId,
+    )
+  )
+    return null;
   return { type: record.type, genre: record.genre, ...cues, matchedAssetId };
 }
 

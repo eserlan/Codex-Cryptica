@@ -4,6 +4,7 @@ import {
   type VisibleArtworkContext,
   CUE_SYNONYMS,
   isArtworkCue,
+  normalizeCreatureCue,
   applyCurrentVisualContext,
   isArtworkDemandOutcome,
   matchArtworkWithEvidence,
@@ -18,10 +19,7 @@ import {
   type ArtworkSelectionReason,
   type ArtworkSubjectResolution,
 } from "@codex/adventure-artwork-engine";
-import {
-  artworkGenreForTheme,
-  describeVisiblePerson,
-} from "./artwork-resolver";
+import { artworkGenreForTheme } from "./artwork-resolver";
 import {
   resolveCurrentPlaceArtwork,
   type ArtworkPlaceEntity,
@@ -29,6 +27,8 @@ import {
 } from "./current-place-selection";
 import {
   filterHereCharacters,
+  presentCharacterSubjects,
+  type PresentCharacterSubject,
   resolvePresentNpcArtwork,
   type NpcArtworkResolution,
   type ArtworkNpcEntity,
@@ -50,7 +50,11 @@ function isPrivateOrArtworkCue(
   normalized: string,
   entityNames: ReadonlySet<string>,
 ): boolean {
-  if (isArtworkCue(CUE_SYNONYMS[normalized] ?? normalized)) return true;
+  if (
+    isArtworkCue(CUE_SYNONYMS[normalized] ?? normalized) ||
+    normalizeCreatureCue(normalized).length
+  )
+    return true;
   const cueWords = ` ${normalized.replace(/[^a-z0-9]+/g, " ").trim()} `;
   return [...entityNames].some((visibleText) => {
     const visibleWords = ` ${visibleText.replace(/[^a-z0-9]+/g, " ").trim()} `;
@@ -68,16 +72,6 @@ function collectUnmappedStructuredCues(
     .filter((cue) => !isPrivateOrArtworkCue(cue, entityNames));
   return [...new Set(unmapped)].sort();
 }
-
-const MONSTER_CUES = new Set<string>([
-  "monster",
-  "creature",
-  "beast",
-  "undead",
-  "aberration",
-  "fiend",
-  "dragon",
-]);
 
 interface ResolutionDetails {
   subjectKey?: string;
@@ -116,12 +110,7 @@ export interface ArtworkCueIndicator {
   >;
   scene?: CueSummarySlot | null;
   atmosphere?: CueSummarySlot | null;
-  monsters?: Array<{
-    name: string;
-    cues: readonly string[];
-    unmappedCues: readonly string[];
-    match: string | null;
-  }>;
+  monsters?: Array<CueSummarySlot & { name: string }>;
 }
 
 type CueSession = ArtworkPlaceSession &
@@ -232,51 +221,30 @@ function summarizeNpc(
   };
 }
 
-function isMonsterFact(
-  fact: StateFact,
-  entities: Readonly<
-    Record<
-      string,
-      ArtworkPlaceEntity & {
-        type?: string;
-        title?: string;
-        aliases?: readonly string[];
-      }
-    >
-  >,
-): boolean {
-  const entityType = fact.sourceRecordId
-    ? entities[fact.sourceRecordId]?.type
-    : undefined;
-  if (entityType === "creature") return true;
-  return (fact.cues ?? []).some((cue) =>
-    MONSTER_CUES.has(cue.trim().toLowerCase()),
-  );
-}
-
-function summarizeMonsterFact(
-  fact: StateFact,
-  theme: string | undefined,
+function summarizeMonsterSubject(
+  subject: PresentCharacterSubject,
+  enabled: boolean,
   entityNames: ReadonlySet<string>,
-): {
-  name: string;
-  cues: readonly string[];
-  unmappedCues: readonly string[];
-  match: string | null;
-} {
-  const firstPart = fact.text.split(/[.,:—–-]/, 1)[0];
-  const name = firstPart ? firstPart.trim() : fact.text;
-  const cues = describeVisiblePerson(
-    { id: fact.id, name, aliases: [], sourceRecordId: fact.sourceRecordId },
-    theme,
-    { facts: [fact.text], structuredCues: fact.cues },
-  );
-  const unmappedCues = collectUnmappedStructuredCues(fact.cues, entityNames);
+): (CueSummarySlot & { name: string }) | undefined {
+  if (subject.category.kind !== "monster") return undefined;
+  const hasImage =
+    enabled && subject.entityState.ok && !!subject.entityState.entity?.image;
   return {
-    name,
-    cues: cues ? cues.primaryCues : [],
-    unmappedCues,
-    match: null,
+    subjectKey: subject.subjectKey,
+    name: subject.person.name,
+    cues: subject.category.cues,
+    unmappedCues: collectUnmappedStructuredCues(
+      subject.facts.flatMap((fact) => fact.cues ?? []),
+      entityNames,
+    ),
+    match: hasImage ? "vault:custom" : null,
+    reason: !enabled
+      ? "disabled"
+      : !subject.entityState.ok
+        ? "invalid-source"
+        : hasImage
+          ? "vault-image"
+          : "no-match",
   };
 }
 
@@ -426,12 +394,8 @@ function summarizeCharacters(
   enabled: boolean,
   theme: string | undefined,
   catalogue: readonly ArtworkAsset[],
-  hereCharacters: readonly StateFact[],
   entityNames: ReadonlySet<string>,
 ): Pick<ArtworkCueIndicator, "npcs" | "monsters"> {
-  const monsterFacts = hereCharacters.filter((fact) =>
-    isMonsterFact(fact, entities),
-  );
   const npcs = [
     ...resolvePresentNpcArtwork(
       session,
@@ -441,15 +405,10 @@ function summarizeCharacters(
       theme,
       catalogue,
     ),
-  ]
-    .filter(
-      (resolution) =>
-        !resolution.facts.some((fact) => isMonsterFact(fact, entities)),
-    )
-    .map((resolution) => summarizeNpc(resolution, entityNames));
-  const monsters = monsterFacts.map((fact) =>
-    summarizeMonsterFact(fact, theme, entityNames),
-  );
+  ].map((resolution) => summarizeNpc(resolution, entityNames));
+  const monsters = presentCharacterSubjects(session, entities)
+    .map((subject) => summarizeMonsterSubject(subject, enabled, entityNames))
+    .filter((slot): slot is NonNullable<typeof slot> => slot !== undefined);
   return { npcs, ...(monsters.length ? { monsters } : {}) };
 }
 
@@ -502,7 +461,6 @@ export function summarizeArtworkCues(
       enabled,
       theme,
       catalogue,
-      hereCharacters,
       entityNames,
     ),
     ...envSlots,
