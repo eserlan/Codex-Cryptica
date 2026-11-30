@@ -1,3 +1,8 @@
+/** Shared provider, persistence and projection bounds. */
+export const MAX_VISUAL_CUES = 8;
+export const MAX_FACT_VISUAL_CUE_CHARS = 40;
+export const MAX_PLACE_VISUAL_CUE_CHARS = 32;
+
 /** Public catalogue vocabulary. Add terms deliberately alongside reviewed assets. */
 export const ARTWORK_CUES = [
   "forest",
@@ -222,6 +227,18 @@ export const CUE_SYNONYMS: Readonly<Record<string, string>> = {
   gnomes: "gnome",
   goblins: "goblin",
   wizards: "wizard",
+  rangers: "ranger",
+  rogues: "rogue",
+  merchants: "merchant",
+  clerics: "cleric",
+  scholars: "scholar",
+  fighters: "fighter",
+  workers: "worker",
+  travelers: "traveller",
+  traveler: "traveller",
+  travellers: "traveller",
+  healers: "healer",
+  inns: "tavern",
   blacksmiths: "smith",
   smiths: "smith",
   guards: "guard",
@@ -302,6 +319,59 @@ export function isNpcDemographicCue(value: string): boolean {
   return NPC_GENDER_CUES.has(value) || NPC_AGE_CUES.has(value);
 }
 
+const MOOD_CUES = new Set([
+  "quiet",
+  "busy",
+  "ominous",
+  "hopeful",
+  "mysterious",
+]);
+const TIME_CUES = new Set([
+  "day",
+  "night",
+  "dawn",
+  "dusk",
+  "rain",
+  "fog",
+  "winter",
+  "summer",
+  "snow",
+]);
+
+export function isMoodCue(cue: string): boolean {
+  return MOOD_CUES.has(cue);
+}
+
+export function isTimeCue(cue: string): boolean {
+  return TIME_CUES.has(cue);
+}
+
+export function normalizeArtworkCue(raw: string): string | undefined {
+  const lower = raw.trim().toLowerCase().replace(/\s+/g, " ");
+  const value = CUE_SYNONYMS[lower] ?? lower;
+  return isArtworkCue(value) ? value : undefined;
+}
+
+export function isTransientArtworkCue(raw: string): boolean {
+  const cue = normalizeArtworkCue(raw);
+  return cue !== undefined && (isMoodCue(cue) || isTimeCue(cue));
+}
+
+/** The prompt uses the same reviewed vocabulary that the matcher recognises. */
+export const ARTWORK_VISUAL_FACETS = {
+  ancestry: ARTWORK_CUES.filter(isNpcAncestryCue),
+  role: ARTWORK_CUES.filter(
+    (cue) => isNpcPersonCue(cue) && !isNpcAncestryCue(cue),
+  ),
+  presentation: ARTWORK_CUES.filter(isNpcGenderCue),
+  age: ARTWORK_CUES.filter(isNpcAgeCue),
+  place: ARTWORK_CUES.filter(
+    (cue) => isSettingCue(cue) && !isTransientArtworkCue(cue),
+  ),
+  mood: ARTWORK_CUES.filter(isMoodCue),
+  time: ARTWORK_CUES.filter(isTimeCue),
+} as const;
+
 /** Bound and filter already player-visible structured cues, never raw narration. */
 export function normalizeArtworkCues(
   values: readonly string[],
@@ -309,9 +379,8 @@ export function normalizeArtworkCues(
 ): string[] {
   const result = new Set<string>();
   for (const raw of values) {
-    const lower = raw.trim().toLowerCase();
-    const value = CUE_SYNONYMS[lower] ?? lower;
-    if (isArtworkCue(value)) result.add(value);
+    const value = normalizeArtworkCue(raw);
+    if (value) result.add(value);
     if (result.size >= limit) break;
   }
   return [...result];

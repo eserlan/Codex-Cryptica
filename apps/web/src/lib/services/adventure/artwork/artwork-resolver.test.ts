@@ -70,7 +70,7 @@ describe("visible artwork subject", () => {
       subject: { kind: "entity", id: "ent-1" },
       type: "npc",
       genre: "fantasy",
-      primaryCues: ["elf", "traveller", "ranger", "wizard", "guard"],
+      primaryCues: ["ranger", "elf", "traveller"],
       settingCues: ["woodland"],
     });
   });
@@ -137,7 +137,7 @@ describe("visible artwork subject", () => {
         },
       ),
     ).toMatchObject({
-      primaryCues: ["innkeeper", "smith", "bard", "rogue", "healer"],
+      primaryCues: ["innkeeper"],
     });
   });
 
@@ -149,7 +149,7 @@ describe("visible artwork subject", () => {
         ],
       }),
     ).toMatchObject({
-      primaryCues: ["human", "scholar"],
+      primaryCues: [],
       demographicCues: ["female"],
     });
 
@@ -273,4 +273,56 @@ it("does not crowd out visible ancestry and role with contextual vocabulary", ()
   });
   expect(result?.primaryCues).toEqual(["orc", "wizard"]);
   expect(result?.settingCues).toHaveLength(24);
+});
+
+it("prefers structured subject facets over referenced or negated prose", () => {
+  expect(
+    describeVisiblePerson({ id: "n", name: "Tarin" }, "fantasy", {
+      structuredCues: ["elven", "ranger", "woman", "silver hair"],
+      entity: { labels: ["guard", "dwarf"] },
+      facts: ["Tarin is a male orc who killed a wizard."],
+    }),
+  ).toMatchObject({
+    primaryCues: ["elf", "ranger"],
+    demographicCues: ["female"],
+  });
+  expect(
+    describeVisiblePerson({ id: "n", name: "Tarin" }, "fantasy", {
+      facts: ["Tarin, a blacksmith who killed a wizard."],
+    }),
+  ).toMatchObject({ primaryCues: ["smith"] });
+  expect(
+    describeVisiblePerson({ id: "n", name: "Tarin" }, "fantasy", {
+      facts: ["Tarin, a guard, not an orc."],
+    }),
+  ).toMatchObject({ primaryCues: ["guard"] });
+});
+
+it("uses current weather in preference to legacy place cues and supports explicit clearing", () => {
+  const place = {
+    id: "p",
+    name: "Misty forest",
+    cues: ["forest", "night", "ominous"],
+  };
+  expect(describeVisiblePlace(place, "fantasy", ["day", "busy"])).toMatchObject(
+    {
+      primaryCues: ["forest"],
+      moodCues: ["busy"],
+      timeCues: ["day"],
+    },
+  );
+  expect(describeVisiblePlace(place, "fantasy", [])).toEqual({
+    subject: { kind: "place", id: "p" },
+    type: "location",
+    genre: "fantasy",
+    primaryCues: ["forest"],
+  });
+});
+
+it("recognises fully reviewed compound labels but does not infer identity from an unknown structured phrase", () => {
+  expect(
+    describeVisiblePerson({ id: "n", name: "Tarin" }, "fantasy", {
+      entity: { labels: ["Elven Rangers", "wizard's apprentice"] },
+    }),
+  ).toMatchObject({ primaryCues: ["elf", "ranger"] });
 });

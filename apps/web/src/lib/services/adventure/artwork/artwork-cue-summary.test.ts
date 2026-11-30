@@ -194,7 +194,7 @@ describe("summarizeArtworkCues", () => {
             id: "situation-1",
             text: "Exploring dark ruins at night in the rain.",
             source: "provisional",
-            cues: [],
+            cues: ["ominous", "night", "rain"],
           },
           activeCharacters: [
             {

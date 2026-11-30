@@ -12,6 +12,7 @@
   } as const;
 
   const abstentionLabels: Partial<Record<ArtworkSelectionReason, string>> = {
+    "insufficient-cues": "not enough visual details",
     disabled: "artwork disabled",
     dismissed: "artwork dismissed",
     "missing-source": "source record unavailable",

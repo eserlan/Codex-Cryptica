@@ -68,25 +68,21 @@ function describePersonFact(
   return result;
 }
 
-function factMentionsPerson(
-  factText: string,
-  person: Pick<AdventurePerson, "name" | "aliases">,
-): boolean {
-  const lower = factText.toLowerCase();
-  const candidates = [person.name, ...person.aliases];
-  return candidates.some((candidate) => {
-    const trimmed = candidate.trim().toLowerCase();
-    return trimmed.length > 0 && lower.includes(trimmed);
-  });
-}
-
 function factMatchesPerson(fact: StateFact, person: AdventurePerson): boolean {
   if (fact.sourceRecordId && person.sourceRecordId)
     return fact.sourceRecordId === person.sourceRecordId;
   if (fact.personId) return fact.personId === person.id;
   if (fact.sourceRecordId) return false;
   if (person.linkedFactIds.includes(fact.id)) return true;
-  return factMentionsPerson(fact.text, person);
+  const text = fact.text.trim().toLowerCase();
+  return [person.name, ...person.aliases].some((name) => {
+    const prefix = name.trim().toLowerCase();
+    return (
+      prefix.length > 0 &&
+      text.startsWith(prefix) &&
+      !/[\w'’]/.test(text.slice(prefix.length, prefix.length + 1))
+    );
+  });
 }
 
 function findMatchingPerson(
@@ -106,7 +102,7 @@ function findMatchingPerson(
   }
   return (
     people.find((person) => person.linkedFactIds.includes(fact.id)) ??
-    people.find((person) => factMentionsPerson(fact.text, person))
+    people.find((person) => factMatchesPerson(fact, person))
   );
 }
 
@@ -124,17 +120,11 @@ function collectPersonFacts(
   person: AdventurePerson,
   hereCharacters: readonly StateFact[],
   hereFacts: readonly StateFact[],
-): string[] {
-  const texts: string[] = [];
-  for (const fact of hereCharacters) {
-    texts.push(fact.text, ...(fact.cues ?? []));
-  }
-  for (const fact of hereFacts) {
-    if (factMatchesPerson(fact, person)) {
-      texts.push(fact.text, ...(fact.cues ?? []));
-    }
-  }
-  return texts;
+): StateFact[] {
+  return [
+    ...hereCharacters,
+    ...hereFacts.filter((fact) => factMatchesPerson(fact, person)),
+  ];
 }
 
 function selectPersonPortrait(
@@ -263,7 +253,8 @@ function resolveNpcSubject(
   const facts = collectPersonFacts(person, matchedCharacters, hereFacts);
   const projection = describeVisiblePerson(person, theme, {
     entity: entityState.ok ? entityState.entity : undefined,
-    facts,
+    facts: facts.map((entry) => entry.text),
+    structuredCues: facts.flatMap((entry) => entry.cues ?? []),
   });
   if (!projection) return null;
   const description = describePersonFact(fact.text, person.name);

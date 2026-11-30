@@ -17,6 +17,7 @@ export type ArtworkSelectionReason =
   | "vault-image"
   | "snapshot"
   | "no-match"
+  | "insufficient-cues"
   | "disabled"
   | "dismissed"
   | "missing-source"
@@ -49,12 +50,17 @@ export function resolveSubjectArtwork<T>(
   const subjectKey = `${projection.subject.kind}:${projection.subject.id}`;
   const match = matchArtworkWithEvidence(catalogue, projection);
   const candidate = match?.asset ?? null;
+  const decision = decide(candidate, subjectKey);
   return {
     projection,
     subjectKey,
     candidate,
     candidateEvidence: match?.evidence ?? null,
-    ...decide(candidate, subjectKey),
+    ...decision,
+    reason:
+      decision.reason === "no-match" && !projection.primaryCues.length
+        ? "insufficient-cues"
+        : decision.reason,
   };
 }
 

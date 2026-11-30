@@ -3,24 +3,15 @@ import {
   ARTWORK_CUES,
   CUE_SYNONYMS,
   isArtworkCue,
+  isMoodCue,
+  isTimeCue,
+  isTransientArtworkCue,
   isNpcDemographicCue,
   isNpcPersonCue,
   isSettingCue,
   normalizeArtworkCues,
 } from "./cues";
 
-const mood = new Set(["quiet", "busy", "ominous", "hopeful", "mysterious"]);
-const time = new Set([
-  "day",
-  "night",
-  "dawn",
-  "dusk",
-  "rain",
-  "fog",
-  "winter",
-  "summer",
-  "snow",
-]);
 const framing = new Set([
   "interior",
   "exterior",
@@ -82,10 +73,10 @@ export function partitionVisualCues(
   values: readonly string[],
 ): TypedVisualCues {
   const known = normalizeArtworkCues(values, ARTWORK_CUES.length);
-  const moodCues = known.filter((cue) => mood.has(cue));
-  const timeCues = known.filter((cue) => time.has(cue));
+  const moodCues = known.filter((cue) => isMoodCue(cue));
+  const timeCues = known.filter((cue) => isTimeCue(cue));
   const locationCues = known.filter(
-    (cue) => isSettingCue(cue) && !time.has(cue),
+    (cue) => isSettingCue(cue) && !isTimeCue(cue),
   );
   const specific = locationCues.some(
     (cue) => !framing.has(cue) && !settlements.has(cue),
@@ -94,7 +85,7 @@ export function partitionVisualCues(
     type === "npc"
       ? known.filter(isNpcPersonCue)
       : type === "atmosphere"
-        ? known.filter((cue) => mood.has(cue) || time.has(cue))
+        ? known.filter((cue) => isMoodCue(cue) || isTimeCue(cue))
         : locationCues.filter(
             (cue) => !framing.has(cue) && !(specific && settlements.has(cue)),
           );
@@ -108,4 +99,34 @@ export function partitionVisualCues(
     demographicCues:
       type === "npc" ? known.filter(isNpcDemographicCue).slice(0, 24) : [],
   };
+}
+
+export interface VisibleArtworkContext {
+  location?: { placeId?: string; cues?: readonly string[] };
+  situation?: { placeId?: string; cues?: readonly string[] };
+}
+
+/** An explicit empty cue list clears stale place weather and mood. */
+export function currentVisualContextCues(
+  placeId: string | undefined,
+  state: VisibleArtworkContext | undefined,
+): readonly string[] | undefined {
+  for (const fact of [state?.situation, state?.location]) {
+    if (
+      fact &&
+      (!fact.placeId || fact.placeId === placeId) &&
+      fact.cues !== undefined
+    )
+      return fact.cues;
+  }
+  return undefined;
+}
+
+export function applyCurrentVisualContext(
+  tokens: readonly string[],
+  context: readonly string[] | undefined,
+): readonly string[] {
+  return context === undefined
+    ? tokens
+    : [...tokens.filter((cue) => !isTransientArtworkCue(cue)), ...context];
 }

@@ -1,6 +1,9 @@
 import {
   extractVisualCueTokens,
   partitionVisualCues,
+  projectPersonVisualCues,
+  isTransientArtworkCue,
+  applyCurrentVisualContext,
   type ArtworkCues,
   type ArtworkGenre,
   type TypedVisualCues,
@@ -53,13 +56,18 @@ export function describeVisiblePlace(
       }
     | undefined,
   theme: string | undefined,
+  contextCues?: readonly string[],
 ):
   | (ArtworkCues & { subject: { kind: "entity" | "place"; id: string } })
   | null {
   if (!place?.id) return null;
+  const tokens = extractVisualCueTokens([...(place.cues ?? []), place.name]);
   const fields = partitionVisualCues(
     "location",
-    extractVisualCueTokens([...(place.cues ?? []), place.name]),
+    applyCurrentVisualContext(
+      tokens,
+      contextCues?.filter(isTransientArtworkCue),
+    ),
   );
   return {
     subject: place.sourceRecordId
@@ -83,6 +91,7 @@ export interface VisiblePersonEntity {
 export interface DescribeVisiblePersonContext {
   entity?: VisiblePersonEntity;
   facts?: readonly string[];
+  structuredCues?: readonly string[];
 }
 
 /** Accept only an explicitly player-visible person projection, never a full session. */
@@ -101,17 +110,21 @@ export function describeVisiblePerson(
   | (ArtworkCues & { subject: { kind: "entity" | "person"; id: string } })
   | null {
   if (!person?.id) return null;
-  const tokens = extractVisualCueTokens([
-    person.name,
-    ...(person.aliases ?? []),
-    context?.entity?.title,
-    context?.entity?.type,
-    context?.entity?.kind,
-    ...(context?.entity?.labels ?? []),
-    ...(context?.entity?.aliases ?? []),
-    ...(context?.facts ?? []),
-  ]);
-  const fields = partitionVisualCues("npc", tokens);
+  const fields = projectPersonVisualCues({
+    structuredCues: context?.structuredCues,
+    labels: [
+      context?.entity?.kind,
+      context?.entity?.type,
+      ...(context?.entity?.labels ?? []),
+    ].filter((label): label is string => Boolean(label)),
+    names: [
+      person.name,
+      ...(person.aliases ?? []),
+      context?.entity?.title,
+      ...(context?.entity?.aliases ?? []),
+    ],
+    facts: context?.facts,
+  });
   return {
     subject: person.sourceRecordId
       ? { kind: "entity", id: person.sourceRecordId }

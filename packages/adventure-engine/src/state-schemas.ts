@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  MAX_VISUAL_CUES,
+  MAX_FACT_VISUAL_CUE_CHARS,
+} from "@codex/adventure-artwork-engine/cues";
 import { id, text } from "./schema-primitives";
 
 const stateFactSchema = z.object({
@@ -8,7 +12,10 @@ const stateFactSchema = z.object({
   sourceRecordId: id.optional(),
   personId: id.optional(),
   placeId: id.optional(),
-  cues: z.array(z.string().trim().min(1).max(40)).max(8).optional(),
+  cues: z
+    .array(z.string().trim().min(1).max(MAX_FACT_VISUAL_CUE_CHARS))
+    .max(MAX_VISUAL_CUES)
+    .optional(),
 });
 const newStateFactSchema = stateFactSchema.omit({ id: true }).strict();
 

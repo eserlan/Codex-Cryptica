@@ -2,7 +2,7 @@ import type { ArtworkAsset } from "./catalogue";
 import { isArtworkCue, isNpcDemographicCue } from "./cues";
 
 /** Bump when matching, cue extraction or selection semantics change. */
-export const ARTWORK_MATCHER_VERSION = 2;
+export const ARTWORK_MATCHER_VERSION = 3;
 export const ARTWORK_DEMAND_PROTOCOL = 2;
 export const ARTWORK_DEMAND_TYPES = [
   "location",

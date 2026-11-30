@@ -13,6 +13,10 @@ import {
   isArtworkCue,
   extractVisualCueTokens,
   partitionVisualCues,
+  projectPersonVisualCues,
+  currentVisualContextCues,
+  applyCurrentVisualContext,
+  isTransientArtworkCue,
   type TypedVisualCues,
   matchArtwork,
   normalizeArtworkCues,
@@ -34,6 +38,7 @@ interface PlaceEntry {
 
 interface CharacterEntry {
   id: string;
+  placeId?: string;
   text: string;
   cues?: string[];
 }
@@ -44,6 +49,7 @@ export interface DiagnosticSnapshot {
     currentPlaceId?: string | null;
     visibleState?: {
       situation?: CharacterEntry;
+      location?: CharacterEntry;
       activeCharacters?: CharacterEntry[];
     };
   };
@@ -121,10 +127,14 @@ function matchPlaceId(
 function harvestPlace(
   place: PlaceEntry,
   genre: ArtworkDemandGenre,
+  context?: readonly string[],
 ): HarvestedDemand | null {
   const rawCues = place.cues ?? [];
   const knownCues = normalizeArtworkCues(
-    extractVisualCueTokens([...rawCues, place.name]),
+    applyCurrentVisualContext(
+      extractVisualCueTokens([...rawCues, place.name]),
+      context?.filter(isTransientArtworkCue),
+    ),
   ).sort();
   const unmappedCues = collectUnmapped(rawCues, [place.name]);
   if (knownCues.length + unmappedCues.length === 0) return null;
@@ -158,10 +168,10 @@ function harvestCharacter(
   char: CharacterEntry,
   genre: ArtworkDemandGenre,
 ): HarvestedDemand | null {
-  const typed = partitionVisualCues(
-    "npc",
-    extractVisualCueTokens([char.text, ...readCues(char.cues)]),
-  );
+  const typed = projectPersonVisualCues({
+    facts: [char.text],
+    structuredCues: readCues(char.cues),
+  });
   const knownCues = typed.primaryCues.toSorted();
   const demographicCues = typed.demographicCues.toSorted();
   const unmappedCues = collectUnmapped(char.cues, [char.text]);
@@ -192,10 +202,14 @@ function harvestCharacter(
 function harvestAtmosphere(
   place: PlaceEntry,
   genre: ArtworkDemandGenre,
+  context?: readonly string[],
 ): HarvestedDemand | null {
   const typed = partitionVisualCues(
     "atmosphere",
-    extractVisualCueTokens([...(place.cues ?? []), place.name]),
+    applyCurrentVisualContext(
+      extractVisualCueTokens([...(place.cues ?? []), place.name]),
+      context,
+    ),
   );
   const atmoCues = typed.primaryCues;
   if (atmoCues.length === 0) return null;
@@ -218,9 +232,10 @@ function harvestScene(
   situation: CharacterEntry | undefined,
   place: PlaceEntry | undefined,
   genre: ArtworkDemandGenre,
+  context?: readonly string[],
 ): HarvestedDemand | null {
   if (!situation?.text) return null;
-  const knownCues = collectSceneKnownCues(situation, place);
+  const knownCues = collectSceneKnownCues(situation, place, context);
   const unmappedCues = collectSceneUnmappedCues(situation, place);
   if (knownCues.length + unmappedCues.length === 0) return null;
 
@@ -237,14 +252,17 @@ function harvestScene(
 function collectSceneKnownCues(
   situation: CharacterEntry,
   place: PlaceEntry | undefined,
+  context: readonly string[] | undefined,
 ): string[] {
   return normalizeArtworkCues(
-    extractVisualCueTokens([
-      ...readCues(situation.cues),
-      situation.text,
-      ...readCues(placeCues(place)),
-      place?.name,
-    ]),
+    applyCurrentVisualContext(
+      extractVisualCueTokens([
+        situation.text,
+        ...readCues(placeCues(place)),
+        place?.name,
+      ]),
+      context,
+    ),
   ).sort();
 }
 
@@ -304,26 +322,45 @@ function readSnapshotEntries(snapshot: DiagnosticSnapshot): {
   };
 }
 
+function snapshotEnvironment(
+  snapshot: DiagnosticSnapshot,
+  rawPlaces: readonly PlaceEntry[],
+) {
+  const state = snapshot.state;
+  const activePlace = rawPlaces.find(
+    (place) => place.id === state?.currentPlaceId,
+  );
+  const context = currentVisualContextCues(
+    activePlace?.id,
+    state?.visibleState,
+  );
+  const placeContext = (place: PlaceEntry) =>
+    place === activePlace ? context : undefined;
+  return {
+    activePlace,
+    context,
+    situation: state?.visibleState?.situation,
+    placeContext,
+  };
+}
+
 export function harvestSnapshot(
   snapshot: DiagnosticSnapshot,
   genre: ArtworkDemandGenre = "fantasy",
 ): HarvestedDemand[] {
   const { places: rawPlaces, characters: rawChars } =
     readSnapshotEntries(snapshot);
+  const { activePlace, context, situation, placeContext } = snapshotEnvironment(
+    snapshot,
+    rawPlaces,
+  );
   const places = rawPlaces
-    .map((place) => harvestPlace(place, genre))
+    .map((place) => harvestPlace(place, genre, placeContext(place)))
     .filter((item): item is HarvestedDemand => item !== null);
   const atmospheres = rawPlaces
-    .map((place) => harvestAtmosphere(place, genre))
+    .map((place) => harvestAtmosphere(place, genre, placeContext(place)))
     .filter((item): item is HarvestedDemand => item !== null);
-  const activePlace = rawPlaces.find(
-    (place) => place.id === snapshot.state?.currentPlaceId,
-  );
-  const scene = harvestScene(
-    snapshot.state?.visibleState?.situation,
-    activePlace,
-    genre,
-  );
+  const scene = harvestScene(situation, activePlace, genre, context);
   const chars = rawChars
     .map((char) => harvestCharacter(char, genre))
     .filter((item): item is HarvestedDemand => item !== null);

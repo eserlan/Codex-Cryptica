@@ -45,6 +45,21 @@ describe("subject artwork resolution", () => {
       })),
     ).toMatchObject({ candidate: null, selection: null, reason: "no-match" });
   });
+  it("distinguishes insufficient visual detail from a catalogue gap without losing custom images", () => {
+    const unnamed = { ...projection, primaryCues: [] };
+    expect(
+      resolveSubjectArtwork(unnamed, seedArtwork, () => ({
+        selection: null,
+        reason: "no-match",
+      })).reason,
+    ).toBe("insufficient-cues");
+    expect(
+      resolveSubjectArtwork(unnamed, seedArtwork, () => ({
+        selection: { kind: "vault" },
+        reason: "vault-image",
+      })).reason,
+    ).toBe("vault-image");
+  });
   it("only treats genuine selection or no-match as demand outcomes", () => {
     for (const reason of [
       "catalogue",
@@ -57,6 +72,7 @@ describe("subject artwork resolution", () => {
       expect(isArtworkDemandOutcome(reason)).toBe(true);
     }
     for (const reason of [
+      "insufficient-cues",
       "disabled",
       "dismissed",
       "missing-source",

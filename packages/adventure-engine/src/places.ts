@@ -3,6 +3,11 @@ import {
   reconcileDuplicateActiveCharacters,
 } from "./npc-presence";
 import { MAX_PLACES } from "./schemas";
+import {
+  applyLegacyContextCues,
+  enrichPlaceCues,
+  retainPlaceContextCues,
+} from "./place-visual-cues";
 import { matchPlace, normalizePlaceName, withAlias } from "./place-names";
 import { allocateId, existingIds, type IdFactory } from "./reducer-ids";
 import type {
@@ -66,7 +71,6 @@ function createPlace(
   places: Place[],
   name: string,
   relation: string | undefined,
-  cues: readonly string[] | undefined,
   ids: Set<string>,
   createId: IdFactory,
 ): Resolved | { error: string } {
@@ -78,7 +82,6 @@ function createPlace(
     id,
     name: name.slice(0, MAX_PLACE_NAME),
     ...(relation ? { relation } : {}),
-    ...(cues?.length ? { cues: [...cues] } : {}),
   };
   return { places: [...places, place], currentId: id };
 }
@@ -101,7 +104,7 @@ function resolveMove(
   if (!name) return { places, currentId: previousId };
   return (
     resolveKnownName(places, name) ??
-    createPlace(places, name, move.relation, move.cues, ids, createId)
+    createPlace(places, name, move.relation, ids, createId)
   );
 }
 
@@ -188,11 +191,10 @@ function applyActivePlaceCues(
   placeCues: readonly string[] | undefined,
   moveCues: readonly string[] | undefined,
 ): Place[] {
-  const activeCues = placeCues?.length ? placeCues : moveCues;
-  if (!currentId || !activeCues?.length) return list;
+  if (!currentId || (!placeCues?.length && !moveCues?.length)) return list;
   return list.map((place) =>
-    place.id === currentId && !place.cues?.length
-      ? { ...place, cues: [...activeCues] }
+    place.id === currentId
+      ? enrichPlaceCues(enrichPlaceCues(place, moveCues ?? []), placeCues ?? [])
       : place,
   );
 }
@@ -274,6 +276,76 @@ function reconcileMoveLocationAndSituation(
   return { ok: true };
 }
 
+function tagPlaceFacts(
+  candidate: AdventureSession,
+  previous: AdventureSession,
+  visiblePatch: VisibleStatePatch,
+  scope: {
+    currentId: string | undefined;
+    previousId: string | undefined;
+    moved: boolean;
+    travelContext?: { playerAction: string; narration: string };
+  },
+): void {
+  const state = candidate.visibleState;
+  const tag = (key: "knownFacts" | "activeCharacters", park: boolean) => {
+    const { currentId, previousId, moved, travelContext } = scope;
+    const touched = touchedIds(visiblePatch[key]);
+    if (key === "activeCharacters" && moved && travelContext) {
+      for (const companionId of detectCompanionTravelIds(
+        previous.visibleState.activeCharacters,
+        travelContext.playerAction,
+        travelContext.narration,
+        previousId,
+        touched,
+      )) {
+        touched.add(companionId);
+      }
+    }
+    const context: TagContext = {
+      touched,
+      earlier: new Map(
+        previous.visibleState[key].map((fact) => [fact.id, fact]),
+      ),
+      moved,
+      currentId,
+      previousId,
+      park,
+      keepEarlierPlace: !park,
+    };
+    state[key] = state[key].map((fact) => tagFact(fact, context));
+  };
+  tag("knownFacts", false);
+  tag("activeCharacters", true);
+  state.activeCharacters = reconcileDuplicateActiveCharacters(
+    state.activeCharacters,
+    candidate.people,
+  );
+}
+
+function reconcileCurrentPlace(
+  candidate: AdventureSession,
+  previous: AdventureSession,
+  patch: VisibleStatePatch,
+  moved: boolean,
+  currentId: string | undefined,
+  previousId: string | undefined,
+  places: readonly Place[],
+  ids: Set<string>,
+  createId: IdFactory,
+): PlaceStepResult {
+  if (!moved || !currentId) return { ok: true };
+  return reconcileMoveLocationAndSituation(
+    candidate,
+    previous,
+    patch,
+    places.find((place) => place.id === currentId),
+    places.find((place) => place.id === previousId),
+    ids,
+    createId,
+  );
+}
+
 export function applyPlaces(
   candidate: AdventureSession,
   previous: AdventureSession,
@@ -293,62 +365,47 @@ export function applyPlaces(
     list = resolved.places;
     currentId = resolved.currentId;
   }
-  list = applyActivePlaceCues(list, currentId, placeCues, move?.cues);
+  const moveCues =
+    move && (move.name?.trim() || move.placeId === currentId)
+      ? move.cues
+      : undefined;
+  list = applyActivePlaceCues(list, currentId, placeCues, moveCues);
   if (list.length > 0) candidate.places = list;
   else delete candidate.places;
   if (currentId) candidate.currentPlaceId = currentId;
   else delete candidate.currentPlaceId;
 
   const moved = Boolean(move) && currentId !== seeded.previousId;
-  if (moved && currentId) {
-    const targetPlace = list.find((place) => place.id === currentId);
-    const previousPlace = seeded.previousId
-      ? list.find((place) => place.id === seeded.previousId)
-      : undefined;
-    const reconciled = reconcileMoveLocationAndSituation(
-      candidate,
-      previous,
-      visiblePatch,
-      targetPlace,
-      previousPlace,
-      ids,
-      createId,
-    );
-    if (!reconciled.ok) return reconciled;
-  }
-  const state = candidate.visibleState;
-  const tag = (key: "knownFacts" | "activeCharacters", park: boolean) => {
-    const touched = touchedIds(visiblePatch[key]);
-    if (key === "activeCharacters" && moved && travelContext) {
-      for (const companionId of detectCompanionTravelIds(
-        previous.visibleState.activeCharacters,
-        travelContext.playerAction,
-        travelContext.narration,
-        seeded.previousId,
-        touched,
-      )) {
-        touched.add(companionId);
-      }
-    }
-    const context: TagContext = {
-      touched,
-      earlier: new Map(
-        previous.visibleState[key].map((fact) => [fact.id, fact]),
-      ),
-      moved,
-      currentId,
-      previousId: seeded.previousId,
-      park,
-      keepEarlierPlace: !park,
-    };
-    state[key] = state[key].map((fact) => tagFact(fact, context));
-  };
-  tag("knownFacts", false);
-  tag("activeCharacters", true);
-  state.activeCharacters = reconcileDuplicateActiveCharacters(
-    state.activeCharacters,
-    candidate.people,
+  const reconciled = reconcileCurrentPlace(
+    candidate,
+    previous,
+    visiblePatch,
+    moved,
+    currentId,
+    seeded.previousId,
+    list,
+    ids,
+    createId,
   );
+  if (!reconciled.ok) return reconciled;
+  const state = candidate.visibleState;
+  applyLegacyContextCues(state, visiblePatch, currentId, [
+    ...(moveCues ?? []),
+    ...(placeCues ?? []),
+  ]);
+  if (!moved)
+    retainPlaceContextCues(
+      state,
+      previous.visibleState,
+      visiblePatch,
+      currentId,
+    );
+  tagPlaceFacts(candidate, previous, visiblePatch, {
+    currentId,
+    previousId: seeded.previousId,
+    moved,
+    travelContext,
+  });
   return { ok: true };
 }
 

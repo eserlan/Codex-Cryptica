@@ -48,3 +48,9 @@ export * from "./gm-director-brief";
 export * from "./causal-commitments";
 export * from "./thread-outcomes";
 export * from "./continuation-candidates";
+
+export {
+  MAX_VISUAL_CUES,
+  MAX_FACT_VISUAL_CUE_CHARS,
+  MAX_PLACE_VISUAL_CUE_CHARS,
+} from "@codex/adventure-artwork-engine/cues";
