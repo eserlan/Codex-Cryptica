@@ -8,6 +8,9 @@
  *
  * Runs on all prerendered pages. 404.html is skipped since it is a
  * post-build copy of the already-processed index.html.
+ *
+ * Set SKIP_CRITICAL_CSS=1 to skip it. CI does this for pull request
+ * builds, which are only checked and previewed, never served to users.
  */
 
 import { isMainThread, parentPort, workerData, Worker } from "worker_threads";
@@ -50,7 +53,9 @@ async function processFiles(files) {
     preload: "media",
     pruneSource: false,
     fonts: false,
-    logLevel: "warn",
+    // "warn" printed ~24 harmless selector warnings (e.g. :-webkit-any) per
+    // page, about 30,000 log lines per build.
+    logLevel: "error",
   });
 
   let ok = 0;
@@ -79,6 +84,8 @@ if (!isMainThread) {
   const { files } = workerData;
   const result = await processFiles(files);
   parentPort.postMessage(result);
+} else if (process.env.SKIP_CRITICAL_CSS === "1") {
+  console.log("[critters] Skipped (SKIP_CRITICAL_CSS=1).");
 } else {
   function findHtmlFiles(dir, results = []) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
