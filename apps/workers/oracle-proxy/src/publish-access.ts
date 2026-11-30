@@ -1,5 +1,12 @@
 import { readSuspensionMarker } from "./suspension";
-import { type PublishEnv, getBucketError, publishError } from "./publish-http";
+import {
+  type PublishEnv,
+  getBucketError,
+  getCorsHeaders,
+  getWriteToken,
+  jsonResponse,
+  publishError,
+} from "./publish-http";
 
 interface AuthorizationMessages {
   notFound: string;
@@ -31,6 +38,32 @@ export async function authorizePublishedMutation(
   if (!clientToken)
     return publishError("Unauthorized: Missing token", cors, 401);
   return verifyPublishWriteToken(env, publishId, clientToken, cors, messages);
+}
+
+export async function withPublishedMutation(
+  request: Request,
+  env: PublishEnv,
+  publishId: string,
+  messages: AuthorizationMessages & { failure: string },
+  operation: (cors: Record<string, string>) => Promise<Response | void>,
+): Promise<Response> {
+  const cors = getCorsHeaders(request.headers, env);
+  const bucketError = getBucketError(env, cors);
+  if (bucketError) return bucketError;
+  try {
+    const authError = await authorizePublishedMutation(
+      getWriteToken(request),
+      env,
+      publishId,
+      cors,
+      messages,
+    );
+    if (authError) return authError;
+    const response = await operation(cors);
+    return response ?? jsonResponse({ success: true }, cors);
+  } catch (err: any) {
+    return publishError(err.message || messages.failure, cors, 500);
+  }
 }
 
 export async function getPublishedReadError(

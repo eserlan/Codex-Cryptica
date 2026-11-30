@@ -3,6 +3,7 @@ import {
   authorizePublishedMutation,
   getPublishedReadError,
   verifyPublishWriteToken,
+  withPublishedMutation,
 } from "../publish-access";
 
 const messages = {
@@ -12,6 +13,88 @@ const messages = {
 const cors = { "Access-Control-Allow-Origin": "https://reader.example" };
 
 describe("publish access checks", () => {
+  it("runs authorized mutations and returns the shared success response", async () => {
+    const head = vi
+      .fn()
+      .mockResolvedValue({ customMetadata: { writeToken: "secret" } });
+    const operation = vi.fn().mockResolvedValue(undefined);
+    const req = new Request("https://proxy.local", {
+      headers: {
+        Authorization: "Bearer secret",
+        Origin: "https://reader.example",
+      },
+    });
+    const response = await withPublishedMutation(
+      req,
+      { BUCKET: { head } },
+      "world",
+      { ...messages, failure: "Mutation failed" },
+      operation,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ success: true });
+    expect(operation).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining(cors),
+    );
+  });
+
+  it("preserves a validation response returned by the mutation", async () => {
+    const head = vi
+      .fn()
+      .mockResolvedValue({ customMetadata: { writeToken: "secret" } });
+    const rejected = new Response("Invalid asset", { status: 415 });
+    const req = new Request("https://proxy.local", {
+      headers: { Authorization: "Bearer secret" },
+    });
+    expect(
+      await withPublishedMutation(
+        req,
+        { BUCKET: { head } },
+        "world",
+        { ...messages, failure: "Mutation failed" },
+        async () => rejected,
+      ),
+    ).toBe(rejected);
+  });
+
+  it("rejects unauthorized mutations without invoking their operation", async () => {
+    const operation = vi.fn();
+    const req = new Request("https://proxy.local");
+    const response = await withPublishedMutation(
+      req,
+      { BUCKET: {} },
+      "world",
+      { ...messages, failure: "Mutation failed" },
+      operation,
+    );
+    expect(response.status).toBe(401);
+    expect(operation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [new Error("write failed"), "write failed"],
+    [{}, "Mutation failed"],
+  ])(
+    "handles mutation failures without changing their message",
+    async (error, message) => {
+      const head = vi
+        .fn()
+        .mockResolvedValue({ customMetadata: { writeToken: "secret" } });
+      const req = new Request("https://proxy.local", {
+        headers: { Authorization: "Bearer secret" },
+      });
+      const response = await withPublishedMutation(
+        req,
+        { BUCKET: { head } },
+        "world",
+        { ...messages, failure: "Mutation failed" },
+        vi.fn().mockRejectedValue(error),
+      );
+      expect(response.status).toBe(500);
+      expect(await response.json()).toEqual({ error: { message } });
+    },
+  );
+
   it("authorizes a matching write token", async () => {
     const head = vi
       .fn()

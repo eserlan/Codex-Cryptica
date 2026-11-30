@@ -7,17 +7,30 @@ import {
   publishError,
 } from "./publish-http";
 
+async function readPublishedBundle(
+  request: Request,
+  env: PublishEnv,
+  publishId: string,
+  method: "get" | "head",
+): Promise<{ object: any; cors: Record<string, string> } | Response> {
+  const cors = getCorsHeaders(request.headers, env);
+  const readError = await getPublishedReadError(env, publishId, cors);
+  if (readError) return readError;
+  const object = await env.BUCKET[method](`published/${publishId}/bundle.json`);
+  return object
+    ? { object, cors }
+    : publishError("Snapshot not found", cors, 404);
+}
+
 /** Handle GET /api/published/:publishId/bundle. */
 export async function handleGetBundle(
   request: Request,
   env: PublishEnv,
   publishId: string,
 ): Promise<Response> {
-  const cors = getCorsHeaders(request.headers, env);
-  const readError = await getPublishedReadError(env, publishId, cors);
-  if (readError) return readError;
-  const object = await env.BUCKET.get(`published/${publishId}/bundle.json`);
-  if (!object) return publishError("Snapshot not found", cors, 404);
+  const result = await readPublishedBundle(request, env, publishId, "get");
+  if (result instanceof Response) return result;
+  const { object, cors } = result;
   return new Response(object.body, {
     status: 200,
     headers: {
@@ -34,11 +47,9 @@ export async function handleGetManifest(
   env: PublishEnv,
   publishId: string,
 ): Promise<Response> {
-  const cors = getCorsHeaders(request.headers, env);
-  const readError = await getPublishedReadError(env, publishId, cors);
-  if (readError) return readError;
-  const object = await env.BUCKET.head(`published/${publishId}/bundle.json`);
-  if (!object) return publishError("Snapshot not found", cors, 404);
+  const result = await readPublishedBundle(request, env, publishId, "head");
+  if (result instanceof Response) return result;
+  const { object, cors } = result;
   const metadata = object.customMetadata || {};
   return jsonResponse(
     {
