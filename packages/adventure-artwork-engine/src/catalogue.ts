@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { isArtworkCue } from "./cues";
+import {
+  isArtworkCue,
+  isNpcAgeCue,
+  isNpcDemographicCue,
+  isNpcGenderCue,
+} from "./cues";
 
 const safeUrl = z.string().refine((value) => {
   try {
@@ -63,6 +68,21 @@ function validateAssetCues(
     cues.some((value) => !isArtworkCue(value))
   ) {
     ctx.addIssue({ code: "custom", message: "Invalid cues" });
+  }
+}
+
+function validateDemographics(
+  asset: { type: string; demographicCues?: readonly string[] },
+  ctx: z.RefinementCtx,
+): void {
+  const cues = asset.demographicCues ?? [];
+  if (
+    (asset.type !== "npc" && cues.length > 0) ||
+    cues.some((value) => !isNpcDemographicCue(value)) ||
+    cues.filter(isNpcGenderCue).length > 1 ||
+    cues.filter(isNpcAgeCue).length > 1
+  ) {
+    ctx.addIssue({ code: "custom", message: "Invalid NPC demographic cues" });
   }
 }
 
@@ -159,6 +179,7 @@ const assetSchema = z
   // fallow-ignore-next-line complexity -- Adventure artwork orchestration; branches are validation and fallback guards covered by feature tests.
   .superRefine((asset, ctx) => {
     validateAssetCues(asset, ctx);
+    validateDemographics(asset, ctx);
     validateAssetGenres(asset, ctx);
     validatePreviewVariant(asset.variants.preview, ctx);
     validateDisplayVariant(asset.variants.display, asset.type === "npc", ctx);

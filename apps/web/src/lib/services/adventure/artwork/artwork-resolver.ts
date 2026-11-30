@@ -2,6 +2,7 @@ import {
   extractVisualCueTokens,
   partitionVisualCues,
   projectPersonVisualCues,
+  hasUnmappedPersonCue,
   isTransientArtworkCue,
   applyCurrentVisualContext,
   type ArtworkCues,
@@ -132,5 +133,8 @@ export function describeVisiblePerson(
     type: "npc",
     genre: artworkGenreForTheme(theme),
     ...projectedFields(fields),
+    ...(hasUnmappedPersonCue(context?.structuredCues ?? [])
+      ? { hasUnmappedPersonCue: true }
+      : {}),
   };
 }

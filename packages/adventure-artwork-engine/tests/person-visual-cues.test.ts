@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { projectPersonVisualCues } from "../src/person-visual-cues";
+import {
+  hasUnmappedPersonCue,
+  projectPersonVisualCues,
+} from "../src/person-visual-cues";
 
 describe("visible subject descriptors", () => {
   it.each([
@@ -29,4 +32,13 @@ describe("visible subject descriptors", () => {
       demographicCues: [],
     });
   });
+});
+
+it("distinguishes unmapped structured person labels from known compound descriptors", () => {
+  expect(hasUnmappedPersonCue(["human", "smuggler"])).toBe(true);
+  expect(hasUnmappedPersonCue(["half-elf", "female guard", "forest"])).toBe(
+    false,
+  );
+  expect(hasUnmappedPersonCue(["", " "])).toBe(false);
+  expect(hasUnmappedPersonCue(["clockwork-smith"])).toBe(true);
 });
