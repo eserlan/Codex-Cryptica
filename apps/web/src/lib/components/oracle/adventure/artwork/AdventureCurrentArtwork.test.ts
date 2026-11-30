@@ -16,6 +16,12 @@ describe("current adventure artwork", () => {
     const asset = {
       id: "forest-art",
       type: "location",
+      genres: ["neutral"],
+      primaryCues: ["forest"],
+      settingCues: [],
+      moodCues: [],
+      timeCues: [],
+      excludes: [],
       review: { status: "approved" },
       alt: "A forest road",
       variants: { display: { sha256: "a".repeat(64) } },
