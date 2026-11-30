@@ -1,12 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import {
   buildEslintArgs,
+  buildOxfmtArgs,
+  buildOxlintArgs,
   filterAnswerPageFiles,
   filterFormattableFiles,
   filterLintableFiles,
   filterUiPatternFiles,
   getChangedFiles,
   isIgnoredPath,
+  partitionByTool,
   touchesDiscoveryContent,
 } from "./lint-changed.mjs";
 
@@ -111,6 +114,55 @@ describe("lint-changed", () => {
       "a.ts",
     ]);
     expect(buildEslintArgs(["a.ts"], { fix: true })).toContain("--fix");
+  });
+
+  test("routes TS and JS to Oxlint, Svelte to ESLint and everything to oxfmt", () => {
+    const parts = partitionByTool({
+      lintFiles: ["a.ts", "b.svelte.ts", "c.svelte", "f.mjs"],
+      formatFiles: [
+        "a.ts",
+        "b.svelte.ts",
+        "c.svelte",
+        "d.json",
+        "f.mjs",
+        "g.md",
+      ],
+    });
+    expect(parts.oxlintFiles).toEqual(["a.ts", "b.svelte.ts", "f.mjs"]);
+    expect(parts.eslintFiles).toEqual(["b.svelte.ts", "c.svelte"]);
+    expect(parts.oxfmtFiles).toEqual([
+      "a.ts",
+      "b.svelte.ts",
+      "c.svelte",
+      "d.json",
+      "f.mjs",
+      "g.md",
+    ]);
+  });
+
+  test("skips ESLint when no Svelte files changed", () => {
+    const parts = partitionByTool({
+      lintFiles: ["a.ts"],
+      formatFiles: ["a.ts", "g.md"],
+    });
+    expect(parts.eslintFiles).toEqual([]);
+    expect(parts.oxlintFiles).toEqual(["a.ts"]);
+  });
+
+  test("builds Oxlint and oxfmt args, read-only unless --fix", () => {
+    expect(buildOxlintArgs(["a.ts"])).toEqual(["oxlint", "a.ts"]);
+    expect(buildOxlintArgs(["a.ts"], { fix: true })).toEqual([
+      "oxlint",
+      "--fix",
+      "a.ts",
+    ]);
+    expect(buildOxfmtArgs(["a.ts"])).toEqual([
+      "oxfmt",
+      "--check",
+      "--no-error-on-unmatched-pattern",
+      "a.ts",
+    ]);
+    expect(buildOxfmtArgs(["a.ts"], { fix: true })[1]).toBe("--write");
   });
 
   test("respects committedOnly when base is specified", () => {

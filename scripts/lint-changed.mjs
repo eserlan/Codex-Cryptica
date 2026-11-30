@@ -154,6 +154,34 @@ export function buildEslintArgs(lintFiles, { fix = false } = {}) {
   return args;
 }
 
+const SVELTE_ESLINT_RE = /\.svelte(\.(ts|js))?$/;
+
+/**
+ * Oxlint lints TS and JS (including `.svelte.ts` modules). ESLint stays only
+ * for Svelte files, whose template and rune rules Oxlint does not cover.
+ * oxfmt formats every formattable file in place of Prettier.
+ */
+export function partitionByTool({ lintFiles, formatFiles }) {
+  return {
+    oxlintFiles: lintFiles.filter((file) => !file.endsWith(".svelte")),
+    eslintFiles: lintFiles.filter((file) => SVELTE_ESLINT_RE.test(file)),
+    oxfmtFiles: formatFiles,
+  };
+}
+
+export function buildOxlintArgs(files, { fix = false } = {}) {
+  return ["oxlint", ...(fix ? ["--fix"] : []), ...files];
+}
+
+export function buildOxfmtArgs(files, { fix = false } = {}) {
+  return [
+    "oxfmt",
+    fix ? "--write" : "--check",
+    "--no-error-on-unmatched-pattern",
+    ...files,
+  ];
+}
+
 // fallow-ignore-next-line complexity -- git diff and status fallbacks are covered by lint-changed tests.
 export function getChangedFiles({
   base,
@@ -307,18 +335,29 @@ function buildLintSteps({
 }) {
   const runner = process.platform === "win32" ? "npx.cmd" : "bunx";
   const steps = [];
-  if (lintFiles.length > 0) {
+  const { oxlintFiles, eslintFiles, oxfmtFiles } = partitionByTool({
+    lintFiles,
+    formatFiles,
+  });
+  if (oxlintFiles.length > 0) {
     steps.push({
-      label: `ESLint (${lintFiles.length} file(s))`,
+      label: `Oxlint (${oxlintFiles.length} file(s))`,
       cmd: runner,
-      args: buildEslintArgs(lintFiles, { fix }),
+      args: buildOxlintArgs(oxlintFiles, { fix }),
     });
   }
-  if (formatFiles.length > 0) {
+  if (eslintFiles.length > 0) {
     steps.push({
-      label: `Prettier (${formatFiles.length} file(s))`,
+      label: `ESLint (${eslintFiles.length} Svelte file(s))`,
       cmd: runner,
-      args: ["prettier", fix ? "--write" : "--check", ...formatFiles],
+      args: buildEslintArgs(eslintFiles, { fix }),
+    });
+  }
+  if (oxfmtFiles.length > 0) {
+    steps.push({
+      label: `oxfmt (${oxfmtFiles.length} file(s))`,
+      cmd: runner,
+      args: buildOxfmtArgs(oxfmtFiles, { fix }),
     });
   }
   addContentLintSteps(steps, changedFiles, base, cwd);
