@@ -257,6 +257,7 @@ function collectSceneKnownCues(
   return normalizeArtworkCues(
     applyCurrentVisualContext(
       extractVisualCueTokens([
+        ...readCues(situation.cues),
         situation.text,
         ...readCues(placeCues(place)),
         place?.name,
