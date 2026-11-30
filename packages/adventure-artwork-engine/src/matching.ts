@@ -21,6 +21,8 @@ export interface ArtworkCues {
   moodCues?: readonly string[];
   timeCues?: readonly string[];
   demographicCues?: readonly string[];
+  /** An explicit structured person descriptor is outside the reviewed vocabulary. */
+  hasUnmappedPersonCue?: boolean;
 }
 
 export interface ArtworkMatchEvidence {
@@ -291,6 +293,12 @@ export function matchArtworkWithEvidence(
   cues: ArtworkCues,
 ): ArtworkMatch | null {
   const sets = querySets(cues);
+  if (
+    cues.type === "npc" &&
+    cues.hasUnmappedPersonCue &&
+    [...sets.primary].every(isNpcAncestryCue)
+  )
+    return null;
   let best: ArtworkMatch | null = null;
   for (const asset of assets) {
     const evidence = evaluateCandidate(asset, cues, sets);

@@ -48,6 +48,14 @@ function knownLabelCues(labels: readonly string[]): string[] {
   return normalizeArtworkCues(tokens, 100);
 }
 
+/** An unrecognised explicit descriptor is not a licence to substitute another role.
+ * Return only a boolean; raw player-visible cue text is never added to matcher inputs. */
+export function hasUnmappedPersonCue(labels: readonly string[]): boolean {
+  return labels.some(
+    (label) => label.trim() && knownLabelCues([label]).length === 0,
+  );
+}
+
 const role = (cue: string) => isNpcPersonCue(cue) && !isNpcAncestryCue(cue);
 const specificRole = (cue: string) => role(cue) && !isNpcGenericRoleCue(cue);
 
