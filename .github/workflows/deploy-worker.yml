@@ -11,6 +11,7 @@ on:
     paths:
       - 'apps/workers/oracle-proxy/**'
       - 'packages/help-engine/**'
+      - 'packages/adventure-artwork-engine/**'
       - 'apps/web/src/lib/content/help/**'
       - '.github/workflows/deploy-worker.yml'
   
@@ -86,6 +87,9 @@ jobs:
           WORKER_NAME: oracle-proxy
         working-directory: apps/workers/oracle-proxy
         run: |
+          # The worker reads the additive artwork demand columns. Apply pending
+          # D1 migrations before publishing it; old workers remain compatible.
+          wrangler d1 migrations apply codex-answer-aggregates --remote
           echo "Deploying worker to ${{ github.event.inputs.environment || 'production' }}..."
           if [ -n "${ALLOWED_ORIGINS:-}" ]; then
             echo "::warning::ALLOWED_ORIGINS is set for this environment and overrides"

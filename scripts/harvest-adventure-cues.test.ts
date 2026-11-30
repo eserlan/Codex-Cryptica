@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { harvestSnapshot } from "./harvest-adventure-cues";
+import {
+  harvestSnapshot,
+  toPublicLegacyDemand,
+} from "./harvest-adventure-cues";
 
 describe("harvestSnapshot", () => {
   it("extracts privacy-safe location and NPC cue tuples without names", () => {
@@ -135,4 +138,30 @@ describe("harvestSnapshot", () => {
       }),
     ).toEqual([]);
   });
+});
+
+it("keeps unreviewed historical cue text local and does not promote backfills to live versioned demand", () => {
+  const item = {
+    type: "npc" as const,
+    genre: "fantasy" as const,
+    knownCues: ["smith", "private-name"],
+    unmappedCues: ["private surname"],
+    demographicCues: ["adult"],
+    matchedAssetId: null,
+  };
+  expect(toPublicLegacyDemand(item)).toEqual({
+    ...item,
+    knownCues: ["smith"],
+    unmappedCues: [],
+  });
+  expect(
+    toPublicLegacyDemand({
+      ...item,
+      knownCues: ["private-name"],
+      demographicCues: [],
+    }),
+  ).toBeNull();
+  expect(
+    toPublicLegacyDemand({ ...item, matchedAssetId: "private-record" }),
+  ).toBeNull();
 });

@@ -4,6 +4,13 @@
 
   let { summary }: { summary: ArtworkCueIndicator | null } = $props();
 
+  const catalogueStatusLabels = {
+    loading: "catalogue loading",
+    ready: "catalogue ready",
+    failed: "catalogue unavailable",
+    disabled: "catalogue disabled",
+  } as const;
+
   const abstentionLabels: Partial<Record<ArtworkSelectionReason, string>> = {
     disabled: "artwork disabled",
     dismissed: "artwork dismissed",
@@ -25,6 +32,22 @@
     return abstention ? `${label} (${abstention})` : label;
   }
 
+  const pendingReasons = new Set<ArtworkSelectionReason | undefined>([
+    undefined,
+    "no-match",
+    "saved-asset-unavailable",
+  ]);
+  function formatSlotMatch(
+    match: string | null,
+    reason?: ArtworkSelectionReason,
+  ) {
+    if (!match && pendingReasons.has(reason)) {
+      if (summary?.catalogueStatus === "loading") return "catalogue loading";
+      if (summary?.catalogueStatus === "failed") return "catalogue unavailable";
+    }
+    return formatMatch(match, reason);
+  }
+
   function formatCueLine(slot: {
     cues: readonly string[];
     match: string | null;
@@ -32,7 +55,7 @@
     reason?: ArtworkSelectionReason;
   }) {
     const tagText = slot.cues.length ? slot.cues.join(", ") : "none";
-    const matchText = formatMatch(slot.match, slot.reason);
+    const matchText = formatSlotMatch(slot.match, slot.reason);
     const candidate =
       slot.candidateId && slot.candidateId !== slot.match
         ? ` (catalogue candidate: ${slot.candidateId})`
@@ -55,6 +78,12 @@
       class="mt-1.5 space-y-1 border-t border-theme-border pt-1.5 text-theme-text"
     >
       <p><span class="font-medium">Genre:</span> {summary.genre}</p>
+      {#if summary.catalogueStatus}
+        <p>
+          <span class="font-medium">Catalogue:</span>
+          {catalogueStatusLabels[summary.catalogueStatus]}
+        </p>
+      {/if}
       {#if summary.place}
         <p>
           <span class="font-medium">Place ({summary.place.name}):</span>

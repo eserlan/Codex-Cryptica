@@ -164,6 +164,7 @@
       "name": "@codex/oracle-proxy",
       "version": "0.0.0",
       "dependencies": {
+        "@codex/adventure-artwork-engine": "workspace:*",
         "feedback-engine": "workspace:*",
         "zod": "^4.6.7",
       },

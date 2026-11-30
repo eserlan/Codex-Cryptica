@@ -1,7 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
+import { type ArtworkCatalogueReadiness } from "@codex/adventure-artwork-engine/demand";
 import { ArtworkDemandReporter } from "./artwork-demand-reporter";
 import type { ArtworkCueIndicator } from "./artwork-cue-summary";
 
+const ready: ArtworkCatalogueReadiness = {
+  status: "ready",
+  catalogueVersion: "a".repeat(64),
+  publicAssetIds: new Set([
+    "npc-fantasy-scholar-01",
+    "atmo-fantasy-ominous-01",
+  ]),
+};
+const acknowledgement = () =>
+  new Response(JSON.stringify({ ok: true, protocolVersion: 2 }));
 const sampleSummary: ArtworkCueIndicator = {
   genre: "fantasy",
   place: {
@@ -30,8 +41,8 @@ describe("ArtworkDemandReporter", () => {
       isEnabled: () => false,
       isOnline: () => true,
     });
-    disabled.reportFromSummary(sampleSummary, "session-1");
-    disabled.reportFromSummary(sampleSummary, null);
+    disabled.reportFromSummary(sampleSummary, "session-1", ready);
+    disabled.reportFromSummary(sampleSummary, null, ready);
     expect(fetchFn).not.toHaveBeenCalled();
 
     const offline = new ArtworkDemandReporter({
@@ -40,14 +51,14 @@ describe("ArtworkDemandReporter", () => {
       isEnabled: () => true,
       isOnline: () => false,
     });
-    offline.reportFromSummary(sampleSummary, "session-1");
+    offline.reportFromSummary(sampleSummary, "session-1", ready);
     expect(fetchFn).not.toHaveBeenCalled();
   });
 
   it("sends cue-only payloads without names and deduplicates repeated summaries", () => {
     const fetchFn = vi.fn<
       (input: string, init?: RequestInit) => Promise<Response>
-    >(async () => new Response("{}", { status: 200 }));
+    >(async () => acknowledgement());
     const reporter = new ArtworkDemandReporter({
       fetchFn,
       resolveProxyUrl: () => "https://oracle-proxy.test/",
@@ -55,8 +66,8 @@ describe("ArtworkDemandReporter", () => {
       isOnline: () => true,
     });
 
-    reporter.reportFromSummary(sampleSummary, "session-1");
-    reporter.reportFromSummary(sampleSummary, "session-1");
+    reporter.reportFromSummary(sampleSummary, "session-1", ready);
+    reporter.reportFromSummary(sampleSummary, "session-1", ready);
 
     expect(fetchFn).toHaveBeenCalledTimes(2);
     const firstCallBody = JSON.parse(
@@ -70,17 +81,23 @@ describe("ArtworkDemandReporter", () => {
       type: "location",
       genre: "fantasy",
       knownCues: ["coast", "day", "exterior", "ominous"],
-      unmappedCues: ["salt garden"],
+      unmappedCues: [],
       demographicCues: [],
       matchedAssetId: null,
+      catalogueVersion: ready.catalogueVersion,
+      matcherVersion: 1,
+      resolutionStatus: "no-match",
     });
     expect(secondCallBody).toEqual({
       type: "npc",
       genre: "fantasy",
       knownCues: ["human", "scholar"],
-      unmappedCues: ["ledger-keeper", "tide ledgers"],
+      unmappedCues: [],
       demographicCues: ["female"],
       matchedAssetId: "npc-fantasy-scholar-01",
+      catalogueVersion: ready.catalogueVersion,
+      matcherVersion: 1,
+      resolutionStatus: "catalogue-match",
     });
     expect(JSON.stringify(firstCallBody)).not.toContain("Twelve-Reed");
     expect(JSON.stringify(secondCallBody)).not.toContain("Ivenna");
@@ -89,7 +106,7 @@ describe("ArtworkDemandReporter", () => {
   it("forwards scene, atmosphere, and monster payloads without leaking names", () => {
     const fetchFn = vi.fn<
       (input: string, init?: RequestInit) => Promise<Response>
-    >(async () => new Response("{}", { status: 200 }));
+    >(async () => acknowledgement());
     const reporter = new ArtworkDemandReporter({
       fetchFn,
       resolveProxyUrl: () => "https://oracle-proxy.test",
@@ -111,13 +128,14 @@ describe("ArtworkDemandReporter", () => {
         monsters: [
           {
             name: "Salt Stalker",
-            cues: [],
+            cues: ["forest"],
             unmappedCues: ["monster"],
             match: null,
           },
         ],
       },
       "session-1",
+      ready,
     );
 
     expect(fetchFn).toHaveBeenCalledTimes(3);
@@ -133,7 +151,7 @@ describe("ArtworkDemandReporter", () => {
   it("bounds cue arrays to the worker limits before sending", () => {
     const fetchFn = vi.fn<
       (input: string, init?: RequestInit) => Promise<Response>
-    >(async () => new Response("{}", { status: 200 }));
+    >(async () => acknowledgement());
     const reporter = new ArtworkDemandReporter({
       fetchFn,
       resolveProxyUrl: () => "https://oracle-proxy.test",
@@ -146,7 +164,25 @@ describe("ArtworkDemandReporter", () => {
         genre: "fantasy",
         place: {
           name: "Private place name",
-          cues: Array.from({ length: 17 }, (_, index) => `cue-${index}`),
+          cues: [
+            "forest",
+            "river",
+            "coast",
+            "mountain",
+            "hills",
+            "plains",
+            "desert",
+            "swamp",
+            "ocean",
+            "island",
+            "snow",
+            "cave",
+            "ruins",
+            "village",
+            "town",
+            "city",
+            "harbour",
+          ],
           unmappedCues: Array.from(
             { length: 17 },
             (_, index) => `unknown ${index}`,
@@ -158,12 +194,13 @@ describe("ArtworkDemandReporter", () => {
             name: "Private character name",
             cues: [],
             unmappedCues: [],
-            demographicCues: ["a", "b", "c", "d", "e", "f", "g", "h", "i"],
+            demographicCues: ["female", "adult", "private-id"],
             match: null,
           },
         ],
       },
       "session-1",
+      ready,
     );
 
     const location = JSON.parse(
@@ -174,14 +211,14 @@ describe("ArtworkDemandReporter", () => {
       string[]
     >;
     expect(location.knownCues).toHaveLength(16);
-    expect(location.unmappedCues).toHaveLength(16);
-    expect(npc.demographicCues).toHaveLength(8);
+    expect(location.unmappedCues).toEqual([]);
+    expect(npc.demographicCues).toEqual(["adult", "female"]);
   });
 
   it("deduplicates within a session and reports again in a new session", () => {
     const fetchFn = vi.fn<
       (input: string, init?: RequestInit) => Promise<Response>
-    >(async () => new Response("{}", { status: 200 }));
+    >(async () => acknowledgement());
     const reporter = new ArtworkDemandReporter({
       fetchFn,
       resolveProxyUrl: () => "https://oracle-proxy.test",
@@ -189,9 +226,9 @@ describe("ArtworkDemandReporter", () => {
       isOnline: () => true,
     });
 
-    reporter.reportFromSummary(sampleSummary, "session-1");
-    reporter.reportFromSummary(sampleSummary, "session-1");
-    reporter.reportFromSummary(sampleSummary, "session-2");
+    reporter.reportFromSummary(sampleSummary, "session-1", ready);
+    reporter.reportFromSummary(sampleSummary, "session-1", ready);
+    reporter.reportFromSummary(sampleSummary, "session-2", ready);
 
     expect(fetchFn).toHaveBeenCalledTimes(4);
     expect(String(fetchFn.mock.calls[2]?.[1]?.body)).toContain(
@@ -203,7 +240,7 @@ describe("ArtworkDemandReporter", () => {
 it("suppresses operational abstentions and never includes local identity, candidate or image path", () => {
   const fetchFn = vi.fn<
     (input: string, init?: RequestInit) => Promise<Response>
-  >(async () => new Response("{}"));
+  >(async () => acknowledgement());
   const reporter = new ArtworkDemandReporter({
     fetchFn,
     resolveProxyUrl: () => "https://oracle-proxy.test",
@@ -235,15 +272,16 @@ it("suppresses operational abstentions and never includes local identity, candid
         subjectKey: "entity:private-record",
         candidateId: "candidate",
       },
-      { name: "Gap", cues: ["baker"], match: null, reason: "no-match" },
+      { name: "Gap", cues: ["smith"], match: null, reason: "no-match" },
     ],
   };
   reporter.reportFromSummary(
     { ...summary, reportingDisabled: true },
     "session",
+    ready,
   );
   expect(fetchFn).not.toHaveBeenCalled();
-  reporter.reportFromSummary(summary, "session");
+  reporter.reportFromSummary(summary, "session", ready);
   expect(fetchFn).toHaveBeenCalledTimes(2);
   const payloads = fetchFn.mock.calls.map((call) =>
     JSON.parse(String(call[1]?.body)),
@@ -255,4 +293,143 @@ it("suppresses operational abstentions and never includes local identity, candid
   expect(JSON.stringify(payloads)).not.toMatch(
     /private-record|private.webp|candidate|Hidden place/,
   );
+});
+
+it("waits for a ready catalogue and retains separate observations across public versions", () => {
+  const fetchFn = vi.fn(async () => acknowledgement());
+  const reporter = new ArtworkDemandReporter({
+    fetchFn,
+    resolveProxyUrl: () => "https://test",
+    isOnline: () => true,
+    isEnabled: () => true,
+  });
+  for (const status of ["loading", "failed", "disabled"] as const) {
+    reporter.reportFromSummary(sampleSummary, "private-session", { status });
+  }
+  expect(fetchFn).not.toHaveBeenCalled();
+  reporter.reportFromSummary(sampleSummary, "private-session", ready);
+  reporter.reportFromSummary(sampleSummary, "private-session", ready);
+  expect(fetchFn).toHaveBeenCalledTimes(2);
+  reporter.reportFromSummary(sampleSummary, "private-session", {
+    ...ready,
+    catalogueVersion: "b".repeat(64),
+  });
+  expect(fetchFn).toHaveBeenCalledTimes(4);
+});
+
+it("retries only definitively-unwritten failures with a bounded delay and does not replay uncertain writes", async () => {
+  let now = 0;
+  const fetchFn = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 429 }))
+    .mockRejectedValueOnce(new Error("response lost"))
+    .mockResolvedValue(acknowledgement());
+  const reporter = new ArtworkDemandReporter({
+    fetchFn,
+    resolveProxyUrl: () => "https://test",
+    isOnline: () => true,
+    isEnabled: () => true,
+    now: () => now,
+  });
+  reporter.reportFromSummary(sampleSummary, "a", ready);
+  await vi.waitFor(() =>
+    expect(reporter.deliveryCounts).toMatchObject({
+      retryable: 1,
+      uncertain: 1,
+      acknowledged: 0,
+    }),
+  );
+  reporter.reportFromSummary(sampleSummary, "a", ready);
+  expect(fetchFn).toHaveBeenCalledTimes(2);
+  now = 60_000;
+  reporter.reportFromSummary(sampleSummary, "a", ready);
+  await vi.waitFor(() =>
+    expect(reporter.deliveryCounts).toMatchObject({
+      acknowledged: 1,
+      uncertain: 1,
+    }),
+  );
+  expect(fetchFn).toHaveBeenCalledTimes(3);
+  reporter.reportFromSummary(sampleSummary, "a", ready);
+  expect(fetchFn).toHaveBeenCalledTimes(3);
+});
+
+it("retains dedup when revisiting a session and ignores unknown private match IDs", () => {
+  const fetchFn = vi.fn(async () => acknowledgement());
+  const reporter = new ArtworkDemandReporter({
+    fetchFn,
+    resolveProxyUrl: () => "https://test",
+    isOnline: () => true,
+    isEnabled: () => true,
+  });
+  reporter.reportFromSummary(sampleSummary, "a", ready);
+  reporter.reportFromSummary(sampleSummary, "b", ready);
+  reporter.reportFromSummary(sampleSummary, "a", ready);
+  expect(fetchFn).toHaveBeenCalledTimes(4);
+  reporter.reportFromSummary(
+    {
+      genre: "fantasy",
+      place: {
+        name: "Name",
+        cues: ["forest"],
+        unmappedCues: ["secret phrase"],
+        match: "private-record-id",
+      },
+      npcs: [],
+    },
+    "a",
+    ready,
+  );
+  expect(fetchFn).toHaveBeenCalledTimes(4);
+});
+
+it("limits safe retries and never counts an old-protocol success, 400 or unconfirmed 500 as acknowledged", async () => {
+  let now = 0;
+  const fetchFn = vi.fn().mockImplementation(
+    async () =>
+      new Response(JSON.stringify({ protocolVersion: 2, retryable: true }), {
+        status: 503,
+      }),
+  );
+  const reporter = new ArtworkDemandReporter({
+    fetchFn,
+    resolveProxyUrl: () => "https://test",
+    isOnline: () => true,
+    isEnabled: () => true,
+    now: () => now,
+  });
+  const one = { ...sampleSummary, npcs: [] };
+  for (let i = 0; i < 3; i++) {
+    reporter.reportFromSummary(one, "a", ready);
+    await vi.waitFor(() => expect(reporter.deliveryCounts.pending).toBe(0));
+    now += 60_000;
+  }
+  expect(reporter.deliveryCounts.exhausted).toBe(1);
+  reporter.reportFromSummary(one, "a", ready);
+  expect(fetchFn).toHaveBeenCalledTimes(3);
+  fetchFn
+    .mockImplementationOnce(
+      async () => new Response(JSON.stringify({ ok: true })),
+    )
+    .mockImplementationOnce(async () => new Response(null, { status: 400 }))
+    .mockImplementationOnce(
+      async () =>
+        new Response(JSON.stringify({ protocolVersion: 2, retryable: false }), {
+          status: 500,
+        }),
+    );
+  for (const id of ["legacy", "invalid", "unknown-write"])
+    reporter.reportFromSummary(one, id, ready);
+  await vi.waitFor(() =>
+    expect(reporter.deliveryCounts).toMatchObject({
+      acknowledged: 0,
+      exhausted: 1,
+      rejected: 1,
+      uncertain: 2,
+    }),
+  );
+  now += 60_000;
+  for (const id of ["legacy", "invalid", "unknown-write"])
+    reporter.reportFromSummary(one, id, ready);
+  expect(fetchFn).toHaveBeenCalledTimes(6);
 });

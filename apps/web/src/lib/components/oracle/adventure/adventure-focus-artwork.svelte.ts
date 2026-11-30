@@ -1,4 +1,8 @@
 import type { ComponentProps } from "svelte";
+import {
+  readyArtworkCatalogue,
+  type ArtworkCatalogueReadiness,
+} from "@codex/adventure-artwork-engine/demand";
 import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
 import type { AdventureSession } from "@codex/adventure-engine";
 import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
@@ -21,6 +25,7 @@ const defaultDependencies = {
   preferences: artworkPreferences,
   createDisplay: createDisplayService,
   getCatalogue: () => defaultArtworkCatalogue.get(),
+  versionCatalogue: readyArtworkCatalogue,
   isEnabled: () => featureFlags.isEnabled("adventureArtwork"),
   selectPortrait: selectPresentNpcPortrait,
   summarize: summarizeArtworkCues,
@@ -43,6 +48,9 @@ export class AdventureFocusArtwork {
   private readonly dependencies: typeof defaultDependencies;
   private enabled = $state(true);
   private catalogue = $state<readonly ArtworkAsset[]>([]);
+  private catalogueReadiness = $state.raw<ArtworkCatalogueReadiness>({
+    status: "loading",
+  });
   private display = $state<ArtworkDisplayService>();
   portrait =
     $state<ComponentProps<typeof AdventureArtworkFeature>["portrait"]>(null);
@@ -51,11 +59,13 @@ export class AdventureFocusArtwork {
       ? this.dependencies.selectPortrait(...this.matchArguments)
       : null,
   );
-  cueSummary = $derived.by(() =>
-    this.flagEnabled
-      ? this.dependencies.summarize(...this.matchArguments)
-      : null,
-  );
+  cueSummary = $derived.by(() => {
+    if (!this.flagEnabled) return null;
+    const summary = this.dependencies.summarize(...this.matchArguments);
+    return summary
+      ? { ...summary, catalogueStatus: this.catalogueReadiness.status }
+      : null;
+  });
 
   constructor(
     private readonly getContext: () => ArtworkContext,
@@ -70,10 +80,11 @@ export class AdventureFocusArtwork {
       });
     });
     $effect(() => this.loadResources());
+    $effect(() => this.reportDemand());
     $effect(() => {
-      const { readOnly, session } = this.getContext();
-      if (readOnly) return;
-      this.dependencies.report(this.cueSummary, session?.id ?? null);
+      const onOnline = () => this.reportDemand();
+      window.addEventListener("online", onOnline);
+      return () => window.removeEventListener("online", onOnline);
     });
     $effect(() => this.loadPortrait());
   }
@@ -94,12 +105,30 @@ export class AdventureFocusArtwork {
     ] as const;
   }
 
+  private reportDemand(): void {
+    const { readOnly, session } = this.getContext();
+    if (
+      readOnly ||
+      !this.flagEnabled ||
+      !this.enabled ||
+      this.catalogueReadiness.status !== "ready"
+    )
+      return;
+    this.dependencies.report(
+      this.cueSummary,
+      session?.id ?? null,
+      this.catalogueReadiness,
+    );
+  }
+
   private loadResources(): (() => void) | undefined {
     if (!this.flagEnabled) {
       this.display = undefined;
       this.catalogue = [];
+      this.catalogueReadiness = { status: "disabled" };
       return;
     }
+    this.catalogueReadiness = { status: "loading" };
     let active = true;
     let resources: ReturnType<typeof createDisplayService> | undefined;
     try {
@@ -110,9 +139,21 @@ export class AdventureFocusArtwork {
     } catch {
       /* Private Vault images still work. */
     }
-    void this.dependencies.getCatalogue().then((assets) => {
-      if (active && assets) this.catalogue = assets;
-    });
+    void this.dependencies
+      .getCatalogue()
+      .then(async (assets) => {
+        if (!active) return;
+        if (assets === null) {
+          this.catalogueReadiness = { status: "failed" };
+          return;
+        }
+        this.catalogue = assets;
+        const readiness = await this.dependencies.versionCatalogue(assets);
+        if (active) this.catalogueReadiness = readiness;
+      })
+      .catch(() => {
+        if (active) this.catalogueReadiness = { status: "failed" };
+      });
     return () => {
       active = false;
       resources?.destroy();
