@@ -115,7 +115,7 @@ jobs:
       # failure is easy to miss. Cancelled runs (superseded by a newer deploy)
       # don't count as failures and send nothing.
       - name: Notify Discord on Failure
-        if: failure()
+        if: ${{ failure() && !cancelled() }}
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.VITE_DISCORD_WEBHOOK_URL_STAGING }}
           TESTS_OUTCOME: ${{ steps.tests.outcome }}
@@ -128,8 +128,10 @@ jobs:
           fi
           if [ "$TESTS_OUTCOME" = "failure" ]; then
             WHAT="tests failed"
-          else
+          elif [ "$TESTS_OUTCOME" = "success" ]; then
             WHAT="the coverage run failed after the tests"
+          else
+            WHAT="the coverage run failed before the tests started"
           fi
           SUMMARY="❌ **Staging coverage**: ${WHAT} on \`${SOURCE_SHA:0:9}\`. ${RUN_URL}"
           PAYLOAD=$(jq -nc --arg content "$SUMMARY" '{content: $content}')
