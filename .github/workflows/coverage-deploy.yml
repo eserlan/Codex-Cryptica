@@ -76,6 +76,7 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Run Coverage Tests
+        id: tests
         env:
           WORKSPACES: ${{ steps.select.outputs.test_coverage }}
         run: |
@@ -109,3 +110,27 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy dist --project-name=codex-cryptica --branch=staging
+
+      # This workflow runs after the staging deploy and blocks nothing, so a
+      # failure is easy to miss. Cancelled runs (superseded by a newer deploy)
+      # don't count as failures and send nothing.
+      - name: Notify Discord on Failure
+        if: failure()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.VITE_DISCORD_WEBHOOK_URL_STAGING }}
+          TESTS_OUTCOME: ${{ steps.tests.outcome }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK_URL" ]; then
+            echo "::notice::No staging Discord webhook configured; skipping."
+            exit 0
+          fi
+          if [ "$TESTS_OUTCOME" = "failure" ]; then
+            WHAT="tests failed"
+          else
+            WHAT="the coverage run failed after the tests"
+          fi
+          SUMMARY="❌ **Staging coverage**: ${WHAT} on \`${SOURCE_SHA:0:9}\`. ${RUN_URL}"
+          PAYLOAD=$(jq -nc --arg content "$SUMMARY" '{content: $content}')
+          curl -sS -f -H "Content-Type: application/json" -X POST --data-binary "$PAYLOAD" "$DISCORD_WEBHOOK_URL" > /dev/null
