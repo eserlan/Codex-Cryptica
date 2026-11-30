@@ -100,8 +100,6 @@
     "oxfmt": "0.80.0",
     "oxlint": "1.95.0",
     "potrace": "^2.1.8",
-    "prettier": "3.9.8",
-    "prettier-plugin-svelte": "^4.2.0",
     "rollup-plugin-visualizer": "^7.3.0",
     "svelte-eslint-parser": "^1.12.0",
     "ts-morph": "^28.0.0",

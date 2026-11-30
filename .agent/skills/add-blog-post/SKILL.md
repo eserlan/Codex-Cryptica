@@ -69,7 +69,7 @@ Same house rules as answer pages (see `add-answer`):
 
 Run in the worktree (symlink `node_modules` from the main checkout if needed, and remove the links before committing):
 
-- `bun scripts/lint-changed.mjs` (Prettier)
+- `bun scripts/lint-changed.mjs` (oxfmt)
 - `bunx vitest run src/lib/content/blog-content.test.ts src/lib/content/loader.test.ts` from `apps/web`
 - `bunx fallow audit --format json --quiet --explain --gate-marker agent` (verdict must be `pass`)
 - `codex-review` on the file: check facts against the help file and spec, frontmatter, style rules and links
