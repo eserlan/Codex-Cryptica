@@ -87,6 +87,9 @@ jobs:
         run: |
           if [ -d "apps/web/coverage" ]; then
             cp -r apps/web/coverage dist/coverage
+            # The site only serves the HTML report. The raw JSON is over
+            # Cloudflare Pages' 25 MiB per-file limit and stays in the artifact.
+            rm -f dist/coverage/coverage-final.json
           fi
 
       - name: Upload Coverage Reports
