@@ -1,5 +1,6 @@
 import { reconcileDuplicateActiveCharacters } from "./npc-presence";
 import { isHere } from "./places";
+import { durablePlaceCues } from "./place-visual-cues";
 import type {
   AdventureSession,
   Place,
@@ -82,7 +83,14 @@ export function projectVisibleState(
       .filter((fact) => isHere(fact, session))
       .map(withoutPlaceTag),
     knownPlaces: places.map(describe),
-    ...(here ? { currentPlace: describe(here) } : {}),
+    ...(here
+      ? {
+          currentPlace: {
+            ...describe(here),
+            ...(here.cues?.length ? { cues: durablePlaceCues(here.cues) } : {}),
+          },
+        }
+      : {}),
     ...(elsewhere.length > 0 ? { elsewhere } : {}),
     ...knownPeople,
     ...(session.scenes?.length

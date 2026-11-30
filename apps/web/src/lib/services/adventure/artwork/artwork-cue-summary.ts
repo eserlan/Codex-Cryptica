@@ -1,7 +1,10 @@
 import { type Place, type StateFact } from "@codex/adventure-engine";
 import {
+  currentVisualContextCues,
+  type VisibleArtworkContext,
   CUE_SYNONYMS,
   isArtworkCue,
+  applyCurrentVisualContext,
   isArtworkDemandOutcome,
   matchArtworkWithEvidence,
   extractVisualCueTokens,
@@ -266,7 +269,7 @@ function summarizeMonsterFact(
   const cues = describeVisiblePerson(
     { id: fact.id, name, aliases: [], sourceRecordId: fact.sourceRecordId },
     theme,
-    { facts: fact.cues ? [fact.text, ...fact.cues] : [fact.text] },
+    { facts: [fact.text], structuredCues: fact.cues },
   );
   const unmappedCues = collectUnmappedStructuredCues(fact.cues, entityNames);
   return {
@@ -338,28 +341,39 @@ function summarizeSceneSlot(
 function collectSceneCues(
   place: Place | null,
   situation: StateFact | null | undefined,
+  context: readonly string[] | undefined,
 ): string[] {
-  return normalizeArtworkCues(
-    extractVisualCueTokens([
-      ...(place?.cues ?? []),
-      place?.name,
-      ...(situation?.cues ?? []),
-      situation?.text,
-    ]),
-  );
+  const tokens = extractVisualCueTokens([
+    ...(place?.cues ?? []),
+    place?.name,
+    situation?.text,
+  ]);
+  return normalizeArtworkCues(applyCurrentVisualContext(tokens, context));
+}
+
+function currentSituation(
+  placeId: string | undefined,
+  fact: StateFact | undefined,
+): StateFact | undefined {
+  return fact && (!fact.placeId || fact.placeId === placeId) ? fact : undefined;
 }
 
 function summarizeSceneAndAtmosphere(
   place: Place | null,
-  situation: StateFact | null | undefined,
+  state: (VisibleArtworkContext & { situation?: StateFact }) | undefined,
   entityNames: ReadonlySet<string>,
   genre: ArtworkGenre,
   placeMatch: string | null,
   catalogue: readonly ArtworkAsset[],
 ): { scene?: CueSummarySlot; atmosphere?: CueSummarySlot } {
-  const normalized = collectSceneCues(place, situation);
+  const hereSituation = currentSituation(place?.id, state?.situation);
+  const normalized = collectSceneCues(
+    place,
+    hereSituation,
+    currentVisualContextCues(place?.id, state),
+  );
   const atmosphere = summarizeAtmosphereSlot(normalized, genre, catalogue);
-  if (!situation?.text) return atmosphere ? { atmosphere } : {};
+  if (!hereSituation?.text) return { atmosphere };
 
   const scene = summarizeSceneSlot(
     normalized,
@@ -370,10 +384,7 @@ function summarizeSceneAndAtmosphere(
     placeMatch,
     catalogue,
   );
-  return {
-    ...(scene ? { scene } : {}),
-    ...(atmosphere ? { atmosphere } : {}),
-  };
+  return { scene, atmosphere };
 }
 
 function flattenVisualCues(cues: ArtworkCues): string[] {
@@ -474,7 +485,7 @@ export function summarizeArtworkCues(
   );
   const envSlots = summarizeSceneAndAtmosphere(
     place,
-    session.visibleState?.situation,
+    session.visibleState,
     entityNames,
     genre,
     placeSummary?.match ?? null,

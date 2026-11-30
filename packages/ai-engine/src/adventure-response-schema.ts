@@ -1,5 +1,8 @@
 import {
   parseTurnProposal,
+  MAX_VISUAL_CUES,
+  MAX_FACT_VISUAL_CUE_CHARS,
+  MAX_PLACE_VISUAL_CUE_CHARS,
   type AdventureTurnProposal,
 } from "@codex/adventure-engine";
 
@@ -35,25 +38,25 @@ const newStateFactSchema = {
   },
 } as const;
 
-const npcCuesSchema = {
+const factCuesSchema = {
   type: "array",
-  maxItems: 4,
-  items: { type: "string", maxLength: 40 },
+  maxItems: MAX_VISUAL_CUES,
+  items: { type: "string", minLength: 1, maxLength: MAX_FACT_VISUAL_CUE_CHARS },
 } as const;
 
 const activeCharacterSchema = {
   ...stateFactSchema,
   properties: {
     ...stateFactSchema.properties,
-    cues: npcCuesSchema,
+    cues: factCuesSchema,
   },
 } as const;
 
-const newActiveCharacterSchema = {
+const newVisualFactSchema = {
   ...newStateFactSchema,
   properties: {
     ...newStateFactSchema.properties,
-    cues: npcCuesSchema,
+    cues: factCuesSchema,
   },
 } as const;
 
@@ -248,8 +251,12 @@ const bandSchema = {
 
 const placeCuesSchema = {
   type: "array",
-  maxItems: 8,
-  items: { type: "string", minLength: 1, maxLength: 32 },
+  maxItems: MAX_VISUAL_CUES,
+  items: {
+    type: "string",
+    minLength: 1,
+    maxLength: MAX_PLACE_VISUAL_CUE_CHARS,
+  },
 } as const;
 
 export const adventureTurnResponseSchema = {
@@ -384,11 +391,11 @@ export const adventureTurnResponseSchema = {
           type: "object",
           properties: {
             packageSceneId: idSchema,
-            location: { anyOf: [newStateFactSchema, { type: "null" }] },
-            situation: { anyOf: [newStateFactSchema, { type: "null" }] },
+            location: { anyOf: [newVisualFactSchema, { type: "null" }] },
+            situation: { anyOf: [newVisualFactSchema, { type: "null" }] },
             objectives: patchSchema(newStateFactSchema, stateFactSchema),
             activeCharacters: patchSchema(
-              newActiveCharacterSchema,
+              newVisualFactSchema,
               activeCharacterSchema,
             ),
             knownFacts: patchSchema(newStateFactSchema, stateFactSchema),

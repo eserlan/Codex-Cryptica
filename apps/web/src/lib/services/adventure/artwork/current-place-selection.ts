@@ -5,6 +5,8 @@ import {
   type ArtworkAssociation,
 } from "schema";
 import {
+  currentVisualContextCues,
+  type VisibleArtworkContext,
   resolveSubjectArtwork,
   type ArtworkDecision,
   type ArtworkSubjectResolution,
@@ -23,6 +25,7 @@ export type ArtworkPlaceSession = {
   currentPlaceId?: string;
   places?: readonly Place[];
   artwork?: unknown;
+  visibleState?: VisibleArtworkContext;
 };
 export type ArtworkPlaceEntity = {
   id: string;
@@ -269,7 +272,11 @@ export function resolveCurrentPlaceArtwork(
 ): ArtworkSubjectResolution<PlaceSelectionResult> | null {
   const place = findCurrentPlace(session, activeVaultId);
   if (!place || !session) return null;
-  const projection = describeVisiblePlace(place, theme);
+  const projection = describeVisiblePlace(
+    place,
+    theme,
+    currentVisualContextCues(place.id, session.visibleState),
+  );
   if (!projection) return null;
   return resolveSubjectArtwork(projection, catalogue, (candidate, subjectKey) =>
     resolvePlaceDecision(

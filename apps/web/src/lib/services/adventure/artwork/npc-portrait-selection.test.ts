@@ -758,3 +758,29 @@ describe("selectPresentNpcPortrait", () => {
     });
   });
 });
+
+it("does not use the cues from known facts that merely mention the present person", () => {
+  const session: ArtworkNpcSession = {
+    vaultId: "v1",
+    people: [{ id: "p", name: "Ari", aliases: [], linkedFactIds: ["c"] }],
+    visibleState: {
+      activeCharacters: [
+        { id: "c", text: "Ari, a blacksmith.", source: "provisional" },
+      ],
+      knownFacts: [
+        {
+          id: "k",
+          text: "The wizard fought Ari.",
+          source: "provisional",
+          cues: ["wizard", "elf"],
+        },
+      ],
+    },
+  };
+  expect(
+    selectPresentNpcPortrait(session, "v1", {}, true, "fantasy", [
+      makeNpcAsset("smith", ["smith"]),
+      makeNpcAsset("wizard", ["wizard", "elf"]),
+    ]),
+  ).toMatchObject({ kind: "catalogue", asset: { id: "smith" } });
+});

@@ -88,7 +88,7 @@ describe("harvestSnapshot", () => {
           situation: {
             id: "s1",
             text: "The party explores the crypt at night.",
-            cues: [],
+            cues: ["ominous", "night"],
           },
           activeCharacters: [],
         },
@@ -123,7 +123,8 @@ describe("harvestSnapshot", () => {
     });
 
     expect(items[0]?.unmappedCues).toEqual(["salt garden"]);
-    expect(items[1]?.unmappedCues).toEqual([]);
+    // A name and a referenced road are not evidence of a missing portrait.
+    expect(items.find((item) => item.type === "npc")).toBeUndefined();
     expect(JSON.stringify(items)).not.toContain("kettleford");
     expect(JSON.stringify(items)).not.toContain("mira vale");
   });
@@ -188,4 +189,27 @@ it("replays typed weather, role and ancestry with shared matcher rules", () => {
     matchedAssetId: null,
     knownCues: ["orc", "wizard"],
   });
+});
+
+it("uses current visible context instead of obsolete legacy weather", () => {
+  const items = harvestSnapshot({
+    state: {
+      currentPlaceId: "p",
+      places: [
+        { id: "p", name: "Greenwood", cues: ["forest", "fog", "night"] },
+      ],
+      visibleState: {
+        location: { id: "l", text: "Greenwood", cues: ["day", "hopeful"] },
+      },
+    },
+  });
+  expect(items.find((item) => item.type === "atmosphere")?.knownCues).toEqual([
+    "day",
+    "hopeful",
+  ]);
+  expect(items.find((item) => item.type === "location")?.knownCues).toEqual([
+    "day",
+    "forest",
+    "hopeful",
+  ]);
 });

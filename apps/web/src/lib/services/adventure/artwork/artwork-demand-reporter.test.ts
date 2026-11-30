@@ -85,7 +85,7 @@ describe("ArtworkDemandReporter", () => {
       demographicCues: [],
       matchedAssetId: null,
       catalogueVersion: ready.catalogueVersion,
-      matcherVersion: 2,
+      matcherVersion: 3,
       resolutionStatus: "no-match",
     });
     expect(secondCallBody).toEqual({
@@ -96,7 +96,7 @@ describe("ArtworkDemandReporter", () => {
       demographicCues: ["female"],
       matchedAssetId: "npc-fantasy-scholar-01",
       catalogueVersion: ready.catalogueVersion,
-      matcherVersion: 2,
+      matcherVersion: 3,
       resolutionStatus: "catalogue-match",
     });
     expect(JSON.stringify(firstCallBody)).not.toContain("Twelve-Reed");
@@ -271,6 +271,12 @@ it("suppresses operational abstentions and never includes local identity, candid
         reason: "vault-image",
         subjectKey: "entity:private-record",
         candidateId: "candidate",
+      },
+      {
+        name: "Undescribed",
+        cues: [],
+        match: null,
+        reason: "insufficient-cues",
       },
       { name: "Gap", cues: ["smith"], match: null, reason: "no-match" },
     ],

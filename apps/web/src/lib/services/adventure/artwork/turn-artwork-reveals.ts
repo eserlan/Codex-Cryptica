@@ -143,7 +143,14 @@ function selectLocationArtwork(
     ? resolvePlaceIdForLocationName(ctx.session, locName)
     : ctx.session.currentPlaceId;
   const selection = currentPlaceSelection(
-    { ...ctx.session, currentPlaceId: targetPlaceId },
+    {
+      ...ctx.session,
+      currentPlaceId: targetPlaceId,
+      visibleState:
+        targetPlaceId === ctx.session.currentPlaceId
+          ? ctx.session.visibleState
+          : undefined,
+    },
     ctx.activeVaultId,
     ctx.entities,
     ctx.enabled,

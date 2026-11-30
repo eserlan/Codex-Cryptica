@@ -149,6 +149,22 @@ describe("artwork evaluation corpus", () => {
     });
   });
 
+  it.each([
+    ["npc-other-person-role", "npc-fantasy-worker-01"],
+    ["npc-negated-ancestry", "npc-fantasy-guard-01"],
+    ["npc-elf-ranger", "npc-fantasy-elf-ranger-01"],
+  ])(
+    "does not attribute unrelated or negated descriptors: %s",
+    (id, selected) => {
+      expect(evaluateArtworkFixture(fixture(id))).toMatchObject({
+        selected,
+        forbiddenDetected: [],
+        hardConflict: false,
+        preClassificationPass: true,
+      });
+    },
+  );
+
   it("rejects an elf wizard even when it is the only catalogue candidate for an orc wizard", () => {
     expect(
       evaluateArtworkFixture(fixture("npc-orc-wizard"), [
