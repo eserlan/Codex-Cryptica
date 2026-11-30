@@ -4,7 +4,10 @@ import {
   type GuestBundle,
 } from "../../../../packages/schema/src/publishing";
 import { verifyTurnstile as verifyTurnstileShared } from "./turnstile";
-import { readSuspensionMarker } from "./suspension";
+import {
+  authorizePublishedMutation,
+  verifyPublishWriteToken,
+} from "./publish-access";
 import { type PublishEnv, getCorsHeaders, getWriteToken } from "./publish-http";
 import { PayloadTooLargeError, readTextWithLimit } from "./publish-body";
 import {
@@ -14,6 +17,11 @@ import {
 } from "./publish-asset-policy";
 
 export { getCorsHeaders, getWriteToken } from "./publish-http";
+export {
+  handleGetBundle,
+  handleGetManifest,
+  handleGetAsset,
+} from "./publish-read";
 
 async function verifyTurnstile(
   request: Request,
@@ -121,30 +129,17 @@ export async function handlePublishVault(
     let isUpdate = false;
 
     if (publishId) {
-      // It's an update. We MUST authorize.
-      const key = `published/${publishId}/bundle.json`;
-      const existing = await env.BUCKET.head(key);
-
-      if (!existing) {
-        return new Response(
-          JSON.stringify({ error: { message: "Snapshot not found" } }),
-          {
-            status: 404,
-            headers: { ...cors, "Content-Type": "application/json" },
-          },
-        );
-      }
-
-      const serverToken = existing.customMetadata?.writeToken;
-      if (!serverToken || serverToken !== writeToken) {
-        return new Response(
-          JSON.stringify({ error: { message: "Unauthorized update" } }),
-          {
-            status: 401,
-            headers: { ...cors, "Content-Type": "application/json" },
-          },
-        );
-      }
+      const authError = await verifyPublishWriteToken(
+        env,
+        publishId,
+        writeToken,
+        cors,
+        {
+          notFound: "Snapshot not found",
+          unauthorized: "Unauthorized update",
+        },
+      );
+      if (authError) return authError;
       isUpdate = true;
     } else {
       if (!(await verifyTurnstile(request, env))) {
@@ -246,123 +241,6 @@ export async function handlePublishVault(
 }
 
 /**
- * Handle GET /api/published/:publishId/bundle
- */
-export async function handleGetBundle(
-  request: Request,
-  env: PublishEnv,
-  publishId: string,
-): Promise<Response> {
-  const cors = getCorsHeaders(request.headers, env);
-  if (!env.BUCKET) {
-    return new Response("Internal Server Error", {
-      status: 500,
-      headers: cors,
-    });
-  }
-
-  const suspension = await readSuspensionMarker(env, publishId);
-  if (suspension && suspension.mode === "disable") {
-    return new Response(
-      JSON.stringify({
-        error: { message: "This world is temporarily unavailable." },
-      }),
-      {
-        status: 451,
-        headers: { ...cors, "Content-Type": "application/json" },
-      },
-    );
-  }
-
-  const key = `published/${publishId}/bundle.json`;
-  const obj = await env.BUCKET.get(key);
-
-  if (!obj) {
-    return new Response(
-      JSON.stringify({ error: { message: "Snapshot not found" } }),
-      {
-        status: 404,
-        headers: { ...cors, "Content-Type": "application/json" },
-      },
-    );
-  }
-
-  const headers = new Headers();
-  headers.set("Content-Type", "application/json");
-  headers.set("Cache-Control", "public, max-age=60"); // Short cache for dynamic data bundle
-  for (const [k, v] of Object.entries(cors)) {
-    headers.set(k, v);
-  }
-
-  return new Response(obj.body, {
-    status: 200,
-    headers,
-  });
-}
-
-/**
- * Handle GET /api/published/:publishId/manifest
- */
-export async function handleGetManifest(
-  request: Request,
-  env: PublishEnv,
-  publishId: string,
-): Promise<Response> {
-  const cors = getCorsHeaders(request.headers, env);
-  if (!env.BUCKET) {
-    return new Response("Internal Server Error", {
-      status: 500,
-      headers: cors,
-    });
-  }
-
-  const suspension = await readSuspensionMarker(env, publishId);
-  if (suspension && suspension.mode === "disable") {
-    return new Response(
-      JSON.stringify({
-        error: { message: "This world is temporarily unavailable." },
-      }),
-      {
-        status: 451,
-        headers: { ...cors, "Content-Type": "application/json" },
-      },
-    );
-  }
-
-  const key = `published/${publishId}/bundle.json`;
-  const obj = await env.BUCKET.head(key);
-
-  if (!obj) {
-    return new Response(
-      JSON.stringify({ error: { message: "Snapshot not found" } }),
-      {
-        status: 404,
-        headers: { ...cors, "Content-Type": "application/json" },
-      },
-    );
-  }
-
-  const metadata = obj.customMetadata || {};
-  const manifest = {
-    publishId,
-    vaultTitle: metadata.vaultTitle || "Untitled World",
-    publishedAt: metadata.publishedAt || "",
-    entityCount: parseInt(metadata.entityCount || "0", 10),
-    relationshipCount: parseInt(metadata.relationshipCount || "0", 10),
-    assetCount: parseInt(metadata.assetCount || "0", 10),
-  };
-
-  return new Response(JSON.stringify(manifest), {
-    status: 200,
-    headers: {
-      ...cors,
-      "Content-Type": "application/json",
-      "Cache-Control": "public, max-age=300", // Cache manifest longer
-    },
-  });
-}
-
-/**
  * Handle POST /api/published/:publishId/assets/:assetId
  */
 export async function handleUploadAsset(
@@ -380,41 +258,17 @@ export async function handleUploadAsset(
   }
 
   try {
-    const clientToken = getWriteToken(request);
-    if (!clientToken) {
-      return new Response(
-        JSON.stringify({ error: { message: "Unauthorized: Missing token" } }),
-        {
-          status: 401,
-          headers: { ...cors, "Content-Type": "application/json" },
-        },
-      );
-    }
-
-    // Verify token against bundle metadata
-    const bundleKey = `published/${publishId}/bundle.json`;
-    const bundleObj = await env.BUCKET.head(bundleKey);
-
-    if (!bundleObj) {
-      return new Response(
-        JSON.stringify({ error: { message: "Bundle snapshot not found" } }),
-        {
-          status: 404,
-          headers: { ...cors, "Content-Type": "application/json" },
-        },
-      );
-    }
-
-    const serverToken = bundleObj.customMetadata?.writeToken;
-    if (!serverToken || serverToken !== clientToken) {
-      return new Response(
-        JSON.stringify({ error: { message: "Unauthorized asset upload" } }),
-        {
-          status: 401,
-          headers: { ...cors, "Content-Type": "application/json" },
-        },
-      );
-    }
+    const authError = await authorizePublishedMutation(
+      getWriteToken(request),
+      env,
+      publishId,
+      cors,
+      {
+        notFound: "Bundle snapshot not found",
+        unauthorized: "Unauthorized asset upload",
+      },
+    );
+    if (authError) return authError;
 
     if (!hasValidAssetId(assetId)) {
       return new Response(
@@ -512,83 +366,6 @@ export async function handleUploadAsset(
 }
 
 /**
- * Handle GET /api/published/:publishId/assets/:assetId
- */
-export async function handleGetAsset(
-  request: Request,
-  env: PublishEnv,
-  publishId: string,
-  assetId: string,
-): Promise<Response> {
-  const cors = getCorsHeaders(request.headers, env);
-  if (!env.BUCKET) {
-    return new Response("Internal Server Error", {
-      status: 500,
-      headers: cors,
-    });
-  }
-
-  const suspension = await readSuspensionMarker(env, publishId);
-  if (suspension && suspension.mode === "disable") {
-    return new Response(
-      JSON.stringify({
-        error: { message: "This world is temporarily unavailable." },
-      }),
-      {
-        status: 451,
-        headers: { ...cors, "Content-Type": "application/json" },
-      },
-    );
-  }
-
-  const assetKey = `published/${publishId}/assets/${assetId}`;
-  let obj = await env.BUCKET.get(assetKey);
-
-  if (!obj) {
-    const fallbackId = assetId.includes(".")
-      ? assetId.replace(/\./g, "_")
-      : assetId;
-    if (fallbackId !== assetId) {
-      const fallbackKey = `published/${publishId}/assets/${fallbackId}`;
-      obj = await env.BUCKET.get(fallbackKey);
-    }
-  }
-
-  if (!obj) {
-    return new Response(
-      JSON.stringify({ error: { message: "Asset not found" } }),
-      {
-        status: 404,
-        headers: { ...cors, "Content-Type": "application/json" },
-      },
-    );
-  }
-
-  const headers = new Headers();
-  const contentType =
-    obj.httpMetadata?.contentType || obj.customMetadata?.mimeType;
-  if (!contentType || !ALLOWED_ASSET_TYPES.has(contentType)) {
-    return new Response("Unsupported asset type", {
-      status: 415,
-      headers: cors,
-    });
-  }
-  headers.set("Content-Type", contentType);
-  headers.set("Content-Disposition", `inline; filename="${assetId}"`);
-  headers.set("X-Content-Type-Options", "nosniff");
-  // Set long-term immutable cache control for unique asset hashes
-  headers.set("Cache-Control", "public, max-age=31536000, immutable");
-  for (const [k, v] of Object.entries(cors)) {
-    headers.set(k, v);
-  }
-
-  return new Response(obj.body, {
-    status: 200,
-    headers,
-  });
-}
-
-/**
  * Handle DELETE /api/published/:publishId
  */
 export async function handleDeleteVault(
@@ -605,42 +382,19 @@ export async function handleDeleteVault(
   }
 
   try {
-    const clientToken = getWriteToken(request);
-    if (!clientToken) {
-      return new Response(
-        JSON.stringify({ error: { message: "Unauthorized: Missing token" } }),
-        {
-          status: 401,
-          headers: { ...cors, "Content-Type": "application/json" },
-        },
-      );
-    }
+    const authError = await authorizePublishedMutation(
+      getWriteToken(request),
+      env,
+      publishId,
+      cors,
+      {
+        notFound: "Snapshot not found",
+        unauthorized: "Unauthorized deletion",
+      },
+    );
+    if (authError) return authError;
 
-    // Verify token against bundle metadata
     const bundleKey = `published/${publishId}/bundle.json`;
-    const bundleObj = await env.BUCKET.head(bundleKey);
-
-    if (!bundleObj) {
-      return new Response(
-        JSON.stringify({ error: { message: "Snapshot not found" } }),
-        {
-          status: 404,
-          headers: { ...cors, "Content-Type": "application/json" },
-        },
-      );
-    }
-
-    const serverToken = bundleObj.customMetadata?.writeToken;
-    if (!serverToken || serverToken !== clientToken) {
-      return new Response(
-        JSON.stringify({ error: { message: "Unauthorized deletion" } }),
-        {
-          status: 401,
-          headers: { ...cors, "Content-Type": "application/json" },
-        },
-      );
-    }
-
     // Delete the bundle
     await env.BUCKET.delete(bundleKey);
 
@@ -696,41 +450,17 @@ export async function handleDeleteAsset(
   }
 
   try {
-    const clientToken = getWriteToken(request);
-    if (!clientToken) {
-      return new Response(
-        JSON.stringify({ error: { message: "Unauthorized: Missing token" } }),
-        {
-          status: 401,
-          headers: { ...cors, "Content-Type": "application/json" },
-        },
-      );
-    }
-
-    // Verify token against bundle metadata
-    const bundleKey = `published/${publishId}/bundle.json`;
-    const bundleObj = await env.BUCKET.head(bundleKey);
-
-    if (!bundleObj) {
-      return new Response(
-        JSON.stringify({ error: { message: "Bundle snapshot not found" } }),
-        {
-          status: 404,
-          headers: { ...cors, "Content-Type": "application/json" },
-        },
-      );
-    }
-
-    const serverToken = bundleObj.customMetadata?.writeToken;
-    if (!serverToken || serverToken !== clientToken) {
-      return new Response(
-        JSON.stringify({ error: { message: "Unauthorized asset deletion" } }),
-        {
-          status: 401,
-          headers: { ...cors, "Content-Type": "application/json" },
-        },
-      );
-    }
+    const authError = await authorizePublishedMutation(
+      getWriteToken(request),
+      env,
+      publishId,
+      cors,
+      {
+        notFound: "Bundle snapshot not found",
+        unauthorized: "Unauthorized asset deletion",
+      },
+    );
+    if (authError) return authError;
 
     const assetKey = `published/${publishId}/assets/${assetId}`;
     await env.BUCKET.delete(assetKey);
