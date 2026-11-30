@@ -7,7 +7,7 @@
   "types": "./src/index.ts",
   "scripts": {
     "test": "vitest run",
-    "lint": "eslint \"src/**/*.ts\""
+    "lint": "oxlint src"
   },
   "devDependencies": {
     "typescript": "^6.0.3",

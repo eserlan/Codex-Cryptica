@@ -11,7 +11,7 @@
   "scripts": {
     "test": "bun test",
     "test:coverage": "bun test --coverage --coverage-reporter=text --coverage-reporter=lcov",
-    "lint": "eslint \"src/**/*.ts\"",
+    "lint": "oxlint src",
     "typecheck": "tsc --noEmit --project tsconfig.test.json"
   },
   "devDependencies": {

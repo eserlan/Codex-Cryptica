@@ -745,17 +745,42 @@ function evictSummaryEvents(
 
 function evictSummaryRecords(
   summary: PackageProgressPromptSummary,
-  over: () => boolean,
-): void {
-  while (over() && summary.records.length > 0) {
-    const availIdx = summary.records.findLastIndex(
-      (r) => r.status === "available",
-    );
-    summary.records.splice(
-      availIdx >= 0 ? availIdx : summary.records.length - 1,
-      1,
-    );
+  serializedLength: number,
+): number {
+  const records = summary.records;
+  if (
+    serializedLength <= MAX_PACKAGE_PROGRESS_PROMPT_CHARS ||
+    records.length === 0
+  )
+    return serializedLength;
+
+  const removed = new Set<number>();
+  const recordLengths = records.map((record) => JSON.stringify(record).length);
+  let remaining = records.length;
+
+  const removeFromEnd = (status?: PackageProgressStatus) => {
+    for (let index = records.length - 1; index >= 0; index -= 1) {
+      if (
+        removed.has(index) ||
+        (status !== undefined && records[index].status !== status)
+      ) {
+        continue;
+      }
+      removed.add(index);
+      serializedLength -= recordLengths[index] + (remaining > 1 ? 1 : 0);
+      remaining -= 1;
+      if (serializedLength <= MAX_PACKAGE_PROGRESS_PROMPT_CHARS) return true;
+    }
+    return false;
+  };
+
+  if (removeFromEnd("available")) {
+    summary.records = records.filter((_, index) => !removed.has(index));
+    return serializedLength;
   }
+  removeFromEnd();
+  summary.records = records.filter((_, index) => !removed.has(index));
+  return serializedLength;
 }
 
 /** A bounded GM-only view of the ledger for the prompt; never shown to players. */
@@ -783,6 +808,11 @@ export function packageProgressPromptSummary(
   while (over() && evictExcessActorSummary(summary)) {
     // Evict oldest actor facts, then excess actors.
   }
-  evictSummaryRecords(summary, over);
-  return over() ? undefined : summary;
+  const serializedLength = evictSummaryRecords(
+    summary,
+    JSON.stringify(summary).length,
+  );
+  return serializedLength > MAX_PACKAGE_PROGRESS_PROMPT_CHARS
+    ? undefined
+    : summary;
 }

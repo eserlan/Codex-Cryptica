@@ -6,7 +6,7 @@
   "scripts": {
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "lint": "eslint \"src/**/*.ts\""
+    "lint": "oxlint src"
   },
   "devDependencies": {
     "@vitest/coverage-v8": "^5.1.1",

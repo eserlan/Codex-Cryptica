@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { format } from "prettier";
+import { format as oxfmtFormat } from "oxfmt";
 
 const fixtures: string[] = [];
 const repo = resolve(import.meta.dir, "..");
@@ -65,6 +65,12 @@ function run(
       },
     },
   );
+}
+
+/** Normalises Markdown the way the repo formatter does, for structural comparison. */
+async function formatMarkdown(source: string): Promise<string> {
+  const { code } = await oxfmtFormat("compare.md", source);
+  return code;
 }
 
 describe("Spec Kit project scripts", () => {
@@ -321,21 +327,19 @@ describe("Spec Kit command integration", () => {
       const command = name.replace(/\.toml$/, "");
       const prompt = canonical.prompt.replaceAll("{{args}}", "$ARGUMENTS");
       const markdown = `---\ndescription: ${canonical.description}\n---\n${prompt}`;
-      const expectedMarkdown = await format(markdown, { parser: "markdown" });
+      const expectedMarkdown = await formatMarkdown(markdown);
       expect(
-        await format(
+        await formatMarkdown(
           readFileSync(join(repo, ".gemini/commands", `${command}.md`), "utf8"),
-          { parser: "markdown" },
         ),
       ).toBe(expectedMarkdown);
       if (!command.startsWith("speckit.git."))
         expect(
-          await format(
+          await formatMarkdown(
             readFileSync(
               join(repo, ".codex/commands", `${command}.md`),
               "utf8",
             ),
-            { parser: "markdown" },
           ),
         ).toBe(expectedMarkdown);
       const skill = join(
@@ -352,8 +356,8 @@ describe("Spec Kit command integration", () => {
         /\/speckit\.([a-z.]+)/g,
         (_match, step: string) => `/speckit-${step.replaceAll(".", "-")}`,
       );
-      expect(await format(skillBody, { parser: "markdown" })).toBe(
-        await format(expectedBody, { parser: "markdown" }),
+      expect(await formatMarkdown(skillBody)).toBe(
+        await formatMarkdown(expectedBody),
       );
     }
   }, 30000);

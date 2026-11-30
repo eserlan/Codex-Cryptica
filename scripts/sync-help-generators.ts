@@ -51,7 +51,7 @@ export const GENERATOR_IDS = GENERATORS.map((g) => g.id) as unknown as readonly 
   fs.writeFileSync(output, body);
   execFileSync(
     options.formatterExecutable ?? "bunx",
-    ["prettier", "--write", output],
+    ["oxfmt", "--write", output],
     {
       cwd: targetRoot,
       stdio: "ignore",
