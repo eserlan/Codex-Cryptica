@@ -346,7 +346,6 @@ function collectSceneCues(
   const tokens = extractVisualCueTokens([
     ...(place?.cues ?? []),
     place?.name,
-    ...(situation?.cues ?? []),
     situation?.text,
   ]);
   return normalizeArtworkCues(applyCurrentVisualContext(tokens, context));
