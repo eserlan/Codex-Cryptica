@@ -6,6 +6,7 @@ import { readEntityListing } from "./entity-template-directory";
 import { hmacHex } from "./hmac";
 import { reserveQuota, type QuotaReservation } from "./r2-quota";
 import { readSuspensionMarker } from "./suspension";
+import { systemClock, type Clock } from "./runtime";
 import {
   bucketMissing,
   fail,
@@ -49,6 +50,7 @@ async function recordReport(
   env: ReportEnv,
   input: { listingId: string; reason: string; details?: string },
   keys: { dedupe: string; quota: string },
+  clock: Clock,
 ): Promise<"stored" | "duplicate" | "limited"> {
   // Claim the marker first so two simultaneous reports cannot both count.
   const claimed = await env.BUCKET.put(keys.dedupe, "", {
@@ -80,7 +82,7 @@ async function recordReport(
     listingId: input.listingId,
     reason: input.reason,
     ...(input.details ? { details: input.details } : {}),
-    receivedAt: new Date().toISOString(),
+    receivedAt: new Date(clock.now()).toISOString(),
   });
   const jsonMeta = { httpMetadata: { contentType: "application/json" } };
   try {
@@ -131,6 +133,7 @@ export async function handleReportEntityTemplateListing(
   request: Request,
   env: ReportEnv,
   listingId: string,
+  clock: Clock = systemClock,
 ): Promise<Response | null> {
   if (!env.BUCKET) return bucketMissing(request);
   const listing = await readEntityListing(env, listingId);
@@ -170,11 +173,12 @@ export async function handleReportEntityTemplateListing(
   });
   if (limited && !limited.success) return rateLimited(request);
 
-  const quota = `${QUOTA}${reporter}/${new Date().toISOString().slice(0, 10)}`;
+  const quota = `${QUOTA}${reporter}/${new Date(clock.now()).toISOString().slice(0, 10)}`;
   const outcome = await recordReport(
     env,
     { listingId, ...parsed.data },
     { dedupe, quota },
+    clock,
   );
   if (outcome === "duplicate") return alreadyReported(request);
   if (outcome === "limited") return rateLimited(request);
