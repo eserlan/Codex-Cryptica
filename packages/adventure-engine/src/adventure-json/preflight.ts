@@ -4,7 +4,8 @@ import {
 } from "./validator";
 
 export type AdventurePreflightCode =
-  AdventureJsonValidationErrorCode | "JSON_PARSE_ERROR";
+  | AdventureJsonValidationErrorCode
+  | "JSON_PARSE_ERROR";
 
 export type AdventurePreflightCategory = "parse" | "schema" | "integrity";
 

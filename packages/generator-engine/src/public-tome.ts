@@ -605,7 +605,8 @@ export function parseTomeResponse(
               ...buildTomeFacts(finalResolved, {
                 centralRule: authored.centralRule as string | undefined,
                 productionMethod: authored.productionMethod as
-                  string | undefined,
+                  | string
+                  | undefined,
                 errorSource: authored.errorSource as string | undefined,
               }),
               // The first pass cannot override seeded anchors. The independent

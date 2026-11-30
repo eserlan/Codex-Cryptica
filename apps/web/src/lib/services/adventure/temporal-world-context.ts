@@ -12,7 +12,11 @@ import type { Entity } from "schema";
  * useful for ordinary world entry and future historical Adventure entry.
  */
 export type TemporalApplicability =
-  "established" | "historical" | "future" | "uncertain" | "contradictory";
+  | "established"
+  | "historical"
+  | "future"
+  | "uncertain"
+  | "contradictory";
 
 export interface TemporalWorldRecord {
   id: string;

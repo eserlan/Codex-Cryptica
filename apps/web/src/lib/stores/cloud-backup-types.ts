@@ -30,7 +30,13 @@ export type CloudBackupStatus = "off" | "idle" | "syncing" | "error";
  * conflict state that pauses automation until the user reconciles.
  */
 export type CloudAutoSyncState =
-  "idle" | "pending" | "saving" | "saved" | "offline" | "retrying" | "conflict";
+  | "idle"
+  | "pending"
+  | "saving"
+  | "saved"
+  | "offline"
+  | "retrying"
+  | "conflict";
 
 /** Quiet period after editing settles before an auto-push (default 5s). */
 export const AUTO_SYNC_DEBOUNCE_MS = 5000;
@@ -74,7 +80,8 @@ export function trashEvictionNotice(
 
 /** Why an editor's sync stopped. `deviceLimit` carries the server's message. */
 export type Blocked =
-  { kind: "linkGone" } | { kind: "deviceLimit"; message: string };
+  | { kind: "linkGone" }
+  | { kind: "deviceLimit"; message: string };
 
 /** The stop an editor's failed request calls for, or null for an ordinary failure. */
 export function blockedFrom(failure: {

@@ -13,7 +13,7 @@ types, resolving typed names and linking titles in replies.
   goes through `source.isVisible`. A hidden or foreign-Vault entity can never
   be returned, even when the caller passes its id.
 - **Data, not markup.** A mention is `{ entityId, displayName, entityType,
-start, end }`. Only the id is used for resolution and links. The text is
+  start, end }`. Only the id is used for resolution and links. The text is
   checked against `displayName` before a mention is trusted, so an edited or
   tampered record renders as plain text.
 - **No UI.** Picker, keyboard handling and ARIA live in `apps/web`

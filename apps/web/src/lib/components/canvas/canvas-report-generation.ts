@@ -9,7 +9,9 @@ import {
 } from "#lib/services/report-input-mapper.js";
 
 export type CanvasReportError =
-  "no-selection" | "no-entities" | "unsupported-canvas";
+  | "no-selection"
+  | "no-entities"
+  | "unsupported-canvas";
 
 export interface CanvasReportResult {
   input: ReportInput | null;

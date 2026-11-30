@@ -102,7 +102,9 @@ export function extractQuote(
 
 export function formatCoordinates(
   metadata:
-    { coordinates?: { x: number; y: number } | undefined } | undefined | null,
+    | { coordinates?: { x: number; y: number } | undefined }
+    | undefined
+    | null,
 ): string | undefined {
   const coordinates = metadata?.coordinates;
   if (
@@ -132,7 +134,8 @@ export function extractEntitySubtitle(
 ): string {
   if (!entity) return "";
   const meta = entity.metadata as
-    Record<string, string | undefined> | undefined;
+    | Record<string, string | undefined>
+    | undefined;
   const metadataSubtitle = combineSubtitle(
     firstValue(meta, ["ancestry", "race", "rase", "species"]),
     firstValue(meta, [

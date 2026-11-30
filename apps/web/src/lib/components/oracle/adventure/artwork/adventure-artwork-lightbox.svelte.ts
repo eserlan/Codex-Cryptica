@@ -96,7 +96,8 @@ export function setAdventureLightbox(
 }
 
 export function getAdventureLightbox():
-  AdventureLightboxController | undefined {
+  | AdventureLightboxController
+  | undefined {
   if (!hasContext(LIGHTBOX_CONTEXT_KEY)) return undefined;
   return getContext<AdventureLightboxController>(LIGHTBOX_CONTEXT_KEY);
 }

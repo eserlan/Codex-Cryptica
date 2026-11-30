@@ -15,10 +15,18 @@ import type {
 export const MAX_DIRECTOR_BRIEF_CHARS = 2_400;
 
 export type DirectorActionKind =
-  "investigate" | "intervene" | "travel" | "converse" | "wait" | "walk-away";
+  | "investigate"
+  | "intervene"
+  | "travel"
+  | "converse"
+  | "wait"
+  | "walk-away";
 
 export type DirectorProvenance =
-  "player-action" | "focused-scenario" | "recent-event" | "current-location";
+  | "player-action"
+  | "focused-scenario"
+  | "recent-event"
+  | "current-location";
 
 export type DirectorConfidence = "high" | "medium" | "low";
 

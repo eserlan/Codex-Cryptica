@@ -75,7 +75,13 @@ The current `role` field mixes topology (`hub`, `start`, `goal`) with fiction (`
 
 ```ts
 type PointCrawlStructuralRole =
-  "start" | "goal" | "hub" | "chokepoint" | "secret" | "optional" | "connector";
+  | "start"
+  | "goal"
+  | "hub"
+  | "chokepoint"
+  | "secret"
+  | "optional"
+  | "connector";
 
 type PointCrawlSiteTrait = "hazard" | "obstacle";
 ```

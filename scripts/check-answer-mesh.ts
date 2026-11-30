@@ -13,7 +13,10 @@ export const DEFAULT_PAGES_DIR = path.resolve(
 
 export interface MeshFinding {
   type:
-    "missing-reciprocal" | "broken-link" | "alias-conflict" | "cluster-orphan";
+    | "missing-reciprocal"
+    | "broken-link"
+    | "alias-conflict"
+    | "cluster-orphan";
   message: string;
   sourceSlug: string;
   targetSlug?: string;

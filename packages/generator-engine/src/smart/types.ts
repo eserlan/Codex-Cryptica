@@ -51,7 +51,8 @@ export interface SmartOption<T extends string = string> {
  * pool and can gain traits one entry at a time.
  */
 export type OptionPool<T extends string = string> = readonly (
-  T | SmartOption<T>
+  | T
+  | SmartOption<T>
 )[];
 
 /** What an axis can see while it is being resolved. */

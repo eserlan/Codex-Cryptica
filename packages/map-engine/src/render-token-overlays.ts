@@ -3,7 +3,11 @@ import { TAU } from "./render-cache";
 import type { HexOrientation } from "./hex";
 
 export type TokenShape =
-  "circle" | "square" | "hex" | "hex-pointy" | "hex-flat";
+  | "circle"
+  | "square"
+  | "hex"
+  | "hex-pointy"
+  | "hex-flat";
 
 export function drawRoundedRectPath(
   ctx: CanvasRenderingContext2D,

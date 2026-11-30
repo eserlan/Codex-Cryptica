@@ -56,7 +56,11 @@ export interface AdventureEvaluationTelemetry {
 }
 
 export type AdventureEvaluationResetClassification =
-  GenerationResetReason | "none" | "scripted" | "reconstructed" | "unknown";
+  | GenerationResetReason
+  | "none"
+  | "scripted"
+  | "reconstructed"
+  | "unknown";
 
 export interface AdventureEvaluationTurnTelemetry {
   turn: number;

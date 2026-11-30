@@ -1,7 +1,7 @@
-import fs from 'fs';
-import path from 'path';
+import fs from "fs";
+import path from "path";
 
-const VAULT_DIR = path.join(process.cwd(), 'vault-stress-test');
+const VAULT_DIR = path.join(process.cwd(), "vault-stress-test");
 
 if (!fs.existsSync(VAULT_DIR)) {
   fs.mkdirSync(VAULT_DIR);
@@ -20,7 +20,7 @@ title: Node ${i}
 This is stress test node ${i}.
 
 Links:
-${links.join('\n')}
+${links.join("\n")}
 `;
   fs.writeFileSync(path.join(VAULT_DIR, `${id}.md`), content);
 }

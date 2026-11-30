@@ -254,7 +254,7 @@ each other. Concretely:
 - Each answer: add the sibling answer's slug to `relatedAnswers`; add the
   generator and any relevant sibling tools to `relatedTools`.
 - Each example: `relatedGenerators`, `relatedAnswers` (as full `{title,
-description, href}` link objects, not slugs), and `relatedExamples` (plain
+  description, href}` link objects, not slugs), and `relatedExamples` (plain
   slug strings) for sibling examples.
 
 Verify with:

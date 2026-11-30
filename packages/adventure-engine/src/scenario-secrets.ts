@@ -55,7 +55,10 @@ function recordPackageSecretReveal(
   }
   if (candidate.packageProgress) {
     const revealed = new Set(candidate.packageProgress.revealedSecretIds ?? []);
-    if (!revealed.has(secretId) && revealed.size >= MAX_PACKAGE_PROGRESS_ENTRIES) {
+    if (
+      !revealed.has(secretId) &&
+      revealed.size >= MAX_PACKAGE_PROGRESS_ENTRIES
+    ) {
       // Never persist a package reveal list that the session reader rejects.
       return "limit-exceeded";
     }

@@ -139,7 +139,8 @@ export function updateEntryContent(
 }
 
 export type DeleteEntryResult =
-  { ok: true; journal: SessionJournal } | { ok: false; error: string };
+  | { ok: true; journal: SessionJournal }
+  | { ok: false; error: string };
 
 /** Removes one entry, of either kind (#3476). */
 export function deleteEntry(
@@ -161,7 +162,8 @@ export function deleteEntry(
 export type MoveEntryDirection = "up" | "down";
 
 export type MoveEntryResult =
-  { ok: true; journal: SessionJournal } | { ok: false; error: string };
+  | { ok: true; journal: SessionJournal }
+  | { ok: false; error: string };
 
 /**
  * Swaps an entry with its neighbour in the displayed order (#3476). Neither
@@ -227,7 +229,8 @@ export function createSection(
 }
 
 export type RenameSectionResult =
-  { ok: true; journal: SessionJournal } | { ok: false; error: string };
+  | { ok: true; journal: SessionJournal }
+  | { ok: false; error: string };
 
 /** FR-005. On rejection, `journal` is returned unmodified. */
 export function renameSection(
@@ -252,7 +255,8 @@ export function renameSection(
 }
 
 export type EndJournalResult =
-  { ok: true; journal: SessionJournal } | { ok: false; error: string };
+  | { ok: true; journal: SessionJournal }
+  | { ok: false; error: string };
 
 /**
  * FR-007, FR-008. Rejects an already-ended journal rather than

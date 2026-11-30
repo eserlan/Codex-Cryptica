@@ -362,8 +362,7 @@
     rows="3"
     placeholder="The party returned to town after stealing the duke's ledger, and the duke knows who took it…"
     class="{prepFieldClass} resize-none text-sm leading-relaxed"
-    aria-describedby="prep-seed-hint"
-  ></textarea>
+    aria-describedby="prep-seed-hint"></textarea>
   <p id="prep-seed-hint" class="text-sm leading-snug text-theme-muted">
     A hook, last session's fallout, or where the campaign stands now. AI uses
     this to answer the other questions.

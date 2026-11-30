@@ -145,7 +145,8 @@ export function importPresentationTemplatePackage(
   input: unknown,
   availableSchemaTemplateIds: readonly string[],
   targetSchema?:
-    StatSheetTemplate | { id: string; fields?: StatSheetTemplateField[] },
+    | StatSheetTemplate
+    | { id: string; fields?: StatSheetTemplateField[] },
 ): ImportOutcome {
   const parsed = PresentationTemplatePackageSchema.safeParse(input);
   if (!parsed.success) {

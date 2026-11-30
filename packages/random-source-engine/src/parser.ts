@@ -21,7 +21,8 @@ import { dieFormula, parseDieNotation } from "./dice-notation";
  */
 
 export type ParseResult<T> =
-  { ok: true; value: T } | { ok: false; error: string };
+  | { ok: true; value: T }
+  | { ok: false; error: string };
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;
 

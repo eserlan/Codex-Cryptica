@@ -16,7 +16,9 @@ export type PointCrawlScale =
   | string;
 
 export type PointCrawlDensity =
-  "Linear-leaning" | "Balanced branching" | "Highly interconnected";
+  | "Linear-leaning"
+  | "Balanced branching"
+  | "Highly interconnected";
 
 export type PointCrawlDangerLevel =
   | "Low / Exploratory"
@@ -32,12 +34,22 @@ export type PointCrawlSecretFrequency =
   | string;
 
 export type PointCrawlNodeRole =
-  "start" | "hub" | "hazard" | "obstacle" | "secret" | "side" | "goal";
+  | "start"
+  | "hub"
+  | "hazard"
+  | "obstacle"
+  | "secret"
+  | "side"
+  | "goal";
 
 export type PointCrawlRouteVisibility = "obvious" | "hidden" | "rumoured";
 export type PointCrawlRouteDirection = "bidirectional" | "one-way";
 export type PointCrawlGateKind =
-  "key" | "clue" | "tool" | "guide" | "clearance";
+  | "key"
+  | "clue"
+  | "tool"
+  | "guide"
+  | "clearance";
 
 export interface PointCrawlGate {
   kind: PointCrawlGateKind;
@@ -113,7 +125,8 @@ export interface PointCrawlGeneratorOptions {
 }
 
 export type PointCrawlRegenTarget =
-  { kind: "node"; id: string } | { kind: "route"; id: string };
+  | { kind: "node"; id: string }
+  | { kind: "route"; id: string };
 
 export interface PointCrawlBatchSaveDraft {
   type: "location" | "note";

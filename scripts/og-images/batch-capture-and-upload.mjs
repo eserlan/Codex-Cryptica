@@ -147,4 +147,3 @@ if (failedSlugs.length > 0) {
     `\nAll done! Successfully captured and processed all ${ALL_SLUGS.length} generators.`,
   );
 }
-

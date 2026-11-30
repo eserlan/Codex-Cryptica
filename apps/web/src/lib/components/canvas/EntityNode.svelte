@@ -615,8 +615,7 @@
                   onkeydown={(e) => {
                     e.stopPropagation();
                   }}
-                  ondblclick={(e) => e.stopPropagation()}
-                ></textarea>
+                  ondblclick={(e) => e.stopPropagation()}></textarea>
                 <div
                   class="absolute bottom-2 right-2 flex items-center justify-end gap-1 opacity-0 group-hover/editor:opacity-100 focus-within:opacity-100 transition-opacity"
                 >

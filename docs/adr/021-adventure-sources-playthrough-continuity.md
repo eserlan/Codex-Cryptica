@@ -16,7 +16,7 @@ These are **target architecture decisions**, not a declaration that current Adve
 
 - Preserve an **immutable, versioned adventure source package** containing the imported material, source IDs, citations, extracted structure and provenance. Multiple playthroughs may reference the same package.
 - Store its **evolving state separately per playthrough/campaign**: decisions, discovered facts, active situations, outcomes and adaptations. Never overwrite the authored source with generated or played material.
-- The approved proposed package path for the import foundation is `.codex/adventures/packages/<documentHash>.json` in local-first Vault storage. This path is *not* a mandate for cloud sync; any remote backup/sync remains governed by explicit consent under Constitution V.
+- The approved proposed package path for the import foundation is `.codex/adventures/packages/<documentHash>.json` in local-first Vault storage. This path is _not_ a mandate for cloud sync; any remote backup/sync remains governed by explicit consent under Constitution V.
 - Treat the imported file's hash as the source identity, not as the identity of any campaign or continuity.
 
 ### 2. Facts have truth, visibility and provenance
@@ -28,9 +28,9 @@ These are **target architecture decisions**, not a declaration that current Adve
 
 ### 3. World canon takes precedence, without destroying the adventure
 
-- Compare an imported adventure against **the selected Vault, campaign and world date**. Existing Vault canon outranks conflicting imported details *for that playthrough*; preserve the source intact and record any adaptation separately.
+- Compare an imported adventure against **the selected Vault, campaign and world date**. Existing Vault canon outranks conflicting imported details _for that playthrough_; preserve the source intact and record any adaptation separately.
 - The Oracle may independently resolve minor and safe, non-plot-critical inconsistencies. Escalate changes to plot-critical elements or changes that could break clue chains, character motives, causal dependencies or intended revelations.
-- Keep published source details recognisable and traceable by citation. Oracle improvisation is allowed in the *playthrough*, not as a silent rewrite of the original adventure.
+- Keep published source details recognisable and traceable by citation. Oracle improvisation is allowed in the _playthrough_, not as a silent rewrite of the original adventure.
 
 ### 4. Analyse once; adapt per playthrough
 

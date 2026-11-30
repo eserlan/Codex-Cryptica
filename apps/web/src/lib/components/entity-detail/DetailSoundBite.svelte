@@ -331,8 +331,7 @@
               bind:value={editableTranscript}
               class="w-full bg-theme-bg border border-theme-border rounded p-3 text-sm text-theme-text font-serif italic focus:border-theme-accent focus:ring-1 focus:ring-theme-accent resize-none focus:outline-none"
               rows="4"
-              placeholder="Enter custom sound bite transcript..."
-            ></textarea>
+              placeholder="Enter custom sound bite transcript..."></textarea>
             <div class="flex justify-end gap-2">
               <button
                 class="px-2.5 py-1 text-xs rounded border border-theme-border text-theme-muted hover:text-theme-text transition-colors"
@@ -512,8 +511,7 @@
                 bind:value={editableTranscript}
                 class="w-full bg-theme-bg border border-theme-border rounded p-3 text-sm text-theme-text font-serif italic focus:border-theme-accent focus:ring-1 focus:ring-theme-accent resize-none focus:outline-none"
                 rows="4"
-                placeholder="Enter custom sound bite transcript..."
-              ></textarea>
+                placeholder="Enter custom sound bite transcript..."></textarea>
               <div class="flex justify-end gap-2">
                 <button
                   class="px-2.5 py-1 text-xs rounded border border-theme-border text-theme-muted hover:text-theme-text transition-colors"

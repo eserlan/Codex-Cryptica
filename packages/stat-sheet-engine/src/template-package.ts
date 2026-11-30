@@ -207,7 +207,8 @@ export function projectTemplatePackage(
 
   const system = metadata.system?.trim() || undefined;
   const category = (metadata.category?.trim() || undefined) as
-    StatSheetEntityCategory | undefined;
+    | StatSheetEntityCategory
+    | undefined;
 
   const candidate = {
     schemaVersion: 1,

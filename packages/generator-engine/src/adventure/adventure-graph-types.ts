@@ -10,7 +10,12 @@
  */
 
 export type AdventureNodeType =
-  "situation" | "location" | "npc" | "clue" | "threat" | "outcome";
+  | "situation"
+  | "location"
+  | "npc"
+  | "clue"
+  | "threat"
+  | "outcome";
 
 export type AdventureEdgeType =
   | "leads_to"

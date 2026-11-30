@@ -100,7 +100,7 @@ finishes the job.
 Each job works in its own git worktree, a full checkout of the repo at
 `.worktrees/<job-id>` (gitignored). A tool run from the repo root that doesn't
 read `.gitignore` sees those copies too; exclude `.worktrees/` in its config
-(ESLint, Prettier and Fallow already do).
+(ESLint, Oxlint, oxfmt, Prettier and Fallow already do).
 
 ## Maintenance Rule
 

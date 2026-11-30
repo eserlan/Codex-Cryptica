@@ -41,11 +41,13 @@ interface ImportRequest {
 }
 
 function jsonFileError(file: File): string | null {
-  if (!(
-    file.type === "application/json" ||
-    file.type === "text/json" ||
-    /\.json$/i.test(file.name)
-  ))
+  if (
+    !(
+      file.type === "application/json" ||
+      file.type === "text/json" ||
+      /\.json$/i.test(file.name)
+    )
+  )
     return "Please choose an Adventure JSON (.json) file, or use the experimental Markdown/PDF convenience option below.";
   return file.size > MAX_ADVENTURE_JSON_BYTES
     ? "Adventure JSON files must be 10 MiB or smaller."

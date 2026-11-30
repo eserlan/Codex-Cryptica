@@ -123,7 +123,8 @@ export function buildBusinessSavePlan(
       collision: collisionOf(person.name, existingTitles),
     },
     link: (person.id === "lead" ? ownerLink : "employs") as
-      "owned by" | "employs",
+      | "owned by"
+      | "employs",
     ticked: true,
     collision: collisionOf(person.name, existingTitles),
   }));

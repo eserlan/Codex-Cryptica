@@ -567,8 +567,7 @@
         placeholder="Ask the archives or type &quot;/&quot; for commands..."
         class="flex-1 bg-theme-bg/50 border border-theme-border rounded px-3 sm:px-4 py-2.5 text-base sm:text-sm text-theme-text placeholder-theme-text/40 focus:outline-none focus:border-theme-primary focus:ring-1 focus:ring-theme-primary/20 transition-all font-body resize-none overflow-hidden no-scrollbar shadow-inner"
         disabled={oracle.isLoading}
-        rows="1"
-      ></textarea>
+        rows="1"></textarea>
       <button
         type="submit"
         class="w-10 h-10 flex items-center justify-center bg-theme-primary hover:bg-theme-secondary text-theme-bg rounded transition shadow-lg shadow-theme-primary/20 disabled:opacity-30 disabled:grayscale transition-all active:scale-95 shrink-0 self-end"

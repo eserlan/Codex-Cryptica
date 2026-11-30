@@ -202,7 +202,11 @@ describe("forwardInteractionToGemini (legacy Interactions API parity)", () => {
       fetcher as unknown as typeof fetch,
     );
     await forwardInteractionToGemini(
-      { model: "gemini-3.5-flash-lite", input: "hi", reasoning_effort: "xhigh" },
+      {
+        model: "gemini-3.5-flash-lite",
+        input: "hi",
+        reasoning_effort: "xhigh",
+      },
       env,
       fetcher as unknown as typeof fetch,
     );

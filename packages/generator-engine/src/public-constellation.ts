@@ -166,10 +166,19 @@ export interface ConstellationData {
 }
 
 export type ConstellationSeason =
-  "Spring" | "Summer" | "Autumn" | "Winter" | "Year-round";
+  | "Spring"
+  | "Summer"
+  | "Autumn"
+  | "Winter"
+  | "Year-round";
 
 export type ConstellationSkyRegion =
-  "North" | "South" | "East" | "West" | "Circumpolar" | "Zenith";
+  | "North"
+  | "South"
+  | "East"
+  | "West"
+  | "Circumpolar"
+  | "Zenith";
 
 /** One constellation as it sits within a coherent full night sky. */
 export interface NightSkyConstellationEntry {

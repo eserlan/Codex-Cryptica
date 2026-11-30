@@ -244,7 +244,8 @@ export class RelayedSessionToken implements SessionTokenSource {
   private cached: CachedToken | null = null;
   private readonly now: () => number;
   private pullToken:
-    ((forceRefresh: boolean) => Promise<CachedToken | null>) | null = null;
+    | ((forceRefresh: boolean) => Promise<CachedToken | null>)
+    | null = null;
   private forceRefreshOnPull = false;
 
   /**

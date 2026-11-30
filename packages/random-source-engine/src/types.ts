@@ -46,7 +46,8 @@ export interface DieSpec {
  * have gaps by construction.
  */
 export type SelectionMode =
-  { mode: "weighted" } | { mode: "ranged"; die: DieSpec };
+  | { mode: "weighted" }
+  | { mode: "ranged"; die: DieSpec };
 
 export interface TableEntry {
   id: string;

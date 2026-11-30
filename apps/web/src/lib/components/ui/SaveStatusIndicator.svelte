@@ -10,7 +10,12 @@
   }: {
     vault?: typeof defaultVault;
     status?:
-      "idle" | "loading" | "saving" | "saved" | "needs-permission" | "error";
+      | "idle"
+      | "loading"
+      | "saving"
+      | "saved"
+      | "needs-permission"
+      | "error";
     errorMessage?: string | null;
     class?: string;
   } = $props();

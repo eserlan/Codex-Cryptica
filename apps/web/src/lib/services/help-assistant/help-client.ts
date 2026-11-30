@@ -24,7 +24,8 @@ export interface HelpClientError {
 }
 
 export type HelpAskResult =
-  { ok: true; answer: HelpAnswer } | { ok: false; error: HelpClientError };
+  | { ok: true; answer: HelpAnswer }
+  | { ok: false; error: HelpClientError };
 
 export interface HelpClientDeps {
   fetcher?: typeof fetch;

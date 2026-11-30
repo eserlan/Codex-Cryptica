@@ -11,7 +11,11 @@ import {
 } from "./cloud-backup-types";
 
 export type RestorePointsLoadState =
-  "idle" | "loading" | "ready" | "unsupported" | "failed";
+  | "idle"
+  | "loading"
+  | "ready"
+  | "unsupported"
+  | "failed";
 
 type RollbackOutcome = "rolledBack" | "matches" | "changed" | "gone" | "failed";
 

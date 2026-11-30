@@ -20,7 +20,8 @@ export interface PlayerCharacterProvisional {
 }
 
 export type PlayerCharacter =
-  PlayerCharacterCanonical | PlayerCharacterProvisional;
+  | PlayerCharacterCanonical
+  | PlayerCharacterProvisional;
 
 export interface StateFact {
   id: string;
@@ -195,11 +196,17 @@ export interface NewOocDecision {
 }
 
 export type CausalCommitmentKind =
-  "motive" | "mechanism" | "identity" | "action" | "link";
+  | "motive"
+  | "mechanism"
+  | "identity"
+  | "action"
+  | "link";
 
 /** Epistemic class of an emergent GM commitment; source/seed truth and established facts live elsewhere. */
 export type CausalCommitmentClass =
-  "supporting-explanation" | "belief-testimony" | "speculative-plan";
+  | "supporting-explanation"
+  | "belief-testimony"
+  | "speculative-plan";
 
 /** Tiered actor handle: Vault record, then provisional fact, then plain name. */
 export interface CausalActorRef {
@@ -394,7 +401,11 @@ export type LocalSaveOperation =
   | "unknown";
 
 export type DirectorDeliveryStatus =
-  "included" | "truncated" | "omitted" | "retained" | "unknown";
+  | "included"
+  | "truncated"
+  | "omitted"
+  | "retained"
+  | "unknown";
 
 export type DirectorDeliveryReason =
   | "delivered"
@@ -405,7 +416,10 @@ export type DirectorDeliveryReason =
   | "unknown";
 
 export type DirectorRecoveryReason =
-  "none" | "dialogue" | "investigative" | "both";
+  | "none"
+  | "dialogue"
+  | "investigative"
+  | "both";
 
 export interface DirectorDeliveryTrace {
   status: DirectorDeliveryStatus;
@@ -425,7 +439,10 @@ export type ActionResolutionOutcome =
   | "unknown";
 
 export type ActionValidationDisposition =
-  "accepted" | "corrected" | "rejected" | "unknown";
+  | "accepted"
+  | "corrected"
+  | "rejected"
+  | "unknown";
 
 export type ActionEvidenceCategory =
   | "roll-resolved"
@@ -572,7 +589,11 @@ export interface ScenarioSeed {
 export interface ScenarioEvent {
   id: string;
   kind:
-    "discovery" | "consequence" | "status-change" | "theory" | "stage-change";
+    | "discovery"
+    | "consequence"
+    | "status-change"
+    | "theory"
+    | "stage-change";
   visibility: "player" | "gm";
   text: string;
   at: string;
@@ -587,7 +608,9 @@ export interface ScenarioEvent {
 
 /** Progressive elaboration depth of a situation. */
 export type ScenarioElaborationStage =
-  "hearsay" | "actionable-clue" | "revelation-crisis";
+  | "hearsay"
+  | "actionable-clue"
+  | "revelation-crisis";
 
 export interface ScenarioState extends ScenarioSeed {
   version: 1;
@@ -791,11 +814,17 @@ export interface RollRequiredProposal {
 }
 
 export type AdventureTurnProposal =
-  CompletedTurnProposal | RollRequiredProposal;
+  | CompletedTurnProposal
+  | RollRequiredProposal;
 
 export type PackageRecordKind = "scene" | "encounter" | "clue" | "secret";
 export type PackageProgressStatus =
-  "unvisited" | "available" | "active" | "resolved" | "altered" | "skipped";
+  | "unvisited"
+  | "available"
+  | "active"
+  | "resolved"
+  | "altered"
+  | "skipped";
 export interface PackageProgressRecord {
   id: string;
   kind: PackageRecordKind;
@@ -815,7 +844,11 @@ export interface PackageProgressEvent {
 export type ActorProposalStatus = "present" | "absent" | "dead";
 export type ActorProgressStatus = "unknown" | ActorProposalStatus;
 export type ActorDisposition =
-  "hostile" | "wary" | "neutral" | "friendly" | "allied";
+  | "hostile"
+  | "wary"
+  | "neutral"
+  | "friendly"
+  | "allied";
 export interface PackageActorState {
   actorId: string;
   status: ActorProgressStatus;
@@ -873,7 +906,9 @@ export interface CommitMetadata {
 }
 
 export type HiddenLeakageGuard =
-  "scenario-secret" | "package-text" | "package-id";
+  | "scenario-secret"
+  | "package-text"
+  | "package-id";
 
 /** Leak-safe classification of a commit-time secrecy rejection (never contains secret text or raw hidden IDs). */
 export interface HiddenLeakageDiagnostic {

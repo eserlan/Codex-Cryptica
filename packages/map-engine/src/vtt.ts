@@ -8,7 +8,11 @@ export type SessionMode = "exploration" | "combat";
 export type TokenVisibility = "all" | "gm-only";
 export type LegacyTokenVisibility = TokenVisibility | "owner-only";
 export type TokenBaseShape =
-  "circle" | "square" | "hex" | "hex-pointy" | "hex-flat";
+  | "circle"
+  | "square"
+  | "hex"
+  | "hex-pointy"
+  | "hex-flat";
 /** What a map element *is*: a combatant, a piece of terrain art, or a GM note
  * pinned to a spot on the map. Governs defaults and how it renders, not which
  * layer it sits on (see `MapLayer`). */

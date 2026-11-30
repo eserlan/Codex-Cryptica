@@ -2,7 +2,11 @@ import type { RandomSource } from "random-source-engine";
 
 /** The parts that roll from a table. Faction presence is picked, not rolled. */
 export type TableDiscoveryPart =
-  "landmark" | "encounter" | "hazard" | "secret" | "atmosphere";
+  | "landmark"
+  | "encounter"
+  | "hazard"
+  | "secret"
+  | "atmosphere";
 
 export type TableSet = Readonly<Record<TableDiscoveryPart, readonly string[]>>;
 

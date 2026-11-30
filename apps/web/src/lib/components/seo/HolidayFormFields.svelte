@@ -84,8 +84,7 @@
   bind:value={culture}
   rows="2"
   placeholder="Describe the people and what matters to them"
-  class={inputClass}
-></textarea>
+  class={inputClass}></textarea>
 <label for="holiday-climate" class={labelClass}
   >Climate, seasons, or calendar</label
 >
@@ -94,16 +93,14 @@
   bind:value={climate}
   rows="2"
   placeholder="Climate, seasons, moons, or calendar"
-  class={inputClass}
-></textarea>
+  class={inputClass}></textarea>
 <label for="holiday-religion" class={labelClass}>Religion or cosmology</label>
 <textarea
   id="holiday-religion"
   bind:value={religion}
   rows="2"
   placeholder="Beliefs, deities, ancestors, or cosmology"
-  class={inputClass}
-></textarea>
+  class={inputClass}></textarea>
 <label for="holiday-history" class={labelClass}
   >Political or historical background</label
 >
@@ -112,24 +109,21 @@
   bind:value={history}
   rows="2"
   placeholder="Wars, disasters, rulers, political tensions"
-  class={inputClass}
-></textarea>
+  class={inputClass}></textarea>
 <label for="holiday-people" class={labelClass}>Important people</label>
 <textarea
   id="holiday-people"
   bind:value={importantPeople}
   rows="2"
   placeholder="People worth considering, not necessarily commemorating"
-  class={inputClass}
-></textarea>
+  class={inputClass}></textarea>
 <label for="holiday-events" class={labelClass}>Important events</label>
 <textarea
   id="holiday-events"
   bind:value={importantEvents}
   rows="2"
   placeholder="Historical events that might shape observances"
-  class={inputClass}
-></textarea>
+  class={inputClass}></textarea>
 <label class="flex items-center gap-2 text-xs text-theme-text">
   <input type="checkbox" bind:checked={includeControversial} /> Include a contested,
   secret, or suppressed observance

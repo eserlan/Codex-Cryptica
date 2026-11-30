@@ -39,7 +39,11 @@ export interface CreatureEntryText {
 export const UNTITLED_ENCOUNTER = "Untitled encounter";
 
 type TextField =
-  "summary" | "description" | "role" | "motivation" | "disposition";
+  | "summary"
+  | "description"
+  | "role"
+  | "motivation"
+  | "disposition";
 const TEXT_FIELDS: TextField[] = [
   "summary",
   "description",

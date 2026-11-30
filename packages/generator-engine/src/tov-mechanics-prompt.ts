@@ -1,7 +1,11 @@
 import { TOV_SYSTEM_ID } from "schema";
 
 export type TovPromptKind =
-  "npc-quick" | "npc-leveled" | "creature" | "magic-item" | "encounter";
+  | "npc-quick"
+  | "npc-leveled"
+  | "creature"
+  | "magic-item"
+  | "encounter";
 
 export interface TovEncounterPromptOptions {
   partySize?: number;

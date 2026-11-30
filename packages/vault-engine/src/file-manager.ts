@@ -12,7 +12,10 @@ export interface ImportedVaultFile {
 }
 
 export type FileImportFailureReason =
-  "empty" | "too_large" | "vault_unavailable" | "write_failed";
+  | "empty"
+  | "too_large"
+  | "vault_unavailable"
+  | "write_failed";
 
 export type FileImportResult =
   | { ok: true; file: ImportedVaultFile }

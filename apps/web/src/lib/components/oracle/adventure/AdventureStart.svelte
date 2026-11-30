@@ -242,8 +242,7 @@
       class="mt-1 min-h-24 w-full rounded-md border border-theme-border bg-theme-surface px-3 py-2 text-theme-text"
       bind:value={premise}
       aria-invalid={interacted && !premise.trim()}
-      required
-    ></textarea>
+      required></textarea>
   </label>
   {#if characters.length > 0}
     <label class="block text-sm text-theme-text">
@@ -280,8 +279,7 @@
     >Character description (optional)
     <textarea
       class="mt-1 min-h-20 w-full rounded-md border border-theme-border bg-theme-surface px-3 py-2 text-theme-text"
-      bind:value={characterDescription}
-    ></textarea>
+      bind:value={characterDescription}></textarea>
   </label>
   <p class="text-xs text-theme-text">
     GM notes are hidden while you play, but they are not encrypted from the

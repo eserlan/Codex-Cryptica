@@ -25,10 +25,12 @@ function supportsProviderOrderedSchema(params: InteractionParams): boolean {
   // progressive previews must stay buffered until provider-enforced ordering exists.
   if (!model.startsWith("gemini-")) return false;
   const config = params.generationConfig as
-    { responseMimeType?: unknown; responseSchema?: unknown } | undefined;
+    | { responseMimeType?: unknown; responseSchema?: unknown }
+    | undefined;
   if (config?.responseMimeType !== "application/json") return false;
   const schema = config.responseSchema as
-    { oneOf?: Array<{ propertyOrdering?: unknown }> } | undefined;
+    | { oneOf?: Array<{ propertyOrdering?: unknown }> }
+    | undefined;
   return Boolean(
     schema?.oneOf?.some(
       (variant) =>

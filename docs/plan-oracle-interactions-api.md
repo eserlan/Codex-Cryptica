@@ -19,9 +19,9 @@ lore.
   (snake_case body). Fits the worker's existing raw-REST style; no SDK required
   (`@google/genai` ≥ 1.33.0 also exposes `ai.interactions.create`).
 - **Request:** `{ model, input, system_instruction, generation_config, store,
-previous_interaction_id, cached_content?, stream? }`. `input` is just the new turn.
+  previous_interaction_id, cached_content?, stream? }`. `input` is just the new turn.
 - **Response:** `{ id, status, steps: [{ type: "model_output", content: [{ type:
-"text", text }] }], usage }`. Output text at `steps[].content[].text`; keep `id`
+  "text", text }] }], usage }`. Output text at `steps[].content[].text`; keep `id`
   for the next turn's `previous_interaction_id`.
 - **What `previous_interaction_id` carries:** conversation history only (inputs +
   outputs). `system_instruction`, `generation_config`, `tools` are
@@ -111,7 +111,7 @@ Independently testable; no behavior change until wired in Phase 3.
 
 - [x] 2.1 Add an `interactions` request mode to the worker: POST to
       `/v1beta/interactions` with `{ model, input, system_instruction,
-generation_config, store: true, previous_interaction_id }`.
+  generation_config, store: true, previous_interaction_id }`.
 - [x] 2.2 Normalize the response to `{ id, text }` (extract `steps[].content[].text`).
 - [x] 2.3 Keep the existing `:generateContent` path intact as the retention-expiry
       fallback; gate the new path behind a request flag so current flow is unchanged.

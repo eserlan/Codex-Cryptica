@@ -445,7 +445,8 @@ function actorTransitionAllowed(
 }
 
 type ActorChecked =
-  { reason: string } | { current: PackageActorState; fact?: string };
+  | { reason: string }
+  | { current: PackageActorState; fact?: string };
 
 function validateActorFields(
   input: ActorProgressInput,

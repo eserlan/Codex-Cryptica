@@ -4,7 +4,12 @@
  * commercial book (FR-024). Each id is matched by ai-responses.ts.
  */
 export type StatBlockFixtureKind =
-  "creature" | "npc" | "no-stat-block" | "several" | "character" | "5e";
+  | "creature"
+  | "npc"
+  | "no-stat-block"
+  | "several"
+  | "character"
+  | "5e";
 
 export interface StatBlockFixture {
   id: string;

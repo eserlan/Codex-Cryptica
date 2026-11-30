@@ -15,7 +15,10 @@ import {
 import { resolveReportSource } from "#lib/services/report-source-resolver.js";
 
 export type RegenerateOutcome =
-  "applied" | "cancelled" | "source-missing" | "failed";
+  | "applied"
+  | "cancelled"
+  | "source-missing"
+  | "failed";
 
 export interface ReportZenActionDeps {
   service: Pick<ReportService, "regenerate" | "export">;

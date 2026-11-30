@@ -21,7 +21,8 @@ export function useCanvasDossier(deps: {
   vault: typeof VaultStore;
   getCanvas: () => Canvas | undefined;
   getSourceEntity: () =>
-    Parameters<typeof finalizeCanvasDossier>[1] | undefined;
+    | Parameters<typeof finalizeCanvasDossier>[1]
+    | undefined;
   getExportElement: () => HTMLElement | undefined;
 }) {
   const { logic, vault, getCanvas, getSourceEntity, getExportElement } = deps;

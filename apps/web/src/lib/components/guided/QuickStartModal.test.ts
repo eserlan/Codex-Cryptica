@@ -222,7 +222,8 @@ describe("QuickStartModal", () => {
     );
     expect(factionCall).toBeTruthy();
     const initialData = factionCall?.[2] as
-      { lore?: string; content?: string } | undefined;
+      | { lore?: string; content?: string }
+      | undefined;
     // Falls back to the raw generated draft as-is (AI disabled here) — never a
     // raw, unfilled template spliced into the entity.
     expect(initialData?.content?.length).toBeGreaterThan(0);

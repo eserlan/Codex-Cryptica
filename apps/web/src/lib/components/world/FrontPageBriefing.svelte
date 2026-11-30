@@ -83,8 +83,7 @@
         oninput={() => onDraftChange(draftDescription)}
         rows="1"
         class="min-h-[12rem] w-full resize-none border-0 bg-transparent px-5 py-5 pb-16 text-sm leading-relaxed text-theme-text placeholder:text-theme-muted/60 focus:outline-none sm:px-6 sm:py-6 sm:text-base overflow-hidden"
-        placeholder="Write a short world briefing…"
-      ></textarea>
+        placeholder="Write a short world briefing…"></textarea>
     {:else}
       <div class="relative w-full px-5 py-5 sm:px-6 sm:py-6">
         <div

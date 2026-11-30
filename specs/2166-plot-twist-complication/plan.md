@@ -114,7 +114,7 @@ provided.
 - Existing generic form tests remain the integration guard; add only a focused
   assertion if the new option control exposes a regression.
 - Run `bun --filter generator-engine test`, `bun --filter generator-engine
-lint`, `bun --filter web check`, `bun --filter web lint`, and `bun run lint`.
+  lint`, `bun --filter web check`, `bun --filter web lint`, and `bun run lint`.
 
 ## Implementation Phases
 

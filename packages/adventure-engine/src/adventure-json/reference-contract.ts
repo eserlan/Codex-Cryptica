@@ -18,7 +18,9 @@ export type EntityCollectionName = (typeof ENTITY_COLLECTIONS)[number];
 type ReferenceTarget = "locations" | "actors" | "factions" | "scenes" | "any";
 
 type ReferencePath =
-  readonly [string] | readonly [string, "*"] | readonly [string, "*", string];
+  | readonly [string]
+  | readonly [string, "*"]
+  | readonly [string, "*", string];
 
 function reference(
   source: EntityCollectionName,

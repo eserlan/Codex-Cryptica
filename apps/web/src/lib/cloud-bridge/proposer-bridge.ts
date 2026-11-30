@@ -18,7 +18,8 @@ export class ProposerBridge {
     { resolve: (val: any) => void; reject: (err: any) => void }
   >();
   private tokenProvider:
-    ((forceRefresh: boolean) => Promise<CachedToken | null>) | null = null;
+    | ((forceRefresh: boolean) => Promise<CachedToken | null>)
+    | null = null;
 
   private readonly loadWorker: () => Promise<Worker>;
   private canStart = false;

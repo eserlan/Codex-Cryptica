@@ -1,5 +1,10 @@
 export type ApiErrorType =
-  "offline" | "rate-limit" | "quota" | "safety" | "verification" | "unknown";
+  | "offline"
+  | "rate-limit"
+  | "quota"
+  | "safety"
+  | "verification"
+  | "unknown";
 
 export interface ClassifiedError {
   type: ApiErrorType;

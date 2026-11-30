@@ -16,7 +16,8 @@ export const PRESET_TERRAIN_IDS = [
 export type TerrainId = (typeof PRESET_TERRAIN_IDS)[number];
 
 export type Terrain =
-  { kind: "preset"; id: TerrainId } | { kind: "custom"; label: string };
+  | { kind: "preset"; id: TerrainId }
+  | { kind: "custom"; label: string };
 
 export const CUSTOM_TERRAIN_MAX_LENGTH = 40;
 

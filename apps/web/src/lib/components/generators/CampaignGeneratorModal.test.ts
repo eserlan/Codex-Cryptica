@@ -55,9 +55,11 @@ const streamMock = vi.hoisted(() => ({
 }));
 const campaignServiceMocks = vi.hoisted(() => ({
   onDungeonStagedStats: null as
-    ((stats: import("generator-engine").DungeonStagedStats) => void) | null,
+    | ((stats: import("generator-engine").DungeonStagedStats) => void)
+    | null,
   onAdventureStagedStats: null as
-    ((stats: import("generator-engine").AdventureStagedStats) => void) | null,
+    | ((stats: import("generator-engine").AdventureStagedStats) => void)
+    | null,
 }));
 
 vi.mock("#lib/actions/focusTrap.js", () => ({

@@ -148,7 +148,8 @@ export class SearchIndexPipeline {
     api: Comlink.Remote<PipelineApi> | PipelineApi,
     entities: any[],
     context:
-      { runId: string; vaultId: string; totalCount: number | null } | undefined,
+      | { runId: string; vaultId: string; totalCount: number | null }
+      | undefined,
     batchSpan: ReturnType<PerformanceRecorder["start"]>,
   ): Promise<void> {
     try {
@@ -181,7 +182,8 @@ export class SearchIndexPipeline {
     entries: SearchEntry[],
     batchIndex: number,
     context:
-      { runId: string; vaultId: string; totalCount: number | null } | undefined,
+      | { runId: string; vaultId: string; totalCount: number | null }
+      | undefined,
   ): Promise<boolean> {
     if (!context) {
       await api.addBatch(entries);

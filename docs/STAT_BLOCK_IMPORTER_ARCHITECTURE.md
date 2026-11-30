@@ -123,7 +123,12 @@ export interface StatBlockIR {
     name: string;
     text: string;
     category?:
-      "trait" | "feat" | "discipline" | "advantage" | "spell" | "special";
+      | "trait"
+      | "feat"
+      | "discipline"
+      | "advantage"
+      | "spell"
+      | "special";
   }>;
 
   rawSource?: string;

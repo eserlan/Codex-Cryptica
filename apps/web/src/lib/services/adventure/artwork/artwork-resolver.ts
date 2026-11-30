@@ -36,7 +36,8 @@ export function describeVisiblePlace(
     | undefined,
   theme: string | undefined,
 ):
-  (ArtworkCues & { subject: { kind: "entity" | "place"; id: string } }) | null {
+  | (ArtworkCues & { subject: { kind: "entity" | "place"; id: string } })
+  | null {
   if (!place?.id) return null;
   const words = place.name.toLowerCase().match(/[a-z]+/g) ?? [];
   const explicitCues = (place.cues ?? []).map((cue) => cue.toLowerCase());

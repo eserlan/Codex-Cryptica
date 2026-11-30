@@ -9,7 +9,11 @@
  */
 
 export type NarrativePatternFamily =
-  "reveal" | "character" | "faction" | "situation" | "structure";
+  | "reveal"
+  | "character"
+  | "faction"
+  | "situation"
+  | "structure";
 
 export interface NarrativePattern {
   id: string;

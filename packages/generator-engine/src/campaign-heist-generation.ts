@@ -32,7 +32,8 @@ export async function* streamCampaignHeist(
     const conversation = () => {
       // Initialise lazily so cleanly failed generation never opens a reviewer.
       let chatPromise:
-        ReturnType<NonNullable<AIGeneratorGateway["startChat"]>> | undefined;
+        | ReturnType<NonNullable<AIGeneratorGateway["startChat"]>>
+        | undefined;
       const history: Array<{
         role: "user" | "assistant";
         content: string;

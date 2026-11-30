@@ -37,7 +37,8 @@ export const POINT_CRAWL_DANGER_LEVELS = [
 ] as const;
 
 export type PointCrawlDangerLevel =
-  (typeof POINT_CRAWL_DANGER_LEVELS)[number] | string;
+  | (typeof POINT_CRAWL_DANGER_LEVELS)[number]
+  | string;
 
 export const POINT_CRAWL_SECRET_FREQUENCIES = [
   "Rare (1 secret route)",
@@ -46,7 +47,8 @@ export const POINT_CRAWL_SECRET_FREQUENCIES = [
 ] as const;
 
 export type PointCrawlSecretFrequency =
-  (typeof POINT_CRAWL_SECRET_FREQUENCIES)[number] | string;
+  | (typeof POINT_CRAWL_SECRET_FREQUENCIES)[number]
+  | string;
 
 export const POINT_CRAWL_NODE_ROLES = [
   "start",
@@ -61,7 +63,13 @@ export const POINT_CRAWL_NODE_ROLES = [
 export type PointCrawlNodeRole = (typeof POINT_CRAWL_NODE_ROLES)[number];
 
 export type PointCrawlStructuralRole =
-  "start" | "goal" | "hub" | "chokepoint" | "secret" | "optional" | "connector";
+  | "start"
+  | "goal"
+  | "hub"
+  | "chokepoint"
+  | "secret"
+  | "optional"
+  | "connector";
 
 export type PointCrawlSiteTrait = "hazard" | "obstacle";
 
@@ -101,7 +109,11 @@ export interface PointCrawlGate {
 }
 
 export type PointCrawlDurationUnit =
-  "minute" | "hour" | "day" | "turn" | "jump";
+  | "minute"
+  | "hour"
+  | "day"
+  | "turn"
+  | "jump";
 
 export interface PointCrawlDuration {
   value: number;
@@ -213,7 +225,8 @@ export interface PointCrawlGap {
 }
 
 export type PointCrawlRegenTarget =
-  { kind: "node"; id: string } | { kind: "route"; id: string };
+  | { kind: "node"; id: string }
+  | { kind: "route"; id: string };
 
 export interface PointCrawlNetwork {
   title: string;

@@ -15,7 +15,11 @@ interface DownloadDependencies {
   progress?(completed: number, total: number): void;
 }
 type DownloadStatus =
-  "installed" | "cancelled" | "incomplete" | "capacity" | "unavailable";
+  | "installed"
+  | "cancelled"
+  | "incomplete"
+  | "capacity"
+  | "unavailable";
 export interface CollectionDownloadResult {
   status: DownloadStatus;
   completed: number;

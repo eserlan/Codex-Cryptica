@@ -26,7 +26,11 @@ export interface UploadProgress {
  * Exists to answer "is the main thread the bottleneck" with numbers.
  */
 export type CloudBackupTimingStage =
-  "hydrate" | "build" | "hash" | "serialize" | "upload";
+  | "hydrate"
+  | "build"
+  | "hash"
+  | "serialize"
+  | "upload";
 
 export interface CloudBackupTiming {
   stage: CloudBackupTimingStage;
