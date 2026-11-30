@@ -386,6 +386,50 @@ export function normalizeArtworkCues(
   return [...result];
 }
 
+export function isTimeCue(cue: string): boolean {
+  return TIME_CUES.has(cue);
+}
+
+export function normalizeArtworkCue(raw: string): string | undefined {
+  const lower = raw.trim().toLowerCase().replace(/\s+/g, " ");
+  const value = CUE_SYNONYMS[lower] ?? lower;
+  return isArtworkCue(value) ? value : undefined;
+}
+
+export function isTransientArtworkCue(raw: string): boolean {
+  const cue = normalizeArtworkCue(raw);
+  return cue !== undefined && (isMoodCue(cue) || isTimeCue(cue));
+}
+
+/** The prompt uses the same reviewed vocabulary that the matcher recognises. */
+export const ARTWORK_VISUAL_FACETS = {
+  ancestry: ARTWORK_CUES.filter(isNpcAncestryCue),
+  role: ARTWORK_CUES.filter(
+    (cue) => isNpcPersonCue(cue) && !isNpcAncestryCue(cue),
+  ),
+  presentation: ARTWORK_CUES.filter(isNpcGenderCue),
+  age: ARTWORK_CUES.filter(isNpcAgeCue),
+  place: ARTWORK_CUES.filter(
+    (cue) => isSettingCue(cue) && !isTransientArtworkCue(cue),
+  ),
+  mood: ARTWORK_CUES.filter(isMoodCue),
+  time: ARTWORK_CUES.filter(isTimeCue),
+} as const;
+
+/** Bound and filter already player-visible structured cues, never raw narration. */
+export function normalizeArtworkCues(
+  values: readonly string[],
+  limit = 24,
+): string[] {
+  const result = new Set<string>();
+  for (const raw of values) {
+    const value = normalizeArtworkCue(raw);
+    if (value) result.add(value);
+    if (result.size >= limit) break;
+  }
+  return [...result];
+}
+
 export {
   CREATURE_VISUAL_FACETS,
   VISUAL_CHARACTER_SUBJECTS,
