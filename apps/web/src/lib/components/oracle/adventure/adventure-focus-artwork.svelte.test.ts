@@ -14,6 +14,7 @@ function setup(
   overrides: NonNullable<
     ConstructorParameters<typeof AdventureFocusArtwork>[1]
   > = {},
+  readOnly: () => boolean = () => false,
 ) {
   const preferences = new ArtworkPreferences(null);
   const destroy = vi.fn();
@@ -42,6 +43,7 @@ function setup(
         activeVaultId: "vault-1",
         entities: {},
         theme: "fantasy",
+        readOnly: readOnly(),
       }),
       dependencies,
     );
@@ -209,4 +211,22 @@ describe("AdventureFocusArtwork", () => {
     await Promise.resolve();
     expect(artwork.portrait).toBeNull();
   });
+});
+
+it("keeps artwork visible in read-only mode without reporting demand until writable", async () => {
+  let readOnly = $state(true);
+  const summary = { genre: "fantasy", place: null, npcs: [] };
+  const { artwork, dependencies } = setup(
+    {
+      selectPortrait: () => privatePortrait,
+      summarize: () => summary,
+    },
+    () => readOnly,
+  );
+  await vi.waitFor(() => expect(artwork.portrait?.src).toBe("vault:portrait"));
+  expect(artwork.cueSummary).toEqual(summary);
+  expect(dependencies.report).not.toHaveBeenCalled();
+  readOnly = false;
+  flushSync();
+  expect(dependencies.report).toHaveBeenCalledWith(summary, null);
 });

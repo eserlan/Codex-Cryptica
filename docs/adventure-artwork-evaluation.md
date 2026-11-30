@@ -71,6 +71,18 @@ Fourteen of sixteen directly covered cases selected their labelled catalogue ima
 
 The baseline freezes the **observations in this document**, not the defects in the tests. Subsequent PRs should add an enforced regression assertion for their fixed case(s), run the corpus, and record the before/after counts with catalogue revision. Do not loosen case expectations merely because the matcher disagrees. The corpus alone does not verify GM output quality, catalogue-load timing or actual rendering/demand delivery.
 
+## Follow-up: unified subject resolution (#5389)
+
+Same 39 synthetic fixtures and the same 138 eligible seed assets as the baseline above (no scoring or catalogue changes).
+
+| Metric                             | #5388 baseline | #5389 |
+| ---------------------------------- | -------------: | ----: |
+| Pre-classification passes          |          19/39 | 21/39 |
+| Suitable selections                |          16/25 | 16/25 |
+| Selection/diagnostic disagreements |              1 |     0 |
+
+Repeated linked NPC facts now resolve once, and a private portrait is reported as a private selection instead of a catalogue candidate. Operational abstentions (disabled, dismissed, invalid/missing source, unavailable saved choice) are excluded from demand rather than sent as missing catalogue images. Catalogue candidacy is shown separately from local selection; neither indicates successful delivery. Catalogue readiness, ranking, monster and scene quality remain separate issues.
+
 ## Staging smoke checklist (manual, no CI live model)
 
 Use a disposable synthetic adventure in staging; do not export or post a real player's private campaign text. Record catalogue/build and GM model versions, actual structured visible output, and observed (not simulated) result per step. Do not enable additional telemetry or change production flags to run this check.

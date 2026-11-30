@@ -317,3 +317,46 @@ describe("computeTurnArtworkReveals", () => {
     expect(reveals.get(1)?.npcs[0]?.reason).toBe("entered");
   });
 });
+
+it("keeps separate pins for different explicitly linked people with the same visible name", () => {
+  const first = {
+    id: "first",
+    personId: "p1",
+    text: "Morgan, human worker",
+    source: "provisional" as const,
+    cues: ["human", "worker"],
+  };
+  const second = { ...first, id: "second", personId: "p2" };
+  const turns = [first, second].map((fact, i) =>
+    makeTurn(i, {
+      visiblePatch: {
+        ...emptyPatch(),
+        activeCharacters: { add: [fact], update: [], removeIds: [] },
+      },
+    }),
+  );
+  const session = makeSession(turns);
+  const reveals = computeTurnArtworkReveals({
+    session: {
+      ...session,
+      people: [
+        { id: "p1", name: "Morgan", aliases: [], linkedFactIds: ["first"] },
+        { id: "p2", name: "Morgan", aliases: [], linkedFactIds: ["second"] },
+      ],
+    },
+    activeVaultId: "vault-1",
+    entities: {},
+    enabled: true,
+    theme: "fantasy",
+    catalogue: seedArtwork,
+  });
+  const one = reveals.get(0)?.npcs[0]?.selection;
+  const two = reveals.get(1)?.npcs[0]?.selection;
+  expect(one?.kind).toBe("catalogue");
+  expect(two?.kind).toBe("catalogue");
+  if (one?.kind === "catalogue" && two?.kind === "catalogue") {
+    expect(one.subjectKey).toBe("person:p1");
+    expect(two.subjectKey).toBe("person:p2");
+    expect(one.asset.id).not.toBe(two.asset.id);
+  }
+});

@@ -5,7 +5,9 @@ import {
   type StateFact,
 } from "@codex/adventure-engine";
 import {
-  matchArtwork,
+  resolveSubjectArtwork,
+  type ArtworkDecision,
+  type ArtworkSubjectResolution,
   type ArtworkAsset,
 } from "@codex/adventure-artwork-engine";
 import {
@@ -79,10 +81,11 @@ function factMentionsPerson(
 }
 
 function factMatchesPerson(fact: StateFact, person: AdventurePerson): boolean {
+  if (fact.sourceRecordId && person.sourceRecordId)
+    return fact.sourceRecordId === person.sourceRecordId;
+  if (fact.personId) return fact.personId === person.id;
+  if (fact.sourceRecordId) return false;
   if (person.linkedFactIds.includes(fact.id)) return true;
-  if (fact.sourceRecordId && person.sourceRecordId === fact.sourceRecordId) {
-    return true;
-  }
   return factMentionsPerson(fact.text, person);
 }
 
@@ -90,11 +93,19 @@ function findMatchingPerson(
   fact: StateFact,
   people: readonly AdventurePerson[],
 ): AdventurePerson | undefined {
+  if (fact.personId)
+    return people.find((person) => person.id === fact.personId);
+  if (fact.sourceRecordId) {
+    return (
+      people.find((person) => person.sourceRecordId === fact.sourceRecordId) ??
+      people.find(
+        (person) =>
+          !person.sourceRecordId && person.linkedFactIds.includes(fact.id),
+      )
+    );
+  }
   return (
     people.find((person) => person.linkedFactIds.includes(fact.id)) ??
-    (fact.sourceRecordId
-      ? people.find((person) => person.sourceRecordId === fact.sourceRecordId)
-      : undefined) ??
     people.find((person) => factMentionsPerson(fact.text, person))
   );
 }
@@ -116,9 +127,7 @@ function collectPersonFacts(
 ): string[] {
   const texts: string[] = [];
   for (const fact of hereCharacters) {
-    if (factMatchesPerson(fact, person)) {
-      texts.push(fact.text, ...(fact.cues ?? []));
-    }
+    texts.push(fact.text, ...(fact.cues ?? []));
   }
   for (const fact of hereFacts) {
     if (factMatchesPerson(fact, person)) {
@@ -131,9 +140,8 @@ function collectPersonFacts(
 function selectPersonPortrait(
   person: AdventurePerson,
   entity: ArtworkNpcEntity | undefined,
-  facts: readonly string[],
-  theme: string | undefined,
-  catalogue: readonly ArtworkAsset[],
+  asset: ArtworkAsset | null,
+  subjectKey: string,
   description: string | undefined,
 ): NpcPortraitSelection | null {
   if (entity?.image) {
@@ -143,12 +151,9 @@ function selectPersonPortrait(
       image: entity.image,
       alt: `Portrait of ${person.name}`,
       description,
-      subjectKey: `entity:${entity.id}`,
+      subjectKey,
     };
   }
-  const cues = describeVisiblePerson(person, theme, { entity, facts });
-  if (!cues) return null;
-  const asset = matchArtwork(catalogue, cues);
   if (!asset) return null;
   return {
     kind: "catalogue",
@@ -158,7 +163,7 @@ function selectPersonPortrait(
     aiLabel: "AI illustration",
     credits: asset.provenance.attribution,
     description,
-    subjectKey: `${cues.subject.kind}:${cues.subject.id}`,
+    subjectKey,
   };
 }
 
@@ -181,19 +186,137 @@ export function filterHereCharacters(
   return { placeScope, hereCharacters };
 }
 
+function provisionalPerson(fact: StateFact): AdventurePerson {
+  return {
+    id: fact.personId ?? fact.id,
+    name: fact.text.split(/[.,:—–-]/, 1)[0]?.trim() || fact.text,
+    aliases: [],
+    linkedFactIds: [fact.id],
+    ...(fact.sourceRecordId ? { sourceRecordId: fact.sourceRecordId } : {}),
+  };
+}
+
 function toNpcPerson(
   fact: StateFact,
   people: readonly AdventurePerson[],
 ): AdventurePerson {
-  return (
-    findMatchingPerson(fact, people) ?? {
-      id: fact.id,
-      name: fact.text.split(/[.,:—–-]/, 1)[0]?.trim() || fact.text,
-      aliases: [],
-      linkedFactIds: [fact.id],
-      ...(fact.sourceRecordId ? { sourceRecordId: fact.sourceRecordId } : {}),
-    }
+  const matching = findMatchingPerson(fact, people);
+  if (!matching) return provisionalPerson(fact);
+  if (!fact.sourceRecordId) return matching;
+  if (!matching.sourceRecordId)
+    return { ...matching, sourceRecordId: fact.sourceRecordId };
+  return fact.sourceRecordId === matching.sourceRecordId
+    ? matching
+    : provisionalPerson(fact);
+}
+
+export interface NpcArtworkResolution extends ArtworkSubjectResolution<NpcPortraitSelection> {
+  name: string;
+  facts: readonly StateFact[];
+}
+
+function resolveNpcDecision(
+  person: AdventurePerson,
+  entityState: ReturnType<typeof resolvePersonEntity>,
+  candidate: ArtworkAsset | null,
+  subjectKey: string,
+  description: string | undefined,
+  enabled: boolean,
+): ArtworkDecision<NpcPortraitSelection> {
+  if (!enabled) return { selection: null, reason: "disabled" };
+  if (!entityState.ok) return { selection: null, reason: "invalid-source" };
+  const selection = selectPersonPortrait(
+    person,
+    entityState.entity,
+    candidate,
+    subjectKey,
+    description,
   );
+  // Preserve the existing visible-fact fallback if a linked record is unavailable.
+  if (person.sourceRecordId && !entityState.entity)
+    return { selection, reason: "missing-source" };
+  return {
+    selection,
+    reason:
+      selection?.kind === "vault"
+        ? "vault-image"
+        : selection
+          ? "catalogue"
+          : "no-match",
+  };
+}
+
+function resolveNpcSubject(
+  person: AdventurePerson,
+  fact: StateFact,
+  hereCharacters: readonly StateFact[],
+  hereFacts: readonly StateFact[],
+  entities: Readonly<Record<string, ArtworkNpcEntity>>,
+  enabled: boolean,
+  theme: string | undefined,
+  catalogue: readonly ArtworkAsset[],
+): NpcArtworkResolution | null {
+  const entityState = resolvePersonEntity(person, entities);
+  const matchedCharacters = hereCharacters.filter((entry) =>
+    factMatchesPerson(entry, person),
+  );
+  const facts = collectPersonFacts(person, matchedCharacters, hereFacts);
+  const projection = describeVisiblePerson(person, theme, {
+    entity: entityState.ok ? entityState.entity : undefined,
+    facts,
+  });
+  if (!projection) return null;
+  const description = describePersonFact(fact.text, person.name);
+  return {
+    ...resolveSubjectArtwork(projection, catalogue, (candidate, subjectKey) =>
+      resolveNpcDecision(
+        person,
+        entityState,
+        candidate,
+        subjectKey,
+        description,
+        enabled,
+      ),
+    ),
+    name: person.name,
+    facts: matchedCharacters,
+  };
+}
+
+/** Resolve every active, player-visible person once, using stable identity. */
+export function* resolvePresentNpcArtwork(
+  session: ArtworkNpcSession | null,
+  activeVaultId: string | null | undefined,
+  entities: Readonly<Record<string, ArtworkNpcEntity>>,
+  enabled: boolean,
+  theme: string | undefined,
+  catalogue: readonly ArtworkAsset[] = [],
+): Generator<NpcArtworkResolution> {
+  if (!session || session.vaultId !== activeVaultId) return;
+  const { placeScope, hereCharacters } = filterHereCharacters(session);
+  const hereFacts = (session.visibleState?.knownFacts ?? []).filter((fact) =>
+    isHere(fact, placeScope),
+  );
+  const seen = new Set<string>();
+  for (const fact of hereCharacters) {
+    const person = toNpcPerson(fact, session.people ?? []);
+    const key = person.sourceRecordId
+      ? `entity:${person.sourceRecordId}`
+      : `person:${person.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const resolution = resolveNpcSubject(
+      person,
+      fact,
+      hereCharacters,
+      hereFacts,
+      entities,
+      enabled,
+      theme,
+      catalogue,
+    );
+    if (resolution) yield resolution;
+  }
 }
 
 /** Resolve a portrait for the first active, player-visible NPC in the current scene. */
@@ -205,30 +328,16 @@ export function selectPresentNpcPortrait(
   theme: string | undefined,
   catalogue: readonly ArtworkAsset[] = [],
 ): NpcPortraitSelection | null {
-  if (!enabled || !session || session.vaultId !== activeVaultId) return null;
-  const people = session.people ?? [];
-  const { placeScope, hereCharacters } = filterHereCharacters(session);
-  if (hereCharacters.length === 0) return null;
-  const hereFacts = (session.visibleState?.knownFacts ?? []).filter((fact) =>
-    isHere(fact, placeScope),
-  );
-  const seen = new Set<string>();
-  for (const fact of hereCharacters) {
-    const person = toNpcPerson(fact, people);
-    if (seen.has(person.id)) continue;
-    seen.add(person.id);
-    const entityState = resolvePersonEntity(person, entities);
-    if (!entityState.ok) continue;
-    const facts = collectPersonFacts(person, hereCharacters, hereFacts);
-    const portrait = selectPersonPortrait(
-      person,
-      entityState.entity,
-      facts,
-      theme,
-      catalogue,
-      describePersonFact(fact.text, person.name),
-    );
-    if (portrait) return portrait;
+  if (!enabled) return null;
+  for (const resolution of resolvePresentNpcArtwork(
+    session,
+    activeVaultId,
+    entities,
+    enabled,
+    theme,
+    catalogue,
+  )) {
+    if (resolution.selection) return resolution.selection;
   }
   return null;
 }
