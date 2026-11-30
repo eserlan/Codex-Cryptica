@@ -70,9 +70,9 @@
             aria-hidden="true"
             class="icon-[lucide--image] w-8 h-8 opacity-30"
           ></span>
-          <span class="text-micro font-mono uppercase tracking-wider"
-            >Resolving Neural Visual...</span
-          >
+          <span class="text-micro font-mono uppercase tracking-wider">
+            Resolving Neural Visual...
+          </span>
         </div>
       {/if}
       <!-- Image Preview -->
@@ -125,8 +125,10 @@
     {#if activeEntity && !vault.isGuest}
       <div class="flex flex-col gap-2 items-end" transition:fade>
         <button
+          type="button"
           onclick={handleSave}
           disabled={isArchiving}
+          aria-busy={isArchiving}
           class="flex items-center gap-1.5 px-3 py-1.5 rounded text-micro font-bold tracking-widest transition-all bg-theme-primary/10 text-theme-text border border-theme-primary/30 hover:bg-theme-primary hover:text-black max-w-[250px] disabled:opacity-50"
         >
           {#if isArchiving}
@@ -141,9 +143,9 @@
           {/if}
         </button>
         {#if archiveError}
-          <span class="text-nano text-red-400 font-mono italic"
-            >{archiveError}</span
-          >
+          <span class="text-nano text-red-400 font-mono italic">
+            {archiveError}
+          </span>
         {/if}
       </div>
     {/if}
@@ -161,9 +163,9 @@
           class="absolute inset-0 bg-theme-primary/20 blur-xl rounded-full"
         ></div>
       </div>
-      <span class="text-micro font-mono text-theme-text tracking-widest"
-        >VISUALIZING...</span
-      >
+      <span class="text-micro font-mono text-theme-text tracking-widest">
+        VISUALIZING...
+      </span>
     </div>
   {/if}
 </div>
