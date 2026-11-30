@@ -246,16 +246,16 @@ describe("artwork evaluation corpus", () => {
     });
   });
 
-  it("does not invent gap classification or divide by zero for empty groups", () => {
+  it("uses the actual gap classification and does not divide by zero for empty groups", () => {
     const report = evaluateArtworkCorpus([fixture("npc-name-only")]);
     expect(report.results[0]).toMatchObject({
       expectedGap: "detection-failure",
-      observedGap: null,
+      observedGap: "detection-failure",
     });
     expect(report.overall.gapReasonAccuracy).toEqual({
-      numerator: 0,
-      denominator: 0,
-      rate: null,
+      numerator: 1,
+      denominator: 1,
+      rate: 1,
     });
     expect(report.bySubject.monster!.detectionRecall.rate).toBeNull();
     const empty = evaluateArtworkCorpus([], []);

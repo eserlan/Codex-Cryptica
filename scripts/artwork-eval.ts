@@ -1,3 +1,4 @@
+import type { ArtworkAssessment } from "../packages/adventure-artwork-engine/src/artwork-outcomes";
 import type { ArtworkAsset } from "../packages/adventure-artwork-engine/src/catalogue";
 import { seedArtwork } from "../packages/adventure-artwork-engine/src/catalogue/seed";
 import { summarizeArtworkCues } from "../apps/web/src/lib/services/adventure/artwork/artwork-cue-summary";
@@ -15,6 +16,7 @@ type Slot = {
   unmappedCues?: readonly string[];
   demographicCues?: readonly string[];
   match: string | null;
+  assessment?: ArtworkAssessment;
 };
 
 function slotArray(slot: Slot | null | undefined): readonly Slot[] {
@@ -266,6 +268,24 @@ function preClassificationPass(checks: readonly boolean[]): boolean {
   return checks.every(Boolean);
 }
 
+function assessmentGap(assessment: ArtworkAssessment): string {
+  if (assessment.reason === "unknown-genre") return "unsupported-genre";
+  return assessment.gap === "not-evaluable" ? "not-applicable" : assessment.gap;
+}
+
+function observeClassification(slots: readonly Slot[]) {
+  const assessment = slots[0]?.assessment;
+  if (assessment)
+    return {
+      observedGap: assessmentGap(assessment),
+      observedOutcome: assessment.outcome,
+    };
+  return {
+    observedGap: slots.length ? null : "not-applicable",
+    observedOutcome: null,
+  };
+}
+
 export function evaluateArtworkFixture(
   fixture: ArtworkEvaluationFixture,
   catalogue: readonly ArtworkAsset[] = seedArtwork,
@@ -300,8 +320,7 @@ export function evaluateArtworkFixture(
     expectedSuitable: expected.suitable,
     expectedFallbacks: expected.fallbacks ?? [],
     expectedGap: expected.gap,
-    // Actual classification is unavailable until the quality contract ships.
-    observedGap: null as string | null,
+    ...observeClassification(slots),
     preClassificationPass: preClassificationPass([
       slots.length === expected.count,
       crossCategory === 0,

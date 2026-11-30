@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ArtworkDisplayStatus } from "@codex/adventure-artwork-engine";
   import type { ArtworkBlobHandle } from "#lib/services/adventure/artwork/ports.js";
   import { loadWhenVisible } from "./lazy-artwork-load.js";
   import { getAdventureLightbox } from "./adventure-artwork-lightbox.svelte.js";
@@ -11,6 +12,7 @@
     aiIllustration = true,
     load,
     loadFull,
+    onDisplayStatus,
   }: {
     subjectKey: string;
     alt: string;
@@ -18,6 +20,7 @@
     title?: string;
     aiIllustration?: boolean;
     load: (signal: AbortSignal) => Promise<ArtworkBlobHandle | null>;
+    onDisplayStatus?: (status: ArtworkDisplayStatus) => void;
     loadFull?: (signal: AbortSignal) => Promise<ArtworkBlobHandle | null>;
   } = $props();
 
@@ -52,16 +55,26 @@
     if (!element) return;
     handle = null;
     pending = true;
-    return loadWhenVisible(element, loader, (result) => {
-      handle = result;
-      pending = false;
-    });
+    const observe = onDisplayStatus;
+    return loadWhenVisible(
+      element,
+      (signal) => {
+        observe?.("pending");
+        return loader(signal);
+      },
+      (result) => {
+        handle = result;
+        pending = false;
+        if (!result) observe?.("failed");
+      },
+    );
   });
 
   function failed() {
     handle?.release();
     handle = null;
     pending = false;
+    onDisplayStatus?.("failed");
   }
 </script>
 
@@ -84,6 +97,7 @@
               width="1280"
               height="720"
               class="h-full w-full object-cover"
+              onload={() => onDisplayStatus?.("loaded")}
               onerror={failed}
             />
           </button>

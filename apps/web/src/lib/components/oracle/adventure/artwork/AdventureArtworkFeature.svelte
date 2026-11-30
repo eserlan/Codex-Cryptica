@@ -1,6 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
+  import type { ArtworkDisplayObservation } from "#lib/services/adventure/artwork/artwork-cue-assessment.js";
+  import type {
+    ArtworkDisplayStatus,
+    ArtworkAsset,
+  } from "@codex/adventure-artwork-engine";
   import type {
     ArtworkPlaceEntity,
     ArtworkPlaceSession,
@@ -28,6 +32,7 @@
     theme,
     mutate,
     portrait,
+    onLocationDisplay,
   }: {
     session: (ArtworkPlaceSession & { id: string; revision: number }) | null;
     entities: Readonly<Record<string, ArtworkPlaceEntity>>;
@@ -40,6 +45,10 @@
       command: ArtworkCommand,
       context: ArtworkControlContext,
     ) => Promise<ArtworkMutationResult>;
+    onLocationDisplay?: (
+      sessionId: string,
+      observation: ArtworkDisplayObservation,
+    ) => void;
     portrait?: {
       name: string;
       src: string | null | undefined;
@@ -47,6 +56,7 @@
       aiLabel?: string;
       credits?: string;
       description?: string;
+      onDisplayStatus?: (status: ArtworkDisplayStatus) => void;
       loadFull?: (
         signal: AbortSignal,
       ) => Promise<{ url: string; release: () => void } | null>;
@@ -82,6 +92,7 @@
   {catalogue}
   {display}
   {theme}
+  onDisplayStatus={onLocationDisplay}
 />
 {#if portrait?.src}
   <AdventureNpcPortrait
@@ -92,6 +103,7 @@
     credits={portrait.credits}
     description={portrait.description}
     loadFull={portrait.loadFull}
+    onDisplayStatus={portrait.onDisplayStatus}
   />
 {/if}
 {#if session?.vaultId === activeVaultId}

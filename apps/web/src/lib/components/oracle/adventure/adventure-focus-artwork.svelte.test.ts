@@ -2,6 +2,8 @@ import { flushSync } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AdventureSession } from "@codex/adventure-engine";
 import { ArtworkDemandReporter } from "#lib/services/adventure/artwork/artwork-demand-reporter";
+import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
+import { assessArtworkSummary } from "#lib/services/adventure/artwork/artwork-cue-assessment";
 import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
 import type { ArtworkBlobHandle } from "#lib/services/adventure/artwork/ports.js";
 import type { ArtworkDisplayService } from "#lib/services/adventure/artwork/artwork-display-service.js";
@@ -246,9 +248,11 @@ it("keeps artwork visible in read-only mode without reporting demand until writa
 
 it("emits exactly one eligible matched observation after a deferred catalogue load", async () => {
   let resolve!: (assets: readonly ArtworkAsset[]) => void;
-  const asset = { id: "loc-forest" } as ArtworkAsset;
+  const asset = seedArtwork.find(
+    (asset) => asset.id === "loc-fantasy-forest-01",
+  )!;
   const fetchFn = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
-    async () => new Response(JSON.stringify({ ok: true, protocolVersion: 2 })),
+    async () => new Response(JSON.stringify({ ok: true, protocolVersion: 3 })),
   );
   const reporter = new ArtworkDemandReporter({
     fetchFn,
@@ -266,16 +270,23 @@ it("emits exactly one eligible matched observation after a deferred catalogue lo
         status: "ready",
         catalogueVersion: "a".repeat(64),
         publicAssetIds: new Set([asset.id]),
+        publicAssets: new Map([[asset.id, asset]]),
       }),
-      summarize: (...args) => ({
-        genre: "fantasy",
-        place: {
-          name: "Private forest name",
-          cues: ["forest"],
-          match: args[5].length ? asset.id : null,
-        },
-        npcs: [],
-      }),
+      summarize: (...args) =>
+        assessArtworkSummary(
+          {
+            genre: "fantasy",
+            place: {
+              name: "Private forest name",
+              cues: ["forest"],
+              match: args[5].length ? asset.id : null,
+            },
+            npcs: [],
+          },
+          "fantasy",
+          args[5],
+          true,
+        ),
       report: (...args) => reporter.reportFromSummary(...args),
     },
     () => false,
@@ -320,4 +331,49 @@ it("reports neither a failed catalogue nor a failed version calculation; private
     expect(dependencies.report).not.toHaveBeenCalled();
     dispose();
   }
+});
+
+it("records a failed current preview against the correct local selection without inventing a gap", async () => {
+  const summary = assessArtworkSummary(
+    {
+      genre: "fantasy",
+      place: null,
+      npcs: [
+        {
+          name: "Mira",
+          subjectKey: privatePortrait.subjectKey,
+          cues: ["scholar"],
+          match: "vault:custom",
+          reason: "vault-image",
+        },
+      ],
+    },
+    "fantasy",
+    [],
+    true,
+  );
+  const { artwork } = setup(
+    {
+      summarize: () => summary,
+      selectPortrait: () => privatePortrait,
+      resolveImage: vi.fn().mockRejectedValue(new Error("unavailable")),
+      getCatalogue: async () => [],
+    },
+    () => false,
+    { id: "current-session" } as AdventureSession,
+  );
+  await vi.waitFor(() =>
+    expect(artwork.cueSummary?.npcs[0]?.assessment).toMatchObject({
+      outcome: "private",
+      gap: "not-evaluable",
+      displayStatus: "failed",
+    }),
+  );
+  artwork.recordLocationDisplay("previous-session", {
+    subjectKey: privatePortrait.subjectKey,
+    match: "vault:custom",
+    status: "loaded",
+  });
+  flushSync();
+  expect(artwork.cueSummary?.npcs[0]?.assessment?.displayStatus).toBe("failed");
 });

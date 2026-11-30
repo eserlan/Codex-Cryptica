@@ -1,19 +1,21 @@
 import { resolveOracleProxyUrl } from "#lib/config/oracle-proxy.js";
 import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
+import { type ArtworkAssessment } from "@codex/adventure-artwork-engine";
 import {
-  isArtworkDemandOutcome,
-  type ArtworkSelectionReason,
-} from "@codex/adventure-artwork-engine";
-import {
-  ARTWORK_DEMAND_PROTOCOL,
   ARTWORK_MATCHER_VERSION,
+  effectiveResolutionStatus,
   isCatalogueVersion,
   isDemandGenre,
-  publicDemandCues,
-  validPublicDemandSelection,
   type ArtworkCatalogueReadiness,
   type ArtworkDemandGenre,
-  type VersionedArtworkDemand,
+} from "@codex/adventure-artwork-engine/demand";
+import {
+  CLASSIFIED_DEMAND_PROTOCOL,
+  assessmentFields,
+  classifiedPublicCues,
+  isReportableArtworkOutcome,
+  validClassifiedDemand,
+  type ClassifiedArtworkDemand,
 } from "@codex/adventure-artwork-engine/demand";
 import type { ArtworkCueIndicator } from "./artwork-cue-summary";
 
@@ -30,7 +32,8 @@ type ReportSlot = {
   cues: readonly string[];
   demographicCues?: readonly string[];
   match: string | null;
-  reason?: ArtworkSelectionReason;
+  settingCues?: readonly string[];
+  assessment?: ArtworkAssessment;
 };
 type DeliveryState =
   | "pending"
@@ -62,45 +65,45 @@ function normalizeMatch(
 }
 
 function buildPayload(
-  type: VersionedArtworkDemand["type"],
+  type: ClassifiedArtworkDemand["type"],
   genre: ArtworkDemandGenre,
   slot: ReportSlot,
   catalogue: ReadyCatalogue,
-): VersionedArtworkDemand | null {
-  if (slot.reason && !isArtworkDemandOutcome(slot.reason)) return null;
+): ClassifiedArtworkDemand | null {
+  const assessment = slot.assessment;
+  if (!assessment || !isReportableArtworkOutcome(assessment.outcome))
+    return null;
   const matchedAssetId = normalizeMatch(slot.match, catalogue);
   if (matchedAssetId === undefined) return null;
-  const knownCues = publicDemandCues(slot.cues, false, type);
-  const demographicCues = publicDemandCues(slot.demographicCues, true, type);
-  if (
-    !validPublicDemandSelection(
-      type,
-      knownCues,
-      demographicCues,
-      matchedAssetId,
-    )
-  )
-    return null;
-  return {
+  const knownCues = classifiedPublicCues(type, [
+    ...slot.cues,
+    ...(slot.settingCues ?? []),
+  ]);
+  const demographicCues = classifiedPublicCues(
+    type,
+    slot.demographicCues,
+    true,
+  );
+  const payload: ClassifiedArtworkDemand = {
     type,
     genre,
     knownCues,
-    unmappedCues: [],
     demographicCues,
+    unmappedCues: [],
     matchedAssetId,
     catalogueVersion: catalogue.catalogueVersion,
     matcherVersion: ARTWORK_MATCHER_VERSION,
-    resolutionStatus:
-      matchedAssetId === null
-        ? "no-match"
-        : matchedAssetId === "vault-custom"
-          ? "private"
-          : "catalogue-match",
+    resolutionStatus: effectiveResolutionStatus(matchedAssetId),
+    ...assessmentFields(assessment),
   };
+  const asset = matchedAssetId
+    ? catalogue.publicAssets?.get(matchedAssetId)
+    : undefined;
+  return validClassifiedDemand(payload, asset) ? payload : null;
 }
 
 function getSlots(summary: ArtworkCueIndicator): Array<{
-  type: VersionedArtworkDemand["type"];
+  type: ClassifiedArtworkDemand["type"];
   slot: ReportSlot | null | undefined;
 }> {
   return [
@@ -119,7 +122,7 @@ function acknowledgementState(
   response: Response,
   body: { ok?: boolean; protocolVersion?: number; retryable?: boolean },
 ): DeliveryState {
-  if (body.protocolVersion !== ARTWORK_DEMAND_PROTOCOL) return "uncertain";
+  if (body.protocolVersion !== CLASSIFIED_DEMAND_PROTOCOL) return "uncertain";
   if (response.ok && body.ok === true) return "acknowledged";
   return response.status === 503 && body.retryable === true
     ? "retryable"
@@ -189,7 +192,7 @@ export class ArtworkDemandReporter {
 
   private enqueue(
     entries: Map<string, DeliveryEntry>,
-    payload: VersionedArtworkDemand,
+    payload: ClassifiedArtworkDemand,
     baseUrl: string,
   ): void {
     const signature = JSON.stringify(payload);
@@ -227,8 +230,24 @@ export class ArtworkDemandReporter {
   ): void {
     for (const { type, slot } of getSlots(summary)) {
       if (!slot) continue;
-      const payload = buildPayload(type, genre, slot, catalogue);
-      if (payload) this.enqueue(entries, payload, baseUrl);
+      if (!slot.assessment) continue;
+      const resolution = buildPayload(
+        type,
+        genre,
+        {
+          ...slot,
+          assessment: { ...slot.assessment, displayStatus: "not-observed" },
+        },
+        catalogue,
+      );
+      if (resolution) this.enqueue(entries, resolution, baseUrl);
+      if (
+        slot.assessment.displayStatus === "loaded" ||
+        slot.assessment.displayStatus === "failed"
+      ) {
+        const display = buildPayload(type, genre, slot, catalogue);
+        if (display) this.enqueue(entries, display, baseUrl);
+      }
     }
   }
 
@@ -262,11 +281,11 @@ export class ArtworkDemandReporter {
 
   private async send(
     entry: DeliveryEntry,
-    payload: VersionedArtworkDemand,
+    payload: ClassifiedArtworkDemand,
     baseUrl: string,
   ): Promise<void> {
     try {
-      const response = await this.fetchFn(`${baseUrl}/api/artwork-demand/v2`, {
+      const response = await this.fetchFn(`${baseUrl}/api/artwork-demand/v3`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),

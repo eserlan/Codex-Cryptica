@@ -1,6 +1,20 @@
+import {
+  ARTWORK_CANDIDATE_QUALITIES,
+  ARTWORK_SELECTION_SOURCES,
+  ARTWORK_OUTCOMES,
+  ARTWORK_GAPS,
+  qualityOfEvidence,
+  type ArtworkAssessment,
+  type ArtworkOutcome,
+} from "./artwork-outcomes";
+import { partitionVisualCues } from "./visual-cues";
+import { matchArtworkWithEvidence } from "./matching";
+
 import type { ArtworkAsset } from "./catalogue";
 import {
   isArtworkCue,
+  isMoodCue,
+  isNpcPersonCue,
   isNpcDemographicCue,
   isSettingCue,
   isTimeCue,
@@ -8,7 +22,7 @@ import {
 import { isCreatureAnchor, isCreatureCue } from "./creature-cues";
 
 /** Bump when matching, cue extraction or selection semantics change. */
-export const ARTWORK_MATCHER_VERSION = 4;
+export const ARTWORK_MATCHER_VERSION = 5;
 export const ARTWORK_DEMAND_PROTOCOL = 2;
 export const ARTWORK_DEMAND_TYPES = [
   "location",
@@ -39,6 +53,7 @@ export type ArtworkCatalogueReadiness =
       status: "ready";
       catalogueVersion: string;
       publicAssetIds: ReadonlySet<string>;
+      publicAssets?: ReadonlyMap<string, ArtworkAsset>;
     };
 
 export interface VersionedArtworkDemand {
@@ -68,6 +83,13 @@ export function isDemandType(value: unknown): value is ArtworkDemandType {
 
 export function isDemandGenre(value: unknown): value is ArtworkDemandGenre {
   return ARTWORK_DEMAND_GENRES.some((genre) => genre === value);
+}
+
+export function effectiveResolutionStatus(
+  matchedAssetId: string | null,
+): ArtworkDemandStatus {
+  if (matchedAssetId === null) return "no-match";
+  return matchedAssetId === "vault-custom" ? "private" : "catalogue-match";
 }
 
 export function isDemandStatus(value: unknown): value is ArtworkDemandStatus {
@@ -146,5 +168,262 @@ export async function readyArtworkCatalogue(
     status: "ready",
     catalogueVersion,
     publicAssetIds: publicArtworkIds(assets),
+    publicAssets: new Map(
+      assets
+        .filter(
+          (asset) => !asset.withdrawn && asset.review.status === "approved",
+        )
+        .map((asset) => [asset.id, asset]),
+    ),
   };
+}
+
+/** v2 remains an effective-selection protocol. v3 records quality explicitly. */
+export const CLASSIFIED_DEMAND_PROTOCOL = 3;
+export type ClassifiedArtworkDemand = VersionedArtworkDemand &
+  Pick<
+    ArtworkAssessment,
+    | "outcome"
+    | "gap"
+    | "candidateQuality"
+    | "selectionSource"
+    | "selectedAssetType"
+    | "displayStatus"
+  >;
+export const CLASSIFIED_DEMAND_KEYS = [
+  "outcome",
+  "gap",
+  "candidateQuality",
+  "selectionSource",
+  "selectedAssetType",
+  "displayStatus",
+] as const;
+
+const reportable = new Set<ArtworkOutcome>([
+  "exact",
+  "partial",
+  "fallback",
+  "catalogue-gap",
+  "vocabulary-gap",
+  "detection-failure",
+  "private",
+  "saved-override",
+]);
+export function isReportableArtworkOutcome(
+  value: unknown,
+): value is ArtworkOutcome {
+  return ARTWORK_OUTCOMES.some(
+    (outcome) => outcome === value && reportable.has(outcome),
+  );
+}
+
+export function classifiedPublicCues(
+  type: ArtworkDemandType,
+  cues: readonly string[] | undefined,
+  demographic = false,
+): string[] {
+  if (demographic)
+    return type === "npc" ? publicDemandCues(cues, true, type) : [];
+  if (type === "monster") return publicDemandCues(cues, false, type);
+  return publicDemandCues(
+    (cues ?? []).filter(
+      (cue) =>
+        isSettingCue(cue) ||
+        isMoodCue(cue) ||
+        isTimeCue(cue) ||
+        (type === "npc" && isNpcPersonCue(cue)),
+    ),
+    false,
+    type,
+  );
+}
+
+/** The wire contains only reviewed metadata, bounded enums and public IDs.
+ * Never serialize the local assessment wholesale (coverage may contain local information). */
+export function assessmentFields(
+  assessment: ArtworkAssessment,
+): Pick<ClassifiedArtworkDemand, (typeof CLASSIFIED_DEMAND_KEYS)[number]> {
+  const {
+    outcome,
+    gap,
+    candidateQuality,
+    selectionSource,
+    selectedAssetType,
+    displayStatus,
+  } = assessment;
+  return {
+    outcome,
+    gap,
+    candidateQuality,
+    selectionSource,
+    selectedAssetType,
+    displayStatus,
+  };
+}
+
+function compatibleAssetType(
+  type: ArtworkDemandType,
+  assetType: ArtworkAsset["type"],
+): boolean {
+  return (
+    assetType === type ||
+    (type === "scene" && ["location", "atmosphere"].includes(assetType))
+  );
+}
+
+function compatibleAssetGenre(
+  genre: ArtworkDemandGenre,
+  asset: ArtworkAsset,
+): boolean {
+  return (
+    asset.genres.includes(genre) ||
+    (asset.type === "atmosphere" && asset.genres.includes("neutral"))
+  );
+}
+
+function compatiblePublicAsset(
+  payload: ClassifiedArtworkDemand,
+  asset: ArtworkAsset,
+): boolean {
+  if (
+    payload.selectedAssetType !== asset.type ||
+    payload.matchedAssetId !== asset.id
+  )
+    return false;
+  if (payload.selectionSource === "override")
+    return payload.type === "location" && asset.type === "location";
+  return (
+    compatibleAssetType(payload.type, asset.type) &&
+    compatibleAssetGenre(payload.genre, asset)
+  );
+}
+
+function validSelection(
+  payload: ClassifiedArtworkDemand,
+  asset: ArtworkAsset | undefined,
+): boolean {
+  const { selectionSource, selectedAssetType, matchedAssetId, type } = payload;
+  if (selectionSource === "none")
+    return matchedAssetId === null && selectedAssetType === null;
+  if (selectionSource === "private")
+    return (
+      matchedAssetId === "vault-custom" &&
+      (selectedAssetType === null ||
+        (type === "scene" && selectedAssetType === "location"))
+    );
+  return !!asset && compatiblePublicAsset(payload, asset);
+}
+
+function validSuitableClaim(
+  payload: ClassifiedArtworkDemand,
+  asset: ArtworkAsset | undefined,
+): boolean {
+  if (
+    payload.selectionSource !== "catalogue" ||
+    !asset ||
+    asset.type !== payload.type
+  )
+    return false;
+  const quality = qualityOfEvidence(
+    matchArtworkWithEvidence([asset], {
+      type: asset.type,
+      genre: payload.genre,
+      primaryCues: payload.knownCues,
+      demographicCues: payload.demographicCues,
+    })?.evidence,
+  );
+  return (
+    quality === "exact" ||
+    (payload.outcome === "partial" && quality === "partial")
+  );
+}
+
+function hasPublicAnchor(payload: ClassifiedArtworkDemand): boolean {
+  const { type, knownCues } = payload;
+  return type === "monster"
+    ? knownCues.some((cue) => cue !== "creature" && isCreatureAnchor(cue))
+    : partitionVisualCues(type, knownCues).primaryCues.length > 0;
+}
+
+function validFallback(payload: ClassifiedArtworkDemand): boolean {
+  return (
+    payload.selectionSource === "catalogue" ||
+    (payload.selectionSource === "private" &&
+      payload.type === "scene" &&
+      payload.selectedAssetType === "location")
+  );
+}
+
+function validUnmatchedQuality(payload: ClassifiedArtworkDemand): boolean {
+  if (payload.outcome === "catalogue-gap")
+    return payload.selectionSource === "none" && hasPublicAnchor(payload);
+  return (
+    payload.selectionSource === "none" ||
+    payload.selectionSource === "catalogue"
+  );
+}
+
+function validQuality(
+  payload: ClassifiedArtworkDemand,
+  asset: ArtworkAsset | undefined,
+): boolean {
+  switch (payload.outcome) {
+    case "exact":
+    case "partial":
+      return validSuitableClaim(payload, asset);
+    case "private":
+      return (
+        payload.selectionSource === "private" &&
+        payload.selectedAssetType === null
+      );
+    case "saved-override":
+      return payload.selectionSource === "override";
+    case "fallback":
+      return validFallback(payload);
+    default:
+      return validUnmatchedQuality(payload);
+  }
+}
+
+function validGap(payload: ClassifiedArtworkDemand): boolean {
+  const { outcome, gap } = payload;
+  if (!ARTWORK_GAPS.includes(gap)) return false;
+  switch (outcome) {
+    case "exact":
+    case "partial":
+      return gap === "none";
+    case "private":
+    case "saved-override":
+      return gap === "not-evaluable";
+    case "fallback":
+      return gap === "catalogue-gap"
+        ? hasPublicAnchor(payload)
+        : gap === "vocabulary-gap" || gap === "detection-failure";
+    default:
+      return outcome === gap;
+  }
+}
+
+/** Both browser and worker use this admission guard. Old protocols are parsed independently. */
+export function validClassifiedDemand(
+  payload: ClassifiedArtworkDemand,
+  asset: ArtworkAsset | undefined,
+): boolean {
+  const { outcome, candidateQuality, selectionSource, displayStatus } = payload;
+  if (
+    !isReportableArtworkOutcome(outcome) ||
+    !ARTWORK_CANDIDATE_QUALITIES.includes(candidateQuality) ||
+    !ARTWORK_SELECTION_SOURCES.includes(selectionSource) ||
+    (displayStatus !== "not-observed" &&
+      displayStatus !== "loaded" &&
+      displayStatus !== "failed")
+  )
+    return false;
+  if (displayStatus !== "not-observed" && selectionSource === "none")
+    return false;
+  return (
+    validGap(payload) &&
+    validSelection(payload, asset) &&
+    validQuality(payload, asset)
+  );
 }

@@ -15,10 +15,13 @@ import {
   normalizeArtworkCues,
   resolveSceneWithAtmosphere,
   type ArtworkAsset,
+  type ArtworkSelection,
+  type ArtworkAssessment,
   type ArtworkCues,
   type ArtworkSelectionReason,
   type ArtworkSubjectResolution,
 } from "@codex/adventure-artwork-engine";
+import { assessArtworkSummary } from "./artwork-cue-assessment";
 import { artworkGenreForTheme } from "./artwork-resolver";
 import {
   resolveCurrentPlaceArtwork,
@@ -62,6 +65,17 @@ function isPrivateOrArtworkCue(
   });
 }
 
+function hasUnreviewedCue(rawCues: readonly string[] | undefined): boolean {
+  return (rawCues ?? []).some((cue) => {
+    const normalized = normalizeSafeStructuredCue(cue);
+    return (
+      normalized !== null &&
+      !isArtworkCue(CUE_SYNONYMS[normalized] ?? normalized) &&
+      !normalizeCreatureCue(normalized).length
+    );
+  });
+}
+
 function collectUnmappedStructuredCues(
   rawCues: readonly string[] | undefined,
   entityNames: ReadonlySet<string>,
@@ -74,8 +88,11 @@ function collectUnmappedStructuredCues(
 }
 
 interface ResolutionDetails {
+  assessment?: ArtworkAssessment;
+  hasUnreviewedCue?: boolean;
   subjectKey?: string;
   candidateId?: string | null;
+  selectedEvidence?: ArtworkMatchEvidence | null;
   candidateEvidence?: ArtworkMatchEvidence | null;
   reason?: ArtworkSelectionReason;
 }
@@ -188,19 +205,35 @@ function addEntityNames(
   for (const alias of entity?.aliases ?? []) addNormalizedName(names, alias);
 }
 
+function selectionEvidence<T extends { asset?: ArtworkAsset }>(
+  resolution: ArtworkSubjectResolution<T>,
+): ArtworkMatchEvidence | null {
+  const asset = resolution.selection?.asset;
+  if (!asset) return null;
+  if (asset.id === resolution.candidate?.id)
+    return resolution.candidateEvidence;
+  return (
+    matchArtworkWithEvidence([asset], resolution.projection)?.evidence ?? null
+  );
+}
+
+function selectionMatch(
+  selection: { kind: string; asset?: ArtworkAsset } | null,
+): string | null {
+  return selection ? (selection.asset?.id ?? `${selection.kind}:custom`) : null;
+}
+
 /** Keep local identity and catalogue candidate separate from the effective match. */
 function summarizeResolution<T extends { kind: string; asset?: ArtworkAsset }>(
   resolution: ArtworkSubjectResolution<T>,
 ): ResolutionDetails & { match: string | null } {
-  const selection = resolution.selection;
   return {
     subjectKey: resolution.subjectKey,
     candidateId: resolution.candidate?.id ?? null,
     candidateEvidence: resolution.candidateEvidence,
+    selectedEvidence: selectionEvidence(resolution),
     reason: resolution.reason,
-    match: selection
-      ? (selection.asset?.id ?? `${selection.kind}:custom`)
-      : null,
+    match: selectionMatch(resolution.selection),
   };
 }
 
@@ -213,6 +246,7 @@ function summarizeNpc(
     name: resolution.name,
     cues: resolution.projection.primaryCues,
     unmappedCues: collectUnmappedStructuredCues(rawCues, entityNames),
+    hasUnreviewedCue: hasUnreviewedCue(rawCues),
     demographicCues: resolution.projection.demographicCues ?? [],
     ...(resolution.projection.settingCues
       ? { settingCues: resolution.projection.settingCues }
@@ -236,6 +270,9 @@ function summarizeMonsterSubject(
     unmappedCues: collectUnmappedStructuredCues(
       subject.facts.flatMap((fact) => fact.cues ?? []),
       entityNames,
+    ),
+    hasUnreviewedCue: hasUnreviewedCue(
+      subject.facts.flatMap((fact) => fact.cues ?? []),
     ),
     match: hasImage ? "vault:custom" : null,
     reason: !enabled
@@ -264,8 +301,15 @@ function summarizeAtmosphereSlot(
     cues: typed.primaryCues,
     unmappedCues: [],
     match: result?.asset.id ?? null,
+    candidateId: result?.asset.id ?? null,
     candidateEvidence: result?.evidence ?? null,
   };
+}
+
+function catalogueSelection(
+  assetId: string | null | undefined,
+): ArtworkSelection {
+  return assetId ? { kind: "catalogue", assetId } : { kind: "none" };
 }
 
 function summarizeSceneSlot(
@@ -277,7 +321,6 @@ function summarizeSceneSlot(
   placeMatch: string | null,
   catalogue: readonly ArtworkAsset[],
 ): CueSummarySlot | undefined {
-  if (normalized.length === 0) return undefined;
   const typed = partitionVisualCues("scene", normalized);
   const candidate = matchArtworkWithEvidence(catalogue, {
     type: "scene",
@@ -287,13 +330,9 @@ function summarizeSceneSlot(
   const sceneAsset = candidate?.asset;
   const resolved = resolveSceneWithAtmosphere({
     hasExplicitCommittedScene: true,
-    sceneSelection: sceneAsset
-      ? { kind: "catalogue", assetId: sceneAsset.id }
-      : { kind: "none" },
+    sceneSelection: catalogueSelection(sceneAsset?.id),
     atmosphereMatch: atmoMatch,
-    locationSelection: placeMatch
-      ? { kind: "catalogue", assetId: placeMatch }
-      : { kind: "none" },
+    locationSelection: catalogueSelection(placeMatch),
   });
   return {
     cues: normalized,
@@ -302,7 +341,9 @@ function summarizeSceneSlot(
       entityNames,
     ),
     match: resolved.kind === "catalogue" ? resolved.assetId : null,
+    candidateId: candidate?.asset.id ?? null,
     candidateEvidence: candidate?.evidence ?? null,
+    hasUnreviewedCue: hasUnreviewedCue(place?.cues),
   };
 }
 
@@ -352,6 +393,15 @@ function summarizeSceneAndAtmosphere(
     placeMatch,
     catalogue,
   );
+  if (scene) {
+    scene.hasUnreviewedCue ||= hasUnreviewedCue(hereSituation.cues);
+    scene.unmappedCues = [
+      ...new Set([
+        ...scene.unmappedCues,
+        ...collectUnmappedStructuredCues(hereSituation.cues, entityNames),
+      ]),
+    ].sort();
+  }
   return { scene, atmosphere };
 }
 
@@ -376,6 +426,7 @@ function summarizePlace(
     name: place.name,
     cues: flattenVisualCues(resolution.projection),
     unmappedCues: collectUnmappedStructuredCues(place.cues, entityNames),
+    hasUnreviewedCue: hasUnreviewedCue(place.cues),
     ...summarizeResolution(resolution),
   };
 }
@@ -451,7 +502,7 @@ export function summarizeArtworkCues(
     catalogue,
   );
   suppressBlockedSceneFallback(envSlots.scene, placeSummary);
-  return {
+  const summary: ArtworkCueIndicator = {
     genre,
     ...(!enabled ? { reportingDisabled: true as const } : {}),
     place: placeSummary,
@@ -465,4 +516,5 @@ export function summarizeArtworkCues(
     ),
     ...envSlots,
   };
+  return assessArtworkSummary(summary, genre, catalogue, enabled);
 }
