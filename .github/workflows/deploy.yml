@@ -327,7 +327,11 @@ jobs:
       - name: Install Dependencies
         run: bun install --frozen-lockfile
 
+      # The key includes the run id, so saving adds a new ~60 MB cache on
+      # every run. Pull requests only restore, which keeps them off the
+      # repository cache limit and saves time at the end of the job.
       - name: Cache build artifacts
+        if: github.event_name != 'pull_request'
         uses: actions/cache@v6
         with:
           path: |
@@ -339,8 +343,37 @@ jobs:
             ${{ runner.os }}-build-${{ github.ref_name }}-
             ${{ runner.os }}-build-
 
+      - name: Restore build artifacts
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            apps/web/.svelte-kit
+            apps/web/node_modules/.vite
+          key: ${{ runner.os }}-build-${{ github.ref_name }}-${{ hashFiles('**/bun.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-build-${{ github.ref_name }}-${{ hashFiles('**/bun.lock') }}-
+            ${{ runner.os }}-build-${{ github.ref_name }}-
+            ${{ runner.os }}-build-
+
+      # Inlining critical CSS takes ~45 s and only matters for pages people
+      # visit, so pull request builds skip it unless the PR could change it.
+      - name: Decide whether to inline critical CSS
+        id: critical_css
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff --quiet "$BASE_SHA" HEAD -- apps/web/scripts/critical-css.mjs apps/web/package.json bun.lock; then
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+            echo "Skipping critical CSS inlining for this pull request build."
+          else
+            echo "This pull request changes critical CSS inputs; inlining it."
+          fi
+
       - name: Build Application
         env:
+          SKIP_CRITICAL_CSS: ${{ steps.critical_css.outputs.skip }}
           VITE_PUBLIC_APP_URL: "https://codexcryptica.com"
           VITE_ROBOTS_DIRECTIVE: "index, follow"
           VITE_GEMINI_API_KEY: ${{ secrets.VITE_GEMINI_API_KEY }}
