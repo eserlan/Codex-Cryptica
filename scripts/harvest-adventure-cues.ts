@@ -11,14 +11,14 @@ import { readFile } from "node:fs/promises";
 import {
   CUE_SYNONYMS,
   isArtworkCue,
-  isNpcDemographicCue,
-  isNpcPersonCue,
-  isSettingCue,
+  extractVisualCueTokens,
+  partitionVisualCues,
+  type TypedVisualCues,
   matchArtwork,
   normalizeArtworkCues,
-  type ArtworkCues,
 } from "../packages/adventure-artwork-engine/src/index";
 import {
+  type ArtworkDemandGenre,
   publicArtworkIds,
   publicDemandCues,
 } from "../packages/adventure-artwork-engine/src/demand-telemetry";
@@ -51,7 +51,7 @@ export interface DiagnosticSnapshot {
 
 export interface HarvestedDemand {
   type: "location" | "npc" | "scene" | "atmosphere" | "monster";
-  genre: NonNullable<ArtworkCues["genre"]>;
+  genre: ArtworkDemandGenre;
   knownCues: string[];
   unmappedCues: string[];
   demographicCues: string[];
@@ -67,22 +67,6 @@ const MONSTER_CUES = new Set([
   "fiend",
   "dragon",
 ]);
-const ATMOSPHERE_CUES = new Set([
-  "quiet",
-  "busy",
-  "ominous",
-  "hopeful",
-  "mysterious",
-  "day",
-  "night",
-  "dawn",
-  "dusk",
-  "rain",
-  "fog",
-  "winter",
-  "summer",
-]);
-
 const SAFE_RAW_CUE = /^[a-z0-9]+(?:[ -][a-z0-9]+)*$/;
 
 function isUnmappedCue(cue: string): boolean {
@@ -123,7 +107,7 @@ function collectUnmapped(
 
 function matchPlaceId(
   knownCues: readonly string[],
-  genre: NonNullable<ArtworkCues["genre"]>,
+  genre: ArtworkDemandGenre,
 ): string | null {
   if (knownCues.length === 0) return null;
   const asset = matchArtwork(seedArtwork, {
@@ -136,11 +120,12 @@ function matchPlaceId(
 
 function harvestPlace(
   place: PlaceEntry,
-  genre: NonNullable<ArtworkCues["genre"]>,
+  genre: ArtworkDemandGenre,
 ): HarvestedDemand | null {
-  const words = place.name.toLowerCase().match(/[a-z]+/g) ?? [];
   const rawCues = place.cues ?? [];
-  const knownCues = normalizeArtworkCues([...rawCues, ...words]).sort();
+  const knownCues = normalizeArtworkCues(
+    extractVisualCueTokens([...rawCues, place.name]),
+  ).sort();
   const unmappedCues = collectUnmapped(rawCues, [place.name]);
   if (knownCues.length + unmappedCues.length === 0) return null;
 
@@ -154,50 +139,31 @@ function harvestPlace(
   };
 }
 
-function extractNpcTokens(char: CharacterEntry): string[] {
-  const words = char.text.toLowerCase().match(/[a-z]+/g) ?? [];
-  const cues = (char.cues ?? []).map((c) => c.toLowerCase());
-  return [...words, ...cues];
-}
-
-function matchNpcId(
-  knownCues: readonly string[],
-  settingCues: readonly string[],
-  demographicCues: readonly string[],
-  genre: NonNullable<ArtworkCues["genre"]>,
-): string | null {
-  if (knownCues.length === 0) return null;
-  const asset = matchArtwork(seedArtwork, {
-    type: "npc",
-    genre,
-    primaryCues: knownCues,
-    settingCues,
-    demographicCues,
-  });
-  return asset ? asset.id : null;
-}
-
 function isMonsterCharacter(char: CharacterEntry): boolean {
   return (char.cues ?? []).some((c) =>
     MONSTER_CUES.has(c.trim().toLowerCase()),
   );
 }
 
+function matchNpcId(
+  genre: ArtworkDemandGenre,
+  typed: TypedVisualCues,
+): string | null {
+  return (
+    matchArtwork(seedArtwork, { type: "npc", genre, ...typed })?.id ?? null
+  );
+}
+
 function harvestCharacter(
   char: CharacterEntry,
-  genre: NonNullable<ArtworkCues["genre"]>,
+  genre: ArtworkDemandGenre,
 ): HarvestedDemand | null {
-  const tokens = extractNpcTokens(char);
-  const mapCue = (t: string) => CUE_SYNONYMS[t] ?? t;
-  const knownCues = normalizeArtworkCues(
-    tokens.filter((t) => isNpcPersonCue(mapCue(t))),
-  ).sort();
-  const settingCues = normalizeArtworkCues(
-    tokens.filter((t) => isSettingCue(mapCue(t))),
-  ).sort();
-  const demographicCues = normalizeArtworkCues(
-    tokens.filter((t) => isNpcDemographicCue(mapCue(t))),
-  ).sort();
+  const typed = partitionVisualCues(
+    "npc",
+    extractVisualCueTokens([char.text, ...readCues(char.cues)]),
+  );
+  const knownCues = typed.primaryCues.toSorted();
+  const demographicCues = typed.demographicCues.toSorted();
   const unmappedCues = collectUnmapped(char.cues, [char.text]);
   if (knownCues.length + unmappedCues.length + demographicCues.length === 0) {
     return null;
@@ -219,22 +185,24 @@ function harvestCharacter(
     knownCues,
     unmappedCues,
     demographicCues,
-    matchedAssetId: matchNpcId(knownCues, settingCues, demographicCues, genre),
+    matchedAssetId: matchNpcId(genre, typed),
   };
 }
 
 function harvestAtmosphere(
   place: PlaceEntry,
-  genre: NonNullable<ArtworkCues["genre"]>,
+  genre: ArtworkDemandGenre,
 ): HarvestedDemand | null {
-  const atmoCues = normalizeArtworkCues(place.cues ?? []).filter((c) =>
-    ATMOSPHERE_CUES.has(c),
+  const typed = partitionVisualCues(
+    "atmosphere",
+    extractVisualCueTokens([...(place.cues ?? []), place.name]),
   );
+  const atmoCues = typed.primaryCues;
   if (atmoCues.length === 0) return null;
   const asset = matchArtwork(seedArtwork, {
     type: "atmosphere",
     genre,
-    primaryCues: atmoCues,
+    ...typed,
   });
   return {
     type: "atmosphere",
@@ -249,7 +217,7 @@ function harvestAtmosphere(
 function harvestScene(
   situation: CharacterEntry | undefined,
   place: PlaceEntry | undefined,
-  genre: NonNullable<ArtworkCues["genre"]>,
+  genre: ArtworkDemandGenre,
 ): HarvestedDemand | null {
   if (!situation?.text) return null;
   const knownCues = collectSceneKnownCues(situation, place);
@@ -270,19 +238,18 @@ function collectSceneKnownCues(
   situation: CharacterEntry,
   place: PlaceEntry | undefined,
 ): string[] {
-  return normalizeArtworkCues([
-    ...readCues(situation.cues),
-    ...readWords(situation.text),
-    ...readCues(placeCues(place)),
-  ]).sort();
+  return normalizeArtworkCues(
+    extractVisualCueTokens([
+      ...readCues(situation.cues),
+      situation.text,
+      ...readCues(placeCues(place)),
+      place?.name,
+    ]),
+  ).sort();
 }
 
 function readCues(cues: readonly string[] | undefined): readonly string[] {
   return cues ?? [];
-}
-
-function readWords(text: string): string[] {
-  return text.toLowerCase().match(/[a-z]+/g) ?? [];
 }
 
 function placeCues(
@@ -307,7 +274,7 @@ function collectSceneUnmappedCues(
 
 function matchSceneId(
   knownCues: readonly string[],
-  genre: NonNullable<ArtworkCues["genre"]>,
+  genre: ArtworkDemandGenre,
 ): string | null {
   if (knownCues.length === 0) return null;
   const asset = matchArtwork(seedArtwork, {
@@ -339,7 +306,7 @@ function readSnapshotEntries(snapshot: DiagnosticSnapshot): {
 
 export function harvestSnapshot(
   snapshot: DiagnosticSnapshot,
-  genre: NonNullable<ArtworkCues["genre"]> = "fantasy",
+  genre: ArtworkDemandGenre = "fantasy",
 ): HarvestedDemand[] {
   const { places: rawPlaces, characters: rawChars } =
     readSnapshotEntries(snapshot);

@@ -1,0 +1,111 @@
+import type { ArtworkAsset } from "./catalogue";
+import {
+  ARTWORK_CUES,
+  CUE_SYNONYMS,
+  isArtworkCue,
+  isNpcDemographicCue,
+  isNpcPersonCue,
+  isSettingCue,
+  normalizeArtworkCues,
+} from "./cues";
+
+const mood = new Set(["quiet", "busy", "ominous", "hopeful", "mysterious"]);
+const time = new Set([
+  "day",
+  "night",
+  "dawn",
+  "dusk",
+  "rain",
+  "fog",
+  "winter",
+  "summer",
+  "snow",
+]);
+const framing = new Set([
+  "interior",
+  "exterior",
+  "urban",
+  "rural",
+  "wilderness",
+]);
+const settlements = new Set(["village", "town", "city"]);
+
+const phrasePattern = new RegExp(
+  `(?<![a-z-])(?:${Object.keys(CUE_SYNONYMS)
+    .filter((key) => /[\s-]/.test(key))
+    .sort((a, b) => b.length - a.length)
+    .map((key) => key.replace(/[\s-]+/g, "[\\s-]+"))
+    .join("|")})(?![a-z-])`,
+  "g",
+);
+
+/** Extract only reviewed vocabulary from already visible text, preserving compounds. */
+export function extractVisualCueTokens(
+  sources: readonly (string | undefined)[],
+): string[] {
+  const tokens: string[] = [];
+  for (const source of sources) {
+    if (!source) continue;
+    const text = source.toLowerCase().replace(phrasePattern, (match) => {
+      const normalized = match.replace(/[\s-]+/g, " ");
+      tokens.push(CUE_SYNONYMS[match] ?? CUE_SYNONYMS[normalized] ?? match);
+      return " ";
+    });
+    for (const token of text.match(/[a-z]+(?:-[a-z]+)*/g) ?? []) {
+      const parts = token.split("-");
+      // Split only entirely recognised compounds; dwarf-friend is not a dwarf.
+      if (
+        !isArtworkCue(token) &&
+        parts.length > 1 &&
+        parts.every((part) => isArtworkCue(CUE_SYNONYMS[part] ?? part))
+      ) {
+        tokens.push(...parts);
+      } else {
+        tokens.push(token);
+      }
+    }
+  }
+  return tokens;
+}
+
+export interface TypedVisualCues {
+  primaryCues: string[];
+  settingCues: string[];
+  moodCues: string[];
+  timeCues: string[];
+  demographicCues: string[];
+}
+
+/** Atmosphere has mood/weather anchors; elsewhere those cues only describe context. */
+export function partitionVisualCues(
+  type: ArtworkAsset["type"],
+  values: readonly string[],
+): TypedVisualCues {
+  const known = normalizeArtworkCues(values, ARTWORK_CUES.length);
+  const moodCues = known.filter((cue) => mood.has(cue));
+  const timeCues = known.filter((cue) => time.has(cue));
+  const locationCues = known.filter(
+    (cue) => isSettingCue(cue) && !time.has(cue),
+  );
+  const specific = locationCues.some(
+    (cue) => !framing.has(cue) && !settlements.has(cue),
+  );
+  const primaryCues =
+    type === "npc"
+      ? known.filter(isNpcPersonCue)
+      : type === "atmosphere"
+        ? known.filter((cue) => mood.has(cue) || time.has(cue))
+        : locationCues.filter(
+            (cue) => !framing.has(cue) && !(specific && settlements.has(cue)),
+          );
+  return {
+    primaryCues: primaryCues.slice(0, 24),
+    settingCues: locationCues
+      .filter((cue) => !primaryCues.includes(cue))
+      .slice(0, 24),
+    moodCues: moodCues.slice(0, 24),
+    timeCues: timeCues.slice(0, 24),
+    demographicCues:
+      type === "npc" ? known.filter(isNpcDemographicCue).slice(0, 24) : [],
+  };
+}

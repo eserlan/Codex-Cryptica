@@ -32,6 +32,7 @@ describe("artwork evaluation corpus", () => {
         "horror",
         "neutral",
         "unsupported",
+        "unknown",
       ]),
     );
     expect(
@@ -128,21 +129,37 @@ describe("artwork evaluation corpus", () => {
     );
   });
 
-  it("counts inappropriate ancestry if selected, but allows the matcher to improve and abstain", () => {
-    const result = evaluateArtworkFixture(fixture("npc-orc-wizard"), [
-      asset("npc-fantasy-elf-wizard-01"),
-    ]);
-    if (result.selected) {
-      expect(result.outcome).toBe("unsuitable");
-      expect(result.hardConflict).toBe(true);
-      expect(result.selectionCorrect).toBe(false);
-    } else {
-      expect(result).toMatchObject({
-        outcome: "abstained",
-        hardConflict: false,
-        selectionCorrect: true,
-      });
-    }
+  it.each([
+    ["npc-orc-wizard", null],
+    ["npc-female-dwarf-smith", null],
+    ["location-forest-fog-dawn", "loc-fantasy-forest-02"],
+    ["location-town-hall", null],
+    ["location-fantasy-market", "loc-fantasy-market-01"],
+    ["location-unknown-theme", null],
+    ["location-unsupported-pirate", null],
+    ["atmosphere-neutral-fog", "atmo-neutral-fog-01"],
+  ])("replays the real seed for %s", (id, selected) => {
+    expect(evaluateArtworkFixture(fixture(id))).toMatchObject({
+      selected,
+      hardConflict: false,
+      selectionCorrect: true,
+      missingRequired: [],
+      genreResolutionCorrect: true,
+      diagnosticDisagreement: false,
+    });
+  });
+
+  it("rejects an elf wizard even when it is the only catalogue candidate for an orc wizard", () => {
+    expect(
+      evaluateArtworkFixture(fixture("npc-orc-wizard"), [
+        asset("npc-fantasy-elf-wizard-01"),
+      ]),
+    ).toMatchObject({
+      selected: null,
+      outcome: "abstained",
+      hardConflict: false,
+      selectionCorrect: true,
+    });
   });
 
   it("cannot count a location fallback as a suitable scene or a rendered image", () => {

@@ -110,7 +110,7 @@ describe("summarizeArtworkCues", () => {
       [locationAsset],
     );
 
-    expect(summary).toEqual({
+    expect(summary).toMatchObject({
       genre: "fantasy",
       atmosphere: {
         cues: ["busy"],
@@ -119,7 +119,7 @@ describe("summarizeArtworkCues", () => {
       },
       place: {
         name: "Kettleford",
-        cues: ["village", "river", "busy"],
+        cues: ["river", "village", "busy"],
         unmappedCues: [],
         match: null,
         candidateId: "loc-fantasy-river-01",
@@ -227,7 +227,7 @@ describe("summarizeArtworkCues", () => {
       [locationAsset],
     );
 
-    expect(summary?.atmosphere).toEqual({
+    expect(summary?.atmosphere).toMatchObject({
       cues: ["ominous", "night", "rain"],
       unmappedCues: [],
       match: null,
