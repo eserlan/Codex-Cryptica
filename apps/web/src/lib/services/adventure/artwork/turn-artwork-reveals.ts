@@ -18,7 +18,7 @@ import {
   type NpcPortraitSelection,
 } from "./npc-portrait-selection.js";
 
-export const DEFAULT_REINTRODUCE_NPC_AFTER_TURNS = 8;
+const DEFAULT_REINTRODUCE_NPC_AFTER_TURNS = 8;
 
 export interface TurnNpcReveal {
   id: string;
@@ -209,6 +209,11 @@ function pickDiverseNpcSelection(
     : overall;
 }
 
+function portraitPinKey(fact: StateFact, subjectKey: string): string {
+  if (fact.personId || subjectKey !== `person:${fact.id}`) return subjectKey;
+  return `label:${extractFactLabel(fact).trim().toLowerCase() || fact.id}`;
+}
+
 function resolveNpcForTurn(
   fact: StateFact,
   ctx: TurnNpcResolutionContext,
@@ -220,14 +225,6 @@ function resolveNpcForTurn(
       activeCharacters: [fact],
     },
   };
-  const factKey = extractFactLabel(fact).trim().toLowerCase() || fact.id;
-  const pinned = findPinnedNpcSelection(
-    npcSession,
-    ctx.assignedAssetByFactKey.get(factKey),
-    ctx,
-  );
-  if (pinned) return pinned;
-
   const overall = selectPresentNpcPortrait(
     npcSession,
     ctx.activeVaultId,
@@ -236,6 +233,16 @@ function resolveNpcForTurn(
     ctx.theme,
     ctx.catalogue,
   );
+  if (overall?.kind !== "catalogue") return overall;
+  // Canonical and explicitly linked people keep their portraits even if their
+  // visible labels change. Preserve the legacy label key for unlinked facts.
+  const factKey = portraitPinKey(fact, overall.subjectKey);
+  const pinned = findPinnedNpcSelection(
+    npcSession,
+    ctx.assignedAssetByFactKey.get(factKey),
+    ctx,
+  );
+  if (pinned) return pinned;
   const unusedCatalogue = ctx.catalogue.filter(
     (asset) => !ctx.usedAssetIds.has(asset.id),
   );

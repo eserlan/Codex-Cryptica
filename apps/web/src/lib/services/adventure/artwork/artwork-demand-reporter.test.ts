@@ -199,3 +199,60 @@ describe("ArtworkDemandReporter", () => {
     );
   });
 });
+
+it("suppresses operational abstentions and never includes local identity, candidate or image path", () => {
+  const fetchFn = vi.fn<
+    (input: string, init?: RequestInit) => Promise<Response>
+  >(async () => new Response("{}"));
+  const reporter = new ArtworkDemandReporter({
+    fetchFn,
+    resolveProxyUrl: () => "https://oracle-proxy.test",
+    isEnabled: () => true,
+    isOnline: () => true,
+  });
+  const summary: ArtworkCueIndicator = {
+    genre: "fantasy",
+    place: {
+      name: "Hidden place",
+      cues: ["forest"],
+      match: null,
+      reason: "dismissed",
+      candidateId: "candidate",
+    },
+    npcs: [
+      { name: "Stale", cues: ["witch"], match: null, reason: "invalid-source" },
+      {
+        name: "Unavailable",
+        cues: ["wizard"],
+        match: null,
+        reason: "missing-source",
+      },
+      {
+        name: "Private",
+        cues: ["scholar"],
+        match: "vault:images/private.webp",
+        reason: "vault-image",
+        subjectKey: "entity:private-record",
+        candidateId: "candidate",
+      },
+      { name: "Gap", cues: ["baker"], match: null, reason: "no-match" },
+    ],
+  };
+  reporter.reportFromSummary(
+    { ...summary, reportingDisabled: true },
+    "session",
+  );
+  expect(fetchFn).not.toHaveBeenCalled();
+  reporter.reportFromSummary(summary, "session");
+  expect(fetchFn).toHaveBeenCalledTimes(2);
+  const payloads = fetchFn.mock.calls.map((call) =>
+    JSON.parse(String(call[1]?.body)),
+  );
+  expect(payloads.map((payload) => payload.matchedAssetId)).toEqual([
+    "vault-custom",
+    null,
+  ]);
+  expect(JSON.stringify(payloads)).not.toMatch(
+    /private-record|private.webp|candidate|Hidden place/,
+  );
+});

@@ -35,6 +35,7 @@ interface ArtworkContext {
   activeVaultId: string | null | undefined;
   entities: Readonly<Record<string, ArtworkNpcEntity>>;
   theme: string | undefined;
+  readOnly?: boolean;
 }
 
 /** View-local catalogue subscriptions and the lifetime of the current NPC preview. */
@@ -70,10 +71,9 @@ export class AdventureFocusArtwork {
     });
     $effect(() => this.loadResources());
     $effect(() => {
-      this.dependencies.report(
-        this.cueSummary,
-        this.getContext().session?.id ?? null,
-      );
+      const { readOnly, session } = this.getContext();
+      if (readOnly) return;
+      this.dependencies.report(this.cueSummary, session?.id ?? null);
     });
     $effect(() => this.loadPortrait());
   }

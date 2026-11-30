@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Bucket } from "./r2-memory-bucket";
 import { call, makeEnv, seedEntityListing } from "./entity-template-fixtures";
 import { readEntityIndex } from "../template-directory-index";
+import { handleReportEntityTemplateListing } from "../entity-template-directory-report";
 
 const L = "/api/template-directory/listings";
 const report = (id: string) => `${L}/${id}/report`;
@@ -13,6 +14,33 @@ const keysUnder = (bucket: Bucket, prefix: string) =>
   [...bucket.store.keys()].filter((k) => k.startsWith(prefix));
 
 describe("reporting an entity template", () => {
+  it("uses the injected clock for the report timestamp and daily quota", async () => {
+    const bucket = new Bucket();
+    await seedEntityListing(bucket, { id: "a" });
+    const clock = { now: () => Date.UTC(2026, 10, 30, 23, 59, 59, 999) };
+    const request = new Request(`https://example.test${report("a")}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...ip("1.1.1.1") },
+      body: JSON.stringify({ reason: "spam" }),
+    });
+
+    const response = await handleReportEntityTemplateListing(
+      request,
+      withKey(bucket),
+      "a",
+      clock,
+    );
+
+    expect(response?.status).toBe(201);
+    const reports = keysUnder(bucket, "moderation/template-reports/a/");
+    expect(
+      JSON.parse(String(bucket.store.get(reports[0])!.body)),
+    ).toMatchObject({ receivedAt: "2026-11-30T23:59:59.999Z" });
+    expect(keysUnder(bucket, "moderation/template-report-quota/")[0]).toMatch(
+      /\/2026-11-30$/,
+    );
+  });
+
   it("stores the report, a de-duplication marker and a daily quota count", async () => {
     const bucket = new Bucket();
     await seedEntityListing(bucket, { id: "a" });

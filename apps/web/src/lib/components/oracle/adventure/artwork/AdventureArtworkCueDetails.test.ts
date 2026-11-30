@@ -51,3 +51,46 @@ describe("AdventureArtworkCueDetails", () => {
     expect(screen.queryByTestId("adventure-artwork-cue-indicator")).toBeNull();
   });
 });
+
+it("distinguishes effective artwork and operational abstention from a candidate", () => {
+  render(AdventureArtworkCueDetails, {
+    props: {
+      summary: {
+        genre: "fantasy",
+        place: {
+          name: "Mill",
+          cues: ["forest"],
+          match: null,
+          candidateId: "loc-1",
+          reason: "dismissed",
+        },
+        npcs: [
+          {
+            name: "Morgan",
+            subjectKey: "person:one",
+            cues: ["scholar"],
+            match: "vault:custom",
+            reason: "vault-image",
+            candidateId: "npc-1",
+          },
+          {
+            name: "Morgan",
+            subjectKey: "person:two",
+            cues: ["smith"],
+            match: null,
+            reason: "missing-source",
+          },
+        ],
+      },
+    },
+  });
+  const details = screen.getByTestId("adventure-artwork-cue-indicator");
+  expect(details.textContent).toContain(
+    "artwork dismissed (catalogue candidate: loc-1)",
+  );
+  expect(details.textContent).toContain(
+    "Vault image (catalogue candidate: npc-1)",
+  );
+  expect(details.textContent).toContain("source record unavailable");
+  expect(details.textContent).not.toContain("no matching image");
+});
