@@ -19,7 +19,13 @@ import {
 const emptyPatch = () => ({ add: [], update: [], removeIds: [] });
 
 type Change =
-  "none" | "fact" | "location" | "reveal" | "time" | "provisional" | "thread";
+  | "none"
+  | "fact"
+  | "location"
+  | "reveal"
+  | "time"
+  | "provisional"
+  | "thread";
 
 function turn(sequence: number, change: Change = "none", minutes = 10) {
   const t: CommittedAdventureTurn = {

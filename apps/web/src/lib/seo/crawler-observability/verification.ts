@@ -11,7 +11,9 @@ import { isIpInCidrs } from "./cidr-matcher";
 import { getPublishedCidrsForAgent } from "./published-ranges";
 
 export type VerificationMethod =
-  "ip_range" | "cloudflare_verified_bot" | "unverified";
+  | "ip_range"
+  | "cloudflare_verified_bot"
+  | "unverified";
 
 export interface VerificationResult {
   verified: boolean;

@@ -51,7 +51,8 @@ export class AdventureGroundingService {
       session: AdventureSession,
     ) => Promise<void> = async () => {},
     private readonly getWorldStyle: () =>
-      AdventureWorldStyle | undefined = () => undefined,
+      | AdventureWorldStyle
+      | undefined = () => undefined,
     private readonly packages: Pick<
       AdventurePackageContextCache,
       "load"

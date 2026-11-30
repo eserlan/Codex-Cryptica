@@ -190,16 +190,16 @@ Track engaged views, average view duration, retention, likes and comments, rathe
 
 ## Troubleshooting
 
-| Symptom | Action |
-| --- | --- |
-| OAuth authorisation fails | Check the project, enabled API, desktop client type, intended account and consent mode. For Personal mode use the creator's Google account. |
-| Token expires or is revoked | Reauthorise using the correct account. Testing-mode tokens can expire after seven days; prefer Personal mode for a single operator. |
-| Wrong channel selected | Stop. Leave any uploaded video private, verify the destination in Studio and use a separate, correctly authorised token cache. |
-| Quota or daily upload limit | Check Google Cloud quotas and channel limits. Wait for the applicable reset; do not create extra projects to bypass limits. |
-| Invalid scheduled date | Verify RFC 3339, explicit offset, future time and private status. |
-| Missing or incorrect metadata | Inspect the CLI's JSON file and Studio. Correct the existing video, not a new upload. JSON values take precedence over corresponding CLI flags. |
-| Copyright claim or restriction | Keep the video private; verify the licence and use the Studio claim/dispute process where appropriate, or replace the asset. |
-| Video not classified as a Short | Wait for processing, inspect the aspect ratio and duration, check Studio's Shorts tab and review YouTube's current eligibility rules. |
+| Symptom                         | Action                                                                                                                                          |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| OAuth authorisation fails       | Check the project, enabled API, desktop client type, intended account and consent mode. For Personal mode use the creator's Google account.     |
+| Token expires or is revoked     | Reauthorise using the correct account. Testing-mode tokens can expire after seven days; prefer Personal mode for a single operator.             |
+| Wrong channel selected          | Stop. Leave any uploaded video private, verify the destination in Studio and use a separate, correctly authorised token cache.                  |
+| Quota or daily upload limit     | Check Google Cloud quotas and channel limits. Wait for the applicable reset; do not create extra projects to bypass limits.                     |
+| Invalid scheduled date          | Verify RFC 3339, explicit offset, future time and private status.                                                                               |
+| Missing or incorrect metadata   | Inspect the CLI's JSON file and Studio. Correct the existing video, not a new upload. JSON values take precedence over corresponding CLI flags. |
+| Copyright claim or restriction  | Keep the video private; verify the licence and use the Studio claim/dispute process where appropriate, or replace the asset.                    |
+| Video not classified as a Short | Wait for processing, inspect the aspect ratio and duration, check Studio's Shorts tab and review YouTube's current eligibility rules.           |
 
 ## Later automation (optional, not implemented)
 

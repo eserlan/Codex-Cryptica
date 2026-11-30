@@ -73,8 +73,7 @@
     maxlength="400"
     rows="2"
     placeholder="e.g. raise an army, appoint an official, open a vault, recognise a claimant"
-    class="{inputClass} min-h-16 resize-y"
-  ></textarea>
+    class="{inputClass} min-h-16 resize-y"></textarea>
 </div>
 
 <SelectWithCustomOption

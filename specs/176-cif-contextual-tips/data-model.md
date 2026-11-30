@@ -64,7 +64,8 @@ interface TipDecisionInput {
 }
 
 type TipDecision =
-  { kind: "show"; tip: Tip } | { kind: "none"; reason: NoTipReason };
+  | { kind: "show"; tip: Tip }
+  | { kind: "none"; reason: NoTipReason };
 
 type NoTipReason =
   | "disabled"

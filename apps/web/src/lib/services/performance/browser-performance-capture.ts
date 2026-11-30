@@ -29,7 +29,8 @@ export class BrowserPerformanceCapture implements PerformanceSink {
   private readonly isEnabled: () => boolean;
   private readonly performanceRef: Performance | undefined;
   private readonly PerformanceObserver:
-    PerformanceObserverConstructor | undefined;
+    | PerformanceObserverConstructor
+    | undefined;
   private readonly samples: PerformanceSampleV1[] = [];
   private readonly longAnimationFrames: LongAnimationFrameEntry[] = [];
   private observer: PerformanceObserver | undefined;

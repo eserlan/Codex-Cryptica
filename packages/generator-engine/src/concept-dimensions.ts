@@ -12,10 +12,17 @@
 import { type Rng, defaultRng, pickFrom } from "./random-utils";
 
 export type GenreFamily =
-  "pre-industrial" | "gothic" | "modern" | "space" | "post-apocalyptic";
+  | "pre-industrial"
+  | "gothic"
+  | "modern"
+  | "space"
+  | "post-apocalyptic";
 
 export type ConceptDimension =
-  "situation" | "conflictSource" | "distinctiveElement" | "stakeKind";
+  | "situation"
+  | "conflictSource"
+  | "distinctiveElement"
+  | "stakeKind";
 
 export interface ConceptEntry {
   id: string;

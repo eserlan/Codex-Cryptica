@@ -122,7 +122,8 @@ export function labelsForPullRequest({ title, files }) {
 function isRetryableStatus(status, text = "") {
   if (status >= 500 && status <= 599) return true;
   if (status === 429) return true;
-  if (status === 422 && text.includes("Could not resolve to a node")) return true;
+  if (status === 422 && text.includes("Could not resolve to a node"))
+    return true;
   return false;
 }
 
@@ -149,13 +150,17 @@ export async function githubRequest(method, url, token, body, maxRetries = 3) {
       }
 
       const text = await response.text();
-      const error = new Error(`GitHub API request failed (${response.status}): ${text}`);
+      const error = new Error(
+        `GitHub API request failed (${response.status}): ${text}`,
+      );
       error.status = response.status;
       lastError = error;
 
       if (attempt < maxRetries && isRetryableStatus(response.status, text)) {
         const delayMs = Math.min(500 * Math.pow(2, attempt), 4000);
-        console.warn(`GitHub API returned ${response.status}. Retrying in ${delayMs}ms (attempt ${attempt + 1}/${maxRetries})...`);
+        console.warn(
+          `GitHub API returned ${response.status}. Retrying in ${delayMs}ms (attempt ${attempt + 1}/${maxRetries})...`,
+        );
         await new Promise((resolve) => setTimeout(resolve, delayMs));
         continue;
       }
@@ -163,9 +168,14 @@ export async function githubRequest(method, url, token, body, maxRetries = 3) {
       throw error;
     } catch (err) {
       lastError = err;
-      if (attempt < maxRetries && (!err.status || isRetryableStatus(err.status, err.message))) {
+      if (
+        attempt < maxRetries &&
+        (!err.status || isRetryableStatus(err.status, err.message))
+      ) {
         const delayMs = Math.min(500 * Math.pow(2, attempt), 4000);
-        console.warn(`GitHub API request failed: ${err.message}. Retrying in ${delayMs}ms (attempt ${attempt + 1}/${maxRetries})...`);
+        console.warn(
+          `GitHub API request failed: ${err.message}. Retrying in ${delayMs}ms (attempt ${attempt + 1}/${maxRetries})...`,
+        );
         await new Promise((resolve) => setTimeout(resolve, delayMs));
         continue;
       }
@@ -189,7 +199,9 @@ async function listPullRequestFiles(repo, pullNumber, token) {
   let page = 1;
 
   while (true) {
-    const url = new URL(`https://api.github.com/repos/${repo}/pulls/${pullNumber}/files`);
+    const url = new URL(
+      `https://api.github.com/repos/${repo}/pulls/${pullNumber}/files`,
+    );
     url.searchParams.set("per_page", "100");
     url.searchParams.set("page", String(page));
     const batch = await githubRequest("GET", url, token);
@@ -202,7 +214,9 @@ async function listPullRequestFiles(repo, pullNumber, token) {
 }
 
 async function listIssueLabels(repo, issueNumber, token) {
-  const url = new URL(`https://api.github.com/repos/${repo}/issues/${issueNumber}/labels`);
+  const url = new URL(
+    `https://api.github.com/repos/${repo}/issues/${issueNumber}/labels`,
+  );
   url.searchParams.set("per_page", "100");
   const labels = await githubRequest("GET", url, token);
   return labels.map((label) => label.name);
@@ -216,7 +230,9 @@ async function removeLabel(repo, issueNumber, label, token) {
     return true;
   } catch (error) {
     if (isLabelWritePermissionError(error)) {
-      console.warn(`Skipping label removal for #${issueNumber} (${label}): ${error.message}`);
+      console.warn(
+        `Skipping label removal for #${issueNumber} (${label}): ${error.message}`,
+      );
       return false;
     }
 
@@ -235,7 +251,9 @@ async function addLabels(repo, issueNumber, labels, token) {
     return true;
   } catch (error) {
     if (isLabelWritePermissionError(error)) {
-      console.warn(`Skipping label add for #${issueNumber} (${labels.join(", ")}): ${error.message}`);
+      console.warn(
+        `Skipping label add for #${issueNumber} (${labels.join(", ")}): ${error.message}`,
+      );
       return false;
     }
 
@@ -278,14 +296,25 @@ export async function main() {
       files,
     });
 
-    const currentLabels = await listIssueLabels(repo, pullRequest.number, token);
-    const managedCurrentLabels = currentLabels.filter((label) => MANAGED_LABELS.includes(label));
+    const currentLabels = await listIssueLabels(
+      repo,
+      pullRequest.number,
+      token,
+    );
+    const managedCurrentLabels = currentLabels.filter((label) =>
+      MANAGED_LABELS.includes(label),
+    );
     const currentSet = new Set(currentLabels);
     let labelWritesSkipped = false;
 
     for (const label of managedCurrentLabels) {
       if (!desiredLabels.includes(label)) {
-        const removed = await removeLabel(repo, pullRequest.number, label, token);
+        const removed = await removeLabel(
+          repo,
+          pullRequest.number,
+          label,
+          token,
+        );
         labelWritesSkipped ||= !removed;
       }
     }
@@ -307,13 +336,17 @@ export async function main() {
         : `No managed labels matched PR #${pullRequest.number}`,
     );
   } catch (error) {
-    console.warn(`Label sync skipped for #${pullRequest.number} due to GitHub API error: ${error.message}`);
+    console.warn(
+      `Label sync skipped for #${pullRequest.number} due to GitHub API error: ${error.message}`,
+    );
   }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   main().catch((error) => {
-    console.warn(`Skipping labeler due to unexpected error: ${error?.message || error}`);
+    console.warn(
+      `Skipping labeler due to unexpected error: ${error?.message || error}`,
+    );
     process.exit(0);
   });
 }

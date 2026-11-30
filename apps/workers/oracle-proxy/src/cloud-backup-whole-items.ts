@@ -271,7 +271,8 @@ export async function keptMapAssetIds(
       shard = await readReferenced<Shard>(env, backupId, reference);
     }
     const kept = shard?.[tombstone.id] as
-      { assets?: CloudBackupWholeItemAsset[] } | undefined;
+      | { assets?: CloudBackupWholeItemAsset[] }
+      | undefined;
     for (const asset of kept?.assets ?? []) ids.add(asset.assetId);
   }
   return [...ids];

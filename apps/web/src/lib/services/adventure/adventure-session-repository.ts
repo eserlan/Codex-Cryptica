@@ -17,7 +17,10 @@ import {
 } from "./adventure-package-pin-lock.js";
 
 export type AdventureLoadCondition =
-  "normal" | "duplicate-active-conflict" | "migration-recovery" | "unreadable";
+  | "normal"
+  | "duplicate-active-conflict"
+  | "migration-recovery"
+  | "unreadable";
 
 export interface AdventureArchiveEntry {
   id: string;
@@ -48,9 +51,11 @@ export type AdventureLoadResult =
   | { condition: "unreadable"; entry: AdventureArchiveEntry; error: Error };
 
 export type AdventureSaveResult =
-  { ok: true; session: AdventureSession } | { ok: false; error: Error };
+  | { ok: true; session: AdventureSession }
+  | { ok: false; error: Error };
 type WritableSessionResult =
-  { ok: true; session: AdventureSession } | { ok: false; error: Error };
+  | { ok: true; session: AdventureSession }
+  | { ok: false; error: Error };
 
 export type AdventureDeleteResult = { ok: true } | { ok: false; error: Error };
 

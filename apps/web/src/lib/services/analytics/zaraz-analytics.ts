@@ -26,7 +26,10 @@ interface ZarazLike {
 }
 
 export type PublicGeneratorAction =
-  "save_to_codex" | "copy" | "open_codex" | "reroll";
+  | "save_to_codex"
+  | "copy"
+  | "open_codex"
+  | "reroll";
 
 function flatAcquisitionProperties(
   attribution: ReturnType<typeof attributionStore.getLatestTouch>,

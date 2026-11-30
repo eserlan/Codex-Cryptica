@@ -95,8 +95,10 @@ export function createSettingDefaults(initialHubGenre: string | null) {
     },
     ship: {
       genre: _shipInitialGenre,
-      role: (shipConfig.rolesByGenre[_shipInitialGenre] ??
-        shipConfig.rolesByGenre["Sci-Fi"])[0],
+      role: (
+        shipConfig.rolesByGenre[_shipInitialGenre] ??
+        shipConfig.rolesByGenre["Sci-Fi"]
+      )[0],
       scale: shipConfig.scales[2],
       condition: shipConfig.conditions[2],
       tone: shipConfig.tones[0],
@@ -111,9 +113,10 @@ export function createSettingDefaults(initialHubGenre: string | null) {
     },
     newsSheet: {
       genre: _newsSheetInitialGenre,
-      publicationType: (newsSheetConfig.publicationTypesByGenre[
-        _newsSheetInitialGenre
-      ] ?? newsSheetConfig.publicationTypesByGenre["Fantasy"])[0],
+      publicationType: (
+        newsSheetConfig.publicationTypesByGenre[_newsSheetInitialGenre] ??
+        newsSheetConfig.publicationTypesByGenre["Fantasy"]
+      )[0],
       tone: newsSheetConfig.tones[1],
       bias: newsSheetConfig.biases[0],
       censorLevel: newsSheetConfig.censorLevels[0],

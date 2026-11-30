@@ -123,9 +123,9 @@ export function getEffortValidationHint(
 }
 
 function validationHintFromError(cause: unknown): string | undefined {
-  if (!(
-    cause instanceof Error && cause.message === "invalid-adventure-response"
-  )) {
+  if (
+    !(cause instanceof Error && cause.message === "invalid-adventure-response")
+  ) {
     return undefined;
   }
   return boundedValidationHint(Reflect.get(cause, "validationHint"));

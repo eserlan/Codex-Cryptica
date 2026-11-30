@@ -38,7 +38,8 @@ sw.addEventListener("activate", (event) => {
 
 sw.addEventListener("message", (event) => {
   const data = event.data as
-    { type?: unknown; active?: unknown; urls?: unknown } | undefined;
+    | { type?: unknown; active?: unknown; urls?: unknown }
+    | undefined;
   if (
     data?.type !== "VAULT_CACHE_SESSION" ||
     data.active !== true ||

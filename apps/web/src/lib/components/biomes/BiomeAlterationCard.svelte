@@ -58,8 +58,7 @@
         if (!e.currentTarget.value.trim())
           e.currentTarget.value = alteration.description;
       }}
-      class={field}
-    ></textarea>
+      class={field}></textarea>
   </label>
 
   <label class="flex flex-col gap-1 text-sm text-theme-muted">
@@ -70,8 +69,7 @@
       value={alteration.cause}
       oninput={(e) =>
         store.updateAlteration(alteration.id, { cause: e.currentTarget.value })}
-      class={field}
-    ></textarea>
+      class={field}></textarea>
   </label>
   {#if reminder}
     <p class="text-xs text-theme-muted">{reminder}</p>

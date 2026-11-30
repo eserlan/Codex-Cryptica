@@ -84,8 +84,7 @@
             bind:value={row.text}
             rows={Math.max(1, Math.ceil(row.text.length / 50))}
             class="w-full resize-y rounded border border-theme-border/60 bg-theme-bg px-2.5 py-1.5 text-xs text-theme-text focus:border-theme-primary focus:outline-none focus:ring-1 focus:ring-theme-primary"
-            placeholder="Entry text..."
-          ></textarea>
+            placeholder="Entry text..."></textarea>
 
           {#if (row.matchedSubTables && row.matchedSubTables.length > 0) || (row.matchedEntities && row.matchedEntities.length > 0)}
             <div class="flex flex-wrap items-center gap-1.5 pt-0.5">

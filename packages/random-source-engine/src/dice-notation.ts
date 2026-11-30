@@ -20,7 +20,8 @@ export const MAX_TABLE_DIE_RANGE = 10_000;
  */
 
 export type DieNotationResult =
-  { ok: true; value: DieSpec } | { ok: false; error: string };
+  | { ok: true; value: DieSpec }
+  | { ok: false; error: string };
 
 /** Builds the canonical dice-engine formula for a die, e.g. `4d6kh3+2`. */
 export function dieFormula(die: DieSpec): string {

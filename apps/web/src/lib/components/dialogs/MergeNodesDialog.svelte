@@ -227,8 +227,7 @@
             <textarea
               id="merge-preview"
               class="w-full h-64 bg-theme-bg border border-theme-border rounded p-3 font-mono text-sm text-theme-text focus:border-theme-primary focus:ring-1 focus:ring-theme-primary resize-none"
-              bind:value={previewContent}
-            ></textarea>
+              bind:value={previewContent}></textarea>
           {/if}
         </div>
       </div>

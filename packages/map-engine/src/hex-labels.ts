@@ -1,7 +1,11 @@
 import type { HexCoord, HexOrientation } from "./hex";
 
 export type HexLabelStyle =
-  "none" | "off" | "numeric" | "alphanumeric" | "axial";
+  | "none"
+  | "off"
+  | "numeric"
+  | "alphanumeric"
+  | "axial";
 
 export interface HexLabelConfig {
   /**

@@ -78,7 +78,8 @@ export class AdventureControlAuthority {
 
   async verify(lease: AdventureControlLease): Promise<boolean> {
     const current = (await this.db.appSettings.get(this.key(lease)))?.value as
-      AdventureControlLease | undefined;
+      | AdventureControlLease
+      | undefined;
     return (
       !!current &&
       current.ownerId === lease.ownerId &&

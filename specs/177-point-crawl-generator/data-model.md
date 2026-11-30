@@ -120,7 +120,11 @@ export type PointCrawlRouteDirection = "bidirectional" | "one-way";
 
 ```ts
 export type PointCrawlGateKind =
-  "key" | "clue" | "tool" | "guide" | "clearance";
+  | "key"
+  | "clue"
+  | "tool"
+  | "guide"
+  | "clearance";
 
 export interface PointCrawlGate {
   kind: PointCrawlGateKind;
@@ -219,7 +223,8 @@ export interface PointCrawlIssue {
 
 ```ts
 export type PointCrawlRegenTarget =
-  { kind: "node"; id: string } | { kind: "route"; id: string };
+  | { kind: "node"; id: string }
+  | { kind: "route"; id: string };
 
 export interface PointCrawlGap {
   kind: "node" | "route";

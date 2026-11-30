@@ -20,7 +20,13 @@ function modelReplying(text: string) {
 }
 
 type Stage =
-  "seed" | "core" | "structure" | "finale" | "scene" | "npcs" | "review";
+  | "seed"
+  | "core"
+  | "structure"
+  | "finale"
+  | "scene"
+  | "npcs"
+  | "review";
 
 function stageOf(prompt: string): Stage {
   if (prompt.includes("adventure seeds") || prompt.includes("case seeds"))

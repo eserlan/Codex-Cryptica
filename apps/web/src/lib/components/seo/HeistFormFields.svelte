@@ -107,8 +107,7 @@
     maxlength="400"
     rows="2"
     placeholder="e.g. a sealed confession, a living witness, the payroll ledger"
-    class="{inputClass} min-h-16 resize-y"
-  ></textarea>
+    class="{inputClass} min-h-16 resize-y"></textarea>
 </div>
 
 <div class="pt-2 flex justify-end">

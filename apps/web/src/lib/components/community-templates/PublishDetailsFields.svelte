@@ -27,8 +27,7 @@
     bind:value={description}
     rows="3"
     class={field}
-    placeholder="What is this template good for?"
-  ></textarea>
+    placeholder="What is this template good for?"></textarea>
   <p
     class="text-right text-xs text-theme-muted"
     data-testid="description-counter"

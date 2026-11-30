@@ -48,8 +48,7 @@
     disabled={locked}
     rows="2"
     aria-label="Where play begins"
-    class="{prepFieldClass} resize-none"
-  ></textarea>
+    class="{prepFieldClass} resize-none"></textarea>
 {:else if step === "pressure"}
   <textarea
     bind:value={prep.pressure}
@@ -57,8 +56,7 @@
     disabled={locked}
     rows="2"
     aria-label="Tonight's pressure"
-    class="{prepFieldClass} resize-none"
-  ></textarea>
+    class="{prepFieldClass} resize-none"></textarea>
 {:else if step === "people"}
   <SessionPrepItemList
     bind:items={prep.people}
@@ -115,8 +113,7 @@
         disabled={locked}
         placeholder={CONSEQUENCE_LABELS[key]}
         aria-label={CONSEQUENCE_LABELS[key]}
-        class="{prepFieldClass} resize-none"
-      ></textarea>
+        class="{prepFieldClass} resize-none"></textarea>
     {/each}
   </div>
 {:else if step === "reserve"}

@@ -35,9 +35,10 @@ function makeHrefsAbsolute(html, fileDir) {
     (match, pre, href, post) => {
       if (href.startsWith("/") || href.startsWith("http")) return match;
       // Use forward slashes explicitly to handle Windows path separators.
-      const abs = "/" + relative(buildDir, resolve(fileDir, href)).replace(/\\/g, "/");
+      const abs =
+        "/" + relative(buildDir, resolve(fileDir, href)).replace(/\\/g, "/");
       return `${pre}${abs}${post}`;
-    }
+    },
   );
 }
 
@@ -65,7 +66,7 @@ async function processFiles(files) {
       ok++;
     } catch (err) {
       warnings.push(
-        `Warning: skipped ${relative(buildDir, file)}: ${err instanceof Error ? err.message : String(err)}`
+        `Warning: skipped ${relative(buildDir, file)}: ${err instanceof Error ? err.message : String(err)}`,
       );
       skipped++;
     }
@@ -98,11 +99,14 @@ if (!isMainThread) {
   const htmlFiles = findHtmlFiles(buildDir);
   const numWorkers = Math.min(
     htmlFiles.length,
-    Math.max(1, os.availableParallelism ? os.availableParallelism() : os.cpus().length)
+    Math.max(
+      1,
+      os.availableParallelism ? os.availableParallelism() : os.cpus().length,
+    ),
   );
 
   console.log(
-    `[critters] Processing ${htmlFiles.length} prerendered pages across ${numWorkers} worker threads…`
+    `[critters] Processing ${htmlFiles.length} prerendered pages across ${numWorkers} worker threads…`,
   );
 
   let totalOk = 0;
@@ -143,6 +147,6 @@ if (!isMainThread) {
   }
 
   console.log(
-    `[critters] Done — ${totalOk} pages inlined${totalSkipped ? `, ${totalSkipped} skipped` : ""}.`
+    `[critters] Done — ${totalOk} pages inlined${totalSkipped ? `, ${totalSkipped} skipped` : ""}.`,
   );
 }

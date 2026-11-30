@@ -383,8 +383,7 @@
           bind:value={description}
           rows="4"
           class="w-full rounded border border-theme-border bg-theme-bg/50 px-3 py-2 text-sm text-theme-text"
-          data-testid="public-listing-description"
-        ></textarea>
+          data-testid="public-listing-description"></textarea>
       </label>
 
       <label class="space-y-1 md:col-span-2">
@@ -493,8 +492,7 @@
               rows="3"
               placeholder="e.g. Unofficial Fan Content permitted under Wizards of the Coast Fan Content Policy..."
               class="w-full rounded border border-theme-border bg-theme-bg/50 px-3 py-2 text-sm text-theme-text"
-              data-testid="public-listing-fan-disclaimer"
-            ></textarea>
+              data-testid="public-listing-fan-disclaimer"></textarea>
           </label>
         {/if}
       </div>

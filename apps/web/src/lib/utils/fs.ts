@@ -9,7 +9,11 @@ export function isFileSystemAccessSupported(): boolean {
 }
 
 export type FileSystemAccessBrowser =
-  "brave" | "firefox" | "safari" | "chromium" | "unknown";
+  | "brave"
+  | "firefox"
+  | "safari"
+  | "chromium"
+  | "unknown";
 
 /**
  * Brave doesn't identify itself in the User-Agent string (by design, to

@@ -60,8 +60,7 @@
           disabled={locked}
           placeholder="The fact"
           aria-label="The fact"
-          class="{prepFieldClass} flex-1 resize-none"
-        ></textarea>
+          class="{prepFieldClass} flex-1 resize-none"></textarea>
         <PrepAiTag source={clue.source} />
         <button
           type="button"
@@ -86,8 +85,7 @@
         rows="2"
         placeholder="Ways to find it, one per line"
         aria-label="Ways to find this fact, one per line"
-        class="{prepFieldClass} resize-none"
-      ></textarea>
+        class="{prepFieldClass} resize-none"></textarea>
       <label class="flex items-center gap-1.5 text-sm text-theme-muted">
         <input type="checkbox" bind:checked={clue.critical} disabled={locked} />
         Progress depends on this

@@ -22,7 +22,10 @@ export interface VaultInventoryPage {
 }
 
 export type VaultSortKey =
-  "title" | "sizeBytes" | "entityCount" | "lastActiveAt";
+  | "title"
+  | "sizeBytes"
+  | "entityCount"
+  | "lastActiveAt";
 export type SortDirection = "asc" | "desc";
 
 export class VaultInventoryError extends Error {}

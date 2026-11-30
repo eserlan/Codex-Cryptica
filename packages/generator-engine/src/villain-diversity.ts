@@ -323,7 +323,9 @@ export const LIEUTENANT_RELATIONS: readonly string[] = [
 ];
 
 export type LieutenantAwareness =
-  "knows the whole plan" | "knows part of the plan" | "does not know the plan";
+  | "knows the whole plan"
+  | "knows part of the plan"
+  | "does not know the plan";
 
 const AWARENESS: readonly LieutenantAwareness[] = [
   "knows the whole plan",

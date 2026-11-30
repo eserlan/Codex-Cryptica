@@ -7,10 +7,18 @@
  */
 
 export type AiReferralProvider =
-  "openai" | "perplexity" | "microsoft" | "anthropic" | "google";
+  | "openai"
+  | "perplexity"
+  | "microsoft"
+  | "anthropic"
+  | "google";
 
 export type AiReferralSource =
-  "chatgpt" | "perplexity" | "copilot" | "claude" | "gemini";
+  | "chatgpt"
+  | "perplexity"
+  | "copilot"
+  | "claude"
+  | "gemini";
 
 export interface AiReferral {
   channel: "ai_referral";

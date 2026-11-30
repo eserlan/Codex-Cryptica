@@ -65,7 +65,10 @@ export function suggestCategory(
   categoryIds: readonly string[], // the vault's categories; fall back to "note" when the suggestion is missing
 ): string;
 export type OracleShortcut =
-  "npc-reaction" | "complication" | "place-knowledge" | "what-next";
+  | "npc-reaction"
+  | "complication"
+  | "place-knowledge"
+  | "what-next";
 export function buildOracleShortcutPrompt(
   kind: OracleShortcut,
   context: {

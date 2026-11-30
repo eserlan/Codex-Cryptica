@@ -114,7 +114,8 @@ export interface CapturableRoll {
 }
 
 export type CaptureToEntryResult =
-  { ok: true; input: JournalEntryInput } | { ok: false; error: string };
+  | { ok: true; input: JournalEntryInput }
+  | { ok: false; error: string };
 
 const ELLIPSIS = "…";
 

@@ -5,7 +5,8 @@ export type ArtworkSubject =
   | { kind: "entity"; id: string }
   | { kind: "place" | "person" | "scene"; id: string };
 export type ArtworkMutationResult =
-  { ok: true; association: ArtworkAssociation } | { ok: false; reason: string };
+  | { ok: true; association: ArtworkAssociation }
+  | { ok: false; reason: string };
 export interface ArtworkControlContext {
   vaultId: string;
   sessionId: string;

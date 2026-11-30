@@ -25,7 +25,10 @@ import type {
 export type GroundingFailureCode = "lookup" | "unavailable" | "budget";
 
 export type GroundingPurpose =
-  "opening" | "action" | "roll-resolution" | "background";
+  | "opening"
+  | "action"
+  | "roll-resolution"
+  | "background";
 export interface GroundingIntent {
   session: AdventureSession;
   purpose: GroundingPurpose;

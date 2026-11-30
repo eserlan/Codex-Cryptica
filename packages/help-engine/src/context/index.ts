@@ -157,7 +157,8 @@ function tabFitsArea(area: HelpArea, tab: HelpTab | null): boolean {
 export const HELP_CONTEXT_KEYS = Object.keys(HelpContextSchema.shape).sort();
 
 export type ParsedHelpContext =
-  { ok: true; value: HelpContext } | { ok: false };
+  | { ok: true; value: HelpContext }
+  | { ok: false };
 
 /** Strict parse for the trust boundary (Worker): anything off-schema fails. */
 export function parseHelpContext(input: unknown): ParsedHelpContext {

@@ -590,9 +590,15 @@ function shouldApplyEdgeFeature(
   key: HexEdgeKey,
   kind: "river" | "road" | "coast",
   candidate:
-    HexEdgeFeature["river"] | HexEdgeFeature["road"] | boolean | undefined,
+    | HexEdgeFeature["river"]
+    | HexEdgeFeature["road"]
+    | boolean
+    | undefined,
   existing:
-    HexEdgeFeature["river"] | HexEdgeFeature["road"] | boolean | undefined,
+    | HexEdgeFeature["river"]
+    | HexEdgeFeature["road"]
+    | boolean
+    | undefined,
   disabled: ReadonlySet<HexEdgeFeatureKey>,
 ): boolean {
   return (

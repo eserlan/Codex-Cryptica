@@ -229,7 +229,8 @@ function redactBeatScores(scores: AuthoredBeatScore[]): AuthoredBeatScore[] {
 
 function telemetryFields(
   telemetry:
-    AdventureEvaluationCaseResult["telemetry"]["turns"][number] | undefined,
+    | AdventureEvaluationCaseResult["telemetry"]["turns"][number]
+    | undefined,
 ): Pick<
   CorpusTurnReport,
   "rubrics" | "rubricFailures" | "progression" | "generation"

@@ -125,8 +125,7 @@
     maxlength="1000"
     rows="2"
     placeholder="e.g. A sunken pilgrimage trail leading to a flooded reliquary..."
-    class="{textClass} resize-y"
-  ></textarea>
+    class="{textClass} resize-y"></textarea>
 </div>
 
 <details class="group rounded-lg border border-theme-border/60 px-3 py-2">
@@ -143,8 +142,7 @@
       maxlength="4000"
       rows="3"
       placeholder="Existing factions, landmarks, or world constraints..."
-      class="{textClass} min-h-20 resize-y"
-    ></textarea>
+      class="{textClass} min-h-20 resize-y"></textarea>
   </div>
 </details>
 

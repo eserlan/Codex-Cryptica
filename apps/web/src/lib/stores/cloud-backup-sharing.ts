@@ -13,7 +13,8 @@ type SharingState = Pick<CloudBackupViewState, "sharing">;
 
 /** `link` goes to the caller only; it is never kept in store state. */
 export type SharingOutcome =
-  { ok: true; link?: string } | { ok: false; error: string };
+  | { ok: true; link?: string }
+  | { ok: false; error: string };
 
 /** Owner-side group sharing for the open vault's backup. */
 export class CloudBackupSharing {

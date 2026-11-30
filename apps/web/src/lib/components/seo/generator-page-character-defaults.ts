@@ -105,7 +105,8 @@ export function createCharacterDefaults(
     },
     pantheon: {
       mode: (slug === "pantheon-generator" ? "pantheon" : "single") as
-        "single" | "pantheon",
+        | "single"
+        | "pantheon",
       size: "small" as "small" | "medium" | "large",
       width: "balanced" as "balanced" | "focused" | "wide",
       genre: pantheonConfig.genres[0],

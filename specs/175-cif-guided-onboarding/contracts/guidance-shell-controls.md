@@ -17,7 +17,7 @@ export const CONTROL_IDS = [
 ] as const;
 
 interface ControlSpec {
-  area: "entity-detail" | "map" | "solo" | "shell"; /* … */
+  area: "entity-detail" | "map" | "solo" | "shell" /* … */;
 }
 
 CONTROL_CATALOGUE["create-entry"] = { area: "shell" }; // no requiresFlag: Create always opens the intent menu

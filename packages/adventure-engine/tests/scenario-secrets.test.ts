@@ -73,7 +73,9 @@ describe("scenario secret transitions", () => {
     expect(candidate.scenarioCollection.items[0]?.revealedSecretIds).toEqual([
       "truth-1",
     ]);
-    expect(applySecretReveals(candidate, secrets, ["missing"], "turn-2")).toEqual({
+    expect(
+      applySecretReveals(candidate, secrets, ["missing"], "turn-2"),
+    ).toEqual({
       code: "unknown-secret",
       message: "Unknown secret: missing",
     });
@@ -102,13 +104,9 @@ describe("scenario secret transitions", () => {
     // Re-revealing an existing ID must remain idempotent at the limit.
     const duplicate = structuredClone(previous);
     expect(
-      applySecretReveals(
-        duplicate,
-        [],
-        [previousIds[0]!],
-        "turn-duplicate",
-        { [previousIds[0]!]: "Previously revealed." },
-      ),
+      applySecretReveals(duplicate, [], [previousIds[0]!], "turn-duplicate", {
+        [previousIds[0]!]: "Previously revealed.",
+      }),
     ).toBeNull();
     expect(duplicate.packageProgress?.revealedSecretIds).toEqual(previousIds);
 
@@ -129,9 +127,9 @@ describe("scenario secret transitions", () => {
     });
     expect(previous.packageProgress?.revealedSecretIds).toEqual(previousIds);
     expect(previous.turns).toHaveLength(0);
-    expect(parseAdventureSession(previous).packageProgress?.revealedSecretIds).toEqual(
-      previousIds,
-    );
+    expect(
+      parseAdventureSession(previous).packageProgress?.revealedSecretIds,
+    ).toEqual(previousIds);
   });
 
   it("accepts the 400th package reveal and keeps the session parseable", () => {
@@ -153,9 +151,9 @@ describe("scenario secret transitions", () => {
     expect(candidate.packageProgress.revealedSecretIds).toHaveLength(
       MAX_PACKAGE_PROGRESS_ENTRIES,
     );
-    expect(parseAdventureSession(candidate).packageProgress?.revealedSecretIds).toHaveLength(
-      MAX_PACKAGE_PROGRESS_ENTRIES,
-    );
+    expect(
+      parseAdventureSession(candidate).packageProgress?.revealedSecretIds,
+    ).toHaveLength(MAX_PACKAGE_PROGRESS_ENTRIES);
   });
 
   it("preserves whitespace in package-authored secret IDs through proposal parsing and persistence", () => {
@@ -164,7 +162,8 @@ describe("scenario secret transitions", () => {
     next.revealSecretIds = [secretId];
     const parsed = parseTurnProposal(next);
     expect(parsed.kind).toBe("complete");
-    if (parsed.kind !== "complete") throw new Error("Expected a complete turn.");
+    if (parsed.kind !== "complete")
+      throw new Error("Expected a complete turn.");
     expect(parsed.revealSecretIds).toEqual([secretId]);
 
     const before = session();
@@ -175,10 +174,11 @@ describe("scenario secret transitions", () => {
     });
     expect(applied.ok).toBe(true);
     if (!applied.ok) return;
-    expect(applied.value.packageProgress?.revealedSecretIds).toEqual([secretId]);
+    expect(applied.value.packageProgress?.revealedSecretIds).toEqual([
+      secretId,
+    ]);
     expect(applied.value.turns[0]?.revealedSecretIds).toEqual([secretId]);
     const reloaded = parseAdventureSession(applied.value);
     expect(reloaded.packageProgress?.revealedSecretIds).toEqual([secretId]);
   });
-
 });

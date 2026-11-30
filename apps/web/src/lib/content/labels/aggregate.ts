@@ -13,7 +13,12 @@ import { getEntryByPath } from "../discovery/registry";
  * loader can merge both sources into one typed list.
  */
 export type PublicContentKind =
-  "answer" | "for" | "example" | "generator" | "world" | "topic";
+  | "answer"
+  | "for"
+  | "example"
+  | "generator"
+  | "world"
+  | "topic";
 
 export interface PublicLabelResult {
   kind: PublicContentKind;

@@ -29,7 +29,8 @@ export function causalCommitmentKey(
 }
 
 type Allocation =
-  { entry: CausalCommitment } | { error: ReturnType<typeof error> };
+  | { entry: CausalCommitment }
+  | { error: ReturnType<typeof error> };
 
 function allocateCommitment(
   session: AdventureSession,

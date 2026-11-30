@@ -5,7 +5,11 @@
 import { FOCI, ACTIONS, type Focus } from "./event-tables";
 
 export type Likelihood =
-  "very_unlikely" | "unlikely" | "even" | "likely" | "very_likely";
+  | "very_unlikely"
+  | "unlikely"
+  | "even"
+  | "likely"
+  | "very_likely";
 export const LIKELIHOODS: readonly Likelihood[] = [
   "very_unlikely",
   "unlikely",
@@ -15,7 +19,12 @@ export const LIKELIHOODS: readonly Likelihood[] = [
 ];
 
 export type Answer =
-  "Yes, and" | "Yes" | "Yes, but" | "No, but" | "No" | "No, and";
+  | "Yes, and"
+  | "Yes"
+  | "Yes, but"
+  | "No, but"
+  | "No"
+  | "No, and";
 
 /** Upper bounds (inclusive) on a d100 roll for each answer, per likelihood. */
 const LADDERS: Record<Likelihood, readonly (readonly [number, Answer])[]> = {

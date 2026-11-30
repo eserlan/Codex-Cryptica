@@ -6,7 +6,8 @@ const repoRoot = process.cwd();
 const sourceDir = path.join(repoRoot, "apps/web/src/lib/content/blog");
 const outputDir = path.join(repoRoot, "blog");
 
-const frontmatterRegex = /^---\s*[\r\n]+([\s\S]*?)[\r\n]+---\s*[\r\n]*([\s\S]*)$/;
+const frontmatterRegex =
+  /^---\s*[\r\n]+([\s\S]*?)[\r\n]+---\s*[\r\n]*([\s\S]*)$/;
 
 const readArticles = () => {
   const files = fs

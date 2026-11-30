@@ -6,7 +6,9 @@ import {
 } from "./adventure-control-lease";
 
 export type AdventureControlEvent =
-  "renewed" | "released" | "takeover-available";
+  | "renewed"
+  | "released"
+  | "takeover-available";
 
 export class AdventureControlCoordinator {
   private timer: ReturnType<typeof setInterval> | null = null;

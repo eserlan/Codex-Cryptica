@@ -29,7 +29,8 @@ export interface SessionJournalPromoterDeps {
 }
 
 export type PromoteResult =
-  { ok: true; entityId: string } | { ok: false; error: string };
+  | { ok: true; entityId: string }
+  | { ok: false; error: string };
 
 const MESSAGES = {
   needsName: "Please give it a name.",

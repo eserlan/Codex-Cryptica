@@ -194,7 +194,12 @@ function setCssProps(
 }
 
 type RequiredColorTokenKey =
-  "text" | "primary" | "secondary" | "surface" | "background" | "accent";
+  | "text"
+  | "primary"
+  | "secondary"
+  | "surface"
+  | "background"
+  | "accent";
 
 type ColorTokenKey =
   | RequiredColorTokenKey

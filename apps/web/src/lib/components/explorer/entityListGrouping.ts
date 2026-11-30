@@ -16,7 +16,8 @@ export type CategoryGroupedEntities = {
 };
 
 export type ExplorerGroupedEntities =
-  LabelGroupedEntities | CategoryGroupedEntities;
+  | LabelGroupedEntities
+  | CategoryGroupedEntities;
 
 function sortGroupKeys(groups: Map<string, Entity[]>): string[] {
   return Array.from(groups.keys()).sort((a, b) =>

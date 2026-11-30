@@ -62,7 +62,9 @@ export interface ReviewedVisualizationPrompt {
 }
 
 export type VisualizationPromptInput =
-  string | PreparedVisualizationPrompt | ReviewedVisualizationPrompt;
+  | string
+  | PreparedVisualizationPrompt
+  | ReviewedVisualizationPrompt;
 
 /** Advanced overrides an entry point may pass through to the composer. */
 export interface VisualizationPromptOptions {

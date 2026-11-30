@@ -38,9 +38,9 @@ function reloadVersionSkew(
 
 /** Resource failures are handled separately from runtime errors. */
 function handleResourceError(target: EventTarget | null): boolean {
-  if (!(
-    target instanceof HTMLScriptElement || target instanceof HTMLLinkElement
-  )) {
+  if (
+    !(target instanceof HTMLScriptElement || target instanceof HTMLLinkElement)
+  ) {
     return false;
   }
   const src =

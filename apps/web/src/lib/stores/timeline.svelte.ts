@@ -26,7 +26,10 @@ export interface TimelineEntry {
 }
 
 export type TimelineViewMode =
-  "calendar" | "agenda" | "vertical" | "horizontal";
+  | "calendar"
+  | "agenda"
+  | "vertical"
+  | "horizontal";
 
 interface TimelineStoreDependencies {
   vault: Pick<
@@ -379,7 +382,8 @@ export class TimelineStore {
         exactDate,
         dateKind: exactDate ? "exact" : primaryDate ? "approximate" : "missing",
         createdAt: (e as Record<string, unknown>).createdAt as
-          string | undefined,
+          | string
+          | undefined,
       };
     });
 

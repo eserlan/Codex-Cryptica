@@ -95,7 +95,7 @@ When resolving an era for an `internalYear`:
 - Era-aware behavior:
   - Call `resolveEraForYear(date.year, config)`.
   - If resolved:
-    - Display year: `const suffix = era.label ? ` ${era.label}` : ` ${era.name}`;`
+    - Display year: `const suffix = era.label ? ` ${era.label}`:` ${era.name}`;`
     - Output: `${eraYear}${suffix}`.
   - If unresolved:
     - Retain legacy format: `${date.year}${config.epochLabel ? ` ${config.epochLabel}` : ""}`.

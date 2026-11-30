@@ -275,7 +275,11 @@ export function buildInhabitants(
 }
 
 export type InhabitantCategory =
-  "authority" | "profession" | "social" | "ordinary" | "eccentric";
+  | "authority"
+  | "profession"
+  | "social"
+  | "ordinary"
+  | "eccentric";
 
 export interface NotableInhabitant {
   name: string;
@@ -626,7 +630,12 @@ export function buildLifeHere(
 
 /** Which purpose a point of interest or faction serves, independent of genre. */
 export type PoiCategory =
-  "government" | "trade" | "social" | "religious" | "unusual" | "dangerous";
+  | "government"
+  | "trade"
+  | "social"
+  | "religious"
+  | "unusual"
+  | "dangerous";
 
 const POI_CATEGORY_TRAITS: Record<PoiCategory, readonly SettlementTrait[]> = {
   government: [

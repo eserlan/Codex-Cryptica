@@ -77,7 +77,13 @@ export type SilhouetteArchetype =
   | "generic";
 
 export type SilhouetteCategory =
-  "character" | "creature" | "location" | "item" | "faction" | "event" | "note";
+  | "character"
+  | "creature"
+  | "location"
+  | "item"
+  | "faction"
+  | "event"
+  | "note";
 
 export interface SilhouetteDefinition {
   id: string; // e.g. "fantasy-warrior-male", "gothic-vampire-female"

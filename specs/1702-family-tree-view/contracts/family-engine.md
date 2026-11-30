@@ -8,10 +8,17 @@ Pure, dependency-free (except `schema` types) genealogy logic. All functions are
 import type { Entity } from "schema";
 
 export type FamilyConnectionType =
-  "parent_of" | "child_of" | "spouse_of" | "sibling_of";
+  | "parent_of"
+  | "child_of"
+  | "spouse_of"
+  | "sibling_of";
 
 export type FamilyRelation =
-  "focus" | "parent" | "child" | "partner" | "sibling";
+  | "focus"
+  | "parent"
+  | "child"
+  | "partner"
+  | "sibling";
 
 export interface FamilyMember {
   entityId: string;

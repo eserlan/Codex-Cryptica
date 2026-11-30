@@ -199,7 +199,12 @@ Saved as Markdown content + entity metadata:
 ```ts
 export interface TovMagicItemMechanics {
   rarity:
-    "Common" | "Uncommon" | "Rare" | "Very Rare" | "Legendary" | "Artifact";
+    | "Common"
+    | "Uncommon"
+    | "Rare"
+    | "Very Rare"
+    | "Legendary"
+    | "Artifact";
   category:
     | "Weapon"
     | "Armor"
@@ -214,7 +219,11 @@ export interface TovMagicItemMechanics {
   attunement: boolean;
   attunementRequirement?: string;
   activationAction:
-    "Action" | "Bonus Action" | "Reaction" | "Minute" | "Passive";
+    | "Action"
+    | "Bonus Action"
+    | "Reaction"
+    | "Minute"
+    | "Passive";
   charges?: number;
   rechargeRate?: string; // e.g. "1d4+1 at dawn"
   savingThrowDc?: number;

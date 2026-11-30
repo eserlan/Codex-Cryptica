@@ -90,7 +90,8 @@ export interface GenerateRegionInput {
 export function generateRegion(
   input: GenerateRegionInput,
 ):
-  { ok: true; proposal: RegionProposal } | { ok: false; reason: RegionRefusal };
+  | { ok: true; proposal: RegionProposal }
+  | { ok: false; reason: RegionRefusal };
 ```
 
 **Guarantees**

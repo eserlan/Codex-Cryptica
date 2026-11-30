@@ -28,7 +28,11 @@ export interface PressureEffect {
 }
 
 export type PressureKind =
-  "shortage" | "glut" | "embargo" | "festival" | "restock";
+  | "shortage"
+  | "glut"
+  | "embargo"
+  | "festival"
+  | "restock";
 
 export interface PressurePreset {
   kind: PressureKind;
@@ -78,7 +82,11 @@ const MAX_PRICE_PERCENT = 500;
 const MIN_PRICE_PERCENT = -90;
 
 export type SkipReason =
-  "no-price" | "no-quantity" | "unsafe-price" | "unsafe-quantity" | "no-change";
+  | "no-price"
+  | "no-quantity"
+  | "unsafe-price"
+  | "unsafe-quantity"
+  | "no-change";
 
 const SKIP_TEXT: Record<SkipReason, string> = {
   "no-price": "Has no price to change.",

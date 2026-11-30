@@ -11,7 +11,11 @@ import type { VttHelpFacts, VttPanelId } from "help-engine";
  * to put it.
  */
 export type HelpTabId =
-  "status" | "connections" | "stats" | "family" | "timeline";
+  | "status"
+  | "connections"
+  | "stats"
+  | "family"
+  | "timeline";
 
 export interface EntityDetailSurface {
   /** Category ID of the open entry (sanitised to a built-in kind or `custom` later). */

@@ -181,7 +181,7 @@ only consumed in `explorer/EntityList.svelte:342-355` (and `GraphView.svelte`,
 - `quicknote/NoteHistory.svelte:53-56` — `No notes found`
 - `ui/Autocomplete.svelte:48-49` — `"No results found."` (text-only, lower priority)
 - **Fix:** swap these 3-4 inline blocks for `<EmptyState headline="..."
-icon="..."/>`; mechanical, low risk, unifies visual language.
+  icon="..."/>`; mechanical, low risk, unifies visual language.
 
 ### 2.5 Spinner/loading markup — lower confidence, needs a closer look
 
@@ -215,7 +215,7 @@ is a lot, but many may be simple single-span spinners not worth abstracting.
   - `stores/vault/registry.ts:95-103` — module-level `refreshTimeout` +
     `triggerRefresh()` (clear-then-setTimeout, 100ms)
   - `stores/ui/layout-ui.svelte.ts:279-290` — `debounceWrite(side, key,
-width)` (clear-then-setTimeout, 500ms, per-side timer fields)
+    width)` (clear-then-setTimeout, 500ms, per-side timer fields)
   - `stores/vault/entity-persistence.ts:~90-130` — per-entity `_saveTimers`
     Map with clear-then-setTimeout (also tracks resolvers/options per id —
     needs a keyed variant, not a straight swap)
@@ -230,8 +230,8 @@ width)` (clear-then-setTimeout, 500ms, per-side timer fields)
 ### 3.2 Retry/backoff loops reimplemented 3× with no shared helper
 
 - `services/publishing/PublishingService.svelte.ts:371-393` — `while
-(retryCount < 6)` on HTTP 429, exponential backoff `Math.min(1000 * 2**n,
-30000)`, honors `Retry-After`.
+  (retryCount < 6)` on HTTP 429, exponential backoff `Math.min(1000 * 2**n,
+  30000)`, honors `Retry-After`.
 - `stores/vault/entity-persistence.ts:262-280` — `for` loop over
   `DISK_WRITE_ATTEMPTS`, linear backoff `DISK_RETRY_BASE_MS * (attempt+1)`.
 - `services/gdrive-auth.ts:51-58` — polling loop waiting for the Google
@@ -264,7 +264,7 @@ width)` (clear-then-setTimeout, 500ms, per-side timer fields)
 - `services/ai/text-generation-revision.service.ts:137-143` — same
   `/\{[\s\S]*\}/` regex + `JSON.parse`.
 - **Fix:** extract a shared `extractJsonFromModelResponse(text): unknown |
-undefined` in `services/ai/` (alongside `text-generation-context.ts`) and
+  undefined` in `services/ai/` (alongside `text-generation-context.ts`) and
   reuse across all three call sites. Purely mechanical, small blast radius.
 
 ### Not duplicated / checked, no action needed

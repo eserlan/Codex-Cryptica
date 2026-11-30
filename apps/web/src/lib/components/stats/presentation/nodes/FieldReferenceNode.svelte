@@ -216,8 +216,7 @@
         context.onUpdateFieldValue(
           field.id,
           (e.target as HTMLTextAreaElement).value,
-        )}
-    ></textarea>
+        )}></textarea>
   </div>
 {:else if field.type === "number"}
   <label class={rowClass} data-testid="presentation-field-number">

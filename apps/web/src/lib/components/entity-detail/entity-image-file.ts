@@ -23,7 +23,8 @@ const defaultDeps: EntityImageFileDeps = {
 };
 
 export type EntityImageFileResult =
-  { ok: true; image: string } | { ok: false; error: string };
+  | { ok: true; image: string }
+  | { ok: false; error: string };
 
 /** Checks a picked or dropped file is an image, saves it and sets it on the entity. */
 export async function saveEntityImageFile(

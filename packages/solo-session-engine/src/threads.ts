@@ -39,7 +39,8 @@ export interface ThreadsFile {
 }
 
 export type ThreadResult =
-  { ok: true; thread: Thread } | { ok: false; error: string };
+  | { ok: true; thread: Thread }
+  | { ok: false; error: string };
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);

@@ -135,7 +135,8 @@ export type NoTipReason =
   | "no-eligible-tip";
 
 export type TipDecision =
-  { kind: "show"; tip: Tip } | { kind: "none"; reason: NoTipReason };
+  | { kind: "show"; tip: Tip }
+  | { kind: "none"; reason: NoTipReason };
 
 /** Threshold of dismissals on one screen before it is silenced (FR-023). */
 export const SILENCE_AFTER_DISMISSALS = 2;

@@ -46,7 +46,8 @@
 
   function update(item: T, field: ItemField, event: Event) {
     const target = event.currentTarget as
-      HTMLInputElement | HTMLTextAreaElement;
+      | HTMLInputElement
+      | HTMLTextAreaElement;
     (item as Record<string, unknown>)[field.key] = target.value;
     item.source = "gm";
   }
@@ -62,8 +63,7 @@
       rows="1"
       placeholder={field.label}
       aria-label={field.label}
-      class={classFor(field)}
-    ></textarea>
+      class={classFor(field)}></textarea>
   {:else}
     <input
       value={valueOf(item, field)}

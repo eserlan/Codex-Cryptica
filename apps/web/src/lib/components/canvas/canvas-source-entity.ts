@@ -54,11 +54,13 @@ export async function openOrCreateSourceEntity({
   let targetId = existing?.id;
   if (!targetId) {
     const sourceLore = (canvas?.metadata as any)?.sourceLore as
-      string | undefined;
+      | string
+      | undefined;
     const situationNode = nodes.find((n) => n.type === "situation");
     const situationData = situationNode?.data as any;
     const canvasSummary = (canvas?.metadata as any)?.summary as
-      string | undefined;
+      | string
+      | undefined;
     const situationSummary =
       situationData?.summary ||
       situationData?.description ||

@@ -19,7 +19,12 @@ import {
 } from "#lib/services/help-assistant/help-fallback.js";
 
 export type HelpStatus =
-  "idle" | "pending" | "answered" | "no-match" | "out-of-scope" | "fallback";
+  | "idle"
+  | "pending"
+  | "answered"
+  | "no-match"
+  | "out-of-scope"
+  | "fallback";
 
 export interface HelpMessage {
   id: number;

@@ -21,7 +21,8 @@ export interface ParseError {
 }
 
 export type ParseResult =
-  { ok: true; ast: PresentationAst } | { ok: false; errors: ParseError[] };
+  | { ok: true; ast: PresentationAst }
+  | { ok: false; errors: ParseError[] };
 
 // Mirrors apps/web/src/lib/utils/markdown.ts's ALLOWED_URI_REGEXP so links
 // and images authored in a presentation template are held to the same

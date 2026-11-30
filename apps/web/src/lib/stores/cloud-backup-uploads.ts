@@ -409,7 +409,8 @@ export class CloudBackupUploads {
     const upserts: { id: string }[] = [];
     for (const upsert of delta.upserts) {
       const stored = (await base.get(vaultId, upsert.id)) as
-        MergeEntity | undefined;
+        | MergeEntity
+        | undefined;
       if (!stored || !equalContent(stored, upsert as MergeEntity)) {
         upserts.push(upsert);
       }

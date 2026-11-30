@@ -163,8 +163,7 @@
     id="business-context-input"
     rows="2"
     bind:value={campaignContext}
-    class={textClass}
-  ></textarea>
+    class={textClass}></textarea>
 </div>
 
 <label class="flex items-center gap-2 text-xs text-theme-text">

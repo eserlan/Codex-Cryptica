@@ -108,7 +108,8 @@ function parseMetadata(
 
 async function parseBody(request: Request): Promise<ParseResult> {
   const body = (await request.json().catch(() => undefined)) as
-    { package?: unknown; metadata?: RawMetadata } | undefined;
+    | { package?: unknown; metadata?: RawMetadata }
+    | undefined;
   if (!body) return { ok: false, message: "That request could not be read." };
   const pkg = toPublicEntityPackage(body.package);
   if (!pkg.ok) return { ok: false, message: pkg.error };

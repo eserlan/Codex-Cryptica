@@ -10,7 +10,8 @@ const state = vi.hoisted(() => ({
 const nav = vi.hoisted(() => ({
   goto: vi.fn(),
   guard: null as
-    null | ((arg: { cancel: () => void; to: { url: URL } }) => void),
+    | null
+    | ((arg: { cancel: () => void; to: { url: URL } }) => void),
 }));
 
 vi.mock("$app/state", () => state);

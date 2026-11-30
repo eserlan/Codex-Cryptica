@@ -183,7 +183,8 @@ function abilityNumbers(rawVal: unknown): { value: number; mod: number } {
 
 function pathbuilderAbility(pb: Record<string, unknown>, key: string): unknown {
   const abilities = (pb.abilities || pb.attributes) as
-    Record<string, unknown> | undefined;
+    | Record<string, unknown>
+    | undefined;
   return abilities?.[key];
 }
 

@@ -165,8 +165,7 @@
         bind:value={premise}
         maxlength="1000"
         rows="2"
-        class="{textClass} resize-y"
-      ></textarea>
+        class="{textClass} resize-y"></textarea>
     </div>
 
     <div class="flex flex-col gap-1.5">
@@ -179,8 +178,7 @@
         maxlength="500"
         rows="2"
         placeholder="Anything to leave out"
-        class="{textClass} resize-y"
-      ></textarea>
+        class="{textClass} resize-y"></textarea>
     </div>
 
     <div class="flex flex-col gap-1.5">
@@ -192,8 +190,7 @@
         bind:value={campaignContext}
         maxlength="4000"
         rows="3"
-        class="{textClass} min-h-20 resize-y"
-      ></textarea>
+        class="{textClass} min-h-20 resize-y"></textarea>
     </div>
   </div>
 </details>

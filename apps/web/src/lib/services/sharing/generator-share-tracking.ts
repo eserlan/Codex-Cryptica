@@ -1,7 +1,9 @@
 import { trackEvent } from "#lib/services/analytics/zaraz-analytics.js";
 
 export type GeneratorShareSource =
-  "current_output" | "session_hub_detail" | "shared_page";
+  | "current_output"
+  | "session_hub_detail"
+  | "shared_page";
 
 export interface GeneratorShareEventInput {
   generatorType: string;

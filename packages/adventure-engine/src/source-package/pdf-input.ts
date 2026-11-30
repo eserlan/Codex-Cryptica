@@ -20,7 +20,8 @@ export function validatePdfInput(
   rawBytes: Uint8Array | ArrayBuffer,
   options: { fileName: string },
 ):
-  { ok: true; bytes: Uint8Array } | { ok: false; error: AdventureImportError } {
+  | { ok: true; bytes: Uint8Array }
+  | { ok: false; error: AdventureImportError } {
   if (
     !options ||
     typeof options.fileName !== "string" ||
