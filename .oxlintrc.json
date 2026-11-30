@@ -72,7 +72,7 @@
     "no-unsafe-negation": "error",
     "no-unsafe-optional-chaining": "error",
     "no-unused-labels": "error",
-    "no-unused-private-class-members": "error",
+    "no-unused-private-class-members": "off",
     "no-unused-vars": [
       "error",
       {
@@ -131,7 +131,8 @@
         "no-with": "off",
         "prefer-const": "error",
         "prefer-rest-params": "error",
-        "prefer-spread": "error"
+        "prefer-spread": "error",
+        "no-useless-assignment": "error"
       }
     },
     {

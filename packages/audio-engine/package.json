@@ -11,7 +11,7 @@
   "scripts": {
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "lint": "eslint \"src/**/*.ts\""
+    "lint": "oxlint src"
   },
   "dependencies": {
     "@codex/oracle-engine": "workspace:*",

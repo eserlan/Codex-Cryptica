@@ -188,10 +188,7 @@ jobs:
       - name: Cache lint artifacts
         uses: actions/cache@v6
         with:
-          path: |
-            .eslintcache
-            apps/*/.eslintcache
-            packages/*/.eslintcache
+          path: apps/web/.eslintcache
           key: ${{ runner.os }}-lint-${{ github.ref_name }}-${{ hashFiles('**/bun.lock') }}-${{ github.run_id }}
           restore-keys: |
             ${{ runner.os }}-lint-${{ github.ref_name }}-${{ hashFiles('**/bun.lock') }}-
@@ -206,7 +203,7 @@ jobs:
         run: |
           if [ "$FULL" = "true" ] || [ -z "$BASE_SHA" ]; then
             for workspace in $WORKSPACES; do
-              bun run --filter "$workspace" lint -- --cache --cache-location .eslintcache
+              bun run --filter "$workspace" lint
             done
           else
             bun scripts/lint-changed.mjs --base "$BASE_SHA"
