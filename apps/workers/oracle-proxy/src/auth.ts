@@ -1,4 +1,5 @@
 import { getCorsHeaders, getWriteToken } from "./publish";
+import { authorizePublishedMutation } from "./publish-access";
 
 export interface DirectoryEnv {
   BUCKET?: any; // R2Bucket
@@ -11,49 +12,14 @@ export async function authorizeListingMutation(
   env: DirectoryEnv,
   publishId: string,
 ) {
-  const clientToken = getWriteToken(request);
-  if (!clientToken) {
-    return new Response(
-      JSON.stringify({ error: { message: "Unauthorized: Missing token" } }),
-      {
-        status: 401,
-        headers: {
-          ...getCorsHeaders(request.headers, env),
-          "Content-Type": "application/json",
-        },
-      },
-    );
-  }
-
-  const bundleHead = await env.BUCKET?.head(
-    `published/${publishId}/bundle.json`,
+  return authorizePublishedMutation(
+    getWriteToken(request),
+    env,
+    publishId,
+    getCorsHeaders(request.headers, env),
+    {
+      notFound: "Snapshot not found",
+      unauthorized: "Unauthorized listing mutation",
+    },
   );
-  if (!bundleHead) {
-    return new Response(
-      JSON.stringify({ error: { message: "Snapshot not found" } }),
-      {
-        status: 404,
-        headers: {
-          ...getCorsHeaders(request.headers, env),
-          "Content-Type": "application/json",
-        },
-      },
-    );
-  }
-
-  const serverToken = bundleHead.customMetadata?.writeToken;
-  if (!serverToken || serverToken !== clientToken) {
-    return new Response(
-      JSON.stringify({ error: { message: "Unauthorized listing mutation" } }),
-      {
-        status: 401,
-        headers: {
-          ...getCorsHeaders(request.headers, env),
-          "Content-Type": "application/json",
-        },
-      },
-    );
-  }
-
-  return null;
 }
