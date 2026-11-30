@@ -67,15 +67,10 @@ jobs:
           if git diff --quiet HEAD^ HEAD -- apps/workers/oracle-proxy packages/adventure-artwork-engine; then
             echo "Worker and shared engine unchanged in this promotion; nothing to deploy."
           else
-            # Staging may have advanced while the production deployment was
-            # running. A newer staging Worker may already be shared with
-            # production, so deploying main here could roll it back.
-            if ! git diff --quiet "$PROMOTED_SHA" origin/staging -- apps/workers/oracle-proxy packages/adventure-artwork-engine; then
-              echo "Staging has newer Worker inputs than the promoted commit; skipping a possible rollback."
-            else
-              echo "Worker or shared engine changed; dispatching deploy-worker.yml on main."
-              gh workflow run deploy-worker.yml --ref main -f environment=production
-            fi
+            # deploy-worker.yml skips itself at deploy time if staging has
+            # already shipped a newer shared Worker, so this cannot roll it back.
+            echo "Worker or shared engine changed; dispatching deploy-worker.yml on main."
+            gh workflow run deploy-worker.yml --ref main -f environment=production
           fi
 
       - name: Setup Node.js
