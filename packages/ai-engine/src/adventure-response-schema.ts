@@ -410,7 +410,7 @@ export const adventureTurnResponseSchema = {
             situation: { anyOf: [newVisualFactSchema, { type: "null" }] },
             objectives: patchSchema(newStateFactSchema, stateFactSchema),
             activeCharacters: patchSchema(
-              newVisualFactSchema,
+              newActiveCharacterSchema,
               activeCharacterSchema,
             ),
             knownFacts: patchSchema(newStateFactSchema, stateFactSchema),
