@@ -101,6 +101,7 @@ export interface CueSummarySlot extends ResolutionDetails {
 }
 
 export interface ArtworkCueIndicator {
+  catalogueStatus?: "loading" | "failed" | "ready" | "disabled";
   genre: string;
   reportingDisabled?: true;
   place:

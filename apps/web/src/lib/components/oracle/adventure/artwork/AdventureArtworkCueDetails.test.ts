@@ -94,3 +94,30 @@ it("distinguishes effective artwork and operational abstention from a candidate"
   expect(details.textContent).toContain("source record unavailable");
   expect(details.textContent).not.toContain("no matching image");
 });
+
+it.each([
+  ["loading", "catalogue loading"],
+  ["failed", "catalogue unavailable"],
+] as const)(
+  "labels a %s catalogue instead of claiming a miss",
+  (catalogueStatus, label) => {
+    render(AdventureArtworkCueDetails, {
+      props: {
+        summary: {
+          genre: "fantasy",
+          catalogueStatus,
+          place: {
+            name: "Forest",
+            cues: ["forest"],
+            match: null,
+            reason: "no-match",
+          },
+          npcs: [],
+        },
+      },
+    });
+    const details = screen.getByTestId("adventure-artwork-cue-indicator");
+    expect(details.textContent).toContain(label);
+    expect(details.textContent).not.toContain("no matching image");
+  },
+);

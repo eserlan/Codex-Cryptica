@@ -21,6 +21,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./seed": "./src/catalogue/seed.ts"
+    "./seed": "./src/catalogue/seed.ts",
+    "./demand": "./src/demand-telemetry.ts"
   }
 }

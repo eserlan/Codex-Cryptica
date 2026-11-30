@@ -18,7 +18,13 @@ import {
   normalizeArtworkCues,
   type ArtworkCues,
 } from "../packages/adventure-artwork-engine/src/index";
+import {
+  publicArtworkIds,
+  publicDemandCues,
+} from "../packages/adventure-artwork-engine/src/demand-telemetry";
 import { seedArtwork } from "../packages/adventure-artwork-engine/src/catalogue/seed";
+
+const PUBLIC_ARTWORK_IDS = publicArtworkIds(seedArtwork);
 
 interface PlaceEntry {
   id: string;
@@ -372,21 +378,56 @@ function parseCliArgs(args: readonly string[]): {
   return { files, postUrl };
 }
 
-async function postItems(
+/** A historical replay is not evidence of the original catalogue/selection. */
+export function toPublicLegacyDemand(
+  item: HarvestedDemand,
+): HarvestedDemand | null {
+  const knownCues = publicDemandCues(item.knownCues);
+  const demographicCues = publicDemandCues(item.demographicCues, true);
+  if (knownCues.length + demographicCues.length === 0) return null;
+  if (item.matchedAssetId && !PUBLIC_ARTWORK_IDS.has(item.matchedAssetId))
+    return null;
+  return {
+    type: item.type,
+    genre: item.genre,
+    knownCues,
+    unmappedCues: [],
+    demographicCues,
+    matchedAssetId: item.matchedAssetId,
+  };
+}
+
+async function postItem(
   postUrl: string,
-  items: readonly HarvestedDemand[],
-): Promise<void> {
-  for (const item of items) {
+  item: HarvestedDemand,
+): Promise<boolean> {
+  try {
     const res = await fetch(`${postUrl}/api/artwork-demand`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(item),
     });
-    if (!res.ok) {
-      console.error(`Failed to post ${item.type}: ${res.status}`);
-    }
+    const body = (await res.json()) as { ok?: boolean };
+    if (res.ok && body.ok === true) return true;
+    console.error(`Unconfirmed ${item.type} observation: ${res.status}`);
+  } catch {
+    console.error(`Unconfirmed ${item.type} observation (not retried)`);
   }
-  console.log(`Posted ${items.length} cue records to ${postUrl}`);
+  return false;
+}
+
+async function postItems(
+  postUrl: string,
+  items: readonly HarvestedDemand[],
+): Promise<void> {
+  const eligible = items
+    .map(toPublicLegacyDemand)
+    .filter((item): item is HarvestedDemand => item !== null);
+  let accepted = 0;
+  for (const item of eligible) if (await postItem(postUrl, item)) accepted++;
+  console.log(
+    `Acknowledged ${accepted}/${items.length} historical observations (${items.length - eligible.length} skipped for privacy); not versioned live demand.`,
+  );
 }
 
 async function main() {

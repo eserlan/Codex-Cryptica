@@ -93,12 +93,21 @@
         "patterns": ["packages/onboarding-journey-engine/**"]
       },
       {
+        "name": "artwork-public-contract",
+        "patterns": [
+          "packages/adventure-artwork-engine/src/demand-telemetry.ts",
+          "packages/adventure-artwork-engine/src/catalogue/seed.ts"
+        ]
+      },
+      {
         "name": "packages",
         "patterns": [
           "packages/**",
           "!packages/schema/**",
           "!packages/help-engine/**",
-          "!packages/onboarding-journey-engine/**"
+          "!packages/onboarding-journey-engine/**",
+          "!packages/adventure-artwork-engine/src/demand-telemetry.ts",
+          "!packages/adventure-artwork-engine/src/catalogue/seed.ts"
         ]
       },
       {
@@ -131,7 +140,7 @@
       },
       {
         "from": "packages",
-        "allow": ["schema", "packages"]
+        "allow": ["schema", "packages", "artwork-public-contract"]
       },
       {
         "from": "help-engine",
@@ -143,8 +152,13 @@
         "allow": ["schema", "packages", "help-engine"]
       },
       {
+        "from": "artwork-public-contract",
+        "allow": ["schema", "packages", "artwork-public-contract"]
+      },
+      {
+        "comment": "Artwork demand only shares the framework-free public contract and reviewed seed; never web or private vault state.",
         "from": "workers",
-        "allow": ["schema", "help-engine"]
+        "allow": ["schema", "help-engine", "artwork-public-contract"]
       },
       {
         "from": "public-generators",
