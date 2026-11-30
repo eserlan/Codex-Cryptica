@@ -27,7 +27,7 @@ project-specific findings below.
 The PR reviewer (dev-agents "Luna") repeatedly finds the defects below after this review passes.
 Run these sweeps on every review; they are where most second and third review rounds come from.
 
-0. **Mechanical checks first**: Run `bun run lint:changed`. Besides ESLint and Prettier it runs
+0. **Mechanical checks first**: Run `bun run lint:changed`. Besides Oxlint (TS/JS), ESLint (Svelte) and oxfmt it runs
    `scripts/check-ui-patterns.mjs` on the changed lines (theme contrast including `danger`/`warning`,
    `state-contrast` on `hover:`/`disabled:`/`focus-visible:`, `border-contrast` on outlined
    interactive controls, `modal-focus` on raw `aria-modal`/`role="dialog"`, `renderMarkdown`
