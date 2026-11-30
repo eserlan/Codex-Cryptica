@@ -6,6 +6,9 @@ import {
 } from "@codex/adventure-engine";
 import {
   resolveSubjectArtwork,
+  projectCreatureSubject,
+  isNonPresentCharacterFact,
+  type CreatureSubjectProjection,
   type ArtworkDecision,
   type ArtworkSubjectResolution,
   type ArtworkAsset,
@@ -200,6 +203,46 @@ function toNpcPerson(
     : provisionalPerson(fact);
 }
 
+export interface PresentCharacterSubject {
+  person: AdventurePerson;
+  facts: StateFact[];
+  entityState: ReturnType<typeof resolvePersonEntity>;
+  category: CreatureSubjectProjection;
+  subjectKey: string;
+}
+
+export function presentCharacterSubjects(
+  session: ArtworkNpcSession,
+  entities: Readonly<Record<string, ArtworkNpcEntity>>,
+): PresentCharacterSubject[] {
+  const { hereCharacters } = filterHereCharacters(session);
+  const subjects = new Map<
+    string,
+    { person: AdventurePerson; facts: StateFact[] }
+  >();
+  for (const fact of hereCharacters) {
+    if (isNonPresentCharacterFact(fact.text)) continue;
+    const person = toNpcPerson(fact, session.people ?? []);
+    const key = person.sourceRecordId
+      ? `entity:${person.sourceRecordId}`
+      : `person:${person.id}`;
+    const existing = subjects.get(key);
+    if (existing) existing.facts.push(fact);
+    else subjects.set(key, { person, facts: [fact] });
+  }
+  return [...subjects].map(([subjectKey, { person, facts }]) => {
+    const entityState = resolvePersonEntity(person, entities);
+    const entity = entityState.ok ? entityState.entity : undefined;
+    return {
+      subjectKey,
+      person,
+      facts,
+      entityState,
+      category: projectCreatureSubject(facts, entity),
+    };
+  });
+}
+
 export interface NpcArtworkResolution extends ArtworkSubjectResolution<NpcPortraitSelection> {
   name: string;
   facts: readonly StateFact[];
@@ -237,19 +280,13 @@ function resolveNpcDecision(
 }
 
 function resolveNpcSubject(
-  person: AdventurePerson,
-  fact: StateFact,
-  hereCharacters: readonly StateFact[],
+  subject: PresentCharacterSubject,
   hereFacts: readonly StateFact[],
-  entities: Readonly<Record<string, ArtworkNpcEntity>>,
   enabled: boolean,
   theme: string | undefined,
   catalogue: readonly ArtworkAsset[],
 ): NpcArtworkResolution | null {
-  const entityState = resolvePersonEntity(person, entities);
-  const matchedCharacters = hereCharacters.filter((entry) =>
-    factMatchesPerson(entry, person),
-  );
+  const { person, entityState, facts: matchedCharacters } = subject;
   const facts = collectPersonFacts(person, matchedCharacters, hereFacts);
   const projection = describeVisiblePerson(person, theme, {
     entity: entityState.ok ? entityState.entity : undefined,
@@ -257,7 +294,10 @@ function resolveNpcSubject(
     structuredCues: facts.flatMap((entry) => entry.cues ?? []),
   });
   if (!projection) return null;
-  const description = describePersonFact(fact.text, person.name);
+  const description = describePersonFact(
+    matchedCharacters[0]!.text,
+    person.name,
+  );
   return {
     ...resolveSubjectArtwork(projection, catalogue, (candidate, subjectKey) =>
       resolveNpcDecision(
@@ -284,24 +324,12 @@ export function* resolvePresentNpcArtwork(
   catalogue: readonly ArtworkAsset[] = [],
 ): Generator<NpcArtworkResolution> {
   if (!session || session.vaultId !== activeVaultId) return;
-  const { placeScope, hereCharacters } = filterHereCharacters(session);
-  const hereFacts = (session.visibleState?.knownFacts ?? []).filter((fact) =>
-    isHere(fact, placeScope),
-  );
-  const seen = new Set<string>();
-  for (const fact of hereCharacters) {
-    const person = toNpcPerson(fact, session.people ?? []);
-    const key = person.sourceRecordId
-      ? `entity:${person.sourceRecordId}`
-      : `person:${person.id}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+  const hereFacts = presentKnownFacts(session);
+  for (const subject of presentCharacterSubjects(session, entities)) {
+    if (subject.category.kind !== "npc") continue;
     const resolution = resolveNpcSubject(
-      person,
-      fact,
-      hereCharacters,
+      subject,
       hereFacts,
-      entities,
       enabled,
       theme,
       catalogue,
@@ -310,7 +338,43 @@ export function* resolvePresentNpcArtwork(
   }
 }
 
-/** Resolve a portrait for the first active, player-visible NPC in the current scene. */
+function presentKnownFacts(session: ArtworkNpcSession): StateFact[] {
+  const { placeScope } = filterHereCharacters(session);
+  return (session.visibleState?.knownFacts ?? []).filter((fact) =>
+    isHere(fact, placeScope),
+  );
+}
+
+function selectCreatureVaultPortrait(
+  subject: PresentCharacterSubject,
+): NpcPortraitSelection | null {
+  if (!subject.entityState.ok) return null;
+  const { person, entityState, subjectKey, facts } = subject;
+  return selectPersonPortrait(
+    person,
+    entityState.entity,
+    null,
+    subjectKey,
+    describePersonFact(facts[0]!.text, person.name),
+  );
+}
+
+function selectSubjectPortrait(
+  subject: PresentCharacterSubject,
+  hereFacts: readonly StateFact[],
+  theme: string | undefined,
+  catalogue: readonly ArtworkAsset[],
+): NpcPortraitSelection | null {
+  if (subject.category.kind === "monster")
+    return selectCreatureVaultPortrait(subject);
+  if (subject.category.kind !== "npc") return null;
+  return (
+    resolveNpcSubject(subject, hereFacts, true, theme, catalogue)?.selection ??
+    null
+  );
+}
+
+/** Select the first available portrait, including exact linked creature images. */
 export function selectPresentNpcPortrait(
   session: ArtworkNpcSession | null,
   activeVaultId: string | null | undefined,
@@ -319,16 +383,16 @@ export function selectPresentNpcPortrait(
   theme: string | undefined,
   catalogue: readonly ArtworkAsset[] = [],
 ): NpcPortraitSelection | null {
-  if (!enabled) return null;
-  for (const resolution of resolvePresentNpcArtwork(
-    session,
-    activeVaultId,
-    entities,
-    enabled,
-    theme,
-    catalogue,
-  )) {
-    if (resolution.selection) return resolution.selection;
+  if (!enabled || !session || session.vaultId !== activeVaultId) return null;
+  const hereFacts = presentKnownFacts(session);
+  for (const subject of presentCharacterSubjects(session, entities)) {
+    const selection = selectSubjectPortrait(
+      subject,
+      hereFacts,
+      theme,
+      catalogue,
+    );
+    if (selection) return selection;
   }
   return null;
 }

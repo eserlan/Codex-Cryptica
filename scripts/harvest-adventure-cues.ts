@@ -14,6 +14,10 @@ import {
   extractVisualCueTokens,
   partitionVisualCues,
   projectPersonVisualCues,
+  projectCreatureSubject,
+  isNonPresentCharacterFact,
+  normalizeCreatureCue,
+  type VisualCharacterSubject,
   currentVisualContextCues,
   applyCurrentVisualContext,
   isTransientArtworkCue,
@@ -25,6 +29,7 @@ import {
   type ArtworkDemandGenre,
   publicArtworkIds,
   publicDemandCues,
+  validPublicDemandSelection,
 } from "../packages/adventure-artwork-engine/src/demand-telemetry";
 import { seedArtwork } from "../packages/adventure-artwork-engine/src/catalogue/seed";
 
@@ -39,6 +44,9 @@ interface PlaceEntry {
 interface CharacterEntry {
   id: string;
   placeId?: string;
+  sourceRecordId?: string;
+  personId?: string;
+  visualSubject?: VisualCharacterSubject;
   text: string;
   cues?: string[];
 }
@@ -64,20 +72,17 @@ export interface HarvestedDemand {
   matchedAssetId: string | null;
 }
 
-const MONSTER_CUES = new Set([
-  "monster",
-  "creature",
-  "beast",
-  "undead",
-  "aberration",
-  "fiend",
-  "dragon",
-]);
 const SAFE_RAW_CUE = /^[a-z0-9]+(?:[ -][a-z0-9]+)*$/;
 
+function isReviewedCue(cue: string): boolean {
+  return (
+    isArtworkCue(CUE_SYNONYMS[cue] ?? cue) ||
+    normalizeCreatureCue(cue).length > 0
+  );
+}
+
 function isUnmappedCue(cue: string): boolean {
-  if (!SAFE_RAW_CUE.test(cue) || cue.length > 32) return false;
-  return !isArtworkCue(CUE_SYNONYMS[cue] ?? cue);
+  return SAFE_RAW_CUE.test(cue) && cue.length <= 32 && !isReviewedCue(cue);
 }
 
 function containsPrivateText(
@@ -149,12 +154,6 @@ function harvestPlace(
   };
 }
 
-function isMonsterCharacter(char: CharacterEntry): boolean {
-  return (char.cues ?? []).some((c) =>
-    MONSTER_CUES.has(c.trim().toLowerCase()),
-  );
-}
-
 function matchNpcId(
   genre: ArtworkDemandGenre,
   typed: TypedVisualCues,
@@ -165,30 +164,28 @@ function matchNpcId(
 }
 
 function harvestCharacter(
-  char: CharacterEntry,
+  facts: readonly CharacterEntry[],
   genre: ArtworkDemandGenre,
 ): HarvestedDemand | null {
-  const typed = projectPersonVisualCues({
-    facts: [char.text],
-    structuredCues: readCues(char.cues),
-  });
-  const knownCues = typed.primaryCues.toSorted();
-  const demographicCues = typed.demographicCues.toSorted();
-  const unmappedCues = collectUnmapped(char.cues, [char.text]);
-  if (knownCues.length + unmappedCues.length + demographicCues.length === 0) {
-    return null;
-  }
-
-  if (isMonsterCharacter(char)) {
+  const category = projectCreatureSubject(facts);
+  if (category.kind === "absent") return null;
+  const raw = facts.flatMap((fact) => fact.cues ?? []);
+  const texts = facts.map((fact) => fact.text);
+  const unmappedCues = collectUnmapped(raw, texts);
+  if (category.kind === "monster")
     return {
       type: "monster",
       genre,
-      knownCues,
+      knownCues: category.cues.toSorted(),
       unmappedCues,
       demographicCues: [],
       matchedAssetId: null,
     };
-  }
+  const typed = projectPersonVisualCues({ facts: texts, structuredCues: raw });
+  const knownCues = typed.primaryCues.toSorted();
+  const demographicCues = typed.demographicCues.toSorted();
+  if (knownCues.length + unmappedCues.length + demographicCues.length === 0)
+    return null;
   return {
     type: "npc",
     genre,
@@ -303,22 +300,42 @@ function matchSceneId(
   return asset ? asset.id : null;
 }
 
-function readActiveCharacters(visibleState?: {
-  activeCharacters?: CharacterEntry[];
-}): CharacterEntry[] {
-  if (!visibleState || !visibleState.activeCharacters) return [];
-  return visibleState.activeCharacters;
+function historicalSubjectKey(fact: CharacterEntry): string {
+  return fact.sourceRecordId
+    ? `entity:${fact.sourceRecordId}`
+    : `person:${fact.personId ?? fact.id}`;
+}
+
+function isHistoricalHere(
+  fact: CharacterEntry,
+  state: NonNullable<DiagnosticSnapshot["state"]>,
+): boolean {
+  return (
+    !state.places?.length ||
+    !fact.placeId ||
+    fact.placeId === state.currentPlaceId
+  );
+}
+
+function readActiveCharacters(
+  state: NonNullable<DiagnosticSnapshot["state"]>,
+): CharacterEntry[][] {
+  const facts = (state.visibleState?.activeCharacters ?? []).filter(
+    (fact) =>
+      isHistoricalHere(fact, state) && !isNonPresentCharacterFact(fact.text),
+  );
+  return [...Map.groupBy(facts, historicalSubjectKey).values()];
 }
 
 function readSnapshotEntries(snapshot: DiagnosticSnapshot): {
   places: PlaceEntry[];
-  characters: CharacterEntry[];
+  characters: CharacterEntry[][];
 } {
   const state = snapshot.state;
   if (!state) return { places: [], characters: [] };
   return {
     places: state.places ? state.places : [],
-    characters: readActiveCharacters(state.visibleState),
+    characters: readActiveCharacters(state),
   };
 }
 
@@ -386,9 +403,21 @@ function parseCliArgs(args: readonly string[]): {
 export function toPublicLegacyDemand(
   item: HarvestedDemand,
 ): HarvestedDemand | null {
-  const knownCues = publicDemandCues(item.knownCues);
-  const demographicCues = publicDemandCues(item.demographicCues, true);
-  if (knownCues.length + demographicCues.length === 0) return null;
+  const knownCues = publicDemandCues(item.knownCues, false, item.type);
+  const demographicCues = publicDemandCues(
+    item.demographicCues,
+    true,
+    item.type,
+  );
+  if (
+    !validPublicDemandSelection(
+      item.type,
+      knownCues,
+      demographicCues,
+      item.matchedAssetId,
+    )
+  )
+    return null;
   if (item.matchedAssetId && !PUBLIC_ARTWORK_IDS.has(item.matchedAssetId))
     return null;
   return {

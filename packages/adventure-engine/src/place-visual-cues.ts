@@ -94,21 +94,43 @@ export function retainPlaceContextCues(
   }
 }
 
-/** NPC facts are updated by their stable fact IDs. An omitted optional cue
- * field means the model did not specify a change, not that their appearance
- * became unknown. Explicit [] still clears it. */
+function sameCharacterIdentity(before: StateFact, after: StateFact): boolean {
+  if (after.sourceRecordId && before.sourceRecordId !== after.sourceRecordId)
+    return false;
+  return (
+    !after.personId || !before.personId || after.personId === before.personId
+  );
+}
+
+function retainCharacterCategory(
+  before: StateFact,
+  fact: StateFact,
+): StateFact {
+  return fact.visualSubject === undefined && before.visualSubject
+    ? { ...fact, visualSubject: before.visualSubject }
+    : fact;
+}
+
+function retainCharacterCues(before: StateFact, fact: StateFact): StateFact {
+  if (before.cues === undefined || fact.cues !== undefined) return fact;
+  if (
+    before.visualSubject &&
+    fact.visualSubject &&
+    before.visualSubject !== fact.visualSubject
+  )
+    return fact;
+  return { ...fact, cues: [...before.cues] };
+}
+
+/** Preserve omitted visual details on updates of the same visible subject.
+ * Explicit [] clears cues; a changed category never inherits old category cues. */
 export function retainNpcVisualCues(
   previous: readonly StateFact[],
   updates: readonly StateFact[],
 ): StateFact[] {
   return updates.map((fact) => {
-    if (fact.cues !== undefined) return fact;
     const before = previous.find((entry) => entry.id === fact.id);
-    if (
-      before?.cues === undefined ||
-      (fact.sourceRecordId && before.sourceRecordId !== fact.sourceRecordId)
-    )
-      return fact;
-    return { ...fact, cues: [...before.cues] };
+    if (!before || !sameCharacterIdentity(before, fact)) return fact;
+    return retainCharacterCues(before, retainCharacterCategory(before, fact));
   });
 }

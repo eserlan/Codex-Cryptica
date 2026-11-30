@@ -9,3 +9,5 @@ export * from "./collections";
 export * from "./subject-resolution";
 export * from "./visual-cues";
 export * from "./person-visual-cues";
+export * from "./creature-cues";
+export * from "./creature-projection";

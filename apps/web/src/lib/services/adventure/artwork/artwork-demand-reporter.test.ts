@@ -85,7 +85,7 @@ describe("ArtworkDemandReporter", () => {
       demographicCues: [],
       matchedAssetId: null,
       catalogueVersion: ready.catalogueVersion,
-      matcherVersion: 3,
+      matcherVersion: 4,
       resolutionStatus: "no-match",
     });
     expect(secondCallBody).toEqual({
@@ -96,7 +96,7 @@ describe("ArtworkDemandReporter", () => {
       demographicCues: ["female"],
       matchedAssetId: "npc-fantasy-scholar-01",
       catalogueVersion: ready.catalogueVersion,
-      matcherVersion: 3,
+      matcherVersion: 4,
       resolutionStatus: "catalogue-match",
     });
     expect(JSON.stringify(firstCallBody)).not.toContain("Twelve-Reed");
@@ -128,8 +128,8 @@ describe("ArtworkDemandReporter", () => {
         monsters: [
           {
             name: "Salt Stalker",
-            cues: ["forest"],
-            unmappedCues: ["monster"],
+            cues: ["creature", "forest"],
+            unmappedCues: [],
             match: null,
           },
         ],
@@ -454,3 +454,47 @@ it.each(["unknown", "unsupported"])(
     expect(fetchFn).not.toHaveBeenCalled();
   },
 );
+
+it("sends only reviewed creature facets, not campaign names, raw cues, NPC roles or IDs", () => {
+  const fetchFn = vi.fn<
+    (input: string, init?: RequestInit) => Promise<Response>
+  >(async () => acknowledgement());
+  const reporter = new ArtworkDemandReporter({
+    fetchFn,
+    resolveProxyUrl: () => "https://test",
+    isOnline: () => true,
+    isEnabled: () => true,
+  });
+  reporter.reportFromSummary(
+    {
+      genre: "fantasy",
+      place: null,
+      npcs: [],
+      monsters: [
+        {
+          name: "PrivateCampaignName",
+          subjectKey: "private-id",
+          cues: ["spider", "giant", "cave", "secret-name", "scholar"],
+          unmappedCues: ["secret-name"],
+          match: null,
+          reason: "no-match",
+        },
+      ],
+    },
+    "private-session",
+    ready,
+  );
+  expect(fetchFn).toHaveBeenCalledTimes(1);
+  const body = String(fetchFn.mock.calls[0]?.[1]?.body);
+  expect(JSON.parse(body)).toMatchObject({
+    type: "monster",
+    knownCues: ["cave", "giant", "spider"],
+    unmappedCues: [],
+    demographicCues: [],
+    matcherVersion: 4,
+    resolutionStatus: "no-match",
+  });
+  expect(body).not.toMatch(
+    /PrivateCampaignName|private-id|private-session|secret-name|scholar/,
+  );
+});

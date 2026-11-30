@@ -1,8 +1,14 @@
 import type { ArtworkAsset } from "./catalogue";
-import { isArtworkCue, isNpcDemographicCue } from "./cues";
+import {
+  isArtworkCue,
+  isNpcDemographicCue,
+  isSettingCue,
+  isTimeCue,
+} from "./cues";
+import { isCreatureAnchor, isCreatureCue } from "./creature-cues";
 
 /** Bump when matching, cue extraction or selection semantics change. */
-export const ARTWORK_MATCHER_VERSION = 3;
+export const ARTWORK_MATCHER_VERSION = 4;
 export const ARTWORK_DEMAND_PROTOCOL = 2;
 export const ARTWORK_DEMAND_TYPES = [
   "location",
@@ -72,11 +78,42 @@ export function isDemandStatus(value: unknown): value is ArtworkDemandStatus {
 export function publicDemandCues(
   cues: readonly string[] | undefined,
   demographic = false,
+  type?: ArtworkDemandType,
 ): string[] {
-  const allowed = demographic ? isNpcDemographicCue : isArtworkCue;
+  const allowed =
+    type === "monster"
+      ? (cue: string) =>
+          !demographic &&
+          (isCreatureCue(cue) || (isSettingCue(cue) && !isTimeCue(cue)))
+      : demographic
+        ? isNpcDemographicCue
+        : isArtworkCue;
   return [...new Set((cues ?? []).filter(allowed))]
     .sort()
     .slice(0, demographic ? 8 : 16);
+}
+
+/** Monster catalogue assets are not supported yet. A demand must have a
+ * reviewed identity anchor, not merely a size or location. */
+function validMonsterDemand(
+  cues: readonly string[],
+  matchedAssetId: string | null,
+): boolean {
+  return (
+    cues.some(isCreatureAnchor) &&
+    (matchedAssetId === null || matchedAssetId === "vault-custom")
+  );
+}
+
+export function validPublicDemandSelection(
+  type: ArtworkDemandType,
+  knownCues: readonly string[],
+  demographicCues: readonly string[],
+  matchedAssetId: string | null,
+): boolean {
+  return type === "monster"
+    ? validMonsterDemand(knownCues, matchedAssetId)
+    : knownCues.length + demographicCues.length > 0;
 }
 
 export function publicArtworkIds(

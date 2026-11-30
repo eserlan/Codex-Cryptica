@@ -151,3 +151,30 @@ it.each([
     expect(details.textContent).not.toContain("no matching image");
   },
 );
+
+it("shows detected creatures separately from NPCs without pretending catalogue artwork exists", () => {
+  render(AdventureArtworkCueDetails, {
+    props: {
+      summary: {
+        genre: "fantasy",
+        catalogueStatus: "ready",
+        place: null,
+        npcs: [],
+        monsters: [
+          {
+            name: "A giant spider",
+            cues: ["spider", "giant"],
+            unmappedCues: [],
+            match: null,
+            reason: "no-match",
+          },
+        ],
+      },
+    },
+  });
+  const detail = screen.getByTestId("adventure-artwork-cue-indicator");
+  expect(detail.textContent).toContain(
+    "Creature (A giant spider): spider, giant — no matching image",
+  );
+  expect(detail.textContent).not.toContain("NPC (A giant spider)");
+});

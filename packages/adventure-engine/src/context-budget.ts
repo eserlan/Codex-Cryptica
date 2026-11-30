@@ -19,8 +19,14 @@ export interface PromptDirectorMeta {
 
 /** The most the two rendered package blocks may take in the prompt. */
 export const MAX_ADVENTURE_PACKAGE_PROMPT_CHARS = 6_000;
-/** Upper bound for the system behavior prompt so combined worldEntry + scenarios never truncate. */
-export const MAX_BEHAVIOR_PROMPT_CHARS = 20_000;
+/**
+ * Upper bound for the system behavior prompt so combined worldEntry + scenarios
+ * never truncate. It is a safety trim, not a target: the worst case (8 heard
+ * scenarios, director on) is about 21,200 characters once NPC and creature
+ * visual-cue guidance is included, and gm-director-brief.test.ts asserts it
+ * stays below this cap so the closing schema instruction is never cut.
+ */
+export const MAX_BEHAVIOR_PROMPT_CHARS = 24_000;
 
 const PACKAGE_PLAYER_SAFE_KEY = "Adventure package (player-safe source)";
 const PACKAGE_GM_ONLY_KEY = "GM-ONLY adventure package";

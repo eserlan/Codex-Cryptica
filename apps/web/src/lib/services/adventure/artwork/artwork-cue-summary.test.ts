@@ -235,11 +235,11 @@ describe("summarizeArtworkCues", () => {
     expect(summary?.scene?.cues).toContain("ruins");
     expect(summary?.scene?.cues).toContain("night");
     expect(summary?.npcs.map((n) => n.name)).toEqual(["Ivenna Surr"]);
-    expect(summary?.monsters).toEqual([
+    expect(summary?.monsters).toMatchObject([
       {
         name: "Salt Stalker",
-        cues: [],
-        unmappedCues: ["monster"],
+        cues: ["creature"],
+        unmappedCues: [],
         match: null,
       },
     ]);

@@ -292,3 +292,23 @@ describe("artwork evaluation corpus", () => {
     ).toBe(report.results.length);
   });
 });
+
+it.each([
+  "monster-wolf-prose",
+  "monster-giant-spider",
+  "monster-ooze",
+  "monster-canonical-dragon",
+  "monster-skeleton",
+])(
+  "detects a present creature without reporting any NPC or inventing a catalogue match: %s",
+  (id) => {
+    const result = evaluateArtworkFixture(fixture(id));
+    expect(result).toMatchObject({
+      detectedCount: 1,
+      crossCategory: 0,
+      missingRequired: [],
+      selected: null,
+      preClassificationPass: true,
+    });
+  },
+);

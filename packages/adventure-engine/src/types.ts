@@ -1,3 +1,4 @@
+import type { VisualCharacterSubject } from "@codex/adventure-artwork-engine/cues";
 import type { AdventurePerson } from "./people-types";
 import type { AdventureScene } from "./scene-types";
 import type { HistoricalAnchor } from "./historical-anchor-types";
@@ -32,6 +33,8 @@ export interface StateFact {
   personId?: string;
   /** Where this fact belongs. Absent means it applies everywhere (legacy and unplaced facts). */
   placeId?: string;
+  /** Explicit player-visible artwork subject; only active presence facts are classified. */
+  visualSubject?: VisualCharacterSubject;
   /** Optional visual artwork cues emitted by the GM (used for activeCharacters). */
   cues?: string[];
 }

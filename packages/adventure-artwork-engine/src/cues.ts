@@ -385,3 +385,9 @@ export function normalizeArtworkCues(
   }
   return [...result];
 }
+
+export {
+  CREATURE_VISUAL_FACETS,
+  VISUAL_CHARACTER_SUBJECTS,
+  type VisualCharacterSubject,
+} from "./creature-cues";

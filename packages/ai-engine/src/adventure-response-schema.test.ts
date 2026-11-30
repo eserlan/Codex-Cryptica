@@ -246,3 +246,21 @@ it("exposes eight visual cues for both NPC patch paths and scene context", () =>
     properties: { cues: expected },
   });
 });
+
+it("exposes the optional shared creature/NPC discriminator on active character add and update only", () => {
+  const visible =
+    adventureTurnResponseSchema.oneOf[0].properties.visiblePatch.properties;
+  const expected = { type: "string", enum: ["npc", "monster"] };
+  for (const item of [
+    visible.activeCharacters.properties.add.items,
+    visible.activeCharacters.properties.update.items,
+  ]) {
+    expect(item).toMatchObject({ properties: { visualSubject: expected } });
+    expect(item).not.toMatchObject({
+      required: expect.arrayContaining(["visualSubject"]),
+    });
+  }
+  expect(visible.situation.anyOf[0]).not.toMatchObject({
+    properties: { visualSubject: expected },
+  });
+});
