@@ -321,7 +321,6 @@ function summarizeSceneSlot(
   placeMatch: string | null,
   catalogue: readonly ArtworkAsset[],
 ): CueSummarySlot | undefined {
-  if (normalized.length === 0) return undefined;
   const typed = partitionVisualCues("scene", normalized);
   const candidate = matchArtworkWithEvidence(catalogue, {
     type: "scene",
