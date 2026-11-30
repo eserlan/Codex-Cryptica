@@ -1,9 +1,15 @@
 name: Deploy Oracle Proxy Worker
 
-# Deploy the Oracle Proxy Cloudflare Worker on push to main branch
-# Only triggers when files in the worker directory change
+# Deploy the Oracle Proxy Cloudflare Worker when its source or shared runtime
+# dependencies change, or when a caller requests an ordered deployment.
 
 on:
+  workflow_call:
+    inputs:
+      environment:
+        description: Deployment environment
+        required: true
+        type: string
   push:
     branches:
       - main
@@ -39,7 +45,7 @@ jobs:
     timeout-minutes: 10
     
     environment:
-      name: ${{ github.event.inputs.environment || 'production' }}
+      name: ${{ inputs.environment || github.event.inputs.environment || 'production' }}
       url: https://oracle-proxy.espen-erlandsen.workers.dev
     
     steps:
@@ -90,7 +96,7 @@ jobs:
           # The worker reads the additive artwork demand columns. Apply pending
           # D1 migrations before publishing it; old workers remain compatible.
           wrangler d1 migrations apply codex-answer-aggregates --remote
-          echo "Deploying worker to ${{ github.event.inputs.environment || 'production' }}..."
+          echo "Deploying worker to ${{ inputs.environment || github.event.inputs.environment || 'production' }}..."
           if [ -n "${ALLOWED_ORIGINS:-}" ]; then
             echo "::warning::ALLOWED_ORIGINS is set for this environment and overrides"
             echo "::warning::DEFAULT_ALLOWED_ORIGINS for *all* environments this Worker serves."
