@@ -1,15 +1,6 @@
-import {
-  GuestBundleSchema,
-  PUBLISH_LIMITS,
-  type GuestBundle,
-} from "../../../../packages/schema/src/publishing";
-import { verifyTurnstile as verifyTurnstileShared } from "./turnstile";
-import {
-  authorizePublishedMutation,
-  verifyPublishWriteToken,
-} from "./publish-access";
+import { PUBLISH_LIMITS } from "../../../../packages/schema/src/publishing";
+import { authorizePublishedMutation } from "./publish-access";
 import { type PublishEnv, getCorsHeaders, getWriteToken } from "./publish-http";
-import { PayloadTooLargeError, readTextWithLimit } from "./publish-body";
 import {
   ALLOWED_ASSET_TYPES,
   detectAssetType,
@@ -17,22 +8,12 @@ import {
 } from "./publish-asset-policy";
 
 export { getCorsHeaders, getWriteToken } from "./publish-http";
+export { handlePublishVault } from "./publish-bundle";
 export {
   handleGetBundle,
   handleGetManifest,
   handleGetAsset,
 } from "./publish-read";
-
-async function verifyTurnstile(
-  request: Request,
-  env: PublishEnv,
-): Promise<boolean> {
-  return verifyTurnstileShared(
-    request,
-    env.TURNSTILE_SECRET_KEY,
-    "publish_snapshot",
-  );
-}
 
 async function getAssetUsage(
   bucket: any,
@@ -51,193 +32,6 @@ async function getAssetUsage(
     cursor = listed.truncated ? listed.cursor : undefined;
   } while (cursor);
   return { count, bytes };
-}
-
-/**
- * Handle POST /api/publish-vault
- */
-export async function handlePublishVault(
-  request: Request,
-  env: PublishEnv,
-): Promise<Response> {
-  const cors = getCorsHeaders(request.headers, env);
-  if (!env.BUCKET) {
-    return new Response(
-      JSON.stringify({
-        error: { message: "R2 Bucket binding is not configured" },
-      }),
-      {
-        status: 500,
-        headers: { ...cors, "Content-Type": "application/json" },
-      },
-    );
-  }
-
-  try {
-    const url = new URL(request.url);
-    const queryPublishId = url.searchParams.get("publishId");
-    const clientToken = getWriteToken(request);
-
-    let bodyText: string;
-    try {
-      bodyText = await readTextWithLimit(
-        request,
-        PUBLISH_LIMITS.maxBundleBytes,
-      );
-    } catch (error) {
-      if (error instanceof PayloadTooLargeError) {
-        return new Response(
-          JSON.stringify({
-            error: {
-              message:
-                "Payload too large. Maximum size for JSON bundle is 10MB.",
-            },
-          }),
-          {
-            status: 413,
-            headers: { ...cors, "Content-Type": "application/json" },
-          },
-        );
-      }
-      throw error;
-    }
-    if (!bodyText) {
-      return new Response(
-        JSON.stringify({ error: { message: "A JSON bundle is required." } }),
-        {
-          status: 400,
-          headers: { ...cors, "Content-Type": "application/json" },
-        },
-      );
-    }
-
-    let bundle: any;
-    try {
-      bundle = JSON.parse(bodyText);
-    } catch {
-      return new Response(
-        JSON.stringify({ error: { message: "Invalid JSON format" } }),
-        {
-          status: 400,
-          headers: { ...cors, "Content-Type": "application/json" },
-        },
-      );
-    }
-
-    let publishId = queryPublishId;
-    let writeToken = clientToken;
-    let isUpdate = false;
-
-    if (publishId) {
-      const authError = await verifyPublishWriteToken(
-        env,
-        publishId,
-        writeToken,
-        cors,
-        {
-          notFound: "Snapshot not found",
-          unauthorized: "Unauthorized update",
-        },
-      );
-      if (authError) return authError;
-      isUpdate = true;
-    } else {
-      if (!(await verifyTurnstile(request, env))) {
-        return new Response(
-          JSON.stringify({
-            error: { message: "Verification required to publish a snapshot" },
-          }),
-          {
-            status: 403,
-            headers: { ...cors, "Content-Type": "application/json" },
-          },
-        );
-      }
-      // It's a new publish. Generate ID and Token.
-      publishId = crypto.randomUUID();
-      writeToken = crypto.randomUUID();
-    }
-
-    // Update bundle structure with generated values if necessary
-    bundle.publishId = publishId;
-    const publishedAt = new Date().toISOString();
-    bundle.publishedAt = publishedAt;
-
-    const validation = GuestBundleSchema.safeParse(bundle);
-    if (!validation.success) {
-      return new Response(
-        JSON.stringify({ error: { message: "Invalid published snapshot" } }),
-        {
-          status: 400,
-          headers: { ...cors, "Content-Type": "application/json" },
-        },
-      );
-    }
-    bundle = validation.data;
-    if (
-      bundle.assetManifest.some(
-        (asset: GuestBundle["assetManifest"][number]) =>
-          !ALLOWED_ASSET_TYPES.has(asset.mimeType),
-      )
-    ) {
-      return new Response(
-        JSON.stringify({
-          error: { message: "Snapshot contains an unsupported asset type" },
-        }),
-        {
-          status: 400,
-          headers: { ...cors, "Content-Type": "application/json" },
-        },
-      );
-    }
-
-    const key = `published/${publishId}/bundle.json`;
-    const entityCount = Array.isArray(bundle.entities)
-      ? bundle.entities.length
-      : 0;
-    const relationshipCount = Array.isArray(bundle.relationships)
-      ? bundle.relationships.length
-      : 0;
-    const assetCount = Array.isArray(bundle.assetManifest)
-      ? bundle.assetManifest.length
-      : 0;
-
-    // Save to R2
-    await env.BUCKET.put(key, JSON.stringify(bundle), {
-      contentType: "application/json",
-      customMetadata: {
-        writeToken: writeToken!,
-        vaultTitle: bundle.vaultTitle || "Untitled World",
-        publishedAt,
-        entityCount: String(entityCount),
-        relationshipCount: String(relationshipCount),
-        assetCount: String(assetCount),
-      },
-    });
-
-    return new Response(
-      JSON.stringify({
-        publishId,
-        writeToken,
-        publishedAt,
-        isUpdate,
-      }),
-      {
-        status: 200,
-        headers: { ...cors, "Content-Type": "application/json" },
-      },
-    );
-  } catch (err: any) {
-    return new Response(
-      JSON.stringify({
-        error: { message: err.message || "Failed to publish" },
-      }),
-      {
-        status: 500,
-        headers: { ...cors, "Content-Type": "application/json" },
-      },
-    );
-  }
 }
 
 /**
