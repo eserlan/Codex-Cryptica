@@ -80,6 +80,22 @@ export const ARTWORK_CUES = [
   "healer",
   "smith",
   "informant",
+  "ambush",
+  "camp",
+  "council",
+  "ritual",
+  "delve",
+  "trade",
+  "celebration",
+  "torchlit",
+  "candlelit",
+  "firelit",
+  "moonlit",
+  "sunlit",
+  "neon-lit",
+  "emergency-lighting",
+  "starlit",
+  "storm",
   "quiet",
   "busy",
   "ominous",
@@ -195,6 +211,15 @@ const NPC_PERSON_CUES = new Set<string>([
 ]);
 
 export const CUE_SYNONYMS: Readonly<Record<string, string>> = {
+  campfire: "camp",
+  camping: "camp",
+  ambushed: "ambush",
+  candlelight: "candlelit",
+  torchlight: "torchlit",
+  moonlight: "moonlit",
+  sunlight: "sunlit",
+  starlight: "starlit",
+  thunderstorm: "storm",
   "town hall": "town-hall",
   "town halls": "town-hall",
   "town-halls": "town-hall",
@@ -326,6 +351,35 @@ const MOOD_CUES = new Set([
   "hopeful",
   "mysterious",
 ]);
+const SCENE_CUES = new Set([
+  "ambush",
+  "camp",
+  "council",
+  "ritual",
+  "delve",
+  "trade",
+  "celebration",
+]);
+const LIGHTING_CUES = new Set([
+  "torchlit",
+  "candlelit",
+  "firelit",
+  "moonlit",
+  "sunlit",
+  "neon-lit",
+  "emergency-lighting",
+  "starlit",
+]);
+const WEATHER_CUES = new Set(["rain", "fog", "snow", "storm"]);
+const DAYPART_CUES = new Set(["day", "night", "dawn", "dusk"]);
+const SEASON_CUES = new Set(["winter", "summer"]);
+
+export const isSceneCue = (cue: string): boolean => SCENE_CUES.has(cue);
+export const isLightingCue = (cue: string): boolean => LIGHTING_CUES.has(cue);
+export const isWeatherCue = (cue: string): boolean => WEATHER_CUES.has(cue);
+export const isDaypartCue = (cue: string): boolean => DAYPART_CUES.has(cue);
+export const isSeasonCue = (cue: string): boolean => SEASON_CUES.has(cue);
+
 const TIME_CUES = new Set([
   "day",
   "night",
@@ -336,6 +390,8 @@ const TIME_CUES = new Set([
   "winter",
   "summer",
   "snow",
+  "storm",
+  ...LIGHTING_CUES,
 ]);
 
 export function isMoodCue(cue: string): boolean {
@@ -368,8 +424,11 @@ export const ARTWORK_VISUAL_FACETS = {
   place: ARTWORK_CUES.filter(
     (cue) => isSettingCue(cue) && !isTransientArtworkCue(cue),
   ),
+  scene: ARTWORK_CUES.filter(isSceneCue),
   mood: ARTWORK_CUES.filter(isMoodCue),
-  time: ARTWORK_CUES.filter(isTimeCue),
+  lighting: ARTWORK_CUES.filter(isLightingCue),
+  weather: ARTWORK_CUES.filter(isWeatherCue),
+  time: ARTWORK_CUES.filter((cue) => isDaypartCue(cue) || isSeasonCue(cue)),
 } as const;
 
 /** Bound and filter already player-visible structured cues, never raw narration. */

@@ -182,7 +182,7 @@ describe("artwork evaluation corpus", () => {
     const result = evaluateArtworkFixture(fixture("scene-town-fallback"), [
       asset("loc-fantasy-industrial-01"),
     ]);
-    expect(result.selectionLayer).toBe("diagnostic-only");
+    expect(result.selectionLayer).toBe("selector");
     expect(result.outcome).not.toBe("suitable");
     if (result.selected) {
       expect(result.outcome).toBe("fallback");

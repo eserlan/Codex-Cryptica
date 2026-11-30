@@ -1,5 +1,6 @@
 import {
   isTransientArtworkCue,
+  isSceneCue,
   MAX_VISUAL_CUES,
   normalizeArtworkCue,
 } from "@codex/adventure-artwork-engine/cues";
@@ -11,7 +12,11 @@ import type {
 } from "./types";
 
 export function durablePlaceCues(cues: readonly string[] = []): string[] {
-  return cues.filter((cue) => !isTransientArtworkCue(cue));
+  return cues.filter(
+    (cue) =>
+      !isTransientArtworkCue(cue) &&
+      !isSceneCue(normalizeArtworkCue(cue) ?? ""),
+  );
 }
 
 const cueKey = (cue: string) =>
@@ -89,7 +94,12 @@ export function retainPlaceContextCues(
     if (!after || after.cues !== undefined || before?.cues === undefined)
       continue;
     if (before.placeId && before.placeId !== placeId) continue;
-    state[key] = { ...after, cues: [...before.cues] };
+    state[key] = {
+      ...after,
+      cues: before.cues.filter(
+        (cue) => !isSceneCue(normalizeArtworkCue(cue) ?? ""),
+      ),
+    };
     patch[key] = state[key];
   }
 }

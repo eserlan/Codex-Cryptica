@@ -12,3 +12,4 @@ export * from "./person-visual-cues";
 export * from "./creature-cues";
 export * from "./creature-projection";
 export * from "./artwork-outcomes";
+export * from "./environment-visual-cues";

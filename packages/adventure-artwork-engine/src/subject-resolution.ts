@@ -18,6 +18,7 @@ export type ArtworkSelectionReason =
   | "snapshot"
   | "no-match"
   | "insufficient-cues"
+  | "scene-priority"
   | "disabled"
   | "dismissed"
   | "missing-source"

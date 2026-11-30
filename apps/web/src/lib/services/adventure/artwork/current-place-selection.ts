@@ -6,7 +6,7 @@ import {
 } from "schema";
 import {
   currentVisualContextCues,
-  type VisibleArtworkContext,
+  type VisibleEnvironment,
   resolveSubjectArtwork,
   type ArtworkDecision,
   type ArtworkSubjectResolution,
@@ -19,13 +19,14 @@ type Place = {
   name: string;
   sourceRecordId?: string;
   cues?: string[];
+  aliases?: readonly string[];
 };
 export type ArtworkPlaceSession = {
   vaultId: string;
   currentPlaceId?: string;
   places?: readonly Place[];
   artwork?: unknown;
-  visibleState?: VisibleArtworkContext;
+  visibleState?: VisibleEnvironment;
 };
 export type ArtworkPlaceEntity = {
   id: string;

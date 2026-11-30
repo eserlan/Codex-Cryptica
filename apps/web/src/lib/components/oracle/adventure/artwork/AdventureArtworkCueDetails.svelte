@@ -23,6 +23,7 @@
     "invalid-source": "invalid source record",
     "invalid-association": "unrecognized saved artwork",
     "saved-asset-unavailable": "saved artwork unavailable",
+    "scene-priority": "scene illustration takes priority",
   };
 
   function formatMatch(match: string | null, reason?: ArtworkSelectionReason) {

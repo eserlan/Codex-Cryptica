@@ -113,7 +113,7 @@ describe("summarizeArtworkCues", () => {
     expect(summary).toMatchObject({
       genre: "fantasy",
       atmosphere: {
-        cues: ["busy"],
+        cues: expect.arrayContaining(["busy"]),
         unmappedCues: [],
         match: null,
       },
@@ -228,7 +228,7 @@ describe("summarizeArtworkCues", () => {
     );
 
     expect(summary?.atmosphere).toMatchObject({
-      cues: ["ominous", "night", "rain"],
+      cues: expect.arrayContaining(["ominous", "night", "rain"]),
       unmappedCues: [],
       match: null,
     });

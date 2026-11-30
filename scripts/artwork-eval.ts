@@ -2,6 +2,7 @@ import type { ArtworkAssessment } from "../packages/adventure-artwork-engine/src
 import type { ArtworkAsset } from "../packages/adventure-artwork-engine/src/catalogue";
 import { seedArtwork } from "../packages/adventure-artwork-engine/src/catalogue/seed";
 import { summarizeArtworkCues } from "../apps/web/src/lib/services/adventure/artwork/artwork-cue-summary";
+import { resolveEnvironmentArtwork } from "../apps/web/src/lib/services/adventure/artwork/environment-artwork";
 import { currentPlaceSelection } from "../apps/web/src/lib/services/adventure/artwork/current-place-selection";
 import { selectPresentNpcPortrait } from "../apps/web/src/lib/services/adventure/artwork/npc-portrait-selection";
 import {
@@ -50,9 +51,8 @@ function selectionId(selection: Candidate): string | null {
 
 function projectSelection(
   fixture: ArtworkEvaluationFixture,
-  slots: readonly Slot[],
   catalogue: readonly ArtworkAsset[],
-): { selected: string | null; layer: "selector" | "diagnostic-only" } {
+): { selected: string | null; layer: "selector" } {
   const { session, entities, theme, subject } = fixture;
   const vault = session.vaultId;
   if (isCharacter(subject)) {
@@ -79,15 +79,29 @@ function projectSelection(
     );
     return { selected: selectionId(selection), layer: "selector" };
   }
-  return diagnosticSelection(slots);
+  return {
+    selected: environmentSelection(fixture, catalogue),
+    layer: "selector",
+  };
 }
 
-function diagnosticSelection(slots: readonly Slot[]) {
-  // Scene/atmosphere have a diagnostic resolver, not an actual rendering path yet.
-  return {
-    selected: safeReportedMatch(slots[0]?.match ?? null),
-    layer: "diagnostic-only" as const,
-  };
+function environmentSelection(
+  fixture: ArtworkEvaluationFixture,
+  catalogue: readonly ArtworkAsset[],
+): string | null {
+  const { session, entities, theme, subject } = fixture;
+  const environment = resolveEnvironmentArtwork(
+    session,
+    session.vaultId,
+    entities,
+    true,
+    catalogue,
+    theme,
+  );
+  return selectionId(
+    environment?.[subject === "scene" ? "scene" : "atmosphere"]?.selection ??
+      null,
+  );
 }
 
 function safeReportedMatch(match: string | null): string | null {
@@ -236,7 +250,7 @@ function observeSelection(
   slots: readonly Slot[],
   catalogue: readonly ArtworkAsset[],
 ) {
-  const { selected, layer } = projectSelection(fixture, slots, catalogue);
+  const { selected, layer } = projectSelection(fixture, catalogue);
   const chosen = catalogue.find((asset) => asset.id === selected);
   const reportedMatches = slots.map((slot) => safeReportedMatch(slot.match));
   return {
@@ -257,7 +271,7 @@ function observeSelection(
 }
 
 function differsFromDiagnostic(
-  layer: "selector" | "diagnostic-only",
+  layer: "selector",
   selected: string | null,
   matches: readonly (string | null)[],
 ): boolean {

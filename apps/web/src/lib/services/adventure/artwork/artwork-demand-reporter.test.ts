@@ -109,7 +109,7 @@ describe("ArtworkDemandReporter", () => {
       demographicCues: [],
       matchedAssetId: null,
       catalogueVersion: ready.catalogueVersion,
-      matcherVersion: 6,
+      matcherVersion: 7,
       resolutionStatus: "no-match",
       outcome: "catalogue-gap",
       gap: "catalogue-gap",
@@ -126,7 +126,7 @@ describe("ArtworkDemandReporter", () => {
       demographicCues: ["female"],
       matchedAssetId: "npc-fantasy-scholar-01",
       catalogueVersion: ready.catalogueVersion,
-      matcherVersion: 6,
+      matcherVersion: 7,
       resolutionStatus: "catalogue-match",
       outcome: "fallback",
       gap: "catalogue-gap",
@@ -533,7 +533,7 @@ it("sends only reviewed creature facets, not campaign names, raw cues, NPC roles
     knownCues: ["cave", "giant", "spider"],
     unmappedCues: [],
     demographicCues: [],
-    matcherVersion: 6,
+    matcherVersion: 7,
     resolutionStatus: "no-match",
   });
   expect(body).not.toMatch(

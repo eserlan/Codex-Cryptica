@@ -360,3 +360,82 @@ it("keeps separate pins for different explicitly linked people with the same vis
     expect(one.asset.id).not.toBe(two.asset.id);
   }
 });
+
+it("replays committed scene and atmosphere beats once without projecting the final situation backwards", () => {
+  const fact = (
+    id: string,
+    text: string,
+    sceneEvent: string | null,
+    cues: string[] = [],
+  ) => ({
+    id,
+    text,
+    sceneEvent,
+    cues,
+    source: "provisional" as const,
+    placeId: "place-1",
+  });
+  const turns = [
+    makeTurn(0),
+    makeTurn(1, {
+      visiblePatch: {
+        ...emptyPatch(),
+        situation: fact("s1", "An ambush erupts.", "ambush", ["dusk"]),
+      },
+    }),
+    makeTurn(2, {
+      visiblePatch: {
+        ...emptyPatch(),
+        situation: fact("s2", "The ambush continues.", "ambush", ["dusk"]),
+      },
+    }),
+    makeTurn(3, {
+      visiblePatch: {
+        ...emptyPatch(),
+        situation: fact("s3", "Fog settles.", null, ["fog", "night"]),
+      },
+    }),
+    makeTurn(4, {
+      narration: "A ritual begins in a rumour, not a committed event.",
+    }),
+    makeTurn(5, {
+      visiblePatch: {
+        ...emptyPatch(),
+        situation: fact("s4", "The fog clears.", null, []),
+      },
+    }),
+  ];
+  const session = makeSession(turns);
+  session.places = [
+    { id: "place-1", name: "Forest road", cues: ["forest", "road"] },
+  ];
+  session.visibleState.location = {
+    id: "loc-1",
+    text: "Forest road",
+    source: "provisional",
+    placeId: "place-1",
+  };
+  session.visibleState.situation = fact("s4", "The fog clears.", null, []);
+  const reveals = computeTurnArtworkReveals({
+    session,
+    activeVaultId: "vault-1",
+    entities: {},
+    enabled: true,
+    theme: "fantasy",
+    catalogue: seedArtwork,
+  });
+  expect(reveals.get(0)?.location?.selection).toMatchObject({
+    asset: { type: "location" },
+  });
+  expect(reveals.get(1)?.location?.selection).toMatchObject({
+    asset: { id: "scene-fantasy-ambush-01" },
+  });
+  expect(reveals.has(2)).toBe(false);
+  expect(reveals.get(3)?.location?.selection).toMatchObject({
+    asset: { id: "atmo-neutral-night-01" },
+  });
+  expect(reveals.has(4)).toBe(false);
+  expect(reveals.get(5)?.location?.selection).toMatchObject({
+    asset: { type: "location" },
+  });
+});

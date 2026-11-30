@@ -41,7 +41,7 @@ describe("artwork outcome classification", () => {
   });
 
   it("classifies a missing scene with location fallback and a suitable scene separately", () => {
-    const scene = { ...base, type: "scene" as const, primaryCues: ["forest"] };
+    const scene = { ...base, type: "scene" as const, primaryCues: ["camp"] };
     expect(
       classifyArtworkOutcome({
         ...scene,
@@ -55,10 +55,10 @@ describe("artwork outcome classification", () => {
     const candidate = matchArtworkWithEvidence(seedArtwork, {
       type: "scene",
       genre: "fantasy",
-      primaryCues: ["forest"],
-      settingCues: ["wilderness", "exterior"],
+      primaryCues: ["camp"],
+      settingCues: ["forest", "wilderness", "exterior"],
       moodCues: ["hopeful"],
-      timeCues: ["night"],
+      timeCues: ["night", "firelit"],
     })!;
     const exact = classifyArtworkOutcome({
       ...scene,

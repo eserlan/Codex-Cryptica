@@ -499,3 +499,34 @@ it("leaves pre-0004 versioned rows and signatures intact and does not expose his
       .get(),
   ).toMatchObject({ hit_count: 18, unmapped_cues: '["secret pact"]' });
 });
+
+it("accepts version 7 event claims without accepting location-only scene gaps", async () => {
+  const db = createD1();
+  const current = {
+    ...classified,
+    matcherVersion: 7,
+    type: "scene",
+    knownCues: ["camp", "forest", "wilderness", "exterior", "hopeful", "night"],
+    matchedAssetId: "scene-fantasy-camp-01",
+    resolutionStatus: "catalogue-match",
+    outcome: "exact",
+    gap: "none",
+    candidateQuality: "exact",
+    selectionSource: "catalogue",
+    selectedAssetType: "scene",
+  };
+  expect((await post(db, current, 3))?.status).toBe(200);
+  expect(
+    (await post(db, { ...current, knownCues: ["forest", "night"] }, 3))?.status,
+  ).toBe(400);
+  const gap = {
+    ...classified,
+    type: "scene",
+    matcherVersion: 7,
+    knownCues: ["celebration", "market"],
+  };
+  expect((await post(db, gap, 3))?.status).toBe(200);
+  expect((await post(db, { ...gap, knownCues: ["market"] }, 3))?.status).toBe(
+    400,
+  );
+});

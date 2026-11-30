@@ -48,6 +48,7 @@
         loc.selection.kind === "catalogue"
           ? loc.selection.asset.provenance.attribution
           : undefined,
+      aiIllustration: isCat,
       load: makeLoader(loc.selection, "preview"),
       loadFull: isCat ? makeLoader(loc.selection, "display") : undefined,
     };
@@ -94,7 +95,9 @@
       name={loc.name}
       alt={scene.alt}
       title={scene.title}
-      subtitle={`AI illustration${scene.credit ? ` · ${scene.credit}` : ""}`}
+      subtitle={scene.aiIllustration
+        ? `AI illustration${scene.credit ? ` · ${scene.credit}` : ""}`
+        : undefined}
       preview={scene.load}
       loadFull={scene.loadFull}
     />
