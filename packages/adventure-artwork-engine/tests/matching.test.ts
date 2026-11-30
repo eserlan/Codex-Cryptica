@@ -680,3 +680,100 @@ describe("local match evidence", () => {
     },
   );
 });
+
+describe("reviewed published portrait variants", () => {
+  it("chooses appropriate contemporary security, archive and medic portraits", () => {
+    const choose = (
+      role: string,
+      presentation: string,
+      context: string[] = [],
+    ) =>
+      matchArtwork(seedArtwork, {
+        type: "npc",
+        genre: "contemporary",
+        primaryCues: [role],
+        demographicCues: [presentation, "adult"],
+        settingCues: context,
+      })?.id;
+    expect(choose("guard", "female", ["forest", "rural"])).toBe(
+      "npc-contemporary-scholar-01",
+    );
+    expect(choose("scholar", "female", ["interior", "urban"])).toBe(
+      "npc-contemporary-guard-02",
+    );
+    expect(choose("healer", "female")).toBe("npc-contemporary-medic-01");
+    expect(choose("healer", "male")).toBe("npc-contemporary-medic-02");
+  });
+
+  it("distinguishes familiar fantasy role variants by apparent age and presentation", () => {
+    const choose = (role: string, demographics: string[]) =>
+      matchArtwork(seedArtwork, {
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: [role],
+        demographicCues: demographics,
+      })?.id;
+    expect(choose("traveller", ["male", "aged"])).toBe(
+      "npc-fantasy-traveller-03",
+    );
+    expect(choose("worker", ["young"])).toBe("npc-fantasy-worker-04");
+    expect(
+      seedArtwork.find((a) => a.id === choose("guard", ["female", "adult"]))
+        ?.demographicCues,
+    ).toContain("female");
+    expect(
+      matchArtwork(
+        seedArtwork.filter((a) => a.id.startsWith("npc-fantasy-guard-")),
+        {
+          type: "npc",
+          genre: "fantasy",
+          primaryCues: ["guard"],
+          demographicCues: ["male", "young"],
+        },
+      ),
+    ).toBeNull();
+  });
+
+  it("does not confuse a noble or minstrel with a merchant or guess a dragonborn's presentation", () => {
+    for (const id of [
+      "npc-fantasy-human-noble-01",
+      "npc-fantasy-halfling-bard-01",
+      "npc-contemporary-noble-01",
+      "npc-contemporary-merchant-02",
+    ]) {
+      const portrait = seedArtwork.find((a) => a.id === id)!;
+      expect(portrait.primaryCues).not.toContain("merchant");
+    }
+    const dragonborn = seedArtwork.find(
+      (a) => a.id === "npc-fantasy-dragonborn-paladin-01",
+    )!;
+    expect(dragonborn.demographicCues ?? []).toEqual([]);
+    expect(
+      matchArtwork([dragonborn], {
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: ["dragonborn", "paladin"],
+        demographicCues: ["androgynous"],
+      })?.id,
+    ).toBe(dragonborn.id);
+  });
+});
+
+it("abstains from ancestry-only NPC substitution when an explicit structured cue is unmapped", () => {
+  const sparse = {
+    type: "npc",
+    genre: "fantasy",
+    primaryCues: ["human"],
+  } as const;
+  expect(matchArtwork(seedArtwork, sparse)).not.toBeNull();
+  expect(
+    matchArtwork(seedArtwork, { ...sparse, hasUnmappedPersonCue: true }),
+  ).toBeNull();
+  expect(
+    matchArtwork(seedArtwork, {
+      ...sparse,
+      primaryCues: ["human", "smith"],
+      hasUnmappedPersonCue: true,
+    })?.id,
+  ).toBe("npc-fantasy-worker-01");
+});

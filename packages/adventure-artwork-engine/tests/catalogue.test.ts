@@ -176,3 +176,29 @@ it("accepts demographic gender and age cues on npc assets and normalizes synonym
     ]),
   ).toThrow();
 });
+
+it("rejects contradictory or misplaced NPC demographic metadata while accepting unspecified dimensions", () => {
+  const npc = {
+    ...asset,
+    type: "npc",
+    primaryCues: ["guard"],
+    variants: {
+      preview: { ...variant, width: 240, height: 320 },
+      display: { ...variant, width: 768, height: 1024 },
+    },
+  };
+  for (const demographicCues of [
+    ["female", "male"],
+    ["young", "aged"],
+    ["guard"],
+    ["human"],
+  ]) {
+    expect(() => parseCatalogue([{ ...npc, demographicCues }])).toThrow();
+  }
+  for (const demographicCues of [[], ["androgynous"], ["aged"]]) {
+    expect(parseCatalogue([{ ...npc, demographicCues }])).toHaveLength(1);
+  }
+  expect(() =>
+    parseCatalogue([{ ...asset, demographicCues: ["adult"] }]),
+  ).toThrow();
+});

@@ -122,3 +122,21 @@ Use a disposable synthetic adventure in staging; do not export or post a real pl
 7. Check neutral/workspace and unknown themes. Compare a reference-supported scene with genuine missing artwork; distinguish vocabulary and detection errors from actual catalogue gaps. Record explicit limitations of the current UI/result schema rather than guessing.
 
 This checklist is a release-evaluation recipe for later epic work, not a claim that the current five-subject UI pipeline passes it.
+
+## Follow-up: reviewed NPC metadata (#5395)
+
+The parent seed contains 138 approved assets, including 73 NPC portraits. All 146 published NPC preview/display variants were reviewed and verified against their SHA-256, size and dimensions. The metadata-only transition retained every existing ID, version, variant, credit and review record. See [catalogue coverage](ADVENTURE_ARTWORK_CATALOG.md) for the actual genre, role, ancestry and apparent presentation/age gaps. The two nonhuman portraits with uncertain presentation and age remain unlabelled; other ambiguous dimensions remain unspecified.
+
+Replay of the same 40 independently labelled fixtures (parent `e922f868`, suitability set corrected only for the two exchanged contemporary ranger/archivist illustrations):
+
+| Metric                         | Before | After |
+| ------------------------------ | -----: | ----: |
+| Correct selection decisions    |  38/40 | 38/40 |
+| Pre-classification passes      |  34/40 | 34/40 |
+| Suitable selections / selected |  18/23 | 18/22 |
+| Direct asset reuse             |  16/16 | 16/16 |
+| Hard-conflict selections       |   0/23 |  0/22 |
+| Fallback selections            |   3/23 |  2/22 |
+| Gap reason accuracy            |  38/40 | 38/40 |
+
+The explicit unknown smuggler descriptor now abstains instead of substituting a role based only on ancestry; its vocabulary gap remains visible. The regression cases additionally exercise real duplicate role/age/presentation variants and the corrected contemporary security, archivist and medic portraits. Existing unknown/partial demographic inputs and saved image overrides remain supported.

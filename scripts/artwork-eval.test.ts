@@ -312,3 +312,13 @@ it.each([
     });
   },
 );
+
+it("reports the vocabulary gap without substituting an ancestry-only portrait", () => {
+  const result = evaluateArtworkFixture(fixture("npc-unmapped-smuggler"));
+  expect(result).toMatchObject({
+    selected: null,
+    outcome: "abstained",
+    selectionCorrect: true,
+    observedGap: "vocabulary-gap",
+  });
+});

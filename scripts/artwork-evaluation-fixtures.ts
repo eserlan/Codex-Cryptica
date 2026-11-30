@@ -298,7 +298,7 @@ export const ARTWORK_EVALUATION_FIXTURES: readonly ArtworkEvaluationFixture[] =
         required: ["guard"],
         suitable: [
           "npc-contemporary-guard-01",
-          "npc-contemporary-guard-02",
+          "npc-contemporary-scholar-01",
           "npc-contemporary-guard-03",
         ],
         gap: "none",
