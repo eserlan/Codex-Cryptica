@@ -85,7 +85,7 @@ describe("ArtworkDemandReporter", () => {
       demographicCues: [],
       matchedAssetId: null,
       catalogueVersion: ready.catalogueVersion,
-      matcherVersion: 1,
+      matcherVersion: 2,
       resolutionStatus: "no-match",
     });
     expect(secondCallBody).toEqual({
@@ -96,7 +96,7 @@ describe("ArtworkDemandReporter", () => {
       demographicCues: ["female"],
       matchedAssetId: "npc-fantasy-scholar-01",
       catalogueVersion: ready.catalogueVersion,
-      matcherVersion: 1,
+      matcherVersion: 2,
       resolutionStatus: "catalogue-match",
     });
     expect(JSON.stringify(firstCallBody)).not.toContain("Twelve-Reed");
@@ -433,3 +433,18 @@ it("limits safe retries and never counts an old-protocol success, 400 or unconfi
     reporter.reportFromSummary(one, id, ready);
   expect(fetchFn).toHaveBeenCalledTimes(6);
 });
+
+it.each(["unknown", "unsupported"])(
+  "does not report demand for %s genre",
+  (genre) => {
+    const fetchFn = vi.fn(async () => acknowledgement());
+    const reporter = new ArtworkDemandReporter({
+      fetchFn,
+      resolveProxyUrl: () => "https://oracle-proxy.test",
+      isEnabled: () => true,
+      isOnline: () => true,
+    });
+    reporter.reportFromSummary({ ...sampleSummary, genre }, "session-1", ready);
+    expect(fetchFn).not.toHaveBeenCalled();
+  },
+);

@@ -7,3 +7,4 @@ export * from "./cache-policy";
 
 export * from "./collections";
 export * from "./subject-resolution";
+export * from "./visual-cues";

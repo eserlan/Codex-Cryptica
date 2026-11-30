@@ -165,3 +165,27 @@ it("keeps unreviewed historical cue text local and does not promote backfills to
     toPublicLegacyDemand({ ...item, matchedAssetId: "private-record" }),
   ).toBeNull();
 });
+
+it("replays typed weather, role and ancestry with shared matcher rules", () => {
+  const items = harvestSnapshot({
+    state: {
+      places: [{ id: "p", name: "Misty forests", cues: ["dawn"] }],
+      visibleState: {
+        activeCharacters: [
+          { id: "n", text: "Orc-wizard", cues: ["orc", "wizard"] },
+        ],
+      },
+    },
+  });
+  expect(items.find((item) => item.type === "location")).toMatchObject({
+    matchedAssetId: "loc-fantasy-forest-02",
+    knownCues: ["dawn", "fog", "forest"],
+  });
+  expect(items.find((item) => item.type === "atmosphere")).toMatchObject({
+    matchedAssetId: "atmo-neutral-fog-01",
+  });
+  expect(items.find((item) => item.type === "npc")).toMatchObject({
+    matchedAssetId: null,
+    knownCues: ["orc", "wizard"],
+  });
+});

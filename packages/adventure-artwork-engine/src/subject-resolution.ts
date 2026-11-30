@@ -1,5 +1,9 @@
 import type { ArtworkAsset } from "./catalogue";
-import { matchArtwork, type ArtworkCues } from "./matching";
+import {
+  matchArtworkWithEvidence,
+  type ArtworkCues,
+  type ArtworkMatchEvidence,
+} from "./matching";
 
 /** A local, player-visible projection. The subject ID is never a telemetry field. */
 export interface ArtworkSubjectCues extends ArtworkCues {
@@ -30,6 +34,7 @@ export interface ArtworkSubjectResolution<T> extends ArtworkDecision<T> {
   subjectKey: string;
   /** Best catalogue candidate, even when the effective choice differs. */
   candidate: ArtworkAsset | null;
+  candidateEvidence: ArtworkMatchEvidence | null;
 }
 
 /** Selection is a local intent, not evidence that the image loaded. */
@@ -42,11 +47,13 @@ export function resolveSubjectArtwork<T>(
   ) => ArtworkDecision<T>,
 ): ArtworkSubjectResolution<T> {
   const subjectKey = `${projection.subject.kind}:${projection.subject.id}`;
-  const candidate = matchArtwork(catalogue, projection);
+  const match = matchArtworkWithEvidence(catalogue, projection);
+  const candidate = match?.asset ?? null;
   return {
     projection,
     subjectKey,
     candidate,
+    candidateEvidence: match?.evidence ?? null,
     ...decide(candidate, subjectKey),
   };
 }
