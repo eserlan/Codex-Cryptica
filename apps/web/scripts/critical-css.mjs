@@ -10,7 +10,8 @@
  * post-build copy of the already-processed index.html.
  *
  * Set SKIP_CRITICAL_CSS=1 to skip it. CI does this for pull request
- * builds, which are only checked and previewed, never served to users.
+ * builds, which are not promoted to production; preview deployments may be
+ * served without inlined critical CSS.
  */
 
 import { isMainThread, parentPort, workerData, Worker } from "worker_threads";
