@@ -163,15 +163,6 @@ function matchNpcId(
   );
 }
 
-function matchNpcId(
-  genre: ArtworkDemandGenre,
-  typed: TypedVisualCues,
-): string | null {
-  return (
-    matchArtwork(seedArtwork, { type: "npc", genre, ...typed })?.id ?? null
-  );
-}
-
 function harvestCharacter(
   facts: readonly CharacterEntry[],
   genre: ArtworkDemandGenre,
@@ -345,28 +336,6 @@ function readSnapshotEntries(snapshot: DiagnosticSnapshot): {
   return {
     places: state.places ? state.places : [],
     characters: readActiveCharacters(state),
-  };
-}
-
-function snapshotEnvironment(
-  snapshot: DiagnosticSnapshot,
-  rawPlaces: readonly PlaceEntry[],
-) {
-  const state = snapshot.state;
-  const activePlace = rawPlaces.find(
-    (place) => place.id === state?.currentPlaceId,
-  );
-  const context = currentVisualContextCues(
-    activePlace?.id,
-    state?.visibleState,
-  );
-  const placeContext = (place: PlaceEntry) =>
-    place === activePlace ? context : undefined;
-  return {
-    activePlace,
-    context,
-    situation: state?.visibleState?.situation,
-    placeContext,
   };
 }
 
