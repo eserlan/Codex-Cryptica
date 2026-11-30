@@ -17,6 +17,7 @@ export const ARTWORK_CUES = [
   "ruins",
   "village",
   "town",
+  "town-hall",
   "city",
   "harbour",
   "road",
@@ -44,6 +45,8 @@ export const ARTWORK_CUES = [
   "elf",
   "dwarf",
   "halfling",
+  "half-elf",
+  "half-orc",
   "orc",
   "tiefling",
   "dragonborn",
@@ -113,6 +116,7 @@ const SETTING_CUES = new Set<string>([
   "ruins",
   "village",
   "town",
+  "town-hall",
   "city",
   "harbour",
   "road",
@@ -137,10 +141,13 @@ const NPC_ANCESTRY_CUES = new Set<string>([
   "elf",
   "dwarf",
   "halfling",
+  "half-elf",
+  "half-orc",
   "orc",
   "tiefling",
   "dragonborn",
   "gnome",
+  "goblin",
 ]);
 
 const NPC_GENDER_CUES = new Set<string>(["female", "male", "androgynous"]);
@@ -175,7 +182,6 @@ const NPC_PERSON_CUES = new Set<string>([
   "bandit",
   "official",
   "urchin",
-  "goblin",
   "necromancer",
   "innkeeper",
   "healer",
@@ -184,6 +190,41 @@ const NPC_PERSON_CUES = new Set<string>([
 ]);
 
 export const CUE_SYNONYMS: Readonly<Record<string, string>> = {
+  "town hall": "town-hall",
+  "town halls": "town-hall",
+  "town-halls": "town-hall",
+  "city hall": "town-hall",
+  "city-hall": "town-hall",
+  forests: "forest",
+  woods: "woodland",
+  woodlands: "woodland",
+  mountains: "mountain",
+  villages: "village",
+  towns: "town",
+  cities: "city",
+  markets: "market",
+  foggy: "fog",
+  misty: "fog",
+  mist: "fog",
+  rainy: "rain",
+  snowy: "snow",
+  daylight: "day",
+  "half elf": "half-elf",
+  "half orc": "half-orc",
+  elves: "elf",
+  elven: "elf",
+  dwarves: "dwarf",
+  dwarven: "dwarf",
+  orcs: "orc",
+  orcish: "orc",
+  humans: "human",
+  halflings: "halfling",
+  gnomes: "gnome",
+  goblins: "goblin",
+  wizards: "wizard",
+  blacksmiths: "smith",
+  smiths: "smith",
+  guards: "guard",
   reeve: "elder",
   seer: "witch",
   oracle: "witch",
@@ -262,13 +303,16 @@ export function isNpcDemographicCue(value: string): boolean {
 }
 
 /** Bound and filter already player-visible structured cues, never raw narration. */
-export function normalizeArtworkCues(values: readonly string[]): string[] {
-  const result: string[] = [];
+export function normalizeArtworkCues(
+  values: readonly string[],
+  limit = 24,
+): string[] {
+  const result = new Set<string>();
   for (const raw of values) {
     const lower = raw.trim().toLowerCase();
     const value = CUE_SYNONYMS[lower] ?? lower;
-    if (isArtworkCue(value) && !result.includes(value)) result.push(value);
-    if (result.length === 24) break;
+    if (isArtworkCue(value)) result.add(value);
+    if (result.size >= limit) break;
   }
-  return result;
+  return [...result];
 }

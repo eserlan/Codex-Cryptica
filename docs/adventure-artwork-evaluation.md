@@ -83,6 +83,32 @@ Same 39 synthetic fixtures and the same 138 eligible seed assets as the baseline
 
 Repeated linked NPC facts now resolve once, and a private portrait is reported as a private selection instead of a catalogue candidate. Operational abstentions (disabled, dismissed, invalid/missing source, unavailable saved choice) are excluded from demand rather than sent as missing catalogue images. Catalogue candidacy is shown separately from local selection; neither indicates successful delivery. Catalogue readiness, ranking, monster and scene quality remain separate issues.
 
+## Follow-up: typed compatibility and genre resolution (#5391)
+
+Replayed staging commit `b895d36` before modification and the new matcher against the unchanged 138 approved seed assets (seed blob `6e32b4c934d5103b425b80e2b1c55140b596d2b3`).
+The updated corpus adds one unsupported Pirate world case, distinguishes an unknown theme from a known unsupported style, and normalises the existing town-hall expectation to the new reviewed `town-hall` cue. The suitability labels and assets remain unchanged.
+
+| Metric                             | Before | After |
+| ---------------------------------- | -----: | ----: |
+| Correct selection decisions        |  32/39 | 37/40 |
+| Pre-classification passes          |  21/39 | 27/40 |
+| Suitable selections                |  16/25 | 17/23 |
+| Direct asset reuse                 |  14/16 | 15/16 |
+| Fixture-labelled hard conflicts    |   5/25 |  1/23 |
+| Genre resolution                   |  38/39 | 40/40 |
+| Selection/diagnostic disagreements |      0 |     0 |
+
+New enforced seed replays cover the orc wizard, female dwarf smith, misty dawn forest, civic hall, fantasy market, unknown and unsupported style, and neutral fog. The matcher abstains for explicitly incompatible identities and requires primary overlap; a generic candidate with missing identity or context is marked partial in local match evidence. A location fallback is not a suitable scene.
+
+Remaining failures still include reference/negation errors in older prose-derived NPC cues (#5392), a generic goblin merchant candidate without matching ancestry evidence, missing monster and scene-specific vocabulary, and no quality/gap classification. These are not correctness claims or reasons to relax the labelled expectations. Scene/atmosphere still have diagnostic-only results; this replay is not a live-model or visual-delivery test.
+
+### Matching contract
+
+- Role, ancestry and location type are primary; settlement context, framing, mood and weather/time are distinct dimensions. Atmosphere uses mood/weather as its primary anchor. Specific unknown civic halls must not borrow an industrial asset merely because both are in town.
+- Single, explicit contradictory ancestry, gender or age and non-overlapping known specific roles exclude an NPC candidate. Unlabelled metadata is not proof of compatibility: the evidence reports missing requested cues and additional primary cues. Conflicting/ambiguous query identity does not establish a single hard constraint.
+- Use the semantic vault world theme (the same `genreForTheme` mapping used for adventure grounding), never the app appearance or an inferred private setting. Sessions currently have no independent persisted genre field. Workspace is neutral; missing/unrecognised theme is unknown; recognised styles without reviewed visual correspondence are unsupported (including Pirate, Western, Steampunk, Lancer, Cyberpunk, Space Western, Superhero and Post-Apocalyptic). The supported fantasy, contemporary, science-fiction and horror styles use their reviewed catalogue genres. Only explicitly neutral atmospheres can fall back across genres; an exact genre match takes precedence. Unsupported/unknown genre observations are not posted as demand.
+- Score evidence is deterministic and tied by asset ID. It describes a catalogue candidate only, not overall quality, an effective saved choice, or successful image delivery. Existing explicitly saved artwork intent and private images are not rewritten. Matcher version 2 distinguishes new observations from earlier versions.
+
 ## Staging smoke checklist (manual, no CI live model)
 
 Use a disposable synthetic adventure in staging; do not export or post a real player's private campaign text. Record catalogue/build and GM model versions, actual structured visible output, and observed (not simulated) result per step. Do not enable additional telemetry or change production flags to run this check.

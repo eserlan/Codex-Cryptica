@@ -369,12 +369,12 @@ export const ARTWORK_EVALUATION_FIXTURES: readonly ArtworkEvaluationFixture[] =
       name: "Town hall",
       cues: ["town", "interior", "official", "town hall"],
       expected: {
-        required: ["town", "interior", "town hall"],
+        required: ["town", "interior", "town-hall"],
         suitable: [],
         incompatibleIds: ["loc-fantasy-industrial-01"],
-        gap: "vocabulary-gap",
+        gap: "catalogue-gap",
         reason:
-          "Need town hall as a distinct reusable concept; a workshop is not a civic hall.",
+          "Town hall is a distinct concept; a workshop is not a civic hall.",
       },
     }),
     environment({
@@ -405,7 +405,7 @@ export const ARTWORK_EVALUATION_FIXTURES: readonly ArtworkEvaluationFixture[] =
     environment({
       id: "location-unknown-theme",
       theme: "unrecognised-theme",
-      genre: "unsupported",
+      genre: "unknown",
       name: "Market square",
       cues: ["market"],
       expected: {
@@ -413,6 +413,19 @@ export const ARTWORK_EVALUATION_FIXTURES: readonly ArtworkEvaluationFixture[] =
         suitable: [],
         gap: "unsupported-genre",
         reason: "Unknown genre must not be counted as proven image demand.",
+      },
+    }),
+    environment({
+      id: "location-unsupported-pirate",
+      theme: "pirate",
+      genre: "unsupported",
+      name: "Market square",
+      cues: ["market", "town"],
+      expected: {
+        required: ["market", "town"],
+        suitable: [],
+        gap: "unsupported-genre",
+        reason: "Known world style without reviewed compatible catalogue art.",
       },
     }),
     environment({
