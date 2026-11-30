@@ -85,7 +85,7 @@ test.describe("Tools pages show an example draft on load", () => {
     // Four carry their own override; rpg-npc-generator relies on the shared
     // slugDrafts["npc"], and is listed for the same reason as the rest: if that
     // shared draft went away, this page would start auto-generating too.
-    "/tools/rpg-npc-generator": "Zephyrus Gray",
+    "/tools/rpg-npc-generator": "Mara Reed",
     "/tools/fantasy-name-generator": "Generic Fantasy Names",
     "/tools/quest-hook-generator": "The Sunken Relic",
     "/tools/vampire-clan-generator": "House of Thorn",

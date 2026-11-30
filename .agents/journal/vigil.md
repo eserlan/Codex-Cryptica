@@ -17,3 +17,8 @@
 
 **Learning:** A mobile E2E scan based only on button bounds misses larger `::after` hit areas used to preserve compact layouts.
 **Action:** Include computed pseudo-element extents when checking touch targets; use `touch-target` on controls without an expanded hit area.
+
+## 2026-11-30 - Keep generator copy checks current
+
+**Learning:** Intentional generator revisions can change intro copy, structured FAQ content and seeded examples while leaving the conversion flow intact.
+**Action:** Update stale E2E expectations to the current canonical content and keep the route, generation and vault handoff checks.
