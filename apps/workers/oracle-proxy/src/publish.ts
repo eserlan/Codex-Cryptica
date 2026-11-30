@@ -1,74 +1,19 @@
 import {
   GuestBundleSchema,
   PUBLISH_LIMITS,
+  type GuestBundle,
 } from "../../../../packages/schema/src/publishing";
 import { verifyTurnstile as verifyTurnstileShared } from "./turnstile";
 import { readSuspensionMarker } from "./suspension";
+import { type PublishEnv, getCorsHeaders, getWriteToken } from "./publish-http";
+import { PayloadTooLargeError, readTextWithLimit } from "./publish-body";
+import {
+  ALLOWED_ASSET_TYPES,
+  detectAssetType,
+  hasValidAssetId,
+} from "./publish-asset-policy";
 
-interface PublishEnv {
-  BUCKET?: any; // R2Bucket
-  ALLOWED_ORIGINS?: string;
-  ALLOW_CLOUDFLARE_PAGES_PREVIEW_ORIGINS?: string;
-  TURNSTILE_SECRET_KEY?: string;
-}
-
-const ALLOWED_ASSET_TYPES = new Set([
-  "image/avif",
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-]);
-
-class PayloadTooLargeError extends Error {}
-
-async function readBytesWithLimit(
-  request: Request,
-  maxBytes: number,
-): Promise<Uint8Array | null> {
-  const declaredLength = Number(request.headers.get("Content-Length"));
-  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-    throw new PayloadTooLargeError(
-      `Payload exceeded size limit (${maxBytes} bytes)`,
-    );
-  }
-  if (!request.body) return new Uint8Array(0);
-
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    totalBytes += value.byteLength;
-    if (totalBytes > maxBytes) {
-      await reader.cancel();
-      throw new PayloadTooLargeError(
-        `Payload exceeded size limit (${maxBytes} bytes)`,
-      );
-    }
-    chunks.push(value);
-  }
-  const body = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return body;
-}
-
-async function readTextWithLimit(
-  request: Request,
-  maxBytes: number,
-): Promise<string> {
-  const body = await readBytesWithLimit(request, maxBytes);
-  if (!body) {
-    throw new PayloadTooLargeError(
-      `Payload exceeded size limit (${maxBytes} bytes)`,
-    );
-  }
-  return new TextDecoder().decode(body);
-}
+export { getCorsHeaders, getWriteToken } from "./publish-http";
 
 async function verifyTurnstile(
   request: Request,
@@ -79,45 +24,6 @@ async function verifyTurnstile(
     env.TURNSTILE_SECRET_KEY,
     "publish_snapshot",
   );
-}
-
-function detectAssetType(body: Uint8Array): string | null {
-  if (
-    body.length >= 8 &&
-    body[0] === 0x89 &&
-    body[1] === 0x50 &&
-    body[2] === 0x4e &&
-    body[3] === 0x47 &&
-    body[4] === 0x0d &&
-    body[5] === 0x0a &&
-    body[6] === 0x1a &&
-    body[7] === 0x0a
-  )
-    return "image/png";
-  if (
-    body.length >= 3 &&
-    body[0] === 0xff &&
-    body[1] === 0xd8 &&
-    body[2] === 0xff
-  )
-    return "image/jpeg";
-  if (
-    body.length >= 12 &&
-    new TextDecoder().decode(body.slice(0, 4)) === "RIFF" &&
-    new TextDecoder().decode(body.slice(8, 12)) === "WEBP"
-  )
-    return "image/webp";
-  if (
-    body.length >= 12 &&
-    new TextDecoder().decode(body.slice(4, 8)) === "ftyp" &&
-    ["avif", "avis"].includes(new TextDecoder().decode(body.slice(8, 12)))
-  )
-    return "image/avif";
-  return null;
-}
-
-function hasValidAssetId(assetId: string): boolean {
-  return /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(assetId);
 }
 
 async function getAssetUsage(
@@ -137,39 +43,6 @@ async function getAssetUsage(
     cursor = listed.truncated ? listed.cursor : undefined;
   } while (cursor);
   return { count, bytes };
-}
-
-/**
- * Extract token from authorization header
- */
-export function getWriteToken(request: Request): string | null {
-  const auth = request.headers.get("Authorization");
-  if (!auth) return null;
-  if (auth.startsWith("Bearer ")) {
-    return auth.substring(7).trim();
-  }
-  return auth.trim();
-}
-
-/**
- * Get CORS headers
- */
-export function getCorsHeaders(
-  requestHeaders: Headers,
-  _env: PublishEnv,
-): Record<string, string> {
-  const origin = requestHeaders.get("Origin") || "";
-  // We can import isOriginAllowed or inline/reuse it. Since we will run within index.ts,
-  // we can expect index.ts to handle CORS, or we can add headers here.
-  // To keep it simple, we just mirror the origin if it matches allowed patterns.
-  // In index.ts, there is isOriginAllowed. We can import it or write a simple CORS helper.
-  // Let's assume index.ts imports us, and we return Responses. CORS can be appended at the index.ts level.
-  return {
-    "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Headers":
-      "Content-Type, Authorization, X-Requested-With, X-Turnstile-Token, X-Filename",
-    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-  };
 }
 
 /**
@@ -308,7 +181,8 @@ export async function handlePublishVault(
     bundle = validation.data;
     if (
       bundle.assetManifest.some(
-        (asset) => !ALLOWED_ASSET_TYPES.has(asset.mimeType),
+        (asset: GuestBundle["assetManifest"][number]) =>
+          !ALLOWED_ASSET_TYPES.has(asset.mimeType),
       )
     ) {
       return new Response(
