@@ -87,9 +87,15 @@ describe("artwork evaluation corpus", () => {
     expect(JSON.stringify(result)).not.toContain(
       "images/synthetic-portrait.webp",
     );
-    expect(result.diagnosticDisagreement).toBe(
-      result.selected !== result.reportedMatches[0],
-    );
+    expect(result.reportedMatches).toEqual(["vault"]);
+    expect(result.diagnosticDisagreement).toBe(false);
+  });
+
+  it("counts repeated canonical facts as one correctly matched subject", () => {
+    const result = evaluateArtworkFixture(fixture("npc-repeated-identity"));
+    expect(result.detectedCount).toBe(1);
+    expect(result.reportedMatches).toEqual([result.selected]);
+    expect(result.preClassificationPass).toBe(true);
   });
 
   it("redacts a vault-backed scene fallback in both the effective and reported result", () => {

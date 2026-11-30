@@ -1,8 +1,12 @@
 import { resolveOracleProxyUrl } from "#lib/config/oracle-proxy.js";
 import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
+import {
+  isArtworkDemandOutcome,
+  type ArtworkSelectionReason,
+} from "@codex/adventure-artwork-engine";
 import type { ArtworkCueIndicator } from "./artwork-cue-summary";
 
-export interface ArtworkDemandReportPayload {
+interface ArtworkDemandReportPayload {
   type: "location" | "npc" | "scene" | "atmosphere" | "monster";
   genre: string;
   knownCues: string[];
@@ -101,8 +105,10 @@ export class ArtworkDemandReporter {
       unmappedCues?: readonly string[];
       demographicCues?: readonly string[];
       match: string | null;
+      reason?: ArtworkSelectionReason;
     },
   ): void {
+    if (slot.reason && !isArtworkDemandOutcome(slot.reason)) return;
     this.enqueuePayload({
       type,
       genre,
@@ -124,6 +130,7 @@ export class ArtworkDemandReporter {
       unmappedCues?: readonly string[];
       demographicCues?: readonly string[];
       match: string | null;
+      reason?: ArtworkSelectionReason;
     }[],
   ): void {
     for (const slot of slots) {
@@ -136,7 +143,13 @@ export class ArtworkDemandReporter {
     sessionId: string | null,
   ): void {
     if (!this.prepareSession(sessionId)) return;
-    if (!summary || !this.isEnabled() || !this.isOnline()) return;
+    if (
+      !summary ||
+      summary.reportingDisabled ||
+      !this.isEnabled() ||
+      !this.isOnline()
+    )
+      return;
 
     const singleSlots = [
       { type: "location", slot: summary.place },

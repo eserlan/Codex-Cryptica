@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { currentPlaceSelection } from "./current-place-selection";
+import {
+  resolveCurrentPlaceArtwork,
+  currentPlaceSelection,
+} from "./current-place-selection";
 import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
 
 const session = {
@@ -210,5 +213,76 @@ describe("current place selection", () => {
         "fantasy",
       ),
     ).toMatchObject({ kind: "catalogue", asset, subjectKey: "entity:e1" });
+  });
+});
+
+describe("place selection diagnostics", () => {
+  const resolve = (
+    entity: { id: string; image?: string; adventureArtwork?: unknown },
+    enabled = true,
+  ) =>
+    resolveCurrentPlaceArtwork(
+      session,
+      "v1",
+      { e1: entity },
+      enabled,
+      [asset],
+      "fantasy",
+    );
+
+  it("preserves candidate while reporting saved intent and invalid state", () => {
+    const dismissed = resolve({
+      ...entity,
+      adventureArtwork: { version: 1, override: { kind: "dismissed" } },
+    });
+    expect(dismissed).toMatchObject({
+      candidate: asset,
+      selection: null,
+      reason: "dismissed",
+    });
+    expect(
+      resolve({ ...entity, adventureArtwork: { version: 2 } }),
+    ).toMatchObject({
+      candidate: asset,
+      selection: null,
+      reason: "invalid-association",
+    });
+    expect(resolve(entity, false)).toMatchObject({
+      candidate: asset,
+      selection: null,
+      reason: "disabled",
+    });
+    expect(resolve({ ...entity, id: "foreign" })).toMatchObject({
+      candidate: asset,
+      selection: null,
+      reason: "invalid-source",
+    });
+    expect(
+      resolve({
+        ...entity,
+        adventureArtwork: {
+          version: 1,
+          override: {
+            kind: "catalogue",
+            assetId: "missing",
+            sha256: "a".repeat(64),
+          },
+        },
+      }),
+    ).toMatchObject({
+      candidate: asset,
+      selection: null,
+      reason: "saved-asset-unavailable",
+    });
+    expect(resolve(entity)).toMatchObject({
+      candidate: asset,
+      selection: { kind: "vault" },
+      reason: "vault-image",
+    });
+    expect(resolve({ id: "e1" })).toMatchObject({
+      candidate: asset,
+      selection: { kind: "catalogue", asset },
+      reason: "catalogue",
+    });
   });
 });

@@ -1,12 +1,43 @@
 <script lang="ts">
+  import type { ArtworkSelectionReason } from "@codex/adventure-artwork-engine";
   import type { ArtworkCueIndicator } from "#lib/services/adventure/artwork/artwork-cue-summary.js";
 
   let { summary }: { summary: ArtworkCueIndicator | null } = $props();
 
-  function formatCueLine(cues: readonly string[], match: string | null) {
-    const tagText = cues.length ? cues.join(", ") : "none";
-    const matchText = match ?? "no matching image";
-    return `${tagText} — ${matchText}`;
+  const abstentionLabels: Partial<Record<ArtworkSelectionReason, string>> = {
+    disabled: "artwork disabled",
+    dismissed: "artwork dismissed",
+    "missing-source": "source record unavailable",
+    "invalid-source": "invalid source record",
+    "invalid-association": "unrecognized saved artwork",
+    "saved-asset-unavailable": "saved artwork unavailable",
+  };
+
+  function formatMatch(match: string | null, reason?: ArtworkSelectionReason) {
+    const abstention = reason && abstentionLabels[reason];
+    const label =
+      match === "vault:custom"
+        ? "Vault image"
+        : match === "snapshot:custom"
+          ? "saved snapshot"
+          : match;
+    if (!label) return abstention ?? "no matching image";
+    return abstention ? `${label} (${abstention})` : label;
+  }
+
+  function formatCueLine(slot: {
+    cues: readonly string[];
+    match: string | null;
+    candidateId?: string | null;
+    reason?: ArtworkSelectionReason;
+  }) {
+    const tagText = slot.cues.length ? slot.cues.join(", ") : "none";
+    const matchText = formatMatch(slot.match, slot.reason);
+    const candidate =
+      slot.candidateId && slot.candidateId !== slot.match
+        ? ` (catalogue candidate: ${slot.candidateId})`
+        : "";
+    return `${tagText} — ${matchText}${candidate}`;
   }
 </script>
 
@@ -27,13 +58,13 @@
       {#if summary.place}
         <p>
           <span class="font-medium">Place ({summary.place.name}):</span>
-          {formatCueLine(summary.place.cues, summary.place.match)}
+          {formatCueLine(summary.place)}
         </p>
       {/if}
-      {#each summary.npcs as npc (npc.name)}
+      {#each summary.npcs as npc (npc.subjectKey ?? npc.name)}
         <p>
           <span class="font-medium">NPC ({npc.name}):</span>
-          {formatCueLine(npc.cues, npc.match)}
+          {formatCueLine(npc)}
         </p>
       {/each}
     </div>

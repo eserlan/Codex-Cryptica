@@ -58,6 +58,7 @@
   const adventureTitle = $derived(manager.session?.title ?? "Adventure");
   const artwork = new AdventureFocusArtwork(() => ({
     session: manager.session,
+    readOnly: manager.readOnly,
     activeVaultId: vault.activeVaultId,
     entities: vault.entities,
     theme: themeStore.worldThemeId,
