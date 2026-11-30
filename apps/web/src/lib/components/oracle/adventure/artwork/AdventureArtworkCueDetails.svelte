@@ -4,6 +4,13 @@
 
   let { summary }: { summary: ArtworkCueIndicator | null } = $props();
 
+  const catalogueStatusLabels = {
+    loading: "catalogue loading",
+    ready: "catalogue ready",
+    failed: "catalogue unavailable",
+    disabled: "catalogue disabled",
+  } as const;
+
   const abstentionLabels: Partial<Record<ArtworkSelectionReason, string>> = {
     disabled: "artwork disabled",
     dismissed: "artwork dismissed",
@@ -71,6 +78,12 @@
       class="mt-1.5 space-y-1 border-t border-theme-border pt-1.5 text-theme-text"
     >
       <p><span class="font-medium">Genre:</span> {summary.genre}</p>
+      {#if summary.catalogueStatus}
+        <p>
+          <span class="font-medium">Catalogue:</span>
+          {catalogueStatusLabels[summary.catalogueStatus]}
+        </p>
+      {/if}
       {#if summary.place}
         <p>
           <span class="font-medium">Place ({summary.place.name}):</span>

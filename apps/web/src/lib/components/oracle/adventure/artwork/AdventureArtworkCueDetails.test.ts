@@ -121,3 +121,33 @@ it.each([
     expect(details.textContent).not.toContain("no matching image");
   },
 );
+
+it.each([
+  ["loading", "catalogue loading"],
+  ["ready", "catalogue ready"],
+  ["failed", "catalogue unavailable"],
+  ["disabled", "catalogue disabled"],
+] as const)(
+  "shows %s catalogue status when only scene cues are available",
+  (catalogueStatus, label) => {
+    render(AdventureArtworkCueDetails, {
+      props: {
+        summary: {
+          genre: "fantasy",
+          catalogueStatus,
+          place: null,
+          npcs: [],
+          scene: {
+            cues: ["forest"],
+            unmappedCues: [],
+            match: null,
+            reason: "no-match",
+          },
+        },
+      },
+    });
+    const details = screen.getByTestId("adventure-artwork-cue-indicator");
+    expect(details.textContent).toContain(`Catalogue: ${label}`);
+    expect(details.textContent).not.toContain("no matching image");
+  },
+);
