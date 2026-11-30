@@ -118,7 +118,10 @@ describe("UrbanFantasyFactionFormFields", () => {
     expect(
       surpriseButton.classList.contains("disabled:cursor-not-allowed"),
     ).toBe(true);
-    expect(surpriseButton.classList.contains("disabled:opacity-50")).toBe(true);
+    // Matches the sibling forms: no opacity fade, so the disabled label keeps its contrast.
+    expect(surpriseButton.classList.contains("disabled:opacity-50")).toBe(
+      false,
+    );
   });
 
   it("resets custom selections to presets when Surprise Me runs", async () => {
@@ -208,7 +211,10 @@ describe("UrbanFantasyFactionFormFields", () => {
     expect(
       surpriseButton.classList.contains("disabled:cursor-not-allowed"),
     ).toBe(true);
-    expect(surpriseButton.classList.contains("disabled:opacity-50")).toBe(true);
+    // Matches the sibling forms: no opacity fade, so the disabled label keeps its contrast.
+    expect(surpriseButton.classList.contains("disabled:opacity-50")).toBe(
+      false,
+    );
     await fireEvent.click(surpriseButton);
 
     expect(

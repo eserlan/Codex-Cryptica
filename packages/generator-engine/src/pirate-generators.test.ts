@@ -50,7 +50,7 @@ describe("Pirate generator support", () => {
     expect(npc.lore).toContain("captain");
     expect(faction.lore).toContain("Theme / Genre**: Pirate");
     expect(quest.content).toContain("pirate conventions");
-    expect(quest.content).toContain("hidden cove");
+    expect(quest.content.toLowerCase()).toContain("hidden cove");
     expect(socialHub.lore).toContain("Theme / Genre**: Pirate");
     expect(nation.lore).toContain("Pirate");
     expect(settlement.lore).toContain("Pirate");

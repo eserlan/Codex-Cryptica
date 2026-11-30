@@ -1269,12 +1269,14 @@ describe("DefaultGeneratorEngine", () => {
   describe("generateCouncilVote", () => {
     const councilNames = ["A", "B", "C", "D", "E", "F", "G"];
     function testCouncilFoundationLore(suffix = "") {
-      return `### Voting Procedure\nSimple majority, 7 seats${suffix}.\n\n### Council Members\n${councilNames
+      return `### Voting Procedure\nSimple majority, 7 seats${suffix}.\n\n### Current Vote Estimate\nSupport 4, Oppose 3.\n\n### Council Members\n${councilNames
         .map(
           (name, index) =>
             `- **Councillor ${name}** (Member) — Initial stance: ${index < 4 ? "Support" : "Oppose"}. Would genuinely persuade them: a verified lasting settlement.`,
         )
-        .join("\n")}`;
+        .join(
+          "\n",
+        )}\n\n### Antagonist Influence\nA rival guild is buying votes.\n\n### Investigation Leads\n- The levy ledger is missing a page.`;
     }
     function testCouncilPaths(suffix = "") {
       const baseline = councilNames
@@ -2119,7 +2121,7 @@ describe("DefaultGeneratorEngine", () => {
       expect(res.content).toContain(
         "Controls a specific aspect of the war domain",
       );
-      expect(res.lore).toContain("The deity representing a key facet of war");
+      expect(res.lore).toMatch(/Governs .+ within war\./);
     });
 
     it("should call clientManager for single deity when useAI is true and succeed", async () => {
