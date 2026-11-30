@@ -39,9 +39,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # One Worker serves staging and production, so every deployment shares a
-    # single queue regardless of the branch it came from. Never cancel: a
-    # cancelled staging deploy could leave an older Worker live behind a newer
-    # staging client. The stale-ref guard below runs inside this queue.
+    # single queue regardless of the branch it came from, and a running deploy
+    # is never cancelled. GitHub keeps one pending job per group, so a newer
+    # request supersedes a waiting one; a superseded staging deploy fails the
+    # staging client deploy visibly rather than shipping it against an older
+    # Worker. The stale-ref guard below runs inside this queue.
     concurrency:
       group: deploy-oracle-proxy
       cancel-in-progress: false
