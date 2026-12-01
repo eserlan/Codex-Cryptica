@@ -1654,6 +1654,15 @@ describe("resolveEntitySilhouette guarded prose classification", () => {
       { worldTheme: "fantasy" },
     );
     expect(rumoured.id).not.toContain("dragon");
+
+    const adjectiveRumoured = resolveEntitySilhouette(
+      {
+        type: "creature",
+        content: "Rumoured dragon",
+      },
+      { worldTheme: "fantasy" },
+    );
+    expect(adjectiveRumoured.id).not.toContain("dragon");
   });
 
   it("preserves affirmative title-subject descriptions when no possessive prefix is used", () => {

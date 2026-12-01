@@ -27,7 +27,7 @@ export interface EntityVisualClassification {
 }
 
 const NON_ASSERTED_CLAUSE_PREFIX =
-  /^(?:no\b|not (?:a|an|the)\b|(?:a |an |the )?(?:rumou?rs?|legend|story|report|reportedly|supposedly|allegedly|statue|picture)\b)/i;
+  /^(?:no\b|not (?:a|an|the)\b|(?:a |an |the )?(?:rumou?rs?|rumou?red|legend|story|report|reportedly|supposedly|allegedly|statue|picture)\b)/i;
 
 const NON_ASSERTED_CLAUSE_FRAME =
   /\b(?:rumou?rs?\s+(?:say|claim|suggest)|said to be|in disguise|pretends? to be|used to be|formerly)\b/i;
