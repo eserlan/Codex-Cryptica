@@ -190,12 +190,17 @@ There are three, not two. The original issue text had the third wrong (it called
 ### What changes for restricted views
 
 Create is not offered to guests today (the header shows Explore worlds and Help instead), so the one-tap Create rule cannot apply
-to restricted views. The rule for those is: Graph and Search are one tap, and Create is absent by design.
+to restricted views.
+
+- **Published-world visitor:** Graph and Search are one tap; Create is absent by design.
+- **Live-session player:** Search and a way to leave are one tap; Graph and Create are not guaranteed, because the host drives
+  the view.
 
 ### Open points
 
-- Does the GM Map in a VTT session really hide the shell? To check with the screenshot tool after #5430 gives the click path.
-- What the live-session player sees on phone is not captured; the P2P join needs a running host.
+- Verify in the app that a live-session player has a one-tap way to leave. If not, that is a gap for WS2.
+- Whether the "hide interface" control for the VTT Map exists today. If not, it is new work for WS2, noted in section 4.
+- The P2P join needs a running host to capture on a phone, so the live-session player is only paper-tested.
 
 ## 3. Task list, 4. Navigation map, 5. Screenshot click paths, 6. Paper test
 
