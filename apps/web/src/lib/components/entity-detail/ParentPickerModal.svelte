@@ -150,22 +150,25 @@
 <svelte:window onkeydown={handleKeydown} />
 
 {#if isOpen && entity}
-  <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
-    class="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-md p-4"
+    class="fixed inset-0 z-[200] flex items-center justify-center p-4"
     transition:fade={{ duration: 150 }}
-    onclick={onClose}
-    data-testid="parent-picker-backdrop"
   >
+    <button
+      type="button"
+      class="absolute inset-0 h-full w-full cursor-default bg-black/80 backdrop-blur-md focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white focus-visible:outline-none forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid forced-colors:focus-visible:outline-[Highlight]"
+      aria-label="Close parent picker"
+      onclick={onClose}
+      onpointerdown={(e) => e.preventDefault()}
+      data-testid="parent-picker-backdrop"
+    ></button>
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="parent-picker-title"
       tabindex="-1"
-      class="relative flex w-full max-w-md flex-col overflow-hidden rounded-2xl border border-theme-border bg-theme-surface shadow-2xl"
+      class="relative z-10 flex w-full max-w-md flex-col overflow-hidden rounded-2xl border border-theme-border bg-theme-surface shadow-2xl"
       transition:scale={{ duration: 200, start: 0.96 }}
-      onclick={(e) => e.stopPropagation()}
       data-testid="parent-picker-modal"
     >
       <header

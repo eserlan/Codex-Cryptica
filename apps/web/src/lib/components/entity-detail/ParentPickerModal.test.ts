@@ -265,6 +265,31 @@ describe("ParentPickerModal", () => {
     expect(vault.updateEntity).not.toHaveBeenCalled();
   });
 
+  it("exposes a named backdrop button that closes without taking pointer focus", async () => {
+    const onClose = vi.fn();
+    const { getByRole } = render(ParentPickerModal, {
+      isOpen: true,
+      entityId: "warden",
+      onClose,
+    });
+
+    const backdrop = getByRole("button", { name: "Close parent picker" });
+    expect(backdrop.className).toContain("focus-visible:ring-white");
+    expect(backdrop.className).toContain(
+      "forced-colors:focus-visible:outline-[Highlight]",
+    );
+    const pointerDown = new Event("pointerdown", {
+      bubbles: true,
+      cancelable: true,
+    });
+    backdrop.dispatchEvent(pointerDown);
+
+    expect(backdrop.tagName).toBe("BUTTON");
+    expect(pointerDown.defaultPrevented).toBe(true);
+    await fireEvent.click(backdrop);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("picks the highlighted result with the keyboard", async () => {
     const { getByTestId } = open("warden");
     const search = getByTestId("parent-picker-search");

@@ -277,3 +277,8 @@ Critical, codebase-specific lessons for the `palette` persona sweep. Merged from
 
 **Learning:** Found multiple modals (`ConfirmationModal`, `ChangelogModal`, `ImagePromptReviewModal`, `SettingsModal`, `SearchModal`, `ShareModal`) using `div` elements with `svelte-ignore` comments for backdrops. This anti-pattern prevents keyboard navigation and violates accessibility rules.
 **Action:** Replace the `div` backdrops with semantic `<button type="button">` elements. Ensure they have proper ARIA labels (e.g., `aria-label="Close dialog"`) and focus styling (`focus-visible:ring-2 focus:outline-none focus-visible:ring-inset`) to allow screen readers and keyboard users to correctly navigate and interact with the overlays. Add `onpointerdown={(e) => e.preventDefault()}` to prevent the backdrop from stealing focus when close is aborted. For modals where focus can move away from the trigger input (e.g. into result lists), add `onkeydown` and `tabindex="-1"` to the dialog container so Escape is always caught.
+
+## 2026-12-01 - Keep focus rings visible on dark modal backdrops
+
+**Learning:** A `theme-primary` focus ring can fall below 3:1 against the fixed `bg-black/80` layer in several world themes, even when the theme token is readable on its normal surface.
+**Action:** Calculate focus-ring contrast against the overlay’s worst composited background; use a high-contrast ring such as white on dark modal backdrops and cover the class in the component test.
