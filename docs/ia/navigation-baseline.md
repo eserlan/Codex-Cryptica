@@ -1,6 +1,6 @@
 # Navigation baseline (WS1 B, #5430)
 
-Part of #5428 / #5424. **Status: draft. Section 1 (inventory) is partly traced; sections 2 to 6 are not started.**
+Part of #5428 / #5424. **Status: complete draft for owner review. Not signed off. Guest, AI-disabled and desktop paper tests, and several "not traced" cells, remain.**
 Nothing here changes product code. The owner signs this off before WS2 starts.
 
 Method: read from the code on `staging` (`nav-items.ts`, `ActivityBar.svelte`, `MobileMenu.svelte`, `AppHeader.svelte`,
@@ -199,8 +199,10 @@ to restricted views.
 
 ### Open points
 
-- Verify in the app that a live-session player has a one-tap way to leave. If not, that is a gap for WS2.
-- Whether a "hide interface" control for the VTT Map exists today. If not, it is new work for WS2, noted in section 4.
+- **"Leave session" exists but is not one tap.** `p2pGuestService.leaveSession()` is called from `VaultControls.svelte` (the
+  vault controls), not from the shell. WS2 needs a one-tap Leave for live-session players, so this is a gap, not a pass.
+- **No "hide interface" control exists for the VTT Map.** The only fullscreen code is the browser auto-fullscreen setting. It
+  is new work for WS2, noted in section 4.
 - The P2P join needs a running host to capture on a phone, so the live-session player is only paper-tested.
 
 ## 3. Task list
