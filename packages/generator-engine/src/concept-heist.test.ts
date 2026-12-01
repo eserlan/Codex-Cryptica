@@ -1,37 +1,82 @@
 import { describe, expect, it } from "vitest";
-import {
-  HEIST_CONFLICTS,
-  HEIST_SITUATIONS,
-  rollHeistConcept,
-} from "./concept-heist";
-import { conceptPool } from "./concept-pool";
+import { HEIST_SITUATIONS, rollHeistConcept } from "./concept-heist";
 import { rollConcept } from "./concept-selection";
 
 describe("heist concept preferences", () => {
-  it.each(Object.keys(HEIST_SITUATIONS))(
-    "normalises and applies the %s type within eligible pools",
-    (type) => {
-      const choices = rollHeistConcept(
-        "Modern Conspiracy",
-        "Tense",
-        ` ${type.toUpperCase()} `,
-        () => 0,
-      );
-      const situations = conceptPool(
-        "situation",
-        "Modern Conspiracy",
-        "Tense",
-      ).filter((item) => HEIST_SITUATIONS[type].includes(item.id));
-      const conflicts = conceptPool(
-        "conflictSource",
-        "Modern Conspiracy",
-        "Tense",
-      ).filter((item) => HEIST_CONFLICTS[type].includes(item.id));
-      expect(choices[0].id).toBe(situations[0].id);
-      expect(choices[1].id).toBe(conflicts[0].id);
-      expect(choices.slice(2)).toEqual(
-        rollConcept("Modern Conspiracy", "Tense", () => 0).slice(2),
-      );
+  // Fixed draws from the original implementation, independent of the preference tables.
+  it.each([
+    [
+      "theft",
+      "expert-error-covered",
+      "competing-claims",
+      "false-accusation-deflection",
+      "blackmail-pressure",
+    ],
+    [
+      "rescue",
+      "someone-not-who-they-claim",
+      "institution-rules",
+      "blame-on-wrong-people",
+      "jurisdictional-standoff",
+    ],
+    [
+      "sabotage",
+      "shared-resource-failing",
+      "competing-claims",
+      "staged-mishap",
+      "ideological-sabotage",
+    ],
+    [
+      "extraction",
+      "someone-not-who-they-claim",
+      "institution-rules",
+      "secret-pact-fracturing",
+      "jurisdictional-standoff",
+    ],
+    [
+      "information",
+      "routine-task-reveals",
+      "institution-rules",
+      "disputed-succession-tampering",
+      "blackmail-pressure",
+    ],
+    [
+      "plant evidence",
+      "blame-on-wrong-people",
+      "institution-rules",
+      "false-accusation-deflection",
+      "jurisdictional-standoff",
+    ],
+    [
+      "assassination",
+      "someone-not-who-they-claim",
+      "rival-ambition",
+      "staged-mishap",
+      "ideological-sabotage",
+    ],
+  ])(
+    "preserves the first and last eligible draws for %s",
+    (type, firstSituation, firstConflict, lastSituation, lastConflict) => {
+      const roll = (draw: number) =>
+        rollHeistConcept(
+          "Modern Conspiracy",
+          "Tense",
+          ` ${type.toUpperCase()} `,
+          () => draw,
+        ).map((choice) => choice.id);
+
+      expect(roll(0)).toEqual([
+        firstSituation,
+        firstConflict,
+        "unusual-trade",
+        "a-life",
+      ]);
+      expect(roll(0.999)).toEqual([
+        lastSituation,
+        lastConflict,
+        "buried-square",
+        "forgotten-massacre",
+      ]);
     },
   );
 

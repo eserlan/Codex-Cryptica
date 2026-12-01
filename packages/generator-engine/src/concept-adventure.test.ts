@@ -1,41 +1,71 @@
 import { describe, expect, it } from "vitest";
 import {
-  ADVENTURE_EMPHASIS_CONFLICTS,
   ADVENTURE_EMPHASIS_SITUATIONS,
   rollAdventureConcept,
 } from "./concept-adventure";
-import { conceptPool } from "./concept-pool";
 import { rollConcept } from "./concept-selection";
 
 describe("adventure concept preferences", () => {
-  it.each(Object.keys(ADVENTURE_EMPHASIS_SITUATIONS))(
-    "normalises and applies the %s emphasis within eligible pools",
-    (emphasis) => {
-      const choices = rollAdventureConcept(
-        "Classic Fantasy",
-        "Grounded",
-        ` ${emphasis.toUpperCase()} `,
-        () => 0,
-      );
-      const situations = conceptPool(
-        "situation",
-        "Classic Fantasy",
-        "Grounded",
-      ).filter((item) =>
-        ADVENTURE_EMPHASIS_SITUATIONS[emphasis].includes(item.id),
-      );
-      const conflicts = conceptPool(
-        "conflictSource",
-        "Classic Fantasy",
-        "Grounded",
-      ).filter((item) =>
-        ADVENTURE_EMPHASIS_CONFLICTS[emphasis].includes(item.id),
-      );
-      expect(choices[0].id).toBe(situations[0].id);
-      expect(choices[1].id).toBe(conflicts[0].id);
-      expect(choices.slice(2)).toEqual(
-        rollConcept("Classic Fantasy", "Grounded", () => 0).slice(2),
-      );
+  // Fixed draws from the original implementation, independent of the preference tables.
+  it.each([
+    [
+      "investigation / mystery",
+      "someone-not-who-they-claim",
+      "rival-ambition",
+      "vanishing-without-trace",
+      "blackmail-pressure",
+    ],
+    [
+      "exploration",
+      "rescue-against-deadline",
+      "natural-forces",
+      "unexplained-manifestation",
+      "uncontrolled-contagion-anomaly",
+    ],
+    [
+      "action",
+      "rescue-against-deadline",
+      "competing-claims",
+      "staged-mishap",
+      "ideological-sabotage",
+    ],
+    [
+      "intrigue",
+      "someone-not-who-they-claim",
+      "institution-rules",
+      "disputed-succession-tampering",
+      "jurisdictional-standoff",
+    ],
+    [
+      "survival",
+      "shared-resource-failing",
+      "natural-forces",
+      "two-communities-one-need",
+      "uncontrolled-contagion-anomaly",
+    ],
+  ])(
+    "preserves the first and last eligible draws for %s",
+    (emphasis, firstSituation, firstConflict, lastSituation, lastConflict) => {
+      const roll = (draw: number) =>
+        rollAdventureConcept(
+          "Classic Fantasy",
+          "Grounded",
+          ` ${emphasis.toUpperCase()} `,
+          () => draw,
+        ).map((choice) => choice.id);
+
+      expect(roll(0)).toEqual([
+        firstSituation,
+        firstConflict,
+        "unusual-trade",
+        "a-life",
+      ]);
+      expect(roll(0.999)).toEqual([
+        lastSituation,
+        lastConflict,
+        "buried-square",
+        "forgotten-massacre",
+      ]);
     },
   );
 
