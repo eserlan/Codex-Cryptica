@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { contextDiagnosticsSchema } from "./context-diagnostics";
 import type { AdventureTurnProposal } from "./types";
 import {
   id,
@@ -188,6 +189,7 @@ const actionResolutionSchema = z.object({
 });
 
 export const generationMetadataSchema = z.object({
+  contextDiagnostics: contextDiagnosticsSchema.optional(),
   modelKey: z.string().min(1).max(120).optional(),
   reasoningEffort: generationReasoningEffortSchema.optional(),
   transport: generationTransportSchema.optional(),

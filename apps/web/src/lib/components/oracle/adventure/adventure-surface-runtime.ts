@@ -67,12 +67,13 @@ function createSourceResolver(
       requireVault(vaultId);
       return loadRecord(vaultId, recordId);
     },
-    async search(vaultId, query, limit) {
+    async search(vaultId, query, limit, onCandidates) {
       requireVault(vaultId);
       if (!query.trim()) return [];
       const services = await vault.serviceRegistry.ensureInitialized();
       const matches = await services.search.search(query, { limit });
       requireVault(vaultId);
+      onCandidates?.(matches.map((match) => match.id));
       const records = await Promise.all(
         matches.map((match) => loadRecord(vaultId, match.id)),
       );

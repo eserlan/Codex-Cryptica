@@ -1,3 +1,4 @@
+import { ContextMeasurement } from "./adventure-context-diagnostics";
 import { aiClientManager as defaultAiClientManager } from "./client-manager";
 import {
   parseAdventureOocModelReply,
@@ -44,15 +45,28 @@ export class AdventureOocService {
       options.modelName ?? "luna-fast",
       request.systemInstruction,
     );
-    const result = await model.generateContent(
-      buildOocGeneratePayload(request),
-      { signal },
+    const payload = buildOocGeneratePayload(request);
+    const measurement = new ContextMeasurement(
+      request.serializedPrompt,
+      request.systemInstruction,
+      request.retrievalDiagnostics?.selected ?? [],
+      request.retrievalDiagnostics,
+    );
+    const result = await measurement.send(
+      "stateless-buffered",
+      {
+        input: request.serializedPrompt,
+        systemInstruction: request.systemInstruction,
+        generationConfig: payload.generationConfig,
+        envelope: { ...payload, systemInstruction: request.systemInstruction },
+      },
+      () => model.generateContent(payload, { signal }),
     );
     const raw = result.response.text();
     signal?.throwIfAborted();
     const parsed = parseAdventureOocModelReply(raw);
     if (!parsed.answer) throw new Error("empty-ooc-answer");
-    return parsed;
+    return { ...parsed, contextDiagnostics: measurement.snapshot() };
   }
 }
 

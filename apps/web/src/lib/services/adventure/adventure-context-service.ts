@@ -1,3 +1,4 @@
+import type { AdventureRetrievalDiagnostics } from "./adventure-retrieval-diagnostics";
 import type { Entity } from "schema";
 import type {
   WorldCalendar,
@@ -55,6 +56,7 @@ export interface AdventureSourceResolver {
     vaultId: string,
     query: string,
     limit: number,
+    onCandidates?: (ids: string[]) => void,
   ): Promise<AdventureSourceRecord[]>;
 }
 
@@ -326,13 +328,16 @@ export class AdventureContextService {
   async resolveActionRelevant(
     session: AdventureSession,
     action: string,
+    trace?: AdventureRetrievalDiagnostics,
   ): Promise<ResolvedSourceExcerpt[]> {
     if (this.remainingRecords(session) === 0) return [];
-    const { records, policy } = await this.searchSources(session, [
-      action,
-      session.visibleState.location?.text,
-      ...scenarioSearchTerms(session),
-    ]);
+    const scenarioTerms = scenarioSearchTerms(session);
+    const { records, policy, rankedIds } = await this.searchSources(
+      session,
+      [action, session.visibleState.location?.text, ...scenarioTerms],
+      trace,
+      scenarioTerms.join(" ").length,
+    );
     const searched = withoutAnchored(session, records)
       .slice(0, this.remainingRecords(session))
       .map((record) => {
@@ -345,16 +350,25 @@ export class AdventureContextService {
           role: "turn-source" as SourceRecordReference["role"],
         };
       });
+    recordSearch(
+      trace,
+      rankedIds,
+      records,
+      searched.map((source) => source.recordId),
+      requiredGroundingSources(session).map((reference) => reference.recordId),
+    );
     const neighbors =
       session.worldEntry && this.remainingRecords(session) > records.length
         ? await this.resolveWorldEntryOpening(
             session,
             Math.min(14, this.remainingRecords(session) - records.length),
+            trace,
           )
         : [];
     const scenarioAnchors = await this.resolveScenarioAnchorReferences(
       session,
       searched.length + neighbors.length,
+      trace,
     );
     return [
       ...new Map(
@@ -369,6 +383,7 @@ export class AdventureContextService {
   private async resolveWorldEntryOpening(
     session: AdventureSession,
     maxRecords = Math.min(14, this.remainingRecords(session)),
+    trace?: AdventureRetrievalDiagnostics,
   ): Promise<ResolvedSourceExcerpt[]> {
     const entry = session.worldEntry;
     if (
@@ -382,10 +397,25 @@ export class AdventureContextService {
       0,
       this.remainingRecords(session),
     );
+    trace?.record(
+      "world-entry",
+      candidateRecords.map((record) => record.id),
+      eligible.map((record) => record.id),
+      requiredGroundingSources(session).map((reference) => reference.recordId),
+    );
     const relevant = await Promise.all(
       eligible.map(async (record) => {
         const source = await this.resolver.getById(session.vaultId, record.id);
-        if (!source) return null;
+        if (!source) {
+          trace?.unavailable("world-entry", record.id);
+          return null;
+        }
+        trace?.annotate("world-entry", record.id, {
+          linkedBy: record.linkedBy,
+          applicability: record.applicability,
+          rawContentChars: source.text.length,
+          rawLoreChars: source.lore?.length ?? 0,
+        });
         // Undated prose stays GM-only lore; only dated events are content.
         const { content, lore } = this.excerpt(
           source,
@@ -441,24 +471,41 @@ export class AdventureContextService {
   private async searchSources(
     session: AdventureSession,
     terms: Array<string | undefined>,
+    trace?: AdventureRetrievalDiagnostics,
+    scenarioQueryChars = 0,
   ) {
-    const records = await this.resolver.search(
-      session.vaultId,
-      terms.filter(Boolean).join(" "),
-      Math.min(8, this.remainingRecords(session)),
-    );
+    const query = terms.filter(Boolean).join(" ");
+    trace?.query(query.length, scenarioQueryChars);
+    let rankedIds: string[] | undefined;
+    const limit = Math.min(8, this.remainingRecords(session));
+    const records = await (
+      trace
+        ? this.resolver.search(session.vaultId, query, limit, (ids) => {
+            rankedIds = ids;
+          })
+        : this.resolver.search(session.vaultId, query, limit)
+    ).catch((error) => {
+      trace?.failed();
+      throw error;
+    });
     const policy = await this.periodPolicy(session);
-    return { records, policy };
+    return { records, policy, rankedIds };
   }
 
   async resolveOpeningRelevant(
     session: AdventureSession,
+    trace?: AdventureRetrievalDiagnostics,
   ): Promise<ResolvedSourceExcerpt[]> {
     if (session.worldEntry) {
-      const world = await this.resolveWorldEntryOpening(session);
+      const world = await this.resolveWorldEntryOpening(
+        session,
+        undefined,
+        trace,
+      );
       const anchors = await this.resolveScenarioAnchorReferences(
         session,
         world.length,
+        trace,
       );
       return [
         ...new Map(
@@ -472,12 +519,13 @@ export class AdventureContextService {
       playerCharacter.kind === "canonical"
         ? playerCharacter.name
         : `${playerCharacter.name} ${playerCharacter.description}`;
-    const { records, policy } = await this.searchSources(session, [
-      session.title,
-      session.premise,
-      characterContext,
-      ...scenarioSearchTerms(session),
-    ]);
+    const scenarioTerms = scenarioSearchTerms(session);
+    const { records, policy, rankedIds } = await this.searchSources(
+      session,
+      [session.title, session.premise, characterContext, ...scenarioTerms],
+      trace,
+      scenarioTerms.join(" ").length,
+    );
     const relevant = withoutAnchored(session, records)
       .slice(0, this.remainingRecords(session))
       .map((record) => ({
@@ -486,9 +534,17 @@ export class AdventureContextService {
         ...this.excerpt(record, policy, 4_000),
         role: "turn-source" as const,
       }));
+    recordSearch(
+      trace,
+      rankedIds,
+      records,
+      relevant.map((source) => source.recordId),
+      requiredGroundingSources(session).map((reference) => reference.recordId),
+    );
     const scenarioAnchors = await this.resolveScenarioAnchorReferences(
       session,
       relevant.length,
+      trace,
     );
     return [
       ...new Map(
@@ -503,19 +559,28 @@ export class AdventureContextService {
   private async resolveScenarioAnchorReferences(
     session: AdventureSession,
     alreadySelected: number,
+    trace?: AdventureRetrievalDiagnostics,
   ): Promise<ResolvedSourceExcerpt[]> {
     const limit = Math.max(0, this.remainingRecords(session) - alreadySelected);
     if (!limit) return [];
     const seen = new Set<string>();
     const ids = (session.scenarioCollection?.items ?? [])
       .flatMap((item) => item.anchorRefs)
-      .filter((id) => !seen.has(id) && Boolean(seen.add(id)))
-      .slice(0, limit);
+      .filter((id) => !seen.has(id) && Boolean(seen.add(id)));
+    const selectedIds = ids.slice(0, limit);
+    trace?.record("scenario-anchor", ids, selectedIds);
     const policy = await this.periodPolicy(session);
     const resolved = await Promise.all(
-      ids.map(async (id) => {
+      selectedIds.map(async (id) => {
         const record = await this.resolver.getById(session.vaultId, id);
-        if (!record) return null;
+        if (!record) {
+          trace?.unavailable("scenario-anchor", id);
+          return null;
+        }
+        trace?.annotate("scenario-anchor", id, {
+          rawContentChars: record.text.length,
+          rawLoreChars: record.lore?.length ?? 0,
+        });
         const { content, lore } = this.excerpt(record, policy, 4_000);
         return {
           recordId: record.id,
@@ -561,4 +626,26 @@ function relationshipLore(
     : "";
   const text = [lore, relations].filter(Boolean).join("\n").slice(0, 3_000);
   return text ? { lore: text } : {};
+}
+
+function recordSearch(
+  trace: AdventureRetrievalDiagnostics | undefined,
+  rankedIds: string[] | undefined,
+  records: AdventureSourceRecord[],
+  selected: string[],
+  anchored: string[],
+) {
+  if (!trace) return;
+  const hydrated = records.map((record) => record.id);
+  const candidates = rankedIds ?? hydrated;
+  trace.record("search", candidates, selected, anchored);
+  for (const record of records)
+    trace.annotate("search", record.id, {
+      rawContentChars: record.text.length,
+      rawLoreChars: record.lore?.length ?? 0,
+    });
+  const hydratedIds = new Set(hydrated);
+  for (const id of candidates) {
+    if (!hydratedIds.has(id)) trace.unavailable("search", id);
+  }
 }

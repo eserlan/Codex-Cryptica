@@ -1,3 +1,4 @@
+import type { ContextMeasurement } from "./adventure-context-diagnostics";
 import type { AdventureTurnProposal } from "@codex/adventure-engine";
 import { InteractionExpiredError } from "./client-manager";
 import type {
@@ -87,6 +88,7 @@ export class AdventureInteractionGeneration {
     prompt: AdventurePrompt,
     systemInstruction: string,
     options: AdventureGenerationOptions,
+    measurement?: ContextMeasurement,
   ): Promise<AdventureTurnGenerationResult> {
     const signal = options.signal ?? request.signal;
     const modelName = options.modelName ?? DEFAULT_ADVENTURE_MODEL;
@@ -98,6 +100,7 @@ export class AdventureInteractionGeneration {
       systemInstruction,
       options,
       () => interaction,
+      measurement,
     );
     preparation = this.context.prepareWithMetadata(
       request.session,
@@ -156,6 +159,7 @@ export class AdventureInteractionGeneration {
     systemInstruction: string,
     options: AdventureGenerationOptions,
     getInteraction: () => AdventureInteraction,
+    measurement?: ContextMeasurement,
   ) {
     const signal = options.signal ?? request.signal;
     const transport = new AdventureInteractionTransport(this.aiClient);
@@ -187,7 +191,12 @@ export class AdventureInteractionGeneration {
           options.reasoningEffort ?? DEFAULT_ADVENTURE_REASONING_EFFORT,
         signal,
       };
-      const result = await transport.send(request, params, preferStream);
+      const result = await transport.send(
+        request,
+        params,
+        preferStream,
+        measurement,
+      );
       return { ...prepared, id: result.id, text: result.text };
     };
 

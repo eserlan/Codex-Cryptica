@@ -493,6 +493,9 @@ function copyGenerationMetadata(
 ): GenerationMetadata {
   return {
     ...generation,
+    ...(generation.contextDiagnostics
+      ? { contextDiagnostics: structuredClone(generation.contextDiagnostics) }
+      : {}),
     ...(generation.sourceCounts
       ? { sourceCounts: { ...generation.sourceCounts } }
       : {}),

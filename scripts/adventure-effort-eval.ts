@@ -168,6 +168,7 @@ function parseCli() {
       repeats: { type: "string", default: "1" },
       output: { type: "string", default: DEFAULT_OUTPUT },
       "dry-run": { type: "boolean", default: false },
+      "context-baseline": { type: "boolean", default: false },
       "report-only": { type: "boolean", default: false },
     },
     strict: true,
@@ -181,6 +182,7 @@ function parseCli() {
     repeats: parseRepeats(values.repeats!),
     output: resolve(values.output!),
     dryRun: values["dry-run"]!,
+    contextBaseline: values["context-baseline"]!,
     reportOnly: values["report-only"]!,
   };
 }
@@ -1779,6 +1781,27 @@ async function main() {
   const { fixture, adventure } = await loadFixture();
   if (cli.reportOnly) {
     await writeReportOnly(cli.output, fixture);
+    return;
+  }
+  if (cli.contextBaseline) {
+    const { writeContextBaseline } =
+      await import("./adventure-context-baseline");
+    const session = await makeSession(
+      fixture,
+      adventure,
+      "2026-11-10T12:00:00.000Z",
+    );
+    await writeContextBaseline(
+      cli.output,
+      cli.model,
+      cli.directorEnabled,
+      buildStepRequest(
+        buildAllSteps(adventure, fixture)[0]!,
+        0,
+        session,
+        adventure,
+      ),
+    );
     return;
   }
   if (cli.dryRun) {

@@ -201,3 +201,26 @@ Record one row per evaluated provider/model during manual or live-API benchmark 
 |      |                  | Ready-made (50+ turns)             |       |             |                      |                       |                 |                                  |                    |
 |      |                  | World Entry (`explore`, 50+ turns) |       |             |                      |                       |                 |                                  |                    |
 |      |                  | Imported Adventure JSON (`v1`)     |       |             |                      |                       |                 |                                  |                    |
+
+## #5432: context measurement baseline
+
+Use the existing effort harness's offline mode to reproduce frozen-input measurements without calling a provider:
+
+```bash
+bun scripts/adventure-effort-eval.ts --context-baseline --model luna-fast --director on --output /tmp/adventure-context-baseline
+```
+
+The [before snapshot](experiments/adventure-context-baseline/context-baseline.json) was captured against untouched staging `f34a2b37d28d28a5a6c6fc1de1900fea8ea9562f` and checked against the diagnostic implementation. All 15 synthetic cases have identical input and instruction SHA-256 hashes across the two implementations. The fixture commits 65 synthetic turns, adds eight distracting scenarios, and covers clarification, conversation, scene entry, investigation, travel/rest, roll resolution and the existing imported-adventure opening, plus Ask GM. The continued comparison intentionally acknowledges an unchanged session projection; it is a controlled best-case delta, not a forecast for every live turn.
+
+| Frozen case             | Full user input | Continued user input | System instruction | Separate schema configuration |
+| ----------------------- | --------------: | -------------------: | -----------------: | ----------------------------: |
+| 65-turn clarification   |          35,013 |                  291 |             30,773 |                        12,538 |
+| 65-turn roll resolution |          36,577 |                  371 |             30,790 |                        12,538 |
+| Imported opening        |           5,907 |                5,092 |             31,415 |                        12,538 |
+| Ask GM capital          |          26,718 |                  n/a |              2,807 |                             0 |
+
+All values are JS string lengths (UTF-16 code units), not tokens or bytes. The schema is both embedded in the Play system instruction and supplied in the client generation configuration; the latter is a separate transport metric, **not** evidence that the provider bills the same schema twice. The measured local request envelope is serialized at the SDK/Interactions-client boundary; HTTP headers, provider-added instructions, retry internals and effective retained context are not observed.
+
+Committed Play turns and answered Ask GM exchanges now contain `contextDiagnostics` version 1 in the owner-only diagnostic export; older entries lack it. `requestChars` keeps its legacy full-reconstruction meaning. Each bounded attempt records actual input and system sizes, schema config, local call envelope, section lengths, selected/delivered/retained/omitted IDs, returned/failed status and latency. Director is a subset of state, not an additive section. Source length comparisons measure content plus lore; OOC intentionally removes lore and hidden sources. Query composition uses lengths and retrieval purpose only, never raw text. The search rank is the local resolver's returned order; world-entry provenance reports the observed linked-by/temporal classification, not a fabricated graph path. The resolver does not expose cache age or all traversed edges, so they remain unknown; provider retention is the acknowledged local hash match, not proof of model recall. Failed grounding is a separate local diagnostic; rejected model validation retries are marked, with transport attempts counted within the generation invocation.
+
+Provider token counts exist only when reported by the provider transport; absent is unknown (not zero). This offline report has no token usage, latency or cost measurements. For a live paired comparison with a configured local proxy, use the existing effort and Director evaluation commands (see #5432), keeping the same model, effort, seed and context treatment. The live benchmark must run before attributing any token savings or quality effects to #5443.

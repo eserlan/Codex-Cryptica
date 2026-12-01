@@ -1,3 +1,7 @@
+import {
+  reportedUsage,
+  type ContextMeasurement,
+} from "./adventure-context-diagnostics";
 import type { AdventureTurnProposal } from "@codex/adventure-engine";
 import type {
   AdventureAIClient,
@@ -36,6 +40,8 @@ export class AdventureContentGeneration {
     prompt: AdventurePrompt,
     systemInstruction: string,
     options: AdventureGenerationOptions,
+    measurement?: ContextMeasurement,
+    repair = false,
   ): Promise<AdventureTurnProposal | null> {
     const signal = options.signal ?? request.signal;
     const model = await this.aiClient.getModel(
@@ -55,10 +61,34 @@ export class AdventureContentGeneration {
     this.context.clear(request.session.id);
     const input = buildAdventureContentInput(prompt.serialized);
     streamAborted(signal);
-    const stream = await streamModel.generateContentStream(input, signal);
-    const publishPreview = createNarrationPreviewPublisher(request);
-    const buffer = await collectAdventureStream(stream, publishPreview, signal);
-    return parseAdventureResponse(buffer);
+    const dispatch = async () => {
+      const stream = await streamModel.generateContentStream!(input, signal);
+      const publishPreview = createNarrationPreviewPublisher(request);
+      let usage: ReturnType<typeof reportedUsage>;
+      const text = await collectAdventureStream(
+        stream,
+        publishPreview,
+        signal,
+        (result) => {
+          usage = reportedUsage(result);
+        },
+      );
+      return { text, usage };
+    };
+    const buffer = await (measurement
+      ? measurement.send(
+          "stateless-stream",
+          {
+            input: prompt.serialized,
+            systemInstruction,
+            generationConfig: input.generationConfig,
+            envelope: { ...input, systemInstruction },
+            repair,
+          },
+          dispatch,
+        )
+      : dispatch());
+    return parseAdventureResponse(buffer.text);
   }
 
   async buffered(
@@ -66,6 +96,8 @@ export class AdventureContentGeneration {
     prompt: AdventurePrompt,
     systemInstruction: string,
     options: AdventureGenerationOptions,
+    measurement?: ContextMeasurement,
+    repair = false,
   ): Promise<AdventureTurnProposal> {
     streamAborted(options.signal ?? request.signal);
     const model = await this.aiClient.getModel(
@@ -73,10 +105,24 @@ export class AdventureContentGeneration {
       options.modelName ?? "luna-fast",
       systemInstruction,
     );
-    const result = await model.generateContent(
-      buildAdventureContentInput(prompt.serialized),
-      { signal: options.signal ?? request.signal },
-    );
+    const input = buildAdventureContentInput(prompt.serialized);
+    const dispatch = () =>
+      model.generateContent(input, {
+        signal: options.signal ?? request.signal,
+      });
+    const result = await (measurement
+      ? measurement.send(
+          "stateless-buffered",
+          {
+            input: prompt.serialized,
+            systemInstruction,
+            generationConfig: input.generationConfig,
+            envelope: { ...input, systemInstruction },
+            repair,
+          },
+          dispatch,
+        )
+      : dispatch());
     streamAborted(options.signal ?? request.signal);
     return parseAdventureResponse(result.response.text());
   }

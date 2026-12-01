@@ -1,0 +1,175 @@
+{
+  "schemaVersion": 1,
+  "fixture": "synthetic-65-turn-v1 + frozen effort opening",
+  "commit": "f34a2b37d28d28a5a6c6fc1de1900fea8ea9562f",
+  "model": "luna-fast",
+  "directorEnabled": true,
+  "providerUsage": "unavailable (mock transport; no provider calls)",
+  "results": [
+    {
+      "name": "clarification",
+      "turns": 65,
+      "logicalInputChars": 35013,
+      "inputChars": 35013,
+      "inputSha256": "e303975dbccbf3ae6e98e5032b9a2ae0f168cc67ccad09cf6ef73b617d9881b1",
+      "instructionSha256": "0e596150c7ad3c34eaad830e88fd8caae8dc4bc46bae451a6d506b1c50141b7f",
+      "systemInstructionChars": 30773,
+      "responseSchemaChars": 12538,
+      "contextMode": "fresh"
+    },
+    {
+      "name": "clarification",
+      "turns": 65,
+      "logicalInputChars": 35013,
+      "inputChars": 291,
+      "inputSha256": "cbacb5ddeaf55f3cbfaee7b9460a5b07e6dc55310c02e9dff4a291d5b94878ee",
+      "instructionSha256": "0e596150c7ad3c34eaad830e88fd8caae8dc4bc46bae451a6d506b1c50141b7f",
+      "systemInstructionChars": 30773,
+      "responseSchemaChars": 12538,
+      "contextMode": "continued"
+    },
+    {
+      "name": "conversation",
+      "turns": 65,
+      "logicalInputChars": 35017,
+      "inputChars": 35017,
+      "inputSha256": "dece01b6257d221a45b365849755de40f62ee8155a3663f4715fda7d4dc52c2d",
+      "instructionSha256": "0e596150c7ad3c34eaad830e88fd8caae8dc4bc46bae451a6d506b1c50141b7f",
+      "systemInstructionChars": 30773,
+      "responseSchemaChars": 12538,
+      "contextMode": "fresh"
+    },
+    {
+      "name": "conversation",
+      "turns": 65,
+      "logicalInputChars": 35017,
+      "inputChars": 295,
+      "inputSha256": "511d0757439728cd77b9ebb322a92b1af006a330de68bcab32045715e335c1f4",
+      "instructionSha256": "0e596150c7ad3c34eaad830e88fd8caae8dc4bc46bae451a6d506b1c50141b7f",
+      "systemInstructionChars": 30773,
+      "responseSchemaChars": 12538,
+      "contextMode": "continued"
+    },
+    {
+      "name": "scene",
+      "turns": 65,
+      "logicalInputChars": 36473,
+      "inputChars": 36473,
+      "inputSha256": "cf2b6189587bce61aebba3375322a4aa7451a106e2f8895eae50f44d46e31975",
+      "instructionSha256": "0e596150c7ad3c34eaad830e88fd8caae8dc4bc46bae451a6d506b1c50141b7f",
+      "systemInstructionChars": 30773,
+      "responseSchemaChars": 12538,
+      "contextMode": "fresh"
+    },
+    {
+      "name": "scene",
+      "turns": 65,
+      "logicalInputChars": 36473,
+      "inputChars": 286,
+      "inputSha256": "8db975381f65d77b9181ccd0554166cc7a984242b67b161c8cef8622d46ee372",
+      "instructionSha256": "0e596150c7ad3c34eaad830e88fd8caae8dc4bc46bae451a6d506b1c50141b7f",
+      "systemInstructionChars": 30773,
+      "responseSchemaChars": 12538,
+      "contextMode": "continued"
+    },
+    {
+      "name": "investigation",
+      "turns": 65,
+      "logicalInputChars": 36502,
+      "inputChars": 36502,
+      "inputSha256": "88786e4208bfd8057ede48e64e52ca8129d5d375adb23453255b07df9dbb27e5",
+      "instructionSha256": "0e596150c7ad3c34eaad830e88fd8caae8dc4bc46bae451a6d506b1c50141b7f",
+      "systemInstructionChars": 30773,
+      "responseSchemaChars": 12538,
+      "contextMode": "fresh"
+    },
+    {
+      "name": "investigation",
+      "turns": 65,
+      "logicalInputChars": 36502,
+      "inputChars": 315,
+      "inputSha256": "8eeb2fa1c608e949d7610547b2c735ac5d0289cc6d59c3f12f8722e5b7465860",
+      "instructionSha256": "0e596150c7ad3c34eaad830e88fd8caae8dc4bc46bae451a6d506b1c50141b7f",
+      "systemInstructionChars": 30773,
+      "responseSchemaChars": 12538,
+      "contextMode": "continued"
+    },
+    {
+      "name": "travel-rest",
+      "turns": 65,
+      "logicalInputChars": 35025,
+      "inputChars": 35025,
+      "inputSha256": "286ffb58823b26d0087d521cc842a07a7b93b8c063e6294cbc355c8037bd393f",
+      "instructionSha256": "0e596150c7ad3c34eaad830e88fd8caae8dc4bc46bae451a6d506b1c50141b7f",
+      "systemInstructionChars": 30773,
+      "responseSchemaChars": 12538,
+      "contextMode": "fresh"
+    },
+    {
+      "name": "travel-rest",
+      "turns": 65,
+      "logicalInputChars": 35025,
+      "inputChars": 303,
+      "inputSha256": "1a9e914714eb16fb47f8c0d13c181c3b496787ec239ff8ec40b6790db7695b64",
+      "instructionSha256": "0e596150c7ad3c34eaad830e88fd8caae8dc4bc46bae451a6d506b1c50141b7f",
+      "systemInstructionChars": 30773,
+      "responseSchemaChars": 12538,
+      "contextMode": "continued"
+    },
+    {
+      "name": "roll-resolution",
+      "turns": 65,
+      "logicalInputChars": 36577,
+      "inputChars": 36577,
+      "inputSha256": "cef8406a26c9277d97f185d77ca6a19a52c87e2b539afc73f54051fbc1643f76",
+      "instructionSha256": "6fa9bee39bd4ad6b1da7fe49cae33b20b3cd0ddec9a1ce3975a74db9971e4c37",
+      "systemInstructionChars": 30790,
+      "responseSchemaChars": 12538,
+      "contextMode": "fresh"
+    },
+    {
+      "name": "roll-resolution",
+      "turns": 65,
+      "logicalInputChars": 36577,
+      "inputChars": 371,
+      "inputSha256": "aba8c0479f15f7b368594afd542daa16bb78c510be83d7045a09a4529098422e",
+      "instructionSha256": "6fa9bee39bd4ad6b1da7fe49cae33b20b3cd0ddec9a1ce3975a74db9971e4c37",
+      "systemInstructionChars": 30790,
+      "responseSchemaChars": 12538,
+      "contextMode": "continued"
+    },
+    {
+      "name": "imported-adventure",
+      "turns": 0,
+      "logicalInputChars": 5907,
+      "inputChars": 5907,
+      "inputSha256": "717b90ad3b8d6080783263b046d1de2e2e48e504132efbac43d47dc1011a2da4",
+      "instructionSha256": "514a9184c1d9a5763ac500d548233054e02beb82a8a1061d1f78c8fb328ae775",
+      "systemInstructionChars": 31415,
+      "responseSchemaChars": 12538,
+      "contextMode": "fresh"
+    },
+    {
+      "name": "imported-adventure",
+      "turns": 0,
+      "logicalInputChars": 5907,
+      "inputChars": 5092,
+      "inputSha256": "8d33f3e3b167133b352b722059b4ffae549f816654d4f71d43f8d185cf20252c",
+      "instructionSha256": "514a9184c1d9a5763ac500d548233054e02beb82a8a1061d1f78c8fb328ae775",
+      "systemInstructionChars": 31415,
+      "responseSchemaChars": 12538,
+      "contextMode": "continued"
+    },
+    {
+      "name": "ask-gm-capital",
+      "turns": 65,
+      "logicalInputChars": 26718,
+      "inputChars": 26718,
+      "inputSha256": "862c9e0cb9636342c345aba27d3e2f80b28af9efcaf4800b61e020391aff0a6a",
+      "instructionSha256": "6bf53d9bff710c3ce865cad36e0322363a2dccc9b3a9ef3ec8058fc9851a6281",
+      "systemInstructionChars": 2807,
+      "responseSchemaChars": 0,
+      "contextMode": "fresh"
+    }
+  ]
+}

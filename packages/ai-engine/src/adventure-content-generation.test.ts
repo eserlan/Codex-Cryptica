@@ -1,3 +1,4 @@
+import { ContextMeasurement } from "./adventure-context-diagnostics";
 import { describe, expect, it, vi } from "vitest";
 import { buildAdventurePrompt } from "@codex/adventure-engine";
 import { AdventureContentGeneration } from "./adventure-content-generation";
@@ -74,6 +75,11 @@ describe("adventure stateless content generation", () => {
     const context = new AdventureInteractionContext();
     const retained = context.get(session.id);
     const previews: string[] = [];
+    const measurement = new ContextMeasurement(
+      prompt.serialized,
+      prompt.behavior,
+      [],
+    );
     const generator = new AdventureContentGeneration(
       {
         async getModel() {
@@ -87,7 +93,11 @@ describe("adventure stateless content generation", () => {
                   { role: "user", parts: [{ text: prompt.serialized }] },
                 ],
               });
-              yield { type: "complete" as const, text: completeResponse };
+              yield {
+                type: "complete" as const,
+                text: completeResponse,
+                usage: { promptTokens: 44, completionTokens: 7 },
+              };
             },
           };
         },
@@ -100,10 +110,15 @@ describe("adventure stateless content generation", () => {
         prompt,
         "instruction",
         {},
+        measurement,
       ),
     ).resolves.toMatchObject({ kind: "complete" });
     expect(previews).toEqual([]);
     expect(context.get(session.id)).not.toBe(retained);
+    expect(measurement.snapshot().attempts[0]?.usage).toEqual({
+      inputTokens: 44,
+      outputTokens: 7,
+    });
   });
 
   it.each(["invalid", "cancelled", "provider-failed"])(
@@ -174,6 +189,11 @@ describe("adventure stateless content generation", () => {
     });
     const cut = ordered.indexOf("in the mist.");
     const previews: string[] = [];
+    const measurement = new ContextMeasurement(
+      prompt.serialized,
+      prompt.behavior,
+      [],
+    );
     const generator = new AdventureContentGeneration(
       {
         async getModel() {
@@ -197,6 +217,7 @@ describe("adventure stateless content generation", () => {
         prompt,
         "instruction",
         {},
+        measurement,
       ),
     ).resolves.toMatchObject({
       kind: "complete",
