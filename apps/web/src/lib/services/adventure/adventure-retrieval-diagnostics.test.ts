@@ -4,7 +4,10 @@ import {
   createScenarioState,
   type ScenarioItem,
 } from "@codex/adventure-engine";
-import { AdventureContextService } from "./adventure-context-service";
+import {
+  AdventureContextService,
+  type AdventureSearchHydrationOutcome,
+} from "./adventure-context-service";
 import { AdventureGroundingService } from "./adventure-grounding-service";
 import { startInput } from "#lib/stores/oracle/tests/adventure-fixtures.js";
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
@@ -25,16 +28,26 @@ const capital = {
 };
 
 describe("GM-only retrieval diagnostics", () => {
-  it("traces a synthetic canonical lookup through Play and Ask GM, including unavailable ranked hits", async () => {
+  it("distinguishes missing and filtered ranked hits through Play and Ask GM", async () => {
     const current = session();
     const search = vi.fn(
       async (
         _vault: string,
         _query: string,
         _limit: number,
-        onCandidates?: (ids: string[]) => void,
+        onCandidates?: (
+          ids: string[],
+          hydration?: AdventureSearchHydrationOutcome[],
+        ) => void,
       ) => {
-        onCandidates?.(["missing", capital.id]);
+        onCandidates?.(
+          ["missing", "blank", capital.id],
+          [
+            { id: "missing", status: "unavailable" },
+            { id: "blank", status: "filtered" },
+            { id: capital.id, status: "loaded" },
+          ],
+        );
         return [capital];
       },
     );
@@ -56,8 +69,14 @@ describe("GM-only retrieval diagnostics", () => {
         disposition: "unavailable",
       },
       {
-        recordId: "capital",
+        recordId: "blank",
         rank: 2,
+        origin: "search",
+        disposition: "filtered",
+      },
+      {
+        recordId: "capital",
+        rank: 3,
         origin: "search",
         disposition: "selected",
       },

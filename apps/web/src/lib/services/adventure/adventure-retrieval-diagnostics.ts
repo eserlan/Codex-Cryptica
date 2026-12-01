@@ -64,6 +64,13 @@ export class AdventureRetrievalDiagnostics {
     if (candidate) candidate.disposition = "unavailable";
   }
 
+  filtered(origin: Candidate["origin"], recordId: string): void {
+    const candidate = this.candidates.find(
+      (c) => c.origin === origin && c.recordId === recordId,
+    );
+    if (candidate) candidate.disposition = "filtered";
+  }
+
   snapshot(
     anchors: ResolvedSourceExcerpt[],
     relevant: ResolvedSourceExcerpt[],

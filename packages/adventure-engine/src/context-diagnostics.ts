@@ -59,6 +59,7 @@ export const retrievalDiagnosticsSchema = z
               "selected",
               "already-anchored",
               "limit",
+              "filtered",
               "unavailable",
             ]),
           })

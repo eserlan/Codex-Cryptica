@@ -124,6 +124,23 @@ describe("adventure surface runtime", () => {
     expect(vault.loadEntityContent).toHaveBeenCalled();
   });
 
+  it("reports blank-body filtering separately from records that cannot be loaded", async () => {
+    const { entity, resolver } = setup();
+    entity.content = " \n ";
+    const onCandidates = vi.fn();
+
+    expect(await resolver.search("vault-1", "mill", 3, onCandidates)).toEqual(
+      [],
+    );
+    expect(onCandidates).toHaveBeenCalledWith(
+      ["mill", "missing"],
+      [
+        { id: "mill", status: "filtered" },
+        { id: "missing", status: "unavailable" },
+      ],
+    );
+  });
+
   it("rejects lookup and search if the Vault changes while records load", async () => {
     const { vault, resolver } = setup();
     vault.loadEntityContent.mockImplementation(async () => {

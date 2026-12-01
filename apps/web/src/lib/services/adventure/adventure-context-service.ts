@@ -42,6 +42,11 @@ export interface AdventureSourceRecord {
   date?: Entity["date"];
 }
 
+export interface AdventureSearchHydrationOutcome {
+  id: string;
+  status: "loaded" | "filtered" | "unavailable";
+}
+
 export interface AdventureSourceResolver {
   /** Optional world snapshot adapter for date-aware exploration starts. */
   getWorldSnapshot?(vaultId: string): Promise<{
@@ -56,7 +61,10 @@ export interface AdventureSourceResolver {
     vaultId: string,
     query: string,
     limit: number,
-    onCandidates?: (ids: string[]) => void,
+    onCandidates?: (
+      ids: string[],
+      hydration?: AdventureSearchHydrationOutcome[],
+    ) => void,
   ): Promise<AdventureSourceRecord[]>;
 }
 
@@ -332,7 +340,7 @@ export class AdventureContextService {
   ): Promise<ResolvedSourceExcerpt[]> {
     if (this.remainingRecords(session) === 0) return [];
     const scenarioTerms = scenarioSearchTerms(session);
-    const { records, policy, rankedIds } = await this.searchSources(
+    const { records, policy, rankedIds, hydration } = await this.searchSources(
       session,
       [action, session.visibleState.location?.text, ...scenarioTerms],
       trace,
@@ -353,6 +361,7 @@ export class AdventureContextService {
     recordSearch(
       trace,
       rankedIds,
+      hydration,
       records,
       searched.map((source) => source.recordId),
       requiredGroundingSources(session).map((reference) => reference.recordId),
@@ -477,19 +486,26 @@ export class AdventureContextService {
     const query = terms.filter(Boolean).join(" ");
     trace?.query(query.length, scenarioQueryChars);
     let rankedIds: string[] | undefined;
+    let hydration: AdventureSearchHydrationOutcome[] | undefined;
     const limit = Math.min(8, this.remainingRecords(session));
     const records = await (
       trace
-        ? this.resolver.search(session.vaultId, query, limit, (ids) => {
-            rankedIds = ids;
-          })
+        ? this.resolver.search(
+            session.vaultId,
+            query,
+            limit,
+            (ids, outcomes) => {
+              rankedIds = ids;
+              hydration = outcomes;
+            },
+          )
         : this.resolver.search(session.vaultId, query, limit)
     ).catch((error) => {
       trace?.failed();
       throw error;
     });
     const policy = await this.periodPolicy(session);
-    return { records, policy, rankedIds };
+    return { records, policy, rankedIds, hydration };
   }
 
   async resolveOpeningRelevant(
@@ -520,7 +536,7 @@ export class AdventureContextService {
         ? playerCharacter.name
         : `${playerCharacter.name} ${playerCharacter.description}`;
     const scenarioTerms = scenarioSearchTerms(session);
-    const { records, policy, rankedIds } = await this.searchSources(
+    const { records, policy, rankedIds, hydration } = await this.searchSources(
       session,
       [session.title, session.premise, characterContext, ...scenarioTerms],
       trace,
@@ -537,6 +553,7 @@ export class AdventureContextService {
     recordSearch(
       trace,
       rankedIds,
+      hydration,
       records,
       relevant.map((source) => source.recordId),
       requiredGroundingSources(session).map((reference) => reference.recordId),
@@ -631,6 +648,7 @@ function relationshipLore(
 function recordSearch(
   trace: AdventureRetrievalDiagnostics | undefined,
   rankedIds: string[] | undefined,
+  hydration: AdventureSearchHydrationOutcome[] | undefined,
   records: AdventureSourceRecord[],
   selected: string[],
   anchored: string[],
@@ -645,7 +663,11 @@ function recordSearch(
       rawLoreChars: record.lore?.length ?? 0,
     });
   const hydratedIds = new Set(hydrated);
+  const outcomes = new Map(hydration?.map(({ id, status }) => [id, status]));
   for (const id of candidates) {
-    if (!hydratedIds.has(id)) trace.unavailable("search", id);
+    const status = outcomes.get(id);
+    if (status === "filtered") trace.filtered("search", id);
+    else if (status === "unavailable" || !hydratedIds.has(id))
+      trace.unavailable("search", id);
   }
 }

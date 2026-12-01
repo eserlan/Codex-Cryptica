@@ -3,6 +3,7 @@ import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svel
 import type { VaultStore } from "#lib/stores/vault.svelte.js";
 import {
   adventureContextService,
+  type AdventureSearchHydrationOutcome,
   type AdventureSourceResolver,
 } from "#lib/services/adventure/adventure-context-service.js";
 import { configureAdventureRepository } from "#lib/services/adventure/configure-adventure-repository.js";
@@ -73,9 +74,22 @@ function createSourceResolver(
       const services = await vault.serviceRegistry.ensureInitialized();
       const matches = await services.search.search(query, { limit });
       requireVault(vaultId);
-      onCandidates?.(matches.map((match) => match.id));
       const records = await Promise.all(
         matches.map((match) => loadRecord(vaultId, match.id)),
+      );
+      const hydration: AdventureSearchHydrationOutcome[] = records
+        .slice(0, 96)
+        .map((record, index) => ({
+          id: matches[index].id,
+          status: !record
+            ? "unavailable"
+            : record.text.trim()
+              ? "loaded"
+              : "filtered",
+        }));
+      onCandidates?.(
+        matches.map((match) => match.id),
+        hydration,
       );
       return records.filter((record): record is NonNullable<typeof record> =>
         Boolean(record?.text.trim()),
