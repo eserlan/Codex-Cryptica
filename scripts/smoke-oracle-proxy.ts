@@ -20,7 +20,7 @@ async function fetchJson(
     headers: { accept: "application/json" },
   });
   const text = await response.text();
-  if (!response.ok) {
+  if (response.status !== 200) {
     throw new Error(
       `Smoke check failed for ${url} (HTTP ${response.status}): ${text.slice(0, 200)}`,
     );
@@ -52,7 +52,11 @@ export async function runOracleProxySmokeCheck(
 
   const flagsUrl = `${baseUrl}/api/flags?env=staging`;
   const flagsRes = await fetchJson(flagsUrl, fetchFn);
-  if (!flagsRes.body.flags || typeof flagsRes.body.flags !== "object") {
+  if (
+    !flagsRes.body.flags ||
+    typeof flagsRes.body.flags !== "object" ||
+    Array.isArray(flagsRes.body.flags)
+  ) {
     throw new Error(`Missing flags object from ${flagsUrl}`);
   }
 

@@ -24,12 +24,15 @@ The shell exports a stale `CF_API_TOKEN` that Cloudflare rejects ("Invalid acces
    ```
 4. **Check pending D1 migrations**:
    ```bash
-   cd apps/workers/oracle-proxy && env -u CF_API_TOKEN -u CLOUDFLARE_API_TOKEN bunx --bun wrangler d1 migrations list codex-answer-aggregates --remote
+   (cd apps/workers/oracle-proxy && env -u CF_API_TOKEN -u CLOUDFLARE_API_TOKEN bunx --bun wrangler d1 migrations list codex-answer-aggregates --remote)
    ```
-   If any migrations are pending, apply them before (or immediately with) deploying worker code that references new columns (`wrangler d1 migrations apply codex-answer-aggregates --remote`), or confirm with the user if destructive.
+   If any migrations are pending, apply them before (or immediately with) deploying worker code that references new columns. If applying a migration would be destructive, confirm with the user first:
+   ```bash
+   (cd apps/workers/oracle-proxy && env -u CF_API_TOKEN -u CLOUDFLARE_API_TOKEN bunx --bun wrangler d1 migrations apply codex-answer-aggregates --remote)
+   ```
 5. **Deploy**:
    ```bash
-   cd apps/workers/oracle-proxy && env -u CF_API_TOKEN -u CLOUDFLARE_API_TOKEN bunx wrangler deploy
+   (cd apps/workers/oracle-proxy && env -u CF_API_TOKEN -u CLOUDFLARE_API_TOKEN bunx --bun wrangler deploy)
    ```
 6. **Live smoke check** (from repo root):
    ```bash
