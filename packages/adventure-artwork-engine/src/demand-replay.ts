@@ -96,7 +96,8 @@ function validClassification(row: HistoricalInput): boolean {
     );
   return (
     row.catalogueVersion != null &&
-    classification.every((value) => value != null)
+    classification.every((value) => value != null) &&
+    (row.displayStatus === "not-observed" || row.selectionSource !== "none")
   );
 }
 

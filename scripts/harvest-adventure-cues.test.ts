@@ -298,6 +298,23 @@ it("retains a classified historical fallback and display status against a change
   ).toBe(3);
 });
 
+it("rejects classified loads without a selected artwork asset", () => {
+  const malformed = {
+    ...historical,
+    outcome: "fallback",
+    gap: "catalogue-gap",
+    candidateQuality: "none",
+    selectionSource: "none",
+    selectedAssetType: null,
+    displayStatus: "loaded",
+  };
+
+  expect(replayArtworkDemand([malformed], seedArtwork, ready)).toMatchObject({
+    rows: [],
+    rejected: 1,
+  });
+});
+
 it("runs the offline CLI with a supplied catalogue and never accepts POST", async () => {
   const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
