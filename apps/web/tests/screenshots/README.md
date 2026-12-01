@@ -1,0 +1,85 @@
+# Screenshot matrix
+
+Repeatable screenshots of the real app for the #5424 navigation baseline (#5429). The same run is used for the
+baseline now and for the "after" set at the end of the epic, and #5426 and #5427 can add their own screens.
+
+It is **not** part of `test:e2e`, the daily e2e run or `test:changed`.
+
+## Run it
+
+From `apps/web`:
+
+```bash
+bun run test:screenshots          # builds, serves a production preview, captures everything
+```
+
+Output goes to `apps/web/screenshots-out/` (gitignored): one PNG per capture plus `index.md`.
+**Screenshots are never committed.** Store a baseline set as a CI artefact or in R2 and link it, with the commit SHA.
+
+### Filter it
+
+Comma-separated environment variables; leave one out to mean "all".
+
+```bash
+SHOT_SCREENS=graph,table SHOT_THEMES=scifi SHOT_WIDTHS=360,1440 SHOT_VAULTS=small SHOT_VARIANTS=gm \
+  bun run test:screenshots
+```
+
+An unknown value fails straight away and lists what is allowed.
+
+The production build is slow (it has taken over ten minutes on a slow machine), so the web server is given 20 minutes.
+For repeated runs, build once and reuse the preview (below).
+
+### Use a server you already started
+
+```bash
+bun run build && bun run preview --host 127.0.0.1 --port 4174 --strictPort
+SHOT_EXTERNAL_SERVER=1 SHOT_PORT=4174 bun run test:screenshots
+```
+
+The baseline itself should come from a **production build**, not the dev server (`bunx vite dev`), which adds developer
+overlays and compiles on first load.
+
+## What it captures
+
+| Axis     | Values                                                                                 |
+| -------- | -------------------------------------------------------------------------------------- |
+| Widths   | 360, 390, 768, 1440                                                                    |
+| Themes   | `fantasy` (Ancient Parchment), `workspace`, `scifi` (Sci-Fi Terminal)                  |
+| Vaults   | `empty`, `small` (7 fixed entities), `large` (the performance fixture, 1,600 entities) |
+| Variants | `gm`, `gm-ai-off`                                                                      |
+
+File names are `<screen>__<variant>__<theme>__<vault>__<width>.png`.
+
+## Add a screen
+
+Add one entry to `SCREENS` in `apps/web/scripts/screenshots/matrix.ts`:
+
+```ts
+{ id: "shelf", path: "/shelf", variants: ["gm", "gm-ai-off"], kind: "standard" },
+```
+
+- `variants` and `vaults` default to `["gm"]` and all vaults.
+- `kind` is `standard` or `focused`; the classification comes from #5430.
+- `readySelector` waits for an element. A screen that has one is treated as the graph and is also waited on until its layout has stopped moving.
+
+Screens that need a click path rather than a URL (the mobile overflow drawer, panels, Adventure resume) are not covered
+yet. Add a `setup` step to the spec once #5430 agrees where each lives.
+
+## How it stays repeatable
+
+- Fixed data: the small vault has fixed ids and text; the large vault is the deterministic performance fixture.
+- Reduced motion, animations disabled, caret hidden, UTC timezone, fixed locale, fonts awaited.
+- The first-run "Choose vault theme" prompt and the developer debug-log pill are suppressed, since neither is the product being scored.
+- The theme is applied through `themeStore.setTheme`, the same call Settings makes. That store is exposed on `window` under the
+  `__CODEX_PERFORMANCE_CAPTURE__` flag (like `window.vault`).
+- The vault is seeded first and the page reloaded, so the app opens a vault that already has its entities.
+- The graph is fitted explicitly after the theme and layout have settled; otherwise its framing varies from run to run.
+
+## Known limits
+
+- **Not byte-identical in every case.** Table screens differ by at most one colour level in a few pixels. The Sci-Fi graph
+  differed by about 0.3% of pixels (around the node rings) in one run of five. Compare images with a tolerance, not a hash.
+- **Guest variant is not captured yet.** It needs a published guest vault to open.
+- **Relative times** (for example "this minute") on a screen would change between runs; none of the current screens show them.
+- The `large` vault is built with `installLargeVaultFixture`; at 1,600 entities a capture takes noticeably longer.

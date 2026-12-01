@@ -18,6 +18,7 @@
     "test:e2e:failed": "playwright test --reporter=list,./tests/success-tracker-reporter.ts --last-failed",
     "test:e2e:clear": "rm -f .e2e-success.json",
     "test:performance": "playwright test --config=playwright.performance.config.ts",
+    "test:screenshots": "playwright test --config=playwright.screenshots.config.ts",
     "lint": "oxlint . && eslint --no-error-on-unmatched-pattern --cache --cache-strategy content --cache-location .eslintcache \"**/*.svelte\" \"**/*.svelte.ts\" \"**/*.svelte.js\"",
     "lint:fix": "oxlint . --fix && eslint --no-error-on-unmatched-pattern --cache --cache-strategy content --cache-location .eslintcache --fix \"**/*.svelte\" \"**/*.svelte.ts\" \"**/*.svelte.js\"",
     "lint:types": "svelte-check --tsconfig ./tsconfig.json --tsgo",
