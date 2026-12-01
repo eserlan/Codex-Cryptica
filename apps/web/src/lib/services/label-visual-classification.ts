@@ -4,12 +4,29 @@ import {
   isCreatureAnchor,
   isNpcGenericRoleCue,
   isNpcPersonCue,
-  normalizeArtworkCue,
   normalizeCreatureCue,
   projectCreatureSubject,
 } from "@codex/adventure-artwork-engine";
 import type { LabelSuggestion } from "@codex/vault-engine";
 import { extractGuardedProseClauses } from "schema";
+
+// These are true label synonyms. Broader artwork groupings such as judge,
+// magistrate, and guildmaster -> official must not collapse distinct labels.
+const LABEL_IDENTITY_ALIASES: Readonly<Record<string, string>> = {
+  "inn-keeper": "innkeeper",
+  "tavern keeper": "innkeeper",
+  tavernkeeper: "innkeeper",
+  barkeep: "innkeeper",
+  barkeeper: "innkeeper",
+  blacksmith: "smith",
+  blacksmiths: "smith",
+};
+
+function normalizeLabelIdentityCue(label: string): string | undefined {
+  const normalised = label.trim().toLowerCase().replace(/\s+/gu, " ");
+  const cue = LABEL_IDENTITY_ALIASES[normalised] ?? normalised;
+  return isNpcPersonCue(cue) && !isNpcGenericRoleCue(cue) ? cue : undefined;
+}
 
 /** The curated artwork taxonomy is a source of signals, not the vault's schema.
  * Transfer stable, subject-scoped identity cues only. */
@@ -18,10 +35,7 @@ function stableCue(
   category: string | undefined,
 ): string | undefined {
   if (category === "character") {
-    const cue = normalizeArtworkCue(label);
-    return cue && isNpcPersonCue(cue) && !isNpcGenericRoleCue(cue)
-      ? cue
-      : undefined;
+    return normalizeLabelIdentityCue(label);
   }
   if (category === "creature") {
     const cues = normalizeCreatureCue(label).filter(isCreatureAnchor);
@@ -34,6 +48,8 @@ export function classifyVisualLabelSuggestions(
   entity: Entity,
   vocabulary: readonly string[],
 ): LabelSuggestion[] {
+  // A question title is an unresolved prompt, not evidence for a factual label.
+  if (entity.title.includes("?")) return [];
   const classification = classifyEntityForVisuals(entity);
   const { category } = classification;
   let cues = classification.typedCues?.primaryCues ?? [];

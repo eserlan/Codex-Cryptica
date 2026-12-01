@@ -181,6 +181,7 @@ function shareable(
   defaultVisibility: "visible" | "hidden",
 ): boolean {
   return (
+    entity.kind !== "report" &&
     entity.status !== "draft" &&
     entity.visibility !== "hidden" &&
     isEntityVisible(entity, { sharedMode: true, defaultVisibility })

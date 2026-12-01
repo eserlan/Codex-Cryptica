@@ -161,6 +161,7 @@ describe("AI label contract", () => {
           labels: ["private label"],
         }),
         entry({ id: "draft", status: "draft", labels: ["draft label"] }),
+        entry({ id: "report", kind: "report", labels: ["report-only"] }),
       ],
       "visible",
     );
@@ -175,6 +176,16 @@ describe("AI label contract", () => {
     ).toBeNull();
     expect(buildLabelAIInput(entry(), [], "hidden")).toBeNull();
     expect(buildLabelAIInput(entry({ content: "" }), [], "visible")).toBeNull();
+    expect(
+      buildLabelAIInput(entry({ kind: "report" }), [entry()], "visible"),
+    ).toBeNull();
+    expect(
+      buildLabelAIInput(
+        entry(),
+        [entry({ kind: "report", labels: ["report-only"] })],
+        "visible",
+      )?.existingLabels,
+    ).toEqual([]);
   });
 
   it("accepts only grounded candidates and canonicalises an existing equivalent label", () => {

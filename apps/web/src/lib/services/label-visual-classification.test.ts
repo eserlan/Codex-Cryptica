@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Entity } from "schema";
-import { classifyVisualLabelSuggestions } from "./label-visual-classification";
+import {
+  classifyVisualLabelSuggestions,
+  visualLabelIdentity,
+} from "./label-visual-classification";
 
 const entry = (patch: Partial<Entity> = {}): Entity => ({
   id: "entry",
@@ -36,6 +39,31 @@ describe("shared visual classification for labels", () => {
     expect(
       classifyVisualLabelSuggestions(entry({ labels: ["barkeep"] }), [
         "innkeeper",
+      ]),
+    ).toEqual([]);
+  });
+
+  it("does not treat distinct official occupations as equivalent labels", () => {
+    expect(
+      classifyVisualLabelSuggestions(
+        entry({ content: "A respected judge reviews disputes." }),
+        ["guildmaster"],
+      ),
+    ).toEqual([
+      {
+        label: "official",
+        existing: false,
+        evidence: "Entity identity classification",
+      },
+    ]);
+    const identity = visualLabelIdentity("character");
+    expect(identity("judge")).not.toBe(identity("guildmaster"));
+  });
+
+  it("does not infer a factual label from a question-mark title", () => {
+    expect(
+      classifyVisualLabelSuggestions(entry({ title: "Wizard?", content: "" }), [
+        "wizard",
       ]),
     ).toEqual([]);
   });
