@@ -12,13 +12,13 @@ const baseURL = `http://127.0.0.1:${port}`;
  */
 export default defineConfig({
   testDir: "./tests/screenshots",
-  testMatch: ["capture.spec.ts"],
+  testMatch: ["capture.spec.ts", "reachability.spec.ts", "walkthrough.spec.ts"],
   fullyParallel: false,
   workers: 1,
   retries: 0,
   timeout: 120_000,
   reporter: "list",
-  outputDir: "./screenshots-out/.playwright",
+  outputDir: `${process.env.SHOT_OUT ?? "./screenshots-out"}/.playwright`,
   use: {
     baseURL,
     deviceScaleFactor: 1,
@@ -33,7 +33,10 @@ export default defineConfig({
     : {
         command: `bun run build && bun run preview --host 127.0.0.1 --port ${port}`,
         url: baseURL,
-        reuseExistingServer: !process.env.CI,
+        // Never reuse a server that happens to be on the port: a baseline must
+        // come from the build this run made. To use one you started yourself,
+        // set SHOT_EXTERNAL_SERVER=1.
+        reuseExistingServer: false,
         // The production build alone has taken over ten minutes on a slow machine.
         timeout: 1_200_000,
       },
