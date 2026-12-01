@@ -100,16 +100,14 @@ function seedInitialActiveChars(
   turns: readonly CommittedAdventureTurn[],
 ): Map<string, ActiveCharEntry> {
   const activeChars = new Map<string, ActiveCharEntry>();
-  const changedInTurns = new Set(
-    turns.flatMap((turn) =>
-      [
-        ...(turn.visiblePatch?.activeCharacters?.add ?? []),
-        ...(turn.visiblePatch?.activeCharacters?.update ?? []),
-      ].map((char) => char.id),
-    ),
-  );
+  const addedInTurns = new Set<string>();
+  for (const turn of turns) {
+    for (const char of turn.visiblePatch?.activeCharacters?.add ?? []) {
+      addedInTurns.add(char.id);
+    }
+  }
   for (const fact of session.visibleState.activeCharacters ?? []) {
-    if (changedInTurns.has(fact.id)) continue;
+    if (addedInTurns.has(fact.id)) continue;
     activeChars.set(fact.id, {
       fact,
       name: extractFactLabel(fact),

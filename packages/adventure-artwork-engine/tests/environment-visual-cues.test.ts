@@ -115,6 +115,11 @@ it.each([
   ["You recall that a ritual begins tomorrow.", undefined],
   ["The herald claims an ambush erupts nearby.", undefined],
   ["A ritual begins if the moon appears.", undefined],
+  ["The ritual begins tomorrow at midnight.", undefined],
+  ["The ritual begins after you return.", undefined],
+  ["A ritual begins in three hours.", undefined],
+  ["A ritual begins when the bell rings.", undefined],
+  ["The ritual begins next to the altar.", "ritual"],
   ["You watch the altar. The ritual might begin later.", undefined],
 ])("legacy event assertion: %s", (text, expected) => {
   expect(projectEnvironmentVisualCues(place, state(text)).scene?.event).toBe(

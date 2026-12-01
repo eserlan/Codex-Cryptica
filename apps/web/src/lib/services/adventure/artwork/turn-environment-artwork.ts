@@ -40,7 +40,9 @@ function findPlace(
   fact: StateFact,
 ): string | undefined {
   if (fact.placeId)
-    return session.places?.find((p) => p.id === fact.placeId)?.id;
+    return session.places?.find(
+      (p) => p.id === fact.placeId || p.sourceRecordId === fact.placeId,
+    )?.id;
   const name = placeLabel(fact).toLowerCase();
   return session.places?.find((p) =>
     [p.name, ...(p.aliases ?? [])].some(
@@ -69,11 +71,20 @@ function initialLocation(
   const location = session.visibleState.location;
   // A final state created by a later committed patch is not initial context.
   if (
-    !location ||
-    turns.some((turn) => turn.visiblePatch?.location?.id === location.id)
+    location &&
+    !turns.some((turn) => turn.visiblePatch?.location?.id === location.id)
   )
-    return undefined;
-  return { ...location, cues: [] };
+    return { ...location, cues: [] };
+  const entry = session.worldEntry?.location;
+  if (!entry) return undefined;
+  return {
+    id: "world-entry-location",
+    text: entry.name,
+    source: entry.kind === "canonical" ? "canonical" : "provisional",
+    ...(entry.kind === "canonical" ? { sourceRecordId: entry.recordId } : {}),
+    ...(entry.kind === "canonical" ? { placeId: entry.recordId } : {}),
+    cues: [],
+  };
 }
 
 function landscapeKey(selection: PlaceSelectionResult): string {
@@ -101,12 +112,20 @@ function advanceReplay(
   patch: CommittedAdventureTurn["visiblePatch"],
 ): void {
   if (patch?.location !== undefined) {
-    state.location = patch.location ?? undefined;
-    const nextId = state.location
-      ? findPlace(session, state.location)
-      : undefined;
-    if (nextId !== state.placeId) state.situation = undefined;
-    state.placeId = nextId;
+    if (patch.location === null) {
+      state.location = undefined;
+      state.placeId = undefined;
+      state.situation = undefined;
+    } else {
+      const nextId = findPlace(session, patch.location);
+      // A name-only refresh can describe the current spot without repeating its
+      // registered place name. Preserve replay context unless identity is tagged.
+      if (nextId || patch.location.placeId) {
+        if (nextId !== state.placeId) state.situation = undefined;
+        state.location = patch.location;
+        state.placeId = nextId;
+      }
+    }
   }
   if (patch?.situation !== undefined)
     state.situation = patch.situation ?? undefined;

@@ -86,7 +86,11 @@ function legacyEvent(text: string | undefined): string | undefined {
       .toLowerCase()
       .split(/[.!?;\n]/, 1)[0] ?? "";
   // Preserve a conservative abstention for hypothetical or reported events.
-  if (/\b(?:not|no|never|might|could|would|if|rumou?r|supposed)\b/.test(clause))
+  if (
+    /\b(?:not|no|never|might|could|would|if|when|once|before|after|until|unless|tomorrow|later|soon|next\s+(?:day|week|month|year|night|morning|evening)|in\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:minutes?|hours?|days?|weeks?)|rumou?r|supposed)\b/.test(
+      clause,
+    )
+  )
     return undefined;
   return LEGACY_BEATS.find(([, pattern]) => pattern.test(clause))?.[0];
 }

@@ -143,3 +143,31 @@ it("reports an unresolved atmosphere descriptor as a vocabulary gap even with a 
     assessment: { outcome: "fallback", gap: "vocabulary-gap" },
   });
 });
+
+it("keeps valid long atmosphere descriptors in the vocabulary gap report", async () => {
+  const { summarizeArtworkCues } = await import("./artwork-cue-summary");
+  const descriptor = "strange shimmering supernatural glow";
+  const summary = summarizeArtworkCues(
+    {
+      ...session,
+      visibleState: {
+        situation: {
+          id: "s",
+          source: "provisional",
+          text: `A ${descriptor} fills the temple.`,
+          sceneEvent: null,
+          cues: [descriptor],
+        },
+      },
+    },
+    "v1",
+    {},
+    true,
+    "fantasy",
+    seedArtwork,
+  );
+  expect(descriptor.length).toBeGreaterThan(32);
+  expect(descriptor.length).toBeLessThanOrEqual(40);
+  expect(summary?.atmosphere?.unmappedCues).toContain(descriptor);
+  expect(summary?.atmosphere?.hasUnreviewedCue).toBe(true);
+});

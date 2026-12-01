@@ -153,6 +153,101 @@ describe("computeTurnArtworkReveals", () => {
     expect(reveals.get(2)?.location?.name).toBe("Old Mill");
   });
 
+  it("retains the world-entry place for the opening reveal when a later turn moved", () => {
+    const turns = [
+      makeTurn(0),
+      makeTurn(1, {
+        visiblePatch: {
+          ...emptyPatch(),
+          location: {
+            id: "loc-2",
+            text: "Old Mill, a stone watermill",
+            source: "provisional",
+            placeId: "place-2",
+          },
+        },
+      }),
+    ];
+    const session = makeSession(turns);
+    session.visibleState.location = {
+      id: "loc-2",
+      text: "Old Mill, a stone watermill",
+      source: "provisional",
+      placeId: "place-2",
+    };
+    session.worldEntry = {
+      version: 1,
+      location: { kind: "provisional", name: "Kettleford" },
+      intent: "explore",
+    };
+
+    const reveals = computeTurnArtworkReveals({
+      session,
+      activeVaultId: "vault-1",
+      entities: {},
+      enabled: true,
+      theme: "fantasy",
+      catalogue: seedArtwork,
+    });
+
+    expect(reveals.get(0)?.location?.name).toBe("Kettleford");
+    expect(reveals.get(1)?.location?.name).toBe("Old Mill");
+  });
+
+  it("retains the current place and situation after an unresolved location refresh", () => {
+    const turns = [
+      makeTurn(0),
+      makeTurn(1, {
+        visiblePatch: {
+          ...emptyPatch(),
+          location: {
+            id: "loc-refresh",
+            text: "Beside the altar within Temple",
+            source: "provisional",
+          },
+        },
+      }),
+      makeTurn(2, {
+        visiblePatch: {
+          ...emptyPatch(),
+          situation: {
+            id: "s2",
+            text: "Fog settles over the village.",
+            sceneEvent: null,
+            cues: ["fog", "night"],
+            source: "provisional",
+            placeId: "place-1",
+          },
+        },
+      }),
+    ];
+    const session = makeSession(turns);
+    session.visibleState.location = {
+      id: "loc-1",
+      text: "Kettleford, a busy river village",
+      source: "provisional",
+      placeId: "place-1",
+    };
+    const reveals = computeTurnArtworkReveals({
+      session,
+      activeVaultId: "vault-1",
+      entities: {},
+      enabled: true,
+      theme: "fantasy",
+      catalogue: seedArtwork,
+    });
+
+    expect(reveals.get(0)?.location?.selection).toMatchObject({
+      kind: "catalogue",
+      asset: { type: "location" },
+    });
+    expect(reveals.has(1)).toBe(false);
+    expect(reveals.get(2)?.location?.selection).toMatchObject({
+      kind: "catalogue",
+      asset: { type: "atmosphere" },
+    });
+  });
+
   it("reveals an NPC on entry, avoids spamming adjacent turns, and reintroduces after long presence", () => {
     const mara = {
       id: "npc-mara",
