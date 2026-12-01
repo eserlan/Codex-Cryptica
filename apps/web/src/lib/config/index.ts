@@ -33,12 +33,23 @@ export const DISCORD_URL = "https://discord.gg/5UUMCChF2u";
 export const GITHUB_URL = "https://github.com/eserlan/Codex-Cryptica";
 export const REDDIT_URL = "https://www.reddit.com/r/codexcryptica/";
 
+export type StagingLocation = Pick<Location, "hostname" | "pathname">;
+
+export function isStagingLocation(
+  location: StagingLocation | undefined = typeof window !== "undefined"
+    ? window.location
+    : undefined,
+): boolean {
+  return Boolean(
+    location?.hostname.includes("staging") ||
+    location?.pathname.includes("/staging"),
+  );
+}
+
 export const IS_STAGING =
   import.meta.env.VITE_APP_ENV === "staging" ||
   import.meta.env.MODE === "staging" ||
-  (typeof window !== "undefined" &&
-    (window.location.hostname.includes("staging") ||
-      window.location.pathname.includes("/staging")));
+  isStagingLocation();
 
 export const SCHEMA_ORG = {
   "@context": "https://schema.org",

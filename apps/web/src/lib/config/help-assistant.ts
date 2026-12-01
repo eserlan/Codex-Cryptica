@@ -11,7 +11,11 @@
  * flag set for staging would switch the assistant on in production as well.
  * There is no general feature-flag system in the app.
  */
-import { IS_STAGING } from "#lib/config/index.js";
+import {
+  IS_STAGING,
+  isStagingLocation,
+  type StagingLocation,
+} from "#lib/config/index.js";
 
 export const HELP_ASSISTANT_DEV_SWITCH = "codex_help_assistant";
 
@@ -25,10 +29,10 @@ function devSwitchOn(): boolean {
   }
 }
 
-export function isHelpAssistantEnabled(): boolean {
+export function isHelpAssistantEnabled(location?: StagingLocation): boolean {
   return (
     import.meta.env?.VITE_HELP_ASSISTANT === "true" ||
-    IS_STAGING ||
+    (location ? isStagingLocation(location) : IS_STAGING) ||
     devSwitchOn()
   );
 }
