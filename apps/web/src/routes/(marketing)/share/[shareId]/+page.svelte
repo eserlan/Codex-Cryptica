@@ -9,7 +9,7 @@
   import { renderGeneratorMarkdown } from "#lib/components/seo/markdown-renderers.js";
   import { parseGeneratorShareMarkdown } from "#lib/components/seo/generator-copy.js";
   import { buildAbsoluteUrl } from "#lib/seo/site.js";
-  import { resolveEntitySilhouette } from "schema";
+  import { resolveEntitySilhouette } from "@codex/adventure-artwork-engine/silhouettes";
   import {
     generatorShareService,
     type GeneratorShareService,
