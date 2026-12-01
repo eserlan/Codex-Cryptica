@@ -2,6 +2,7 @@ import type {
   AdventureSession,
   HiddenLeakageDiagnostic,
 } from "@codex/adventure-engine";
+import type { ArtworkDiagnosticContext } from "./artwork/artwork-diagnostic-context";
 import { integrityChecks } from "./adventure-diagnostic-integrity";
 import { diagnosticSummary } from "./adventure-diagnostic-summary";
 import { diagnosticTurns } from "./adventure-diagnostic-turns";
@@ -38,6 +39,8 @@ export interface TurnRejectionDiagnostic {
 export interface AdventureDiagnosticOptions {
   /** Turns that keep their full patches. Older turns are condensed. */
   recentTurns?: number;
+  /** Current artwork replay context is attached only to a complete snapshot. */
+  artworkContext?: ArtworkDiagnosticContext;
   /** Most recent uncommitted turn refusal (if any), for mobile/on-device triage. */
   lastTurnRejection?: TurnRejectionDiagnostic | null;
 }
@@ -81,6 +84,9 @@ export function adventureDiagnosticJson(
       _readme: DIAGNOSTIC_README,
       ...diagnosticContext(session, cutoff, options),
       state: diagnosticState(session),
+      ...(options.artworkContext
+        ? { artworkContext: options.artworkContext }
+        : {}),
       turns: diagnosticTurns(session, cutoff),
     },
     null,

@@ -262,7 +262,17 @@ describe("AdventureSituationSettings", () => {
         ],
         pendingRoll: null,
       };
-      render(AdventureSituationSettings, { props: { manager: m } });
+      const artworkContext = {
+        version: 1 as const,
+        theme: "fantasy_dark",
+        enabled: false,
+        catalogueStatus: "disabled" as const,
+        catalogueVersion: null,
+        people: [],
+        entities: {},
+      };
+      const artwork = { diagnosticContext: vi.fn(() => artworkContext) };
+      render(AdventureSituationSettings, { props: { manager: m, artwork } });
       expect(screen.getByTestId("adventure-review-copy").textContent).toContain(
         "GM-only",
       );
@@ -310,6 +320,8 @@ describe("AdventureSituationSettings", () => {
       expect(compact.summary.turnsTotal).toBe(1);
       expect(compact.turns[0].timeAdvance).toBeNull();
       expect(compact.delta).toBeUndefined();
+      expect(compact.artworkContext).toEqual(artworkContext);
+      expect(artwork.diagnosticContext).toHaveBeenCalledWith("session-1");
       await waitForCopyAvailable();
 
       await fireEvent.click(
@@ -326,6 +338,7 @@ describe("AdventureSituationSettings", () => {
       });
       expect(delta.turns).toEqual([]);
       expect(delta.stateChanges).toEqual({});
+      expect(delta.artworkContext).toBeUndefined();
       expect(
         screen.getByRole("button", { name: "Copy full JSON for AI" }),
       ).toBeTruthy();

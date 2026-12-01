@@ -1,20 +1,9 @@
 import { resolveOracleProxyUrl } from "#lib/config/oracle-proxy.js";
 import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
-import { type ArtworkAssessment } from "@codex/adventure-artwork-engine";
-import {
-  ARTWORK_MATCHER_VERSION,
-  effectiveResolutionStatus,
-  isCatalogueVersion,
-  isDemandGenre,
-  type ArtworkCatalogueReadiness,
-  type ArtworkDemandGenre,
-} from "@codex/adventure-artwork-engine/demand";
+import { collectArtworkDemandPayloads } from "@codex/adventure-artwork-engine";
 import {
   CLASSIFIED_DEMAND_PROTOCOL,
-  assessmentFields,
-  classifiedPublicCues,
-  isReportableArtworkOutcome,
-  validClassifiedDemand,
+  type ArtworkCatalogueReadiness,
   type ClassifiedArtworkDemand,
 } from "@codex/adventure-artwork-engine/demand";
 import type { ArtworkCueIndicator } from "./artwork-cue-summary";
@@ -27,14 +16,6 @@ export interface ArtworkDemandReporterDeps {
   now?: () => number;
 }
 
-type ReadyCatalogue = Extract<ArtworkCatalogueReadiness, { status: "ready" }>;
-type ReportSlot = {
-  cues: readonly string[];
-  demographicCues?: readonly string[];
-  match: string | null;
-  settingCues?: readonly string[];
-  assessment?: ArtworkAssessment;
-};
 type DeliveryState =
   | "pending"
   | "acknowledged"
@@ -52,71 +33,6 @@ const MAX_SESSIONS = 8;
 const MAX_OBSERVATIONS_PER_SESSION = 512;
 const MAX_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 60_000;
-
-function normalizeMatch(
-  match: string | null,
-  catalogue: ReadyCatalogue,
-): string | null | undefined {
-  if (match === null) return null;
-  if (match.startsWith("vault:") || match.startsWith("snapshot:"))
-    return "vault-custom";
-  if (catalogue.publicAssetIds.has(match)) return match;
-  return undefined; // Invalid/private ID: abstain, do not transform it into a miss.
-}
-
-function buildPayload(
-  type: ClassifiedArtworkDemand["type"],
-  genre: ArtworkDemandGenre,
-  slot: ReportSlot,
-  catalogue: ReadyCatalogue,
-): ClassifiedArtworkDemand | null {
-  const assessment = slot.assessment;
-  if (!assessment || !isReportableArtworkOutcome(assessment.outcome))
-    return null;
-  const matchedAssetId = normalizeMatch(slot.match, catalogue);
-  if (matchedAssetId === undefined) return null;
-  const knownCues = classifiedPublicCues(type, [
-    ...slot.cues,
-    ...(slot.settingCues ?? []),
-  ]);
-  const demographicCues = classifiedPublicCues(
-    type,
-    slot.demographicCues,
-    true,
-  );
-  const payload: ClassifiedArtworkDemand = {
-    type,
-    genre,
-    knownCues,
-    demographicCues,
-    unmappedCues: [],
-    matchedAssetId,
-    catalogueVersion: catalogue.catalogueVersion,
-    matcherVersion: ARTWORK_MATCHER_VERSION,
-    resolutionStatus: effectiveResolutionStatus(matchedAssetId),
-    ...assessmentFields(assessment),
-  };
-  const asset = matchedAssetId
-    ? catalogue.publicAssets?.get(matchedAssetId)
-    : undefined;
-  return validClassifiedDemand(payload, asset) ? payload : null;
-}
-
-function getSlots(summary: ArtworkCueIndicator): Array<{
-  type: ClassifiedArtworkDemand["type"];
-  slot: ReportSlot | null | undefined;
-}> {
-  return [
-    { type: "location", slot: summary.place },
-    { type: "scene", slot: summary.scene },
-    { type: "atmosphere", slot: summary.atmosphere },
-    ...summary.npcs.map((slot) => ({ type: "npc" as const, slot })),
-    ...(summary.monsters ?? []).map((slot) => ({
-      type: "monster" as const,
-      slot,
-    })),
-  ];
-}
 
 function acknowledgementState(
   response: Response,
@@ -221,36 +137,6 @@ export class ArtworkDemandReporter {
     }
   }
 
-  private reportSlots(
-    summary: ArtworkCueIndicator,
-    genre: ArtworkDemandGenre,
-    catalogue: ReadyCatalogue,
-    entries: Map<string, DeliveryEntry>,
-    baseUrl: string,
-  ): void {
-    for (const { type, slot } of getSlots(summary)) {
-      if (!slot) continue;
-      if (!slot.assessment) continue;
-      const resolution = buildPayload(
-        type,
-        genre,
-        {
-          ...slot,
-          assessment: { ...slot.assessment, displayStatus: "not-observed" },
-        },
-        catalogue,
-      );
-      if (resolution) this.enqueue(entries, resolution, baseUrl);
-      if (
-        slot.assessment.displayStatus === "loaded" ||
-        slot.assessment.displayStatus === "failed"
-      ) {
-        const display = buildPayload(type, genre, slot, catalogue);
-        if (display) this.enqueue(entries, display, baseUrl);
-      }
-    }
-  }
-
   reportFromSummary(
     summary: ArtworkCueIndicator | null,
     sessionId: string | null,
@@ -263,20 +149,12 @@ export class ArtworkDemandReporter {
       catalogue.status !== "ready"
     )
       return;
-    if (
-      !isCatalogueVersion(catalogue.catalogueVersion) ||
-      !isDemandGenre(summary.genre)
-    )
-      return;
+    const payloads = collectArtworkDemandPayloads(summary, catalogue);
+    if (!payloads.length) return;
     const baseUrl = this.reportingUrl();
     if (!baseUrl) return;
-    this.reportSlots(
-      summary,
-      summary.genre,
-      catalogue,
-      this.sessionEntries(sessionId),
-      baseUrl,
-    );
+    const entries = this.sessionEntries(sessionId);
+    for (const payload of payloads) this.enqueue(entries, payload, baseUrl);
   }
 
   private async send(

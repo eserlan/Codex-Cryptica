@@ -1,248 +1,357 @@
 import { describe, expect, it } from "bun:test";
-import {
-  harvestSnapshot,
-  toPublicLegacyDemand,
-} from "./harvest-adventure-cues";
+import { seedArtwork } from "../packages/adventure-artwork-engine/src/catalogue/seed";
+import { readyArtworkCatalogue } from "../packages/adventure-artwork-engine/src/demand-telemetry";
+import { collectArtworkDemandPayloads } from "../packages/adventure-artwork-engine/src/demand-payload";
+import { summarizeArtworkCues } from "../apps/web/src/lib/services/adventure/artwork/artwork-cue-summary";
+import { harvestSnapshot } from "./harvest-adventure-cues";
+import { replayArtworkDemand } from "../packages/adventure-artwork-engine/src/demand-replay";
 
-describe("harvestSnapshot", () => {
-  it("extracts privacy-safe location and NPC cue tuples without names", () => {
-    const items = harvestSnapshot({
-      state: {
-        places: [
-          {
-            id: "p1",
-            name: "Twelve-Reed Court",
-            cues: ["salt garden", "coast", "exterior", "ominous", "day"],
-          },
-        ],
-        visibleState: {
-          activeCharacters: [
-            {
-              id: "c1",
-              text: "Ivenna Surr, a woman and meticulous keeper of tide ledgers.",
-              cues: ["human", "scholar", "ledger-keeper", "tide ledgers"],
-            },
-          ],
-        },
-      },
-    });
+const ready = await readyArtworkCatalogue(seedArtwork);
+if (ready.status !== "ready") throw new Error("fixture");
+const fact = (id: string, text: string, cues: string[], props = {}) => ({
+  id,
+  text,
+  cues,
+  source: "provisional" as const,
+  ...props,
+});
+const session = {
+  vaultId: "private-vault",
+  currentPlaceId: "p",
+  places: [
+    { id: "p", name: "Private Temple", cues: ["temple", "ruins"] },
+    { id: "away", name: "Private City", cues: ["city", "market"] },
+  ],
+  people: [],
+  visibleState: {
+    situation: {
+      ...fact("s", "A celebration begins", ["fog", "night"]),
+      sceneEvent: "celebration",
+    },
+    activeCharacters: [
+      fact("n", "Private Mira, a human scholar", [
+        "human",
+        "scholar",
+        "female",
+      ]),
+      fact("c", "Private Fang", [], { sourceRecordId: "creature" }),
+      fact("dup", "Private Fang snarls", [], { sourceRecordId: "creature" }),
+      fact("remote", "A dragon", ["dragon"], { placeId: "away" }),
+      fact("absent", "No spider is present", ["spider"]),
+    ],
+    knownFacts: [],
+  },
+};
+const entities = {
+  creature: {
+    id: "creature",
+    title: "Private Fang",
+    type: "creature",
+    labels: ["wolf"],
+    image: "images/private-wolf.webp",
+  },
+};
+const context = {
+  version: 1,
+  theme: "fantasy_dark",
+  enabled: true,
+  catalogueStatus: "ready",
+  catalogueVersion: ready.catalogueVersion,
+  people: [],
+  entities,
+};
+const snapshot = {
+  summary: { schemaVersion: 3 },
+  state: {
+    ...session,
+    hiddenState: { secrets: [{ text: "PRIVATE SECRET DRAGON" }] },
+  },
+  artworkContext: context,
+};
 
-    expect(items).toHaveLength(3);
-    expect(items[0]).toMatchObject({
-      type: "location",
-      genre: "fantasy",
-      knownCues: ["coast", "day", "exterior", "ominous"],
-      unmappedCues: ["salt garden"],
+describe("shared diagnostic artwork extraction", () => {
+  it("matches live decisions and classified payloads for all five subjects without private data", () => {
+    const live = summarizeArtworkCues(
+      session,
+      session.vaultId,
+      entities,
+      true,
+      "fantasy_dark",
+      seedArtwork,
+    )!;
+    const report = harvestSnapshot(snapshot, seedArtwork, ready);
+    expect(report.status).toBe("ready");
+    expect(report.payloads).toEqual(collectArtworkDemandPayloads(live, ready));
+    expect(report.payloads.map((p) => p.type).sort()).toEqual([
+      "atmosphere",
+      "location",
+      "monster",
+      "npc",
+      "scene",
+    ]);
+    expect(report.payloads.find((p) => p.type === "scene")).toMatchObject({
+      outcome: "fallback",
+      selectedAssetType: "atmosphere",
+      gap: "catalogue-gap",
     });
-    expect(items[1]).toMatchObject({
-      type: "atmosphere",
-      genre: "fantasy",
-      knownCues: ["day", "ominous"],
+    expect(report.payloads.find((p) => p.type === "monster")).toMatchObject({
+      knownCues: ["wolf"],
+      matchedAssetId: "vault-custom",
+      outcome: "private",
     });
-    expect(items[2]).toMatchObject({
-      type: "npc",
-      genre: "fantasy",
-      knownCues: ["human", "scholar"],
-      unmappedCues: ["ledger-keeper"],
-      demographicCues: ["female"],
-    });
-    expect(JSON.stringify(items)).not.toContain("Ivenna");
-    expect(JSON.stringify(items)).not.toContain("Twelve-Reed");
+    expect(JSON.stringify(report)).not.toMatch(
+      /Private|PRIVATE|private-|images\/|remote|creature:/,
+    );
   });
-
-  it("classifies monster/creature entries separately from NPCs", () => {
-    const items = harvestSnapshot({
-      state: {
-        places: [],
-        visibleState: {
-          activeCharacters: [
-            {
-              id: "m1",
-              text: "Salt Stalker",
-              cues: ["monster", "salt-stalker"],
-            },
-          ],
+  it("never invents a fantasy genre, and treats explicit unknown theme like live", () => {
+    const report = harvestSnapshot(
+      { ...snapshot, artworkContext: { ...context, theme: "unknown-theme" } },
+      seedArtwork,
+      ready,
+    );
+    expect(report.status).toBe("unknown-genre");
+    expect(report.payloads).toEqual([]);
+    const legacy = harvestSnapshot({ state: session }, seedArtwork, ready);
+    expect(legacy.status).toBe("missing-context");
+    expect(legacy.payloads).toEqual([]);
+  });
+  it.each([
+    [null, "invalid-snapshot"],
+    [{ ...snapshot, summary: { schemaVersion: 99 } }, "unsupported-version"],
+    [
+      { ...snapshot, delta: { fromRevision: 1, toRevision: 2 } },
+      "delta-needs-full",
+    ],
+    [
+      { ...snapshot, artworkContext: { ...context, version: 2 } },
+      "unsupported-version",
+    ],
+    [
+      { ...snapshot, state: { ...session, currentPlaceId: "absent" } },
+      "missing-context",
+    ],
+    [
+      {
+        ...snapshot,
+        state: { ...session, visibleState: { activeCharacters: [] } },
+      },
+      "invalid-snapshot",
+    ],
+    [
+      {
+        ...snapshot,
+        artworkContext: {
+          ...context,
+          catalogueStatus: "failed",
+          catalogueVersion: null,
         },
       },
-    });
-    expect(items).toEqual([
-      {
-        type: "monster",
-        genre: "fantasy",
-        knownCues: ["creature"],
-        unmappedCues: [],
-        demographicCues: [],
+      "catalogue-unavailable",
+    ],
+    [
+      { ...snapshot, artworkContext: { ...context, enabled: false } },
+      "disabled",
+    ],
+  ])(
+    "explicitly skips invalid, incomplete or disabled snapshot %#",
+    (input, status) => {
+      expect(harvestSnapshot(input, seedArtwork, ready)).toMatchObject({
+        status,
+        payloads: [],
+      });
+    },
+  );
+  it("legacy full snapshots with an explicit theme are only candidate previews, never fabricated observations", () => {
+    const report = harvestSnapshot(
+      { state: session },
+      seedArtwork,
+      ready,
+      "fantasy",
+    );
+    expect(report.status).toBe("limited-context");
+    expect(report.payloads).toEqual([]);
+    expect(report.candidates.some((c) => c.type === "location")).toBe(true);
+    expect(report.candidates.some((c) => c.type === "monster")).toBe(false); // no entity context to confirm Fang
+  });
+});
+
+const historical = {
+  signature: "a".repeat(64),
+  type: "npc",
+  genre: "fantasy",
+  knownCues: ["human", "scholar"],
+  demographicCues: [],
+  unmappedCues: [],
+  matchedAssetId: null,
+  catalogueVersion: "b".repeat(64),
+  matcherVersion: 4,
+  resolutionStatus: "no-match",
+  outcome: "unclassified",
+  gap: null,
+  candidateQuality: null,
+  selectionSource: null,
+  selectedAssetType: null,
+  displayStatus: null,
+  observationCount: 17,
+  hitCount: 17,
+};
+
+describe("anonymous signature replay", () => {
+  it("keeps counts and original outcome separate from a current candidate and dedups repeats", () => {
+    const result = replayArtworkDemand(
+      [historical, historical],
+      seedArtwork,
+      ready,
+    );
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({
+      historical: {
+        signature: historical.signature,
+        observationCount: 17,
+        outcome: "unclassified",
         matchedAssetId: null,
       },
-    ]);
-  });
-
-  it("extracts scene cues from the active visible situation and place", () => {
-    const items = harvestSnapshot({
-      state: {
-        currentPlaceId: "p1",
-        places: [
-          { id: "p1", name: "Flooded Crypt", cues: ["ruins", "ominous"] },
-        ],
-        visibleState: {
-          situation: {
-            id: "s1",
-            text: "The party explores the crypt at night.",
-            cues: ["ominous", "night"],
-          },
-          activeCharacters: [],
-        },
+      current: {
+        catalogueVersion: ready.catalogueVersion,
+        matcherVersion: 8,
+        candidateId: expect.any(String),
+        scope: "public-candidate-only",
       },
     });
-
-    expect(items.find((item) => item.type === "scene")).toMatchObject({
-      type: "scene",
-      knownCues: expect.arrayContaining(["ruins", "ominous", "night"]),
-      matchedAssetId: "scene-fantasy-delve-01",
-    });
-    expect(JSON.stringify(items)).not.toContain("Flooded Crypt");
-    expect(JSON.stringify(items)).not.toContain("party explores");
-  });
-
-  it("filters place and character names repeated in structured cues", () => {
-    const items = harvestSnapshot({
-      state: {
-        places: [
-          { id: "p1", name: "Kettleford", cues: ["Kettleford", "salt garden"] },
-        ],
-        visibleState: {
-          activeCharacters: [
-            {
-              id: "c1",
-              text: "Mira Vale, a keeper of the old road.",
-              cues: ["Mira Vale", "old road"],
-            },
-          ],
-        },
-      },
-    });
-
-    expect(items[0]?.unmappedCues).toEqual(["salt garden"]);
-    // A name and a referenced road are not evidence of a missing portrait.
-    expect(items.find((item) => item.type === "npc")).toBeUndefined();
-    expect(JSON.stringify(items)).not.toContain("kettleford");
-    expect(JSON.stringify(items)).not.toContain("mira vale");
-  });
-
-  it("skips empty places and characters cleanly", () => {
     expect(
-      harvestSnapshot({
-        state: {
-          places: [{ id: "p2", name: "Xyzzy", cues: [] }],
-          visibleState: { activeCharacters: [] },
+      replayArtworkDemand([historical, historical], seedArtwork, ready),
+    ).toEqual(result);
+  });
+  it("rejects conflicting duplicate counts and private or malformed signatures without exposing their values", () => {
+    const result = replayArtworkDemand(
+      [
+        historical,
+        { ...historical, observationCount: 18, hitCount: 18 },
+        {
+          ...historical,
+          signature: "c".repeat(64),
+          knownCues: ["private-secret"],
         },
-      }),
-    ).toEqual([]);
+        {
+          ...historical,
+          signature: "d".repeat(64),
+          matchedAssetId: "private-record",
+          resolutionStatus: "catalogue-match",
+        },
+      ],
+      seedArtwork,
+      ready,
+    );
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]?.historical).toMatchObject({
+      observationCount: 17,
+      historicalIdUnverified: true,
+      matchedAssetId: null,
+    });
+    expect(result.rejected).toBe(2);
+    expect(JSON.stringify(result)).not.toMatch(/private-secret|private-record/);
   });
 });
 
-it("keeps unreviewed historical cue text local and does not promote backfills to live versioned demand", () => {
-  const item = {
-    type: "npc" as const,
-    genre: "fantasy" as const,
-    knownCues: ["smith", "private-name"],
-    unmappedCues: ["private surname"],
-    demographicCues: ["adult"],
+it("retains a classified historical fallback and display status against a changed catalogue", async () => {
+  const original = {
+    ...historical,
+    type: "scene",
+    knownCues: ["celebration"],
+    resolutionStatus: "catalogue-match",
+    outcome: "fallback",
+    gap: "catalogue-gap",
+    candidateQuality: "none",
+    selectionSource: "catalogue",
+    selectedAssetType: "atmosphere",
+    displayStatus: "not-observed",
     matchedAssetId: null,
   };
-  expect(toPublicLegacyDemand(item)).toEqual({
-    ...item,
-    knownCues: ["smith"],
-    unmappedCues: [],
+  const empty = await readyArtworkCatalogue([]);
+  if (empty.status !== "ready") throw new Error("fixture catalogue");
+  const result = replayArtworkDemand([original], [], empty);
+  expect(result.rows[0]).toMatchObject({
+    historical: {
+      outcome: "fallback",
+      gap: "catalogue-gap",
+      selectedAssetType: "atmosphere",
+      observationCount: 17,
+      historicalIdUnverified: true,
+    },
+    current: {
+      catalogueVersion: empty.catalogueVersion,
+      candidateQuality: "none",
+      candidateId: null,
+    },
   });
+  expect(empty.catalogueVersion).not.toBe(ready.catalogueVersion);
   expect(
-    toPublicLegacyDemand({
-      ...item,
-      knownCues: ["private-name"],
-      demographicCues: [],
-    }),
-  ).toBeNull();
-  expect(
-    toPublicLegacyDemand({ ...item, matchedAssetId: "private-record" }),
-  ).toBeNull();
-});
-
-it("replays typed weather, role and ancestry with shared matcher rules", () => {
-  const items = harvestSnapshot({
-    state: {
-      places: [{ id: "p", name: "Misty forests", cues: ["dawn"] }],
-      visibleState: {
-        activeCharacters: [
-          { id: "n", text: "Orc-wizard", cues: ["orc", "wizard"] },
-        ],
-      },
-    },
-  });
-  expect(items.find((item) => item.type === "location")).toMatchObject({
-    matchedAssetId: "loc-fantasy-forest-02",
-    knownCues: ["dawn", "fog", "forest"],
-  });
-  expect(items.find((item) => item.type === "atmosphere")).toMatchObject({
-    matchedAssetId: "atmo-neutral-fog-01",
-  });
-  expect(items.find((item) => item.type === "npc")).toMatchObject({
-    matchedAssetId: null,
-    knownCues: ["orc", "wizard"],
-  });
-});
-
-it("uses current visible context instead of obsolete legacy weather", () => {
-  const items = harvestSnapshot({
-    state: {
-      currentPlaceId: "p",
-      places: [
-        { id: "p", name: "Greenwood", cues: ["forest", "fog", "night"] },
+    replayArtworkDemand(
+      [
+        { ...historical, hitCount: -1 },
+        { ...historical, genre: "unknown" },
+        { ...historical, unmappedCues: ["Private data"] },
       ],
-      visibleState: {
-        location: { id: "l", text: "Greenwood", cues: ["day", "hopeful"] },
-      },
-    },
-  });
-  expect(items.find((item) => item.type === "atmosphere")?.knownCues).toEqual([
-    "day",
-    "hopeful",
-  ]);
-  expect(items.find((item) => item.type === "location")?.knownCues).toEqual([
-    "day",
-    "forest",
-    "hopeful",
-  ]);
+      seedArtwork,
+      ready,
+    ).rejected,
+  ).toBe(3);
 });
 
-it("replays distinct visible creature identities and drops remote, absent and hidden facts", () => {
-  const items = harvestSnapshot({
-    state: {
-      currentPlaceId: "p",
-      places: [
-        { id: "p", name: "Here" },
-        { id: "q", name: "Away" },
-      ],
-      visibleState: {
-        activeCharacters: [
-          { id: "1", sourceRecordId: "r", text: "A wolf", cues: ["wolf"] },
-          {
-            id: "2",
-            sourceRecordId: "r",
-            text: "A wolf watches",
-            cues: ["beast"],
-          },
-          { id: "3", text: "No dragon is here", cues: ["dragon"] },
-          { id: "4", placeId: "q", text: "A spider", cues: ["spider"] },
-        ],
-      },
-    },
+it("rejects classified loads without a selected artwork asset", () => {
+  const malformed = {
+    ...historical,
+    outcome: "fallback",
+    gap: "catalogue-gap",
+    candidateQuality: "none",
+    selectionSource: "none",
+    selectedAssetType: null,
+    displayStatus: "loaded",
+  };
+
+  expect(replayArtworkDemand([malformed], seedArtwork, ready)).toMatchObject({
+    rows: [],
+    rejected: 1,
   });
-  const creatures = items.filter((item) => item.type === "monster");
-  expect(creatures).toHaveLength(1);
-  expect(creatures[0]?.knownCues).toEqual(["beast", "wolf"]);
-  expect(toPublicLegacyDemand(creatures[0]!)).toMatchObject({
-    type: "monster",
-    knownCues: ["beast", "wolf"],
-    unmappedCues: [],
-  });
+});
+
+it("runs the offline CLI with a supplied catalogue and never accepts POST", async () => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "artwork-replay-"));
+  try {
+    const file = join(dir, "private-export.json");
+    const catalogue = join(dir, "catalogue.json");
+    await writeFile(
+      file,
+      JSON.stringify({ countUnit: "observations", items: [historical] }),
+    );
+    await writeFile(catalogue, "[]");
+    const command = [
+      process.execPath,
+      join(import.meta.dir, "harvest-adventure-cues.ts"),
+    ];
+    const run = Bun.spawnSync([
+      ...command,
+      "--replay",
+      "--catalogue",
+      catalogue,
+      file,
+      file,
+    ]);
+    expect(run.exitCode).toBe(0);
+    const result = JSON.parse(run.stdout.toString());
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({
+      historical: { observationCount: 17 },
+      current: { candidateId: null },
+    });
+    const post = Bun.spawnSync([...command, "--post", file]);
+    expect(post.exitCode).not.toBe(0);
+    expect(post.stderr.toString()).not.toContain("private-export");
+    expect(post.stdout.toString()).toBe("");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

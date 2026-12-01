@@ -252,6 +252,16 @@ function presentCharacterSubjects(
   });
 }
 
+/** Only linked records relevant to the present player-visible subjects. */
+export function presentCharacterSourceIds(
+  session: ArtworkNpcSession,
+  entities: Readonly<Record<string, ArtworkNpcEntity>>,
+): string[] {
+  return presentCharacterSubjects(session, entities).flatMap(({ person }) =>
+    person.sourceRecordId ? [person.sourceRecordId] : [],
+  );
+}
+
 export interface NpcArtworkResolution extends ArtworkSubjectResolution<NpcPortraitSelection> {
   name: string;
   facts: readonly StateFact[];
