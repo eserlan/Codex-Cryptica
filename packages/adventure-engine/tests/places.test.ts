@@ -473,7 +473,10 @@ describe("what the model and the player see", () => {
     const entered = commit(
       placedSession(),
       turn({
-        moveTo: { name: "Greenwood", cues: ["forest", "fog", "dawn"] },
+        moveTo: {
+          name: "Greenwood",
+          cues: ["forest", "fog", "dawn", "ambush"],
+        },
       }),
     );
     const placeId = entered.currentPlaceId;
@@ -531,12 +534,19 @@ describe("what the model and the player see", () => {
   it("keeps an explicit scene patch and clears context when requested", () => {
     const p = turn({ moveTo: { name: "Greenwood", cues: ["forest", "fog"] } });
     p.visiblePatch.situation = {
-      text: "A clear morning",
+      text: "A clearing at dawn where a camp begins.",
       source: "provisional",
-      cues: ["day", "hopeful"],
+      sceneEvent: "camp",
+      cues: ["day", "hopeful", "camp"],
     };
     const first = commit(placedSession(), p);
-    expect(first.visibleState.situation?.cues).toEqual(["day", "hopeful"]);
+    expect(first.visibleState.situation).toMatchObject({
+      cues: ["day", "hopeful", "camp"],
+      sceneEvent: "camp",
+    });
+    expect(first.turns.at(-1)).toMatchObject({
+      visiblePatch: { situation: { sceneEvent: "camp" } },
+    });
     expect(first.visibleState.location?.cues).toBeUndefined();
     const refresh = turn();
     refresh.visiblePatch.situation = {
@@ -552,10 +562,12 @@ describe("what the model and the player see", () => {
     );
     expect(second.ok).toBe(true);
     if (!second.ok) return;
-    expect(second.value.visibleState.situation?.cues).toEqual([
-      "day",
-      "hopeful",
-    ]);
+    expect(second.value.visibleState.situation).not.toHaveProperty(
+      "sceneEvent",
+    );
+    expect(second.value.visibleState.situation).toMatchObject({
+      cues: ["day", "hopeful"],
+    });
     const clear = turn();
     clear.visiblePatch.situation = {
       text: "The trail widens",

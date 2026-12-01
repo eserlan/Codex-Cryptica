@@ -264,3 +264,23 @@ it("exposes the optional shared creature/NPC discriminator on active character a
     properties: { visualSubject: expected },
   });
 });
+
+it("exposes a bounded optional event only for visible situations and parses explicit clear", () => {
+  const visible =
+    adventureTurnResponseSchema.oneOf[0].properties.visiblePatch.properties;
+  expect(visible.situation.anyOf[0].properties.sceneEvent).toEqual({
+    anyOf: [{ type: "string", minLength: 1, maxLength: 40 }, { type: "null" }],
+  });
+  expect(visible.location.anyOf[0].properties).not.toHaveProperty("sceneEvent");
+  for (const sceneEvent of ["ritual", null]) {
+    const input = JSON.parse(completeResponse);
+    input.visiblePatch.situation = {
+      text: "A visible situation.",
+      source: "provisional",
+      sceneEvent,
+    };
+    expect(parseAdventureResponse(JSON.stringify(input))).toMatchObject({
+      visiblePatch: { situation: { sceneEvent } },
+    });
+  }
+});

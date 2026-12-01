@@ -35,7 +35,9 @@ export interface StateFact {
   placeId?: string;
   /** Explicit player-visible artwork subject; only active presence facts are classified. */
   visualSubject?: VisualCharacterSubject;
-  /** Optional visual artwork cues emitted by the GM (used for activeCharacters). */
+  /** Committed visible situation event; null explicitly clears the event. */
+  sceneEvent?: string | null;
+  /** Optional visual artwork cues emitted by the GM for people and environment. */
   cues?: string[];
 }
 

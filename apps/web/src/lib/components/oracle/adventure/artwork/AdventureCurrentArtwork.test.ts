@@ -101,3 +101,107 @@ describe("current adventure artwork", () => {
     expect(resolve).not.toHaveBeenCalled();
   });
 });
+
+describe("current scene and atmosphere artwork", () => {
+  it("renders a committed event, follows changes and preserves the linked location", async () => {
+    const { seedArtwork } =
+      await import("@codex/adventure-artwork-engine/seed");
+    const local = {
+      ...session,
+      id: "session",
+      places: [{ id: "p1", name: "Temple", sourceRecordId: "e1" }],
+    };
+    const event = {
+      ...local,
+      visibleState: {
+        situation: {
+          text: "A ritual begins.",
+          sceneEvent: "ritual",
+          cues: ["night"],
+        },
+      },
+    };
+    const ritual = seedArtwork.find(
+      (asset) => asset.id === "scene-fantasy-ritual-01",
+    )!;
+    const load = vi.fn(async () => ({ url: "blob:scene", release: vi.fn() }));
+    const observe = vi.fn();
+    const props = {
+      session: event,
+      entities,
+      activeVaultId: "v1",
+      preferences: new ArtworkPreferences(null),
+      resolve: vi.fn(async () => "blob:forest"),
+      catalogue: seedArtwork,
+      display: { load },
+      theme: "fantasy",
+      onDisplayStatus: observe,
+    };
+    const view = render(AdventureCurrentArtwork, { props });
+    const image = await screen.findByAltText(ritual.alt);
+    expect(screen.getAllByRole("img")).toHaveLength(1);
+    expect(load).toHaveBeenCalledWith(
+      ritual,
+      expect.any(AbortSignal),
+      "preview",
+    );
+    image.dispatchEvent(new Event("load"));
+    expect(observe).toHaveBeenCalledWith("session", {
+      subjectKey: "scene:p1",
+      match: ritual.id,
+      status: "loaded",
+    });
+    await view.rerender({
+      session: {
+        ...local,
+        visibleState: {
+          situation: {
+            text: "You leave the circle.",
+            sceneEvent: null,
+            cues: [],
+          },
+        },
+      },
+    });
+    expect(await screen.findByAltText("Illustration of Temple")).toBeTruthy();
+    expect(screen.queryByAltText(ritual.alt)).toBeNull();
+  });
+
+  it("records a failed atmosphere load without showing a broken image", async () => {
+    const { seedArtwork } =
+      await import("@codex/adventure-artwork-engine/seed");
+    const observe = vi.fn();
+    const local = {
+      ...session,
+      id: "session",
+      visibleState: {
+        situation: {
+          text: "Fog rolls in.",
+          sceneEvent: null,
+          cues: ["fog", "night"],
+        },
+      },
+    };
+    render(AdventureCurrentArtwork, {
+      props: {
+        session: local,
+        entities,
+        activeVaultId: "v1",
+        preferences: new ArtworkPreferences(null),
+        resolve: vi.fn(),
+        catalogue: seedArtwork,
+        display: { load: vi.fn(async () => null) },
+        theme: "fantasy",
+        onDisplayStatus: observe,
+      },
+    });
+    await waitFor(() =>
+      expect(observe).toHaveBeenCalledWith("session", {
+        subjectKey: "atmosphere:p1",
+        match: "atmo-neutral-night-01",
+        status: "failed",
+      }),
+    );
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+});

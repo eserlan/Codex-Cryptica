@@ -140,3 +140,21 @@ Replay of the same 40 independently labelled fixtures (parent `e922f868`, suitab
 | Gap reason accuracy            |  38/40 | 38/40 |
 
 The explicit unknown smuggler descriptor now abstains instead of substituting a role based only on ancestry; its vocabulary gap remains visible. The regression cases additionally exercise real duplicate role/age/presentation variants and the corrected contemporary security, archivist and medic portraits. Existing unknown/partial demographic inputs and saved image overrides remain supported.
+
+## Follow-up: committed scene and atmosphere artwork (#5396)
+
+The same 40 labelled cases now exercise the real environment selector, not a diagnostics-only scene/atmosphere path. The six scene pictures have event anchors distinct from their setting; all 44 preview/display variants of the 22 scene and atmosphere assets were visually inspected and verified. No image bytes or saved choices were modified.
+
+| Metric                         | Before | After |
+| ------------------------------ | -----: | ----: |
+| Correct selection decisions    |  38/40 | 39/40 |
+| Pre-classification passes      |  34/40 | 38/40 |
+| Suitable selections / selected |  18/22 | 18/21 |
+| Direct asset reuse             |  16/16 | 16/16 |
+| Hard-conflict selections       |   0/22 |  0/21 |
+| Fallback selections            |   2/22 |  2/21 |
+| Gap reason accuracy            |  38/40 | 40/40 |
+| Scene selection decisions      |      — |   4/4 |
+| Atmosphere selection decisions |      — |   6/6 |
+
+The remaining selection error is the existing goblin merchant portrait gap. These deterministic fixtures do not measure live GM output accuracy. Regression tests cover structured and legacy beats, unknown atmosphere vocabulary, explicit clears, place persistence, private fallback, committed transcript replay, disabled artwork and display failures. Chromium component smoke (actual current and transcript components, local test image loader) verified desktop 1440 × 900 and mobile 390 × 844 layouts, event → atmosphere → private location transitions and no horizontal overflow. This is not a production or live-model end-to-end test.

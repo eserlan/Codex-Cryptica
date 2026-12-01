@@ -67,6 +67,19 @@ const newVisualFactSchema = {
   },
 } as const;
 
+const newSituationSchema = {
+  ...newVisualFactSchema,
+  properties: {
+    ...newVisualFactSchema.properties,
+    sceneEvent: {
+      anyOf: [
+        { type: "string", minLength: 1, maxLength: MAX_FACT_VISUAL_CUE_CHARS },
+        { type: "null" },
+      ],
+    },
+  },
+} as const;
+
 const newActiveCharacterSchema = {
   ...newVisualFactSchema,
   properties: {
@@ -407,7 +420,7 @@ export const adventureTurnResponseSchema = {
           properties: {
             packageSceneId: idSchema,
             location: { anyOf: [newVisualFactSchema, { type: "null" }] },
-            situation: { anyOf: [newVisualFactSchema, { type: "null" }] },
+            situation: { anyOf: [newSituationSchema, { type: "null" }] },
             objectives: patchSchema(newStateFactSchema, stateFactSchema),
             activeCharacters: patchSchema(
               newActiveCharacterSchema,

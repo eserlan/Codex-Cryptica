@@ -44,6 +44,7 @@ describe("artwork quality in the visible diagnostic projection", () => {
           id: "s",
           text: "You linger in the forest",
           source: "provisional" as const,
+          sceneEvent: "camp",
         },
       },
     };
@@ -78,6 +79,7 @@ describe("artwork quality in the visible diagnostic projection", () => {
           id: "s",
           text: "A forest campsite",
           source: "provisional",
+          sceneEvent: "camp",
           cues: ["hopeful", "night"],
         },
       },

@@ -1,10 +1,10 @@
 <script lang="ts">
   import {
-    currentPlaceSelection,
     type ArtworkPlaceEntity,
     type ArtworkPlaceSession,
     type PlaceSelectionResult,
   } from "#lib/services/adventure/artwork/current-place-selection.js";
+  import { resolveEnvironmentArtwork } from "#lib/services/adventure/artwork/environment-artwork.js";
   import type { ArtworkPreferences } from "#lib/services/adventure/artwork/artwork-preferences.js";
   import type { ArtworkDisplayObservation } from "#lib/services/adventure/artwork/artwork-cue-assessment.js";
   import type {
@@ -46,14 +46,14 @@
     });
   });
   const selected = $derived(
-    currentPlaceSelection(
+    resolveEnvironmentArtwork(
       session,
       activeVaultId,
       entities,
       enabled,
       catalogue,
       theme,
-    ),
+    )?.selection,
   );
 
   function observer(selection: PlaceSelectionResult) {
@@ -82,6 +82,11 @@
       onDisplayStatus={observer(selected)}
       subjectKey={selected.subjectKey}
       alt={selected.alt}
+      title={selected.asset.type === "atmosphere"
+        ? "Atmosphere illustration"
+        : selected.asset.type === "scene"
+          ? "Scene illustration"
+          : "Location illustration"}
       credit={selected.asset.provenance.attribution}
       load={(signal) => display.load(selected.asset, signal, "preview")}
       loadFull={(signal) => display.load(selected.asset, signal, "display")}

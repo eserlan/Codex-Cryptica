@@ -6,6 +6,10 @@ import {
   isNpcGenericRoleCue,
   isNpcPersonCue,
   normalizeArtworkCues,
+  isDaypartCue,
+  isWeatherCue,
+  isSeasonCue,
+  isSettingCue,
 } from "./cues";
 import { partitionVisualCues } from "./visual-cues";
 
@@ -176,6 +180,61 @@ function isReviewedType(
   );
 }
 
+const SCENE_CONTEXT = new Set([
+  "town",
+  "village",
+  "city",
+  "interior",
+  "exterior",
+  "urban",
+  "rural",
+  "wilderness",
+]);
+const isSpecificSetting = (cue: string) =>
+  isSettingCue(cue) && !SCENE_CONTEXT.has(cue);
+const isFraming = (cue: string) => cue === "interior" || cue === "exterior";
+
+function conflictsWithEnvironment(
+  asset: ArtworkAsset,
+  sets: QuerySets,
+): boolean {
+  const context = [
+    ...asset.primaryCues,
+    ...asset.settingCues,
+    ...asset.timeCues,
+  ];
+  return (
+    sceneSettingConflict(asset, sets, context) ||
+    atmosphericConflict(sets, context)
+  );
+}
+
+function sceneSettingConflict(
+  asset: ArtworkAsset,
+  sets: QuerySets,
+  context: string[],
+): boolean {
+  const requested = [...sets.setting].filter(isSpecificSetting);
+  const described = context.filter(isSpecificSetting);
+  return (
+    asset.type === "scene" &&
+    requested.length > 0 &&
+    described.length > 0 &&
+    !requested.some((cue) => described.includes(cue))
+  );
+}
+
+function atmosphericConflict(sets: QuerySets, context: string[]): boolean {
+  return (
+    explicitConflict(sets.setting, context, isFraming) ||
+    explicitConflict(sets.time, context, isDaypartCue) ||
+    explicitConflict(sets.time, context, isWeatherCue) ||
+    explicitConflict(sets.time, context, isSeasonCue) ||
+    (sets.time.has("sunlit") && context.includes("moonlit")) ||
+    (sets.time.has("moonlit") && context.includes("sunlit"))
+  );
+}
+
 function eligibleGenre(
   asset: ArtworkAsset,
   cues: ArtworkCues,
@@ -184,6 +243,11 @@ function eligibleGenre(
   if (!isReviewedType(asset, cues.type)) return null;
   if (asset.excludes.some((cue) => sets.all.has(cue))) return null;
   if (asset.type === "npc" && conflictsWithNpc(asset, sets)) return null;
+  if (
+    (asset.type === "scene" || asset.type === "atmosphere") &&
+    conflictsWithEnvironment(asset, sets)
+  )
+    return null;
   return compatibleGenre(asset, cues.genre ?? "neutral");
 }
 
@@ -276,8 +340,23 @@ function evaluateCandidate(
 ): ArtworkMatchEvidence | null {
   const genre = eligibleGenre(asset, cues, sets);
   if (!genre) return null;
-  const matchedPrimary = overlap(asset.primaryCues, sets.primary);
-  if (!matchedPrimary.length) return null;
+  const primary =
+    asset.type === "atmosphere"
+      ? [
+          ...new Set([
+            ...asset.primaryCues,
+            ...asset.moodCues,
+            ...asset.timeCues,
+          ]),
+        ]
+      : asset.primaryCues;
+  const matchedPrimary = overlap(primary, sets.primary);
+  if (
+    !matchedPrimary.length ||
+    (asset.type === "atmosphere" &&
+      matchedPrimary.every((cue) => cue === "day"))
+  )
+    return null;
   const evidence = collectEvidence(asset, sets, matchedPrimary);
   return {
     score: scoreEvidence(asset, evidence),
@@ -285,6 +364,32 @@ function evaluateCandidate(
     coverage: coverageOf(asset, genre, evidence),
     ...evidence,
   };
+}
+
+function betterMatch(
+  type: ArtworkAsset["type"],
+  candidate: ArtworkMatch,
+  best: ArtworkMatch,
+): boolean {
+  const { asset, evidence } = candidate;
+  if (
+    type === "atmosphere" &&
+    evidence.missingPrimary.length !== best.evidence.missingPrimary.length
+  )
+    return evidence.missingPrimary.length < best.evidence.missingPrimary.length;
+  if (type === "atmosphere") {
+    const anchors = (match: ArtworkMatch) =>
+      match.evidence.matchedPrimary.filter((cue) =>
+        match.asset.primaryCues.includes(cue),
+      ).length;
+    const difference = anchors(candidate) - anchors(best);
+    if (difference !== 0) return difference > 0;
+  }
+  if (evidence.genre !== best.evidence.genre) return evidence.genre === "exact";
+  return (
+    evidence.score > best.evidence.score ||
+    (evidence.score === best.evidence.score && asset.id < best.asset.id)
+  );
 }
 
 /** Deterministic winner and local evidence; a generic fallback is not an exact match. */
@@ -303,13 +408,7 @@ export function matchArtworkWithEvidence(
   for (const asset of assets) {
     const evidence = evaluateCandidate(asset, cues, sets);
     if (!evidence) continue;
-    if (
-      !best ||
-      (evidence.genre === "exact" && best.evidence.genre !== "exact") ||
-      (evidence.genre === best.evidence.genre &&
-        (evidence.score > best.evidence.score ||
-          (evidence.score === best.evidence.score && asset.id < best.asset.id)))
-    ) {
+    if (!best || betterMatch(cues.type, { asset, evidence }, best)) {
       best = { asset, evidence };
     }
   }

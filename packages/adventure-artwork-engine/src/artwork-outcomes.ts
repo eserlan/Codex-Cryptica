@@ -172,6 +172,7 @@ const sourceProblems = new Set<ArtworkSelectionReason>([
   "invalid-source",
   "invalid-association",
   "saved-asset-unavailable",
+  "scene-priority",
 ]);
 
 function nonAutomaticVerdict(input: ArtworkOutcomeInput): Verdict | null {
@@ -215,14 +216,28 @@ function automaticUnavailable(input: ArtworkOutcomeInput): Verdict | null {
   return null;
 }
 
-function assessAutomatic(input: ArtworkOutcomeInput): Verdict {
-  const { selection } = input;
-  if (selection.source !== "none" && selection.assetType !== input.type)
-    return { outcome: "fallback", reason: "cross-type" };
+function unresolvedAtmosphere(input: ArtworkOutcomeInput): boolean {
+  return input.type === "atmosphere" && !!input.unmapped;
+}
+
+function unresolvedVerdict(input: ArtworkOutcomeInput): Verdict | null {
+  if (unresolvedAtmosphere(input))
+    return input.selection.source === "none"
+      ? { outcome: "vocabulary-gap", reason: "unreviewed-vocabulary" }
+      : { outcome: "fallback", reason: "unreviewed-vocabulary" };
   if (!hasSubjectAnchor(input))
     return input.unmapped
       ? { outcome: "vocabulary-gap", reason: "unreviewed-vocabulary" }
       : { outcome: "detection-failure", reason: "no-required-cues" };
+  return null;
+}
+
+function assessAutomatic(input: ArtworkOutcomeInput): Verdict {
+  const { selection } = input;
+  if (selection.source !== "none" && selection.assetType !== input.type)
+    return { outcome: "fallback", reason: "cross-type" };
+  const unresolved = unresolvedVerdict(input);
+  if (unresolved) return unresolved;
   if (selection.source === "none")
     return { outcome: "catalogue-gap", reason: "no-match" };
   return assessSelected("evidence" in selection ? selection.evidence : null);
@@ -237,6 +252,12 @@ export const ARTWORK_GAPS = [
 ] as const;
 export type ArtworkGap = (typeof ARTWORK_GAPS)[number];
 
+function fallbackGap(input: ArtworkOutcomeInput): ArtworkGap {
+  if (unresolvedAtmosphere(input)) return "vocabulary-gap";
+  if (hasSubjectAnchor(input)) return "catalogue-gap";
+  return input.unmapped ? "vocabulary-gap" : "detection-failure";
+}
+
 function gapFor(
   input: ArtworkOutcomeInput,
   outcome: ArtworkOutcome,
@@ -250,11 +271,7 @@ function gapFor(
     case "detection-failure":
       return outcome;
     case "fallback":
-      return hasSubjectAnchor(input)
-        ? "catalogue-gap"
-        : input.unmapped
-          ? "vocabulary-gap"
-          : "detection-failure";
+      return fallbackGap(input);
     default:
       return "not-evaluable";
   }

@@ -5,11 +5,13 @@ import type {
 } from "@codex/adventure-engine";
 import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
 import {
-  currentPlaceSelection,
   type ArtworkPlaceEntity,
   type ArtworkPlaceSession,
-  type PlaceSelectionResult,
 } from "./current-place-selection.js";
+import {
+  computeTurnLandscapeReveals,
+  type TurnLandscapeReveal,
+} from "./turn-environment-artwork";
 import { defaultArtworkCatalogue } from "./default-artwork-catalogue.js";
 import {
   selectPresentNpcPortrait,
@@ -28,10 +30,8 @@ export interface TurnNpcReveal {
 }
 
 export interface TurnArtworkReveal {
-  location?: {
-    name: string;
-    selection: PlaceSelectionResult;
-  };
+  /** Single landscape slot (location, scene, or atmosphere). */
+  location?: TurnLandscapeReveal;
   npcs: TurnNpcReveal[];
 }
 
@@ -72,17 +72,6 @@ function isCharacterMentionedInTurn(
   );
 }
 
-function resolvePlaceIdForLocationName(
-  session: AdventureSession & ArtworkPlaceSession,
-  locationName: string,
-): string | undefined {
-  const normalized = locationName.trim().toLowerCase();
-  const match = session.places?.find(
-    (place) => place.name.trim().toLowerCase() === normalized,
-  );
-  return match?.id ?? session.currentPlaceId;
-}
-
 type ActiveCharEntry = {
   fact: StateFact;
   name: string;
@@ -120,62 +109,6 @@ function seedInitialActiveChars(
     });
   }
   return activeChars;
-}
-
-function resolveTurnLocationName(
-  turn: CommittedAdventureTurn,
-  isFirstTurn: boolean,
-  session: AdventureSession,
-): string | undefined {
-  const patchLoc = turn.visiblePatch?.location;
-  if (patchLoc) return extractFactLabel(patchLoc);
-  if (isFirstTurn && session.visibleState.location) {
-    return extractFactLabel(session.visibleState.location);
-  }
-  return undefined;
-}
-
-function selectLocationArtwork(
-  locName: string | undefined,
-  ctx: TurnNpcResolutionContext,
-): TurnArtworkReveal["location"] | undefined {
-  const targetPlaceId = locName
-    ? resolvePlaceIdForLocationName(ctx.session, locName)
-    : ctx.session.currentPlaceId;
-  const selection = currentPlaceSelection(
-    {
-      ...ctx.session,
-      currentPlaceId: targetPlaceId,
-      visibleState:
-        targetPlaceId === ctx.session.currentPlaceId
-          ? ctx.session.visibleState
-          : undefined,
-    },
-    ctx.activeVaultId,
-    ctx.entities,
-    ctx.enabled,
-    ctx.catalogue,
-    ctx.theme,
-  );
-  return selection ? { name: locName ?? "Scene", selection } : undefined;
-}
-
-function resolveLocationRevealForTurn(
-  turn: CommittedAdventureTurn,
-  isFirstTurn: boolean,
-  lastLocationKey: string | null,
-  ctx: TurnNpcResolutionContext,
-): { reveal?: TurnArtworkReveal["location"]; nextLocationKey: string | null } {
-  const patchLoc = turn.visiblePatch?.location;
-  const locName = resolveTurnLocationName(turn, isFirstTurn, ctx.session);
-  const locKey = locName?.trim().toLowerCase() ?? null;
-  if (!isFirstTurn && (!patchLoc || !locKey || locKey === lastLocationKey)) {
-    return { nextLocationKey: lastLocationKey };
-  }
-  return {
-    reveal: selectLocationArtwork(locName, ctx),
-    nextLocationKey: locKey ?? lastLocationKey,
-  };
 }
 
 function findPinnedNpcSelection(
@@ -422,7 +355,6 @@ export function computeTurnArtworkReveals(
   );
   if (turns.length === 0) return reveals;
 
-  let lastLocationKey: string | null = null;
   const activeChars = seedInitialActiveChars(session, turns);
   const ctx: TurnNpcResolutionContext = {
     session,
@@ -435,15 +367,9 @@ export function computeTurnArtworkReveals(
     usedAssetIds: new Set<string>(),
   };
 
-  for (let i = 0; i < turns.length; i += 1) {
-    const turn = turns[i]!;
-    const loc = resolveLocationRevealForTurn(
-      turn,
-      i === 0,
-      lastLocationKey,
-      ctx,
-    );
-    lastLocationKey = loc.nextLocationKey;
+  const landscapes = computeTurnLandscapeReveals(ctx, turns);
+  for (const turn of turns) {
+    const landscape = landscapes.get(turn.sequence);
 
     const { npcs, addedIds, updatedIds } = applyTurnCharacterPatches(
       turn,
@@ -460,9 +386,9 @@ export function computeTurnArtworkReveals(
       npcs,
     );
 
-    if (loc.reveal || npcs.length > 0) {
+    if (landscape || npcs.length > 0) {
       reveals.set(turn.sequence, {
-        ...(loc.reveal ? { location: loc.reveal } : {}),
+        ...(landscape ? { location: landscape } : {}),
         npcs,
       });
     }

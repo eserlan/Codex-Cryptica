@@ -9,6 +9,7 @@ import {
   isNpcDemographicCue,
   isNpcPersonCue,
   isSettingCue,
+  isSceneCue,
   normalizeArtworkCues,
 } from "./cues";
 
@@ -86,9 +87,11 @@ export function partitionVisualCues(
       ? known.filter(isNpcPersonCue)
       : type === "atmosphere"
         ? known.filter((cue) => isMoodCue(cue) || isTimeCue(cue))
-        : locationCues.filter(
-            (cue) => !framing.has(cue) && !(specific && settlements.has(cue)),
-          );
+        : type === "scene"
+          ? known.filter(isSceneCue)
+          : locationCues.filter(
+              (cue) => !framing.has(cue) && !(specific && settlements.has(cue)),
+            );
   return {
     primaryCues: primaryCues.slice(0, 24),
     settingCues: locationCues

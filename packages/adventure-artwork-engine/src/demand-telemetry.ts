@@ -17,12 +17,13 @@ import {
   isNpcPersonCue,
   isNpcDemographicCue,
   isSettingCue,
+  isSceneCue,
   isTimeCue,
 } from "./cues";
 import { isCreatureAnchor, isCreatureCue } from "./creature-cues";
 
 /** Bump when matching, cue extraction or selection semantics change. */
-export const ARTWORK_MATCHER_VERSION = 6;
+export const ARTWORK_MATCHER_VERSION = 7;
 export const ARTWORK_DEMAND_PROTOCOL = 2;
 export const ARTWORK_DEMAND_TYPES = [
   "location",
@@ -231,7 +232,8 @@ export function classifiedPublicCues(
         isSettingCue(cue) ||
         isMoodCue(cue) ||
         isTimeCue(cue) ||
-        (type === "npc" && isNpcPersonCue(cue)),
+        (type === "npc" && isNpcPersonCue(cue)) ||
+        (type === "scene" && isSceneCue(cue)),
     ),
     false,
     type,
@@ -314,6 +316,45 @@ function validSelection(
   return !!asset && compatiblePublicAsset(payload, asset);
 }
 
+// Versions 5/6 reported scenes as location identities. Validate their
+// historical claims against the old anchor, not against the current event model.
+const legacyScenePrimary: Readonly<Record<string, readonly string[]>> = {
+  "scene-fantasy-camp-01": ["forest"],
+  "scene-fantasy-ambush-01": ["road", "forest"],
+  "scene-fantasy-delve-01": ["cave", "ruins"],
+  "scene-fantasy-council-01": ["castle"],
+  "scene-fantasy-ritual-01": ["temple", "ruins"],
+  "scene-fantasy-market-01": ["market"],
+};
+
+function legacySceneAsset(asset: ArtworkAsset): ArtworkAsset | undefined {
+  const primaryCues = legacyScenePrimary[asset.id];
+  if (!primaryCues) return undefined;
+  const timeCues = [
+    "scene-fantasy-delve-01",
+    "scene-fantasy-council-01",
+  ].includes(asset.id)
+    ? ["night"]
+    : asset.timeCues;
+  return {
+    ...asset,
+    type: "location",
+    primaryCues: [...primaryCues],
+    timeCues,
+  };
+}
+
+function legacySceneDemand(payload: ClassifiedArtworkDemand): boolean {
+  return payload.matcherVersion < 7 && payload.type === "scene";
+}
+
+function claimAsset(
+  payload: ClassifiedArtworkDemand,
+  asset: ArtworkAsset,
+): ArtworkAsset | undefined {
+  return legacySceneDemand(payload) ? legacySceneAsset(asset) : asset;
+}
+
 function validSuitableClaim(
   payload: ClassifiedArtworkDemand,
   asset: ArtworkAsset | undefined,
@@ -324,9 +365,11 @@ function validSuitableClaim(
     asset.type !== payload.type
   )
     return false;
+  const reviewed = claimAsset(payload, asset);
+  if (!reviewed) return false;
   const quality = qualityOfEvidence(
-    matchArtworkWithEvidence([asset], {
-      type: asset.type,
+    matchArtworkWithEvidence([reviewed], {
+      type: reviewed.type,
       genre: payload.genre,
       primaryCues: payload.knownCues,
       demographicCues: payload.demographicCues,
@@ -342,7 +385,10 @@ function hasPublicAnchor(payload: ClassifiedArtworkDemand): boolean {
   const { type, knownCues } = payload;
   return type === "monster"
     ? knownCues.some((cue) => cue !== "creature" && isCreatureAnchor(cue))
-    : partitionVisualCues(type, knownCues).primaryCues.length > 0;
+    : partitionVisualCues(
+        legacySceneDemand(payload) ? "location" : type,
+        knownCues,
+      ).primaryCues.length > 0;
 }
 
 function validFallback(payload: ClassifiedArtworkDemand): boolean {
