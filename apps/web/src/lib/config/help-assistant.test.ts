@@ -69,25 +69,20 @@ describe("development switch", () => {
 describe("staging detection", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
-    vi.unstubAllGlobals();
-    vi.resetModules();
   });
 
-  async function enabledOn(hostname: string, pathname = "/") {
-    vi.resetModules();
+  function enabledOn(hostname: string, pathname = "/") {
     vi.stubEnv("VITE_HELP_ASSISTANT", "");
     vi.stubEnv("DEV", false);
-    vi.stubGlobal("location", { hostname, pathname });
-    const mod = await import("./help-assistant");
-    return mod.isHelpAssistantEnabled();
+    return isHelpAssistantEnabled({ hostname, pathname });
   }
 
-  it("is on when served from the staging site", async () => {
-    expect(await enabledOn("staging.codexcryptica.com")).toBe(true);
+  it("is on when served from the staging site", () => {
+    expect(enabledOn("staging.codexcryptica.com")).toBe(true);
   });
 
-  it("is off in production even though the same build is promoted there", async () => {
-    expect(await enabledOn("codexcryptica.com")).toBe(false);
-    expect(await enabledOn("www.codexcryptica.com")).toBe(false);
+  it("is off in production even though the same build is promoted there", () => {
+    expect(enabledOn("codexcryptica.com")).toBe(false);
+    expect(enabledOn("www.codexcryptica.com")).toBe(false);
   });
 });
