@@ -153,9 +153,49 @@ modal is open). Not traced: any other global shortcuts (search, create, settings
 
 ## 2. View classification
 
-Not started. Defaults from #5424: Map, Play and non-immersive Adventure are standard; fullscreen VTT, immersive AI GM and
-restricted guest/player views may be focused. Both guest cases (published-world visitor via `/guest/[publishId]`, VTT player via
-`/join`) are to be classified.
+**Standard** views must have Graph, Search and Create one tap away (see the rule in #5424). **Focused** and **restricted** views may
+omit some of them, with a stated reason. Confidence is how sure I am from the code: "read" means read in code, "seen" means seen
+in a screenshot, "assumed" means proposed and still to be confirmed by #5431.
+
+### Guest and member cases
+
+There are three, not two. The original issue text had the third wrong (it called `/join` a VTT join).
+
+| Case                    | How it starts                                                                     | What it is                                                                                          |
+| ----------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Published-world visitor | `/guest/[publishId]`                                                              | read-only visitor to a published world; AI Oracle limited to visible lore                           |
+| Live-session player     | `?shareId=…` (P2P guest, `GuestSessionBootstrap`), then the view follows the host | a player in a host's live session; sees what the host shares                                        |
+| Shared-vault member     | `/join` with a group link                                                         | a member with editor rights on a shared vault; **a full GM-style workspace, not a restricted view** |
+
+### Classification
+
+| View                                                                                | Variant              | Class              | Reason                                                                           | Confidence                                                                              |
+| ----------------------------------------------------------------------------------- | -------------------- | ------------------ | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Graph `/`                                                                           | GM                   | standard           |                                                                                  | read, seen                                                                              |
+| Table, Timeline                                                                     | GM                   | standard           |                                                                                  | read, seen                                                                              |
+| Map `/map`                                                                          | GM, not in a session | standard           | default from #5424                                                               | read, seen                                                                              |
+| Canvas `/canvas`                                                                    | GM                   | standard           |                                                                                  | read                                                                                    |
+| Play `/play` and Adventure entry `/adventure`                                       | GM                   | standard           | default from #5424 (non-immersive)                                               | read, seen                                                                              |
+| Rolls & Decks `/tables`, `/decks`                                                   | GM                   | standard           |                                                                                  | read                                                                                    |
+| Entity full view (Zen mode / `/vault/[id]/entity/[entityId]`)                       | GM                   | **focused**        | reading or editing one entity; it is a modal over a view, which stays underneath | read                                                                                    |
+| Entity explorer workspace (`mainViewMode: "focus"`)                                 | GM                   | **focused**        | full-width entity browsing replaces the view                                     | read                                                                                    |
+| Map in a live VTT session (`/map`, `/map/initiative`)                               | GM                   | **focused**        | the table is the task; chrome would crowd the map and tokens                     | assumed (fullscreen state not verified)                                                 |
+| Active AI GM / solo session surface                                                 | GM                   | **focused**        | the conversation is the task                                                     | assumed (no "immersive" flag exists in code; to confirm what the session surface shows) |
+| Settings modal                                                                      | any                  | not a view         | a modal over any view                                                            | read                                                                                    |
+| Published-world visitor (all views)                                                 | restricted           | **restricted**     | read-only: no Create, no Generators, no Shelf, no Notes, no Journal              | read                                                                                    |
+| Live-session player (all views)                                                     | restricted           | **restricted**     | the host drives the view; no vault editing                                       | read, assumed                                                                           |
+| Shared-vault member                                                                 | GM-style             | standard           | full workspace                                                                   | read                                                                                    |
+| `/import`, `/templates*`, `/help*`, `/cif`, `/join`, `/oracle`, `/dice`, `/admin/*` |                      | **not classified** | reach not yet traced; some are single-task pages (likely focused)                | not traced                                                                              |
+
+### What changes for restricted views
+
+Create is not offered to guests today (the header shows Explore worlds and Help instead), so the one-tap Create rule cannot apply
+to restricted views. The rule for those is: Graph and Search are one tap, and Create is absent by design.
+
+### Open points
+
+- Does the GM Map in a VTT session really hide the shell? To check with the screenshot tool after #5430 gives the click path.
+- What the live-session player sees on phone is not captured; the P2P join needs a running host.
 
 ## 3. Task list, 4. Navigation map, 5. Screenshot click paths, 6. Paper test
 
