@@ -177,14 +177,14 @@ Made by the owner while drafting; the navigation map (section 4) is built on the
    view. All five are one tap, and Graph is always one tap. Costs about 44px of height on every World screen.
 5. **Entities lives in World; the Lore Oracle is reachable from World and Prepare** (AI GM stays in Play). Each needs an
    AI-disabled and guest state in section 4.
-6. **Cif is a fixed, floating button on every view** (one tap), not a Utilities item.
-7. **At 360px the header is menu, brand, Search and Create, and Cif is the only floating control**, bottom-right above the bar.
-   The Graph's own floating "+" is removed because Create is now in the header.
+6. **Cif lives under Utilities for now**, with Settings, Help, Shelf, Notes and the legal links. It is not a floating button.
+   Asking Cif takes two taps from a view (Utilities, then Cif), against one today. **To revisit** once the paper test shows
+   whether that hurts first-time users; a fixed one-tap Cif was the alternative.
+7. **At 360px the header is menu, brand, Search and Create, and nothing floats.** The Graph's own floating "+" is removed because
+   Create is now in the header.
 
 Still to resolve in section 4 (not decided):
 
-- How the floating Cif avoids covering content, floating map controls and the bottom bar (safe area, tap size, map and graph
-  gestures), and what it looks like with AI disabled and in guest mode.
-- Whether Cif needs a label, since it is icon-only in the sketch.
+- What Cif looks like in Utilities with AI disabled and in guest mode (the help assistant can be unavailable).
 - The desktop equivalent: the labelled rail grouped by activity, and compact mode.
 - The `activity` values (`world | prepare | play | utility`) and group labels WS2 fixes in code.
