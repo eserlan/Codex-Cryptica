@@ -38,7 +38,7 @@ const reporters: any[] = [
 export default defineConfig({
   testDir: "./tests",
   testMatch: "**/*.spec.ts",
-  testIgnore,
+  testIgnore: [...testIgnore, "**/screenshots/**"],
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,

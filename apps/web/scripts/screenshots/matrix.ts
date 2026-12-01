@@ -54,8 +54,18 @@ const SCREENS: readonly ScreenDef[] = [
   { id: "table", path: "/table" },
   { id: "map", path: "/map" },
   { id: "timeline", path: "/timeline" },
-  { id: "canvas", path: "/canvas" },
-  { id: "adventure", path: "/adventure", variants: ["gm", "gm-ai-off"] },
+  {
+    id: "canvas",
+    path: "/canvas",
+    readySelector: '[aria-label="Canvas Workspace"]',
+  },
+  {
+    id: "adventure",
+    path: "/adventure",
+    variants: ["gm", "gm-ai-off"],
+    readySelector:
+      '[data-testid="adventure-entry-choices"], [data-testid="adventure-play-surface"]',
+  },
 ];
 
 export interface CaptureRequest {

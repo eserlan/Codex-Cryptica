@@ -16,6 +16,21 @@ const screens: ScreenDef[] = [
 ];
 
 describe("expandMatrix", () => {
+  it("defines route-ready selectors for Canvas and Adventure captures", () => {
+    const jobs = expandMatrix({ screens: ["canvas", "adventure"] });
+    const selectors = new Map(
+      jobs.map(({ screen }) => [screen.id, screen.readySelector]),
+    );
+
+    expect(selectors.get("canvas")).toBe('[aria-label="Canvas Workspace"]');
+    expect(selectors.get("adventure")).toContain(
+      '[data-testid="adventure-entry-choices"]',
+    );
+    expect(selectors.get("adventure")).toContain(
+      '[data-testid="adventure-play-surface"]',
+    );
+  });
+
   it("expands every screen across themes, widths, vaults and its variants", () => {
     const jobs = expandMatrix({}, screens);
     const graph =

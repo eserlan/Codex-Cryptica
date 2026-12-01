@@ -145,6 +145,7 @@ async function settleGraph(page: Page) {
 }
 
 async function capture(page: Page, job: CaptureJob) {
+  await page.clock.install({ time: new Date("2024-01-01T12:00:00.000Z") });
   await page.setViewportSize({ width: job.width, height: 900 });
   await page.addInitScript(
     ({ key, aiOff }) => {
@@ -184,7 +185,7 @@ async function capture(page: Page, job: CaptureJob) {
     await page.locator(job.screen.readySelector).waitFor({ timeout: 15_000 });
   }
   await applyTheme(page, job.theme);
-  if (job.screen.readySelector) await settleGraph(page);
+  if (job.screen.id === "graph") await settleGraph(page);
   await page.evaluate(() => document.fonts.ready);
   await hideDebugOverlay(page);
   await page.screenshot({
