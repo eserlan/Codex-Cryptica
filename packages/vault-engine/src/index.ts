@@ -12,3 +12,5 @@ export * from "./migrations/runner";
 export * from "./migrations/store";
 export * from "./services/GuestExporter";
 export * from "./artwork-snapshots";
+
+export * from "./label-suggestions";
