@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { execSync } from "node:child_process";
 import { svelteTesting } from "@testing-library/svelte/vite";
-import { visualizer } from "rollup-plugin-visualizer";
 import { PRERENDER_ENTRIES } from "./src/lib/config/prerender-entries";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -122,24 +121,6 @@ export default defineConfig({
       },
     }) as any,
     svelteTesting(),
-    ...(process.env.VITEST
-      ? []
-      : [
-          visualizer({
-            emitFile: true,
-            filename: "bundle-report.html",
-            template: "treemap",
-            gzipSize: true,
-            brotliSize: true,
-          }),
-          visualizer({
-            emitFile: true,
-            filename: "bundle-stats.json",
-            template: "raw-data",
-            gzipSize: true,
-            brotliSize: true,
-          }),
-        ]),
   ],
   resolve: {
     alias: {

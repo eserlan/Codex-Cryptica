@@ -383,16 +383,6 @@ jobs:
           VITE_TURNSTILE_SITE_KEY: "0x4AAAAAADpp_w2_FPAdSQzQ"
         run: bun run --filter web build
 
-      - name: Copy bundle report into build output
-        run: |
-          REPORT=$(find apps/web/.svelte-kit/output -name "bundle-report.html" | head -n 1)
-          if [ -z "$REPORT" ]; then
-            echo "::error::bundle-report.html not found in Vite build output — visualizer may not have run"
-            exit 1
-          fi
-          mkdir -p apps/web/build
-          cp "$REPORT" apps/web/build/bundle-report.html
-
       - name: Upload intermediate artifact
         if: |
           (github.event_name == 'push' && github.ref_name == 'staging') ||
@@ -411,16 +401,6 @@ jobs:
         with:
           name: staging-dist
           path: apps/web/build/
-          include-hidden-files: true
-          retention-days: 30
-
-      - name: Upload Bundle Report
-        uses: actions/upload-artifact@v7
-        with:
-          name: bundle-report
-          path: |
-            apps/web/.svelte-kit/output/**/bundle-report.html
-            apps/web/.svelte-kit/output/**/bundle-stats.json
           include-hidden-files: true
           retention-days: 30
 
@@ -539,9 +519,7 @@ jobs:
             | sed -E 's/-+$//')
           DEPLOYMENT_URL="https://${CF_BRANCH}.codex-cryptica.pages.dev"
 
-          echo "[Bundle report](${DEPLOYMENT_URL}/bundle-report.html)" >> "$GITHUB_STEP_SUMMARY"
-
-          COMMENT="$(printf '🚀 **Preview Deployment Ready!**\n\n**URL:** %s\n**Bundle report:** %s/bundle-report.html\n**Coverage:** %s/coverage/\n**Branch:** `%s`\n\n_Changes will be live shortly._' "$DEPLOYMENT_URL" "$DEPLOYMENT_URL" "$DEPLOYMENT_URL" "$BRANCH")"
+          COMMENT="$(printf '🚀 **Preview Deployment Ready!**\n\n**URL:** %s\n**Coverage:** %s/coverage/\n**Branch:** `%s`\n\n_Changes will be live shortly._' "$DEPLOYMENT_URL" "$DEPLOYMENT_URL" "$BRANCH")"
 
           EXISTING_COMMENT_ID=$(gh api "repos/${{ github.repository }}/issues/$PR_NUMBER/comments" --jq '.[] | select(.body | contains("Preview Deployment Ready!")) | .id' | head -n 1)
 
