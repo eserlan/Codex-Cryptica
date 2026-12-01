@@ -1648,12 +1648,29 @@ describe("resolveEntitySilhouette guarded prose classification", () => {
     const rumoured = resolveEntitySilhouette(
       {
         type: "creature",
-        content:
-          "A feral beast prowls the woods. Rumours say it might be a dragon.",
+        content: "Reportedly, a dragon exists.",
       },
       { worldTheme: "fantasy" },
     );
     expect(rumoured.id).not.toContain("dragon");
+
+    const rumourFrame = resolveEntitySilhouette(
+      { type: "creature", content: "Rumours say a dragon is nearby." },
+      { worldTheme: "fantasy" },
+    );
+    expect(rumourFrame.id).not.toContain("dragon");
+
+    for (const content of [
+      "It is rumoured to be a dragon.",
+      "It is supposedly a dragon.",
+      "It is allegedly a dragon.",
+    ]) {
+      const uncertain = resolveEntitySilhouette(
+        { type: "creature", content },
+        { worldTheme: "fantasy" },
+      );
+      expect(uncertain.id, content).not.toContain("dragon");
+    }
 
     const adjectiveRumoured = resolveEntitySilhouette(
       {
@@ -1696,6 +1713,20 @@ describe("resolveEntitySilhouette guarded prose classification", () => {
     expect(hasLeft.id).toBe("fantasy-caster-male");
   });
 
+  it("preserves current identity before historical spans only", () => {
+    const currentIdentity = resolveEntitySilhouette(
+      { type: "character", content: "A wizard formerly served the king." },
+      { worldTheme: "fantasy" },
+    );
+    expect(currentIdentity.id).toBe("fantasy-caster-male");
+
+    const historicalIdentity = resolveEntitySilhouette(
+      { type: "character", content: "He was formerly a wizard." },
+      { worldTheme: "fantasy" },
+    );
+    expect(historicalIdentity.id).not.toBe("fantasy-caster-male");
+  });
+
   it("scopes prose scoring tokens to the described subject rather than nearby people", () => {
     const match = resolveEntitySilhouette(
       {
@@ -1706,6 +1737,12 @@ describe("resolveEntitySilhouette guarded prose classification", () => {
     );
     expect(match.id).not.toBe("fantasy-caster-male");
     expect(match.tags).toContain("guard");
+
+    const nearSightedWizard = resolveEntitySilhouette(
+      { type: "character", content: "A near-sighted wizard." },
+      { worldTheme: "fantasy" },
+    );
+    expect(nearSightedWizard.id).toBe("fantasy-caster-male");
   });
 
   it("falls back safely on empty or invalid entity inputs (negative)", () => {

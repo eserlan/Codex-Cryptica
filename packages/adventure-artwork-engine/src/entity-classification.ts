@@ -30,13 +30,13 @@ const NON_ASSERTED_CLAUSE_PREFIX =
   /^(?:no\b|not (?:a|an|the)\b|(?:a |an |the )?(?:rumou?rs?|rumou?red|legend|story|report|reportedly|supposedly|allegedly|statue|picture)\b)/i;
 
 const NON_ASSERTED_CLAUSE_FRAME =
-  /\b(?:rumou?rs?\s+(?:say|claim|suggest)|said to be|in disguise|pretends? to be|used to be|formerly)\b/i;
+  /\b(?:rumou?rs?\s+(?:say|claim|suggest)|said to be|in disguise|pretends? to be|used to be)\b/i;
 
 const THIRD_PARTY_SUBJECT_PREFIX =
   /^(?:his|her|their|its)\s+(?:brother|sister|father|mother|parent|sibling|uncle|aunt|cousin|friend|companion|ally|rival|enemy|mentor|master|apprentice|employer|boss|captain|lord|lady|king|queen|guard|herald)\s+(?:is|was|are|were|became|met|saw|fought|killed)\b/i;
 
 const CLAUSE_SCOPE_SPLIT =
-  /\b(?:not|never|without|no|neither|nor|might|could|would|beside|near|next to|behind|whom|whose|met|saw|spoke|talked|fought|killed|served|hired by|employed by|friend of|rival of)\b/i;
+  /(?<![-\w])(?:not|never|without|no|neither|nor|might|could|would|formerly|rumou?red|supposedly|allegedly|beside|near|next to|behind|whom|whose|met|saw|spoke|talked|fought|killed|served|hired by|employed by|friend of|rival of)(?![-\w])/i;
 
 const CATEGORY_MATCHERS: readonly [SilhouetteCategory, readonly string[]][] = [
   ["creature", ["creature", "monster", "beast"]],
