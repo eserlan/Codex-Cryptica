@@ -13,6 +13,8 @@ import {
   normalizeArtworkCues,
 } from "./cues";
 
+import { isCreatureCue, normalizeCreatureCue } from "./creature-cues";
+
 const framing = new Set([
   "interior",
   "exterior",
@@ -74,6 +76,21 @@ export function partitionVisualCues(
   values: readonly string[],
 ): TypedVisualCues {
   const known = normalizeArtworkCues(values, ARTWORK_CUES.length);
+  if (type === "monster")
+    return {
+      primaryCues: [...new Set(values.flatMap(normalizeCreatureCue))].slice(
+        0,
+        24,
+      ),
+      settingCues: known
+        .filter(
+          (cue) => isSettingCue(cue) && !isCreatureCue(cue) && !isTimeCue(cue),
+        )
+        .slice(0, 24),
+      moodCues: known.filter(isMoodCue).slice(0, 24),
+      timeCues: known.filter(isTimeCue).slice(0, 24),
+      demographicCues: [],
+    };
   const moodCues = known.filter((cue) => isMoodCue(cue));
   const timeCues = known.filter((cue) => isTimeCue(cue));
   const locationCues = known.filter(

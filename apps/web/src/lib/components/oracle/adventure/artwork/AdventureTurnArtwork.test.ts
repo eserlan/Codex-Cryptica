@@ -311,3 +311,51 @@ describe("compact callout lazy loading", () => {
     expect(resolve).toHaveBeenCalledWith("images/mira.webp");
   });
 });
+
+it("presents creature artwork in both responsive views with one lightbox identity", async () => {
+  const reveal = makeReveal();
+  const npc = reveal.npcs[0]!;
+  const selection = {
+    ...npc.selection,
+    name: "Fang",
+    alt: "Illustration of Fang",
+    subjectKey: "entity:fang",
+    subjectType: "monster" as const,
+  };
+  const get = setup({
+    npcs: [],
+    monsters: [{ ...npc, name: "Fang", selection }],
+  });
+  const callout = await screen.findByRole("button", {
+    name: "Show creature illustration of Fang, enters",
+  });
+  await screen.findByRole("button", {
+    name: "Enlarge creature illustration of Fang",
+  });
+  await fireEvent.click(callout);
+  expect(get().current?.alt).toBe("Illustration of Fang");
+  expect(get().items).toHaveLength(1);
+});
+
+it("keeps distinct creatures with the same catalogue description distinct in the lightbox", async () => {
+  const npc = makeReveal().npcs[0]!;
+  const creatures = ["Fang", "Claw"].map((name) => ({
+    ...npc,
+    id: name,
+    name,
+    selection: {
+      ...npc.selection,
+      name,
+      alt: "A wolf",
+      subjectType: "monster" as const,
+      subjectKey: `entity:${name}`,
+    },
+  }));
+  const get = setup({ npcs: [], monsters: creatures });
+  const second = await screen.findByRole("button", {
+    name: "Show creature illustration of Claw, enters",
+  });
+  await fireEvent.click(second);
+  expect(get().current?.title).toBe("Claw");
+  await waitFor(() => expect(get().items).toHaveLength(2));
+});

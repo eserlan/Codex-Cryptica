@@ -6,6 +6,9 @@ import {
 } from "@codex/adventure-engine";
 import {
   resolveSubjectArtwork,
+  partitionVisualCues,
+  normalizeCreatureCue,
+  normalizeArtworkCue,
   projectCreatureSubject,
   isNonPresentCharacterFact,
   type CreatureSubjectProjection,
@@ -13,7 +16,10 @@ import {
   type ArtworkSubjectResolution,
   type ArtworkAsset,
 } from "@codex/adventure-artwork-engine";
+import { ArtworkAssociationSchema, artworkDataUnchanged } from "schema";
+import { readSubjectArtworkAssociation } from "./subject-artwork-association";
 import {
+  artworkGenreForTheme,
   describeVisiblePerson,
   type VisiblePersonEntity,
 } from "./artwork-resolver";
@@ -21,10 +27,12 @@ import {
 export interface ArtworkNpcEntity extends VisiblePersonEntity {
   id: string;
   image?: string;
+  adventureArtwork?: unknown;
 }
 
 export interface ArtworkNpcSession {
   vaultId: string;
+  artwork?: unknown;
   currentPlaceId?: string;
   places?: readonly Place[];
   people?: readonly AdventurePerson[];
@@ -34,7 +42,7 @@ export interface ArtworkNpcSession {
   };
 }
 
-export type NpcPortraitSelection =
+export type NpcPortraitSelection = { subjectType?: "monster" } & (
   | {
       kind: "vault";
       name: string;
@@ -52,7 +60,8 @@ export type NpcPortraitSelection =
       credits: string;
       description?: string;
       subjectKey: string;
-    };
+    }
+);
 
 /** In-world description from a visible fact, minus a leading "Name," prefix. */
 function describePersonFact(
@@ -203,7 +212,7 @@ function toNpcPerson(
     : provisionalPerson(fact);
 }
 
-export interface PresentCharacterSubject {
+interface PresentCharacterSubject {
   person: AdventurePerson;
   facts: StateFact[];
   entityState: ReturnType<typeof resolvePersonEntity>;
@@ -211,7 +220,7 @@ export interface PresentCharacterSubject {
   subjectKey: string;
 }
 
-export function presentCharacterSubjects(
+function presentCharacterSubjects(
   session: ArtworkNpcSession,
   entities: Readonly<Record<string, ArtworkNpcEntity>>,
 ): PresentCharacterSubject[] {
@@ -345,28 +354,150 @@ function presentKnownFacts(session: ArtworkNpcSession): StateFact[] {
   );
 }
 
-function selectCreatureVaultPortrait(
-  subject: PresentCharacterSubject,
+function creatureAssociationReason(
+  session: ArtworkNpcSession,
+  person: AdventurePerson,
+  entity: ArtworkNpcEntity | undefined,
+): ArtworkDecision<NpcPortraitSelection> | undefined {
+  const result = readSubjectArtworkAssociation(
+    session.artwork,
+    "person",
+    person.id,
+    entity,
+  );
+  if (!result.ok) return { selection: null, reason: "invalid-association" };
+  if (result.raw === undefined) return undefined;
+  const parsed = ArtworkAssociationSchema.safeParse(result.raw);
+  if (!parsed.success || !artworkDataUnchanged(parsed.data, result.raw))
+    return { selection: null, reason: "invalid-association" };
+  if (parsed.data.override?.kind === "dismissed")
+    return { selection: null, reason: "dismissed" };
+  // Do not display an incompatible saved portrait or snapshot as a creature.
+  if (parsed.data.override)
+    return { selection: null, reason: "saved-asset-unavailable" };
+  return undefined;
+}
+
+function markCreatureSelection(
+  selection: NpcPortraitSelection | null,
 ): NpcPortraitSelection | null {
-  if (!subject.entityState.ok) return null;
-  const { person, entityState, subjectKey, facts } = subject;
-  return selectPersonPortrait(
+  if (!selection) return null;
+  return {
+    ...selection,
+    subjectType: "monster",
+    alt:
+      selection.kind === "vault"
+        ? `Illustration of ${selection.name}`
+        : selection.alt,
+  };
+}
+
+function creatureSelectionReason(
+  person: AdventurePerson,
+  entity: ArtworkNpcEntity | undefined,
+  selection: NpcPortraitSelection | null,
+): ArtworkDecision<NpcPortraitSelection>["reason"] {
+  if (person.sourceRecordId && !entity) return "missing-source";
+  if (selection?.kind === "vault") return "vault-image";
+  return selection ? "catalogue" : "no-match";
+}
+
+function resolveMonsterDecision(
+  subject: PresentCharacterSubject,
+  session: ArtworkNpcSession,
+  candidate: ArtworkAsset | null,
+  enabled: boolean,
+): ArtworkDecision<NpcPortraitSelection> {
+  if (!enabled) return { selection: null, reason: "disabled" };
+  const { entityState, person, subjectKey, facts } = subject;
+  if (
+    !entityState.ok ||
+    (entityState.entity && entityState.entity.type !== "creature")
+  )
+    return { selection: null, reason: "invalid-source" };
+  const blocked = creatureAssociationReason(
+    session,
     person,
     entityState.entity,
-    null,
+  );
+  if (blocked) return blocked;
+  const selection = selectPersonPortrait(
+    person,
+    entityState.entity,
+    candidate,
     subjectKey,
     describePersonFact(facts[0]!.text, person.name),
   );
+  return {
+    selection: markCreatureSelection(selection),
+    reason: creatureSelectionReason(person, entityState.entity, selection),
+  };
+}
+
+function resolveMonsterSubject(
+  subject: PresentCharacterSubject,
+  session: ArtworkNpcSession,
+  enabled: boolean,
+  theme: string | undefined,
+  catalogue: readonly ArtworkAsset[],
+): NpcArtworkResolution | null {
+  if (subject.category.kind !== "monster") return null;
+  const { person, facts } = subject;
+  const projection = {
+    subject: person.sourceRecordId
+      ? { kind: "entity" as const, id: person.sourceRecordId }
+      : { kind: "person" as const, id: person.id },
+    type: "monster" as const,
+    genre: artworkGenreForTheme(theme),
+    ...partitionVisualCues("monster", subject.category.cues),
+    hasUnmappedCreatureCue: facts.some((fact) =>
+      fact.cues?.some(
+        (cue) => !normalizeCreatureCue(cue).length && !normalizeArtworkCue(cue),
+      ),
+    ),
+  };
+  return {
+    ...resolveSubjectArtwork(projection, catalogue, (candidate) =>
+      resolveMonsterDecision(subject, session, candidate, enabled),
+    ),
+    name: person.name,
+    facts,
+  };
+}
+
+export function* resolvePresentMonsterArtwork(
+  session: ArtworkNpcSession | null,
+  activeVaultId: string | null | undefined,
+  entities: Readonly<Record<string, ArtworkNpcEntity>>,
+  enabled: boolean,
+  theme: string | undefined,
+  catalogue: readonly ArtworkAsset[] = [],
+): Generator<NpcArtworkResolution> {
+  if (!session || session.vaultId !== activeVaultId) return;
+  for (const subject of presentCharacterSubjects(session, entities)) {
+    const resolution = resolveMonsterSubject(
+      subject,
+      session,
+      enabled,
+      theme,
+      catalogue,
+    );
+    if (resolution) yield resolution;
+  }
 }
 
 function selectSubjectPortrait(
   subject: PresentCharacterSubject,
+  session: ArtworkNpcSession,
   hereFacts: readonly StateFact[],
   theme: string | undefined,
   catalogue: readonly ArtworkAsset[],
 ): NpcPortraitSelection | null {
   if (subject.category.kind === "monster")
-    return selectCreatureVaultPortrait(subject);
+    return (
+      resolveMonsterSubject(subject, session, true, theme, catalogue)
+        ?.selection ?? null
+    );
   if (subject.category.kind !== "npc") return null;
   return (
     resolveNpcSubject(subject, hereFacts, true, theme, catalogue)?.selection ??
@@ -388,6 +519,7 @@ export function selectPresentNpcPortrait(
   for (const subject of presentCharacterSubjects(session, entities)) {
     const selection = selectSubjectPortrait(
       subject,
+      session,
       hereFacts,
       theme,
       catalogue,

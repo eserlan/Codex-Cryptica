@@ -42,9 +42,9 @@ describe("artwork quality in the visible diagnostic projection", () => {
       visibleState: {
         situation: {
           id: "s",
-          text: "You linger in the forest",
-          source: "provisional" as const,
+          text: "You establish a camp in the forest",
           sceneEvent: "camp",
+          source: "provisional" as const,
         },
       },
     };

@@ -174,3 +174,119 @@ it("preserves a linked visible creature's custom image but never selects an NPC 
     image: "images/private-wolf.webp",
   });
 });
+
+const wolfArtwork = {
+  ...seedArtwork.find((asset) => asset.type === "npc")!,
+  id: "fixture-wolf",
+  type: "monster" as const,
+  primaryCues: ["wolf", "medium", "quadruped"],
+  demographicCues: [],
+  settingCues: [],
+  moodCues: [],
+  timeCues: [],
+  excludes: [],
+  alt: "A wolf",
+};
+const creatureSession = (props: Partial<StateFact> = {}) => ({
+  vaultId: "v",
+  currentPlaceId: "here",
+  places: [
+    { id: "here", name: "Forest" },
+    { id: "away", name: "Town" },
+  ],
+  visibleState: {
+    activeCharacters: [
+      fact("Fang, a wolf", {
+        id: "fang",
+        visualSubject: "monster",
+        cues: ["wolf", "medium", "quadruped"],
+        ...props,
+      }),
+    ],
+  },
+});
+const selectCreature = (
+  session = creatureSession(),
+  entities: Record<string, ArtworkNpcEntity> = {},
+  enabled = true,
+) =>
+  selectPresentNpcPortrait(session, "v", entities, enabled, "fantasy", [
+    wolfArtwork,
+    ...seedArtwork,
+  ]);
+const summarizeCreature = (
+  session = creatureSession(),
+  entities: Record<string, ArtworkNpcEntity> = {},
+  enabled = true,
+) =>
+  summarizeArtworkCues(session, "v", entities, enabled, "fantasy", [
+    wolfArtwork,
+    ...seedArtwork,
+  ])!;
+
+describe("creature artwork selection", () => {
+  it("uses the same reviewed creature candidate for the scene and demand assessment", () => {
+    expect(selectCreature()).toMatchObject({
+      kind: "catalogue",
+      asset: { id: wolfArtwork.id, type: "monster" },
+      subjectKey: "person:fang",
+      subjectType: "monster",
+    });
+    expect(summarizeCreature().monsters?.[0]).toMatchObject({
+      match: wolfArtwork.id,
+      candidateId: wolfArtwork.id,
+      assessment: { outcome: "exact", selectedAssetType: "monster" },
+    });
+  });
+  it("prefers a linked visible Creature image and respects disable and dismissal", () => {
+    const session = creatureSession({
+      sourceRecordId: "wolf",
+      source: "canonical",
+    });
+    const wolf = { id: "wolf", type: "creature", image: "images/wolf.webp" };
+    const entities = { wolf };
+    expect(selectCreature(session, entities)).toMatchObject({
+      kind: "vault",
+      image: wolf.image,
+      subjectType: "monster",
+    });
+    expect(summarizeCreature(session, entities).monsters?.[0]).toMatchObject({
+      match: "vault:custom",
+      candidateId: wolfArtwork.id,
+      assessment: { outcome: "private" },
+    });
+    expect(selectCreature(session, entities, false)).toBeNull();
+    const dismissed = {
+      wolf: {
+        ...wolf,
+        adventureArtwork: { version: 1, override: { kind: "dismissed" } },
+      },
+    };
+    expect(selectCreature(session, dismissed)).toBeNull();
+    expect(summarizeCreature(session, dismissed).monsters?.[0]?.reason).toBe(
+      "dismissed",
+    );
+  });
+  it("abstains on unseen, contradictory, incompatible, unknown or invalid sources", () => {
+    expect(selectCreature(creatureSession({ placeId: "away" }))).toBeNull();
+    expect(
+      selectCreature(creatureSession({ text: "A wolf is not here" })),
+    ).toBeNull();
+    expect(
+      selectCreature(creatureSession({ cues: ["wolf", "giant"] })),
+    ).toBeNull();
+    expect(
+      selectCreature(creatureSession({ cues: ["wolf", "clockwork-worg"] })),
+    ).toBeNull();
+    const linked = creatureSession({ sourceRecordId: "wolf" });
+    expect(
+      selectCreature(linked, {
+        wolf: { id: "wolf", type: "character", image: "images/person.webp" },
+      }),
+    ).toBeNull();
+    expect(
+      summarizeCreature(creatureSession({ cues: ["wolf", "giant"] }))
+        .monsters?.[0]?.assessment?.outcome,
+    ).toBe("catalogue-gap");
+  });
+});

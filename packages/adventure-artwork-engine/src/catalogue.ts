@@ -1,10 +1,16 @@
 import { z } from "zod";
 import {
   isArtworkCue,
+  isSettingCue,
+  isMoodCue,
+  isTimeCue,
   isNpcAgeCue,
   isNpcDemographicCue,
   isNpcGenderCue,
 } from "./cues";
+
+import { isCreatureCue } from "./creature-cues";
+import { validMonsterIdentity } from "./monster-matching";
 
 const safeUrl = z.string().refine((value) => {
   try {
@@ -45,6 +51,7 @@ type VariantDimensions = z.infer<typeof variant>;
 
 function validateAssetCues(
   asset: {
+    type: string;
     primaryCues: readonly string[];
     settingCues: readonly string[];
     moodCues: readonly string[];
@@ -65,10 +72,33 @@ function validateAssetCues(
   if (
     cues.length > 24 ||
     new Set(cues).size !== cues.length ||
-    cues.some((value) => !isArtworkCue(value))
+    cues.some(
+      (value) =>
+        !isArtworkCue(value) &&
+        !(asset.type === "monster" && isCreatureCue(value)),
+    )
   ) {
     ctx.addIssue({ code: "custom", message: "Invalid cues" });
   }
+  if (asset.type === "monster" && !validMonsterMetadata(asset)) {
+    ctx.addIssue({ code: "custom", message: "Invalid monster metadata" });
+  }
+}
+
+function validMonsterMetadata(asset: {
+  primaryCues: readonly string[];
+  settingCues: readonly string[];
+  moodCues: readonly string[];
+  timeCues: readonly string[];
+}): boolean {
+  return (
+    validMonsterIdentity(asset.primaryCues) &&
+    asset.settingCues.every(
+      (cue) => isSettingCue(cue) && !isCreatureCue(cue),
+    ) &&
+    asset.moodCues.every(isMoodCue) &&
+    asset.timeCues.every(isTimeCue)
+  );
 }
 
 function validateDemographics(
@@ -128,7 +158,7 @@ const assetSchema = z
   .object({
     id: identifier.max(100),
     version: z.number().int().positive(),
-    type: z.enum(["location", "npc", "scene", "atmosphere"]),
+    type: z.enum(["location", "npc", "scene", "atmosphere", "monster"]),
     genres: z
       .array(
         z.enum([
@@ -182,7 +212,11 @@ const assetSchema = z
     validateDemographics(asset, ctx);
     validateAssetGenres(asset, ctx);
     validatePreviewVariant(asset.variants.preview, ctx);
-    validateDisplayVariant(asset.variants.display, asset.type === "npc", ctx);
+    validateDisplayVariant(
+      asset.variants.display,
+      asset.type === "npc" || asset.type === "monster",
+      ctx,
+    );
   });
 export type ArtworkAsset = z.infer<typeof assetSchema>;
 export function parseCatalogue(input: unknown): ArtworkAsset[] {

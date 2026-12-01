@@ -4,7 +4,10 @@ import { seedArtwork } from "../packages/adventure-artwork-engine/src/catalogue/
 import { summarizeArtworkCues } from "../apps/web/src/lib/services/adventure/artwork/artwork-cue-summary";
 import { resolveEnvironmentArtwork } from "../apps/web/src/lib/services/adventure/artwork/environment-artwork";
 import { currentPlaceSelection } from "../apps/web/src/lib/services/adventure/artwork/current-place-selection";
-import { selectPresentNpcPortrait } from "../apps/web/src/lib/services/adventure/artwork/npc-portrait-selection";
+import {
+  selectPresentNpcPortrait,
+  resolvePresentMonsterArtwork,
+} from "../apps/web/src/lib/services/adventure/artwork/npc-portrait-selection";
 import {
   ARTWORK_EVALUATION_FIXTURES,
   type ArtworkEvaluationFixture,
@@ -53,36 +56,56 @@ function projectSelection(
   fixture: ArtworkEvaluationFixture,
   catalogue: readonly ArtworkAsset[],
 ): { selected: string | null; layer: "selector" } {
+  const selected = selectFixtureArtwork(fixture, catalogue);
+  return { selected, layer: "selector" };
+}
+
+function selectFixtureArtwork(
+  fixture: ArtworkEvaluationFixture,
+  catalogue: readonly ArtworkAsset[],
+): string | null {
   const { session, entities, theme, subject } = fixture;
   const vault = session.vaultId;
-  if (isCharacter(subject)) {
-    // Currently the real rendering path only has an NPC selector; a creature
-    // incorrectly supplied a humanoid portrait is observable here as well.
-    const selection = selectPresentNpcPortrait(
-      session,
-      vault,
-      entities,
-      true,
-      theme,
-      catalogue,
-    );
-    return { selected: selectionId(selection), layer: "selector" };
+  switch (subject) {
+    case "monster":
+      return monsterSelection(fixture, catalogue);
+    case "npc":
+      return selectionId(
+        selectPresentNpcPortrait(
+          session,
+          vault,
+          entities,
+          true,
+          theme,
+          catalogue,
+        ),
+      );
+    case "location":
+      return selectionId(
+        currentPlaceSelection(session, vault, entities, true, catalogue, theme),
+      );
+    default:
+      return environmentSelection(fixture, catalogue);
   }
-  if (subject === "location") {
-    const selection = currentPlaceSelection(
-      session,
-      vault,
-      entities,
-      true,
-      catalogue,
-      theme,
-    );
-    return { selected: selectionId(selection), layer: "selector" };
-  }
-  return {
-    selected: environmentSelection(fixture, catalogue),
-    layer: "selector",
-  };
+}
+
+function monsterSelection(
+  fixture: ArtworkEvaluationFixture,
+  catalogue: readonly ArtworkAsset[],
+): string | null {
+  const { session, entities, theme } = fixture;
+  const selection =
+    [
+      ...resolvePresentMonsterArtwork(
+        session,
+        session.vaultId,
+        entities,
+        true,
+        theme,
+        catalogue,
+      ),
+    ].find((resolution) => resolution.selection)?.selection ?? null;
+  return selectionId(selection);
 }
 
 function environmentSelection(

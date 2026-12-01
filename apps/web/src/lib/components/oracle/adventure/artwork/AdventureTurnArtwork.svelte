@@ -59,6 +59,8 @@
     const isCat = sel.kind === "catalogue";
     return {
       name: sel.name,
+      subjectType: sel.subjectType,
+      subjectKey: sel.subjectType === "monster" ? sel.subjectKey : undefined,
       alt: sel.alt,
       aiLabel: isCat ? sel.aiLabel : undefined,
       credits: isCat ? sel.credits : undefined,
@@ -68,8 +70,9 @@
     };
   }
 
+  const characters = $derived([...reveal.npcs, ...(reveal.monsters ?? [])]);
   const hasArtwork = $derived(
-    Boolean(reveal.location) || reveal.npcs.length > 0,
+    Boolean(reveal.location) || characters.length > 0,
   );
 </script>
 
@@ -107,7 +110,8 @@
 {#snippet npcCallout(npc: TurnNpcReveal)}
   {@const props = npcProps(npc)}
   <AdventureTurnArtworkCallout
-    kind="npc"
+    kind={props.subjectType ?? "npc"}
+    subjectKey={props.subjectKey}
     name={props.name}
     alt={props.alt}
     title={props.name}
@@ -129,9 +133,9 @@
     {#if reveal.location}
       {@render locationCard(reveal.location)}
     {/if}
-    {#if reveal.npcs.length > 0}
+    {#if characters.length > 0}
       <div class="flex flex-wrap gap-2">
-        {#each reveal.npcs as npc (npc.id)}
+        {#each characters as npc (npc.id)}
           <AdventureInlineNpcPortrait {...npcProps(npc)} />
         {/each}
       </div>
@@ -144,7 +148,7 @@
     {#if reveal.location}
       {@render locationCallout(reveal.location)}
     {/if}
-    {#each reveal.npcs as npc (npc.id)}
+    {#each characters as npc (npc.id)}
       {@render npcCallout(npc)}
     {/each}
   </div>

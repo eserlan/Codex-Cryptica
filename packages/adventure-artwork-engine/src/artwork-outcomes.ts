@@ -19,7 +19,7 @@ export const ARTWORK_OUTCOMES = [
   "dismissed",
 ] as const;
 export type ArtworkOutcome = (typeof ARTWORK_OUTCOMES)[number];
-export type ArtworkSubjectType = ArtworkAsset["type"] | "monster";
+export type ArtworkSubjectType = ArtworkAsset["type"];
 export const ARTWORK_CANDIDATE_QUALITIES = [
   "exact",
   "partial",
@@ -216,12 +216,15 @@ function automaticUnavailable(input: ArtworkOutcomeInput): Verdict | null {
   return null;
 }
 
-function unresolvedAtmosphere(input: ArtworkOutcomeInput): boolean {
-  return input.type === "atmosphere" && !!input.unmapped;
+function unresolvedVisualSubject(input: ArtworkOutcomeInput): boolean {
+  return (
+    (input.type === "atmosphere" || input.type === "monster") &&
+    !!input.unmapped
+  );
 }
 
 function unresolvedVerdict(input: ArtworkOutcomeInput): Verdict | null {
-  if (unresolvedAtmosphere(input))
+  if (unresolvedVisualSubject(input))
     return input.selection.source === "none"
       ? { outcome: "vocabulary-gap", reason: "unreviewed-vocabulary" }
       : { outcome: "fallback", reason: "unreviewed-vocabulary" };
@@ -253,7 +256,7 @@ export const ARTWORK_GAPS = [
 export type ArtworkGap = (typeof ARTWORK_GAPS)[number];
 
 function fallbackGap(input: ArtworkOutcomeInput): ArtworkGap {
-  if (unresolvedAtmosphere(input)) return "vocabulary-gap";
+  if (unresolvedVisualSubject(input)) return "vocabulary-gap";
   if (hasSubjectAnchor(input)) return "catalogue-gap";
   return input.unmapped ? "vocabulary-gap" : "detection-failure";
 }

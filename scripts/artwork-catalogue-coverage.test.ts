@@ -18,6 +18,7 @@ describe("artwork catalogue coverage", () => {
       npc: 73,
       scene: 6,
       atmosphere: 16,
+      monster: 0,
     });
     expect(report.byGenre["science-fiction"]!.npc).toBe(0);
     expect(report.npc.byGenre.fantasy!.total).toBe(53);

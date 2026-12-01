@@ -3,13 +3,17 @@ import type {
   CommittedAdventureTurn,
   StateFact,
 } from "@codex/adventure-engine";
-import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
+import {
+  projectCreatureSubject,
+  type ArtworkAsset,
+} from "@codex/adventure-artwork-engine";
 import {
   type ArtworkPlaceEntity,
   type ArtworkPlaceSession,
 } from "./current-place-selection.js";
 import {
   computeTurnLandscapeReveals,
+  replayTurnPlaceIds,
   type TurnLandscapeReveal,
 } from "./turn-environment-artwork";
 import { defaultArtworkCatalogue } from "./default-artwork-catalogue.js";
@@ -33,6 +37,7 @@ export interface TurnArtworkReveal {
   /** Single landscape slot (location, scene, or atmosphere). */
   location?: TurnLandscapeReveal;
   npcs: TurnNpcReveal[];
+  monsters?: TurnNpcReveal[];
 }
 
 export interface ComputeTurnArtworkRevealsOptions {
@@ -85,6 +90,7 @@ interface TurnNpcResolutionContext {
   enabled: boolean;
   theme: string | undefined;
   catalogue: readonly ArtworkAsset[];
+  currentPlaceId?: string;
   assignedAssetByFactKey: Map<string, string>;
   usedAssetIds: Set<string>;
 }
@@ -158,8 +164,16 @@ function resolveNpcForTurn(
   fact: StateFact,
   ctx: TurnNpcResolutionContext,
 ): NpcPortraitSelection | null {
+  const entity = fact.sourceRecordId
+    ? ctx.entities[fact.sourceRecordId]
+    : undefined;
+  const historicalCreature =
+    projectCreatureSubject([fact], entity).kind === "monster";
   const npcSession: ArtworkNpcSession = {
     ...ctx.session,
+    // A later person link must not turn an earlier unknown creature into a named Vault record.
+    ...(historicalCreature ? { people: [] } : {}),
+    currentPlaceId: ctx.currentPlaceId,
     visibleState: {
       ...ctx.session.visibleState,
       activeCharacters: [fact],
@@ -173,7 +187,18 @@ function resolveNpcForTurn(
     ctx.theme,
     ctx.catalogue,
   );
-  if (overall?.kind !== "catalogue") return overall;
+  if (overall?.subjectType === "monster" && !historicalCreature) return null;
+  if (overall?.kind !== "catalogue" || overall.subjectType === "monster")
+    return overall;
+  return chooseTurnNpcArtwork(fact, ctx, npcSession, overall);
+}
+
+function chooseTurnNpcArtwork(
+  fact: StateFact,
+  ctx: TurnNpcResolutionContext,
+  npcSession: ArtworkNpcSession,
+  overall: Extract<NpcPortraitSelection, { kind: "catalogue" }>,
+): NpcPortraitSelection | null {
   // Canonical and explicitly linked people keep their portraits even if their
   // visible labels change. Preserve the legacy label key for unlinked facts.
   const factKey = portraitPinKey(fact, overall.subjectKey);
@@ -332,6 +357,28 @@ function collectMentionedNpcReveals(
   }
 }
 
+function partitionCharacterReveals(
+  characters: TurnNpcReveal[],
+  sequence: number,
+  lastCreatureReveal: Map<string, number>,
+  reintroduceAfterTurns: number,
+): Pick<TurnArtworkReveal, "npcs" | "monsters"> {
+  const npcs: TurnNpcReveal[] = [];
+  const monsters: TurnNpcReveal[] = [];
+  for (const character of characters) {
+    if (character.selection.subjectType !== "monster") {
+      npcs.push(character);
+      continue;
+    }
+    const key = character.selection.subjectKey;
+    const last = lastCreatureReveal.get(key);
+    if (last !== undefined && sequence - last < reintroduceAfterTurns) continue;
+    lastCreatureReveal.set(key, sequence);
+    monsters.push(character);
+  }
+  return { npcs, ...(monsters.length ? { monsters } : {}) };
+}
+
 export function computeTurnArtworkReveals(
   options: ComputeTurnArtworkRevealsOptions,
 ): Map<number, TurnArtworkReveal> {
@@ -368,8 +415,11 @@ export function computeTurnArtworkReveals(
   };
 
   const landscapes = computeTurnLandscapeReveals(ctx, turns);
+  const placeIds = replayTurnPlaceIds(session, turns);
+  const lastCreatureReveal = new Map<string, number>();
   for (const turn of turns) {
     const landscape = landscapes.get(turn.sequence);
+    ctx.currentPlaceId = placeIds.get(turn.sequence);
 
     const { npcs, addedIds, updatedIds } = applyTurnCharacterPatches(
       turn,
@@ -386,10 +436,16 @@ export function computeTurnArtworkReveals(
       npcs,
     );
 
-    if (landscape || npcs.length > 0) {
+    const characters = partitionCharacterReveals(
+      npcs,
+      turn.sequence,
+      lastCreatureReveal,
+      reintroduceAfterTurns,
+    );
+    if (landscape || characters.npcs.length || characters.monsters?.length) {
       reveals.set(turn.sequence, {
         ...(landscape ? { location: landscape } : {}),
-        npcs,
+        ...characters,
       });
     }
   }

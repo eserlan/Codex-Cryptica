@@ -383,6 +383,10 @@ All 20 contemporary NPC portraits are listed in the live inventory above.
 
 Format: `1280×720` display WebP (`<= 384 KB`), `320×180` preview WebP (`<= 32 KB`). These are planning checklists, not additional net needs: cross-reference exact IDs against the generated live inventory above.
 
+### Creatures (`type: "monster"`)
+
+The catalogue accepts reviewed creature illustrations, with the same preview and display budgets as NPC portraits (320px preview, 768 × 1024 display). Primary cues must contain a specific reviewed species or family, with at most one species, family and size; optional reviewed form cues may describe multiple compatible features. Creature primary cues are independent from NPC roles and demographics. Setting, mood and time are optional reviewed context; explicit creature size and form are required when matching. Family-only matches never substitute a particular species. Existing released inventory contains zero stock creature images; no asset IDs or R2 contents change in this release.
+
 ### Atmospheres (`type: "atmosphere"`)
 
 Used by `resolveSceneWithAtmosphere()` as mood/weather fallbacks when a scene lacks specific art:
