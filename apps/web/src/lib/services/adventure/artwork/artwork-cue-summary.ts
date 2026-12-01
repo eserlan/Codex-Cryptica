@@ -1,6 +1,7 @@
 import { type Place, type StateFact } from "@codex/adventure-engine";
 import {
   CUE_SYNONYMS,
+  MAX_FACT_VISUAL_CUE_CHARS,
   isArtworkCue,
   normalizeCreatureCue,
   matchArtworkWithEvidence,
@@ -37,7 +38,7 @@ const SAFE_RAW_CUE_PATTERN = /^[a-z0-9]+(?:[ -][a-z0-9]+)*$/;
 function normalizeSafeStructuredCue(raw: string): string | null {
   const normalized = raw.trim().toLowerCase().replace(/\s+/g, " ");
   return normalized.length > 0 &&
-    normalized.length <= 32 &&
+    normalized.length <= MAX_FACT_VISUAL_CUE_CHARS &&
     SAFE_RAW_CUE_PATTERN.test(normalized)
     ? normalized
     : null;
