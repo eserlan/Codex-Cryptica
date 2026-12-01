@@ -30,3 +30,6 @@ vite.config.ts.timestamp-*
 
 # Static Assets (External)
 /static/vault-samples/images/
+
+# Screenshot matrix output (#5429); never committed
+screenshots-out/
