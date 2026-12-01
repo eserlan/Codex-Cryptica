@@ -85,25 +85,25 @@ Conditions: Generators also needs a vault that is ready for generators. Chat sho
 
 ### 1c. App routes (`routes/(app)/`)
 
-| Route                                                                   | Reach (traced)                                                                               | Notes                          |
-| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------ |
-| `/`                                                                     | bar (Graph); front page in front of it on first visit                                        | the main workspace             |
-| `/map`, `/map/initiative`                                               | `/map`: bar. `/map/initiative`: **not traced**                                               |                                |
-| `/canvas`, `/canvas/[slug]`                                             | `/canvas`: bar. `[slug]`: **not traced**                                                     | canvas selector modal likely   |
-| `/timeline`, `/table`                                                   | bar                                                                                          |                                |
-| `/play`, `/adventure`                                                   | `/play`: bar (desktop), drawer (phone). `/adventure`: **not traced** (Play is active for it) | entry choices, resume          |
-| `/tables`, `/decks`                                                     | `/tables`: bar (desktop), drawer (phone). `/decks`: **not traced**                           | share one nav slot             |
-| `/oracle`                                                               | **not traced** (the Oracle is also a sidebar tool and a window)                              |                                |
-| `/dice`                                                                 | **not traced** (the dice roller is also a header modal)                                      |                                |
-| `/help`, `/help/[slug]`                                                 | **not traced**                                                                               |                                |
-| `/cif` (root route, outside `(app)`)                                    | **not traced**                                                                               |                                |
-| `/import`                                                               | **not traced**                                                                               |                                |
-| `/templates`, `/templates/[listingId]`, `/templates/entity/[listingId]` | **not traced**                                                                               |                                |
-| `/join`                                                                 | **not traced**                                                                               | VTT player join (a guest case) |
-| `/guest`, `/guest/[publishId]`                                          | deep link / published-world visitor                                                          | guest case 1                   |
-| `/vault/[id]`, `/vault/[id]/entity/[entityId]`                          | **not traced**                                                                               | full entity view               |
-| `/admin/cloud-backup`, `/admin/vaults`                                  | **not traced**                                                                               | likely admin only              |
-| `(marketing)/*`                                                         | out of scope (WS5)                                                                           |                                |
+| Route                                                                   | Reach (traced)                                                                                     | Notes                                                                                       |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `/`                                                                     | bar (Graph); front page in front of it on first visit                                              | the main workspace                                                                          |
+| `/map`, `/map/initiative`                                               | `/map`: bar. `/map/initiative`: from the VTT initiative panel                                      |                                                                                             |
+| `/canvas`, `/canvas/[slug]`                                             | `/canvas`: bar. `[slug]`: from the canvas selector modal                                           |                                                                                             |
+| `/timeline`, `/table`                                                   | bar                                                                                                |                                                                                             |
+| `/play`, `/adventure`                                                   | `/play`: bar (desktop), drawer (phone). `/adventure`: reached from Play (Play stays active for it) | entry choices, resume                                                                       |
+| `/tables`, `/decks`                                                     | `/tables`: bar (desktop), drawer (phone). `/decks`: the Rolls & Decks workspace header             | share one nav slot                                                                          |
+| `/oracle`                                                               | Oracle pop-out window only (`window.open` from the Oracle sidebar and window)                      | The Oracle also exists as a sidebar tool and a window                                       |
+| `/dice`                                                                 | **deep link only.** The header dice button opens a modal, not this page                            | One page for Dice, Decks and Tables (`?tab=`); overlaps Rolls & Decks (`/tables`, `/decks`) |
+| `/help`, `/help/[slug]`                                                 | deep link; Help also opens as the Settings "help" tab                                              | Documentation, selected by URL hash                                                         |
+| `/cif` (root route, outside `(app)`)                                    | Cif pop-out window only                                                                            | Cif's own window; the conversation lives in the main window                                 |
+| `/import`                                                               | deep link; the same importer is in Settings (vault tab)                                            | Archive importer                                                                            |
+| `/templates`, `/templates/[listingId]`, `/templates/entity/[listingId]` | Explore section link, and from the entity-template toolbar in Settings                             | Community templates                                                                         |
+| `/join`                                                                 | **not traced**                                                                                     | VTT player join (a guest case)                                                              |
+| `/guest`, `/guest/[publishId]`                                          | deep link / published-world visitor                                                                | guest case 1                                                                                |
+| `/vault/[id]`, `/vault/[id]/entity/[entityId]`                          | **not traced**                                                                                     | full entity view                                                                            |
+| `/admin/cloud-backup`, `/admin/vaults`                                  | **not traced**                                                                                     | likely admin only                                                                           |
+| `(marketing)/*`                                                         | out of scope (WS5)                                                                                 |                                                                                             |
 
 ### 1d. Sidebar tools (`SidebarTool`)
 
@@ -169,24 +169,24 @@ There are three, not two. The original issue text had the third wrong (it called
 
 ### Classification
 
-| View                                                           | Variant              | Class                                  | Reason                                                                                                                                                                                       | Confidence                                            |
-| -------------------------------------------------------------- | -------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Graph `/`                                                      | GM                   | standard                               |                                                                                                                                                                                              | read, seen                                            |
-| Table, Timeline                                                | GM                   | standard                               |                                                                                                                                                                                              | read, seen                                            |
-| Map `/map`                                                     | GM, not in a session | standard                               | default from #5424                                                                                                                                                                           | read, seen                                            |
-| Canvas `/canvas`                                               | GM                   | standard                               |                                                                                                                                                                                              | read                                                  |
-| Play `/play` and Adventure entry `/adventure`                  | GM                   | standard                               | default from #5424 (non-immersive)                                                                                                                                                           | read, seen                                            |
-| Rolls & Decks `/tables`, `/decks`                              | GM                   | standard                               |                                                                                                                                                                                              | read                                                  |
-| Entity full view (Zen mode / `/vault/[id]/entity/[entityId]`)  | GM                   | **focused**                            | reading or editing one entity; it is a modal over a view, which stays underneath                                                                                                             | read                                                  |
-| Entity explorer workspace (`mainViewMode: "focus"`)            | GM                   | **focused**                            | full-width entity browsing replaces the view                                                                                                                                                 | read                                                  |
-| Map in a live VTT session (`/map`, `/map/initiative`)          | GM                   | **focused**                            | the table is the task; the map can take the screen. **Decided:** the shell is visible by default, the GM can hide it, and one tap restores it                                                | decided; behaviour to build (not verified in the app) |
-| Active AI GM / solo session surface                            | GM                   | **standard**                           | **Decided:** no "immersive" mode exists in code, so the session is standard and meets the one-tap rule. Only a fullscreen story mode the user opts into would be focused (none exists today) | decided                                               |
-| Settings modal                                                 | any                  | not a view                             | a modal over any view                                                                                                                                                                        | read                                                  |
-| Published-world visitor (all views)                            | restricted           | **restricted**                         | read-only: no Create, no Generators, no Shelf, no Notes, no Journal                                                                                                                          | read                                                  |
-| Live-session player (all views)                                | restricted           | **restricted**                         | the host drives the view; no vault editing. **Decided:** Search and a one-tap way to leave the session are guaranteed; Graph and Create are not                                              | decided; "Leave session" must be confirmed to exist   |
-| Shared-vault member                                            | GM-style             | standard                               | full workspace                                                                                                                                                                               | read                                                  |
-| `/import`, `/templates*`, `/help*`, `/cif`, `/oracle`, `/dice` |                      | **rule decided, pages not yet traced** | **Decided:** a page reachable from the navigation map is standard; a page reached only by a link or a task flow is focused, with a stated reason                                             | rule decided                                          |
-| `/join`, `/admin/*`                                            |                      | **focused** (proposed)                 | reached by a link or an admin task, not from the nav                                                                                                                                         | assumed                                               |
+| View                                                          | Variant                                                 | Class                  | Reason                                                                                                                                                                                       | Confidence                                            |
+| ------------------------------------------------------------- | ------------------------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Graph `/`                                                     | GM                                                      | standard               |                                                                                                                                                                                              | read, seen                                            |
+| Table, Timeline                                               | GM                                                      | standard               |                                                                                                                                                                                              | read, seen                                            |
+| Map `/map`                                                    | GM, not in a session                                    | standard               | default from #5424                                                                                                                                                                           | read, seen                                            |
+| Canvas `/canvas`                                              | GM                                                      | standard               |                                                                                                                                                                                              | read                                                  |
+| Play `/play` and Adventure entry `/adventure`                 | GM                                                      | standard               | default from #5424 (non-immersive)                                                                                                                                                           | read, seen                                            |
+| Rolls & Decks `/tables`, `/decks`                             | GM                                                      | standard               |                                                                                                                                                                                              | read                                                  |
+| Entity full view (Zen mode / `/vault/[id]/entity/[entityId]`) | GM                                                      | **focused**            | reading or editing one entity; it is a modal over a view, which stays underneath                                                                                                             | read                                                  |
+| Entity explorer workspace (`mainViewMode: "focus"`)           | GM                                                      | **focused**            | full-width entity browsing replaces the view                                                                                                                                                 | read                                                  |
+| Map in a live VTT session (`/map`, `/map/initiative`)         | GM                                                      | **focused**            | the table is the task; the map can take the screen. **Decided:** the shell is visible by default, the GM can hide it, and one tap restores it                                                | decided; behaviour to build (not verified in the app) |
+| Active AI GM / solo session surface                           | GM                                                      | **standard**           | **Decided:** no "immersive" mode exists in code, so the session is standard and meets the one-tap rule. Only a fullscreen story mode the user opts into would be focused (none exists today) | decided                                               |
+| Settings modal                                                | any                                                     | not a view             | a modal over any view                                                                                                                                                                        | read                                                  |
+| Published-world visitor (all views)                           | restricted                                              | **restricted**         | read-only: no Create, no Generators, no Shelf, no Notes, no Journal                                                                                                                          | read                                                  |
+| Live-session player (all views)                               | restricted                                              | **restricted**         | the host drives the view; no vault editing. **Decided:** Search and a one-tap way to leave the session are guaranteed; Graph and Create are not                                              | decided; "Leave session" must be confirmed to exist   |
+| Shared-vault member                                           | GM-style                                                | standard               | full workspace                                                                                                                                                                               | read                                                  |
+| `/import`                                                     | deep link; the same importer is in Settings (vault tab) | Archive importer       |
+| `/join`, `/admin/*`                                           |                                                         | **focused** (proposed) | reached by a link or an admin task, not from the nav                                                                                                                                         | assumed                                               |
 
 ### What changes for restricted views
 
@@ -203,9 +203,142 @@ to restricted views.
 - Whether a "hide interface" control for the VTT Map exists today. If not, it is new work for WS2, noted in section 4.
 - The P2P join needs a running host to capture on a phone, so the live-session player is only paper-tested.
 
-## 3. Task list, 4. Navigation map, 5. Screenshot click paths, 6. Paper test
+## 3. Task list
 
-Not started. Needs the decisions below.
+Counting rules are in #5430. "Today" taps are derived from the code (phone, GM, AI on, small vault), not measured. #5431
+measures them with the screenshot tool and a person.
+
+| #   | Task                           | Start state       | Success state                    | Fixture      |
+| --- | ------------------------------ | ----------------- | -------------------------------- | ------------ |
+| T1  | Find an entity                 | any standard view | the entity is open               | small        |
+| T2  | Create an entity               | any standard view | the new-entity form is open      | small        |
+| T3a | Prepare content: generator     | any standard view | the generator workflow is open   | small        |
+| T3b | Prepare content: random table  | any standard view | a random table is open           | small        |
+| T4  | Open a map or the VTT          | any standard view | the map view is showing          | small        |
+| T5  | Start or resume solo play      | any standard view | the solo play hub is open        | small        |
+| T6  | Start or resume AI GM play     | any standard view | the AI GM entry choices are open | small, AI on |
+| T7  | Ask Cif for help               | any standard view | Cif's input is ready             | small        |
+| T8  | Ask the Lore Oracle a question | any standard view | the Oracle's input is ready      | small, AI on |
+| T9  | Find Settings                  | any standard view | Settings is open                 | small        |
+| T10 | Roll dice                      | any standard view | the dice roller is open          | small        |
+
+Start states for the paper test are the Graph, the Table and the Play hub, since where you start decides the tap count.
+
+## 4. Navigation map
+
+### Activities and labels
+
+| `activity` | Label     | Lands on             | Contains                                                                                                                |
+| ---------- | --------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `world`    | World     | Graph                | Graph, Map, Canvas, Timeline, Table (switcher); Entities; Lore Oracle                                                   |
+| `prepare`  | Prepare   | the Generators entry | Generators, Random tables and decks (authoring), Templates, Lore Oracle                                                 |
+| `play`     | Play      | the Play hub         | Solo play, AI GM, Dice and quick roll, Rolls & Decks (drawing), Session Journal, "Open VTT" (links to World > Map)      |
+| `utility`  | Utilities | a list               | Settings, Help, Cif, Shelf, Notes, Import, Vault switcher, Share, Explore worlds, Changelog, Privacy, Terms, front page |
+
+WS2 adds an `activity` field to `NavItem` next to `group` and `placement`; the bar and drawer group by it. Which route belongs
+to which activity is data, not UI code.
+
+### Destination for every inventory item
+
+| Item                                                                                           | Home                                | Entry point                                                              |
+| ---------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------ |
+| Graph, Map, Canvas, Timeline, Table                                                            | World                               | the switcher under the header                                            |
+| Entities                                                                                       | World                               | last segments of the switcher row, after a divider (proposed)            |
+| Lore Oracle                                                                                    | World and Prepare                   | same row in World; a button on the Prepare hub                           |
+| Generators                                                                                     | Prepare                             | Prepare hub                                                              |
+| Random tables and decks                                                                        | Prepare (authoring), Play (drawing) | the shared "Play tools" page (`/dice?tab=`); needs a decision, see below |
+| Templates                                                                                      | Prepare                             | Prepare hub                                                              |
+| Play (solo), AI GM, Adventure                                                                  | Play                                | Play hub                                                                 |
+| Dice, quick roll                                                                               | Play                                | Play hub, and a roll control on the Play screen                          |
+| Session Journal                                                                                | Play                                | Play hub                                                                 |
+| VTT                                                                                            | World > Map                         | "Open VTT" in Play links to Map                                          |
+| Settings, Help, Cif                                                                            | Utilities                           | Utilities list                                                           |
+| Shelf, Notes                                                                                   | Utilities                           | Utilities list                                                           |
+| Import, vault switcher, Share, Changelog, front page, Explore, legal                           | Utilities                           | Utilities list                                                           |
+| Search                                                                                         | the header, on every view           | header icon (phone), field (desktop `lg`+)                               |
+| Create                                                                                         | the header, on every view           | header button (phone and desktop)                                        |
+| Oracle and Cif pop-outs                                                                        | not nav                             | a pop-out button inside each panel                                       |
+| Modals opened from entities (merge, labels, parent, revisions, image prompt, sound bite, etc.) | not nav                             | opened from the entity or graph that needs them                          |
+
+**Needs a decision.** `/dice?tab=` is already one page for Dice, Decks and Tables, and Rolls & Decks (`/tables`, `/decks`) is a
+second page for two of them. WS2 should either merge them under Play or keep Tables in Prepare and Dice and Decks in Play. This
+doc assumes Play owns Dice and Decks, and Prepare owns authoring Tables.
+
+### AI entry points
+
+| Entry       | Home           | AI on           | AI disabled                                                            | Guest visitor                       | Live-session player |
+| ----------- | -------------- | --------------- | ---------------------------------------------------------------------- | ----------------------------------- | ------------------- |
+| Cif         | Utilities      | opens Cif       | hidden today when the help assistant is unavailable; Help (docs) stays | not traced                          | not traced          |
+| Lore Oracle | World, Prepare | chat            | the entry stays, chat is off (today); wording to confirm               | limited to lore the visitor can see | not traced          |
+| AI GM       | Play hub       | start or resume | the entry is hidden or marked off; solo play stays                     | not offered                         | not offered         |
+
+"Not traced" cells are to be checked in the code and the app by #5431; they are not assumed.
+
+### Phone, 360px
+
+```text
+Header (always):   [Menu] [CC brand]                     [Search] [Create]
+
+World view:        [Graph|Map|Canvas|Time|Table| Entities|Oracle]
+                   ---------------------------------------------
+                                 current view
+                   ---------------------------------------------
+Bottom bar:        [ World ][ Prepare ][ Play ][ Utilities ]
+```
+
+- Graph, Search and Create are each one tap on every standard view: Graph in the World switcher (and World's bar slot), Search
+  and Create in the header. On Prepare, Play and Utilities, World's bar slot is one tap to Graph.
+- The switcher row is seven 44px segments, 308px, which fits in 328px (360px less the 16px gutters). It is proposed, not built.
+- Nothing floats on top of the view (decision 7). The Graph's own "+" is removed.
+- Menu (the drawer) keeps what is left: front page, vault switcher and legal links, so Utilities does not become a second drawer.
+
+### Desktop
+
+- **Labelled rail by default** (the epic's default): four group headings (World, Prepare, Play, Utilities), each with its
+  labelled items.
+- **Compact mode:** icons only with tooltips, groups separated by dividers, same order.
+- Search is the field in the header at `lg` and up; Create is the header button.
+
+## 5. Screenshot click paths
+
+Steps from a URL for the screens #5429 cannot yet reach. "Today" is the current app; "After WS2" changes with the map above.
+
+| Screen            | Today                                                                                        | After WS2                                                        |
+| ----------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Phone menu drawer | open the app, tap the hamburger                                                              | same                                                             |
+| Oracle panel      | tap Oracle in the bar (toggles the sidebar)                                                  | tap the Oracle segment in World, or the Oracle button in Prepare |
+| Cif panel         | tap the Help/Cif button in the bar (when the help assistant is available)                    | Utilities, then Cif                                              |
+| Adventure resume  | open `/play`, pick the existing session (needs a saved session fixture; **none exists yet**) | Play, then the session                                           |
+| Settings          | tap the gear (desktop) or Menu, then Settings (phone)                                        | Utilities, then Settings                                         |
+| Entity full view  | select an entity in the Graph or Table                                                       | same                                                             |
+| VTT map           | open `/map`, upload a map, start a session (needs a map fixture; **none exists yet**)        | World, Map, then start a session                                 |
+| Create menu       | tap the header Create (desktop `lg`+); the Graph's "+" (phone)                               | header Create (phone and desktop)                                |
+
+Two fixtures are missing and block capture: a saved adventure session, and a map with a VTT session. #5431 builds them.
+
+## 6. Paper test
+
+Taps from the start state to the success state, phone (360px), GM, AI on. "Today" comes from the code; "Proposed" from section 4.
+Search and Create are one tap in both.
+
+| Task                | Today                                                                           | Proposed (start on Graph) | Proposed (start in Play) | Verdict                                                                           |
+| ------------------- | ------------------------------------------------------------------------------- | ------------------------- | ------------------------ | --------------------------------------------------------------------------------- |
+| T1 Find an entity   | 2                                                                               | 2                         | 2                        | same                                                                              |
+| T2 Create an entity | 1 on Graph, none on Table, Map, Timeline, Adventure (must go to Graph first: 2) | 1                         | 1                        | better                                                                            |
+| T3a Generator       | 2 (Menu, Generators)                                                            | 2 (Prepare, Generators)   | 2                        | same                                                                              |
+| T3b Random table    | 2 (Menu, Rolls & Decks)                                                         | 2                         | 2                        | same                                                                              |
+| T4 Open the map     | 1 (Map in the bar)                                                              | 1 (switcher)              | 2 (World, then Map)      | **worse from Play**, because Map is a World view. Mitigation: "Open VTT" in Play  |
+| T5 Solo play        | 2 (Menu, Play)                                                                  | 1 (Play)                  | 0 (already there)        | better                                                                            |
+| T6 AI GM            | 3 (Menu, Play, choice)                                                          | 2                         | 1                        | better                                                                            |
+| T7 Ask Cif          | 1 (bar)                                                                         | 2 (Utilities, Cif)        | 2                        | **worse**. Reason: owner decision 6; to revisit                                   |
+| T8 Ask the Oracle   | 1 (bar)                                                                         | 1 (World segment)         | 2 (World, Oracle)        | **worse from Play and Utilities**. Reason: the Oracle is a World and Prepare tool |
+| T9 Settings         | 2 (Menu, Settings)                                                              | 2 (Utilities, Settings)   | 2                        | same                                                                              |
+| T10 Roll dice       | 1 (header)                                                                      | 2 (Play, Roll)            | 1 (quick roll)           | **worse from World**. Reason: owner decision 3                                    |
+
+Dead ends found: none in the proposal. Today, T2 has no route from four standard views without going to Graph first.
+
+Not yet paper-tested: the guest variants, AI disabled, desktop, and the live-session player; these need the "not traced" AI cells
+above.
 
 ## Decisions made
 
