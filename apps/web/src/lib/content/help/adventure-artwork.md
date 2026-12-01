@@ -26,6 +26,8 @@ Open **Artwork matching details** in the adventure tools to see the visible desc
 
 Matching is based on reviewed image descriptions, not an AI inspection of the picture. The panel distinguishes a suitable match from the image actually selected and loaded. A committed scene event (such as a ritual or ambush) has priority, then compatible atmosphere (weather, light, time or mood), then the location image. Merely visiting a temple does not imply a ritual. The current artwork panel shows one landscape on wider screens, with compact transcript callouts; on narrow screens the transcript shows the illustration when it changes. Ordinary repeated turns do not repeat the same picture. If the image fails to load, play continues normally.
 
+For troubleshooting, **Copy full JSON for AI** in the GM-only tools includes artwork matching context from the current state, including the theme and catalogue version. The copy may contain private adventure details and GM secrets; keep it local if replaying artwork matches. Repeated delta copies do not contain a standalone artwork snapshot.
+
 Creature illustrations use the visible creature’s linked Vault image first, if available. Otherwise the reviewed catalogue must match its species or family, genre and any explicitly stated size or form. An unsuitable humanoid portrait is never a substitute. Creature artwork appears in the current character artwork area and in transcript illustrations or compact callouts; repeated references to the same creature do not create duplicate callouts. The released catalogue currently has no reviewed stock creature images, so without a linked image play remains text-only. The same artwork preference, dismissal state and local preview/lightbox cache apply.
 
 ## AI provenance and credits

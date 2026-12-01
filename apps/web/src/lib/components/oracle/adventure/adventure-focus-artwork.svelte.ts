@@ -26,6 +26,7 @@ import {
 } from "#lib/services/adventure/artwork/npc-portrait-selection.js";
 import type { ArtworkDisplayService } from "#lib/services/adventure/artwork/artwork-display-service.js";
 import type { ArtworkBlobHandle } from "#lib/services/adventure/artwork/ports.js";
+import { captureArtworkDiagnosticContext } from "#lib/services/adventure/artwork/artwork-diagnostic-context";
 import type AdventureArtworkFeature from "./artwork/AdventureArtworkFeature.svelte";
 
 const defaultDependencies = {
@@ -123,6 +124,24 @@ export class AdventureFocusArtwork {
       theme,
       this.catalogue,
     ] as const;
+  }
+
+  diagnosticContext(sessionId: string) {
+    const { session, activeVaultId, entities, theme, readOnly } =
+      this.getContext();
+    if (
+      !session ||
+      session.id !== sessionId ||
+      session.vaultId !== activeVaultId
+    )
+      return undefined;
+    return captureArtworkDiagnosticContext(
+      session,
+      entities,
+      theme,
+      this.enabled && this.flagEnabled && !readOnly,
+      this.catalogueReadiness,
+    );
   }
 
   private get currentObservations(): ArtworkDisplayObservation[] {

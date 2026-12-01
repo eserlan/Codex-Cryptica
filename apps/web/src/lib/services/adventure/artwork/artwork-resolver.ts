@@ -9,6 +9,7 @@ import {
   type ArtworkGenre,
   type TypedVisualCues,
 } from "@codex/adventure-artwork-engine";
+import type { ArtworkDemandGenre } from "@codex/adventure-artwork-engine/demand";
 import { genreForTheme } from "../world-style";
 
 const genreMap: Record<string, ArtworkGenre> = {
@@ -28,6 +29,15 @@ export function artworkGenreForTheme(theme: string | undefined): ArtworkGenre {
   const label = genreForTheme(theme);
   return label ? (genreMap[label] ?? "unsupported") : "unknown";
 }
+
+/** Explicit offline genre input uses the same semantic theme mapping as live. */
+export const artworkThemeForGenre: Record<ArtworkDemandGenre, string> = {
+  neutral: "workspace",
+  fantasy: "fantasy",
+  contemporary: "modern",
+  "science-fiction": "scifi",
+  horror: "horror",
+};
 
 function projectedFields(
   typed: TypedVisualCues,
