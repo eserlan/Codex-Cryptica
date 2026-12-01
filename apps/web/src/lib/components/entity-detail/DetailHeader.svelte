@@ -5,6 +5,7 @@
   import { fade } from "svelte/transition";
   import LabelBadge from "#lib/components/labels/LabelBadge.svelte";
   import LabelInput from "#lib/components/labels/LabelInput.svelte";
+  import EntityLabelSuggestions from "#lib/components/labels/EntityLabelSuggestions.svelte";
   import AliasInput from "#lib/components/labels/AliasInput.svelte";
   import { themeStore } from "#lib/stores/theme.svelte.js";
   import { page } from "$app/state";
@@ -386,6 +387,7 @@
         </div>
       {/if}
     </div>
+    <EntityLabelSuggestions entityId={entity.id} enabled={!isEditing} />
   </div>
 
   {#if !vault.isGuest}

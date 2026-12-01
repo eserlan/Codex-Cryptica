@@ -36,3 +36,4 @@ export * from "./biome";
 export * from "./trait-package";
 
 export * from "./adventure-artwork";
+export * from "./entity-evidence";
