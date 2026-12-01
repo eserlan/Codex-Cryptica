@@ -162,3 +162,7 @@ The remaining selection error is the existing goblin merchant portrait gap. Thes
 ## Follow-up: compatible monster catalogue and creature artwork (#5397)
 
 The released seed remains 138 reviewed assets, including zero monsters. Against that unchanged seed, the 40-case replay retains 39/40 correct selection decisions, 16/16 direct asset reuse, 0/21 hard conflicts and 40/40 correct gap classifications. All five monster cases detect the subject and abstain appropriately (5/5), so the released seed cannot demonstrate stock monster reuse. Separate synthetic fixtures prove genuine wolf/spider catalogue selection, strict species/family/size/form/genre compatibility, shared selection and diagnostics, private Vault precedence, disabled/dismissed artwork, safe historical presence and stable subject identity, plus image failure handling. Synthetic asset records are test-only, not published catalogue entries.
+
+## Follow-up: demand-ranked curation (#5399)
+
+The same 138 reviewed assets and 40 synthetic fixtures retain 39/40 correct selection decisions, 16/16 direct asset reuse, 0/21 hard-conflict selections and 40/40 correct gap classifications. See [the curation workflow and anonymous legacy sample baseline](adventure-artwork-backlog.md). Curation introduces no matching or generation-time changes; the tool converts corrected observations into reviewable briefs, not automatic art generation. Staging real-play verification and a classified aggregate sample remain release follow-ups.

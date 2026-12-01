@@ -1,24 +1,20 @@
 #!/usr/bin/env bun
 /** Read-only diagnostic extraction and anonymous demand replay. */
-import { readFile, stat } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import {
-  parseCatalogue,
-  type ArtworkAsset,
-} from "../packages/adventure-artwork-engine/src/catalogue";
-import {
-  readyArtworkCatalogue,
-  isDemandGenre,
-} from "../packages/adventure-artwork-engine/src/demand-telemetry";
+import type { ArtworkAsset } from "../packages/adventure-artwork-engine/src/catalogue";
+import { isDemandGenre } from "../packages/adventure-artwork-engine/src/demand-telemetry";
 import { seedArtwork } from "../packages/adventure-artwork-engine/src/catalogue/seed";
-import {
-  parseDemandReplayExport,
-  replayArtworkDemand,
-} from "../packages/adventure-artwork-engine/src/demand-replay";
+import { replayArtworkDemand } from "../packages/adventure-artwork-engine/src/demand-replay";
 import type { ReadyArtworkCatalogue } from "../packages/adventure-artwork-engine/src/demand-payload";
 import { replayDiagnosticSnapshot } from "../apps/web/src/lib/services/adventure/artwork/artwork-diagnostic-replay";
 
 import { artworkThemeForGenre } from "../apps/web/src/lib/services/adventure/artwork/artwork-resolver";
+
+import {
+  readArtworkJson,
+  readArtworkDemandRows,
+  loadArtworkCatalogue,
+} from "./artwork-demand-files";
 
 export const harvestSnapshot = replayDiagnosticSnapshot;
 
@@ -37,15 +33,6 @@ reconstructed from anonymous cues.
 Offline only. No AI, network or POST requests. The old --post option is unsafe
 because historical writes increase live counters and cannot be made idempotent.
 `;
-
-const MAX_INPUT_BYTES = 32 * 1024 * 1024;
-const MAX_REPLAY_ROWS = 10_000;
-async function readJson(file: string): Promise<unknown> {
-  const metadata = await stat(file);
-  if (!metadata.isFile() || metadata.size > MAX_INPUT_BYTES)
-    throw new Error("Invalid input file or too large");
-  return JSON.parse(await readFile(file, "utf8"));
-}
 
 function themeForGenre(genre?: string): string | undefined {
   if (genre === undefined) return undefined;
@@ -89,20 +76,9 @@ function parseOptions(args: readonly string[]) {
   };
 }
 
-async function readReplayRows(files: readonly string[]): Promise<unknown[]> {
-  const rows: unknown[] = [];
-  for (const file of files) {
-    const items = parseDemandReplayExport(await readJson(file));
-    if (rows.length + items.length > MAX_REPLAY_ROWS)
-      throw new Error("Replay input exceeds row limit");
-    rows.push(...items);
-  }
-  return rows;
-}
-
 async function readSnapshot(file: string): Promise<unknown> {
   try {
-    return await readJson(file);
+    return await readArtworkJson(file);
   } catch {
     return null;
   }
@@ -127,7 +103,7 @@ async function reportHistorical(
   assets: readonly ArtworkAsset[],
   catalogue: ReadyArtworkCatalogue,
 ) {
-  const rows = await readReplayRows(files);
+  const rows = await readArtworkDemandRows(files);
   return replayArtworkDemand(
     rows,
     assets,
@@ -136,20 +112,15 @@ async function reportHistorical(
   );
 }
 
-async function loadCatalogue(file?: string) {
-  const assets = parseCatalogue(file ? await readJson(file) : seedArtwork);
-  const catalogue = await readyArtworkCatalogue(assets);
-  if (catalogue.status !== "ready") throw new Error("Catalogue unavailable");
-  return { assets, catalogue };
-}
-
 async function main(args: readonly string[]) {
   const options = parseOptions(args);
   if (options.help) {
     console.log(HELP);
     return;
   }
-  const { assets, catalogue } = await loadCatalogue(options.catalogueFile);
+  const { assets, catalogue } = await loadArtworkCatalogue(
+    options.catalogueFile,
+  );
   const report = options.replay
     ? await reportHistorical(options.files, assets, catalogue)
     : await reportSnapshots(options.files, assets, catalogue, options.theme);

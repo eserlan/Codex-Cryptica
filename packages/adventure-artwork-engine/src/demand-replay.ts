@@ -54,6 +54,11 @@ const historicalSchema = z.object({
     .default(null),
   observationCount: z.number().int().positive().safe().optional(),
   hitCount: z.number().int().positive().safe().optional(),
+  lastSeenAt: z.iso
+    .datetime()
+    .transform((value) => new Date(value).toISOString())
+    .nullish()
+    .default(null),
 });
 type HistoricalInput = z.infer<typeof historicalSchema>;
 
@@ -170,6 +175,7 @@ function projectHistorical(
     selectedAssetType: row.selectedAssetType,
     displayStatus: row.displayStatus,
     observationCount: count,
+    lastSeenAt: row.lastSeenAt,
   };
 }
 
@@ -221,6 +227,8 @@ function replayCandidate(
     },
   };
 }
+
+export type ArtworkDemandReplayRow = ReturnType<typeof replayCandidate>;
 
 function groupHistorical(
   inputs: readonly unknown[],
