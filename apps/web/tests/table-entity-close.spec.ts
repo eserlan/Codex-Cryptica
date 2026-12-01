@@ -19,7 +19,7 @@ test.describe("Table view → entity → close", () => {
   test("closing an entity opened from the table returns to the table", async ({
     page,
   }) => {
-    const id = await seedEntity(page, {
+    await seedEntity(page, {
       title: "Closable From Table",
       content: "Opened from the table view.",
     });
@@ -34,7 +34,8 @@ test.describe("Table view → entity → close", () => {
 
     const modal = page.getByTestId("zen-mode-modal");
     await expect(modal).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`/entity/${id}$`));
+    await expect(modal).toContainText("Closable From Table");
+    await expect(page).toHaveURL(/\/table$/);
 
     await page.getByRole("button", { name: "Close" }).click();
 
