@@ -4,6 +4,7 @@
   import { guestChatStore } from "#lib/stores/guest-chat.svelte.js";
   import LabelBadge from "#lib/components/labels/LabelBadge.svelte";
   import LabelInput from "#lib/components/labels/LabelInput.svelte";
+  import EntityLabelSuggestions from "#lib/components/labels/EntityLabelSuggestions.svelte";
   import ZenConnections from "./ZenConnections.svelte";
   import SilhouetteAvatar from "#lib/components/ui/SilhouetteAvatar.svelte";
   import { revisionService } from "#lib/services/RevisionService.svelte.js";
@@ -213,6 +214,7 @@
                 entityId={entity?.id || ""}
                 ariaLabel="Quick add label"
               />
+              <EntityLabelSuggestions entityId={entity?.id || ""} />
             {/if}
           </div>
         {/if}
