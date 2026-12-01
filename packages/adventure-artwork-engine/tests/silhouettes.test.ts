@@ -1635,18 +1635,68 @@ describe("resolveEntitySilhouette guarded prose classification", () => {
     expect(match.id).not.toContain("necromancer");
   });
 
-  it("ignores hypothetical or rumoured creature traits in prose", () => {
-    const match = resolveEntitySilhouette(
+  it("ignores hypothetical or rumoured creature traits in prose while matching asserted dragons", () => {
+    const asserted = resolveEntitySilhouette(
       {
-        type: "character",
-        title: "Merchant Varro",
-        labels: ["merchant"],
-        content:
-          "A travelling spice trader. Rumours say he might be a dragon in disguise.",
+        type: "creature",
+        content: "A winged dragon circles the mountain.",
       },
       { worldTheme: "fantasy" },
     );
-    expect(match.id).not.toContain("dragon");
+    expect(asserted.id).toContain("dragon");
+
+    const rumoured = resolveEntitySilhouette(
+      {
+        type: "creature",
+        content:
+          "A feral beast prowls the woods. Rumours say it might be a dragon.",
+      },
+      { worldTheme: "fantasy" },
+    );
+    expect(rumoured.id).not.toContain("dragon");
+  });
+
+  it("preserves affirmative title-subject descriptions when no possessive prefix is used", () => {
+    const match = resolveEntitySilhouette(
+      {
+        type: "character",
+        content: "The lord is a vampire.",
+      },
+      { worldTheme: "gothic" },
+    );
+    expect(match.id).toContain("vampire");
+  });
+
+  it("preserves affirmative identity before negated, hypothetical, or departure spans", () => {
+    const withoutBeard = resolveEntitySilhouette(
+      { type: "character", content: "A wizard without a beard." },
+      { worldTheme: "fantasy" },
+    );
+    expect(withoutBeard.id).toBe("fantasy-caster-male");
+
+    const whoCouldHelp = resolveEntitySilhouette(
+      { type: "character", content: "A wizard who could help the party." },
+      { worldTheme: "fantasy" },
+    );
+    expect(whoCouldHelp.id).toBe("fantasy-caster-male");
+
+    const hasLeft = resolveEntitySilhouette(
+      { type: "character", content: "A wizard has left the city." },
+      { worldTheme: "fantasy" },
+    );
+    expect(hasLeft.id).toBe("fantasy-caster-male");
+  });
+
+  it("scopes prose scoring tokens to the described subject rather than nearby people", () => {
+    const match = resolveEntitySilhouette(
+      {
+        type: "character",
+        content: "A guard beside a wizard with a magic staff and robe.",
+      },
+      { worldTheme: "fantasy" },
+    );
+    expect(match.id).not.toBe("fantasy-caster-male");
+    expect(match.tags).toContain("guard");
   });
 
   it("falls back safely on empty or invalid entity inputs (negative)", () => {

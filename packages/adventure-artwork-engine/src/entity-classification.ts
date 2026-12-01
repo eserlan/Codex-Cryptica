@@ -1,5 +1,4 @@
 import type { SilhouetteCategory, SilhouetteGenre } from "schema";
-import { isNonPresentCharacterFact } from "./creature-projection";
 import { projectPersonVisualCues } from "./person-visual-cues";
 import type { TypedVisualCues } from "./visual-cues";
 
@@ -27,14 +26,17 @@ export interface EntityVisualClassification {
   typedCues: TypedVisualCues | undefined;
 }
 
-const NEGATED_OR_HYPOTHETICAL_CLAUSE =
-  /\b(?:not|never|without|no|neither|nor|might|could|would|rumou?rs?|rumou?red|supposedly|allegedly|in disguise|pretends? to be|used to be)\b/i;
+const NON_ASSERTED_CLAUSE_PREFIX =
+  /^(?:no\b|not (?:a|an|the)\b|(?:a |an |the )?(?:rumou?rs?|legend|story|report|reportedly|supposedly|allegedly|statue|picture)\b)/i;
+
+const NON_ASSERTED_CLAUSE_FRAME =
+  /\b(?:rumou?rs?\s+(?:say|claim|suggest)|said to be|in disguise|pretends? to be|used to be|formerly)\b/i;
 
 const THIRD_PARTY_SUBJECT_PREFIX =
-  /^(?:his|her|their|its|the|a|an)?\s*(?:brother|sister|father|mother|parent|sibling|uncle|aunt|cousin|friend|companion|ally|rival|enemy|mentor|master|apprentice|employer|boss|captain|lord|lady|king|queen|guard|herald)\s+(?:is|was|are|were|became|met|saw|fought|killed)\b/i;
+  /^(?:his|her|their|its)\s+(?:brother|sister|father|mother|parent|sibling|uncle|aunt|cousin|friend|companion|ally|rival|enemy|mentor|master|apprentice|employer|boss|captain|lord|lady|king|queen|guard|herald)\s+(?:is|was|are|were|became|met|saw|fought|killed)\b/i;
 
-const ATTRIBUTION_SPLIT =
-  /\b(?:whom|whose|met|saw|spoke|talked|fought|killed|served|hired by|employed by|friend of|rival of)\b/i;
+const CLAUSE_SCOPE_SPLIT =
+  /\b(?:not|never|without|no|neither|nor|might|could|would|beside|near|next to|behind|whom|whose|met|saw|spoke|talked|fought|killed|served|hired by|employed by|friend of|rival of)\b/i;
 
 const CATEGORY_MATCHERS: readonly [SilhouetteCategory, readonly string[]][] = [
   ["creature", ["creature", "monster", "beast"]],
@@ -65,9 +67,9 @@ function tokenizeVisualText(text?: string): string[] {
 }
 
 /**
- * Extracts only non-negated, non-hypothetical, subject-scoped clauses from prose
- * so negated traits ("not a vampire") and third-party mentions ("his brother is a wizard")
- * do not leak into visual classification.
+ * Extracts affirmative, subject-scoped spans from prose so negated/hypothetical
+ * trailing spans ("A wizard without a beard") preserve the leading identity while
+ * third-party mentions ("his brother is a wizard", "beside a wizard") are excluded.
  */
 function extractGuardedProseClauses(text?: string): string[] {
   if (!text) return [];
@@ -78,12 +80,12 @@ function extractGuardedProseClauses(text?: string): string[] {
 
   const kept: string[] = [];
   for (const clause of clauses) {
-    if (isNonPresentCharacterFact(clause)) continue;
-    if (NEGATED_OR_HYPOTHETICAL_CLAUSE.test(clause)) continue;
+    if (NON_ASSERTED_CLAUSE_PREFIX.test(clause)) continue;
+    if (NON_ASSERTED_CLAUSE_FRAME.test(clause)) continue;
     if (THIRD_PARTY_SUBJECT_PREFIX.test(clause)) continue;
 
-    // Strip trailing relative/interaction subclauses ("who met an orc necromancer").
-    const leading = clause.split(ATTRIBUTION_SPLIT, 1)[0]?.trim();
+    // Truncate at negated, hypothetical, or third-party interaction spans.
+    const leading = clause.split(CLAUSE_SCOPE_SPLIT, 1)[0]?.trim();
     if (leading) kept.push(leading);
   }
   return kept;
