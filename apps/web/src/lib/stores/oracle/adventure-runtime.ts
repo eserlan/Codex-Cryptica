@@ -3,7 +3,10 @@ import {
   worldStyleForTheme,
 } from "#lib/services/adventure/world-style.js";
 import { themeStore } from "#lib/stores/theme.svelte.js";
-import { AdventureGroundingService } from "#lib/services/adventure/adventure-grounding-service.js";
+import {
+  AdventureGroundingError,
+  AdventureGroundingService,
+} from "#lib/services/adventure/adventure-grounding-service.js";
 import {
   packageProgressIndex,
   adventureJsonGmOnlyText,
@@ -60,6 +63,8 @@ function addThreadDiagnostics(
       ? undefined
       : (extras.resetReason ?? info?.resetReason);
   if (resetReason) metadata.resetReason = resetReason;
+  if (info?.contextDiagnostics)
+    metadata.contextDiagnostics = info.contextDiagnostics;
   if (info?.directorDelivery) metadata.directorDelivery = info.directorDelivery;
 }
 
@@ -449,6 +454,17 @@ export class AdventureRuntime {
   }
 
   private toTurnRejection(cause: unknown) {
+    if (
+      cause instanceof AdventureGroundingError &&
+      cause.retrievalDiagnostics
+    ) {
+      return {
+        reason: "grounding-" + cause.code,
+        retrievalFailure: cause.retrievalDiagnostics,
+        revision: this.state.session?.revision ?? 0,
+        recordedAt: this.deps.now(),
+      };
+    }
     if (!(cause instanceof AdventureTurnRejectedError)) return null;
     return {
       reason: cause.reason,

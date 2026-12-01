@@ -6,6 +6,7 @@ import {
   OOC_SAFE_SECRET_REPLY,
   parseAdventureSession,
   type AdventureOocRequest,
+  type ContextDiagnostics,
 } from "@codex/adventure-engine";
 import { AdventureManager } from "../adventure-manager.svelte";
 import {
@@ -203,12 +204,31 @@ describe("AdventureManager Ask GM (OOC) clarifications", () => {
       narration:
         "Briefing terminal: salvage contract pays 60kcr for each survivor brought back alive.",
     }));
+    const contextDiagnostics: ContextDiagnostics = {
+      version: 1,
+      logicalInputChars: 100,
+      behaviorChars: 200,
+      logicalSections: {
+        state: 10,
+        anchors: 2,
+        relevant: 2,
+        transcript: 10,
+        director: 0,
+        package: 0,
+        action: 20,
+        repair: 0,
+      },
+      validationRetry: false,
+      attempts: [],
+      attemptCount: 0,
+    };
     const askOoc = vi.fn(async (request: AdventureOocRequest) => {
       oocRequests.push(request);
       return {
         kind: "ooc" as const,
         answer:
           "According to the contract briefing, the payout is 60kcr per survivor.",
+        contextDiagnostics,
       };
     });
     const confirmInteraction = vi.fn(
@@ -262,6 +282,9 @@ describe("AdventureManager Ask GM (OOC) clarifications", () => {
       afterTurnCount: 1,
     });
 
+    expect(manager.oocExchanges[0]?.contextDiagnostics).toEqual(
+      contextDiagnostics,
+    );
     // Zero gameplay state mutation
     expect(manager.session!.turns).toEqual(turnsBefore);
     expect(manager.session!.visibleState).toEqual(visibleBefore);

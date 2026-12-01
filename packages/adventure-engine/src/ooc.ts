@@ -107,6 +107,7 @@ export interface AdventureOocPromptInput {
 }
 
 export interface AdventureOocRequest {
+  retrievalDiagnostics?: import("./context-diagnostics").RetrievalDiagnostics;
   kind: "ooc";
   question: string;
   serializedPrompt: string;
@@ -114,6 +115,7 @@ export interface AdventureOocRequest {
 }
 
 export interface AdventureOocResponse {
+  contextDiagnostics?: import("./context-diagnostics").ContextDiagnostics;
   kind: "ooc";
   answer: string;
   classification?: OocReplyClassification;

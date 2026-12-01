@@ -1,5 +1,9 @@
 import { z } from "zod";
 import {
+  contextDiagnosticsSchema,
+  retrievalDiagnosticsSchema,
+} from "./context-diagnostics";
+import {
   id,
   text,
   narration,
@@ -158,6 +162,8 @@ export const adventureSessionSchema = z
                 "secret-refusal",
               ])
               .optional(),
+            contextDiagnostics: contextDiagnosticsSchema.optional(),
+            retrievalFailure: retrievalDiagnosticsSchema.optional(),
             committedFactIds: z.array(id).max(16).optional(),
             conflictNotice: text.optional(),
             errorMessage: text.optional(),

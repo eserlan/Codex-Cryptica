@@ -60,6 +60,15 @@ describe("generation info classification (#5112)", () => {
       modelKey: "luna-fast",
       threadMode: "new",
     });
+    expect(
+      result.generationInfo?.contextDiagnostics?.attempts.map((attempt) => [
+        attempt.transport,
+        attempt.status,
+      ]),
+    ).toEqual([
+      ["interaction-buffered", "failed"],
+      ["stateless-buffered", "returned"],
+    ]);
   });
 
   it("classifies interaction generation with its effective reasoning effort", async () => {
@@ -156,6 +165,11 @@ describe("generation info classification (#5112)", () => {
       resetReason: "provider-expiry",
     });
     expect(calls).toBe(2);
+    expect(
+      result.generationInfo?.contextDiagnostics?.attempts.map(
+        (attempt) => attempt.status,
+      ),
+    ).toEqual(["failed", "returned"]);
   });
 
   it("records nothing extra on the proposal beyond generationInfo", async () => {

@@ -765,6 +765,7 @@ describe("AdventureManager", () => {
     expect(deps.context.resolveActionRelevant).toHaveBeenLastCalledWith(
       expect.anything(),
       "Cross the bridge",
+      expect.objectContaining({ purpose: "roll-resolution" }),
     );
     expect(deps.context.resolveActionRelevant).toHaveBeenCalledTimes(2);
     expect(generate).toHaveBeenCalledWith(
@@ -1561,6 +1562,7 @@ it("preserves a recorded dice outcome through failed retrieval and retry", async
   expect(deps.context.resolveActionRelevant).toHaveBeenLastCalledWith(
     expect.anything(),
     "Cross the bridge",
+    expect.objectContaining({ purpose: "roll-resolution" }),
   );
   expect(manager.session?.pendingRoll).toBeNull();
   expect(

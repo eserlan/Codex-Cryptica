@@ -1,6 +1,9 @@
 import type { LoreDeltaTracker } from "@codex/oracle-engine";
 import type {
   buildAdventurePrompt,
+  ContextDiagnostics,
+  ContextUsage,
+  RetrievalDiagnostics,
   AdventureSession,
   AdventureTurnProposal,
   AdventureWorldStyle,
@@ -14,6 +17,8 @@ import type {
 
 export interface AdventureTurnGenerationRequest {
   session: AdventureSession;
+  /** Local diagnostic metadata only, never part of the model prompt. */
+  retrievalDiagnostics?: RetrievalDiagnostics;
   phase: "opening" | "action" | "roll-resolution";
   playerAction?: string;
   rollResolution?: SuppliedRollOutcome;
@@ -54,7 +59,7 @@ export interface AdventureAIClient {
     generationConfig?: Record<string, unknown>;
     reasoningEffort?: "low" | "medium" | "high" | "xhigh";
     signal?: AbortSignal;
-  }) => Promise<{ id: string; text: string }>;
+  }) => Promise<{ id: string; text: string; usage?: ContextUsage }>;
   sendInteractionStream?: (params: {
     model: string;
     input: string;
@@ -85,6 +90,7 @@ export interface AdventureGenerationOptions {
  */
 export interface AdventureGenerationInfo {
   /** Model registry key, when the service can resolve one. Never a raw provider ID. */
+  contextDiagnostics?: ContextDiagnostics;
   modelKey?: string;
   reasoningEffort?: "low" | "medium" | "high" | "xhigh";
   /** Provider-managed interaction vs. stateless generation. */
