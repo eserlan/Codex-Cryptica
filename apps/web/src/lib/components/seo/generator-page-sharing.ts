@@ -1,4 +1,4 @@
-import { resolveEntitySilhouette } from "schema";
+import { resolveEntitySilhouette } from "@codex/adventure-artwork-engine/silhouettes";
 import type { SessionEntity } from "generator-engine/session-hub-helpers";
 import type {
   CreatedGeneratorShare,

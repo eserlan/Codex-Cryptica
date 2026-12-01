@@ -4,7 +4,8 @@
     SilhouetteCategory,
     SilhouetteDefinition,
   } from "schema";
-  import { SILHOUETTES, resolveEntitySilhouette } from "schema";
+  import { SILHOUETTES } from "schema";
+  import { resolveEntitySilhouette } from "@codex/adventure-artwork-engine/silhouettes";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { vault } from "#lib/stores/vault.svelte.js";
   import { themeStore } from "#lib/stores/theme.svelte.js";
