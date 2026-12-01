@@ -9,14 +9,9 @@
  * 3. The prompt asks the model to express the choices in the genre's terms.
  */
 
-import { type Rng, defaultRng, pickFrom } from "./random-utils";
-import {
-  CONCEPT_DIMENSIONS,
-  type ConceptChoice,
-  type ConceptDimension,
-  type ConceptEntry,
-} from "./concept-catalogue";
-import { conceptPool } from "./concept-pool";
+import { type Rng, defaultRng } from "./random-utils";
+import type { ConceptChoice } from "./concept-catalogue";
+import { rollConcept, rollBiasedConcept } from "./concept-selection";
 
 export {
   CONCEPT_DIMENSIONS,
@@ -27,31 +22,11 @@ export {
 } from "./concept-catalogue";
 export { conceptPool, genreFamily } from "./concept-pool";
 export { formatConceptBlock } from "./concept-format";
-
-/**
- * One choice per dimension. Entries in `avoidIds` are skipped while others
- * remain; if every entry is avoided, the full pool is used rather than none.
- */
-export function rollConcept(
-  genre: string,
-  tone: string,
-  rng: Rng = defaultRng,
-  avoidIds: ReadonlySet<string> = new Set(),
-): ConceptChoice[] {
-  return (Object.keys(CONCEPT_DIMENSIONS) as ConceptDimension[]).map(
-    (dimension) => {
-      const pool = conceptPool(dimension, genre, tone);
-      const fresh = pool.filter((item) => !avoidIds.has(item.id));
-      const picked = pickFrom(fresh.length ? fresh : pool, rng);
-      return {
-        dimension,
-        id: picked.id,
-        label: picked.label,
-        guidance: picked.guidance,
-      };
-    },
-  );
-}
+export {
+  rollConcept,
+  rollBiasedConcept,
+  type BiasedConceptOptions,
+} from "./concept-selection";
 
 const MYSTERY_SITUATIONS: Record<string, readonly string[]> = {
   theft: [
@@ -130,79 +105,6 @@ const MYSTERY_CONFLICTS: Record<string, readonly string[]> = {
     "secret-kept-too-long",
   ],
 };
-
-export interface BiasedConceptOptions {
-  preferredSituations?: readonly string[];
-  preferredConflicts?: readonly string[];
-  rng?: Rng;
-  avoidIds?: ReadonlySet<string>;
-}
-
-function preferredPool(
-  pool: readonly ConceptEntry[],
-  dimension: ConceptDimension,
-  options: BiasedConceptOptions,
-): readonly ConceptEntry[] {
-  const preferredIds =
-    dimension === "situation"
-      ? options.preferredSituations
-      : dimension === "conflictSource"
-        ? options.preferredConflicts
-        : undefined;
-  if (!preferredIds?.length) return pool;
-  const matches = pool.filter((item) => preferredIds.includes(item.id));
-  return matches.length ? matches : pool;
-}
-
-function rollBiasedDimension(
-  dimension: ConceptDimension,
-  genre: string,
-  tone: string,
-  options: BiasedConceptOptions,
-): ConceptChoice {
-  const pool = conceptPool(dimension, genre, tone);
-  const candidatePool = preferredPool(pool, dimension, options);
-  const fresh = candidatePool.filter((item) => !options.avoidIds?.has(item.id));
-  const available = fresh.length
-    ? fresh
-    : pool.filter((item) => !options.avoidIds?.has(item.id));
-  const candidates = available.length ? available : pool;
-  const picked = pickFrom(
-    candidates.length ? candidates : pool,
-    options.rng ?? defaultRng,
-  );
-  return {
-    dimension,
-    id: picked.id,
-    label: picked.label,
-    guidance: picked.guidance,
-  };
-}
-
-/**
- * Rolls creative dimensions with optional preferred situations and conflict mechanisms,
- * while allowing other dimensions to draw naturally from the genre and tone pool.
- */
-export function rollBiasedConcept(
-  genre: string,
-  tone: string,
-  options: BiasedConceptOptions = {},
-): ConceptChoice[] {
-  const hasPreferences =
-    Boolean(options.preferredSituations?.length) ||
-    Boolean(options.preferredConflicts?.length);
-  if (!hasPreferences) {
-    return rollConcept(
-      genre,
-      tone,
-      options.rng ?? defaultRng,
-      options.avoidIds,
-    );
-  }
-  return (Object.keys(CONCEPT_DIMENSIONS) as ConceptDimension[]).map(
-    (dimension) => rollBiasedDimension(dimension, genre, tone, options),
-  );
-}
 
 /**
  * Preferred situations per one-shot / adventure emphasis.
