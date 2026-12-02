@@ -1,3 +1,5 @@
+import { threadTopicWords } from "./dialogue-pacing";
+import { isLowSignalThreadTitle } from "./emergent-threads";
 import { detectHiddenTextLeakage } from "./hidden-state";
 import { scenarioEventSchema } from "./scenario-schemas";
 import { validateDurableStateBudget } from "./schemas";
@@ -374,12 +376,101 @@ function normalizeThreadKey(title: string): string {
     .trim();
 }
 
+function countIdOverlap(a: readonly string[], b: readonly string[]): number {
+  if (a.length === 0 || b.length === 0) return 0;
+  const set = new Set(a);
+  let count = 0;
+  for (const item of b) {
+    if (set.has(item)) count += 1;
+  }
+  return count;
+}
+
+function areThreadGoalsCompatible(
+  a: EmergentThread,
+  b: EmergentThread,
+): boolean {
+  if (!a.goal || !b.goal) return true;
+  if (normalizeThreadKey(a.goal) === normalizeThreadKey(b.goal)) return true;
+  return (
+    countIdOverlap(
+      [...threadTopicWords(a.goal)],
+      [...threadTopicWords(b.goal)],
+    ) >= 2
+  );
+}
+
+function areThreadsSameCase(
+  existing: EmergentThread,
+  candidate: EmergentThread,
+): boolean {
+  if (existing.status !== "open" || candidate.status !== "open") return false;
+  if (!areThreadGoalsCompatible(existing, candidate)) return false;
+  if (
+    existing.linkedScenarioId &&
+    existing.linkedScenarioId === candidate.linkedScenarioId
+  ) {
+    return true;
+  }
+  const existingKey = normalizeThreadKey(existing.title);
+  if (
+    existingKey.length > 0 &&
+    existingKey === normalizeThreadKey(candidate.title)
+  ) {
+    return true;
+  }
+  const sharedFacts = countIdOverlap(
+    existing.linkedFactIds,
+    candidate.linkedFactIds,
+  );
+  const sharedCommitments = countIdOverlap(
+    existing.linkedCommitmentIds,
+    candidate.linkedCommitmentIds,
+  );
+  if (sharedFacts >= 2 || sharedCommitments >= 1) return true;
+  const sharedTokens = countIdOverlap(
+    existing.topicTokens,
+    candidate.topicTokens,
+  );
+  const sharedPersons = countIdOverlap(
+    existing.linkedPersonIds,
+    candidate.linkedPersonIds,
+  );
+  return (
+    sharedTokens >= 3 &&
+    (sharedFacts >= 1 ||
+      sharedPersons >= 1 ||
+      Boolean(existing.goal && candidate.goal))
+  );
+}
+
+function resolveMergedTitle(
+  primary: EmergentThread,
+  duplicate: EmergentThread,
+): { title: string; userEditedTitle?: boolean } {
+  if (primary.userEditedTitle) {
+    return { title: primary.title, userEditedTitle: true };
+  }
+  if (duplicate.userEditedTitle) {
+    return { title: duplicate.title, userEditedTitle: true };
+  }
+  if (
+    isLowSignalThreadTitle(primary.title) &&
+    !isLowSignalThreadTitle(duplicate.title)
+  ) {
+    return { title: duplicate.title };
+  }
+  return { title: primary.title };
+}
+
 function mergeTwoThreads(
   primary: EmergentThread,
   duplicate: EmergentThread,
 ): EmergentThread {
+  const titleUpdate = resolveMergedTitle(primary, duplicate);
   return {
     ...primary,
+    ...titleUpdate,
     goal: primary.goal ?? duplicate.goal,
     outcome: primary.outcome ?? duplicate.outcome,
     provenance:
@@ -434,7 +525,8 @@ function mergeTwoThreads(
 
 /**
  * Safely reconciles duplicate open emergent threads that share a linked
- * scenario or identical normalised title, preserving the earliest thread ID.
+ * scenario, identical normalised title, or demonstrable case/evidence overlap
+ * with compatible goals, preserving the earliest thread ID.
  */
 export function reconcileDuplicateEmergentThreads(
   threads: readonly EmergentThread[],
@@ -442,15 +534,8 @@ export function reconcileDuplicateEmergentThreads(
   const result: EmergentThread[] = [];
   const idRemap: Record<string, string> = {};
   for (const thread of threads) {
-    const matchIndex = result.findIndex(
-      (existing) =>
-        existing.status === "open" &&
-        thread.status === "open" &&
-        ((existing.linkedScenarioId &&
-          existing.linkedScenarioId === thread.linkedScenarioId) ||
-          (normalizeThreadKey(existing.title).length > 0 &&
-            normalizeThreadKey(existing.title) ===
-              normalizeThreadKey(thread.title))),
+    const matchIndex = result.findIndex((existing) =>
+      areThreadsSameCase(existing, thread),
     );
     if (matchIndex === -1) {
       result.push(thread);

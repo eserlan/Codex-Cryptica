@@ -1206,4 +1206,74 @@ describe("Goal-aware story arc outcomes (#5191)", () => {
       }),
     ).toBeNull();
   });
+
+  it("11. reconciles duplicate case threads by evidence overlap while keeping independent cases at the same NPC/location separate (#5436)", () => {
+    const baseThread = {
+      status: "open" as const,
+      provenance: "play" as const,
+      linkedCommitmentIds: [],
+      openQuestions: [],
+      knownConsequences: [],
+      gmOnlyDevelopments: [],
+    };
+    const { threads, idRemap } = reconcileDuplicateEmergentThreads([
+      {
+        ...baseThread,
+        id: "t-main",
+        title: "Inspect the gate latch",
+        topicTokens: ["water", "delivery", "witness", "manifest"],
+        linkedPersonIds: ["p-ilona"],
+        linkedPlaceIds: ["pl-gate"],
+        linkedFactIds: ["f-1", "f-2"],
+        openQuestions: ["Who signed the night manifest?"],
+        knownConsequences: ["Witness saw wagons at the gate."],
+        createdAtTurnId: "turn-1",
+        updatedAtTurnId: "turn-25",
+        turnCount: 25,
+      },
+      {
+        ...baseThread,
+        id: "t-dup",
+        title: "Illicit water delivery",
+        goal: "Expose the illicit water delivery",
+        topicTokens: ["water", "delivery", "witness", "wagons"],
+        linkedPersonIds: ["p-ilona"],
+        linkedPlaceIds: ["pl-gate"],
+        linkedFactIds: ["f-2", "f-3"],
+        openQuestions: ["Where do the wagons unload?"],
+        knownConsequences: ["Witness handed over a stamped receipt."],
+        createdAtTurnId: "turn-26",
+        updatedAtTurnId: "turn-28",
+        turnCount: 3,
+      },
+      {
+        ...baseThread,
+        id: "t-independent",
+        title: "Missing watchman badge",
+        goal: "Find the missing watchman badge",
+        topicTokens: ["badge", "watchman", "locker"],
+        linkedPersonIds: ["p-ilona"],
+        linkedPlaceIds: ["pl-gate"],
+        linkedFactIds: ["f-9"],
+        openQuestions: ["Who took the watchman's badge?"],
+        knownConsequences: ["Envoy Ilona noticed the locker forced open."],
+        createdAtTurnId: "turn-29",
+        updatedAtTurnId: "turn-30",
+        turnCount: 2,
+      },
+    ]);
+
+    expect(threads).toHaveLength(2);
+    expect(idRemap).toEqual({ "t-dup": "t-main" });
+    const merged = threads.find((t) => t.id === "t-main")!;
+    expect(merged.title).toBe("Illicit water delivery");
+    expect(merged.goal).toBe("Expose the illicit water delivery");
+    expect(merged.turnCount).toBe(28);
+    expect(merged.linkedFactIds).toEqual(["f-1", "f-2", "f-3"]);
+    expect(merged.openQuestions).toEqual([
+      "Who signed the night manifest?",
+      "Where do the wagons unload?",
+    ]);
+    expect(threads.some((t) => t.id === "t-independent")).toBe(true);
+  });
 });
