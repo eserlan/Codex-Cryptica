@@ -51,11 +51,13 @@
       class="bg-theme-bg border border-theme-border w-full max-w-lg rounded-lg shadow-2xl overflow-hidden flex flex-col max-h-[85vh] font-body text-theme-text"
       role="dialog"
       aria-modal="true"
+      aria-labelledby="publish-preview-title"
     >
       <div
         class="px-6 py-4 border-b border-theme-border flex justify-between items-center"
       >
         <h3
+          id="publish-preview-title"
           class="text-md font-bold uppercase font-header tracking-wider text-theme-primary flex items-center gap-2"
         >
           <span
@@ -184,6 +186,7 @@
             class="p-3 bg-theme-bg border border-theme-border/50 rounded text-xs text-theme-text/60 flex items-start gap-2"
           >
             <span
+              aria-hidden="true"
               class="icon-[lucide--info] w-4 h-4 text-theme-primary shrink-0 mt-0.5"
             ></span>
             <span
