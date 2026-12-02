@@ -110,10 +110,11 @@ function addInboundEdge(
   targetId: string,
   sourceId: string,
   edgeType: string,
+  isParent = false,
 ): void {
   const list = inbound.get(targetId) ?? [];
   if (list.length >= MAX_FANOUT_PER_NODE) return;
-  list.push({ targetId: sourceId, edgeType, isParent: false });
+  list.push({ targetId: sourceId, edgeType, isParent });
   inbound.set(targetId, list);
 }
 
@@ -149,6 +150,9 @@ function buildAdjacency(
   const byId = new Map(visible.map((entity) => [entity.id, entity]));
   const inbound = new Map<string, NeighborEdge[]>();
   for (const entity of byId.values()) {
+    if (entity.parent && byId.has(entity.parent)) {
+      addInboundEdge(inbound, entity.parent, entity.id, "parent", true);
+    }
     for (const link of visibleLinks(entity, byId, includeHidden)) {
       addInboundEdge(inbound, link.target, entity.id, link.type);
     }
@@ -221,13 +225,14 @@ function expandNeighbors(
   queue: Array<{ id: string; depth: number }>,
   candidates: Map<string, RelationshipCandidate>,
   tokens: readonly string[],
+  canTraverse: (entity: Entity) => boolean,
 ): void {
   for (const edge of edgesFor(entity)) {
     if (visited.size >= MAX_VISITED_NODES) break;
     const target = byId.get(edge.targetId);
     if (!target) continue;
     recordCandidate(candidates, target, edge, nextDepth, tokens);
-    if (!visited.has(target.id)) {
+    if (!visited.has(target.id) && canTraverse(target)) {
       visited.add(target.id);
       queue.push({ id: target.id, depth: nextDepth });
     }
@@ -244,6 +249,7 @@ export function expandRelationshipCandidates(input: {
   query: string;
   includeHidden: boolean;
   maxCandidates: number;
+  canTraverse?: (entity: Entity) => boolean;
 }): RelationshipCandidate[] {
   if (input.maxCandidates <= 0 || input.roots.length === 0) return [];
   const { byId, edgesFor } = buildAdjacency(
@@ -253,11 +259,13 @@ export function expandRelationshipCandidates(input: {
   const tokens = extractQueryTokens(input.query);
   const { visited, queue } = seedRoots(input.roots, byId);
   const candidates = new Map<string, RelationshipCandidate>();
+  const canTraverse = input.canTraverse ?? (() => true);
 
   while (queue.length > 0 && visited.size < MAX_VISITED_NODES) {
     const current = queue.shift()!;
     const entity = byId.get(current.id);
-    if (!entity || current.depth >= MAX_EXPANSION_DEPTH) continue;
+    if (!entity || !canTraverse(entity) || current.depth >= MAX_EXPANSION_DEPTH)
+      continue;
     expandNeighbors(
       entity,
       current.depth + 1,
@@ -267,6 +275,7 @@ export function expandRelationshipCandidates(input: {
       queue,
       candidates,
       tokens,
+      canTraverse,
     );
   }
 

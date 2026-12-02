@@ -74,6 +74,9 @@ export interface AdventureSourceResolver {
 }
 
 const METADATA_KEYS = ["visibility", "start_date", "end_date", "date"] as const;
+// OOC may need to skip hidden/future top-ranked hits before filling its fixed
+// grounding budget. Keep this search window bounded independently of that budget.
+const MAX_OOC_SEARCH_CANDIDATES = 64;
 
 /** Apply loaded body and metadata onto the indexed entity. */
 function hydrateEntity(entity: Entity, loaded: AdventureSourceRecord): Entity {
@@ -425,6 +428,22 @@ export class AdventureContextService {
       query: action,
       includeHidden,
       maxCandidates: Math.min(6, maxCandidates),
+      canTraverse: (entity) => {
+        if (includeHidden || !policy) return true;
+        const applicability = policy.classify({
+          id: entity.id,
+          title: entity.title,
+          type: entity.type,
+          text: entity.content,
+          visibility: entity.visibility,
+          start_date: entity.start_date,
+          end_date: entity.end_date,
+          date: entity.date,
+        });
+        return (
+          applicability === "established" || applicability === "historical"
+        );
+      },
     }).filter((candidate) => !excluded.has(candidate.entity.id));
 
     return this.hydrateRelationshipCandidates(
@@ -449,6 +468,7 @@ export class AdventureContextService {
       buildPrimaryActionTerms(session, action),
       trace,
       0,
+      includeHidden ? 8 : MAX_OOC_SEARCH_CANDIDATES,
     );
     const eligiblePrimary = withoutAnchored(session, records).filter(
       (record) => {
@@ -489,7 +509,15 @@ export class AdventureContextService {
       mergedPrimary.length < remaining && scenarioTerms.length > 0
         ? withoutAnchored(
             session,
-            (await this.searchSources(session, scenarioTerms)).records,
+            (
+              await this.searchSources(
+                session,
+                scenarioTerms,
+                undefined,
+                0,
+                includeHidden ? 8 : MAX_OOC_SEARCH_CANDIDATES,
+              )
+            ).records,
           )
             .filter((record) =>
               this.isEligibleForPurpose(record, policy, includeHidden),
@@ -621,12 +649,15 @@ export class AdventureContextService {
     terms: Array<string | undefined>,
     trace?: AdventureRetrievalDiagnostics,
     scenarioQueryChars = 0,
+    maxCandidates = 0,
   ) {
     const query = terms.filter(Boolean).join(" ");
     trace?.query(query.length, scenarioQueryChars);
     let rankedIds: string[] | undefined;
     let hydration: AdventureSearchHydrationOutcome[] | undefined;
-    const limit = Math.min(8, this.remainingRecords(session));
+    const limit = maxCandidates
+      ? Math.min(maxCandidates, MAX_OOC_SEARCH_CANDIDATES)
+      : Math.min(8, this.remainingRecords(session));
     const records = await (
       trace
         ? this.resolver.search(

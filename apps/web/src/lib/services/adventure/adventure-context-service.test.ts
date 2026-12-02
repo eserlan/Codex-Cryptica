@@ -870,6 +870,79 @@ describe("dated Adventure grounding after time advances", () => {
       expect(ids).toContain("kingdom-aster");
     });
 
+    it("discovers a capital represented only as a child of the kingdom", async () => {
+      const entities = [
+        {
+          id: "customs-house",
+          title: "Customs House",
+          type: "location",
+          parent: "port",
+          content: "",
+          connections: [],
+        },
+        {
+          id: "port",
+          title: "Port",
+          type: "location",
+          parent: "kingdom",
+          content: "",
+          connections: [],
+        },
+        {
+          id: "kingdom",
+          title: "Kingdom of Aster",
+          type: "faction",
+          content: "",
+          connections: [],
+        },
+        {
+          id: "capital",
+          title: "Haven",
+          type: "location",
+          parent: "kingdom",
+          content: "Haven is the capital.",
+          connections: [],
+        },
+      ];
+      const records = new Map(
+        entities.map((entity) => [
+          entity.id,
+          {
+            id: entity.id,
+            title: entity.title,
+            type: entity.type,
+            text: entity.content,
+            connections: entity.connections,
+          },
+        ]),
+      );
+      const service = new AdventureContextService({
+        getWorldSnapshot: async () =>
+          ({ entities, calendar: DEFAULT_CALENDAR }) as any,
+        getById: async (_vaultId, id) => records.get(id) ?? null,
+        search: async () => [],
+      });
+      const current = {
+        vaultId: "vault-1",
+        sourceRecords: [],
+        playerCharacter: {
+          kind: "provisional",
+          name: "Rowan",
+          description: "Courier",
+        },
+        visibleState: {
+          location: { text: "Customs House", sourceRecordId: "customs-house" },
+        },
+      } as any;
+
+      const relevant = await service.resolveActionRelevant(
+        current,
+        "What is the capital?",
+      );
+
+      expect(relevant.map((source) => source.recordId)).toContain("capital");
+    });
+
     it("surfaces a kingdom record whose text names the capital even without a capital edge", async () => {
       const entities = [
         {
@@ -940,22 +1013,26 @@ describe("dated Adventure grounding after time advances", () => {
     });
 
     it("filters hidden records before slicing in OOC mode and backfills with public records", async () => {
-      const hiddenSecret = {
-        id: "secret-vault",
-        title: "Secret Capital Plot",
+      const hiddenRecords = Array.from({ length: 8 }, (_, index) => ({
+        id: `secret-${index}`,
+        title: `Secret Capital Plot ${index}`,
         type: "note",
         text: "Secret plot in the capital.",
         visibility: "hidden" as const,
-      };
+      }));
       const publicCapital = {
         id: "public-capital",
         title: "Haven",
         type: "location",
         text: "Haven is the capital.",
       };
+      const search = vi.fn(
+        async (_vaultId: string, _query: string, limit: number) =>
+          [...hiddenRecords, publicCapital].slice(0, limit),
+      );
       const service = new AdventureContextService({
         getById: async () => null,
-        search: async () => [hiddenSecret, publicCapital],
+        search,
       });
       const session = {
         vaultId: "vault-1",
@@ -975,6 +1052,154 @@ describe("dated Adventure grounding after time advances", () => {
         { purpose: "ooc" },
       );
       expect(relevant.map((r) => r.recordId)).toEqual(["public-capital"]);
+      expect(search.mock.calls[0]?.[2]).toBeGreaterThan(hiddenRecords.length);
+    });
+
+    it("keeps the OOC scenario backfill window open past hidden top-ranked hits", async () => {
+      const hiddenRecords = Array.from({ length: 8 }, (_, index) => ({
+        id: `scenario-secret-${index}`,
+        title: `Hidden capital lead ${index}`,
+        type: "note",
+        text: "Secret capital lead.",
+        visibility: "hidden" as const,
+      }));
+      const publicRecord = {
+        id: "scenario-public-capital",
+        title: "Haven",
+        type: "location",
+        text: "Haven is the capital.",
+      };
+      const search = vi.fn(
+        async (_vaultId: string, query: string, limit: number) =>
+          query.includes("rumour about the capital")
+            ? [...hiddenRecords, publicRecord].slice(0, limit)
+            : [],
+      );
+      const service = new AdventureContextService({
+        getById: async () => null,
+        search,
+      });
+      const current = {
+        vaultId: "vault-1",
+        sourceRecords: [],
+        playerCharacter: {
+          kind: "provisional",
+          name: "Rowan",
+          description: "Courier",
+        },
+        visibleState: {},
+        scenarioCollection: {
+          focusedScenarioId: "scenario-1",
+          items: [
+            {
+              id: "scenario-1",
+              status: "open",
+              knowledge: "known",
+              playerVisible: {
+                rumour: "A rumour about the capital",
+                lead: "Ask about the port",
+              },
+              gmOnly: { truth: "", secretBindings: {} },
+            },
+          ],
+        },
+      } as any;
+
+      const relevant = await service.resolveActionRelevant(
+        current,
+        "What is the capital?",
+        undefined,
+        { purpose: "ooc" },
+      );
+
+      expect(relevant.map((source) => source.recordId)).toContain(
+        "scenario-public-capital",
+      );
+      expect(search.mock.calls.at(-1)?.[2]).toBeGreaterThan(
+        hiddenRecords.length,
+      );
+    });
+
+    it("does not traverse through a future OOC intermediary", async () => {
+      const entities = [
+        {
+          id: "village",
+          title: "Mereford",
+          type: "location",
+          content: "",
+          connections: [
+            { target: "future-event", type: "reveals", strength: 1 },
+          ],
+        },
+        {
+          id: "future-event",
+          title: "Envoy arrives",
+          type: "event",
+          content: "",
+          date: { year: 621 },
+          connections: [{ target: "envoy", type: "introduces", strength: 1 }],
+        },
+        {
+          id: "envoy",
+          title: "The Envoy",
+          type: "character",
+          content: "",
+          connections: [],
+        },
+      ];
+      const records = new Map(
+        entities.map((entity) => [
+          entity.id,
+          {
+            id: entity.id,
+            title: entity.title,
+            type: entity.type,
+            text: entity.content,
+            connections: entity.connections,
+            date: "date" in entity ? entity.date : undefined,
+          },
+        ]),
+      );
+      const getById = vi.fn(
+        async (_vaultId: string, id: string) => records.get(id) ?? null,
+      );
+      const service = new AdventureContextService({
+        getWorldSnapshot: async () =>
+          ({ entities, calendar: DEFAULT_CALENDAR }) as any,
+        getById,
+        search: async () => [],
+      });
+      const current = {
+        vaultId: "vault-1",
+        sourceRecords: [],
+        playerCharacter: {
+          kind: "provisional",
+          name: "Rowan",
+          description: "Courier",
+        },
+        visibleState: {
+          location: { text: "Mereford", sourceRecordId: "village" },
+        },
+        worldEntry: {
+          at: { year: 618 },
+          location: { kind: "provisional", name: "Mereford" },
+        },
+      } as any;
+
+      const internals = service as any;
+      const policy = await internals.periodPolicy(current);
+      const relevant = await internals.resolveRelationshipExcerpts(
+        current,
+        "Who is the envoy?",
+        [],
+        policy,
+        false,
+        8,
+      );
+      const excerpts = [...relevant.prioritized, ...relevant.supplemental];
+
+      expect(excerpts.map((source) => source.recordId)).not.toContain("envoy");
+      expect(getById).not.toHaveBeenCalledWith("vault-1", "envoy");
     });
 
     it("stays bounded on a 10,000-record graph with cycles and sparse edges", async () => {
