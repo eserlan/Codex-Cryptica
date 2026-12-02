@@ -44,11 +44,9 @@ describe("tasks", () => {
     expect(() => taskById("T99")).toThrow(/Unknown task: T99\. Allowed: T1,/);
   });
 
-  it("shows the phone has no one-tap path to Create from the Table", () => {
-    // Documents today's gap: the phone must go via the Graph first.
-    expect(tapCount(taskById("T2").steps.phone)).toBeGreaterThan(
-      tapCount(taskById("T2").steps.desktop),
-    );
+  it("creates an entity in one tap from the Table on both form factors", () => {
+    expect(tapCount(taskById("T2").steps.phone)).toBe(1);
+    expect(tapCount(taskById("T2").steps.desktop)).toBe(1);
   });
 });
 
