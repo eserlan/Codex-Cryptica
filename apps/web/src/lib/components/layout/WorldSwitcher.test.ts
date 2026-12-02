@@ -46,22 +46,10 @@ describe("WorldSwitcher", () => {
     );
   });
 
-  it("shows a visible text label on every navigation control", () => {
+  it("draws icons only, so the row stays fixed on a narrow phone", () => {
     render(WorldSwitcher);
 
-    for (const [id, label] of [
-      ["graph", "Graph"],
-      ["map", "Map"],
-      ["canvas", "Canvas"],
-      ["timeline", "Timeline"],
-      ["table", "Table"],
-      ["explorer", "Entities"],
-      ["oracle", "Oracle"],
-    ]) {
-      expect(screen.getByTestId(`world-switcher-${id}`).textContent).toContain(
-        label,
-      );
-    }
+    expect(screen.getByTestId("world-switcher").textContent?.trim()).toBe("");
   });
 
   it("marks only the current view with aria-current", () => {
