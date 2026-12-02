@@ -6,7 +6,7 @@ import {
   collectActionMatches,
   isDisengagementAction,
   isNonInvestigativeLogisticsPivot,
-  latestResolvedGoalSequence,
+  latestResolvedGoal,
   type ActionMatch,
 } from "./gm-director-action-matching";
 import {
@@ -95,6 +95,32 @@ interface RankingContext {
   suppressBackgroundFocus: boolean;
 }
 
+interface ScenarioCandidateState {
+  matchesLocation: boolean;
+  isFocused: boolean;
+  staleFocused: boolean;
+  hasRecentEvent: boolean;
+  recency: RankedCandidate["recency"];
+}
+
+function classifyActionMatch(
+  item: ScenarioItem,
+  state: ScenarioCandidateState,
+  actionMatch: ActionMatch,
+): RankedCandidate {
+  return {
+    item,
+    provenance: "player-action",
+    confidence: actionMatch.confidence,
+    actionHits: actionMatch.hits,
+    exactPhrase: actionMatch.exactPhrase,
+    isFocused: state.isFocused && !state.staleFocused,
+    hasRecentEvent: state.hasRecentEvent,
+    matchesLocation: state.matchesLocation,
+    recency: state.recency,
+  };
+}
+
 function resolveBackgroundProvenance(
   isFocused: boolean,
   staleLocationBound: boolean,
@@ -111,6 +137,17 @@ function resolveBackgroundProvenance(
     return { provenance: "current-location", confidence: "low" };
   }
   return null;
+}
+
+function shouldSuppressBackgroundFocus(
+  ctx: RankingContext,
+  isFocused: boolean,
+  staleFocused: boolean,
+): boolean {
+  return (
+    ctx.suppressBackgroundFocus &&
+    (!isFocused || staleFocused || ctx.disengaged)
+  );
 }
 
 function classifyScenarioCandidate(
@@ -131,20 +168,16 @@ function classifyScenarioCandidate(
   const recency = latestScenarioRecency(item, ctx.turnIndexById);
   const actionMatch = ctx.actionMatches.get(item.id);
 
-  if (actionMatch) {
-    return {
-      item,
-      provenance: "player-action",
-      confidence: actionMatch.confidence,
-      actionHits: actionMatch.hits,
-      exactPhrase: actionMatch.exactPhrase,
-      isFocused: isFocused && !staleFocused,
-      hasRecentEvent,
-      matchesLocation,
-      recency,
-    };
-  }
-  if (ctx.suppressBackgroundFocus) return null;
+  const candidateState = {
+    matchesLocation,
+    isFocused,
+    staleFocused,
+    hasRecentEvent,
+    recency,
+  };
+  if (actionMatch)
+    return classifyActionMatch(item, candidateState, actionMatch);
+  if (shouldSuppressBackgroundFocus(ctx, isFocused, staleFocused)) return null;
   if (ctx.dormantScenarioIds.has(item.id)) {
     return null;
   }
@@ -177,13 +210,26 @@ function collectDormantScenarioIds(
   turnIndexById: ReadonlyMap<string, number>,
 ): Set<string> {
   const dormant = new Set<string>();
-  const latestResolved = latestResolvedGoalSequence(session);
-  if (latestResolved <= 0) return dormant;
+  const latestResolved = latestResolvedGoal(session);
+  if (!latestResolved) return dormant;
   for (const item of openHeard) {
     if (item.id === focusedId) continue;
-    const { turnIndex } = latestScenarioRecency(item, turnIndexById);
-    // turnIndex is 0-based while outcome.sequence is 1-based turn count.
-    if (turnIndex + 1 < latestResolved) {
+    const resolutionTimestamp = Date.parse(latestResolved.recordedAt);
+    const isBeforeResolution = item.events.every((event) => {
+      if (event.turnId) {
+        const eventTurnIndex = turnIndexById.get(event.turnId);
+        if (eventTurnIndex !== undefined) {
+          return eventTurnIndex < latestResolved.sequence;
+        }
+      }
+      const eventTimestamp = Date.parse(event.at);
+      return (
+        Number.isFinite(eventTimestamp) &&
+        Number.isFinite(resolutionTimestamp) &&
+        eventTimestamp < resolutionTimestamp
+      );
+    });
+    if (isBeforeResolution) {
       dormant.add(item.id);
     }
   }

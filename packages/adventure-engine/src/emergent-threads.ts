@@ -1,7 +1,7 @@
 import { threadTopicWords } from "./dialogue-pacing";
 import {
   isDisengagementAction,
-  latestResolvedGoalSequence,
+  latestResolvedGoal,
 } from "./gm-director-action-matching";
 import { resolvePersonByReference } from "./people";
 import { isInvestigativeInquiry } from "./turn-progression";
@@ -699,8 +699,8 @@ function selectRehydratedEmergentThread(
     updatedIdx >= 0
       ? session.turns[updatedIdx]!.sequence
       : session.turns.length;
-  const resolvedSeq = latestResolvedGoalSequence(session);
-  if (resolvedSeq > 0 && updatedSeq < resolvedSeq) return undefined;
+  const resolvedGoal = latestResolvedGoal(session);
+  if (resolvedGoal && updatedSeq < resolvedGoal.sequence) return undefined;
   if (updatedIdx >= 0 && session.turns.length - 1 - updatedIdx >= 2) {
     return undefined;
   }

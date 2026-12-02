@@ -22,6 +22,7 @@ import {
 } from "../src";
 import { createLivingSettlementWorldEntrySession } from "./living-settlement-fixture";
 import { session as baseSession } from "./reducer-fixtures";
+import { latestResolvedGoal } from "../src/gm-director-action-matching";
 
 const now = "2026-11-10T12:00:00.000Z";
 
@@ -1370,6 +1371,7 @@ describe("GMDirectorBrief (#5109)", () => {
     expect(shedBrief.pursuedScenarios).toHaveLength(1);
 
     // Switching from a stalled scenario to calm open-world play omits progression and keeps "converse".
+    s.scenarioCollection!.focusedScenarioId = null;
     const calmSwitch = buildGMDirectorBrief({
       session: s,
       phase: "action",
@@ -1385,7 +1387,7 @@ describe("GMDirectorBrief (#5109)", () => {
     const t1: CommittedAdventureTurn = {
       id: "t1",
       inputId: "in-1",
-      sequence: 1,
+      sequence: 0,
       playerAction: "Inspect the gate clay around the north arch",
       narration: "Fresh clay smudges cling to the north arch.",
       committedAt: "2026-11-20T10:00:00.000Z",
@@ -1407,7 +1409,8 @@ describe("GMDirectorBrief (#5109)", () => {
       ...t1,
       id: "t2",
       inputId: "in-2",
-      sequence: 2,
+      sequence: 1,
+      committedAt: "2026-11-20T10:05:00.000Z",
       playerAction: "Negotiate the civic water compact with the council",
       narration: "The council ratifies the water compact.",
     };
@@ -1415,7 +1418,8 @@ describe("GMDirectorBrief (#5109)", () => {
       ...t1,
       id: "t3",
       inputId: "in-3",
-      sequence: 3,
+      sequence: 2,
+      committedAt: "2026-11-20T10:10:00.000Z",
       playerAction:
         "Prepare courier saddlebags and dispatch horses for the road",
       narration: "You pack the saddlebags and check the dispatch harness.",
@@ -1484,7 +1488,8 @@ describe("GMDirectorBrief (#5109)", () => {
       ],
       outcome: {
         result: "achieved",
-        sequence: 2,
+        sequence: 1,
+        recordedAt: "2026-11-20T10:05:00.000Z",
         sourceTurnId: "t2",
         reason: "The civic water compact was ratified.",
         supportingFactIds: [],
@@ -1523,6 +1528,22 @@ describe("GMDirectorBrief (#5109)", () => {
       ],
       focusedEmergentThreadId: null,
     };
+    expect(latestResolvedGoal(s)?.sequence).toBe(1);
+    expect(
+      latestResolvedGoal({
+        ...s,
+        scenarioCollection: {
+          ...s.scenarioCollection!,
+          items: [
+            {
+              ...civicCompactScenario,
+              outcome: { ...civicCompactScenario.outcome!, sequence: 0 },
+            },
+          ],
+        },
+        emergentThreads: [],
+      })?.sequence,
+    ).toBe(0);
 
     // 1. Courier preparation & rest/travel pivots must not push gate-clay investigation
     const courierBrief = buildGMDirectorBrief({
@@ -1590,5 +1611,44 @@ describe("GMDirectorBrief (#5109)", () => {
     });
     expect(explicitPrompt.directorMeta.focusedScenarioId).toBe("gate-clay");
     expect(explicitPrompt.directorMeta.focusSource).toBe("explicit");
+
+    // 5. A timestamp-only reopen after resolution makes the scenario relevant again.
+    const reopenedSession: AdventureSession = {
+      ...s,
+      scenarioCollection: {
+        ...s.scenarioCollection!,
+        items: [
+          {
+            ...gateClayScenario,
+            events: [
+              ...gateClayScenario.events,
+              {
+                id: "ev-gate-reopened",
+                kind: "status-change",
+                visibility: "player",
+                text: "The player reopened this situation.",
+                at: "2026-11-20T10:06:00.000Z",
+              },
+            ],
+          },
+          civicCompactScenario,
+        ],
+      },
+    };
+    const reopenedBrief = buildGMDirectorBrief({
+      session: reopenedSession,
+      phase: "opening",
+    })!;
+    expect(reopenedBrief.pursuedScenarios[0]?.scenarioId).toBe("gate-clay");
+
+    // 6. Weak incidental overlap cannot suppress an explicitly focused lead.
+    const focusedLogisticsBrief = buildGMDirectorBrief({
+      session: explicitSession,
+      phase: "action",
+      playerAction: "Rest beside the arch",
+    })!;
+    expect(focusedLogisticsBrief.pursuedScenarios[0]?.scenarioId).toBe(
+      "gate-clay",
+    );
   });
 });

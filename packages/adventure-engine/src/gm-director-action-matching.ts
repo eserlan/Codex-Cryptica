@@ -32,34 +32,24 @@ export function isNonInvestigativeLogisticsPivot(
   );
 }
 
-/**
- * Highest 1-based turn sequence at which a goal-bearing scenario or emergent
- * thread resolved (achieved, failed, or abandoned), or `0` if none.
- */
-export function latestResolvedGoalSequence(session: AdventureSession): number {
-  let latest = 0;
-  for (const item of session.scenarioCollection?.items ?? []) {
-    const out = item.outcome;
+/** Latest goal resolution, retaining sequence zero and its timestamp. */
+export function latestResolvedGoal(
+  session: AdventureSession,
+): { sequence: number; recordedAt: string } | undefined {
+  let latest: { sequence: number; recordedAt: string } | undefined;
+  const outcomes = [
+    ...(session.scenarioCollection?.items ?? []).map((item) => item.outcome),
+    ...(session.emergentThreads ?? []).map((thread) => thread.outcome),
+  ];
+  for (const out of outcomes) {
     if (
       out &&
       (out.result === "achieved" ||
         out.result === "failed" ||
         out.result === "abandoned") &&
-      out.sequence > latest
+      (!latest || out.sequence > latest.sequence)
     ) {
-      latest = out.sequence;
-    }
-  }
-  for (const thread of session.emergentThreads ?? []) {
-    const out = thread.outcome;
-    if (
-      out &&
-      (out.result === "achieved" ||
-        out.result === "failed" ||
-        out.result === "abandoned") &&
-      out.sequence > latest
-    ) {
-      latest = out.sequence;
+      latest = { sequence: out.sequence, recordedAt: out.recordedAt };
     }
   }
   return latest;
