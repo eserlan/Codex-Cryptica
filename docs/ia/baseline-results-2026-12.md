@@ -3,7 +3,7 @@
 Part of #5424 (WS1, #5428). This is the measured starting point that the final #5424 check is compared against. It describes the product as it is today, before WS2 or WS3 change any measured screen.
 
 - **Commit measured:** staging `f34a2b37d`, production build.
-- **Screenshot set:** 288 images (6 screens × 3 themes × 3 vault sizes × 4 widths, AI on and off). It is stored outside git, in `/home/espen/baselines/5431-f34a2b37d/` on the owner's machine, with an `index.md` listing every file. It still has to be uploaded to R2 or a CI artefact before the baseline is agreed; nothing in this repository links to an image.
+- **Screenshot set:** 288 images (6 screens × 3 themes × 3 vault sizes × 4 widths, AI on and off). It is stored outside git, in `/home/espen/baselines/5431-f34a2b37d/` on the owner's machine, with an `index.md` listing every file. Uploading it to R2 is a follow-up (see §4); nothing in this repository links to an image.
 - **How to reproduce:** `bun run test:screenshots` in `apps/web` (see `apps/web/tests/screenshots/README.md`, PR #5448).
 - **Tasks and map:** `docs/ia/navigation-baseline.md` (PR #5444).
 
@@ -116,10 +116,11 @@ Scale and dimensions: `docs/usability-look-feel-assessment-2026-11-12.md` (0 bro
 
 **Against the exit criteria:** Finding things and Cohesion must reach 3 and be no lower than these baselines. Both start at 2, so both need to improve. No dimension is allowed to fall below its baseline.
 
-## 4. What the owner is asked to agree
+## 4. Agreement
 
-1. These numbers are the baseline, or the scores you set after scoring the screenshots yourself.
-2. The measured gaps (§1 and §2) are the target for WS2, in particular a one-tap Create on every standard view at 360px.
-3. The unmeasured items (failure states, saved adventures, the VTT map, and the three guest cases) are either added before WS2 starts, or accepted as outside this baseline with the reason stated.
+Agreed by the owner on 2026-12-02, recorded on #5428.
 
-Agreement is recorded as a comment on #5428.
+1. **Scores:** the draft in §3 is accepted as the baseline. The owner reviewed it and did not score separately, so the limitation above stands. To offset it, the final #5424 check re-runs the same scripts and matrix, every final score cites a screenshot or measurement, and a score can only rise where the defect it cites is gone.
+2. **Target for WS2:** the measured gaps in §1 and §2, first of all a one-tap Create on every standard view at 360px.
+3. **Out of scope for this baseline:** error states, saved adventures, the VTT map and the three guest cases. Each is measured when WS2 changes it.
+4. **Screenshot set:** kept on the owner's machine for now; uploading it to R2 is a follow-up.
