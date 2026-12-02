@@ -8,6 +8,55 @@ import {
 import type { Entity } from "schema";
 
 describe("GraphTransformer", () => {
+  it("keeps each node before its edges and sizes nodes from the same edge budget", () => {
+    const entities = [
+      {
+        id: "a",
+        title: "A",
+        type: "npc",
+        connections: [
+          { target: "b", type: "hidden", hidden: true },
+          { target: "missing", type: "invalid" },
+          { target: "b", type: "knows" },
+        ],
+      },
+      {
+        id: "b",
+        title: "B",
+        type: "npc",
+        connections: [{ target: "a", type: "late" }],
+      },
+    ] as unknown as Entity[];
+
+    const elements = GraphTransformer.entitiesToElements(
+      entities,
+      undefined,
+      1,
+    );
+    expect(elements.map(({ data }) => data.id)).toEqual([
+      "a",
+      "a-b-knows",
+      "b",
+    ]);
+    expect(
+      elements
+        .filter((element) => element.group === "nodes")
+        .map(({ data }) => data.weight),
+    ).toEqual([1, 1]);
+
+    const withoutEdges = GraphTransformer.entitiesToElements(
+      entities,
+      undefined,
+      0,
+    );
+    expect(withoutEdges.map(({ data }) => data.id)).toEqual(["a", "b"]);
+    expect(
+      withoutEdges.every(
+        (element) => element.group === "nodes" && element.data.weight === 0,
+      ),
+    ).toBe(true);
+  });
+
   it("caps rendered edges while retaining all provided nodes", () => {
     const entities = Array.from({ length: 4 }, (_, source) => ({
       id: `node-${source}`,
@@ -20,7 +69,7 @@ describe("GraphTransformer", () => {
         target: `node-${target}`,
         type: "knows",
       })),
-    })) as Entity[];
+    })) as unknown as Entity[];
 
     const elements = GraphTransformer.entitiesToElements(
       entities,
@@ -37,7 +86,7 @@ describe("GraphTransformer", () => {
   });
 
   it("should transform entities to nodes and edges", () => {
-    const entities: Entity[] = [
+    const entities = [
       {
         id: "n1",
         type: "npc",
@@ -56,7 +105,7 @@ describe("GraphTransformer", () => {
         connections: [],
         content: "",
       },
-    ];
+    ] as unknown as Entity[];
 
     const elements = GraphTransformer.entitiesToElements(entities);
 
@@ -110,7 +159,7 @@ describe("GraphTransformer", () => {
   });
 
   it("should transform image field", () => {
-    const entities: Entity[] = [
+    const entities = [
       {
         id: "n1",
         type: "npc",
@@ -121,7 +170,7 @@ describe("GraphTransformer", () => {
         content: "",
         image: "http://example.com/img.png",
       },
-    ];
+    ] as unknown as Entity[];
 
     const elements = GraphTransformer.entitiesToElements(entities);
     const node = elements.find(
@@ -132,7 +181,7 @@ describe("GraphTransformer", () => {
 
   it("leaves stock placeholder art off the node so it gets a silhouette", () => {
     const icon = "https://www.scabard.com/images/cross_categories/event.png";
-    const entities: Entity[] = [
+    const entities = [
       {
         id: "n1",
         type: "event",
@@ -155,7 +204,7 @@ describe("GraphTransformer", () => {
         image: "https://www.scabard.com/images/rf_images/event/1.jpg",
         thumbnail: icon,
       },
-    ];
+    ] as unknown as Entity[];
 
     const nodes = GraphTransformer.entitiesToElements(entities).filter(
       (e): e is GraphNode => e.group === "nodes",
@@ -170,7 +219,7 @@ describe("GraphTransformer", () => {
   });
 
   it("should transform imageFocus field", () => {
-    const entities: Entity[] = [
+    const entities = [
       {
         id: "n1",
         type: "npc",
@@ -182,7 +231,7 @@ describe("GraphTransformer", () => {
         image: "http://example.com/img.png",
         imageFocus: "top",
       },
-    ];
+    ] as unknown as Entity[];
 
     const elements = GraphTransformer.entitiesToElements(entities);
     const node = elements.find(
@@ -192,7 +241,7 @@ describe("GraphTransformer", () => {
   });
 
   it("should use custom label on edges when provided", () => {
-    const entities: Entity[] = [
+    const entities = [
       {
         id: "n1",
         type: "npc",
@@ -213,7 +262,7 @@ describe("GraphTransformer", () => {
         connections: [],
         content: "",
       },
-    ];
+    ] as unknown as Entity[];
 
     const elements = GraphTransformer.entitiesToElements(entities);
     const edge = elements.find((e): e is GraphEdge => e.group === "edges");
@@ -224,7 +273,7 @@ describe("GraphTransformer", () => {
   });
 
   it("should fallback to connection type when no custom label", () => {
-    const entities: Entity[] = [
+    const entities = [
       {
         id: "n1",
         type: "npc",
@@ -243,7 +292,7 @@ describe("GraphTransformer", () => {
         connections: [],
         content: "",
       },
-    ];
+    ] as unknown as Entity[];
 
     const elements = GraphTransformer.entitiesToElements(entities);
     const edge = elements.find((e): e is GraphEdge => e.group === "edges");
@@ -287,7 +336,7 @@ describe("GraphTransformer", () => {
   });
 
   it("should derive important node data from labels case-insensitively", () => {
-    const entities: Entity[] = [
+    const entities = [
       {
         id: "n1",
         type: "npc",
@@ -304,7 +353,7 @@ describe("GraphTransformer", () => {
         connections: [],
         content: "",
       },
-    ];
+    ] as unknown as Entity[];
 
     const elements = GraphTransformer.entitiesToElements(entities);
     const importantNode = elements.find(
@@ -319,7 +368,7 @@ describe("GraphTransformer", () => {
   });
 
   it("should append asterisk to the node label if entity has past label case-insensitively", () => {
-    const entities: Entity[] = [
+    const entities = [
       {
         id: "n1",
         type: "npc",
@@ -336,7 +385,7 @@ describe("GraphTransformer", () => {
         connections: [],
         content: "",
       },
-    ];
+    ] as unknown as Entity[];
 
     const elements = GraphTransformer.entitiesToElements(entities);
     const deadNode = elements.find(
@@ -416,7 +465,7 @@ describe("GraphTransformer", () => {
   });
 
   it("should format dates correctly", () => {
-    const entities: Entity[] = [
+    const entities = [
       {
         id: "n1",
         type: "event",
@@ -466,7 +515,7 @@ describe("GraphTransformer", () => {
         date: { year: 2026, month: 12 },
         content: "",
       },
-    ];
+    ] as unknown as Entity[];
 
     const elements = GraphTransformer.entitiesToElements(entities);
 
@@ -485,7 +534,7 @@ describe("GraphTransformer", () => {
   });
 
   it("should respect provided validIds set", () => {
-    const entities: Entity[] = [
+    const entities = [
       {
         id: "n1",
         type: "npc",
@@ -495,7 +544,7 @@ describe("GraphTransformer", () => {
         connections: [{ target: "n2", type: "knows", strength: 1 }],
         content: "",
       },
-    ];
+    ] as unknown as Entity[];
 
     // Case 1: n2 is NOT in validIds
     const validIds1 = new Set(["n1"]);
