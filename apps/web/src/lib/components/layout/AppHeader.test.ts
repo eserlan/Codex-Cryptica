@@ -6,6 +6,7 @@ import AppHeader from "./AppHeader.svelte";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { guidedModeStore } from "#lib/stores/ui/guided-mode.svelte.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
+import { vault } from "#lib/stores/vault.svelte.js";
 
 vi.mock("$app/paths", () => ({
   base: "",
@@ -155,6 +156,31 @@ describe("AppHeader", () => {
       ).toBe("open-search");
     },
   );
+
+  it("keeps Create visible at every width, not only on large screens", () => {
+    render(AppHeader);
+    const create = screen.getByTestId("header-create-button");
+    expect(create.classList.contains("hidden")).toBe(false);
+    // Not inside the cluster that is hidden on phones.
+    expect(create.closest(".hidden")).toBeNull();
+  });
+
+  it("opens the create menu from the header Create button", async () => {
+    const open = vi
+      .spyOn(modalUIStore, "openIntentCreateMenu")
+      .mockImplementation(() => {});
+    render(AppHeader);
+    await fireEvent.click(screen.getByTestId("header-create-button"));
+    expect(open).toHaveBeenCalledOnce();
+    open.mockRestore();
+  });
+
+  it("offers no Create in a shared guest vault", () => {
+    const isGuest = vi.spyOn(vault, "isGuest", "get").mockReturnValue(true);
+    render(AppHeader);
+    expect(screen.queryByTestId("header-create-button")).toBeNull();
+    isGuest.mockRestore();
+  });
 
   it("does not mark a Create button for guests", () => {
     sessionModeStore.isGuestMode = true;

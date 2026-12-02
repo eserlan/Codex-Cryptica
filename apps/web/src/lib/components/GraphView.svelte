@@ -273,24 +273,6 @@
     />
   {/if}
 
-  {#if !vault.isGuest}
-    <!-- Mobile "+ Create" FAB — the header's own Create button (AppHeader,
-         `hidden lg:flex`) is desktop-only, so below lg this was previously
-         the only place in the primary Graph view without a route into the
-         Guided Mode intent-first create flow (mirrors CanvasHUD's FAB). -->
-    <button
-      type="button"
-      onclick={() => modalUIStore.openIntentCreateMenu()}
-      title="Create"
-      aria-label="Create new entity"
-      data-testid="graph-fab-create"
-      data-help-target="create-entry"
-      class="absolute bottom-6 right-6 z-40 flex lg:hidden items-center justify-center w-14 h-14 rounded-full bg-theme-primary text-theme-bg shadow-[0_4px_20px_rgba(var(--theme-primary-rgb),0.4)] hover:brightness-110 transition-all"
-    >
-      <span class="icon-[lucide--plus] w-6 h-6" aria-hidden="true"></span>
-    </button>
-  {/if}
-
   <GraphMobileCoachMarks
     visible={showCoachMarks}
     onDismiss={() => onboardingStore.dismissMobileGraphCoachMarks()}

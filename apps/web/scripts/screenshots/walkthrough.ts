@@ -71,12 +71,8 @@ export const TASKS: readonly Task[] = [
     title: "Create an entity",
     start: "/table",
     steps: {
-      // The header Create button is hidden below the lg breakpoint, and the
-      // floating "+" exists only on the Graph, so a phone must go there first.
-      phone: [
-        bar("graph"),
-        { tap: { testId: "graph-fab-create" }, note: "Graph's floating +" },
-      ],
+      // Create sits in the header at every width (#5454).
+      phone: [{ tap: { testId: "header-create-button" } }],
       desktop: [{ tap: { testId: "header-create-button" } }],
     },
     success: { dialogName: /create|new/i },

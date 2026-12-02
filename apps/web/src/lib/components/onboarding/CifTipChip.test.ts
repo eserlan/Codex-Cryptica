@@ -151,7 +151,7 @@ describe("CifTipChip (spec 176, US2 and US3)", () => {
         width: 200,
         height: 20,
       }),
-      "graph-fab-create": DOMRect.fromRect({
+      "graph-controls-fab": DOMRect.fromRect({
         x: 100,
         y: 30,
         width: 56,
@@ -176,7 +176,7 @@ describe("CifTipChip (spec 176, US2 and US3)", () => {
     }
     function fab() {
       const b = document.createElement("button");
-      b.setAttribute("data-testid", "graph-fab-create");
+      b.setAttribute("data-testid", "graph-controls-fab");
       document.body.appendChild(b);
       return b;
     }
