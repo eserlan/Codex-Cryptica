@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { AdventureOocExchange } from "@codex/adventure-engine";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
+  import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
+  import { acknowledgePendingAdventureCompletion } from "./adventure-focus-completion.svelte.js";
 
   let {
     exchange,
@@ -16,6 +18,41 @@
       manager.phase !== "generating" &&
       !manager.oocGenerating,
   );
+  let leaving = $state(false);
+  let canShowFinishControls = $derived(
+    exchange.status === "answered" &&
+      exchange.lifecycleIntent === "finish-arc" &&
+      !manager.readOnly &&
+      manager.session?.status === "active" &&
+      manager.phase !== "generating" &&
+      !manager.oocGenerating,
+  );
+
+  async function handleLifecycleAction(action: "end" | "close") {
+    if (leaving) return;
+    leaving = true;
+    try {
+      const stillOwnsSession = await acknowledgePendingAdventureCompletion(
+        manager,
+        notificationStore,
+      );
+      if (!stillOwnsSession) return;
+      await manager[action]();
+    } catch {
+      notificationStore.notify(
+        action === "end"
+          ? manager.session?.status === "archived"
+            ? "This adventure was archived, but cleanup did not finish. You can leave the adventure to return to your adventures."
+            : "Unable to archive this adventure right now. Please try again."
+          : manager.session === null
+            ? "You have left this adventure, but cleanup did not finish."
+            : "Unable to leave this adventure right now. Please try again.",
+        "error",
+      );
+    } finally {
+      leaving = false;
+    }
+  }
 </script>
 
 <article
@@ -64,6 +101,37 @@
         {exchange.answer}
       </p>
     </div>
+    {#if canShowFinishControls}
+      <div
+        class="flex flex-wrap items-center gap-2 border-t border-theme-border/60 pt-2.5"
+        data-testid="adventure-ooc-finish-actions"
+      >
+        <button
+          type="button"
+          class="inline-flex min-h-8 items-center gap-1.5 rounded-md bg-theme-primary px-3 py-1.5 text-xs font-semibold text-theme-on-primary disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+          data-testid="adventure-ooc-finish-btn"
+          disabled={leaving}
+          onclick={() => void handleLifecycleAction("end")}
+        >
+          <span
+            aria-hidden="true"
+            class="icon-[lucide--check-circle] h-3.5 w-3.5"
+          ></span>
+          <span>Finish adventure</span>
+        </button>
+        <button
+          type="button"
+          class="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-theme-text/75 bg-theme-bg px-3 py-1.5 text-xs font-semibold text-theme-text disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+          data-testid="adventure-ooc-close-btn"
+          disabled={leaving}
+          onclick={() => void handleLifecycleAction("close")}
+        >
+          <span aria-hidden="true" class="icon-[lucide--compass] h-3.5 w-3.5"
+          ></span>
+          <span>Choose another story</span>
+        </button>
+      </div>
+    {/if}
   {:else if exchange.status === "pending"}
     <div
       class="flex flex-wrap items-center justify-between gap-2 text-sm text-theme-text"

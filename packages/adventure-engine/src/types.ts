@@ -674,6 +674,7 @@ export interface AdventureSourcePackageRef {
 }
 
 export type AdventureOocExchangeStatus = "pending" | "answered" | "failed";
+export type AdventureOocLifecycleIntent = "finish-arc";
 
 /**
  * Out-of-character (OOC) clarification exchange. Kept separate from committed
@@ -688,6 +689,7 @@ export interface AdventureOocExchange {
   answer?: string;
   status: AdventureOocExchangeStatus;
   classification?: OocReplyClassification;
+  lifecycleIntent?: AdventureOocLifecycleIntent;
   committedFactIds?: string[];
   conflictNotice?: string;
   errorMessage?: string;

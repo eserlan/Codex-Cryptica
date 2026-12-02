@@ -1105,4 +1105,105 @@ describe("Goal-aware story arc outcomes (#5191)", () => {
     expect(idB.length).toBeLessThanOrEqual(160);
     expect(idA).not.toBe(idB);
   });
+
+  it("10. reconciles primary scenario at the evidence-bearing turn, keeps follow-up hooks opt-in, and surfaces unacknowledged completions across later turns (#5434)", () => {
+    let s = session();
+    s.scenarioCollection = {
+      version: 1,
+      focusedScenarioId: "scen-compact",
+      items: [
+        {
+          id: "scen-compact",
+          origin: { kind: "hook" },
+          knowledge: "heard",
+          status: "open",
+          goal: "Ratify the water compact and reopen the cistern",
+          playerVisible: {
+            rumour: "The cistern is sealed until the compact is ratified.",
+            lead: "Ratify the compact and reopen the cistern.",
+          },
+          gmOnly: {
+            truth: "The stewards will open the valve once the compact passes.",
+          },
+          anchorRefs: [],
+          events: [],
+          revealedSecretIds: [],
+          secretBindings: { truth: "sec-compact", eventIds: {} },
+        },
+      ],
+    };
+
+    s = commit(
+      s,
+      {
+        playerAction:
+          "Present the ratified compact and open the cistern valve.",
+        narration:
+          "The council ratifies the compact and the cistern sluice roars open. A clerk asks if you would carry a dispatch north later.",
+        visiblePatch: {
+          objectives: { add: [], update: [], removeIds: [] },
+          activeCharacters: { add: [], update: [], removeIds: [] },
+          knownFacts: {
+            add: [
+              {
+                text: "The water compact is ratified and the cistern is visibly reopened.",
+                source: "provisional",
+              },
+            ],
+            update: [],
+            removeIds: [],
+          },
+          relationships: { add: [], update: [], removeIds: [] },
+        },
+        threadOutcomes: [
+          {
+            scenarioId: "scen-compact",
+            result: "achieved",
+            reason:
+              "The compact was ratified and the cistern visibly reopened.",
+            unresolvedConsequences: [
+              "Optional courier dispatch to the northern watchtower.",
+            ],
+          },
+        ],
+      },
+      1,
+    );
+
+    expect(s.scenarioCollection.items[0]!.status).toBe("resolved");
+    expect(s.scenarioCollection.items[0]!.outcome?.result).toBe("achieved");
+    const immediate = selectPendingAdventureCompletion(s);
+    expect(immediate?.targetId).toBe("scen-compact");
+    expect(immediate?.unresolvedConsequences).toEqual([
+      "Optional courier dispatch to the northern watchtower.",
+    ]);
+
+    const nextTurn = commit(
+      s,
+      {
+        playerAction: "Thank the clerk and step into the courtyard.",
+        narration: "The courtyard bustles with water-bearers.",
+      },
+      2,
+    );
+    expect(
+      selectPendingAdventureCompletion(nextTurn, {
+        includeUnacknowledged: true,
+      })?.eventId,
+    ).toBe(immediate!.eventId);
+
+    const ack = acknowledgeAdventureCompletion(
+      nextTurn,
+      immediate!.eventId,
+      nextTurn.revision,
+      meta.now,
+    );
+    expect(ack.ok).toBe(true);
+    if (!ack.ok) return;
+    expect(
+      selectPendingAdventureCompletion(ack.session, {
+        includeUnacknowledged: true,
+      }),
+    ).toBeNull();
+  });
 });

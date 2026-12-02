@@ -70,11 +70,18 @@ export class AdventureControlCoordinator {
     this.stopTimer();
     if (typeof window !== "undefined")
       window.removeEventListener("pagehide", this.onPageHide);
-    if (this.lease) await this.authority.release(this.lease);
-    this.channel?.postMessage({ type: "released" });
-    this.channel?.close();
-    this.channel = null;
-    this.lease = null;
+    try {
+      if (this.lease) await this.authority.release(this.lease);
+    } finally {
+      // Always drop the in-memory lease, even when the release transaction
+      // fails: the stored lease lapses on its own, and retaining it locally
+      // would make every later stop() retry the same failing release and
+      // block leaving the adventure view.
+      this.channel?.postMessage({ type: "released" });
+      this.channel?.close();
+      this.channel = null;
+      this.lease = null;
+    }
   }
 
   subscribe(listener: (event: AdventureControlEvent) => void): () => void {

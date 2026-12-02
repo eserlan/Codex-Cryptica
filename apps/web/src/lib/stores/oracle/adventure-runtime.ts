@@ -547,10 +547,16 @@ export class AdventureRuntime {
     this.state.readOnly = true;
     this.state.streamedNarration = "";
     this.state.errorMessage = null;
-    await this.deps.coordinator.stop();
-    if (this.state.lease) {
-      await this.deps.authority.release(this.state.lease);
-      this.state.lease = null;
+    try {
+      await this.deps.coordinator.stop();
+    } finally {
+      if (this.state.lease) {
+        try {
+          await this.deps.authority.release(this.state.lease);
+        } finally {
+          this.state.lease = null;
+        }
+      }
     }
   }
 

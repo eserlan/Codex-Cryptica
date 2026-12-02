@@ -5,8 +5,22 @@
     PACKAGE_OTHER_VERSION_UNKNOWN_COPY,
     PACKAGE_UNAVAILABLE_COPY,
   } from "#lib/services/adventure/adventure-start-failure.js";
+  import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 
   let { manager }: { manager: AdventureManager } = $props();
+
+  async function leave(): Promise<void> {
+    try {
+      await manager.close();
+    } catch {
+      notificationStore.notify(
+        manager.session === null
+          ? "You have left this adventure, but cleanup did not finish."
+          : "Unable to leave this adventure right now. Please try again.",
+        "error",
+      );
+    }
+  }
   let retrying = $state(false);
   let stillUnavailable = $state(false);
 
@@ -49,7 +63,7 @@
     <button
       type="button"
       class="min-h-11 rounded-lg border border-theme-primary px-3 py-2 font-medium transition hover:bg-theme-primary/10"
-      onclick={() => void manager.close()}
+      onclick={() => void leave()}
     >
       Leave session
     </button>

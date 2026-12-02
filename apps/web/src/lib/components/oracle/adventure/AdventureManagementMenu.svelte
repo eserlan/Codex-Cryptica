@@ -89,9 +89,24 @@
       await manager.forceEnd();
     } catch (cause) {
       notificationStore.notify(
-        cause instanceof Error
-          ? `Unable to recover the adventure: ${cause.message}`
-          : "Unable to recover the adventure.",
+        manager.session === null
+          ? "This adventure was archived, but cleanup did not finish."
+          : cause instanceof Error
+            ? `Unable to recover the adventure: ${cause.message}`
+            : "Unable to recover the adventure.",
+        "error",
+      );
+    }
+  }
+
+  async function leave() {
+    try {
+      await manager.close();
+    } catch {
+      notificationStore.notify(
+        manager.session === null
+          ? "You have left this adventure, but cleanup did not finish."
+          : "Unable to leave this adventure right now. Please try again.",
         "error",
       );
     }
@@ -197,7 +212,7 @@
       <button
         type="button"
         class="flex min-h-11 w-full items-center gap-2.5 rounded-lg border border-theme-text px-3 py-2 text-left text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-theme-primary"
-        onclick={() => run(() => void manager.close())}
+        onclick={() => run(() => void leave())}
       >
         <span
           class="icon-[lucide--arrow-left] h-4 w-4 shrink-0"
@@ -283,7 +298,7 @@
             type="button"
             role="menuitem"
             class="w-full rounded-md px-3 py-2 text-left text-sm text-theme-text hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-theme-primary"
-            onclick={() => run(() => void manager.close())}
+            onclick={() => run(() => void leave())}
           >
             <span
               class="icon-[lucide--arrow-left] mr-2 inline-block h-3.5 w-3.5"

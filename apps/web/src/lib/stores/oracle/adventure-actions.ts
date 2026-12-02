@@ -294,6 +294,9 @@ export class AdventureActions {
       ...(guarded.classification
         ? { classification: guarded.classification }
         : {}),
+      ...(guarded.lifecycleIntent
+        ? { lifecycleIntent: guarded.lifecycleIntent }
+        : {}),
       ...(guarded.conflictNotice
         ? { conflictNotice: guarded.conflictNotice }
         : {}),
