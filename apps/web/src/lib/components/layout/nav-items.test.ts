@@ -2,7 +2,13 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { isToolActive, isViewActive, matchesPath, navItems } from "./nav-items";
+import {
+  NAV_ACTIVITIES,
+  isToolActive,
+  isViewActive,
+  matchesPath,
+  navItems,
+} from "./nav-items";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
@@ -107,6 +113,62 @@ describe("nav items", () => {
       vaultRegistry.activeVaultId = null;
 
       expect(navItems().map((item) => item.id)).not.toContain("generators");
+    });
+  });
+
+  describe("activity (#5455)", () => {
+    const allModes = () => {
+      const seen = new Map<string, unknown>();
+      for (const guest of [false, true]) {
+        for (const aiDisabled of [false, true]) {
+          sessionModeStore.isGuestMode = guest;
+          discoveryPolicyStore.aiDisabled = aiDisabled;
+          for (const item of navItems()) seen.set(item.id, item.activity);
+        }
+      }
+      return seen;
+    };
+
+    it("gives every item, in every mode, one of the four activities", () => {
+      const seen = allModes();
+      expect(seen.size).toBeGreaterThan(0);
+      for (const [id, activity] of seen) {
+        expect(NAV_ACTIVITIES, `item ${id}`).toContain(activity);
+      }
+    });
+
+    it("assigns each item to its home in the agreed navigation map", () => {
+      expect(Object.fromEntries(allModes())).toEqual({
+        graph: "world",
+        map: "world",
+        canvas: "world",
+        timeline: "world",
+        table: "world",
+        explorer: "world",
+        oracle: "world",
+        adventure: "play",
+        "session-journal": "play",
+        "guest-chat": "play",
+        random: "prepare",
+        generators: "prepare",
+        shelf: "utility",
+        quicknote: "utility",
+      });
+    });
+
+    it("does not change where items sit on a phone", () => {
+      const bar = navItems()
+        .filter((i) => i.placement === "bar")
+        .map((i) => i.id);
+      expect(bar).toEqual([
+        "graph",
+        "map",
+        "canvas",
+        "timeline",
+        "table",
+        "explorer",
+        "oracle",
+      ]);
     });
   });
 
