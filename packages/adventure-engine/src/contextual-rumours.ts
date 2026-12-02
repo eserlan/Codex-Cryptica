@@ -1,6 +1,8 @@
+import { threadTopicWords } from "./dialogue-pacing";
 import type { AdventureSession, ScenarioItem } from "./types";
 
 export const MAX_SCENARIO_COLLECTION_ITEMS = 8;
+export const MAX_UNHEARD_SCENARIO_ITEMS = 5;
 
 export interface LocationContext {
   name: string;
@@ -110,47 +112,158 @@ export function needsContextualRumours(
   return true;
 }
 
+export interface RumourAdmissionCandidate {
+  playerVisible: {
+    lead: string;
+    rumour: string;
+    source?: string;
+  };
+  gmOnly?: {
+    truth?: string;
+    ifInvestigated?: string;
+  };
+  anchorRefs?: readonly string[];
+}
+
+const TRIVIAL_COLOUR_RE =
+  /^(?:the\s+)?(?:weather|rain|sunshine|wind|clouds?|breeze|cobbles?|lanterns?|stew|ale|bread|prices?)\b/i;
+
+function tokenOverlapCount(
+  a: ReadonlySet<string>,
+  b: ReadonlySet<string>,
+): number {
+  let count = 0;
+  for (const token of a) {
+    if (b.has(token)) count += 1;
+  }
+  return count;
+}
+
 /**
- * Prunes older unheard scenarios from other locations if adding new scenarios would exceed MAX_SCENARIO_COLLECTION_ITEMS (8).
- * Never prunes heard scenarios.
+ * Returns `true` when a rumour candidate represents a concrete situation or
+ * consequential hook rather than harmless local colour. Deliberate false leads
+ * and exaggerations remain eligible when they carry a concrete subject.
+ */
+export function isActionableRumourCandidate(
+  candidate: RumourAdmissionCandidate,
+): boolean {
+  const lead = candidate.playerVisible.lead.trim();
+  const rumour = candidate.playerVisible.rumour.trim();
+  if (lead.length < 4 || rumour.length < 8) return false;
+  const hasInvestigableAngle = Boolean(
+    candidate.gmOnly?.ifInvestigated?.trim(),
+  );
+  const hasTruth = Boolean(candidate.gmOnly?.truth?.trim());
+  if (candidate.gmOnly && !hasTruth && !hasInvestigableAngle) return false;
+  if (!hasInvestigableAngle && TRIVIAL_COLOUR_RE.test(rumour)) return false;
+  return true;
+}
+
+/**
+ * Checks whether a rumour candidate duplicates or paraphrases an existing
+ * scenario across nearby locations using normalised lead equality, subject
+ * anchor overlap, or bounded semantic token overlap.
+ */
+export function isSemanticallyDuplicateRumour(
+  candidate: RumourAdmissionCandidate,
+  existingItems: readonly ScenarioItem[],
+): boolean {
+  const candLeadNorm = candidate.playerVisible.lead.trim().toLowerCase();
+  const candLeadTokens = threadTopicWords(candidate.playerVisible.lead);
+  const candBodyTokens = threadTopicWords(
+    `${candidate.playerVisible.lead} ${candidate.playerVisible.rumour}`,
+  );
+  const candTruthTokens = candidate.gmOnly?.truth
+    ? threadTopicWords(candidate.gmOnly.truth)
+    : new Set<string>();
+
+  for (const existing of existingItems) {
+    if (existing.playerVisible.lead.trim().toLowerCase() === candLeadNorm) {
+      return true;
+    }
+    const existingBodyTokens = threadTopicWords(
+      `${existing.playerVisible.lead} ${existing.playerVisible.rumour}`,
+    );
+    const bodyOverlap = tokenOverlapCount(candBodyTokens, existingBodyTokens);
+    const leadOverlap = tokenOverlapCount(
+      candLeadTokens,
+      threadTopicWords(existing.playerVisible.lead),
+    );
+    const minBodySize = Math.min(candBodyTokens.size, existingBodyTokens.size);
+    if (bodyOverlap >= 3) return true;
+    if (
+      minBodySize > 0 &&
+      bodyOverlap >= 2 &&
+      leadOverlap >= 1 &&
+      bodyOverlap / minBodySize >= 0.5
+    ) {
+      return true;
+    }
+    if (candTruthTokens.size > 0) {
+      const truthOverlap = tokenOverlapCount(
+        candTruthTokens,
+        threadTopicWords(existing.gmOnly.truth),
+      );
+      if (truthOverlap >= 4) return true;
+    }
+  }
+  return false;
+}
+
+function pruneUnheardPass(
+  result: ScenarioItem[],
+  neededRemovals: number,
+  predicate: (item: ScenarioItem) => boolean,
+): number {
+  let removed = 0;
+  for (let i = 0; i < result.length && removed < neededRemovals;) {
+    const item = result[i]!;
+    if (predicate(item)) {
+      result.splice(i, 1);
+      removed += 1;
+    } else {
+      i += 1;
+    }
+  }
+  return removed;
+}
+
+/**
+ * Prunes older unheard scenarios from other locations if adding new scenarios
+ * would exceed MAX_SCENARIO_COLLECTION_ITEMS (8) or MAX_UNHEARD_SCENARIO_ITEMS (4).
+ * Never prunes heard or manual/authored scenarios.
  */
 export function pruneUnheardScenariosForNewBatch(
   items: ScenarioItem[],
   newCount: number,
   currentLocation?: LocationContext | null,
 ): ScenarioItem[] {
-  const total = items.length + newCount;
-  if (total <= MAX_SCENARIO_COLLECTION_ITEMS) return items;
+  const totalExcess = Math.max(
+    0,
+    items.length + newCount - MAX_SCENARIO_COLLECTION_ITEMS,
+  );
+  const currentUnheard = items.filter(
+    (item) => item.knowledge === "unheard",
+  ).length;
+  const unheardExcess = Math.max(
+    0,
+    currentUnheard + newCount - MAX_UNHEARD_SCENARIO_ITEMS,
+  );
+  const excess = Math.max(totalExcess, unheardExcess);
+  if (excess <= 0) return items;
 
-  const excess = total - MAX_SCENARIO_COLLECTION_ITEMS;
   const result = [...items];
-  let removed = 0;
+  const canPruneOtherLocation = (item: ScenarioItem) =>
+    item.knowledge === "unheard" &&
+    item.origin.kind !== "manual" &&
+    (!currentLocation || !matchesScenarioLocation(item, currentLocation));
+  const canPruneAnyUnheard = (item: ScenarioItem) =>
+    item.knowledge === "unheard" && item.origin.kind !== "manual";
 
-  // First pass: remove unheard items from OTHER locations
-  for (let i = 0; i < result.length && removed < excess;) {
-    const item = result[i]!;
-    if (
-      item.knowledge === "unheard" &&
-      (!currentLocation || !matchesScenarioLocation(item, currentLocation))
-    ) {
-      result.splice(i, 1);
-      removed += 1;
-    } else {
-      i += 1;
-    }
+  const removedFirst = pruneUnheardPass(result, excess, canPruneOtherLocation);
+  if (removedFirst < excess) {
+    pruneUnheardPass(result, excess - removedFirst, canPruneAnyUnheard);
   }
-
-  // Second pass: if still excess, remove any unheard item
-  for (let i = 0; i < result.length && removed < excess;) {
-    const item = result[i]!;
-    if (item.knowledge === "unheard") {
-      result.splice(i, 1);
-      removed += 1;
-    } else {
-      i += 1;
-    }
-  }
-
   return result;
 }
 

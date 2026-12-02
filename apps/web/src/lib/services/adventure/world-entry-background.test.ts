@@ -254,4 +254,43 @@ describe("world entry background situations", () => {
     // Capacity was 8 - 6 = 2 slots, so exactly 2 items added, total = 8
     expect(seeded.scenarioCollection?.items).toHaveLength(8);
   });
+
+  it("deduplicates overlapping nearby rumours and bounds unheard count across multiple location visits (#5437)", () => {
+    let n = 0;
+    const allocate = () => `id-${++n}`;
+    const batch = generateRumourLocal({ locationContext: "Quay Inn" });
+    const s1 = seedWorldEntryBackground(session(), allocate, batch, {
+      name: "Quay Inn",
+      recordId: "loc-inn",
+    });
+    expect(s1.scenarioCollection?.items).toHaveLength(3);
+
+    // Paraphrase the leads slightly (exact string match would miss them, semantic dedup catches them)
+    const paraphrasedBatch = {
+      ...batch,
+      content: batch.content.replace(
+        /^(\s*[-*]?\s*\*\*Lead\*\*:\s*)/gim,
+        "$1Nearby ",
+      ),
+    };
+    const s2 = seedWorldEntryBackground(s1, allocate, paraphrasedBatch, {
+      name: "Weigh-House",
+      recordId: "loc-weigh",
+    });
+    expect(s2.scenarioCollection?.items).toHaveLength(3);
+
+    // Visiting a third location with distinct rumours still bounds unheard count <= 5
+    const distinctBatch = generateRumourLocal({
+      locationContext: "Blackwood Forge",
+      genre: "grimdark",
+    });
+    const s3 = seedWorldEntryBackground(s2, allocate, distinctBatch, {
+      name: "Blackwood Forge",
+      recordId: "loc-forge",
+    });
+    const items = s3.scenarioCollection?.items ?? [];
+    expect(
+      items.filter((i) => i.knowledge === "unheard").length,
+    ).toBeLessThanOrEqual(5);
+  });
 });
