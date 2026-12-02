@@ -68,6 +68,7 @@ function withMetaExtras(
     ...(meta.focusedScenarioId
       ? { focusedScenarioId: meta.focusedScenarioId }
       : {}),
+    ...(meta.focusSource ? { focusSource: meta.focusSource } : {}),
     recoveryReason: meta.recoveryReason,
     ...(meta.requestedDevelopmentKind
       ? { requestedDevelopmentKind: meta.requestedDevelopmentKind }

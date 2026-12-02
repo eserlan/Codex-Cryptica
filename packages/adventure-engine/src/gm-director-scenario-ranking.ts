@@ -5,6 +5,8 @@ import {
 import {
   collectActionMatches,
   isDisengagementAction,
+  isNonInvestigativeLogisticsPivot,
+  latestResolvedGoal,
   type ActionMatch,
 } from "./gm-director-action-matching";
 import {
@@ -88,7 +90,35 @@ interface RankingContext {
   recentTurnIds: ReadonlySet<string>;
   turnIndexById: ReadonlyMap<string, number>;
   actionMatches: ReadonlyMap<string, ActionMatch>;
+  dormantScenarioIds: ReadonlySet<string>;
+  disengaged: boolean;
   suppressBackgroundFocus: boolean;
+}
+
+interface ScenarioCandidateState {
+  matchesLocation: boolean;
+  isFocused: boolean;
+  staleFocused: boolean;
+  hasRecentEvent: boolean;
+  recency: RankedCandidate["recency"];
+}
+
+function classifyActionMatch(
+  item: ScenarioItem,
+  state: ScenarioCandidateState,
+  actionMatch: ActionMatch,
+): RankedCandidate {
+  return {
+    item,
+    provenance: "player-action",
+    confidence: actionMatch.confidence,
+    actionHits: actionMatch.hits,
+    exactPhrase: actionMatch.exactPhrase,
+    isFocused: state.isFocused && !state.staleFocused,
+    hasRecentEvent: state.hasRecentEvent,
+    matchesLocation: state.matchesLocation,
+    recency: state.recency,
+  };
 }
 
 function resolveBackgroundProvenance(
@@ -109,6 +139,17 @@ function resolveBackgroundProvenance(
   return null;
 }
 
+function shouldSuppressBackgroundFocus(
+  ctx: RankingContext,
+  isFocused: boolean,
+  staleFocused: boolean,
+): boolean {
+  return (
+    ctx.suppressBackgroundFocus &&
+    (!isFocused || staleFocused || ctx.disengaged)
+  );
+}
+
 function classifyScenarioCandidate(
   item: ScenarioItem,
   ctx: RankingContext,
@@ -127,20 +168,19 @@ function classifyScenarioCandidate(
   const recency = latestScenarioRecency(item, ctx.turnIndexById);
   const actionMatch = ctx.actionMatches.get(item.id);
 
-  if (actionMatch) {
-    return {
-      item,
-      provenance: "player-action",
-      confidence: actionMatch.confidence,
-      actionHits: actionMatch.hits,
-      exactPhrase: actionMatch.exactPhrase,
-      isFocused: isFocused && !staleFocused,
-      hasRecentEvent,
-      matchesLocation,
-      recency,
-    };
+  const candidateState = {
+    matchesLocation,
+    isFocused,
+    staleFocused,
+    hasRecentEvent,
+    recency,
+  };
+  if (actionMatch)
+    return classifyActionMatch(item, candidateState, actionMatch);
+  if (shouldSuppressBackgroundFocus(ctx, isFocused, staleFocused)) return null;
+  if (ctx.dormantScenarioIds.has(item.id)) {
+    return null;
   }
-  if (ctx.suppressBackgroundFocus) return null;
 
   const background = resolveBackgroundProvenance(
     isFocused,
@@ -163,24 +203,52 @@ function classifyScenarioCandidate(
   };
 }
 
+function collectDormantScenarioIds(
+  openHeard: readonly ScenarioItem[],
+  session: AdventureSession,
+  focusedId: string | null,
+  turnIndexById: ReadonlyMap<string, number>,
+): Set<string> {
+  const dormant = new Set<string>();
+  const latestResolved = latestResolvedGoal(session);
+  if (!latestResolved) return dormant;
+  for (const item of openHeard) {
+    if (item.id === focusedId) continue;
+    const resolutionTimestamp = Date.parse(latestResolved.recordedAt);
+    const isBeforeResolution = item.events.every((event) => {
+      if (event.turnId) {
+        const eventTurnIndex = turnIndexById.get(event.turnId);
+        if (eventTurnIndex !== undefined) {
+          return eventTurnIndex < latestResolved.sequence;
+        }
+      }
+      const eventTimestamp = Date.parse(event.at);
+      return (
+        Number.isFinite(eventTimestamp) &&
+        Number.isFinite(resolutionTimestamp) &&
+        eventTimestamp < resolutionTimestamp
+      );
+    });
+    if (isBeforeResolution) {
+      dormant.add(item.id);
+    }
+  }
+  return dormant;
+}
+
 function buildRankingContext(
   session: AdventureSession,
   effectiveAction: string | undefined,
   location: LocationContext | null,
   actionMatches: ReadonlyMap<string, ActionMatch>,
+  dormantScenarioIds: ReadonlySet<string>,
+  turnIndexById: ReadonlyMap<string, number>,
   disengaged: boolean,
 ): RankingContext {
   const investigative = Boolean(
     effectiveAction && INVESTIGATIVE_RE.test(effectiveAction),
   );
-  const historyStart = Math.max(
-    0,
-    session.turns.length - DIRECTOR_HISTORY_LOOKBACK_TURNS,
-  );
-  const turnIndexById = new Map<string, number>();
-  for (let idx = historyStart; idx < session.turns.length; idx += 1) {
-    turnIndexById.set(session.turns[idx]!.id, idx);
-  }
+  const logisticsPivot = isNonInvestigativeLogisticsPivot(effectiveAction);
   return {
     focusedId: session.scenarioCollection?.focusedScenarioId ?? null,
     location,
@@ -189,9 +257,13 @@ function buildRankingContext(
     ),
     turnIndexById,
     actionMatches,
+    dormantScenarioIds,
+    disengaged,
     suppressBackgroundFocus:
       Boolean(effectiveAction) &&
-      (disengaged || (actionMatches.size === 0 && !investigative)),
+      (disengaged ||
+        logisticsPivot ||
+        (actionMatches.size === 0 && !investigative)),
   };
 }
 
@@ -220,6 +292,21 @@ export function rankOpenHeardScenarios(
 } {
   if (openHeard.length === 0) return { pursued: [], otherIds: [] };
 
+  const historyStart = Math.max(
+    0,
+    session.turns.length - DIRECTOR_HISTORY_LOOKBACK_TURNS,
+  );
+  const turnIndexById = new Map<string, number>();
+  for (let idx = historyStart; idx < session.turns.length; idx += 1) {
+    turnIndexById.set(session.turns[idx]!.id, idx);
+  }
+  const focusedId = session.scenarioCollection?.focusedScenarioId ?? null;
+  const dormantScenarioIds = collectDormantScenarioIds(
+    openHeard,
+    session,
+    focusedId,
+    turnIndexById,
+  );
   const disengaged = isDisengagementAction(effectiveAction);
   const actionMatches = collectActionMatches(
     openHeard,
@@ -227,12 +314,15 @@ export function rankOpenHeardScenarios(
     effectiveAction,
     location,
     disengaged,
+    dormantScenarioIds,
   );
   const ctx = buildRankingContext(
     session,
     effectiveAction,
     location,
     actionMatches,
+    dormantScenarioIds,
+    turnIndexById,
     disengaged,
   );
 

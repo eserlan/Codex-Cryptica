@@ -151,6 +151,7 @@ const directorDeliverySchema = z.object({
   ]),
   deliveredChars: z.number().int().nonnegative().max(100_000),
   focusedScenarioId: id.optional(),
+  focusSource: z.enum(["explicit", "implicit", "none"]).optional(),
   recoveryReason: z
     .enum(["none", "dialogue", "investigative", "both"])
     .optional(),

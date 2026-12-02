@@ -165,6 +165,7 @@ describe("director scenario ranking", () => {
       pursued: [],
       otherIds: [],
     });
+    s.scenarioCollection.focusedScenarioId = null;
     expect(rankOpenHeardScenarios([item], s, "Drink tea", null)).toEqual({
       pursued: [],
       otherIds: [item.id],

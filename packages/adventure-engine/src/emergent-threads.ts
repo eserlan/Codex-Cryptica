@@ -1,4 +1,8 @@
 import { threadTopicWords } from "./dialogue-pacing";
+import {
+  isDisengagementAction,
+  latestResolvedGoal,
+} from "./gm-director-action-matching";
 import { resolvePersonByReference } from "./people";
 import { isInvestigativeInquiry } from "./turn-progression";
 import type {
@@ -176,6 +180,7 @@ function findBestMatchingThread(
   tokens: readonly string[],
   personIds: readonly string[],
   factIds: readonly string[],
+  minScore = 2,
 ): EmergentThread | undefined {
   let best: EmergentThread | undefined;
   let bestScore = 0;
@@ -197,7 +202,7 @@ function findBestMatchingThread(
       best = thread;
     }
   }
-  return bestScore >= 2 ? best : undefined;
+  return bestScore >= minScore ? best : undefined;
 }
 
 function hasUnrelatedNewClue(
@@ -681,9 +686,31 @@ export function linkEmergentThreadToScenario(
   };
 }
 
+function selectRehydratedEmergentThread(
+  session: AdventureSession,
+  openThreads: readonly EmergentThread[],
+): EmergentThread | undefined {
+  const latest = openThreads.at(-1);
+  if (!latest) return undefined;
+  const updatedIdx = session.turns.findIndex(
+    (t) => t.id === latest.updatedAtTurnId,
+  );
+  const updatedSeq =
+    updatedIdx >= 0
+      ? session.turns[updatedIdx]!.sequence
+      : session.turns.length;
+  const resolvedGoal = latestResolvedGoal(session);
+  if (resolvedGoal && updatedSeq < resolvedGoal.sequence) return undefined;
+  if (updatedIdx >= 0 && session.turns.length - 1 - updatedIdx >= 2) {
+    return undefined;
+  }
+  return latest;
+}
+
 /**
  * Selects the emergent thread actively pursued by `effectiveAction` (or
- * rehydrated on reload when no unrelated free-play pivot is occurring).
+ * rehydrated on reload when no unrelated free-play pivot or post-resolution
+ * shift is occurring).
  */
 export function selectPursuedEmergentThread(
   session: AdventureSession,
@@ -694,22 +721,23 @@ export function selectPursuedEmergentThread(
   );
   if (openThreads.length === 0) return undefined;
 
-  if (effectiveAction) {
-    const actionTokens = [...threadTopicWords(effectiveAction)];
-    const matched = findBestMatchingThread(openThreads, actionTokens, [], []);
-    if (matched) return matched;
-    if (EXPLORE_PIVOT_RE.test(effectiveAction.trim())) return undefined;
-    if (!session.focusedEmergentThreadId) return undefined;
-    return openThreads.find((t) => t.id === session.focusedEmergentThreadId);
-  }
+  const focused = session.focusedEmergentThreadId
+    ? openThreads.find((t) => t.id === session.focusedEmergentThreadId)
+    : undefined;
 
-  if (session.focusedEmergentThreadId) {
-    const focused = openThreads.find(
-      (t) => t.id === session.focusedEmergentThreadId,
-    );
-    if (focused) return focused;
+  if (!effectiveAction) {
+    return focused ?? selectRehydratedEmergentThread(session, openThreads);
   }
-  return openThreads.at(-1);
+  if (
+    isDisengagementAction(effectiveAction) ||
+    EXPLORE_PIVOT_RE.test(effectiveAction.trim())
+  ) {
+    return undefined;
+  }
+  const actionTokens = [...threadTopicWords(effectiveAction)];
+  return (
+    findBestMatchingThread(openThreads, actionTokens, [], [], 4) ?? focused
+  );
 }
 
 /** Spoiler-safe player projection stripping `gmOnlyDevelopments`. */
