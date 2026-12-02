@@ -67,4 +67,7 @@
 bun run test:changed
 bun run lint:changed
 bunx svelte-check --tsconfig ./tsconfig.json --threshold error # Scoped to affected workspace
+bun run fallow:audit
+# Run codex-review (Sweeps 0-8) on git diff origin/staging...HEAD, then stamp:
+bun scripts/codex-review-stamp.mjs
 ```

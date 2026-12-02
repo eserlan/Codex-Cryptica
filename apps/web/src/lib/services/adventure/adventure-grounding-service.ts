@@ -148,6 +148,7 @@ export class AdventureGroundingService {
         session,
         question,
         trace,
+        { purpose: "ooc" },
       );
       checkCancellation(signal);
       await this.context.verifyRequiredSources?.(session);

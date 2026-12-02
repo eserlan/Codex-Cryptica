@@ -1,4 +1,9 @@
 import type { AdventureRetrievalDiagnostics } from "./adventure-retrieval-diagnostics";
+import {
+  activeScenarioSearchTerms,
+  buildPrimaryActionTerms,
+  expandRelationshipCandidates,
+} from "./adventure-relationship-retrieval";
 import type { Entity } from "schema";
 import type {
   WorldCalendar,
@@ -333,31 +338,128 @@ export class AdventureContextService {
     return excerpts;
   }
 
+  private isEligibleForPurpose(
+    record: AdventureSourceRecord,
+    policy: PeriodPolicy | null,
+    includeHidden: boolean,
+  ): boolean {
+    if (!includeHidden && record.visibility === "hidden") return false;
+    if (!includeHidden && policy?.classify(record) === "future") return false;
+    return true;
+  }
+
+  private toTurnExcerpt(
+    record: AdventureSourceRecord,
+    policy: PeriodPolicy | null,
+    maxChars = 4_000,
+  ): ResolvedSourceExcerpt {
+    const { content, lore } = this.excerpt(record, policy, maxChars);
+    return {
+      recordId: record.id,
+      displayName: record.title,
+      content,
+      lore,
+      role: "turn-source" as SourceRecordReference["role"],
+    };
+  }
+
+  private async hydrateRelationshipCandidates(
+    session: AdventureSession,
+    candidates: ReturnType<typeof expandRelationshipCandidates>,
+    policy: PeriodPolicy | null,
+    includeHidden: boolean,
+  ): Promise<{
+    prioritized: ResolvedSourceExcerpt[];
+    supplemental: ResolvedSourceExcerpt[];
+  }> {
+    const prioritized: ResolvedSourceExcerpt[] = [];
+    const supplemental: ResolvedSourceExcerpt[] = [];
+    for (const candidate of candidates) {
+      const loaded = await this.resolver.getById(
+        session.vaultId,
+        candidate.entity.id,
+      );
+      if (!loaded || !this.isEligibleForPurpose(loaded, policy, includeHidden))
+        continue;
+      const excerpt = this.toTurnExcerpt(loaded, policy, 4_000);
+      if (candidate.score >= 10) prioritized.push(excerpt);
+      else supplemental.push(excerpt);
+    }
+    return { prioritized, supplemental };
+  }
+
+  private async resolveRelationshipExcerpts(
+    session: AdventureSession,
+    action: string,
+    searchedIds: readonly string[],
+    policy: PeriodPolicy | null,
+    includeHidden: boolean,
+    maxCandidates: number,
+  ): Promise<{
+    prioritized: ResolvedSourceExcerpt[];
+    supplemental: ResolvedSourceExcerpt[];
+  }> {
+    if (!this.resolver.getWorldSnapshot || maxCandidates <= 0) {
+      return { prioritized: [], supplemental: [] };
+    }
+    const snapshot = await this.resolver.getWorldSnapshot(session.vaultId);
+    const anchoredIds = requiredGroundingSources(session).map(
+      (reference) => reference.recordId,
+    );
+    const roots = [
+      session.visibleState?.location?.sourceRecordId,
+      session.worldEntry?.location.kind === "canonical"
+        ? session.worldEntry.location.recordId
+        : undefined,
+      session.playerCharacter.kind === "canonical"
+        ? session.playerCharacter.recordId
+        : undefined,
+      ...anchoredIds,
+      ...searchedIds.slice(0, 3),
+    ].filter((id): id is string => Boolean(id));
+
+    const excluded = new Set([...anchoredIds, ...searchedIds]);
+    const candidates = expandRelationshipCandidates({
+      entities: snapshot.entities,
+      roots,
+      query: action,
+      includeHidden,
+      maxCandidates: Math.min(6, maxCandidates),
+    }).filter((candidate) => !excluded.has(candidate.entity.id));
+
+    return this.hydrateRelationshipCandidates(
+      session,
+      candidates,
+      policy,
+      includeHidden,
+    );
+  }
+
   async resolveActionRelevant(
     session: AdventureSession,
     action: string,
     trace?: AdventureRetrievalDiagnostics,
+    options?: { purpose?: "play" | "ooc" },
   ): Promise<ResolvedSourceExcerpt[]> {
-    if (this.remainingRecords(session) === 0) return [];
-    const scenarioTerms = scenarioSearchTerms(session);
+    const remaining = this.remainingRecords(session);
+    if (remaining === 0) return [];
+    const includeHidden = options?.purpose !== "ooc";
     const { records, policy, rankedIds, hydration } = await this.searchSources(
       session,
-      [action, session.visibleState.location?.text, ...scenarioTerms],
+      buildPrimaryActionTerms(session, action),
       trace,
-      scenarioTerms.join(" ").length,
+      0,
     );
-    const searched = withoutAnchored(session, records)
-      .slice(0, this.remainingRecords(session))
-      .map((record) => {
-        const { content, lore } = this.excerpt(record, policy, 4_000);
-        return {
-          recordId: record.id,
-          displayName: record.title,
-          content,
-          lore,
-          role: "turn-source" as SourceRecordReference["role"],
-        };
-      });
+    const eligiblePrimary = withoutAnchored(session, records).filter(
+      (record) => {
+        const ok = this.isEligibleForPurpose(record, policy, includeHidden);
+        if (!ok) trace?.filtered("search", record.id);
+        return ok;
+      },
+    );
+    const searched = eligiblePrimary
+      .slice(0, remaining)
+      .map((record) => this.toTurnExcerpt(record, policy, 4_000));
     recordSearch(
       trace,
       rankedIds,
@@ -366,27 +468,64 @@ export class AdventureContextService {
       searched.map((source) => source.recordId),
       requiredGroundingSources(session).map((reference) => reference.recordId),
     );
+
+    const relationships = await this.resolveRelationshipExcerpts(
+      session,
+      action,
+      eligiblePrimary.map((record) => record.id),
+      policy,
+      includeHidden,
+      remaining,
+    );
+
+    const mergedPrimary = [
+      ...relationships.prioritized,
+      ...searched,
+      ...relationships.supplemental,
+    ].slice(0, remaining);
+
+    const scenarioTerms = activeScenarioSearchTerms(session, includeHidden);
+    const scenarioBackfill =
+      mergedPrimary.length < remaining && scenarioTerms.length > 0
+        ? withoutAnchored(
+            session,
+            (await this.searchSources(session, scenarioTerms)).records,
+          )
+            .filter((record) =>
+              this.isEligibleForPurpose(record, policy, includeHidden),
+            )
+            .slice(0, remaining - mergedPrimary.length)
+            .map((record) => this.toTurnExcerpt(record, policy, 4_000))
+        : [];
+
+    const usedCount = mergedPrimary.length + scenarioBackfill.length;
     const neighbors =
-      session.worldEntry && this.remainingRecords(session) > records.length
+      session.worldEntry && remaining > usedCount
         ? await this.resolveWorldEntryOpening(
             session,
-            Math.min(14, this.remainingRecords(session) - records.length),
+            Math.min(14, remaining - usedCount),
             trace,
           )
         : [];
+    const filteredNeighbors = includeHidden
+      ? neighbors
+      : neighbors.filter((source) => !source.content.startsWith("[GM-only"));
+
     const scenarioAnchors = await this.resolveScenarioAnchorReferences(
       session,
-      searched.length + neighbors.length,
+      usedCount + filteredNeighbors.length,
       trace,
     );
     return [
       ...new Map(
-        [...searched, ...neighbors, ...scenarioAnchors].map((source) => [
-          source.recordId,
-          source,
-        ]),
+        [
+          ...mergedPrimary,
+          ...scenarioBackfill,
+          ...filteredNeighbors,
+          ...scenarioAnchors,
+        ].map((source) => [source.recordId, source]),
       ).values(),
-    ];
+    ].slice(0, remaining);
   }
 
   private async resolveWorldEntryOpening(

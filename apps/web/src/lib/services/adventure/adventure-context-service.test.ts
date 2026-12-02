@@ -782,4 +782,341 @@ describe("dated Adventure grounding after time advances", () => {
       );
     });
   });
+
+  describe("relationship-grounded canonical retrieval (#5433)", () => {
+    it("resolves location -> settlement -> kingdom -> capital via containment and typed edges", async () => {
+      const entities = [
+        {
+          id: "weigh-house",
+          title: "Weigh-House",
+          type: "location",
+          parent: "port-meren",
+          content: "A customs house by the quay.",
+          connections: [],
+        },
+        {
+          id: "port-meren",
+          title: "Port Meren",
+          type: "location",
+          parent: "kingdom-aster",
+          content: "A busy port town.",
+          connections: [],
+        },
+        {
+          id: "kingdom-aster",
+          title: "Kingdom of Aster",
+          type: "faction",
+          content: "The realm of Aster.",
+          connections: [{ target: "haven", type: "capital", strength: 1 }],
+        },
+        {
+          id: "haven",
+          title: "Haven",
+          type: "location",
+          content: "Haven is the royal seat and capital of Aster.",
+          connections: [],
+        },
+      ];
+      const byId = new Map(
+        entities.map((e) => [
+          e.id,
+          {
+            id: e.id,
+            title: e.title,
+            type: e.type,
+            text: e.content,
+            connections: e.connections,
+          },
+        ]),
+      );
+      const service = new AdventureContextService({
+        getWorldSnapshot: async () =>
+          ({ entities, calendar: DEFAULT_CALENDAR }) as any,
+        getById: async (_v, id) => byId.get(id) ?? null,
+        search: async () => [],
+      });
+      const session = {
+        vaultId: "vault-1",
+        sourceRecords: [],
+        playerCharacter: {
+          kind: "provisional",
+          name: "Rowan",
+          description: "Courier",
+        },
+        visibleState: {
+          location: {
+            text: "Weigh-House",
+            source: "canonical",
+            sourceRecordId: "weigh-house",
+          },
+        },
+        worldEntry: {
+          version: 1,
+          location: {
+            kind: "canonical",
+            name: "Weigh-House",
+            recordId: "weigh-house",
+          },
+          intent: "explore",
+        },
+      } as any;
+
+      const relevant = await service.resolveActionRelevant(
+        session,
+        "Where should I deliver the dispatch to the capital?",
+      );
+      const ids = relevant.map((r) => r.recordId);
+      expect(ids).toContain("haven");
+      expect(ids).toContain("kingdom-aster");
+    });
+
+    it("surfaces a kingdom record whose text names the capital even without a capital edge", async () => {
+      const entities = [
+        {
+          id: "weigh-house",
+          title: "Weigh-House",
+          type: "location",
+          parent: "port-meren",
+          content: "Customs house.",
+          connections: [],
+        },
+        {
+          id: "port-meren",
+          title: "Port Meren",
+          type: "location",
+          parent: "kingdom-aster",
+          content: "Port town.",
+          connections: [],
+        },
+        {
+          id: "kingdom-aster",
+          title: "Kingdom of Aster",
+          type: "faction",
+          content: "The capital of Aster is Haven.",
+          connections: [],
+        },
+      ];
+      const byId = new Map(
+        entities.map((e) => [
+          e.id,
+          {
+            id: e.id,
+            title: e.title,
+            type: e.type,
+            text: e.content,
+            connections: [],
+          },
+        ]),
+      );
+      const service = new AdventureContextService({
+        getWorldSnapshot: async () =>
+          ({ entities, calendar: DEFAULT_CALENDAR }) as any,
+        getById: async (_v, id) => byId.get(id) ?? null,
+        search: async () => [],
+      });
+      const session = {
+        vaultId: "vault-1",
+        sourceRecords: [],
+        playerCharacter: {
+          kind: "provisional",
+          name: "Rowan",
+          description: "Courier",
+        },
+        visibleState: {
+          location: {
+            text: "Weigh-House",
+            source: "canonical",
+            sourceRecordId: "weigh-house",
+          },
+        },
+      } as any;
+
+      const relevant = await service.resolveActionRelevant(
+        session,
+        "What is the capital?",
+      );
+      const kingdom = relevant.find((r) => r.recordId === "kingdom-aster");
+      expect(kingdom?.content).toContain("Haven");
+    });
+
+    it("filters hidden records before slicing in OOC mode and backfills with public records", async () => {
+      const hiddenSecret = {
+        id: "secret-vault",
+        title: "Secret Capital Plot",
+        type: "note",
+        text: "Secret plot in the capital.",
+        visibility: "hidden" as const,
+      };
+      const publicCapital = {
+        id: "public-capital",
+        title: "Haven",
+        type: "location",
+        text: "Haven is the capital.",
+      };
+      const service = new AdventureContextService({
+        getById: async () => null,
+        search: async () => [hiddenSecret, publicCapital],
+      });
+      const session = {
+        vaultId: "vault-1",
+        sourceRecords: [],
+        playerCharacter: {
+          kind: "provisional",
+          name: "Rowan",
+          description: "Courier",
+        },
+        visibleState: {},
+      } as any;
+
+      const relevant = await service.resolveActionRelevant(
+        session,
+        "What is the capital?",
+        undefined,
+        { purpose: "ooc" },
+      );
+      expect(relevant.map((r) => r.recordId)).toEqual(["public-capital"]);
+    });
+
+    it("stays bounded on a 10,000-record graph with cycles and sparse edges", async () => {
+      const entities = Array.from({ length: 10_000 }, (_, i) => ({
+        id: `node-${i}`,
+        title: `Place ${i}`,
+        type: "location",
+        content: "",
+        parent: i > 0 && i < 5 ? `node-${i - 1}` : undefined,
+        connections:
+          i === 0 ? [{ target: "node-1", type: "link", strength: 1 }] : [],
+      }));
+      // Introduce a cycle between node-0 and node-1
+      entities[1]!.connections = [
+        { target: "node-0", type: "link", strength: 1 },
+      ];
+      const getById = vi.fn(async (_v: string, id: string) => ({
+        id,
+        title: id,
+        type: "location",
+        text: "Body",
+        connections: [],
+      }));
+      const service = new AdventureContextService({
+        getWorldSnapshot: async () =>
+          ({ entities, calendar: DEFAULT_CALENDAR }) as any,
+        getById,
+        search: async () => [],
+      });
+      const session = {
+        vaultId: "vault-1",
+        sourceRecords: [],
+        playerCharacter: {
+          kind: "provisional",
+          name: "Rowan",
+          description: "Courier",
+        },
+        visibleState: {
+          location: {
+            text: "Place 0",
+            source: "canonical",
+            sourceRecordId: "node-0",
+          },
+        },
+      } as any;
+
+      const relevant = await service.resolveActionRelevant(
+        session,
+        "Where is the capital?",
+      );
+      expect(relevant.length).toBeLessThanOrEqual(8);
+      expect(getById.mock.calls.length).toBeLessThanOrEqual(8);
+    });
+
+    it("prioritizes the connected kingdom's capital over an unrelated capital with an ambiguous name", async () => {
+      const entities = [
+        {
+          id: "weigh-house",
+          title: "Weigh-House",
+          type: "location",
+          parent: "port-meren",
+          content: "Customs house.",
+          connections: [],
+        },
+        {
+          id: "port-meren",
+          title: "Port Meren",
+          type: "location",
+          parent: "kingdom-aster",
+          content: "Port town.",
+          connections: [],
+        },
+        {
+          id: "kingdom-aster",
+          title: "Kingdom of Aster",
+          type: "faction",
+          content: "The realm of Aster.",
+          connections: [
+            { target: "haven-aster", type: "capital", strength: 1 },
+          ],
+        },
+        {
+          id: "haven-aster",
+          title: "Haven",
+          type: "location",
+          content: "Haven is the capital of Aster.",
+          connections: [],
+        },
+        {
+          id: "haven-distant",
+          title: "Haven",
+          type: "location",
+          content: "Haven is the capital of distant Vael.",
+          connections: [],
+        },
+      ];
+      const byId = new Map(
+        entities.map((e) => [
+          e.id,
+          {
+            id: e.id,
+            title: e.title,
+            type: e.type,
+            text: e.content,
+            connections: e.connections,
+          },
+        ]),
+      );
+      const service = new AdventureContextService({
+        getWorldSnapshot: async () =>
+          ({ entities, calendar: DEFAULT_CALENDAR }) as any,
+        getById: async (_v, id) => byId.get(id) ?? null,
+        search: async () => [byId.get("haven-distant")!],
+      });
+      const session = {
+        vaultId: "vault-1",
+        sourceRecords: [],
+        playerCharacter: {
+          kind: "provisional",
+          name: "Rowan",
+          description: "Courier",
+        },
+        visibleState: {
+          location: {
+            text: "Weigh-House",
+            source: "canonical",
+            sourceRecordId: "weigh-house",
+          },
+        },
+      } as any;
+
+      const relevant = await service.resolveActionRelevant(
+        session,
+        "What is the capital?",
+      );
+      const ids = relevant.map((r) => r.recordId);
+      expect(ids).toContain("haven-aster");
+      expect(ids.indexOf("haven-aster")).toBeLessThan(
+        ids.indexOf("haven-distant") === -1
+          ? 999
+          : ids.indexOf("haven-distant"),
+      );
+    });
+  });
 });
