@@ -98,4 +98,27 @@ describe("AdventureOocTurn lifecycle handoff (#5434)", () => {
       screen.getByTestId("adventure-ooc-finish-btn").hasAttribute("disabled"),
     ).toBe(false);
   });
+
+  it("reports when archiving succeeded but cleanup failed", async () => {
+    notify.mockClear();
+    const manager = makeManager();
+    manager.end = vi.fn(async () => {
+      manager.session!.status = "archived";
+      manager.readOnly = true;
+      throw new Error("lease release failed");
+    });
+    render(AdventureOocTurn, {
+      props: {
+        exchange: makeExchange({ lifecycleIntent: "finish-arc" }),
+        manager,
+      },
+    });
+
+    await fireEvent.click(screen.getByTestId("adventure-ooc-finish-btn"));
+
+    expect(notify).toHaveBeenCalledWith(
+      "This adventure was archived, but cleanup did not finish. You can leave the adventure to return to your adventures.",
+      "error",
+    );
+  });
 });
