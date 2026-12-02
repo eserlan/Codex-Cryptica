@@ -140,6 +140,8 @@ export interface AppSetup {
   path: string;
   /** Selector that signals the screen has rendered, if it has one. */
   readySelector?: string;
+  /** Seed a known random table for walkthroughs that measure opening one. */
+  seedRandomTable?: boolean;
 }
 
 /**
@@ -178,6 +180,16 @@ export async function prepareApp(page: Page, setup: AppSetup) {
   await page.goto("/");
   await waitForVault(page);
   await seedVault(page, setup.vault);
+  if (setup.seedRandomTable) {
+    await page.goto(new URL("tables?mode=build", page.url()).toString());
+    await page.getByTestId("new-table").click();
+    await page.getByTestId("table-editor").waitFor({ timeout: 15_000 });
+    await page.getByTestId("table-name").fill("Baseline random table");
+    await page.getByTestId("table-name").press("Enter");
+    await page.getByTestId("add-entry").click();
+    await page.getByTestId("entry-text").first().fill("A marked trail");
+    await page.getByTestId("header-use-table").click();
+  }
   // Reload so the app opens a vault that already has its entities, as a user's
   // does. Seeding into a running page leaves the graph unfitted to the viewport.
   await page.goto(setup.path);

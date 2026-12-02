@@ -20,6 +20,7 @@ import { prepareApp } from "./helpers";
  */
 const OUT_DIR = path.resolve(process.env.SHOT_OUT ?? "screenshots-out");
 const STEP_TIMEOUT = 4_000;
+const SUCCESS_TIMEOUT = 5_000;
 const results: WalkthroughResult[] = [];
 
 function locate(page: Page, target: Target): Locator {
@@ -65,6 +66,15 @@ async function succeeded(page: Page, success: Success): Promise<boolean> {
   return page.evaluate(() => !!(window as any).vault?.selectedEntityId);
 }
 
+async function waitForSuccess(page: Page, success: Success): Promise<boolean> {
+  const deadline = Date.now() + SUCCESS_TIMEOUT;
+  while (Date.now() < deadline) {
+    if (await succeeded(page, success)) return true;
+    await page.waitForTimeout(100);
+  }
+  return succeeded(page, success);
+}
+
 async function walk(
   page: Page,
   task: Task,
@@ -74,7 +84,13 @@ async function walk(
   const width = FORM_FACTORS[form];
   const steps = task.steps[form];
   const base = { task: task.id, formFactor: form, width, aiOff };
-  await prepareApp(page, { width, aiOff, vault: "small", path: task.start });
+  await prepareApp(page, {
+    width,
+    aiOff,
+    vault: "small",
+    path: task.start,
+    seedRandomTable: task.id === "T3b",
+  });
   await page.getByTestId("activity-bar").waitFor({ timeout: 15_000 });
 
   let taps = 0;
@@ -87,23 +103,23 @@ async function walk(
     const control = locate(page, step.tap);
     try {
       await control.waitFor({ state: "visible", timeout: STEP_TIMEOUT });
-    } catch {
+      await control.click({ timeout: STEP_TIMEOUT });
+      taps += 1;
+      await page.waitForTimeout(300);
+    } catch (error) {
       return {
         ...base,
         taps,
         outcome: "step-failed",
         failedStep: index,
-        evidence: `step ${index + 1} not found: ${JSON.stringify(step.tap)}`,
+        evidence: `step ${index + 1} failed: ${JSON.stringify(step.tap)}${error instanceof Error ? ` (${error.message})` : ""}`,
       };
     }
-    await control.click();
-    taps += 1;
-    await page.waitForTimeout(300);
   }
 
+  const ok = await waitForSuccess(page, task.success);
   const dialog = await openDialogName(page);
   const evidence = `${new URL(page.url()).pathname}${dialog ? `, dialog "${dialog}"` : ""}`;
-  const ok = await succeeded(page, task.success);
   return { ...base, taps, outcome: ok ? "done" : "not-done", evidence };
 }
 

@@ -17,6 +17,10 @@ import { prepareApp } from "./helpers";
  */
 const OUT_DIR = path.resolve(process.env.SHOT_OUT ?? "screenshots-out");
 const WIDTHS = [360, 1440] as const;
+const VIEW_READY_SELECTORS: Record<string, string> = {
+  graph: '[data-testid="graph-view-root"]',
+  canvas: '[data-testid="canvas-drawing-layer"]',
+};
 const rows: ReachabilityRow[] = [];
 
 test.describe.configure({ mode: "serial" });
@@ -42,8 +46,8 @@ for (const view of STANDARD_VIEWS) {
         aiOff: false,
         vault: "small",
         path: view.path,
+        readySelector: VIEW_READY_SELECTORS[view.id],
       });
-      await page.getByTestId("activity-bar").waitFor({ timeout: 15_000 });
 
       const visible = {} as ReachabilityRow["visible"];
       for (const control of CONTROLS) {

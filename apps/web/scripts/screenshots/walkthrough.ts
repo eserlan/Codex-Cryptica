@@ -96,10 +96,17 @@ export const TASKS: readonly Task[] = [
     title: "Prepare content: random table",
     start: "/table",
     steps: {
-      phone: [menu, drawer("mobile-menu-random")],
-      desktop: [bar("random")],
+      phone: [
+        menu,
+        drawer("mobile-menu-random"),
+        { tap: { testId: "table-list-item" }, note: "open the seeded table" },
+      ],
+      desktop: [
+        bar("random"),
+        { tap: { testId: "table-list-item" }, note: "open the seeded table" },
+      ],
     },
-    success: { url: /\/tables/ },
+    success: { visibleTestId: "table-use-view" },
   },
   {
     id: "T4",
