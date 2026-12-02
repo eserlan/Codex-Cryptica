@@ -329,7 +329,7 @@ export function navItems(): NavItem[] {
       },
       group: "tool",
       placement: "overflow",
-      activity: "play",
+      activity: "utility",
     });
   }
 

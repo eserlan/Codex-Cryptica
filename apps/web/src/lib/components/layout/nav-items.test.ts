@@ -148,7 +148,7 @@ describe("nav items", () => {
         oracle: "world",
         adventure: "play",
         "session-journal": "play",
-        "guest-chat": "play",
+        "guest-chat": "utility",
         random: "prepare",
         generators: "prepare",
         shelf: "utility",
