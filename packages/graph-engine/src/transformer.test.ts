@@ -8,6 +8,55 @@ import {
 import type { Entity } from "schema";
 
 describe("GraphTransformer", () => {
+  it("keeps each node before its edges and sizes nodes from the same edge budget", () => {
+    const entities = [
+      {
+        id: "a",
+        title: "A",
+        type: "npc",
+        connections: [
+          { target: "b", type: "hidden", hidden: true },
+          { target: "missing", type: "invalid" },
+          { target: "b", type: "knows" },
+        ],
+      },
+      {
+        id: "b",
+        title: "B",
+        type: "npc",
+        connections: [{ target: "a", type: "late" }],
+      },
+    ] as unknown as Entity[];
+
+    const elements = GraphTransformer.entitiesToElements(
+      entities,
+      undefined,
+      1,
+    );
+    expect(elements.map(({ data }) => data.id)).toEqual([
+      "a",
+      "a-b-knows",
+      "b",
+    ]);
+    expect(
+      elements
+        .filter((element) => element.group === "nodes")
+        .map(({ data }) => data.weight),
+    ).toEqual([1, 1]);
+
+    const withoutEdges = GraphTransformer.entitiesToElements(
+      entities,
+      undefined,
+      0,
+    );
+    expect(withoutEdges.map(({ data }) => data.id)).toEqual(["a", "b"]);
+    expect(
+      withoutEdges.every(
+        (element) => element.group === "nodes" && element.data.weight === 0,
+      ),
+    ).toBe(true);
+  });
+
   it("caps rendered edges while retaining all provided nodes", () => {
     const entities = Array.from({ length: 4 }, (_, source) => ({
       id: `node-${source}`,
