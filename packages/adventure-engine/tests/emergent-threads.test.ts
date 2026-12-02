@@ -574,4 +574,135 @@ describe("Emergent player-led GM threads (#5177)", () => {
       "Standing near the Cistern Gate",
     );
   });
+
+  it("does not latch onto dormant emergent threads on single-word overlap or post-resolution reload (#5435)", () => {
+    let s = session();
+    s = commit(
+      s,
+      {
+        playerAction: "Inspect the clay around the witness gate.",
+        narration: "Clay smudges mark the witness gate.",
+        visiblePatch: {
+          ...baseTurn().visiblePatch,
+          knownFacts: {
+            add: [
+              {
+                text: "Clay smudges mark the witness gate.",
+                source: "provisional",
+              },
+            ],
+            update: [],
+            removeIds: [],
+          },
+        },
+      },
+      1,
+    );
+    s = commit(
+      s,
+      {
+        playerAction: "Examine the witness gate latch for delivery marks.",
+        narration: "Delivery tally marks are scratched under the gate latch.",
+        visiblePatch: {
+          ...baseTurn().visiblePatch,
+          knownFacts: {
+            add: [
+              {
+                text: "Delivery tally marks sit under the witness gate latch.",
+                source: "provisional",
+              },
+            ],
+            update: [],
+            removeIds: [],
+          },
+        },
+      },
+      2,
+    );
+    const thread = s.emergentThreads![0]!;
+    const resolvedSeq = s.turns.length + 1;
+    s = {
+      ...s,
+      focusedEmergentThreadId: null,
+      turns: [
+        ...s.turns,
+        {
+          ...baseTurn(),
+          id: "t3",
+          inputId: "in-3",
+          sequence: resolvedSeq,
+          playerAction: "Ratify the civic water compact",
+          narration: "The compact is ratified.",
+          committedAt: "2026-11-20T10:05:00.000Z",
+          revealedSecretIds: [],
+          provisionalFactIds: [],
+          sourceRecordIds: [],
+        },
+        {
+          ...baseTurn(),
+          id: "t4",
+          inputId: "in-4",
+          sequence: resolvedSeq + 1,
+          playerAction: "Pack courier supplies and rest",
+          narration: "You pack your supplies and rest.",
+          committedAt: "2026-11-20T10:10:00.000Z",
+          revealedSecretIds: [],
+          provisionalFactIds: [],
+          sourceRecordIds: [],
+        },
+      ],
+      scenarioCollection: {
+        items: [
+          {
+            id: "compact",
+            origin: { kind: "procedural" },
+            knowledge: "heard",
+            status: "resolved",
+            stage: "revelation-crisis",
+            playerVisible: { lead: "Civic compact", rumour: "Compact" },
+            secretBindings: { truth: "s-1", eventIds: {} },
+            gmOnly: { truth: "Ratified" },
+            revealedSecretIds: ["s-1"],
+            anchorRefs: [],
+            events: [],
+            outcome: {
+              result: "achieved",
+              sequence: resolvedSeq,
+              sourceTurnId: "t3",
+              reason: "Civic compact ratified.",
+              supportingFactIds: [],
+              supportingCommitmentIds: [],
+              unresolvedConsequences: [],
+            },
+          },
+        ],
+        focusedScenarioId: null,
+      },
+    };
+
+    // Single incidental token ("gate") during courier logistics does not trigger active-pursuit
+    const courierBrief = buildGMDirectorBrief({
+      session: s,
+      phase: "action",
+      playerAction: "Pack courier horses and depart through the gate",
+    })!;
+    expect(courierBrief.mode).toBe("open-world");
+    expect(courierBrief.pursuedEmergentThread).toBeUndefined();
+
+    // Reload with null explicit focus does not resurrect the dormant thread
+    const reloadBrief = buildGMDirectorBrief({
+      session: s,
+      phase: "opening",
+    })!;
+    expect(reloadBrief.mode).toBe("open-world");
+    expect(reloadBrief.pursuedEmergentThread).toBeUndefined();
+
+    // Explicit focus on the emergent thread is respected unless disengaged
+    const explicitBrief = buildGMDirectorBrief({
+      session: { ...s, focusedEmergentThreadId: thread.id },
+      phase: "opening",
+    })!;
+    expect(explicitBrief.mode).toBe("active-pursuit");
+    expect(explicitBrief.pursuedEmergentThread?.threadId).toBe(thread.id);
+  });
 });

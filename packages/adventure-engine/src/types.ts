@@ -426,11 +426,14 @@ export type DirectorRecoveryReason =
   | "investigative"
   | "both";
 
+export type DirectorFocusSource = "explicit" | "implicit" | "none";
+
 export interface DirectorDeliveryTrace {
   status: DirectorDeliveryStatus;
   reason: DirectorDeliveryReason;
   deliveredChars: number;
   focusedScenarioId?: string;
+  focusSource?: DirectorFocusSource;
   recoveryReason?: DirectorRecoveryReason;
   requestedDevelopmentKind?: string;
 }

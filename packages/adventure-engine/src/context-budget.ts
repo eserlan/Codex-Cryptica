@@ -6,13 +6,18 @@ import {
   formatAdventureJsonExcerpts,
   type AdventureJsonExcerpt,
 } from "./adventure-json/retrieval";
-import type { DirectorRecoveryReason, ResolvedSourceExcerpt } from "./types";
+import type {
+  DirectorFocusSource,
+  DirectorRecoveryReason,
+  ResolvedSourceExcerpt,
+} from "./types";
 
 export interface PromptDirectorMeta {
   enabled: boolean;
   omittedByBudget: boolean;
   truncatedByBudget: boolean;
   focusedScenarioId?: string;
+  focusSource?: DirectorFocusSource;
   recoveryReason: DirectorRecoveryReason;
   requestedDevelopmentKind?: string;
 }

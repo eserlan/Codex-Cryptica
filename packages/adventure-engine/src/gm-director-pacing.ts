@@ -1,5 +1,8 @@
 import { dialogueLoopPacing, isInquiry } from "./dialogue-pacing";
-import { isDisengagementAction } from "./gm-director-action-matching";
+import {
+  isDisengagementAction,
+  isNonInvestigativeLogisticsPivot,
+} from "./gm-director-action-matching";
 import type {
   DirectorActionKind,
   DirectorScenePosture,
@@ -17,7 +20,10 @@ function isInvestigationActive(
   effectiveAction: string | undefined,
   pursuedCount: number,
 ): boolean {
-  if (isDisengagementAction(effectiveAction)) {
+  if (
+    isDisengagementAction(effectiveAction) ||
+    isNonInvestigativeLogisticsPivot(effectiveAction)
+  ) {
     return false;
   }
   if (

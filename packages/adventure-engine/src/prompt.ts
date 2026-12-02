@@ -110,23 +110,49 @@ function resolveDirectorRecoveryReason(
   return "none" as const;
 }
 
+function resolveDirectorFocusSource(
+  directorBrief: NonNullable<
+    ReturnType<typeof buildGMDirectorBriefWithPacing>["brief"]
+  >,
+  session: AdventureSession,
+): "explicit" | "implicit" | "none" {
+  const topScenario = directorBrief.pursuedScenarios[0];
+  if (topScenario) {
+    return session.scenarioCollection?.focusedScenarioId ===
+      topScenario.scenarioId
+      ? "explicit"
+      : "implicit";
+  }
+  if (directorBrief.pursuedEmergentThread) {
+    return session.focusedEmergentThreadId ===
+      directorBrief.pursuedEmergentThread.threadId
+      ? "explicit"
+      : "implicit";
+  }
+  return "none";
+}
+
 function resolveDirectorTargetFields(
   directorBrief: ReturnType<typeof buildGMDirectorBriefWithPacing>["brief"],
+  session: AdventureSession,
 ) {
   if (!directorBrief) return {};
   const topScenario = directorBrief.pursuedScenarios[0];
   const focusedScenarioId =
     topScenario?.scenarioId ?? directorBrief.pursuedEmergentThread?.threadId;
+  const focusSource = resolveDirectorFocusSource(directorBrief, session);
   const requestedDevelopmentKind =
     topScenario?.potential.nextDevelopmentKinds[0] ??
     directorBrief.suggestedActionKinds[0];
   return {
     ...(focusedScenarioId ? { focusedScenarioId } : {}),
+    focusSource,
     ...(requestedDevelopmentKind ? { requestedDevelopmentKind } : {}),
   };
 }
 
 function buildDirectorMeta(params: {
+  session: AdventureSession;
   directorEnabled: boolean;
   directorBrief: ReturnType<typeof buildGMDirectorBriefWithPacing>["brief"];
   headroom: number;
@@ -136,6 +162,7 @@ function buildDirectorMeta(params: {
   >["investigative"];
 }) {
   const {
+    session,
     directorEnabled,
     directorBrief,
     headroom,
@@ -157,7 +184,7 @@ function buildDirectorMeta(params: {
       dialogueRecovery,
       investigative,
     ),
-    ...resolveDirectorTargetFields(directorBrief),
+    ...resolveDirectorTargetFields(directorBrief, session),
   };
 }
 
@@ -187,6 +214,7 @@ export function buildAdventurePrompt(input: AdventurePromptInput) {
   const directorEnabled = input.directorEnabled !== false;
   const directorBrief = directorEnabled ? generatedDirectorBrief : undefined;
   const directorMeta = buildDirectorMeta({
+    session: input.session,
     directorEnabled,
     directorBrief,
     headroom,

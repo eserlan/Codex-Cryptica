@@ -5,6 +5,8 @@ import {
 import {
   collectActionMatches,
   isDisengagementAction,
+  isNonInvestigativeLogisticsPivot,
+  latestResolvedGoalSequence,
   type ActionMatch,
 } from "./gm-director-action-matching";
 import {
@@ -88,6 +90,8 @@ interface RankingContext {
   recentTurnIds: ReadonlySet<string>;
   turnIndexById: ReadonlyMap<string, number>;
   actionMatches: ReadonlyMap<string, ActionMatch>;
+  dormantScenarioIds: ReadonlySet<string>;
+  disengaged: boolean;
   suppressBackgroundFocus: boolean;
 }
 
@@ -141,6 +145,9 @@ function classifyScenarioCandidate(
     };
   }
   if (ctx.suppressBackgroundFocus) return null;
+  if (ctx.dormantScenarioIds.has(item.id)) {
+    return null;
+  }
 
   const background = resolveBackgroundProvenance(
     isFocused,
@@ -163,24 +170,39 @@ function classifyScenarioCandidate(
   };
 }
 
+function collectDormantScenarioIds(
+  openHeard: readonly ScenarioItem[],
+  session: AdventureSession,
+  focusedId: string | null,
+  turnIndexById: ReadonlyMap<string, number>,
+): Set<string> {
+  const dormant = new Set<string>();
+  const latestResolved = latestResolvedGoalSequence(session);
+  if (latestResolved <= 0) return dormant;
+  for (const item of openHeard) {
+    if (item.id === focusedId) continue;
+    const { turnIndex } = latestScenarioRecency(item, turnIndexById);
+    // turnIndex is 0-based while outcome.sequence is 1-based turn count.
+    if (turnIndex + 1 < latestResolved) {
+      dormant.add(item.id);
+    }
+  }
+  return dormant;
+}
+
 function buildRankingContext(
   session: AdventureSession,
   effectiveAction: string | undefined,
   location: LocationContext | null,
   actionMatches: ReadonlyMap<string, ActionMatch>,
+  dormantScenarioIds: ReadonlySet<string>,
+  turnIndexById: ReadonlyMap<string, number>,
   disengaged: boolean,
 ): RankingContext {
   const investigative = Boolean(
     effectiveAction && INVESTIGATIVE_RE.test(effectiveAction),
   );
-  const historyStart = Math.max(
-    0,
-    session.turns.length - DIRECTOR_HISTORY_LOOKBACK_TURNS,
-  );
-  const turnIndexById = new Map<string, number>();
-  for (let idx = historyStart; idx < session.turns.length; idx += 1) {
-    turnIndexById.set(session.turns[idx]!.id, idx);
-  }
+  const logisticsPivot = isNonInvestigativeLogisticsPivot(effectiveAction);
   return {
     focusedId: session.scenarioCollection?.focusedScenarioId ?? null,
     location,
@@ -189,9 +211,13 @@ function buildRankingContext(
     ),
     turnIndexById,
     actionMatches,
+    dormantScenarioIds,
+    disengaged,
     suppressBackgroundFocus:
       Boolean(effectiveAction) &&
-      (disengaged || (actionMatches.size === 0 && !investigative)),
+      (disengaged ||
+        logisticsPivot ||
+        (actionMatches.size === 0 && !investigative)),
   };
 }
 
@@ -220,6 +246,21 @@ export function rankOpenHeardScenarios(
 } {
   if (openHeard.length === 0) return { pursued: [], otherIds: [] };
 
+  const historyStart = Math.max(
+    0,
+    session.turns.length - DIRECTOR_HISTORY_LOOKBACK_TURNS,
+  );
+  const turnIndexById = new Map<string, number>();
+  for (let idx = historyStart; idx < session.turns.length; idx += 1) {
+    turnIndexById.set(session.turns[idx]!.id, idx);
+  }
+  const focusedId = session.scenarioCollection?.focusedScenarioId ?? null;
+  const dormantScenarioIds = collectDormantScenarioIds(
+    openHeard,
+    session,
+    focusedId,
+    turnIndexById,
+  );
   const disengaged = isDisengagementAction(effectiveAction);
   const actionMatches = collectActionMatches(
     openHeard,
@@ -227,12 +268,15 @@ export function rankOpenHeardScenarios(
     effectiveAction,
     location,
     disengaged,
+    dormantScenarioIds,
   );
   const ctx = buildRankingContext(
     session,
     effectiveAction,
     location,
     actionMatches,
+    dormantScenarioIds,
+    turnIndexById,
     disengaged,
   );
 

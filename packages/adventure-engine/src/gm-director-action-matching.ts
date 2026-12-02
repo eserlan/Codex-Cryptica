@@ -12,8 +12,57 @@ import type {
 const DISENGAGEMENT_RE =
   /\b(?:decline(?:\s+to\s+investigate)?|ignore\s+(?:it|this|that|the\s+(?:lead|rumour|rumor|matter|sign|bell))|abandon|stop\s+investigating|never\s+mind|head\s+home|walk\s+away)\b/i;
 
+const LOGISTICS_TRAVEL_PIVOT_RE =
+  /\b(?:rest|sleep|camp|nap|eat|drink|supper|breakfast|pack(?:\s+up)?|provisions?|supplies|rations|saddle|horses?|stables?|courier|dispatch|depart|set\s+out|travel|journey|head\s+(?:to|for|toward|back)|walk\s+away|browse|wander|stroll|shop|relax)\b/i;
+
+const INVESTIGATIVE_INTENT_RE =
+  /\b(?:investigat\w*|clue|clues|lead|leads|mystery|suspect\w*|witness\w*|search\w*|inspect\w*|examin\w*|follow\s+up|look\s+into|what\s+happened|who\s+is\s+behind|missing|vanish\w*|disappear\w*|secret\w*|trail|tracks|evidence|interrogat\w*|question\w*)\b/i;
+
 export function isDisengagementAction(action: string | undefined): boolean {
   return Boolean(action && DISENGAGEMENT_RE.test(action));
+}
+
+export function isNonInvestigativeLogisticsPivot(
+  action: string | undefined,
+): boolean {
+  return Boolean(
+    action &&
+    LOGISTICS_TRAVEL_PIVOT_RE.test(action) &&
+    !INVESTIGATIVE_INTENT_RE.test(action),
+  );
+}
+
+/**
+ * Highest 1-based turn sequence at which a goal-bearing scenario or emergent
+ * thread resolved (achieved, failed, or abandoned), or `0` if none.
+ */
+export function latestResolvedGoalSequence(session: AdventureSession): number {
+  let latest = 0;
+  for (const item of session.scenarioCollection?.items ?? []) {
+    const out = item.outcome;
+    if (
+      out &&
+      (out.result === "achieved" ||
+        out.result === "failed" ||
+        out.result === "abandoned") &&
+      out.sequence > latest
+    ) {
+      latest = out.sequence;
+    }
+  }
+  for (const thread of session.emergentThreads ?? []) {
+    const out = thread.outcome;
+    if (
+      out &&
+      (out.result === "achieved" ||
+        out.result === "failed" ||
+        out.result === "abandoned") &&
+      out.sequence > latest
+    ) {
+      latest = out.sequence;
+    }
+  }
+  return latest;
 }
 
 function normalizePhrase(value: string): string {
@@ -167,6 +216,7 @@ function matchActionToScenario(
   scenario: ScenarioItem,
   session: AdventureSession,
   context: ActionMatchContext,
+  requireStrongMatch: boolean,
 ): ActionMatch | null {
   if (context.actionTokens.size === 0) return null;
   const { tokens, leadPhrase, placePhrases } = playerVisibleScenarioText(
@@ -186,6 +236,9 @@ function matchActionToScenario(
     scenario.id === context.focusedId,
   );
   if (qualifyingHits === 0 && !exactPhrase) return null;
+  if (requireStrongMatch && !exactPhrase && qualifyingHits < 2) {
+    return null;
+  }
 
   return {
     hits: qualifyingHits,
@@ -200,10 +253,12 @@ export function collectActionMatches(
   effectiveAction: string | undefined,
   location: LocationContext | null,
   disengaged: boolean,
+  dormantScenarioIds?: ReadonlySet<string>,
 ): Map<string, ActionMatch> {
   const matches = new Map<string, ActionMatch>();
   if (disengaged || !effectiveAction) return matches;
 
+  const logisticsPivot = isNonInvestigativeLogisticsPivot(effectiveAction);
   const context: ActionMatchContext = {
     actionTokens: threadTopicWords(effectiveAction),
     normalizedAction: normalizePhrase(effectiveAction),
@@ -212,7 +267,9 @@ export function collectActionMatches(
     focusedId: session.scenarioCollection?.focusedScenarioId ?? null,
   };
   for (const item of openHeard) {
-    const match = matchActionToScenario(item, session, context);
+    const requireStrong =
+      logisticsPivot || Boolean(dormantScenarioIds?.has(item.id));
+    const match = matchActionToScenario(item, session, context, requireStrong);
     if (match) matches.set(item.id, match);
   }
   return matches;
