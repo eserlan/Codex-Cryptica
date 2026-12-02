@@ -32,7 +32,11 @@
     if (leaving) return;
     leaving = true;
     try {
-      await acknowledgePendingAdventureCompletion(manager, notificationStore);
+      const stillOwnsSession = await acknowledgePendingAdventureCompletion(
+        manager,
+        notificationStore,
+      );
+      if (!stillOwnsSession) return;
       await manager[action]();
     } catch {
       notificationStore.notify(

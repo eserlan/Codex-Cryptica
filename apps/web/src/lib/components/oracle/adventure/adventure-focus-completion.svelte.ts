@@ -31,17 +31,21 @@ async function acknowledgeCompletionSafely(
 /**
  * Resolve and acknowledge the latest unacknowledged completion before an
  * explicit OOC lifecycle exit so resuming/reopening cannot replay it.
+ * Returns `false` if the active session was superseded while awaiting.
  */
 export async function acknowledgePendingAdventureCompletion(
   manager: AdventureManager,
   notifications: NotificationSink = notificationStore,
-): Promise<void> {
-  if (!manager.session) return;
+): Promise<boolean> {
+  const originSessionId = manager.session?.id;
+  if (!manager.session) return true;
   const pending = selectPendingAdventureCompletion(manager.session, {
     includeUnacknowledged: true,
   });
-  if (!pending) return;
-  await acknowledgeCompletionSafely(manager, pending.eventId, notifications);
+  if (pending) {
+    await acknowledgeCompletionSafely(manager, pending.eventId, notifications);
+  }
+  return !originSessionId || manager.session?.id === originSessionId;
 }
 
 /** Completion choices and their shared in-flight guard belong to this view. */
@@ -130,7 +134,14 @@ export class AdventureFocusCompletion {
     errorMessage: string,
   ): Promise<void> {
     return this.run(async () => {
+      const originSessionId = this.getManager().session?.id;
       await this.dismiss(eventId, false);
+      if (
+        originSessionId &&
+        this.getManager().session?.id !== originSessionId
+      ) {
+        return;
+      }
       await this.getManager()[action]();
     }, errorMessage);
   }

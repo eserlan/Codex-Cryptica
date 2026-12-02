@@ -206,4 +206,81 @@ describe("AdventureOocTurn lifecycle handoff (#5434)", () => {
       expect(callOrder).toEqual(["ack:emergent:thread-1:turn-1", "end"]);
     });
   });
+
+  it("does not archive or close a switched session after a deferred acknowledgement", async () => {
+    let resolveAck!: () => void;
+    const ackDeferred = new Promise<void>((resolve) => {
+      resolveAck = resolve;
+    });
+    const sessionA = {
+      id: "session-a",
+      status: "active",
+      visibleState: { knownFacts: [] },
+      hiddenState: { secrets: [], gmThreads: [] },
+      provisionalFacts: [
+        {
+          id: "fact-1",
+          kind: "event",
+          name: "Water compact ratified",
+          summary: "The council ratified the water compact.",
+          visibility: "player-visible",
+          sourceTurnId: "turn-1",
+          createdAt: "2026-11-20T12:00:00.000Z",
+        },
+      ],
+      emergentThreads: [
+        {
+          id: "thread-1",
+          title: "Ratify the compact",
+          goal: "Ratify the water compact",
+          kind: "goal",
+          status: "resolved",
+          source: "emergent",
+          createdTurn: 1,
+          updatedTurn: 2,
+          outcome: {
+            result: "achieved",
+            sequence: 2,
+            sourceTurnId: "turn-1",
+            reason: "The compact was ratified.",
+            supportingFactIds: ["fact-1"],
+            supportingCommitmentIds: [],
+            unresolvedConsequences: [],
+          },
+        },
+      ],
+    } as unknown as AdventureManager["session"];
+    const sessionB = {
+      id: "session-b",
+      status: "active",
+    } as unknown as AdventureManager["session"];
+
+    const manager = makeManager({
+      session: sessionA,
+      acknowledgeCompletion: vi.fn(
+        async () => ackDeferred,
+      ) as unknown as AdventureManager["acknowledgeCompletion"],
+    });
+
+    render(AdventureOocTurn, {
+      props: {
+        exchange: makeExchange({ lifecycleIntent: "finish-arc" }),
+        manager,
+      },
+    });
+
+    await fireEvent.click(screen.getByTestId("adventure-ooc-finish-btn"));
+    expect(manager.acknowledgeCompletion).toHaveBeenCalledTimes(1);
+
+    manager.session = sessionB;
+    resolveAck();
+
+    await vi.waitFor(() => {
+      expect(
+        screen.getByTestId("adventure-ooc-finish-btn").hasAttribute("disabled"),
+      ).toBe(false);
+    });
+    expect(manager.end).not.toHaveBeenCalled();
+    expect(manager.session?.id).toBe("session-b");
+  });
 });
