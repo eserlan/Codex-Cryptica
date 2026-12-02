@@ -89,6 +89,18 @@ const actions = [
   ["travel-rest", "Follow the road and rest at the next inn."],
 ] as const;
 
+export interface BaselineCapture {
+  input: string;
+  instruction: string;
+  schema?: unknown;
+  response: string;
+}
+type CaptureObserver = (
+  name: string,
+  mode: string,
+  capture: BaselineCapture,
+) => void;
+
 function capturedRequest(input: string, instruction: string, schema: unknown) {
   return {
     inputChars: input.length,
@@ -101,23 +113,23 @@ function capturedRequest(input: string, instruction: string, schema: unknown) {
 
 function capturingClient(
   captures: ReturnType<typeof capturedRequest>[],
+  observe?: (capture: BaselineCapture) => void,
 ): AdventureAIClient {
   return {
     getModel: async () => {
       throw new Error("Unexpected fallback");
     },
     sendInteraction: async (params) => {
-      captures.push(
-        capturedRequest(
-          params.input,
-          params.systemInstruction ?? "",
-          params.generationConfig?.responseSchema,
-        ),
-      );
-      return {
-        id: "synthetic-" + captures.length,
-        text: JSON.stringify(proposal()),
-      };
+      const {
+        input,
+        systemInstruction: instruction = "",
+        generationConfig,
+      } = params;
+      const schema = generationConfig?.responseSchema;
+      captures.push(capturedRequest(input, instruction, schema));
+      const response = JSON.stringify(proposal());
+      observe?.({ input, instruction, schema, response });
+      return { id: "synthetic-" + captures.length, text: response };
     },
   };
 }
@@ -137,9 +149,12 @@ async function measurePlay(
   request: AdventureTurnGenerationRequest,
   model: string,
   continued: boolean,
+  observe?: (capture: BaselineCapture) => void,
 ) {
   const captures: ReturnType<typeof capturedRequest>[] = [];
-  const client = capturingClient(captures);
+  const client = capturingClient(captures, (capture) => {
+    if (!continued || captures.length > 1) observe?.(capture);
+  });
   const service = new AdventureTurnGenerationService(client);
   if (continued) {
     await service.generate(request, {
@@ -171,7 +186,105 @@ async function measurePlay(
   };
 }
 
-async function measureOoc(session: AdventureSession) {
+function requireThreadMode(
+  info: AdventureGenerationInfo | undefined,
+  mode: "continued" | "reset",
+): void {
+  if (info?.threadMode !== mode)
+    throw new Error("Expected thread mode: " + mode);
+}
+
+async function observeTransitions(
+  request: AdventureTurnGenerationRequest,
+  model: string,
+  observe: CaptureObserver,
+) {
+  const captures: ReturnType<typeof capturedRequest>[] = [];
+  const modes = ["fresh", "changed-delta", "reset"];
+  const client = capturingClient(captures, (capture) => {
+    observe("dispatch-transition", modes[captures.length - 1]!, capture);
+  });
+  const service = new AdventureTurnGenerationService(client);
+  const options = { modelName: model, reasoningEffort: "low" as const };
+  await service.generate(request, options);
+  service.confirmInteraction(request.session.id, request.session.revision + 1);
+  const next = {
+    ...request,
+    session: {
+      ...request.session,
+      revision: request.session.revision + 1,
+      visibleState: {
+        ...request.session.visibleState,
+        knownFacts: request.session.visibleState.knownFacts.map((fact, index) =>
+          index === 0
+            ? { ...fact, text: "The guide now carries the certified dispatch." }
+            : fact,
+        ),
+      },
+    },
+  };
+  const continued = await service.generate(next, options);
+  requireThreadMode(continued.generationInfo, "continued");
+  service.confirmInteraction(next.session.id, next.session.revision + 1);
+  const reset = await service.generate(
+    {
+      ...next,
+      session: { ...next.session, revision: next.session.revision + 1 },
+      anchors: [
+        {
+          ...capital,
+          content: "Haven is the capital of Aster; the chancery is there.",
+        },
+      ],
+    },
+    options,
+  );
+  requireThreadMode(reset.generationInfo, "reset");
+}
+
+function contentCaptureClient(
+  response: string,
+  observe: (capture: BaselineCapture) => void,
+): AdventureAIClient {
+  return {
+    async getModel(_key, _model, instruction = "") {
+      return {
+        async generateContent(input) {
+          const payload = input as {
+            contents: Array<{ parts: Array<{ text: string }> }>;
+            generationConfig?: { responseSchema?: unknown };
+          };
+          observe({
+            input: payload.contents[0]!.parts[0]!.text,
+            instruction,
+            schema: payload.generationConfig?.responseSchema,
+            response,
+          });
+          return { response: { text: () => response } };
+        },
+      };
+    },
+  };
+}
+
+async function observeReconstructed(
+  request: AdventureTurnGenerationRequest,
+  model: string,
+  observe: (capture: BaselineCapture) => void,
+) {
+  const service = new AdventureTurnGenerationService(
+    contentCaptureClient(JSON.stringify(proposal()), observe),
+  );
+  await service.generate(
+    { ...request, contextMode: "reconstructed" },
+    { modelName: model, reasoningEffort: "low" },
+  );
+}
+
+async function measureOoc(
+  session: AdventureSession,
+  observe?: (capture: BaselineCapture) => void,
+) {
   const request = buildAdventureOocPrompt({
     session,
     question: actions[0][1],
@@ -179,28 +292,14 @@ async function measureOoc(session: AdventureSession) {
     relevant: [],
   });
   let captured: ReturnType<typeof capturedRequest> | undefined;
-  const service = new AdventureOocService({
-    async getModel(_key, _model, instruction) {
-      return {
-        async generateContent(input) {
-          const payload = input as {
-            contents: Array<{ parts: Array<{ text: string }> }>;
-          };
-          captured = capturedRequest(
-            payload.contents[0]!.parts[0]!.text,
-            instruction ?? "",
-            undefined,
-          );
-          return {
-            response: {
-              text: () => '{"answer":"Haven.","classification":"established"}',
-            },
-          };
-        },
-      };
+  const client = contentCaptureClient(
+    '{"answer":"Haven.","classification":"established"}',
+    (capture) => {
+      captured = capturedRequest(capture.input, capture.instruction, undefined);
+      observe?.(capture);
     },
-  });
-  await service.ask(request);
+  );
+  await new AdventureOocService(client).ask(request);
   if (!captured) throw new Error("Ask GM did not dispatch");
   return {
     logicalInputChars: request.serializedPrompt.length,
@@ -214,6 +313,7 @@ export async function writeContextBaseline(
   model: string,
   directorEnabled: boolean,
   imported: AdventureTurnGenerationRequest,
+  observe?: CaptureObserver,
 ): Promise<void> {
   // No network is used; Bun reports navigator.onLine=false in offline runners.
   Object.defineProperty(globalThis, "navigator", {
@@ -247,18 +347,30 @@ export async function writeContextBaseline(
     results.push({
       name,
       turns: request.session.turns.length,
-      ...(await measurePlay(request, model, false)),
+      ...(await measurePlay(request, model, false, (capture) =>
+        observe?.(name, "fresh", capture),
+      )),
     });
     results.push({
       name,
       turns: request.session.turns.length,
-      ...(await measurePlay(request, model, true)),
+      ...(await measurePlay(request, model, true, (capture) =>
+        observe?.(name, "continued", capture),
+      )),
     });
+  }
+  if (observe) {
+    await observeTransitions(requests[0]!.request, model, observe);
+    await observeReconstructed(requests[0]!.request, model, (capture) =>
+      observe("clarification", "reconstructed", capture),
+    );
   }
   results.push({
     name: "ask-gm-capital",
     turns: mature.turns.length,
-    ...(await measureOoc(mature)),
+    ...(await measureOoc(mature, (capture) =>
+      observe?.("ask-gm-capital", "fresh", capture),
+    )),
   });
   const report = {
     schemaVersion: 1,
