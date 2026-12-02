@@ -8,6 +8,7 @@
     deriveAdventureHeaderStatus,
     derivePhoneToolsSummary,
   } from "./adventure-header-state.js";
+  import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
   let {
     manager,
     existingTitles,
@@ -117,7 +118,17 @@
     <button
       type="button"
       class="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-theme-text text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary sm:min-h-10 sm:min-w-10"
-      onclick={() => void manager.close()}
+      onclick={() =>
+        manager
+          .close()
+          .catch(() =>
+            notificationStore.notify(
+              manager.session === null
+                ? "You have left this adventure, but cleanup did not finish."
+                : "Unable to leave this adventure right now. Please try again.",
+              "error",
+            ),
+          )}
       title="Leave adventure (saves automatically)"
       aria-label="Leave adventure"
     >

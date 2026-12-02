@@ -314,6 +314,21 @@ export class AdventureLifecycle {
     return result.session;
   }
 
+  /**
+   * Stops the control coordinator, capturing (not swallowing) a cleanup
+   * failure so callers can settle their view state first and only then
+   * surface the error. The coordinator drops its in-memory lease either
+   * way, so a later leave never retries the same failing release.
+   */
+  private async stopCoordinator(): Promise<unknown> {
+    try {
+      await this.runtime.deps.coordinator.stop();
+      return null;
+    } catch (error) {
+      return error;
+    }
+  }
+
   async end(): Promise<void> {
     if (!this.state.session || this.state.readOnly) return;
     this.runtime.summarizer.cancel();
@@ -321,9 +336,10 @@ export class AdventureLifecycle {
     this.state.session = archived;
     void this.runtime.deps.clearGenerationInteraction(archived.id);
     this.state.readOnly = true;
-    await this.runtime.deps.coordinator.stop();
+    const cleanupError = await this.stopCoordinator();
     this.state.lease = null;
     this.state.phase = "ready";
+    if (cleanupError) throw cleanupError;
   }
 
   /**
@@ -341,15 +357,22 @@ export class AdventureLifecycle {
     if (this.state.session) {
       void this.runtime.deps.clearGenerationInteraction(this.state.session.id);
     }
-    await this.runtime.deps.coordinator.stop();
+    let cleanupError = await this.stopCoordinator();
     if (this.state.lease) {
-      await this.runtime.deps.authority.release(this.state.lease);
+      try {
+        await this.runtime.deps.authority.release(this.state.lease);
+      } catch (error) {
+        cleanupError ??= error;
+      }
       this.state.lease = null;
     }
+    // Reset the view before surfacing a cleanup failure: leaving must not
+    // depend on the lease release succeeding.
     this.resetAdventureView();
     this.state.packageUnavailable = null;
     if (this.state.errorCause === "package-unavailable")
       this.state.errorCause = null;
+    if (cleanupError) throw cleanupError;
   }
 
   /**
@@ -383,13 +406,14 @@ export class AdventureLifecycle {
     this.runtime.summarizer.cancel();
     const archived = await this.archiveSession(this.state.session);
     void this.runtime.deps.clearGenerationInteraction(archived.id);
-    await this.runtime.deps.coordinator.stop();
+    const cleanupError = await this.stopCoordinator();
     this.state.lease = null;
     this.state.session = null;
     this.state.lastTurnRejection = null;
     this.state.readOnly = false;
     this.state.errorMessage = null;
     this.state.phase = "idle";
+    if (cleanupError) throw cleanupError;
   }
 
   /**
@@ -435,7 +459,10 @@ export class AdventureLifecycle {
     this.runtime.oocController?.abort();
     this.runtime.oocController = null;
     this.state.oocGenerating = false;
-    await this.runtime.deps.coordinator.stop();
-    this.state.lease = null;
+    try {
+      await this.runtime.deps.coordinator.stop();
+    } finally {
+      this.state.lease = null;
+    }
   }
 }

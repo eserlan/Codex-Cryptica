@@ -99,6 +99,28 @@ describe("AdventureOocTurn lifecycle handoff (#5434)", () => {
     ).toBe(false);
   });
 
+  it("reports cleanup failure after leaving has already reset the view", async () => {
+    notify.mockClear();
+    const manager = makeManager();
+    manager.close = vi.fn(async () => {
+      (manager as any).session = null;
+      throw new Error("lease release failed");
+    });
+    render(AdventureOocTurn, {
+      props: {
+        exchange: makeExchange({ lifecycleIntent: "finish-arc" }),
+        manager,
+      },
+    });
+
+    await fireEvent.click(screen.getByTestId("adventure-ooc-close-btn"));
+
+    expect(notify).toHaveBeenCalledWith(
+      "You have left this adventure, but cleanup did not finish.",
+      "error",
+    );
+  });
+
   it("reports when archiving succeeded but cleanup failed", async () => {
     notify.mockClear();
     const manager = makeManager();

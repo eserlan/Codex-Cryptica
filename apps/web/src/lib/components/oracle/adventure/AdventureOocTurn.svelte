@@ -38,7 +38,9 @@
           ? manager.session?.status === "archived"
             ? "This adventure was archived, but cleanup did not finish. You can leave the adventure to return to your adventures."
             : "Unable to archive this adventure right now. Please try again."
-          : "Unable to leave this adventure right now. Please try again.",
+          : manager.session === null
+            ? "You have left this adventure, but cleanup did not finish."
+            : "Unable to leave this adventure right now. Please try again.",
         "error",
       );
     } finally {

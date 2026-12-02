@@ -1338,6 +1338,68 @@ describe("AdventureManager Phase 2 tools", () => {
     expect(archiveSpy).not.toHaveBeenCalled();
   });
 
+  it("end surfaces a cleanup failure after archiving, and leaving still works", async () => {
+    const deps: any = dependencies();
+    deps.coordinator.stop = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("lease release failed"))
+      .mockResolvedValue(undefined);
+    deps.authority.release = vi.fn(async () => undefined);
+    const manager = new AdventureManager(deps as any);
+    await manager.start({
+      vaultId: "vault-1",
+      title: "Road",
+      premise: "Find the road",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Mara",
+        description: "Guide",
+      },
+    });
+
+    await expect(manager.end()).rejects.toThrow("lease release failed");
+    expect(manager.session?.status).toBe("archived");
+    expect(manager.readOnly).toBe(true);
+    expect(manager.phase).toBe("ready");
+    expect(manager.lease).toBeNull();
+
+    // The recovery action the player is told to take must not retry the
+    // same failing release.
+    await expect(manager.close()).resolves.toBeUndefined();
+    expect(manager.session).toBeNull();
+    expect(manager.phase).toBe("idle");
+  });
+
+  it("close resets the view even when lease cleanup fails, then surfaces it", async () => {
+    const deps: any = dependencies();
+    deps.coordinator.stop = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("lease release failed"))
+      .mockResolvedValue(undefined);
+    deps.authority.release = vi.fn(async () => undefined);
+    const manager = new AdventureManager(deps as any);
+    await manager.start({
+      vaultId: "vault-1",
+      title: "Road",
+      premise: "Find the road",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Mara",
+        description: "Guide",
+      },
+    });
+    manager.draft = "an uncommitted action";
+
+    await expect(manager.close()).rejects.toThrow("lease release failed");
+    expect(manager.session).toBeNull();
+    expect(manager.phase).toBe("idle");
+    expect(manager.readOnly).toBe(false);
+    expect(manager.draft).toBe("");
+    expect(manager.lease).toBeNull();
+
+    await expect(manager.close()).resolves.toBeUndefined();
+  });
+
   describe("start safeguards", () => {
     const startInput = {
       vaultId: "vault-1",

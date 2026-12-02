@@ -408,8 +408,11 @@ export class AdventureOpening {
       void this.runtime.deps.clearGenerationInteraction(session.id);
       this.state.session = null;
       this.state.readOnly = false;
-      await this.runtime.deps.coordinator.stop();
-      this.state.lease = null;
+      try {
+        await this.runtime.deps.coordinator.stop();
+      } finally {
+        this.state.lease = null;
+      }
     } else {
       this.state.errorMessage = `${message}; failed to clean up the incomplete adventure: ${archived.error.message}`;
     }
