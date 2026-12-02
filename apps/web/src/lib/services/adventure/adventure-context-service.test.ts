@@ -1343,5 +1343,202 @@ describe("dated Adventure grounding after time advances", () => {
           : ids.indexOf("haven-distant"),
       );
     });
+
+    it("resolves parent-only containment chains down to a child capital without typed edges", async () => {
+      const entities = [
+        {
+          id: "weigh-house",
+          title: "Weigh-House",
+          type: "location",
+          parent: "port-meren",
+          content: "Customs house.",
+          connections: [],
+        },
+        {
+          id: "port-meren",
+          title: "Port Meren",
+          type: "location",
+          parent: "kingdom-aster",
+          content: "Port town.",
+          connections: [],
+        },
+        {
+          id: "kingdom-aster",
+          title: "Kingdom of Aster",
+          type: "faction",
+          content: "The realm of Aster.",
+          connections: [],
+        },
+        {
+          id: "haven",
+          title: "Haven Capital",
+          type: "location",
+          parent: "kingdom-aster",
+          content: "Haven is the royal seat and capital of Aster.",
+          connections: [],
+        },
+      ];
+      const byId = new Map(
+        entities.map((e) => [
+          e.id,
+          {
+            id: e.id,
+            title: e.title,
+            type: e.type,
+            text: e.content,
+            connections: [],
+          },
+        ]),
+      );
+      const service = new AdventureContextService({
+        getWorldSnapshot: async () =>
+          ({ entities, calendar: DEFAULT_CALENDAR }) as any,
+        getById: async (_v, id) => byId.get(id) ?? null,
+        search: async () => [],
+      });
+      const session = {
+        vaultId: "vault-1",
+        sourceRecords: [],
+        playerCharacter: {
+          kind: "provisional",
+          name: "Rowan",
+          description: "Courier",
+        },
+        visibleState: {
+          location: {
+            text: "Weigh-House",
+            source: "canonical",
+            sourceRecordId: "weigh-house",
+          },
+        },
+      } as any;
+
+      const relevant = await service.resolveActionRelevant(
+        session,
+        "What is the capital?",
+      );
+      expect(relevant.map((r) => r.recordId)).toContain("haven");
+    });
+
+    it("does not traverse through future events in OOC mode", async () => {
+      const entities = [
+        {
+          id: "town",
+          title: "Town",
+          type: "location",
+          content: "A quiet town.",
+          connections: [
+            { target: "future-treaty", type: "event", strength: 1 },
+          ],
+        },
+        {
+          id: "future-treaty",
+          title: "Future Treaty",
+          type: "event",
+          date: { year: 625 },
+          content: "Signed in 625.",
+          connections: [
+            { target: "secret-capital", type: "capital", strength: 1 },
+          ],
+        },
+        {
+          id: "secret-capital",
+          title: "Future Capital",
+          type: "location",
+          content: "Only relevant after the 625 treaty.",
+          connections: [],
+        },
+      ];
+      const byId = new Map(
+        entities.map((e) => [
+          e.id,
+          {
+            id: e.id,
+            title: e.title,
+            type: e.type,
+            text: e.content,
+            connections: e.connections,
+            date: (e as any).date,
+          },
+        ]),
+      );
+      const service = new AdventureContextService({
+        getWorldSnapshot: async () =>
+          ({ entities, calendar: DEFAULT_CALENDAR }) as any,
+        getById: async (_v, id) => byId.get(id) ?? null,
+        search: async () => [],
+      });
+      const session = {
+        vaultId: "vault-1",
+        sourceRecords: [],
+        playerCharacter: {
+          kind: "provisional",
+          name: "Rowan",
+          description: "Courier",
+        },
+        visibleState: {
+          location: {
+            text: "Town",
+            source: "canonical",
+            sourceRecordId: "town",
+          },
+        },
+        worldEntry: {
+          version: 1,
+          location: { kind: "canonical", name: "Town", recordId: "town" },
+          at: { year: 618 },
+          intent: "explore",
+        },
+      } as any;
+
+      const relevant = await service.resolveActionRelevant(
+        session,
+        "What is the capital?",
+        undefined,
+        { purpose: "ooc" },
+      );
+      const ids = relevant.map((r) => r.recordId);
+      expect(ids).not.toContain("future-treaty");
+      expect(ids).not.toContain("secret-capital");
+    });
+
+    it("widens the OOC search window so 8+ hidden hits do not starve public answers", async () => {
+      const hiddenHits = Array.from({ length: 8 }, (_, i) => ({
+        id: `hidden-${i}`,
+        title: `Hidden Capital Note ${i}`,
+        type: "note",
+        text: "Secret capital detail.",
+        visibility: "hidden" as const,
+      }));
+      const publicCapital = {
+        id: "public-capital",
+        title: "Haven",
+        type: "location",
+        text: "Haven is the capital.",
+      };
+      const allHits = [...hiddenHits, publicCapital];
+      const service = new AdventureContextService({
+        getById: async () => null,
+        search: async (_v, _q, limit) => allHits.slice(0, limit),
+      });
+      const session = {
+        vaultId: "vault-1",
+        sourceRecords: [],
+        playerCharacter: {
+          kind: "provisional",
+          name: "Rowan",
+          description: "Courier",
+        },
+        visibleState: {},
+      } as any;
+
+      const relevant = await service.resolveActionRelevant(
+        session,
+        "What is the capital?",
+        undefined,
+        { purpose: "ooc" },
+      );
+      expect(relevant.map((r) => r.recordId)).toEqual(["public-capital"]);
+    });
   });
 });

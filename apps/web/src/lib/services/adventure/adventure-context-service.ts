@@ -74,9 +74,6 @@ export interface AdventureSourceResolver {
 }
 
 const METADATA_KEYS = ["visibility", "start_date", "end_date", "date"] as const;
-// OOC may need to skip hidden/future top-ranked hits before filling its fixed
-// grounding budget. Keep this search window bounded independently of that budget.
-const MAX_OOC_SEARCH_CANDIDATES = 64;
 
 /** Apply loaded body and metadata onto the indexed entity. */
 function hydrateEntity(entity: Entity, loaded: AdventureSourceRecord): Entity {
@@ -463,12 +460,15 @@ export class AdventureContextService {
     const remaining = this.remainingRecords(session);
     if (remaining === 0) return [];
     const includeHidden = options?.purpose !== "ooc";
+    const searchLimit = includeHidden
+      ? Math.min(8, remaining)
+      : Math.min(24, Math.max(remaining * 2, 16));
     const { records, policy, rankedIds, hydration } = await this.searchSources(
       session,
       buildPrimaryActionTerms(session, action),
       trace,
       0,
-      includeHidden ? 8 : MAX_OOC_SEARCH_CANDIDATES,
+      searchLimit,
     );
     const eligiblePrimary = withoutAnchored(session, records).filter(
       (record) => {
@@ -515,7 +515,7 @@ export class AdventureContextService {
                 scenarioTerms,
                 undefined,
                 0,
-                includeHidden ? 8 : MAX_OOC_SEARCH_CANDIDATES,
+                includeHidden ? undefined : searchLimit,
               )
             ).records,
           )
@@ -528,20 +528,17 @@ export class AdventureContextService {
 
     const usedCount = mergedPrimary.length + scenarioBackfill.length;
     const neighbors =
-      session.worldEntry && remaining > usedCount
+      includeHidden && session.worldEntry && remaining > usedCount
         ? await this.resolveWorldEntryOpening(
             session,
             Math.min(14, remaining - usedCount),
             trace,
           )
         : [];
-    const filteredNeighbors = includeHidden
-      ? neighbors
-      : neighbors.filter((source) => !source.content.startsWith("[GM-only"));
 
     const scenarioAnchors = await this.resolveScenarioAnchorReferences(
       session,
-      usedCount + filteredNeighbors.length,
+      usedCount + neighbors.length,
       trace,
     );
     return [
@@ -549,7 +546,7 @@ export class AdventureContextService {
         [
           ...mergedPrimary,
           ...scenarioBackfill,
-          ...filteredNeighbors,
+          ...neighbors,
           ...scenarioAnchors,
         ].map((source) => [source.recordId, source]),
       ).values(),
@@ -649,15 +646,13 @@ export class AdventureContextService {
     terms: Array<string | undefined>,
     trace?: AdventureRetrievalDiagnostics,
     scenarioQueryChars = 0,
-    maxCandidates = 0,
+    limitOverride?: number,
   ) {
     const query = terms.filter(Boolean).join(" ");
     trace?.query(query.length, scenarioQueryChars);
     let rankedIds: string[] | undefined;
     let hydration: AdventureSearchHydrationOutcome[] | undefined;
-    const limit = maxCandidates
-      ? Math.min(maxCandidates, MAX_OOC_SEARCH_CANDIDATES)
-      : Math.min(8, this.remainingRecords(session));
+    const limit = limitOverride ?? Math.min(8, this.remainingRecords(session));
     const records = await (
       trace
         ? this.resolver.search(
