@@ -1316,6 +1316,44 @@ describe("Goal-aware story arc outcomes (#5191)", () => {
     expect(idRemap).toEqual({});
   });
 
+  it("does not use punctuation-only goals as case evidence", () => {
+    const baseThread = {
+      status: "open" as const,
+      provenance: "play" as const,
+      linkedPersonIds: [],
+      linkedPlaceIds: [],
+      linkedFactIds: [],
+      linkedCommitmentIds: [],
+      openQuestions: [],
+      knownConsequences: [],
+      gmOnlyDevelopments: [],
+      topicTokens: ["water", "delivery", "canal"],
+      createdAtTurnId: "turn-1",
+      updatedAtTurnId: "turn-1",
+      turnCount: 1,
+    };
+    const { threads, idRemap } = reconcileDuplicateEmergentThreads([
+      {
+        ...baseThread,
+        id: "t-exclamation-goal",
+        title: "The water route",
+        goal: "!!!",
+      },
+      {
+        ...baseThread,
+        id: "t-question-goal",
+        title: "The canal ledger",
+        goal: "???",
+      },
+    ]);
+
+    expect(threads.map((thread) => thread.id)).toEqual([
+      "t-exclamation-goal",
+      "t-question-goal",
+    ]);
+    expect(idRemap).toEqual({});
+  });
+
   it("counts distinct shared fact IDs when reconciling threads", () => {
     const baseThread = {
       status: "open" as const,

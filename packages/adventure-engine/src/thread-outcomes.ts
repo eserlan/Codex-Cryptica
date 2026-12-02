@@ -436,15 +436,20 @@ function areThreadsSameCase(
     existing.linkedPersonIds,
     candidate.linkedPersonIds,
   );
+  const existingGoalKey = existing.goal
+    ? normalizeThreadKey(existing.goal)
+    : "";
+  const candidateGoalKey = candidate.goal
+    ? normalizeThreadKey(candidate.goal)
+    : "";
   return (
     sharedTokens >= 3 &&
     (sharedFacts >= 1 ||
       sharedPersons >= 1 ||
       Boolean(
-        existing.goal &&
-        candidate.goal &&
-        normalizeThreadKey(existing.goal) ===
-          normalizeThreadKey(candidate.goal),
+        existingGoalKey &&
+        candidateGoalKey &&
+        existingGoalKey === candidateGoalKey,
       ))
   );
 }
