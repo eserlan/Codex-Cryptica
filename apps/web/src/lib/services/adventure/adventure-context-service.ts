@@ -419,12 +419,25 @@ export class AdventureContextService {
     ].filter((id): id is string => Boolean(id));
 
     const excluded = new Set([...anchoredIds, ...searchedIds]);
+    const entryAt = session.worldEntry?.at;
+    const elapsedMinutes = session.worldTime?.elapsedMinutes ?? 0;
     const candidates = expandRelationshipCandidates({
       entities: snapshot.entities,
       roots,
       query: action,
       includeHidden,
       maxCandidates: Math.min(6, maxCandidates),
+      ...(!includeHidden && entryAt
+        ? {
+            isEligibleNode: (entity) =>
+              classifyEntityAt(
+                entity,
+                entryAt,
+                snapshot.calendar,
+                elapsedMinutes,
+              ) !== "future",
+          }
+        : {}),
     }).filter((candidate) => !excluded.has(candidate.entity.id));
 
     return this.hydrateRelationshipCandidates(
@@ -444,11 +457,15 @@ export class AdventureContextService {
     const remaining = this.remainingRecords(session);
     if (remaining === 0) return [];
     const includeHidden = options?.purpose !== "ooc";
+    const searchLimit = includeHidden
+      ? Math.min(8, remaining)
+      : Math.min(24, Math.max(remaining * 2, 16));
     const { records, policy, rankedIds, hydration } = await this.searchSources(
       session,
       buildPrimaryActionTerms(session, action),
       trace,
       0,
+      searchLimit,
     );
     const eligiblePrimary = withoutAnchored(session, records).filter(
       (record) => {
@@ -500,20 +517,17 @@ export class AdventureContextService {
 
     const usedCount = mergedPrimary.length + scenarioBackfill.length;
     const neighbors =
-      session.worldEntry && remaining > usedCount
+      includeHidden && session.worldEntry && remaining > usedCount
         ? await this.resolveWorldEntryOpening(
             session,
             Math.min(14, remaining - usedCount),
             trace,
           )
         : [];
-    const filteredNeighbors = includeHidden
-      ? neighbors
-      : neighbors.filter((source) => !source.content.startsWith("[GM-only"));
 
     const scenarioAnchors = await this.resolveScenarioAnchorReferences(
       session,
-      usedCount + filteredNeighbors.length,
+      usedCount + neighbors.length,
       trace,
     );
     return [
@@ -521,7 +535,7 @@ export class AdventureContextService {
         [
           ...mergedPrimary,
           ...scenarioBackfill,
-          ...filteredNeighbors,
+          ...neighbors,
           ...scenarioAnchors,
         ].map((source) => [source.recordId, source]),
       ).values(),
@@ -621,12 +635,13 @@ export class AdventureContextService {
     terms: Array<string | undefined>,
     trace?: AdventureRetrievalDiagnostics,
     scenarioQueryChars = 0,
+    limitOverride?: number,
   ) {
     const query = terms.filter(Boolean).join(" ");
     trace?.query(query.length, scenarioQueryChars);
     let rankedIds: string[] | undefined;
     let hydration: AdventureSearchHydrationOutcome[] | undefined;
-    const limit = Math.min(8, this.remainingRecords(session));
+    const limit = limitOverride ?? Math.min(8, this.remainingRecords(session));
     const records = await (
       trace
         ? this.resolver.search(

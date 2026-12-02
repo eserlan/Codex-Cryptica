@@ -139,16 +139,22 @@ function collectEntityEdges(
 function buildAdjacency(
   entities: readonly Entity[],
   includeHidden: boolean,
+  isEligibleNode?: (entity: Entity) => boolean,
 ): {
   byId: Map<string, Entity>;
   edgesFor: (entity: Entity) => NeighborEdge[];
 } {
   const visible = entities.filter(
-    (entity) => includeHidden || entity.visibility !== "hidden",
+    (entity) =>
+      (includeHidden || entity.visibility !== "hidden") &&
+      (!isEligibleNode || isEligibleNode(entity)),
   );
   const byId = new Map(visible.map((entity) => [entity.id, entity]));
   const inbound = new Map<string, NeighborEdge[]>();
   for (const entity of byId.values()) {
+    if (entity.parent && byId.has(entity.parent)) {
+      addInboundEdge(inbound, entity.parent, entity.id, "child");
+    }
     for (const link of visibleLinks(entity, byId, includeHidden)) {
       addInboundEdge(inbound, link.target, entity.id, link.type);
     }
@@ -244,11 +250,13 @@ export function expandRelationshipCandidates(input: {
   query: string;
   includeHidden: boolean;
   maxCandidates: number;
+  isEligibleNode?: (entity: Entity) => boolean;
 }): RelationshipCandidate[] {
   if (input.maxCandidates <= 0 || input.roots.length === 0) return [];
   const { byId, edgesFor } = buildAdjacency(
     input.entities,
     input.includeHidden,
+    input.isEligibleNode,
   );
   const tokens = extractQueryTokens(input.query);
   const { visited, queue } = seedRoots(input.roots, byId);
