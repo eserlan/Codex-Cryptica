@@ -122,6 +122,13 @@ export function isToolActive(item: NavItem): boolean {
   return layoutUIStore.activeSidebarTool === item.id;
 }
 
+export function splitByGroup(items: NavItem[]) {
+  return {
+    views: items.filter((i) => i.group === "view"),
+    tools: items.filter((i) => i.group === "tool"),
+  };
+}
+
 /**
  * Reads stores, so call it inside a `$derived` to keep the list reactive.
  */

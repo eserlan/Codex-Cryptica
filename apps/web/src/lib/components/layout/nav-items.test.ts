@@ -8,6 +8,7 @@ import {
   isViewActive,
   matchesPath,
   navItems,
+  splitByGroup,
 } from "./nav-items";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
@@ -320,5 +321,17 @@ describe("nav items", () => {
       gen.action?.();
       expect(modalUIStore.generatorWorkflow.open).toBe(false);
     });
+  });
+});
+
+describe("splitByGroup", () => {
+  it("separates views from tools and keeps their order", () => {
+    const { views, tools } = splitByGroup(navItems());
+
+    expect(views.every((i) => i.group === "view")).toBe(true);
+    expect(tools.every((i) => i.group === "tool")).toBe(true);
+    expect([...views, ...tools]).toEqual(
+      navItems().map((i) => expect.objectContaining({ id: i.id })),
+    );
   });
 });

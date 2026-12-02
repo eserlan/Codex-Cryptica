@@ -8,7 +8,12 @@
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { quickNoteStore } from "#lib/stores/quicknote.svelte.js";
   import SessionJournalIndicator from "./SessionJournalIndicator.svelte";
-  import { isToolActive, isViewActive, navItems } from "./nav-items";
+  import {
+    isToolActive,
+    isViewActive,
+    navItems,
+    splitByGroup,
+  } from "./nav-items";
 
   let { isOpen = $bindable(false) } = $props();
 
@@ -19,8 +24,7 @@
    * drifted a feature and a half behind it.
    */
   const items = $derived(navItems());
-  const views = $derived(items.filter((i) => i.group === "view"));
-  const tools = $derived(items.filter((i) => i.group === "tool"));
+  const { views, tools } = $derived(splitByGroup(items));
 
   const entryClass = (active: boolean) =>
     `flex items-center gap-3 p-3 rounded border transition-all min-h-[44px] hover:border-theme-primary hover:bg-theme-primary/10 ${

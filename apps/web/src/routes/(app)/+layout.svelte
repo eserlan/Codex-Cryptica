@@ -34,6 +34,7 @@
   import NotificationToast from "#lib/components/layout/NotificationToast.svelte";
   import FatalErrorOverlay from "#lib/components/layout/FatalErrorOverlay.svelte";
   import ActivityBar from "#lib/components/layout/ActivityBar.svelte";
+  import WorldSwitcher from "#lib/components/layout/WorldSwitcher.svelte";
   import SoloSessionBar from "#lib/components/solo/SoloSessionBar.svelte";
   import SidebarPanelHost from "#lib/components/layout/SidebarPanelHost.svelte";
   import MobileDemoBanner from "#lib/components/layout/MobileDemoBanner.svelte";
@@ -141,6 +142,15 @@
   const isMapFullscreen = $derived(
     page.url.pathname.startsWith("/map") &&
       (!!mapSession?.vttEnabled || mapControlsUIStore.maximized),
+  );
+
+  // The navigation around a view: the Activity Bar, its panels and the phone's
+  // World switcher.
+  const showShellNav = $derived(
+    !isPopup &&
+      !isMapFullscreen &&
+      !isZenPopout &&
+      !guidedModeStore.isGuidedMode,
   );
 
   const isEntityExplorerWorkspace = $derived(
@@ -721,7 +731,7 @@
     <div
       class="flex-1 flex flex-col-reverse md:flex-row min-h-0 relative overflow-hidden"
     >
-      {#if !isPopup && !isMapFullscreen && !isZenPopout && !guidedModeStore.isGuidedMode}
+      {#if showShellNav}
         <ActivityBar />
         <SidebarPanelHost />
       {/if}
@@ -729,6 +739,9 @@
       <main
         class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       >
+        {#if showShellNav}
+          <WorldSwitcher />
+        {/if}
         <!-- Tailwind provides this utility; Fallow cannot resolve generated v4 classes here. -->
         <!-- fallow-ignore-next-line css-broken-reference -->
         <div

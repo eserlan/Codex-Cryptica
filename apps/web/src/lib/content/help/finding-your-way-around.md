@@ -59,7 +59,7 @@ The Activity Bar has two kinds of button:
 | **Go to front page** (the Codex Cryptica name, or CC on a phone) | Takes you to the front page. In a shared world it takes you to that world's page.                                                                                                   | [Getting Started](/help#help/intro)                                                                    |
 | **Open Die Roller** (dice icon)                                  | Opens the Die Roller. Hidden in Guided Mode.                                                                                                                                        | [Dice Roller](/help#help/dice-roller)                                                                  |
 | **Search**                                                       | Searches your entries. A search box on a wide screen, which shows Cmd+K as its shortcut, and a magnifying-glass icon on a smaller one.                                              | [Getting Started](/help#help/intro)                                                                    |
-| **Create**                                                       | Starts a new entry. Wide screens only, and not in a shared world.                                                                                                                   | [Creating and Editing Entities](/help#help/creating-and-editing-entities)                              |
+| **Create**                                                       | Starts a new entry. Shown at every screen width, but not in a shared world.                                                                                                         | [Creating and Editing Entities](/help#help/creating-and-editing-entities)                              |
 | **Guided** / **Full Toolbox**                                    | A switch between Guided Mode, which shows fewer controls, and the full set of tools.                                                                                                | [Guided Mode](/help#help/guided-mode)                                                                  |
 | **Google Drive Sync Status** (cloud icon)                        | Shows whether your vault is mirrored to Google Drive. Click it to open the vault settings. Not shown in Guided Mode, demo mode or a shared world.                                   | —                                                                                                      |
 | **P2P Connection Status** (wifi icon)                            | Appears while you are hosting a live session. Hover it for connection details. Not shown in Guided Mode.                                                                            | [Multiplayer, Chat & Voice](/help#help/vtt-multiplayer)                                                |
@@ -82,13 +82,15 @@ The top bar is smaller. It shows a **READ-ONLY GUEST** badge, **Voice** during a
 
 ### On a phone
 
-The top bar only keeps the menu button, **Open Die Roller**, the **CC** name and **Search**. Everything else is in the **menu drawer**. Tap the three-line **Toggle menu** button to open it. It has these sections:
+The top bar only keeps the menu button, **Open Die Roller**, the **CC** name, **Search** and **Create**. Everything else is in the **menu drawer**. Tap the three-line **Toggle menu** button to open it. It has these sections:
 
 - **Mode**: the Guided and Full Toolbox switch.
 - **Views** and **Tools**: every Activity Bar button, including the ones the bottom bar has no room for.
 - **Vault**: your vault's name, **Manage vault** and **Save**.
 - **Application**: **Settings**.
 - **Links**: Explore, Help, Privacy and Terms.
+
+On a phone, the Graph, Map, Canvas, Timeline and Table also have a row under the top bar that switches between those five screens in one tap. After the divider are **Entities** and **Oracle**, which open their panels. The screen you are on is highlighted. When AI is switched off, the Oracle button stays, but chat is unavailable. The row is hidden in Guided Mode.
 
 ## Why a button might be missing
 
