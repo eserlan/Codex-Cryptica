@@ -73,11 +73,8 @@ function createSourceResolver(
       if (!query.trim()) return [];
       const services = await vault.serviceRegistry.ensureInitialized();
       const includeHidden = options?.includeHidden !== false;
-      const scanLimit = includeHidden
-        ? limit
-        : Math.max(limit, vault.allEntities.length || 200);
       const rawMatches = await services.search.search(query, {
-        limit: scanLimit,
+        limit,
       });
       requireVault(vaultId);
       const matches = includeHidden
@@ -90,18 +87,30 @@ function createSourceResolver(
       const records = await Promise.all(
         matches.map((match) => loadRecord(vaultId, match.id)),
       );
-      const hydration: AdventureSearchHydrationOutcome[] = records
+      const hydrationById = new Map(
+        records
+          .slice(0, 96)
+          .map((record, index) => ({
+            id: matches[index].id,
+            outcome: {
+              id: matches[index].id,
+              status: !record
+                ? "unavailable"
+                : record.text.trim()
+                  ? "loaded"
+                  : "filtered",
+            } satisfies AdventureSearchHydrationOutcome,
+          }))
+          .map(({ id, outcome }) => [id, outcome]),
+      );
+      const hydration: AdventureSearchHydrationOutcome[] = rawMatches
         .slice(0, 96)
-        .map((record, index) => ({
-          id: matches[index].id,
-          status: !record
-            ? "unavailable"
-            : record.text.trim()
-              ? "loaded"
-              : "filtered",
-        }));
+        .map(
+          ({ id }) =>
+            hydrationById.get(id) ?? { id, status: "filtered" as const },
+        );
       onCandidates?.(
-        matches.map((match) => match.id),
+        rawMatches.map((match) => match.id),
         hydration,
       );
       return records.filter((record): record is NonNullable<typeof record> =>

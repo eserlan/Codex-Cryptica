@@ -216,7 +216,7 @@ function seedRoots(
   return { visited, queue };
 }
 
-function expandNeighbors(
+async function expandNeighbors(
   entity: Entity,
   nextDepth: number,
   edgesFor: (entity: Entity) => NeighborEdge[],
@@ -225,14 +225,14 @@ function expandNeighbors(
   queue: Array<{ id: string; depth: number }>,
   candidates: Map<string, RelationshipCandidate>,
   tokens: readonly string[],
-  canTraverse: (entity: Entity) => boolean,
-): void {
+  canTraverse: (entity: Entity) => boolean | Promise<boolean>,
+): Promise<void> {
   for (const edge of edgesFor(entity)) {
     if (visited.size >= MAX_VISITED_NODES) break;
     const target = byId.get(edge.targetId);
     if (!target) continue;
     recordCandidate(candidates, target, edge, nextDepth, tokens);
-    if (!visited.has(target.id) && canTraverse(target)) {
+    if (!visited.has(target.id) && (await canTraverse(target))) {
       visited.add(target.id);
       queue.push({ id: target.id, depth: nextDepth });
     }
@@ -240,17 +240,18 @@ function expandNeighbors(
 }
 
 /**
- * Bounded BFS over the in-memory Vault index (zero OPFS body reads).
+ * Bounded BFS over the in-memory Vault index. Eligibility checks may hydrate
+ * at most the same 64 nodes used by the traversal cap.
  * Prioritizes containment (`parent`) and query-matching typed relationships.
  */
-export function expandRelationshipCandidates(input: {
+export async function expandRelationshipCandidates(input: {
   entities: readonly Entity[];
   roots: readonly string[];
   query: string;
   includeHidden: boolean;
   maxCandidates: number;
-  canTraverse?: (entity: Entity) => boolean;
-}): RelationshipCandidate[] {
+  canTraverse?: (entity: Entity) => boolean | Promise<boolean>;
+}): Promise<RelationshipCandidate[]> {
   if (input.maxCandidates <= 0 || input.roots.length === 0) return [];
   const { byId, edgesFor } = buildAdjacency(
     input.entities,
@@ -259,14 +260,26 @@ export function expandRelationshipCandidates(input: {
   const tokens = extractQueryTokens(input.query);
   const { visited, queue } = seedRoots(input.roots, byId);
   const candidates = new Map<string, RelationshipCandidate>();
-  const canTraverse = input.canTraverse ?? (() => true);
+  const eligibility = new Map<string, boolean>();
+  const canTraverse = async (entity: Entity): Promise<boolean> => {
+    const cached = eligibility.get(entity.id);
+    if (cached !== undefined) return cached;
+    if (eligibility.size >= MAX_VISITED_NODES) return false;
+    const allowed = await (input.canTraverse?.(entity) ?? true);
+    eligibility.set(entity.id, allowed);
+    return allowed;
+  };
 
   while (queue.length > 0 && visited.size < MAX_VISITED_NODES) {
     const current = queue.shift()!;
     const entity = byId.get(current.id);
-    if (!entity || !canTraverse(entity) || current.depth >= MAX_EXPANSION_DEPTH)
+    if (
+      !entity ||
+      !(await canTraverse(entity)) ||
+      current.depth >= MAX_EXPANSION_DEPTH
+    )
       continue;
-    expandNeighbors(
+    await expandNeighbors(
       entity,
       current.depth + 1,
       edgesFor,

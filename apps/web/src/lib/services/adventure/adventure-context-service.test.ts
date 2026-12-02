@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_CALENDAR } from "chronology-engine";
-import { AdventureContextService } from "./adventure-context-service";
+import {
+  AdventureContextService,
+  type AdventureSourceRecord,
+} from "./adventure-context-service";
 
 const session = {
   vaultId: "vault-1",
@@ -904,7 +907,7 @@ describe("dated Adventure grounding after time advances", () => {
           connections: [],
         },
       ];
-      const records = new Map(
+      const records = new Map<string, AdventureSourceRecord>(
         entities.map((entity) => [
           entity.id,
           {
@@ -1055,6 +1058,56 @@ describe("dated Adventure grounding after time advances", () => {
       expect(search.mock.calls[0]?.[2]).toBeGreaterThan(hiddenRecords.length);
     });
 
+    it("filters uncertain OOC results before budgeting and backfills applicable sources", async () => {
+      const uncertain = {
+        id: "undated-capital",
+        title: "Unverified Capital",
+        type: "location",
+        text: "An undated note about the capital.",
+      };
+      const established = {
+        id: "current-capital",
+        title: "Haven",
+        type: "location",
+        text: "Haven is the capital.",
+        start_date: { year: 600 },
+        end_date: { year: 620 },
+      };
+      const service = new AdventureContextService({
+        getWorldSnapshot: async () => ({
+          entities: [],
+          calendar: DEFAULT_CALENDAR,
+        }),
+        getById: vi.fn(),
+        search: async () => [uncertain, established],
+      });
+      const datedSession = {
+        vaultId: "vault-1",
+        sourceRecords: [],
+        playerCharacter: {
+          kind: "provisional",
+          name: "Rowan",
+          description: "Courier",
+        },
+        visibleState: {},
+        worldEntry: {
+          at: { year: 618 },
+          location: { kind: "provisional", name: "Mereford" },
+        },
+      } as any;
+
+      const relevant = await service.resolveActionRelevant(
+        datedSession,
+        "What is the capital?",
+        undefined,
+        { purpose: "ooc" },
+      );
+
+      expect(relevant.map((source) => source.recordId)).toEqual([
+        "current-capital",
+      ]);
+    });
+
     it("keeps the OOC scenario backfill window open past hidden top-ranked hits", async () => {
       const hiddenRecords = Array.from({ length: 8 }, (_, index) => ({
         id: `scenario-secret-${index}`,
@@ -1136,7 +1189,8 @@ describe("dated Adventure grounding after time advances", () => {
           title: "Envoy arrives",
           type: "event",
           content: "",
-          date: { year: 621 },
+          start_date: { year: 600 },
+          end_date: { year: 620 },
           connections: [{ target: "envoy", type: "introduces", strength: 1 }],
         },
         {
@@ -1156,7 +1210,15 @@ describe("dated Adventure grounding after time advances", () => {
             type: entity.type,
             text: entity.content,
             connections: entity.connections,
-            date: "date" in entity ? entity.date : undefined,
+            ...(entity.id === "future-event"
+              ? { visibility: "hidden" as const }
+              : {}),
+            date:
+              entity.id === "future-event"
+                ? ({ year: 621 } as AdventureSourceRecord["date"])
+                : "date" in entity
+                  ? (entity.date as AdventureSourceRecord["date"])
+                  : undefined,
           },
         ]),
       );

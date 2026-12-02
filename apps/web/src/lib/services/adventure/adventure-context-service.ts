@@ -345,7 +345,11 @@ export class AdventureContextService {
     includeHidden: boolean,
   ): boolean {
     if (!includeHidden && record.visibility === "hidden") return false;
-    if (!includeHidden && policy?.classify(record) === "future") return false;
+    if (!includeHidden && policy) {
+      const applicability = policy.classify(record);
+      if (applicability !== "established" && applicability !== "historical")
+        return false;
+    }
     return true;
   }
 
@@ -366,9 +370,10 @@ export class AdventureContextService {
 
   private async hydrateRelationshipCandidates(
     session: AdventureSession,
-    candidates: ReturnType<typeof expandRelationshipCandidates>,
+    candidates: Awaited<ReturnType<typeof expandRelationshipCandidates>>,
     policy: PeriodPolicy | null,
     includeHidden: boolean,
+    hydrated: Map<string, AdventureSourceRecord | null> = new Map(),
   ): Promise<{
     prioritized: ResolvedSourceExcerpt[];
     supplemental: ResolvedSourceExcerpt[];
@@ -376,10 +381,9 @@ export class AdventureContextService {
     const prioritized: ResolvedSourceExcerpt[] = [];
     const supplemental: ResolvedSourceExcerpt[] = [];
     for (const candidate of candidates) {
-      const loaded = await this.resolver.getById(
-        session.vaultId,
-        candidate.entity.id,
-      );
+      const loaded = hydrated.has(candidate.entity.id)
+        ? hydrated.get(candidate.entity.id)
+        : await this.resolver.getById(session.vaultId, candidate.entity.id);
       if (!loaded || !this.isEligibleForPurpose(loaded, policy, includeHidden))
         continue;
       const excerpt = this.toTurnExcerpt(loaded, policy, 4_000);
@@ -420,35 +424,32 @@ export class AdventureContextService {
     ].filter((id): id is string => Boolean(id));
 
     const excluded = new Set([...anchoredIds, ...searchedIds]);
-    const candidates = expandRelationshipCandidates({
+    const hydrated = new Map<string, AdventureSourceRecord | null>();
+    const expandedCandidates = await expandRelationshipCandidates({
       entities: snapshot.entities,
       roots,
       query: action,
       includeHidden,
       maxCandidates: Math.min(6, maxCandidates),
-      canTraverse: (entity) => {
-        if (includeHidden || !policy) return true;
-        const applicability = policy.classify({
-          id: entity.id,
-          title: entity.title,
-          type: entity.type,
-          text: entity.content,
-          visibility: entity.visibility,
-          start_date: entity.start_date,
-          end_date: entity.end_date,
-          date: entity.date,
-        });
-        return (
-          applicability === "established" || applicability === "historical"
+      canTraverse: async (entity) => {
+        if (includeHidden) return true;
+        const loaded = await this.resolver.getById(session.vaultId, entity.id);
+        hydrated.set(entity.id, loaded);
+        return Boolean(
+          loaded && this.isEligibleForPurpose(loaded, policy, false),
         );
       },
-    }).filter((candidate) => !excluded.has(candidate.entity.id));
+    });
+    const candidates = expandedCandidates.filter(
+      (candidate) => !excluded.has(candidate.entity.id),
+    );
 
     return this.hydrateRelationshipCandidates(
       session,
       candidates,
       policy,
       includeHidden,
+      hydrated,
     );
   }
 
@@ -714,7 +715,10 @@ export class AdventureContextService {
               session.vaultId,
               query,
               limit,
-              undefined,
+              (ids, outcomes) => {
+                rankedIds = ids;
+                hydration = outcomes;
+              },
               searchOptions,
             )
           : this.resolver.search(session.vaultId, query, limit)

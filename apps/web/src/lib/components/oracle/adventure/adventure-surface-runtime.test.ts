@@ -115,6 +115,28 @@ describe("adventure surface runtime", () => {
     expect(await resolver.getById("vault-1", "missing")).toBeNull();
   });
 
+  it("keeps hidden-aware search bounded by the requested candidate window", async () => {
+    const { vault, resolver, search } = setup();
+    vault.allEntities = Array.from({ length: 10_000 }, (_, index) => ({
+      ...vault.allEntities[0],
+      id: `record-${index}`,
+    }));
+    const onCandidates = vi.fn();
+
+    await resolver.search("vault-1", "capital", 16, onCandidates, {
+      includeHidden: false,
+    });
+
+    expect(search).toHaveBeenCalledWith("capital", { limit: 16 });
+    expect(onCandidates).toHaveBeenCalledWith(
+      ["mill", "missing"],
+      [
+        { id: "mill", status: "filtered" },
+        { id: "missing", status: "unavailable" },
+      ],
+    );
+  });
+
   it("skips blank searches and blank record bodies", async () => {
     const { vault, entity, resolver, search } = setup();
     expect(await resolver.search("vault-1", "  ", 3)).toEqual([]);
