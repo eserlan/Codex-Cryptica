@@ -115,8 +115,14 @@
             class="icon-[lucide--book-open] w-5 h-5 text-chrome-accent"
           >
           </span>
-          <span class="hidden sm:inline">Codex Cryptica</span>
-          <span class="sm:hidden text-chrome-accent">CC</span>
+          <!-- Short mark again from md to lg, where the right cluster is
+               crowded and the header Create needs the room (#5454). -->
+          <span class="hidden sm:inline md:hidden lg:inline"
+            >Codex Cryptica</span
+          >
+          <span class="sm:hidden md:inline lg:hidden text-chrome-accent"
+            >CC</span
+          >
         </button>
       </h1>
     </div>
@@ -155,6 +161,23 @@
         ></span>
       </button>
     </div>
+
+    <!-- Create sits outside the desktop cluster so it is one tap on every
+         standard view at every width (#5454). -->
+    {#if !sessionModeStore.isGuestMode && !vault.isGuest}
+      <button
+        type="button"
+        class="touch-target flex shrink-0 items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-theme-primary text-theme-on-primary text-xs font-bold uppercase tracking-wider transition-all"
+        onclick={() => modalUIStore.openIntentCreateMenu()}
+        data-testid="header-create-button"
+        data-help-target="create-entry"
+        aria-label="Create new entity"
+        title="Create"
+      >
+        <span class="icon-[lucide--plus] w-4 h-4" aria-hidden="true"></span>
+        Create
+      </button>
+    {/if}
 
     <!-- Desktop: Right Controls -->
     <div class="hidden md:flex items-center gap-4 shrink-0">
@@ -198,18 +221,6 @@
           ></span>
         </button>
       {:else}
-        <button
-          type="button"
-          class="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-theme-primary text-theme-bg text-xs font-bold uppercase tracking-wider hover:brightness-110 transition-all"
-          onclick={() => modalUIStore.openIntentCreateMenu()}
-          data-testid="header-create-button"
-          data-help-target="create-entry"
-          aria-label="Create new entity"
-          title="Create"
-        >
-          <span class="icon-[lucide--plus] w-4 h-4" aria-hidden="true"></span>
-          Create
-        </button>
         <GuidedModeToggle />
         {#if !guidedModeStore.isGuidedMode}
           <DriveStatus />

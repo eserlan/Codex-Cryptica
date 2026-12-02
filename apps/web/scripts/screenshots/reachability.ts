@@ -33,7 +33,7 @@ export interface ReachabilityRow {
 export const CONTROL_TEST_IDS: Record<Control, readonly string[]> = {
   graph: ["activity-bar-graph"],
   search: ["mobile-search-button", "search-input"],
-  create: ["header-create-button", "graph-fab-create", "canvas-fab-create"],
+  create: ["header-create-button", "canvas-fab-create"],
 };
 
 export function isReachable(row: ReachabilityRow, control: Control): boolean {

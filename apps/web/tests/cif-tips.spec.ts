@@ -273,7 +273,7 @@ test.describe("Cif tip chip placement (spec 176, plan D7)", () => {
       // The graph's floating buttons (below the lg breakpoint) render late;
       // measure once they are up.
       if (size.width < 1024) {
-        await expect(page.getByTestId("graph-fab-create")).toBeVisible();
+        await expect(page.getByTestId("graph-controls-fab")).toBeVisible();
       }
       const chip = page.getByTestId("cif-tip-chip");
       await expect(chip).toBeVisible();
