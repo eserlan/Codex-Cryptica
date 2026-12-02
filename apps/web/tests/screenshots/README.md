@@ -28,7 +28,8 @@ SHOT_SCREENS=graph,table SHOT_THEMES=scifi SHOT_WIDTHS=360,1440 SHOT_VAULTS=smal
 An unknown value fails straight away and lists what is allowed.
 
 The production build is slow (it has taken over ten minutes on a slow machine), so the web server is given 20 minutes.
-For repeated runs, build once and reuse the preview (below).
+For repeated runs, build once and reuse the preview (below). The run never reuses a server it did not start: a stale build
+would silently give a baseline for the wrong commit. To use your own, set `SHOT_EXTERNAL_SERVER=1`.
 
 ### Use a server you already started
 
@@ -50,6 +51,24 @@ overlays and compiles on first load.
 | Variants | `gm`, `gm-ai-off`                                                                      |
 
 File names are `<screen>__<variant>__<theme>__<vault>__<width>.png`.
+
+## Reachability and walkthrough (#5431)
+
+Two more specs run in the same command and write next to the images:
+
+- `reachability.spec.ts` probes each standard view at 360 and 1440px and records whether Graph, Search and Create are visible
+  in the shell, with nothing opened first. Output: `reachability.md` and `reachability.json`. It measures; it does not fail on a
+  missing control, because the baseline records where the rule fails today.
+- `walkthrough.spec.ts` plays the #5430 tasks (`scripts/screenshots/walkthrough.ts`) through today's product, at both widths with
+  AI on and off. It counts taps (typing counts as one), records whether the task's success state was reached and the evidence, and
+  saves a final screenshot per run under `walkthrough/`. Output: `walkthrough.md` and `walkthrough.json`. A control that is
+  missing is recorded as `step-failed` and never worked around.
+
+Run only one of them with a file filter: `bunx playwright test --config=playwright.screenshots.config.ts reachability`.
+Set `SHOT_OUT` to keep results from different runs apart.
+
+Not covered yet: the guest variants (they need a published guest vault), and screens that need a saved adventure session or a
+map with a VTT session.
 
 ## Add a screen
 
