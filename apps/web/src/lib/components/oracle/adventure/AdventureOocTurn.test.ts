@@ -4,6 +4,11 @@ import type { AdventureOocExchange } from "@codex/adventure-engine";
 import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
 import AdventureOocTurn from "./AdventureOocTurn.svelte";
 
+const { notify } = vi.hoisted(() => ({ notify: vi.fn() }));
+vi.mock("#lib/stores/ui/notification.svelte.js", () => ({
+  notificationStore: { notify },
+}));
+
 function makeExchange(
   overrides: Partial<AdventureOocExchange> = {},
 ): AdventureOocExchange {
@@ -71,5 +76,26 @@ describe("AdventureOocTurn lifecycle handoff (#5434)", () => {
       },
     });
     expect(screen.queryByTestId("adventure-ooc-finish-actions")).toBeNull();
+  });
+
+  it("reports lifecycle failures and allows another attempt", async () => {
+    notify.mockClear();
+    const end = vi.fn().mockRejectedValueOnce(new Error("archive failed"));
+    render(AdventureOocTurn, {
+      props: {
+        exchange: makeExchange({ lifecycleIntent: "finish-arc" }),
+        manager: makeManager({ end }),
+      },
+    });
+
+    await fireEvent.click(screen.getByTestId("adventure-ooc-finish-btn"));
+
+    expect(notify).toHaveBeenCalledWith(
+      "Unable to archive this adventure right now. Please try again.",
+      "error",
+    );
+    expect(
+      screen.getByTestId("adventure-ooc-finish-btn").hasAttribute("disabled"),
+    ).toBe(false);
   });
 });

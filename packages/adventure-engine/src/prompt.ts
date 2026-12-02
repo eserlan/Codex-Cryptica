@@ -243,6 +243,11 @@ function buildBasePromptState(
   return {
     playerVisibleState: projectVisibleState(input.session),
     playerScenarios: playerScenarioCollectionProjection(input.session),
+    "GM-ONLY open emergent thread targets": (
+      input.session.emergentThreads ?? []
+    )
+      .filter((thread) => thread.status === "open")
+      .map(({ id, title, goal }) => ({ id, title, ...(goal ? { goal } : {}) })),
     ...(oocExchanges.length > 0 ? { oocExchanges } : {}),
     "GM-ONLY scenarios": scenarios.map((scenario) => ({
       id: scenario.id,
@@ -310,7 +315,7 @@ function buildPromptBehavior(
     ...directorStateBehavior(options.directorEnabled),
     ...sourceBehavior(),
     ...causalCommitmentBehavior(options.directorEnabled),
-    ...threadOutcomeBehavior(options.directorEnabled),
+    ...threadOutcomeBehavior(),
     "For every newly created fact (add entries, location, situation, hidden state, provisionalFacts), omit id; IDs are assigned on commit. Include an id only to update, remove, or reveal existing state.",
     "Omit valueless optional fields; never use empty-string placeholder IDs.",
     "Narration up to 2,000 characters; all other text fields 600 or fewer.",
@@ -452,8 +457,7 @@ function causalCommitmentBehavior(directorEnabled: boolean): string[] {
   ];
 }
 
-function threadOutcomeBehavior(directorEnabled: boolean): string[] {
-  if (!directorEnabled) return [];
+function threadOutcomeBehavior(): string[] {
   return [
     "When a pursued emergent thread or open scenario goal is genuinely achieved, definitively failed, deliberately abandoned by the player, or gone cold, emit threadOutcomes on that exact evidence-bearing turn targeting its existing threadId or scenarioId with result (achieved|failed|abandoned|cold), a player-safe reason, and supportingFactIds/supportingCommitmentIds (or same-turn committed facts). Do not delay completion for optional post-victory offers (such as courier journeys) or invent retroactive victory conditions; never emit threadOutcomes for mere promises, requests, speculation, or suggested actions, and keep remaining side mysteries in unresolvedConsequences without closing the session.",
   ];

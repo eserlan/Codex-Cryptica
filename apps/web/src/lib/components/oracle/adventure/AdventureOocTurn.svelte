@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { AdventureOocExchange } from "@codex/adventure-engine";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
+  import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 
   let {
     exchange,
@@ -31,6 +32,13 @@
     leaving = true;
     try {
       await manager[action]();
+    } catch {
+      notificationStore.notify(
+        action === "end"
+          ? "Unable to archive this adventure right now. Please try again."
+          : "Unable to leave this adventure right now. Please try again.",
+        "error",
+      );
     } finally {
       leaving = false;
     }
