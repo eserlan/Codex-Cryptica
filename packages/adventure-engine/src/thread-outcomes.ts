@@ -380,7 +380,7 @@ function countIdOverlap(a: readonly string[], b: readonly string[]): number {
   if (a.length === 0 || b.length === 0) return 0;
   const set = new Set(a);
   let count = 0;
-  for (const item of b) {
+  for (const item of new Set(b)) {
     if (set.has(item)) count += 1;
   }
   return count;
@@ -440,7 +440,12 @@ function areThreadsSameCase(
     sharedTokens >= 3 &&
     (sharedFacts >= 1 ||
       sharedPersons >= 1 ||
-      Boolean(existing.goal && candidate.goal))
+      Boolean(
+        existing.goal &&
+        candidate.goal &&
+        normalizeThreadKey(existing.goal) ===
+          normalizeThreadKey(candidate.goal),
+      ))
   );
 }
 

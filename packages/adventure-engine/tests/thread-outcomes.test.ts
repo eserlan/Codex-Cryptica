@@ -1276,4 +1276,80 @@ describe("Goal-aware story arc outcomes (#5191)", () => {
     ]);
     expect(threads.some((t) => t.id === "t-independent")).toBe(true);
   });
+
+  it("keeps compatible but distinct goals separate without supporting case evidence", () => {
+    const baseThread = {
+      status: "open" as const,
+      provenance: "play" as const,
+      linkedPersonIds: [],
+      linkedPlaceIds: [],
+      linkedFactIds: [],
+      linkedCommitmentIds: [],
+      openQuestions: [],
+      knownConsequences: [],
+      gmOnlyDevelopments: [],
+      createdAtTurnId: "turn-1",
+      updatedAtTurnId: "turn-1",
+      turnCount: 1,
+    };
+    const { threads, idRemap } = reconcileDuplicateEmergentThreads([
+      {
+        ...baseThread,
+        id: "t-water-delivery",
+        title: "Water delivery question",
+        goal: "Investigate water delivery",
+        topicTokens: ["water", "delivery", "canal"],
+      },
+      {
+        ...baseThread,
+        id: "t-water-theft",
+        title: "Water theft question",
+        goal: "Investigate water theft",
+        topicTokens: ["water", "delivery", "canal"],
+      },
+    ]);
+
+    expect(threads.map((thread) => thread.id)).toEqual([
+      "t-water-delivery",
+      "t-water-theft",
+    ]);
+    expect(idRemap).toEqual({});
+  });
+
+  it("counts distinct shared fact IDs when reconciling threads", () => {
+    const baseThread = {
+      status: "open" as const,
+      provenance: "play" as const,
+      topicTokens: [],
+      linkedPersonIds: [],
+      linkedPlaceIds: [],
+      linkedCommitmentIds: [],
+      openQuestions: [],
+      knownConsequences: [],
+      gmOnlyDevelopments: [],
+      createdAtTurnId: "turn-1",
+      updatedAtTurnId: "turn-1",
+      turnCount: 1,
+    };
+    const { threads, idRemap } = reconcileDuplicateEmergentThreads([
+      {
+        ...baseThread,
+        id: "t-one-fact",
+        title: "The missing seal",
+        linkedFactIds: ["f-1"],
+      },
+      {
+        ...baseThread,
+        id: "t-repeated-fact",
+        title: "The forged ledger",
+        linkedFactIds: ["f-1", "f-1"],
+      },
+    ]);
+
+    expect(threads.map((thread) => thread.id)).toEqual([
+      "t-one-fact",
+      "t-repeated-fact",
+    ]);
+    expect(idRemap).toEqual({});
+  });
 });
