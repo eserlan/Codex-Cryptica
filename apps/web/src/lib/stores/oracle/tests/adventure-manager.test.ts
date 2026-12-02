@@ -1779,4 +1779,74 @@ describe("AdventureManager.start proxy and package validation (#4983)", () => {
     expect(savePinned).not.toHaveBeenCalled();
     expect(manager.session).toBeNull();
   });
+
+  it("ignores a stale end() completion if the player switched to another session while archiving", async () => {
+    const deps: any = dependencies();
+    const sessions = new Map<string, AdventureSession>();
+    deps.repository.save = vi.fn(
+      async (_revision: number | null, session: AdventureSession) => {
+        sessions.set(session.id, session);
+        return { ok: true, session };
+      },
+    );
+    deps.repository.load = vi.fn(
+      async (_vaultId: string, sessionId: string) => ({
+        condition: "normal" as const,
+        session: sessions.get(sessionId)!,
+      }),
+    );
+    let releaseArchive!: () => void;
+    const archiveGate = new Promise<void>((resolve) => {
+      releaseArchive = resolve;
+    });
+    deps.repository.archive = vi.fn(
+      async (_vaultId: string, sessionId: string) => {
+        await archiveGate;
+        const archived = {
+          ...sessions.get(sessionId)!,
+          status: "archived" as const,
+        };
+        sessions.set(sessionId, archived);
+        return { ok: true, session: archived };
+      },
+    );
+    const coordinatorStop = vi.spyOn(deps.coordinator, "stop");
+
+    const manager = new AdventureManager(deps);
+    const sessionA = await manager.start({
+      vaultId: "vault-1",
+      title: "Session A",
+      premise: "Open the first gate.",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Mara",
+        description: "Guide",
+      },
+    });
+    const sessionB = await manager.start({
+      vaultId: "vault-1",
+      title: "Session B",
+      premise: "Open the second gate.",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Tarin",
+        description: "Scout",
+      },
+    });
+    await manager.switchTo("vault-1", sessionA.id);
+    expect(manager.session?.id).toBe(sessionA.id);
+
+    const endPromise = manager.end();
+    await manager.switchTo("vault-1", sessionB.id);
+    expect(manager.session?.id).toBe(sessionB.id);
+
+    const stopCallsAfterSwitch = coordinatorStop.mock.calls.length;
+    releaseArchive();
+    await endPromise;
+
+    expect(manager.session?.id).toBe(sessionB.id);
+    expect(manager.session?.status).toBe("active");
+    expect(manager.readOnly).toBe(false);
+    expect(coordinatorStop).toHaveBeenCalledTimes(stopCallsAfterSwitch);
+  });
 });

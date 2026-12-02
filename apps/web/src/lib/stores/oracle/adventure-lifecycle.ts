@@ -330,13 +330,20 @@ export class AdventureLifecycle {
   }
 
   async end(): Promise<void> {
-    if (!this.state.session || this.state.readOnly) return;
+    const session = this.state.session;
+    if (!session || this.state.readOnly) return;
+    const request = ++this.runtime.activeRestoreRequest;
+    const isCurrent = () =>
+      request === this.runtime.activeRestoreRequest &&
+      this.state.session?.id === session.id;
     this.runtime.summarizer.cancel();
-    const archived = await this.archiveSession(this.state.session);
+    const archived = await this.archiveSession(session);
+    if (!isCurrent()) return;
     this.state.session = archived;
     void this.runtime.deps.clearGenerationInteraction(archived.id);
     this.state.readOnly = true;
     const cleanupError = await this.stopCoordinator();
+    if (!isCurrent()) return;
     this.state.lease = null;
     this.state.phase = "ready";
     if (cleanupError) throw cleanupError;
@@ -348,7 +355,12 @@ export class AdventureLifecycle {
    * Progress remains safely persisted in the repository.
    */
   async close(): Promise<void> {
-    this.runtime.activeRestoreRequest += 1;
+    const request = ++this.runtime.activeRestoreRequest;
+    const originSessionId = this.state.session?.id;
+    const capturedLease = this.state.lease;
+    const isCurrent = () =>
+      request === this.runtime.activeRestoreRequest &&
+      this.state.session?.id === originSessionId;
     this.runtime.summarizer.cancel();
     this.runtime.generationController?.abort();
     this.runtime.generationController = null;
@@ -358,12 +370,14 @@ export class AdventureLifecycle {
       void this.runtime.deps.clearGenerationInteraction(this.state.session.id);
     }
     let cleanupError = await this.stopCoordinator();
-    if (this.state.lease) {
+    if (!isCurrent()) return;
+    if (capturedLease) {
       try {
-        await this.runtime.deps.authority.release(this.state.lease);
+        await this.runtime.deps.authority.release(capturedLease);
       } catch (error) {
         cleanupError ??= error;
       }
+      if (!isCurrent()) return;
       this.state.lease = null;
     }
     // Reset the view before surfacing a cleanup failure: leaving must not
