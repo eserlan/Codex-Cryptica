@@ -170,7 +170,7 @@ it("identifies a canonical record retrieved but omitted by the prompt budget", a
   ).toMatchObject({ rank: 4, disposition: "selected" });
 });
 
-it("shows when unrelated scenario text dilutes a direct capital query", async () => {
+it("isolates direct capital queries from unrelated unheard/resolved scenario text", async () => {
   const current = session();
   const noise: ScenarioItem = {
     ...createScenarioState({
@@ -214,15 +214,13 @@ it("shows when unrelated scenario text dilutes a direct capital query", async ()
   });
   const ooc = await service.prepareOoc(current, question);
   for (const trace of [play.retrievalDiagnostics, ooc.retrievalDiagnostics!]) {
-    expect(trace.scenarioQueryChars).toBeGreaterThan(question.length);
-    expect(trace.selected).toEqual(["noise-record"]);
-    expect(
-      trace.candidates.some((candidate) => candidate.recordId === "capital"),
-    ).toBe(false);
+    expect(trace.scenarioQueryChars).toBe(0);
+    expect(trace.selected).toContain("capital");
+    expect(trace.selected).not.toContain("noise-record");
   }
   expect(
     JSON.parse(ooc.serializedPrompt).relevant.map(
       (source: { recordId: string }) => source.recordId,
     ),
-  ).toEqual(["noise-record"]);
+  ).toContain("capital");
 });

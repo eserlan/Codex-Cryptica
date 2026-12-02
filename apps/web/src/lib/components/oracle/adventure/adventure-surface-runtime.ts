@@ -68,27 +68,49 @@ function createSourceResolver(
       requireVault(vaultId);
       return loadRecord(vaultId, recordId);
     },
-    async search(vaultId, query, limit, onCandidates) {
+    async search(vaultId, query, limit, onCandidates, options) {
       requireVault(vaultId);
       if (!query.trim()) return [];
       const services = await vault.serviceRegistry.ensureInitialized();
-      const matches = await services.search.search(query, { limit });
+      const includeHidden = options?.includeHidden !== false;
+      const rawMatches = await services.search.search(query, {
+        limit,
+      });
       requireVault(vaultId);
+      const matches = includeHidden
+        ? rawMatches
+        : rawMatches
+            .filter(
+              (match) => vault.entities[match.id]?.visibility !== "hidden",
+            )
+            .slice(0, limit);
       const records = await Promise.all(
         matches.map((match) => loadRecord(vaultId, match.id)),
       );
-      const hydration: AdventureSearchHydrationOutcome[] = records
+      const hydrationById = new Map(
+        records
+          .slice(0, 96)
+          .map((record, index) => ({
+            id: matches[index].id,
+            outcome: {
+              id: matches[index].id,
+              status: !record
+                ? "unavailable"
+                : record.text.trim()
+                  ? "loaded"
+                  : "filtered",
+            } satisfies AdventureSearchHydrationOutcome,
+          }))
+          .map(({ id, outcome }) => [id, outcome]),
+      );
+      const hydration: AdventureSearchHydrationOutcome[] = rawMatches
         .slice(0, 96)
-        .map((record, index) => ({
-          id: matches[index].id,
-          status: !record
-            ? "unavailable"
-            : record.text.trim()
-              ? "loaded"
-              : "filtered",
-        }));
+        .map(
+          ({ id }) =>
+            hydrationById.get(id) ?? { id, status: "filtered" as const },
+        );
       onCandidates?.(
-        matches.map((match) => match.id),
+        rawMatches.map((match) => match.id),
         hydration,
       );
       return records.filter((record): record is NonNullable<typeof record> =>

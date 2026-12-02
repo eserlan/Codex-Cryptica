@@ -1,6 +1,6 @@
 # Adventure exchange benchmark (#5443)
 
-**Decision: not proven; retain the current production format.** No model calls were made. The experiment is confined to the existing QA scripts. A human review and provider-reported token data are required before any adoption.
+**Decision: not proven; retain the current production format.** See [live-results-2026-12-02.md](./live-results-2026-12-02.md) for the full provider-backed live benchmark results (`baseline`, `compact-json`, `markdown`, `markdown-native`, `sparse-output`, and `compact-ts-schema` probes on `luna-fast`). The experiment is confined to the existing QA scripts.
 
 ## Independent arms
 
