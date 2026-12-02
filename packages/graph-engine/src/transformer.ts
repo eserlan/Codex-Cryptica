@@ -3,6 +3,7 @@ import type { GraphElement } from "./graph-elements";
 import { getGraphConnections } from "./graph-connections";
 import { createGraphNodeData } from "./graph-node-data";
 import { createGraphNode, getSavedGraphLayout } from "./graph-node-layout";
+import { quickNotesToElements, type QuickNoteInput } from "./graph-quick-notes";
 
 export type { GraphNode, GraphEdge, GraphElement } from "./graph-elements";
 export { getGraphStyle } from "./graph-style";
@@ -31,5 +32,12 @@ export class GraphTransformer {
       for (const edge of edgesByEntity[i]) elements.push(edge);
     }
     return elements;
+  }
+
+  static quickNotesToElements(
+    notes: QuickNoteInput[],
+    totalCount: number,
+  ): GraphElement[] {
+    return quickNotesToElements(notes, totalCount);
   }
 }
