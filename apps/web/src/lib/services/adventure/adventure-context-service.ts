@@ -451,6 +451,43 @@ export class AdventureContextService {
     );
   }
 
+  private async searchEligibleSources(
+    session: AdventureSession,
+    terms: Array<string | undefined>,
+    targetCount: number,
+    includeHidden: boolean,
+    trace?: AdventureRetrievalDiagnostics,
+  ) {
+    const maxWindow = 96;
+    let limit = includeHidden
+      ? Math.min(8, targetCount)
+      : Math.min(maxWindow, Math.max(targetCount * 2, 16));
+    let result = await this.searchSources(session, terms, trace, 0, limit);
+    let eligible = withoutAnchored(session, result.records).filter((record) =>
+      this.isEligibleForPurpose(record, result.policy, includeHidden),
+    );
+    while (
+      !includeHidden &&
+      eligible.length < targetCount &&
+      limit < maxWindow &&
+      (result.rankedIds?.length ?? result.records.length) >= limit
+    ) {
+      limit = Math.min(maxWindow, limit * 2);
+      result = await this.searchSources(session, terms, trace, 0, limit);
+      eligible = withoutAnchored(session, result.records).filter((record) =>
+        this.isEligibleForPurpose(record, result.policy, includeHidden),
+      );
+    }
+    if (trace) {
+      for (const record of withoutAnchored(session, result.records)) {
+        if (!this.isEligibleForPurpose(record, result.policy, includeHidden)) {
+          trace.filtered("search", record.id);
+        }
+      }
+    }
+    return { ...result, eligible };
+  }
+
   async resolveActionRelevant(
     session: AdventureSession,
     action: string,
@@ -460,22 +497,18 @@ export class AdventureContextService {
     const remaining = this.remainingRecords(session);
     if (remaining === 0) return [];
     const includeHidden = options?.purpose !== "ooc";
-    const searchLimit = includeHidden
-      ? Math.min(8, remaining)
-      : Math.min(24, Math.max(remaining * 2, 16));
-    const { records, policy, rankedIds, hydration } = await this.searchSources(
+    const {
+      records,
+      policy,
+      rankedIds,
+      hydration,
+      eligible: eligiblePrimary,
+    } = await this.searchEligibleSources(
       session,
       buildPrimaryActionTerms(session, action),
+      remaining,
+      includeHidden,
       trace,
-      0,
-      searchLimit,
-    );
-    const eligiblePrimary = withoutAnchored(session, records).filter(
-      (record) => {
-        const ok = this.isEligibleForPurpose(record, policy, includeHidden);
-        if (!ok) trace?.filtered("search", record.id);
-        return ok;
-      },
     );
     const searched = eligiblePrimary
       .slice(0, remaining)
@@ -505,24 +538,18 @@ export class AdventureContextService {
     ].slice(0, remaining);
 
     const scenarioTerms = activeScenarioSearchTerms(session, includeHidden);
+    const scenarioRemaining = remaining - mergedPrimary.length;
     const scenarioBackfill =
-      mergedPrimary.length < remaining && scenarioTerms.length > 0
-        ? withoutAnchored(
-            session,
-            (
-              await this.searchSources(
-                session,
-                scenarioTerms,
-                undefined,
-                0,
-                includeHidden ? undefined : searchLimit,
-              )
-            ).records,
-          )
-            .filter((record) =>
-              this.isEligibleForPurpose(record, policy, includeHidden),
+      scenarioRemaining > 0 && scenarioTerms.length > 0
+        ? (
+            await this.searchEligibleSources(
+              session,
+              scenarioTerms,
+              scenarioRemaining,
+              includeHidden,
             )
-            .slice(0, remaining - mergedPrimary.length)
+          ).eligible
+            .slice(0, scenarioRemaining)
             .map((record) => this.toTurnExcerpt(record, policy, 4_000))
         : [];
 
