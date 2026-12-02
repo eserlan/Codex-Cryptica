@@ -1,3 +1,7 @@
+import {
+  AdventureRetrievalDiagnostics,
+  anchorPreferredSourceMap,
+} from "./adventure-retrieval-diagnostics";
 import type { AdventureTurnGenerationService } from "@codex/ai-engine";
 import {
   buildAdventureOocPrompt,
@@ -10,6 +14,7 @@ import {
   type GroundingContext,
   type GroundingFailureCode,
   type GroundingIntent,
+  type RetrievalDiagnostics,
 } from "@codex/adventure-engine";
 import {
   retrieveAdventureJsonContext,
@@ -33,7 +38,10 @@ type ContextResolver = Pick<
 
 /** Safe to present to the player; never contains underlying source/error text. */
 export class AdventureGroundingError extends Error {
-  constructor(readonly code: GroundingFailureCode = "lookup") {
+  constructor(
+    readonly code: GroundingFailureCode = "lookup",
+    readonly retrievalDiagnostics?: RetrievalDiagnostics,
+  ) {
     super(
       code === "budget"
         ? "Unable to load world context: selected sources exceed the size limit. Reduce sources and retry."
@@ -62,14 +70,22 @@ export class AdventureGroundingService {
   async prepare(
     intent: GroundingIntent,
     signal?: AbortSignal,
-  ): Promise<GroundingContext & { adventurePackage?: PromptAdventurePackage }> {
+  ): Promise<
+    GroundingContext & {
+      adventurePackage?: PromptAdventurePackage;
+      retrievalDiagnostics: RetrievalDiagnostics;
+    }
+  > {
     checkCancellation(signal);
     await this.verifyCurrent(intent.session);
     checkCancellation(signal);
+    const trace = new AdventureRetrievalDiagnostics(intent.purpose);
+    let anchors: ResolvedSourceExcerpt[] = [];
+    let relevant: ResolvedSourceExcerpt[] = [];
     try {
-      const anchors = await this.context.resolveAnchors(intent.session);
+      anchors = await this.context.resolveAnchors(intent.session);
       checkCancellation(signal);
-      const relevant = await this.resolveRelevant(intent);
+      relevant = await this.resolveRelevant(intent, trace);
       checkCancellation(signal);
       await this.context.verifyRequiredSources?.(intent.session);
       checkCancellation(signal);
@@ -86,18 +102,11 @@ export class AdventureGroundingService {
         anchors: prompt.anchors,
         relevant: prompt.relevant,
         sessionKnowledge: prompt.state,
+        retrievalDiagnostics: trace.snapshot(anchors, relevant),
         ...(adventurePackage ? { adventurePackage } : {}),
       };
     } catch (cause) {
-      checkCancellation(signal);
-      if (
-        cause instanceof Error &&
-        (cause.message === "control-lost" ||
-          cause.message === "stale-adventure-context" ||
-          cause.message === "adventure-package-unavailable")
-      )
-        throw cause;
-      throw safeGroundingFailure(cause);
+      throwGroundingFailure(cause, signal, trace, anchors, relevant);
     }
   }
 
@@ -129,12 +138,16 @@ export class AdventureGroundingService {
     checkCancellation(signal);
     await this.verifyCurrent(session);
     checkCancellation(signal);
+    const trace = new AdventureRetrievalDiagnostics("ooc");
+    let anchors: ResolvedSourceExcerpt[] = [];
+    let relevant: ResolvedSourceExcerpt[] = [];
     try {
-      const anchors = await this.context.resolveAnchors(session);
+      anchors = await this.context.resolveAnchors(session);
       checkCancellation(signal);
-      const relevant = await this.context.resolveActionRelevant(
+      relevant = await this.context.resolveActionRelevant(
         session,
         question,
+        trace,
       );
       checkCancellation(signal);
       await this.context.verifyRequiredSources?.(session);
@@ -156,28 +169,26 @@ export class AdventureGroundingService {
       });
       await this.verifyCurrent(session);
       checkCancellation(signal);
-      return request;
+      return {
+        ...request,
+        retrievalDiagnostics: trace.snapshot(anchors, relevant),
+      };
     } catch (cause) {
-      checkCancellation(signal);
-      if (
-        cause instanceof Error &&
-        (cause.message === "control-lost" ||
-          cause.message === "stale-adventure-context" ||
-          cause.message === "adventure-package-unavailable")
-      )
-        throw cause;
-      throw safeGroundingFailure(cause);
+      throwGroundingFailure(cause, signal, trace, anchors, relevant);
     }
   }
 
-  private resolveRelevant(intent: GroundingIntent) {
+  private resolveRelevant(
+    intent: GroundingIntent,
+    trace: AdventureRetrievalDiagnostics,
+  ) {
     if (intent.purpose === "opening" || intent.purpose === "background")
-      return this.context.resolveOpeningRelevant(intent.session);
+      return this.context.resolveOpeningRelevant(intent.session, trace);
     const action =
       intent.purpose === "roll-resolution"
         ? (intent.session.pendingRoll?.playerAction ?? "")
         : (intent.playerAction ?? "");
-    return this.context.resolveActionRelevant(intent.session, action);
+    return this.context.resolveActionRelevant(intent.session, action, trace);
   }
 
   wrap(transport: Transport): Transport {
@@ -195,6 +206,7 @@ export class AdventureGroundingService {
           ...request,
           anchors: context.anchors,
           relevant: context.relevant,
+          retrievalDiagnostics: context.retrievalDiagnostics,
           worldStyle: this.getWorldStyle(),
           ...(context.adventurePackage
             ? { adventurePackage: context.adventurePackage }
@@ -221,11 +233,7 @@ function selectPartitionedExcerpts(
     relevant.map((source) => source.recordId),
   );
   const anchorIds = new Set(anchors.map((source) => source.recordId));
-  const unique = new Map(
-    [...anchors, ...relevant].map((source) => [source.recordId, source]),
-  );
-  // Required records always retain their canonical anchor excerpt.
-  for (const anchor of anchors) unique.set(anchor.recordId, anchor);
+  const unique = anchorPreferredSourceMap(anchors, relevant);
   return {
     anchors: ids.filter((id) => anchorIds.has(id)).map((id) => unique.get(id)!),
     relevant: ids
@@ -280,4 +288,28 @@ function safeGroundingFailure(cause: unknown): AdventureGroundingError {
     "generation-budget-exceeded": "budget",
   };
   return new AdventureGroundingError(codes[cause.message] ?? "lookup");
+}
+
+function throwGroundingFailure(
+  cause: unknown,
+  signal: AbortSignal | undefined,
+  trace: AdventureRetrievalDiagnostics,
+  anchors: ResolvedSourceExcerpt[],
+  relevant: ResolvedSourceExcerpt[],
+): never {
+  checkCancellation(signal);
+  if (
+    cause instanceof Error &&
+    [
+      "control-lost",
+      "stale-adventure-context",
+      "adventure-package-unavailable",
+    ].includes(cause.message)
+  )
+    throw cause;
+  const { code } = safeGroundingFailure(cause);
+  throw new AdventureGroundingError(
+    code,
+    trace.snapshot(anchors, relevant, code),
+  );
 }

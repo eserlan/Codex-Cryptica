@@ -45,6 +45,7 @@ vi.mock("../stores/debug.svelte", () => ({
 
 import { CacheService } from "./cache.svelte";
 import { entityDb } from "../utils/entity-db";
+import { debugStore } from "../stores/debug.svelte";
 
 describe("CacheService", () => {
   let service: CacheService;
@@ -62,6 +63,21 @@ describe("CacheService", () => {
   });
 
   describe("preloadVault", () => {
+    it("reports preload duration using the injected measurement clock", async () => {
+      vi.mocked(entityDb.graphEntities.toArray).mockResolvedValue([]);
+      const measureClock = {
+        now: vi.fn().mockReturnValueOnce(100).mockReturnValueOnce(112.34),
+      };
+      const measuredService = new CacheService(measureClock);
+
+      await measuredService.preloadVault("v1");
+
+      expect(measureClock.now).toHaveBeenCalledTimes(2);
+      expect(debugStore.log).toHaveBeenCalledWith(
+        "[CacheService] Preloaded 0 graph entities in 12.34ms",
+      );
+    });
+
     it("should load entities into memory", async () => {
       const mockRecord = {
         vaultId: "v1",

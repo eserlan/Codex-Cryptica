@@ -476,6 +476,8 @@ export interface ActionResolutionTrace {
 }
 
 export interface GenerationMetadata {
+  /** GM-only, measured at dispatch; absent on legacy turns. */
+  contextDiagnostics?: import("./context-diagnostics").ContextDiagnostics;
   /** Model registry key only; the string "unknown" when no mapping exists. */
   modelKey?: string;
   reasoningEffort?: GenerationReasoningEffort;
@@ -678,6 +680,8 @@ export type AdventureOocExchangeStatus = "pending" | "answered" | "failed";
  * narrative turns so OOC questions never advance world time, triggers, or story state.
  */
 export interface AdventureOocExchange {
+  retrievalFailure?: import("./context-diagnostics").RetrievalDiagnostics;
+  contextDiagnostics?: import("./context-diagnostics").ContextDiagnostics;
   id: string;
   kind: "ooc";
   question: string;

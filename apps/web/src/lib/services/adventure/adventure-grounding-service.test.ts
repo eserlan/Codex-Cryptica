@@ -224,6 +224,7 @@ describe("AdventureGroundingService", () => {
     expect(sources.resolveActionRelevant).toHaveBeenCalledWith(
       current,
       "Ask the keeper",
+      expect.anything(),
     );
     expect(transport.generate).toHaveBeenCalledWith(
       expect.objectContaining({

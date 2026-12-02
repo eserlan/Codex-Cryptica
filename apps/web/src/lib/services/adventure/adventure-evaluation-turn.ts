@@ -25,6 +25,7 @@ const GENERATION_METADATA_KEYS = [
   "threadMode",
   "resetReason",
   "directorDelivery",
+  "contextDiagnostics",
   "requestChars",
   "sourceCounts",
   "scenarioIds",

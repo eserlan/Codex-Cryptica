@@ -324,14 +324,17 @@ export function extractAdventureNarrationPrefix(buffer: string): string {
 export type AdventureStreamEvent =
   | { type: "started" }
   | { type: "delta"; text: string }
-  | { type: "complete"; text: string }
+  | { type: "complete"; text: string; usage?: Record<string, unknown> }
   | { type: "error"; error: string };
 
 export type AdventureStream =
   | AsyncIterable<AdventureStreamEvent>
   | {
       stream: AsyncIterable<{ text(): string }>;
-      response: Promise<{ text(): string }>;
+      response: Promise<{
+        text(): string;
+        usageMetadata?: Record<string, unknown>;
+      }>;
     };
 
 export function streamAborted(signal?: AbortSignal): void {
@@ -342,12 +345,16 @@ async function collectEventStream(
   source: AsyncIterable<AdventureStreamEvent>,
   publish: (buffer: string) => void,
   signal?: AbortSignal,
+  onUsage?: (result: unknown) => void,
 ): Promise<string> {
   let buffer = "";
   for await (const event of source) {
     streamAborted(signal);
     if (event.type === "delta") buffer += event.text;
-    if (event.type === "complete") buffer = event.text || buffer;
+    if (event.type === "complete") {
+      buffer = event.text || buffer;
+      onUsage?.(event);
+    }
     if (event.type === "error") throw new Error(event.error);
     publish(buffer);
   }
@@ -359,6 +366,7 @@ async function collectSdkStream(
   source: Exclude<AdventureStream, AsyncIterable<AdventureStreamEvent>>,
   publish: (buffer: string) => void,
   signal?: AbortSignal,
+  onUsage?: (result: unknown) => void,
 ): Promise<string> {
   let buffer = "";
   for await (const chunk of source.stream) {
@@ -368,6 +376,7 @@ async function collectSdkStream(
   }
   const response = await source.response;
   streamAborted(signal);
+  onUsage?.({ response });
   return response.text() || buffer;
 }
 
@@ -375,8 +384,9 @@ export function collectAdventureStream(
   source: AdventureStream,
   publish: (buffer: string) => void,
   signal?: AbortSignal,
+  onUsage?: (result: unknown) => void,
 ): Promise<string> {
   return Symbol.asyncIterator in source
-    ? collectEventStream(source, publish, signal)
-    : collectSdkStream(source, publish, signal);
+    ? collectEventStream(source, publish, signal, onUsage)
+    : collectSdkStream(source, publish, signal, onUsage);
 }
