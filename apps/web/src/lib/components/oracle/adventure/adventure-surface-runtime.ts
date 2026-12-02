@@ -68,12 +68,25 @@ function createSourceResolver(
       requireVault(vaultId);
       return loadRecord(vaultId, recordId);
     },
-    async search(vaultId, query, limit, onCandidates) {
+    async search(vaultId, query, limit, onCandidates, options) {
       requireVault(vaultId);
       if (!query.trim()) return [];
       const services = await vault.serviceRegistry.ensureInitialized();
-      const matches = await services.search.search(query, { limit });
+      const includeHidden = options?.includeHidden !== false;
+      const scanLimit = includeHidden
+        ? limit
+        : Math.max(limit, vault.allEntities.length || 200);
+      const rawMatches = await services.search.search(query, {
+        limit: scanLimit,
+      });
       requireVault(vaultId);
+      const matches = includeHidden
+        ? rawMatches
+        : rawMatches
+            .filter(
+              (match) => vault.entities[match.id]?.visibility !== "hidden",
+            )
+            .slice(0, limit);
       const records = await Promise.all(
         matches.map((match) => loadRecord(vaultId, match.id)),
       );

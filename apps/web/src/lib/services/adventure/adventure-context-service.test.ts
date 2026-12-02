@@ -1502,8 +1502,8 @@ describe("dated Adventure grounding after time advances", () => {
       expect(ids).not.toContain("secret-capital");
     });
 
-    it("widens the OOC search window beyond 48 hidden hits to find eligible public answers", async () => {
-      const hiddenHits = Array.from({ length: 50 }, (_, i) => ({
+    it("widens the OOC search window beyond 96 hidden hits to find eligible public answers", async () => {
+      const hiddenHits = Array.from({ length: 120 }, (_, i) => ({
         id: `hidden-${i}`,
         title: `Hidden Capital Note ${i}`,
         type: "note",

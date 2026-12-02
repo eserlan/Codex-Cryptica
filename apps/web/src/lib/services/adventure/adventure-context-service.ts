@@ -70,6 +70,7 @@ export interface AdventureSourceResolver {
       ids: string[],
       hydration?: AdventureSearchHydrationOutcome[],
     ) => void,
+    options?: { includeHidden?: boolean },
   ): Promise<AdventureSourceRecord[]>;
 }
 
@@ -458,11 +459,18 @@ export class AdventureContextService {
     includeHidden: boolean,
     trace?: AdventureRetrievalDiagnostics,
   ) {
-    const maxWindow = 96;
+    const maxWindow = 2048;
     let limit = includeHidden
       ? Math.min(8, targetCount)
       : Math.min(maxWindow, Math.max(targetCount * 2, 16));
-    let result = await this.searchSources(session, terms, trace, 0, limit);
+    let result = await this.searchSources(
+      session,
+      terms,
+      trace,
+      0,
+      limit,
+      includeHidden,
+    );
     let eligible = withoutAnchored(session, result.records).filter((record) =>
       this.isEligibleForPurpose(record, result.policy, includeHidden),
     );
@@ -473,7 +481,14 @@ export class AdventureContextService {
       (result.rankedIds?.length ?? result.records.length) >= limit
     ) {
       limit = Math.min(maxWindow, limit * 2);
-      result = await this.searchSources(session, terms, trace, 0, limit);
+      result = await this.searchSources(
+        session,
+        terms,
+        trace,
+        0,
+        limit,
+        includeHidden,
+      );
       eligible = withoutAnchored(session, result.records).filter((record) =>
         this.isEligibleForPurpose(record, result.policy, includeHidden),
       );
@@ -674,12 +689,14 @@ export class AdventureContextService {
     trace?: AdventureRetrievalDiagnostics,
     scenarioQueryChars = 0,
     limitOverride?: number,
+    includeHidden = true,
   ) {
     const query = terms.filter(Boolean).join(" ");
     trace?.query(query.length, scenarioQueryChars);
     let rankedIds: string[] | undefined;
     let hydration: AdventureSearchHydrationOutcome[] | undefined;
     const limit = limitOverride ?? Math.min(8, this.remainingRecords(session));
+    const searchOptions = includeHidden ? undefined : { includeHidden: false };
     const records = await (
       trace
         ? this.resolver.search(
@@ -690,8 +707,17 @@ export class AdventureContextService {
               rankedIds = ids;
               hydration = outcomes;
             },
+            ...(searchOptions ? [searchOptions] : []),
           )
-        : this.resolver.search(session.vaultId, query, limit)
+        : searchOptions
+          ? this.resolver.search(
+              session.vaultId,
+              query,
+              limit,
+              undefined,
+              searchOptions,
+            )
+          : this.resolver.search(session.vaultId, query, limit)
     ).catch((error) => {
       trace?.failed();
       throw error;
