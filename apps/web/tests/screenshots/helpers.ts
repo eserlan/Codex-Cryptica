@@ -174,6 +174,7 @@ export async function prepareApp(page: Page, setup: AppSetup) {
       globalThis as { __CODEX_PERFORMANCE_CAPTURE__?: boolean }
     ).__CODEX_PERFORMANCE_CAPTURE__ = true;
   });
+  // ui-check-ignore: test harness drives a local preview served from the root
   await page.goto("/");
   await waitForVault(page);
   await seedVault(page, setup.vault);
