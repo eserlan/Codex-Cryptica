@@ -38,6 +38,10 @@ vi.mock("$app/navigation", () => ({
   preloadCode: vi.fn().mockResolvedValue(undefined),
   beforeNavigate: vi.fn(),
 }));
+vi.mock("#lib/services/ai/session-bootstrap.js", () => ({
+  initAiSession: vi.fn().mockResolvedValue(undefined),
+  getAiSessionToken: vi.fn().mockResolvedValue(null),
+}));
 vi.mock("#lib/components/layout/AppHeader.svelte", () => ({
   default: function AppHeaderMock() {
     return { $$render: () => "<div data-testid='app-header'></div>" };
