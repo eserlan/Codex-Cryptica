@@ -460,7 +460,7 @@ export function guardAdventureOocReply(
 
   const allowLifecycleIntent =
     response.lifecycleIntent === "finish-arc" &&
-    (!response.classification || response.classification === "established");
+    response.classification === "established";
 
   return {
     answer: cleaned,

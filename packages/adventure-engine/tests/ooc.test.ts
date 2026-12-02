@@ -821,6 +821,19 @@ describe("Adventure OOC clarification engine", () => {
     );
     expect(hypothetical.lifecycleIntent).toBeUndefined();
 
+    // Partial replies missing classification must not forward lifecycleIntent
+    const missingClassification = guardAdventureOocReply(
+      parseAdventureOocModelReply(
+        JSON.stringify({
+          answer: "The compact is ratified.",
+          decisions: [],
+          lifecycleIntent: "finish-arc",
+        }),
+      ),
+      makeSession(),
+    );
+    expect(missingClassification.lifecycleIntent).toBeUndefined();
+
     // Plain prose containing "done" or "finish" without structured field does not trigger lifecycleIntent
     const plain = parseAdventureOocModelReply(
       "Are we done with the customs check? Yes, that check is finished.",

@@ -2,6 +2,7 @@
   import type { AdventureOocExchange } from "@codex/adventure-engine";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
+  import { acknowledgePendingAdventureCompletion } from "./adventure-focus-completion.svelte.js";
 
   let {
     exchange,
@@ -31,6 +32,7 @@
     if (leaving) return;
     leaving = true;
     try {
+      await acknowledgePendingAdventureCompletion(manager, notificationStore);
       await manager[action]();
     } catch {
       notificationStore.notify(

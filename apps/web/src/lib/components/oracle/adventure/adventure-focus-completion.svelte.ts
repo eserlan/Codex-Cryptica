@@ -6,6 +6,44 @@ import {
 import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 
+type NotificationSink = Pick<typeof notificationStore, "notify">;
+
+/**
+ * Acknowledge a completion event via the manager, surfacing a non-fatal error
+ * notification if persistence fails so lifecycle exit can still proceed.
+ */
+async function acknowledgeCompletionSafely(
+  manager: AdventureManager,
+  eventId: string,
+  notifications: NotificationSink = notificationStore,
+): Promise<void> {
+  if (manager.readOnly) return;
+  try {
+    await manager.acknowledgeCompletion(eventId);
+  } catch {
+    notifications.notify(
+      "Dismissed for this view, but the acknowledgement could not be saved.",
+      "error",
+    );
+  }
+}
+
+/**
+ * Resolve and acknowledge the latest unacknowledged completion before an
+ * explicit OOC lifecycle exit so resuming/reopening cannot replay it.
+ */
+export async function acknowledgePendingAdventureCompletion(
+  manager: AdventureManager,
+  notifications: NotificationSink = notificationStore,
+): Promise<void> {
+  if (!manager.session) return;
+  const pending = selectPendingAdventureCompletion(manager.session, {
+    includeUnacknowledged: true,
+  });
+  if (!pending) return;
+  await acknowledgeCompletionSafely(manager, pending.eventId, notifications);
+}
+
 /** Completion choices and their shared in-flight guard belong to this view. */
 export class AdventureFocusCompletion {
   private dismissedIds = $state<string[]>([]);
@@ -99,16 +137,7 @@ export class AdventureFocusCompletion {
 
   private async dismiss(eventId: string, restoreFocus = true): Promise<void> {
     const manager = this.getManager();
-    if (!manager.readOnly) {
-      try {
-        await manager.acknowledgeCompletion(eventId);
-      } catch {
-        this.notifications.notify(
-          "Dismissed for this view, but the acknowledgement could not be saved.",
-          "error",
-        );
-      }
-    }
+    await acknowledgeCompletionSafely(manager, eventId, this.notifications);
     if (!this.dismissedIds.includes(eventId)) {
       this.dismissedIds = [...this.dismissedIds, eventId];
     }

@@ -34,6 +34,7 @@ function makeManager(
     phase: "idle",
     oocGenerating: false,
     session: { status: "active" } as AdventureManager["session"],
+    acknowledgeCompletion: vi.fn(async () => {}),
     end: vi.fn(async () => {}),
     close: vi.fn(async () => {}),
     retryOocQuestion: vi.fn(async () => {}),
@@ -142,5 +143,67 @@ describe("AdventureOocTurn lifecycle handoff (#5434)", () => {
       "This adventure was archived, but cleanup did not finish. You can leave the adventure to return to your adventures.",
       "error",
     );
+  });
+
+  it("acknowledges any pending completion before finishing or closing", async () => {
+    const callOrder: string[] = [];
+    const manager = makeManager({
+      session: {
+        status: "active",
+        visibleState: { knownFacts: [] },
+        hiddenState: { secrets: [], gmThreads: [] },
+        provisionalFacts: [
+          {
+            id: "fact-1",
+            kind: "event",
+            name: "Water compact ratified",
+            summary: "The council ratified the water compact.",
+            visibility: "player-visible",
+            sourceTurnId: "turn-1",
+            createdAt: "2026-11-20T12:00:00.000Z",
+          },
+        ],
+        emergentThreads: [
+          {
+            id: "thread-1",
+            title: "Ratify the compact",
+            goal: "Ratify the water compact",
+            kind: "goal",
+            status: "resolved",
+            source: "emergent",
+            createdTurn: 1,
+            updatedTurn: 2,
+            outcome: {
+              result: "achieved",
+              sequence: 2,
+              sourceTurnId: "turn-1",
+              reason: "The compact was ratified.",
+              supportingFactIds: ["fact-1"],
+              supportingCommitmentIds: [],
+              unresolvedConsequences: [],
+            },
+          },
+        ],
+      } as unknown as AdventureManager["session"],
+      acknowledgeCompletion: vi.fn(async (eventId: string) => {
+        callOrder.push(`ack:${eventId}`);
+      }) as unknown as AdventureManager["acknowledgeCompletion"],
+      end: vi.fn(async () => {
+        callOrder.push("end");
+      }),
+    });
+
+    render(AdventureOocTurn, {
+      props: {
+        exchange: makeExchange({ lifecycleIntent: "finish-arc" }),
+        manager,
+      },
+    });
+
+    await fireEvent.click(screen.getByTestId("adventure-ooc-finish-btn"));
+
+    await vi.waitFor(() => {
+      expect(callOrder).toEqual(["ack:emergent:thread-1:turn-1", "end"]);
+    });
   });
 });
