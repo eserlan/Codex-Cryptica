@@ -90,6 +90,8 @@ The top bar only keeps the menu button, **Open Die Roller**, the **CC** name and
 - **Application**: **Settings**.
 - **Links**: Explore, Help, Privacy and Terms.
 
+On a phone, the Graph, Map, Canvas, Timeline and Table also have a row under the top bar that switches between those five screens in one tap. After the divider are **Entities** and **Oracle**, which open their panels. The screen you are on is highlighted. When AI is switched off, the Oracle button stays, but chat is unavailable. The row is hidden in Guided Mode.
+
 ## Why a button might be missing
 
 - **On a phone**, the bottom bar only has room for the main buttons: Graph, Map, Canvas, Timeline, Table, Entities and Oracle. Play, Rolls & Decks, Generators, Shelf, Notes, Session Journal and Chat are only in the **menu drawer**. On a computer they are all in the bar.
