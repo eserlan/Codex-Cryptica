@@ -165,6 +165,15 @@ describe("AppHeader", () => {
     expect(create.closest(".hidden")).toBeNull();
   });
 
+  it("keeps the Create label contrast when hovered", () => {
+    render(AppHeader);
+    expect(
+      screen
+        .getByTestId("header-create-button")
+        .classList.contains("hover:brightness-110"),
+    ).toBe(false);
+  });
+
   it("opens the create menu from the header Create button", async () => {
     const open = vi
       .spyOn(modalUIStore, "openIntentCreateMenu")

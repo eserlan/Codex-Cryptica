@@ -167,7 +167,7 @@
     {#if !sessionModeStore.isGuestMode && !vault.isGuest}
       <button
         type="button"
-        class="touch-target flex shrink-0 items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-theme-primary text-theme-on-primary text-xs font-bold uppercase tracking-wider hover:brightness-110 transition-all"
+        class="touch-target flex shrink-0 items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-theme-primary text-theme-on-primary text-xs font-bold uppercase tracking-wider transition-all"
         onclick={() => modalUIStore.openIntentCreateMenu()}
         data-testid="header-create-button"
         data-help-target="create-entry"
