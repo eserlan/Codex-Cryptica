@@ -9,15 +9,6 @@ const VIEWS = [
   { id: "table", path: /\/table$/ },
 ];
 const SEGMENTS = [...VIEWS.map((v) => v.id), "explorer", "oracle"];
-const LABELS: Record<string, string> = {
-  graph: "Graph",
-  map: "Map",
-  canvas: "Canvas",
-  timeline: "Timeline",
-  table: "Table",
-  explorer: "Entities",
-  oracle: "Oracle",
-};
 
 test.describe("World view switcher (#5457)", () => {
   test.use({ viewport: { width: 360, height: 740 } });
@@ -42,12 +33,9 @@ test.describe("World view switcher (#5457)", () => {
   });
 
   for (const theme of ["fantasy", "workspace", "scifi"]) {
-    test(`labelled controls scroll into view at 360px in ${theme}`, async ({
-      page,
-    }) => {
+    test(`nothing is clipped at 360px in ${theme}`, async ({ page }) => {
       await page.getByTestId("world-switcher-table").click();
-      const row = page.getByTestId("world-switcher");
-      await expect(row).toBeVisible();
+      await expect(page.getByTestId("world-switcher")).toBeVisible();
       // Through the store, as Settings does: a `?theme=` parameter is replaced
       // by the vault's own theme once it loads.
       await page.evaluate(
@@ -59,22 +47,20 @@ test.describe("World view switcher (#5457)", () => {
         theme,
       );
 
-      const overflow = await row.evaluate(
-        (el) => el.scrollWidth > el.clientWidth,
-      );
-      expect(overflow).toBe(true);
+      // A fixed row: nothing waits off screen behind a sideways swipe.
+      const overflow = await page
+        .getByTestId("world-switcher")
+        .evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
 
       for (const id of SEGMENTS) {
-        const control = page.getByTestId(`world-switcher-${id}`);
-        await expect(
-          control.getByText(LABELS[id], { exact: true }),
-        ).toBeVisible();
-        await control.scrollIntoViewIfNeeded();
-        const box = await control.boundingBox();
+        const box = await page
+          .getByTestId(`world-switcher-${id}`)
+          .boundingBox();
         expect(box, id).not.toBeNull();
         expect(box!.width, id).toBeGreaterThanOrEqual(44);
-        expect(box!.x, id).toBeGreaterThanOrEqual(-1);
-        expect(box!.x + box!.width, id).toBeLessThanOrEqual(361);
+        expect(box!.x, id).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width, id).toBeLessThanOrEqual(360);
       }
     });
   }
