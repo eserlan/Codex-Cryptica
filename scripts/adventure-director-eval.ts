@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 /** Explicit opt-in live comparison for the synthetic GM Director fixture. */
 
+import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -11,6 +12,8 @@ import {
   type AdventureAIClient,
 } from "../packages/ai-engine/src/adventure-turn-generation.service";
 import { createProxyModel } from "../packages/ai-engine/src/proxy-model";
+import { exchangeClient } from "./adventure-exchange-client";
+import { parseExchangeArm, type ExchangeArm } from "./adventure-exchange-codec";
 import { ProxyInteractions } from "../packages/ai-engine/src/proxy-interactions";
 import {
   ADVENTURE_EVALUATION_CONDITIONS,
@@ -33,17 +36,23 @@ type ModelPricing = NonNullable<ReturnType<typeof getModel>>["pricing"];
 export interface ProxyCallRecord {
   actualModelKey?: string;
   elapsedMs: number;
+  inputChars?: number;
+  instructionChars?: number;
+  schemaChars?: number;
+  responseChars?: number;
   usage?: Usage;
   completed: boolean;
   failureClass?: string;
 }
 
 export interface AdventureEvaluationProxyConfig {
+  exchangeArm?: ExchangeArm;
   proxy: string;
   origin: string;
 }
 
 export interface CliOptions {
+  exchangeArm: ExchangeArm;
   live: boolean;
   efforts: Array<"low" | "medium">;
   directors: boolean[];
@@ -157,6 +166,7 @@ export function parseEvaluationCliArgs(
     args,
     options: {
       live: { type: "boolean", default: false },
+      "exchange-arm": { type: "string", default: "baseline" },
       efforts: { type: "string", default: defaults.efforts },
       directors: { type: "string", default: "off,on" },
       contexts: { type: "string", default: defaults.contexts },
@@ -179,6 +189,7 @@ export function parseEvaluationCliArgs(
   });
   return {
     live: values.live!,
+    exchangeArm: parseExchangeArm(values["exchange-arm"]!),
     efforts: parseChoices(
       values.efforts!,
       ["low", "medium"] as const,
@@ -255,7 +266,21 @@ export function createGenerationService(
       return runProxyInteraction(interactions, params, calls);
     },
   };
-  return new AdventureTurnGenerationService(client);
+  return new AdventureTurnGenerationService(
+    exchangeClient(client, cli.exchangeArm ?? "baseline"),
+  );
+}
+
+function serializedSchemaChars(schema: unknown): number {
+  return schema === undefined ? 0 : JSON.stringify(schema).length;
+}
+
+function interactionSizes(params: Parameters<ProxyInteractions["send"]>[0]) {
+  return {
+    inputChars: params.input.length,
+    instructionChars: params.systemInstruction?.length ?? 0,
+    schemaChars: serializedSchemaChars(params.generationConfig?.responseSchema),
+  };
 }
 
 async function runProxyInteraction(
@@ -264,9 +289,12 @@ async function runProxyInteraction(
   calls: ProxyCallRecord[],
 ) {
   const started = performance.now();
+  const sizes = interactionSizes(params);
   try {
     const result = await interactions.send(params);
     calls.push({
+      ...sizes,
+      responseChars: result.text.length,
       actualModelKey: result.modelKey,
       elapsedMs: Math.round(performance.now() - started),
       usage: result.usage,
@@ -275,6 +303,7 @@ async function runProxyInteraction(
     return result;
   } catch (error) {
     calls.push({
+      ...sizes,
       elapsedMs: Math.round(performance.now() - started),
       completed: false,
       failureClass: proxyFailureClass(error),
@@ -619,6 +648,7 @@ function makeConditionResult(
     executionFailures: caseResult.executionFailures,
     turns: caseResult.telemetry.turns,
     usage: callTotals(calls),
+    calls,
   };
 }
 
@@ -699,7 +729,9 @@ async function runSelectedConditions(
 }
 
 export function makeLiveReport(
-  cli: Pick<CliOptions, "samples" | "proxy" | "origin">,
+  cli: Pick<CliOptions, "samples" | "proxy" | "origin"> & {
+    exchangeArm?: ExchangeArm;
+  },
   conditions: AdventureEvaluationCondition[],
   results: Awaited<ReturnType<typeof runSelectedConditions>>,
 ) {
@@ -708,11 +740,15 @@ export function makeLiveReport(
     schemaVersion: 1,
     generatedAt,
     fixture: "synthetic-northbrook-bell",
+    commit: execFileSync("git", ["rev-parse", "HEAD"], {
+      encoding: "utf8",
+    }).trim(),
     fixtureActions: GM_DIRECTOR_EVALUATION_STEPS.length,
     samples: cli.samples,
     proxy: new URL(cli.proxy).origin,
     origin: cli.origin,
     model: "luna-fast",
+    exchangeArm: cli.exchangeArm ?? "baseline",
     conditions,
     results,
   };

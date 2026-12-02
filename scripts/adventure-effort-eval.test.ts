@@ -219,6 +219,7 @@ describe("adventure-effort-eval markdown escaping", () => {
       "2026-11-21T00:00:00.000Z",
     );
 
+    expect(markdown).toContain("unknown / unknown (unknown)");
     expect(markdown).toContain("### Hard failures");
     expect(markdown).toContain("\\![leak](https://evil.example/reveal.png)");
     expect(markdown).toContain(

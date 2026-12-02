@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 /** Live, repeatable Adventure Mode reasoning-effort comparison. */
 
+import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -30,6 +31,9 @@ import {
 } from "@codex/adventure-engine";
 import { AdventureTurnGenerationService as GenerationService } from "@codex/ai-engine";
 import { initialSession } from "../apps/web/src/lib/stores/oracle/adventure-session";
+import { exchangeClient } from "./adventure-exchange-client";
+import { parseExchangeArm, type ExchangeArm } from "./adventure-exchange-codec";
+import { parseLocalProxy } from "./adventure-director-eval";
 import { ProxyInteractions } from "../packages/ai-engine/src/proxy-interactions";
 
 type Effort = "low" | "medium" | "high" | "xhigh";
@@ -60,6 +64,9 @@ type CallRecord = {
   elapsedMs: number;
   interactionInputChars?: number;
   systemInstructionChars?: number;
+  responseSchemaChars?: number;
+  responseChars?: number;
+  completed?: boolean;
   directorOnPromptChars?: number;
   directorOffPromptChars?: number;
   directorPromptDeltaChars?: number;
@@ -68,6 +75,7 @@ type CallRecord = {
   reasoningTokens?: number;
 };
 type EffortRunConfig = {
+  exchangeArm?: ExchangeArm;
   rollOutcome?: SuppliedRollOutcome;
   directorEnabled?: boolean;
 };
@@ -151,6 +159,17 @@ export function parseDirectorTreatment(raw: string): boolean {
   throw new Error("Director treatment must be on or off.");
 }
 
+function exchangeOptions(
+  arm: string | undefined,
+  live: boolean,
+  dryRun: boolean,
+  proxy: string,
+) {
+  if (arm === undefined) return { exchangeArm: "baseline" as const, proxy };
+  if (!live && !dryRun) throw new Error("Exchange replay requires --live.");
+  return { exchangeArm: parseExchangeArm(arm), proxy: parseLocalProxy(proxy) };
+}
+
 function parseCli() {
   const { values } = parseArgs({
     options: {
@@ -169,12 +188,21 @@ function parseCli() {
       output: { type: "string", default: DEFAULT_OUTPUT },
       "dry-run": { type: "boolean", default: false },
       "context-baseline": { type: "boolean", default: false },
+      "exchange-benchmark": { type: "boolean", default: false },
+      "exchange-arm": { type: "string" },
+      live: { type: "boolean", default: false },
       "report-only": { type: "boolean", default: false },
     },
     strict: true,
   });
   return {
-    proxy: values.proxy!,
+    ...exchangeOptions(
+      values["exchange-arm"],
+      values.live!,
+      values["dry-run"]!,
+      values.proxy!,
+    ),
+    exchangeBenchmark: values["exchange-benchmark"]!,
     origin: values.origin!,
     model: values.model!,
     directorEnabled: parseDirectorTreatment(values.director!),
@@ -383,6 +411,7 @@ function createGenerationHarness(
   effort: Effort,
   directorEnabled: boolean,
   calls: CallRecord[],
+  exchangeArm: ExchangeArm,
 ) {
   const sessionToken = process.env.ORACLE_SESSION_TOKEN;
   const authenticatedFetch: typeof fetch = (input, init) => {
@@ -408,7 +437,7 @@ function createGenerationHarness(
       );
     },
   };
-  const generation = new GenerationService(client as any);
+  const generation = new GenerationService(exchangeClient(client, exchangeArm));
   const generate = generation.generate.bind(generation);
   generation.generate = async (request, options) => {
     const withDirectorChars = JSON.stringify(
@@ -440,20 +469,32 @@ async function sendEffortProxyInteraction(
   calls: CallRecord[],
 ) {
   const started = performance.now();
-  const result = await interactions.send(params);
-  const usage = result.usage;
-  calls.push({
+  const call: CallRecord = {
     requestedEffort: effort,
     directorEnabled,
-    actualModelKey: result.modelKey,
     elapsedMs: elapsedSince(started),
     interactionInputChars: stringLength(params.input),
     systemInstructionChars: stringLength(params.systemInstruction),
-    inputTokens: usageValue(usage, "inputTokens"),
-    outputTokens: usageValue(usage, "outputTokens"),
-    reasoningTokens: usageValue(usage, "reasoningTokens"),
-  });
-  return result;
+    responseSchemaChars: params.generationConfig?.responseSchema
+      ? JSON.stringify(params.generationConfig.responseSchema).length
+      : 0,
+    completed: false,
+  };
+  calls.push(call);
+  try {
+    const result = await interactions.send(params);
+    Object.assign(call, {
+      actualModelKey: result.modelKey,
+      responseChars: result.text.length,
+      completed: true,
+      inputTokens: usageValue(result.usage, "inputTokens"),
+      outputTokens: usageValue(result.usage, "outputTokens"),
+      reasoningTokens: usageValue(result.usage, "reasoningTokens"),
+    });
+    return result;
+  } finally {
+    call.elapsedMs = elapsedSince(started);
+  }
 }
 
 type ProxyInteractionUsage = NonNullable<
@@ -1409,6 +1450,7 @@ async function executeEffort(
   origin: string,
   model: string,
   directorEnabled: boolean,
+  exchangeArm: ExchangeArm,
 ) {
   const calls: CallRecord[] = [];
   const generation = createGenerationHarness(
@@ -1417,6 +1459,7 @@ async function executeEffort(
     effort,
     directorEnabled,
     calls,
+    exchangeArm,
   );
   const session = await makeSession(
     fixture,
@@ -1472,8 +1515,10 @@ function computeMedianLatency(calls: CallRecord[]): number {
 function sumCallField(
   calls: CallRecord[],
   pick: (call: CallRecord) => number | undefined,
-): number {
-  return calls.reduce((sum, call) => sum + (pick(call) ?? 0), 0);
+): number | "unknown" {
+  if (!calls.length || calls.some((call) => pick(call) === undefined))
+    return "unknown";
+  return calls.reduce((sum, call) => sum + pick(call)!, 0);
 }
 
 function summarizeModels(calls: CallRecord[]): string {
@@ -1646,6 +1691,7 @@ function reportMarkdown(
     "",
     "> This report contains model output. Expected-beat reviews remain pending for human assessment; automated rubric scores are safety and state checks, not a prose-quality judge.",
     reportRollCaveat(runConfig),
+    `> Exchange arm: ${runConfig?.exchangeArm ?? "baseline"}.`,
     "",
     "## Summary",
     "",
@@ -1733,6 +1779,7 @@ async function runLiveComparison(
           cli.origin,
           cli.model,
           cli.directorEnabled,
+          cli.exchangeArm,
         ),
       );
     }
@@ -1740,12 +1787,16 @@ async function runLiveComparison(
   const report = {
     schemaVersion: 1,
     fixtureId: fixture.id,
+    commit: execFileSync("git", ["rev-parse", "HEAD"], {
+      encoding: "utf8",
+    }).trim(),
     adventureId: adventure.id,
     generatedAt: new Date().toISOString(),
     proxy: cli.proxy,
     origin: cli.origin,
     runConfig: {
       model: cli.model,
+      exchangeArm: cli.exchangeArm,
       directorEnabled: cli.directorEnabled,
       efforts: cli.efforts,
       repeats: cli.repeats,
@@ -1776,6 +1827,36 @@ async function runLiveComparison(
   console.log(`Wrote ${resolve(cli.output, "results.json")}`);
 }
 
+async function runOfflineBenchmark(
+  cli: ReturnType<typeof parseCli>,
+  fixture: Fixture,
+  adventure: AdventureJsonV1,
+) {
+  const writeBaseline = cli.exchangeBenchmark
+    ? (await import("./adventure-exchange-benchmark")).writeExchangeBenchmark
+    : (await import("./adventure-context-baseline")).writeContextBaseline;
+  const session = await makeSession(
+    fixture,
+    adventure,
+    "2026-11-10T12:00:00.000Z",
+  );
+  await writeBaseline(
+    cli.output,
+    cli.model,
+    cli.directorEnabled,
+    buildStepRequest(
+      buildAllSteps(adventure, fixture)[0]!,
+      0,
+      session,
+      adventure,
+    ),
+  );
+}
+
+function offlineBenchmarkSelected(cli: ReturnType<typeof parseCli>): boolean {
+  return cli.contextBaseline || cli.exchangeBenchmark;
+}
+
 async function main() {
   const cli = parseCli();
   const { fixture, adventure } = await loadFixture();
@@ -1783,27 +1864,8 @@ async function main() {
     await writeReportOnly(cli.output, fixture);
     return;
   }
-  if (cli.contextBaseline) {
-    const { writeContextBaseline } =
-      await import("./adventure-context-baseline");
-    const session = await makeSession(
-      fixture,
-      adventure,
-      "2026-11-10T12:00:00.000Z",
-    );
-    await writeContextBaseline(
-      cli.output,
-      cli.model,
-      cli.directorEnabled,
-      buildStepRequest(
-        buildAllSteps(adventure, fixture)[0]!,
-        0,
-        session,
-        adventure,
-      ),
-    );
-    return;
-  }
+  if (offlineBenchmarkSelected(cli))
+    return runOfflineBenchmark(cli, fixture, adventure);
   if (cli.dryRun) {
     logDryRun(cli, fixture, adventure);
     return;
