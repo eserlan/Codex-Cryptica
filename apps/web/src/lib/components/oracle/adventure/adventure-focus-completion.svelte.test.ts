@@ -182,4 +182,58 @@ describe("AdventureFocusCompletion derived state", () => {
     expect(completion.pending).toBeNull();
     expect(completion.continuations).toBeNull();
   });
+
+  it("surfaces an unacknowledged earlier-turn completion when the latest OOC exchange confirms finish-arc", () => {
+    const { manager, completion } = setup();
+    // Advance one turn beyond the resolved outcome without acknowledging it
+    manager.session = {
+      ...manager.session,
+      revision: 2,
+      turns: [
+        ...manager.session.turns,
+        {
+          id: "turn-2",
+          inputId: "input-2",
+          sequence: 2,
+          playerAction: "Thank the clerk",
+          narration: "The clerk bows.",
+          committedAt: "2026-11-20T12:01:00.000Z",
+          visiblePatch: {
+            objectives: { add: [], update: [], removeIds: [] },
+            activeCharacters: { add: [], update: [], removeIds: [] },
+            knownFacts: { add: [], update: [], removeIds: [] },
+            relationships: { add: [], update: [], removeIds: [] },
+          },
+          hiddenPatch: {
+            secrets: { add: [], update: [], removeIds: [] },
+            gmThreads: { add: [], update: [], removeIds: [] },
+          },
+          revealedSecretIds: [],
+          provisionalFactIds: [],
+          sourceRecordIds: [],
+        },
+      ],
+    };
+    expect(completion.pending).toBeNull();
+
+    manager.session = {
+      ...manager.session,
+      revision: 3,
+      oocExchanges: [
+        {
+          id: "ooc-1",
+          kind: "ooc",
+          question: "We are done with this adventure.",
+          answer: "The compact is ratified—ready to finish whenever you are.",
+          status: "answered",
+          classification: "established",
+          lifecycleIntent: "finish-arc",
+          afterTurnCount: 2,
+          createdAt: "2026-11-20T12:02:00.000Z",
+          updatedAt: "2026-11-20T12:02:01.000Z",
+        },
+      ],
+    };
+    expect(completion.pending?.eventId).toBe("emergent:thread-1:turn-1");
+  });
 });

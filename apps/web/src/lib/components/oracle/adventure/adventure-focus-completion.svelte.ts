@@ -21,7 +21,13 @@ export class AdventureFocusCompletion {
     ) {
       return null;
     }
-    return selectPendingAdventureCompletion(manager.session);
+    const latestOoc = manager.session.oocExchanges?.at(-1);
+    const hasOocFinishIntent =
+      latestOoc?.status === "answered" &&
+      latestOoc.lifecycleIntent === "finish-arc";
+    return selectPendingAdventureCompletion(manager.session, {
+      includeUnacknowledged: hasOocFinishIntent,
+    });
   });
 
   readonly pending = $derived.by(() => {

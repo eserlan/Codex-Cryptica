@@ -455,7 +455,7 @@ function causalCommitmentBehavior(directorEnabled: boolean): string[] {
 function threadOutcomeBehavior(directorEnabled: boolean): string[] {
   if (!directorEnabled) return [];
   return [
-    "When a pursued emergent thread or open scenario goal is genuinely achieved, definitively failed, deliberately abandoned by the player, or gone cold, emit threadOutcomes targeting its existing threadId or scenarioId with result (achieved|failed|abandoned|cold), a player-safe reason, and supportingFactIds/supportingCommitmentIds (or same-turn committed facts). Never emit threadOutcomes for mere promises, requests, speculation, or suggested actions; keep remaining side mysteries in unresolvedConsequences without closing the session.",
+    "When a pursued emergent thread or open scenario goal is genuinely achieved, definitively failed, deliberately abandoned by the player, or gone cold, emit threadOutcomes on that exact evidence-bearing turn targeting its existing threadId or scenarioId with result (achieved|failed|abandoned|cold), a player-safe reason, and supportingFactIds/supportingCommitmentIds (or same-turn committed facts). Do not delay completion for optional post-victory offers (such as courier journeys) or invent retroactive victory conditions; never emit threadOutcomes for mere promises, requests, speculation, or suggested actions, and keep remaining side mysteries in unresolvedConsequences without closing the session.",
   ];
 }
 

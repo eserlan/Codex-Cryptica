@@ -16,6 +16,25 @@
       manager.phase !== "generating" &&
       !manager.oocGenerating,
   );
+  let leaving = $state(false);
+  let canShowFinishControls = $derived(
+    exchange.status === "answered" &&
+      exchange.lifecycleIntent === "finish-arc" &&
+      !manager.readOnly &&
+      manager.session?.status === "active" &&
+      manager.phase !== "generating" &&
+      !manager.oocGenerating,
+  );
+
+  async function handleLifecycleAction(action: "end" | "close") {
+    if (leaving) return;
+    leaving = true;
+    try {
+      await manager[action]();
+    } finally {
+      leaving = false;
+    }
+  }
 </script>
 
 <article
@@ -64,6 +83,37 @@
         {exchange.answer}
       </p>
     </div>
+    {#if canShowFinishControls}
+      <div
+        class="flex flex-wrap items-center gap-2 border-t border-theme-border/60 pt-2.5"
+        data-testid="adventure-ooc-finish-actions"
+      >
+        <button
+          type="button"
+          class="inline-flex min-h-8 items-center gap-1.5 rounded-md bg-theme-primary px-3 py-1.5 text-xs font-semibold text-theme-on-primary disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+          data-testid="adventure-ooc-finish-btn"
+          disabled={leaving}
+          onclick={() => void handleLifecycleAction("end")}
+        >
+          <span
+            aria-hidden="true"
+            class="icon-[lucide--check-circle] h-3.5 w-3.5"
+          ></span>
+          <span>Finish adventure</span>
+        </button>
+        <button
+          type="button"
+          class="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-theme-text/75 bg-theme-bg px-3 py-1.5 text-xs font-semibold text-theme-text disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+          data-testid="adventure-ooc-close-btn"
+          disabled={leaving}
+          onclick={() => void handleLifecycleAction("close")}
+        >
+          <span aria-hidden="true" class="icon-[lucide--compass] h-3.5 w-3.5"
+          ></span>
+          <span>Choose another story</span>
+        </button>
+      </div>
+    {/if}
   {:else if exchange.status === "pending"}
     <div
       class="flex flex-wrap items-center justify-between gap-2 text-sm text-theme-text"

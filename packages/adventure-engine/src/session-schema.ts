@@ -162,6 +162,7 @@ export const adventureSessionSchema = z
                 "secret-refusal",
               ])
               .optional(),
+            lifecycleIntent: z.enum(["finish-arc"]).optional(),
             contextDiagnostics: contextDiagnosticsSchema.optional(),
             retrievalFailure: retrievalDiagnosticsSchema.optional(),
             committedFactIds: z.array(id).max(16).optional(),

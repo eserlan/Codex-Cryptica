@@ -738,16 +738,82 @@ function selectScenarioCompletion(
   return null;
 }
 
+function collectEmergentCompletions(
+  session: AdventureSession,
+): Array<{ sequence: number; summary: AdventureCompletionSummary }> {
+  const results: Array<{
+    sequence: number;
+    summary: AdventureCompletionSummary;
+  }> = [];
+  for (const thread of session.emergentThreads ?? []) {
+    const outcome = thread.outcome;
+    if (!outcome || thread.status !== "resolved" || !thread.goal?.trim()) {
+      continue;
+    }
+    const summary = buildCompletionCandidate(
+      session,
+      "emergent",
+      thread.id,
+      thread.goal.trim(),
+      outcome,
+    );
+    if (summary) results.push({ sequence: outcome.sequence, summary });
+  }
+  return results;
+}
+
+function collectScenarioCompletions(
+  session: AdventureSession,
+): Array<{ sequence: number; summary: AdventureCompletionSummary }> {
+  const results: Array<{
+    sequence: number;
+    summary: AdventureCompletionSummary;
+  }> = [];
+  for (const scenario of session.scenarioCollection?.items ?? []) {
+    const outcome = scenario.outcome;
+    const eligible =
+      outcome &&
+      scenario.knowledge === "heard" &&
+      scenario.status === "resolved" &&
+      !hasMirroredEmergentCompletion(session, scenario.id, outcome);
+    if (!eligible) continue;
+    const summary = buildCompletionCandidate(
+      session,
+      "scenario",
+      scenario.id,
+      scenario.goal?.trim() || scenario.playerVisible.lead,
+      outcome,
+    );
+    if (summary) results.push({ sequence: outcome.sequence, summary });
+  }
+  return results;
+}
+
+function selectLatestUnacknowledgedCompletion(
+  session: AdventureSession,
+): AdventureCompletionSummary | null {
+  const candidates = [
+    ...collectEmergentCompletions(session),
+    ...collectScenarioCompletions(session),
+  ].sort((a, b) => b.sequence - a.sequence);
+  return candidates[0]?.summary ?? null;
+}
+
 /**
  * Returns the single newly committed, significant goal completion eligible for
  * the one-time Adventure Complete epilogue panel, or `null` when none applies.
- * Only inspects outcomes committed on the latest turn so old/replayed outcomes
- * and minor clue chains never trigger a celebration.
+ * By default inspects only outcomes committed on the latest turn so old/replayed
+ * outcomes never trigger a celebration; pass `includeUnacknowledged: true` when
+ * checking explicit finish/handoff flows.
  */
 export function selectPendingAdventureCompletion(
   session: AdventureSession,
+  options: { includeUnacknowledged?: boolean } = {},
 ): AdventureCompletionSummary | null {
   if (session.status !== "active" || session.pendingRoll) return null;
+  if (options.includeUnacknowledged) {
+    return selectLatestUnacknowledgedCompletion(session);
+  }
   const lastTurn = session.turns.at(-1);
   if (!lastTurn) return null;
   return (

@@ -6,9 +6,11 @@ import {
   createPlayerTranscript,
   createScenarioState,
   guardAdventureOocAnswer,
+  guardAdventureOocReply,
   isInWorldActionQuestion,
   OOC_REDIRECT_TO_PLAY_REPLY,
   OOC_SAFE_SECRET_REPLY,
+  parseAdventureOocModelReply,
   parseAdventureSession,
   projectPlayerSafeOocPackageExcerpts,
   projectPlayerSafeOocSources,
@@ -788,5 +790,41 @@ describe("Adventure OOC clarification engine", () => {
     };
     expect(state.playerVisibleState.knownPeople?.length).toBe(1);
     expect(playPrompt.behavior).toContain("knownPeople");
+  });
+
+  it("parses and guards structured lifecycleIntent without keyword false positives (#5434)", () => {
+    const parsed = parseAdventureOocModelReply(
+      JSON.stringify({
+        answer:
+          "Yes, the cistern is open and the compact is ratified—you can finish the adventure whenever you're ready.",
+        classification: "established",
+        decisions: [],
+        lifecycleIntent: "finish-arc",
+      }),
+    );
+    expect(parsed.lifecycleIntent).toBe("finish-arc");
+
+    const guarded = guardAdventureOocReply(parsed, makeSession());
+    expect(guarded.lifecycleIntent).toBe("finish-arc");
+
+    // Secret-refusal or hypothetical replies must never carry lifecycleIntent
+    const hypothetical = guardAdventureOocReply(
+      parseAdventureOocModelReply(
+        JSON.stringify({
+          answer: "You could hypothetically retire after the treaty.",
+          classification: "hypothetical",
+          decisions: [],
+          lifecycleIntent: "finish-arc",
+        }),
+      ),
+      makeSession(),
+    );
+    expect(hypothetical.lifecycleIntent).toBeUndefined();
+
+    // Plain prose containing "done" or "finish" without structured field does not trigger lifecycleIntent
+    const plain = parseAdventureOocModelReply(
+      "Are we done with the customs check? Yes, that check is finished.",
+    );
+    expect(plain.lifecycleIntent).toBeUndefined();
   });
 });
