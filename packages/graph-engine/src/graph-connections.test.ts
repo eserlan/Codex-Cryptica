@@ -57,6 +57,36 @@ describe("graph connections", () => {
     );
   });
 
+  it("carries the remaining edge budget across source batches", () => {
+    const entities = [
+      entity("a", [{ target: "b", type: "knows" }]),
+      entity("b", [
+        { target: "a", type: "hidden", hidden: true },
+        { target: "missing", type: "invalid" },
+        { target: "c", type: "knows" },
+        { target: "a", type: "later" },
+      ]),
+      entity("c", [{ target: "a", type: "overflow" }]),
+    ];
+    const { weights, edgesByEntity } = getGraphConnections(
+      entities,
+      new Set(["a", "b", "c"]),
+      undefined,
+      2,
+    );
+
+    expect(
+      edgesByEntity.map((edges) => edges.map(({ data }) => data.id)),
+    ).toEqual([["a-b-knows"], ["b-c-knows"], []]);
+    expect(weights).toEqual(
+      new Map([
+        ["a", 1],
+        ["b", 2],
+        ["c", 1],
+      ]),
+    );
+  });
+
   it.each([0, -1])("retains no edges or degree with budget %s", (budget) => {
     const { edgesByEntity, weights } = getGraphConnections(
       [entity("a", [{ target: "a", type: "knows" }])],
