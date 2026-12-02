@@ -46,6 +46,24 @@ describe("WorldSwitcher", () => {
     );
   });
 
+  it("shows a visible text label on every navigation control", () => {
+    render(WorldSwitcher);
+
+    for (const [id, label] of [
+      ["graph", "Graph"],
+      ["map", "Map"],
+      ["canvas", "Canvas"],
+      ["timeline", "Timeline"],
+      ["table", "Table"],
+      ["explorer", "Entities"],
+      ["oracle", "Oracle"],
+    ]) {
+      expect(screen.getByTestId(`world-switcher-${id}`).textContent).toContain(
+        label,
+      );
+    }
+  });
+
   it("marks only the current view with aria-current", () => {
     render(WorldSwitcher);
 

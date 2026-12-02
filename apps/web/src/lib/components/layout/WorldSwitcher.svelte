@@ -29,7 +29,7 @@
   // The current segment is drawn in full-strength ink with a muted border: the
   // chrome accent alone is under 3:1 on the light chrome.
   const segmentClass = (active: boolean) =>
-    `flex h-11 w-11 shrink-0 items-center justify-center rounded-md border transition-colors ${
+    `flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border px-2 transition-colors ${
       active
         ? "bg-chrome-accent/15 text-chrome-text border-chrome-muted"
         : "border-transparent text-chrome-muted hover:text-chrome-text hover:bg-chrome-muted/10"
@@ -38,7 +38,7 @@
 
 {#if onWorldView}
   <nav
-    class="md:hidden flex shrink-0 items-center justify-center border-b border-chrome-border bg-chrome-surface px-4"
+    class="md:hidden flex shrink-0 items-center gap-1 overflow-x-auto border-b border-chrome-border bg-chrome-surface px-2"
     aria-label="World views"
     data-testid="world-switcher"
   >
@@ -53,6 +53,7 @@
         data-testid={`world-switcher-${view.id}`}
       >
         <span class="{view.icon} h-5 w-5" aria-hidden="true"></span>
+        <span class="whitespace-nowrap text-xs">{view.label}</span>
       </a>
     {/each}
 
@@ -73,6 +74,7 @@
         data-testid={`world-switcher-${tool.id}`}
       >
         <span class="{tool.icon} h-5 w-5" aria-hidden="true"></span>
+        <span class="whitespace-nowrap text-xs">{tool.label}</span>
       </button>
     {/each}
   </nav>
