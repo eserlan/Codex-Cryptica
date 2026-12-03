@@ -403,4 +403,98 @@ describe("package scene progress", () => {
       ]);
     }
   });
+
+  it("allows gm-only non-secret package sourceRecordId provenance on visiblePatch while blocking unrevealed secret sourceRecordIds and prose IDs", () => {
+    const allowed = proposal();
+    allowed.visiblePatch.activeCharacters.add = [
+      {
+        text: "A wolfhound growls beside Wick.",
+        source: "canonical",
+        sourceRecordId: "enc-wheel-room-wick",
+      },
+    ];
+    allowed.visiblePatch.knownFacts.add = [
+      {
+        text: "A lock was fitted to the sluice pin.",
+        source: "canonical",
+        sourceRecordId: "clue-sluice-sabotage",
+      },
+    ];
+    const okResult = applyCompletedTurn(packageSession(), allowed, {
+      ...meta,
+      packageRecordIds: [
+        "enc-wheel-room-wick",
+        "clue-sluice-sabotage",
+        "secret-unrevealed",
+      ],
+      packageSecretTexts: {
+        "secret-unrevealed": "The bailiff forged the debt.",
+      },
+    });
+    expect(okResult.ok).toBe(true);
+    if (okResult.ok) {
+      expect(okResult.value.visibleState.activeCharacters[0]).toMatchObject({
+        source: "canonical",
+        sourceRecordId: "enc-wheel-room-wick",
+      });
+      expect(okResult.value.visibleState.knownFacts[0]).toMatchObject({
+        source: "canonical",
+        sourceRecordId: "clue-sluice-sabotage",
+      });
+    }
+
+    const secretRef = proposal();
+    secretRef.visiblePatch.knownFacts.add = [
+      {
+        text: "An old debt hangs over the mill.",
+        source: "canonical",
+        sourceRecordId: "secret-unrevealed",
+      },
+    ];
+    const secretResult = applyCompletedTurn(packageSession(), secretRef, {
+      ...meta,
+      packageRecordIds: ["secret-unrevealed"],
+      packageSecretTexts: {
+        "secret-unrevealed": "The bailiff forged the debt.",
+      },
+    });
+    expect(secretResult).toMatchObject({
+      ok: false,
+      errors: [
+        {
+          code: "hidden-leakage",
+          diagnostic: {
+            guard: "package-id",
+            field: "root.visiblePatch.knownFacts.add[0].sourceRecordId",
+            sourceRef: "pinned-package-id",
+          },
+        },
+      ],
+    });
+
+    const proseLeak = proposal();
+    proseLeak.visiblePatch.knownFacts.add = [
+      {
+        text: "See enc-wheel-room-wick for details.",
+        source: "provisional",
+      },
+    ];
+    const proseResult = applyCompletedTurn(packageSession(), proseLeak, {
+      ...meta,
+      packageRecordIds: ["enc-wheel-room-wick"],
+    });
+    expect(proseResult).toMatchObject({
+      ok: false,
+      errors: [
+        {
+          code: "hidden-leakage",
+          diagnostic: {
+            guard: "package-id",
+            field: "root.visiblePatch.knownFacts.add[0].text",
+            sourceRef: "pinned-package-id",
+          },
+        },
+      ],
+    });
+  });
 });

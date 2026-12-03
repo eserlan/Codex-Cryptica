@@ -221,18 +221,26 @@ function collectRevealedFromSession(
   }
 }
 
-function authorisedRevealedSecretIds(
+function secretIdAuthorization(
   session?: AdventureSession,
   proposal?: AdventureTurnProposal,
   packageSecretTexts?: Readonly<Record<string, string>>,
-): Set<string> {
+): { knownSecretIds: Set<string>; revealed: Set<string> } {
   const revealed = new Set<string>();
   const knownSecretIds = new Set<string>(Object.keys(packageSecretTexts ?? {}));
   collectRevealedFromSession(session, knownSecretIds, revealed);
   if (proposal?.kind === "complete") {
     addKnownSecretIds(proposal.revealSecretIds, knownSecretIds, revealed);
   }
-  return revealed;
+  return { knownSecretIds, revealed };
+}
+
+function authorisedRevealedSecretIds(
+  session?: AdventureSession,
+  proposal?: AdventureTurnProposal,
+  packageSecretTexts?: Readonly<Record<string, string>>,
+): Set<string> {
+  return secretIdAuthorization(session, proposal, packageSecretTexts).revealed;
 }
 
 /** Checks player-facing proposal text against the current pinned package. */
@@ -241,7 +249,7 @@ export function detectPackageLeakage(
   meta: CommitMetadata,
   session?: AdventureSession,
 ): HiddenLeakageFinding[] {
-  const revealedIds = authorisedRevealedSecretIds(
+  const { knownSecretIds, revealed: revealedIds } = secretIdAuthorization(
     session,
     proposal,
     meta.packageSecretTexts,
@@ -254,7 +262,10 @@ export function detectPackageLeakage(
         meta.packageSceneIds?.includes(value)
       ) &&
       !field.includes(".sourceRecordIds") &&
-      !(field.endsWith(".sourceRecordId") && revealedIds.has(value)),
+      !(
+        field.endsWith(".sourceRecordId") &&
+        (!knownSecretIds.has(value) || revealedIds.has(value))
+      ),
   );
   return detectPackageFieldsLeakage(fields, meta, session, proposal);
 }
