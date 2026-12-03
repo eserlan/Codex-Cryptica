@@ -503,10 +503,10 @@ describe("GMDirectorBrief (#5109)", () => {
       session: s,
       phase: "action",
       playerAction: "Ask about Quay berth 1",
-      maxChars: 800,
+      maxChars: 850,
     })!;
     expect(mediumTight).toBeDefined();
-    expect(JSON.stringify(mediumTight).length).toBeLessThanOrEqual(800);
+    expect(JSON.stringify(mediumTight).length).toBeLessThanOrEqual(850);
     expect(mediumTight.mode).toBe("active-pursuit");
     expect(mediumTight.pursuedScenarios).toHaveLength(1);
     expect(mediumTight.suggestedActionKinds).toHaveLength(3);
@@ -1359,7 +1359,7 @@ describe("GMDirectorBrief (#5109)", () => {
     ]);
 
     // Tight maxChars sheds progression cleanly before dropping primary scenario.
-    const fullLength = JSON.stringify(brief).length;
+    const fullLength = JSON.stringify(crisisBrief).length;
     const shedBrief = buildGMDirectorBrief({
       session: s,
       phase: "action",

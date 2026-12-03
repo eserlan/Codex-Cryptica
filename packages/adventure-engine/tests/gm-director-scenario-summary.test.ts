@@ -136,4 +136,22 @@ describe("director scenario summary", () => {
       "witness",
     ]);
   });
+
+  it("sets allowedNextStage to the single valid next stage and omits it at revelation-crisis", () => {
+    const entry = candidate();
+    entry.item.stage = "hearsay";
+    expect(
+      buildPursuedScenario(entry, session()).potential.allowedNextStage,
+    ).toBe("actionable-clue");
+
+    entry.item.stage = "actionable-clue";
+    expect(
+      buildPursuedScenario(entry, session()).potential.allowedNextStage,
+    ).toBe("revelation-crisis");
+
+    entry.item.stage = "revelation-crisis";
+    const finalSummary = buildPursuedScenario(entry, session());
+    expect(finalSummary.potential.allowedNextStage).toBeUndefined();
+    expect(finalSummary.potential).not.toHaveProperty("allowedNextStage");
+  });
 });
