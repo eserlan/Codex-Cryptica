@@ -17,6 +17,7 @@ export type {
 export {
   adventureJsonRecordIds,
   adventureJsonHiddenRecordIds,
+  adventureJsonPlayerVisibleRecordIds,
   adventureJsonGmOnlyText,
   authorisedPackageRevelationScope,
   createAdventureJsonHiddenIdMatcher,

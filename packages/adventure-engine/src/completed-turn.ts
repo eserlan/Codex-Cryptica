@@ -301,6 +301,7 @@ export function applyCompletedTurn(
     proposal,
     meta.turnId,
     createId,
+    meta,
   );
   if ("error" in materialized) return materialized.error;
   const candidate = structuredClone(session);

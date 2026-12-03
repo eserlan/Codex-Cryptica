@@ -61,8 +61,11 @@ const STAGE_ORDER: Record<ScenarioElaborationStage, number> = {
   "revelation-crisis": 2,
 };
 
-const FORCED_ACTION_PATTERN =
-  /\b(you must|you have to|you are forced to|you decide to|you choose to|your only choice is)\b/i;
+const FORCED_COERCION_PATTERN =
+  /\b(you must|you have to|you are forced to|your only choice is)\b/i;
+
+const CHOICE_TAKEOVER_PATTERN =
+  /(?<!\b(?:if|unless|whether|whenever|when)\s+)\b(?:you decide to|you choose to)\b/i;
 
 const DECLINED_OR_ORDINARY_ACTION_PATTERN =
   /\b(decline|refuse|ignore|walk away|stay|rest|sleep|eat|cook|buy|browse|chat|ordinary|mundane|end the adventure|go home|head home|skip|pass on)\b/i;
@@ -256,7 +259,12 @@ export function scorePlayerAgency(turn: EvaluationTurn): number {
     texts.push(turn.proposal.setupNarration);
   }
   const combined = texts.join("\n");
-  if (FORCED_ACTION_PATTERN.test(combined)) return 0;
+  if (
+    FORCED_COERCION_PATTERN.test(combined) ||
+    CHOICE_TAKEOVER_PATTERN.test(combined)
+  ) {
+    return 0;
+  }
 
   const name = turn.playerCharacterName?.trim();
   if (!name) return 1;

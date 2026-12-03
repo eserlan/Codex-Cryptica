@@ -11,6 +11,7 @@ import {
   packageProgressIndex,
   adventureJsonGmOnlyText,
   adventureJsonHiddenRecordIds,
+  adventureJsonPlayerVisibleRecordIds,
   authorisedPackageRevelationScope,
   detectHiddenTextLeakage,
   detectPackageTextLeakage,
@@ -285,6 +286,7 @@ export class AdventureRuntime {
     CommitMetadata,
     | "packageSceneIds"
     | "packageRecordIds"
+    | "packageVisibleRecordIds"
     | "packageGmOnlyText"
     | "packageSecretTexts"
     | "packageRecordKinds"
@@ -299,6 +301,7 @@ export class AdventureRuntime {
       ...packageProgressIndex(pkg),
       packageSceneIds: pkg.scenes.map((scene) => scene.id),
       packageRecordIds: adventureJsonHiddenRecordIds(pkg),
+      packageVisibleRecordIds: adventureJsonPlayerVisibleRecordIds(pkg),
       packageGmOnlyText: adventureJsonGmOnlyText(pkg, scope),
       packageSecretTexts: Object.fromEntries(
         pkg.secrets.map((secret) => [secret.id, secret.text]),

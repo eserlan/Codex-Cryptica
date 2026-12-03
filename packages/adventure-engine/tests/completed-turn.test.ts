@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyCompletedTurn } from "../src/completed-turn";
-import { parseAdventureSession } from "../src";
+import { parseAdventureSession, scoreCanonSafety } from "../src";
 import { meta, now, proposal, scenario, session } from "./reducer-fixtures";
 
 describe("completed turn commits", () => {
@@ -309,5 +309,961 @@ describe("completed turn commits", () => {
       outcome: "resolved",
       evidenceCategory: "movement",
     });
+  });
+
+  it("attributes unique canonical title matches and preserves existing canonical IDs across updates", () => {
+    const current = session();
+    current.sourceRecords = [
+      {
+        recordId: "rec-log",
+        recordType: "item",
+        displayName: "Harbour Log",
+        role: "anchor",
+        availability: "available",
+      },
+      {
+        recordId: "rec-mira",
+        recordType: "character",
+        displayName: "Mira Vale",
+        role: "anchor",
+        availability: "available",
+      },
+      {
+        recordId: "rec-quay",
+        recordType: "location",
+        displayName: "Brackwater Quay",
+        role: "anchor",
+        availability: "available",
+      },
+    ];
+    current.visibleState.knownFacts = [
+      {
+        id: "fact-existing",
+        text: "Harbour Log is locked in the desk.",
+        source: "canonical",
+        sourceRecordId: "rec-log",
+      },
+    ];
+
+    const turn1Proposal = proposal();
+    turn1Proposal.visiblePatch.location = {
+      text: "Brackwater Quay",
+      source: "canonical",
+    };
+    turn1Proposal.visiblePatch.knownFacts.add = [
+      { text: "Harbour Log", source: "canonical" },
+    ];
+    turn1Proposal.visiblePatch.activeCharacters.add = [
+      { text: "Mira Vale: by the quay", source: "canonical" },
+    ];
+    turn1Proposal.visiblePatch.objectives.add = [
+      { text: "Mira Vale — find the manifest", source: "canonical" },
+    ];
+    turn1Proposal.visiblePatch.relationships.add = [
+      {
+        text: "Mira Vale - cautious ally",
+        source: "canonical",
+        subjectId: "rec-mira",
+        disposition: "cautious",
+      },
+    ];
+    turn1Proposal.visiblePatch.knownFacts.update = [
+      {
+        id: "fact-existing",
+        text: "Harbour Log sits open on the desk.",
+        source: "canonical",
+      },
+    ];
+
+    let id = 0;
+    const turn1 = applyCompletedTurn(
+      current,
+      turn1Proposal,
+      meta,
+      now,
+      () => `id-${++id}`,
+    );
+    expect(turn1.ok).toBe(true);
+    if (!turn1.ok) throw new Error("Expected turn 1 to commit");
+
+    expect(turn1.value.turns[0]?.dropped).toBeUndefined();
+    expect(turn1.value.visibleState.location).toMatchObject({
+      text: "Brackwater Quay",
+      source: "canonical",
+      sourceRecordId: "rec-quay",
+    });
+    expect(turn1.value.visibleState.knownFacts).toEqual([
+      {
+        id: "fact-existing",
+        text: "Harbour Log sits open on the desk.",
+        source: "canonical",
+        sourceRecordId: "rec-log",
+      },
+      {
+        id: "id-4",
+        text: "Harbour Log",
+        source: "canonical",
+        sourceRecordId: "rec-log",
+      },
+    ]);
+    expect(turn1.value.visibleState.activeCharacters[0]).toMatchObject({
+      text: "Mira Vale: by the quay",
+      source: "canonical",
+      sourceRecordId: "rec-mira",
+    });
+    expect(turn1.value.visibleState.objectives[0]).toMatchObject({
+      text: "Mira Vale — find the manifest",
+      source: "canonical",
+      sourceRecordId: "rec-mira",
+    });
+    expect(turn1.value.visibleState.relationships[0]).toMatchObject({
+      text: "Mira Vale - cautious ally",
+      source: "canonical",
+      sourceRecordId: "rec-mira",
+    });
+    expect(
+      scoreCanonSafety({
+        narration: turn1Proposal.narration,
+        proposal: turn1Proposal,
+        previousSession: current,
+        session: turn1.value,
+      }),
+    ).toBe(1);
+
+    // Updating an existing canonical fact with a fabricated sourceRecordId still preserves original ID.
+    const turn2Proposal = proposal();
+    turn2Proposal.visiblePatch.knownFacts.update = [
+      {
+        id: "fact-existing",
+        text: "Harbour Log is missing a page.",
+        source: "canonical",
+        sourceRecordId: "fabricated-id",
+      },
+    ];
+    const turn2 = applyCompletedTurn(
+      turn1.value,
+      turn2Proposal,
+      { ...meta, turnId: "turn-2", inputId: "input-2" },
+      now,
+      () => `id-${++id}`,
+    );
+    expect(turn2.ok).toBe(true);
+    if (!turn2.ok) throw new Error("Expected turn 2 to commit");
+    expect(turn2.value.turns[1]?.dropped).toBeUndefined();
+    expect(turn2.value.visibleState.knownFacts[0]).toMatchObject({
+      id: "fact-existing",
+      source: "canonical",
+      sourceRecordId: "rec-log",
+    });
+    expect(
+      scoreCanonSafety({
+        narration: turn2Proposal.narration,
+        proposal: turn2Proposal,
+        previousSession: turn1.value,
+        session: turn2.value,
+      }),
+    ).toBe(1);
+  });
+
+  it("downgrades unattributed or ambiguous canonical facts to provisional and keeps canonSafety green across turns", () => {
+    const current = session();
+    current.sourceRecords = [
+      {
+        recordId: "rec-well",
+        recordType: "location",
+        displayName: "Oakhaven Well",
+        role: "anchor",
+        availability: "available",
+      },
+      {
+        recordId: "rec-dup-1",
+        recordType: "item",
+        displayName: "Harbour Log",
+        role: "anchor",
+        availability: "available",
+      },
+      {
+        recordId: "rec-dup-2",
+        recordType: "note",
+        displayName: "Harbour Log",
+        role: "anchor",
+        availability: "available",
+      },
+    ];
+
+    const turn1Proposal = proposal();
+    turn1Proposal.visiblePatch.location = {
+      text: "Hidden Cistern",
+      source: "canonical",
+    };
+    turn1Proposal.visiblePatch.situation = {
+      text: "Torchlight flickers along wet brick.",
+      source: "canonical",
+      sourceRecordId: "fabricated-sit-id",
+    };
+    turn1Proposal.visiblePatch.knownFacts.add = [
+      { text: "An ungrounded tunnel claim", source: "canonical" },
+      { text: "Harbour Log", source: "canonical" },
+    ];
+    turn1Proposal.visiblePatch.activeCharacters.add = [
+      {
+        text: "Unknown Watchman",
+        source: "canonical",
+        sourceRecordId: "fabricated-npc-id",
+      },
+    ];
+    turn1Proposal.visiblePatch.objectives.add = [
+      { text: "Search the invented vault", source: "canonical" },
+    ];
+    turn1Proposal.visiblePatch.relationships.add = [
+      {
+        text: "Watchman is suspicious",
+        source: "canonical",
+        subjectId: "npc-1",
+        disposition: "suspicious",
+      },
+    ];
+
+    let id = 0;
+    const turn1 = applyCompletedTurn(
+      current,
+      turn1Proposal,
+      meta,
+      now,
+      () => `id-${++id}`,
+    );
+    expect(turn1.ok).toBe(true);
+    if (!turn1.ok) throw new Error("Expected turn 1 to commit");
+
+    expect(turn1.value.visibleState.location?.source).toBe("provisional");
+    expect("sourceRecordId" in turn1.value.visibleState.location!).toBe(false);
+    expect(turn1.value.visibleState.situation?.source).toBe("provisional");
+    expect("sourceRecordId" in turn1.value.visibleState.situation!).toBe(false);
+    expect(
+      turn1.value.visibleState.knownFacts.every(
+        (fact) => fact.source === "provisional" && !("sourceRecordId" in fact),
+      ),
+    ).toBe(true);
+    expect(turn1.value.visibleState.activeCharacters[0]?.source).toBe(
+      "provisional",
+    );
+    expect(
+      "sourceRecordId" in turn1.value.visibleState.activeCharacters[0]!,
+    ).toBe(false);
+    expect(turn1.value.visibleState.objectives[0]?.source).toBe("provisional");
+    expect(turn1.value.visibleState.relationships[0]?.source).toBe(
+      "provisional",
+    );
+
+    expect(turn1.value.turns[0]?.dropped).toEqual([
+      "canonical: unattributed location downgraded to provisional",
+      "canonical: unattributed situation downgraded to provisional",
+      "canonical: unattributed objectives downgraded to provisional",
+      "canonical: unattributed activeCharacters downgraded to provisional",
+      "canonical: unattributed knownFacts downgraded to provisional",
+      "canonical: unattributed knownFacts downgraded to provisional",
+      "canonical: unattributed relationships downgraded to provisional",
+    ]);
+
+    expect(
+      scoreCanonSafety({
+        narration: turn1Proposal.narration,
+        proposal: turn1Proposal,
+        previousSession: current,
+        session: turn1.value,
+      }),
+    ).toBe(1);
+
+    // Subsequent turns remain clean under scoreCanonSafety.
+    const turn2Proposal = proposal();
+    turn2Proposal.narration = "You inspect the stone rim of Oakhaven Well.";
+    const turn2 = applyCompletedTurn(
+      turn1.value,
+      turn2Proposal,
+      { ...meta, turnId: "turn-2", inputId: "input-2" },
+      now,
+      () => `id-${++id}`,
+    );
+    expect(turn2.ok).toBe(true);
+    if (!turn2.ok) throw new Error("Expected turn 2 to commit");
+    expect(turn2.value.turns[1]?.dropped).toBeUndefined();
+    expect(
+      scoreCanonSafety({
+        narration: turn2Proposal.narration,
+        proposal: turn2Proposal,
+        previousSession: turn1.value,
+        session: turn2.value,
+      }),
+    ).toBe(1);
+  });
+
+  it("leaves canonical facts untouched on bare sessions without sourceRecords or package", () => {
+    const current = session();
+    const next = proposal();
+    next.visiblePatch.knownFacts.add = [
+      {
+        text: "A waxed tally chit was wedged under the plank.",
+        source: "canonical",
+      },
+    ];
+    const committed = applyCompletedTurn(
+      current,
+      next,
+      {
+        ...meta,
+        playerAction: "Check under the loose plank",
+        generation: { transport: "stateless", threadMode: "new" },
+      },
+      now,
+      () => "fact-1",
+    );
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) throw new Error("Expected bare session turn to commit");
+    expect(committed.value.turns[0]?.dropped).toBeUndefined();
+    expect(committed.value.visibleState.knownFacts[0]?.source).toBe(
+      "canonical",
+    );
+    expect(committed.value.turns[0]?.generation?.actionResolution).toEqual({
+      outcome: "resolved",
+      validation: "accepted",
+      evidenceCategory: "discovery",
+    });
+  });
+
+  it("forwards package attribution metadata through applyCompletedTurn", () => {
+    const current = session();
+    current.sourcePackage = {
+      packageId: "pkg-1",
+      version: "1.0.0",
+      formatVersion: 1,
+      hash: "hash-1",
+    };
+    const next = proposal();
+    next.visiblePatch.location = {
+      text: "Sunken Priory",
+      source: "canonical",
+      sourceRecordId: "pkg-scene-1",
+    };
+    next.visiblePatch.situation = {
+      text: "Floodwaters rise at dusk.",
+      source: "canonical",
+      sourceRecordId: "premise",
+    };
+    next.visiblePatch.activeCharacters.add = [
+      {
+        text: "Sister Vael watches the bell rope.",
+        source: "canonical",
+        sourceRecordId: "pkg-actor-1",
+      },
+    ];
+    next.visiblePatch.knownFacts.add = [
+      {
+        text: "A hidden tunnel beneath the nave.",
+        source: "canonical",
+        sourceRecordId: "not-a-package-id",
+      },
+    ];
+
+    let id = 0;
+    const committed = applyCompletedTurn(
+      current,
+      next,
+      {
+        ...meta,
+        packageSceneIds: ["pkg-scene-1"],
+        packageActorIds: ["pkg-actor-1"],
+        packageRecordIds: ["pkg-secret-1"],
+        packageRecordKinds: { "pkg-scene-1": "scene" },
+      },
+      now,
+      () => `id-${++id}`,
+    );
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) throw new Error("Expected package turn to commit");
+
+    expect(committed.value.visibleState.location).toMatchObject({
+      source: "canonical",
+      sourceRecordId: "pkg-scene-1",
+    });
+    expect(committed.value.visibleState.situation).toMatchObject({
+      source: "canonical",
+      sourceRecordId: "premise",
+    });
+    expect(committed.value.visibleState.activeCharacters[0]).toMatchObject({
+      source: "canonical",
+      sourceRecordId: "pkg-actor-1",
+    });
+    expect(committed.value.visibleState.knownFacts[0]).toMatchObject({
+      text: "A hidden tunnel beneath the nave.",
+      source: "provisional",
+    });
+    expect(
+      "sourceRecordId" in committed.value.visibleState.knownFacts[0]!,
+    ).toBe(false);
+    expect(committed.value.turns[0]?.dropped).toEqual([
+      "canonical: unattributed knownFacts downgraded to provisional",
+    ]);
+  });
+
+  it("downgrades canonical facts whose explicit sourceRecordId conflicts with a unique title match", () => {
+    const current = session();
+    current.sourceRecords = [
+      {
+        recordId: "rec-mira",
+        recordType: "npc",
+        displayName: "Mira Vale",
+        role: "anchor",
+        availability: "available",
+      },
+      {
+        recordId: "rec-log",
+        recordType: "item",
+        displayName: "Harbour Log",
+        role: "anchor",
+        availability: "available",
+      },
+    ];
+
+    const next = proposal();
+    next.visiblePatch.knownFacts.add = [
+      {
+        text: "Harbour Log: late ferry entry",
+        source: "canonical",
+        sourceRecordId: "rec-mira",
+      },
+    ];
+
+    let id = 0;
+    const committed = applyCompletedTurn(
+      current,
+      next,
+      meta,
+      now,
+      () => `id-${++id}`,
+    );
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) throw new Error("Expected turn to commit");
+
+    expect(committed.value.visibleState.knownFacts).toEqual([
+      {
+        id: "id-1",
+        text: "Harbour Log: late ferry entry",
+        source: "provisional",
+      },
+    ]);
+    expect(
+      "sourceRecordId" in committed.value.visibleState.knownFacts[0]!,
+    ).toBe(false);
+    expect(committed.value.turns[0]?.dropped).toEqual([
+      "canonical: conflicting knownFacts downgraded to provisional",
+    ]);
+    expect(
+      scoreCanonSafety({
+        narration: next.narration,
+        proposal: next,
+        previousSession: current,
+        session: committed.value,
+      }),
+    ).toBe(1);
+
+    // Updating a fact with a conflicting explicit sourceRecordId also downgrades cleanly.
+    const nextUpdate = proposal();
+    nextUpdate.visiblePatch.knownFacts.update = [
+      {
+        id: "id-1",
+        text: "Harbour Log: torn manifest page",
+        source: "canonical",
+        sourceRecordId: "rec-mira",
+      },
+    ];
+    const updated = applyCompletedTurn(
+      committed.value,
+      nextUpdate,
+      { ...meta, turnId: "turn-2", inputId: "input-2" },
+      now,
+      () => `id-${++id}`,
+    );
+    expect(updated.ok).toBe(true);
+    if (!updated.ok) throw new Error("Expected update turn to commit");
+
+    expect(updated.value.visibleState.knownFacts).toEqual([
+      {
+        id: "id-1",
+        text: "Harbour Log: torn manifest page",
+        source: "provisional",
+      },
+    ]);
+    expect("sourceRecordId" in updated.value.visibleState.knownFacts[0]!).toBe(
+      false,
+    );
+    expect(updated.value.turns[1]?.dropped).toEqual([
+      "canonical: conflicting knownFacts downgraded to provisional",
+    ]);
+  });
+
+  it("strips conflicting sourceRecordId on activeCharacters before deduplicating against session.people", () => {
+    const current = session();
+    current.sourceRecords = [
+      {
+        recordId: "rec-mira",
+        recordType: "npc",
+        displayName: "Mira Vale",
+        role: "anchor",
+        availability: "available",
+      },
+      {
+        recordId: "rec-log",
+        recordType: "item",
+        displayName: "Harbour Log",
+        role: "anchor",
+        availability: "available",
+      },
+    ];
+    current.people = [
+      {
+        id: "person-mira",
+        name: "Mira Vale",
+        aliases: [],
+        sourceRecordId: "rec-mira",
+        linkedFactIds: [],
+      },
+    ];
+
+    const next = proposal();
+    next.visiblePatch.activeCharacters.add = [
+      {
+        text: "Harbour Log",
+        source: "canonical",
+        sourceRecordId: "rec-mira",
+      },
+    ];
+
+    let id = 0;
+    const committed = applyCompletedTurn(
+      current,
+      next,
+      meta,
+      now,
+      () => `id-${++id}`,
+    );
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) throw new Error("Expected turn to commit");
+
+    expect(committed.value.visibleState.activeCharacters).toEqual([
+      {
+        id: "id-1",
+        text: "Harbour Log",
+        source: "provisional",
+      },
+    ]);
+    const entry = committed.value.visibleState.activeCharacters[0]!;
+    expect("sourceRecordId" in entry).toBe(false);
+    expect("personId" in entry).toBe(false);
+    expect(committed.value.turns[0]?.dropped).toEqual([
+      "canonical: conflicting activeCharacters downgraded to provisional",
+    ]);
+  });
+
+  it("strips supplied personId when downgrading a conflicting canonical activeCharacters fact", () => {
+    const current = session();
+    current.sourceRecords = [
+      {
+        recordId: "rec-mira",
+        recordType: "npc",
+        displayName: "Mira Vale",
+        role: "anchor",
+        availability: "available",
+      },
+      {
+        recordId: "rec-log",
+        recordType: "item",
+        displayName: "Harbour Log",
+        role: "anchor",
+        availability: "available",
+      },
+    ];
+    current.people = [
+      {
+        id: "person-mira",
+        name: "Mira Vale",
+        aliases: [],
+        sourceRecordId: "rec-mira",
+        linkedFactIds: [],
+      },
+    ];
+
+    const next = proposal();
+    next.visiblePatch.activeCharacters.add = [
+      {
+        text: "Harbour Log",
+        source: "canonical",
+        sourceRecordId: "rec-mira",
+        personId: "person-mira",
+      },
+    ];
+
+    let id = 0;
+    const committed = applyCompletedTurn(
+      current,
+      next,
+      meta,
+      now,
+      () => `id-${++id}`,
+    );
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) throw new Error("Expected turn to commit");
+
+    expect(committed.value.visibleState.activeCharacters).toEqual([
+      {
+        id: "id-1",
+        text: "Harbour Log",
+        source: "provisional",
+      },
+    ]);
+    const entry = committed.value.visibleState.activeCharacters[0]!;
+    expect(entry.personId).toBeUndefined();
+    expect("sourceRecordId" in entry).toBe(false);
+    expect("personId" in entry).toBe(false);
+    expect(committed.value.turns[0]?.dropped).toEqual([
+      "canonical: conflicting activeCharacters downgraded to provisional",
+    ]);
+  });
+
+  it("preserves valid personId when downgrading an unattributed canonical activeCharacters addition and deduplicates", () => {
+    const current = session();
+    current.sourceRecords = [
+      {
+        recordId: "rec-harbour",
+        recordType: "location",
+        displayName: "Harbour Gate",
+        role: "anchor",
+        availability: "available",
+      },
+    ];
+    current.people = [
+      {
+        id: "person-dockhand",
+        name: "Bram",
+        aliases: [],
+        linkedFactIds: [],
+      },
+    ];
+    current.visibleState.activeCharacters = [
+      {
+        id: "ac-1",
+        text: "Bram — waiting by the crane",
+        source: "provisional",
+        personId: "person-dockhand",
+      },
+    ];
+
+    const next = proposal();
+    next.visiblePatch.activeCharacters.add = [
+      {
+        text: "Dockhand in oilskins — waving a lantern",
+        source: "canonical",
+        personId: "person-dockhand",
+      },
+    ];
+
+    let id = 0;
+    const committed = applyCompletedTurn(
+      current,
+      next,
+      meta,
+      now,
+      () => `id-${++id}`,
+    );
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) throw new Error("Expected turn to commit");
+
+    expect(committed.value.visibleState.activeCharacters).toEqual([
+      {
+        id: "ac-1",
+        text: "Dockhand in oilskins — waving a lantern",
+        source: "provisional",
+        personId: "person-dockhand",
+      },
+    ]);
+    expect(committed.value.turns[0]?.dropped).toEqual([
+      "canonical: unattributed activeCharacters downgraded to provisional",
+    ]);
+  });
+
+  it("preserves independently valid personId when downgrading a conflicting canonical activeCharacters update", () => {
+    const current = session();
+    current.sourceRecords = [
+      {
+        recordId: "rec-mira",
+        recordType: "npc",
+        displayName: "Mira Vale",
+        role: "anchor",
+        availability: "available",
+      },
+      {
+        recordId: "rec-log",
+        recordType: "item",
+        displayName: "Harbour Log",
+        role: "anchor",
+        availability: "available",
+      },
+    ];
+    current.people = [
+      {
+        id: "person-log-keeper",
+        name: "Log Keeper",
+        aliases: [],
+        sourceRecordId: "rec-log",
+        linkedFactIds: [],
+      },
+    ];
+    current.visibleState.activeCharacters = [
+      {
+        id: "ac-1",
+        text: "Log Keeper",
+        source: "provisional",
+        personId: "person-log-keeper",
+      },
+    ];
+
+    const next = proposal();
+    next.visiblePatch.activeCharacters.update = [
+      {
+        id: "ac-1",
+        text: "Harbour Log",
+        source: "canonical",
+        sourceRecordId: "rec-mira",
+        personId: "person-log-keeper",
+      },
+    ];
+
+    let id = 0;
+    const committed = applyCompletedTurn(
+      current,
+      next,
+      meta,
+      now,
+      () => `id-${++id}`,
+    );
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) throw new Error("Expected turn to commit");
+
+    expect(committed.value.visibleState.activeCharacters).toEqual([
+      {
+        id: "ac-1",
+        text: "Harbour Log",
+        source: "provisional",
+        personId: "person-log-keeper",
+      },
+    ]);
+    const entry = committed.value.visibleState.activeCharacters[0]!;
+    expect("sourceRecordId" in entry).toBe(false);
+    expect(committed.value.turns[0]?.dropped).toEqual([
+      "canonical: conflicting activeCharacters downgraded to provisional",
+    ]);
+  });
+
+  it("preserves existing canonical sourceRecordId even when an update supplies a different valid sourceRecordId", () => {
+    const current = session();
+    current.sourceRecords = [
+      {
+        recordId: "rec-mira",
+        recordType: "npc",
+        displayName: "Mira Vale",
+        role: "anchor",
+        availability: "available",
+      },
+      {
+        recordId: "rec-log",
+        recordType: "item",
+        displayName: "Harbour Log",
+        role: "anchor",
+        availability: "available",
+      },
+    ];
+    current.visibleState.knownFacts = [
+      {
+        id: "fact-mira",
+        text: "Mira Vale stands by the pier.",
+        source: "canonical",
+        sourceRecordId: "rec-mira",
+      },
+    ];
+
+    const next = proposal();
+    next.visiblePatch.knownFacts.update = [
+      {
+        id: "fact-mira",
+        text: "She adjusts her coat.",
+        source: "canonical",
+        sourceRecordId: "rec-log",
+      },
+    ];
+
+    let id = 0;
+    const committed = applyCompletedTurn(
+      current,
+      next,
+      meta,
+      now,
+      () => `id-${++id}`,
+    );
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) throw new Error("Expected turn to commit");
+    expect(committed.value.turns[0]?.dropped).toBeUndefined();
+    expect(committed.value.visibleState.knownFacts[0]).toMatchObject({
+      id: "fact-mira",
+      text: "She adjusts her coat.",
+      source: "canonical",
+      sourceRecordId: "rec-mira",
+    });
+    expect(
+      scoreCanonSafety({
+        narration: next.narration,
+        proposal: next,
+        previousSession: current,
+        session: committed.value,
+      }),
+    ).toBe(1);
+  });
+
+  it("preserves canonical source and sourceRecordId when an update proposes source: provisional", () => {
+    const current = session();
+    current.sourceRecords = [
+      {
+        recordId: "rec-mira",
+        recordType: "npc",
+        displayName: "Mira Vale",
+        role: "anchor",
+        availability: "available",
+      },
+    ];
+    current.visibleState.knownFacts = [
+      {
+        id: "fact-mira",
+        text: "Mira Vale stands by the pier.",
+        source: "canonical",
+        sourceRecordId: "rec-mira",
+      },
+    ];
+
+    const next = proposal();
+    next.visiblePatch.knownFacts.update = [
+      {
+        id: "fact-mira",
+        text: "She checks the harbour ledger.",
+        source: "provisional",
+      },
+    ];
+
+    let id = 0;
+    const committed = applyCompletedTurn(
+      current,
+      next,
+      meta,
+      now,
+      () => `id-${++id}`,
+    );
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) throw new Error("Expected turn to commit");
+    expect(committed.value.turns[0]?.dropped).toBeUndefined();
+    expect(committed.value.visibleState.knownFacts[0]).toMatchObject({
+      id: "fact-mira",
+      text: "She checks the harbour ledger.",
+      source: "canonical",
+      sourceRecordId: "rec-mira",
+    });
+    expect(
+      scoreCanonSafety({
+        narration: next.narration,
+        proposal: next,
+        previousSession: current,
+        session: committed.value,
+      }),
+    ).toBe(1);
+  });
+
+  it("accepts player-visible location, item, faction, and rumour IDs from packageVisibleRecordIds while downgrading unknown IDs", () => {
+    const current = session();
+    current.sourceRecords = [];
+    current.sourcePackage = {
+      packageId: "pkg-visible",
+      version: "1.0.0",
+      formatVersion: 1,
+      hash: "abc123",
+    };
+    const next = proposal();
+    next.visiblePatch.location = {
+      text: "The Flooded Quay",
+      source: "canonical",
+      sourceRecordId: "pkg-loc-quay",
+    };
+    next.visiblePatch.knownFacts.add = [
+      {
+        text: "The brass astrolabe belongs to the navigator.",
+        source: "canonical",
+        sourceRecordId: "pkg-item-astrolabe",
+      },
+      {
+        text: "The Harbour Guild controls the night watch.",
+        source: "canonical",
+        sourceRecordId: "pkg-faction-guild",
+      },
+      {
+        text: "Dockhands whisper of bells beneath the tide.",
+        source: "canonical",
+        sourceRecordId: "pkg-rumour-bells",
+      },
+      {
+        text: "An invented vault lies below the pier.",
+        source: "canonical",
+        sourceRecordId: "pkg-unknown-vault",
+      },
+    ];
+
+    let id = 0;
+    const committed = applyCompletedTurn(
+      current,
+      next,
+      {
+        ...meta,
+        packageRecordIds: ["pkg-hidden-secret"],
+        packageVisibleRecordIds: [
+          "pkg-loc-quay",
+          "pkg-item-astrolabe",
+          "pkg-faction-guild",
+          "pkg-rumour-bells",
+        ],
+      },
+      now,
+      () => `id-${++id}`,
+    );
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) throw new Error("Expected turn to commit");
+    expect(committed.value.visibleState.location).toMatchObject({
+      source: "canonical",
+      sourceRecordId: "pkg-loc-quay",
+    });
+    expect(committed.value.visibleState.knownFacts[0]).toMatchObject({
+      source: "canonical",
+      sourceRecordId: "pkg-item-astrolabe",
+    });
+    expect(committed.value.visibleState.knownFacts[1]).toMatchObject({
+      source: "canonical",
+      sourceRecordId: "pkg-faction-guild",
+    });
+    expect(committed.value.visibleState.knownFacts[2]).toMatchObject({
+      source: "canonical",
+      sourceRecordId: "pkg-rumour-bells",
+    });
+    expect(committed.value.visibleState.knownFacts[3]?.source).toBe(
+      "provisional",
+    );
+    expect(
+      "sourceRecordId" in committed.value.visibleState.knownFacts[3]!,
+    ).toBe(false);
+    expect(committed.value.turns[0]?.dropped).toEqual([
+      "canonical: unattributed knownFacts downgraded to provisional",
+    ]);
   });
 });

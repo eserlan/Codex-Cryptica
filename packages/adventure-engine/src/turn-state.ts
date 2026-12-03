@@ -12,8 +12,10 @@ import {
   applyVisiblePatch,
   materializeHiddenPatch,
   materializeVisiblePatch,
+  sanitizeCanonicalVisiblePatch,
   sanitizeHiddenPatch,
   sanitizeVisiblePatch,
+  type CanonicalAttributionMeta,
 } from "./state-patches";
 import type {
   AdventureSession,
@@ -40,6 +42,7 @@ export function materializeTurnState(
   proposal: Extract<AdventureTurnProposal, { kind: "complete" }>,
   turnId: string,
   createId: IdFactory,
+  canonicalMeta?: CanonicalAttributionMeta,
 ): MaterializedTurnState | { error: ReturnType<typeof error> } {
   const ids = existingIds(session);
   const visiblePatch = materializeVisiblePatch(
@@ -79,8 +82,14 @@ export function materializeTurnState(
   );
   if ("error" in materializedCommitments) return materializedCommitments;
   const dropped: string[] = [];
-  const visibleApplied = deduplicateActiveCharactersPatch(
+  const visibleSanitized = sanitizeCanonicalVisiblePatch(
+    session,
     sanitizeVisiblePatch(session.visibleState, visiblePatch.value, dropped),
+    dropped,
+    canonicalMeta,
+  );
+  const visibleApplied = deduplicateActiveCharactersPatch(
+    visibleSanitized,
     session.visibleState.activeCharacters,
     session.people,
   );

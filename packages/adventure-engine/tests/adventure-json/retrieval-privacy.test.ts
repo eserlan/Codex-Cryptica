@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   adventureJsonGmOnlyText,
   adventureJsonHiddenRecordIds,
+  adventureJsonPlayerVisibleRecordIds,
   adventureJsonRecordIds,
   authorisedPackageRevelationScope,
   createAdventureJsonHiddenIdMatcher,
@@ -70,6 +71,7 @@ describe("retrieval privacy inventory", () => {
       "faction",
       "secret",
     ]);
+    expect(adventureJsonPlayerVisibleRecordIds(pkg)).toEqual(["place", "clue"]);
   });
 
   it("collects protected text once without public prose or empty strings", () => {
