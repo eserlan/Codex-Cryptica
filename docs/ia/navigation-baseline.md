@@ -297,9 +297,10 @@ Bottom bar:        [ World ][ Prepare ][ Play ][ Utilities ]
 
 ### Desktop
 
-- **Labelled rail by default** (the epic's default): four group headings (World, Prepare, Play, Utilities), each with its
-  labelled items.
-- **Compact mode:** icons only with tooltips, groups separated by dividers, same order.
+- **No visible labels on any bar** (owner, 2026-12-03). This replaces the epic's labelled rail and its compact toggle.
+- **Rail:** icons with tooltips and accessible names, grouped by activity (World, Prepare, Play, Utilities) and separated
+  by dividers. No group headings.
+- The same applies to the phone bar and the World switcher. Menus and lists keep their text.
 - Search is the field in the header at `lg` and up; Create is the header button.
 
 ## 5. Screenshot click paths
@@ -370,5 +371,5 @@ Made by the owner while drafting; the navigation map (section 4) is built on the
 Still to resolve in section 4 (not decided):
 
 - What Cif looks like in Utilities with AI disabled and in guest mode (the help assistant can be unavailable).
-- The desktop equivalent: the labelled rail grouped by activity, and compact mode.
+- The desktop equivalent: the rail grouped by activity.
 - The `activity` values (`world | prepare | play | utility`) and group labels WS2 fixes in code.

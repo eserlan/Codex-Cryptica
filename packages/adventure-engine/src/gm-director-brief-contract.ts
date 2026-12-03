@@ -78,6 +78,7 @@ export interface DirectorPursuedScenario {
       expectedConsequence: string;
       triggeredAtMinute?: number;
     };
+    allowedNextStage?: ScenarioElaborationStage;
     nextDevelopmentKinds: string[];
   };
 }

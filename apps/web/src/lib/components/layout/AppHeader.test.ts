@@ -134,27 +134,32 @@ describe("AppHeader", () => {
 
     render(AppHeader);
 
-    expect(screen.getByTestId("dice-roller-button")).toBeTruthy();
     expect(
       screen.getByRole("link", { name: "Explore public worlds" }),
     ).toBeTruthy();
   });
 
+  // GMs roll from Play at every width (#5458). Guests keep the header button,
+  // and a live player keeps it in Guided Mode too.
   it.each([
-    ["a GM", false, false, true],
-    ["a guest", true, false, false],
-    ["a guest vault", false, true, false],
+    ["a GM", false, null, false, false],
+    ["a GM in Guided Mode", false, null, true, false],
+    ["a published visitor", true, null, false, true],
+    ["a published visitor in Guided Mode", true, null, true, false],
+    ["a live player", true, "Rin", false, true],
+    ["a live player in Guided Mode", true, "Rin", true, true],
   ])(
-    "keeps the dice button on phones and decides desktop for %s (#5456)",
-    (_who, guestMode, guestVaultOpen, hiddenOnDesktop) => {
-      guidedModeStore.setGuidedMode(false);
+    "decides the dice button for %s (#5458)",
+    (_who, guestMode, username, guided, shown) => {
+      guidedModeStore.setGuidedMode(guided);
       sessionModeStore.isGuestMode = guestMode;
-      vi.spyOn(vault, "isGuest", "get").mockReturnValue(guestVaultOpen);
+      sessionModeStore.guestUsername = username;
       render(AppHeader);
-      const classes = screen.getByTestId("dice-roller-button").classList;
-      expect(classes.contains("md:hidden")).toBe(hiddenOnDesktop);
-      expect(classes.contains("hidden")).toBe(false);
-      vi.restoreAllMocks();
+
+      const button = screen.queryByTestId("dice-roller-button");
+      expect(button !== null).toBe(shown);
+      expect(button?.classList.contains("md:hidden") ?? false).toBe(false);
+      sessionModeStore.guestUsername = null;
     },
   );
 

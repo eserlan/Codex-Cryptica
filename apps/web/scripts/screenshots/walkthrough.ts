@@ -45,9 +45,12 @@ export interface Task {
   success: Success;
 }
 
-const menu: Step = { tap: { label: "Toggle menu" } };
 const utilities: Step = { tap: { testId: "activity-bar-utilities" } };
-const drawer = (testId: string): Step => ({ tap: { testId } });
+const tap = (testId: string): Step => ({ tap: { testId } });
+// Phones: the four activity slots, and the World switcher on World views (#5458).
+const prepare = tap("phone-bar-prepare");
+const play = tap("phone-bar-play");
+const switcher = (id: string): Step => tap(`world-switcher-${id}`);
 const bar = (id: string): Step => ({ tap: { testId: `activity-bar-${id}` } });
 
 export const TASKS: readonly Task[] = [
@@ -85,7 +88,7 @@ export const TASKS: readonly Task[] = [
     title: "Prepare content: generator",
     start: "/table",
     steps: {
-      phone: [menu, drawer("mobile-menu-generators")],
+      phone: [prepare, tap("prepare-generators")],
       desktop: [bar("generators")],
     },
     success: { dialogName: /generat/i },
@@ -96,8 +99,8 @@ export const TASKS: readonly Task[] = [
     start: "/table",
     steps: {
       phone: [
-        menu,
-        drawer("mobile-menu-random"),
+        prepare,
+        tap("prepare-tables"),
         { tap: { testId: "table-list-item" }, note: "open the seeded table" },
       ],
       desktop: [
@@ -111,7 +114,7 @@ export const TASKS: readonly Task[] = [
     id: "T4",
     title: "Open a map or the VTT",
     start: "/table",
-    steps: { phone: [bar("map")], desktop: [bar("map")] },
+    steps: { phone: [switcher("map")], desktop: [bar("map")] },
     success: { url: /\/map$/ },
   },
   {
@@ -119,7 +122,7 @@ export const TASKS: readonly Task[] = [
     title: "Start or resume solo play",
     start: "/table",
     steps: {
-      phone: [menu, drawer("mobile-menu-adventure")],
+      phone: [play],
       desktop: [bar("adventure")],
     },
     success: { visibleTestId: "play-workspace" },
@@ -129,11 +132,7 @@ export const TASKS: readonly Task[] = [
     title: "Start or resume AI GM play",
     start: "/table",
     steps: {
-      phone: [
-        menu,
-        drawer("mobile-menu-adventure"),
-        { tap: { testId: "play-adventure-mode" } },
-      ],
+      phone: [play, { tap: { testId: "play-adventure-mode" } }],
       desktop: [bar("adventure"), { tap: { testId: "play-adventure-mode" } }],
     },
     // With AI off the task ends on the reason Play gives.
@@ -160,7 +159,7 @@ export const TASKS: readonly Task[] = [
     id: "T8",
     title: "Ask the Lore Oracle a question",
     start: "/table",
-    steps: { phone: [bar("oracle")], desktop: [bar("oracle")] },
+    steps: { phone: [switcher("oracle")], desktop: [bar("oracle")] },
     success: { visibleTestId: "oracle-sidebar-panel" },
   },
   {
@@ -178,11 +177,11 @@ export const TASKS: readonly Task[] = [
     title: "Roll dice",
     start: "/table",
     steps: {
-      // Phones keep the header button until #5458; desktop rolls from Play.
-      phone: [{ tap: { testId: "dice-roller-button" } }],
+      // A GM rolls from Play at every width (#5456, #5458).
+      phone: [play, { tap: { testId: "play-die-20" } }],
       desktop: [bar("adventure"), { tap: { testId: "play-die-20" } }],
     },
-    success: { anyOf: [{ text: /play tools/i }, { text: /^\s*d20 → \d+/ }] },
+    success: { text: /^\s*d20 → \d+/ },
   },
 ];
 

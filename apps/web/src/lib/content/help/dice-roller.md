@@ -13,9 +13,9 @@ The **Dice Roller** rolls dice on your own device, for any game system.
 
 - **Quick roll:** open **Play** and choose a die, d4 to d100, under **Dice and decks**. The result shows straight away.
 - **The full roller:** choose **More dice** on the same card, or **Draw from decks and tables**. It opens as a floating window you can move and resize.
-- **On a phone**, and for visitors and players, the dice button in the header opens the same window.
+- **Visitors and players** in a shared world also have a dice button in the header, which opens the same window.
 
-Guided mode hides the header dice button. Switch to **Full Toolbox** to bring it back. See [Guided Mode](/help#help/guided-mode).
+Guided mode hides that button from visitors to a published world. Players in a live session keep it. See [Guided Mode](/help#help/guided-mode).
 
 The window has three tabs: **Dice**, **Decks** and **Tables**. This page is about Dice; Decks and Tables are in [Random Tables and Decks](/help#help/random-tables-decks). Use **Pop out into new window** to move the roller into a window of its own (the floating one closes), or press **Escape** to close the floating window.
 

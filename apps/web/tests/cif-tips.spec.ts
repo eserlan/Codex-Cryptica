@@ -21,9 +21,9 @@ const LATEST_RELEASE: string = JSON.parse(
 async function openAiSettings(page: Page) {
   const width = page.viewportSize()?.width ?? 1280;
   if (width < 768) {
-    // Phones reach Settings through the navigation drawer.
-    await page.getByRole("button", { name: "Toggle menu" }).click();
-    await page.getByRole("button", { name: /^Settings$/ }).click();
+    // Phones reach Settings through Utilities (#5458).
+    await page.getByTestId("activity-bar-utilities").click();
+    await page.getByTestId("utility-settings").click();
   } else {
     await page.getByTestId("settings-button").click();
   }

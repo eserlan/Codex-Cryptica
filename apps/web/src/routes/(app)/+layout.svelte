@@ -33,10 +33,10 @@
   import AppFooter from "#lib/components/layout/AppFooter.svelte";
   import NotificationToast from "#lib/components/layout/NotificationToast.svelte";
   import FatalErrorOverlay from "#lib/components/layout/FatalErrorOverlay.svelte";
-  import ActivityBar from "#lib/components/layout/ActivityBar.svelte";
+  import ShellNav from "#lib/components/layout/ShellNav.svelte";
+  import { shellNav } from "#lib/components/layout/shell-nav.js";
   import WorldSwitcher from "#lib/components/layout/WorldSwitcher.svelte";
   import SoloSessionBar from "#lib/components/solo/SoloSessionBar.svelte";
-  import SidebarPanelHost from "#lib/components/layout/SidebarPanelHost.svelte";
   import MobileDemoBanner from "#lib/components/layout/MobileDemoBanner.svelte";
   import GlobalModalProvider from "#lib/components/modals/GlobalModalProvider.svelte";
   import GuestSessionBootstrap from "#lib/components/vtt/GuestSessionBootstrap.svelte";
@@ -144,13 +144,15 @@
       (!!mapSession?.vttEnabled || mapControlsUIStore.maximized),
   );
 
-  // The navigation around a view: the Activity Bar, its panels and the phone's
-  // World switcher.
-  const showShellNav = $derived(
-    !isPopup &&
-      !isMapFullscreen &&
-      !isZenPopout &&
-      !guidedModeStore.isGuidedMode,
+  // The navigation around a view.
+  const nav = $derived(
+    shellNav({
+      isPopup,
+      isMapFullscreen,
+      isZenPopout,
+      isGuidedMode: guidedModeStore.isGuidedMode,
+      isMobile: layoutUIStore.isMobile,
+    }),
   );
 
   const isEntityExplorerWorkspace = $derived(
@@ -731,15 +733,12 @@
     <div
       class="flex-1 flex flex-col-reverse md:flex-row min-h-0 relative overflow-hidden"
     >
-      {#if showShellNav}
-        <ActivityBar />
-        <SidebarPanelHost />
-      {/if}
+      <ShellNav {nav} />
 
       <main
         class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       >
-        {#if showShellNav}
+        {#if nav.phone}
           <WorldSwitcher />
         {/if}
         <!-- Tailwind provides this utility; Fallow cannot resolve generated v4 classes here. -->

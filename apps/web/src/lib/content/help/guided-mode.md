@@ -24,7 +24,9 @@ Use the **Guided / Full Toolbox** switch in the app header (or the mobile menu) 
 
 Guided mode keeps the main workspace focused on your entities and common creation tasks. The **+ Create** action asks what you want to make: a character, place, faction, event, item, or a custom creation. If an entity is selected, the generated draft can use it as context. Choosing **Custom** opens the full generator setup so you can pick a generator yourself.
 
-Some advanced header controls are hidden while Guided mode is on, including the header die roller (shown on phones and to guests), vault actions menu, sync and voice controls, and the public-world explorer. Switch to **Full Toolbox** to show those controls and the full tool selection. The mode changes which controls are visible; it does not delete, rewrite, or hide campaign entities.
+Some advanced header controls are hidden while Guided mode is on, including the header die roller (for visitors to a published world), vault actions menu, sync and voice controls, and the public-world explorer. Switch to **Full Toolbox** to show those controls and the full tool selection. The mode changes which controls are visible; it does not delete, rewrite, or hide campaign entities.
+
+On a computer, Guided mode also hides the side bar of buttons. On a phone, the bottom bar and the row of views stay, so you can always get around. That includes everything in **Utilities**, such as **Import data** and **Share campaign**.
 
 ## Contextual suggestions
 
