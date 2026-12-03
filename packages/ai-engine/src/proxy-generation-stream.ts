@@ -63,6 +63,7 @@ export async function* sendViaOperationPipelineStream(params: {
   contents: any[];
   generationConfig: any;
   finalSysInst?: string;
+  reasoningEffort?: string;
   signal?: AbortSignal;
 }): AsyncGenerator<GenerationEvent> {
   const body = { ...buildOperationPipelineBody(params), stream: true };

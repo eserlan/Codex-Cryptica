@@ -120,6 +120,58 @@ describe("handleLlmOperationRequest", () => {
     expect(typeof logEntry.latencyMs).toBe("number");
     expect(logEntry.latencyMs).toBeGreaterThanOrEqual(0);
   });
+
+  it("forwards valid reasoningEffort to the provider and rejects invalid values with 400", async () => {
+    captureLogs();
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: "ok" } }],
+          }),
+          { status: 200 },
+        ),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const validResponse = await handleLlmOperationRequest(
+      {
+        operation: "freeform-generation",
+        messages: [{ role: "user", content: "hi" }],
+        reasoningEffort: "medium",
+      },
+      corsHeaders,
+      env,
+    );
+    expect(validResponse.status).toBe(200);
+    const upstreamBody = JSON.parse(
+      (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1]
+        .body as string,
+    );
+    expect(upstreamBody.reasoning_effort).toBe("medium");
+
+    const invalidStringResponse = await handleLlmOperationRequest(
+      {
+        operation: "freeform-generation",
+        messages: [{ role: "user", content: "hi" }],
+        reasoningEffort: "ultra",
+      },
+      corsHeaders,
+      env,
+    );
+    expect(invalidStringResponse.status).toBe(400);
+
+    const invalidTypeResponse = await handleLlmOperationRequest(
+      {
+        operation: "freeform-generation",
+        messages: [{ role: "user", content: "hi" }],
+        reasoningEffort: 123,
+      },
+      corsHeaders,
+      env,
+    );
+    expect(invalidTypeResponse.status).toBe(400);
+  });
 });
 
 describe("handleLlmOperationStreamRequest", () => {

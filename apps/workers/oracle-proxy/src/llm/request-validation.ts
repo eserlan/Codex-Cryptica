@@ -10,12 +10,22 @@
  * in that case (research.md R2 addendum).
  */
 
+import type { ReasoningEffort } from "./types";
+
 const DISALLOWED_CLIENT_FIELDS = [
   "apiKey",
   "provider",
   "providerUrl",
   "modelId",
 ];
+
+const VALID_REASONING_EFFORTS: ReadonlySet<ReasoningEffort> = new Set([
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+]);
 
 export interface ValidationResult {
   valid: boolean;
@@ -41,6 +51,21 @@ export function validateOperationRequestBody(body: any): ValidationResult {
       error: {
         code: "LLM_INVALID_REQUEST",
         message: "Invalid request format. Required: messages (non-empty array)",
+      },
+    };
+  }
+
+  if (
+    body.reasoningEffort !== undefined &&
+    (typeof body.reasoningEffort !== "string" ||
+      !VALID_REASONING_EFFORTS.has(body.reasoningEffort as ReasoningEffort))
+  ) {
+    return {
+      valid: false,
+      error: {
+        code: "LLM_INVALID_REQUEST",
+        message:
+          'Invalid reasoningEffort. Must be one of: "minimal", "low", "medium", "high", "xhigh".',
       },
     };
   }

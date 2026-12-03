@@ -130,4 +130,29 @@ describe("operation pipeline body", () => {
       operation: "structured-generation",
     });
   });
+
+  it("forwards reasoningEffort from normalized request only when set", () => {
+    const withoutEffort = normalizeGenerateContentRequest(
+      { contents: [{ parts: [{ text: "hi" }] }] },
+      undefined,
+    );
+    expect("reasoningEffort" in withoutEffort).toBe(false);
+    expect("reasoningEffort" in buildOperationPipelineBody(withoutEffort)).toBe(
+      false,
+    );
+
+    const withEffort = normalizeGenerateContentRequest(
+      {
+        contents: [{ parts: [{ text: "hi" }] }],
+        reasoningEffort: "medium",
+      },
+      undefined,
+    );
+    expect(withEffort.reasoningEffort).toBe("medium");
+    expect(buildOperationPipelineBody(withEffort)).toEqual({
+      operation: "freeform-generation",
+      messages: [{ role: "user", content: "hi" }],
+      reasoningEffort: "medium",
+    });
+  });
 });

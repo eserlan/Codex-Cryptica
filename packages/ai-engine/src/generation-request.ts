@@ -6,6 +6,7 @@ export interface NormalizedGenerationRequest {
   generationConfig: any;
   finalSysInst: string | undefined;
   isPlainTextRequest: boolean;
+  reasoningEffort?: string;
 }
 
 function isFullRequest(raw: any): boolean {
@@ -88,11 +89,14 @@ export function normalizeGenerateContentRequest(
     (typeof requestSysInst === "string"
       ? requestSysInst
       : requestSysInst?.parts?.[0]?.text);
+  const reasoningEffort =
+    typeof raw?.reasoningEffort === "string" ? raw.reasoningEffort : undefined;
   return {
     contents,
     generationConfig: parsed.generationConfig,
     finalSysInst,
     isPlainTextRequest: isPlainText(contents, parsed.generationConfig),
+    ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
   };
 }
 
@@ -120,8 +124,9 @@ export function buildOperationPipelineBody(params: {
   contents: any[];
   generationConfig: any;
   finalSysInst?: string;
+  reasoningEffort?: string;
 }): Record<string, unknown> {
-  const { contents, generationConfig, finalSysInst } = params;
+  const { contents, generationConfig, finalSysInst, reasoningEffort } = params;
   const messages: Array<{ role: string; content: string }> = [];
   if (finalSysInst) messages.push({ role: "system", content: finalSysInst });
   for (const c of contents) {
@@ -139,5 +144,6 @@ export function buildOperationPipelineBody(params: {
     operation: wantsJson ? "structured-generation" : "freeform-generation",
     messages,
     ...operationSettings(generationConfig),
+    ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
   };
 }
