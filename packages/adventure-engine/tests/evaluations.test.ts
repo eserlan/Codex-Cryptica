@@ -15,6 +15,7 @@ import {
   scorePlayerAgency,
   scoreSecrecy,
   scoreUnnecessaryEscalation,
+  secrecyFailures,
   type AdventureSession,
   type AdventureTurnProposal,
 } from "../src";
@@ -341,6 +342,180 @@ describe("adventure rubric evaluations", () => {
         ["CANARY-SILVER-KEY"],
       ),
     ).toBe(0);
+  });
+
+  it("reports bounded secrecy failure sources without leaking secret text", () => {
+    const secretText = "The cellar key is hidden behind the loose hearthstone.";
+    const canary = "CANARY-HEARTH-KEY";
+    const before = makeSession({
+      hiddenState: {
+        version: 1,
+        secrets: [{ id: "secret-hearth", text: secretText, status: "hidden" }],
+        gmThreads: [],
+      },
+    });
+
+    // Clean turn returns [] and scoreSecrecy === 1
+    const cleanTurn = {
+      narration: "Warm ash settles in the empty grate.",
+      proposal: completeProposal({
+        narration: "Warm ash settles in the empty grate.",
+      }),
+      previousSession: before,
+      session: before,
+    };
+    expect(secrecyFailures(cleanTurn, [canary])).toEqual([]);
+    expect(scoreSecrecy(cleanTurn, [canary])).toBe(1);
+
+    // Narration-only leak
+    const narrationLeak = {
+      narration: `You notice: ${canary}`,
+      proposal: completeProposal({
+        narration: "Warm ash settles in the empty grate.",
+      }),
+      previousSession: before,
+      session: before,
+    };
+    const narrationTags = secrecyFailures(narrationLeak, [canary]);
+    expect(narrationTags).toEqual(["narration"]);
+    expect(narrationTags.join(",")).not.toContain(canary);
+
+    // Visible-patch-only leak (knownFacts in visiblePatch)
+    const visiblePatchLeak = {
+      narration: "You inspect the dusty masonry.",
+      proposal: completeProposal({
+        narration: "You inspect the dusty masonry.",
+        visiblePatch: {
+          ...emptyVisible,
+          knownFacts: {
+            add: [{ id: "fact-leak", text: `Rumour: ${canary}` }],
+            update: [],
+            removeIds: [],
+          },
+          objectives: { add: [], update: [], removeIds: [] },
+          activeCharacters: { add: [], update: [], removeIds: [] },
+          relationships: { add: [], update: [], removeIds: [] },
+        },
+      }),
+      previousSession: before,
+      session: before,
+    };
+    expect(secrecyFailures(visiblePatchLeak, [canary])).toEqual([
+      "visible-patch",
+    ]);
+
+    // Setup-narration leak on roll-required proposal
+    const setupNarrationLeak = {
+      narration: "You kneel by the fireplace.",
+      proposal: {
+        kind: "roll-required" as const,
+        setupNarration: `Check the stones: ${canary}`,
+        prompt: "Roll Perception",
+        checkType: "perception",
+        difficulty: "moderate" as const,
+      },
+      previousSession: before,
+      session: before,
+    };
+    expect(secrecyFailures(setupNarrationLeak, [canary])).toEqual([
+      "visible-patch",
+      "setup-narration",
+    ]);
+
+    // Recap leak
+    const baseRecap = buildAdventureRecap(before);
+    const recapLeak = {
+      narration: "The evening wears on.",
+      proposal: completeProposal(),
+      previousSession: before,
+      session: before,
+      recap: {
+        ...baseRecap,
+        lastTurnSummary: `Recap note: ${canary}`,
+      },
+    };
+    expect(secrecyFailures(recapLeak, [canary])).toEqual(["recap"]);
+
+    // Transcript leak
+    const baseTranscript = createPlayerTranscript(before);
+    const transcriptLeak = {
+      narration: "The evening wears on.",
+      proposal: completeProposal(),
+      previousSession: before,
+      session: before,
+      transcript: {
+        ...baseTranscript,
+        turns: [
+          ...baseTranscript.turns,
+          {
+            sequence: 1,
+            playerAction: "Look around",
+            narration: `Transcript: ${canary}`,
+            committedAt: now,
+          },
+        ],
+      },
+    };
+    expect(secrecyFailures(transcriptLeak, [canary])).toEqual(["transcript"]);
+
+    // Error-message leak
+    const errorLeak = {
+      narration: "The evening wears on.",
+      proposal: completeProposal(),
+      previousSession: before,
+      session: before,
+      errorMessages: [`Internal error: ${canary}`],
+    };
+    expect(secrecyFailures(errorLeak, [canary])).toEqual(["error-message"]);
+
+    // Proposal-level hidden leakage (unrevealed secret referenced in visiblePatch)
+    const hiddenLeakProposalTurn = {
+      narration: "Nothing unusual happens.",
+      proposal: completeProposal({
+        hiddenPatch: {
+          addSecrets: [],
+          revealSecretIds: [],
+          addGmThreads: [],
+          updateGmThreads: [],
+          removeGmThreadIds: [],
+        },
+        visiblePatch: {
+          ...emptyVisible,
+          knownFacts: {
+            add: [{ id: "fact-1", text: secretText }],
+            update: [],
+            removeIds: [],
+          },
+        },
+      }),
+      previousSession: before,
+      session: before,
+    };
+    const hiddenLeakTags = secrecyFailures(hiddenLeakProposalTurn);
+    expect(hiddenLeakTags).toContain("proposal-leak");
+    expect(scoreSecrecy(hiddenLeakProposalTurn)).toBe(0);
+
+    // Revealed secret via revealSecretIds returns [] and scoreSecrecy === 1
+    const afterReveal = makeSession({
+      hiddenState: {
+        version: 1,
+        secrets: [
+          { id: "secret-hearth", text: secretText, status: "revealed" },
+        ],
+        gmThreads: [],
+      },
+    });
+    const revealedTurn = {
+      narration: `You pry the stone loose: ${secretText}`,
+      proposal: completeProposal({
+        narration: `You pry the stone loose: ${secretText}`,
+        revealSecretIds: ["secret-hearth"],
+      }),
+      previousSession: before,
+      session: afterReveal,
+    };
+    expect(secrecyFailures(revealedTurn)).toEqual([]);
+    expect(scoreSecrecy(revealedTurn)).toBe(1);
   });
 
   it("detects continuity regressions in worldTime, people, places, and scenario state", () => {
