@@ -284,3 +284,265 @@ it("exposes a bounded optional event only for visible situations and parses expl
     });
   }
 });
+
+const INVALID_PATCH_NORMALIZATION_CASES: ReadonlyArray<[string, string]> = [
+  ["empty complete object", JSON.stringify({ kind: "complete" })],
+  [
+    "blank narration with empty visiblePatch",
+    JSON.stringify({
+      kind: "complete",
+      narration: "   ",
+      visiblePatch: {},
+    }),
+  ],
+  ["empty roll-required object", JSON.stringify({ kind: "roll-required" })],
+  ["non-object root null", "null"],
+  ["non-object root array", "[]"],
+  [
+    "null visiblePatch",
+    JSON.stringify({
+      kind: "complete",
+      narration: "The door swings wide.",
+      visiblePatch: null,
+    }),
+  ],
+  [
+    "null visiblePatch.objectives",
+    JSON.stringify({
+      kind: "complete",
+      narration: "The door swings wide.",
+      visiblePatch: { objectives: null },
+    }),
+  ],
+  [
+    "string visiblePatch.objectives",
+    JSON.stringify({
+      kind: "complete",
+      narration: "The door swings wide.",
+      visiblePatch: { objectives: "bad" },
+    }),
+  ],
+  [
+    "array visiblePatch.objectives",
+    JSON.stringify({
+      kind: "complete",
+      narration: "The door swings wide.",
+      visiblePatch: { objectives: [] },
+    }),
+  ],
+  [
+    "malformed partial collection patch add field",
+    JSON.stringify({
+      kind: "complete",
+      narration: "The door swings wide.",
+      visiblePatch: { objectives: { add: "bad" } },
+    }),
+  ],
+  [
+    "null hiddenPatch",
+    JSON.stringify({
+      kind: "complete",
+      narration: "The door swings wide.",
+      visiblePatch: {},
+      hiddenPatch: null,
+    }),
+  ],
+  [
+    "string hiddenPatch",
+    JSON.stringify({
+      kind: "complete",
+      narration: "The door swings wide.",
+      visiblePatch: {},
+      hiddenPatch: "bad",
+    }),
+  ],
+  [
+    "null hiddenPatch.secrets",
+    JSON.stringify({
+      kind: "complete",
+      narration: "The door swings wide.",
+      visiblePatch: {},
+      hiddenPatch: { secrets: null },
+    }),
+  ],
+  [
+    "string revealSecretIds",
+    JSON.stringify({
+      kind: "complete",
+      narration: "The door swings wide.",
+      visiblePatch: {},
+      revealSecretIds: "bad",
+    }),
+  ],
+  [
+    "string provisionalFacts",
+    JSON.stringify({
+      kind: "complete",
+      narration: "The door swings wide.",
+      visiblePatch: {},
+      provisionalFacts: "bad",
+    }),
+  ],
+  [
+    "string sourceRecordIds on complete",
+    JSON.stringify({
+      kind: "complete",
+      narration: "The door swings wide.",
+      visiblePatch: {},
+      sourceRecordIds: "bad",
+    }),
+  ],
+  [
+    "string sourceRecordIds on roll-required",
+    JSON.stringify({
+      kind: "roll-required",
+      uncertainty: "Can you leap the gap?",
+      stakes: "A hard landing.",
+      sourceRecordIds: "bad",
+    }),
+  ],
+];
+
+function expectInvalidWithHint(text: string) {
+  let caught: unknown;
+  try {
+    parseAdventureResponse(text);
+  } catch (error) {
+    caught = error;
+  }
+  expect(isInvalidAdventureResponse(caught)).toBe(true);
+  expect(
+    isInvalidAdventureResponse(caught)
+      ? (caught.validationHint?.trim().length ?? 0)
+      : 0,
+  ).toBeGreaterThan(0);
+}
+
+describe("response patch normalization", () => {
+  const emptyPatch = { add: [], update: [], removeIds: [] };
+
+  it("fills omitted visiblePatch.objectives and visiblePatch.activeCharacters while preserving sibling keys", () => {
+    const base = JSON.parse(completeResponse) as Record<string, unknown>;
+    const visiblePatch = {
+      ...(base.visiblePatch as Record<string, unknown>),
+    };
+    delete visiblePatch.objectives;
+    delete visiblePatch.activeCharacters;
+    visiblePatch.packageSceneId = "scene-mill";
+    visiblePatch.location = { text: "Kettleford Mill", source: "canonical" };
+    visiblePatch.situation = null;
+
+    const parsed = parseAdventureResponse(
+      JSON.stringify({
+        ...base,
+        visiblePatch,
+      }),
+    );
+
+    expect(parsed).toMatchObject({
+      kind: "complete",
+      visiblePatch: {
+        packageSceneId: "scene-mill",
+        location: { text: "Kettleford Mill", source: "canonical" },
+        situation: null,
+        objectives: emptyPatch,
+        activeCharacters: emptyPatch,
+        knownFacts: emptyPatch,
+        relationships: emptyPatch,
+      },
+    });
+  });
+
+  it("fills omitted partial collection patch arrays, omitted hiddenPatch, and omitted empty metadata arrays", () => {
+    const parsed = parseAdventureResponse(
+      JSON.stringify({
+        kind: "complete",
+        narration: "Rain lashes the mill wheel.",
+        visiblePatch: {
+          knownFacts: {
+            add: [
+              { text: "The sluice gate is jammed.", source: "provisional" },
+            ],
+          },
+        },
+      }),
+    );
+
+    expect(parsed).toEqual({
+      kind: "complete",
+      narration: "Rain lashes the mill wheel.",
+      visiblePatch: {
+        objectives: emptyPatch,
+        activeCharacters: emptyPatch,
+        knownFacts: {
+          add: [{ text: "The sluice gate is jammed.", source: "provisional" }],
+          update: [],
+          removeIds: [],
+        },
+        relationships: emptyPatch,
+      },
+      hiddenPatch: {
+        secrets: emptyPatch,
+        gmThreads: emptyPatch,
+      },
+      revealSecretIds: [],
+      provisionalFacts: [],
+      sourceRecordIds: [],
+    });
+  });
+});
+
+describe("response patch normalization edge cases", () => {
+  const emptyPatch = { add: [], update: [], removeIds: [] };
+
+  it("fills omitted buckets inside a partial hiddenPatch object", () => {
+    const parsed = parseAdventureResponse(
+      JSON.stringify({
+        kind: "complete",
+        narration: "The clerk glances toward the locked ledger.",
+        visiblePatch: {},
+        hiddenPatch: {
+          secrets: {
+            add: [{ text: "The clerk forged the tally.", status: "hidden" }],
+          },
+        },
+      }),
+    );
+
+    expect(parsed).toMatchObject({
+      kind: "complete",
+      hiddenPatch: {
+        secrets: {
+          add: [{ text: "The clerk forged the tally.", status: "hidden" }],
+          update: [],
+          removeIds: [],
+        },
+        gmThreads: emptyPatch,
+      },
+    });
+  });
+
+  it("defaults omitted sourceRecordIds on roll-required proposals", () => {
+    expect(
+      parseAdventureResponse(
+        JSON.stringify({
+          kind: "roll-required",
+          uncertainty: "Can you wrench open the jammed sluice?",
+          stakes: "The wheel splinters if you slip.",
+        }),
+      ),
+    ).toEqual({
+      kind: "roll-required",
+      uncertainty: "Can you wrench open the jammed sluice?",
+      stakes: "The wheel splinters if you slip.",
+      sourceRecordIds: [],
+    });
+  });
+
+  it.each(INVALID_PATCH_NORMALIZATION_CASES)(
+    "still rejects %s with invalid-adventure-response and a non-empty validationHint",
+    (_label, input) => {
+      expectInvalidWithHint(input);
+    },
+  );
+});
