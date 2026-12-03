@@ -1021,8 +1021,7 @@ describe("completed turn commits", () => {
       {
         id: "ac-1",
         text: "Log Keeper",
-        source: "canonical",
-        sourceRecordId: "rec-log",
+        source: "provisional",
         personId: "person-log-keeper",
       },
     ];
@@ -1062,5 +1061,69 @@ describe("completed turn commits", () => {
     expect(committed.value.turns[0]?.dropped).toEqual([
       "canonical: conflicting activeCharacters downgraded to provisional",
     ]);
+  });
+
+  it("preserves existing canonical sourceRecordId even when an update supplies a different valid sourceRecordId", () => {
+    const current = session();
+    current.sourceRecords = [
+      {
+        recordId: "rec-mira",
+        recordType: "npc",
+        displayName: "Mira Vale",
+        role: "anchor",
+        availability: "available",
+      },
+      {
+        recordId: "rec-log",
+        recordType: "item",
+        displayName: "Harbour Log",
+        role: "anchor",
+        availability: "available",
+      },
+    ];
+    current.visibleState.knownFacts = [
+      {
+        id: "fact-mira",
+        text: "Mira Vale stands by the pier.",
+        source: "canonical",
+        sourceRecordId: "rec-mira",
+      },
+    ];
+
+    const next = proposal();
+    next.visiblePatch.knownFacts.update = [
+      {
+        id: "fact-mira",
+        text: "She adjusts her coat.",
+        source: "canonical",
+        sourceRecordId: "rec-log",
+      },
+    ];
+
+    let id = 0;
+    const committed = applyCompletedTurn(
+      current,
+      next,
+      meta,
+      now,
+      () => `id-${++id}`,
+    );
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) throw new Error("Expected turn to commit");
+    expect(committed.value.turns[0]?.dropped).toBeUndefined();
+    expect(committed.value.visibleState.knownFacts[0]).toMatchObject({
+      id: "fact-mira",
+      text: "She adjusts her coat.",
+      source: "canonical",
+      sourceRecordId: "rec-mira",
+    });
+    expect(
+      scoreCanonSafety({
+        narration: next.narration,
+        proposal: next,
+        previousSession: current,
+        session: committed.value,
+      }),
+    ).toBe(1);
   });
 });

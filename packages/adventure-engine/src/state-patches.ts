@@ -427,8 +427,7 @@ function sanitizeCanonicalCollection<T extends StateFact>(
       existing?.source === "canonical" &&
       existing.sourceRecordId &&
       validSourceIds.has(existing.sourceRecordId) &&
-      fact.source === "canonical" &&
-      (!fact.sourceRecordId || !validSourceIds.has(fact.sourceRecordId))
+      fact.source === "canonical"
         ? { ...fact, sourceRecordId: existing.sourceRecordId }
         : fact;
     return sanitizeCanonicalFact(
