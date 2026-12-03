@@ -9,9 +9,11 @@
     shift,
   } from "@floating-ui/dom";
   import { clearOfControls, type Box } from "./chip-placement";
+  import {
+    CIF_LAUNCHERS,
+    visibleCifLauncher,
+  } from "#lib/services/help-assistant/cif-launchers.js";
 
-  /** The Cif button the chip sits beside (plan D7). */
-  const CIF_BUTTON = '[data-testid="help-assistant-button"]';
   const CONTROLS =
     'button, a[href], input, select, textarea, [role="button"], [role="tab"]';
 
@@ -31,7 +33,7 @@
     label,
     onAct,
     onDismiss,
-    anchorSelector = CIF_BUTTON,
+    anchorSelector = CIF_LAUNCHERS,
   }: {
     /** The tip's fixed, plain-language label (at most 60 characters). */
     label: string;
@@ -60,7 +62,7 @@
     void lookupTick;
     const el = root;
     if (!el) return;
-    const anchor = document.querySelector<HTMLElement>(anchorSelector);
+    const anchor = visibleCifLauncher(anchorSelector);
     anchored = false;
     if (!anchor) return;
     const beside = window.innerWidth >= 768;

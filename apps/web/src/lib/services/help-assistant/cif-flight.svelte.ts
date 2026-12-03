@@ -1,3 +1,4 @@
+import { CIF_LAUNCHERS } from "./cif-launchers";
 import type { HighlightRect, HighlightState } from "./help-highlight.svelte";
 
 /**
@@ -129,8 +130,6 @@ export class CifFlight {
 }
 
 const AVATAR = "[data-cif-avatar]";
-const LAUNCHERS =
-  '[data-testid="help-assistant-button"], [data-testid="map-cif-button"]';
 
 const onScreen = (el: Element): HighlightRect | null => {
   // A closing panel is marked aria-hidden while it slides away.
@@ -150,7 +149,7 @@ export function locateCifHome(
   chatOpen: boolean,
 ): HighlightRect | null {
   if (!doc) return null;
-  const selectors = chatOpen ? [AVATAR, LAUNCHERS] : [LAUNCHERS];
+  const selectors = chatOpen ? [AVATAR, CIF_LAUNCHERS] : [CIF_LAUNCHERS];
   for (const selector of selectors) {
     for (const el of doc.querySelectorAll(selector)) {
       const rect = onScreen(el);

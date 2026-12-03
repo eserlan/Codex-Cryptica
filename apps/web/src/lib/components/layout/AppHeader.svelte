@@ -1,6 +1,5 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import { resolve } from "$app/paths";
   import { basePath } from "#lib/utils/base-path.js";
   import { IS_STAGING } from "#lib/config/index.js";
   import { searchStore } from "#lib/stores/search.svelte.js";
@@ -8,11 +7,10 @@
   import DriveStatus from "./DriveStatus.svelte";
   import P2PStatus from "./P2PStatus.svelte";
   import VoiceChatControls from "../vtt/VoiceChatControls.svelte";
-  import { openFrontPage } from "./app-header-actions";
+  import { goToFrontPage } from "./app-header-actions";
   import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { guestVault } from "#lib/stores/guest-vault.svelte.js";
-  import { onboardingStore } from "#lib/stores/ui/onboarding.svelte.js";
   import { vault } from "#lib/stores/vault.svelte.js";
   import GuidedModeToggle from "#lib/components/guided/GuidedModeToggle.svelte";
   import { guidedModeStore } from "#lib/stores/ui/guided-mode.svelte.js";
@@ -26,18 +24,6 @@
   } = $props();
 
   const isStaging = $derived(IS_STAGING || sessionModeStore.isStaging);
-
-  const handleBrandClick = () => {
-    if (sessionModeStore.isGuestMode && guestVault.publishId) {
-      modalUIStore.closeZenMode();
-      vault.selectedEntityId = null;
-      onboardingStore.restoreWorldPage();
-      void goto(resolve(`guest/${guestVault.publishId}`));
-      return;
-    }
-    openFrontPage();
-    void goto("/");
-  };
 </script>
 
 <header
@@ -105,7 +91,7 @@
         <button
           type="button"
           class="touch-target relative z-[70] flex items-center gap-2 md:gap-3 text-inherit hover:text-chrome-accent transition-colors cursor-pointer text-left"
-          onclick={handleBrandClick}
+          onclick={goToFrontPage}
           aria-label="Codex Cryptica (CC), go to front page"
           title="Go to front page"
           data-testid="header-front-page-button"

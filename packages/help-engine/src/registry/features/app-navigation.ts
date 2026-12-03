@@ -4,7 +4,7 @@ export const appNavigation: FeatureEntry = {
   id: "app-navigation",
   title: "Menus: sidebar and top bar",
   summary:
-    "Activity Bar, left or bottom on a phone: Graph, Map, Canvas, Timeline, Table, Play, Rolls & Decks, Entities, Oracle, Generators, Shelf, Notes, Session Journal, Chat, Ask Cif. Top bar: Search, Create, Switch Vault, Manage vault, Save, Settings. A phone has a menu drawer.",
+    "Activity Bar (bottom on a phone): Graph, Map, Canvas, Timeline, Table, Play, Rolls & Decks, Entities, Oracle, Generators, Shelf, Notes, Journal, Chat, Ask Cif (phone: Utilities). Top bar: Search, Create, Switch Vault, Manage vault, Save, Settings. Phones also have a drawer.",
   channel: "production",
   // Not a screen: the bar is on every screen, so it is never matched by area.
   // Only an explicit question retrieves it, like any other feature.
@@ -20,7 +20,7 @@ export const appNavigation: FeatureEntry = {
         "Hover over a button in the Activity Bar to see its name.",
         "Views take you to another screen: Graph, Map, Canvas, Timeline, Table, Play and Rolls & Decks.",
         "Tools open a panel or window on the current screen: Entities, Oracle, Generators, Shelf, Notes, Session Journal and Chat.",
-        "Ask Cif is at the bottom of the bar.",
+        "Ask Cif is at the bottom of the bar on a computer. On a phone, tap Utilities in the bottom bar, then Cif.",
       ],
       actionIds: ["app-navigation.open-help"],
     },
@@ -28,7 +28,7 @@ export const appNavigation: FeatureEntry = {
       id: "find-a-top-bar-control",
       title: "Find a control in the top bar",
       steps: [
-        "Search and Create are in the top bar. Create is on wide screens only.",
+        "Search and Create are in the top bar at every screen width.",
         "Switch Vault is your vault's name. Manage vault holds Import data, Export backup and Share campaign.",
         "Save writes to a linked folder. Application Settings is the gear icon.",
         "Guided Mode hides the Die Roller, status icons, Manage vault, Save and Explore public worlds.",

@@ -50,7 +50,7 @@ The Activity Bar has two kinds of button:
 | **Notes**                                 | Opens the QuickNote scratchpad for jotting things down. A badge counts your active notes.                                                                   | [QuickNote](/help#help/quicknote)                       |
 | **Start / Open / Resume Session Journal** | Opens the Session Journal, a running record of your session, in the QuickNote window. Clicking it again does not close it. Its name changes with its state. | [QuickNote](/help#help/quicknote)                       |
 | **Chat**                                  | Lets you speak with characters in-character, where the vault has Guest Chat available.                                                                      | [Guest Character Chat](/help#help/guest-character-chat) |
-| **Ask Cif** (bottom of the bar)           | Opens Cif, the in-app guide, so you can ask how to do something.                                                                                            | [Cif](/help#help/help-assistant)                        |
+| **Ask Cif** (bottom of the bar)           | Opens Cif, the in-app guide, so you can ask how to do something. On a phone it is in **Utilities**.                                                         | [Cif](/help#help/help-assistant)                        |
 
 ## The top bar
 
@@ -92,9 +92,18 @@ The top bar only keeps the menu button, **Open Die Roller**, the **CC** name, **
 
 On a phone, the Graph, Map, Canvas, Timeline and Table also have a row under the top bar that switches between those five screens in one tap. After the divider are **Entities** and **Oracle**, which open their panels. The screen you are on is highlighted. When AI is switched off, the Oracle button stays, but chat is unavailable. The row is hidden in Guided Mode.
 
+On a phone, **Utilities** (the three dots in a circle, at the end of the bottom bar) opens a list of everything around your work:
+
+- **Help**: **Cif**, **Help** and **Chat**.
+- **Tools**: **Notes** and **Shelf**.
+- **World**: **Switch vault**, **Import data** and **Share campaign**.
+- **App**: **Settings**, **Explore worlds**, **Front page**, **Changelog**, **Privacy** and **Terms**.
+
+When AI is switched off, **Cif** stays in the list and says why it is off; **Help** still works. In a shared world the list leaves out anything that changes a vault. Players in a live session also do not see **Explore worlds** or **Front page** there. Like the rest of the bottom bar, **Utilities** is hidden in Guided Mode.
+
 ## Why a button might be missing
 
-- **On a phone**, the bottom bar only has room for the main buttons: Graph, Map, Canvas, Timeline, Table, Entities and Oracle. Play, Rolls & Decks, Generators, Shelf, Notes, Session Journal and Chat are only in the **menu drawer**. On a computer they are all in the bar.
+- **On a phone**, the bottom bar only has room for the main buttons: Graph, Map, Canvas, Timeline, Table, Entities and Oracle. Play, Rolls & Decks, Generators and Session Journal are only in the **menu drawer**. Shelf, Notes and Chat are in the drawer and in **Utilities**. On a computer they are all in the bar.
 - **In Guided Mode**, the top bar hides the Die Roller, the status icons, **Manage vault**, **Save** and **Explore public worlds**.
 - **Generators** only appear once your vault is ready for them.
 - **Chat** is hidden when AI is switched off for the vault.
