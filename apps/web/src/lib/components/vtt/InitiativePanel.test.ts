@@ -17,6 +17,7 @@ const mapSessionMock = vi.hoisted(() => ({
     "token-abc123": {
       id: "token-abc123",
       name: "Mara",
+      entityId: "entity-mara",
     },
   },
   advanceTurn: vi.fn(),
@@ -27,6 +28,7 @@ const mapSessionMock = vi.hoisted(() => ({
   setSelection: vi.fn(),
   removeToken: vi.fn(),
   canAdvanceTurn: vi.fn(() => true),
+  canViewToken: vi.fn(() => true),
   myPeerId: "host-peer",
 }));
 
@@ -60,6 +62,7 @@ describe("InitiativePanel", () => {
       "token-abc123": {
         id: "token-abc123",
         name: "Mara",
+        entityId: "entity-mara",
       },
     };
     mapSessionMock.advanceTurn.mockReset();
@@ -71,6 +74,8 @@ describe("InitiativePanel", () => {
     mapSessionMock.removeToken.mockReset();
     mapSessionMock.canAdvanceTurn.mockReset();
     mapSessionMock.canAdvanceTurn.mockReturnValue(true);
+    mapSessionMock.canViewToken.mockReset();
+    mapSessionMock.canViewToken.mockReturnValue(true);
     mapSessionMock.myPeerId = "host-peer";
     mapStoreMock.isGMMode = true;
     sessionModeStore.isGuestMode = false;
@@ -91,6 +96,17 @@ describe("InitiativePanel", () => {
     expect(screen.getByText("Round 3")).toBeTruthy();
     expect(screen.getByText("Init")).toBeTruthy();
     expect(screen.queryByText("token-abc123")).toBeNull();
+  });
+
+  it("names the icon-only token actions", () => {
+    render(InitiativePanel);
+
+    expect(
+      screen.getByRole("button", { name: "Ping Mara on map" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Open Mara in Zen view" }),
+    ).toBeTruthy();
   });
 
   it("pings a combatant on double click", async () => {
