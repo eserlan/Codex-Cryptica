@@ -19,7 +19,8 @@ import { prepareApp } from "./helpers";
  * around: that is what the baseline exists to show.
  */
 const OUT_DIR = path.resolve(process.env.SHOT_OUT ?? "screenshots-out");
-const STEP_TIMEOUT = 4_000;
+// A dev server compiles on demand, so it needs longer than a production build.
+const STEP_TIMEOUT = Number(process.env.SHOT_STEP_TIMEOUT ?? 4_000);
 const SUCCESS_TIMEOUT = 5_000;
 const results: WalkthroughResult[] = [];
 
@@ -97,7 +98,12 @@ async function walk(
     path: task.start,
     seedRandomTable: task.id === "T3b",
   });
-  await page.getByTestId("activity-bar").waitFor({ timeout: 15_000 });
+  // The rail on desktop, the activity bar on a phone.
+  await page
+    .locator(
+      '[data-testid="activity-bar"]:visible, [data-testid="phone-activity-bar"]:visible',
+    )
+    .waitFor({ timeout: 15_000 });
 
   let taps = 0;
   for (const [index, step] of steps.entries()) {

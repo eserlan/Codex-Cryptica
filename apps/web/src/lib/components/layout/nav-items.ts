@@ -11,24 +11,16 @@ import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 import { isVaultReadyForGenerators } from "#lib/stores/vault/readiness.js";
 
 /**
- * The one list of application navigation, shared by the Activity Bar and the
- * mobile menu drawer (#2247).
+ * The one list of application navigation, shared by the desktop Activity Bar
+ * and the phone's bar, switcher and sheets (#2247, #5458).
  *
- * These were two hand-maintained copies and the drawer had already fallen
- * behind — it was missing Timeline entirely and carried a different Graph
- * icon. One source means a feature is added once and appears in both, and the
+ * Hand-maintained copies drifted apart before: one was missing Timeline
+ * entirely and carried a different Graph icon. One source means a feature is added once and appears in both, and the
  * active-state rule is written once rather than re-derived per link.
  */
 
 /** `view` items navigate; `tool` items toggle something in place. */
 export type NavGroup = "view" | "tool";
-
-/**
- * Where an item appears on a phone. `overflow` items are left out of the
- * Activity Bar and reached through the menu drawer instead; the desktop rail
- * is vertical and full-height, so it shows everything regardless.
- */
-export type NavPlacement = "bar" | "overflow";
 
 /**
  * What the user is doing when they reach for an item (#5455). This is
@@ -55,7 +47,6 @@ export interface NavItem {
   alsoActiveFor?: string[];
   action?: () => void;
   group: NavGroup;
-  placement: NavPlacement;
   activity: NavActivity;
 }
 
@@ -146,7 +137,6 @@ export function navItems(): NavItem[] {
             })
           : resolve("/(app)"),
       group: "view",
-      placement: "bar",
       activity: "world",
     },
     {
@@ -156,7 +146,6 @@ export function navItems(): NavItem[] {
       title: "World Map",
       href: resolve("/(app)/map"),
       group: "view",
-      placement: "bar",
       activity: "world",
     },
     {
@@ -166,7 +155,6 @@ export function navItems(): NavItem[] {
       title: "Spatial Canvas",
       href: resolve("/(app)/canvas"),
       group: "view",
-      placement: "bar",
       activity: "world",
     },
     {
@@ -176,7 +164,6 @@ export function navItems(): NavItem[] {
       title: "World Chronology",
       href: resolve("/(app)/timeline"),
       group: "view",
-      placement: "bar",
       activity: "world",
     },
     {
@@ -186,7 +173,6 @@ export function navItems(): NavItem[] {
       title: "Entity Table — overview, filter, and sort all entities",
       href: resolve("/(app)/table"),
       group: "view",
-      placement: "bar",
       activity: "world",
     },
     {
@@ -197,10 +183,6 @@ export function navItems(): NavItem[] {
       href: resolve("/(app)/play"),
       alsoActiveFor: [resolve("/(app)/adventure")],
       group: "view",
-      // The desktop rail has room for a first-class Play workspace. On a
-      // phone it remains in the navigation drawer, where its label can stay
-      // clear without crowding the fixed-size bottom bar.
-      placement: "overflow",
       activity: "play",
     },
     {
@@ -216,7 +198,6 @@ export function navItems(): NavItem[] {
       href: resolve("/(app)/tables"),
       alsoActiveFor: [resolve("/(app)/decks")],
       group: "view",
-      placement: "overflow",
       // One slot fronts both pages for now. Authoring tables is Prepare; drawing
       // from decks moves to Play with the dice in #5456.
       activity: "prepare",
@@ -228,7 +209,6 @@ export function navItems(): NavItem[] {
       title: "Entity Explorer",
       action: () => layoutUIStore.toggleSidebarTool("explorer"),
       group: "tool",
-      placement: "bar",
       activity: "world",
     },
     {
@@ -240,7 +220,6 @@ export function navItems(): NavItem[] {
         : "Lore Oracle — optional AI assist. Ask for summaries, plot hooks, and connections when you choose. AI is an assistive layer, never required.",
       action: () => layoutUIStore.toggleSidebarTool("oracle"),
       group: "tool",
-      placement: "bar",
       activity: "world",
     },
   ];
@@ -260,7 +239,6 @@ export function navItems(): NavItem[] {
         }
       },
       group: "tool",
-      placement: "overflow",
       activity: "prepare",
     });
   }
@@ -274,7 +252,6 @@ export function navItems(): NavItem[] {
         "The Shelf — carry entities between your vaults. Held in this browser; not a backup.",
       action: () => layoutUIStore.toggleSidebarTool("shelf"),
       group: "tool",
-      placement: "overflow",
       activity: "utility",
     });
 
@@ -285,7 +262,6 @@ export function navItems(): NavItem[] {
       title: "QuickNote Scratchpad",
       action: () => quickNoteStore.toggle(),
       group: "tool",
-      placement: "overflow",
       activity: "utility",
     });
 
@@ -307,7 +283,6 @@ export function navItems(): NavItem[] {
         quickNoteStore.openJournal();
       },
       group: "tool",
-      placement: "overflow",
       activity: "play",
     });
   }
@@ -335,7 +310,6 @@ export function navItems(): NavItem[] {
         }
       },
       group: "tool",
-      placement: "overflow",
       activity: "utility",
     });
   }

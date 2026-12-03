@@ -361,6 +361,17 @@ export class ModalUIStore {
     this.showUtilities = false;
   }
 
+  /** The Prepare hub (#5458). */
+  showPrepare = $state(false);
+
+  openPrepare() {
+    this.showPrepare = true;
+  }
+
+  closePrepare() {
+    this.showPrepare = false;
+  }
+
   // Guided Mode intent-first `+ Create` menu (#1909).
   showIntentCreateMenu = $state(false);
 
@@ -567,6 +578,7 @@ export class ModalUIStore {
       this.statBlockImport.open,
       this.showIntentCreateMenu,
       this.showUtilities,
+      this.showPrepare,
       this.showQuickStartModal,
       this.silhouettePickerState.open,
     ].some(Boolean);
@@ -582,7 +594,7 @@ export class ModalUIStore {
 // cached instance that predates the current class definition — which would
 // cause new properties to be undefined and their reactive assignments to be
 // silently dropped.
-const KEY = "__codex_modal_ui_store__v16__";
+const KEY = "__codex_modal_ui_store__v17__";
 export const modalUIStore: ModalUIStore =
   (globalThis as any)[KEY] ??
   ((globalThis as any)[KEY] = new ModalUIStore(lightboxStore));

@@ -3,8 +3,13 @@
 
   let {
     row,
+    testIdPrefix = "utility",
     onChoose,
-  }: { row: UtilityRow; onChoose: (row: UtilityRow) => void } = $props();
+  }: {
+    row: UtilityRow;
+    testIdPrefix?: string;
+    onChoose: (row: UtilityRow) => void;
+  } = $props();
 
   const rowClass =
     "flex w-full min-h-11 items-center gap-3 rounded-md border border-chrome-muted px-3 py-2 text-left text-sm font-bold";
@@ -22,7 +27,7 @@
     rel={row.newTab ? "noopener noreferrer" : undefined}
     class={activeRowClass}
     onclick={() => onChoose(row)}
-    data-testid="utility-{row.id}"
+    data-testid="{testIdPrefix}-{row.id}"
   >
     {@render icon()}
     {row.label}
@@ -32,7 +37,7 @@
     type="button"
     class={activeRowClass}
     onclick={() => onChoose(row)}
-    data-testid="utility-{row.id}"
+    data-testid="{testIdPrefix}-{row.id}"
   >
     {@render icon()}
     {row.label}
@@ -40,7 +45,7 @@
 {:else}
   <div
     class="{rowClass} border-dashed text-chrome-muted"
-    data-testid="utility-{row.id}"
+    data-testid="{testIdPrefix}-{row.id}"
   >
     {@render icon()}
     <span class="flex flex-col">

@@ -4,12 +4,8 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MobileMenu from "./MobileMenu.svelte";
 import { guidedModeStore } from "#lib/stores/ui/guided-mode.svelte.js";
-import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
-import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
-import { vault } from "#lib/stores/vault.svelte.js";
-import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
-import { sessionJournalStore } from "#lib/stores/session-journal.svelte.js";
+import { goToFrontPage } from "./app-header-actions";
 
 // jsdom has no Web Animations API, which Svelte's transitions drive. The
 // drawer's open and close behaviour is the subject here, not its animation.
@@ -25,11 +21,7 @@ vi.mock("$app/paths", () => ({
   resolve: (p: string) => p,
 }));
 
-vi.mock("$app/state", () => ({
-  page: {
-    url: { pathname: "/" },
-  },
-}));
+vi.mock("./app-header-actions", () => ({ goToFrontPage: vi.fn() }));
 
 vi.mock("#lib/config/index.js", () => ({
   PATREON_URL: "https://patreon.com/EspenE",
@@ -42,116 +34,69 @@ vi.mock("#lib/components/VaultControls.svelte", () => ({
 }));
 
 describe("MobileMenu", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   beforeEach(() => {
+    vi.clearAllMocks();
     guidedModeStore.setGuidedMode(true);
     sessionModeStore.isGuestMode = false;
-    vault.isInitialized = true;
-    vaultRegistry.activeVaultId = "vault-1";
-    vault.status = "idle";
-    layoutUIStore.activeSidebarTool = "none";
-    layoutUIStore.toggleSidebarTool = vi.fn();
+    sessionModeStore.guestUsername = null;
   });
 
-  describe("navigation", () => {
-    // The drawer is where the items dropped from the phone Activity Bar are
-    // reached, so it has to carry all of them.
+  describe("trimmed drawer (#5458)", () => {
+    afterEach(() => {
+      sessionModeStore.isGuestMode = false;
+      sessionModeStore.guestUsername = null;
+    });
+
     it.each([
+      "graph",
+      "map",
+      "adventure",
       "random",
       "generators",
       "shelf",
       "quicknote",
       "session-journal",
       "guest-chat",
-    ])("offers %s, which the phone bar leaves out", (id) => {
+    ])("no longer lists %s, which has a home in the bar", (id) => {
       render(MobileMenu, { isOpen: true });
 
-      expect(screen.getByTestId(`mobile-menu-${id}`)).toBeTruthy();
+      expect(screen.queryByTestId(`mobile-menu-${id}`)).toBeNull();
     });
 
-    it.each(["open", "resume"] as const)(
-      "shows a journal indicator while a journal is %s",
-      (state) => {
-        vi.spyOn(sessionJournalStore, "controlState", "get").mockReturnValue(
-          state,
-        );
-        render(MobileMenu, { isOpen: true });
-
-        expect(screen.getByTestId("session-journal-indicator")).toBeTruthy();
-      },
-    );
-
-    it("shows no journal indicator when no journal is active (negative)", () => {
-      vi.spyOn(sessionJournalStore, "controlState", "get").mockReturnValue(
-        "start",
-      );
+    it("no longer repeats Settings, Help or Explore", () => {
       render(MobileMenu, { isOpen: true });
 
-      expect(screen.getByTestId("mobile-menu-session-journal")).toBeTruthy();
-      expect(screen.queryByTestId("session-journal-indicator")).toBeNull();
-    });
-
-    it("hides the Generators shortcut when no vault is initialized", () => {
-      vault.isInitialized = false;
-
-      render(MobileMenu, { isOpen: true });
-
-      expect(screen.queryByTestId("mobile-menu-generators")).toBeNull();
-    });
-
-    it("hides the Generators shortcut while the active vault is loading", () => {
-      vault.status = "loading";
-
-      render(MobileMenu, { isOpen: true });
-
-      expect(screen.queryByTestId("mobile-menu-generators")).toBeNull();
-    });
-
-    it("hides the Generators shortcut when there is no active vault", () => {
-      vaultRegistry.activeVaultId = null;
-
-      render(MobileMenu, { isOpen: true });
-
-      expect(screen.queryByTestId("mobile-menu-generators")).toBeNull();
-    });
-
-    // This list was four hardcoded links and had fallen behind the bar.
-    it("lists every view, including the ones added after it was written", () => {
-      render(MobileMenu, { isOpen: true });
-
-      for (const id of ["graph", "map", "canvas", "timeline", "table"]) {
-        expect(screen.getByTestId(`mobile-menu-${id}`)).toBeTruthy();
+      for (const name of ["Settings", "Help", "Explore"]) {
+        expect(screen.queryByRole("button", { name })).toBeNull();
+        expect(screen.queryByRole("link", { name })).toBeNull();
       }
     });
 
-    it("runs a tool and closes the drawer behind it", async () => {
+    it("keeps the front page and legal links", () => {
       render(MobileMenu, { isOpen: true });
 
-      await fireEvent.click(screen.getByTestId("mobile-menu-shelf"));
+      expect(screen.getByTestId("mobile-menu-front-page")).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Privacy" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Terms" })).toBeTruthy();
+    });
 
-      expect(layoutUIStore.toggleSidebarTool).toHaveBeenCalledWith("shelf");
+    it("opens the front page and closes behind it", async () => {
+      render(MobileMenu, { isOpen: true });
+
+      await fireEvent.click(screen.getByTestId("mobile-menu-front-page"));
+
+      expect(goToFrontPage).toHaveBeenCalledOnce();
       expect(screen.queryByRole("dialog")).toBeNull();
     });
 
-    it("runs the generators tool and closes the drawer behind it", async () => {
-      modalUIStore.closeGeneratorWorkflow();
+    it("offers a live player no way off the session page (negative)", () => {
+      sessionModeStore.isGuestMode = true;
+      sessionModeStore.guestUsername = "Rin";
+
       render(MobileMenu, { isOpen: true });
 
-      await fireEvent.click(screen.getByTestId("mobile-menu-generators"));
-
-      expect(modalUIStore.generatorWorkflow.open).toBe(true);
-      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByTestId("mobile-menu-front-page")).toBeNull();
     });
-  });
-
-  it("uses Explore as the public directory instead of duplicating Examples", () => {
-    render(MobileMenu, { isOpen: true });
-
-    expect(screen.queryByRole("link", { name: "Examples" })).toBeNull();
-    const exploreLink = screen.getByRole("link", { name: "Explore" });
-    expect(exploreLink).toBeTruthy();
-    expect(exploreLink.getAttribute("href")).toBe("/explore");
   });
 
   it("exposes a Guided Mode toggle so mobile users can switch modes", () => {

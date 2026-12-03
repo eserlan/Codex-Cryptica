@@ -32,7 +32,7 @@
 
 {#if logs.length > 0}
   <div
-    class="fixed bottom-4 right-[calc(1rem+100px)] z-[9999] flex flex-col items-end gap-2 font-mono"
+    class="fixed bottom-20 md:bottom-4 right-[calc(1rem+100px)] z-[9999] flex flex-col items-end gap-2 font-mono"
   >
     <button
       type="button"

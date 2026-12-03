@@ -33,9 +33,9 @@ export const COACH_MARKS: CoachMark[] = [
   {
     id: "activity-bar",
     icon: "icon-[lucide--layout-grid]",
-    title: "Views & tools",
-    body: "Switch between Graph, Map, Canvas and more from the bar at the bottom.",
-    targetSelector: '[data-testid="activity-bar"]',
+    title: "Where to go",
+    body: "World, Prepare, Play and Utilities are in the bar at the bottom. The row at the top switches between Graph, Map and the other views.",
+    targetSelector: '[data-testid="phone-activity-bar"]',
   },
   {
     id: "graph-fab",

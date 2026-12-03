@@ -71,7 +71,7 @@ test.describe("Utilities list (#5459)", () => {
       );
 
       const overflow = await page
-        .getByTestId("activity-bar")
+        .getByTestId("phone-activity-bar")
         .evaluate((el) => el.scrollWidth - el.clientWidth);
       expect(overflow).toBeLessThanOrEqual(0);
       const button = await page

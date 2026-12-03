@@ -41,13 +41,11 @@ test.describe("Dice under Play (#5456)", () => {
   test.describe("phone", () => {
     test.use({ viewport: { width: 360, height: 740 } });
 
-    test("Play fits, rolls in one tap and keeps the header button", async ({
-      page,
-    }) => {
+    test("Play is in the bar, fits, and rolls in one tap", async ({ page }) => {
       await setupVaultPage(page);
-      await expect(page.getByTestId("dice-roller-button")).toBeVisible();
+      await expect(page.getByTestId("dice-roller-button")).toBeHidden();
 
-      await page.goto("/play");
+      await page.getByTestId("phone-bar-play").click();
       const die = page.getByTestId("play-die-100");
       await die.click();
       await expect(page.getByTestId("play-dice-result")).toHaveText(

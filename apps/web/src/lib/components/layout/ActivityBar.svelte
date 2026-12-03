@@ -1,14 +1,8 @@
 <script lang="ts">
   import { quickNoteStore } from "#lib/stores/quicknote.svelte.js";
   import SessionJournalIndicator from "./SessionJournalIndicator.svelte";
-  import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { page } from "$app/state";
-  import {
-    isToolActive,
-    isViewActive,
-    navItems,
-    type NavItem,
-  } from "./nav-items";
+  import { isToolActive, isViewActive, navItems } from "./nav-items";
   import { isHelpAssistantAvailable } from "#lib/services/help-assistant/help-availability.js";
   import {
     cifPopout,
@@ -23,17 +17,9 @@
   const tools = $derived(items.filter((i) => i.group === "tool"));
   const helpAvailable = $derived(isHelpAssistantAvailable());
 
-  /**
-   * This row does not wrap and does not scroll on its own, so every item added
-   * to it comes out of a phone's viewport width. Items marked `overflow` are
-   * dropped here and reached from the menu drawer instead; the rail is
-   * vertical from `md:` up, where height is not the constraint.
-   */
-  // `shrink-0` is load-bearing: without it flex shrinks these below the 44px
-  // minimum tap target long before the row ever overflows, so the scroll
-  // never engages and the bar quietly squashes instead.
-  const shellClass = (item: NavItem) =>
-    `${item.placement === "overflow" ? "hidden md:flex" : "flex"} shrink-0 w-11 h-11 md:w-10 md:h-10 items-center justify-center rounded-md transition-all duration-200 group relative border`;
+  /** The desktop rail. Phones have `PhoneActivityBar` instead (#5458). */
+  const shellClass =
+    "flex shrink-0 w-10 h-10 items-center justify-center rounded-md transition-all duration-200 group relative border";
 
   const stateClass = (active: boolean) =>
     active
@@ -42,10 +28,8 @@
 </script>
 
 <nav
-  class="bg-chrome-surface border-chrome-border flex shrink-0 z-[80]
-    flex-row md:flex-col items-center justify-center-safe md:justify-start pt-1 pb-[env(safe-area-inset-bottom,0px)] md:py-4 gap-0 md:gap-4
-    w-full md:w-14 min-h-13 h-auto md:h-full border-t md:border-t-0 md:border-r
-    overflow-x-auto md:overflow-x-visible"
+  class="bg-chrome-surface border-chrome-border hidden md:flex shrink-0 z-[80]
+    flex-col items-center justify-start py-4 gap-4 w-14 h-full border-r"
   aria-label="Activity Bar"
   data-testid="activity-bar"
 >
@@ -54,7 +38,7 @@
     {@const active = isViewActive(view, page.url)}
     <a
       href={view.href}
-      class="{shellClass(view)} {stateClass(active)}"
+      class="{shellClass} {stateClass(active)}"
       aria-label={view.label}
       title={view.title ?? view.label}
       data-testid={`activity-bar-${view.id}`}
@@ -66,18 +50,14 @@
 
       {#if active}
         <div
-          class="absolute md:left-0 md:top-1/2 md:-translate-y-1/2 md:w-1 md:h-6
-                 bottom-0 left-1/2 -translate-x-1/2 w-6 h-1
-                 bg-chrome-accent rounded-t-full md:rounded-r-full md:rounded-t-none"
+          class="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-chrome-accent rounded-r-full"
         ></div>
       {/if}
     </a>
   {/each}
 
   <!-- Separator -->
-  <div
-    class="w-px h-6 bg-chrome-border md:w-8 md:h-px my-1 md:my-2 mx-0.5 md:mx-0 opacity-50 shrink-0"
-  ></div>
+  <div class="w-8 h-px bg-chrome-border my-2 opacity-50 shrink-0"></div>
 
   <!-- Sidecar Tools -->
   {#each tools as tool}
@@ -85,7 +65,7 @@
     <button
       type="button"
       onclick={tool.action}
-      class="{shellClass(tool)} {stateClass(active)}"
+      class="{shellClass} {stateClass(active)}"
       aria-label={tool.label}
       title={tool.title ?? tool.label}
       data-testid={`activity-bar-${tool.id}`}
@@ -110,36 +90,16 @@
 
       {#if active}
         <div
-          class="absolute md:left-0 md:top-1/2 md:-translate-y-1/2 md:w-1 md:h-6
-                 bottom-0 left-1/2 -translate-x-1/2 w-6 h-1
-                 bg-chrome-accent rounded-t-full md:rounded-r-full md:rounded-t-none"
+          class="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-chrome-accent rounded-r-full"
         ></div>
       {/if}
     </button>
   {/each}
 
-  <!-- Phone: the Utilities list, where Cif's button was (#5459). No divider of
-       its own: with one, the bar no longer fits a 360px screen. -->
-  <button
-    type="button"
-    onclick={() => modalUIStore.openUtilities()}
-    class="flex md:hidden shrink-0 w-11 h-11 items-center justify-center rounded-md border transition-all duration-200 {stateClass(
-      modalUIStore.showUtilities,
-    )}"
-    aria-label="Utilities"
-    aria-haspopup="dialog"
-    aria-expanded={modalUIStore.showUtilities}
-    title="Utilities"
-    data-testid="activity-bar-utilities"
-  >
-    <span class="icon-[lucide--circle-ellipsis] w-5 h-5" aria-hidden="true"
-    ></span>
-  </button>
-
-  <!-- Bottom Actions: Help & Guidance. On a phone, Cif is in Utilities. -->
+  <!-- Bottom Actions: Help & Guidance. -->
   {#if helpAvailable}
     <div
-      class="hidden md:flex md:mt-auto md:flex-col items-center shrink-0"
+      class="mt-auto flex flex-col items-center shrink-0"
       data-testid="activity-bar-bottom"
     >
       <div class="w-8 h-px bg-chrome-border my-2 opacity-50 shrink-0"></div>
