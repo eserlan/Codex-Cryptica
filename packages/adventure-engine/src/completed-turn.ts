@@ -40,6 +40,7 @@ import {
   type PackageProgressIndex,
 } from "./package-progress";
 import { applyPlaces } from "./places";
+import { normalizePlaceName } from "./place-names";
 import { materializeTurnState, type MaterializedTurnState } from "./turn-state";
 import {
   classifyTurnProgress,
@@ -396,17 +397,7 @@ export function applyCompletedTurn(
   if (dropped.length > 0) {
     turn.dropped = boundDroppedReasons(dropped);
   }
-  if (turn.generation) {
-    const progress = classifyTurnProgress(turn, candidate, {
-      priorState: resolvePriorProgressionState(turn, session),
-    });
-    turn.generation.progressCategory = progress.kind;
-    turn.generation.actionResolution = classifyActionResolution(
-      turn,
-      progress,
-      { packageSceneMoved },
-    );
-  }
+  finalizeTurnDiagnostics(turn, candidate, session, packageSceneMoved);
   const result = updatedSession(candidate, now);
   candidate.lastPlayedAt = now;
   if (!validateDurableStateBudget(candidate)) {
@@ -416,6 +407,36 @@ export function applyCompletedTurn(
     );
   }
   return result;
+}
+
+function finalizeTurnDiagnostics(
+  turn: CommittedAdventureTurn,
+  candidate: AdventureSession,
+  session: AdventureSession,
+  packageSceneMoved: boolean,
+): void {
+  if (!turn.generation) return;
+  const progress = classifyTurnProgress(turn, candidate, {
+    priorState: resolvePriorProgressionState(turn, session),
+  });
+  const placeMoved = Boolean(
+    session.currentPlaceId &&
+    candidate.currentPlaceId &&
+    candidate.currentPlaceId !== session.currentPlaceId,
+  );
+  const previousLocationText = session.visibleState.location?.text;
+  const nextLocation = turn.visiblePatch.location;
+  const locationChanged =
+    nextLocation != null &&
+    (previousLocationText === undefined ||
+      normalizePlaceName(nextLocation.text) !==
+        normalizePlaceName(previousLocationText));
+  turn.generation.progressCategory = progress.kind;
+  turn.generation.actionResolution = classifyActionResolution(turn, progress, {
+    packageSceneMoved,
+    placeMoved,
+    locationChanged,
+  });
 }
 
 function applyClockAndPressures(
