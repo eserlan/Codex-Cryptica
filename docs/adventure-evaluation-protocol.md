@@ -224,3 +224,19 @@ All values are JS string lengths (UTF-16 code units), not tokens or bytes. The s
 Committed Play turns and answered Ask GM exchanges now contain `contextDiagnostics` version 1 in the owner-only diagnostic export; older entries lack it. `requestChars` keeps its legacy full-reconstruction meaning. Each bounded attempt records actual input and system sizes, schema config, local call envelope, section lengths, selected/delivered/retained/omitted IDs, returned/failed status and latency. Director is a subset of state, not an additive section. Source length comparisons measure content plus lore; OOC intentionally removes lore and hidden sources. Query composition uses lengths and retrieval purpose only, never raw text. The search rank is the local resolver's returned order; world-entry provenance reports the observed linked-by/temporal classification, not a fabricated graph path. The resolver does not expose cache age or all traversed edges, so they remain unknown; provider retention is the acknowledged local hash match, not proof of model recall. Failed grounding is a separate local diagnostic; rejected model validation retries are marked, with transport attempts counted within the generation invocation.
 
 Provider token counts exist only when reported by the provider transport; absent is unknown (not zero). This offline report has no token usage, latency or cost measurements. For a live paired comparison with a configured local proxy, use the existing effort and Director evaluation commands (see #5432), keeping the same model, effort, seed and context treatment. The live benchmark must run before attributing any token savings or quality effects to #5443.
+
+### Recorded Live Baseline (2026-12-03, #5432)
+
+Ran against `staging` (`791dd2405`, post-`#5441`) through the local `oracle-proxy` (`http://127.0.0.1:8787`) with `luna-fast`:
+
+1. **Effort comparison (`The Last Grind`, `--efforts low,medium --repeats 1`, Director on)**:
+   - `low`: `1/2` turns committed, `FAIL` (1 hard failure: `invalid-adventure-response` on `opening-at-landing`), `3` calls, `7,713 ms` median latency, `32,858` input / `2,085` output tokens (`355` reasoning).
+   - `medium`: `8/8` turns committed, `PASS` (`0` hard failures), `9` calls, `19,230 ms` median latency, `119,942` input / `22,309` output tokens (`15,186` reasoning).
+2. **GM Director matrix (`--efforts low,medium --directors off,on --contexts retained,reconstructed --samples 1`)** (`6/8` conditions passed):
+   - Passing (`1/1/1/1/1/1`): `low/off/retained` (`9/9` calls, `53.3 s`, `102,203 / 5,427` tokens, `$0.012934`), `low/off/reconstructed` (`8/8` calls, `68.3 s`, `65,881 / 5,952` tokens, `$0.009564`), `low/on/retained` (`9/9` calls, `65.8 s`, `113,399 / 6,470` tokens, `$0.014575`), `medium/off/retained` (`9/9` calls, `124.6 s`, `124,920 / 13,631` tokens, `$0.019308`), `medium/off/reconstructed` (`8/8` calls, `50.2 s`, `66,257 / 5,259` tokens, `$0.009255`), `medium/on/reconstructed` (`8/8` calls, `54.3 s`, `70,729 / 5,616` tokens, `$0.009881`).
+   - Failing: `low/on/reconstructed` (`0.875/1/1/1/1/1`, agency `0.875`, `8/8` calls, `54.1 s`, `71,039 / 5,467` tokens, `$0.009837`) and `medium/on/retained` (`1/0.875/1/1/0.875/1`, secrecy `0.875`, consequence credibility `0.875`, `10/10` calls, `130.1 s`, `158,384 / 15,737` tokens, `$0.023707`).
+3. **Synthetic corpus (`--samples 3 --efforts low --contexts retained --directors off,on`, 24 runs; treatment-review threshold met)**:
+   - `Director off` (12 runs): `4` pass / `8` fail (`3` rubric fails), `46` calls, `293.6 s`, `386,894` input / `29,580` output tokens (`9,964` reasoning), `$0.053480`.
+   - `Director on` (12 runs): `5` pass / `7` fail (`4` rubric fails), `59` calls, `392.0 s`, `551,108` input / `39,911` output tokens (`12,680` reasoning), `$0.075065`.
+
+Note: these runs reflect `staging` with `#5432`–`#5441` landed; `#5443` token-savings comparisons should be measured against this baseline.
