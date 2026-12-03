@@ -800,4 +800,67 @@ describe("completed turn commits", () => {
       "canonical: conflicting knownFacts downgraded to provisional",
     ]);
   });
+
+  it("strips conflicting sourceRecordId on activeCharacters before deduplicating against session.people", () => {
+    const current = session();
+    current.sourceRecords = [
+      {
+        recordId: "rec-mira",
+        recordType: "npc",
+        displayName: "Mira Vale",
+        role: "anchor",
+        availability: "available",
+      },
+      {
+        recordId: "rec-log",
+        recordType: "item",
+        displayName: "Harbour Log",
+        role: "anchor",
+        availability: "available",
+      },
+    ];
+    current.people = [
+      {
+        id: "person-mira",
+        name: "Mira Vale",
+        aliases: [],
+        sourceRecordId: "rec-mira",
+        linkedFactIds: [],
+      },
+    ];
+
+    const next = proposal();
+    next.visiblePatch.activeCharacters.add = [
+      {
+        text: "Harbour Log",
+        source: "canonical",
+        sourceRecordId: "rec-mira",
+      },
+    ];
+
+    let id = 0;
+    const committed = applyCompletedTurn(
+      current,
+      next,
+      meta,
+      now,
+      () => `id-${++id}`,
+    );
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) throw new Error("Expected turn to commit");
+
+    expect(committed.value.visibleState.activeCharacters).toEqual([
+      {
+        id: "id-1",
+        text: "Harbour Log",
+        source: "provisional",
+      },
+    ]);
+    const entry = committed.value.visibleState.activeCharacters[0]!;
+    expect("sourceRecordId" in entry).toBe(false);
+    expect("personId" in entry).toBe(false);
+    expect(committed.value.turns[0]?.dropped).toEqual([
+      "canonical: conflicting activeCharacters downgraded to provisional",
+    ]);
+  });
 });

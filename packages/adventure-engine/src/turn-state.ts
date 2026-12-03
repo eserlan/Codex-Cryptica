@@ -82,20 +82,20 @@ export function materializeTurnState(
   );
   if ("error" in materializedCommitments) return materializedCommitments;
   const dropped: string[] = [];
-  const visibleAfterDedupe = deduplicateActiveCharactersPatch(
+  const visibleSanitized = sanitizeCanonicalVisiblePatch(
+    session,
     sanitizeVisiblePatch(session.visibleState, visiblePatch.value, dropped),
+    dropped,
+    canonicalMeta,
+  );
+  const visibleApplied = deduplicateActiveCharactersPatch(
+    visibleSanitized,
     session.visibleState.activeCharacters,
     session.people,
   );
-  visibleAfterDedupe.activeCharacters.update = retainNpcVisualCues(
+  visibleApplied.activeCharacters.update = retainNpcVisualCues(
     session.visibleState.activeCharacters,
-    visibleAfterDedupe.activeCharacters.update,
-  );
-  const visibleApplied = sanitizeCanonicalVisiblePatch(
-    session,
-    visibleAfterDedupe,
-    dropped,
-    canonicalMeta,
+    visibleApplied.activeCharacters.update,
   );
   const hiddenApplied = sanitizeHiddenPatch(
     session.hiddenState,
