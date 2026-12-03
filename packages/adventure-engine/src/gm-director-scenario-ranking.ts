@@ -91,8 +91,8 @@ interface RankingContext {
   turnIndexById: ReadonlyMap<string, number>;
   actionMatches: ReadonlyMap<string, ActionMatch>;
   dormantScenarioIds: ReadonlySet<string>;
-  disengaged: boolean;
   suppressBackgroundFocus: boolean;
+  suppressImplicitOnly: boolean;
 }
 
 interface ScenarioCandidateState {
@@ -144,10 +144,8 @@ function shouldSuppressBackgroundFocus(
   isFocused: boolean,
   staleFocused: boolean,
 ): boolean {
-  return (
-    ctx.suppressBackgroundFocus &&
-    (!isFocused || staleFocused || ctx.disengaged)
-  );
+  if (ctx.suppressBackgroundFocus) return true;
+  return ctx.suppressImplicitOnly && (!isFocused || staleFocused);
 }
 
 function classifyScenarioCandidate(
@@ -258,12 +256,11 @@ function buildRankingContext(
     turnIndexById,
     actionMatches,
     dormantScenarioIds,
-    disengaged,
     suppressBackgroundFocus:
       Boolean(effectiveAction) &&
       (disengaged ||
-        logisticsPivot ||
-        (actionMatches.size === 0 && !investigative)),
+        (!logisticsPivot && actionMatches.size === 0 && !investigative)),
+    suppressImplicitOnly: Boolean(effectiveAction) && logisticsPivot,
   };
 }
 
