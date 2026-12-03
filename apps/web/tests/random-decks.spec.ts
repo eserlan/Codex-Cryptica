@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { openPlayTools } from "./test-helpers";
 
 /**
  * Decks, their discard pile, and the fact it survives a reload (#2247, SC-007).
@@ -88,14 +89,16 @@ test.describe("Card decks", () => {
     await page.getByTestId("deck-name").press("Enter");
     await addCard(page, 0, "Eclipse", "A day without noon.");
 
-    // The die roller is a lazily loaded chunk, and the dev server cannot serve
-    // it while the page is offline. Loading it first keeps the test about the
-    // draw rather than about module loading.
-    await page.getByTestId("dice-roller-button").click();
+    // Play and the dice window are lazily loaded chunks, and the dev server
+    // cannot serve them while the page is offline. Loading them first keeps the
+    // test about the draw rather than about module loading.
+    await openPlayTools(page);
     const modal = page.getByTestId("dice-modal");
-    await expect(modal).toBeVisible({ timeout: 15000 });
     await modal.getByRole("button", { name: "Close", exact: true }).click();
     await expect(modal).toBeHidden();
+    await page.goBack();
+    await page.getByTestId("deck-list-item").click();
+    await expect(page.getByTestId("draw-cards")).toBeVisible();
 
     const offsite: string[] = [];
     page.on("request", (request) => {
@@ -110,7 +113,7 @@ test.describe("Card decks", () => {
     await context.setOffline(false);
     expect(offsite).toEqual([]);
 
-    await page.getByTestId("dice-roller-button").click();
+    await openPlayTools(page);
     await expect(modal.getByTestId("roll-source-name").first()).toHaveText(
       "Portents",
     );

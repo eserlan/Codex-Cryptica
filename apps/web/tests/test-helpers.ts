@@ -277,3 +277,10 @@ export async function openMapWithUpload(page: Page, mapName = "E2E Test Map") {
   await page.getByRole("button", { name: "Upload", exact: true }).click();
   await expect(page.locator("canvas")).toBeVisible({ timeout: 15000 });
 }
+
+/** Desktop GMs open the dice window from Play (#5456). */
+export async function openPlayTools(page: Page) {
+  await page.getByTestId("activity-bar-adventure").click();
+  await page.getByTestId("play-more-dice").click();
+  await expect(page.getByTestId("dice-modal")).toBeVisible({ timeout: 15000 });
+}

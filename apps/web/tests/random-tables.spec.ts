@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { setupVaultPage } from "./test-helpers";
+import { openPlayTools, setupVaultPage } from "./test-helpers";
 
 /**
  * Author → roll → history, the whole US1 journey (#2247, SC-001, FR-018).
@@ -10,7 +10,7 @@ import { setupVaultPage } from "./test-helpers";
 
 async function bootVault(page: Page) {
   await setupVaultPage(page);
-  await expect(page.getByTestId("dice-roller-button")).toBeVisible({
+  await expect(page.getByTestId("activity-bar-adventure")).toBeVisible({
     timeout: 30000,
   });
 }
@@ -64,7 +64,7 @@ test.describe("Random tables", () => {
     await expect(page.getByTestId("roll-die-value")).not.toBeEmpty();
 
     // The roll belongs to the same history as every other roll (FR-018).
-    await page.getByTestId("dice-roller-button").click();
+    await openPlayTools(page);
     const modal = page.getByTestId("dice-modal");
     await expect(modal).toBeVisible({ timeout: 15000 });
     await expect(modal.getByTestId("roll-source-name").first()).toHaveText(
@@ -188,7 +188,7 @@ test.describe("Random tables", () => {
     );
 
     // ...and in the roll history, which is one record for the whole session.
-    await page.getByTestId("dice-roller-button").click();
+    await openPlayTools(page);
     const modal = page.getByTestId("dice-modal");
     await expect(modal.getByTestId("roll-source-name").first()).toHaveText(
       "Tavern rumours",

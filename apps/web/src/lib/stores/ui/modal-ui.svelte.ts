@@ -42,6 +42,8 @@ export class ModalUIStore {
   pendingCanvasEntities = $state<string[]>([]);
   isImporting = $state(false);
   showDiceModal = $state(false);
+  /** A tab Play Tools was asked to open on; the window clears it once shown. */
+  requestedDiceTab = $state<"dice" | "decks" | null>(null);
   activePresentationManagerSchema = $state<
     import("schema").StatSheetTemplate | null
   >(null);
@@ -480,6 +482,11 @@ export class ModalUIStore {
     this.showSettings = false;
   }
 
+  openDiceModal(tab: "dice" | "decks") {
+    this.requestedDiceTab = tab;
+    this.showDiceModal = true;
+  }
+
   closeDiceWindow() {
     this.showDiceModal = false;
   }
@@ -575,7 +582,7 @@ export class ModalUIStore {
 // cached instance that predates the current class definition — which would
 // cause new properties to be undefined and their reactive assignments to be
 // silently dropped.
-const KEY = "__codex_modal_ui_store__v15__";
+const KEY = "__codex_modal_ui_store__v16__";
 export const modalUIStore: ModalUIStore =
   (globalThis as any)[KEY] ??
   ((globalThis as any)[KEY] = new ModalUIStore(lightboxStore));

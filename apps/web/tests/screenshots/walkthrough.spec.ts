@@ -53,6 +53,12 @@ async function openDialogName(page: Page): Promise<string | null> {
 }
 
 async function succeeded(page: Page, success: Success): Promise<boolean> {
+  if ("anyOf" in success) {
+    for (const option of success.anyOf) {
+      if (await succeeded(page, option)) return true;
+    }
+    return false;
+  }
   if ("url" in success) return success.url.test(page.url());
   if ("visibleTestId" in success) {
     return page.getByTestId(success.visibleTestId).first().isVisible();

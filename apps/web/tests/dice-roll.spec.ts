@@ -4,7 +4,7 @@ test.describe("Dice Rolling (Oracle Command)", () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem("codex_skip_landing", "true");
-      // The die roller button is hidden in Guided Mode, which is on by default.
+      // The Activity Bar is hidden in Guided Mode, which is on by default.
       localStorage.setItem("codex_guided_mode_active", "false");
       localStorage.setItem(
         "codex-cryptica-help-state",
@@ -28,7 +28,7 @@ test.describe("Dice Rolling (Oracle Command)", () => {
 
     // Wait for actual UI to be ready
     await page.waitForLoadState("domcontentloaded");
-    await expect(page.getByTestId("dice-roller-button")).toBeVisible({
+    await expect(page.getByTestId("activity-bar-oracle")).toBeVisible({
       timeout: 30000,
     });
 
