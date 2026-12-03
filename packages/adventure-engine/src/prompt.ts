@@ -271,6 +271,13 @@ function buildBasePromptState(
   const oocExchanges = projectOocPromptExchanges(input.session);
   return {
     playerVisibleState: projectVisibleState(input.session),
+    ...(gmOnlyCustodyEntries(input.session).length > 0
+      ? {
+          "GM-ONLY custody continuity": gmOnlyCustodyEntries(input.session)
+            .slice(0, 12)
+            .map(({ item, custodian }) => ({ item, custodian })),
+        }
+      : {}),
     playerScenarios: playerScenarioCollectionProjection(input.session),
     "GM-ONLY open emergent thread targets": (
       input.session.emergentThreads ?? []
@@ -342,6 +349,7 @@ function buildPromptBehavior(
     ...scenarioBehavior(options.scenarioCount > 0, options.directorEnabled),
     ...worldTimeBehavior(),
     ...directorStateBehavior(options.directorEnabled),
+    ...gmCustodyBehavior(input.session),
     ...sourceBehavior(),
     ...causalCommitmentBehavior(options.directorEnabled),
     ...threadOutcomeBehavior(),
@@ -424,6 +432,19 @@ function oocContinuityBehavior(session: AdventureSession): string[] {
     );
   }
   return rules;
+}
+
+function gmCustodyBehavior(session: AdventureSession): string[] {
+  if (!gmOnlyCustodyEntries(session).length) return [];
+  return [
+    "GM-ONLY custody continuity is private: use it only to avoid continuity errors; disclose custody only when justified player-visible events establish it.",
+  ];
+}
+
+function gmOnlyCustodyEntries(session: AdventureSession) {
+  return extractEstablishedItemCustody(session).filter(
+    (entry) => entry.source === "causal-commitment",
+  );
 }
 
 function scenarioBehavior(

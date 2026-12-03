@@ -464,23 +464,30 @@ function checkClauseForContradiction(
  */
 export function detectItemCustodyContradiction(
   session: AdventureSession,
-  proposal: Extract<AdventureTurnProposal, { kind: "complete" }>,
+  proposal: AdventureTurnProposal,
   playerAction = "",
 ): ItemCustodyContradiction | null {
   const established = extractEstablishedItemCustody(session);
   if (established.length === 0) return null;
-  if (
-    TRANSFER_VERB_RE.test(playerAction) ||
-    TRANSFER_VERB_RE.test(proposal.narration)
-  ) {
-    return null;
-  }
 
-  const textsToCheck: string[] = [
-    proposal.narration,
-    ...proposal.visiblePatch.knownFacts.add.map((f) => f.text),
-    ...proposal.visiblePatch.knownFacts.update.map((f) => f.text),
-  ];
+  const textsToCheck =
+    proposal.kind === "complete"
+      ? [
+          proposal.narration,
+          ...proposal.visiblePatch.knownFacts.add.map((f) => f.text),
+          ...proposal.visiblePatch.knownFacts.update.map((f) => f.text),
+          ...proposal.provisionalFacts
+            .filter((fact) => fact.kind === "item")
+            .map((fact) => fact.summary),
+          ...(proposal.causalCommitments ?? [])
+            .filter(
+              (commitment) =>
+                commitment.commitmentClass === "supporting-explanation",
+            )
+            .map((commitment) => commitment.summary),
+        ]
+      : [proposal.setupNarration ?? "", proposal.uncertainty, proposal.stakes];
+  const transferSources = [playerAction, ...textsToCheck];
 
   for (const text of textsToCheck) {
     let lastNamedNonHero:
@@ -495,9 +502,74 @@ export function detectItemCustodyContradiction(
         session,
         lastNamedNonHero,
       );
-      if (hit) return hit;
+      if (
+        hit &&
+        !hasMatchingExplicitTransfer(
+          transferSources,
+          hit.item,
+          hit.claimedCustodian,
+          session,
+        )
+      )
+        return hit;
     }
   }
 
   return null;
+}
+
+function hasMatchingExplicitTransfer(
+  sources: readonly string[],
+  item: string,
+  custodian: string,
+  session: AdventureSession,
+): boolean {
+  const itemKey = normalizeItemKey(item);
+  const custodianEntry = resolveCustodianIdentity(custodian, session);
+  if (!custodianEntry) return false;
+  const aliases = custodianEntry.custodianKey.startsWith("person:")
+    ? (session.people ?? [])
+        .filter(
+          (person) => `person:${person.id}` === custodianEntry.custodianKey,
+        )
+        .flatMap((person) => [person.name, ...(person.aliases ?? [])])
+    : custodianEntry.custodianKey.startsWith("hero:")
+      ? [session.playerCharacter?.name ?? "", "you", "your", "the hero"]
+      : [custodianEntry.custodian];
+  const custodianPattern = aliases
+    .filter(Boolean)
+    .map((alias) => new RegExp(`\\b${escapeRegex(alias.trim())}\\b`, "i"));
+  const recipientPattern = aliases
+    .filter(Boolean)
+    .map(
+      (alias) =>
+        new RegExp(
+          `\\b(?:to|into|in)\\s+(?:the\\s+)?${escapeRegex(alias.trim())}\\b|\\b${escapeRegex(alias.trim())}\\s+(?:receives?|takes?|retrieves?)\\b`,
+          "i",
+        ),
+    );
+
+  return sources.some((source) =>
+    source
+      .split(
+        /(?:[.:;!?]+|\n+|,\s*|\s+\b(?:while|but|though|whereas|as)\b\s+|\s+\band\b(?=\s+(?:she|he|they|it|you|(?:the\s+)?[A-Z][A-Za-z'’.-]*(?:\s+[A-Z][A-Za-z'’.-]*){0,2})\s+(?:(?:now\s+)?(?:holds?|carries?|keeps?|has|tucks?|slips?|receives?|takes?|retrieves?|remains?|stays?)\b))\s+)/i,
+      )
+      .map((clause) => clause.trim())
+      .filter(Boolean)
+      .some(
+        (clause) =>
+          TRANSFER_VERB_RE.test(clause) &&
+          !INTENTION_RE.test(clause) &&
+          !DISPUTED_OR_UNVERIFIED_RE.test(clause) &&
+          clauseMentionsItem(clause.toLowerCase(), {
+            item,
+            itemKey,
+            custodian: custodianEntry.custodian,
+            custodianKey: custodianEntry.custodianKey,
+            source: "known-fact",
+          }) &&
+          custodianPattern.some((pattern) => pattern.test(clause)) &&
+          recipientPattern.some((pattern) => pattern.test(clause)),
+      ),
+  );
 }

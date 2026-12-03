@@ -50,7 +50,15 @@ export function projectVisibleState(
         })),
       }
     : {};
-  const custodyEntries = extractEstablishedItemCustody(session).slice(0, 12);
+  // Causal commitments are GM-only. Only facts already in player-visible
+  // state may appear under playerVisibleState.establishedCustody.
+  const custodyEntries = extractEstablishedItemCustody({
+    ...session,
+    provisionalFacts: session.provisionalFacts.filter(
+      (fact) => fact.visibility === "player-visible",
+    ),
+    causalCommitments: [],
+  }).slice(0, 12);
   const establishedCustody =
     custodyEntries.length > 0
       ? {
