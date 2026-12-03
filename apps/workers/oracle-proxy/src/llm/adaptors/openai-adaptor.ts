@@ -25,13 +25,150 @@ const OPENAI_CHAT_COMPLETIONS_URL =
   "https://api.openai.com/v1/chat/completions";
 const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function hasValidObjectSchemaShape(
+  schema: unknown,
+): schema is Record<string, unknown> {
+  if (!isPlainObject(schema) || schema.type !== "object") {
+    return false;
+  }
+  if (schema.properties !== undefined && !isPlainObject(schema.properties)) {
+    return false;
+  }
+  if (
+    schema.required !== undefined &&
+    (!Array.isArray(schema.required) ||
+      !schema.required.every((item) => typeof item === "string"))
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function supportsOpenAiJsonSchema(schema: unknown): boolean {
+  return hasValidObjectSchemaShape(schema) && !Array.isArray(schema.oneOf);
+}
+
+type ObjectSchemaVariant = {
+  type: "object";
+  properties: Record<string, unknown>;
+  required?: unknown[];
+};
+
+function isObjectSchemaVariant(
+  variant: unknown,
+): variant is ObjectSchemaVariant {
   return (
-    !!schema &&
-    typeof schema === "object" &&
-    (schema as { type?: unknown }).type === "object" &&
-    !Array.isArray((schema as { oneOf?: unknown }).oneOf)
+    isPlainObject(variant) &&
+    variant.type === "object" &&
+    isPlainObject(variant.properties)
   );
+}
+
+function getObjectVariants(schema: unknown): ObjectSchemaVariant[] | undefined {
+  if (!isPlainObject(schema)) {
+    return undefined;
+  }
+  const oneOf = schema.oneOf;
+  if (
+    !Array.isArray(oneOf) ||
+    oneOf.length === 0 ||
+    !oneOf.every(isObjectSchemaVariant)
+  ) {
+    return undefined;
+  }
+  return oneOf;
+}
+
+function extractStringLiterals(def: unknown): string[] {
+  if (!def || typeof def !== "object") {
+    return [];
+  }
+  const record = def as { enum?: unknown; const?: unknown };
+  if (Array.isArray(record.enum)) {
+    return record.enum.filter((v): v is string => typeof v === "string");
+  }
+  return typeof record.const === "string" ? [record.const] : [];
+}
+
+function mergeKindProperty(defs: unknown[]): unknown {
+  const kindEnums = Array.from(new Set(defs.flatMap(extractStringLiterals)));
+  if (kindEnums.length > 0) {
+    return { type: "string", enum: kindEnums };
+  }
+  return defs.length === 1 ? defs[0] : { anyOf: defs };
+}
+
+function mergeVariantProperties(
+  variants: ObjectSchemaVariant[],
+): Record<string, unknown> {
+  const propDefs = new Map<string, { seen: Set<string>; defs: unknown[] }>();
+  for (const variant of variants) {
+    for (const [key, def] of Object.entries(variant.properties)) {
+      const entry = propDefs.get(key) ?? { seen: new Set(), defs: [] };
+      const serialized = JSON.stringify(def);
+      if (!entry.seen.has(serialized)) {
+        entry.seen.add(serialized);
+        entry.defs.push(def);
+      }
+      propDefs.set(key, entry);
+    }
+  }
+
+  const properties: Record<string, unknown> = {};
+  for (const [key, { defs }] of propDefs.entries()) {
+    properties[key] =
+      key === "kind"
+        ? mergeKindProperty(defs)
+        : defs.length === 1
+          ? defs[0]
+          : { anyOf: defs };
+  }
+  return properties;
+}
+
+function intersectRequiredFields(variants: ObjectSchemaVariant[]): string[] {
+  const first = variants[0].required;
+  if (!Array.isArray(first)) {
+    return [];
+  }
+  const uniqueFirst = Array.from(
+    new Set(first.filter((item): item is string => typeof item === "string")),
+  );
+  return uniqueFirst.filter((field) =>
+    variants.every(
+      (variant) =>
+        Array.isArray(variant.required) && variant.required.includes(field),
+    ),
+  );
+}
+
+/**
+ * Resolves a caller schema into an OpenAI Responses API `json_schema` object.
+ * Flattens top-level `oneOf` object variants (e.g. `adventureTurnResponseSchema`)
+ * into a single `type: "object"` schema with merged `properties` and
+ * intersected `required` fields; returns `undefined` for unsupported shapes.
+ */
+function resolveOpenAiInteractionSchema(
+  schema: unknown,
+): Record<string, unknown> | undefined {
+  if (supportsOpenAiJsonSchema(schema)) {
+    return schema as Record<string, unknown>;
+  }
+  const variants = getObjectVariants(schema);
+  if (!variants) {
+    return undefined;
+  }
+  const properties = mergeVariantProperties(variants);
+  const required = intersectRequiredFields(variants);
+  return {
+    type: "object",
+    properties,
+    ...(required.length > 0 ? { required } : {}),
+  };
 }
 
 function ensureJsonInstruction(
@@ -379,25 +516,36 @@ export function buildOpenAiInteractionPayload(
 
   const genConfig = body.generation_config || body.generationConfig;
   if (genConfig) {
-    // Schema-less "give me valid JSON" mode — the Responses API's structured
-    // output config moved from chat/completions' `response_format` to
-    // `text.format` (mirrors the json_object/json_schema modes callOpenAi
-    // already uses for the operation pipeline). Only json_object is needed
-    // here: none of today's Interactions-path callers (chat/revision/
-    // generator sessions) pass an explicit schema through generationConfig.
+    // The Responses API's structured output config moved from
+    // chat/completions' `response_format` to `text.format`. Prefer
+    // `json_schema` (non-strict so optional properties remain valid) when a
+    // supported schema is provided, and fall back to schema-less `json_object`.
     const mimeType = genConfig.responseMimeType ?? genConfig.response_mime_type;
     if (mimeType === "application/json") {
-      payload.text = { format: { type: "json_object" } };
-      // The Responses API checks the submitted turn input itself for "json";
-      // mentioning it only in `instructions` still produces a 400. Keep the
-      // marker in both places: input satisfies that API constraint, while
-      // instructions keeps the rule explicit across continued turns.
-      if (typeof payload.input === "string") {
-        payload.input = `Respond with valid JSON.\n\n${payload.input}`;
+      const rawSchema = genConfig.responseSchema ?? genConfig.response_schema;
+      const resolvedSchema = resolveOpenAiInteractionSchema(rawSchema);
+      if (resolvedSchema) {
+        payload.text = {
+          format: {
+            type: "json_schema",
+            name: "response",
+            schema: resolvedSchema,
+            strict: false,
+          },
+        };
+      } else {
+        payload.text = { format: { type: "json_object" } };
+        // The Responses API checks the submitted turn input itself for "json";
+        // mentioning it only in `instructions` still produces a 400. Keep the
+        // marker in both places: input satisfies that API constraint, while
+        // instructions keeps the rule explicit across continued turns.
+        if (typeof payload.input === "string") {
+          payload.input = `Respond with valid JSON.\n\n${payload.input}`;
+        }
+        payload.instructions = payload.instructions
+          ? `${payload.instructions}\n\nRespond with valid JSON.`
+          : "Respond with valid JSON.";
       }
-      payload.instructions = payload.instructions
-        ? `${payload.instructions}\n\nRespond with valid JSON.`
-        : "Respond with valid JSON.";
     }
     const maxOutputTokens =
       genConfig.maxOutputTokens ?? genConfig.max_output_tokens;
