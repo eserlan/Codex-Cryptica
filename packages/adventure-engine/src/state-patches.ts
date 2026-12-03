@@ -355,6 +355,7 @@ function downgradeCanonicalFact<T extends StateFact>(
   dropped.push(`canonical: ${reason} ${bucket} downgraded to provisional`);
   const next = { ...fact, source: "provisional" } as T;
   delete next.sourceRecordId;
+  delete next.personId;
   return next;
 }
 
