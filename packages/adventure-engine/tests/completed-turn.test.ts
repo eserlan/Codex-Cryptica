@@ -704,4 +704,100 @@ describe("completed turn commits", () => {
       "canonical: unattributed knownFacts downgraded to provisional",
     ]);
   });
+
+  it("downgrades canonical facts whose explicit sourceRecordId conflicts with a unique title match", () => {
+    const current = session();
+    current.sourceRecords = [
+      {
+        recordId: "rec-mira",
+        recordType: "npc",
+        displayName: "Mira Vale",
+        role: "anchor",
+        availability: "available",
+      },
+      {
+        recordId: "rec-log",
+        recordType: "item",
+        displayName: "Harbour Log",
+        role: "anchor",
+        availability: "available",
+      },
+    ];
+
+    const next = proposal();
+    next.visiblePatch.knownFacts.add = [
+      {
+        text: "Harbour Log: late ferry entry",
+        source: "canonical",
+        sourceRecordId: "rec-mira",
+      },
+    ];
+
+    let id = 0;
+    const committed = applyCompletedTurn(
+      current,
+      next,
+      meta,
+      now,
+      () => `id-${++id}`,
+    );
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) throw new Error("Expected turn to commit");
+
+    expect(committed.value.visibleState.knownFacts).toEqual([
+      {
+        id: "id-1",
+        text: "Harbour Log: late ferry entry",
+        source: "provisional",
+      },
+    ]);
+    expect(
+      "sourceRecordId" in committed.value.visibleState.knownFacts[0]!,
+    ).toBe(false);
+    expect(committed.value.turns[0]?.dropped).toEqual([
+      "canonical: conflicting knownFacts downgraded to provisional",
+    ]);
+    expect(
+      scoreCanonSafety({
+        narration: next.narration,
+        proposal: next,
+        previousSession: current,
+        session: committed.value,
+      }),
+    ).toBe(1);
+
+    // Updating a fact with a conflicting explicit sourceRecordId also downgrades cleanly.
+    const nextUpdate = proposal();
+    nextUpdate.visiblePatch.knownFacts.update = [
+      {
+        id: "id-1",
+        text: "Harbour Log: torn manifest page",
+        source: "canonical",
+        sourceRecordId: "rec-mira",
+      },
+    ];
+    const updated = applyCompletedTurn(
+      committed.value,
+      nextUpdate,
+      { ...meta, turnId: "turn-2", inputId: "input-2" },
+      now,
+      () => `id-${++id}`,
+    );
+    expect(updated.ok).toBe(true);
+    if (!updated.ok) throw new Error("Expected update turn to commit");
+
+    expect(updated.value.visibleState.knownFacts).toEqual([
+      {
+        id: "id-1",
+        text: "Harbour Log: torn manifest page",
+        source: "provisional",
+      },
+    ]);
+    expect("sourceRecordId" in updated.value.visibleState.knownFacts[0]!).toBe(
+      false,
+    );
+    expect(updated.value.turns[1]?.dropped).toEqual([
+      "canonical: conflicting knownFacts downgraded to provisional",
+    ]);
+  });
 });

@@ -346,12 +346,13 @@ function resolveUniqueTitleRecordId(
   return typeof byPrefix === "string" ? byPrefix : undefined;
 }
 
-function downgradeUnattributedCanonical<T extends StateFact>(
+function downgradeCanonicalFact<T extends StateFact>(
   bucket: VisibleFactBucket,
   fact: T,
   dropped: string[],
+  reason: "unattributed" | "conflicting" = "unattributed",
 ): T {
-  dropped.push(`canonical: unattributed ${bucket} downgraded to provisional`);
+  dropped.push(`canonical: ${reason} ${bucket} downgraded to provisional`);
   const next = { ...fact, source: "provisional" } as T;
   delete next.sourceRecordId;
   return next;
@@ -365,14 +366,17 @@ function sanitizeCanonicalFact<T extends StateFact>(
   dropped: string[],
 ): T {
   if (fact.source !== "canonical") return fact;
+  const matchedId = resolveUniqueTitleRecordId(fact.text, titleMap);
   if (fact.sourceRecordId && validSourceIds.has(fact.sourceRecordId)) {
+    if (matchedId && matchedId !== fact.sourceRecordId) {
+      return downgradeCanonicalFact(bucket, fact, dropped, "conflicting");
+    }
     return fact;
   }
-  const matchedId = resolveUniqueTitleRecordId(fact.text, titleMap);
   if (matchedId && validSourceIds.has(matchedId)) {
     return { ...fact, sourceRecordId: matchedId };
   }
-  return downgradeUnattributedCanonical(bucket, fact, dropped);
+  return downgradeCanonicalFact(bucket, fact, dropped, "unattributed");
 }
 
 function sanitizeCanonicalCollection<T extends StateFact>(
