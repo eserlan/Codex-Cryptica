@@ -7,7 +7,6 @@ import { onboardingStore } from "#lib/stores/ui/onboarding.svelte.js";
 import { openImportWindow } from "#lib/stores/ui/navigation.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { soloPlayGuard } from "#lib/stores/solo-session-instance.js";
-import { p2pGuestService } from "#lib/cloud-bridge/p2p/guest-service.js";
 import {
   helpAssistant,
   toggleCif,
@@ -104,15 +103,12 @@ function vaultRows(): UtilityRow[] {
 
 /**
  * A live-session player gets no way out of the session from here (owner
- * decision, #5459). A published world has a `publishId`; a live session
- * does not.
+ * decision, #5459). `guestUsername` identifies the P2P guest session and
+ * survives transport disconnects, unlike the connection status.
  */
 function leavingRows(): UtilityRow[] {
   const isLiveSessionGuest =
-    sessionModeStore.isGuestMode &&
-    ["connecting", "handshaking", "connected", "reconnecting"].includes(
-      p2pGuestService.state.status,
-    );
+    sessionModeStore.isGuestMode && !!sessionModeStore.guestUsername;
   if (isLiveSessionGuest) return [];
   return [
     link(

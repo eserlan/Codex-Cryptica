@@ -31,6 +31,7 @@ describe("utility items (#5459)", () => {
   beforeEach(() => {
     vi.stubEnv("VITE_HELP_ASSISTANT", "true");
     sessionModeStore.isGuestMode = false;
+    sessionModeStore.guestUsername = null;
     guestVault.publishId = null;
     discoveryPolicyStore.aiDisabled = false;
     vault.isInitialized = true;
@@ -42,6 +43,7 @@ describe("utility items (#5459)", () => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
     sessionModeStore.isGuestMode = false;
+    sessionModeStore.guestUsername = null;
     guestVault.publishId = null;
     discoveryPolicyStore.aiDisabled = false;
     modalUIStore.closeSettings();
@@ -93,6 +95,7 @@ describe("utility items (#5459)", () => {
 
   it("gives a live player no row that leads away from the session", () => {
     sessionModeStore.isGuestMode = true;
+    sessionModeStore.guestUsername = "Player";
     vi.spyOn(p2pGuestService, "state", "get").mockReturnValue({
       status: "connected",
       latencyMs: 0,
@@ -114,6 +117,7 @@ describe("utility items (#5459)", () => {
 
   it("keeps live players in the session when a published-world id is retained", () => {
     sessionModeStore.isGuestMode = true;
+    sessionModeStore.guestUsername = "Player";
     guestVault.publishId = "stale-pub-1";
     vi.spyOn(p2pGuestService, "state", "get").mockReturnValue({
       status: "connected",
@@ -129,6 +133,7 @@ describe("utility items (#5459)", () => {
 
   it("keeps the session navigation hidden while a live player reconnects", () => {
     sessionModeStore.isGuestMode = true;
+    sessionModeStore.guestUsername = "Player";
     guestVault.publishId = "stale-pub-1";
     vi.spyOn(p2pGuestService, "state", "get").mockReturnValue({
       status: "reconnecting",
@@ -136,6 +141,22 @@ describe("utility items (#5459)", () => {
       peerId: null,
       remotePeerId: null,
       retryCount: 1,
+    });
+
+    expect(ids()).not.toContain("explore");
+    expect(ids()).not.toContain("front-page");
+  });
+
+  it("keeps live players in the session after the transport disconnects", () => {
+    sessionModeStore.isGuestMode = true;
+    sessionModeStore.guestUsername = "Player";
+    guestVault.publishId = "stale-pub-1";
+    vi.spyOn(p2pGuestService, "state", "get").mockReturnValue({
+      status: "disconnected",
+      latencyMs: -1,
+      peerId: null,
+      remotePeerId: null,
+      retryCount: 0,
     });
 
     expect(ids()).not.toContain("explore");
