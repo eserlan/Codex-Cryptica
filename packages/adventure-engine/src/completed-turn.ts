@@ -1,6 +1,7 @@
 import { mergeProvisionalFacts } from "./provisional-facts";
 import { mergeCausalCommitments } from "./causal-commitments";
 import { detectItemCustodyContradiction } from "./item-custody";
+import { reconcileSessionScenarioPressures } from "./scenario-pressure";
 import { systemIdGenerator } from "@codex/runtime";
 import {
   classifyHiddenLeakageFinding,
@@ -368,6 +369,7 @@ export function applyCompletedTurn(
     dropped,
   );
   if (elaborationError) return elaborationError;
+  reconcileSessionScenarioPressures(candidate);
   const nextEmergent = updateEmergentThreadsOnTurn(
     candidate,
     turn,

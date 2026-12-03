@@ -1,4 +1,5 @@
 import { scenarioEventSchema } from "./scenario-schemas";
+import { reconcileScenarioPressure } from "./scenario-pressure";
 import { pushUniqueBounded } from "./thread-outcome-lists";
 import type {
   AdventureSession,
@@ -120,6 +121,9 @@ export function applyToScenarioItem(
   const nextGoal = proposal.goal?.trim().slice(0, 240);
   scenario.status = outcome.result === "abandoned" ? "abandoned" : "resolved";
   scenario.outcome = outcome;
+  if (scenario.pressure) {
+    scenario.pressure = reconcileScenarioPressure(scenario, session);
+  }
   scenario.events = appendScenarioOutcomeEvent(
     scenario.events,
     outcome.reason,

@@ -1,5 +1,6 @@
 import {
   createScenarioState,
+  selectEligiblePressureActor,
   type ScenarioState,
 } from "@codex/adventure-engine";
 import type { GeneratedDraft } from "generator-engine/campaign-generator-types";
@@ -136,10 +137,16 @@ export function buildReadyAdventureScenario(
   const ifInvestigated = clampString(selected.gmOnly.ifInvestigated);
 
   const actor = clampString(
-    selected.gmOnly.npcsAndFactions[0] || "Primary Antagonist",
+    selectEligiblePressureActor(selected.gmOnly.npcsAndFactions, [
+      rumour,
+      truth,
+    ]),
   );
   const goal = lead;
-  const currentStance = "Active / Escalating";
+  const isUnknownActor = actor === "Unknown";
+  const currentStance = isUnknownActor
+    ? "Unknown / Unassigned"
+    : "Active / Escalating";
   const trigger = "Player inaction or world time advancement";
   const progression = "The threat advances its agenda across key locations";
   const expectedConsequence = truth;
@@ -166,6 +173,7 @@ export function buildReadyAdventureScenario(
       actor,
       goal,
       currentStance,
+      ...(isUnknownActor ? { status: "inactive" as const } : {}),
       trigger,
       progression,
       expectedConsequence,

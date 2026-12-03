@@ -125,6 +125,11 @@ export const scenarioPressureSchema = z
     trigger: text,
     progression: text,
     expectedConsequence: text,
+    status: z.enum(["active", "inactive"]).optional(),
+    historicalStance: text.optional(),
+    historicalActor: text.optional(),
+    deactivatedReason: text.optional(),
+    supernaturalAgency: z.boolean().optional(),
     triggerAfterMinutes: z.number().int().min(1).max(52_560_000).optional(),
     triggeredAtMinute: z.number().int().min(0).max(52_560_000).optional(),
   })

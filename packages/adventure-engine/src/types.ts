@@ -573,6 +573,16 @@ export interface ScenarioPressure {
   trigger: string;
   progression: string;
   expectedConsequence: string;
+  /** Operational pressure status; resolved/abandoned scenarios or dead actors become inactive. */
+  status?: "active" | "inactive";
+  /** Preserved prior stance before reconciliation/deactivation. */
+  historicalStance?: string;
+  /** Preserved prior actor before reconciliation/deactivation. */
+  historicalActor?: string;
+  /** Why operational pressure was deactivated (e.g. outcome:achieved, actor-dead-or-inactive). */
+  deactivatedReason?: string;
+  /** Explicit supernatural/posthumous agency exception allowing a dead actor to remain active. */
+  supernaturalAgency?: boolean;
   /** Optional deterministic fictional elapsed minutes threshold for AI-off advancement. */
   triggerAfterMinutes?: number;
   /** Fictional minute when the expected consequence was triggered (at most once). */

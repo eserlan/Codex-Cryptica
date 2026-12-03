@@ -28,6 +28,7 @@ import { candidateScenariosForLocation } from "./contextual-rumours";
 import { projectGmHistoricalAnchor } from "./historical-anchor";
 import { projectOocPromptExchanges } from "./ooc";
 import { extractEstablishedItemCustody } from "./item-custody";
+import { reconcileScenarioPressure } from "./scenario-pressure";
 import { formatWorldElapsedMinutes } from "./world-time";
 import type {
   AdventureSession,
@@ -291,7 +292,9 @@ function buildBasePromptState(
       stage: scenario.stage,
       origin: scenario.origin,
       baselineTruth: scenario.gmOnly,
-      ...(scenario.pressure ? { pressure: scenario.pressure } : {}),
+      ...(scenario.pressure
+        ? { pressure: reconcileScenarioPressure(scenario, input.session) }
+        : {}),
       hiddenEvents: scenario.events.filter(
         (event) => event.visibility === "gm",
       ),

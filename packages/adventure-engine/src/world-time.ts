@@ -4,6 +4,7 @@ import type {
   WorldTimeState,
 } from "./types";
 import { scenarioEventSecretId } from "./hidden-state";
+import { isScenarioPressureActive } from "./scenario-pressure";
 
 /** Short, player-safe duration relative to the adventure's start. */
 export function formatWorldElapsedMinutes(minutes: number): string {
@@ -42,7 +43,7 @@ export function applyScenarioTimePressures(
 ): ScenarioTimePressureResult {
   const items = session.scenarioCollection?.items ?? [];
   const eligible = items.flatMap((scenario, index) =>
-    scenario.status === "open" &&
+    isScenarioPressureActive(scenario, session) &&
     scenario.pressure?.triggerAfterMinutes !== undefined &&
     elapsedMinutes >= scenario.pressure.triggerAfterMinutes &&
     scenario.pressure.triggeredAtMinute === undefined

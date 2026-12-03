@@ -1,0 +1,351 @@
+import { describe, expect, it } from "vitest";
+import {
+  applyCompletedTurn,
+  applyScenarioTimePressures,
+  buildAdventurePrompt,
+  buildGMDirectorBriefWithPacing,
+  createScenarioState,
+  parseAdventureSession,
+  reconcileScenarioPressure,
+  selectEligiblePressureActor,
+  type AdventureSession,
+  type AdventureTurnProposal,
+  type ScenarioItem,
+  type ScenarioState,
+} from "../src";
+import { session as baseSession } from "./reducer-fixtures";
+
+function toScenarioItem(
+  state: ScenarioState,
+  knowledge: ScenarioItem["knowledge"] = "heard",
+  stage: ScenarioItem["stage"] = "hearsay",
+): ScenarioItem {
+  return {
+    ...state,
+    knowledge,
+    stage,
+    anchorRefs: [],
+    revealedSecretIds: [],
+    secretBindings: {
+      truth: `scenario-truth-${state.id}`,
+      eventIds: {},
+    },
+  };
+}
+
+const now = "2026-12-03T10:00:00.000Z";
+
+function makeProposal(
+  overrides: Partial<Extract<AdventureTurnProposal, { kind: "complete" }>> = {},
+): Extract<AdventureTurnProposal, { kind: "complete" }> {
+  return {
+    kind: "complete",
+    narration:
+      "You confer with the magistrates and review the settlement terms.",
+    visiblePatch: {
+      knownFacts: { add: [], update: [], removeIds: [] },
+      activeCharacters: { add: [], update: [], removeIds: [] },
+      objectives: { add: [], update: [], removeIds: [] },
+      relationships: { add: [], update: [], removeIds: [] },
+    },
+    hiddenPatch: {
+      secrets: { add: [], update: [], removeIds: [] },
+      gmThreads: { add: [], update: [], removeIds: [] },
+    },
+    provisionalFacts: [],
+    revealSecretIds: [],
+    sourceRecordIds: [],
+    suggestedActions: ["Continue", "Rest", "Inspect"],
+    ...overrides,
+  };
+}
+
+function sessionWithPrimaryAndSecondary(): AdventureSession {
+  const s = baseSession();
+  const civic = createScenarioState({
+    id: "scen-civic",
+    origin: { kind: "manual", manualId: "civic-1" },
+    playerVisible: {
+      rumour: "Witness Corin was murdered before the hearing.",
+      lead: "Secure the civic settlement.",
+      source: "Town Crier",
+    },
+    gmOnly: {
+      truth:
+        "The Pursuing Wardens silenced Witness Corin to block the charter.",
+    },
+    pressure: {
+      actor: "Pursuing Wardens",
+      goal: "Block the civic settlement",
+      currentStance: "Active / Escalating",
+      trigger: "Time passes without settlement",
+      progression: "Wardens tighten patrols around the hall.",
+      expectedConsequence: "The charter vote collapses.",
+      triggerAfterMinutes: 60,
+    },
+  });
+  const wardens = createScenarioState({
+    id: "scen-wardens-hunt",
+    origin: { kind: "manual", manualId: "wardens-2" },
+    playerVisible: {
+      rumour: "Wardens are hunting the courier along the north road.",
+      lead: "Intercept the patrol.",
+    },
+    gmOnly: {
+      truth: "Captain Vane leads a separate ambush on the north road.",
+    },
+    pressure: {
+      actor: "Captain Vane",
+      goal: "Capture the courier",
+      currentStance: "Active / Escalating",
+      trigger: "Evening patrol",
+      progression: "Patrol closes the north gate.",
+      expectedConsequence: "The courier is seized.",
+      triggerAfterMinutes: 120,
+    },
+  });
+  return parseAdventureSession({
+    ...s,
+    hiddenState: { secrets: [], gmThreads: [] },
+    worldTime: {
+      version: 1,
+      elapsedMinutes: 0,
+      events: [],
+    },
+    scenarioCollection: {
+      version: 1,
+      focusedScenarioId: null,
+      items: [
+        toScenarioItem(civic, "heard", "revelation-crisis"),
+        toScenarioItem(wardens, "heard", "hearsay"),
+      ],
+    },
+  });
+}
+
+describe("scenario pressure reconciliation (#5439)", () => {
+  it("skips murdered/dead actors in favor of living factions and falls back to Unknown", () => {
+    const actor = selectEligiblePressureActor(
+      ["Witness Corin", "Pursuing Wardens"],
+      [
+        "Witness Corin was murdered in the archive.",
+        "The Pursuing Wardens are searching for the ledger.",
+      ],
+    );
+    expect(actor).toBe("Pursuing Wardens");
+
+    const unknown = selectEligiblePressureActor(
+      ["Murdered Witness", "Slain Envoy"],
+      ["Both were found dead."],
+    );
+    expect(unknown).toBe("Unknown");
+  });
+
+  it("deactivates pressure on achieved outcome, preserves historical stance & unresolved consequences, and keeps living separate goals active", () => {
+    const s = sessionWithPrimaryAndSecondary();
+
+    const resolved = applyCompletedTurn(
+      s,
+      makeProposal({
+        narration:
+          "The magistrates ratify the civic settlement, though the missing ledger pages remain unaccounted for.",
+        visiblePatch: {
+          knownFacts: {
+            add: [
+              {
+                text: "The civic settlement is ratified.",
+                source: "provisional",
+              },
+            ],
+            update: [],
+            removeIds: [],
+          },
+          activeCharacters: { add: [], update: [], removeIds: [] },
+          objectives: { add: [], update: [], removeIds: [] },
+          relationships: { add: [], update: [], removeIds: [] },
+        },
+        threadOutcomes: [
+          {
+            scenarioId: "scen-civic",
+            result: "achieved",
+            reason: "The civic settlement was ratified by the magistrates.",
+            supportingFactIds: [],
+            unresolvedConsequences: [
+              "Find who stole the missing ledger pages.",
+            ],
+          },
+        ],
+      }),
+      {
+        turnId: "turn-1",
+        inputId: "input-1",
+        now,
+        playerAction: "Ratify the settlement.",
+      },
+    );
+    expect(resolved.ok).toBe(true);
+    if (!resolved.ok) return;
+
+    const civic = resolved.value.scenarioCollection?.items.find(
+      (i) => i.id === "scen-civic",
+    );
+    expect(civic?.status).toBe("resolved");
+    expect(civic?.pressure?.status).toBe("inactive");
+    expect(civic?.pressure?.currentStance).toBe("Inactive (achieved)");
+    expect(civic?.pressure?.historicalStance).toBe("Active / Escalating");
+    expect(civic?.pressure?.deactivatedReason).toBe("outcome:achieved");
+    expect(civic?.outcome?.unresolvedConsequences).toEqual([
+      "Find who stole the missing ledger pages.",
+    ]);
+
+    // Rest / time advancement must NOT tick resolved scenario pressure, while living Captain Vane can tick at 120m
+    const rest = applyCompletedTurn(
+      resolved.value,
+      makeProposal({
+        narration: "You rest for two hours at the inn.",
+        timeAdvance: { minutes: 120, cause: "Rest at inn", developments: [] },
+      }),
+      {
+        turnId: "turn-2",
+        inputId: "input-2",
+        now,
+        playerAction: "Rest for two hours.",
+      },
+    );
+    expect(rest.ok).toBe(true);
+    if (!rest.ok) return;
+
+    const civicAfterRest = rest.value.scenarioCollection?.items.find(
+      (i) => i.id === "scen-civic",
+    );
+    const wardensAfterRest = rest.value.scenarioCollection?.items.find(
+      (i) => i.id === "scen-wardens-hunt",
+    );
+    expect(civicAfterRest?.pressure?.triggeredAtMinute).toBeUndefined();
+    expect(wardensAfterRest?.pressure?.triggeredAtMinute).toBe(120);
+
+    // Reload round-trip preserves inactive resolved pressure
+    const reloaded = parseAdventureSession(
+      JSON.parse(JSON.stringify(rest.value)),
+    );
+    const civicReloaded = reloaded.scenarioCollection?.items.find(
+      (i) => i.id === "scen-civic",
+    );
+    expect(civicReloaded?.pressure?.status).toBe("inactive");
+    expect(civicReloaded?.pressure?.currentStance).toBe("Inactive (achieved)");
+  });
+
+  it("deactivates pressure when actor dies in play unless supernatural agency applies, and handles legacy resolved sessions", () => {
+    const s = sessionWithPrimaryAndSecondary();
+
+    // Actor dies in play without supernatural mechanism
+    const afterDeath = applyCompletedTurn(
+      s,
+      makeProposal({
+        narration: "Captain Vane is slain at the north gate.",
+        visiblePatch: {
+          knownFacts: {
+            add: [
+              {
+                text: "Captain Vane is dead at the north gate.",
+                source: "provisional",
+              },
+            ],
+            update: [],
+            removeIds: [],
+          },
+          activeCharacters: { add: [], update: [], removeIds: [] },
+          objectives: { add: [], update: [], removeIds: [] },
+          relationships: { add: [], update: [], removeIds: [] },
+        },
+      }),
+      {
+        turnId: "turn-1",
+        inputId: "input-1",
+        now,
+        playerAction: "Defend the north gate.",
+      },
+    );
+    expect(afterDeath.ok).toBe(true);
+    if (!afterDeath.ok) return;
+
+    const wardens = afterDeath.value.scenarioCollection?.items.find(
+      (i) => i.id === "scen-wardens-hunt",
+    );
+    expect(wardens?.pressure?.status).toBe("inactive");
+    expect(wardens?.pressure?.deactivatedReason).toBe("actor-dead-or-inactive");
+
+    // Supernatural actor exception stays active and can trigger
+    const ghostScenario = createScenarioState({
+      id: "scen-ghost",
+      origin: { kind: "manual", manualId: "ghost-1" },
+      playerVisible: {
+        rumour: "The slain baron haunts the manor.",
+        lead: "Manor",
+      },
+      gmOnly: { truth: "The ghost of Baron Malcor seeks vengeance." },
+      pressure: {
+        actor: "Slain Baron Malcor",
+        goal: "Haunt the manor",
+        currentStance: "Active / Escalating",
+        trigger: "Midnight",
+        progression: "The ghost chills the halls.",
+        expectedConsequence: "The manor freezes.",
+        supernaturalAgency: true,
+        triggerAfterMinutes: 30,
+      },
+    });
+    const ghostSession = parseAdventureSession({
+      ...s,
+      scenarioCollection: {
+        version: 1,
+        focusedScenarioId: null,
+        items: [toScenarioItem(ghostScenario, "heard")],
+      },
+    });
+    const ghostTriggered = applyScenarioTimePressures(
+      ghostSession,
+      30,
+      "turn-ghost",
+      now,
+    );
+    expect(ghostTriggered.ok).toBe(true);
+    if (ghostTriggered.ok) {
+      expect(ghostTriggered.events).toHaveLength(1);
+    }
+
+    // Legacy resolved session without `status` field reconciles cleanly in prompt & Director brief
+    const legacy = structuredClone(s);
+    const legacyCivic = legacy.scenarioCollection!.items[0]!;
+    legacyCivic.status = "resolved";
+    legacyCivic.outcome = {
+      result: "achieved",
+      reason: "Settled",
+      sourceTurnId: "t0",
+      supportingFactIds: [],
+      supportingCommitmentIds: [],
+      recordedAt: now,
+      sequence: 0,
+    };
+    const reconciled = reconcileScenarioPressure(legacyCivic, legacy);
+    expect(reconciled?.status).toBe("inactive");
+    expect(reconciled?.currentStance).toBe("Inactive (achieved)");
+
+    const prompt = buildAdventurePrompt({
+      session: legacy,
+      phase: "action",
+      playerAction: "Look around.",
+      anchors: [],
+      relevant: [],
+    });
+    expect(prompt.state).toContain("Inactive (achieved)");
+    const { brief } = buildGMDirectorBriefWithPacing({
+      session: legacy,
+      phase: "action",
+      playerAction: "Look around.",
+    });
+    expect(
+      brief?.pursuedScenarios.find((p) => p.scenarioId === "scen-civic"),
+    ).toBeUndefined();
+  });
+});
