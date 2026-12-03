@@ -1,4 +1,9 @@
-import type { EmergentThread } from "../src/types";
+import type {
+  CommittedAdventureTurn,
+  EmergentThread,
+  ThreadOutcome,
+} from "../src/types";
+import { emptyHiddenPatch, emptyVisiblePatch, now } from "./reducer-fixtures";
 
 export function emergentThread(
   overrides: Partial<EmergentThread> = {},
@@ -19,6 +24,40 @@ export function emergentThread(
     createdAtTurnId: "turn-1",
     updatedAtTurnId: "turn-1",
     turnCount: 1,
+    ...overrides,
+  };
+}
+
+export function committedTurn(
+  overrides: Partial<CommittedAdventureTurn> = {},
+): CommittedAdventureTurn {
+  return {
+    id: "turn-1",
+    sequence: 1,
+    inputId: "input-1",
+    playerAction: "Seal the compact.",
+    narration: "The council seals the compact.",
+    visiblePatch: emptyVisiblePatch(),
+    hiddenPatch: emptyHiddenPatch(),
+    revealedSecretIds: [],
+    sourceRecordIds: [],
+    provisionalFactIds: [],
+    committedAt: now,
+    ...overrides,
+  };
+}
+
+export function threadOutcome(
+  overrides: Partial<ThreadOutcome> = {},
+): ThreadOutcome {
+  return {
+    result: "achieved",
+    reason: "The council sealed the compact.",
+    sourceTurnId: "turn-1",
+    supportingFactIds: ["fact-1"],
+    supportingCommitmentIds: [],
+    recordedAt: now,
+    sequence: 1,
     ...overrides,
   };
 }
