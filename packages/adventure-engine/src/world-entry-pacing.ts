@@ -31,6 +31,27 @@ export interface WorldEntryDiscoveryMetrics {
   timeToFirstActionableLead: number | null;
 }
 
+export type DiscoveryMetricStatus =
+  | "observed"
+  | "not-yet-observed"
+  | "not-applicable"
+  | "legacy-unavailable";
+
+export type DiscoveryMetricEligibility =
+  | "world-entry"
+  | "authored-manual"
+  | "emergent-only"
+  | "legacy";
+
+export interface WorldEntryDiscoveryDiagnostics extends WorldEntryDiscoveryMetrics {
+  /** Session class determining whether World-Entry discovery timings apply. */
+  eligibility: DiscoveryMetricEligibility;
+  /** Always 1-based committed turn count, never fictional elapsed minutes. */
+  unit: "turns";
+  signStatus: DiscoveryMetricStatus;
+  leadStatus: DiscoveryMetricStatus;
+}
+
 function hasActionableDiscoveryOnTurn(
   item: ScenarioItem,
   turnId: string,
@@ -234,4 +255,70 @@ export function worldEntryDiscoveryMetrics(
   }
 
   return { timeToFirstSign, timeToFirstActionableLead };
+}
+
+function classifyNonWorldEntryEligibility(
+  session: AdventureSession,
+): DiscoveryMetricEligibility {
+  const hasManualOrAuthoredScenario = (
+    session.scenarioCollection?.items ?? []
+  ).some((item) => item.origin.kind === "manual" || item.knowledge === "heard");
+  if (hasManualOrAuthoredScenario) return "authored-manual";
+  if (
+    session.schemaVersion < 3 &&
+    !session.scenarioCollection &&
+    !session.emergentThreads?.length
+  ) {
+    return "legacy";
+  }
+  return "emergent-only";
+}
+
+function statusForWorldEntryMetric(
+  value: number | null,
+  session: AdventureSession,
+): DiscoveryMetricStatus {
+  if (value !== null) return "observed";
+  if (
+    session.schemaVersion < 3 &&
+    !session.scenarioCollection &&
+    session.turns.length > 0
+  ) {
+    return "legacy-unavailable";
+  }
+  return "not-yet-observed";
+}
+
+/**
+ * Classifies World-Entry discovery metrics for GM diagnostics so `null`
+ * clearly distinguishes not-applicable, not-yet-observed, and legacy-unavailable.
+ */
+export function worldEntryDiscoveryDiagnostics(
+  session: AdventureSession,
+): WorldEntryDiscoveryDiagnostics {
+  const metrics = worldEntryDiscoveryMetrics(session);
+  if (!session.worldEntry) {
+    const eligibility = classifyNonWorldEntryEligibility(session);
+    const nonEntryStatus: DiscoveryMetricStatus =
+      eligibility === "legacy" ? "legacy-unavailable" : "not-applicable";
+    return {
+      eligibility,
+      unit: "turns",
+      timeToFirstSign: null,
+      signStatus: nonEntryStatus,
+      timeToFirstActionableLead: null,
+      leadStatus: nonEntryStatus,
+    };
+  }
+  return {
+    eligibility: "world-entry",
+    unit: "turns",
+    timeToFirstSign: metrics.timeToFirstSign,
+    signStatus: statusForWorldEntryMetric(metrics.timeToFirstSign, session),
+    timeToFirstActionableLead: metrics.timeToFirstActionableLead,
+    leadStatus: statusForWorldEntryMetric(
+      metrics.timeToFirstActionableLead,
+      session,
+    ),
+  };
 }
