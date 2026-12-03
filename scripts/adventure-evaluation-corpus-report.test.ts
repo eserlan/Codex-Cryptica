@@ -134,6 +134,7 @@ describe("adventure evaluation corpus reports", () => {
     const secondTurn = report.turns[1]!;
     expect(report.status).toBe("blocked");
     expect(firstTurn.executionFailure).toBe("generation");
+    expect(firstTurn.executionFailureReason).toBe("generation-error");
     expect(firstTurn.playerFacingOutput).toBe(
       "[no player-facing output generated]",
     );
@@ -141,6 +142,7 @@ describe("adventure evaluation corpus reports", () => {
     expect(secondTurn.playerFacingOutput).toBe(
       "[no player-facing output generated]",
     );
+    expect(secondTurn).not.toHaveProperty("executionFailureReason");
     expect(report.traceSummary).toEqual({
       directorDeliveryCounts: { unknown: 1 },
       actionOutcomeCounts: { unknown: 1 },
@@ -149,16 +151,85 @@ describe("adventure evaluation corpus reports", () => {
       repeatedUnchangedSuggestions: 0,
       falseInterventions: 0,
     });
-    expect(
-      markdownCorpusReport({
-        generatedAt: "2026-11-24T00:00:00.000Z",
-        samples: 1,
-        evidence: pairedEvidenceStatus([], []),
-        reports: [report],
-      }),
-    ).toMatch(
+    const markdown = markdownCorpusReport({
+      generatedAt: "2026-11-24T00:00:00.000Z",
+      samples: 1,
+      evidence: pairedEvidenceStatus([], []),
+      reports: [report],
+    });
+    expect(markdown).toMatch(
+      /\| 1 \| .* \| .* \| .* \| not evaluated \| generation \(generation-error\) \| .* \| unknown \/ unknown\/unknown \|/,
+    );
+    expect(markdown).toMatch(
       /\| 2 \| .* \| .* \| .* \| not evaluated \| not reached \| not reached \| not reached \|/,
     );
+  });
+
+  it("propagates bounded executionFailureReason without leaking raw errors and keeps it absent when unset", async () => {
+    const prepared = quietPath();
+    const httpFailedReport = await evaluatePreparedCorpusCase(
+      {
+        generate: async () =>
+          Promise.reject(
+            new Error("HTTP status 502: SECRET_PROMPT_TEXT_MUST_NOT_LEAK"),
+          ),
+      },
+      prepared,
+      ADVENTURE_EVALUATION_CONDITIONS[0]!,
+      () => ({ ...metrics, modelCalls: 1, completedRequests: 0 }),
+    );
+    expect(httpFailedReport.turns[0]?.executionFailure).toBe("generation");
+    expect(httpFailedReport.turns[0]?.executionFailureReason).toBe("http-502");
+    expect(JSON.stringify(httpFailedReport)).not.toContain(
+      "SECRET_PROMPT_TEXT_MUST_NOT_LEAK",
+    );
+
+    const commitFailedReport = await evaluatePreparedCorpusCase(
+      {
+        generate: async () => completeProposal("Leak", "unknown-secret-id"),
+      },
+      prepared,
+      ADVENTURE_EVALUATION_CONDITIONS[0]!,
+      () => ({ ...metrics, modelCalls: 1, completedRequests: 1 }),
+    );
+    expect(commitFailedReport.turns[0]?.executionFailure).toBe("commit");
+    expect(commitFailedReport.turns[0]).not.toHaveProperty(
+      "executionFailureReason",
+    );
+
+    const pipeSanitizedTurnReport: CorpusCaseReport = {
+      ...httpFailedReport,
+      turns: [
+        {
+          ...httpFailedReport.turns[0]!,
+          executionFailure: "generation",
+          executionFailureReason: "invalid-adventure-response: <x> | b",
+        },
+        {
+          turn: 2,
+          playerAction: "Wait",
+          playerFacingOutput: "[no player-facing output generated]",
+          outputRedacted: false,
+          authoredBeats: [],
+          executionFailure: "generation",
+        },
+      ],
+    };
+
+    const markdown = markdownCorpusReport({
+      generatedAt: "2026-11-24T00:00:00.000Z",
+      samples: 1,
+      evidence: pairedEvidenceStatus([], []),
+      reports: [httpFailedReport, commitFailedReport, pipeSanitizedTurnReport],
+    });
+    expect(markdown).toContain("generation (http-502)");
+    expect(markdown).toContain("| commit |");
+    expect(markdown).toContain(
+      "| generation (invalid-adventure-response: &lt;x&gt; \\| b) |",
+    );
+    expect(markdown).toContain("| generation |");
+    expect(markdown).not.toContain("<x>");
+    expect(markdown).not.toContain("SECRET_PROMPT_TEXT_MUST_NOT_LEAK");
   });
 
   it("counts a false intervention only when Director guidance was delivered", () => {

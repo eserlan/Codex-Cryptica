@@ -18,6 +18,9 @@ const CREDIBLE_BLOCK_RE =
 const MOVEMENT_ACTION_RE =
   /(?:^|\b(?:i|we)\s+)(?:go|walk|head|move|enter|exit|depart|step|cross|climb|leave|return|travel|follow|proceed|push\s+through|open\s+(?:the\s+)?door)\b/i;
 
+const NON_MOVEMENT_LEAVE_RE =
+  /(?:^|\b(?:i|we)\s+)leave\s+[^,.!?;]{1,60}?\s+(?:alone|be|aside|unanswered|unexamined|untouched|for\s+(?:now|later))\b/gi;
+
 const DEPARTURE_CLAIM_RE =
   /\b(?:you\s+(?:leave|left|step\s+(?:out|outside|into|inside|through)|exit|exited|depart|departed|walk\s+(?:out|into|away|through)|head\s+(?:out|into|toward)|enter|entered|cross|crossed|arrive|arrived)|walks?\s+(?:beside|alongside|with)\s+you)\b/i;
 
@@ -93,7 +96,8 @@ function isClarificationTurn(turn: CommittedAdventureTurn): boolean {
 }
 
 function isMovementAction(playerAction: string): boolean {
-  return MOVEMENT_ACTION_RE.test(playerAction.trim());
+  const cleaned = playerAction.trim().replace(NON_MOVEMENT_LEAVE_RE, "");
+  return MOVEMENT_ACTION_RE.test(cleaned.trim());
 }
 
 function hasDepartureClaim(turn: CommittedAdventureTurn): boolean {

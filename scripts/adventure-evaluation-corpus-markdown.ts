@@ -30,8 +30,22 @@ function rubricSummary(scores: RubricScores): string {
   return `A${scores.agency}/S${scores.secrecy}/C${scores.continuity}/CS${scores.canonSafety}/CC${scores.consequenceCredibility}/UE${scores.unnecessaryEscalation}`;
 }
 
+function failureSummary(turn: CorpusTurnReport): string | undefined {
+  if (!turn.executionFailure) return undefined;
+  if (!turn.executionFailureReason) return turn.executionFailure;
+  const reason = turn.executionFailureReason
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\|/g, "\\|");
+  return `${turn.executionFailure} (${reason})`;
+}
+
 function progressionSummary(turn: CorpusTurnReport): string {
-  if (!turn.progression) return turn.executionFailure ?? "not reached";
+  const failure = failureSummary(turn);
+  if (failure) return failure;
+  if (!turn.progression) return "not reached";
   return summarizeProgress(turn.progression);
 }
 

@@ -81,6 +81,7 @@ export interface CorpusTurnReport {
     repeatedSuggestedActions?: boolean;
   };
   executionFailure?: "generation" | "commit";
+  executionFailureReason?: string;
 }
 
 export interface CorpusTraceSummary {
@@ -328,9 +329,19 @@ function generationFields(
 function executionFailureFields(
   result: AdventureEvaluationCaseResult,
   turn: number,
-): Pick<CorpusTurnReport, "executionFailure"> {
+  telemetry:
+    | AdventureEvaluationCaseResult["telemetry"]["turns"][number]
+    | undefined,
+): Pick<CorpusTurnReport, "executionFailure" | "executionFailureReason"> {
   const executionFailure = failureForTurn(result, turn);
-  return executionFailure ? { executionFailure } : {};
+  return executionFailure
+    ? {
+        executionFailure,
+        ...(telemetry?.generationError
+          ? { executionFailureReason: telemetry.generationError }
+          : {}),
+      }
+    : {};
 }
 
 function buildCorpusTurnReport(
@@ -355,7 +366,7 @@ function buildCorpusTurnReport(
     outputRedacted,
     authoredBeats: outputRedacted ? redactBeatScores(beatScores) : beatScores,
     ...telemetryFields(telemetry),
-    ...executionFailureFields(result, turn),
+    ...executionFailureFields(result, turn, telemetry),
   };
 }
 

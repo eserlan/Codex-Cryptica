@@ -3,6 +3,7 @@ import {
   aggregateEvaluationTelemetry,
   buildFailedTurnTelemetry,
   buildGeneratedTurnTelemetry,
+  classifyBoundedGenerationError,
   emptyTelemetry,
 } from "./adventure-evaluation-telemetry";
 import {
@@ -76,6 +77,99 @@ describe("adventure evaluation telemetry", () => {
       committed: false,
       expectedSignals: { usefulNegativeFinding: false },
     });
+    expect(
+      buildFailedTurnTelemetry(prepared, 2, { reasoningEffort: "medium" }),
+    ).not.toHaveProperty("generationError");
+    expect(
+      buildFailedTurnTelemetry(prepared, 2, {}, "").generationError,
+    ).toBeUndefined();
+    expect(
+      buildFailedTurnTelemetry(prepared, 2, {}, "http-502").generationError,
+    ).toBe("http-502");
+  });
+
+  it("classifies generation errors into bounded, redacted telemetry tokens", () => {
+    const withHint = Object.assign(new Error("invalid-adventure-response"), {
+      validationHint: "  narration: Required\n  ",
+    });
+    expect(classifyBoundedGenerationError(withHint)).toBe(
+      "invalid-adventure-response: narration: Required",
+    );
+
+    const withLongHint = Object.assign(
+      new Error("invalid-adventure-response"),
+      { validationHint: "x".repeat(250) },
+    );
+    const bounded = classifyBoundedGenerationError(withLongHint);
+    expect(bounded.length).toBe(160);
+    expect(bounded.startsWith("invalid-adventure-response: ")).toBe(true);
+
+    const withoutHint = Object.assign(new Error("invalid-adventure-response"), {
+      validationHint: "   ",
+    });
+    expect(classifyBoundedGenerationError(withoutHint)).toBe(
+      "invalid-adventure-response",
+    );
+    expect(
+      classifyBoundedGenerationError(new Error("invalid-adventure-response")),
+    ).toBe("invalid-adventure-response");
+
+    for (const token of [
+      "offline",
+      "aborted",
+      "interaction-id-missing",
+      "interaction-client-unavailable",
+      "interaction-stream-unavailable",
+    ]) {
+      expect(classifyBoundedGenerationError(new Error(token))).toBe(token);
+    }
+
+    expect(
+      classifyBoundedGenerationError(new Error("429 Too Many Requests")),
+    ).toBe("http-429");
+    expect(
+      classifyBoundedGenerationError(
+        new Error("Proxy HTTP status: 502 Bad Gateway"),
+      ),
+    ).toBe("http-502");
+    expect(
+      classifyBoundedGenerationError(new Error("Request timed out after 30s")),
+    ).toBe("timeout");
+    expect(
+      classifyBoundedGenerationError(new Error("API rate limit exceeded")),
+    ).toBe("rate-limited");
+    expect(
+      classifyBoundedGenerationError(new Error("Daily quota exceeded")),
+    ).toBe("rate-limited");
+
+    const namedError = new TypeError("SECRET_PROMPT_TEXT should never appear");
+    expect(classifyBoundedGenerationError(namedError)).toBe("TypeError");
+
+    class OverlyLongProviderTransportErrorWithVerboseDiagnosticName extends Error {
+      constructor(message: string) {
+        super(message);
+        this.name =
+          "OverlyLongProviderTransportErrorWithVerboseDiagnosticNameAndSuffix";
+      }
+    }
+    const longNamed = classifyBoundedGenerationError(
+      new OverlyLongProviderTransportErrorWithVerboseDiagnosticName("SECRET"),
+    );
+    expect(longNamed.length).toBe(60);
+    expect(longNamed).not.toContain("SECRET");
+
+    expect(
+      classifyBoundedGenerationError(
+        new Error("SECRET_PROMPT_TEXT and raw narration"),
+      ),
+    ).toBe("generation-error");
+    expect(
+      classifyBoundedGenerationError(new Error("14290 unrelated digits")),
+    ).toBe("generation-error");
+    expect(classifyBoundedGenerationError("SECRET_STRING_ERROR")).toBe(
+      "generation-error",
+    );
+    expect(classifyBoundedGenerationError(null)).toBe("generation-error");
   });
 
   it.each([
