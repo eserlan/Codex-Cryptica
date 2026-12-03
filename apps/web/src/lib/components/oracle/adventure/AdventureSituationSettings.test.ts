@@ -25,6 +25,7 @@ function manager(
 
 const lead = (id: string, status: string, knowledge = "heard") => ({
   id,
+  origin: { kind: "rumour" },
   knowledge,
   status,
   playerVisible: { rumour: `Rumour ${id}`, lead: `Lead ${id}` },
