@@ -8,6 +8,7 @@ import { applyCompletedTurn } from "./completed-turn";
 import { classifyTurnProgress } from "./turn-progression";
 import { classifyActionResolution } from "./action-resolution";
 import { error, updatedSession } from "./reducer-result";
+import { detectItemCustodyContradiction } from "./item-custody";
 import type {
   AdventureSession,
   AdventureTurnProposal,
@@ -32,6 +33,17 @@ export function applyRollRequest(
   const proposal = parseTurnProposal(proposalInput);
   if (proposal.kind !== "roll-required")
     return error("invalid-schema", "A roll is required.");
+  const custodyContradiction = detectItemCustodyContradiction(
+    session,
+    proposal,
+    meta.playerAction ?? "",
+  );
+  if (custodyContradiction) {
+    return error(
+      "conflicting-patch",
+      `Item custody contradiction: "${custodyContradiction.item}" is held by ${custodyContradiction.expectedCustodian}, not ${custodyContradiction.claimedCustodian}.`,
+    );
+  }
   // Roll copy is shown to the player, so it gets the same secrecy guard.
   const leakage =
     detectPackageLeakage(proposal, meta, session)[0] ??

@@ -1,5 +1,6 @@
 import { mergeProvisionalFacts } from "./provisional-facts";
 import { mergeCausalCommitments } from "./causal-commitments";
+import { detectItemCustodyContradiction } from "./item-custody";
 import { systemIdGenerator } from "@codex/runtime";
 import {
   classifyHiddenLeakageFinding,
@@ -79,6 +80,17 @@ function completedTurnProposalError(
 ): ReturnType<typeof error> | null {
   if (hasImmutableScenarioRewrite(session, proposal)) {
     return error("conflicting-patch", "Scenario baseline truth is immutable.");
+  }
+  const custodyContradiction = detectItemCustodyContradiction(
+    session,
+    proposal,
+    meta.playerAction ?? "",
+  );
+  if (custodyContradiction) {
+    return error(
+      "conflicting-patch",
+      `Item custody contradiction: "${custodyContradiction.item}" is held by ${custodyContradiction.expectedCustodian}, not ${custodyContradiction.claimedCustodian}.`,
+    );
   }
   const leakage =
     detectPackageLeakage(proposal, meta, session)[0] ??

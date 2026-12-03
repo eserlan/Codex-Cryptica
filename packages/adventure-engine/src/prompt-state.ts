@@ -1,4 +1,5 @@
 import { reconcileDuplicateActiveCharacters } from "./npc-presence";
+import { extractEstablishedItemCustody } from "./item-custody";
 import { isHere } from "./places";
 import { durablePlaceCues } from "./place-visual-cues";
 import type {
@@ -49,10 +50,32 @@ export function projectVisibleState(
         })),
       }
     : {};
+  // Causal commitments are GM-only. Only facts already in player-visible
+  // state may appear under playerVisibleState.establishedCustody.
+  const custodyEntries = extractEstablishedItemCustody({
+    ...session,
+    provisionalFacts: session.provisionalFacts.filter(
+      (fact) => fact.visibility === "player-visible",
+    ),
+    causalCommitments: [],
+  }).slice(0, 12);
+  const establishedCustody =
+    custodyEntries.length > 0
+      ? {
+          establishedCustody: custodyEntries.map(
+            ({ item, custodian, factId }) => ({
+              item,
+              custodian,
+              ...(factId ? { factId } : {}),
+            }),
+          ),
+        }
+      : {};
   const here = places?.find((place) => place.id === session.currentPlaceId);
   if (!places?.length) {
-    return Object.keys(knownPeople).length > 0
-      ? { ...session.visibleState, ...knownPeople }
+    return Object.keys(knownPeople).length > 0 ||
+      Object.keys(establishedCustody).length > 0
+      ? { ...session.visibleState, ...knownPeople, ...establishedCustody }
       : session.visibleState;
   }
   const state = session.visibleState;
@@ -93,6 +116,7 @@ export function projectVisibleState(
       : {}),
     ...(elsewhere.length > 0 ? { elsewhere } : {}),
     ...knownPeople,
+    ...establishedCustody,
     ...(session.scenes?.length
       ? {
           knownScenes: session.scenes.map((scene) => ({
