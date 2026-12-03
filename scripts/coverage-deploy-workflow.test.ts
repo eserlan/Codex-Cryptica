@@ -25,9 +25,18 @@ describe("coverage deploy workflow", () => {
     expect(workflow).toContain("if: github.ref_name == 'staging'");
   });
 
-  test("skips a scheduled run for a build that already has coverage", () => {
+  test("shares staging deployment concurrency to prevent stale republishing", () => {
+    expect(workflow).toContain('group: "cloudflare-pages-${{ github.ref }}"');
+    expect(workflow).toContain("cancel-in-progress: false");
+  });
+
+  test("skips only when a completed non-cancelled coverage run exists", () => {
     expect(workflow).toContain(
-      "actions/artifacts?name=coverage-$RUN_ID&per_page=1",
+      "actions/artifacts?name=coverage-$RUN_ID&per_page=100",
+    );
+    expect(workflow).toContain("actions/runs/$COVERAGE_RUN_ID");
+    expect(workflow).toContain(
+      "[[ \"$COVERAGE_STATUS\" == completed$'\\t'* ]]",
     );
     expect(workflow).toContain(
       "name: coverage-${{ needs.resolve.outputs.run_id }}",

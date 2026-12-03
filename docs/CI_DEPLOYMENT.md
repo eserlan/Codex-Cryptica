@@ -50,8 +50,8 @@ Triggers:
 Notes:
 
 - Runs on the self-hosted runner on the dev-agents PC (label `dev-agents-coverage`), so it uses no GitHub-hosted minutes.
-- A scheduled run does nothing if the newest staging deploy did not succeed or already has a `coverage-<run id>` artifact. Manual runs always run.
-- It does not republish if staging was deployed again while the tests ran, so it never rolls the site back.
+- A scheduled run does nothing if the newest staging deploy did not succeed or already has a completed, non-cancelled coverage run. Manual runs always run.
+- Coverage shares the staging deploy concurrency lock. A staging push cancels an in-flight coverage run before it can republish an older build; cancelled coverage artifacts do not suppress the next scheduled retry.
 - `/coverage` on staging can lag the latest deploy by up to six hours, and a new staging deploy removes it until the next coverage run.
 - Failures are posted to the staging Discord webhook.
 

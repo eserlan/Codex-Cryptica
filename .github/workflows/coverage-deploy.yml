@@ -24,7 +24,11 @@ on:
         type: string
 
 concurrency:
-  group: coverage-deploy-staging
+  # Share the staging deployment lock so a push cancels coverage before it can
+  # publish over the newer Pages deployment.
+  group: "cloudflare-pages-${{ github.ref }}"
+  # Coverage waits for an active deploy; the deploy workflow cancels coverage
+  # if a staging push arrives while coverage is already running.
   cancel-in-progress: false
 
 permissions:
@@ -90,11 +94,20 @@ jobs:
             --jq '[.artifacts[] | select(.expired | not)] | length')
           [ "$DIST" -gt 0 ] || skip "Run $RUN_ID has no unexpired staging-dist artifact."
 
-          # A finished coverage run uploads coverage-<deploy run id>, pass or fail.
+          # Only a completed, non-cancelled coverage run counts as done. A
+          # cancelled run may have uploaded its artifact before cancellation.
           # Manual runs always go ahead.
           if [ "$EVENT_NAME" = "schedule" ]; then
-            DONE=$(gh api "repos/$GH_REPO/actions/artifacts?name=coverage-$RUN_ID&per_page=1" --jq '.total_count')
-            [ "$DONE" -eq 0 ] || skip "Staging ${SHA:0:9} (run $RUN_ID) already has a coverage run."
+            COVERAGE_RUN_IDS=$(gh api "repos/$GH_REPO/actions/artifacts?name=coverage-$RUN_ID&per_page=100" \
+              --jq '[.artifacts[] | select(.expired | not) | .workflow_run.id] | unique | .[]')
+            while IFS= read -r COVERAGE_RUN_ID; do
+              [ -n "$COVERAGE_RUN_ID" ] || continue
+              COVERAGE_STATUS=$(gh api "repos/$GH_REPO/actions/runs/$COVERAGE_RUN_ID" \
+                --jq '[.status, .conclusion] | @tsv')
+              if [ "$COVERAGE_STATUS" != $'completed\tcancelled' ] && [[ "$COVERAGE_STATUS" == completed$'\t'* ]]; then
+                skip "Staging ${SHA:0:9} (run $RUN_ID) already has a completed coverage run."
+              fi
+            done <<< "$COVERAGE_RUN_IDS"
           fi
 
           echo "Covering staging ${SHA:0:9} from deploy run $RUN_ID."
