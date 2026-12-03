@@ -300,6 +300,9 @@ Bottom bar:        [ World ][ Prepare ][ Play ][ Utilities ]
 - **No visible labels on any bar** (owner, 2026-12-03). This replaces the epic's labelled rail and its compact toggle.
 - **Rail:** icons with tooltips and accessible names, grouped by activity (World, Prepare, Play, Utilities) and separated
   by dividers. No group headings.
+- **Rail order** (#5460): World (Graph, Map, Canvas, Timeline, Table, Entities, Oracle), Prepare (Rolls & Decks,
+  Generators), Play (Play, Session Journal), then Utilities at the foot (Shelf, Notes, Chat, Cif). There is no Utilities
+  button and no World switcher on desktop. With AI disabled, Cif's place opens the Utilities list, which says why.
 - The same applies to the phone bar and the World switcher. Menus and lists keep their text.
 - Search is the field in the header at `lg` and up; Create is the header button.
 

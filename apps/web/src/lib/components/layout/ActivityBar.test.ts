@@ -244,14 +244,15 @@ describe("ActivityBar", () => {
       helpAssistant.close();
     });
 
-    it("renders the help button at the bottom of the rail when help assistant is available", () => {
+    it("renders the help button last in the Utilities group at the foot of the rail", () => {
       vi.stubEnv("VITE_HELP_ASSISTANT", "true");
       render(ActivityBar);
 
-      const bottom = screen.getByTestId("activity-bar-bottom");
-      expect(bottom.className).toContain("mt-auto");
-      const button = screen.getByTestId("help-assistant-button");
-      expect(button).toBeDefined();
+      const utilities = screen.getByTestId("rail-group-utility");
+      expect(utilities.parentElement!.className).toContain("mt-auto");
+      expect(utilities.lastElementChild).toBe(
+        screen.getByTestId("help-assistant-button"),
+      );
     });
 
     it("toggles the help assistant when clicked", async () => {
@@ -280,13 +281,19 @@ describe("ActivityBar", () => {
       expect(button.querySelector(".bg-chrome-accent")).not.toBeNull();
     });
 
-    it("does not render when AI is disabled (negative)", () => {
+    it("keeps Cif's place when AI is disabled, and opens the list that says why", async () => {
       vi.stubEnv("VITE_HELP_ASSISTANT", "true");
       discoveryPolicyStore.aiDisabled = true;
       render(ActivityBar);
 
-      expect(screen.queryByTestId("help-assistant-button")).toBeNull();
-      expect(screen.queryByTestId("activity-bar-bottom")).toBeNull();
+      const button = screen.getByRole("button", {
+        name: "Cif (off because AI is disabled)",
+      });
+      await fireEvent.click(button);
+
+      expect(modalUIStore.showUtilities).toBe(true);
+      expect(helpAssistant.isOpen).toBe(false);
+      modalUIStore.closeUtilities();
     });
 
     it("does not render when feature flag is off (negative)", () => {
@@ -294,7 +301,86 @@ describe("ActivityBar", () => {
       render(ActivityBar);
 
       expect(screen.queryByTestId("help-assistant-button")).toBeNull();
-      expect(screen.queryByTestId("activity-bar-bottom")).toBeNull();
+    });
+
+    it("has no Cif button with the flag off and AI disabled (negative)", () => {
+      vi.stubEnv("VITE_HELP_ASSISTANT", "");
+      discoveryPolicyStore.aiDisabled = true;
+      render(ActivityBar);
+
+      expect(screen.queryByTestId("help-assistant-button")).toBeNull();
+    });
+  });
+
+  describe("grouped by activity (#5460)", () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    const rail = () =>
+      screen.queryAllByRole("group").map((group) => ({
+        name: group.getAttribute("aria-label"),
+        ids: [...group.querySelectorAll("[data-testid^='activity-bar-']")].map(
+          (el) => el.getAttribute("data-testid")!.replace("activity-bar-", ""),
+        ),
+      }));
+
+    it("shows a GM the four groups in order", () => {
+      render(ActivityBar);
+
+      expect(rail()).toEqual([
+        {
+          name: "World",
+          ids: [
+            "graph",
+            "map",
+            "canvas",
+            "timeline",
+            "table",
+            "explorer",
+            "oracle",
+          ],
+        },
+        { name: "Prepare", ids: ["random", "generators"] },
+        { name: "Play", ids: ["adventure", "session-journal"] },
+        { name: "Utilities", ids: ["shelf", "quicknote", "guest-chat"] },
+      ]);
+    });
+
+    it("gives guests only what they have, with no empty group", () => {
+      vi.stubEnv("VITE_HELP_ASSISTANT", "");
+      sessionModeStore.isGuestMode = true;
+      discoveryPolicyStore.aiDisabled = true;
+      render(ActivityBar);
+
+      expect(rail().slice(1)).toEqual([
+        { name: "Prepare", ids: ["random"] },
+        { name: "Play", ids: ["adventure"] },
+        { name: "Utilities", ids: ["guest-chat"] },
+      ]);
+    });
+
+    it("names every item for tooltips and assistive technology", () => {
+      render(ActivityBar);
+
+      const controls = screen
+        .getByTestId("activity-bar")
+        .querySelectorAll("a, button");
+      for (const control of controls) {
+        expect(control.getAttribute("aria-label")).toBeTruthy();
+        expect(control.getAttribute("title")).toBeTruthy();
+        expect(control.textContent?.trim()).toBe("");
+      }
+    });
+
+    it("marks the current view, and says whether a panel is open", () => {
+      (page.url as any).pathname = "/map";
+      layoutUIStore.activeSidebarTool = "oracle";
+      render(ActivityBar);
+
+      const get = (id: string) => screen.getByTestId(`activity-bar-${id}`);
+      expect(get("map").getAttribute("aria-current")).toBe("page");
+      expect(get("graph").hasAttribute("aria-current")).toBe(false);
+      expect(get("oracle").getAttribute("aria-pressed")).toBe("true");
+      expect(get("explorer").getAttribute("aria-pressed")).toBe("false");
     });
   });
 });

@@ -4,7 +4,7 @@ export const appNavigation: FeatureEntry = {
   id: "app-navigation",
   title: "Menus: sidebar and top bar",
   summary:
-    "Computer side bar: Graph, Map, Canvas, Timeline, Table, Play, Rolls & Decks, Entities, Oracle, Generators, Shelf, Notes, Journal, Chat, Ask Cif. Phone bottom bar: World, Prepare, Play, Utilities. Top bar: Search, Create, Switch Vault, Save, Settings.",
+    "Computer side bar: Graph, Map, Canvas, Timeline, Table, Entities, Oracle, Rolls & Decks, Generators, Play, Journal, Shelf, Notes, Chat, Ask Cif. Phone bottom bar: World, Prepare, Play, Utilities. Top bar: Search, Create, Switch Vault, Save, Settings.",
   channel: "production",
   // Not a screen: the bar is on every screen, so it is never matched by area.
   // Only an explicit question retrieves it, like any other feature.
@@ -17,10 +17,10 @@ export const appNavigation: FeatureEntry = {
       id: "find-a-button",
       title: "Find out what a sidebar button does",
       steps: [
-        "Hover over a button in the Activity Bar to see its name.",
+        "Hover over a button in the Activity Bar to see its name. Lines divide world, preparing, playing and utility buttons.",
         "Views take you to another screen: Graph, Map, Canvas, Timeline, Table, Play and Rolls & Decks.",
         "Tools open a panel or window on the current screen: Entities, Oracle, Generators, Shelf, Notes, Session Journal and Chat.",
-        "Ask Cif is at the bottom of the bar on a computer. On a phone, tap Utilities in the bottom bar, then Cif.",
+        "Ask Cif is at the bottom of the bar on a computer; with AI off it says why. On a phone, tap Utilities, then Cif.",
         "A phone bottom bar has four icons: World, Prepare, Play and Utilities. Views are in a row under the top bar.",
       ],
       actionIds: ["app-navigation.open-help"],

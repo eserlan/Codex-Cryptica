@@ -4,12 +4,13 @@
   import NavSheet from "./NavSheet.svelte";
 
   const groups = $derived([{ rows: prepareRows() }]);
+  const opener = '[data-testid="phone-bar-prepare"]';
 </script>
 
 <NavSheet
   name="prepare"
   title="Prepare"
   {groups}
-  openerTestId="phone-bar-prepare"
+  openerSelector={opener}
   close={() => modalUIStore.closePrepare()}
 />

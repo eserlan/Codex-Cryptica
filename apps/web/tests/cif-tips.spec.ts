@@ -311,8 +311,9 @@ test.describe("Cif tip chip placement (spec 176, plan D7)", () => {
   test("uses the corner, clear of the footer, when the Cif button is cut off", async ({
     page,
   }, testInfo) => {
-    // At 800px the bottom of the activity rail, with the Cif button, is clipped.
-    await page.setViewportSize({ width: 1280, height: 800 });
+    // The rail only scrolls on very short windows (#5460); at this height Cif,
+    // at its foot, starts out of view.
+    await page.setViewportSize({ width: 1280, height: 560 });
     await seedSetupEnded(page);
 
     const chip = page.getByTestId("cif-tip-chip");

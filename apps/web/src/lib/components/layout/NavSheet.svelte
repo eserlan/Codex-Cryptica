@@ -1,5 +1,6 @@
 <script lang="ts">
   import { focusTrap } from "#lib/actions/focusTrap.js";
+  import { firstDisplayed } from "#lib/utils/first-displayed.js";
   import type { UtilityGroup, UtilityRow } from "./utility-items";
   import UtilityListRow from "./UtilityListRow.svelte";
 
@@ -11,13 +12,14 @@
     name,
     title,
     groups,
-    openerTestId,
+    openerSelector,
     close,
   }: {
     name: string;
     title: string;
     groups: (Omit<UtilityGroup, "label"> & { label?: string })[];
-    openerTestId: string;
+    /** Matches the buttons that open this sheet, at any width. */
+    openerSelector: string;
     close: () => void;
   } = $props();
 
@@ -30,9 +32,10 @@
   function dismiss() {
     close();
     requestAnimationFrame(() =>
-      document
-        .querySelector<HTMLElement>(`[data-testid="${openerTestId}"]`)
-        ?.focus(),
+      (
+        firstDisplayed(openerSelector) ??
+        document.querySelector<HTMLElement>(openerSelector)
+      )?.focus(),
     );
   }
 
