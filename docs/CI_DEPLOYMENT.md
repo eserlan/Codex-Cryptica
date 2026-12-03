@@ -36,6 +36,25 @@ Notes:
 - Docs-only changes are ignored by this workflow.
 - The staging deploy publishes to the Cloudflare Pages `staging` branch.
 
+### `coverage-deploy.yml`
+
+Purpose:
+
+- Runs the full coverage suite against the newest staging build and republishes that build to the Cloudflare Pages `staging` branch with the report at `/coverage`.
+
+Triggers:
+
+- `schedule`, four times a day
+- `workflow_dispatch`, optionally with a specific `deploy.yml` run ID
+
+Notes:
+
+- Runs on the self-hosted runner on the dev-agents PC (label `dev-agents-coverage`), so it uses no GitHub-hosted minutes.
+- A scheduled run does nothing if the newest staging deploy did not succeed or already has a `coverage-<run id>` artifact. Manual runs always run.
+- It does not republish if staging was deployed again while the tests ran, so it never rolls the site back.
+- `/coverage` on staging can lag the latest deploy by up to six hours, and a new staging deploy removes it until the next coverage run.
+- Failures are posted to the staging Discord webhook.
+
 ### `promote-to-prod.yml`
 
 Purpose:
@@ -143,6 +162,7 @@ Use this model when reasoning about incidents or release work:
 
 - Preview issue: check `deploy.yml` on the PR run.
 - Staging issue: check the latest `deploy.yml` run on `staging`.
+- Missing or stale staging coverage: check `coverage-deploy.yml` and that the dev-agents runner is online.
 - Production issue after promotion: check `promote-to-prod.yml`, then `merge-staging-to-main.yml`.
 - Missing or unexpected release: check `release.yml` and the version-bump workflows.
 
