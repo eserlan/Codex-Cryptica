@@ -831,6 +831,22 @@ describe("Movement, companion, custody and partial-patch classification (#5440)"
       evidenceCategory: "none",
     });
 
+    const pairedTravelWithoutPronoun = commitTurn(
+      base,
+      "leave-alone-travel-2",
+      "Leave the lantern alone and head to the tavern.",
+      completeProposal({
+        narration: "The lantern flickers beside the quay.",
+      }),
+    );
+    expect(
+      pairedTravelWithoutPronoun.turns.at(-1)?.generation?.actionResolution,
+    ).toEqual({
+      outcome: "unknown",
+      validation: "accepted",
+      evidenceCategory: "none",
+    });
+
     const physicalDeparture = commitTurn(
       base,
       "leave-chamber-1",

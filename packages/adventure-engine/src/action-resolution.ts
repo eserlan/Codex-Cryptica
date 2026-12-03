@@ -96,7 +96,10 @@ function isClarificationTurn(turn: CommittedAdventureTurn): boolean {
 }
 
 function isMovementAction(playerAction: string): boolean {
-  const cleaned = playerAction.trim().replace(NON_MOVEMENT_LEAVE_RE, "");
+  const cleaned = playerAction
+    .trim()
+    .replace(NON_MOVEMENT_LEAVE_RE, "")
+    .replace(/^\s*(?:and|then)\s+/i, "");
   return MOVEMENT_ACTION_RE.test(cleaned.trim());
 }
 

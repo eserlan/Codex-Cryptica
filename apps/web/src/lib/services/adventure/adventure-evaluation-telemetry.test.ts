@@ -90,10 +90,11 @@ describe("adventure evaluation telemetry", () => {
 
   it("classifies generation errors into bounded, redacted telemetry tokens", () => {
     const withHint = Object.assign(new Error("invalid-adventure-response"), {
-      validationHint: "  narration: Required\n  ",
+      validationHint:
+        "  narration: Required; key ![secret](https://example.invalid/pixel)\n  ",
     });
     expect(classifyBoundedGenerationError(withHint)).toBe(
-      "invalid-adventure-response: narration: Required",
+      "invalid-adventure-response",
     );
 
     const withLongHint = Object.assign(
@@ -101,8 +102,7 @@ describe("adventure evaluation telemetry", () => {
       { validationHint: "x".repeat(250) },
     );
     const bounded = classifyBoundedGenerationError(withLongHint);
-    expect(bounded.length).toBe(160);
-    expect(bounded.startsWith("invalid-adventure-response: ")).toBe(true);
+    expect(bounded).toBe("invalid-adventure-response");
 
     const withoutHint = Object.assign(new Error("invalid-adventure-response"), {
       validationHint: "   ",

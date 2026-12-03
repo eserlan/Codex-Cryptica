@@ -158,7 +158,7 @@ describe("adventure evaluation corpus reports", () => {
       reports: [report],
     });
     expect(markdown).toMatch(
-      /\| 1 \| .* \| .* \| .* \| not evaluated \| generation \(generation-error\) \| .* \| unknown \/ unknown\/unknown \|/,
+      /\| 1 \| .* \| .* \| .* \| not evaluated \| generation \(generation\\-error\) \| .* \| unknown \/ unknown\/unknown \|/,
     );
     expect(markdown).toMatch(
       /\| 2 \| .* \| .* \| .* \| not evaluated \| not reached \| not reached \| not reached \|/,
@@ -203,7 +203,8 @@ describe("adventure evaluation corpus reports", () => {
         {
           ...httpFailedReport.turns[0]!,
           executionFailure: "generation",
-          executionFailureReason: "invalid-adventure-response: <x> | b",
+          executionFailureReason:
+            "invalid-adventure-response: <x> | ![pixel](https://example.invalid/pixel)",
         },
         {
           turn: 2,
@@ -222,13 +223,14 @@ describe("adventure evaluation corpus reports", () => {
       evidence: pairedEvidenceStatus([], []),
       reports: [httpFailedReport, commitFailedReport, pipeSanitizedTurnReport],
     });
-    expect(markdown).toContain("generation (http-502)");
+    expect(markdown).toContain("generation (http\\-502)");
     expect(markdown).toContain("| commit |");
     expect(markdown).toContain(
-      "| generation (invalid-adventure-response: &lt;x&gt; \\| b) |",
+      "| generation (invalid\\-adventure\\-response: &lt;x&gt; \\| \\!\\[pixel\\]\\(https://example\\.invalid/pixel\\)) |",
     );
     expect(markdown).toContain("| generation |");
     expect(markdown).not.toContain("<x>");
+    expect(markdown).not.toContain("![pixel](https://example.invalid/pixel)");
     expect(markdown).not.toContain("SECRET_PROMPT_TEXT_MUST_NOT_LEAK");
   });
 

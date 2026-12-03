@@ -33,12 +33,9 @@ function rubricSummary(scores: RubricScores): string {
 function failureSummary(turn: CorpusTurnReport): string | undefined {
   if (!turn.executionFailure) return undefined;
   if (!turn.executionFailureReason) return turn.executionFailure;
-  const reason = turn.executionFailureReason
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/[\r\n]+/g, " ")
-    .replace(/\|/g, "\\|");
+  const reason = safeMarkdown(
+    turn.executionFailureReason.replace(/[\r\n]+/g, " "),
+  );
   return `${turn.executionFailure} (${reason})`;
 }
 

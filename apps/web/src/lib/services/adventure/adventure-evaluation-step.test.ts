@@ -102,7 +102,7 @@ describe("adventure evaluation step execution", () => {
     expect(state.evaluatedTurns).toEqual([]);
     expect(state.executionFailures).toEqual([{ turn: 1, kind: "generation" }]);
     expect(state.turnTelemetry[0]?.generationError).toBe(
-      "invalid-adventure-response: narration: Required",
+      "invalid-adventure-response",
     );
     expect(state.turnTelemetry[0]?.expectedSignals).toEqual({
       actionableProgression: false,

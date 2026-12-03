@@ -154,20 +154,11 @@ const STANDARD_ERROR_NAMES = new Set([
   "URIError",
 ]);
 
-function invalidAdventureResponseReason(error: Error): string {
-  const rawHint = (error as { validationHint?: unknown }).validationHint;
-  const hint =
-    typeof rawHint === "string" ? rawHint.replace(/\s+/g, " ").trim() : "";
-  return hint
-    ? `invalid-adventure-response: ${hint}`.slice(0, 160)
-    : "invalid-adventure-response";
-}
-
 /** Classifies a generation error into a bounded, redacted telemetry token. */
 export function classifyBoundedGenerationError(error: unknown): string {
   if (!(error instanceof Error)) return "generation-error";
   if (error.message === "invalid-adventure-response") {
-    return invalidAdventureResponseReason(error);
+    return "invalid-adventure-response";
   }
   if (KNOWN_GENERATION_ERRORS.has(error.message)) return error.message;
   const statusMatch = /(?:^|\b)(?:status\s*:?\s*)?(4\d\d|5\d\d)\b/i.exec(
