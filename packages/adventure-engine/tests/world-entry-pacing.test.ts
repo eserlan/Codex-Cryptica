@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { applyCompletedTurn } from "../src/completed-turn";
 import {
   buildAdventurePrompt,
   worldEntryPacing,
@@ -12,6 +13,7 @@ import {
 } from "../src";
 import { applyScenarioElaborations } from "../src/scenario-turns";
 import { session as validSession } from "./reducer-fixtures";
+import { meta, now, proposal } from "./reducer-fixtures";
 
 const emptyPatch = () => ({ add: [], update: [], removeIds: [] });
 
@@ -735,6 +737,38 @@ describe("world entry pacing", () => {
     expect(worldEntryDiscoveryDiagnostics(legacyWorldEntrySession)).toEqual({
       eligibility: "world-entry",
       unit: "turns",
+      timeToFirstSign: null,
+      signStatus: "legacy-unavailable",
+      timeToFirstActionableLead: null,
+      leadStatus: "legacy-unavailable",
+    });
+  });
+
+  it("retains legacy discovery status after a quiet committed turn", () => {
+    const legacySession = parseAdventureSession({
+      ...validSession(),
+      turns: [],
+      worldEntry: {
+        version: 1,
+        location: { kind: "provisional", name: "Northbrook" },
+        intent: "explore",
+      },
+      schemaVersion: 2,
+    });
+
+    const committed = applyCompletedTurn(
+      legacySession,
+      proposal(),
+      { ...meta, turnId: "quiet-turn", inputId: "quiet-input" },
+      now,
+      () => "quiet-id",
+    );
+
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) throw new Error("Expected quiet turn to commit");
+    expect(committed.value.turns).toHaveLength(1);
+    expect(worldEntryDiscoveryDiagnostics(committed.value)).toMatchObject({
+      eligibility: "world-entry",
       timeToFirstSign: null,
       signStatus: "legacy-unavailable",
       timeToFirstActionableLead: null,

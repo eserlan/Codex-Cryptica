@@ -28,6 +28,20 @@ export function sourceAdventureSchemaVersion(
   );
 }
 
+/** Carry runtime-only source-version metadata across an in-memory session clone. */
+export function preserveSourceAdventureSchemaVersion(
+  source: AdventureSession,
+  target: AdventureSession,
+): void {
+  const sourceVersion = sourceAdventureSchemaVersion(source);
+  if (sourceVersion < source.schemaVersion) {
+    Object.defineProperty(target, legacySourceVersion, {
+      value: sourceVersion,
+      enumerable: true,
+    });
+  }
+}
+
 export function parseAdventureSession(input: unknown): AdventureSession {
   const parsed = readValidatedSession(input);
   assertStateBudget(parsed);

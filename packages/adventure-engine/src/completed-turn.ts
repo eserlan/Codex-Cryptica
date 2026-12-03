@@ -24,6 +24,7 @@ import {
 } from "./thread-outcomes";
 import { allocateId, existingIds, type IdFactory } from "./reducer-ids";
 import { error, updatedSession } from "./reducer-result";
+import { preserveSourceAdventureSchemaVersion } from "./session-reader";
 import {
   hasImmutableScenarioRewrite,
   applySecretReveals,
@@ -303,6 +304,7 @@ export function applyCompletedTurn(
   );
   if ("error" in materialized) return materialized.error;
   const candidate = structuredClone(session);
+  preserveSourceAdventureSchemaVersion(session, candidate);
   const revealError = applySecretReveals(
     candidate,
     materialized.hiddenState.secrets,
