@@ -920,6 +920,8 @@ export interface CommitMetadata {
   packageActorIds?: readonly string[];
   /** Hidden package references and text used to reject accidental player leaks. */
   packageRecordIds?: readonly string[];
+  /** Player-visible package record IDs allowed for canonical source attribution. */
+  packageVisibleRecordIds?: readonly string[];
   packageGmOnlyText?: readonly string[];
   /** Map of package secret IDs to text so explicitly revealed secrets are exempted from package-text guards. */
   packageSecretTexts?: Readonly<Record<string, string>>;

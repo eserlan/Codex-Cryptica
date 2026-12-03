@@ -48,6 +48,14 @@ export function adventureJsonHiddenRecordIds(pkg: AdventureJsonV1): string[] {
     .map((record) => record.id);
 }
 
+export function adventureJsonPlayerVisibleRecordIds(
+  pkg: AdventureJsonV1,
+): string[] {
+  return adventureJsonRecords(pkg)
+    .filter((record) => record.visibility === "player-visible")
+    .map((record) => record.id);
+}
+
 const GM_ONLY_TEXT_KEYS = [
   "name",
   "title",

@@ -15,6 +15,7 @@ import type {
 export type CanonicalAttributionMeta = Pick<
   CommitMetadata,
   | "packageRecordIds"
+  | "packageVisibleRecordIds"
   | "packageSceneIds"
   | "packageActorIds"
   | "packageRecordKinds"
@@ -303,12 +304,17 @@ function collectValidSourceIds(
     session.sourceRecords.map((record) => record.recordId),
   );
   addNonEmptyIds(valid, meta?.packageRecordIds);
+  addNonEmptyIds(valid, meta?.packageVisibleRecordIds);
   addNonEmptyIds(valid, meta?.packageSceneIds);
   addNonEmptyIds(valid, meta?.packageActorIds);
   if (meta?.packageRecordKinds) {
     addNonEmptyIds(valid, Object.keys(meta.packageRecordKinds));
   }
-  if (session.sourcePackage || meta?.packageRecordIds?.length) {
+  if (
+    session.sourcePackage ||
+    meta?.packageRecordIds?.length ||
+    meta?.packageVisibleRecordIds?.length
+  ) {
     valid.add("premise");
   }
   return valid;

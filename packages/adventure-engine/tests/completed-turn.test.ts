@@ -1182,4 +1182,88 @@ describe("completed turn commits", () => {
       }),
     ).toBe(1);
   });
+
+  it("accepts player-visible location, item, faction, and rumour IDs from packageVisibleRecordIds while downgrading unknown IDs", () => {
+    const current = session();
+    current.sourceRecords = [];
+    current.sourcePackage = {
+      packageId: "pkg-visible",
+      version: "1.0.0",
+      formatVersion: 1,
+      hash: "abc123",
+    };
+    const next = proposal();
+    next.visiblePatch.location = {
+      text: "The Flooded Quay",
+      source: "canonical",
+      sourceRecordId: "pkg-loc-quay",
+    };
+    next.visiblePatch.knownFacts.add = [
+      {
+        text: "The brass astrolabe belongs to the navigator.",
+        source: "canonical",
+        sourceRecordId: "pkg-item-astrolabe",
+      },
+      {
+        text: "The Harbour Guild controls the night watch.",
+        source: "canonical",
+        sourceRecordId: "pkg-faction-guild",
+      },
+      {
+        text: "Dockhands whisper of bells beneath the tide.",
+        source: "canonical",
+        sourceRecordId: "pkg-rumour-bells",
+      },
+      {
+        text: "An invented vault lies below the pier.",
+        source: "canonical",
+        sourceRecordId: "pkg-unknown-vault",
+      },
+    ];
+
+    let id = 0;
+    const committed = applyCompletedTurn(
+      current,
+      next,
+      {
+        ...meta,
+        packageRecordIds: ["pkg-hidden-secret"],
+        packageVisibleRecordIds: [
+          "pkg-loc-quay",
+          "pkg-item-astrolabe",
+          "pkg-faction-guild",
+          "pkg-rumour-bells",
+        ],
+      },
+      now,
+      () => `id-${++id}`,
+    );
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) throw new Error("Expected turn to commit");
+    expect(committed.value.visibleState.location).toMatchObject({
+      source: "canonical",
+      sourceRecordId: "pkg-loc-quay",
+    });
+    expect(committed.value.visibleState.knownFacts[0]).toMatchObject({
+      source: "canonical",
+      sourceRecordId: "pkg-item-astrolabe",
+    });
+    expect(committed.value.visibleState.knownFacts[1]).toMatchObject({
+      source: "canonical",
+      sourceRecordId: "pkg-faction-guild",
+    });
+    expect(committed.value.visibleState.knownFacts[2]).toMatchObject({
+      source: "canonical",
+      sourceRecordId: "pkg-rumour-bells",
+    });
+    expect(committed.value.visibleState.knownFacts[3]?.source).toBe(
+      "provisional",
+    );
+    expect(
+      "sourceRecordId" in committed.value.visibleState.knownFacts[3]!,
+    ).toBe(false);
+    expect(committed.value.turns[0]?.dropped).toEqual([
+      "canonical: unattributed knownFacts downgraded to provisional",
+    ]);
+  });
 });
