@@ -22,3 +22,8 @@
 
 **Learning:** Intentional generator revisions can change intro copy, structured FAQ content and seeded examples while leaving the conversion flow intact.
 **Action:** Update stale E2E expectations to the current canonical content and keep the route, generation and vault handoff checks.
+
+## 2026-12-03 - Match Canvas locators to generated node types
+
+**Learning:** A generator's Canvas node can use a shared renderer whose registry key differs from the emitted node type; Svelte Flow selectors follow the emitted type.
+**Action:** In Canvas E2Es, target the generated node type and verify its renderer mapping when a selector stops matching.
