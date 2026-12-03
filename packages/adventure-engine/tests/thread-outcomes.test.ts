@@ -1338,12 +1338,14 @@ describe("Goal-aware story arc outcomes (#5191)", () => {
         id: "t-exclamation-goal",
         title: "The water route",
         goal: "!!!",
+        linkedFactIds: ["f-1", "f-2"],
       },
       {
         ...baseThread,
         id: "t-question-goal",
         title: "The canal ledger",
         goal: "???",
+        linkedFactIds: ["f-1", "f-2"],
       },
     ]);
 

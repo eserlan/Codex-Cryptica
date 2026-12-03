@@ -386,17 +386,57 @@ function countIdOverlap(a: readonly string[], b: readonly string[]): number {
   return count;
 }
 
+function normalizeGoalKey(goal: string | undefined): string | null {
+  if (!goal) return null;
+  const normalized = normalizeThreadKey(goal);
+  return normalized.length > 0 ? normalized : null;
+}
+
 function areThreadGoalsCompatible(
   a: EmergentThread,
   b: EmergentThread,
 ): boolean {
   if (!a.goal || !b.goal) return true;
-  if (normalizeThreadKey(a.goal) === normalizeThreadKey(b.goal)) return true;
+  const keyA = normalizeGoalKey(a.goal);
+  const keyB = normalizeGoalKey(b.goal);
+  if (!keyA || !keyB) return false;
+  if (keyA === keyB) return true;
   return (
     countIdOverlap(
       [...threadTopicWords(a.goal)],
       [...threadTopicWords(b.goal)],
     ) >= 2
+  );
+}
+
+function hasCaseEvidenceOverlap(
+  existing: EmergentThread,
+  candidate: EmergentThread,
+): boolean {
+  const sharedFacts = countIdOverlap(
+    existing.linkedFactIds,
+    candidate.linkedFactIds,
+  );
+  const sharedCommitments = countIdOverlap(
+    existing.linkedCommitmentIds,
+    candidate.linkedCommitmentIds,
+  );
+  if (sharedFacts >= 2 || sharedCommitments >= 1) return true;
+  const sharedTokens = countIdOverlap(
+    existing.topicTokens,
+    candidate.topicTokens,
+  );
+  if (sharedTokens < 3) return false;
+  const sharedPersons = countIdOverlap(
+    existing.linkedPersonIds,
+    candidate.linkedPersonIds,
+  );
+  const existingGoalKey = normalizeGoalKey(existing.goal);
+  const candidateGoalKey = normalizeGoalKey(candidate.goal);
+  return (
+    sharedFacts >= 1 ||
+    sharedPersons >= 1 ||
+    Boolean(existingGoalKey && existingGoalKey === candidateGoalKey)
   );
 }
 
@@ -419,39 +459,7 @@ function areThreadsSameCase(
   ) {
     return true;
   }
-  const sharedFacts = countIdOverlap(
-    existing.linkedFactIds,
-    candidate.linkedFactIds,
-  );
-  const sharedCommitments = countIdOverlap(
-    existing.linkedCommitmentIds,
-    candidate.linkedCommitmentIds,
-  );
-  if (sharedFacts >= 2 || sharedCommitments >= 1) return true;
-  const sharedTokens = countIdOverlap(
-    existing.topicTokens,
-    candidate.topicTokens,
-  );
-  const sharedPersons = countIdOverlap(
-    existing.linkedPersonIds,
-    candidate.linkedPersonIds,
-  );
-  const existingGoalKey = existing.goal
-    ? normalizeThreadKey(existing.goal)
-    : "";
-  const candidateGoalKey = candidate.goal
-    ? normalizeThreadKey(candidate.goal)
-    : "";
-  return (
-    sharedTokens >= 3 &&
-    (sharedFacts >= 1 ||
-      sharedPersons >= 1 ||
-      Boolean(
-        existingGoalKey &&
-        candidateGoalKey &&
-        existingGoalKey === candidateGoalKey,
-      ))
-  );
+  return hasCaseEvidenceOverlap(existing, candidate);
 }
 
 function resolveMergedTitle(
