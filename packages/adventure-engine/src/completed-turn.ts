@@ -328,6 +328,10 @@ export function applyCompletedTurn(
     { playerAction: meta.playerAction ?? "", narration: proposal.narration },
   );
   if (!placeStep.ok) return error("conflicting-patch", placeStep.message);
+  candidate.provisionalFacts = mergeProvisionalFacts(
+    candidate.provisionalFacts,
+    materialized,
+  );
   const clockError = applyClockAndPressures(
     candidate,
     proposal,
@@ -336,10 +340,6 @@ export function applyCompletedTurn(
     now,
   );
   if (clockError) return clockError;
-  candidate.provisionalFacts = mergeProvisionalFacts(
-    candidate.provisionalFacts,
-    materialized,
-  );
   applyCausalCommitments(candidate, materialized);
   const turn = createCommittedTurn(
     session,

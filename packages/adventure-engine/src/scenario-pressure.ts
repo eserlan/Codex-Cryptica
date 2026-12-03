@@ -10,10 +10,16 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function actorNameMatchesContext(actorName: string, text: string): boolean {
+function actorNameRegex(actorName: string): RegExp | null {
   const trimmed = actorName.trim();
-  if (!trimmed || trimmed.toLowerCase() === "unknown") return false;
-  return new RegExp(`\\b${escapeRegex(trimmed)}\\b`, "i").test(text);
+  if (!trimmed || trimmed.toLowerCase() === "unknown") return null;
+  const escaped = escapeRegex(trimmed);
+  return new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, "iu");
+}
+
+function actorNameMatchesContext(actorName: string, text: string): boolean {
+  const re = actorNameRegex(actorName);
+  return re ? re.test(text) : false;
 }
 
 function hasSupernaturalException(
@@ -35,11 +41,12 @@ function isActorMarkedDeadInText(
   contextTexts: readonly string[],
 ): boolean {
   if (DEAD_DESCRIPTOR_RE.test(actorName)) return true;
-  const escaped = escapeRegex(actorName.trim());
-  if (!escaped) return false;
+  const trimmed = actorName.trim();
+  if (!trimmed) return false;
+  const escaped = escapeRegex(trimmed);
   const deadPhraseRe = new RegExp(
-    `(?:\\b(?:murdered|slain|killed|dead|deceased)\\b[^.;\\n]{0,40}\\b${escaped}\\b|\\b${escaped}\\b[^.;\\n]{0,40}\\b(?:is|was|found|lies|remained)\\s+(?:dead|murdered|slain|killed|deceased)\\b)`,
-    "i",
+    `(?:\\b(?:murdered|slain|killed|dead|deceased)\\s+(?:body\\s+of\\s+)?(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])|(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])[^.;\\n]{0,40}\\b(?:is|was|found|lies|remained)\\s+(?:dead|murdered|slain|killed|deceased)\\b)`,
+    "iu",
   );
   return contextTexts.some((text) => deadPhraseRe.test(text));
 }

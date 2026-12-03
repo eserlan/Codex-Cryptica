@@ -5,6 +5,7 @@ import {
   buildAdventurePrompt,
   buildGMDirectorBriefWithPacing,
   createScenarioState,
+  isScenarioPressureActive,
   parseAdventureSession,
   reconcileScenarioPressure,
   selectEligiblePressureActor,
@@ -469,5 +470,87 @@ describe("scenario pressure reconciliation (#5439)", () => {
     const pkgReconciled = reconcileScenarioPressure(wardensItem, pkgSession);
     expect(pkgReconciled?.status).toBe("inactive");
     expect(pkgReconciled?.deactivatedReason).toBe("actor-dead-or-inactive");
+  });
+
+  it("keeps living killer faction active, supports Unicode accented names, and honors same-turn provisional death facts", () => {
+    // 1. "murdered by Pursuing Wardens" marks Witness Corin dead, NOT Pursuing Wardens
+    const killer = selectEligiblePressureActor(
+      ["Witness Corin", "Pursuing Wardens"],
+      ["Witness Corin was murdered by Pursuing Wardens."],
+    );
+    expect(killer).toBe("Pursuing Wardens");
+
+    // 2. Accented name death and supernatural exception
+    const s = sessionWithPrimaryAndSecondary();
+    const accentedDead = toScenarioItem(
+      createScenarioState({
+        id: "scen-eowyn-dead",
+        origin: { kind: "manual", manualId: "eowyn-1" },
+        playerVisible: { rumour: "Éowyn was slain at the ford.", lead: "Ford" },
+        gmOnly: { truth: "Éowyn was killed before dawn." },
+        pressure: {
+          actor: "Éowyn",
+          goal: "Hold the ford",
+          currentStance: "Active / Escalating",
+          trigger: "Dawn",
+          progression: "Forces gather.",
+          expectedConsequence: "The ford falls.",
+        },
+      }),
+      "heard",
+    );
+    expect(reconcileScenarioPressure(accentedDead, s)?.status).toBe("inactive");
+
+    const accentedGhost = toScenarioItem(
+      createScenarioState({
+        id: "scen-eowyn-ghost",
+        origin: { kind: "manual", manualId: "eowyn-2" },
+        playerVisible: { rumour: "Éowyn was slain at the ford.", lead: "Ford" },
+        gmOnly: { truth: "The ghost of Éowyn haunts the ford." },
+        pressure: {
+          actor: "Éowyn",
+          goal: "Haunt the ford",
+          currentStance: "Active / Escalating",
+          trigger: "Midnight",
+          progression: "Mist rises.",
+          expectedConsequence: "Crossings freeze.",
+        },
+      }),
+      "heard",
+    );
+    expect(isScenarioPressureActive(accentedGhost, s)).toBe(true);
+    expect(reconcileScenarioPressure(accentedGhost, s)?.status).not.toBe(
+      "inactive",
+    );
+
+    // 3. Same-turn provisionalFact death + timeAdvance must NOT fire timed pressure
+    const sameTurnDeath = applyCompletedTurn(
+      s,
+      makeProposal({
+        narration: "You find Captain Vane dead on the road as two hours pass.",
+        timeAdvance: { minutes: 120, cause: "March north", developments: [] },
+        provisionalFacts: [
+          {
+            kind: "person",
+            name: "Captain Vane",
+            summary: "Captain Vane is dead on the north road.",
+            visibility: "player-visible",
+          },
+        ],
+      }),
+      {
+        turnId: "turn-prov-death",
+        inputId: "input-prov-death",
+        now,
+        playerAction: "Scout the north road.",
+      },
+    );
+    expect(sameTurnDeath.ok).toBe(true);
+    if (!sameTurnDeath.ok) return;
+    const wardens = sameTurnDeath.value.scenarioCollection?.items.find(
+      (i) => i.id === "scen-wardens-hunt",
+    );
+    expect(wardens?.pressure?.status).toBe("inactive");
+    expect(wardens?.pressure?.triggeredAtMinute).toBeUndefined();
   });
 });
