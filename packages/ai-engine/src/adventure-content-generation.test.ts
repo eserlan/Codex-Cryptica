@@ -273,10 +273,10 @@ describe("adventure stateless content generation", () => {
   });
 
   it("omits reasoningEffort from direct-key buffered and stream requests", async () => {
-    const generateContent = vi.fn(async () => ({
+    const generateContent = vi.fn(async (_input: unknown) => ({
       response: { text: () => completeResponse },
     }));
-    const generateContentStream = vi.fn(async function* () {
+    const generateContentStream = vi.fn(async function* (_input: unknown) {
       yield { type: "complete" as const, text: completeResponse };
     });
     const generator = new AdventureContentGeneration(
