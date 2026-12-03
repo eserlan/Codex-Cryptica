@@ -89,7 +89,7 @@
 
   <a
     href="{basePath()}/map"
-    class="block rounded-lg border border-theme-muted p-4 hover:bg-theme-primary/10"
+    class="block rounded-lg border border-theme-muted p-4"
     data-testid="play-open-vtt"
   >
     <span class="font-header text-base text-theme-text">Open VTT</span>

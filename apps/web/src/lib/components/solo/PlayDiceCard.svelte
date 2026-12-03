@@ -28,7 +28,7 @@
   }
 
   const buttonClass =
-    "min-h-11 min-w-11 rounded-md border border-theme-muted px-3 text-sm font-bold text-theme-text hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-theme-primary";
+    "min-h-11 min-w-11 rounded-md border border-theme-muted px-3 text-sm font-bold text-theme-text focus-visible:outline-2 focus-visible:outline-theme-primary";
 </script>
 
 <section
