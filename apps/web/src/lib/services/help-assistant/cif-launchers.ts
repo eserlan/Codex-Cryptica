@@ -11,6 +11,21 @@ export function visibleCifLauncher(
   selector: string = CIF_LAUNCHERS,
 ): HTMLElement | null {
   const all = [...document.querySelectorAll<HTMLElement>(selector)];
-  // `checkVisibility` is missing in older engines and in jsdom.
-  return all.find((el) => el.checkVisibility?.() ?? true) ?? null;
+  return (
+    all.find((el) => {
+      if (typeof el.checkVisibility === "function") {
+        return el.checkVisibility();
+      }
+
+      const style = getComputedStyle(el);
+      const bounds = el.getBoundingClientRect();
+      return (
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        style.visibility !== "collapse" &&
+        bounds.width > 0 &&
+        bounds.height > 0
+      );
+    }) ?? null
+  );
 }

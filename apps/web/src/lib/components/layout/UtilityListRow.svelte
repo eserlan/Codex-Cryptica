@@ -7,8 +7,8 @@
   }: { row: UtilityRow; onChoose: (row: UtilityRow) => void } = $props();
 
   const rowClass =
-    "flex w-full min-h-11 items-center gap-3 rounded-md border border-chrome-border px-3 py-2 text-left text-sm font-bold";
-  const activeRowClass = `${rowClass} text-chrome-text transition-colors hover:border-chrome-accent hover:bg-chrome-accent/10 focus-visible:outline-2 focus-visible:outline-chrome-text`;
+    "flex w-full min-h-11 items-center gap-3 rounded-md border border-chrome-muted px-3 py-2 text-left text-sm font-bold";
+  const activeRowClass = `${rowClass} text-chrome-text transition-colors hover:border-chrome-muted hover:bg-chrome-accent/10 focus-visible:outline-2 focus-visible:outline-chrome-text`;
 </script>
 
 {#snippet icon()}

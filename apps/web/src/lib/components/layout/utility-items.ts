@@ -2,12 +2,12 @@ import { basePath } from "#lib/utils/base-path.js";
 import { isHelpAssistantEnabled } from "#lib/config/help-assistant.js";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
-import { guestVault } from "#lib/stores/guest-vault.svelte.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 import { onboardingStore } from "#lib/stores/ui/onboarding.svelte.js";
 import { openImportWindow } from "#lib/stores/ui/navigation.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { soloPlayGuard } from "#lib/stores/solo-session-instance.js";
+import { p2pGuestService } from "#lib/cloud-bridge/p2p/guest-service.js";
 import {
   helpAssistant,
   toggleCif,
@@ -108,7 +108,12 @@ function vaultRows(): UtilityRow[] {
  * does not.
  */
 function leavingRows(): UtilityRow[] {
-  if (sessionModeStore.isGuestMode && !guestVault.publishId) return [];
+  const isLiveSessionGuest =
+    sessionModeStore.isGuestMode &&
+    ["connecting", "handshaking", "connected", "reconnecting"].includes(
+      p2pGuestService.state.status,
+    );
+  if (isLiveSessionGuest) return [];
   return [
     link(
       "explore",

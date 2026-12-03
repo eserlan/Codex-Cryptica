@@ -39,4 +39,4 @@ If the help does not cover your question, Cif says so and suggests the closest t
 
 ## Turning Cif off
 
-Turn on **AI Disabled** in Settings and Cif disappears. The help library is still there.
+Turn on **AI Disabled** in Settings and the desktop Cif button disappears. On a phone, Cif stays in Utilities with an explanation that it is off. The help library is still there.

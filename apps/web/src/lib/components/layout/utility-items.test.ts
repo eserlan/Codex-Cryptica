@@ -11,6 +11,7 @@ import { onboardingStore } from "#lib/stores/ui/onboarding.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
 import { helpAssistant } from "#lib/stores/help-assistant/help-runtime.js";
+import { p2pGuestService } from "#lib/cloud-bridge/p2p/guest-service.js";
 
 vi.mock("#lib/stores/theme.svelte.js", () => ({
   themeStore: { activeTheme: { id: "default" } },
@@ -92,6 +93,13 @@ describe("utility items (#5459)", () => {
 
   it("gives a live player no row that leads away from the session", () => {
     sessionModeStore.isGuestMode = true;
+    vi.spyOn(p2pGuestService, "state", "get").mockReturnValue({
+      status: "connected",
+      latencyMs: 0,
+      peerId: null,
+      remotePeerId: null,
+      retryCount: 0,
+    });
 
     expect(ids()).toEqual([
       "cif",
@@ -102,6 +110,36 @@ describe("utility items (#5459)", () => {
       "privacy",
       "terms",
     ]);
+  });
+
+  it("keeps live players in the session when a published-world id is retained", () => {
+    sessionModeStore.isGuestMode = true;
+    guestVault.publishId = "stale-pub-1";
+    vi.spyOn(p2pGuestService, "state", "get").mockReturnValue({
+      status: "connected",
+      latencyMs: 0,
+      peerId: null,
+      remotePeerId: null,
+      retryCount: 0,
+    });
+
+    expect(ids()).not.toContain("explore");
+    expect(ids()).not.toContain("front-page");
+  });
+
+  it("keeps the session navigation hidden while a live player reconnects", () => {
+    sessionModeStore.isGuestMode = true;
+    guestVault.publishId = "stale-pub-1";
+    vi.spyOn(p2pGuestService, "state", "get").mockReturnValue({
+      status: "reconnecting",
+      latencyMs: 0,
+      peerId: null,
+      remotePeerId: null,
+      retryCount: 1,
+    });
+
+    expect(ids()).not.toContain("explore");
+    expect(ids()).not.toContain("front-page");
   });
 
   it("leaves out Switch vault and Share without an initialised vault", () => {

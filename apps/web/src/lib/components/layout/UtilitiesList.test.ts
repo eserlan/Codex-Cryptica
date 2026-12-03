@@ -52,6 +52,16 @@ describe("UtilitiesList (#5459)", () => {
     );
   });
 
+  it("keeps the interactive row boundary distinct in default and hover states", () => {
+    render(UtilitiesList);
+    const settings = screen.getByTestId("utility-settings");
+
+    expect(settings.className).toContain("border-chrome-muted");
+    expect(settings.className).toContain("hover:border-chrome-muted");
+    expect(settings.className).not.toContain("border-chrome-border");
+    expect(settings.className).not.toContain("hover:border-chrome-accent");
+  });
+
   it("closes first, then runs the chosen action", async () => {
     render(UtilitiesList);
     await fireEvent.click(screen.getByTestId("utility-settings"));

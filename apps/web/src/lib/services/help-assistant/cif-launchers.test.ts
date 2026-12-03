@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { visibleCifLauncher } from "./cif-launchers";
 
 const add = (testid: string, shown: boolean) => {
@@ -34,5 +34,26 @@ describe("visibleCifLauncher", () => {
     add("help-assistant-button", false);
 
     expect(visibleCifLauncher()).toBeNull();
+  });
+
+  it("uses rendered visibility when checkVisibility is unavailable", () => {
+    const utilities = add("activity-bar-utilities", true);
+    const cif = add("help-assistant-button", true);
+    Reflect.deleteProperty(utilities, "checkVisibility");
+    Reflect.deleteProperty(cif, "checkVisibility");
+    utilities.style.display = "none";
+    vi.spyOn(cif, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 44,
+      bottom: 44,
+      left: 0,
+      width: 44,
+      height: 44,
+      toJSON: () => ({}),
+    });
+
+    expect(visibleCifLauncher()).toBe(cif);
   });
 });

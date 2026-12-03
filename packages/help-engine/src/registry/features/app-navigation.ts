@@ -28,7 +28,7 @@ export const appNavigation: FeatureEntry = {
       id: "find-a-top-bar-control",
       title: "Find a control in the top bar",
       steps: [
-        "Search and Create are in the top bar at every screen width.",
+        "Search stays in the top bar at every screen width. Create is there in writable, non-guest vaults; it is absent in shared guest mode.",
         "Switch Vault is your vault's name. Manage vault holds Import data, Export backup and Share campaign.",
         "Save writes to a linked folder. Application Settings is the gear icon.",
         "Guided Mode hides the Die Roller, status icons, Manage vault, Save and Explore public worlds.",
