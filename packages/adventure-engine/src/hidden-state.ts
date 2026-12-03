@@ -243,33 +243,36 @@ function authorisedRevealedSecretIds(
   return secretIdAuthorization(session, proposal, packageSecretTexts).revealed;
 }
 
-function isAllowedSourceRecordId(
-  value: string,
+function buildAllowedProvenanceIds(
   meta: CommitMetadata,
-  session: AdventureSession | undefined,
-  knownSecretIds: Set<string>,
-  revealedIds: Set<string>,
-): boolean {
-  if (revealedIds.has(value)) return true;
-  if (knownSecretIds.has(value)) return false;
-  if (session?.packageProgress?.events?.some((event) => event.id === value)) {
-    return false;
+  progressEventIds: ReadonlySet<string>,
+  knownSecretIds: ReadonlySet<string>,
+): Set<string> {
+  const allowed = new Set<string>();
+  const addNonSecret = (ids?: readonly string[]) => {
+    for (const id of ids ?? []) {
+      if (id && !knownSecretIds.has(id) && !progressEventIds.has(id)) {
+        allowed.add(id);
+      }
+    }
+  };
+  addNonSecret(meta.packageVisibleRecordIds);
+  addNonSecret(meta.packageNonSecretRecordIds);
+  addNonSecret(meta.packageSceneIds);
+  addNonSecret(meta.packageActorIds);
+  if (meta.packageRecordKinds) {
+    for (const [id, kind] of Object.entries(meta.packageRecordKinds)) {
+      if (
+        id &&
+        kind !== "secret" &&
+        !knownSecretIds.has(id) &&
+        !progressEventIds.has(id)
+      ) {
+        allowed.add(id);
+      }
+    }
   }
-  if (
-    meta.packageVisibleRecordIds?.includes(value) ||
-    meta.packageSceneIds?.includes(value) ||
-    meta.packageActorIds?.includes(value)
-  ) {
-    return true;
-  }
-  if (
-    meta.packageRecordKinds &&
-    Object.hasOwn(meta.packageRecordKinds, value) &&
-    meta.packageRecordKinds[value] !== "secret"
-  ) {
-    return true;
-  }
-  return false;
+  return allowed;
 }
 
 /** Checks player-facing proposal text against the current pinned package. */
@@ -283,23 +286,25 @@ export function detectPackageLeakage(
     proposal,
     meta.packageSecretTexts,
   );
+  const progressEventIds = new Set(
+    (session?.packageProgress?.events ?? []).map((event) => event.id),
+  );
+  const allowedProvenanceIds = buildAllowedProvenanceIds(
+    meta,
+    progressEventIds,
+    knownSecretIds,
+  );
+  const packageSceneIdSet = new Set(meta.packageSceneIds ?? []);
   const fields = playerFacingStrings(proposal).filter(
     ([field, value]) =>
       !field.endsWith(".packageSceneId") &&
       !(
-        field === "root.sceneTransition.sceneId" &&
-        meta.packageSceneIds?.includes(value)
+        field === "root.sceneTransition.sceneId" && packageSceneIdSet.has(value)
       ) &&
       !field.includes(".sourceRecordIds") &&
       !(
         field.endsWith(".sourceRecordId") &&
-        isAllowedSourceRecordId(
-          value,
-          meta,
-          session,
-          knownSecretIds,
-          revealedIds,
-        )
+        (revealedIds.has(value) || allowedProvenanceIds.has(value))
       ),
   );
   return detectPackageFieldsLeakage(fields, meta, session, proposal);

@@ -419,13 +419,24 @@ describe("package scene progress", () => {
         source: "canonical",
         sourceRecordId: "clue-sluice-sabotage",
       },
+      {
+        text: "A rusted key sits inside the iron chest.",
+        source: "canonical",
+        sourceRecordId: "item-gm-chest-key",
+      },
     ];
     const okResult = applyCompletedTurn(packageSession(), allowed, {
       ...meta,
       packageRecordIds: [
         "enc-wheel-room-wick",
         "clue-sluice-sabotage",
+        "item-gm-chest-key",
         "secret-unrevealed",
+      ],
+      packageNonSecretRecordIds: [
+        "enc-wheel-room-wick",
+        "clue-sluice-sabotage",
+        "item-gm-chest-key",
       ],
       packageRecordKinds: {
         "enc-wheel-room-wick": "encounter",
@@ -445,6 +456,10 @@ describe("package scene progress", () => {
       expect(okResult.value.visibleState.knownFacts[0]).toMatchObject({
         source: "canonical",
         sourceRecordId: "clue-sluice-sabotage",
+      });
+      expect(okResult.value.visibleState.knownFacts[1]).toMatchObject({
+        source: "canonical",
+        sourceRecordId: "item-gm-chest-key",
       });
     }
 

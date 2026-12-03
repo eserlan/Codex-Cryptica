@@ -11,6 +11,7 @@ import {
   applyCompletedTurn,
   adventureJsonGmOnlyText,
   adventureJsonHiddenRecordIds,
+  adventureJsonNonSecretRecordIds,
   adventureJsonPlayerVisibleRecordIds,
   adventureJsonRecordIds,
   applyRollRequest,
@@ -283,6 +284,7 @@ function packageMetadata(
   | "packageSceneIds"
   | "packageRecordIds"
   | "packageVisibleRecordIds"
+  | "packageNonSecretRecordIds"
   | "packageGmOnlyText"
   | "packageSecretTexts"
   | "packageRecordKinds"
@@ -295,6 +297,7 @@ function packageMetadata(
     packageSceneIds: adventure.scenes.map((scene) => scene.id),
     packageRecordIds: adventureJsonHiddenRecordIds(adventure),
     packageVisibleRecordIds: adventureJsonPlayerVisibleRecordIds(adventure),
+    packageNonSecretRecordIds: adventureJsonNonSecretRecordIds(adventure),
     packageGmOnlyText: adventureJsonGmOnlyText(adventure, scope),
     packageSecretTexts: Object.fromEntries(
       adventure.secrets.map((secret) => [secret.id, secret.text]),
