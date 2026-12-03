@@ -57,3 +57,4 @@ export {
 } from "@codex/adventure-artwork-engine/cues";
 
 export * from "./context-diagnostics";
+export * from "./item-custody";

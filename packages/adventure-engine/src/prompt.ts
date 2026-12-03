@@ -27,6 +27,7 @@ import { PROMPT_TRANSCRIPT_TURNS } from "./story-summary";
 import { candidateScenariosForLocation } from "./contextual-rumours";
 import { projectGmHistoricalAnchor } from "./historical-anchor";
 import { projectOocPromptExchanges } from "./ooc";
+import { extractEstablishedItemCustody } from "./item-custody";
 import { formatWorldElapsedMinutes } from "./world-time";
 import type {
   AdventureSession,
@@ -270,6 +271,7 @@ function buildBasePromptState(
   const oocExchanges = projectOocPromptExchanges(input.session);
   return {
     playerVisibleState: projectVisibleState(input.session),
+    ...gmOnlyCustodyPromptState(input.session),
     playerScenarios: playerScenarioCollectionProjection(input.session),
     "GM-ONLY open emergent thread targets": (
       input.session.emergentThreads ?? []
@@ -341,6 +343,7 @@ function buildPromptBehavior(
     ...scenarioBehavior(options.scenarioCount > 0, options.directorEnabled),
     ...worldTimeBehavior(),
     ...directorStateBehavior(options.directorEnabled),
+    ...gmCustodyBehavior(input.session),
     ...sourceBehavior(),
     ...causalCommitmentBehavior(options.directorEnabled),
     ...threadOutcomeBehavior(),
@@ -417,7 +420,38 @@ function oocContinuityBehavior(session: AdventureSession): string[] {
       "Reuse existing knownPeople identities and aliases when the player uses a partial name, title, or reordered name; never invent a second unrelated NPC for the same character, and clarify rather than guessing if a name matches multiple distinct people.",
     );
   }
+  if (extractEstablishedItemCustody(session).length > 0) {
+    rules.push(
+      "Preserve establishedCustody (who holds each item) across conversation, rest, scene movement, and OOC unless an explicit transfer occurs in play. Never let an NPC's unverified claim, mistake, or speculative plan overwrite established custody; treat false claims as disputed testimony, and update knownFacts/provisionalFacts only on an explicit transfer.",
+    );
+  }
   return rules;
+}
+
+function gmCustodyBehavior(session: AdventureSession): string[] {
+  if (!gmOnlyCustodyEntries(session).length) return [];
+  return [
+    "GM-ONLY custody continuity is private: use it only to avoid continuity errors; disclose custody only when justified player-visible events establish it.",
+  ];
+}
+
+function gmOnlyCustodyEntries(session: AdventureSession) {
+  return extractEstablishedItemCustody(session).filter(
+    (entry) => entry.source === "causal-commitment",
+  );
+}
+
+function gmOnlyCustodyPromptState(
+  session: AdventureSession,
+): Record<string, unknown> {
+  const entries = gmOnlyCustodyEntries(session);
+  return entries.length > 0
+    ? {
+        "GM-ONLY custody continuity": entries
+          .slice(0, 12)
+          .map(({ item, custodian }) => ({ item, custodian })),
+      }
+    : {};
 }
 
 function scenarioBehavior(
