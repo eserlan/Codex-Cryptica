@@ -129,6 +129,7 @@ export interface ThreadOutcomeProposal {
 export interface EmergentThread {
   id: string;
   title: string;
+  userEditedTitle?: boolean;
   goal?: string;
   status: EmergentThreadStatus;
   outcome?: ThreadOutcome;

@@ -705,4 +705,102 @@ describe("Emergent player-led GM threads (#5177)", () => {
     expect(explicitBrief.mode).toBe("active-pursuit");
     expect(explicitBrief.pursuedEmergentThread?.threadId).toBe(thread.id);
   });
+
+  it("upgrades low-signal initial inspection titles to a semantic case title while preserving userEditedTitle (#5436)", () => {
+    let s = session();
+    // Seed an existing legacy/early thread whose title is a raw inspection imperative
+    s = {
+      ...s,
+      emergentThreads: [
+        {
+          id: "em-legacy",
+          title: "Inspect the gate latch",
+          status: "open",
+          provenance: "play",
+          topicTokens: ["gate", "latch", "water", "delivery"],
+          linkedPersonIds: [],
+          linkedPlaceIds: [],
+          linkedFactIds: [],
+          linkedCommitmentIds: [],
+          openQuestions: [],
+          knownConsequences: [],
+          gmOnlyDevelopments: [],
+          createdAtTurnId: "t0",
+          updatedAtTurnId: "t0",
+          turnCount: 1,
+        },
+      ],
+    };
+
+    s = commit(
+      s,
+      {
+        playerAction: "Trace the illicit water delivery manifests at the gate.",
+        narration: "You uncover a falsified water-delivery manifest.",
+        provisionalFacts: [
+          {
+            kind: "clue",
+            name: "Illicit water delivery",
+            summary: "Falsified manifests divert cistern water at night.",
+            visibility: "player-visible",
+          },
+        ],
+        visiblePatch: {
+          ...baseTurn().visiblePatch,
+          knownFacts: {
+            add: [
+              {
+                text: "Falsified manifests divert cistern water at night.",
+                source: "provisional",
+              },
+            ],
+            update: [],
+            removeIds: [],
+          },
+        },
+      },
+      1,
+    );
+
+    const upgraded = s.emergentThreads![0]!;
+    expect(upgraded.id).toBe("em-legacy");
+    expect(upgraded.title).toContain("Illicit water delivery");
+    expect(upgraded.title).not.toMatch(/^Inspect\b/i);
+    expect(upgraded.linkedFactIds.length).toBeGreaterThan(0);
+
+    // User-edited titles must never be overwritten on subsequent turns
+    s = {
+      ...s,
+      emergentThreads: [
+        {
+          ...upgraded,
+          title: "Inspect my custom case label",
+          userEditedTitle: true,
+        },
+      ],
+    };
+    s = commit(
+      s,
+      {
+        playerAction: "Check the second water delivery receipt.",
+        narration: "Another delivery receipt confirms the route.",
+        visiblePatch: {
+          ...baseTurn().visiblePatch,
+          knownFacts: {
+            add: [
+              {
+                text: "Second water delivery receipt confirms the night route.",
+                source: "provisional",
+              },
+            ],
+            update: [],
+            removeIds: [],
+          },
+        },
+      },
+      2,
+    );
+    expect(s.emergentThreads![0]!.title).toBe("Inspect my custom case label");
+    expect(s.emergentThreads![0]!.userEditedTitle).toBe(true);
+  });
 });

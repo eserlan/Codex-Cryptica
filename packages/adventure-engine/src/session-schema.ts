@@ -67,6 +67,7 @@ export const emergentThreadSchema = z
   .object({
     id,
     title: z.string().trim().min(1).max(160),
+    userEditedTitle: z.boolean().optional(),
     goal: threadGoalSchema.optional(),
     status: z.enum(["open", "resolved", "abandoned", "cold"]),
     outcome: threadOutcomeSchema.optional(),

@@ -1206,4 +1206,190 @@ describe("Goal-aware story arc outcomes (#5191)", () => {
       }),
     ).toBeNull();
   });
+
+  it("11. reconciles duplicate case threads by evidence overlap while keeping independent cases at the same NPC/location separate (#5436)", () => {
+    const baseThread = {
+      status: "open" as const,
+      provenance: "play" as const,
+      linkedCommitmentIds: [],
+      openQuestions: [],
+      knownConsequences: [],
+      gmOnlyDevelopments: [],
+    };
+    const { threads, idRemap } = reconcileDuplicateEmergentThreads([
+      {
+        ...baseThread,
+        id: "t-main",
+        title: "Inspect the gate latch",
+        topicTokens: ["water", "delivery", "witness", "manifest"],
+        linkedPersonIds: ["p-ilona"],
+        linkedPlaceIds: ["pl-gate"],
+        linkedFactIds: ["f-1", "f-2"],
+        openQuestions: ["Who signed the night manifest?"],
+        knownConsequences: ["Witness saw wagons at the gate."],
+        createdAtTurnId: "turn-1",
+        updatedAtTurnId: "turn-25",
+        turnCount: 25,
+      },
+      {
+        ...baseThread,
+        id: "t-dup",
+        title: "Illicit water delivery",
+        goal: "Expose the illicit water delivery",
+        topicTokens: ["water", "delivery", "witness", "wagons"],
+        linkedPersonIds: ["p-ilona"],
+        linkedPlaceIds: ["pl-gate"],
+        linkedFactIds: ["f-2", "f-3"],
+        openQuestions: ["Where do the wagons unload?"],
+        knownConsequences: ["Witness handed over a stamped receipt."],
+        createdAtTurnId: "turn-26",
+        updatedAtTurnId: "turn-28",
+        turnCount: 3,
+      },
+      {
+        ...baseThread,
+        id: "t-independent",
+        title: "Missing watchman badge",
+        goal: "Find the missing watchman badge",
+        topicTokens: ["badge", "watchman", "locker"],
+        linkedPersonIds: ["p-ilona"],
+        linkedPlaceIds: ["pl-gate"],
+        linkedFactIds: ["f-9"],
+        openQuestions: ["Who took the watchman's badge?"],
+        knownConsequences: ["Envoy Ilona noticed the locker forced open."],
+        createdAtTurnId: "turn-29",
+        updatedAtTurnId: "turn-30",
+        turnCount: 2,
+      },
+    ]);
+
+    expect(threads).toHaveLength(2);
+    expect(idRemap).toEqual({ "t-dup": "t-main" });
+    const merged = threads.find((t) => t.id === "t-main")!;
+    expect(merged.title).toBe("Illicit water delivery");
+    expect(merged.goal).toBe("Expose the illicit water delivery");
+    expect(merged.turnCount).toBe(28);
+    expect(merged.linkedFactIds).toEqual(["f-1", "f-2", "f-3"]);
+    expect(merged.openQuestions).toEqual([
+      "Who signed the night manifest?",
+      "Where do the wagons unload?",
+    ]);
+    expect(threads.some((t) => t.id === "t-independent")).toBe(true);
+  });
+
+  it("keeps compatible but distinct goals separate without supporting case evidence", () => {
+    const baseThread = {
+      status: "open" as const,
+      provenance: "play" as const,
+      linkedPersonIds: [],
+      linkedPlaceIds: [],
+      linkedFactIds: [],
+      linkedCommitmentIds: [],
+      openQuestions: [],
+      knownConsequences: [],
+      gmOnlyDevelopments: [],
+      createdAtTurnId: "turn-1",
+      updatedAtTurnId: "turn-1",
+      turnCount: 1,
+    };
+    const { threads, idRemap } = reconcileDuplicateEmergentThreads([
+      {
+        ...baseThread,
+        id: "t-water-delivery",
+        title: "Water delivery question",
+        goal: "Investigate water delivery",
+        topicTokens: ["water", "delivery", "canal"],
+      },
+      {
+        ...baseThread,
+        id: "t-water-theft",
+        title: "Water theft question",
+        goal: "Investigate water theft",
+        topicTokens: ["water", "delivery", "canal"],
+      },
+    ]);
+
+    expect(threads.map((thread) => thread.id)).toEqual([
+      "t-water-delivery",
+      "t-water-theft",
+    ]);
+    expect(idRemap).toEqual({});
+  });
+
+  it("does not use punctuation-only goals as case evidence", () => {
+    const baseThread = {
+      status: "open" as const,
+      provenance: "play" as const,
+      linkedPersonIds: [],
+      linkedPlaceIds: [],
+      linkedFactIds: [],
+      linkedCommitmentIds: [],
+      openQuestions: [],
+      knownConsequences: [],
+      gmOnlyDevelopments: [],
+      topicTokens: ["water", "delivery", "canal"],
+      createdAtTurnId: "turn-1",
+      updatedAtTurnId: "turn-1",
+      turnCount: 1,
+    };
+    const { threads, idRemap } = reconcileDuplicateEmergentThreads([
+      {
+        ...baseThread,
+        id: "t-exclamation-goal",
+        title: "The water route",
+        goal: "!!!",
+        linkedFactIds: ["f-1", "f-2"],
+      },
+      {
+        ...baseThread,
+        id: "t-question-goal",
+        title: "The canal ledger",
+        goal: "???",
+        linkedFactIds: ["f-1", "f-2"],
+      },
+    ]);
+
+    expect(threads.map((thread) => thread.id)).toEqual([
+      "t-exclamation-goal",
+      "t-question-goal",
+    ]);
+    expect(idRemap).toEqual({});
+  });
+
+  it("counts distinct shared fact IDs when reconciling threads", () => {
+    const baseThread = {
+      status: "open" as const,
+      provenance: "play" as const,
+      topicTokens: [],
+      linkedPersonIds: [],
+      linkedPlaceIds: [],
+      linkedCommitmentIds: [],
+      openQuestions: [],
+      knownConsequences: [],
+      gmOnlyDevelopments: [],
+      createdAtTurnId: "turn-1",
+      updatedAtTurnId: "turn-1",
+      turnCount: 1,
+    };
+    const { threads, idRemap } = reconcileDuplicateEmergentThreads([
+      {
+        ...baseThread,
+        id: "t-one-fact",
+        title: "The missing seal",
+        linkedFactIds: ["f-1"],
+      },
+      {
+        ...baseThread,
+        id: "t-repeated-fact",
+        title: "The forged ledger",
+        linkedFactIds: ["f-1", "f-1"],
+      },
+    ]);
+
+    expect(threads.map((thread) => thread.id)).toEqual([
+      "t-one-fact",
+      "t-repeated-fact",
+    ]);
+    expect(idRemap).toEqual({});
+  });
 });
