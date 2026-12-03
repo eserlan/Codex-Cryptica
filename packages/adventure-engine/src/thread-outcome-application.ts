@@ -26,10 +26,7 @@ export function applyToEmergentThread(
   dropped: string[],
 ): void {
   if (thread.status !== "open") {
-    if (
-      thread.outcome?.sourceTurnId === outcome.sourceTurnId ||
-      thread.outcome?.result === outcome.result
-    ) {
+    if (isSameOutcome(thread.outcome, outcome)) {
       return;
     }
     dropped.push(

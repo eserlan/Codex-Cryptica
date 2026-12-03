@@ -1,6 +1,7 @@
 import type {
   CommittedAdventureTurn,
   EmergentThread,
+  PendingRoll,
   ThreadOutcome,
 } from "../src/types";
 import { emptyHiddenPatch, emptyVisiblePatch, now } from "./reducer-fixtures";
@@ -59,5 +60,18 @@ export function threadOutcome(
     recordedAt: now,
     sequence: 1,
     ...overrides,
+  };
+}
+
+export function pendingRoll(): PendingRoll {
+  return {
+    id: "roll-1",
+    inputId: "input-1",
+    playerAction: "Seal the compact.",
+    setupNarration: "The council considers the compact.",
+    uncertainty: "Will they agree?",
+    stakes: "The compact.",
+    resolutionStatus: "awaiting-outcome",
+    createdAt: now,
   };
 }
