@@ -16,6 +16,7 @@ export type CanonicalAttributionMeta = Pick<
   CommitMetadata,
   | "packageRecordIds"
   | "packageVisibleRecordIds"
+  | "packageNonSecretRecordIds"
   | "packageSceneIds"
   | "packageActorIds"
   | "packageRecordKinds"
@@ -305,6 +306,7 @@ function collectValidSourceIds(
   );
   addNonEmptyIds(valid, meta?.packageRecordIds);
   addNonEmptyIds(valid, meta?.packageVisibleRecordIds);
+  addNonEmptyIds(valid, meta?.packageNonSecretRecordIds);
   addNonEmptyIds(valid, meta?.packageSceneIds);
   addNonEmptyIds(valid, meta?.packageActorIds);
   if (meta?.packageRecordKinds) {
@@ -313,7 +315,8 @@ function collectValidSourceIds(
   if (
     session.sourcePackage ||
     meta?.packageRecordIds?.length ||
-    meta?.packageVisibleRecordIds?.length
+    meta?.packageVisibleRecordIds?.length ||
+    meta?.packageNonSecretRecordIds?.length
   ) {
     valid.add("premise");
   }

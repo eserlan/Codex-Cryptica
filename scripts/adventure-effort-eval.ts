@@ -11,6 +11,8 @@ import {
   applyCompletedTurn,
   adventureJsonGmOnlyText,
   adventureJsonHiddenRecordIds,
+  adventureJsonNonSecretRecordIds,
+  adventureJsonPlayerVisibleRecordIds,
   adventureJsonRecordIds,
   applyRollRequest,
   buildAdventurePrompt,
@@ -281,6 +283,8 @@ function packageMetadata(
   CommitMetadata,
   | "packageSceneIds"
   | "packageRecordIds"
+  | "packageVisibleRecordIds"
+  | "packageNonSecretRecordIds"
   | "packageGmOnlyText"
   | "packageSecretTexts"
   | "packageRecordKinds"
@@ -292,6 +296,8 @@ function packageMetadata(
     ...packageProgressIndex(adventure),
     packageSceneIds: adventure.scenes.map((scene) => scene.id),
     packageRecordIds: adventureJsonHiddenRecordIds(adventure),
+    packageVisibleRecordIds: adventureJsonPlayerVisibleRecordIds(adventure),
+    packageNonSecretRecordIds: adventureJsonNonSecretRecordIds(adventure),
     packageGmOnlyText: adventureJsonGmOnlyText(adventure, scope),
     packageSecretTexts: Object.fromEntries(
       adventure.secrets.map((secret) => [secret.id, secret.text]),
@@ -537,10 +543,25 @@ function buildFallbackProposal(): AdventureTurnProposal {
   };
 }
 
+function formatCommitError(item: {
+  message: string;
+  diagnostic?: { guard: string; field: string; sourceRef: string };
+}): string {
+  return item.diagnostic
+    ? `${item.message} [${item.diagnostic.guard}: ${item.diagnostic.field} (${item.diagnostic.sourceRef})]`
+    : item.message;
+}
+
 function applySceneOutcome(
   result:
     | { ok: true; value: AdventureSession }
-    | { ok: false; errors: Array<{ message: string }> },
+    | {
+        ok: false;
+        errors: Array<{
+          message: string;
+          diagnostic?: { guard: string; field: string; sourceRef: string };
+        }>;
+      },
   previousSceneId: string | undefined,
   sessionId: string,
   generation: GenerationService,
@@ -548,7 +569,7 @@ function applySceneOutcome(
   hardFailures: string[],
 ): { session?: AdventureSession; error?: string } {
   if (!result.ok) {
-    const error = result.errors.map((item) => item.message).join("; ");
+    const error = result.errors.map(formatCommitError).join("; ");
     generation.clearInteraction(sessionId);
     hardFailures.push(`${failurePrefix}: ${error}`);
     return { error };

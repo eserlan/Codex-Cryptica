@@ -922,6 +922,8 @@ export interface CommitMetadata {
   packageRecordIds?: readonly string[];
   /** Player-visible package record IDs allowed for canonical source attribution. */
   packageVisibleRecordIds?: readonly string[];
+  /** All non-secret package record IDs allowed for sourceRecordId provenance. */
+  packageNonSecretRecordIds?: readonly string[];
   packageGmOnlyText?: readonly string[];
   /** Map of package secret IDs to text so explicitly revealed secrets are exempted from package-text guards. */
   packageSecretTexts?: Readonly<Record<string, string>>;
