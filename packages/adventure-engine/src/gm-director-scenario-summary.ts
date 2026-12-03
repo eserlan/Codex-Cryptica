@@ -5,6 +5,10 @@ import {
   collectSpeculativeCommitments,
 } from "./gm-director-commitments";
 import type { RankedCandidate } from "./gm-director-scenario-ranking";
+import {
+  isScenarioPressureActive,
+  reconcileScenarioPressure,
+} from "./scenario-pressure";
 import type {
   AdventureSession,
   ScenarioElaborationStage,
@@ -72,6 +76,7 @@ const STAGE_UNCERTAINTY: Record<ScenarioElaborationStage, string> = {
 function collectOpenUncertainties(
   scenario: ScenarioItem,
   truthRevealed: boolean,
+  session: AdventureSession,
 ): string[] {
   const items: string[] = [];
   if (!truthRevealed) {
@@ -88,7 +93,11 @@ function collectOpenUncertainties(
     items.push(`Investigative detail (${invId}) remains unrevealed.`);
   }
   items.push(STAGE_UNCERTAINTY[scenario.stage]);
-  if (scenario.pressure && scenario.pressure.triggeredAtMinute === undefined) {
+  if (
+    scenario.pressure &&
+    isScenarioPressureActive(scenario, session) &&
+    scenario.pressure.triggeredAtMinute === undefined
+  ) {
     items.push(
       `Pending off-screen pressure (${clipText(scenario.pressure.actor, 60)}) untriggered.`,
     );
@@ -114,9 +123,15 @@ const NEXT_DEVELOPMENT_KINDS: Record<ScenarioElaborationStage, string[]> = {
   ],
 };
 
-function nextDevelopmentKindsFor(scenario: ScenarioItem): string[] {
+function nextDevelopmentKindsFor(
+  scenario: ScenarioItem,
+  session: AdventureSession,
+): string[] {
   const kinds = [...NEXT_DEVELOPMENT_KINDS[scenario.stage]];
-  if (scenario.pressure && scenario.pressure.triggeredAtMinute === undefined) {
+  if (
+    isScenarioPressureActive(scenario, session) &&
+    scenario.pressure?.triggeredAtMinute === undefined
+  ) {
     kinds.push("advance-offscreen-pressure-if-time-passes");
   }
   return kinds.slice(0, 4);
@@ -182,13 +197,14 @@ function buildPotentialScenario(
     session,
     item.id,
   );
+  const reconciledPressure = reconcileScenarioPressure(item, session);
   return {
-    openUncertainties: collectOpenUncertainties(item, truthRevealed),
+    openUncertainties: collectOpenUncertainties(item, truthRevealed, session),
     ...(speculativeCommitments.length > 0 ? { speculativeCommitments } : {}),
-    ...(item.pressure
-      ? { pressure: summarizeScenarioPressure(item.pressure) }
+    ...(reconciledPressure
+      ? { pressure: summarizeScenarioPressure(reconciledPressure) }
       : {}),
-    nextDevelopmentKinds: nextDevelopmentKindsFor(item),
+    nextDevelopmentKinds: nextDevelopmentKindsFor(item, session),
   };
 }
 

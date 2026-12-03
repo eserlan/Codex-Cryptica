@@ -194,4 +194,65 @@ describe("rumourAdventureHandoff & ready-made adventure scenario builder", () =>
     handoff.clear();
     expect(handoff.forVault("vault-1")).toBeNull();
   });
+
+  it("skips murdered victims in favor of living factions and falls back to Unknown (#5439)", () => {
+    const scenario = buildReadyAdventureScenario(
+      {
+        origin: { kind: "manual", manualId: "murder-1" },
+        playerVisible: {
+          title: "The Archive Murder",
+          openingSituation: "Witness Corin was murdered in the archive.",
+          primaryObjective: "Expose the conspiracy",
+          startingLocations: ["Archive"],
+        },
+        gmOnly: {
+          truth: "Pursuing Wardens killed Witness Corin.",
+          ifInvestigated: "Check the seal.",
+          npcsAndFactions: ["Witness Corin", "Pursuing Wardens"],
+        },
+      },
+      "scen-murder-1",
+    );
+    expect(scenario.pressure?.actor).toBe("Pursuing Wardens");
+    expect(scenario.pressure?.currentStance).toBe("Active / Escalating");
+
+    const unknownScenario = buildReadyAdventureScenario(
+      {
+        origin: { kind: "manual", manualId: "unknown-1" },
+        playerVisible: {
+          title: "Empty Hall",
+          openingSituation: "The envoy was found dead.",
+          primaryObjective: "Find out who did it",
+          startingLocations: ["Hall"],
+        },
+        gmOnly: {
+          truth: "No culprit is identified yet.",
+          ifInvestigated: "Check the ledger.",
+          npcsAndFactions: [],
+        },
+      },
+      "scen-unknown-1",
+    );
+    expect(unknownScenario.pressure?.actor).toBe("Unknown");
+    expect(unknownScenario.pressure?.status).toBe("inactive");
+
+    const investigatedDeadScenario = buildReadyAdventureScenario(
+      {
+        origin: { kind: "manual", manualId: "investigated-1" },
+        playerVisible: {
+          title: "Quiet Cellar",
+          openingSituation: "The cellar door stands ajar.",
+          primaryObjective: "Inspect the cellar",
+          startingLocations: ["Cellar"],
+        },
+        gmOnly: {
+          truth: "The Guild Smugglers sealed the crate.",
+          ifInvestigated: "Witness Corin was murdered here an hour ago.",
+          npcsAndFactions: ["Witness Corin", "Guild Smugglers"],
+        },
+      },
+      "scen-investigated-1",
+    );
+    expect(investigatedDeadScenario.pressure?.actor).toBe("Guild Smugglers");
+  });
 });

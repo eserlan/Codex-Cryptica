@@ -1,6 +1,7 @@
 import { mergeProvisionalFacts } from "./provisional-facts";
 import { mergeCausalCommitments } from "./causal-commitments";
 import { detectItemCustodyContradiction } from "./item-custody";
+import { reconcileSessionScenarioPressures } from "./scenario-pressure";
 import { systemIdGenerator } from "@codex/runtime";
 import {
   classifyHiddenLeakageFinding,
@@ -17,7 +18,10 @@ import {
   validateDurableStateBudget,
 } from "./schemas";
 import { updateEmergentThreadsOnTurn } from "./emergent-threads";
-import { reconcileThreadOutcomes } from "./thread-outcomes";
+import {
+  reconcileThreadOutcomes,
+  validResolvedScenarioIdsForTurn,
+} from "./thread-outcomes";
 import { allocateId, existingIds, type IdFactory } from "./reducer-ids";
 import { error, updatedSession } from "./reducer-result";
 import {
@@ -327,14 +331,6 @@ export function applyCompletedTurn(
     { playerAction: meta.playerAction ?? "", narration: proposal.narration },
   );
   if (!placeStep.ok) return error("conflicting-patch", placeStep.message);
-  const clockError = applyClockAndPressures(
-    candidate,
-    proposal,
-    clock,
-    meta.turnId,
-    now,
-  );
-  if (clockError) return clockError;
   candidate.provisionalFacts = mergeProvisionalFacts(
     candidate.provisionalFacts,
     materialized,
@@ -348,6 +344,21 @@ export function applyCompletedTurn(
     now,
     timeAdvance,
   );
+  const sameTurnResolvedScenarioIds = validResolvedScenarioIdsForTurn(
+    candidate,
+    turn,
+    proposal.threadOutcomes,
+    proposal.revealScenarioIds,
+  );
+  const clockError = applyClockAndPressures(
+    candidate,
+    proposal,
+    clock,
+    meta.turnId,
+    now,
+    sameTurnResolvedScenarioIds,
+  );
+  if (clockError) return clockError;
   candidate.turns = [...candidate.turns, turn];
   const newlyRevealedScenarioIds = new Set<string>();
   const scenarioError = markRevealedScenarios(
@@ -368,6 +379,7 @@ export function applyCompletedTurn(
     dropped,
   );
   if (elaborationError) return elaborationError;
+  reconcileSessionScenarioPressures(candidate);
   const nextEmergent = updateEmergentThreadsOnTurn(
     candidate,
     turn,
@@ -412,6 +424,7 @@ function applyClockAndPressures(
   clock: ReturnType<typeof resolveClock>,
   turnId: string,
   now: string,
+  excludedScenarioIds?: ReadonlySet<string>,
 ) {
   if (!clock.time.value || !clock.applied) return null;
   const pressureResult = applyTurnWorldTimeAndPressures(
@@ -420,6 +433,7 @@ function applyClockAndPressures(
     clock.time.value,
     turnId,
     now,
+    excludedScenarioIds,
   );
   if (pressureResult.ok) return null;
   return error(
@@ -449,6 +463,7 @@ function applyTurnWorldTimeAndPressures(
   timeValue: WorldTimeState,
   turnId: string,
   now: string,
+  excludedScenarioIds?: ReadonlySet<string>,
 ): { ok: true } | { ok: false } {
   if (candidate.scenarioCollection && proposal.timeAdvance?.developments) {
     for (const dev of proposal.timeAdvance.developments) {
@@ -479,6 +494,7 @@ function applyTurnWorldTimeAndPressures(
     elapsedMinutes,
     turnId,
     now,
+    excludedScenarioIds,
   );
   if (!triggered.ok) return { ok: false };
   if (triggered.events.length > 0) {
