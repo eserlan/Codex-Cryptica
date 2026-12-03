@@ -1063,4 +1063,147 @@ describe("AdventureTurnGenerationService", () => {
 
     expect(calls[1].previousInteractionId).toBeNull();
   });
+
+  it("falls back to stateless structured output when interaction fails schema validation on initial and repair calls", async () => {
+    const previews: string[] = [];
+    const interactionCalls: any[] = [];
+    const bufferedInputs: any[] = [];
+    const getModel = vi.fn(async () => ({
+      async generateContent(input: unknown) {
+        bufferedInputs.push(input);
+        return { response: { text: () => completeResponse } };
+      },
+    }));
+    const service = new AdventureTurnGenerationService({
+      getModel,
+      async sendInteraction(params) {
+        interactionCalls.push(params);
+        return {
+          id: `bad-${interactionCalls.length}`,
+          text: '{"kind":"complete"}',
+        };
+      },
+    });
+
+    const result = await service.generate({
+      session,
+      phase: "opening",
+      anchors: [],
+      relevant: [],
+      onNarration: (text) => previews.push(text),
+    });
+
+    expect(interactionCalls).toHaveLength(2);
+    expect(getModel).toHaveBeenCalled();
+    expect(bufferedInputs).toHaveLength(1);
+    expect(
+      bufferedInputs[0].generationConfig.responseSchema.oneOf,
+    ).toHaveLength(2);
+    expect(previews).toEqual(["", ""]);
+    expect(result).toMatchObject({
+      kind: "complete",
+      generationInfo: { transport: "stateless" },
+    });
+
+    // Interaction history was cleared so a subsequent turn starts fresh.
+    await service.generate({
+      session,
+      phase: "action",
+      anchors: [],
+      relevant: [],
+    });
+    expect(interactionCalls[2].previousInteractionId).toBeNull();
+  });
+
+  it("rethrows invalid-adventure-response when getModel is not configured", async () => {
+    let interactionCalls = 0;
+    const service = new AdventureTurnGenerationService({
+      async sendInteraction() {
+        interactionCalls += 1;
+        return {
+          id: `bad-${interactionCalls}`,
+          text: '{"kind":"complete"}',
+        };
+      },
+    } as unknown as ConstructorParameters<
+      typeof AdventureTurnGenerationService
+    >[0]);
+
+    await expect(
+      service.generate({
+        session,
+        phase: "opening",
+        anchors: [],
+        relevant: [],
+      }),
+    ).rejects.toThrow("invalid-adventure-response");
+    expect(interactionCalls).toBe(2);
+  });
+
+  it("rejects with invalid-adventure-response when both interaction and stateless fallback fail validation", async () => {
+    let interactionCalls = 0;
+    const getModel = vi.fn(async () => ({
+      async generateContent() {
+        return { response: { text: () => "not-json" } };
+      },
+    }));
+    const service = new AdventureTurnGenerationService({
+      getModel,
+      async sendInteraction() {
+        interactionCalls += 1;
+        return {
+          id: `bad-${interactionCalls}`,
+          text: '{"kind":"complete"}',
+        };
+      },
+    });
+
+    await expect(
+      service.generate({
+        session,
+        phase: "opening",
+        anchors: [],
+        relevant: [],
+      }),
+    ).rejects.toThrow("invalid-adventure-response");
+    expect(interactionCalls).toBe(2);
+    expect(getModel).toHaveBeenCalledOnce();
+  });
+
+  it("does not trigger stateless fallback after invalid-adventure-response when signal is aborted", async () => {
+    const controller = new AbortController();
+    let interactionCalls = 0;
+    const getModel = vi.fn(async () => ({
+      async generateContent() {
+        return { response: { text: () => completeResponse } };
+      },
+    }));
+    const service = new AdventureTurnGenerationService({
+      getModel,
+      async sendInteraction() {
+        interactionCalls += 1;
+        if (interactionCalls === 2) {
+          controller.abort();
+        }
+        return {
+          id: `bad-${interactionCalls}`,
+          text: '{"kind":"complete"}',
+        };
+      },
+    });
+
+    await expect(
+      service.generate(
+        {
+          session,
+          phase: "opening",
+          anchors: [],
+          relevant: [],
+        },
+        { signal: controller.signal },
+      ),
+    ).rejects.toThrow("Cancelled");
+    expect(interactionCalls).toBe(2);
+    expect(getModel).not.toHaveBeenCalled();
+  });
 });
