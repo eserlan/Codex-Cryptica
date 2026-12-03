@@ -67,11 +67,15 @@
         <span class="icon-[lucide--menu] w-6 h-6" aria-hidden="true"></span>
       </button>
 
-      <!-- Die Roller Toggle — advanced RPG utility, hidden in Guided Mode -->
+      <!-- Die Roller Toggle — hidden in Guided Mode. On desktop a GM rolls from
+           Play (#5456); phones keep it until Play is in the bottom bar (#5458),
+           and guests keep it so rolling never takes them off the shared view. -->
       {#if !guidedModeStore.isGuidedMode}
         <button
           type="button"
-          class="touch-target w-8 h-8 md:w-9 md:h-9 flex items-center justify-center rounded-lg bg-chrome-surface border border-chrome-border text-chrome-text shadow hover:bg-chrome-bg/50 transition-all duration-300 group relative"
+          class="touch-target {sessionModeStore.isGuestMode || vault.isGuest
+            ? ''
+            : 'md:hidden'} w-8 h-8 md:w-9 md:h-9 flex items-center justify-center rounded-lg bg-chrome-surface border border-chrome-border text-chrome-text shadow hover:bg-chrome-bg/50 transition-all duration-300 group relative"
           onclick={() => (modalUIStore.showDiceModal = true)}
           aria-label="Open Die Roller"
           title="Open Die Roller"

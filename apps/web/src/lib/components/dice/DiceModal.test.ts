@@ -56,6 +56,33 @@ vi.mock("#lib/features/random/index.js", () => ({
   },
 }));
 
+describe("DiceModal requested tab (#5456)", () => {
+  beforeEach(() => {
+    modalUIStore.showDiceModal = false;
+    modalUIStore.requestedDiceTab = null;
+  });
+
+  const selected = (tab: string) =>
+    screen.getByTestId(`play-tools-tab-${tab}`).getAttribute("aria-selected");
+
+  it("opens on the tab it was asked for, then forgets the request", async () => {
+    render(DiceModal);
+    modalUIStore.openDiceModal("decks");
+    await vi.waitFor(() => expect(selected("decks")).toBe("true"));
+    expect(modalUIStore.requestedDiceTab).toBeNull();
+  });
+
+  it("keeps the chosen tab when opened without a request", async () => {
+    render(DiceModal);
+    modalUIStore.showDiceModal = true;
+    await vi.waitFor(() => expect(selected("dice")).toBe("true"));
+    await fireEvent.click(screen.getByTestId("play-tools-tab-tables"));
+    modalUIStore.showDiceModal = false;
+    modalUIStore.showDiceModal = true;
+    await vi.waitFor(() => expect(selected("tables")).toBe("true"));
+  });
+});
+
 describe("DiceModal", () => {
   beforeEach(() => {
     window.localStorage.clear();

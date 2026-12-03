@@ -140,6 +140,24 @@ describe("AppHeader", () => {
     ).toBeTruthy();
   });
 
+  it.each([
+    ["a GM", false, false, true],
+    ["a guest", true, false, false],
+    ["a guest vault", false, true, false],
+  ])(
+    "keeps the dice button on phones and decides desktop for %s (#5456)",
+    (_who, guestMode, guestVaultOpen, hiddenOnDesktop) => {
+      guidedModeStore.setGuidedMode(false);
+      sessionModeStore.isGuestMode = guestMode;
+      vi.spyOn(vault, "isGuest", "get").mockReturnValue(guestVaultOpen);
+      render(AppHeader);
+      const classes = screen.getByTestId("dice-roller-button").classList;
+      expect(classes.contains("md:hidden")).toBe(hiddenOnDesktop);
+      expect(classes.contains("hidden")).toBe(false);
+      vi.restoreAllMocks();
+    },
+  );
+
   it.each([true, false])(
     "marks Create and Search for guided-setup highlights (Guided Mode %s)",
     (guided) => {

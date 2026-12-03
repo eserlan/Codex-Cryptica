@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { setupVaultPage } from "./test-helpers";
+import { openPlayTools, setupVaultPage } from "./test-helpers";
 
 test.describe("Dice Modal UI and Isolation", () => {
   test.beforeEach(async ({ page }) => {
@@ -28,14 +28,14 @@ test.describe("Dice Modal UI and Isolation", () => {
     });
 
     // Wait for actual UI to be ready
-    await expect(page.getByTestId("dice-roller-button")).toBeVisible({
+    await expect(page.getByTestId("activity-bar-adventure")).toBeVisible({
       timeout: 15000,
     });
   });
 
   test("should build formula and perform a roll", async ({ page }) => {
     // 1. Open Modal
-    await page.getByTestId("dice-roller-button").click();
+    await openPlayTools(page);
     const modal = page.getByTestId("dice-modal");
     await expect(modal).toBeVisible({ timeout: 15000 });
 
@@ -55,7 +55,7 @@ test.describe("Dice Modal UI and Isolation", () => {
   });
 
   test("should perform a custom roll in modal", async ({ page }) => {
-    await page.getByTestId("dice-roller-button").click();
+    await openPlayTools(page);
     const modal = page.getByTestId("dice-modal");
     await expect(modal).toBeVisible({ timeout: 15000 });
 
@@ -70,7 +70,7 @@ test.describe("Dice Modal UI and Isolation", () => {
   });
 
   test("should navigate history using Arrow keys", async ({ page }) => {
-    await page.getByTestId("dice-roller-button").click();
+    await openPlayTools(page);
     const modal = page.getByTestId("dice-modal");
     await expect(modal).toBeVisible({ timeout: 15000 });
     const input = modal.getByPlaceholder(/Enter formula/i);
@@ -114,7 +114,7 @@ test.describe("Dice Modal UI and Isolation", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1000, height: 600 });
-    await page.getByTestId("dice-roller-button").click();
+    await openPlayTools(page);
     const modal = page.getByTestId("dice-modal");
     await expect(modal).toBeVisible({ timeout: 15000 });
 

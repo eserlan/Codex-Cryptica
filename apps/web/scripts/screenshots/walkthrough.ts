@@ -32,7 +32,9 @@ export type Success =
   | { dialogName: RegExp }
   /** Text visible anywhere on the page (for panels that are not a dialog). */
   | { text: RegExp }
-  | { entitySelected: true };
+  | { entitySelected: true }
+  /** Any one of these, for a task that ends differently per mode. */
+  | { anyOf: readonly Success[] };
 
 export interface Task {
   id: string;
@@ -134,7 +136,13 @@ export const TASKS: readonly Task[] = [
       ],
       desktop: [bar("adventure"), { tap: { testId: "play-adventure-mode" } }],
     },
-    success: { url: /\/adventure/ },
+    // With AI off the task ends on the reason Play gives.
+    success: {
+      anyOf: [
+        { url: /\/adventure/ },
+        { text: /off because ai is disabled\. solo sessions still work/i },
+      ],
+    },
   },
   {
     id: "T7",
@@ -170,10 +178,11 @@ export const TASKS: readonly Task[] = [
     title: "Roll dice",
     start: "/table",
     steps: {
+      // Phones keep the header button until #5458; desktop rolls from Play.
       phone: [{ tap: { testId: "dice-roller-button" } }],
-      desktop: [{ tap: { testId: "dice-roller-button" } }],
+      desktop: [bar("adventure"), { tap: { testId: "play-die-20" } }],
     },
-    success: { text: /play tools/i },
+    success: { anyOf: [{ text: /play tools/i }, { text: /^\s*d20 → \d+/ }] },
   },
 ];
 

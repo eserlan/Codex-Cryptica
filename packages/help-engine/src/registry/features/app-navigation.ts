@@ -32,6 +32,7 @@ export const appNavigation: FeatureEntry = {
         "Switch Vault is your vault's name. Manage vault holds Import data, Export backup and Share campaign.",
         "Save writes to a linked folder. Application Settings is the gear icon.",
         "Guided Mode hides the Die Roller, status icons, Manage vault, Save and Explore public worlds.",
+        "The Die Roller button is in the top bar on phones and for guests. On a computer, roll from Play.",
       ],
       actionIds: ["app-navigation.open-help"],
     },

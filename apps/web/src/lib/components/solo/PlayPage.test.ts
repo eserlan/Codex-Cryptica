@@ -67,11 +67,33 @@ describe("PlayPage", () => {
     expect(adventure.textContent).toMatch(/Let the Oracle run the game/);
   });
 
-  it("hides Adventure Mode when AI is turned off", () => {
+  it("keeps the AI GM card, off and saying why, when AI is turned off", () => {
     discoveryPolicyStore.aiDisabled = true;
     render(PlayPage);
-    expect(screen.queryByTestId("play-adventure-mode")).toBeNull();
+    const card = screen.getByTestId("play-adventure-mode");
+    expect(card.getAttribute("href")).toBeNull();
+    expect(card.textContent).toContain(
+      "Off because AI is disabled. Solo sessions still work.",
+    );
     expect(screen.getByTestId("play-start-solo")).toBeTruthy();
+  });
+
+  it.each([false, true])(
+    "offers dice and Open VTT (guest mode %s)",
+    (guest) => {
+      sessionModeStore.isGuestMode = guest;
+      render(PlayPage);
+      expect(screen.getByTestId("play-die-20")).toBeTruthy();
+      expect(screen.getByTestId("play-open-vtt").getAttribute("href")).toMatch(
+        /\/map$/,
+      );
+    },
+  );
+
+  it("offers guests no AI GM card", () => {
+    sessionModeStore.isGuestMode = true;
+    render(PlayPage);
+    expect(screen.queryByTestId("play-adventure-mode")).toBeNull();
   });
 
   it("shows Resume Solo Session in place of Start while a session is running", () => {
