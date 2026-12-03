@@ -243,6 +243,35 @@ function authorisedRevealedSecretIds(
   return secretIdAuthorization(session, proposal, packageSecretTexts).revealed;
 }
 
+function isAllowedSourceRecordId(
+  value: string,
+  meta: CommitMetadata,
+  session: AdventureSession | undefined,
+  knownSecretIds: Set<string>,
+  revealedIds: Set<string>,
+): boolean {
+  if (revealedIds.has(value)) return true;
+  if (knownSecretIds.has(value)) return false;
+  if (session?.packageProgress?.events?.some((event) => event.id === value)) {
+    return false;
+  }
+  if (
+    meta.packageVisibleRecordIds?.includes(value) ||
+    meta.packageSceneIds?.includes(value) ||
+    meta.packageActorIds?.includes(value)
+  ) {
+    return true;
+  }
+  if (
+    meta.packageRecordKinds &&
+    Object.hasOwn(meta.packageRecordKinds, value) &&
+    meta.packageRecordKinds[value] !== "secret"
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /** Checks player-facing proposal text against the current pinned package. */
 export function detectPackageLeakage(
   proposal: AdventureTurnProposal,
@@ -264,7 +293,13 @@ export function detectPackageLeakage(
       !field.includes(".sourceRecordIds") &&
       !(
         field.endsWith(".sourceRecordId") &&
-        (!knownSecretIds.has(value) || revealedIds.has(value))
+        isAllowedSourceRecordId(
+          value,
+          meta,
+          session,
+          knownSecretIds,
+          revealedIds,
+        )
       ),
   );
   return detectPackageFieldsLeakage(fields, meta, session, proposal);

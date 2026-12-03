@@ -11,6 +11,7 @@ import {
   applyCompletedTurn,
   adventureJsonGmOnlyText,
   adventureJsonHiddenRecordIds,
+  adventureJsonPlayerVisibleRecordIds,
   adventureJsonRecordIds,
   applyRollRequest,
   buildAdventurePrompt,
@@ -281,6 +282,7 @@ function packageMetadata(
   CommitMetadata,
   | "packageSceneIds"
   | "packageRecordIds"
+  | "packageVisibleRecordIds"
   | "packageGmOnlyText"
   | "packageSecretTexts"
   | "packageRecordKinds"
@@ -292,6 +294,7 @@ function packageMetadata(
     ...packageProgressIndex(adventure),
     packageSceneIds: adventure.scenes.map((scene) => scene.id),
     packageRecordIds: adventureJsonHiddenRecordIds(adventure),
+    packageVisibleRecordIds: adventureJsonPlayerVisibleRecordIds(adventure),
     packageGmOnlyText: adventureJsonGmOnlyText(adventure, scope),
     packageSecretTexts: Object.fromEntries(
       adventure.secrets.map((secret) => [secret.id, secret.text]),

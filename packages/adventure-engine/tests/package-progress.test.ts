@@ -427,6 +427,11 @@ describe("package scene progress", () => {
         "clue-sluice-sabotage",
         "secret-unrevealed",
       ],
+      packageRecordKinds: {
+        "enc-wheel-room-wick": "encounter",
+        "clue-sluice-sabotage": "clue",
+        "secret-unrevealed": "secret",
+      },
       packageSecretTexts: {
         "secret-unrevealed": "The bailiff forged the debt.",
       },
@@ -442,6 +447,83 @@ describe("package scene progress", () => {
         sourceRecordId: "clue-sluice-sabotage",
       });
     }
+
+    const unknownKindRef = proposal();
+    unknownKindRef.visiblePatch.knownFacts.add = [
+      {
+        text: "A hidden package record without kind metadata.",
+        source: "provisional",
+        sourceRecordId: "hidden-unknown-kind",
+      },
+    ];
+    const unknownKindResult = applyCompletedTurn(
+      packageSession(),
+      unknownKindRef,
+      {
+        ...meta,
+        packageRecordIds: ["hidden-unknown-kind"],
+      },
+    );
+    expect(unknownKindResult).toMatchObject({
+      ok: false,
+      errors: [
+        {
+          code: "hidden-leakage",
+          diagnostic: {
+            guard: "package-id",
+            field: "root.visiblePatch.knownFacts.add[0].sourceRecordId",
+            sourceRef: "pinned-package-id",
+          },
+        },
+      ],
+    });
+
+    const sessionWithEvent = {
+      ...packageSession(),
+      packageProgress: {
+        version: 1 as const,
+        records: [],
+        events: [
+          {
+            id: "pkg-evt-1",
+            turnId: "t-0",
+            recordId: "clue-sluice-sabotage",
+            kind: "clue" as const,
+            status: "resolved" as const,
+            note: "Found lock note",
+            recordedAt: "2026-12-03T10:00:00Z",
+          },
+        ],
+        actors: [],
+        actorEvents: [],
+        revealedSecretIds: [],
+      },
+    };
+    const eventRef = proposal();
+    eventRef.visiblePatch.knownFacts.add = [
+      {
+        text: "A provisional note citing an internal progress event ID.",
+        source: "provisional",
+        sourceRecordId: "pkg-evt-1",
+      },
+    ];
+    const eventRefResult = applyCompletedTurn(sessionWithEvent, eventRef, {
+      ...meta,
+      packageRecordIds: ["pkg-evt-1"],
+    });
+    expect(eventRefResult).toMatchObject({
+      ok: false,
+      errors: [
+        {
+          code: "hidden-leakage",
+          diagnostic: {
+            guard: "package-id",
+            field: "root.visiblePatch.knownFacts.add[0].sourceRecordId",
+            sourceRef: "pinned-package-id",
+          },
+        },
+      ],
+    });
 
     const secretRef = proposal();
     secretRef.visiblePatch.knownFacts.add = [
