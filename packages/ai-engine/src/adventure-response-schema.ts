@@ -541,9 +541,126 @@ function stripSingleJsonFence(text: string): string {
   return match ? match[1]!.trim() : trimmed;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function emptyCollectionPatch() {
+  return { add: [], update: [], removeIds: [] };
+}
+
+/**
+ * Fills omitted collection patch buckets (`undefined` only) so low-effort models
+ * that skip empty arrays still normalize while malformed non-object values
+ * continue failing Zod validation.
+ */
+function normalizeCollectionPatch(value: unknown): unknown {
+  if (value === undefined) return emptyCollectionPatch();
+  if (!isPlainObject(value)) return value;
+  return {
+    ...value,
+    add: value.add === undefined ? [] : value.add,
+    update: value.update === undefined ? [] : value.update,
+    removeIds: value.removeIds === undefined ? [] : value.removeIds,
+  };
+}
+
+const VISIBLE_PATCH_KEYS = [
+  "objectives",
+  "activeCharacters",
+  "knownFacts",
+  "relationships",
+] as const;
+
+const HIDDEN_PATCH_KEYS = ["secrets", "gmThreads"] as const;
+
+const COMPLETE_EMPTY_ARRAY_KEYS = [
+  "revealSecretIds",
+  "provisionalFacts",
+  "sourceRecordIds",
+] as const;
+
+function normalizePatchRecord(
+  patch: Record<string, unknown>,
+  keys: readonly string[],
+): Record<string, unknown> {
+  const normalized: Record<string, unknown> = { ...patch };
+  for (const key of keys) {
+    normalized[key] = normalizeCollectionPatch(patch[key]);
+  }
+  return normalized;
+}
+
+function defaultOmittedArrays(
+  target: Record<string, unknown>,
+  keys: readonly string[],
+) {
+  for (const key of keys) {
+    if (target[key] === undefined) {
+      target[key] = [];
+    }
+  }
+}
+
+function normalizeCompleteProposal(
+  raw: Record<string, unknown>,
+): Record<string, unknown> {
+  const normalized: Record<string, unknown> = { ...raw };
+  const hasCompleteCoreFields =
+    typeof raw.narration === "string" &&
+    raw.narration.trim().length > 0 &&
+    isPlainObject(raw.visiblePatch);
+
+  if (isPlainObject(raw.visiblePatch)) {
+    normalized.visiblePatch = normalizePatchRecord(
+      raw.visiblePatch,
+      VISIBLE_PATCH_KEYS,
+    );
+  }
+
+  if (isPlainObject(raw.hiddenPatch)) {
+    normalized.hiddenPatch = normalizePatchRecord(
+      raw.hiddenPatch,
+      HIDDEN_PATCH_KEYS,
+    );
+  } else if (raw.hiddenPatch === undefined && hasCompleteCoreFields) {
+    normalized.hiddenPatch = {
+      secrets: emptyCollectionPatch(),
+      gmThreads: emptyCollectionPatch(),
+    };
+  }
+
+  if (hasCompleteCoreFields) {
+    defaultOmittedArrays(normalized, COMPLETE_EMPTY_ARRAY_KEYS);
+  }
+
+  return normalized;
+}
+
+/**
+ * Supplies empty defaults for omitted patch buckets and empty metadata arrays
+ * when a model omits empty fields, without synthesizing missing core fields
+ * like `narration`, `visiblePatch`, `uncertainty`, or `stakes`.
+ */
+function normalizeParsedAdventureProposal(raw: unknown): unknown {
+  if (!isPlainObject(raw)) return raw;
+  if (raw.kind === "complete") return normalizeCompleteProposal(raw);
+  if (
+    raw.kind === "roll-required" &&
+    typeof raw.uncertainty === "string" &&
+    typeof raw.stakes === "string" &&
+    raw.sourceRecordIds === undefined
+  ) {
+    return { ...raw, sourceRecordIds: [] };
+  }
+  return raw;
+}
+
 export function parseAdventureResponse(text: string): AdventureTurnProposal {
   try {
-    return parseTurnProposal(JSON.parse(stripSingleJsonFence(text)));
+    return parseTurnProposal(
+      normalizeParsedAdventureProposal(JSON.parse(stripSingleJsonFence(text))),
+    );
   } catch (cause) {
     const error = new Error(
       "invalid-adventure-response",
