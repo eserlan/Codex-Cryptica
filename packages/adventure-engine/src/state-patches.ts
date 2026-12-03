@@ -350,18 +350,32 @@ function downgradeCanonicalFact<T extends StateFact>(
   bucket: VisibleFactBucket,
   fact: T,
   dropped: string[],
+  session: AdventureSession,
   reason: "unattributed" | "conflicting" = "unattributed",
+  matchedId?: string,
 ): T {
   dropped.push(`canonical: ${reason} ${bucket} downgraded to provisional`);
   const next = { ...fact, source: "provisional" } as T;
   delete next.sourceRecordId;
-  delete next.personId;
+  if (next.personId) {
+    const person = (session.people ?? []).find((p) => p.id === next.personId);
+    if (
+      !person ||
+      (reason === "conflicting" &&
+        matchedId &&
+        person.sourceRecordId &&
+        person.sourceRecordId !== matchedId)
+    ) {
+      delete next.personId;
+    }
+  }
   return next;
 }
 
 function sanitizeCanonicalFact<T extends StateFact>(
   bucket: VisibleFactBucket,
   fact: T,
+  session: AdventureSession,
   validSourceIds: Set<string>,
   titleMap: Map<string, string | null>,
   dropped: string[],
@@ -370,27 +384,42 @@ function sanitizeCanonicalFact<T extends StateFact>(
   const matchedId = resolveUniqueTitleRecordId(fact.text, titleMap);
   if (fact.sourceRecordId && validSourceIds.has(fact.sourceRecordId)) {
     if (matchedId && matchedId !== fact.sourceRecordId) {
-      return downgradeCanonicalFact(bucket, fact, dropped, "conflicting");
+      return downgradeCanonicalFact(
+        bucket,
+        fact,
+        dropped,
+        session,
+        "conflicting",
+        matchedId,
+      );
     }
     return fact;
   }
   if (matchedId && validSourceIds.has(matchedId)) {
     return { ...fact, sourceRecordId: matchedId };
   }
-  return downgradeCanonicalFact(bucket, fact, dropped, "unattributed");
+  return downgradeCanonicalFact(bucket, fact, dropped, session, "unattributed");
 }
 
 function sanitizeCanonicalCollection<T extends StateFact>(
   bucket: VisibleCollectionBucket,
   existingItems: readonly T[],
   collection: CollectionPatch<T>,
+  session: AdventureSession,
   validSourceIds: Set<string>,
   titleMap: Map<string, string | null>,
   dropped: string[],
 ): CollectionPatch<T> {
   const existingById = new Map(existingItems.map((item) => [item.id, item]));
   const add = collection.add.map((fact) =>
-    sanitizeCanonicalFact(bucket, fact, validSourceIds, titleMap, dropped),
+    sanitizeCanonicalFact(
+      bucket,
+      fact,
+      session,
+      validSourceIds,
+      titleMap,
+      dropped,
+    ),
   );
   const update = collection.update.map((fact) => {
     const existing = existingById.get(fact.id);
@@ -405,6 +434,7 @@ function sanitizeCanonicalCollection<T extends StateFact>(
     return sanitizeCanonicalFact(
       bucket,
       preserved,
+      session,
       validSourceIds,
       titleMap,
       dropped,
@@ -435,6 +465,7 @@ export function sanitizeCanonicalVisiblePatch(
             ? sanitizeCanonicalFact(
                 "location",
                 patch.location,
+                session,
                 validSourceIds,
                 titleMap,
                 dropped,
@@ -448,6 +479,7 @@ export function sanitizeCanonicalVisiblePatch(
             ? sanitizeCanonicalFact(
                 "situation",
                 patch.situation,
+                session,
                 validSourceIds,
                 titleMap,
                 dropped,
@@ -459,6 +491,7 @@ export function sanitizeCanonicalVisiblePatch(
       "objectives",
       session.visibleState.objectives,
       patch.objectives,
+      session,
       validSourceIds,
       titleMap,
       dropped,
@@ -467,6 +500,7 @@ export function sanitizeCanonicalVisiblePatch(
       "activeCharacters",
       session.visibleState.activeCharacters,
       patch.activeCharacters,
+      session,
       validSourceIds,
       titleMap,
       dropped,
@@ -475,6 +509,7 @@ export function sanitizeCanonicalVisiblePatch(
       "knownFacts",
       session.visibleState.knownFacts,
       patch.knownFacts,
+      session,
       validSourceIds,
       titleMap,
       dropped,
@@ -483,6 +518,7 @@ export function sanitizeCanonicalVisiblePatch(
       "relationships",
       session.visibleState.relationships,
       patch.relationships,
+      session,
       validSourceIds,
       titleMap,
       dropped,
