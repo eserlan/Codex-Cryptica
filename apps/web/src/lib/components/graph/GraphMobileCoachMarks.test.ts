@@ -59,7 +59,7 @@ describe("GraphMobileCoachMarks", () => {
 
   it("remeasures the target on resize and scroll and removes its listeners", async () => {
     const target = document.createElement("div");
-    target.dataset.testid = "activity-bar";
+    target.dataset.testid = "phone-activity-bar";
     document.body.append(target);
     const bounds = vi
       .spyOn(target, "getBoundingClientRect")
