@@ -672,6 +672,147 @@ describe("forwardInteractionToOpenAi", () => {
     expect(sent.instructions).toBe("Respond with valid JSON.");
   });
 
+  it("sends json_schema with strict: false when an object responseSchema is provided", async () => {
+    const fetcher = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ id: "resp_1", output: [] }), {
+          status: 200,
+        }),
+    );
+    const schema = {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        tags: { type: "array", items: { type: "string" } },
+      },
+      required: ["title"],
+    };
+
+    await forwardInteractionToOpenAi(
+      {
+        input: "generate a settlement",
+        system_instruction: "Be a helpful oracle.",
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: schema,
+        },
+      },
+      "gpt-5.6-luna",
+      env,
+      fetcher as unknown as typeof fetch,
+    );
+
+    const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    const sent = JSON.parse(init.body as string);
+    expect(sent.text).toEqual({
+      format: {
+        type: "json_schema",
+        name: "response",
+        schema,
+        strict: false,
+      },
+    });
+    expect(sent.input).toBe("generate a settlement");
+    expect(sent.instructions).toBe("Be a helpful oracle.");
+  });
+
+  it("flattens a top-level oneOf object-variants responseSchema into a single object json_schema", async () => {
+    const fetcher = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ id: "resp_1", output: [] }), {
+          status: 200,
+        }),
+    );
+    const oneOfSchema = {
+      oneOf: [
+        {
+          type: "object",
+          properties: {
+            kind: { type: "string", enum: ["complete"] },
+            narration: { type: "string" },
+            sourceRecordIds: { type: "array", items: { type: "string" } },
+            payload: { type: "string" },
+          },
+          required: ["kind", "narration", "sourceRecordIds"],
+        },
+        {
+          type: "object",
+          properties: {
+            kind: { type: "string", enum: ["roll"] },
+            prompt: { type: "string" },
+            sourceRecordIds: { type: "array", items: { type: "string" } },
+            payload: { type: "number" },
+          },
+          required: ["kind", "prompt", "sourceRecordIds"],
+        },
+      ],
+    };
+
+    await forwardInteractionToOpenAi(
+      {
+        input: "resolve the turn",
+        generation_config: {
+          response_mime_type: "application/json",
+          response_schema: oneOfSchema,
+        },
+      },
+      "gpt-5.6-luna",
+      env,
+      fetcher as unknown as typeof fetch,
+    );
+
+    const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    const sent = JSON.parse(init.body as string);
+    expect(sent.text).toEqual({
+      format: {
+        type: "json_schema",
+        name: "response",
+        strict: false,
+        schema: {
+          type: "object",
+          properties: {
+            kind: { type: "string", enum: ["complete", "roll"] },
+            narration: { type: "string" },
+            prompt: { type: "string" },
+            sourceRecordIds: { type: "array", items: { type: "string" } },
+            payload: {
+              anyOf: [{ type: "string" }, { type: "number" }],
+            },
+          },
+          required: ["kind", "sourceRecordIds"],
+        },
+      },
+    });
+  });
+
+  it("falls back to json_object when responseSchema is not an object or oneOf-of-objects schema", async () => {
+    const fetcher = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ id: "resp_1", output: [] }), {
+          status: 200,
+        }),
+    );
+
+    await forwardInteractionToOpenAi(
+      {
+        input: "list three names",
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: { type: "array", items: { type: "string" } },
+        },
+      },
+      "gpt-5.6-luna",
+      env,
+      fetcher as unknown as typeof fetch,
+    );
+
+    const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    const sent = JSON.parse(init.body as string);
+    expect(sent.text).toEqual({ format: { type: "json_object" } });
+    expect(sent.input).toBe("Respond with valid JSON.\n\nlist three names");
+    expect(sent.instructions).toBe("Respond with valid JSON.");
+  });
+
   it("reports a transport error without throwing", async () => {
     const fetcher = vi.fn(async () => {
       throw new Error("network down");
