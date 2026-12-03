@@ -294,6 +294,16 @@ export class AdventureTurnGenerationService {
         fallbackToStateless: false,
       };
     } catch (error) {
+      const signal = options.signal ?? request.signal;
+      if (
+        isInvalidAdventureResponse(error) &&
+        Boolean(this.aiClient.getModel) &&
+        !signal?.aborted
+      ) {
+        this.clearInteraction(request.session.id);
+        request.onNarration?.("");
+        return { fallbackToStateless: true };
+      }
       if (!canUseStatelessFallback(error)) throw error;
       // Providers that cannot store conversations retain the original
       // stateless structured streaming path. No remote ID is persisted.
