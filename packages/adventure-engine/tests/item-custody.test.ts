@@ -213,6 +213,36 @@ describe("item custody preservation (#5438)", () => {
     }
   });
 
+  it("checks item names when custody is stated separately in the summary", () => {
+    const proposal = makeProposal("You continue planning the route.", {
+      provisionalFacts: [
+        {
+          kind: "item",
+          name: "brass testimony seal",
+          summary: "Held by Envoy Mara",
+          visibility: "player-visible",
+        },
+      ],
+    });
+
+    const contradiction = detectItemCustodyContradiction(
+      custodySession(),
+      proposal,
+      "Let's plan our route north.",
+    );
+    expect(contradiction?.item).toBe("brass testimony seal");
+    expect(contradiction?.claimedCustodian).toBe("Envoy Mara");
+
+    const result = applyCompletedTurn(custodySession(), proposal, {
+      turnId: "turn-split-custody",
+      inputId: "input-split-custody",
+      now,
+      playerAction: "Let's plan our route north.",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors[0]?.code).toBe("conflicting-patch");
+  });
+
   it("does not let a transfer of another item authorize a custody contradiction", () => {
     const result = applyCompletedTurn(
       custodySession(),

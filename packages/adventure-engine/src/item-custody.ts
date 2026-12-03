@@ -478,7 +478,10 @@ export function detectItemCustodyContradiction(
           ...proposal.visiblePatch.knownFacts.update.map((f) => f.text),
           ...proposal.provisionalFacts
             .filter((fact) => fact.kind === "item")
-            .map((fact) => fact.summary),
+            .flatMap((fact) => [
+              fact.summary,
+              `${fact.name} is ${fact.summary}`,
+            ]),
           ...(proposal.causalCommitments ?? [])
             .filter(
               (commitment) =>
