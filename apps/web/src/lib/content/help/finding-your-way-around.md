@@ -113,7 +113,7 @@ In a shared world, a visitor to a published world has **World**, **Play** and **
 ## Why a button might be missing
 
 - **On a phone**, the bottom bar groups things by what you are doing. Generators and random tables are under **Prepare**; the Session Journal is on **Play**; Shelf, Notes and Chat are under **Utilities**.
-- **In Guided Mode**, the top bar hides the Die Roller, the status icons, **Manage vault**, **Save** and **Explore public worlds**.
+- **In Guided Mode**, the top bar hides the Die Roller from published-world visitors; live-session players keep it. The status icons, **Manage vault**, **Save** and **Explore public worlds** are also hidden.
 - **Generators** only appear once your vault is ready for them.
 - **Chat** is hidden when AI is switched off for the vault.
 - **In a shared, read-only world** you will not see Generators, Shelf, Notes or the Session Journal, because they change things in a vault you own. The Graph button opens the shared world.

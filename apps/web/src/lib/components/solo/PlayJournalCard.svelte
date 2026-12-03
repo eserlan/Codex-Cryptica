@@ -8,7 +8,7 @@
 </script>
 
 {#if journal}
-  <section class="rounded-lg border border-theme-border p-4">
+  <section class="rounded-lg border border-theme-border bg-theme-surface p-4">
     <h2 class="font-header text-base text-theme-text">Session Journal</h2>
     <p class="mt-1 text-sm text-theme-text">
       A running record of your session.
