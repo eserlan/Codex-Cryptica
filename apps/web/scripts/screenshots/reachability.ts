@@ -31,7 +31,8 @@ export interface ReachabilityRow {
 
 /** Which test ids count as a one-tap control, per control. */
 export const CONTROL_TEST_IDS: Record<Control, readonly string[]> = {
-  graph: ["activity-bar-graph"],
+  // The rail on desktop; on a phone the World slot or the switcher (#5458).
+  graph: ["activity-bar-graph", "phone-bar-world", "world-switcher-graph"],
   search: ["mobile-search-button", "search-input"],
   create: ["header-create-button", "canvas-fab-create"],
 };

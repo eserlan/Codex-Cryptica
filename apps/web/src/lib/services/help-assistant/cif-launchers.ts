@@ -1,3 +1,5 @@
+import { firstDisplayed } from "#lib/utils/first-displayed.js";
+
 /**
  * The buttons that lead to Cif, wherever they are: the rail on a computer, the
  * map while it is maximized, and Utilities on a phone (#5459). One list, so the
@@ -10,22 +12,5 @@ export const CIF_LAUNCHERS =
 export function visibleCifLauncher(
   selector: string = CIF_LAUNCHERS,
 ): HTMLElement | null {
-  const all = [...document.querySelectorAll<HTMLElement>(selector)];
-  return (
-    all.find((el) => {
-      if (typeof el.checkVisibility === "function") {
-        return el.checkVisibility();
-      }
-
-      const style = getComputedStyle(el);
-      const bounds = el.getBoundingClientRect();
-      return (
-        style.display !== "none" &&
-        style.visibility !== "hidden" &&
-        style.visibility !== "collapse" &&
-        bounds.width > 0 &&
-        bounds.height > 0
-      );
-    }) ?? null
-  );
+  return firstDisplayed(selector);
 }

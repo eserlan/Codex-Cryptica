@@ -38,6 +38,8 @@ import PlayPage from "./PlayPage.svelte";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
+import { quickNoteStore } from "#lib/stores/quicknote.svelte.js";
+import { sessionJournalStore } from "#lib/stores/session-journal.svelte.js";
 
 beforeEach(() => {
   instance.soloSessionStore.isActive = false;
@@ -142,6 +144,27 @@ describe("PlayPage", () => {
     sessionModeStore.isGuestMode = true;
     render(PlayPage);
     expect(screen.queryByTestId("solo-threads-menu")).toBeNull();
+  });
+
+  it("offers a GM the Session Journal, without starting one (#5458)", async () => {
+    const open = vi
+      .spyOn(quickNoteStore, "openJournal")
+      .mockImplementation(() => {});
+    const start = vi.spyOn(sessionJournalStore, "start");
+    render(PlayPage);
+
+    const button = screen.getByTestId("play-session-journal");
+    expect(button.textContent).toContain("Start Session Journal");
+    await fireEvent.click(button);
+
+    expect(open).toHaveBeenCalledOnce();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("offers guests no Session Journal", () => {
+    sessionModeStore.isGuestMode = true;
+    render(PlayPage);
+    expect(screen.queryByTestId("play-session-journal")).toBeNull();
   });
 
   describe("with an Oracle adventure already in progress", () => {

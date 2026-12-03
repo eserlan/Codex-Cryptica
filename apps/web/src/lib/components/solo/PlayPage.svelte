@@ -12,6 +12,7 @@
   import SoloThreadsMenu from "./SoloThreadsMenu.svelte";
   import PlayDiceCard from "./PlayDiceCard.svelte";
   import PlayAiGmCard from "./PlayAiGmCard.svelte";
+  import PlayJournalCard from "./PlayJournalCard.svelte";
 
   let setupOpen = $state(false);
 
@@ -109,6 +110,8 @@
         <SoloThreadsMenu />
       </div>
     </section>
+
+    <PlayJournalCard />
 
     <PlayAiGmCard />
   {/if}

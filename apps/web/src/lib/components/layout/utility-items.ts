@@ -12,6 +12,7 @@ import {
   toggleCif,
 } from "#lib/stores/help-assistant/help-runtime.js";
 import { goToFrontPage } from "./app-header-actions";
+import { isLiveSessionGuest } from "./live-session";
 import { navItems } from "./nav-items";
 
 /**
@@ -101,15 +102,9 @@ function vaultRows(): UtilityRow[] {
   ];
 }
 
-/**
- * A live-session player gets no way out of the session from here (owner
- * decision, #5459). `guestUsername` identifies the P2P guest session and
- * survives transport disconnects, unlike the connection status.
- */
+/** A live-session player gets no way out of the session from here (#5459). */
 function leavingRows(): UtilityRow[] {
-  const isLiveSessionGuest =
-    sessionModeStore.isGuestMode && !!sessionModeStore.guestUsername;
-  if (isLiveSessionGuest) return [];
+  if (isLiveSessionGuest()) return [];
   return [
     link(
       "explore",

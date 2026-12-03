@@ -14,6 +14,7 @@
   import { vault } from "#lib/stores/vault.svelte.js";
   import GuidedModeToggle from "#lib/components/guided/GuidedModeToggle.svelte";
   import { guidedModeStore } from "#lib/stores/ui/guided-mode.svelte.js";
+  import { isLiveSessionGuest } from "./live-session";
 
   let {
     isMobileMenuOpen = $bindable(false),
@@ -24,6 +25,12 @@
   } = $props();
 
   const isStaging = $derived(IS_STAGING || sessionModeStore.isStaging);
+
+  const showDiceButton = $derived(
+    isLiveSessionGuest() ||
+      ((sessionModeStore.isGuestMode || vault.isGuest) &&
+        !guidedModeStore.isGuidedMode),
+  );
 </script>
 
 <header
@@ -67,15 +74,13 @@
         <span class="icon-[lucide--menu] w-6 h-6" aria-hidden="true"></span>
       </button>
 
-      <!-- Die Roller Toggle — hidden in Guided Mode. On desktop a GM rolls from
-           Play (#5456); phones keep it until Play is in the bottom bar (#5458),
-           and guests keep it so rolling never takes them off the shared view. -->
-      {#if !guidedModeStore.isGuidedMode}
+      <!-- Die Roller Toggle: guests only, so rolling never takes them off the
+           shared view. GMs roll from Play (#5456, #5458). A live player keeps
+           it in Guided Mode too, having no Play slot on a phone. -->
+      {#if showDiceButton}
         <button
           type="button"
-          class="touch-target {sessionModeStore.isGuestMode || vault.isGuest
-            ? ''
-            : 'md:hidden'} w-8 h-8 md:w-9 md:h-9 flex items-center justify-center rounded-lg bg-chrome-surface border border-chrome-border text-chrome-text shadow hover:bg-chrome-bg/50 transition-all duration-300 group relative"
+          class="touch-target w-8 h-8 md:w-9 md:h-9 flex items-center justify-center rounded-lg bg-chrome-surface border border-chrome-border text-chrome-text shadow hover:bg-chrome-bg/50 transition-all duration-300 group relative"
           onclick={() => (modalUIStore.showDiceModal = true)}
           aria-label="Open Die Roller"
           title="Open Die Roller"

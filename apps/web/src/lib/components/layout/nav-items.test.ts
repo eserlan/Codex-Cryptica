@@ -58,29 +58,13 @@ describe("nav items", () => {
     });
   });
 
-  describe("placement", () => {
-    it("demotes the items that lose least from a second tap", () => {
-      const overflow = navItems()
-        .filter((i) => i.placement === "overflow")
+  describe("which items exist", () => {
+    it("keeps the views in their order", () => {
+      const views = navItems()
+        .filter((i) => i.group === "view" && i.activity === "world")
         .map((i) => i.id);
 
-      expect(overflow).toEqual([
-        "adventure",
-        "random",
-        "generators",
-        "shelf",
-        "quicknote",
-        "session-journal",
-        "guest-chat",
-      ]);
-    });
-
-    it("keeps the primary views in the bar", () => {
-      const bar = navItems()
-        .filter((i) => i.group === "view" && i.placement === "bar")
-        .map((i) => i.id);
-
-      expect(bar).toEqual(["graph", "map", "canvas", "timeline", "table"]);
+      expect(views).toEqual(["graph", "map", "canvas", "timeline", "table"]);
     });
 
     it("drops the vault-only tools in guest mode", () => {
@@ -155,21 +139,6 @@ describe("nav items", () => {
         shelf: "utility",
         quicknote: "utility",
       });
-    });
-
-    it("does not change where items sit on a phone", () => {
-      const bar = navItems()
-        .filter((i) => i.placement === "bar")
-        .map((i) => i.id);
-      expect(bar).toEqual([
-        "graph",
-        "map",
-        "canvas",
-        "timeline",
-        "table",
-        "explorer",
-        "oracle",
-      ]);
     });
   });
 

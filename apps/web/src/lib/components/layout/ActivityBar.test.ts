@@ -110,74 +110,13 @@ describe("ActivityBar", () => {
     });
   });
 
-  describe("phone overflow", () => {
-    const classOf = (id: string) =>
-      screen.getByTestId(`activity-bar-${id}`).className;
+  it("is the desktop rail only: phones have their own bar (#5458)", () => {
+    render(ActivityBar);
 
-    // The row does not wrap and every item costs viewport width, so the
-    // demoted ones are hidden below `md` and reached from the menu drawer.
-    it.each([
-      "adventure",
-      "random",
-      "generators",
-      "shelf",
-      "quicknote",
-      "session-journal",
-      "guest-chat",
-    ])("hides %s from the bar on a phone", (id) => {
-      render(ActivityBar);
-
-      expect(classOf(id)).toContain("hidden md:flex");
-    });
-
-    it.each(["graph", "map", "canvas", "timeline", "table", "explorer"])(
-      "keeps %s in the bar on a phone",
-      (id) => {
-        render(ActivityBar);
-
-        expect(classOf(id)).not.toContain("hidden");
-      },
-    );
-
-    it("leaves room by keeping the phone bar under eight items", () => {
-      render(ActivityBar);
-
-      const onPhone = screen
-        .getByTestId("activity-bar")
-        .querySelectorAll("[data-testid^='activity-bar-']:not(.hidden)");
-
-      expect(onPhone.length).toBeLessThanOrEqual(8);
-    });
-
-    // Belt and braces: even demoted, a narrow enough phone could still
-    // overflow, and clipping with no way to scroll is what started this.
-    it("lets the bar scroll rather than clip when it overflows", () => {
-      render(ActivityBar);
-
-      const bar = screen.getByTestId("activity-bar");
-      expect(bar.className).toContain("overflow-x-auto");
-      expect(bar.className).toContain("justify-center-safe");
-    });
-
-    // The 44px button is mostly padding around a 20px icon, so removing the
-    // gap costs no visual separation between glyphs but buys 42px of width —
-    // the difference between fitting a 320px phone and scrolling on one.
-    it("packs the phone row edge to edge, without gaps between buttons", () => {
-      render(ActivityBar);
-
-      const bar = screen.getByTestId("activity-bar");
-      expect(bar.className).toContain("gap-0 md:gap-4");
-    });
-
-    // Without this the row squashes below the 44px minimum tap target long
-    // before it overflows, so the scroll above never engages.
-    it("holds every item at its full size rather than letting it squash", () => {
-      render(ActivityBar);
-
-      for (const id of ["graph", "table", "explorer", "oracle"]) {
-        expect(classOf(id)).toContain("shrink-0");
-      }
-    });
+    const bar = screen.getByTestId("activity-bar");
+    expect(bar.className).toMatch(/(^|\s)hidden(\s|$)/);
+    expect(bar.className).toContain("md:flex");
+    expect(screen.queryByTestId("activity-bar-utilities")).toBeNull();
   });
 
   it("does not render the AI Assessment shortcut", () => {
@@ -208,35 +147,6 @@ describe("ActivityBar", () => {
     render(ActivityBar);
 
     expect(isActive("generators")).toBe(true);
-  });
-
-  it("absorbs the mobile bottom safe area into the activity bar", () => {
-    render(ActivityBar);
-
-    const activityBar = screen.getByRole("navigation", {
-      name: "Activity Bar",
-    });
-    expect(activityBar.className).toContain(
-      "pb-[env(safe-area-inset-bottom,0px)]",
-    );
-    expect(activityBar.className).toContain("pt-1");
-    expect(activityBar.className).not.toContain("py-1");
-  });
-
-  // 4px + 44px + 4px. The padding is what gives, not the buttons: the row is
-  // the last thing between a phone's content and the bottom of the screen, but
-  // a tap target under 44px is a different kind of cost.
-  it("stays 52px tall without shrinking its tap targets", () => {
-    render(ActivityBar);
-
-    const activityBar = screen.getByTestId("activity-bar");
-    expect(activityBar.className).toContain("min-h-13");
-    // min-h must not exceed the padding + button height, or it pads the bar
-    // back out to whatever it says.
-    expect(activityBar.className).not.toContain("min-h-14");
-    expect(screen.getByTestId("activity-bar-graph").className).toContain(
-      "h-11",
-    );
   });
 
   it("opens the Oracle sidebar when the Oracle shortcut is clicked", async () => {
@@ -339,7 +249,7 @@ describe("ActivityBar", () => {
       render(ActivityBar);
 
       const bottom = screen.getByTestId("activity-bar-bottom");
-      expect(bottom.className).toContain("md:mt-auto");
+      expect(bottom.className).toContain("mt-auto");
       const button = screen.getByTestId("help-assistant-button");
       expect(button).toBeDefined();
     });
@@ -385,42 +295,6 @@ describe("ActivityBar", () => {
 
       expect(screen.queryByTestId("help-assistant-button")).toBeNull();
       expect(screen.queryByTestId("activity-bar-bottom")).toBeNull();
-    });
-  });
-
-  describe("Utilities button (#5459)", () => {
-    afterEach(() => {
-      vi.unstubAllEnvs();
-      modalUIStore.closeUtilities();
-    });
-
-    it("opens the Utilities list and says so", async () => {
-      render(ActivityBar);
-      const button = screen.getByTestId("activity-bar-utilities");
-      expect(button.getAttribute("aria-expanded")).toBe("false");
-
-      await fireEvent.click(button);
-
-      expect(modalUIStore.showUtilities).toBe(true);
-      expect(button.getAttribute("aria-expanded")).toBe("true");
-    });
-
-    it("is a phone control, with or without Cif", () => {
-      vi.stubEnv("VITE_HELP_ASSISTANT", "");
-      render(ActivityBar);
-
-      expect(screen.getByTestId("activity-bar-utilities").className).toContain(
-        "md:hidden",
-      );
-    });
-
-    it("takes Cif's place on a phone, leaving the rail's Cif button to desktop", () => {
-      vi.stubEnv("VITE_HELP_ASSISTANT", "true");
-      render(ActivityBar);
-
-      const bottom = screen.getByTestId("activity-bar-bottom");
-      expect(bottom.className).toMatch(/(^|\s)hidden(\s|$)/);
-      expect(bottom.className).toContain("md:flex");
     });
   });
 });

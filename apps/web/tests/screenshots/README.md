@@ -41,6 +41,24 @@ SHOT_EXTERNAL_SERVER=1 SHOT_PORT=4174 bun run test:screenshots
 The baseline itself should come from a **production build**, not the dev server (`bunx vite dev`), which adds developer
 overlays and compiles on first load.
 
+### Quick walkthrough checks on a dev server
+
+To check a few tasks while working, without waiting for a build, from `apps/web`:
+
+```bash
+VITE_HELP_ASSISTANT=true bunx vite dev --host 127.0.0.1 --port 4174 --strictPort
+# in another terminal
+SHOT_EXTERNAL_SERVER=1 SHOT_PORT=4174 SHOT_STEP_TIMEOUT=20000 \
+  bunx playwright test --config=playwright.screenshots.config.ts walkthrough -g "walkthrough T10 "
+```
+
+- Keep `VITE_HELP_ASSISTANT=true`. Production sets it in `.env.production`; without it Cif is hidden and T7 fails.
+- `SHOT_STEP_TIMEOUT` is how long each step waits, in milliseconds (default 4000).
+- Do not use the dev server for a full run or for recorded results. On 2026-12-03 a full walkthrough and reachability run
+  took 23 minutes on dev against 14 minutes for a production run including its build, and T1 (find an entity) failed
+  there while passing on production, once even with a 20-second step timeout. Confirm any dev failure on a production
+  build.
+
 ## What it captures
 
 | Axis     | Values                                                                                 |

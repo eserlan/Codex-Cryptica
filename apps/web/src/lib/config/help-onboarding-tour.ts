@@ -13,8 +13,9 @@ export interface GuideStep {
  * should complete first: create something → link it → see it connect. Targets
  * are chosen to exist in BOTH layouts without an extra interaction (opening a
  * menu) to reveal them:
- * - The ActivityBar renders as a side rail on desktop and a bottom bar on
- *   phones, but keeps the same `activity-bar-*` testids either way.
+ * - Graph and Oracle are in the side rail on desktop; on phones they are the
+ *   World slot and the World switcher's Oracle (#5458). Those steps name both,
+ *   and the overlay spotlights whichever is displayed.
  * - The "create your first character" step targets the graph's own
  *   empty-state CTA rather than the header's "New Entity" button — that
  *   button is desktop-only in the header and sits inside a closed hamburger
@@ -63,7 +64,8 @@ export const ONBOARDING_TOUR: GuideStep[] = [
   },
   {
     id: "graph",
-    targetSelector: '[data-testid="activity-bar-graph"]',
+    targetSelector:
+      '[data-testid="activity-bar-graph"], [data-testid="phone-bar-world"]',
     title: "Watch it connect",
     content:
       "Mention another name in your notes (like a home town or an ally) and Codex Cryptica suggests a connection. Accept it, then open the Graph to see it appear.",
@@ -71,7 +73,8 @@ export const ONBOARDING_TOUR: GuideStep[] = [
   },
   {
     id: "oracle",
-    targetSelector: '[data-testid="activity-bar-oracle"]',
+    targetSelector:
+      '[data-testid="activity-bar-oracle"], [data-testid="world-switcher-oracle"]',
     title: "Optional AI help, and more when you want it",
     // Closes the tour with two "optional depth" mentions rather than adding a
     // 5th step: the Oracle, and a pointer to the Help Center. A dedicated

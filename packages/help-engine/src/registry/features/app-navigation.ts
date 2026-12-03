@@ -4,7 +4,7 @@ export const appNavigation: FeatureEntry = {
   id: "app-navigation",
   title: "Menus: sidebar and top bar",
   summary:
-    "Activity Bar (bottom on a phone): Graph, Map, Canvas, Timeline, Table, Play, Rolls & Decks, Entities, Oracle, Generators, Shelf, Notes, Journal, Chat, Ask Cif (phone: Utilities). Top bar: Search, Create, Switch Vault, Manage vault, Save, Settings. Phones also have a drawer.",
+    "Computer side bar: Graph, Map, Canvas, Timeline, Table, Play, Rolls & Decks, Entities, Oracle, Generators, Shelf, Notes, Journal, Chat, Ask Cif. Phone bottom bar: World, Prepare, Play, Utilities. Top bar: Search, Create, Switch Vault, Save, Settings.",
   channel: "production",
   // Not a screen: the bar is on every screen, so it is never matched by area.
   // Only an explicit question retrieves it, like any other feature.
@@ -21,6 +21,7 @@ export const appNavigation: FeatureEntry = {
         "Views take you to another screen: Graph, Map, Canvas, Timeline, Table, Play and Rolls & Decks.",
         "Tools open a panel or window on the current screen: Entities, Oracle, Generators, Shelf, Notes, Session Journal and Chat.",
         "Ask Cif is at the bottom of the bar on a computer. On a phone, tap Utilities in the bottom bar, then Cif.",
+        "A phone bottom bar has four icons: World, Prepare, Play and Utilities. Views are in a row under the top bar.",
       ],
       actionIds: ["app-navigation.open-help"],
     },
@@ -31,8 +32,8 @@ export const appNavigation: FeatureEntry = {
         "Search stays in the top bar at every screen width. Create is there in writable, non-guest vaults; it is absent in shared guest mode.",
         "Switch Vault is your vault's name. Manage vault holds Import data, Export backup and Share campaign.",
         "Save writes to a linked folder. Application Settings is the gear icon.",
-        "Guided Mode hides the Die Roller, status icons, Manage vault, Save and Explore public worlds.",
-        "The Die Roller button is in the top bar on phones and for guests. On a computer, roll from Play.",
+        "Guided Mode hides the Die Roller, status icons, Manage vault, Save, Explore public worlds and the computer side bar.",
+        "Only guests have a Die Roller button in the top bar. Otherwise roll from Play.",
       ],
       actionIds: ["app-navigation.open-help"],
     },
@@ -40,7 +41,8 @@ export const appNavigation: FeatureEntry = {
       id: "find-a-missing-button",
       title: "Find a button that is not in the bar",
       steps: [
-        "On a phone, tap the three-line Toggle menu button. The drawer holds every sidebar button plus the vault controls, Settings and Help.",
+        "On a phone: Generators and tables are in Prepare, the Session Journal on Play, and Shelf, Notes, Chat and Settings in Utilities.",
+        "The Toggle menu drawer on a phone holds the Guided Mode switch, vault controls, front page and legal links.",
         "Generators wait until the vault is ready, and Chat is hidden when AI is off.",
         "In a shared world, Generators, Shelf, Notes and Session Journal are not shown.",
       ],

@@ -6,7 +6,7 @@ describe("mobile graph coach marks", () => {
   it("keeps the mobile navigation, controls and search targets", () => {
     expect(publicHelp.COACH_MARKS).toBe(COACH_MARKS);
     expect(COACH_MARKS.map((mark) => mark.targetSelector)).toEqual([
-      '[data-testid="activity-bar"]',
+      '[data-testid="phone-activity-bar"]',
       '[data-testid="graph-controls-fab"]',
       '[data-testid="mobile-search-button"]',
     ]);
