@@ -6,6 +6,9 @@ const vaultMock = vi.hoisted(() => ({
   activeVaultId: "vault-a",
   maps: {} as Record<string, any>,
   saveMapsWithResult: vi.fn(),
+  // MapStore's display settings save grid geometry through this 250 ms after
+  // any store is created, so it must exist even when a test doesn't use it.
+  saveMaps: vi.fn(),
   getActiveVaultHandle: vi.fn(),
   releaseImageUrl: vi.fn(),
 }));
@@ -39,6 +42,8 @@ describe("MapStore.replaceMapImage", () => {
     vaultMock.maps = { "map-1": existingMap() };
     vaultMock.saveMapsWithResult.mockReset();
     vaultMock.saveMapsWithResult.mockResolvedValue(true);
+    vaultMock.saveMaps.mockReset();
+    vaultMock.saveMaps.mockResolvedValue(undefined);
     vaultMock.releaseImageUrl.mockReset();
     vaultMock.getActiveVaultHandle.mockReset();
     vaultMock.getActiveVaultHandle.mockResolvedValue({ name: "vault-a" });
@@ -192,5 +197,15 @@ describe("MapStore.replaceMapImage", () => {
     vaultMock.getActiveVaultHandle.mockResolvedValue(undefined);
     expect(await store.replaceMapImage("map-1", file())).toBe(false);
     expect(opfsMock.writeOpfsFile).not.toHaveBeenCalled();
+  });
+
+  // Runs the delayed display-settings save inside this file. Without the mock
+  // above it throws after the tests finish, but only on a slow machine.
+  it("lets the delayed display-settings save reach the vault", async () => {
+    new MapStore(undefined, { uuid: () => "new-image-id" });
+
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(vaultMock.saveMaps).toHaveBeenCalled();
   });
 });
