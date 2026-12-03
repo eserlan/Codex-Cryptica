@@ -13,6 +13,21 @@ import {
   validateDurableStateBudget,
 } from "./session-budget";
 
+const legacySourceVersion = Symbol("legacy-source-version");
+type SessionWithSourceVersion = AdventureSession & {
+  [legacySourceVersion]?: number;
+};
+
+/** Original durable version for diagnostics; deliberately kept out of saved JSON. */
+export function sourceAdventureSchemaVersion(
+  session: AdventureSession,
+): number {
+  return (
+    (session as SessionWithSourceVersion)[legacySourceVersion] ??
+    session.schemaVersion
+  );
+}
+
 export function parseAdventureSession(input: unknown): AdventureSession {
   const parsed = readValidatedSession(input);
   assertStateBudget(parsed);
@@ -22,7 +37,20 @@ export function parseAdventureSession(input: unknown): AdventureSession {
 function readValidatedSession(input: unknown): AdventureSession {
   const parsed = adventureSessionSchema.parse(migrateAdventureSession(input));
   validateScenarioIdentitySpace(parsed as AdventureSession);
-  return parsed as AdventureSession;
+  const session = parsed as AdventureSession;
+  const sourceVersion = isSessionDocument(input)
+    ? input.schemaVersion
+    : undefined;
+  if (
+    typeof sourceVersion === "number" &&
+    sourceVersion < CURRENT_ADVENTURE_SCHEMA_VERSION
+  ) {
+    Object.defineProperty(session, legacySourceVersion, {
+      value: sourceVersion,
+      enumerable: true,
+    });
+  }
+  return session;
 }
 
 function assertStateBudget(parsed: AdventureSession): void {

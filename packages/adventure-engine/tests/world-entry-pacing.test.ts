@@ -4,12 +4,14 @@ import {
   worldEntryPacing,
   worldEntryDiscoveryDiagnostics,
   worldEntryDiscoveryMetrics,
+  parseAdventureSession,
   WORLD_ENTRY_QUIET_TURN_LIMIT,
   type AdventureSession,
   type CommittedAdventureTurn,
   type ScenarioItem,
 } from "../src";
 import { applyScenarioElaborations } from "../src/scenario-turns";
+import { session as validSession } from "./reducer-fixtures";
 
 const emptyPatch = () => ({ add: [], update: [], removeIds: [] });
 
@@ -705,16 +707,33 @@ describe("world entry pacing", () => {
       leadStatus: "not-applicable",
     });
 
-    // 5. Legacy v2 session without scenarioCollection/emergentThreads -> legacy-unavailable
-    const legacySession = {
-      ...session([turn(1)], {
-        worldEntry: undefined,
-        scenarioCollection: undefined,
-      }),
-      schemaVersion: 2 as unknown as 3,
-    };
+    // 5. A stored v2 session is migrated before diagnostics, but remains identifiable as legacy.
+    const legacySession = parseAdventureSession({
+      ...validSession(),
+      schemaVersion: 2,
+    });
     expect(worldEntryDiscoveryDiagnostics(legacySession)).toEqual({
       eligibility: "legacy",
+      unit: "turns",
+      timeToFirstSign: null,
+      signStatus: "legacy-unavailable",
+      timeToFirstActionableLead: null,
+      leadStatus: "legacy-unavailable",
+    });
+
+    const legacyWorldEntrySession = parseAdventureSession({
+      ...validSession(),
+      worldEntry: {
+        version: 1,
+        location: { kind: "provisional", name: "Northbrook" },
+        intent: "explore",
+      },
+      schemaVersion: 2,
+    });
+    expect(legacyWorldEntrySession.schemaVersion).toBe(3);
+    legacyWorldEntrySession.turns = [turn(1)];
+    expect(worldEntryDiscoveryDiagnostics(legacyWorldEntrySession)).toEqual({
+      eligibility: "world-entry",
       unit: "turns",
       timeToFirstSign: null,
       signStatus: "legacy-unavailable",

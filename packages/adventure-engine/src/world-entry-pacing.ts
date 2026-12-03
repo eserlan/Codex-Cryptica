@@ -9,6 +9,7 @@ import type {
   CommittedAdventureTurn,
   ScenarioItem,
 } from "./types";
+import { sourceAdventureSchemaVersion } from "./session-reader";
 
 /** Committed turns without player-observable scenario progress before a background sign is due. */
 export const WORLD_ENTRY_QUIET_TURN_LIMIT = 1;
@@ -260,12 +261,13 @@ export function worldEntryDiscoveryMetrics(
 function classifyNonWorldEntryEligibility(
   session: AdventureSession,
 ): DiscoveryMetricEligibility {
+  const sourceVersion = sourceAdventureSchemaVersion(session);
   const hasManualOrAuthoredScenario = (
     session.scenarioCollection?.items ?? []
   ).some((item) => item.origin.kind === "manual" || item.knowledge === "heard");
   if (hasManualOrAuthoredScenario) return "authored-manual";
   if (
-    session.schemaVersion < 3 &&
+    sourceVersion < 3 &&
     !session.scenarioCollection &&
     !session.emergentThreads?.length
   ) {
@@ -279,8 +281,9 @@ function statusForWorldEntryMetric(
   session: AdventureSession,
 ): DiscoveryMetricStatus {
   if (value !== null) return "observed";
+  const sourceVersion = sourceAdventureSchemaVersion(session);
   if (
-    session.schemaVersion < 3 &&
+    sourceVersion < 3 &&
     !session.scenarioCollection &&
     session.turns.length > 0
   ) {
