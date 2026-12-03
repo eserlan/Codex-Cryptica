@@ -2,6 +2,7 @@ import { allocateId, type IdFactory } from "./reducer-ids";
 import type {
   AdventureSession,
   CollectionPatch,
+  CommitMetadata,
   HiddenStatePatch,
   HiddenStateProposalPatch,
   NewStateFact,
@@ -10,6 +11,27 @@ import type {
   VisibleStatePatch,
   VisibleStateProposalPatch,
 } from "./types";
+
+export type CanonicalAttributionMeta = Pick<
+  CommitMetadata,
+  | "packageRecordIds"
+  | "packageSceneIds"
+  | "packageActorIds"
+  | "packageRecordKinds"
+>;
+
+type VisibleFactBucket =
+  | "location"
+  | "situation"
+  | "objectives"
+  | "activeCharacters"
+  | "knownFacts"
+  | "relationships";
+
+type VisibleCollectionBucket = Exclude<
+  VisibleFactBucket,
+  "location" | "situation"
+>;
 
 function materializeCollectionPatch<T extends { id: string }, TNew>(
   patch: { add: TNew[]; update: T[]; removeIds: string[] },
@@ -255,6 +277,209 @@ export function sanitizeHiddenPatch(
       "gmThreads",
       state.gmThreads,
       patch.gmThreads,
+      dropped,
+    ),
+  };
+}
+
+function normalizeCanonicalTitle(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function addNonEmptyIds(target: Set<string>, ids?: readonly string[]): void {
+  if (!ids) return;
+  for (const id of ids) {
+    if (id) target.add(id);
+  }
+}
+
+function collectValidSourceIds(
+  session: AdventureSession,
+  meta?: CanonicalAttributionMeta,
+): Set<string> {
+  const valid = new Set<string>();
+  addNonEmptyIds(
+    valid,
+    session.sourceRecords.map((record) => record.recordId),
+  );
+  addNonEmptyIds(valid, meta?.packageRecordIds);
+  addNonEmptyIds(valid, meta?.packageSceneIds);
+  addNonEmptyIds(valid, meta?.packageActorIds);
+  if (meta?.packageRecordKinds) {
+    addNonEmptyIds(valid, Object.keys(meta.packageRecordKinds));
+  }
+  if (session.sourcePackage || meta?.packageRecordIds?.length) {
+    valid.add("premise");
+  }
+  return valid;
+}
+
+function buildCanonicalTitleMap(
+  session: AdventureSession,
+): Map<string, string | null> {
+  const map = new Map<string, string | null>();
+  for (const record of session.sourceRecords) {
+    const key = normalizeCanonicalTitle(record.displayName);
+    if (!key) continue;
+    const existing = map.get(key);
+    if (existing === undefined) {
+      map.set(key, record.recordId);
+    } else if (existing !== record.recordId) {
+      map.set(key, null);
+    }
+  }
+  return map;
+}
+
+function resolveUniqueTitleRecordId(
+  text: string,
+  titleMap: Map<string, string | null>,
+): string | undefined {
+  const normalized = normalizeCanonicalTitle(text);
+  if (!normalized) return undefined;
+  const exact = titleMap.get(normalized);
+  if (exact !== undefined) return exact ?? undefined;
+  const prefixRaw = text.split(/:|—|\s+-\s+/)[0];
+  const prefix = prefixRaw ? normalizeCanonicalTitle(prefixRaw) : "";
+  if (!prefix || prefix === normalized) return undefined;
+  const byPrefix = titleMap.get(prefix);
+  return typeof byPrefix === "string" ? byPrefix : undefined;
+}
+
+function downgradeUnattributedCanonical<T extends StateFact>(
+  bucket: VisibleFactBucket,
+  fact: T,
+  dropped: string[],
+): T {
+  dropped.push(`canonical: unattributed ${bucket} downgraded to provisional`);
+  const next = { ...fact, source: "provisional" } as T;
+  delete next.sourceRecordId;
+  return next;
+}
+
+function sanitizeCanonicalFact<T extends StateFact>(
+  bucket: VisibleFactBucket,
+  fact: T,
+  validSourceIds: Set<string>,
+  titleMap: Map<string, string | null>,
+  dropped: string[],
+): T {
+  if (fact.source !== "canonical") return fact;
+  if (fact.sourceRecordId && validSourceIds.has(fact.sourceRecordId)) {
+    return fact;
+  }
+  const matchedId = resolveUniqueTitleRecordId(fact.text, titleMap);
+  if (matchedId && validSourceIds.has(matchedId)) {
+    return { ...fact, sourceRecordId: matchedId };
+  }
+  return downgradeUnattributedCanonical(bucket, fact, dropped);
+}
+
+function sanitizeCanonicalCollection<T extends StateFact>(
+  bucket: VisibleCollectionBucket,
+  existingItems: readonly T[],
+  collection: CollectionPatch<T>,
+  validSourceIds: Set<string>,
+  titleMap: Map<string, string | null>,
+  dropped: string[],
+): CollectionPatch<T> {
+  const existingById = new Map(existingItems.map((item) => [item.id, item]));
+  const add = collection.add.map((fact) =>
+    sanitizeCanonicalFact(bucket, fact, validSourceIds, titleMap, dropped),
+  );
+  const update = collection.update.map((fact) => {
+    const existing = existingById.get(fact.id);
+    const preserved =
+      existing?.source === "canonical" &&
+      existing.sourceRecordId &&
+      validSourceIds.has(existing.sourceRecordId) &&
+      fact.source === "canonical" &&
+      (!fact.sourceRecordId || !validSourceIds.has(fact.sourceRecordId))
+        ? { ...fact, sourceRecordId: existing.sourceRecordId }
+        : fact;
+    return sanitizeCanonicalFact(
+      bucket,
+      preserved,
+      validSourceIds,
+      titleMap,
+      dropped,
+    );
+  });
+  return { ...collection, add, update };
+}
+
+/**
+ * Ensures `source: "canonical"` facts in a materialized visible patch reference
+ * a valid canonical source ID, resolving unique title matches or downgrading
+ * unattributed claims to `"provisional"` when the session has canonical sources.
+ */
+export function sanitizeCanonicalVisiblePatch(
+  session: AdventureSession,
+  patch: VisibleStatePatch,
+  dropped: string[],
+  meta?: CanonicalAttributionMeta,
+): VisibleStatePatch {
+  const validSourceIds = collectValidSourceIds(session, meta);
+  if (validSourceIds.size === 0) return patch;
+  const titleMap = buildCanonicalTitleMap(session);
+  return {
+    ...patch,
+    ...(patch.location !== undefined
+      ? {
+          location: patch.location
+            ? sanitizeCanonicalFact(
+                "location",
+                patch.location,
+                validSourceIds,
+                titleMap,
+                dropped,
+              )
+            : patch.location,
+        }
+      : {}),
+    ...(patch.situation !== undefined
+      ? {
+          situation: patch.situation
+            ? sanitizeCanonicalFact(
+                "situation",
+                patch.situation,
+                validSourceIds,
+                titleMap,
+                dropped,
+              )
+            : patch.situation,
+        }
+      : {}),
+    objectives: sanitizeCanonicalCollection(
+      "objectives",
+      session.visibleState.objectives,
+      patch.objectives,
+      validSourceIds,
+      titleMap,
+      dropped,
+    ),
+    activeCharacters: sanitizeCanonicalCollection(
+      "activeCharacters",
+      session.visibleState.activeCharacters,
+      patch.activeCharacters,
+      validSourceIds,
+      titleMap,
+      dropped,
+    ),
+    knownFacts: sanitizeCanonicalCollection(
+      "knownFacts",
+      session.visibleState.knownFacts,
+      patch.knownFacts,
+      validSourceIds,
+      titleMap,
+      dropped,
+    ),
+    relationships: sanitizeCanonicalCollection(
+      "relationships",
+      session.visibleState.relationships,
+      patch.relationships,
+      validSourceIds,
+      titleMap,
       dropped,
     ),
   };

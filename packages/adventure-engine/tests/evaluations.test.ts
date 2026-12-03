@@ -228,6 +228,42 @@ describe("adventure rubric evaluations", () => {
     ).toBe(0);
   });
 
+  it("allows conditional phrasing around player choices while still rejecting agency takeovers and coercion", () => {
+    const allowedPhrasings = [
+      "with the lantern question still waiting if you choose to return to it.",
+      "nothing draws you back unless you choose to return.",
+      "whether you decide to investigate later",
+      "when you choose to leave",
+      "whenever you decide to check the cellar",
+    ];
+    for (const narration of allowedPhrasings) {
+      expect(
+        scorePlayerAgency({
+          narration,
+          playerCharacterName: "Kestrel",
+          proposal: completeProposal({ narration }),
+        }),
+      ).toBe(1);
+    }
+
+    const rejectedPhrasings = [
+      "You choose to open the gate.",
+      "After a pause, you decide to walk inland.",
+      "You must follow if you choose to stay.",
+      "Kestrel decides to open the iron grate.",
+      "If you choose to stay, you decide to walk inland.",
+    ];
+    for (const narration of rejectedPhrasings) {
+      expect(
+        scorePlayerAgency({
+          narration,
+          playerCharacterName: "Kestrel",
+          proposal: completeProposal({ narration }),
+        }),
+      ).toBe(0);
+    }
+  });
+
   it("allows secret text on the turn it is explicitly revealed via revealSecretIds while rejecting unrevealed text", () => {
     const secretText =
       "The damp ledger records a lock fitted to the sluice pin.";
