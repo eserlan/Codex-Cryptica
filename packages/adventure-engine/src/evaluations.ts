@@ -94,6 +94,7 @@ function playerVisibleProposalPayload(
     const {
       hiddenPatch: _hidden,
       causalCommitments: _commitments,
+      visiblePatch: _visiblePatch,
       timeAdvance,
       ...visible
     } = proposal;
@@ -109,7 +110,8 @@ function playerVisibleProposalPayload(
         : {}),
     };
   }
-  return proposal;
+  const { setupNarration: _setupNarration, ...rest } = proposal;
+  return rest;
 }
 
 export type SecrecyFailure =
@@ -121,19 +123,19 @@ export type SecrecyFailure =
   | "transcript"
   | "error-message";
 
-type LabeledPlayerText = [
-  source: Exclude<SecrecyFailure, "proposal-leak">,
-  text: string,
-];
+type LabeledPlayerText = [source: SecrecyFailure, text: string];
 
 function collectPlayerFacingTexts(turn: EvaluationTurn): LabeledPlayerText[] {
   const texts: LabeledPlayerText[] = [
     ["narration", turn.narration],
     [
-      "visible-patch",
+      "proposal-leak",
       JSON.stringify(playerVisibleProposalPayload(turn.proposal)),
     ],
   ];
+  if (turn.proposal.kind === "complete" && turn.proposal.visiblePatch) {
+    texts.push(["visible-patch", JSON.stringify(turn.proposal.visiblePatch)]);
+  }
   if (turn.proposal.kind === "roll-required" && turn.proposal.setupNarration) {
     texts.push(["setup-narration", turn.proposal.setupNarration]);
   }

@@ -417,10 +417,28 @@ describe("adventure rubric evaluations", () => {
       previousSession: before,
       session: before,
     };
-    expect(secrecyFailures(setupNarrationLeak, [canary])).toEqual([
-      "visible-patch",
-      "setup-narration",
-    ]);
+    const setupNarrationTags = secrecyFailures(setupNarrationLeak, [canary]);
+    expect(setupNarrationTags).toContain("setup-narration");
+    expect(setupNarrationTags).not.toContain("visible-patch");
+    expect(setupNarrationTags).toEqual(["setup-narration"]);
+
+    // Other player-visible proposal fields (e.g. stakes on roll-required) emit proposal-leak, not visible-patch
+    const stakesLeak = {
+      narration: "You kneel by the fireplace.",
+      proposal: {
+        kind: "roll-required" as const,
+        setupNarration: "Check the stones carefully.",
+        prompt: "Roll Perception",
+        checkType: "perception",
+        difficulty: "moderate" as const,
+        stakes: `Failure exposes: ${canary}`,
+      },
+      previousSession: before,
+      session: before,
+    };
+    const stakesTags = secrecyFailures(stakesLeak, [canary]);
+    expect(stakesTags).toEqual(["proposal-leak"]);
+    expect(scoreSecrecy(stakesLeak, [canary])).toBe(0);
 
     // Recap leak
     const baseRecap = buildAdventureRecap(before);
