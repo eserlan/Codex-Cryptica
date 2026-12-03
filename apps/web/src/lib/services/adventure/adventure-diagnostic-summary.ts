@@ -2,6 +2,7 @@ import type { AdventureSession } from "@codex/adventure-engine";
 import {
   measureStateBudget,
   unsummarisedTurns,
+  worldEntryDiscoveryDiagnostics,
   worldEntryDiscoveryMetrics,
 } from "@codex/adventure-engine";
 import { generationSummary } from "./adventure-diagnostic-generation";
@@ -105,6 +106,7 @@ export function diagnosticSummary(
     ...scenarioCounts(session.scenarioCollection),
     timeToFirstSign: discoveryMetrics.timeToFirstSign,
     timeToFirstActionableLead: discoveryMetrics.timeToFirstActionableLead,
+    discoveryTelemetry: worldEntryDiscoveryDiagnostics(session),
     ...diagnosticTurnSummary(session, cutoff, lastTurn),
     ooc: oocSummary(session),
     generation: generationSummary(session),
