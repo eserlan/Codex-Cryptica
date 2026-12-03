@@ -90,7 +90,7 @@ function manager() {
     adjustResourceCounter: vi.fn(),
     removeResourceCounter: vi.fn(),
     end: vi.fn(),
-    close: vi.fn(),
+    close: vi.fn().mockResolvedValue(undefined),
     cancel: vi.fn(),
   } as any;
 }
