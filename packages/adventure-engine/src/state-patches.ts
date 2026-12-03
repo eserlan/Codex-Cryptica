@@ -426,9 +426,12 @@ function sanitizeCanonicalCollection<T extends StateFact>(
     const preserved =
       existing?.source === "canonical" &&
       existing.sourceRecordId &&
-      validSourceIds.has(existing.sourceRecordId) &&
-      fact.source === "canonical"
-        ? { ...fact, sourceRecordId: existing.sourceRecordId }
+      validSourceIds.has(existing.sourceRecordId)
+        ? {
+            ...fact,
+            source: "canonical" as const,
+            sourceRecordId: existing.sourceRecordId,
+          }
         : fact;
     return sanitizeCanonicalFact(
       bucket,

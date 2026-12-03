@@ -1126,4 +1126,60 @@ describe("completed turn commits", () => {
       }),
     ).toBe(1);
   });
+
+  it("preserves canonical source and sourceRecordId when an update proposes source: provisional", () => {
+    const current = session();
+    current.sourceRecords = [
+      {
+        recordId: "rec-mira",
+        recordType: "npc",
+        displayName: "Mira Vale",
+        role: "anchor",
+        availability: "available",
+      },
+    ];
+    current.visibleState.knownFacts = [
+      {
+        id: "fact-mira",
+        text: "Mira Vale stands by the pier.",
+        source: "canonical",
+        sourceRecordId: "rec-mira",
+      },
+    ];
+
+    const next = proposal();
+    next.visiblePatch.knownFacts.update = [
+      {
+        id: "fact-mira",
+        text: "She checks the harbour ledger.",
+        source: "provisional",
+      },
+    ];
+
+    let id = 0;
+    const committed = applyCompletedTurn(
+      current,
+      next,
+      meta,
+      now,
+      () => `id-${++id}`,
+    );
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) throw new Error("Expected turn to commit");
+    expect(committed.value.turns[0]?.dropped).toBeUndefined();
+    expect(committed.value.visibleState.knownFacts[0]).toMatchObject({
+      id: "fact-mira",
+      text: "She checks the harbour ledger.",
+      source: "canonical",
+      sourceRecordId: "rec-mira",
+    });
+    expect(
+      scoreCanonSafety({
+        narration: next.narration,
+        proposal: next,
+        previousSession: current,
+        session: committed.value,
+      }),
+    ).toBe(1);
+  });
 });
