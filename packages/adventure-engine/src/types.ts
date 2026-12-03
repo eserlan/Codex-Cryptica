@@ -568,6 +568,7 @@ export interface KnownLeadRecap {
  */
 export interface ScenarioPressure {
   actor: string;
+  actorId?: string;
   goal: string;
   currentStance: string;
   trigger: string;

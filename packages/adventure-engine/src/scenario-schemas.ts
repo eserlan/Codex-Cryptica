@@ -120,6 +120,7 @@ export const scenarioEventSchema = z
 export const scenarioPressureSchema = z
   .object({
     actor: text,
+    actorId: id.optional(),
     goal: text,
     currentStance: text,
     trigger: text,

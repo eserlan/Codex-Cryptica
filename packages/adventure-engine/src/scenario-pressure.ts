@@ -44,17 +44,54 @@ function isActorMarkedDeadInText(
   return contextTexts.some((text) => deadPhraseRe.test(text));
 }
 
+function deadPackageActorMatches(
+  actorName: string,
+  actorId: string | undefined,
+  deadActor: NonNullable<
+    NonNullable<AdventureSession["packageProgress"]>["actors"]
+  >[number],
+  session: AdventureSession,
+): boolean {
+  if (actorId && deadActor.actorId === actorId) return true;
+  const normalized = actorName.trim().toLowerCase();
+  if (deadActor.actorId.toLowerCase() === normalized) return true;
+
+  const linkedPerson = (session.people ?? []).find(
+    (person) =>
+      person.id === deadActor.actorId ||
+      person.sourceRecordId === deadActor.actorId,
+  );
+  if (
+    linkedPerson &&
+    [linkedPerson.name, ...(linkedPerson.aliases ?? [])].some(
+      (alias) => alias.trim().toLowerCase() === normalized,
+    )
+  ) {
+    return true;
+  }
+
+  const linkedSource = (session.sourceRecords ?? []).find(
+    (record) => record.recordId === deadActor.actorId,
+  );
+  if (linkedSource?.displayName.trim().toLowerCase() === normalized) {
+    return true;
+  }
+
+  return deadActor.facts.some((fact) =>
+    actorNameMatchesContext(actorName, fact),
+  );
+}
+
 function isActorDeadInPackageProgress(
   actorName: string,
+  actorId: string | undefined,
   session: AdventureSession | undefined,
 ): boolean {
   if (!session?.packageProgress?.actors?.length) return false;
-  const normalized = actorName.trim().toLowerCase();
   return session.packageProgress.actors.some(
     (actor) =>
       actor.status === "dead" &&
-      (actor.actorId.toLowerCase() === normalized ||
-        actor.facts.some((f) => actorNameMatchesContext(actorName, f))),
+      deadPackageActorMatches(actorName, actorId, actor, session),
   );
 }
 
@@ -89,6 +126,7 @@ function collectSessionContextTexts(
   const texts: string[] = [
     scenario.playerVisible.rumour,
     scenario.gmOnly.truth,
+    ...(scenario.gmOnly.ifInvestigated ? [scenario.gmOnly.ifInvestigated] : []),
     ...(scenario.pressure
       ? [scenario.pressure.progression, scenario.pressure.expectedConsequence]
       : []),
@@ -144,7 +182,7 @@ export function reconcileScenarioPressure(
 
   const contextTexts = collectSessionContextTexts(scenario, session);
   const dead =
-    isActorDeadInPackageProgress(pressure.actor, session) ||
+    isActorDeadInPackageProgress(pressure.actor, pressure.actorId, session) ||
     isActorMarkedDeadInText(pressure.actor, contextTexts);
 
   if (

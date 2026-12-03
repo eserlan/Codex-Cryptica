@@ -410,4 +410,64 @@ describe("scenario pressure reconciliation (#5439)", () => {
       civic?.events.some((e) => e.text === "The charter vote collapses."),
     ).toBe(false);
   });
+
+  it("deactivates pressure when gmOnly.ifInvestigated is sole death evidence or packageProgress marks canonical actor dead without facts", () => {
+    const s = sessionWithPrimaryAndSecondary();
+    const investigatedOnly = createScenarioState({
+      id: "scen-inv-dead",
+      origin: { kind: "manual", manualId: "inv-dead-1" },
+      playerVisible: {
+        rumour: "Strange lights near the mill.",
+        lead: "Old Mill",
+      },
+      gmOnly: {
+        truth: "The mill is locked from inside.",
+        ifInvestigated: "Miller Jon was murdered before midnight.",
+      },
+      pressure: {
+        actor: "Miller Jon",
+        goal: "Hide the grain",
+        currentStance: "Active / Escalating",
+        trigger: "Dawn",
+        progression: "Jon moves the sacks.",
+        expectedConsequence: "The grain vanishes.",
+        triggerAfterMinutes: 30,
+      },
+    });
+    const invItem = toScenarioItem(investigatedOnly, "heard");
+    const invReconciled = reconcileScenarioPressure(invItem, s);
+    expect(invReconciled?.status).toBe("inactive");
+    expect(invReconciled?.deactivatedReason).toBe("actor-dead-or-inactive");
+
+    const pkgSession = parseAdventureSession({
+      ...s,
+      people: [
+        {
+          id: "p-vane",
+          name: "Captain Vane",
+          aliases: [],
+          sourceRecordId: "actor-vane",
+          linkedFactIds: [],
+        },
+      ],
+      packageProgress: {
+        version: 1,
+        sceneId: "scene-1",
+        records: [],
+        events: [],
+        actors: [
+          {
+            actorId: "actor-vane",
+            status: "dead",
+            disposition: "hostile",
+            facts: [],
+          },
+        ],
+      },
+    });
+    const wardensItem = pkgSession.scenarioCollection!.items[1]!;
+    const pkgReconciled = reconcileScenarioPressure(wardensItem, pkgSession);
+    expect(pkgReconciled?.status).toBe("inactive");
+    expect(pkgReconciled?.deactivatedReason).toBe("actor-dead-or-inactive");
+  });
 });
