@@ -188,6 +188,7 @@
                 }}
                 onmousedown={(e) => e.stopPropagation()}
                 title="Ping token on map"
+                aria-label="Ping {token.name} on map"
                 type="button"
               >
                 <span
@@ -204,6 +205,7 @@
                   }}
                   onmousedown={(e) => e.stopPropagation()}
                   title="Look at {token.name}"
+                  aria-label="Open {token.name} in Zen view"
                   type="button"
                 >
                   <span
