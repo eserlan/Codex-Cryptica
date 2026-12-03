@@ -484,6 +484,18 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy dist --project-name=codex-cryptica --branch=staging
 
+      - name: Trigger independent staging coverage
+        if: github.ref_name == 'staging' && github.event_name == 'push' && success()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run coverage-deploy.yml \
+            --ref staging \
+            -f source_run_id="${{ github.run_id }}" \
+            -f source_sha="${{ github.sha }}" \
+            -f source_branch=staging
+
       - name: Deploy Preview to Cloudflare Pages
         if: (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.deploy_preview == true && github.ref_name != 'staging' && github.ref_name != 'main')) && env.CLOUDFLARE_API_TOKEN != ''
         id: deploy_preview
