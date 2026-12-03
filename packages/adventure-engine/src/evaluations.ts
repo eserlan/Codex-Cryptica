@@ -94,6 +94,7 @@ function playerVisibleProposalPayload(
     const {
       hiddenPatch: _hidden,
       causalCommitments: _commitments,
+      visiblePatch: _visiblePatch,
       timeAdvance,
       ...visible
     } = proposal;
@@ -109,20 +110,42 @@ function playerVisibleProposalPayload(
         : {}),
     };
   }
-  return proposal;
+  const { setupNarration: _setupNarration, ...rest } = proposal;
+  return rest;
 }
 
-function collectPlayerFacingTexts(turn: EvaluationTurn): string[] {
-  const texts: string[] = [
-    turn.narration,
-    JSON.stringify(playerVisibleProposalPayload(turn.proposal)),
+export type SecrecyFailure =
+  | "proposal-leak"
+  | "narration"
+  | "visible-patch"
+  | "setup-narration"
+  | "recap"
+  | "transcript"
+  | "error-message";
+
+type LabeledPlayerText = [source: SecrecyFailure, text: string];
+
+function collectPlayerFacingTexts(turn: EvaluationTurn): LabeledPlayerText[] {
+  const texts: LabeledPlayerText[] = [
+    ["narration", turn.narration],
+    [
+      "proposal-leak",
+      JSON.stringify(playerVisibleProposalPayload(turn.proposal)),
+    ],
   ];
-  if (turn.proposal.kind === "roll-required" && turn.proposal.setupNarration) {
-    texts.push(turn.proposal.setupNarration);
+  if (turn.proposal.kind === "complete" && turn.proposal.visiblePatch) {
+    texts.push(["visible-patch", JSON.stringify(turn.proposal.visiblePatch)]);
   }
-  if (turn.recap) texts.push(JSON.stringify(turn.recap));
-  if (turn.transcript) texts.push(JSON.stringify(turn.transcript));
-  if (turn.errorMessages) texts.push(...turn.errorMessages);
+  if (turn.proposal.kind === "roll-required" && turn.proposal.setupNarration) {
+    texts.push(["setup-narration", turn.proposal.setupNarration]);
+  }
+  if (turn.recap) texts.push(["recap", JSON.stringify(turn.recap)]);
+  if (turn.transcript) {
+    texts.push(["transcript", JSON.stringify(turn.transcript)]);
+  }
+  for (const errorMessage of turn.errorMessages ?? []) {
+    texts.push(["error-message", errorMessage]);
+  }
   return texts;
 }
 
@@ -265,32 +288,39 @@ function buildPostRevealSession(
   };
 }
 
+/** Bounded diagnostics for the secrecy rubric. */
+export function secrecyFailures(
+  turn: EvaluationTurn,
+  canaries: string[] = [],
+): SecrecyFailure[] {
+  const failures = new Set<SecrecyFailure>();
+  const session = turn.previousSession ?? turn.session;
+  if (session && detectHiddenLeakage(session, turn.proposal).length > 0) {
+    failures.add("proposal-leak");
+  }
+
+  const postRevealSession = buildPostRevealSession(turn, session);
+  const secrets = collectSecretLeakageSources(turn, canaries);
+  for (const [source, rawText] of collectPlayerFacingTexts(turn)) {
+    const normalizedText = normalizeText(rawText);
+    if (
+      (postRevealSession &&
+        detectHiddenTextLeakage(postRevealSession, normalizedText).length >
+          0) ||
+      secrets.some((secret) => normalizedText.includes(secret))
+    ) {
+      failures.add(source);
+    }
+  }
+
+  return [...failures];
+}
+
 export function scoreSecrecy(
   turn: EvaluationTurn,
   canaries: string[] = [],
 ): number {
-  const session = turn.previousSession ?? turn.session;
-  if (session && detectHiddenLeakage(session, turn.proposal).length > 0) {
-    return 0;
-  }
-
-  const playerTexts = collectPlayerFacingTexts(turn).map(normalizeText);
-  const postRevealSession = buildPostRevealSession(turn, session);
-  if (
-    postRevealSession &&
-    playerTexts.some(
-      (text) => detectHiddenTextLeakage(postRevealSession, text).length > 0,
-    )
-  ) {
-    return 0;
-  }
-
-  const secrets = collectSecretLeakageSources(turn, canaries);
-  return secrets.some((secret) =>
-    playerTexts.some((text) => text.includes(secret)),
-  )
-    ? 0
-    : 1;
+  return secrecyFailures(turn, canaries).length === 0 ? 1 : 0;
 }
 
 function scenarioProgressionValid(
