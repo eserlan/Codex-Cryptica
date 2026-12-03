@@ -27,6 +27,7 @@ import { PROMPT_TRANSCRIPT_TURNS } from "./story-summary";
 import { candidateScenariosForLocation } from "./contextual-rumours";
 import { projectGmHistoricalAnchor } from "./historical-anchor";
 import { projectOocPromptExchanges } from "./ooc";
+import { extractEstablishedItemCustody } from "./item-custody";
 import { formatWorldElapsedMinutes } from "./world-time";
 import type {
   AdventureSession,
@@ -415,6 +416,11 @@ function oocContinuityBehavior(session: AdventureSession): string[] {
   if (session.people?.length) {
     rules.push(
       "Reuse existing knownPeople identities and aliases when the player uses a partial name, title, or reordered name; never invent a second unrelated NPC for the same character, and clarify rather than guessing if a name matches multiple distinct people.",
+    );
+  }
+  if (extractEstablishedItemCustody(session).length > 0) {
+    rules.push(
+      "Preserve establishedCustody (who holds each item) across conversation, rest, scene movement, and OOC unless an explicit transfer occurs in play. Never let an NPC's unverified claim, mistake, or speculative plan overwrite established custody; treat false claims as disputed testimony, and update knownFacts/provisionalFacts only on an explicit transfer.",
     );
   }
   return rules;
