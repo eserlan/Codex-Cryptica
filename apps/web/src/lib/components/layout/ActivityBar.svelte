@@ -48,7 +48,7 @@
 </script>
 
 {#snippet divider()}
-  <div class="w-8 h-px bg-chrome-border my-1 shrink-0" aria-hidden="true"></div>
+  <div class="w-8 h-px bg-chrome-muted my-1 shrink-0" aria-hidden="true"></div>
 {/snippet}
 
 {#snippet icon(item: NavItem)}
