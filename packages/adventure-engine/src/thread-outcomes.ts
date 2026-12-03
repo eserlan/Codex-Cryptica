@@ -1,6 +1,9 @@
 /** Compatibility entry point for thread outcomes and adventure completion. */
 export { reconcileDuplicateEmergentThreads } from "./duplicate-emergent-threads";
-export { reconcileThreadOutcomes } from "./thread-outcome-reconciliation";
+export {
+  reconcileThreadOutcomes,
+  validResolvedScenarioIdsForTurn,
+} from "./thread-outcome-reconciliation";
 export {
   inspectLegacyThreadOutcomeCandidates,
   applyReviewedThreadOutcomes,

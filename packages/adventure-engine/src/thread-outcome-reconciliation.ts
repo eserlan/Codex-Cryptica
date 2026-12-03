@@ -34,6 +34,42 @@ function resolveOutcomeTargets(
   return { emergentTarget, scenarioTarget };
 }
 
+/**
+ * Returns the set of scenario IDs whose same-turn outcome proposals target an
+ * open scenario (heard or revealed this turn) and pass evidence validation.
+ */
+export function validResolvedScenarioIdsForTurn(
+  session: AdventureSession,
+  turn: CommittedAdventureTurn,
+  proposals: readonly ThreadOutcomeProposal[] | undefined,
+  revealScenarioIds: readonly string[] = [],
+): Set<string> {
+  const validIds = new Set<string>();
+  if (!proposals?.length) return validIds;
+  const evidence = collectEvidenceSets(session, turn);
+  for (const proposal of proposals) {
+    if (!proposal.scenarioId || proposal.result === "cold") continue;
+    const { scenarioTarget } = resolveOutcomeTargets(session, proposal);
+    if (!scenarioTarget || scenarioTarget.status !== "open") continue;
+    const isHeardOrRevealed =
+      scenarioTarget.knowledge === "heard" ||
+      revealScenarioIds.includes(scenarioTarget.id);
+    if (!isHeardOrRevealed) continue;
+    const { supportingFactIds, supportingCommitmentIds } =
+      resolveSupportingEvidence(proposal, evidence);
+    if (
+      hasSufficientEvidence(
+        proposal,
+        supportingFactIds,
+        supportingCommitmentIds,
+      )
+    ) {
+      validIds.add(scenarioTarget.id);
+    }
+  }
+  return validIds;
+}
+
 function reconcileSingleOutcome(
   session: AdventureSession,
   turn: CommittedAdventureTurn,

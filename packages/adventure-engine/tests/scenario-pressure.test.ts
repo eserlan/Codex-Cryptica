@@ -552,5 +552,40 @@ describe("scenario pressure reconciliation (#5439)", () => {
     );
     expect(wardens?.pressure?.status).toBe("inactive");
     expect(wardens?.pressure?.triggeredAtMinute).toBeUndefined();
+
+    // 4. Unsupported same-turn "achieved" outcome is dropped, so due pressure MUST still trigger
+    const unsupportedOutcome = applyCompletedTurn(
+      s,
+      makeProposal({
+        narration: "An hour passes with no settlement reached.",
+        timeAdvance: {
+          minutes: 60,
+          cause: "Waiting in hall",
+          developments: [],
+        },
+        threadOutcomes: [
+          {
+            scenarioId: "scen-civic",
+            result: "achieved",
+            reason: "Claimed achieved without any supporting fact.",
+            supportingFactIds: [],
+          },
+        ],
+      }),
+      {
+        turnId: "turn-unsupported",
+        inputId: "input-unsupported",
+        now,
+        playerAction: "Wait in the hall.",
+      },
+    );
+    expect(unsupportedOutcome.ok).toBe(true);
+    if (!unsupportedOutcome.ok) return;
+    const civicUnsupported =
+      unsupportedOutcome.value.scenarioCollection?.items.find(
+        (i) => i.id === "scen-civic",
+      );
+    expect(civicUnsupported?.status).toBe("open");
+    expect(civicUnsupported?.pressure?.triggeredAtMinute).toBe(60);
   });
 });

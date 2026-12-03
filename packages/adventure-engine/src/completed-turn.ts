@@ -18,7 +18,10 @@ import {
   validateDurableStateBudget,
 } from "./schemas";
 import { updateEmergentThreadsOnTurn } from "./emergent-threads";
-import { reconcileThreadOutcomes } from "./thread-outcomes";
+import {
+  reconcileThreadOutcomes,
+  validResolvedScenarioIdsForTurn,
+} from "./thread-outcomes";
 import { allocateId, existingIds, type IdFactory } from "./reducer-ids";
 import { error, updatedSession } from "./reducer-result";
 import {
@@ -332,14 +335,6 @@ export function applyCompletedTurn(
     candidate.provisionalFacts,
     materialized,
   );
-  const clockError = applyClockAndPressures(
-    candidate,
-    proposal,
-    clock,
-    meta.turnId,
-    now,
-  );
-  if (clockError) return clockError;
   applyCausalCommitments(candidate, materialized);
   const turn = createCommittedTurn(
     session,
@@ -349,6 +344,21 @@ export function applyCompletedTurn(
     now,
     timeAdvance,
   );
+  const sameTurnResolvedScenarioIds = validResolvedScenarioIdsForTurn(
+    candidate,
+    turn,
+    proposal.threadOutcomes,
+    proposal.revealScenarioIds,
+  );
+  const clockError = applyClockAndPressures(
+    candidate,
+    proposal,
+    clock,
+    meta.turnId,
+    now,
+    sameTurnResolvedScenarioIds,
+  );
+  if (clockError) return clockError;
   candidate.turns = [...candidate.turns, turn];
   const newlyRevealedScenarioIds = new Set<string>();
   const scenarioError = markRevealedScenarios(
@@ -414,6 +424,7 @@ function applyClockAndPressures(
   clock: ReturnType<typeof resolveClock>,
   turnId: string,
   now: string,
+  excludedScenarioIds?: ReadonlySet<string>,
 ) {
   if (!clock.time.value || !clock.applied) return null;
   const pressureResult = applyTurnWorldTimeAndPressures(
@@ -422,6 +433,7 @@ function applyClockAndPressures(
     clock.time.value,
     turnId,
     now,
+    excludedScenarioIds,
   );
   if (pressureResult.ok) return null;
   return error(
@@ -451,6 +463,7 @@ function applyTurnWorldTimeAndPressures(
   timeValue: WorldTimeState,
   turnId: string,
   now: string,
+  excludedScenarioIds?: ReadonlySet<string>,
 ): { ok: true } | { ok: false } {
   if (candidate.scenarioCollection && proposal.timeAdvance?.developments) {
     for (const dev of proposal.timeAdvance.developments) {
@@ -476,27 +489,12 @@ function applyTurnWorldTimeAndPressures(
 
   const elapsedMinutes = timeValue.elapsedMinutes;
   candidate.worldTime = timeValue;
-  const sameTurnResolvedScenarioIds = new Set(
-    (proposal.threadOutcomes ?? [])
-      .filter((outcome) => {
-        if (!outcome.scenarioId || outcome.result === "cold") return false;
-        const target = candidate.scenarioCollection?.items.find(
-          (item) => item.id === outcome.scenarioId,
-        );
-        return Boolean(
-          target &&
-          (target.knowledge === "heard" ||
-            proposal.revealScenarioIds?.includes(target.id)),
-        );
-      })
-      .map((outcome) => outcome.scenarioId!),
-  );
   const triggered = applyScenarioTimePressures(
     candidate,
     elapsedMinutes,
     turnId,
     now,
-    sameTurnResolvedScenarioIds,
+    excludedScenarioIds,
   );
   if (!triggered.ok) return { ok: false };
   if (triggered.events.length > 0) {
