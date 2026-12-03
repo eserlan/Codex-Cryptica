@@ -271,4 +271,37 @@ describe("adventure stateless content generation", () => {
       "reasoningEffort",
     );
   });
+
+  it("omits reasoningEffort from direct-key buffered and stream requests", async () => {
+    const generateContent = vi.fn(async () => ({
+      response: { text: () => completeResponse },
+    }));
+    const generateContentStream = vi.fn(async function* () {
+      yield { type: "complete" as const, text: completeResponse };
+    });
+    const generator = new AdventureContentGeneration(
+      {
+        async getModel() {
+          return { generateContent, generateContentStream };
+        },
+      },
+      new AdventureInteractionContext(),
+    );
+
+    await generator.buffered(request, prompt, "instruction", {
+      apiKey: "direct-key",
+      reasoningEffort: "medium",
+    });
+    expect(generateContent.mock.calls[0]?.[0]).not.toHaveProperty(
+      "reasoningEffort",
+    );
+
+    await generator.stream(request, prompt, "instruction", {
+      apiKey: "direct-key",
+      reasoningEffort: "medium",
+    });
+    expect(generateContentStream.mock.calls[0]?.[0]).not.toHaveProperty(
+      "reasoningEffort",
+    );
+  });
 });

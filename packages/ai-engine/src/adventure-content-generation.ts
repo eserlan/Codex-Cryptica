@@ -61,7 +61,7 @@ export class AdventureContentGeneration {
     this.context.clear(request.session.id);
     const input = buildAdventureContentInput(
       prompt.serialized,
-      options.reasoningEffort,
+      options.apiKey ? undefined : options.reasoningEffort,
     );
     streamAborted(signal);
     const dispatch = async () => {
@@ -110,7 +110,7 @@ export class AdventureContentGeneration {
     );
     const input = buildAdventureContentInput(
       prompt.serialized,
-      options.reasoningEffort,
+      options.apiKey ? undefined : options.reasoningEffort,
     );
     const dispatch = () =>
       model.generateContent(input, {
