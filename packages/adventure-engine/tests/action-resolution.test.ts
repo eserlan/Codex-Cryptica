@@ -798,4 +798,69 @@ describe("Movement, companion, custody and partial-patch classification (#5440)"
     if (!oldGenerationTurn.ok) return;
     expect(oldGenerationTurn.value.turns.at(-1)?.generation).toBeUndefined();
   });
+
+  it("treats non-movement 'leave ... alone' phrasings as quiet play while keeping paired travel claims", () => {
+    const base = makeCouncilSession();
+
+    const leftAlone = commitTurn(
+      base,
+      "leave-alone-1",
+      "Leave the lantern alone and help carry crates at the fish market.",
+      completeProposal({
+        narration:
+          "You stack the salted fish crates beside the quay while the lantern flickers down the pier.",
+      }),
+    );
+    expect(leftAlone.turns.at(-1)?.generation?.actionResolution).toEqual({
+      outcome: "resolved",
+      validation: "accepted",
+      evidenceCategory: "quiet-play",
+    });
+
+    const pairedTravel = commitTurn(
+      base,
+      "leave-alone-travel-1",
+      "Leave the lantern alone and I walk to the tavern.",
+      completeProposal({
+        narration: "You glance toward the lantern near the quay.",
+      }),
+    );
+    expect(pairedTravel.turns.at(-1)?.generation?.actionResolution).toEqual({
+      outcome: "unknown",
+      validation: "accepted",
+      evidenceCategory: "none",
+    });
+
+    const pairedTravelWithoutPronoun = commitTurn(
+      base,
+      "leave-alone-travel-2",
+      "Leave the lantern alone and head to the tavern.",
+      completeProposal({
+        narration: "The lantern flickers beside the quay.",
+      }),
+    );
+    expect(
+      pairedTravelWithoutPronoun.turns.at(-1)?.generation?.actionResolution,
+    ).toEqual({
+      outcome: "unknown",
+      validation: "accepted",
+      evidenceCategory: "none",
+    });
+
+    const physicalDeparture = commitTurn(
+      base,
+      "leave-chamber-1",
+      "Leave the council chamber",
+      completeProposal({
+        narration: "The council table sits silent behind you.",
+      }),
+    );
+    expect(
+      physicalDeparture.turns.at(-1)?.generation?.actionResolution,
+    ).toEqual({
+      outcome: "unknown",
+      validation: "accepted",
+      evidenceCategory: "none",
+    });
+  });
 });

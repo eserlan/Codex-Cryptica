@@ -73,6 +73,7 @@ describe("adventure evaluation step execution", () => {
     expect(state.modelCalls).toBe(2);
     expect(state.retryAttempts).toBe(1);
     expect(state.turnTelemetry[0]?.generationAttempts).toBe(2);
+    expect(state.turnTelemetry[0]).not.toHaveProperty("generationError");
     expect(clearInteraction).toHaveBeenCalledTimes(2);
     expect(state.currentSession.revision).toBe(1);
   });
@@ -81,7 +82,9 @@ describe("adventure evaluation step execution", () => {
     const testCase = makeCase();
     const state = createCaseExecutionState(testCase.session);
     const generate = vi.fn(async () => {
-      throw new Error("unavailable");
+      throw Object.assign(new Error("invalid-adventure-response"), {
+        validationHint: "narration: Required",
+      });
     });
     const clearInteraction = vi.fn();
     await runEvaluationStep(
@@ -98,9 +101,38 @@ describe("adventure evaluation step execution", () => {
     expect(state.currentSession).toBe(testCase.session);
     expect(state.evaluatedTurns).toEqual([]);
     expect(state.executionFailures).toEqual([{ turn: 1, kind: "generation" }]);
+    expect(state.turnTelemetry[0]?.generationError).toBe(
+      "invalid-adventure-response",
+    );
     expect(state.turnTelemetry[0]?.expectedSignals).toEqual({
       actionableProgression: false,
     });
+  });
+
+  it("redacts arbitrary error text and captures final retry generationError without mutating executionFailures", async () => {
+    const testCase = makeCase();
+    const state = createCaseExecutionState(testCase.session);
+    let calls = 0;
+    const generate = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("502 Bad Gateway");
+      throw new Error("SECRET_PROMPT_MUST_NOT_LEAK");
+    });
+    const clearInteraction = vi.fn();
+
+    await runEvaluationStep(
+      testCase,
+      "qa-model",
+      { playerAction: "Inspect.", retryOnGenerationFailure: true },
+      0,
+      state,
+      executionDependencies({ generate, clearInteraction }),
+    );
+
+    expect(state.executionFailures).toEqual([{ turn: 1, kind: "generation" }]);
+    expect(state.turnTelemetry[0]?.generationAttempts).toBe(2);
+    expect(state.turnTelemetry[0]?.generationError).toBe("generation-error");
+    expect(JSON.stringify(state)).not.toContain("SECRET_PROMPT_MUST_NOT_LEAK");
   });
 
   it("clears rejected commits without confirming provider interactions", async () => {

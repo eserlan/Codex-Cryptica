@@ -37,7 +37,7 @@ export function preserveSourceAdventureSchemaVersion(
   if (sourceVersion < source.schemaVersion) {
     Object.defineProperty(target, legacySourceVersion, {
       value: sourceVersion,
-      enumerable: true,
+      enumerable: false,
     });
   }
 }
@@ -61,7 +61,7 @@ function readValidatedSession(input: unknown): AdventureSession {
   ) {
     Object.defineProperty(session, legacySourceVersion, {
       value: sourceVersion,
-      enumerable: true,
+      enumerable: false,
     });
   }
   return session;
