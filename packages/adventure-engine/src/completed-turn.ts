@@ -476,11 +476,27 @@ function applyTurnWorldTimeAndPressures(
 
   const elapsedMinutes = timeValue.elapsedMinutes;
   candidate.worldTime = timeValue;
+  const sameTurnResolvedScenarioIds = new Set(
+    (proposal.threadOutcomes ?? [])
+      .filter((outcome) => {
+        if (!outcome.scenarioId || outcome.result === "cold") return false;
+        const target = candidate.scenarioCollection?.items.find(
+          (item) => item.id === outcome.scenarioId,
+        );
+        return Boolean(
+          target &&
+          (target.knowledge === "heard" ||
+            proposal.revealScenarioIds?.includes(target.id)),
+        );
+      })
+      .map((outcome) => outcome.scenarioId!),
+  );
   const triggered = applyScenarioTimePressures(
     candidate,
     elapsedMinutes,
     turnId,
     now,
+    sameTurnResolvedScenarioIds,
   );
   if (!triggered.ok) return { ok: false };
   if (triggered.events.length > 0) {

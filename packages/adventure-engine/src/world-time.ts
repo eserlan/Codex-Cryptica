@@ -40,9 +40,11 @@ export function applyScenarioTimePressures(
   elapsedMinutes: number,
   turnOrEventId: string,
   now: string,
+  excludedScenarioIds?: ReadonlySet<string>,
 ): ScenarioTimePressureResult {
   const items = session.scenarioCollection?.items ?? [];
   const eligible = items.flatMap((scenario, index) =>
+    !excludedScenarioIds?.has(scenario.id) &&
     isScenarioPressureActive(scenario, session) &&
     scenario.pressure?.triggerAfterMinutes !== undefined &&
     elapsedMinutes >= scenario.pressure.triggerAfterMinutes &&

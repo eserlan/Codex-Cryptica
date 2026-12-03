@@ -235,5 +235,24 @@ describe("rumourAdventureHandoff & ready-made adventure scenario builder", () =>
     );
     expect(unknownScenario.pressure?.actor).toBe("Unknown");
     expect(unknownScenario.pressure?.status).toBe("inactive");
+
+    const investigatedDeadScenario = buildReadyAdventureScenario(
+      {
+        origin: { kind: "manual", manualId: "investigated-1" },
+        playerVisible: {
+          title: "Quiet Cellar",
+          openingSituation: "The cellar door stands ajar.",
+          primaryObjective: "Inspect the cellar",
+          startingLocations: ["Cellar"],
+        },
+        gmOnly: {
+          truth: "The Guild Smugglers sealed the crate.",
+          ifInvestigated: "Witness Corin was murdered here an hour ago.",
+          npcsAndFactions: ["Witness Corin", "Guild Smugglers"],
+        },
+      },
+      "scen-investigated-1",
+    );
+    expect(investigatedDeadScenario.pressure?.actor).toBe("Guild Smugglers");
   });
 });

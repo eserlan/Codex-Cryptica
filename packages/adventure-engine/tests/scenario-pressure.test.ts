@@ -139,6 +139,16 @@ describe("scenario pressure reconciliation (#5439)", () => {
       ["Both were found dead."],
     );
     expect(unknown).toBe("Unknown");
+
+    // Unrelated ghost in a separate context must NOT exempt a dead actor
+    const unrelatedGhost = selectEligiblePressureActor(
+      ["Murdered Witness", "Living Warden"],
+      [
+        "Murdered Witness was found dead.",
+        "A ghost haunts the distant belltower.",
+      ],
+    );
+    expect(unrelatedGhost).toBe("Living Warden");
   });
 
   it("deactivates pressure on achieved outcome, preserves historical stance & unresolved consequences, and keeps living separate goals active", () => {
@@ -347,5 +357,57 @@ describe("scenario pressure reconciliation (#5439)", () => {
     expect(
       brief?.pursuedScenarios.find((p) => p.scenarioId === "scen-civic"),
     ).toBeUndefined();
+  });
+
+  it("does not trigger timed pressure on the same turn that resolves the scenario", () => {
+    const s = sessionWithPrimaryAndSecondary();
+    const sameTurn = applyCompletedTurn(
+      s,
+      makeProposal({
+        narration:
+          "After an hour of debate, the magistrates ratify the civic settlement.",
+        visiblePatch: {
+          knownFacts: {
+            add: [
+              {
+                text: "The civic settlement is ratified.",
+                source: "provisional",
+              },
+            ],
+            update: [],
+            removeIds: [],
+          },
+          activeCharacters: { add: [], update: [], removeIds: [] },
+          objectives: { add: [], update: [], removeIds: [] },
+          relationships: { add: [], update: [], removeIds: [] },
+        },
+        timeAdvance: { minutes: 60, cause: "Council debate", developments: [] },
+        threadOutcomes: [
+          {
+            scenarioId: "scen-civic",
+            result: "achieved",
+            reason: "The civic settlement was ratified.",
+            supportingFactIds: [],
+          },
+        ],
+      }),
+      {
+        turnId: "turn-same",
+        inputId: "input-same",
+        now,
+        playerAction: "Debate and ratify.",
+      },
+    );
+    expect(sameTurn.ok).toBe(true);
+    if (!sameTurn.ok) return;
+
+    const civic = sameTurn.value.scenarioCollection?.items.find(
+      (i) => i.id === "scen-civic",
+    );
+    expect(civic?.status).toBe("resolved");
+    expect(civic?.pressure?.triggeredAtMinute).toBeUndefined();
+    expect(
+      civic?.events.some((e) => e.text === "The charter vote collapses."),
+    ).toBe(false);
   });
 });

@@ -22,11 +22,11 @@ function hasSupernaturalException(
   explicitFlag?: boolean,
 ): boolean {
   if (explicitFlag) return true;
+  if (SUPERNATURAL_AGENCY_RE.test(actorName)) return true;
   return contextTexts.some(
     (text) =>
       SUPERNATURAL_AGENCY_RE.test(text) &&
-      (actorNameMatchesContext(actorName, text) ||
-        DEAD_DESCRIPTOR_RE.test(actorName)),
+      actorNameMatchesContext(actorName, text),
   );
 }
 

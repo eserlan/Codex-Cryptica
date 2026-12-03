@@ -140,6 +140,7 @@ export function buildReadyAdventureScenario(
     selectEligiblePressureActor(selected.gmOnly.npcsAndFactions, [
       rumour,
       truth,
+      ifInvestigated,
     ]),
   );
   const goal = lead;
