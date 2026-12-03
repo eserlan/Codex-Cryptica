@@ -6,10 +6,10 @@ const COMPANION_REFUSAL_RE =
   /\b(?:refuses?\s+to\s+(?:come|follow|go|leave|accompany)|stays?\s+behind|remains?\s+behind|won't\s+(?:come|follow|leave)|will\s+not\s+(?:come|follow|leave)|declines?\s+to\s+(?:come|follow|join)|stays?\s+(?:at|in|by)\s+the)\b/i;
 
 const COMPANION_TRAVEL_RE =
-  /\b(?:accompan(?:y|ies|ied)|follows?\s+(?:you|along)|walks?\s+with\s+you|comes?\s+with\s+you|comes?\s+along|goes?\s+with\s+you|leads?\s+you|beside\s+you|at\s+your\s+side|with\s+you\s+(?:to|into|down|toward))\b/i;
+  /\b(?:accompan(?:y|ies|ied)|follows?\s+(?:you|along)|walks?\s+with\s+you|comes?\s+with\s+you|comes?\s+along|goes?\s+with\s+you|leads?\s+you|(?:beside|alongside)\s+you|at\s+your\s+side|with\s+you\s+(?:to|into|down|toward))\b/i;
 
 export function extractNpcPresenceName(text: string): string {
-  const base = text.split(/[,(—]|\s+-\s+/)[0] ?? text;
+  const base = text.split(/[:,(—]|\s+-\s+/)[0] ?? text;
   return base.replace(/\s+/g, " ").trim();
 }
 

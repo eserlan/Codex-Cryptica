@@ -13,10 +13,13 @@ import type {
 } from "./types";
 
 const CREDIBLE_BLOCK_RE =
-  /\b(?:locked|barred|blocked|bolted\s+(?:shut|closed|from|against)|sealed|jammed|impassable|cannot\s+(?:enter|open|pass|reach|cross)|can't\s+(?:enter|open|pass|reach|cross)|refuses?\s+to\s+(?:let|allow|admit|grant)|turns?\s+you\s+away|won't\s+let\s+you|barred\s+from|no\s+way\s+(?:in|through|past|across))\b/i;
+  /\b(?:locked|barred|blocked|bolted\s+(?:shut|closed|from|against)|sealed\s+(?:shut|closed|off|against|from)|(?:door|gate|hatch|passage|way|entrance|exit|vault|chamber|room|corridor|archway)\s+(?:is|are|was|were|remains?|stays?)\s+sealed|jammed|impassable|cannot\s+(?:enter|open|pass|reach|cross|leave)|can't\s+(?:enter|open|pass|reach|cross|leave)|refuses?\s+to\s+(?:let|allow|admit|grant)|turns?\s+you\s+away|won't\s+let\s+you|barred\s+from|no\s+way\s+(?:in|through|past|across|out))\b/i;
 
 const MOVEMENT_ACTION_RE =
-  /^(?:i\s+)?(?:go|walk|head|move|enter|step|cross|climb|leave|return|travel|follow|proceed|push\s+through|open\s+(?:the\s+)?door)\b/i;
+  /(?:^|\b(?:i|we)\s+)(?:go|walk|head|move|enter|exit|depart|step|cross|climb|leave|return|travel|follow|proceed|push\s+through|open\s+(?:the\s+)?door)\b/i;
+
+const DEPARTURE_CLAIM_RE =
+  /\b(?:you\s+(?:leave|left|step\s+(?:out|outside|into|inside|through)|exit|exited|depart|departed|walk\s+(?:out|into|away|through)|head\s+(?:out|into|toward)|enter|entered|cross|crossed|arrive|arrived)|walks?\s+(?:beside|alongside|with)\s+you|at\s+your\s+side)\b/i;
 
 const CLARIFICATION_QUESTION_RE =
   /\b(?:which\s+(?:one|way|door|path|person|record|entry)|what\s+do\s+you\s+mean|do\s+you\s+mean|could\s+you\s+clarify|before\s+we\s+proceed|specify\s+which|clarify\s+whether)\b/i;
@@ -89,17 +92,27 @@ function isClarificationTurn(turn: CommittedAdventureTurn): boolean {
   return trimmed.endsWith("?") && CLARIFICATION_QUESTION_RE.test(trimmed);
 }
 
+function isMovementAction(playerAction: string): boolean {
+  return MOVEMENT_ACTION_RE.test(playerAction.trim());
+}
+
+function hasDepartureClaim(turn: CommittedAdventureTurn): boolean {
+  if (DEPARTURE_CLAIM_RE.test(turn.narration)) return true;
+  return [
+    ...turn.visiblePatch.knownFacts.add,
+    ...turn.visiblePatch.knownFacts.update,
+  ].some((fact) => DEPARTURE_CLAIM_RE.test(fact.text));
+}
+
 function isCredibleBlockTurn(
   turn: CommittedAdventureTurn,
   progress: TurnProgressClassification,
+  moved: boolean,
 ): boolean {
-  if (progress.kind === "obstacle-advanced-or-resolved") return false;
-  const moved = turn.visiblePatch.location !== undefined;
-  if (moved || !CREDIBLE_BLOCK_RE.test(turn.narration)) return false;
-  return (
-    MOVEMENT_ACTION_RE.test(turn.playerAction.trim()) ||
-    !hasVisibleStateDelta(turn)
-  );
+  if (moved || progress.kind === "obstacle-advanced-or-resolved") return false;
+  if (!CREDIBLE_BLOCK_RE.test(turn.narration)) return false;
+  if (hasDepartureClaim(turn)) return false;
+  return isMovementAction(turn.playerAction) || !hasVisibleStateDelta(turn);
 }
 
 function isWitnessWithLimits(turn: CommittedAdventureTurn): boolean {
@@ -134,19 +147,42 @@ function isStatePatchProgress(
   );
 }
 
+export interface ClassifyActionResolutionOptions {
+  packageSceneMoved?: boolean;
+  placeMoved?: boolean;
+  locationChanged?: boolean;
+}
+
+function isAuthoritativeMove(
+  turn: CommittedAdventureTurn,
+  options: ClassifyActionResolutionOptions,
+): boolean {
+  const locationMoved =
+    options.locationChanged ?? Boolean(turn.visiblePatch.location);
+  return Boolean(
+    locationMoved || options.packageSceneMoved || options.placeMoved,
+  );
+}
+
+function isDroppedWithoutDelta(
+  turn: CommittedAdventureTurn,
+  hasVisibleDelta: boolean,
+): boolean {
+  return Boolean(turn.dropped?.length) && !hasVisibleDelta;
+}
+
 function resolveOutcomeAndEvidence(
   turn: CommittedAdventureTurn,
   progress: TurnProgressClassification,
-  packageSceneMoved: boolean,
+  options: ClassifyActionResolutionOptions,
 ): {
   outcome: ActionResolutionOutcome;
   evidenceCategory: ActionEvidenceCategory;
 } {
+  const moved = isAuthoritativeMove(turn, options);
   const hasVisibleDelta =
-    hasVisibleStateDelta(turn) ||
-    hasProgressDelta(progress) ||
-    packageSceneMoved;
-  const moved = turn.visiblePatch.location !== undefined || packageSceneMoved;
+    hasVisibleStateDelta(turn) || hasProgressDelta(progress) || moved;
+  const missingMovementCommit = isMovementAction(turn.playerAction) && !moved;
 
   const rules: Array<
     [boolean, ActionResolutionOutcome, ActionEvidenceCategory]
@@ -158,19 +194,24 @@ function resolveOutcomeAndEvidence(
     ],
     [turn.resolvedRoll != null, "resolved", "roll-resolved"],
     [
-      Boolean(turn.dropped?.length) && !hasVisibleDelta,
+      isDroppedWithoutDelta(turn, hasVisibleDelta),
       "unresolved",
       "dropped-patch",
     ],
     [isWitnessWithLimits(turn), "resolved", "witness-limit"],
     [moved, "resolved", "movement"],
-    [isCredibleBlockTurn(turn, progress), "credible-blocked", "credible-block"],
-    [isDiscoveryProgress(turn, progress), "resolved", "discovery"],
+    [
+      isCredibleBlockTurn(turn, progress, moved),
+      "credible-blocked",
+      "credible-block",
+    ],
     [
       !hasVisibleDelta && isClarificationTurn(turn),
       "clarification",
       "clarification",
     ],
+    [missingMovementCommit, "unknown", "none"],
+    [isDiscoveryProgress(turn, progress), "resolved", "discovery"],
     [
       isStatePatchProgress(hasVisibleDelta, progress),
       "resolved",
@@ -193,13 +234,13 @@ function resolveOutcomeAndEvidence(
 export function classifyActionResolution(
   turn: CommittedAdventureTurn,
   progress: TurnProgressClassification,
-  options: { packageSceneMoved?: boolean } = {},
+  options: ClassifyActionResolutionOptions = {},
 ): ActionResolutionTrace {
   const validation = turn.dropped?.length ? "corrected" : "accepted";
   const { outcome, evidenceCategory } = resolveOutcomeAndEvidence(
     turn,
     progress,
-    options.packageSceneMoved ?? false,
+    options,
   );
   return {
     outcome,

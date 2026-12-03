@@ -504,3 +504,281 @@ describe("Action fulfilment trace (#5196)", () => {
     ).toBe(true);
   });
 });
+
+describe("Movement, companion, custody and partial-patch classification (#5440)", () => {
+  function makeCouncilSession(): AdventureSession {
+    const base = makeSession();
+    return {
+      ...base,
+      places: [{ id: "place-council", name: "Council Chamber" }],
+      currentPlaceId: "place-council",
+      visibleState: {
+        ...base.visibleState,
+        location: {
+          id: "loc-council",
+          text: "Council Chamber",
+          placeId: "place-council",
+        },
+        situation: {
+          id: "sit-council",
+          text: "Envoys murmur around the baize table.",
+        },
+        activeCharacters: [
+          {
+            id: "char-envoy",
+            text: "Envoy Seren: waiting beside the council table.",
+            placeId: "place-council",
+          },
+        ],
+        knownFacts: [
+          {
+            id: "fact-custody",
+            text: "You hold the sealed dossier in your satchel.",
+          },
+        ],
+      },
+    };
+  }
+
+  it("classifies committed departure with companion and sealed object custody as resolved movement", () => {
+    const base = makeCouncilSession();
+    const departed = commitTurn(
+      base,
+      "seq-54-move",
+      "Leave the council chamber alongside Envoy Seren while keeping the sealed dossier",
+      completeProposal({
+        narration:
+          "You leave the council chamber into the outer corridor, Envoy Seren walking alongside you as you keep the sealed dossier tucked under your arm and the heavy door clicks locked behind you.",
+        moveTo: {
+          name: "Outer Corridor",
+          relation: "outside the Council Chamber",
+        },
+        visiblePatch: {
+          ...makeBaseProposal().visiblePatch,
+          knownFacts: {
+            add: [
+              {
+                source: "provisional",
+                text: "You left the council chamber with Envoy Seren while retaining custody of the sealed dossier.",
+              },
+            ],
+            update: [],
+            removeIds: [],
+          },
+        },
+      }),
+    );
+
+    expect(departed.currentPlaceId).not.toBe("place-council");
+    expect(departed.visibleState.location?.text).toContain("Outer Corridor");
+    expect(
+      departed.visibleState.activeCharacters.find((c) => c.id === "char-envoy")
+        ?.placeId,
+    ).toBe(departed.currentPlaceId);
+    expect(departed.turns.at(-1)?.generation?.actionResolution).toEqual({
+      outcome: "resolved",
+      validation: "accepted",
+      evidenceCategory: "movement",
+    });
+  });
+
+  it("does not label missing or conflicting movement commits as blocked or resolved", () => {
+    const base = makeCouncilSession();
+
+    const missingMove = commitTurn(
+      base,
+      "seq-54-missing-move",
+      "Leave the council chamber alongside Envoy Seren while keeping the sealed dossier",
+      completeProposal({
+        narration:
+          "You leave the council chamber into the outer corridor, Envoy Seren walking alongside you with the sealed dossier.",
+        visiblePatch: {
+          ...makeBaseProposal().visiblePatch,
+          knownFacts: {
+            add: [
+              {
+                source: "provisional",
+                text: "You left the council chamber with Envoy Seren while retaining custody of the sealed dossier.",
+              },
+            ],
+            update: [],
+            removeIds: [],
+          },
+        },
+      }),
+    );
+    expect(missingMove.currentPlaceId).toBe("place-council");
+    expect(missingMove.turns.at(-1)?.generation?.actionResolution).toEqual({
+      outcome: "unknown",
+      validation: "accepted",
+      evidenceCategory: "none",
+    });
+
+    const echoedLocation = commitTurn(
+      base,
+      "seq-54-echoed-loc",
+      "Leave the council chamber alongside Envoy Seren",
+      completeProposal({
+        narration: "You step out of the council chamber.",
+        visiblePatch: {
+          ...makeBaseProposal().visiblePatch,
+          location: { source: "canonical", text: "Council Chamber" },
+        },
+      }),
+    );
+    expect(echoedLocation.turns.at(-1)?.generation?.actionResolution).toEqual({
+      outcome: "unknown",
+      validation: "accepted",
+      evidenceCategory: "none",
+    });
+
+    const conflictingBlockAndDeparture = commitTurn(
+      base,
+      "seq-54-conflict",
+      "Leave the council chamber",
+      completeProposal({
+        narration:
+          "The chamber door is barred from outside and the guard refuses to let you pass.",
+        visiblePatch: {
+          ...makeBaseProposal().visiblePatch,
+          knownFacts: {
+            add: [
+              {
+                source: "provisional",
+                text: "You left the council chamber into the hallway.",
+              },
+            ],
+            update: [],
+            removeIds: [],
+          },
+        },
+      }),
+    );
+    expect(
+      conflictingBlockAndDeparture.turns.at(-1)?.generation?.actionResolution,
+    ).toEqual({
+      outcome: "unknown",
+      validation: "accepted",
+      evidenceCategory: "none",
+    });
+  });
+
+  it("keeps genuine refusal/blocked movement as credible-blocked", () => {
+    const base = makeCouncilSession();
+    const blocked = commitTurn(
+      base,
+      "seq-54-blocked",
+      "Leave the council chamber",
+      completeProposal({
+        narration:
+          "The council guard bars the chamber door and refuses to let you pass until the vote concludes.",
+      }),
+    );
+    expect(blocked.currentPlaceId).toBe("place-council");
+    expect(blocked.turns.at(-1)?.generation?.actionResolution).toEqual({
+      outcome: "credible-blocked",
+      validation: "accepted",
+      evidenceCategory: "credible-block",
+    });
+  });
+
+  it("preserves conversation, partial-patch, retry, and legacy metadata behavior", () => {
+    const base = makeCouncilSession();
+
+    const ordinaryChat = commitTurn(
+      base,
+      "conv-1",
+      "Thank Envoy Seren for her patience",
+      completeProposal({
+        narration:
+          'Envoy Seren inclines her head. "We should move when you are ready."',
+      }),
+    );
+    expect(ordinaryChat.turns.at(-1)?.generation?.actionResolution).toEqual({
+      outcome: "resolved",
+      validation: "accepted",
+      evidenceCategory: "quiet-play",
+    });
+
+    const partialDroppedMove = commitTurn(
+      base,
+      "partial-drop-move",
+      "Leave the council chamber",
+      completeProposal({
+        narration: "You step toward the outer corridor.",
+        visiblePatch: {
+          ...makeBaseProposal().visiblePatch,
+          knownFacts: {
+            add: [{ source: "provisional", text: "You kept the dossier." }],
+            update: [
+              { id: "missing-fact-id", source: "canonical", text: "Stale" },
+            ],
+            removeIds: [],
+          },
+        },
+      }),
+    );
+    expect(
+      partialDroppedMove.turns.at(-1)?.generation?.actionResolution,
+    ).toEqual({
+      outcome: "unknown",
+      validation: "corrected",
+      evidenceCategory: "none",
+      droppedCount: 1,
+      droppedKinds: ["state-patch"],
+    });
+
+    const rejectedRetry = applyCompletedTurn(
+      base,
+      completeProposal({
+        narration: "You leave.",
+        visiblePatch: {
+          ...makeBaseProposal().visiblePatch,
+          knownFacts: {
+            add: [],
+            update: [],
+            removeIds: [],
+          },
+        },
+        revealSecretIds: ["nonexistent-secret"],
+      }),
+      {
+        turnId: "turn-retry-fail",
+        inputId: "retry-1",
+        now: "2026-11-24T12:05:00.000Z",
+        playerAction: "Leave the council chamber",
+        generation: { transport: "stateless", threadMode: "new" },
+      },
+    );
+    expect(rejectedRetry.ok).toBe(false);
+
+    const retried = commitTurn(
+      base,
+      "retry-1",
+      "Leave the council chamber",
+      completeProposal({
+        narration: "You step out into the outer corridor.",
+        moveTo: { name: "Outer Corridor" },
+      }),
+    );
+    expect(retried.turns.at(-1)?.generation?.actionResolution).toEqual({
+      outcome: "resolved",
+      validation: "accepted",
+      evidenceCategory: "movement",
+    });
+
+    const oldGenerationTurn = applyCompletedTurn(
+      base,
+      completeProposal({ narration: "You wait a moment." }),
+      {
+        turnId: "turn-old-meta",
+        inputId: "old-meta-1",
+        now: "2026-11-24T12:06:00.000Z",
+        playerAction: "Wait",
+      },
+    );
+    expect(oldGenerationTurn.ok).toBe(true);
+    if (!oldGenerationTurn.ok) return;
+    expect(oldGenerationTurn.value.turns.at(-1)?.generation).toBeUndefined();
+  });
+});
