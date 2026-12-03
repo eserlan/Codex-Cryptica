@@ -19,7 +19,7 @@ const MOVEMENT_ACTION_RE =
   /(?:^|\b(?:i|we)\s+)(?:go|walk|head|move|enter|exit|depart|step|cross|climb|leave|return|travel|follow|proceed|push\s+through|open\s+(?:the\s+)?door)\b/i;
 
 const DEPARTURE_CLAIM_RE =
-  /\b(?:you\s+(?:leave|left|step\s+(?:out|outside|into|inside|through)|exit|exited|depart|departed|walk\s+(?:out|into|away|through)|head\s+(?:out|into|toward)|enter|entered|cross|crossed|arrive|arrived)|walks?\s+(?:beside|alongside|with)\s+you|at\s+your\s+side)\b/i;
+  /\b(?:you\s+(?:leave|left|step\s+(?:out|outside|into|inside|through)|exit|exited|depart|departed|walk\s+(?:out|into|away|through)|head\s+(?:out|into|toward)|enter|entered|cross|crossed|arrive|arrived)|walks?\s+(?:beside|alongside|with)\s+you)\b/i;
 
 const CLARIFICATION_QUESTION_RE =
   /\b(?:which\s+(?:one|way|door|path|person|record|entry)|what\s+do\s+you\s+mean|do\s+you\s+mean|could\s+you\s+clarify|before\s+we\s+proceed|specify\s+which|clarify\s+whether)\b/i;

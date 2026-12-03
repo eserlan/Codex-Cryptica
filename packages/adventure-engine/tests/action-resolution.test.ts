@@ -680,6 +680,23 @@ describe("Movement, companion, custody and partial-patch classification (#5440)"
       validation: "accepted",
       evidenceCategory: "credible-block",
     });
+
+    const blockedWithCompanion = commitTurn(
+      base,
+      "seq-54-blocked-with-companion",
+      "Leave the council chamber",
+      completeProposal({
+        narration:
+          "The council door is barred from outside and the guard refuses to let you pass. Envoy Seren remains at your side.",
+      }),
+    );
+    expect(
+      blockedWithCompanion.turns.at(-1)?.generation?.actionResolution,
+    ).toEqual({
+      outcome: "credible-blocked",
+      validation: "accepted",
+      evidenceCategory: "credible-block",
+    });
   });
 
   it("preserves conversation, partial-patch, retry, and legacy metadata behavior", () => {
