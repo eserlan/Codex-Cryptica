@@ -42,7 +42,7 @@
     class="rounded-lg border border-dashed border-theme-border p-4"
     data-testid="play-adventure-mode"
   >
-    <span class="font-header text-base text-theme-muted"
+    <span class="font-header text-base text-theme-text"
       >Let the Oracle run the game</span
     >
     <span class="mt-1 block text-sm text-theme-text">

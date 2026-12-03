@@ -50,14 +50,14 @@
     {/each}
   </div>
   <p
-    class="mt-3 min-h-7 text-lg font-bold text-theme-primary"
+    class="mt-3 min-h-7 text-lg font-bold text-theme-text"
     aria-live="polite"
     data-testid="play-dice-result"
   >
     {#key rolls}<span>{result ?? ""}</span>{/key}
   </p>
   {#if error}
-    <p class="text-sm text-theme-danger" role="alert">{error}</p>
+    <p class="text-sm font-bold text-theme-text" role="alert">{error}</p>
   {/if}
   <div class="mt-2 flex flex-wrap gap-2">
     <button
