@@ -502,6 +502,20 @@ describe("contextual rumours domain pipeline", () => {
     expect(
       isActionableRumourCandidate({
         playerVisible: {
+          lead: "Fish-stall tunnel entrance",
+          rumour:
+            "Rain from the market awning hides a smugglers' tunnel beneath the fish stall.",
+        },
+        gmOnly: {
+          truth: "A concealed tunnel runs beneath the fish stall.",
+          ifInvestigated:
+            "Nothing else is learned about the rainfall, but lifting the grate reveals the concealed tunnel entrance.",
+        },
+      }),
+    ).toBe(true);
+    expect(
+      isActionableRumourCandidate({
+        playerVisible: {
           lead: "Haunted millstone",
           rumour: "Millers swear the old millstone groans at midnight.",
         },

@@ -128,7 +128,7 @@ export interface RumourAdmissionCandidate {
 const TRIVIAL_COLOUR_RE =
   /^(?:the\s+)?(?:weather|rain|sunshine|wind|clouds?|breeze|cobbles?|lanterns?|stew|ale|bread|prices?)\b/i;
 const NO_OP_INVESTIGATION_RE =
-  /\b(?:nothing\s+else|nothing\s+more|no\s+(?:new|further|additional)\s+(?:information|details|evidence|findings))\b[^.!?;]{0,60}\b(?:learned|discovered|found|revealed|uncovered)\b/i;
+  /\b(?:nothing\s+else|nothing\s+more|no\s+(?:new|further|additional)\s+(?:information|details|evidence|findings))\b[^.!?;]{0,60}\b(?:learned|discovered|found|revealed|uncovered)\b\s*[.!?;]*\s*$/i;
 
 function tokenOverlapCount(
   a: ReadonlySet<string>,

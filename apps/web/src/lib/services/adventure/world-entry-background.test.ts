@@ -180,6 +180,40 @@ describe("world entry background situations", () => {
     ).toBe(false);
   });
 
+  it("keeps an ambient-sounding rumour when investigation reveals a separate hook", () => {
+    const generated = generateRumourLocal({});
+    const concreteHook = {
+      ...generated,
+      content: generated.content
+        .replace(
+          /(- \*\*Rumour\*\*: ).+/,
+          "$1Rain from the market awning hides a smugglers' tunnel beneath the fish stall.",
+        )
+        .replace(/(- \*\*Lead\*\*: ).+/, "$1Fish-stall tunnel entrance"),
+      lore: generated.lore
+        .replace(
+          /(- \*\*What's Actually Happening\*\*: ).+/,
+          "$1A concealed tunnel runs beneath the fish stall.",
+        )
+        .replace(
+          /(- \*\*If Investigated\*\*: ).+$/m,
+          "$1Nothing else is learned about the rainfall, but lifting the grate reveals the concealed tunnel entrance.",
+        ),
+    };
+
+    const seeded = seedWorldEntryBackground(
+      session(),
+      () => crypto.randomUUID(),
+      concreteHook,
+    );
+
+    expect(
+      seeded.scenarioCollection?.items.some(
+        (item) => item.playerVisible.lead === "Fish-stall tunnel entrance",
+      ),
+    ).toBe(true);
+  });
+
   it("seeds fresh candidates when moving to a new settlement and preserves heard rumours upon return", () => {
     let idCounter = 0;
     const allocate = () => `id-${++idCounter}`;
