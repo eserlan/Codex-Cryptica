@@ -188,6 +188,19 @@ function summarizeScenarioPressure(
   };
 }
 
+function allowedNextStageFor(
+  stage: ScenarioElaborationStage,
+): ScenarioElaborationStage | undefined {
+  switch (stage) {
+    case "hearsay":
+      return "actionable-clue";
+    case "actionable-clue":
+      return "revelation-crisis";
+    case "revelation-crisis":
+      return undefined;
+  }
+}
+
 function buildPotentialScenario(
   item: ScenarioItem,
   session: AdventureSession,
@@ -198,12 +211,14 @@ function buildPotentialScenario(
     item.id,
   );
   const reconciledPressure = reconcileScenarioPressure(item, session);
+  const allowedNextStage = allowedNextStageFor(item.stage);
   return {
     openUncertainties: collectOpenUncertainties(item, truthRevealed, session),
     ...(speculativeCommitments.length > 0 ? { speculativeCommitments } : {}),
     ...(reconciledPressure
       ? { pressure: summarizeScenarioPressure(reconciledPressure) }
       : {}),
+    ...(allowedNextStage ? { allowedNextStage } : {}),
     nextDevelopmentKinds: nextDevelopmentKindsFor(item, session),
   };
 }
