@@ -27,6 +27,17 @@ describe("adventure structured response contract", () => {
         responseSchema: adventureTurnResponseSchema,
       },
     });
+    expect("reasoningEffort" in buildAdventureContentInput("prompt")).toBe(
+      false,
+    );
+    expect(buildAdventureContentInput("prompt", "medium")).toEqual({
+      contents: [{ role: "user", parts: [{ text: "prompt" }] }],
+      generationConfig: {
+        responseMimeType: "application/json",
+        responseSchema: adventureTurnResponseSchema,
+      },
+      reasoningEffort: "medium",
+    });
     expect(
       adventureTurnResponseSchema.oneOf.map(
         (schema) => schema.properties.kind.enum[0],

@@ -59,7 +59,10 @@ export class AdventureContentGeneration {
     // The streamed request is self-contained; stale Interactions state is
     // never reused after switching transport.
     this.context.clear(request.session.id);
-    const input = buildAdventureContentInput(prompt.serialized);
+    const input = buildAdventureContentInput(
+      prompt.serialized,
+      options.apiKey ? undefined : options.reasoningEffort,
+    );
     streamAborted(signal);
     const dispatch = async () => {
       const stream = await streamModel.generateContentStream!(input, signal);
@@ -105,7 +108,10 @@ export class AdventureContentGeneration {
       options.modelName ?? "luna-fast",
       systemInstruction,
     );
-    const input = buildAdventureContentInput(prompt.serialized);
+    const input = buildAdventureContentInput(
+      prompt.serialized,
+      options.apiKey ? undefined : options.reasoningEffort,
+    );
     const dispatch = () =>
       model.generateContent(input, {
         signal: options.signal ?? request.signal,

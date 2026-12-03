@@ -6,6 +6,7 @@ import {
   VISUAL_CHARACTER_SUBJECTS,
   type AdventureTurnProposal,
 } from "@codex/adventure-engine";
+import type { AdventureGenerationOptions } from "./adventure-generation.types";
 
 const idSchema = { type: "string", minLength: 1 } as const;
 const textSchema = { type: "string", minLength: 1, maxLength: 600 } as const;
@@ -670,13 +671,17 @@ export function parseAdventureResponse(text: string): AdventureTurnProposal {
   }
 }
 
-export function buildAdventureContentInput(serialized: string) {
+export function buildAdventureContentInput(
+  serialized: string,
+  reasoningEffort?: AdventureGenerationOptions["reasoningEffort"],
+) {
   return {
     contents: [{ role: "user", parts: [{ text: serialized }] }],
     generationConfig: {
       responseMimeType: "application/json",
       responseSchema: adventureTurnResponseSchema,
     },
+    ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
   };
 }
 

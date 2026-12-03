@@ -228,4 +228,80 @@ describe("adventure stateless content generation", () => {
       "A lantern flickers in the mist.",
     ]);
   });
+
+  it("forwards options.reasoningEffort on stateless buffered and stream calls when set", async () => {
+    const generateContent = vi.fn(
+      async (_input: unknown, _options?: unknown) => ({
+        response: { text: () => completeResponse },
+      }),
+    );
+    const generateContentStream = vi.fn(async function* (
+      _input: unknown,
+      _signal?: AbortSignal,
+    ) {
+      yield { type: "complete" as const, text: completeResponse };
+    });
+    const generator = new AdventureContentGeneration(
+      {
+        async getModel() {
+          return { generateContent, generateContentStream };
+        },
+      },
+      new AdventureInteractionContext(),
+    );
+
+    await generator.buffered(request, prompt, "instruction", {
+      reasoningEffort: "medium",
+    });
+    expect(generateContent).toHaveBeenCalledWith(
+      expect.objectContaining({ reasoningEffort: "medium" }),
+      { signal: undefined },
+    );
+
+    await generator.stream(request, prompt, "instruction", {
+      reasoningEffort: "medium",
+    });
+    expect(generateContentStream).toHaveBeenCalledWith(
+      expect.objectContaining({ reasoningEffort: "medium" }),
+      undefined,
+    );
+
+    await generator.buffered(request, prompt, "instruction", {});
+    expect(generateContent.mock.calls[1]?.[0]).not.toHaveProperty(
+      "reasoningEffort",
+    );
+  });
+
+  it("omits reasoningEffort from direct-key buffered and stream requests", async () => {
+    const generateContent = vi.fn(async () => ({
+      response: { text: () => completeResponse },
+    }));
+    const generateContentStream = vi.fn(async function* () {
+      yield { type: "complete" as const, text: completeResponse };
+    });
+    const generator = new AdventureContentGeneration(
+      {
+        async getModel() {
+          return { generateContent, generateContentStream };
+        },
+      },
+      new AdventureInteractionContext(),
+    );
+
+    await generator.buffered(request, prompt, "instruction", {
+      apiKey: "direct-key",
+      reasoningEffort: "medium",
+    });
+    expect(generateContent.mock.calls[0]?.[0]).not.toHaveProperty(
+      "reasoningEffort",
+    );
+
+    await generator.stream(request, prompt, "instruction", {
+      apiKey: "direct-key",
+      reasoningEffort: "medium",
+    });
+    expect(generateContentStream.mock.calls[0]?.[0]).not.toHaveProperty(
+      "reasoningEffort",
+    );
+  });
 });
