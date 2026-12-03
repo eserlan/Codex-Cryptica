@@ -145,18 +145,11 @@ describe("adventure evaluation telemetry", () => {
     const namedError = new TypeError("SECRET_PROMPT_TEXT should never appear");
     expect(classifyBoundedGenerationError(namedError)).toBe("TypeError");
 
-    class OverlyLongProviderTransportErrorWithVerboseDiagnosticName extends Error {
-      constructor(message: string) {
-        super(message);
-        this.name =
-          "OverlyLongProviderTransportErrorWithVerboseDiagnosticNameAndSuffix";
-      }
-    }
-    const longNamed = classifyBoundedGenerationError(
-      new OverlyLongProviderTransportErrorWithVerboseDiagnosticName("SECRET"),
+    const customNamedError = new Error("SECRET_PROMPT_TEXT");
+    customNamedError.name = "SECRET_PROVIDER_DIAGNOSTIC";
+    expect(classifyBoundedGenerationError(customNamedError)).toBe(
+      "generation-error",
     );
-    expect(longNamed.length).toBe(60);
-    expect(longNamed).not.toContain("SECRET");
 
     expect(
       classifyBoundedGenerationError(

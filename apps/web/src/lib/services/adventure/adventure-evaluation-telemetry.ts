@@ -144,6 +144,16 @@ const KNOWN_GENERATION_ERRORS = new Set([
   "interaction-stream-unavailable",
 ]);
 
+const STANDARD_ERROR_NAMES = new Set([
+  "AggregateError",
+  "EvalError",
+  "RangeError",
+  "ReferenceError",
+  "SyntaxError",
+  "TypeError",
+  "URIError",
+]);
+
 function invalidAdventureResponseReason(error: Error): string {
   const rawHint = (error as { validationHint?: unknown }).validationHint;
   const hint =
@@ -166,8 +176,7 @@ export function classifyBoundedGenerationError(error: unknown): string {
   if (statusMatch) return `http-${statusMatch[1]}`;
   if (/timeout|timed out/i.test(error.message)) return "timeout";
   if (/rate.?limit|quota/i.test(error.message)) return "rate-limited";
-  const name = (error.name ?? "").replace(/\s+/g, " ").trim();
-  return name && name !== "Error" ? name.slice(0, 60) : "generation-error";
+  return STANDARD_ERROR_NAMES.has(error.name) ? error.name : "generation-error";
 }
 
 export function buildFailedTurnTelemetry(
