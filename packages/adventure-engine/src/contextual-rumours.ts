@@ -127,6 +127,8 @@ export interface RumourAdmissionCandidate {
 
 const TRIVIAL_COLOUR_RE =
   /^(?:the\s+)?(?:weather|rain|sunshine|wind|clouds?|breeze|cobbles?|lanterns?|stew|ale|bread|prices?)\b/i;
+const NO_OP_INVESTIGATION_RE =
+  /\b(?:nothing\s+else|nothing\s+more|no\s+(?:new|further|additional)\s+(?:information|details|evidence|findings))\b[^.!?;]{0,60}\b(?:learned|discovered|found|revealed|uncovered)\b/i;
 
 function tokenOverlapCount(
   a: ReadonlySet<string>,
@@ -150,9 +152,9 @@ export function isActionableRumourCandidate(
   const lead = candidate.playerVisible.lead.trim();
   const rumour = candidate.playerVisible.rumour.trim();
   if (lead.length < 4 || rumour.length < 8) return false;
-  const hasInvestigableAngle = Boolean(
-    candidate.gmOnly?.ifInvestigated?.trim(),
-  );
+  const investigation = candidate.gmOnly?.ifInvestigated?.trim() ?? "";
+  const hasInvestigableAngle =
+    investigation.length > 0 && !NO_OP_INVESTIGATION_RE.test(investigation);
   const hasTruth = Boolean(candidate.gmOnly?.truth?.trim());
   if (candidate.gmOnly && !hasTruth && !hasInvestigableAngle) return false;
   if (!hasInvestigableAngle && TRIVIAL_COLOUR_RE.test(rumour)) return false;

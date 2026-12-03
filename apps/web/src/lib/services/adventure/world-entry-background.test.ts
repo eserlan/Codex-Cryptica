@@ -145,6 +145,41 @@ describe("world entry background situations", () => {
     ).toBe(false);
   });
 
+  it("does not seed selector-valid ambient colour with a no-op investigation", () => {
+    const generated = generateRumourLocal({});
+    const noOpAmbient = {
+      ...generated,
+      content: generated.content
+        .replace(
+          /(- \*\*Rumour\*\*: ).+/,
+          "$1Rain drips steadily from the market awnings today.",
+        )
+        .replace(/(- \*\*Lead\*\*: ).+/, "$1Rainy market morning"),
+      lore: generated.lore
+        .replace(
+          /(- \*\*What's Actually Happening\*\*: ).+/,
+          "$1It is ordinary rain.",
+        )
+        .replace(
+          /(- \*\*If Investigated\*\*: ).+$/m,
+          "$1Locals confirm it is ordinary rain; nothing else is learned.",
+        ),
+    };
+
+    const seeded = seedWorldEntryBackground(
+      session(),
+      () => crypto.randomUUID(),
+      noOpAmbient,
+    );
+
+    expect(seeded.scenarioCollection?.items).toHaveLength(2);
+    expect(
+      seeded.scenarioCollection?.items.some(
+        (item) => item.playerVisible.lead === "Rainy market morning",
+      ),
+    ).toBe(false);
+  });
+
   it("seeds fresh candidates when moving to a new settlement and preserves heard rumours upon return", () => {
     let idCounter = 0;
     const allocate = () => `id-${++idCounter}`;

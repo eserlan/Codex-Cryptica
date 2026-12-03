@@ -476,6 +476,32 @@ describe("contextual rumours domain pipeline", () => {
     expect(
       isActionableRumourCandidate({
         playerVisible: {
+          lead: "Missing stable tack",
+          rumour: "The stable's spare tack has vanished before the night ride.",
+        },
+        gmOnly: {
+          truth: "A stable boy stole the tack.",
+          ifInvestigated:
+            "Nothing else is learned; the stable boy admits he stole it.",
+        },
+      }),
+    ).toBe(true);
+    expect(
+      isActionableRumourCandidate({
+        playerVisible: {
+          lead: "Rainy market morning",
+          rumour: "Rain drips steadily from the market awnings today.",
+        },
+        gmOnly: {
+          truth: "essentially true: It is ordinary rain.",
+          ifInvestigated:
+            "Locals confirm it is ordinary rain; nothing else is learned.",
+        },
+      }),
+    ).toBe(false);
+    expect(
+      isActionableRumourCandidate({
+        playerVisible: {
           lead: "Haunted millstone",
           rumour: "Millers swear the old millstone groans at midnight.",
         },
