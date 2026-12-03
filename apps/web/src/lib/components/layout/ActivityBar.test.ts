@@ -387,4 +387,40 @@ describe("ActivityBar", () => {
       expect(screen.queryByTestId("activity-bar-bottom")).toBeNull();
     });
   });
+
+  describe("Utilities button (#5459)", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      modalUIStore.closeUtilities();
+    });
+
+    it("opens the Utilities list and says so", async () => {
+      render(ActivityBar);
+      const button = screen.getByTestId("activity-bar-utilities");
+      expect(button.getAttribute("aria-expanded")).toBe("false");
+
+      await fireEvent.click(button);
+
+      expect(modalUIStore.showUtilities).toBe(true);
+      expect(button.getAttribute("aria-expanded")).toBe("true");
+    });
+
+    it("is a phone control, with or without Cif", () => {
+      vi.stubEnv("VITE_HELP_ASSISTANT", "");
+      render(ActivityBar);
+
+      expect(screen.getByTestId("activity-bar-utilities").className).toContain(
+        "md:hidden",
+      );
+    });
+
+    it("takes Cif's place on a phone, leaving the rail's Cif button to desktop", () => {
+      vi.stubEnv("VITE_HELP_ASSISTANT", "true");
+      render(ActivityBar);
+
+      const bottom = screen.getByTestId("activity-bar-bottom");
+      expect(bottom.className).toMatch(/(^|\s)hidden(\s|$)/);
+      expect(bottom.className).toContain("md:flex");
+    });
+  });
 });

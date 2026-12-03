@@ -453,7 +453,7 @@ The Activity Bar has two kinds of button:
 | **Notes**                                 | Opens the QuickNote scratchpad for jotting things down. A badge counts your active notes.                                                                   | [QuickNote](/help#help/quicknote)                       |
 | **Start / Open / Resume Session Journal** | Opens the Session Journal, a running record of your session, in the QuickNote window. Clicking it again does not close it. Its name changes with its state. | [QuickNote](/help#help/quicknote)                       |
 | **Chat**                                  | Lets you speak with characters in-character, where the vault has Guest Chat available.                                                                      | [Guest Character Chat](/help#help/guest-character-chat) |
-| **Ask Cif** (bottom of the bar)           | Opens Cif, the in-app guide, so you can ask how to do something.                                                                                            | [Cif](/help#help/help-assistant)                        |
+| **Ask Cif** (bottom of the bar)           | Opens Cif, the in-app guide, so you can ask how to do something. On a phone it is in **Utilities**.                                                         | [Cif](/help#help/help-assistant)                        |
 
 ## The top bar
 
@@ -462,7 +462,7 @@ The Activity Bar has two kinds of button:
 | **Go to front page** (the Codex Cryptica name, or CC on a phone) | Takes you to the front page. In a shared world it takes you to that world's page.                                                                                                   | [Getting Started](/help#help/intro)                                                                    |
 | **Open Die Roller** (dice icon)                                  | Opens the Die Roller. Hidden in Guided Mode.                                                                                                                                        | [Dice Roller](/help#help/dice-roller)                                                                  |
 | **Search**                                                       | Searches your entries. A search box on a wide screen, which shows Cmd+K as its shortcut, and a magnifying-glass icon on a smaller one.                                              | [Getting Started](/help#help/intro)                                                                    |
-| **Create**                                                       | Starts a new entry. Wide screens only, and not in a shared world.                                                                                                                   | [Creating and Editing Entities](/help#help/creating-and-editing-entities)                              |
+| **Create**                                                       | Starts a new entry. Shown at every screen width, but not in a shared world.                                                                                                         | [Creating and Editing Entities](/help#help/creating-and-editing-entities)                              |
 | **Guided** / **Full Toolbox**                                    | A switch between Guided Mode, which shows fewer controls, and the full set of tools.                                                                                                | [Guided Mode](/help#help/guided-mode)                                                                  |
 | **Google Drive Sync Status** (cloud icon)                        | Shows whether your vault is mirrored to Google Drive. Click it to open the vault settings. Not shown in Guided Mode, demo mode or a shared world.                                   | —                                                                                                      |
 | **P2P Connection Status** (wifi icon)                            | Appears while you are hosting a live session. Hover it for connection details. Not shown in Guided Mode.                                                                            | [Multiplayer, Chat & Voice](/help#help/vtt-multiplayer)                                                |
@@ -485,7 +485,7 @@ The top bar is smaller. It shows a **READ-ONLY GUEST** badge, **Voice** during a
 
 ### On a phone
 
-The top bar only keeps the menu button, **Open Die Roller**, the **CC** name and **Search**. Everything else is in the **menu drawer**. Tap the three-line **Toggle menu** button to open it. It has these sections:
+The top bar only keeps the menu button, **Open Die Roller**, the **CC** name, **Search** and **Create**. Everything else is in the **menu drawer**. Tap the three-line **Toggle menu** button to open it. It has these sections:
 
 - **Mode**: the Guided and Full Toolbox switch.
 - **Views** and **Tools**: every Activity Bar button, including the ones the bottom bar has no room for.
@@ -493,9 +493,20 @@ The top bar only keeps the menu button, **Open Die Roller**, the **CC** name and
 - **Application**: **Settings**.
 - **Links**: Explore, Help, Privacy and Terms.
 
+On a phone, the Graph, Map, Canvas, Timeline and Table also have a row under the top bar that switches between those five screens in one tap. After the divider are **Entities** and **Oracle**, which open their panels. The screen you are on is highlighted. When AI is switched off, the Oracle button stays, but chat is unavailable. The row is hidden in Guided Mode.
+
+On a phone, **Utilities** (the three dots in a circle, at the end of the bottom bar) opens a list of everything around your work:
+
+- **Help**: **Cif**, **Help** and **Chat**.
+- **Tools**: **Notes** and **Shelf**.
+- **World**: **Switch vault**, **Import data** and **Share campaign**.
+- **App**: **Settings**, **Explore worlds**, **Front page**, **Changelog**, **Privacy** and **Terms**.
+
+When AI is switched off, **Cif** stays in the list and says why it is off; **Help** still works. In a shared world the list leaves out anything that changes a vault. Players in a live session also do not see **Explore worlds** or **Front page** there. Like the rest of the bottom bar, **Utilities** is hidden in Guided Mode.
+
 ## Why a button might be missing
 
-- **On a phone**, the bottom bar only has room for the main buttons: Graph, Map, Canvas, Timeline, Table, Entities and Oracle. Play, Rolls & Decks, Generators, Shelf, Notes, Session Journal and Chat are only in the **menu drawer**. On a computer they are all in the bar.
+- **On a phone**, the bottom bar only has room for the main buttons: Graph, Map, Canvas, Timeline, Table, Entities and Oracle. Play, Rolls & Decks, Generators and Session Journal are only in the **menu drawer**. Shelf, Notes and Chat are in the drawer and in **Utilities**. On a computer they are all in the bar.
 - **In Guided Mode**, the top bar hides the Die Roller, the status icons, **Manage vault**, **Save** and **Explore public worlds**.
 - **Generators** only appear once your vault is ready for them.
 - **Chat** is hidden when AI is switched off for the vault.
@@ -531,7 +542,7 @@ A small card shows the current step. A step is ticked off only when you really d
 
 Once guided setup has finished or you have left it, Cif can offer one small tip about something that suits the goal you chose. Tips are off until you turn them on in **Settings → AI → Show tips from Cif**. When guided setup ends, you are also asked once whether you would like occasional tips; either answer means you are not asked again.
 
-- A tip shows as a small chip beside the Cif button. It shows at most once per visit.
+- A tip shows as a small chip beside the Cif button, or the **Utilities** button on a phone. It shows at most once per visit.
 - Nothing is sent until you tap the tip, and then Cif answers the question it names.
 - Tips never appear while you are typing, in a dialog, or while a tour or Cif is open.
 - Dismissing a tip removes it for good. Dismissing two tips on the same screen quiets that screen until you turn the setting off and on again.
@@ -2575,7 +2586,7 @@ Cif is Codex Cryptica's in-app guide. Cif answers questions about using Codex Cr
 
 ## Asking Cif a question
 
-Open **Ask Cif** from the Activity Bar, or choose **Ask about this** on an entity's Connections tab. Type your question and press **Ask**. When an answer has a related readable guide, its **Sources** buttons open that article. Answers can include formatted lists, bold controls and command examples.
+Open **Ask Cif** from the Activity Bar (on a phone, tap **Utilities**, then **Cif**), or choose **Ask about this** on an entity's Connections tab. Type your question and press **Ask**. When an answer has a related readable guide, its **Sources** buttons open that article. Answers can include formatted lists, bold controls and command examples.
 
 ## Questions you can tap
 
@@ -2589,7 +2600,7 @@ On the map, Cif can open Grid Settings, Encounter Snapshots, the VTT sidebar and
 
 ## Keeping Cif beside the map
 
-Click **Cif** in the map controls, or the Cif button in the activity bar, to open Cif on any screen. In the VTT you can also choose the **Open Cif in its own window** button at the top of Cif. Cif moves into a separate window you can drag to a second monitor and resize, so the map stays full size. It keeps the same conversation, and it still knows which screen you are on in the main window. Keep the main Codex Cryptica window open while Cif is in its own window. Closing the window does not lose the conversation; click Cif again to bring it back. Pop-out is not offered on phones, where Cif opens inside the app as usual.
+Click **Cif** in the map controls, or the Cif button in the activity bar (**Utilities**, then **Cif**, on a phone), to open Cif on any screen. In the VTT you can also choose the **Open Cif in its own window** button at the top of Cif. Cif moves into a separate window you can drag to a second monitor and resize, so the map stays full size. It keeps the same conversation, and it still knows which screen you are on in the main window. Keep the main Codex Cryptica window open while Cif is in its own window. Closing the window does not lose the conversation; click Cif again to bring it back. Pop-out is not offered on phones, where Cif opens inside the app as usual.
 
 ## What is sent
 
@@ -2601,7 +2612,7 @@ If the help does not cover your question, Cif says so and suggests the closest t
 
 ## Turning Cif off
 
-Turn on **AI Disabled** in Settings and Cif disappears. The help library is still there.
+Turn on **AI Disabled** in Settings and the desktop Cif button disappears. On a phone, Cif stays in Utilities with an explanation that it is off. The help library is still there.
 
 ---
 

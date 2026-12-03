@@ -277,7 +277,10 @@ test.describe("Cif tip chip placement (spec 176, plan D7)", () => {
       }
       const chip = page.getByTestId("cif-tip-chip");
       await expect(chip).toBeVisible();
-      const button = page.getByTestId("help-assistant-button");
+      // On a phone Cif is reached through Utilities (#5459).
+      const button = page.getByTestId(
+        size.width >= 768 ? "help-assistant-button" : "activity-bar-utilities",
+      );
       await expect(button).toBeInViewport();
 
       const chipBox = (await chip.boundingBox())!;

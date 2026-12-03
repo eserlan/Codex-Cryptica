@@ -44,6 +44,7 @@ export interface Task {
 }
 
 const menu: Step = { tap: { label: "Toggle menu" } };
+const utilities: Step = { tap: { testId: "activity-bar-utilities" } };
 const drawer = (testId: string): Step => ({ tap: { testId } });
 const bar = (id: string): Step => ({ tap: { testId: `activity-bar-${id}` } });
 
@@ -140,10 +141,12 @@ export const TASKS: readonly Task[] = [
     title: "Ask Cif for help",
     start: "/table",
     steps: {
-      phone: [{ tap: { testId: "help-assistant-button" } }],
+      // Cif is in Utilities on a phone (#5459).
+      phone: [utilities, { tap: { testId: "utility-cif" } }],
       desktop: [{ tap: { testId: "help-assistant-button" } }],
     },
-    success: { text: /codex guide/i },
+    // With AI off the task ends on the reason Utilities gives.
+    success: { text: /codex guide|off because ai is disabled/i },
   },
   {
     id: "T8",
@@ -157,16 +160,7 @@ export const TASKS: readonly Task[] = [
     title: "Find Settings",
     start: "/table",
     steps: {
-      phone: [
-        menu,
-        {
-          tap: {
-            role: "button",
-            name: "Settings",
-            within: "Mobile Navigation",
-          },
-        },
-      ],
+      phone: [utilities, { tap: { testId: "utility-settings" } }],
       desktop: [{ tap: { testId: "settings-button" } }],
     },
     success: { text: /active archive/i },

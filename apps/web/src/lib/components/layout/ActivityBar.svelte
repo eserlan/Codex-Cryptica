@@ -1,6 +1,7 @@
 <script lang="ts">
   import { quickNoteStore } from "#lib/stores/quicknote.svelte.js";
   import SessionJournalIndicator from "./SessionJournalIndicator.svelte";
+  import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { page } from "$app/state";
   import {
     isToolActive,
@@ -117,15 +118,31 @@
     </button>
   {/each}
 
-  <!-- Bottom Actions: Help & Guidance -->
+  <!-- Phone: the Utilities list, where Cif's button was (#5459). No divider of
+       its own: with one, the bar no longer fits a 360px screen. -->
+  <button
+    type="button"
+    onclick={() => modalUIStore.openUtilities()}
+    class="flex md:hidden shrink-0 w-11 h-11 items-center justify-center rounded-md border transition-all duration-200 {stateClass(
+      modalUIStore.showUtilities,
+    )}"
+    aria-label="Utilities"
+    aria-haspopup="dialog"
+    aria-expanded={modalUIStore.showUtilities}
+    title="Utilities"
+    data-testid="activity-bar-utilities"
+  >
+    <span class="icon-[lucide--circle-ellipsis] w-5 h-5" aria-hidden="true"
+    ></span>
+  </button>
+
+  <!-- Bottom Actions: Help & Guidance. On a phone, Cif is in Utilities. -->
   {#if helpAvailable}
     <div
-      class="md:mt-auto flex flex-row md:flex-col items-center shrink-0"
+      class="hidden md:flex md:mt-auto md:flex-col items-center shrink-0"
       data-testid="activity-bar-bottom"
     >
-      <div
-        class="w-px h-6 bg-chrome-border md:w-8 md:h-px my-1 md:my-2 mx-0.5 md:mx-0 opacity-50 shrink-0"
-      ></div>
+      <div class="w-8 h-px bg-chrome-border my-2 opacity-50 shrink-0"></div>
       <HelpAskButton
         open={helpAssistant.isOpen || cifPopout.connected}
         onToggle={toggleCif}

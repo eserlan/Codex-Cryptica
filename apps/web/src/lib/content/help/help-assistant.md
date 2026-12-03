@@ -13,7 +13,7 @@ Cif is Codex Cryptica's in-app guide. Cif answers questions about using Codex Cr
 
 ## Asking Cif a question
 
-Open **Ask Cif** from the Activity Bar, or choose **Ask about this** on an entity's Connections tab. Type your question and press **Ask**. When an answer has a related readable guide, its **Sources** buttons open that article. Answers can include formatted lists, bold controls and command examples.
+Open **Ask Cif** from the Activity Bar (on a phone, tap **Utilities**, then **Cif**), or choose **Ask about this** on an entity's Connections tab. Type your question and press **Ask**. When an answer has a related readable guide, its **Sources** buttons open that article. Answers can include formatted lists, bold controls and command examples.
 
 ## Questions you can tap
 
@@ -27,7 +27,7 @@ On the map, Cif can open Grid Settings, Encounter Snapshots, the VTT sidebar and
 
 ## Keeping Cif beside the map
 
-Click **Cif** in the map controls, or the Cif button in the activity bar, to open Cif on any screen. In the VTT you can also choose the **Open Cif in its own window** button at the top of Cif. Cif moves into a separate window you can drag to a second monitor and resize, so the map stays full size. It keeps the same conversation, and it still knows which screen you are on in the main window. Keep the main Codex Cryptica window open while Cif is in its own window. Closing the window does not lose the conversation; click Cif again to bring it back. Pop-out is not offered on phones, where Cif opens inside the app as usual.
+Click **Cif** in the map controls, or the Cif button in the activity bar (**Utilities**, then **Cif**, on a phone), to open Cif on any screen. In the VTT you can also choose the **Open Cif in its own window** button at the top of Cif. Cif moves into a separate window you can drag to a second monitor and resize, so the map stays full size. It keeps the same conversation, and it still knows which screen you are on in the main window. Keep the main Codex Cryptica window open while Cif is in its own window. Closing the window does not lose the conversation; click Cif again to bring it back. Pop-out is not offered on phones, where Cif opens inside the app as usual.
 
 ## What is sent
 
@@ -39,4 +39,4 @@ If the help does not cover your question, Cif says so and suggests the closest t
 
 ## Turning Cif off
 
-Turn on **AI Disabled** in Settings and Cif disappears. The help library is still there.
+Turn on **AI Disabled** in Settings and the desktop Cif button disappears. On a phone, Cif stays in Utilities with an explanation that it is off. The help library is still there.

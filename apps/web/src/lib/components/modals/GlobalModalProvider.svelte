@@ -297,6 +297,13 @@
     {/if}
 
     <!-- Global Image Lightbox -->
+    {#if modalUIStore.showUtilities}
+      {#await loadModal(() => import("#lib/components/layout/UtilitiesList.svelte"), "UtilitiesList") then UtilitiesList}
+        {#if UtilitiesList}
+          <UtilitiesList />
+        {/if}
+      {/await}
+    {/if}
     {#if hasOpenedLightbox}
       {#await loadModal(() => import("#lib/components/zen/ZenImageLightbox.svelte"), "ZenImageLightbox") then ZenImageLightbox}
         {#if ZenImageLightbox}

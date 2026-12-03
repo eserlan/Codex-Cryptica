@@ -92,6 +92,7 @@ describe("CifTipChip (spec 176, US2 and US3)", () => {
     floating.referenceHidden = false;
     const button = document.createElement("button");
     button.setAttribute("data-testid", "help-assistant-button");
+    button.checkVisibility = () => true;
     document.body.appendChild(button);
     setup();
     const chip = screen.getByTestId("cif-tip-chip");
@@ -114,6 +115,7 @@ describe("CifTipChip (spec 176, US2 and US3)", () => {
     expect(chip.className).toContain("bottom-24");
     const button = document.createElement("button");
     button.setAttribute("data-testid", "help-assistant-button");
+    button.checkVisibility = () => true;
     document.body.appendChild(button);
     window.dispatchEvent(new Event("resize"));
     await vi.waitFor(() => expect(chip.style.left).toMatch(/px$/));
@@ -145,6 +147,12 @@ describe("CifTipChip (spec 176, US2 and US3)", () => {
   describe("never covers another control (Story 3, scenario 5)", () => {
     // jsdom has no layout: give the chip and test buttons real-looking boxes.
     const boxes: Record<string, DOMRect> = {
+      "help-assistant-button": DOMRect.fromRect({
+        x: 8,
+        y: 8,
+        width: 44,
+        height: 44,
+      }),
       "cif-tip-chip": DOMRect.fromRect({
         x: 12,
         y: 34,
