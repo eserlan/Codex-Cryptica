@@ -25,13 +25,31 @@ const OPENAI_CHAT_COMPLETIONS_URL =
   "https://api.openai.com/v1/chat/completions";
 const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function hasValidObjectSchemaShape(
+  schema: unknown,
+): schema is Record<string, unknown> {
+  if (!isPlainObject(schema) || schema.type !== "object") {
+    return false;
+  }
+  if (schema.properties !== undefined && !isPlainObject(schema.properties)) {
+    return false;
+  }
+  if (
+    schema.required !== undefined &&
+    (!Array.isArray(schema.required) ||
+      !schema.required.every((item) => typeof item === "string"))
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function supportsOpenAiJsonSchema(schema: unknown): boolean {
-  return (
-    !!schema &&
-    typeof schema === "object" &&
-    (schema as { type?: unknown }).type === "object" &&
-    !Array.isArray((schema as { oneOf?: unknown }).oneOf)
-  );
+  return hasValidObjectSchemaShape(schema) && !Array.isArray(schema.oneOf);
 }
 
 type ObjectSchemaVariant = {
@@ -43,23 +61,18 @@ type ObjectSchemaVariant = {
 function isObjectSchemaVariant(
   variant: unknown,
 ): variant is ObjectSchemaVariant {
-  if (!variant || typeof variant !== "object" || Array.isArray(variant)) {
-    return false;
-  }
-  const candidate = variant as { type?: unknown; properties?: unknown };
   return (
-    candidate.type === "object" &&
-    !!candidate.properties &&
-    typeof candidate.properties === "object" &&
-    !Array.isArray(candidate.properties)
+    isPlainObject(variant) &&
+    variant.type === "object" &&
+    isPlainObject(variant.properties)
   );
 }
 
 function getObjectVariants(schema: unknown): ObjectSchemaVariant[] | undefined {
-  if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
+  if (!isPlainObject(schema)) {
     return undefined;
   }
-  const oneOf = (schema as { oneOf?: unknown }).oneOf;
+  const oneOf = schema.oneOf;
   if (
     !Array.isArray(oneOf) ||
     oneOf.length === 0 ||
