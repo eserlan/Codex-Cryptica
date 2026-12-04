@@ -103,6 +103,33 @@ function countInPage(args: {
       ([fx, fy]) => !owns(el, hit(r.x + r.width * fx, r.y + r.height * fy)),
     ).length;
   };
+  /** False when most of the element is scrolled or clipped out of sight. */
+  const mostlyInView = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    let [left, top] = [Math.max(r.left, 0), Math.max(r.top, 0)];
+    let right = Math.min(r.right, innerWidth);
+    let bottom = Math.min(r.bottom, innerHeight);
+    for (let node = el; node.parentElement; node = node.parentElement) {
+      if (getComputedStyle(node).position === "fixed") break;
+      const box = node.parentElement.getBoundingClientRect();
+      const s = getComputedStyle(node.parentElement);
+      if (s.overflowX !== "visible") {
+        left = Math.max(left, box.left);
+        right = Math.min(right, box.right);
+      }
+      if (s.overflowY !== "visible") {
+        top = Math.max(top, box.top);
+        bottom = Math.min(bottom, box.bottom);
+      }
+    }
+    const area = Math.max(0, right - left) * Math.max(0, bottom - top);
+    return area >= (r.width * r.height) / 2;
+  };
+  /** A dialog's backdrop fills the screen and is meant to lie underneath. */
+  const isBackdrop = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    return r.width >= innerWidth && r.height >= innerHeight;
+  };
   const all = [...root.querySelectorAll("*")];
   const texts = all.filter(
     (el) =>
@@ -176,7 +203,7 @@ function countInPage(args: {
 
   // Three or more sample points hit something unrelated.
   const coveredControls = controls.filter(
-    (el) => blockedPoints(el) >= 3,
+    (el) => !isBackdrop(el) && mostlyInView(el) && blockedPoints(el) >= 3,
   ).length;
 
   // Graph names are painted on a canvas, so ask the graph where they are.
@@ -238,12 +265,13 @@ async function measure(
 
 const RESULTS = path.join(OUT_DIR, "quality.json");
 
-test("quality counters include fully covered controls and vertical clipping", async ({
+test("quality counters find covered controls and vertical clipping only", async ({
   page,
 }) => {
   await page.setContent(`
       <style>
         #covered {
+          z-index: 1;
           position: absolute;
           left: 0;
           top: 0;
@@ -251,6 +279,7 @@ test("quality counters include fully covered controls and vertical clipping", as
           height: 40px;
         }
         #cover {
+          z-index: 1;
           position: absolute;
           left: 0;
           top: 0;
@@ -258,7 +287,31 @@ test("quality counters include fully covered controls and vertical clipping", as
           height: 40px;
           background: white;
         }
+        #backdrop {
+          position: fixed;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+        }
+        #dialog {
+          position: fixed;
+          inset: 0;
+          background: white;
+        }
+        #scroller {
+          position: absolute;
+          left: 0;
+          top: 100px;
+          width: 100px;
+          height: 40px;
+          overflow: auto;
+          z-index: 1;
+        }
+        #scroller div {
+          height: 60px;
+        }
         #clipped {
+          z-index: 1;
           position: absolute;
           left: 120px;
           top: 0;
@@ -268,6 +321,9 @@ test("quality counters include fully covered controls and vertical clipping", as
           line-height: 20px;
         }
       </style>
+      <button id="backdrop">Backdrop</button>
+      <div id="dialog"></div>
+      <div id="scroller"><div></div><button>Scrolled away</button></div>
       <button id="covered">Covered</button>
       <div id="cover"></div>
       <div id="clipped">This text wraps onto another line and is clipped.</div>
