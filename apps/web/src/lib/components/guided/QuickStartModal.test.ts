@@ -10,6 +10,7 @@ const {
   setThemeMock,
   reviseNewEntityDraftMock,
   requestLayoutMock,
+  onboardingStoreMock,
 } = vi.hoisted(() => ({
   createVaultMock: vi.fn(async () => "vault-1"),
   createEntityMock: vi.fn(
@@ -32,6 +33,12 @@ const {
     ) => ({ content: draft.chronicle, lore: draft.lore }),
   ),
   requestLayoutMock: vi.fn(),
+  onboardingStoreMock: {
+    goalInvitation: null as "goal" | "explore" | "dismissed" | null,
+    resolveGoalInvitation: vi.fn((answer: "goal" | "explore" | "dismissed") => {
+      onboardingStoreMock.goalInvitation = answer;
+    }),
+  },
 }));
 
 vi.mock("#lib/stores/vault.svelte.js", () => ({
@@ -77,12 +84,17 @@ vi.mock("#lib/stores/graph.svelte.js", () => ({
   },
 }));
 
+vi.mock("#lib/stores/ui/onboarding.svelte.js", () => ({
+  onboardingStore: onboardingStoreMock,
+}));
+
 import QuickStartModal from "./QuickStartModal.svelte";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 
 describe("QuickStartModal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    onboardingStoreMock.goalInvitation = null;
     if (!Element.prototype.animate) {
       Element.prototype.animate = vi.fn(
         () =>
@@ -260,6 +272,36 @@ describe("QuickStartModal", () => {
       addConnectionMock.mock.invocationCallOrder.at(-1) ?? 0;
     expect(layoutOrder).toBeGreaterThan(lastCreateOrder);
     expect(layoutOrder).toBeGreaterThan(lastConnectOrder);
+  });
+
+  it("resolves the first-run goal invitation on generation so it does not pop up over the new world", async () => {
+    const { onClose } = renderModal();
+
+    await fireEvent.click(screen.getByTestId("quick-start-generate"));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+
+    expect(onboardingStoreMock.resolveGoalInvitation).toHaveBeenCalledWith(
+      "dismissed",
+    );
+  });
+
+  it("preserves an existing goal invitation choice when generating", async () => {
+    onboardingStoreMock.goalInvitation = "goal";
+    const { onClose } = renderModal();
+
+    await fireEvent.click(screen.getByTestId("quick-start-generate"));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+
+    expect(onboardingStoreMock.resolveGoalInvitation).not.toHaveBeenCalled();
+  });
+
+  it("does not resolve the goal invitation when closed without generating", async () => {
+    const { onClose } = renderModal();
+
+    await fireEvent.click(screen.getByLabelText("Close"));
+
+    expect(onClose).toHaveBeenCalled();
+    expect(onboardingStoreMock.resolveGoalInvitation).not.toHaveBeenCalled();
   });
 });
 
