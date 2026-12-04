@@ -10,7 +10,6 @@ const {
   setThemeMock,
   reviseNewEntityDraftMock,
   requestLayoutMock,
-  onboardingStoreMock,
 } = vi.hoisted(() => ({
   createVaultMock: vi.fn(async () => "vault-1"),
   createEntityMock: vi.fn(
