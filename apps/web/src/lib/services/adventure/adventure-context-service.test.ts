@@ -18,6 +18,38 @@ const session = {
 } as any;
 
 describe("AdventureContextService", () => {
+  it("uses a replacement resolver when the adventure surface is configured", async () => {
+    const service = new AdventureContextService({
+      getById: async () => null,
+      search: async () => [],
+    });
+    const anchored = {
+      ...session,
+      sourceRecords: [{ recordId: "bridge", role: "anchor" }],
+    };
+    await expect(service.resolveAnchors(anchored)).rejects.toThrow(
+      "required-source-unavailable",
+    );
+    service.setResolver({
+      getById: async () => ({
+        id: "bridge",
+        title: "The bridge",
+        type: "location",
+        text: "Restored bridge body",
+      }),
+      search: async () => [],
+    });
+    await expect(service.resolveAnchors(anchored)).resolves.toEqual([
+      {
+        recordId: "bridge",
+        displayName: "The bridge",
+        content: "Restored bridge body",
+        lore: undefined,
+        role: "anchor",
+      },
+    ]);
+  });
+
   it("retrieves a bounded, setup-grounded opening context without duplicate anchors", async () => {
     const search = vi.fn().mockResolvedValue([
       { id: "anchor-1", title: "Anchor", type: "place", text: "Ignored" },
@@ -1248,17 +1280,12 @@ describe("dated Adventure grounding after time advances", () => {
         },
       } as any;
 
-      const internals = service as any;
-      const policy = await internals.periodPolicy(current);
-      const relevant = await internals.resolveRelationshipExcerpts(
+      const excerpts = await service.resolveActionRelevant(
         current,
         "Who is the envoy?",
-        [],
-        policy,
-        false,
-        8,
+        undefined,
+        { purpose: "ooc" },
       );
-      const excerpts = [...relevant.prioritized, ...relevant.supplemental];
 
       expect(excerpts.map((source) => source.recordId)).not.toContain("envoy");
       expect(getById).not.toHaveBeenCalledWith("vault-1", "envoy");

@@ -5,108 +5,37 @@ import {
   expandRelationshipCandidates,
 } from "./adventure-relationship-retrieval";
 import type { Entity } from "schema";
-import type {
-  WorldCalendar,
-  TemporalMetadata,
-  DateSelection,
-} from "chronology-engine";
+import type { TemporalWorldContext } from "./temporal-world-context";
 import {
-  classifyEntityAt,
-  periodExcerpt,
-  resolveTemporalWorldContext,
-  type TemporalWorldContext,
-} from "./temporal-world-context";
+  remainingRecords,
+  withoutAnchored,
+  type AdventureSourceRecord,
+  type AdventureSourceResolver,
+  type AdventureSearchHydrationOutcome,
+} from "./adventure-context-records";
+export type {
+  AdventureSourceRecord,
+  AdventureSearchHydrationOutcome,
+  AdventureSourceResolver,
+} from "./adventure-context-records";
+import {
+  createPeriodPolicy,
+  sourceExcerpt,
+  isEligibleForPurpose,
+  toTurnExcerpt,
+  type PeriodPolicy,
+} from "./adventure-source-projection";
+import { resolveTemporalWorld } from "./adventure-temporal-retrieval";
 import { resolveWorldEntryPreview } from "./world-entry-context-preview";
 import {
   requiredGroundingSources,
   selectGroundingCandidates,
-  MAX_GROUNDING_RECORDS,
 } from "@codex/adventure-engine";
 import type {
   AdventureSession,
   PlaceRecordCandidate,
   ResolvedSourceExcerpt,
-  SourceRecordReference,
 } from "@codex/adventure-engine";
-
-/** Authoritative record data as loaded from the Vault. */
-export interface AdventureSourceRecord {
-  id: string;
-  title: string;
-  type: string;
-  text: string;
-  lore?: string;
-  connections?: Entity["connections"];
-  /**
-   * Metadata restored with the body. Date-aware projections decide on these,
-   * so the loaded values override the (possibly stale) graph index.
-   */
-  visibility?: Entity["visibility"];
-  start_date?: Entity["start_date"];
-  end_date?: Entity["end_date"];
-  date?: Entity["date"];
-}
-
-export interface AdventureSearchHydrationOutcome {
-  id: string;
-  status: "loaded" | "filtered" | "unavailable";
-}
-
-export interface AdventureSourceResolver {
-  /** Optional world snapshot adapter for date-aware exploration starts. */
-  getWorldSnapshot?(vaultId: string): Promise<{
-    entities: Entity[];
-    calendar: WorldCalendar;
-  }>;
-  getById(
-    vaultId: string,
-    recordId: string,
-  ): Promise<AdventureSourceRecord | null>;
-  search(
-    vaultId: string,
-    query: string,
-    limit: number,
-    onCandidates?: (
-      ids: string[],
-      hydration?: AdventureSearchHydrationOutcome[],
-    ) => void,
-    options?: { includeHidden?: boolean },
-  ): Promise<AdventureSourceRecord[]>;
-}
-
-const METADATA_KEYS = ["visibility", "start_date", "end_date", "date"] as const;
-
-/** Apply loaded body and metadata onto the indexed entity. */
-function hydrateEntity(entity: Entity, loaded: AdventureSourceRecord): Entity {
-  const hydrated: Entity = {
-    ...entity,
-    content: loaded.text,
-    lore: loaded.lore,
-    connections: loaded.connections ?? entity.connections,
-  };
-  for (const key of METADATA_KEYS) {
-    if (key in loaded) {
-      (hydrated as Record<string, unknown>)[key] = loaded[key];
-    }
-  }
-  return hydrated;
-}
-
-/** Date context for a dated World Entry session, or null for other sessions. */
-interface PeriodPolicy {
-  classify(record: AdventureSourceRecord): ReturnType<typeof classifyEntityAt>;
-}
-
-/** Drops records the session already carries as anchored sources. */
-function withoutAnchored<T extends { id: string }>(
-  session: AdventureSession,
-  records: T[],
-): T[] {
-  const anchored = new Set(
-    requiredGroundingSources(session).map((reference) => reference.recordId),
-  );
-  return records.filter((record) => !anchored.has(record.id));
-}
 
 /**
  * Resolve canonical roots from committed play, not the initial location alone.
@@ -137,13 +66,6 @@ export class AdventureContextService {
     this.resolver = resolver;
   }
 
-  private remainingRecords(session: AdventureSession): number {
-    return Math.max(
-      0,
-      MAX_GROUNDING_RECORDS - requiredGroundingSources(session).length,
-    );
-  }
-
   /**
    * Titles and types of the open Vault's records, from the in-memory index (no
    * bodies are loaded), so places can be tied to location records. Undefined when
@@ -167,150 +89,16 @@ export class AdventureContextService {
   }
 
   /** Date-aware, bounded source retrieval; never writes or rewrites Vault canon. */
-  async resolveTemporalWorld(input: {
-    vaultId: string;
-    characterId?: string;
-    locationId?: string;
-    at: TemporalMetadata | DateSelection;
-    maxRecords?: number;
-    elapsedMinutes?: number;
-  }): Promise<TemporalWorldContext> {
-    if (!this.resolver.getWorldSnapshot) {
-      throw new Error("temporal-world-not-configured");
-    }
-    const source = await this.resolver.getWorldSnapshot(input.vaultId);
-    // The Vault graph index may contain metadata-only records. Select the
-    // small relevant subset *before* loading bodies from OPFS.
-    const initial = resolveTemporalWorldContext({ ...input, ...source });
-    const byId = new Map(source.entities.map((entity) => [entity.id, entity]));
-    // Only the bounded selection creates asynchronous OPFS reads. Mapping
-    // every Vault record into a Promise would scale memory with Vault size.
-    const hydrated = await Promise.all(
-      initial.gmOnly.map(async (record) => {
-        const entity = byId.get(record.id)!;
-        const loaded = await this.resolver.getById(input.vaultId, entity.id);
-        return [
-          record.id,
-          loaded ? hydrateEntity(entity, loaded) : entity,
-        ] as const;
-      }),
-    );
-    const overrides = new Map(hydrated);
-    const entities = source.entities.map(
-      (entity) => overrides.get(entity.id) ?? entity,
-    );
-    // Recompute with the restored metadata: a record restored as hidden, or
-    // with a new end date, must not keep its index classification.
-    const resolved = resolveTemporalWorldContext({
-      ...input,
-      ...source,
-      entities,
-    });
-    // Reclassification may discover new candidates after metadata changes.
-    // Leave those for a later interaction rather than hydrating beyond this selection.
-    const selected = (record: { id: string }) => overrides.has(record.id);
-    return {
-      ...resolved,
-      playerSafe: resolved.playerSafe.filter(selected),
-      gmOnly: resolved.gmOnly.filter(selected),
-      unresolved: resolved.unresolved.filter(selected),
-      omitted:
-        resolved.omitted +
-        resolved.gmOnly.filter((record) => !selected(record)).length,
-    };
-  }
-
-  /**
-   * The same date policy the opening uses, applied to anchors and later
-   * retrieval. Uses the session's World Entry date; returns null when the
-   * session is undated or no world snapshot is available.
-   */
-  private async periodPolicy(
-    session: AdventureSession,
-  ): Promise<PeriodPolicy | null> {
-    const at = session.worldEntry?.at;
-    if (!at) return null;
-    const elapsedMinutes = session.worldTime?.elapsedMinutes ?? 0;
-    if (!this.resolver.getWorldSnapshot)
-      throw new Error("temporal-world-not-configured");
-    const snapshot = await this.resolver.getWorldSnapshot(session.vaultId);
-    const byId = new Map(
-      snapshot.entities.map((entity) => [entity.id, entity]),
-    );
-    return {
-      classify(record) {
-        const indexed = byId.get(record.id);
-        const entity = indexed
-          ? hydrateEntity(indexed, record)
-          : ({
-              id: record.id,
-              title: record.title,
-              type: record.type,
-              content: record.text,
-              connections: [],
-              ...Object.fromEntries(
-                METADATA_KEYS.filter((key) => key in record).map((key) => [
-                  key,
-                  record[key],
-                ]),
-              ),
-            } as unknown as Entity);
-        return classifyEntityAt(entity, at, snapshot.calendar, elapsedMinutes);
-      },
-    };
-  }
-
-  private excerpt(
-    record: AdventureSourceRecord,
-    policy: PeriodPolicy | null,
-    maxChars: number,
-  ): { content: string; lore?: string } {
-    const applicability = policy?.classify(record);
-    if (record.visibility === "hidden") {
-      return {
-        content:
-          "[GM-only source: existence and identity are not player knowledge]" +
-          (applicability
-            ? " [Period applicability: " + applicability + "]"
-            : ""),
-        lore: [
-          applicability
-            ? "Period applicability: " +
-              applicability +
-              "; never project future or uncertain facts into established current knowledge."
-            : "",
-          record.title,
-          record.text,
-          record.lore,
-        ]
-          .filter(Boolean)
-          .join("\n")
-          .slice(0, maxChars),
-      };
-    }
-    if (!applicability) {
-      return {
-        content: record.text.slice(0, maxChars),
-        ...(record.lore ? { lore: record.lore } : {}),
-      };
-    }
-    const projected = periodExcerpt({
-      title: record.title,
-      type: record.type,
-      text: record.text.slice(0, maxChars),
-      lore: record.lore,
-      applicability,
-    });
-    return {
-      content: projected.content.slice(0, maxChars),
-      ...(projected.lore ? { lore: projected.lore.slice(0, maxChars) } : {}),
-    };
+  resolveTemporalWorld(
+    input: Parameters<typeof resolveTemporalWorld>[1],
+  ): Promise<TemporalWorldContext> {
+    return resolveTemporalWorld(this.resolver, input);
   }
 
   async resolveAnchors(
     session: AdventureSession,
   ): Promise<ResolvedSourceExcerpt[]> {
-    const policy = await this.periodPolicy(session);
+    const policy = await createPeriodPolicy(this.resolver, session);
     const excerpts: ResolvedSourceExcerpt[] = [];
     const references = requiredGroundingSources(session);
     selectGroundingCandidates(
@@ -323,7 +111,7 @@ export class AdventureContextService {
         reference.recordId,
       );
       if (!record) throw new Error("required-source-unavailable");
-      const { content, lore } = this.excerpt(
+      const { content, lore } = sourceExcerpt(
         record,
         policy,
         Math.max(8_000, record.text.length, record.lore?.length ?? 0),
@@ -337,35 +125,6 @@ export class AdventureContextService {
       });
     }
     return excerpts;
-  }
-
-  private isEligibleForPurpose(
-    record: AdventureSourceRecord,
-    policy: PeriodPolicy | null,
-    includeHidden: boolean,
-  ): boolean {
-    if (!includeHidden && record.visibility === "hidden") return false;
-    if (!includeHidden && policy) {
-      const applicability = policy.classify(record);
-      if (applicability !== "established" && applicability !== "historical")
-        return false;
-    }
-    return true;
-  }
-
-  private toTurnExcerpt(
-    record: AdventureSourceRecord,
-    policy: PeriodPolicy | null,
-    maxChars = 4_000,
-  ): ResolvedSourceExcerpt {
-    const { content, lore } = this.excerpt(record, policy, maxChars);
-    return {
-      recordId: record.id,
-      displayName: record.title,
-      content,
-      lore,
-      role: "turn-source" as SourceRecordReference["role"],
-    };
   }
 
   private async hydrateRelationshipCandidates(
@@ -384,9 +143,9 @@ export class AdventureContextService {
       const loaded = hydrated.has(candidate.entity.id)
         ? hydrated.get(candidate.entity.id)
         : await this.resolver.getById(session.vaultId, candidate.entity.id);
-      if (!loaded || !this.isEligibleForPurpose(loaded, policy, includeHidden))
+      if (!loaded || !isEligibleForPurpose(loaded, policy, includeHidden))
         continue;
-      const excerpt = this.toTurnExcerpt(loaded, policy, 4_000);
+      const excerpt = toTurnExcerpt(loaded, policy, 4_000);
       if (candidate.score >= 10) prioritized.push(excerpt);
       else supplemental.push(excerpt);
     }
@@ -435,9 +194,7 @@ export class AdventureContextService {
         if (includeHidden) return true;
         const loaded = await this.resolver.getById(session.vaultId, entity.id);
         hydrated.set(entity.id, loaded);
-        return Boolean(
-          loaded && this.isEligibleForPurpose(loaded, policy, false),
-        );
+        return Boolean(loaded && isEligibleForPurpose(loaded, policy, false));
       },
     });
     const candidates = expandedCandidates.filter(
@@ -473,7 +230,7 @@ export class AdventureContextService {
       includeHidden,
     );
     let eligible = withoutAnchored(session, result.records).filter((record) =>
-      this.isEligibleForPurpose(record, result.policy, includeHidden),
+      isEligibleForPurpose(record, result.policy, includeHidden),
     );
     while (
       !includeHidden &&
@@ -491,12 +248,12 @@ export class AdventureContextService {
         includeHidden,
       );
       eligible = withoutAnchored(session, result.records).filter((record) =>
-        this.isEligibleForPurpose(record, result.policy, includeHidden),
+        isEligibleForPurpose(record, result.policy, includeHidden),
       );
     }
     if (trace) {
       for (const record of withoutAnchored(session, result.records)) {
-        if (!this.isEligibleForPurpose(record, result.policy, includeHidden)) {
+        if (!isEligibleForPurpose(record, result.policy, includeHidden)) {
           trace.filtered("search", record.id);
         }
       }
@@ -510,7 +267,7 @@ export class AdventureContextService {
     trace?: AdventureRetrievalDiagnostics,
     options?: { purpose?: "play" | "ooc" },
   ): Promise<ResolvedSourceExcerpt[]> {
-    const remaining = this.remainingRecords(session);
+    const remaining = remainingRecords(session);
     if (remaining === 0) return [];
     const includeHidden = options?.purpose !== "ooc";
     const {
@@ -528,7 +285,7 @@ export class AdventureContextService {
     );
     const searched = eligiblePrimary
       .slice(0, remaining)
-      .map((record) => this.toTurnExcerpt(record, policy, 4_000));
+      .map((record) => toTurnExcerpt(record, policy, 4_000));
     recordSearch(
       trace,
       rankedIds,
@@ -566,7 +323,7 @@ export class AdventureContextService {
             )
           ).eligible
             .slice(0, scenarioRemaining)
-            .map((record) => this.toTurnExcerpt(record, policy, 4_000))
+            .map((record) => toTurnExcerpt(record, policy, 4_000))
         : [];
 
     const usedCount = mergedPrimary.length + scenarioBackfill.length;
@@ -598,20 +355,20 @@ export class AdventureContextService {
 
   private async resolveWorldEntryOpening(
     session: AdventureSession,
-    maxRecords = Math.min(14, this.remainingRecords(session)),
+    maxRecords = Math.min(14, remainingRecords(session)),
     trace?: AdventureRetrievalDiagnostics,
   ): Promise<ResolvedSourceExcerpt[]> {
     const entry = session.worldEntry;
     if (
       !entry ||
       !this.resolver.getWorldSnapshot ||
-      this.remainingRecords(session) === 0
+      remainingRecords(session) === 0
     )
       return [];
     const candidateRecords = await this.openingCandidates(session, maxRecords);
     const eligible = withoutAnchored(session, candidateRecords).slice(
       0,
-      this.remainingRecords(session),
+      remainingRecords(session),
     );
     trace?.record(
       "world-entry",
@@ -633,7 +390,7 @@ export class AdventureContextService {
           rawLoreChars: source.lore?.length ?? 0,
         });
         // Undated prose stays GM-only lore; only dated events are content.
-        const { content, lore } = this.excerpt(
+        const { content, lore } = sourceExcerpt(
           source,
           { classify: () => record.applicability },
           1_500,
@@ -696,7 +453,7 @@ export class AdventureContextService {
     trace?.query(query.length, scenarioQueryChars);
     let rankedIds: string[] | undefined;
     let hydration: AdventureSearchHydrationOutcome[] | undefined;
-    const limit = limitOverride ?? Math.min(8, this.remainingRecords(session));
+    const limit = limitOverride ?? Math.min(8, remainingRecords(session));
     const searchOptions = includeHidden ? undefined : { includeHidden: false };
     const records = await (
       trace
@@ -726,7 +483,7 @@ export class AdventureContextService {
       trace?.failed();
       throw error;
     });
-    const policy = await this.periodPolicy(session);
+    const policy = await createPeriodPolicy(this.resolver, session);
     return { records, policy, rankedIds, hydration };
   }
 
@@ -751,7 +508,7 @@ export class AdventureContextService {
         ).values(),
       ];
     }
-    if (this.remainingRecords(session) === 0) return [];
+    if (remainingRecords(session) === 0) return [];
     const playerCharacter = session.playerCharacter;
     const characterContext =
       playerCharacter.kind === "canonical"
@@ -765,11 +522,11 @@ export class AdventureContextService {
       scenarioTerms.join(" ").length,
     );
     const relevant = withoutAnchored(session, records)
-      .slice(0, this.remainingRecords(session))
+      .slice(0, remainingRecords(session))
       .map((record) => ({
         recordId: record.id,
         displayName: record.title,
-        ...this.excerpt(record, policy, 4_000),
+        ...sourceExcerpt(record, policy, 4_000),
         role: "turn-source" as const,
       }));
     recordSearch(
@@ -800,7 +557,7 @@ export class AdventureContextService {
     alreadySelected: number,
     trace?: AdventureRetrievalDiagnostics,
   ): Promise<ResolvedSourceExcerpt[]> {
-    const limit = Math.max(0, this.remainingRecords(session) - alreadySelected);
+    const limit = Math.max(0, remainingRecords(session) - alreadySelected);
     if (!limit) return [];
     const seen = new Set<string>();
     const ids = (session.scenarioCollection?.items ?? [])
@@ -808,7 +565,7 @@ export class AdventureContextService {
       .filter((id) => !seen.has(id) && Boolean(seen.add(id)));
     const selectedIds = ids.slice(0, limit);
     trace?.record("scenario-anchor", ids, selectedIds);
-    const policy = await this.periodPolicy(session);
+    const policy = await createPeriodPolicy(this.resolver, session);
     const resolved = await Promise.all(
       selectedIds.map(async (id) => {
         const record = await this.resolver.getById(session.vaultId, id);
@@ -820,7 +577,7 @@ export class AdventureContextService {
           rawContentChars: record.text.length,
           rawLoreChars: record.lore?.length ?? 0,
         });
-        const { content, lore } = this.excerpt(record, policy, 4_000);
+        const { content, lore } = sourceExcerpt(record, policy, 4_000);
         return {
           recordId: record.id,
           displayName: record.title,

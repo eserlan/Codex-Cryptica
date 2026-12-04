@@ -1,0 +1,70 @@
+import type { Entity } from "schema";
+import type { WorldCalendar } from "chronology-engine";
+import {
+  requiredGroundingSources,
+  MAX_GROUNDING_RECORDS,
+  type AdventureSession,
+} from "@codex/adventure-engine";
+
+/** Authoritative record data as loaded from the Vault. */
+export interface AdventureSourceRecord {
+  id: string;
+  title: string;
+  type: string;
+  text: string;
+  lore?: string;
+  connections?: Entity["connections"];
+  /**
+   * Metadata restored with the body. Date-aware projections decide on these,
+   * so the loaded values override the (possibly stale) graph index.
+   */
+  visibility?: Entity["visibility"];
+  start_date?: Entity["start_date"];
+  end_date?: Entity["end_date"];
+  date?: Entity["date"];
+}
+
+export interface AdventureSearchHydrationOutcome {
+  id: string;
+  status: "loaded" | "filtered" | "unavailable";
+}
+
+export interface AdventureSourceResolver {
+  /** Optional world snapshot adapter for date-aware exploration starts. */
+  getWorldSnapshot?(vaultId: string): Promise<{
+    entities: Entity[];
+    calendar: WorldCalendar;
+  }>;
+  getById(
+    vaultId: string,
+    recordId: string,
+  ): Promise<AdventureSourceRecord | null>;
+  search(
+    vaultId: string,
+    query: string,
+    limit: number,
+    onCandidates?: (
+      ids: string[],
+      hydration?: AdventureSearchHydrationOutcome[],
+    ) => void,
+    options?: { includeHidden?: boolean },
+  ): Promise<AdventureSourceRecord[]>;
+}
+
+/** Drops records the session already carries as anchored sources. */
+export function withoutAnchored<T extends { id: string }>(
+  session: AdventureSession,
+  records: T[],
+): T[] {
+  const anchored = new Set(
+    requiredGroundingSources(session).map((reference) => reference.recordId),
+  );
+  return records.filter((record) => !anchored.has(record.id));
+}
+
+export function remainingRecords(session: AdventureSession): number {
+  return Math.max(
+    0,
+    MAX_GROUNDING_RECORDS - requiredGroundingSources(session).length,
+  );
+}

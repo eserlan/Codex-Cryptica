@@ -1,0 +1,42 @@
+import { describe, expect, it } from "vitest";
+import { MAX_GROUNDING_RECORDS } from "@codex/adventure-engine";
+import { remainingRecords, withoutAnchored } from "./adventure-context-records";
+import { contextSession } from "./adventure-context-fixtures";
+
+describe("context record selection", () => {
+  it("counts canonical roots once and excludes them without reordering records", () => {
+    const session = contextSession({
+      playerCharacter: { kind: "canonical", recordId: "pc", name: "Mara" },
+      sourceRecords: [
+        {
+          recordId: "pc",
+          role: "player-character",
+          recordType: "character",
+          displayName: "Mara",
+          availability: "available",
+        },
+      ],
+    });
+    expect(remainingRecords(session)).toBe(MAX_GROUNDING_RECORDS - 1);
+    const records = [{ id: "bridge" }, { id: "pc" }, { id: "ferry" }];
+    expect(withoutAnchored(session, records)).toEqual([records[0], records[2]]);
+    expect(records).toHaveLength(3);
+  });
+
+  it("never gives an overfull required selection a negative budget", () => {
+    const session = contextSession({
+      sourceRecords: Array.from(
+        { length: MAX_GROUNDING_RECORDS + 1 },
+        (_, i) => ({
+          recordId: `required-${i}`,
+          role: "anchor" as const,
+          recordType: "location",
+          displayName: `Place ${i}`,
+          availability: "available" as const,
+        }),
+      ),
+    });
+    expect(remainingRecords(session)).toBe(0);
+    expect(withoutAnchored(session, [{ id: "required-0" }])).toEqual([]);
+  });
+});
