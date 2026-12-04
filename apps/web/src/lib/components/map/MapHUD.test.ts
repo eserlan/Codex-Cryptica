@@ -161,9 +161,12 @@ describe("MapHUD", () => {
       await setVtt(true);
       sessionModeStoreMock.isGuestMode = true;
       sessionModeStoreMock.guestUsername = "Rin";
+      mapStoreMock.activeMap.name = "The Long Reachable Map Name";
       renderHud();
 
-      expect(screen.getByText("World").parentElement!.className).toContain(
+      const mapName = screen.getByText("The Long Reachable Map Name");
+      expect(mapName.getAttribute("title")).toBe("The Long Reachable Map Name");
+      expect(mapName.parentElement!.className).toContain(
         "max-sm:max-w-[calc(100vw-14.5rem)]",
       );
       await setVtt(false);

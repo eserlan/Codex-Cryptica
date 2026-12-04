@@ -65,6 +65,7 @@
     {#if mapStore.activeMap}
       <div
         class="touch-target truncate px-3 py-1.5 bg-theme-surface border border-theme-border text-theme-text rounded-lg text-xs font-bold"
+        title={mapStore.activeMap.name}
       >
         {mapStore.activeMap.isWorldMap ? "★ " : ""}{mapStore.activeMap.name}
       </div>
