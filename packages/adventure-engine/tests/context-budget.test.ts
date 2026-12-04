@@ -266,4 +266,31 @@ describe("current-turn prompt input", () => {
     );
     expect(parsed.state.playerScenarios?.focusedScenarioId).toBe("sc-max-7");
   });
+
+  it("drops oldest whole transcript entries structurally and preserves closing schema rules under oversized behavior", () => {
+    const entries = Array.from({ length: 20 }, (_, i) => ({
+      turn: i + 1,
+      text: `Turn ${i + 1}: ` + "x".repeat(600),
+    }));
+    const oversizedBehavior = `${"Rule ".repeat(6_000)}For every newly created fact, omit id. Return only the requested structured schema.`;
+    const result = allocatePromptBudget({
+      behavior: oversizedBehavior,
+      state: JSON.stringify({ playerVisibleState: {} }),
+      input: JSON.stringify({ phase: "action", playerAction: "Look around" }),
+      anchors: [],
+      relevant: [],
+      transcript: JSON.stringify(entries),
+    });
+
+    const parsedTranscript = JSON.parse(result.transcript) as Array<{
+      turn: number;
+    }>;
+    expect(Array.isArray(parsedTranscript)).toBe(true);
+    expect(parsedTranscript.length).toBeLessThan(entries.length);
+    expect(parsedTranscript.at(-1)?.turn).toBe(20);
+    expect(result.behavior.length).toBeLessThanOrEqual(24_000);
+    expect(result.behavior).toContain(
+      "Return only the requested structured schema.",
+    );
+  });
 });
