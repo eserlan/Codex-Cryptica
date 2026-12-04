@@ -11,7 +11,11 @@ import {
 import { AdventureGroundingService } from "./adventure-grounding-service";
 import { startInput } from "#lib/stores/oracle/tests/adventure-fixtures.js";
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
-import { AdventureRetrievalDiagnostics } from "./adventure-retrieval-diagnostics";
+import {
+  AdventureRetrievalDiagnostics,
+  recordSearch,
+} from "./adventure-retrieval-diagnostics";
+import { contextRecord } from "./adventure-context-fixtures";
 
 const session = () =>
   initialSession({
@@ -26,6 +30,74 @@ const capital = {
   type: "location",
   text: "Haven is the capital of Aster.",
 };
+
+describe("search result diagnostics", () => {
+  it("records sizes and distinguishes filtering from unavailable ranked hits", () => {
+    const trace = new AdventureRetrievalDiagnostics("ooc");
+    const records = [
+      contextRecord("selected", { lore: "GM lore" }),
+      contextRecord("anchor"),
+      contextRecord("explicitly-unavailable"),
+    ];
+    recordSearch(
+      trace,
+      ["selected", "anchor", "filtered", "missing", "explicitly-unavailable"],
+      [
+        { id: "filtered", status: "filtered" },
+        { id: "explicitly-unavailable", status: "unavailable" },
+      ],
+      records,
+      ["selected"],
+      ["anchor"],
+    );
+    const snapshot = trace.snapshot([], []);
+    expect(
+      snapshot.candidates.map(({ recordId, disposition }) => [
+        recordId,
+        disposition,
+      ]),
+    ).toEqual([
+      ["selected", "selected"],
+      ["anchor", "already-anchored"],
+      ["filtered", "filtered"],
+      ["missing", "unavailable"],
+      ["explicitly-unavailable", "unavailable"],
+    ]);
+    expect(snapshot.candidates[0]).toMatchObject({
+      rawContentChars: records[0].text.length,
+      rawLoreChars: 7,
+    });
+    expect(JSON.stringify(snapshot)).not.toContain("GM lore");
+  });
+
+  it("uses loaded IDs only when ranked candidates are absent", () => {
+    const trace = new AdventureRetrievalDiagnostics("action");
+    recordSearch(
+      trace,
+      undefined,
+      undefined,
+      [contextRecord("loaded")],
+      [],
+      [],
+    );
+    expect(trace.snapshot([], []).candidates).toEqual([
+      expect.objectContaining({
+        recordId: "loaded",
+        disposition: "limit",
+        rawLoreChars: 0,
+      }),
+    ]);
+    const empty = new AdventureRetrievalDiagnostics("action");
+    recordSearch(empty, [], undefined, [contextRecord("loaded")], [], []);
+    expect(empty.snapshot([], [])).toMatchObject({
+      search: "empty",
+      candidates: [],
+    });
+    expect(() =>
+      recordSearch(undefined, ["missing"], undefined, [], [], []),
+    ).not.toThrow();
+  });
+});
 
 describe("GM-only retrieval diagnostics", () => {
   it("distinguishes missing and filtered ranked hits through Play and Ask GM", async () => {

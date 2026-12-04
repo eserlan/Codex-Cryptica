@@ -2,6 +2,11 @@ import type {
   ResolvedSourceExcerpt,
   RetrievalDiagnostics,
 } from "@codex/adventure-engine";
+import {
+  sourceSizeMetadata,
+  type AdventureSearchHydrationOutcome,
+  type AdventureSourceRecord,
+} from "./adventure-context-records";
 
 type Candidate = RetrievalDiagnostics["candidates"][number];
 
@@ -141,4 +146,38 @@ export function anchorPreferredSourceMap(
   );
   for (const anchor of anchors) unique.set(anchor.recordId, anchor);
   return unique;
+}
+
+/** Record ranked search candidates separately from successful body hydration. */
+export function recordSearch(
+  trace: AdventureRetrievalDiagnostics | undefined,
+  rankedIds: string[] | undefined,
+  hydration: AdventureSearchHydrationOutcome[] | undefined,
+  records: AdventureSourceRecord[],
+  selected: string[],
+  anchored: string[],
+): void {
+  if (!trace) return;
+  const candidates = rankedIds ?? records.map((record) => record.id);
+  trace.record("search", candidates, selected, anchored);
+  for (const record of records) {
+    trace.annotate("search", record.id, sourceSizeMetadata(record));
+  }
+  recordHydrationOutcomes(trace, candidates, records, hydration);
+}
+
+function recordHydrationOutcomes(
+  trace: AdventureRetrievalDiagnostics,
+  candidates: string[],
+  records: AdventureSourceRecord[],
+  hydration: AdventureSearchHydrationOutcome[] | undefined,
+): void {
+  const hydratedIds = new Set(records.map((record) => record.id));
+  const outcomes = new Map(hydration?.map(({ id, status }) => [id, status]));
+  for (const id of candidates) {
+    const status = outcomes.get(id);
+    if (status === "filtered") trace.filtered("search", id);
+    else if (status === "unavailable" || !hydratedIds.has(id))
+      trace.unavailable("search", id);
+  }
 }
