@@ -6,6 +6,8 @@ import {
   nodeFitBounds,
   setFitBottomInset,
 } from "./fit-bounds";
+import { LayoutManager } from "./LayoutManager";
+import { syncGraphElements } from "./sync/useGraphSync";
 
 const labelledGraph = (size = { width: 800, height: 600 }) => {
   const cy = cytoscape({
@@ -63,6 +65,62 @@ describe("fitCamera (#5523)", () => {
     expect(nodeBottom + 15 * camera.zoom).toBeLessThanOrEqual(
       600 - 56 - 20 + 0.5,
     );
+    cy.destroy();
+  });
+
+  it("allows for a name on a large graph filtered down to a few nodes", () => {
+    const cy = labelledGraph();
+    cy.add(
+      Array.from({ length: 400 }, (_, i) => ({
+        group: "nodes" as const,
+        data: { id: `hidden-${i}`, label: "Hidden" },
+        position: { x: 0, y: 0 },
+      })),
+    );
+    cy.$('[id ^= "hidden-"]').style("display", "none");
+    setFitBottomInset(cy, 56);
+    const camera: any = fitCamera(cy, 20);
+    const nodeBottom =
+      cy.$("#a, #b").boundingBox({ includeLabels: false }).y2 * camera.zoom +
+      camera.pan.y;
+    // Headless Cytoscape measures no text, so allow for one 10px line.
+    expect(nodeBottom + 15 * camera.zoom).toBeLessThanOrEqual(
+      600 - 56 - 20 + 0.5,
+    );
+    cy.destroy();
+  });
+
+  it("is used when a guest's graph first fits", async () => {
+    const cy = labelledGraph();
+    setFitBottomInset(cy, 56);
+    const camera: any = fitCamera(cy, 20);
+    cy.resize = () => cy;
+    await new LayoutManager(cy).apply(
+      { reason: "Initial", isInitial: true } as any,
+      { isGuest: true } as any,
+    );
+    expect(cy.zoom()).toBeCloseTo(camera.zoom);
+    expect(cy.pan().y).toBeCloseTo(camera.pan.y);
+    cy.destroy();
+  });
+
+  it("is used when the first elements arrive", () => {
+    const cy = cytoscape({ headless: true, styleEnabled: true });
+    cy.width = () => 800;
+    cy.height = () => 600;
+    setFitBottomInset(cy, 56);
+    syncGraphElements(cy, {
+      elements: [
+        { group: "nodes", data: { id: "a" }, position: { x: 0, y: 0 } },
+        { group: "nodes", data: { id: "b" }, position: { x: 100, y: 100 } },
+      ] as any,
+      vaultStatus: "idle",
+      initialLoaded: false,
+      activeCategories: new Set(),
+      activeLabels: new Set(),
+      labelFilterMode: "OR",
+    } as any);
+    expect(cy.pan().y).toBeCloseTo((fitCamera(cy, 40) as any).pan.y);
     cy.destroy();
   });
 

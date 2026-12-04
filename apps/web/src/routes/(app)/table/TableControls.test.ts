@@ -55,7 +55,8 @@ describe("TableControls", () => {
     setup();
     const row = screen.getByTestId("entity-table-search-row");
     expect(row.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(["w-full", "md:flex-1"]),
+      // The width cap keeps the desktop buttons beside the search box.
+      expect.arrayContaining(["w-full", "md:flex-1", "md:max-w-md"]),
     );
     expect(row.parentElement!.className.split(/\s+/)).toEqual(
       expect.arrayContaining(["flex-wrap", "md:flex-nowrap"]),

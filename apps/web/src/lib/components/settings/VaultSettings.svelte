@@ -20,6 +20,11 @@
     await vault.setDefaultVisibility(value);
   };
 
+  const archiveStatus = $derived.by(() => {
+    if (sessionModeStore.isDemoMode) return "Demo only, not saved";
+    return vault.isInitialized ? "Saved on this device" : "No vault open";
+  });
+
   // Chronology Logic
   const toggleGregorian = (e: Event) => {
     const checked = (e.target as HTMLInputElement).checked;
@@ -131,11 +136,7 @@
             class="block text-micro font-bold text-theme-muted mb-1 uppercase font-header tracking-wider"
             >Status</span
           >
-          <span class="text-sm font-mono text-theme-text"
-            >{vault.isInitialized
-              ? "Saved on this device"
-              : "No vault open"}</span
-          >
+          <span class="text-sm font-mono text-theme-text">{archiveStatus}</span>
         </div>
         <div>
           <span

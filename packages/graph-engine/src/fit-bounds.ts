@@ -21,12 +21,11 @@ export function fitCamera(cy: Core, padding: number, eles?: any): any {
   const strip: unknown = cy.scratch?.(BOTTOM_STRIP);
   if (typeof strip !== "number" || strip <= 0) return plain;
 
+  // A collection is measured as it stands; plain bounds are the bare nodes.
   const bb =
-    !eles && cy.nodes().length <= NAMED_FIT_NODE_LIMIT
-      ? namedNodeBounds(cy)
-      : typeof target.boundingBox === "function"
-        ? target.boundingBox()
-        : target;
+    typeof target.boundingBox === "function"
+      ? target.boundingBox()
+      : namedNodeBounds(cy, target);
   const width = cy.width() - 2 * padding;
   const room = cy.height() - strip;
   const height = room - 2 * padding;
@@ -46,13 +45,14 @@ export function fitCamera(cy: Core, padding: number, eles?: any): any {
 }
 
 /**
- * The nodes with room for their names. Cytoscape may not have measured a name
- * yet when a layout fits, so one line below the lowest node is always allowed.
+ * The nodes with room for their names. Only a small graph has its names
+ * measured, and Cytoscape may not have measured them yet when a layout fits, so
+ * one line below the lowest node is always allowed.
  */
-function namedNodeBounds(cy: Core) {
+function namedNodeBounds(cy: Core, bare: any) {
   const nodes: any = cy.nodes();
-  const named = nodes.boundingBox();
-  const bare = nodes.boundingBox({ includeLabels: false });
+  const named =
+    nodes.length <= NAMED_FIT_NODE_LIMIT ? nodes.boundingBox() : bare;
   const first = nodes[0];
   const line = first
     ? first.numericStyle("font-size") * 1.5 +

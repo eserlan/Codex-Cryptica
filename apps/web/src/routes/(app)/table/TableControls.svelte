@@ -36,7 +36,7 @@
   <div class="flex flex-wrap md:flex-nowrap items-center gap-2 md:gap-3">
     <!-- On a narrow screen the buttons leave no room, so search has its own row. -->
     <div
-      class="flex w-full md:w-auto md:flex-1 md:min-w-0"
+      class="flex w-full md:w-auto md:flex-1 md:min-w-0 md:max-w-md"
       data-testid="entity-table-search-row"
     >
       <EntityTableSearch

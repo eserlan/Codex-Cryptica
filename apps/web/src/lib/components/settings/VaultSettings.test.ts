@@ -6,6 +6,7 @@ import VaultSettings from "./VaultSettings.svelte";
 import { calendarStore } from "#lib/stores/calendar.svelte.js";
 import { DEFAULT_CALENDAR } from "chronology-engine";
 import { vault } from "#lib/stores/vault.svelte.js";
+import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
 vi.mock("$app/state", () => ({ page: { url: { pathname: "/" } } }));
@@ -34,6 +35,7 @@ vi.mock("#lib/services/demo.js", () => ({
 vi.mock("#lib/stores/theme.svelte.js", () => ({
   themeStore: {
     theme: "default",
+    jargon: { vault: "Vault" },
     setTheme: vi.fn(),
   },
 }));
@@ -71,6 +73,7 @@ vi.mock("./CalendarEraSettings.svelte", () => ({
 describe("VaultSettings - active archive and calendar toggle (#5523)", () => {
   beforeEach(() => {
     calendarStore.config = { ...DEFAULT_CALENDAR, revision: 1, eras: [] };
+    (sessionModeStore as any).isDemoMode = false;
   });
 
   it("says in plain words where the archive is kept", () => {
@@ -81,6 +84,16 @@ describe("VaultSettings - active archive and calendar toggle (#5523)", () => {
     expect(screen.getAllByText("Active Archive")).toHaveLength(1);
     expect(screen.getByText("Saved on this device")).toBeTruthy();
     expect(screen.queryByText(/OPFS/)).toBeNull();
+  });
+
+  it("does not claim a demo vault is saved", () => {
+    (vault as any).isInitialized = true;
+    (sessionModeStore as any).isDemoMode = true;
+
+    render(VaultSettings);
+
+    expect(screen.getByText("Demo only, not saved")).toBeTruthy();
+    expect(screen.queryByText("Saved on this device")).toBeNull();
   });
 
   it("does not claim anything is saved when no vault is open", () => {
