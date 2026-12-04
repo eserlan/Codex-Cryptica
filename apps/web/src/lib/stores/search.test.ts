@@ -151,7 +151,6 @@ describe("SearchStore", () => {
 
     mockStorage.getItem.mockReturnValue(JSON.stringify(recents));
 
-    // Need to re-instantiate to trigger loadRecents in constructor
     store?.destroy();
     store = new SearchStore(
       mockVault,
@@ -177,6 +176,7 @@ describe("SearchStore", () => {
       mockSearchService,
       mockStorage,
     );
+    store.open();
 
     expect(store.recents).toEqual([]);
     expect(spy).toHaveBeenCalled();
@@ -192,6 +192,7 @@ describe("SearchStore", () => {
       mockSearchService,
       mockStorage,
     );
+    store.open();
     expect(store.recents).toEqual([]);
   });
 
@@ -255,6 +256,7 @@ describe("SearchStore", () => {
         mockSearchService,
         mockStorage,
       );
+      store.open();
       expect(store.recents).toHaveLength(1);
       expect(store.recents[0].id).toBe("valid");
     });
@@ -264,6 +266,26 @@ describe("SearchStore", () => {
     mockVault.activeVaultId = "vault-a";
     store.open();
     expect(mockStorage.getItem).toHaveBeenCalledWith("search_recents_vault-a");
+  });
+
+  it("defers recents storage access until open and skips it for a live player", () => {
+    mockStorage.getItem.mockClear();
+    store?.destroy();
+    store = new SearchStore(
+      mockVault,
+      sessionModeStore,
+      mockSearchService,
+      mockStorage,
+    );
+
+    expect(mockStorage.getItem).not.toHaveBeenCalled();
+
+    sessionModeStore.isGuestMode = true;
+    sessionModeStore.guestUsername = "Rin";
+    sessionModeStore.sharedMode = true;
+    store.open();
+
+    expect(mockStorage.getItem).not.toHaveBeenCalled();
   });
 
   it("uses 'default' storage key if activeVaultId is missing", () => {
@@ -470,6 +492,109 @@ describe("SearchStore", () => {
       await store.setQuery("secret");
 
       expect(store.results.map((result) => result.id)).toEqual(["shared-1"]);
+    });
+
+    describe("recent searches in a live session", () => {
+      const result = (id: string, title: string) => ({
+        id,
+        title,
+        path: `${id}.md`,
+        score: 1,
+        matchType: "title" as const,
+      });
+
+      beforeEach(async () => {
+        const { isEntityVisible } = await import("schema");
+        vi.mocked(isEntityVisible).mockImplementation(
+          (entity: any) => entity.visibility !== "private",
+        );
+        // What the player searched for in their own vault. The same ID also
+        // exists in the host's world.
+        mockStorage.getItem.mockReturnValue(
+          JSON.stringify([
+            result("shared-1", "My own secret"),
+            result("quicknote-1", "Local note"),
+          ]),
+        );
+        mockStorage.setItem.mockClear();
+        mockStorage.getItem.mockClear();
+        mockVault.isGuest = true;
+        mockVault.entities = {
+          "shared-1": { id: "shared-1", visibility: "public" },
+        };
+        sessionModeStore.isGuestMode = true;
+        sessionModeStore.guestUsername = "Rin";
+        sessionModeStore.sharedMode = true;
+      });
+
+      const pick = () => {
+        store.results = [result("shared-1", "Host entry")];
+        store.selectedIndex = 0;
+        store.selectCurrent();
+      };
+
+      it("never shows what is saved on the device", async () => {
+        store.open();
+        expect(store.results).toEqual([]);
+
+        await store.setQuery("  ");
+        expect(store.results).toEqual([]);
+        expect(mockStorage.getItem).not.toHaveBeenCalled();
+      });
+
+      it("keeps this session's picks in memory only", async () => {
+        store.open();
+        pick();
+        store.open();
+
+        expect(store.results.map((r) => r.title)).toEqual(["Host entry"]);
+        await store.setQuery("");
+        expect(store.results.map((r) => r.title)).toEqual(["Host entry"]);
+        expect(mockStorage.setItem).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ["hides", { "shared-1": { id: "shared-1", visibility: "private" } }],
+        ["removes", {}],
+      ])("drops a pick the host later %s", async (_what, entities) => {
+        pick();
+        mockVault.entities = entities;
+
+        store.open();
+        expect(store.results).toEqual([]);
+
+        mockVault.entities = {
+          "shared-1": { id: "shared-1", visibility: "public" },
+        };
+        store.open();
+        pick();
+        mockVault.entities = entities;
+        await store.setQuery("");
+        expect(store.results).toEqual([]);
+      });
+
+      it("forgets the picks when the vault is switched", () => {
+        pick();
+
+        store.reset();
+        store.open();
+
+        expect(store.results).toEqual([]);
+      });
+
+      it("leaves the player's own recents alone outside the session", () => {
+        pick();
+        sessionModeStore.isGuestMode = false;
+        sessionModeStore.guestUsername = null;
+        mockVault.isGuest = false;
+
+        store.open();
+
+        expect(store.results.map((r) => r.title)).toEqual([
+          "My own secret",
+          "Local note",
+        ]);
+      });
     });
 
     it("still filters guest fallback results by visibility", async () => {
