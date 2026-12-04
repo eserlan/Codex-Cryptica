@@ -16,6 +16,13 @@ describe("EmptyState", () => {
     expect(screen.getByText("Your graph is empty")).toBeTruthy();
   });
 
+  it("does not fade the body below readable contrast (#5523)", () => {
+    render(EmptyState, { headline: "No tables", body: "Make one." });
+    expect(screen.getByText("Make one.").className).not.toMatch(
+      /text-theme-muted\/\d/,
+    );
+  });
+
   it("renders primary CTA when provided", () => {
     render(EmptyState, {
       headline: "Your graph is empty",

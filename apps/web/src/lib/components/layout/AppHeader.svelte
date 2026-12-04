@@ -99,7 +99,7 @@
 
     <!-- Search — full input at lg+, compact icon button below (frees space on
          tablet-range viewports where the right cluster is crowded, #1785). -->
-    <div class="flex-1 max-w-xl lg:px-4 flex justify-end lg:justify-center">
+    <div class="flex-1 max-w-xl 2xl:px-4 flex justify-end lg:justify-center">
       <div class="hidden lg:block w-full relative group">
         <span
           class="absolute left-3 top-1/2 -translate-y-1/2 icon-[heroicons--magnifying-glass] w-4 h-4 text-chrome-muted group-focus-within:text-chrome-accent transition-colors"
@@ -107,9 +107,10 @@
         ></span>
         <input
           type="text"
-          placeholder="Search (Cmd+K)..."
+          placeholder="Search..."
+          title="Open search with Ctrl+K or Cmd+K"
           aria-label="Search notes"
-          class="w-full bg-chrome-bg border border-chrome-border hover:border-chrome-text/30 focus:border-chrome-accent focus:ring-1 focus:ring-chrome-accent/30 rounded py-1.5 pl-10 pr-4 text-sm font-sans text-chrome-text transition-all placeholder:text-chrome-muted/50"
+          class="w-full bg-chrome-bg border border-chrome-border hover:border-chrome-text/30 focus:border-chrome-accent focus:ring-1 focus:ring-chrome-accent/30 rounded py-1.5 pl-10 pr-2 2xl:pr-4 text-sm font-sans text-chrome-text transition-all placeholder:text-chrome-muted/50"
           onfocus={() => searchStore.open()}
           value={searchStore.query}
           oninput={(e) => searchStore.setQuery(e.currentTarget.value)}
@@ -150,7 +151,7 @@
     {/if}
 
     <!-- Desktop: Right Controls -->
-    <div class="hidden md:flex items-center gap-4 shrink-0">
+    <div class="hidden md:flex items-center gap-2 2xl:gap-4 shrink-0">
       {#if sessionModeStore.isGuestMode}
         <span
           class="text-xs font-mono px-2.5 py-1 rounded bg-chrome-accent/15 border border-chrome-accent/30 text-chrome-accent flex items-center gap-1.5"

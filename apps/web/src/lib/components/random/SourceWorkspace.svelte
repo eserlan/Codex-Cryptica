@@ -233,8 +233,8 @@
     >
       {session.draft ? session.draft.name : `All ${noun}s`}
       <span
-        class={// ui-check-ignore: Existing SourceWorkspace colours preserved during decomposition; contrast repair is separate work.
-        "font-mono text-theme-muted/60"}>({all.length})</span
+        class={// ui-check-ignore: Full-strength muted passes the baseline themes; faint muted in some other themes is a theme token issue.
+        "font-mono text-theme-muted"}>({all.length})</span
       >
     </span>
     <span

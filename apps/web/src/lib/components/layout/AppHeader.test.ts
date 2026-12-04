@@ -111,6 +111,25 @@ describe("AppHeader", () => {
     expect(screen.getByRole("button", { name: "Search" })).toBeTruthy();
   });
 
+  it("keeps the search hint short enough for a narrow field (#5523)", () => {
+    render(AppHeader);
+
+    const input = screen.getByTestId("search-input");
+    expect(input.getAttribute("placeholder")).toBe("Search...");
+    expect(input.getAttribute("title")).toBe(
+      "Open search with Ctrl+K or Cmd+K",
+    );
+  });
+
+  it("leaves the search field room below very wide screens (#5523)", () => {
+    render(AppHeader);
+
+    const wrapper =
+      screen.getByTestId("search-input").parentElement!.parentElement!;
+    expect(wrapper.className.split(/\s+/)).toContain("2xl:px-4");
+    expect(wrapper.className.split(/\s+/)).not.toContain("lg:px-4");
+  });
+
   it("keeps search controls visible in guest mode", () => {
     sessionModeStore.isGuestMode = true;
 

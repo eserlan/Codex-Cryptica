@@ -51,6 +51,28 @@ describe("TableControls", () => {
     ).toBe("polite");
   });
 
+  it("gives the search box its own row on a narrow screen (#5523)", () => {
+    setup();
+    const row = screen.getByTestId("entity-table-search-row");
+    expect(row.className.split(/\s+/)).toEqual(
+      // The width cap keeps the desktop buttons beside the search box.
+      expect.arrayContaining(["w-full", "md:flex-1", "md:max-w-md"]),
+    );
+    expect(row.parentElement!.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(["flex-wrap", "md:flex-nowrap"]),
+    );
+  });
+
+  it("fits the search box to a phone: short hint, 44px tall (#5523)", () => {
+    setup();
+    const input = screen.getByTestId("entity-table-search");
+    // Wider fonts than the baseline machine's cut a longer hint at 360px.
+    expect(input.getAttribute("placeholder")!.length).toBeLessThanOrEqual(25);
+    expect(input.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(["min-h-11", "md:min-h-0"]),
+    );
+  });
+
   it("omits the filter panel association when there are no filters or types", () => {
     setup();
     expect(

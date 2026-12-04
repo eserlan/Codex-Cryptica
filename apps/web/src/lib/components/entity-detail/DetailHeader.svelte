@@ -381,7 +381,7 @@
       </div>
       {#if !vault.isGuest}
         <div
-          class="w-32 shrink-0 transition-[width] duration-200 focus-within:w-56 max-w-full"
+          class="w-36 shrink-0 transition-[width] duration-200 focus-within:w-56 max-w-full"
         >
           <LabelInput entityId={entity.id} />
         </div>

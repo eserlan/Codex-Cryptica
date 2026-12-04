@@ -195,8 +195,8 @@
         >
           <span class="truncate pr-1">{source.name}</span>
           <span
-            class={// ui-check-ignore: Existing SourceWorkspace colours preserved during decomposition; contrast repair is separate work.
-            "ml-1 font-mono text-nano text-theme-muted/60 shrink-0"}
+            class={// ui-check-ignore: Full-strength muted passes the baseline themes; faint muted in some other themes is a theme token issue.
+            "ml-1 font-mono text-nano text-theme-muted shrink-0"}
           >
             {countOf(kind, source)}
           </span>

@@ -1,6 +1,7 @@
 import type { Core } from "cytoscape";
 import { nodeFitBounds } from "./fit-bounds";
 
+export { applyFit, fitCamera, setFitBottomInset } from "./fit-bounds";
 export * from "./transformer";
 export * from "./layouts/timeline";
 export * from "./layouts/orbit";

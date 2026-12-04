@@ -97,8 +97,8 @@
 
   {#if saving}
     <span
-      class={// ui-check-ignore: Existing SourceWorkspace colours preserved during decomposition; contrast repair is separate work.
-      "shrink-0 font-mono text-nano uppercase tracking-widest text-theme-muted/60"}
+      class={// ui-check-ignore: Full-strength muted passes the baseline themes; faint muted in some other themes is a theme token issue.
+      "shrink-0 font-mono text-nano uppercase tracking-widest text-theme-muted"}
       data-testid="workspace-saving">Saving…</span
     >
   {/if}
