@@ -177,6 +177,7 @@ describe("SearchService", () => {
     vi.spyOn(entityDb.searchIndex, "get").mockResolvedValueOnce({
       vaultId: "test-vault",
       data: { _docIds: ["1"], someSegment: "data" },
+      indexVersion: 1,
       updatedAt: 123,
     });
 
