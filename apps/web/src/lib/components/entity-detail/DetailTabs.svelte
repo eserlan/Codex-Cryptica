@@ -133,9 +133,11 @@
             type="button"
             class="font-mono font-normal normal-case ml-2 hover:text-theme-primary transition-colors cursor-pointer"
             title="Go to this date in the calendar"
+            aria-label="Go to {dateText} in the calendar"
             onclick={() => onDateClick!(_nav.year, _nav.month)}
             >({dateText}
             <span
+              aria-hidden="true"
               class="icon-[lucide--calendar-search] inline-block h-3 w-3 align-middle opacity-60"
             ></span>)</button
           >
