@@ -48,7 +48,6 @@ async function generateLabelSuggestions(
 }
 
 interface DismissalRecord {
-  revision: string;
   labels: string[];
 }
 
@@ -68,7 +67,7 @@ export class LabelSuggestionService {
     private readonly generate: Generate = generateLabelSuggestions,
   ) {}
 
-  dismissed(vaultId: string, entityId: string, revision: string): string[] {
+  dismissed(vaultId: string, entityId: string): string[] {
     const key = scopeKey(vaultId, entityId);
     const record =
       this.memoryDismissals.get(key) ??
@@ -79,8 +78,6 @@ export class LabelSuggestionService {
           if (
             !data ||
             typeof data !== "object" ||
-            !("revision" in data) ||
-            typeof data.revision !== "string" ||
             !("labels" in data) ||
             !Array.isArray(data.labels) ||
             data.labels.length > 100 ||
@@ -90,24 +87,18 @@ export class LabelSuggestionService {
             )
           )
             return null;
-          return { revision: data.revision, labels: data.labels };
+          return { labels: data.labels };
         },
         null,
       );
-    return record?.revision === revision ? record.labels : [];
+    return record?.labels ?? [];
   }
 
-  dismiss(
-    vaultId: string,
-    entityId: string,
-    revision: string,
-    labels: string[],
-  ): void {
+  dismiss(vaultId: string, entityId: string, labels: string[]): void {
     const key = scopeKey(vaultId, entityId);
     const record = {
-      revision,
       labels: [
-        ...new Set([...this.dismissed(vaultId, entityId, revision), ...labels]),
+        ...new Set([...this.dismissed(vaultId, entityId), ...labels]),
       ].slice(-100),
     };
     this.memoryDismissals.set(key, record);

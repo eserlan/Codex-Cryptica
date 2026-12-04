@@ -24,9 +24,9 @@ vi.mock("#lib/stores/ui/discovery-policy.svelte.js", () => ({
 vi.mock("#lib/services/label-suggestions.js", () => ({
   labelSuggestionService: {
     dismissed: () => env.dismissed,
-    dismiss: (...args: [string, string, string, string[]]) => {
+    dismiss: (...args: [string, string, string[]]) => {
       env.dismiss(...args);
-      env.dismissed = [...env.dismissed, ...args[3]];
+      env.dismissed = [...env.dismissed, ...args[2]];
     },
     suggest: env.suggest,
   },
@@ -93,6 +93,17 @@ describe("EntityLabelSuggestions", () => {
     expect(screen.queryByText("Suggested labels")).toBeNull();
     expect(env.dismissed).toEqual(["merchant", "veteran"]);
     expect(env.vault.updateEntity).not.toHaveBeenCalled();
+
+    // Editing the entity must not re-suggest previously dismissed labels.
+    env.vault.entities.hero = entity({
+      content: "A veteran merchant who trades in rare goods and relics.",
+    });
+    expect(
+      screen.queryByRole("button", { name: "Add merchant (existing label)" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Add veteran (existing label)" }),
+    ).toBeNull();
   });
 
   it("keeps local classification available while AI is disabled and never renders for guests", () => {

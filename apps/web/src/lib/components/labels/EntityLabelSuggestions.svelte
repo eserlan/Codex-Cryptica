@@ -65,11 +65,7 @@
     void dismissalRevision;
     const current = snapshot;
     return current
-      ? labelSuggestionService.dismissed(
-          current.vaultId,
-          entityId,
-          current.revision,
-        )
+      ? labelSuggestionService.dismissed(current.vaultId, entityId)
       : [];
   });
 
@@ -177,12 +173,7 @@
   function dismiss(labels: string[]) {
     const current = snapshot;
     if (!current || saving) return;
-    labelSuggestionService.dismiss(
-      current.vaultId,
-      entityId,
-      current.revision,
-      labels,
-    );
+    labelSuggestionService.dismiss(current.vaultId, entityId, labels);
     dismissalRevision += 1;
     feedback = { key: current.key, text: "Suggestions dismissed." };
   }

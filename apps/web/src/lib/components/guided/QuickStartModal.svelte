@@ -14,6 +14,7 @@
   import { oracle } from "#lib/stores/oracle.svelte.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
+  import { onboardingStore } from "#lib/stores/ui/onboarding.svelte.js";
   import { aiGeneratorGateway } from "#lib/services/generators/ai-generator-gateway.js";
   import { graph } from "#lib/stores/graph.svelte.js";
 
@@ -95,6 +96,53 @@
     if (!isGenerating) onClose();
   }
 
+  async function populateStarterVault(result: StarterConstellationResult) {
+    const idMap = new Map<string, string>();
+    for (const entity of result.entities) {
+      // Run the draft through the same revise pipeline used for AI-authored
+      // content elsewhere (oracle.reviseNewEntityDraft), but skip the manual
+      // diff-review step — Quick Start auto-approves the result. Falls back
+      // to the raw generated draft as-is when AI is unavailable/guest, so
+      // there's never a raw, unfilled template spliced into the entity.
+      const revised = await oracle.reviseNewEntityDraft(
+        entity.title,
+        entity.type,
+        { chronicle: entity.summary, lore: entity.content },
+      );
+
+      // "threat" isn't a vault category (schema's DEFAULT_CATEGORIES has no
+      // such entry) — save it as an event so it gets a real icon/filter
+      // entry. The generator already includes a "threat" label, so the
+      // distinction isn't lost.
+      const vaultType = entity.type === "threat" ? "event" : entity.type;
+
+      const realId = await vault.createEntity(vaultType, entity.title, {
+        labels: entity.labels,
+        content: revised.content,
+        lore: revised.lore,
+      });
+      idMap.set(entity.id, realId);
+    }
+
+    for (const rel of result.relationships) {
+      const sourceId = idMap.get(rel.sourceId);
+      const targetId = idMap.get(rel.targetId);
+      if (!sourceId || !targetId) continue;
+      // A single connection already renders as one edge linking both
+      // entities in the graph — adding the reverse direction too (even
+      // under the same label) draws a second, backwards-reading edge
+      // (e.g. "Region located in Settlement"), not a "bidirectional" link.
+      await vault.addConnection(sourceId, targetId, rel.relation);
+    }
+
+    const firstEntityId = result.entities[0]
+      ? idMap.get(result.entities[0].id)
+      : undefined;
+    if (firstEntityId) {
+      vault.selectedEntityId = firstEntityId;
+    }
+  }
+
   async function handleGenerate() {
     if (isGenerating) return;
     isGenerating = true;
@@ -105,51 +153,7 @@
       const vaultName = result.title || `${themeId} World`;
       await vault.createVault(vaultName);
       await themeStore.setTheme(result.themeId);
-
-      const idMap = new Map<string, string>();
-      for (const entity of result.entities) {
-        // Run the draft through the same revise pipeline used for AI-authored
-        // content elsewhere (oracle.reviseNewEntityDraft), but skip the manual
-        // diff-review step — Quick Start auto-approves the result. Falls back
-        // to the raw generated draft as-is when AI is unavailable/guest, so
-        // there's never a raw, unfilled template spliced into the entity.
-        const revised = await oracle.reviseNewEntityDraft(
-          entity.title,
-          entity.type,
-          { chronicle: entity.summary, lore: entity.content },
-        );
-
-        // "threat" isn't a vault category (schema's DEFAULT_CATEGORIES has no
-        // such entry) — save it as an event so it gets a real icon/filter
-        // entry. The generator already includes a "threat" label, so the
-        // distinction isn't lost.
-        const vaultType = entity.type === "threat" ? "event" : entity.type;
-
-        const realId = await vault.createEntity(vaultType, entity.title, {
-          labels: entity.labels,
-          content: revised.content,
-          lore: revised.lore,
-        });
-        idMap.set(entity.id, realId);
-      }
-
-      for (const rel of result.relationships) {
-        const sourceId = idMap.get(rel.sourceId);
-        const targetId = idMap.get(rel.targetId);
-        if (!sourceId || !targetId) continue;
-        // A single connection already renders as one edge linking both
-        // entities in the graph — adding the reverse direction too (even
-        // under the same label) draws a second, backwards-reading edge
-        // (e.g. "Region located in Settlement"), not a "bidirectional" link.
-        await vault.addConnection(sourceId, targetId, rel.relation);
-      }
-
-      const firstEntityId = result.entities[0]
-        ? idMap.get(result.entities[0].id)
-        : undefined;
-      if (firstEntityId) {
-        vault.selectedEntityId = firstEntityId;
-      }
+      await populateStarterVault(result);
 
       // Entities/connections were all added incrementally — the graph's
       // incremental sync doesn't re-layout for edges added to already-synced
@@ -160,6 +164,9 @@
         `Generated "${vaultName}" with ${result.entities.length} entities`,
         "success",
       );
+      if (onboardingStore.goalInvitation === null) {
+        onboardingStore.resolveGoalInvitation("dismissed");
+      }
       onClose();
     } catch (err) {
       errorMsg = err instanceof Error ? err.message : String(err);
