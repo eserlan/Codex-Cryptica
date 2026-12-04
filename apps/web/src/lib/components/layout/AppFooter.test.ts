@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AppFooter from "./AppFooter.svelte";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
+import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 
 vi.mock("$app/paths", () => ({
   base: "",
@@ -19,7 +20,37 @@ describe("AppFooter", () => {
   beforeEach(() => {
     modalUIStore.showSettings = false;
     modalUIStore.activeSettingsTab = "vault";
+    sessionModeStore.isGuestMode = false;
+    sessionModeStore.guestUsername = null;
   });
+
+  it.each([
+    ["a GM", false, null, true],
+    ["a published visitor", true, null, true],
+    ["a live player", true, "Rin", false],
+  ])(
+    "decides the same-tab links for %s (#5513)",
+    (_who, guestMode, username, shown) => {
+      sessionModeStore.isGuestMode = guestMode;
+      sessionModeStore.guestUsername = username;
+      render(AppFooter);
+
+      for (const name of ["Generators", "Explore"]) {
+        expect(screen.queryByRole("link", { name }) !== null, name).toBe(shown);
+      }
+      // These open a modal or a new tab, so everyone keeps them.
+      expect(screen.getByRole("button", { name: "Help" })).toBeTruthy();
+      for (const name of [
+        "Support Codex Cryptica on Patreon",
+        "Privacy",
+        "Terms",
+      ]) {
+        expect(screen.getByRole("link", { name }).getAttribute("target")).toBe(
+          "_blank",
+        );
+      }
+    },
+  );
 
   it("renders the lightweight footer links", () => {
     render(AppFooter);

@@ -73,6 +73,37 @@ describe("AppHeader", () => {
     ).toBeTruthy();
   });
 
+  it.each([
+    ["a GM", false, null, true, "Explore public worlds"],
+    ["a published visitor", true, null, true, "Explore Worlds"],
+    ["a live player", true, "Rin", false, null],
+  ])(
+    "decides the ways off the view for %s (#5513)",
+    (_who, guestMode, username, brandNavigates, worldsLink) => {
+      guidedModeStore.setGuidedMode(false);
+      sessionModeStore.isGuestMode = guestMode;
+      sessionModeStore.guestUsername = username;
+      render(AppHeader);
+
+      // The brand is always there; only for a live player is it plain text.
+      const title = screen.getByTestId("header-title");
+      expect(title.textContent).toContain("Codex Cryptica");
+      expect(title.querySelector("button, a") !== null).toBe(brandNavigates);
+      expect(
+        screen.queryByRole("button", { name: /go to front page/ }) !== null,
+      ).toBe(brandNavigates);
+      expect(
+        screen
+          .queryAllByRole("link", { name: /explore.*worlds/i })
+          .map((link) => link.getAttribute("href")),
+      ).toEqual(worldsLink ? ["/worlds"] : []);
+      if (worldsLink) {
+        expect(screen.getByRole("link", { name: worldsLink })).toBeTruthy();
+      }
+      sessionModeStore.guestUsername = null;
+    },
+  );
+
   it("shows search controls outside guest mode", () => {
     render(AppHeader);
 

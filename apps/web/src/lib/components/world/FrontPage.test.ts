@@ -1206,4 +1206,29 @@ describe("FrontPage", () => {
       sessionModeStore.isGuestMode = false;
     }
   });
+
+  it.each([
+    ["a GM", false, null, false],
+    ["a published visitor", true, null, true],
+    ["a live player", true, "Rin", false],
+  ])(
+    "decides the public worlds link for %s (#5513)",
+    async (_who, guestMode, username, shown) => {
+      const { sessionModeStore } =
+        await import("#lib/stores/ui/session-mode.svelte.js");
+      sessionModeStore.isGuestMode = guestMode;
+      sessionModeStore.guestUsername = username;
+
+      try {
+        render(FrontPage);
+        expect(
+          screen.queryByRole("link", { name: /Explore more public worlds/ }) !==
+            null,
+        ).toBe(shown);
+      } finally {
+        sessionModeStore.isGuestMode = false;
+        sessionModeStore.guestUsername = null;
+      }
+    },
+  );
 });

@@ -21,8 +21,14 @@
   import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
   import { guestVault } from "#lib/stores/guest-vault.svelte.js";
   import { basePath } from "#lib/utils/base-path.js";
+  import { isLiveSessionGuest } from "#lib/components/layout/live-session.js";
 
   let { onClose }: { onClose?: () => void } = $props();
+
+  // A live player leaves through Leave only (#5513).
+  const offersPublicWorlds = $derived(
+    sessionModeStore.isGuestMode && !isLiveSessionGuest(),
+  );
 
   const controller = new FrontPageController({
     worldStore,
@@ -612,7 +618,7 @@
           onDraftChange={handleDraftDescriptionChange}
         />
 
-        {#if sessionModeStore.isGuestMode}
+        {#if offersPublicWorlds}
           <div class="flex justify-center pt-2">
             <a
               href="{basePath()}/worlds"

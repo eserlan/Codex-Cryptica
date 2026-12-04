@@ -58,7 +58,7 @@ The Activity Bar has two kinds of button:
 
 | What you see                                                     | What it does                                                                                                                                                                        | Read more                                                                                              |
 | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| **Go to front page** (the Codex Cryptica name, or CC on a phone) | Takes you to the front page. In a shared world it takes you to that world's page.                                                                                                   | [Getting Started](/help#help/intro)                                                                    |
+| **Go to front page** (the Codex Cryptica name, or CC on a phone) | Takes you to the front page. In a published world it takes you to that world's page. For a player in a live session it is only the name.                                            | [Getting Started](/help#help/intro)                                                                    |
 | **Open Die Roller** (dice icon)                                  | Guests only. Opens the Die Roller; otherwise roll from Play. Hidden from visitors in Guided Mode, but live players keep it.                                                         | [Dice Roller](/help#help/dice-roller)                                                                  |
 | **Search**                                                       | Searches your entries. A search box on a wide screen, which shows Cmd+K as its shortcut, and a magnifying-glass icon on a smaller one.                                              | [Getting Started](/help#help/intro)                                                                    |
 | **Create**                                                       | Starts a new entry. Shown at every screen width, but not in a shared world.                                                                                                         | [Creating and Editing Entities](/help#help/creating-and-editing-entities)                              |
@@ -80,9 +80,11 @@ Next to the vault name you may also see:
 
 ### In a shared world
 
-The top bar is smaller. It shows a **READ-ONLY GUEST** badge, **Voice** during a live session, **Explore Worlds**, and **Help and legal information** (the question-mark icon). A visitor to a published world also has **Exit Guest Mode**.
+The top bar is smaller. It shows a **READ-ONLY GUEST** badge, **Voice** during a live session, and **Help and legal information** (the question-mark icon). A visitor to a published world also has **Explore Worlds** and **Exit Guest Mode**.
 
 A player in a live session has **Leave session** (the door-and-arrow icon) in the top bar at every screen width, also in the menu drawer on a phone. When the table is live the map fills the screen, and **Search** and **Leave session** are icons near its top right corner. Leaving asks you to confirm, because coming back needs the host's link and a player name.
+
+**Leave session** is the way out of a live session, so for a live player the Codex Cryptica name does not go anywhere, and **Explore Worlds** and the **Generators** and **Explore** links at the bottom of the screen are not shown. **Help**, **Privacy**, **Terms** and Patreon stay, as they open on top of the session or in a new tab.
 
 ### On a phone
 

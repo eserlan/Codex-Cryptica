@@ -2,6 +2,7 @@
   import { basePath } from "#lib/utils/base-path.js";
   import { PATREON_URL } from "#lib/config/index.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
+  import { isLiveSessionGuest } from "./live-session";
 </script>
 
 <footer
@@ -24,16 +25,20 @@
         <span class="icon-[mdi--patreon] h-3.5 w-3.5" aria-hidden="true"></span>
       </a>
     {/if}
-    <a
-      href="{basePath()}/generators"
-      class="text-micro font-sans text-chrome-muted hover:text-chrome-text transition-colors uppercase tracking-widest"
-      >Generators</a
-    >
-    <a
-      href="{basePath()}/explore"
-      class="text-micro font-sans text-chrome-muted hover:text-chrome-text transition-colors uppercase tracking-widest"
-      >Explore</a
-    >
+    <!-- These leave the shared view in the same tab, so a live player is not
+         offered them; Leave is their way out (#5513). -->
+    {#if !isLiveSessionGuest()}
+      <a
+        href="{basePath()}/generators"
+        class="text-micro font-sans text-chrome-muted hover:text-chrome-text transition-colors uppercase tracking-widest"
+        >Generators</a
+      >
+      <a
+        href="{basePath()}/explore"
+        class="text-micro font-sans text-chrome-muted hover:text-chrome-text transition-colors uppercase tracking-widest"
+        >Explore</a
+      >
+    {/if}
     <button
       type="button"
       onclick={() => modalUIStore.openSettings("help")}

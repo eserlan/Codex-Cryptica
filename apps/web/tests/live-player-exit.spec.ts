@@ -147,6 +147,41 @@ for (const viewport of [
       expect(await sent(page)).toContain("GUEST_LEAVE");
     });
 
+    test("offers no other way off the shared view (#5513)", async ({
+      page,
+    }) => {
+      await joinAsPlayer(page);
+      // The shared world's front page opens over the graph on joining.
+      await expect(page.getByTestId("front-page-shell")).toBeVisible();
+
+      const brand = page.getByTestId("header-title");
+      await expect(brand).toBeVisible();
+      await expect(brand.locator("a, button")).toHaveCount(0);
+      const url = page.url();
+      await brand.click();
+      expect(page.url()).toBe(url);
+
+      await expect(
+        page.locator(
+          'a:not([target="_blank"]):is([href$="/worlds"], [href$="/generators"], [href$="/explore"])',
+        ),
+      ).toHaveCount(0);
+
+      // The footer is not shown on a phone.
+      if (viewport.width >= 768) {
+        const footer = page.getByTestId("app-footer");
+        await expect(
+          footer.getByRole("button", { name: "Help" }),
+        ).toBeVisible();
+        for (const name of ["Privacy", "Terms"]) {
+          await expect(footer.getByRole("link", { name })).toBeVisible();
+        }
+      }
+      await page.screenshot({
+        path: test.info().outputPath(`shell-${viewport.width}.png`),
+      });
+    });
+
     test("keeps Search and Leave on the full-screen map", async ({ page }) => {
       await joinAsPlayer(page, "/map");
       await startTable(page);
