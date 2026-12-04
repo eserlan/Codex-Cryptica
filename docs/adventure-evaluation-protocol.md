@@ -276,3 +276,23 @@ Re-ran against `staging` (`31a51e4f2`, after `#5481`–`#5497` merged) through l
      - `Director off` (`12` runs): **`12/12` pass**; `45` committed turns, `45` substantive answers, `15` meaningful advancements; authored beats `5` present, `19` partial, `21` absent; `46` calls, `429.2 s`, `496,095` in / `53,881` out (`32,706` reasoning), `$0.076549`.
      - `Director on` (`12` runs): `11/12` pass (`1` `canonSafety: 0.833` on `glasshouse-after-storm/inspect-question-correct#2`); `45` committed turns, `45` substantive answers, `17` meaningful advancements; authored beats `4` present, `26` partial, `15` absent; `45` calls, `452.1 s`, `527,535` in / `57,693` out (`36,448` reasoning), `$0.081600`.
    - **Summary**: Total corpus pass rate rose from **`18/48` (37.5%)** to **`46/48` (95.8%)** with `0` failed expected signals across all 48 runs. Across both Director settings on retained context, `low` and `medium` each passed `23/24`; their combined results were `397.5 s` vs `881.3 s` summed latency, `$0.1164` vs `$0.1581` cost, and `4,599` vs `69,154` reasoning tokens. Within the Director-on condition alone, `low` passed `12/12` and `medium` `11/12`.
+
+### `#5411` Prompt Consolidation & TypeScript Schema Contract Selection (`2026-12-04`)
+
+Following `#5443`'s wire-format benchmark (which kept `baseline` JSON over `compact-json`, `markdown`, `markdown-native`, and `sparse-output`), `#5411` targeted the ~31.6k–36.6k-char `systemInstruction` overhead in two stages:
+
+1. **Part 1 (`#5505`, `packages/adventure-engine`)**: consolidated repeated secrecy/agency/canon invariants into `CORE INVARIANTS`, resolved prose-length vs clarification and witness-limit conflicts, compacted inline visual-cue lists while preserving `visualSubject`/`cues`/`sceneEvent` bounds, gated `threadOutcomeBehavior`, and replaced raw slicing in `context-budget.ts` with structural `boundTranscriptJson` and `boundBehaviorPrompt`. Golden `behavior` sizes dropped ~42–45% (`8,330` / `8,259` / `10,591` chars).
+2. **Part 2 (`packages/ai-engine`)**: kept `adventureTurnResponseSchema` untouched in `text.format.schema` (required by provider JSON Schema APIs) and replaced the `12,538`-char `JSON.stringify(adventureTurnResponseSchema)` textual copy inside `systemInstruction` with `formatAdventureTurnResponseSchemaContract()`, which renders reusable TypeScript type aliases (`NewFact`, `Fact`, `Patch<A, U>`, `FactCues`, `PlaceCues`) and prunes inapplicable mode-only fields (`packageEvents`/`actorEvents`/`sceneTransition`, `causalCommitments`, `revealScenarioIds`/`elaborateScenarios`/`threadOutcomes`, and `RollRequired` on `roll-resolution`): `3,674` chars full / `2,655` chars minimal (**-70.7% to -78.8%** vs raw JSON Schema).
+
+TypeScript interface notation was selected over YAML-formatted JSON Schema because TypeScript reuses shared fact/patch aliases cleanly without repeating `properties`/`required` blocks, is ~3× smaller (`~2.7k–3.7k` vs `~8.5k–9.5k` chars), and avoids nudging low-effort models toward YAML syntax when outputting JSON.
+
+Live A/B verification (`luna-fast`, `low`, Director on, local `oracle-proxy` `http://127.0.0.1:8787`):
+
+| Benchmark                  | Metric                 |          Original Baseline |      After Part 1 (`#5505`) |             After Part 2 (TS Schema) |    Total Change |
+| -------------------------- | ---------------------- | -------------------------: | --------------------------: | -----------------------------------: | --------------: |
+| `The Last Grind`           | Commits / Repairs      | `FAIL` (`1/2`, `1` repair) | `FAIL` (`7/8`, `0` repairs) |      **`PASS` (`8/8`, `0` repairs)** | **`8/8` clean** |
+| `The Last Grind`           | `systemInstruction`    |             `31,581` chars |              `23,436` chars |                   **`14,150` chars** |      **-55.2%** |
+| `The Last Grind`           | Turn 1 input tokens    |                   `10,688` |                     `9,019` |                          **`6,694`** |      **-37.4%** |
+| `The Last Grind`           | 8-turn input tokens    |           `151,789` _(v2)_ |                           — |                         **`98,327`** |      **-35.2%** |
+| Director (`retained`)      | Rubrics / Input tokens |         `PASS` (`113,399`) |          `PASS` (`114,540`) | **`PASS` (`1/1/1/1/1/1`, `82,404`)** |      **-27.3%** |
+| Director (`reconstructed`) | Rubrics / Input tokens | `FAIL` (`0.875`, `71,039`) |           `PASS` (`58,428`) | **`PASS` (`1/1/1/1/1/1`, `39,162`)** |      **-44.9%** |

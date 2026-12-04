@@ -19,7 +19,7 @@ import {
 import { AdventureContentGeneration } from "./adventure-content-generation";
 import { streamAborted } from "./adventure-narration-stream";
 import {
-  adventureTurnResponseSchema,
+  formatAdventureTurnResponseSchemaContract,
   isInvalidAdventureResponse,
 } from "./adventure-response-schema";
 
@@ -212,10 +212,20 @@ export class AdventureTurnGenerationService {
     const signal = options.signal ?? request.signal;
     streamAborted(signal);
     const prompt = buildAdventurePrompt(request);
+    const hasScenariosOrThreads =
+      (request.session.scenarioCollection?.items?.length ?? 0) > 0 ||
+      (request.session.emergentThreads?.length ?? 0) > 0 ||
+      (request.session.hiddenState.gmThreads?.length ?? 0) > 0;
+    const schemaContract = formatAdventureTurnResponseSchemaContract({
+      phase: request.phase,
+      hasPackage: Boolean(request.adventurePackage),
+      directorEnabled: request.directorEnabled !== false,
+      hasScenariosOrThreads,
+    });
     const systemInstruction =
       prompt.behavior +
-      "\n\nReturn only valid JSON that matches this response schema:\n" +
-      JSON.stringify(adventureTurnResponseSchema);
+      "\n\nReturn only valid JSON matching `Response`:\n" +
+      schemaContract;
     const measurement = new ContextMeasurement(
       prompt.serialized,
       prompt.behavior,

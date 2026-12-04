@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   adventureTurnResponseSchema,
   buildAdventureContentInput,
+  formatAdventureTurnResponseSchemaContract,
   isInvalidAdventureResponse,
   parseAdventureResponse,
 } from "./adventure-response-schema";
@@ -556,4 +557,31 @@ describe("response patch normalization edge cases", () => {
       expectInvalidWithHint(input);
     },
   );
+
+  it("formats a compact TypeScript schema contract and prunes mode-only fields contextually", () => {
+    const full = formatAdventureTurnResponseSchemaContract();
+    expect(full.length).toBeLessThan(4_500);
+    expect(full).toContain("type CompleteTurn = {");
+    expect(full).toContain("type RollRequired = {");
+    expect(full).toContain("type Response = CompleteTurn | RollRequired;");
+    expect(full).toContain("packageEvents?:");
+    expect(full).toContain("actorEvents?:");
+    expect(full).toContain("causalCommitments?:");
+    expect(full).toContain("threadOutcomes?:");
+
+    const minimal = formatAdventureTurnResponseSchemaContract({
+      phase: "roll-resolution",
+      hasPackage: false,
+      directorEnabled: false,
+      hasScenariosOrThreads: false,
+    });
+    expect(minimal.length).toBeLessThan(3_000);
+    expect(minimal).toContain("type Response = CompleteTurn;");
+    expect(minimal).not.toContain("type RollRequired");
+    expect(minimal).not.toContain("packageEvents?:");
+    expect(minimal).not.toContain("actorEvents?:");
+    expect(minimal).not.toContain("packageSceneId?:");
+    expect(minimal).not.toContain("causalCommitments?:");
+    expect(minimal).not.toContain("threadOutcomes?:");
+  });
 });
