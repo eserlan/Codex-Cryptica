@@ -87,6 +87,23 @@ Set `SHOT_OUT` to keep results from different runs apart.
 
 Not covered yet: the guest variants (they need a published guest vault), and screens that need a saved adventure session.
 
+## Quality measures (#5522)
+
+`quality.spec.ts` counts what WS3 (#5521) is fixing on each surface, at 360 and 1440px in the three themes: small targets
+(under 44px on a phone, 24px on desktop), text under 12px, controls in forced capitals, axe violations, cut-off text,
+covered controls and covered graph names, and sideways scrolling. Surfaces and measures are listed in
+`scripts/screenshots/quality.ts`. Lower is better, and a run fails when a count is higher than
+`scripts/screenshots/quality-baseline.json`.
+
+```sh
+bunx playwright test --config=playwright.screenshots.config.ts quality
+# after a change that improves the numbers, record them:
+QUALITY_UPDATE=1 bunx playwright test --config=playwright.screenshots.config.ts quality
+```
+
+The `Quality Measures` workflow runs it daily, on demand, and on pull requests that change the measurement. System fonts
+differ between machines, so record the baseline from a CI run (its `quality-measures` artefact) if local numbers differ.
+
 ## Add a screen
 
 Add one entry to `SCREENS` in `apps/web/scripts/screenshots/matrix.ts`:
