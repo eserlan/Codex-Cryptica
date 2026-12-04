@@ -19,6 +19,7 @@ export const STANDARD_VIEWS: readonly { id: string; path: string }[] = [
   { id: "canvas", path: "/canvas" },
   { id: "play", path: "/play" },
   { id: "tables", path: "/tables" },
+  { id: "decks", path: "/decks" },
   { id: "adventure", path: "/adventure" },
 ];
 
