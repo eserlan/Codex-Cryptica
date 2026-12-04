@@ -12,7 +12,12 @@ const baseURL = `http://127.0.0.1:${port}`;
  */
 export default defineConfig({
   testDir: "./tests/screenshots",
-  testMatch: ["capture.spec.ts", "reachability.spec.ts", "walkthrough.spec.ts"],
+  testMatch: [
+    "capture.spec.ts",
+    "reachability.spec.ts",
+    "walkthrough.spec.ts",
+    "quality.spec.ts",
+  ],
   fullyParallel: false,
   workers: 1,
   retries: 0,
