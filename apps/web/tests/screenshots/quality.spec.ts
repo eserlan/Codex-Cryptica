@@ -180,15 +180,18 @@ function countInPage(args: {
   const cut = texts.filter((el) => {
     const s = getComputedStyle(el);
     const lineClamp = s.getPropertyValue("-webkit-line-clamp");
-    const ellipsized =
-      s.textOverflow === "ellipsis" ||
-      (lineClamp !== "" && lineClamp !== "none");
-    return (
-      el.clientWidth > 0 &&
-      !ellipsized &&
-      ((el.scrollWidth > el.clientWidth + 1 && s.overflowX !== "visible") ||
-        (el.scrollHeight > el.clientHeight + 1 && s.overflowY !== "visible"))
-    );
+    // An ellipsis or line clamp says text is shortened, each on its own axis.
+    const clamped = lineClamp !== "" && lineClamp !== "none";
+    const cutAcross =
+      el.scrollWidth > el.clientWidth + 1 &&
+      s.overflowX !== "visible" &&
+      s.textOverflow !== "ellipsis";
+    // Font metrics alone spill a few pixels; losing half a line is a cut.
+    const line = parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.2;
+    const cutDown =
+      el.scrollHeight - el.clientHeight >= line / 2 &&
+      s.overflowY !== "visible";
+    return el.clientWidth > 0 && !clamped && (cutAcross || cutDown);
   }).length;
   const measurer = document.createElement("canvas").getContext("2d")!;
   const cutPlaceholders = reachable.filter((el) => {
@@ -310,6 +313,37 @@ test("quality counters find covered controls and vertical clipping only", async 
         #scroller div {
           height: 60px;
         }
+        #clipped-ellipsis {
+          position: absolute;
+          left: 240px;
+          top: 0;
+          width: 100px;
+          height: 20px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          line-height: 20px;
+        }
+        #truncated {
+          position: absolute;
+          left: 120px;
+          top: 60px;
+          width: 100px;
+          height: 20px;
+          overflow: hidden;
+          white-space: nowrap;
+          text-overflow: ellipsis;
+          line-height: 20px;
+        }
+        #snug {
+          position: absolute;
+          left: 240px;
+          top: 60px;
+          width: 100px;
+          height: 20px;
+          overflow: hidden;
+          font-size: 24px;
+          line-height: 24px;
+        }
         #clipped {
           z-index: 1;
           position: absolute;
@@ -327,6 +361,9 @@ test("quality counters find covered controls and vertical clipping only", async 
       <button id="covered">Covered</button>
       <div id="cover"></div>
       <div id="clipped">This text wraps onto another line and is clipped.</div>
+      <div id="clipped-ellipsis">This one has an ellipsis style but is cut below.</div>
+      <div id="truncated">An honest single line ending in an ellipsis.</div>
+      <div id="snug">Tight</div>
     `);
 
   const counts = await page.evaluate(countInPage, {
@@ -334,7 +371,7 @@ test("quality counters find covered controls and vertical clipping only", async 
     minText: 12,
   });
   expect(counts.coveredControls).toBe(1);
-  expect(counts.cutText).toBe(1);
+  expect(counts.cutText).toBe(2);
 });
 
 /**
