@@ -1,0 +1,190 @@
+import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_CALENDAR } from "chronology-engine";
+import { resolveRelationshipExcerpts } from "./adventure-relationship-sources";
+import {
+  contextEntity,
+  contextRecord,
+  contextResolver,
+  contextSession,
+  contextWorldEntry,
+} from "./adventure-context-fixtures";
+
+describe("relationship source hydration", () => {
+  const session = contextSession({
+    playerCharacter: { kind: "canonical", recordId: "pc", name: "Mara" },
+    worldEntry: contextWorldEntry({
+      location: { kind: "canonical", recordId: "city", name: "City" },
+    }),
+  });
+  const entities = [
+    contextEntity("city", {
+      connections: [
+        { target: "capital", type: "capital", strength: 1 },
+        { target: "ford", type: "near", strength: 1 },
+        { target: "pc", type: "home", strength: 1 },
+        { target: "searched", type: "near", strength: 1 },
+      ],
+    }),
+    contextEntity("capital"),
+    contextEntity("ford"),
+    contextEntity("pc", { type: "character" }),
+    contextEntity("searched"),
+  ];
+
+  it("puts query matches ahead of supplemental neighbors and excludes existing sources", async () => {
+    const getById = vi.fn(async (_vault: string, id: string) =>
+      contextRecord(id),
+    );
+    const resolver = contextResolver({
+      getById,
+      getWorldSnapshot: async () => ({ entities, calendar: DEFAULT_CALENDAR }),
+    });
+    const result = await resolveRelationshipExcerpts(
+      resolver,
+      session,
+      "capital",
+      ["searched"],
+      null,
+      true,
+      8,
+    );
+    expect(result.prioritized.map(({ recordId }) => recordId)).toEqual([
+      "capital",
+    ]);
+    expect(result.supplemental.map(({ recordId }) => recordId)).toEqual([
+      "ford",
+    ]);
+    expect(getById.mock.calls.map(([, id]) => id)).toEqual(["capital", "ford"]);
+    const bounded = await resolveRelationshipExcerpts(
+      resolver,
+      session,
+      "capital",
+      [],
+      null,
+      true,
+      1,
+    );
+    expect(bounded.prioritized).toHaveLength(1);
+    expect(bounded.supplemental).toEqual([]);
+  });
+
+  it("reuses bodies loaded during player-safe traversal", async () => {
+    const getById = vi.fn(async (_vault: string, id: string) =>
+      contextRecord(id),
+    );
+    const result = await resolveRelationshipExcerpts(
+      contextResolver({
+        getById,
+        getWorldSnapshot: async () => ({
+          entities: entities.slice(0, 2),
+          calendar: DEFAULT_CALENDAR,
+        }),
+      }),
+      session,
+      "capital",
+      [],
+      null,
+      false,
+      6,
+    );
+    expect(result.prioritized.map(({ recordId }) => recordId)).toEqual([
+      "capital",
+    ]);
+    expect(getById.mock.calls.map(([, id]) => id)).toEqual(["city", "capital"]);
+  });
+
+  it.each(["missing", "hidden", "future"] as const)(
+    "does not traverse through a %s intermediary or reload its cached outcome",
+    async (kind) => {
+      const getById = vi.fn(async (_vault: string, id: string) =>
+        id === "city"
+          ? contextRecord(id)
+          : kind === "missing"
+            ? null
+            : contextRecord(
+                id,
+                kind === "hidden" ? { visibility: "hidden" } : {},
+              ),
+      );
+      const result = await resolveRelationshipExcerpts(
+        contextResolver({
+          getById,
+          getWorldSnapshot: async () => ({
+            calendar: DEFAULT_CALENDAR,
+            entities: [
+              contextEntity("city", {
+                connections: [
+                  { target: "intermediary", type: "near", strength: 1 },
+                ],
+              }),
+              contextEntity("intermediary", {
+                connections: [{ target: "envoy", type: "near", strength: 1 }],
+              }),
+              contextEntity("envoy"),
+            ],
+          }),
+        }),
+        session,
+        "envoy",
+        [],
+        {
+          classify: (record) =>
+            record.id === "city" ? "established" : "future",
+        },
+        false,
+        6,
+      );
+      expect(result).toEqual({ prioritized: [], supplemental: [] });
+      expect(getById.mock.calls.map(([, id]) => id)).toEqual([
+        "city",
+        "intermediary",
+      ]);
+    },
+  );
+
+  it("returns no relationships without a snapshot or budget and propagates hydration errors", async () => {
+    const getWorldSnapshot = vi.fn(async () => ({
+      entities,
+      calendar: DEFAULT_CALENDAR,
+    }));
+    await expect(
+      resolveRelationshipExcerpts(
+        contextResolver(),
+        session,
+        "capital",
+        [],
+        null,
+        true,
+        6,
+      ),
+    ).resolves.toEqual({ prioritized: [], supplemental: [] });
+    await expect(
+      resolveRelationshipExcerpts(
+        contextResolver({ getWorldSnapshot }),
+        session,
+        "capital",
+        [],
+        null,
+        true,
+        0,
+      ),
+    ).resolves.toEqual({ prioritized: [], supplemental: [] });
+    expect(getWorldSnapshot).not.toHaveBeenCalled();
+    await expect(
+      resolveRelationshipExcerpts(
+        contextResolver({
+          getWorldSnapshot,
+          getById: async () => {
+            throw new Error("read-failed");
+          },
+        }),
+        session,
+        "capital",
+        [],
+        null,
+        true,
+        6,
+      ),
+    ).rejects.toThrow("read-failed");
+  });
+});
