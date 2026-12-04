@@ -110,12 +110,49 @@ function containsWholePhrase(haystack: string, phrase: string): boolean {
   return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i").test(haystack);
 }
 
-function entityMatchesSessionText(entity: Entity, text: string): boolean {
-  const names = [entity.title, ...(entity.aliases ?? [])];
-  return names.some((name) => {
-    const trimmed = name.trim();
-    return trimmed.length >= 4 && containsWholePhrase(text, trimmed);
+interface SessionNameEntry {
+  entity: Entity;
+  names: string[];
+  position: number;
+}
+
+const sessionNameIndexes = new WeakMap<
+  readonly Entity[],
+  { entities: Entity[]; index: Map<string, SessionNameEntry[]> }
+>();
+
+function buildSessionNameIndex(
+  entities: readonly Entity[],
+): Map<string, SessionNameEntry[]> {
+  const cached = sessionNameIndexes.get(entities);
+  if (
+    cached &&
+    cached.entities.length === entities.length &&
+    cached.entities.every((entity, index) => entity === entities[index])
+  ) {
+    return cached.index;
+  }
+
+  const index = new Map<string, SessionNameEntry[]>();
+  entities.forEach((entity, position) => {
+    const names = [entity.title, ...(entity.aliases ?? [])]
+      .map((name) => name.trim())
+      .filter((name) => name.length >= 4);
+    if (names.length === 0) return;
+    const entry = { entity, names, position };
+    const firstTokens = new Set(
+      names
+        .map((name) => name.match(/[a-z0-9]+/i)?.[0].toLowerCase())
+        .filter((token): token is string => Boolean(token)),
+    );
+    for (const token of firstTokens) {
+      const entries = index.get(token) ?? [];
+      entries.push(entry);
+      index.set(token, entries);
+    }
   });
+  sessionNameIndexes.set(entities, { entities: [...entities], index });
+  return index;
 }
 
 /** Matches Vault entity names/aliases already established in places or known facts. */
@@ -133,10 +170,23 @@ export function collectSessionEntityRoots(
     .filter((part): part is string => Boolean(part))
     .join("\n");
   if (!text) return [];
+  const index = buildSessionNameIndex(entities);
+  const textTokens = new Set(
+    text.match(/[a-z0-9]+/gi)?.map((token) => token.toLowerCase()) ?? [],
+  );
+  const candidates = new Map<string, SessionNameEntry>();
+  for (const token of textTokens) {
+    for (const entry of index.get(token) ?? []) {
+      candidates.set(entry.entity.id, entry);
+    }
+  }
   const matches: string[] = [];
-  for (const entity of entities) {
+  const orderedCandidates = [...candidates.values()].sort(
+    (a, b) => a.position - b.position,
+  );
+  for (const { entity, names } of orderedCandidates) {
     if (!includeHidden && entity.visibility === "hidden") continue;
-    if (entityMatchesSessionText(entity, text)) {
+    if (names.some((name) => containsWholePhrase(text, name))) {
       matches.push(entity.id);
       if (matches.length >= MAX_SESSION_ROOTS) break;
     }

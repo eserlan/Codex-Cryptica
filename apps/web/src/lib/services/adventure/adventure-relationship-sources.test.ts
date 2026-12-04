@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_CALENDAR } from "chronology-engine";
 import { resolveRelationshipExcerpts } from "./adventure-relationship-sources";
+import { collectSessionEntityRoots } from "./adventure-relationship-retrieval";
 import {
   contextEntity,
   contextRecord,
@@ -30,6 +31,47 @@ describe("relationship source hydration", () => {
     contextEntity("pc", { type: "character" }),
     contextEntity("searched"),
   ];
+
+  it("reuses the name index for sparse no-match session text", () => {
+    let aliasReads = 0;
+    const largeSnapshot = Array.from({ length: 500 }, (_, index) => {
+      const entity = contextEntity(`record-${index}`);
+      Object.defineProperty(entity, "aliases", {
+        get() {
+          aliasReads += 1;
+          return [`alternate-${index}`];
+        },
+      });
+      return entity;
+    });
+    const sparseSession = contextSession({
+      places: [],
+      visibleState: {
+        situation: {
+          id: "situation",
+          text: "No names from the world index appear here.",
+          source: "provisional",
+        },
+        objectives: [],
+        activeCharacters: [],
+        knownFacts: [],
+        relationships: [],
+      },
+    });
+
+    expect(
+      collectSessionEntityRoots(largeSnapshot, sparseSession, true),
+    ).toEqual([]);
+    expect(aliasReads).toBe(largeSnapshot.length);
+    expect(
+      collectSessionEntityRoots(largeSnapshot, sparseSession, true),
+    ).toEqual([]);
+    expect(aliasReads).toBe(largeSnapshot.length);
+    largeSnapshot[0] = contextEntity("updated", { title: "world" });
+    expect(
+      collectSessionEntityRoots(largeSnapshot, sparseSession, true),
+    ).toEqual(["updated"]);
+  });
 
   it("puts query matches ahead of supplemental neighbors and excludes existing sources", async () => {
     const getById = vi.fn(async (_vault: string, id: string) =>
