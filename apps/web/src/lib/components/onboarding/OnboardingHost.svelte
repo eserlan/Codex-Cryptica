@@ -89,8 +89,6 @@
       goalInvitationResolved: onboardingStore.goalInvitation !== null,
       journeyActive: journeyStore.active || invitationOpen,
       publicImportActive,
-      quickStartCompletedThisSession:
-        onboardingStore.quickStartCompletedThisSession,
       activeTour: !!helpStore.activeTour,
       anyModalOpen: modalUIStore.isAnyModalOpen || modalUIStore.showZenMode,
       hasUnseenRelease: hasUnseenMinorRelease(

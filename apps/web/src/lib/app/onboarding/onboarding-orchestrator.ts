@@ -48,8 +48,6 @@ export interface FirstRunState {
   journeyActive: boolean;
   /** A public draft is being imported or its imported root is still open. */
   publicImportActive: boolean;
-  /** Quick Start already generated a starter world in this session. */
-  quickStartCompletedThisSession?: boolean;
   /** A guided tour is already running. */
   activeTour: boolean;
   /** Any modal is currently open. */
@@ -92,11 +90,8 @@ export function decideFirstRunAction(state: FirstRunState): FirstRunAction {
 
   // Highest priority: a user who has not been onboarded yet. Wait rather than
   // open over a tour, a modal or a journey ("never stack or compete").
-  // Defer for the rest of this session when Quick Start just created a world.
   if (!isOnboarded(state)) {
-    return busy || state.quickStartCompletedThisSession
-      ? { kind: "none" }
-      : { kind: "goal-invitation" };
+    return busy ? { kind: "none" } : { kind: "goal-invitation" };
   }
 
   // Returning, onboarded user: only surface the changelog when nothing else is

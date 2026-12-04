@@ -35,12 +35,6 @@ export class OnboardingStore {
   firstRunGuidanceActive = $state(false);
   /** Transient public generator handoff; never records an onboarding choice. */
   publicImportHandoff = $state<"pending" | { rootId: string } | null>(null);
-  /**
-   * Not persisted. True after Quick Start generates a starter world in this
-   * session, so the goal invitation does not immediately pop up over the new
-   * world without recording a persistent dismissal.
-   */
-  quickStartCompletedThisSession = $state(false);
 
   constructor(
     persistence: UIPersistence = new DefaultPersistence(),
@@ -106,11 +100,6 @@ export class OnboardingStore {
   resolveGoalInvitation(answer: GoalInvitationAnswer) {
     this.goalInvitation = answer;
     this.persistence.write(UI_STORAGE_KEYS.GOAL_INVITATION, answer, String);
-  }
-
-  /** Defers the goal invitation for the rest of this session after Quick Start. */
-  markQuickStartCompletedThisSession() {
-    this.quickStartCompletedThisSession = true;
   }
 
   /** Remembers the goal on this device only (FR-007). */

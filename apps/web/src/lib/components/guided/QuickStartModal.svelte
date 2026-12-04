@@ -164,7 +164,9 @@
         `Generated "${vaultName}" with ${result.entities.length} entities`,
         "success",
       );
-      onboardingStore.markQuickStartCompletedThisSession();
+      if (onboardingStore.goalInvitation === null) {
+        onboardingStore.resolveGoalInvitation("dismissed");
+      }
       onClose();
     } catch (err) {
       errorMsg = err instanceof Error ? err.message : String(err);
