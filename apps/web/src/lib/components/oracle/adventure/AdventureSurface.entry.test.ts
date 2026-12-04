@@ -29,7 +29,13 @@ const env = vi.hoisted(() => ({
     }),
   ),
   notify: vi.fn(),
-  characters: [] as Array<{ id: string; name: string }>,
+  characters: [] as Array<{
+    id: string;
+    type: string;
+    title: string;
+    labels?: string[];
+    visibility?: string;
+  }>,
   pendingRumour: null as any,
   cancelRumourReturn: true,
   saveApprovedPackage: vi.fn(async (_vaultId: string, pkg: any) => ({
@@ -133,14 +139,24 @@ vi.mock("#lib/services/adventure/adventure-package-storage.js", () => ({
     listApproved: env.listApprovedPackages,
   },
 }));
-vi.mock("#lib/services/adventure/adventure-context-service.js", () => ({
-  adventureContextService: { setResolver: env.setContextResolver },
-}));
+vi.mock(
+  "#lib/services/adventure/adventure-context-service.js",
+  async (importOriginal) => ({
+    ...(await importOriginal()),
+    adventureContextService: { setResolver: env.setContextResolver },
+  }),
+);
 vi.mock("#lib/stores/ui/notification.svelte.js", () => ({
   notificationStore: { notify: env.notify, confirm: vi.fn() },
 }));
 vi.mock("#lib/services/solo-characters.js", () => ({
-  characterChoices: () => env.characters,
+  characterChoices: (
+    _entities: unknown,
+    isHidden?: (entity: unknown) => boolean,
+  ) =>
+    env.characters
+      .filter((character) => !isHidden?.(character))
+      .map((character) => ({ id: character.id, name: character.title })),
 }));
 vi.mock(
   "#lib/services/adventure/adventure-provisional-fact-creator.js",
@@ -347,7 +363,7 @@ describe("AdventureSurface entry", () => {
   });
 
   it("keeps a canonical Vault character selected after returning to the choices", async () => {
-    env.characters = [{ id: "kael", name: "Kael" }];
+    env.characters = [{ id: "kael", type: "character", title: "Kael" }];
     render(AdventureSurface);
     await screen.findByTestId("adventure-entry-choices");
     await fireEvent.click(screen.getByTestId("adventure-own-premise"));
@@ -365,6 +381,27 @@ describe("AdventureSurface entry", () => {
       (screen.getByTestId("adventure-character-picker") as HTMLSelectElement)
         .value,
     ).toBe("kael");
+  });
+
+  it("does not offer a hidden-label character in the Adventure selector", async () => {
+    env.characters = [
+      {
+        id: "secret",
+        type: "character",
+        title: "Secret heir",
+        labels: ["Hidden"],
+      },
+      { id: "mara", type: "character", title: "Mara" },
+    ];
+    render(AdventureSurface);
+    await screen.findByTestId("adventure-entry-choices");
+    await fireEvent.click(screen.getByTestId("adventure-own-premise"));
+
+    const selector = screen.getByTestId(
+      "adventure-character-picker",
+    ) as HTMLSelectElement;
+    expect(selector.textContent).toContain("Mara");
+    expect(selector.textContent).not.toContain("Secret heir");
   });
 
   it("opens the ready-made adventure generator when clicking Surprise Me with an Adventure", async () => {

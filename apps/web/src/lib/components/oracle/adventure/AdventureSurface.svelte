@@ -38,7 +38,9 @@
   let adventure = $state<AdventureManager | null>(null);
   let managerLoadError = $state(false);
   const selectedRumour = $derived(rumourAdventureHandoff.forVault(vaultId));
-  const characters = $derived(characterChoices(oracle.vault.entities));
+  const characters = $derived(
+    characterChoices(oracle.vault.entities, isEntityHidden),
+  );
   const locations = $derived(
     oracle.vault.allEntities
       .filter((entity) => entity.type === "location" && !isEntityHidden(entity))

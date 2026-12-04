@@ -250,6 +250,9 @@ function link(map: Map<string, Set<string>>, a: string, b: string): void {
 function buildAdjacency(byId: ReadonlyMap<string, Entity>): Adjacency {
   const all = new Map<string, Set<string>>();
   const visible = new Map<string, Set<string>>();
+  const hiddenIds = new Set(
+    [...byId.values()].filter(isEntityHidden).map((entity) => entity.id),
+  );
   for (const entity of byId.values()) {
     const links: Array<{ target: string; hidden: boolean }> = [
       ...(entity.parent ? [{ target: entity.parent, hidden: false }] : []),
@@ -262,7 +265,7 @@ function buildAdjacency(byId: ReadonlyMap<string, Entity>): Adjacency {
       const other = byId.get(target);
       if (!other) continue;
       link(all, entity.id, other.id);
-      if (!hidden && !isEntityHidden(entity) && !isEntityHidden(other)) {
+      if (!hidden && !hiddenIds.has(entity.id) && !hiddenIds.has(other.id)) {
         link(visible, entity.id, other.id);
       }
     }
