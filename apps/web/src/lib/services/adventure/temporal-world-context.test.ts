@@ -123,6 +123,35 @@ function resolve(
 }
 
 describe("resolveTemporalWorldContext", () => {
+  it("checks hidden labels once per entity while building high-degree adjacency", () => {
+    let labelReads = 0;
+    const character = entity("root", "character", {
+      connections: Array.from({ length: 400 }, (_, index) =>
+        link(`record-${index}`, "knows"),
+      ),
+    });
+    Object.defineProperty(character, "labels", {
+      get() {
+        labelReads += 1;
+        return [];
+      },
+    });
+    const place = entity("place", "location");
+    const neighbors = Array.from({ length: 400 }, (_, index) =>
+      entity(`record-${index}`, "note", {
+        connections: [link("root", "known by")],
+      }),
+    );
+
+    resolve(year(618), {
+      entities: [character, place, ...neighbors],
+      characterId: "root",
+      locationId: "place",
+    });
+
+    expect(labelReads).toBeLessThanOrEqual(2);
+  });
+
   it("keeps the king alive in 618 while withholding his later death and alliance", () => {
     const result = resolve(year(618));
     const king = result.gmOnly.find((r) => r.id === "king");

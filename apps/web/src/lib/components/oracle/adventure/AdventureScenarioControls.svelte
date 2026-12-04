@@ -7,6 +7,7 @@
   } from "#lib/stores/oracle/adventure-scenarios.js";
   import { soloThreads } from "#lib/stores/solo-session-instance.js";
   import { vault } from "#lib/stores/vault.svelte.js";
+  import { isEntityHidden } from "#lib/services/adventure/adventure-context-service.js";
   import AdventureKnownSituations from "./AdventureKnownSituations.svelte";
 
   let { manager }: { manager: AdventureManager } = $props();
@@ -21,7 +22,7 @@
   const entitiesById = $derived.by(() => {
     const map: Record<string, { id: string; title: string }> = {};
     for (const entity of vault.allEntities ?? []) {
-      if (entity.visibility !== "hidden") {
+      if (!isEntityHidden(entity)) {
         map[entity.id] = { id: entity.id, title: entity.title };
       }
     }

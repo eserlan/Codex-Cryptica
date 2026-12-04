@@ -1,4 +1,5 @@
 import type { Entity } from "schema";
+import { isEntityHidden } from "./adventure-context-records";
 import type {
   DateSelection,
   TemporalMetadata,
@@ -56,7 +57,7 @@ function projected(
 }
 
 function safeConnection(a: Entity, b: Entity): boolean {
-  if (a.visibility === "hidden" || b.visibility === "hidden") return false;
+  if (isEntityHidden(a) || isEntityHidden(b)) return false;
   return (
     a.parent === b.id ||
     b.parent === a.id ||
@@ -73,9 +74,7 @@ function safeConnection(a: Entity, b: Entity): boolean {
 function undatedPreview(
   query: WorldEntryPreviewQuery,
 ): WorldEntryContextPreview {
-  const visible = query.entities.filter(
-    (entity) => entity.visibility !== "hidden",
-  );
+  const visible = query.entities.filter((entity) => !isEntityHidden(entity));
   const byId = new Map(visible.map((entity) => [entity.id, entity]));
   const roots = [query.characterId, query.locationId]
     .filter((id): id is string => Boolean(id))

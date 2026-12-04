@@ -4,13 +4,20 @@ import type {
   ResolvedSourceExcerpt,
   SourceRecordReference,
 } from "@codex/adventure-engine";
-import type {
-  AdventureSourceRecord,
-  AdventureSourceResolver,
+import {
+  isEntityHidden,
+  type AdventureSourceRecord,
+  type AdventureSourceResolver,
 } from "./adventure-context-records";
 import { classifyEntityAt, periodExcerpt } from "./temporal-world-context";
 
-const METADATA_KEYS = ["visibility", "start_date", "end_date", "date"] as const;
+const METADATA_KEYS = [
+  "visibility",
+  "labels",
+  "start_date",
+  "end_date",
+  "date",
+] as const;
 
 /** Apply loaded body and metadata onto the indexed entity. */
 export function hydrateEntity(
@@ -81,7 +88,7 @@ export function sourceExcerpt(
   maxChars: number,
 ): { content: string; lore?: string } {
   const applicability = policy?.classify(record);
-  if (record.visibility === "hidden") {
+  if (isEntityHidden(record)) {
     return {
       content:
         "[GM-only source: existence and identity are not player knowledge]" +
@@ -125,7 +132,7 @@ export function isEligibleForPurpose(
   policy: PeriodPolicy | null,
   includeHidden: boolean,
 ): boolean {
-  if (!includeHidden && record.visibility === "hidden") return false;
+  if (!includeHidden && isEntityHidden(record)) return false;
   if (!includeHidden && policy) {
     const applicability = policy.classify(record);
     if (applicability !== "established" && applicability !== "historical")

@@ -25,10 +25,11 @@ import {
   uniqueSourceExcerpts,
   type AdventureSourceResolver,
 } from "./adventure-context-records";
-export type {
-  AdventureSourceRecord,
-  AdventureSearchHydrationOutcome,
-  AdventureSourceResolver,
+export {
+  isEntityHidden,
+  type AdventureSourceRecord,
+  type AdventureSearchHydrationOutcome,
+  type AdventureSourceResolver,
 } from "./adventure-context-records";
 import { sourceExcerpt, toTurnExcerpt } from "./adventure-source-projection";
 import { resolveTemporalWorld } from "./adventure-temporal-retrieval";

@@ -139,4 +139,18 @@ describe("source projection", () => {
       role: "turn-source",
     });
   });
+
+  it("treats entities with a hidden label as GM-only", () => {
+    const record = contextRecord("blackglass", {
+      text: "Secret AI.",
+      labels: [" Hidden "],
+    });
+    expect(isEligibleForPurpose(record, null, false)).toBe(false);
+    expect(isEligibleForPurpose(record, null, true)).toBe(true);
+    expect(sourceExcerpt(record, null, 500)).toEqual({
+      content:
+        "[GM-only source: existence and identity are not player knowledge]",
+      lore: "blackglass\nSecret AI.",
+    });
+  });
 });
