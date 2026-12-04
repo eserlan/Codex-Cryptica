@@ -155,22 +155,21 @@ function buildSessionNameIndex(
   return index;
 }
 
-/** Matches Vault entity names/aliases already established in places or known facts. */
-export function collectSessionEntityRoots(
-  entities: readonly Entity[],
-  session: AdventureSession,
-  includeHidden: boolean,
-): string[] {
-  const text = [
+function buildSessionSearchText(session: AdventureSession): string {
+  return [
     session.visibleState?.location?.text,
     session.visibleState?.situation?.text,
-    ...(session.places ?? []).map((p) => p.name),
-    ...(session.visibleState?.knownFacts ?? []).map((f) => f.text),
+    ...(session.places ?? []).map((place) => place.name),
+    ...(session.visibleState?.knownFacts ?? []).map((fact) => fact.text),
   ]
     .filter((part): part is string => Boolean(part))
     .join("\n");
-  if (!text) return [];
-  const index = buildSessionNameIndex(entities);
+}
+
+function findSessionNameCandidates(
+  index: ReadonlyMap<string, SessionNameEntry[]>,
+  text: string,
+): SessionNameEntry[] {
   const textTokens = new Set(
     text.match(/[a-z0-9]+/gi)?.map((token) => token.toLowerCase()) ?? [],
   );
@@ -180,18 +179,37 @@ export function collectSessionEntityRoots(
       candidates.set(entry.entity.id, entry);
     }
   }
+  return [...candidates.values()].sort((a, b) => a.position - b.position);
+}
+
+function matchSessionNameCandidates(
+  candidates: readonly SessionNameEntry[],
+  text: string,
+  includeHidden: boolean,
+): string[] {
   const matches: string[] = [];
-  const orderedCandidates = [...candidates.values()].sort(
-    (a, b) => a.position - b.position,
-  );
-  for (const { entity, names } of orderedCandidates) {
+  for (const { entity, names } of candidates) {
     if (!includeHidden && entity.visibility === "hidden") continue;
-    if (names.some((name) => containsWholePhrase(text, name))) {
-      matches.push(entity.id);
-      if (matches.length >= MAX_SESSION_ROOTS) break;
-    }
+    if (!names.some((name) => containsWholePhrase(text, name))) continue;
+    matches.push(entity.id);
+    if (matches.length >= MAX_SESSION_ROOTS) break;
   }
   return matches;
+}
+
+/** Matches Vault entity names/aliases already established in places or known facts. */
+export function collectSessionEntityRoots(
+  entities: readonly Entity[],
+  session: AdventureSession,
+  includeHidden: boolean,
+): string[] {
+  const text = buildSessionSearchText(session);
+  if (!text) return [];
+  const candidates = findSessionNameCandidates(
+    buildSessionNameIndex(entities),
+    text,
+  );
+  return matchSessionNameCandidates(candidates, text, includeHidden);
 }
 
 export function activeScenarioSearchTerms(
