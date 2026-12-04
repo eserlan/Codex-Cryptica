@@ -49,6 +49,10 @@ From top to bottom:
 
 The VTT chat sits in its own sidebar beside it. Collapse either sidebar to give the map more room.
 
+### Giving the map the whole screen
+
+The app header and navigation stay on screen during a session. To hide them, use the **Hide interface** button near the top right of the map. The same button, now **Show interface**, brings them back. The choice is not remembered: leaving the map or reloading shows everything again. Players in your session always see the map full screen.
+
 ### Map controls
 
 The bar along the bottom of the map has **PLAYER VIEW**, **FOG**, **VISION**, **LABELS**, the active **layer**, and the grid button. A ruler switch sits at the bottom left of the map. Arrow keys pan the map and `+` and `-` zoom. Press `Alt` + `Left` or `Right` arrow to turn the selected token.

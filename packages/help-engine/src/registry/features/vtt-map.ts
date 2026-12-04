@@ -18,6 +18,7 @@ export const vttMap: FeatureEntry = {
         "Open Maps from the activity bar.",
         "Choose a map, or add one with your own image.",
         "Pin entities to it. Start a VTT session from the map when you are ready to play.",
+        "In a session, Hide interface near the top right of the map gives it the whole screen; the same button brings the header and navigation back.",
       ],
       actionIds: ["map.open"],
     },

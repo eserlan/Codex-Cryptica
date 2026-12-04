@@ -2,6 +2,7 @@
   import EntityDetailPanel from "#lib/components/EntityDetailPanel.svelte";
   import MapHUD from "#lib/components/map/MapHUD.svelte";
   import LivePlayerControls from "#lib/components/map/LivePlayerControls.svelte";
+  import ShellToggle from "#lib/components/map/ShellToggle.svelte";
   import HelpVttMapSurface from "#lib/components/help-assistant/HelpVttMapSurface.svelte";
   import MapUploadOverlay from "#lib/components/map/MapUploadOverlay.svelte";
   import MapView from "#lib/components/map/MapView.svelte";
@@ -73,6 +74,7 @@
 >
   <HelpVttMapSurface />
   <LivePlayerControls />
+  <ShellToggle />
   {#if mapStore.activeMap}
     <MapView
       {hexCrawl}

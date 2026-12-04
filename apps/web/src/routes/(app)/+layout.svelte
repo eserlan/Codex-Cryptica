@@ -34,7 +34,10 @@
   import NotificationToast from "#lib/components/layout/NotificationToast.svelte";
   import FatalErrorOverlay from "#lib/components/layout/FatalErrorOverlay.svelte";
   import ShellNav from "#lib/components/layout/ShellNav.svelte";
-  import { shellNav } from "#lib/components/layout/shell-nav.js";
+  import {
+    isMapFullscreen,
+    shellNav,
+  } from "#lib/components/layout/shell-nav.js";
   import WorldSwitcher from "#lib/components/layout/WorldSwitcher.svelte";
   import SoloSessionBar from "#lib/components/solo/SoloSessionBar.svelte";
   import MobileDemoBanner from "#lib/components/layout/MobileDemoBanner.svelte";
@@ -137,18 +140,22 @@
     /\/vault\/[^/]+\/entity\/[^/]+$/.test(page.url.pathname),
   );
 
-  // The map goes full-bleed (no header, navigation or footer) while VTT is on,
-  // or when the user has maximized it.
-  const isMapFullscreen = $derived(
-    page.url.pathname.startsWith("/map") &&
-      (!!mapSession?.vttEnabled || mapControlsUIStore.maximized),
+  // The map goes full-bleed (no header, navigation or footer) when maximized,
+  // and for guests while VTT is on.
+  const mapFullscreen = $derived(
+    isMapFullscreen({
+      pathname: page.url.pathname,
+      vttEnabled: !!mapSession?.vttEnabled,
+      maximized: mapControlsUIStore.maximized,
+      isGuest: sessionModeStore.isGuestMode,
+    }),
   );
 
   // The navigation around a view.
   const nav = $derived(
     shellNav({
       isPopup,
-      isMapFullscreen,
+      isMapFullscreen: mapFullscreen,
       isZenPopout,
       isGuidedMode: guidedModeStore.isGuidedMode,
       isMobile: layoutUIStore.isMobile,
@@ -157,7 +164,7 @@
 
   const isEntityExplorerWorkspace = $derived(
     !isPopup &&
-      !isMapFullscreen &&
+      !mapFullscreen &&
       !isZenPopout &&
       layoutUIStore.isEntityExplorerWorkspace,
   );
@@ -510,7 +517,7 @@
   $effect(() => {
     if (!browser) return;
 
-    if (isMapFullscreen || !headerEl) {
+    if (mapFullscreen || !headerEl) {
       document.documentElement.style.setProperty("--header-height", "0px");
       return;
     }
@@ -722,7 +729,7 @@
       <OnboardingHost />
     {/if}
 
-    {#if !isPopup && !isMapFullscreen && !isZenPopout}
+    {#if !isPopup && !mapFullscreen && !isZenPopout}
       <AppHeader bind:isMobileMenuOpen bind:headerEl />
       {#if sessionModeStore.isDemoMode}
         <MobileDemoBanner />
@@ -769,7 +776,7 @@
       </main>
     </div>
 
-    {#if !isPopup && !isMapFullscreen && !isZenPopout}
+    {#if !isPopup && !mapFullscreen && !isZenPopout}
       <AppFooter />
     {/if}
   </div>

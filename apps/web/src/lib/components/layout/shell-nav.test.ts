@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { shellNav } from "./shell-nav";
+import { isMapFullscreen, shellNav } from "./shell-nav";
 
 const base = {
   isPopup: false,
@@ -41,4 +41,33 @@ describe("shell navigation visibility (#5458)", () => {
       });
     },
   );
+});
+
+describe("full-screen map (#5462)", () => {
+  const map = {
+    pathname: "/map",
+    vttEnabled: false,
+    maximized: false,
+    isGuest: false,
+  };
+
+  it.each([
+    ["a GM in a VTT session", { vttEnabled: true }, false],
+    ["a GM who hid the interface", { vttEnabled: true, maximized: true }, true],
+    ["a maximized map outside a session", { maximized: true }, true],
+    ["a guest in a VTT session", { vttEnabled: true, isGuest: true }, true],
+    ["a guest outside a session", { isGuest: true }, false],
+    [
+      "the initiative pop-out",
+      { pathname: "/map/initiative", vttEnabled: true },
+      true,
+    ],
+    [
+      "another view, whatever the map was left at",
+      { pathname: "/table", vttEnabled: true, maximized: true },
+      false,
+    ],
+  ])("%s", (_case, state, expected) => {
+    expect(isMapFullscreen({ ...map, ...state })).toBe(expected);
+  });
 });

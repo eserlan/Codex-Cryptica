@@ -17,3 +17,22 @@ export function shellNav(state: ShellNavState) {
   const rail = phone && !state.isGuidedMode;
   return { phone, rail, panels: rail || (phone && state.isMobile) };
 }
+
+export interface MapShellState {
+  pathname: string;
+  vttEnabled: boolean;
+  maximized: boolean;
+  isGuest: boolean;
+}
+
+/**
+ * Whether the map drops the header, navigation and footer. A GM hides them by
+ * choice, in a session or out of it (#5462). A VTT session still takes the
+ * whole screen for guests and for the initiative pop-out window.
+ */
+export function isMapFullscreen(state: MapShellState): boolean {
+  if (!state.pathname.startsWith("/map")) return false;
+  if (state.maximized) return true;
+  const popout = state.pathname.endsWith("/map/initiative");
+  return state.vttEnabled && (state.isGuest || popout);
+}

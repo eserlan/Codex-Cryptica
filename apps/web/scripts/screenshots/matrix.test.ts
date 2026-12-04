@@ -31,6 +31,19 @@ describe("expandMatrix", () => {
     );
   });
 
+  it("captures a VTT map with the shell shown and hidden (#5462)", () => {
+    const jobs = expandMatrix({
+      screens: ["map-vtt", "map-vtt-hidden"],
+      themes: ["fantasy"],
+      widths: [360],
+    });
+
+    expect(jobs.map((j) => [j.screen.setup, j.vault])).toEqual([
+      ["vtt-session", "small"],
+      ["vtt-session-hidden", "small"],
+    ]);
+  });
+
   it("expands every screen across themes, widths, vaults and its variants", () => {
     const jobs = expandMatrix({}, screens);
     const graph =
