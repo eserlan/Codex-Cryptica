@@ -30,19 +30,27 @@
     onDateClick?: (year: number, month: number) => void;
   } = $props();
 
-  function getNavigableDate(): { year: number; month: number } | null {
+  function getNavigableDate(): {
+    year: number;
+    month: number;
+    label: string;
+  } | null {
     const d = entity.start_date ?? entity.date ?? entity.end_date;
     if (!d || d.year === undefined) return null;
     if ("precision" in d && d.unitId) {
       const months = calendarEngine.getMonths(calendarStore.config);
       const idx = months.findIndex((m) => m.id === d.unitId);
-      return { year: d.year, month: idx >= 0 ? idx + 1 : 1 };
+      return {
+        year: d.year,
+        month: idx >= 0 ? idx + 1 : 1,
+        label: formatDate(d),
+      };
     }
     const month =
       "month" in d && (d as { month?: number }).month !== undefined
         ? (d as { month?: number }).month!
         : 1;
-    return { year: d.year, month };
+    return { year: d.year, month, label: formatDate(d) };
   }
 
   let tabIds = $derived.by(() => createEntityDetailTabIds(idPrefix).tabIds);
@@ -133,7 +141,7 @@
             type="button"
             class="font-mono font-normal normal-case ml-2 hover:text-theme-primary transition-colors cursor-pointer"
             title="Go to this date in the calendar"
-            aria-label="Go to {dateText} in the calendar"
+            aria-label="Go to {_nav.label} in the calendar"
             onclick={() => onDateClick!(_nav.year, _nav.month)}
             >({dateText}
             <span

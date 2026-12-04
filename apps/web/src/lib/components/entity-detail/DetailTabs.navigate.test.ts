@@ -193,6 +193,7 @@ describe("DetailTabs getNavigableDate", () => {
     const btn = screen.getByRole("button", {
       name: /^Go to .* in the calendar$/,
     });
+    expect(btn.getAttribute("aria-label")).toContain("March 2025");
     await fireEvent.click(btn);
     expect(onDateClick).toHaveBeenCalledWith(2025, 3);
   });
