@@ -68,3 +68,14 @@ export function remainingRecords(session: AdventureSession): number {
     MAX_GROUNDING_RECORDS - requiredGroundingSources(session).length,
   );
 }
+
+/** Diagnostics carry sizes, never the source text or GM lore. */
+export function sourceSizeMetadata(record: AdventureSourceRecord): {
+  rawContentChars: number;
+  rawLoreChars: number;
+} {
+  return {
+    rawContentChars: record.text.length,
+    rawLoreChars: record.lore?.length ?? 0,
+  };
+}

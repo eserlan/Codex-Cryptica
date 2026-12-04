@@ -12,6 +12,7 @@ import {
   contextRecord,
   contextResolver,
   contextSession,
+  contextWorldEntry,
 } from "./adventure-context-fixtures";
 
 describe("source projection", () => {
@@ -37,7 +38,7 @@ describe("source projection", () => {
 
   it("uses restored dates for both indexed records and records absent from the index", async () => {
     const session = contextSession({
-      worldEntry: { at: { year: 618 } } as any,
+      worldEntry: contextWorldEntry({ at: { year: 618 } }),
     });
     const policy = await createPeriodPolicy(
       contextResolver({
@@ -66,7 +67,7 @@ describe("source projection", () => {
       createPeriodPolicy(
         resolver,
         contextSession({
-          worldEntry: { at: { year: 618 } } as any,
+          worldEntry: contextWorldEntry({ at: { year: 618 } }),
         }),
       ),
     ).rejects.toThrow("temporal-world-not-configured");

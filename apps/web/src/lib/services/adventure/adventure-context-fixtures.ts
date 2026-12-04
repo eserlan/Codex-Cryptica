@@ -1,5 +1,8 @@
 import type { Entity } from "schema";
-import type { AdventureSession } from "@codex/adventure-engine";
+import type {
+  AdventureSession,
+  WorldEntryContext,
+} from "@codex/adventure-engine";
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
 import type {
   AdventureSourceRecord,
@@ -23,6 +26,17 @@ export function contextSession(
       now: "2026-12-04T00:00:00.000Z",
       idGenerator: () => "context-session",
     }),
+    ...overrides,
+  };
+}
+
+export function contextWorldEntry(
+  overrides: Partial<WorldEntryContext> = {},
+): WorldEntryContext {
+  return {
+    version: 1,
+    intent: "explore",
+    location: { kind: "provisional", name: "The crossing" },
     ...overrides,
   };
 }

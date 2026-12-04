@@ -1,9 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { MAX_GROUNDING_RECORDS } from "@codex/adventure-engine";
-import { remainingRecords, withoutAnchored } from "./adventure-context-records";
-import { contextSession } from "./adventure-context-fixtures";
+import {
+  remainingRecords,
+  sourceSizeMetadata,
+  withoutAnchored,
+} from "./adventure-context-records";
+import { contextRecord, contextSession } from "./adventure-context-fixtures";
 
 describe("context record selection", () => {
+  it("exposes only text lengths for diagnostics, including records without lore", () => {
+    expect(
+      sourceSizeMetadata(contextRecord("bridge", { lore: "secret" })),
+    ).toEqual({ rawContentChars: 11, rawLoreChars: 6 });
+    expect(sourceSizeMetadata(contextRecord("empty", { text: "" }))).toEqual({
+      rawContentChars: 0,
+      rawLoreChars: 0,
+    });
+  });
+
   it("counts canonical roots once and excludes them without reordering records", () => {
     const session = contextSession({
       playerCharacter: { kind: "canonical", recordId: "pc", name: "Mara" },

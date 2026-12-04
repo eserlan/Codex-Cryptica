@@ -1,4 +1,11 @@
-import type { AdventureRetrievalDiagnostics } from "./adventure-retrieval-diagnostics";
+import {
+  recordSearch,
+  type AdventureRetrievalDiagnostics,
+} from "./adventure-retrieval-diagnostics";
+import {
+  searchEligibleSources,
+  searchSources,
+} from "./adventure-source-search";
 import {
   activeScenarioSearchTerms,
   buildPrimaryActionTerms,
@@ -9,9 +16,9 @@ import type { TemporalWorldContext } from "./temporal-world-context";
 import {
   remainingRecords,
   withoutAnchored,
+  sourceSizeMetadata,
   type AdventureSourceRecord,
   type AdventureSourceResolver,
-  type AdventureSearchHydrationOutcome,
 } from "./adventure-context-records";
 export type {
   AdventureSourceRecord,
@@ -210,57 +217,6 @@ export class AdventureContextService {
     );
   }
 
-  private async searchEligibleSources(
-    session: AdventureSession,
-    terms: Array<string | undefined>,
-    targetCount: number,
-    includeHidden: boolean,
-    trace?: AdventureRetrievalDiagnostics,
-  ) {
-    const maxWindow = 2048;
-    let limit = includeHidden
-      ? Math.min(8, targetCount)
-      : Math.min(maxWindow, Math.max(targetCount * 2, 16));
-    let result = await this.searchSources(
-      session,
-      terms,
-      trace,
-      0,
-      limit,
-      includeHidden,
-    );
-    let eligible = withoutAnchored(session, result.records).filter((record) =>
-      isEligibleForPurpose(record, result.policy, includeHidden),
-    );
-    while (
-      !includeHidden &&
-      eligible.length < targetCount &&
-      limit < maxWindow &&
-      (result.rankedIds?.length ?? result.records.length) >= limit
-    ) {
-      limit = Math.min(maxWindow, limit * 2);
-      result = await this.searchSources(
-        session,
-        terms,
-        trace,
-        0,
-        limit,
-        includeHidden,
-      );
-      eligible = withoutAnchored(session, result.records).filter((record) =>
-        isEligibleForPurpose(record, result.policy, includeHidden),
-      );
-    }
-    if (trace) {
-      for (const record of withoutAnchored(session, result.records)) {
-        if (!isEligibleForPurpose(record, result.policy, includeHidden)) {
-          trace.filtered("search", record.id);
-        }
-      }
-    }
-    return { ...result, eligible };
-  }
-
   async resolveActionRelevant(
     session: AdventureSession,
     action: string,
@@ -276,7 +232,8 @@ export class AdventureContextService {
       rankedIds,
       hydration,
       eligible: eligiblePrimary,
-    } = await this.searchEligibleSources(
+    } = await searchEligibleSources(
+      this.resolver,
       session,
       buildPrimaryActionTerms(session, action),
       remaining,
@@ -315,7 +272,8 @@ export class AdventureContextService {
     const scenarioBackfill =
       scenarioRemaining > 0 && scenarioTerms.length > 0
         ? (
-            await this.searchEligibleSources(
+            await searchEligibleSources(
+              this.resolver,
               session,
               scenarioTerms,
               scenarioRemaining,
@@ -386,8 +344,7 @@ export class AdventureContextService {
         trace?.annotate("world-entry", record.id, {
           linkedBy: record.linkedBy,
           applicability: record.applicability,
-          rawContentChars: source.text.length,
-          rawLoreChars: source.lore?.length ?? 0,
+          ...sourceSizeMetadata(source),
         });
         // Undated prose stays GM-only lore; only dated events are content.
         const { content, lore } = sourceExcerpt(
@@ -441,52 +398,6 @@ export class AdventureContextService {
     }).records;
   }
 
-  private async searchSources(
-    session: AdventureSession,
-    terms: Array<string | undefined>,
-    trace?: AdventureRetrievalDiagnostics,
-    scenarioQueryChars = 0,
-    limitOverride?: number,
-    includeHidden = true,
-  ) {
-    const query = terms.filter(Boolean).join(" ");
-    trace?.query(query.length, scenarioQueryChars);
-    let rankedIds: string[] | undefined;
-    let hydration: AdventureSearchHydrationOutcome[] | undefined;
-    const limit = limitOverride ?? Math.min(8, remainingRecords(session));
-    const searchOptions = includeHidden ? undefined : { includeHidden: false };
-    const records = await (
-      trace
-        ? this.resolver.search(
-            session.vaultId,
-            query,
-            limit,
-            (ids, outcomes) => {
-              rankedIds = ids;
-              hydration = outcomes;
-            },
-            ...(searchOptions ? [searchOptions] : []),
-          )
-        : searchOptions
-          ? this.resolver.search(
-              session.vaultId,
-              query,
-              limit,
-              (ids, outcomes) => {
-                rankedIds = ids;
-                hydration = outcomes;
-              },
-              searchOptions,
-            )
-          : this.resolver.search(session.vaultId, query, limit)
-    ).catch((error) => {
-      trace?.failed();
-      throw error;
-    });
-    const policy = await createPeriodPolicy(this.resolver, session);
-    return { records, policy, rankedIds, hydration };
-  }
-
   async resolveOpeningRelevant(
     session: AdventureSession,
     trace?: AdventureRetrievalDiagnostics,
@@ -515,7 +426,8 @@ export class AdventureContextService {
         ? playerCharacter.name
         : `${playerCharacter.name} ${playerCharacter.description}`;
     const scenarioTerms = scenarioSearchTerms(session);
-    const { records, policy, rankedIds, hydration } = await this.searchSources(
+    const { records, policy, rankedIds, hydration } = await searchSources(
+      this.resolver,
       session,
       [session.title, session.premise, characterContext, ...scenarioTerms],
       trace,
@@ -573,10 +485,7 @@ export class AdventureContextService {
           trace?.unavailable("scenario-anchor", id);
           return null;
         }
-        trace?.annotate("scenario-anchor", id, {
-          rawContentChars: record.text.length,
-          rawLoreChars: record.lore?.length ?? 0,
-        });
+        trace?.annotate("scenario-anchor", id, sourceSizeMetadata(record));
         const { content, lore } = sourceExcerpt(record, policy, 4_000);
         return {
           recordId: record.id,
@@ -622,31 +531,4 @@ function relationshipLore(
     : "";
   const text = [lore, relations].filter(Boolean).join("\n").slice(0, 3_000);
   return text ? { lore: text } : {};
-}
-
-function recordSearch(
-  trace: AdventureRetrievalDiagnostics | undefined,
-  rankedIds: string[] | undefined,
-  hydration: AdventureSearchHydrationOutcome[] | undefined,
-  records: AdventureSourceRecord[],
-  selected: string[],
-  anchored: string[],
-) {
-  if (!trace) return;
-  const hydrated = records.map((record) => record.id);
-  const candidates = rankedIds ?? hydrated;
-  trace.record("search", candidates, selected, anchored);
-  for (const record of records)
-    trace.annotate("search", record.id, {
-      rawContentChars: record.text.length,
-      rawLoreChars: record.lore?.length ?? 0,
-    });
-  const hydratedIds = new Set(hydrated);
-  const outcomes = new Map(hydration?.map(({ id, status }) => [id, status]));
-  for (const id of candidates) {
-    const status = outcomes.get(id);
-    if (status === "filtered") trace.filtered("search", id);
-    else if (status === "unavailable" || !hydratedIds.has(id))
-      trace.unavailable("search", id);
-  }
 }
