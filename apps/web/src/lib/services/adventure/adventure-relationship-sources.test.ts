@@ -215,7 +215,12 @@ describe("relationship source hydration", () => {
     const nestedSession = contextSession({
       visibleState: {
         ...session.visibleState,
-        location: { text: "Old weigh-house", sourceRecordId: "weigh-house" },
+        location: {
+          id: "location-weigh-house",
+          text: "Old weigh-house",
+          source: "canonical",
+          sourceRecordId: "weigh-house",
+        },
       },
     });
     const result = await resolveRelationshipExcerpts(
@@ -254,7 +259,12 @@ describe("relationship source hydration", () => {
     const unlinkedSession = contextSession({
       visibleState: {
         ...session.visibleState,
-        location: { text: "Old weigh-house", sourceRecordId: "weigh-house" },
+        location: {
+          id: "location-weigh-house",
+          text: "Old weigh-house",
+          source: "canonical",
+          sourceRecordId: "weigh-house",
+        },
         knownFacts: [
           {
             id: "f-country",
