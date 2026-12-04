@@ -200,6 +200,10 @@ describe("world entry session and GM contract", () => {
       relevant: [],
     });
     expect(prompt.behavior).toContain("not a pre-written quest");
+    // One lead at a time; lost once while the prompt was shortened (#5505).
+    expect(prompt.behavior).toContain(
+      "reveal at most one further plausible lead or clue",
+    );
     expect(prompt.behavior).toContain("undated/uncertain sources");
     expect(prompt.behavior).toContain("Begin with open exploration");
     expect(prompt.behavior).toContain(
