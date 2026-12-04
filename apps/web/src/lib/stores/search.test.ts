@@ -89,6 +89,7 @@ vi.mock("./quicknote.svelte", () => ({
 import { SearchStore } from "./search.svelte";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { guestVault } from "./guest-vault.svelte";
+import { quickNoteStore } from "./quicknote.svelte";
 
 describe("SearchStore", () => {
   let store: SearchStore;
@@ -105,6 +106,7 @@ describe("SearchStore", () => {
     sessionModeStore.sharedMode = false;
     sessionModeStore.isGuestMode = false;
     sessionModeStore.guestUsername = null;
+    quickNoteStore.activeNotes = [];
     mockSearchService = searchService;
     mockVault.isGuest = false;
     vi.mocked(guestVault.search).mockReset();
@@ -127,6 +129,7 @@ describe("SearchStore", () => {
   });
 
   afterEach(() => {
+    quickNoteStore.activeNotes = [];
     store?.destroy();
   });
 
@@ -436,6 +439,37 @@ describe("SearchStore", () => {
 
       expect(guestVault.search).not.toHaveBeenCalled();
       expect(store.results.map((r) => r.id)).toEqual(["shared-1"]);
+    });
+
+    it("excludes local QuickNotes from live-session search after sync", async () => {
+      mockVault.isGuest = true;
+      sessionModeStore.isGuestMode = true;
+      sessionModeStore.guestUsername = "Rin";
+      sessionModeStore.sharedMode = true;
+      quickNoteStore.activeNotes = [
+        { id: 1, content: "Local secret note" } as any,
+      ];
+      mockSearchService.search.mockResolvedValue([
+        {
+          id: "quicknote-1",
+          title: "Local secret note",
+          path: "quicknote-1",
+          type: "quicknote",
+          excerpt: "Local secret note",
+          score: 1,
+          matchType: "content",
+        },
+        { id: "shared-1", path: "shared-1.md", score: 1, matchType: "title" },
+      ]);
+      mockVault.entities = {
+        "shared-1": { id: "shared-1", visibility: "public" },
+      };
+      const { isEntityVisible } = await import("schema");
+      vi.mocked(isEntityVisible).mockReturnValue(true);
+
+      await store.setQuery("secret");
+
+      expect(store.results.map((result) => result.id)).toEqual(["shared-1"]);
     });
 
     it("still filters guest fallback results by visibility", async () => {

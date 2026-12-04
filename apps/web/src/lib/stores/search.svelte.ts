@@ -159,10 +159,12 @@ export class SearchStore {
    * player has a name, and what the host shares is in the search index.
    */
   private isLiveSessionAwaitingSharedVault(): boolean {
+    return this.isLiveSessionPlayer() && !this.sessionModeStore.sharedMode;
+  }
+
+  private isLiveSessionPlayer(): boolean {
     return (
-      this.sessionModeStore.isGuestMode &&
-      !!this.sessionModeStore.guestUsername &&
-      !this.sessionModeStore.sharedMode
+      this.sessionModeStore.isGuestMode && !!this.sessionModeStore.guestUsername
     );
   }
 
@@ -207,6 +209,7 @@ export class SearchStore {
       for (let i = 0; i < len; i++) {
         const result = results[i];
         if (result.id && result.id.startsWith("quicknote-")) {
+          if (this.isLiveSessionPlayer()) continue;
           filteredResults.push(result);
           continue;
         }
