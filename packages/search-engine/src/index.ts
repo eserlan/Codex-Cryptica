@@ -75,6 +75,145 @@ export function extractIdAndDoc(item: any): { id: string | null; doc: any } {
   return { id: item.id || item, doc: item.doc || item };
 }
 
+const SEARCH_STOP_WORDS = new Set([
+  "a",
+  "an",
+  "and",
+  "are",
+  "as",
+  "at",
+  "be",
+  "by",
+  "for",
+  "from",
+  "how",
+  "in",
+  "is",
+  "it",
+  "its",
+  "of",
+  "on",
+  "or",
+  "that",
+  "the",
+  "this",
+  "to",
+  "was",
+  "were",
+  "what",
+  "when",
+  "where",
+  "which",
+  "who",
+  "will",
+  "with",
+]);
+
+function stripStopWords(query: string): string {
+  const words = query.trim().split(/\s+/).filter(Boolean);
+  if (words.length <= 1) return query.trim();
+  const kept = words.filter((word) => {
+    const cleaned = word
+      .toLowerCase()
+      .replace(/^[^a-z0-9+]+|[^a-z0-9+]+$/g, "");
+    return Boolean(cleaned) && !SEARCH_STOP_WORDS.has(cleaned);
+  });
+  return kept.length > 0 ? kept.join(" ") : query.trim();
+}
+
+function extractSignificantTokens(query: string): string[] {
+  const raw = query.toLowerCase().match(/[a-z0-9+]+/g) ?? [];
+  const filtered = raw.filter(
+    (token) => token.length >= 2 && !SEARCH_STOP_WORDS.has(token),
+  );
+  return [...new Set(filtered.length > 0 ? filtered : raw)];
+}
+
+function containsWholePhrase(haystack: string, phrase: string): boolean {
+  const trimmed = phrase.trim().toLowerCase();
+  if (trimmed.length < 3) return false;
+  const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i").test(haystack);
+}
+
+function aliasList(entry: SearchEntry | undefined): string[] {
+  if (!entry?.aliases) return [];
+  return Array.isArray(entry.aliases) ? entry.aliases : [entry.aliases];
+}
+
+function fieldTextForEntry(
+  entry: SearchEntry | undefined,
+  field: string,
+): string {
+  if (!entry) return "";
+  if (field === "title") return entry.title || "";
+  if (field === "aliases") return aliasList(entry).join(" ");
+  if (field === "keywords") return entry.keywords || "";
+  return entry.content || "";
+}
+
+type SearchField = "title" | "aliases" | "content" | "keywords";
+
+const FIELD_BASE_SCORE: Record<SearchField, number> = {
+  title: 1.0,
+  aliases: 0.9,
+  keywords: 0.8,
+  content: 0.5,
+};
+
+function matchesQueryPhrase(candidate: string, rawQueryLower: string): boolean {
+  const normalized = candidate.trim().toLowerCase();
+  return (
+    Boolean(normalized) &&
+    (normalized === rawQueryLower ||
+      containsWholePhrase(rawQueryLower, normalized))
+  );
+}
+
+function computeExactBonus(
+  field: SearchField,
+  entry: SearchEntry | undefined,
+  rawQueryLower: string,
+): number {
+  if (field === "title" && entry?.title) {
+    return matchesQueryPhrase(entry.title, rawQueryLower) ? 2.0 : 0;
+  }
+  if (field === "aliases") {
+    return aliasList(entry).some((a) => matchesQueryPhrase(a, rawQueryLower))
+      ? 1.8
+      : 0;
+  }
+  return 0;
+}
+
+function computeTokenCoverage(
+  text: string,
+  significantTokens: readonly string[],
+): number {
+  if (!text || significantTokens.length === 0) return 0;
+  const matched = significantTokens.filter((t) => text.includes(t)).length;
+  return matched / significantTokens.length;
+}
+
+function computeFieldScore(
+  field: SearchField,
+  entry: SearchEntry | undefined,
+  rawQueryLower: string,
+  significantTokens: readonly string[],
+  isStrict: boolean,
+  rankIndex: number,
+): number {
+  const baseScore = FIELD_BASE_SCORE[field];
+  const strictBonus = isStrict ? 1.0 : 0;
+  const exactBonus = computeExactBonus(field, entry, rawQueryLower);
+  const text = fieldTextForEntry(entry, field).toLowerCase();
+  const coverage = computeTokenCoverage(text, significantTokens);
+  const rankAdjustment = Math.min(rankIndex * 0.0001, 0.05);
+  return (
+    baseScore + strictBonus + exactBonus + coverage * 0.08 - rankAdjustment
+  );
+}
+
 export class SearchEngine {
   private index: any = null;
   private docIds = new Set<string>();
@@ -259,6 +398,80 @@ export class SearchEngine {
     return this.taskQueue;
   }
 
+  private upsertFieldMatch(
+    field: SearchField,
+    item: any,
+    rankIndex: number,
+    resultsMap: Map<string, SearchResult>,
+    rawQuery: string,
+    rawQueryLower: string,
+    significantTokens: readonly string[],
+    options: SearchOptions,
+    isStrict: boolean,
+  ): void {
+    const { id, doc: entry } = extractIdAndDoc(item);
+    if (!id) {
+      this.log("warn", `Could not extract ID from item:`, item);
+      return;
+    }
+    if (entry?.status === "draft" && !options.includeDrafts) return;
+
+    const currentScore = computeFieldScore(
+      field,
+      entry,
+      rawQueryLower,
+      significantTokens,
+      isStrict,
+      rankIndex,
+    );
+    const existing = resultsMap.get(id);
+    if (!existing || currentScore > existing.score) {
+      resultsMap.set(id as string, {
+        id: id as string,
+        title: entry?.title || id,
+        type: entry?.type,
+        path: entry?.path || "",
+        matchType: field === "keywords" ? "content" : (field as any),
+        score: currentScore,
+        excerpt:
+          field === "content"
+            ? this.getExcerpt(entry?.content || "", rawQuery)
+            : existing?.excerpt,
+      });
+    }
+  }
+
+  private collectFieldResults(
+    rawResults: any[],
+    resultsMap: Map<string, SearchResult>,
+    rawQuery: string,
+    rawQueryLower: string,
+    significantTokens: readonly string[],
+    options: SearchOptions,
+    isStrict: boolean,
+  ): void {
+    for (const fieldResult of rawResults) {
+      const field = fieldResult.field as SearchField;
+      this.log(
+        "info",
+        `Field "${field}" returned ${fieldResult.result.length} matches.`,
+      );
+      for (let i = 0; i < fieldResult.result.length; i++) {
+        this.upsertFieldMatch(
+          field,
+          fieldResult.result[i],
+          i,
+          resultsMap,
+          rawQuery,
+          rawQueryLower,
+          significantTokens,
+          options,
+          isStrict,
+        );
+      }
+    }
+  }
+
   async search(
     query: string,
     options: SearchOptions = {},
@@ -269,81 +482,52 @@ export class SearchEngine {
     }
 
     const limit = options.limit || 20;
+    const fetchLimit = Math.max(limit * 4, 40);
+    const effectiveQuery = stripStopWords(query);
+    const rawQueryLower = query.trim().toLowerCase();
+    const significantTokens = extractSignificantTokens(effectiveQuery);
     this.log(
       "info",
-      `Searching ${this.docCount} documents for: "${query}" (limit: ${limit})`,
+      `Searching ${this.docCount} documents for: "${effectiveQuery}" (limit: ${limit})`,
     );
-    const results = await this.index.searchAsync(query, {
-      limit,
-      enrich: true,
-      suggest: true,
-    });
 
-    this.log("info", `Raw field results count: ${results.length}`);
     const resultsMap = new Map<string, SearchResult>();
+    const strictResults = await this.index.searchAsync(effectiveQuery, {
+      limit: fetchLimit,
+      enrich: true,
+      suggest: false,
+    });
+    this.log("info", `Raw field results count: ${strictResults.length}`);
+    this.collectFieldResults(
+      strictResults,
+      resultsMap,
+      query,
+      rawQueryLower,
+      significantTokens,
+      options,
+      true,
+    );
 
-    // Process results from all fields
-    for (const fieldResult of results) {
-      const field = fieldResult.field as
-        | "title"
-        | "aliases"
-        | "content"
-        | "keywords";
-      const isTitle = field === "title";
-      const isAliases = field === "aliases";
-      const isKeywords = field === "keywords";
-      const baseScore = isTitle
-        ? 1.0
-        : isAliases
-          ? 0.9
-          : isKeywords
-            ? 0.8
-            : 0.5;
-
-      this.log(
-        "info",
-        `Field "${field}" returned ${fieldResult.result.length} matches.`,
+    if (resultsMap.size < limit) {
+      const suggestResults = await this.index.searchAsync(effectiveQuery, {
+        limit: fetchLimit,
+        enrich: true,
+        suggest: true,
+      });
+      this.collectFieldResults(
+        suggestResults,
+        resultsMap,
+        query,
+        rawQueryLower,
+        significantTokens,
+        options,
+        false,
       );
-
-      for (let i = 0; i < fieldResult.result.length; i++) {
-        const item = fieldResult.result[i];
-        const { id, doc: entry } = extractIdAndDoc(item);
-
-        if (!id) {
-          this.log("warn", `Could not extract ID from item:`, item);
-          continue;
-        }
-
-        // Filter out drafts unless explicitly included
-        if (entry?.status === "draft" && !options.includeDrafts) {
-          continue;
-        }
-
-        const rankAdjustment = Math.min(i * 0.0001, 0.05);
-        const currentScore = baseScore - rankAdjustment;
-
-        const existing = resultsMap.get(id);
-
-        if (!existing || currentScore > existing.score) {
-          resultsMap.set(id as string, {
-            id: id as string,
-            title: entry?.title || id,
-            type: entry?.type,
-            path: entry?.path || "",
-            matchType: field === "keywords" ? "content" : (field as any),
-            score: currentScore,
-            excerpt:
-              field === "content"
-                ? this.getExcerpt(entry?.content || "", query)
-                : existing?.excerpt,
-          });
-        }
-      }
     }
 
-    const processedResults = Array.from(resultsMap.values()).sort(
-      (a, b) => b.score - a.score,
-    );
+    const processedResults = Array.from(resultsMap.values())
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit);
 
     this.log("info", `Total processed results: ${processedResults.length}`);
     return processedResults;

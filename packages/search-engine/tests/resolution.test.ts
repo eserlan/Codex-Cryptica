@@ -113,4 +113,42 @@ describe("SearchEngine – resolution 6 recall", () => {
     const results = await engine.search("Entity Number 99");
     expect(results.map((r) => r.id)).toContain("e99");
   });
+
+  it("ranks exact title in a natural-language query ahead of stop-word noise under tight limits (#5530)", async () => {
+    for (let i = 0; i < 15; i++) {
+      await engine.add({
+        id: `noise-${i}`,
+        title: `The Curious Mishap of Tinker ${i} of Osealyamar`,
+        content: "A long unrelated chronicle of old travels.",
+        path: `noise-${i}.md`,
+        updatedAt: 0,
+      });
+    }
+    await engine.add({
+      id: "pagen",
+      title: "Pagen",
+      content: "A northern kingdom whose royal seat is Szentvar.",
+      path: "pagen.md",
+      updatedAt: 0,
+    });
+
+    const results = await engine.search(
+      "Capital of Pagen is? Old weigh-house",
+      { limit: 5 },
+    );
+    expect(results[0]?.id).toBe("pagen");
+    expect(results.length).toBeLessThanOrEqual(5);
+  });
+
+  it("falls back safely when a query contains only stop words (#5530)", async () => {
+    await engine.add({
+      id: "doc-1",
+      title: "The Old Bridge",
+      content: "Crossing of the river.",
+      path: "doc-1.md",
+      updatedAt: 0,
+    });
+    const results = await engine.search("the of");
+    expect(results.map((r) => r.id)).toContain("doc-1");
+  });
 });
