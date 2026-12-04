@@ -187,4 +187,104 @@ describe("relationship source hydration", () => {
       ),
     ).rejects.toThrow("read-failed");
   });
+
+  it("climbs parent ancestry and ranks typed edges ahead of noisy search hubs", async () => {
+    const noiseIds = Array.from({ length: 16 }, (_, i) => `noise-${i}`);
+    const hubNeighbors = Array.from({ length: 30 }, (_, i) => `hub-leaf-${i}`);
+    const graphEntities = [
+      contextEntity("weigh-house", { parent: "karszek" }),
+      contextEntity("karszek", { parent: "pagen" }),
+      contextEntity("pagen", {
+        title: "Kingdom of Pagen",
+        connections: [
+          ...noiseIds.map((target) => ({ target, type: "near", strength: 1 })),
+          { target: "royal-seat", type: "capital", strength: 1 },
+        ],
+      }),
+      contextEntity("royal-seat", { title: "Szentvár" }),
+      ...noiseIds.map((id) => contextEntity(id)),
+      contextEntity("search-hub", {
+        connections: hubNeighbors.map((target) => ({
+          target,
+          type: "near",
+          strength: 1,
+        })),
+      }),
+      ...hubNeighbors.map((id) => contextEntity(id)),
+    ];
+    const nestedSession = contextSession({
+      visibleState: {
+        ...session.visibleState,
+        location: { text: "Old weigh-house", sourceRecordId: "weigh-house" },
+      },
+    });
+    const result = await resolveRelationshipExcerpts(
+      contextResolver({
+        getById: async (_v, id) => contextRecord(id),
+        getWorldSnapshot: async () => ({
+          entities: graphEntities,
+          calendar: DEFAULT_CALENDAR,
+        }),
+      }),
+      nestedSession,
+      "what is name of capital",
+      ["search-hub"],
+      null,
+      true,
+      6,
+    );
+    expect(result.prioritized.map((r) => r.recordId)).toContain("royal-seat");
+  });
+
+  it("seeds established session polity names when parent links are absent and skips hidden entities in OOC", async () => {
+    const unlinkedEntities = [
+      contextEntity("weigh-house"),
+      contextEntity("pagen", {
+        title: "Pagen",
+        connections: [{ target: "royal-seat", type: "capital", strength: 1 }],
+      }),
+      contextEntity("royal-seat", { title: "Szentvár" }),
+      contextEntity("secret-realm", {
+        title: "Shadow Realm",
+        visibility: "hidden",
+        connections: [{ target: "secret-cap", type: "capital", strength: 1 }],
+      }),
+      contextEntity("secret-cap"),
+    ];
+    const unlinkedSession = contextSession({
+      visibleState: {
+        ...session.visibleState,
+        location: { text: "Old weigh-house", sourceRecordId: "weigh-house" },
+        knownFacts: [
+          {
+            id: "f-country",
+            text: "You are in the Kingdom of Pagen and Shadow Realm.",
+            source: "provisional",
+          },
+        ],
+      },
+    });
+    const result = await resolveRelationshipExcerpts(
+      contextResolver({
+        getById: async (_v, id) =>
+          id === "secret-realm"
+            ? contextRecord(id, { visibility: "hidden" })
+            : contextRecord(id),
+        getWorldSnapshot: async () => ({
+          entities: unlinkedEntities,
+          calendar: DEFAULT_CALENDAR,
+        }),
+      }),
+      unlinkedSession,
+      "What is its capital?",
+      [],
+      null,
+      false,
+      6,
+    );
+    const ids = result.prioritized.map((r) => r.recordId);
+    expect(ids).toEqual(["royal-seat", "pagen"]);
+    expect(ids).not.toContain("secret-realm");
+    expect(ids).not.toContain("secret-cap");
+  });
 });
