@@ -256,7 +256,7 @@
     <!-- A live player's way out, one tap at every width (#5461). -->
     {#if isLiveSessionGuest()}
       <LeaveSessionButton
-        class="h-9 w-9 rounded-lg border border-chrome-border text-chrome-muted transition-all hover:border-chrome-accent hover:text-chrome-accent"
+        class="h-9 w-9 rounded-lg border border-chrome-muted text-chrome-muted transition-all hover:border-chrome-text hover:text-chrome-text"
       />
     {/if}
   </div>

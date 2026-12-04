@@ -12,7 +12,7 @@
   );
 
   const buttonClass =
-    "h-11 w-11 rounded-lg border border-theme-border bg-theme-surface text-theme-text shadow-lg hover:border-theme-primary hover:text-theme-primary transition-colors focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none";
+    "h-11 w-11 rounded-lg border border-theme-text bg-theme-surface text-theme-text shadow-lg hover:border-theme-primary hover:text-theme-primary transition-colors focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none";
 </script>
 
 <!-- A live player has no header on a full-screen map, so Search and the way

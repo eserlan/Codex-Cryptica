@@ -103,6 +103,8 @@ describe("SearchStore", () => {
 
     mockVault = vault;
     sessionModeStore.sharedMode = false;
+    sessionModeStore.isGuestMode = false;
+    sessionModeStore.guestUsername = null;
     mockSearchService = searchService;
     mockVault.isGuest = false;
     vi.mocked(guestVault.search).mockReset();
@@ -348,6 +350,22 @@ describe("SearchStore", () => {
       expect(store.isLoading).toBe(false);
     });
 
+    it("does not show prior-vault recents or search the index before live sync", async () => {
+      mockStorage.getItem.mockReturnValue(
+        JSON.stringify([{ id: "local-private", path: "local-private.md" }]),
+      );
+      sessionModeStore.isGuestMode = true;
+      sessionModeStore.guestUsername = "Rin";
+      sessionModeStore.sharedMode = false;
+
+      store.open();
+      await store.setQuery("private");
+
+      expect(store.recents).toEqual([]);
+      expect(store.results).toEqual([]);
+      expect(mockSearchService.search).not.toHaveBeenCalled();
+    });
+
     it("filters search results based on visibility", async () => {
       const rawResults = [{ id: "visible-1" }, { id: "hidden-1" }] as any;
 
@@ -401,7 +419,9 @@ describe("SearchStore", () => {
 
     it("searches the index for a live-session player (#5461)", async () => {
       mockVault.isGuest = true;
+      sessionModeStore.isGuestMode = true;
       sessionModeStore.guestUsername = "Rin";
+      sessionModeStore.sharedMode = true;
       mockSearchService.search.mockResolvedValue([
         { id: "shared-1", path: "shared-1.md", score: 1, matchType: "title" },
       ]);

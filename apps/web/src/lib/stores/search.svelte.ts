@@ -133,7 +133,9 @@ export class SearchStore {
   }
 
   open() {
-    this.recents = this.loadRecents();
+    this.recents = this.isLiveSessionAwaitingSharedVault()
+      ? []
+      : this.loadRecents();
     this.isOpen = true;
     this.query = "";
     this.results = this.recents.length > 0 ? this.recents : [];
@@ -156,6 +158,14 @@ export class SearchStore {
    * Only a published world is read from the guest snapshot. A live-session
    * player has a name, and what the host shares is in the search index.
    */
+  private isLiveSessionAwaitingSharedVault(): boolean {
+    return (
+      this.sessionModeStore.isGuestMode &&
+      !!this.sessionModeStore.guestUsername &&
+      !this.sessionModeStore.sharedMode
+    );
+  }
+
   private async findMatches(query: string) {
     if (this.vault.isGuest && !this.sessionModeStore.guestUsername) {
       return guestVault.search(query, 20);
@@ -167,6 +177,12 @@ export class SearchStore {
     this.query = query;
     this.isLoading = true;
     this.selectedIndex = 0;
+
+    if (this.isLiveSessionAwaitingSharedVault()) {
+      this.results = [];
+      this.isLoading = false;
+      return;
+    }
 
     try {
       if (!query.trim()) {
