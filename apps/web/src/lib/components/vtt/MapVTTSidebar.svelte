@@ -221,8 +221,12 @@
       {/if}
 
       {#if !sessionModeStore.isGuestMode}
+        <!-- Where the Map Controls button floats over the bottom right
+             corner, Share moves to the left (#5514). -->
         <div
-          class="relative z-20 border-t border-theme-primary/20 p-2.5 flex justify-end shrink-0 pointer-events-auto"
+          class="relative z-20 border-t border-theme-primary/20 p-2.5 flex shrink-0 pointer-events-auto {layoutUIStore.isMobile
+            ? 'justify-start'
+            : 'justify-end'}"
           role="presentation"
           onmousedown={(e) => e.stopPropagation()}
         >

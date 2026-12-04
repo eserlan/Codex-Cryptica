@@ -373,7 +373,7 @@ describe("MapVTTControlsHUD", () => {
     }
   });
 
-  it("keeps controls pinned to the left edge on phones and offsets only from sm up", () => {
+  it("stops at the collapsed chat strip on phones and follows the chat from sm up", () => {
     const { container } = render(MapVTTControlsHUD, {
       props: {
         chatSidebarOffset: "20rem",
@@ -383,7 +383,7 @@ describe("MapVTTControlsHUD", () => {
     const measure = container.querySelector(
       '[style*="--map-hud-left"]',
     ) as HTMLElement;
-    expect(measure.className).toContain("left-4");
+    expect(measure.className).toContain("left-[min(var(--map-hud-left),4rem)]");
     expect(measure.className).toContain("sm:left-[var(--map-hud-left)]");
     expect(measure.getAttribute("style")).toContain("20rem");
   });
