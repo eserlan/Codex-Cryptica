@@ -7,7 +7,7 @@
   import DriveStatus from "./DriveStatus.svelte";
   import P2PStatus from "./P2PStatus.svelte";
   import VoiceChatControls from "../vtt/VoiceChatControls.svelte";
-  import { goToFrontPage } from "./app-header-actions";
+  import HeaderBrand from "./HeaderBrand.svelte";
   import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { guestVault } from "#lib/stores/guest-vault.svelte.js";
@@ -94,33 +94,7 @@
         </button>
       {/if}
 
-      <h1
-        class="text-lg md:text-xl font-bold text-chrome-text font-sans tracking-wide flex items-center gap-2 md:gap-3 shrink-0 transition-colors"
-        data-testid="header-title"
-      >
-        <button
-          type="button"
-          class="touch-target relative z-[70] flex items-center gap-2 md:gap-3 text-inherit hover:text-chrome-accent transition-colors cursor-pointer text-left"
-          onclick={goToFrontPage}
-          aria-label="Codex Cryptica (CC), go to front page"
-          title="Go to front page"
-          data-testid="header-front-page-button"
-        >
-          <span
-            aria-hidden="true"
-            class="icon-[lucide--book-open] w-5 h-5 text-chrome-accent"
-          >
-          </span>
-          <!-- Short mark again from md to lg, where the right cluster is
-               crowded and the header Create needs the room (#5454). -->
-          <span class="hidden sm:inline md:hidden lg:inline"
-            >Codex Cryptica</span
-          >
-          <span class="sm:hidden md:inline lg:hidden text-chrome-accent"
-            >CC</span
-          >
-        </button>
-      </h1>
+      <HeaderBrand />
     </div>
 
     <!-- Search — full input at lg+, compact icon button below (frees space on
@@ -186,15 +160,15 @@
           READ-ONLY GUEST
         </span>
         <VoiceChatControls />
-        <a
-          href="{basePath()}/worlds"
-          class="px-3 py-1.5 rounded-lg border border-chrome-border hover:border-chrome-accent hover:text-chrome-accent text-xs font-medium transition-all flex items-center gap-1.5"
-        >
-          <span class="icon-[lucide--compass] h-3.5 w-3.5" aria-hidden="true"
-          ></span>
-          Explore Worlds
-        </a>
         {#if !isLiveSessionGuest()}
+          <a
+            href="{basePath()}/worlds"
+            class="px-3 py-1.5 rounded-lg border border-chrome-border hover:border-chrome-accent hover:text-chrome-accent text-xs font-medium transition-all flex items-center gap-1.5"
+          >
+            <span class="icon-[lucide--compass] h-3.5 w-3.5" aria-hidden="true"
+            ></span>
+            Explore Worlds
+          </a>
           <button
             type="button"
             class="touch-target px-3 py-1.5 rounded-lg border border-chrome-border hover:border-chrome-accent hover:text-chrome-accent text-xs font-medium transition-all"

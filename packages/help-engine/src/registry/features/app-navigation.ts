@@ -36,6 +36,7 @@ export const appNavigation: FeatureEntry = {
         "Guided Mode also hides status icons, Manage vault, Save, Explore public worlds and the computer side bar.",
         "Only guests have a Die Roller button in the top bar. Otherwise roll from Play.",
         "A live-session player leaves with the Leave session icon in the top bar, or near the top right of a full-screen map.",
+        "For a live-session player the Codex Cryptica name goes nowhere, and Explore Worlds, Generators and Explore links are not shown.",
       ],
       actionIds: ["app-navigation.open-help"],
     },
