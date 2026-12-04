@@ -58,6 +58,8 @@ export interface SearchIndexRecord {
   vaultId: string;
   /** Serialized FlexSearch index data. Supports Blob (for compression/binary I/O), Uint8Array, or legacy JSON Record. */
   data: Blob | Uint8Array | Record<string, any>;
+  /** Search data/config version used to decide whether the index can be restored. */
+  indexVersion?: number;
   /** Last update timestamp. */
   updatedAt: number;
 }
