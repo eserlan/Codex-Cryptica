@@ -63,6 +63,16 @@ describe("TableControls", () => {
     );
   });
 
+  it("fits the search box to a phone: short hint, 44px tall (#5523)", () => {
+    setup();
+    const input = screen.getByTestId("entity-table-search");
+    // Wider fonts than the baseline machine's cut a longer hint at 360px.
+    expect(input.getAttribute("placeholder")!.length).toBeLessThanOrEqual(25);
+    expect(input.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(["min-h-11", "md:min-h-0"]),
+    );
+  });
+
   it("omits the filter panel association when there are no filters or types", () => {
     setup();
     expect(

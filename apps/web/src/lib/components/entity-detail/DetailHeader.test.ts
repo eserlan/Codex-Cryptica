@@ -94,6 +94,21 @@ vi.mock("#lib/components/entity/SidepanelRevisionButton.svelte", () => ({
   default: vi.fn(),
 }));
 
+describe("DetailHeader label field", () => {
+  it("is wide enough for its hint in wider fonts (#5523)", () => {
+    const { container } = render(DetailHeader, {
+      entity: { id: "entity-1", title: "Test Entity", labels: [] } as any,
+      isEditing: false,
+      editTitle: "",
+      editAliases: [],
+      onClose: () => {},
+    });
+
+    expect(container.querySelector(".w-36.shrink-0")).toBeTruthy();
+    expect(container.querySelector(".w-32.shrink-0")).toBeNull();
+  });
+});
+
 describe("DetailHeader Duplicate Key Reproduction", () => {
   it("renders aliases and labels correctly", () => {
     const mockEntity = {
