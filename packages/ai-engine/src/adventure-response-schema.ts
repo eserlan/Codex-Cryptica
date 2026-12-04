@@ -508,6 +508,89 @@ export const adventureTurnResponseSchema = {
   ],
 } as const;
 
+export interface SchemaContractOptions {
+  phase?: "opening" | "action" | "roll-resolution";
+  hasPackage?: boolean;
+  directorEnabled?: boolean;
+  hasScenariosOrThreads?: boolean;
+}
+
+/** Compact TypeScript representation of `adventureTurnResponseSchema` for `systemInstruction`. */
+export function formatAdventureTurnResponseSchemaContract(
+  options: SchemaContractOptions = {},
+): string {
+  const {
+    phase,
+    hasPackage = true,
+    directorEnabled = true,
+    hasScenariosOrThreads = true,
+  } = options;
+  const includeRoll = phase !== "roll-resolution";
+  const lines = [
+    `type Id = string; // non-empty`,
+    `type Str = string; // 1..600 chars`,
+    `type Source = "canonical" | "provisional" | "revealed-secret";`,
+    `type NewFact = { text: Str; source: Source; sourceRecordId?: Id };`,
+    `type Fact = { id: Id; text: Str; source: Source; sourceRecordId?: Id };`,
+    `type Patch<A, U> = { add: A[]; update: U[]; removeIds: Id[] };`,
+    `type FactCues = string[]; // <=${MAX_VISUAL_CUES} items, each 1..${MAX_FACT_VISUAL_CUE_CHARS} chars`,
+    `type PlaceCues = string[]; // <=${MAX_VISUAL_CUES} items, each 1..${MAX_PLACE_VISUAL_CUE_CHARS} chars`,
+    `type CompleteTurn = {`,
+    `  kind: "complete";`,
+    `  narration: string; // 1..2000 chars`,
+    `  visiblePatch: {`,
+    ...(hasPackage ? [`    packageSceneId?: Id;`] : []),
+    `    location?: (NewFact & { cues?: FactCues }) | null;`,
+    `    situation?: (NewFact & { cues?: FactCues; sceneEvent?: string | null /* 1..${MAX_FACT_VISUAL_CUE_CHARS} chars */ }) | null;`,
+    `    objectives: Patch<NewFact, Fact>;`,
+    `    activeCharacters: Patch<NewFact & { cues?: FactCues; visualSubject?: "npc" | "monster" }, Fact & { cues?: FactCues; visualSubject?: "npc" | "monster" }>;`,
+    `    knownFacts: Patch<NewFact, Fact>;`,
+    `    relationships: Patch<NewFact & { subjectId: Id; disposition: Str }, Fact & { subjectId: Id; disposition: Str }>;`,
+    `  };`,
+    `  hiddenPatch: {`,
+    `    secrets: Patch<{ text: Str; status: "hidden" | "revealed"; revealCondition?: Str }, { id: Id; text: Str; status: "hidden" | "revealed"; revealCondition?: Str; revealedOnTurnId?: Id }>;`,
+    `    gmThreads: Patch<{ text: Str; status: "hidden" | "revealed"; revealCondition?: Str }, { id: Id; text: Str; status: "hidden" | "revealed"; revealCondition?: Str }>;`,
+    `  };`,
+    `  revealSecretIds: string[];`,
+    ...(hasScenariosOrThreads
+      ? [
+          `  revealScenarioIds?: Id[];`,
+          `  elaborateScenarios?: Array<{ scenarioId: Id; stage: "hearsay" | "actionable-clue" | "revelation-crisis"; discovery?: Str }>;`,
+          `  threadOutcomes?: Array<{ threadId?: Id; scenarioId?: Id; goal?: string /* <=240 */; result: "achieved" | "failed" | "abandoned" | "cold"; reason: Str; supportingFactIds?: Id[]; supportingCommitmentIds?: Id[]; unresolvedConsequences?: Str[] }>; // <=4`,
+        ]
+      : []),
+    ...(hasPackage
+      ? [
+          `  packageEvents?: Array<{ recordId: Id; kind: "scene" | "encounter" | "clue" | "secret"; to: "unvisited" | "available" | "active" | "resolved" | "altered" | "skipped"; certainty: "claimed" | "confirmed"; note: string /* <=240 */; supersedes?: Id }>; // <=8`,
+          `  actorEvents?: Array<{ actorId: Id; status?: "present" | "absent" | "dead"; disposition?: "hostile" | "wary" | "neutral" | "friendly" | "allied"; fact?: string /* <=160 */; certainty: "claimed" | "confirmed"; note: string /* <=240 */; supersedes?: Id }>; // <=8`,
+          `  sceneTransition?: { sceneId?: Id; title?: string /* <=120 */ };`,
+        ]
+      : []),
+    `  timeAdvance?: { minutes: number /* int 1..43200 */; cause: Str; developments: Array<{ threadId: Id; text: Str }> /* <=3 */ };`,
+    `  moveTo?: { placeId?: Id; name?: string /* <=120 */; relation?: Str; cues?: PlaceCues };`,
+    `  placeCues?: PlaceCues;`,
+    `  personRefs?: Id[]; // <=8`,
+    `  provisionalFacts: Array<{ kind: "person" | "place" | "faction" | "item" | "event" | "clue" | "other"; name: Str; summary: Str; visibility: "player-visible" | "gm-only"; scenarioId?: Id }>;`,
+    ...(directorEnabled
+      ? [
+          `  causalCommitments?: Array<{ kind: "motive" | "mechanism" | "identity" | "action" | "link"; commitmentClass: "supporting-explanation" | "belief-testimony" | "speculative-plan"; subject: Str; summary: Str; actorRef?: { tier: "source-record" | "provisional-fact" | "name"; value: Str }; scenarioId?: Id; contested?: boolean }>; // <=4`,
+        ]
+      : []),
+    `  sourceRecordIds: Id[];`,
+    `  suggestedActions?: [Str, Str, Str];`,
+    `};`,
+  ];
+  if (includeRoll) {
+    lines.push(
+      `type RollRequired = { kind: "roll-required"; setupNarration?: string /* <=2000 */; uncertainty: Str; stakes: Str; dice?: { expression: Str; outcomeBands: Array<{ id: Id; label: Str; minimum?: number; maximum?: number }> }; sourceRecordIds: Id[]; suggestedActions?: [Str, Str, Str] };`,
+      `type Response = CompleteTurn | RollRequired;`,
+    );
+  } else {
+    lines.push(`type Response = CompleteTurn;`);
+  }
+  return lines.join("\n");
+}
+
 export interface InvalidAdventureResponseError extends Error {
   validationHint?: string;
 }
