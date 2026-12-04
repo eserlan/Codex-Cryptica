@@ -159,6 +159,28 @@ describe("graph view rendering subscriptions", () => {
     });
   });
 
+  it("fits above the toolbar when the graph reserves room for it (#5523)", () => {
+    const { cy, deps } = setup();
+    Object.assign(cy, {
+      scratch: () => 56,
+      elements: () => ({
+        boundingBox: () => ({ x1: 0, y1: 0, x2: 100, y2: 100, w: 100, h: 100 }),
+      }),
+      width: () => 496,
+      height: () => 452,
+      minZoom: () => 0.1,
+      maxZoom: () => 9,
+    });
+    deps.graph.fitRequest++;
+    flushSync();
+    expect(cy.animate).toHaveBeenLastCalledWith({
+      zoom: 3,
+      pan: { x: 98, y: 48 },
+      duration: 800,
+      easing: "ease-out-cubic",
+    });
+  });
+
   it("clears connection styling only after connection mode ends", () => {
     const { cy, deps } = setup();
     expect(cy.$).not.toHaveBeenCalled();

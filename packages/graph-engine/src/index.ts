@@ -1,6 +1,7 @@
 import type { Core } from "cytoscape";
-import { nodeFitBounds } from "./fit-bounds";
+import { applyFit } from "./fit-bounds";
 
+export { applyFit, fitCamera, setFitBottomInset } from "./fit-bounds";
 export * from "./transformer";
 export * from "./layouts/timeline";
 export * from "./layouts/orbit";
@@ -184,7 +185,7 @@ export const initGraph = async (options: GraphOptions) => {
     wheelSensitivity: options.wheelSensitivity ?? 1.0,
   });
   if (!options.layout && !options.headless && cy.nodes().length > 0) {
-    cy.fit(nodeFitBounds(cy), 30);
+    applyFit(cy, 30);
   }
   return cy;
 };

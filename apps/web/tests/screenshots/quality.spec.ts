@@ -199,8 +199,13 @@ function countInPage(args: {
       return false;
     const s = getComputedStyle(el);
     measurer.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+    // Not clientWidth: for a search input Chromium already leaves padding out.
     const room =
-      el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+      el.getBoundingClientRect().width -
+      parseFloat(s.borderLeftWidth) -
+      parseFloat(s.borderRightWidth) -
+      parseFloat(s.paddingLeft) -
+      parseFloat(s.paddingRight);
     return measurer.measureText(el.placeholder).width > room + 1;
   }).length;
 
@@ -387,6 +392,17 @@ test("quality counters find covered controls and vertical clipping only", async 
       <div id="clipped-ellipsis">This one has an ellipsis style but is cut below.</div>
       <div id="truncated">An honest single line ending in an ellipsis.</div>
       <div id="snug">Tight</div>
+      <style>
+        input {
+          position: absolute;
+          left: 360px;
+          width: 200px;
+          padding: 0 60px;
+          font: 14px monospace;
+        }
+      </style>
+      <input type="search" style="top: 0" placeholder="Fits" />
+      <input type="search" style="top: 60px" placeholder="Much too long to fit" />
     `);
 
   const counts = await page.evaluate(countInPage, {
@@ -394,7 +410,7 @@ test("quality counters find covered controls and vertical clipping only", async 
     minText: 12,
   });
   expect(counts.coveredControls).toBe(1);
-  expect(counts.cutText).toBe(2);
+  expect(counts.cutText).toBe(3);
 });
 
 test("quality counters count graph names painted under the text minimum", async ({

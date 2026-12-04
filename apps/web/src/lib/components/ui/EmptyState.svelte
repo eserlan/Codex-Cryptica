@@ -35,9 +35,7 @@
     {headline}
   </p>
   {#if body}
-    <p
-      class="text-xs text-theme-muted/70 font-body leading-relaxed max-w-[22ch]"
-    >
+    <p class="text-xs text-theme-text font-body leading-relaxed max-w-[22ch]">
       {body}
     </p>
   {/if}

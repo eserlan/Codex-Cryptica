@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import VaultSettings from "./VaultSettings.svelte";
 import { calendarStore } from "#lib/stores/calendar.svelte.js";
 import { DEFAULT_CALENDAR } from "chronology-engine";
+import { vault } from "#lib/stores/vault.svelte.js";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
 vi.mock("$app/state", () => ({ page: { url: { pathname: "/" } } }));
@@ -66,6 +67,39 @@ vi.mock("./VaultBackupSettings.svelte", () => ({
 vi.mock("./CalendarEraSettings.svelte", () => ({
   default: () => ({}),
 }));
+
+describe("VaultSettings - active archive and calendar toggle (#5523)", () => {
+  beforeEach(() => {
+    calendarStore.config = { ...DEFAULT_CALENDAR, revision: 1, eras: [] };
+  });
+
+  it("says in plain words where the archive is kept", () => {
+    (vault as any).isInitialized = true;
+
+    render(VaultSettings);
+
+    expect(screen.getAllByText("Active Archive")).toHaveLength(1);
+    expect(screen.getByText("Saved on this device")).toBeTruthy();
+    expect(screen.queryByText(/OPFS/)).toBeNull();
+  });
+
+  it("does not claim anything is saved when no vault is open", () => {
+    (vault as any).isInitialized = false;
+
+    render(VaultSettings);
+
+    expect(screen.getByText("No vault open")).toBeTruthy();
+    expect(screen.queryByText("Saved on this device")).toBeNull();
+  });
+
+  it("gives the Gregorian toggle an accessible name", () => {
+    render(VaultSettings);
+
+    expect(screen.getByRole("checkbox", { name: "Standard Gregorian" })).toBe(
+      screen.getByTestId("gregorian-toggle"),
+    );
+  });
+});
 
 describe("VaultSettings - Default Year Suffix", () => {
   beforeEach(() => {

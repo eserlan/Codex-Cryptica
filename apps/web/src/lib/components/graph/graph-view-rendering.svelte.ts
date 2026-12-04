@@ -1,5 +1,5 @@
 import { untrack } from "svelte";
-import type { getGraphStyles } from "graph-engine";
+import { fitCamera, type getGraphStyles } from "graph-engine";
 import type { GraphViewController } from "./graph-view-controller.svelte";
 import type { GraphViewDependencies } from "./graph-view-types";
 import type { themeStore as themeStoreType } from "#lib/stores/theme.svelte.js";
@@ -104,7 +104,7 @@ export function connectGraphPresentation(
           // Cytoscape includes edge-label bounds in fit calculations. Leave a
           // larger rendered margin so label backplates do not sit against the
           // graph frame or the desktop detail-panel boundary.
-          fit: { eles: currentCy.elements(), padding: 48 },
+          ...fitCamera(currentCy, 48, currentCy.elements()),
           duration: 800,
           easing: "ease-out-cubic",
         }),

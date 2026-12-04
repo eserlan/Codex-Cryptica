@@ -23,7 +23,9 @@ describe("workspace header", () => {
     expect(
       screen.getByTestId("source-mode-use").getAttribute("aria-pressed"),
     ).toBe("true");
-    expect(screen.getByTestId("workspace-saving")).toBeDefined();
+    expect(screen.getByTestId("workspace-saving").className).not.toMatch(
+      /text-theme-muted\/\d/,
+    );
     await fireEvent.click(screen.getByTestId("source-mode-build"));
     expect(onMode).toHaveBeenCalledWith("build");
   });

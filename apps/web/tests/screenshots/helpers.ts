@@ -139,9 +139,10 @@ export async function settleGraph(page: Page) {
   );
   // Applying a theme resizes and refits the graph while it loads, so the
   // framing varies from run to run. Fit once, explicitly, then let it paint.
+  // Use the app's own fit, so the measures include the room it leaves the
+  // toolbar.
   await page.evaluate(() => {
-    const cy = (window as any).graphViewController?.cy;
-    cy?.fit(undefined, 40);
+    (window as any).graphViewController?.fitNow(40);
   });
   await page.waitForTimeout(750);
 }

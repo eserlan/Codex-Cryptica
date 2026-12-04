@@ -4,6 +4,7 @@ import {
   GraphViewController,
   resolveFocusDepth,
   FOCUS_ZOOM_STEP_FACTOR,
+  TOOLBAR_STRIP_PX,
   type LoadPhase,
 } from "./graph-view-controller.svelte";
 import {
@@ -17,6 +18,8 @@ import {
   applyLargeGraphRenderHints,
   isLayoutCollinear,
   setupGraphEvents,
+  applyFit,
+  setFitBottomInset,
 } from "graph-engine";
 
 // Mock graph-engine
@@ -97,6 +100,8 @@ vi.mock("graph-engine", () => {
     GraphImageManager: vi.fn().mockImplementation(MockGraphImageManager),
     setupGraphEvents: vi.fn().mockReturnValue(vi.fn()),
     syncGraphElements: vi.fn(),
+    applyFit: vi.fn(),
+    setFitBottomInset: vi.fn(),
     applyLargeGraphRenderHints: vi.fn(),
     isLayoutCollinear: vi.fn().mockReturnValue(false),
   };
@@ -180,6 +185,22 @@ describe("GraphViewController", () => {
     await tick();
     expect(controller.graphVisible).toBe(true);
     expect(controller.cy).toBeDefined();
+  });
+
+  it("reserves room for the toolbar and fits clear of it (#5523)", async () => {
+    vi.mocked(applyFit).mockClear();
+    controller.fitNow(40);
+    expect(applyFit).not.toHaveBeenCalled();
+
+    await controller.init(document.createElement("div"), {});
+
+    expect(setFitBottomInset).toHaveBeenCalledWith(
+      controller.cy,
+      TOOLBAR_STRIP_PX,
+    );
+    controller.cy!.elements = vi.fn().mockReturnValue([]);
+    controller.fitNow(40);
+    expect(applyFit).toHaveBeenCalledWith(controller.cy, 40, []);
   });
 
   it("should cleanup on destroy", async () => {

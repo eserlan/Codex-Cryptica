@@ -107,7 +107,8 @@
         ></span>
         <input
           type="text"
-          placeholder="Search (Cmd+K)..."
+          placeholder="Search..."
+          title="Search (Ctrl+K or Cmd+K)"
           aria-label="Search notes"
           class="w-full bg-chrome-bg border border-chrome-border hover:border-chrome-text/30 focus:border-chrome-accent focus:ring-1 focus:ring-chrome-accent/30 rounded py-1.5 pl-10 pr-4 text-sm font-sans text-chrome-text transition-all placeholder:text-chrome-muted/50"
           onfocus={() => searchStore.open()}

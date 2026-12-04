@@ -111,6 +111,14 @@ describe("AppHeader", () => {
     expect(screen.getByRole("button", { name: "Search" })).toBeTruthy();
   });
 
+  it("keeps the search hint short enough for a narrow field (#5523)", () => {
+    render(AppHeader);
+
+    const input = screen.getByTestId("search-input");
+    expect(input.getAttribute("placeholder")).toBe("Search...");
+    expect(input.getAttribute("title")).toBe("Search (Ctrl+K or Cmd+K)");
+  });
+
   it("keeps search controls visible in guest mode", () => {
     sessionModeStore.isGuestMode = true;
 

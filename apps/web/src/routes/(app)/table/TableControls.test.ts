@@ -51,6 +51,17 @@ describe("TableControls", () => {
     ).toBe("polite");
   });
 
+  it("gives the search box its own row on a narrow screen (#5523)", () => {
+    setup();
+    const row = screen.getByTestId("entity-table-search-row");
+    expect(row.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(["w-full", "md:flex-1"]),
+    );
+    expect(row.parentElement!.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(["flex-wrap", "md:flex-nowrap"]),
+    );
+  });
+
   it("omits the filter panel association when there are no filters or types", () => {
     setup();
     expect(

@@ -10,7 +10,6 @@
   import HelpTab from "../help/HelpTab.svelte";
   import VaultSettings from "./VaultSettings.svelte";
   import PublishingSettings from "./PublishingSettings.svelte";
-  import { vault } from "#lib/stores/vault.svelte.js";
   import { basePath } from "#lib/utils/base-path.js";
   import { VERSION, CODENAME } from "#lib/config/index.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
@@ -143,7 +142,7 @@
       </div>
 
       <div
-        class="mt-auto p-4 md:p-6 text-micro font-header text-chrome-muted/40 uppercase hidden md:block"
+        class="mt-auto p-4 md:p-6 text-micro font-header text-chrome-muted uppercase hidden md:block"
       >
         Version {VERSION} // Build {CODENAME}
       </div>
@@ -191,37 +190,6 @@
             class="space-y-6 max-w-3xl mx-auto"
           >
             <section>
-              <h3
-                class="text-sm font-bold text-chrome-accent uppercase font-header mb-3 tracking-widest"
-              >
-                Active Archive
-              </h3>
-              <div
-                class="bg-chrome-surface border border-chrome-border p-4 rounded font-body"
-              >
-                <div
-                  class="text-meta text-chrome-muted uppercase mb-1 font-header"
-                >
-                  Status
-                </div>
-                <div class="text-sm text-chrome-text mb-4">
-                  {vault.isInitialized
-                    ? "Connected to Local Archive (OPFS)"
-                    : "No Vault Active"}
-                </div>
-
-                <div
-                  class="text-meta text-chrome-muted uppercase mb-1 font-header"
-                >
-                  Entity Count
-                </div>
-                <div class="text-sm text-chrome-text">
-                  {vault.allEntities.length} tracked entities
-                </div>
-              </div>
-            </section>
-
-            <section class="border-t border-chrome-border pt-6">
               <VaultSettings />
             </section>
 
@@ -552,11 +520,11 @@
 
             <section class="pt-4 text-center">
               <div
-                class="text-micro font-header text-chrome-muted/40 uppercase tracking-[0.5em] mb-2"
+                class="text-micro font-header text-chrome-muted uppercase tracking-[0.5em] mb-2"
               >
                 Secure Connection Protocol Active
               </div>
-              <div class="text-nano font-header text-chrome-muted/20 uppercase">
+              <div class="text-nano font-header text-chrome-muted uppercase">
                 No telemetry detected // User privacy prioritized
               </div>
             </section>

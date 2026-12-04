@@ -15,26 +15,31 @@ first screen is counted. The entity panel, full entity view and Settings are cou
 
 | Surface      | Width | Small targets | Small text | Capitals on controls | Contrast | Other axe | Cut text | Covered controls | Covered graph names |
 | ------------ | ----- | ------------- | ---------- | -------------------- | -------- | --------- | -------- | ---------------- | ------------------- |
-| graph        | 1440  | 7             | 12         | 10                   | 0        | 0         | 1        | 0                | 1                   |
+| graph        | 1440  | 7             | 12         | 10                   | 0        | 0         | 0        | 0                | 0                   |
 | graph        | 360   | 0             | 7          | 2                    | 0        | 1         | 0        | 0                | 0                   |
-| table        | 1440  | 40            | 17         | 8                    | 0        | 0         | 1        | 0                | 0                   |
-| table        | 360   | 18            | 0          | 2                    | 0        | 1         | 1        | 1                | 0                   |
-| timeline     | 1440  | 6             | 12         | 11                   | 0        | 0         | 1        | 0                | 0                   |
+| table        | 1440  | 40            | 17         | 8                    | 0        | 0         | 0        | 0                | 0                   |
+| table        | 360   | 18            | 0          | 2                    | 0        | 1         | 0        | 0                | 0                   |
+| timeline     | 1440  | 6             | 12         | 11                   | 0        | 0         | 0        | 0                | 0                   |
 | timeline     | 360   | 4             | 0          | 5                    | 0        | 1         | 0        | 0                | 0                   |
-| canvas       | 1440  | 6             | 8          | 8                    | 0        | 0         | 1        | 0                | 0                   |
+| canvas       | 1440  | 6             | 8          | 8                    | 0        | 0         | 0        | 0                | 0                   |
 | canvas       | 360   | 9             | 0          | 2                    | 0        | 1         | 0        | 0                | 0                   |
-| map          | 1440  | 6             | 8          | 8                    | 0        | 0         | 1        | 0                | 0                   |
+| map          | 1440  | 6             | 8          | 8                    | 0        | 0         | 0        | 0                | 0                   |
 | map          | 360   | 0             | 0          | 2                    | 0        | 1         | 0        | 0                | 0                   |
-| play         | 1440  | 6             | 8          | 7                    | 0        | 0         | 1        | 0                | 0                   |
+| play         | 1440  | 6             | 8          | 7                    | 0        | 0         | 0        | 0                | 0                   |
 | play         | 360   | 1             | 0          | 1                    | 0        | 1         | 0        | 0                | 0                   |
-| tables       | 1440  | 10            | 18         | 16                   | 1/1/0    | 0         | 1        | 0                | 0                   |
-| tables       | 360   | 11            | 0          | 11                   | 2/2/0    | 1         | 0        | 0                | 0                   |
+| tables       | 1440  | 10            | 18         | 16                   | 0        | 0         | 0        | 0                | 0                   |
+| tables       | 360   | 11            | 0          | 11                   | 0        | 1         | 0        | 0                | 0                   |
 | entity-panel | 1440  | 7             | 2          | 1                    | 0        | 0         | 0        | 0                | 0                   |
-| entity-panel | 360   | 1             | 0          | 1                    | 0        | 0         | 1        | 0                | 0                   |
+| entity-panel | 360   | 1             | 0          | 1                    | 0        | 0         | 0        | 0                | 0                   |
 | entity-full  | 1440  | 3             | 4          | 6                    | 0        | 3         | 0        | 0                | 0                   |
 | entity-full  | 360   | 5             | 0          | 5                    | 0        | 2         | 0        | 0                | 0                   |
-| settings     | 1440  | 0             | 6          | 8                    | 1        | 1         | 0        | 0                | 0                   |
-| settings     | 360   | 1             | 0          | 8                    | 0        | 1         | 0        | 0                | 0                   |
+| settings     | 1440  | 0             | 6          | 10                   | 0        | 0         | 0        | 0                | 0                   |
+| settings     | 360   | 1             | 0          | 8                    | 0        | 0         | 0        | 0                | 0                   |
+
+Updated by #5523, which fixed cut text, the Table search box, the covered graph name, the Settings and Rolls & Decks
+contrast failures and the unnamed calendar toggle. Settings at 1440 shows two more capitals on controls because removing
+the duplicate block moved the two backup buttons onto the first screen. The cut-text counter also stopped subtracting a
+search input's padding twice.
 
 Small text includes graph node names painted under 12px on screen. At 360px that is all seven names; they were added to
 the baseline from a production build of the pull request branch.
@@ -61,8 +66,8 @@ The layout decision #5521 deferred can now be made.
 
 ## Found while measuring
 
-- **Table at 360px:** the search box is squeezed to nothing and its icon box lies over the Filters button. This was
-  not in the audit and belongs in #5523.
+- **Table at 360px:** the search box was squeezed to nothing and its icon box lay over the Filters button. This was
+  not in the audit; #5523 fixed it.
 
 ## Limits
 
