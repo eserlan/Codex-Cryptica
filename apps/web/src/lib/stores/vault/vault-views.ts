@@ -1,8 +1,10 @@
 import type { EntityStore } from "./entity-store.svelte";
+import type { LocalEntity } from "./types";
 import type { GuestVaultStore } from "../guest-vault.svelte";
 import type { mapRegistry } from "../map-registry.svelte";
 import type { canvasRegistry } from "../canvas-registry.svelte";
 import type { vaultRegistry } from "../vault-registry.svelte";
+import type { Entity } from "schema";
 
 interface VaultViewDependencies {
   entityStore: () => Pick<
@@ -38,6 +40,13 @@ interface VaultViewDependencies {
 
 /** Read models select the current host or guest data without caching reactive state. */
 export class VaultViews {
+  private guestAllEntitiesCache?: {
+    guestEntities: Entity[];
+    hostEntities: LocalEntity[];
+    guestEntitiesMap: GuestVaultStore["entitiesMap"];
+    allEntities: Entity[];
+  };
+
   constructor(private deps: VaultViewDependencies) {}
   /** Published snapshots own readiness; host bootstrap and sync may still be loading. */
   get isPublishedGuest() {
@@ -57,13 +66,31 @@ export class VaultViews {
   }
   get allEntities() {
     if (this.deps.mode.isGuestMode) {
+      const guestEntities = this.deps.guest.entities;
       const allEnts = this.deps.entityStore().allEntities;
+      const guestEntitiesMap = this.deps.guest.entitiesMap;
+      const cached = this.guestAllEntitiesCache;
+      if (
+        cached?.guestEntities === guestEntities &&
+        cached.hostEntities === allEnts &&
+        cached.guestEntitiesMap === guestEntitiesMap
+      ) {
+        return cached.allEntities;
+      }
+
       const extraEntities: typeof allEnts = [];
       for (let i = 0; i < allEnts.length; i++) {
         const e = allEnts[i];
-        if (!this.deps.guest.entitiesMap[e.id]) extraEntities.push(e);
+        if (!guestEntitiesMap[e.id]) extraEntities.push(e);
       }
-      return this.deps.guest.entities.concat(extraEntities);
+      const combined = guestEntities.concat(extraEntities);
+      this.guestAllEntitiesCache = {
+        guestEntities,
+        hostEntities: allEnts,
+        guestEntitiesMap,
+        allEntities: combined,
+      };
+      return combined;
     }
     return this.deps.entityStore().allEntities;
   }
