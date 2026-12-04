@@ -64,7 +64,17 @@ All test files below are under `apps/web/src/lib/services/adventure/`.
   `filtered`/`unavailable` candidate lookup in the diagnostics class.
 - `git diff --check origin/staging...HEAD`: passed.
 
-The review stamp is Git metadata rather than a tracked file. After committing this
-record, run `bun scripts/codex-review-stamp.mjs`, then verify it with
-`bun scripts/codex-review-stamp.mjs --check` against the final `HEAD`. A subsequent
-commit requires a new review stamp. No hook bypass is needed.
+## Publish recovery
+
+The publish attempt for `849be5955` failed because its local Codex review stamp
+was missing or stale. Repeated the general review and sweeps 0–8, changed-file
+lint/format and tests, web type check, integration and engine gates, and Fallow
+audit for this recovery. The results above still apply; there are no open
+findings. The stamp helper's focused test also passes all three assertions for
+matching, stale and missing stamps.
+
+The review stamp is Git metadata rather than a tracked file. Commit the review
+record first, then run `bun scripts/codex-review-stamp.mjs` and
+`bun scripts/codex-review-stamp.mjs --check` against the final `HEAD`. Verify the
+actual pre-push hook locally with a ref-update line on stdin, without performing
+a push. A subsequent commit requires a new review stamp. No hook bypass is needed.
