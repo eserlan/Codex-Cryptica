@@ -158,10 +158,7 @@ function countInPage(args: {
     // A wrapping label is part of a checkbox's or radio's target.
     const target = el.tagName === "INPUT" ? (el.closest("label") ?? el) : el;
     const r = target.getBoundingClientRect();
-    return (
-      Math.round(r.width) < args.minTarget ||
-      Math.round(r.height) < args.minTarget
-    );
+    return r.width < args.minTarget || r.height < args.minTarget;
   }).length;
 
   const smallText = texts.filter(
@@ -243,7 +240,7 @@ function countInPage(args: {
       // its own minimum.
       const size = node.numericStyle("font-size") * cy.zoom();
       if (size < node.numericStyle("min-zoomed-font-size")) return false;
-      if (Math.round(size * 10) / 10 >= args.minText) return false;
+      if (size >= args.minText) return false;
       const n = node.renderedBoundingBox({
         includeNodes: false,
         includeLabels: true,
@@ -453,6 +450,9 @@ test("quality counters count graph names painted under the text minimum", async 
     const nodes = [
       node(),
       node({ fontSize: 12 }),
+      // Either side of the minimum, by less than rounding would keep.
+      node({ fontSize: 11.96 }),
+      node({ fontSize: 12.04 }),
       // Too small for the graph to paint at all.
       node({ fontSize: 7 }),
       node({ label: "" }),
@@ -478,7 +478,7 @@ test("quality counters count graph names painted under the text minimum", async 
     minTarget: 44,
     minText: 12,
   });
-  expect(counts.smallText).toBe(1);
+  expect(counts.smallText).toBe(2);
 
   // Zoomed in, every painted name reaches the minimum.
   await page.evaluate(() => {
@@ -489,6 +489,28 @@ test("quality counters count graph names painted under the text minimum", async 
     minText: 12,
   });
   expect(zoomed.smallText).toBe(0);
+});
+
+test("quality counters compare target sizes without rounding them", async ({
+  page,
+}) => {
+  const button = (width: number, height: number) =>
+    `<button style="display: block; box-sizing: border-box; padding: 0; border: 0; width: ${width}px; height: ${height}px">x</button>`;
+  const count = async (width: number, height: number) => {
+    await page.setContent(button(width, height));
+    const counts = await page.evaluate(countInPage, {
+      minTarget: 44,
+      minText: 12,
+    });
+    return counts.smallTargets;
+  };
+
+  // Just below, in either direction.
+  expect(await count(43.6, 44)).toBe(1);
+  expect(await count(44, 43.6)).toBe(1);
+  // At and just above.
+  expect(await count(44, 44)).toBe(0);
+  expect(await count(44.4, 44.4)).toBe(0);
 });
 
 /**
