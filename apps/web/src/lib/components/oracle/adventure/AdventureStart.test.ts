@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import { AdventureStartDraft } from "./adventure-start-draft.svelte.js";
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
@@ -187,6 +187,47 @@ describe("AdventureStart", () => {
     expect(
       (screen.getByLabelText("Adventure title") as HTMLInputElement).value,
     ).toBe("The Lantern Road");
+  });
+
+  it("clears a retained character when it disappears from the available choices", async () => {
+    const start = vi.fn(async () => undefined);
+    const { rerender } = render(AdventureStart, {
+      props: {
+        manager: manager(start),
+        vaultId: "vault-1",
+        selectedCharacterId: "secret",
+        characterName: "Secret heir",
+        characterDescription: "The hidden heir.",
+        characters: [{ id: "secret", name: "Secret heir" }],
+      },
+    });
+
+    await rerender({ characters: [] });
+
+    await waitFor(() => {
+      expect(
+        (screen.getByLabelText("Player character") as HTMLInputElement).value,
+      ).toBe("");
+      expect(
+        (
+          screen.getByLabelText(
+            "Character description (optional)",
+          ) as HTMLTextAreaElement
+        ).value,
+      ).toBe("");
+    });
+
+    await fireEvent.input(screen.getByLabelText("Adventure title"), {
+      target: { value: "The Lantern Road" },
+    });
+    await fireEvent.input(screen.getByLabelText("Premise"), {
+      target: { value: "A lantern has gone dark." },
+    });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Start adventure" }),
+    );
+
+    expect(start).not.toHaveBeenCalled();
   });
 
   it("keeps the draft and shows fixed copy when the opening fails with a typed cause", async () => {

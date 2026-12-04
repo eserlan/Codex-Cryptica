@@ -20,6 +20,7 @@ export interface AdventureSourceRecord {
    * so the loaded values override the (possibly stale) graph index.
    */
   visibility?: Entity["visibility"];
+  labels?: readonly string[];
   start_date?: Entity["start_date"];
   end_date?: Entity["end_date"];
   date?: Entity["date"];
@@ -79,6 +80,20 @@ export function sourceSizeMetadata(record: AdventureSourceRecord): {
     rawContentChars: record.text.length,
     rawLoreChars: record.lore?.length ?? 0,
   };
+}
+
+export function isEntityHidden(
+  entity:
+    | { visibility?: string; labels?: readonly string[] }
+    | null
+    | undefined,
+): boolean {
+  if (!entity) return false;
+  if (entity.visibility === "hidden") return true;
+  return (
+    entity.labels?.some((label) => label.trim().toLowerCase() === "hidden") ??
+    false
+  );
 }
 
 /** Last excerpt wins for a repeated ID; its original selection order is kept. */

@@ -54,6 +54,18 @@
         : null),
   );
 
+  $effect(() => {
+    if (
+      !selectedCharacterId ||
+      characters.some((character) => character.id === selectedCharacterId)
+    )
+      return;
+
+    selectedCharacterId = "";
+    characterName = "";
+    characterDescription = "";
+  });
+
   const isManualSeed = $derived(scenarioSeed?.origin?.kind === "manual");
   const headingText = $derived(
     scenarioSeed
@@ -119,6 +131,7 @@
     const canonical = characters.find(
       (character) => character.id === selectedCharacterId,
     );
+    if (selectedCharacterId && !canonical) return null;
     const playerCharacter = buildPlayerCharacter(canonical);
     if (!playerCharacter) return null;
     return {

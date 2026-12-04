@@ -1,5 +1,6 @@
 import type { Entity } from "schema";
 import type { AdventureSession } from "@codex/adventure-engine";
+import { isEntityHidden } from "./adventure-context-records";
 
 const MAX_EXPANSION_DEPTH = 4;
 const MAX_VISITED_NODES = 64;
@@ -73,7 +74,7 @@ function buildVisibleEntityMap(
 ): Map<string, Entity> {
   const byId = new Map<string, Entity>();
   for (const entity of entities) {
-    if (includeHidden || entity.visibility !== "hidden") {
+    if (includeHidden || !isEntityHidden(entity)) {
       byId.set(entity.id, entity);
     }
   }
@@ -189,7 +190,7 @@ function matchSessionNameCandidates(
 ): string[] {
   const matches: string[] = [];
   for (const { entity, names } of candidates) {
-    if (!includeHidden && entity.visibility === "hidden") continue;
+    if (!includeHidden && isEntityHidden(entity)) continue;
     if (!names.some((name) => containsWholePhrase(text, name))) continue;
     matches.push(entity.id);
     if (matches.length >= MAX_SESSION_ROOTS) break;
@@ -311,7 +312,7 @@ function buildAdjacency(
   edgesFor: (entity: Entity) => NeighborEdge[];
 } {
   const visible = entities.filter(
-    (entity) => includeHidden || entity.visibility !== "hidden",
+    (entity) => includeHidden || !isEntityHidden(entity),
   );
   const byId = new Map(visible.map((entity) => [entity.id, entity]));
   const inbound = new Map<string, NeighborEdge[]>();

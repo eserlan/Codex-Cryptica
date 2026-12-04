@@ -3,6 +3,7 @@ import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svel
 import type { VaultStore } from "#lib/stores/vault.svelte.js";
 import {
   adventureContextService,
+  isEntityHidden,
   type AdventureSearchHydrationOutcome,
   type AdventureSourceResolver,
 } from "#lib/services/adventure/adventure-context-service.js";
@@ -52,7 +53,7 @@ function createSourceResolver(
       text: entity.content,
       lore: entity.lore || undefined,
       connections: entity.connections,
-      visibility: entity.visibility,
+      visibility: isEntityHidden(entity) ? "hidden" : entity.visibility,
       start_date: entity.start_date,
       end_date: entity.end_date,
       date: entity.date,
@@ -80,9 +81,7 @@ function createSourceResolver(
       const matches = includeHidden
         ? rawMatches
         : rawMatches
-            .filter(
-              (match) => vault.entities[match.id]?.visibility !== "hidden",
-            )
+            .filter((match) => !isEntityHidden(vault.entities[match.id]))
             .slice(0, limit);
       const records = await Promise.all(
         matches.map((match) => loadRecord(vaultId, match.id)),

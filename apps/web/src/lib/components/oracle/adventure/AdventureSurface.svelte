@@ -14,6 +14,7 @@
   import AdventureRumourConflict from "./AdventureRumourConflict.svelte";
   import { adventurePackageRepository } from "#lib/services/adventure/adventure-package-storage.js";
   import { configureAdventureSurfaceRuntime } from "./adventure-surface-runtime.js";
+  import { isEntityHidden } from "#lib/services/adventure/adventure-context-service.js";
   import { themeStore } from "#lib/stores/theme.svelte.js";
   import { adventureSessionRepository } from "#lib/services/adventure/adventure-session-repository.js";
   import { AdventureSurfacePromotion } from "./adventure-surface-promotion.js";
@@ -37,13 +38,12 @@
   let adventure = $state<AdventureManager | null>(null);
   let managerLoadError = $state(false);
   const selectedRumour = $derived(rumourAdventureHandoff.forVault(vaultId));
-  const characters = $derived(characterChoices(oracle.vault.entities));
+  const characters = $derived(
+    characterChoices(oracle.vault.entities, isEntityHidden),
+  );
   const locations = $derived(
     oracle.vault.allEntities
-      .filter(
-        (entity) =>
-          entity.type === "location" && entity.visibility !== "hidden",
-      )
+      .filter((entity) => entity.type === "location" && !isEntityHidden(entity))
       .map((entity) => ({ id: entity.id, name: entity.title })),
   );
   const canDiscover = $derived(
