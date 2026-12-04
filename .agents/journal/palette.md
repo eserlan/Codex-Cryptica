@@ -282,3 +282,9 @@ Critical, codebase-specific lessons for the `palette` persona sweep. Merged from
 
 **Learning:** A `theme-primary` focus ring can fall below 3:1 against the fixed `bg-black/80` layer in several world themes, even when the theme token is readable on its normal surface.
 **Action:** Calculate focus-ring contrast against the overlay’s worst composited background; use a high-contrast ring such as white on dark modal backdrops and cover the class in the component test.
+
+## 2026-12-04 - Name date navigation with its destination
+
+**Learning:** A button that displays a date can expose only that date as its accessible name, even when its `title` explains the action.
+
+**Action:** For clickable dates, include both the displayed date and navigation action in `aria-label`, keep the tooltip if useful, and hide the decorative calendar icon.
