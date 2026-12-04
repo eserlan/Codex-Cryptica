@@ -116,7 +116,9 @@ describe("AppHeader", () => {
 
     const input = screen.getByTestId("search-input");
     expect(input.getAttribute("placeholder")).toBe("Search...");
-    expect(input.getAttribute("title")).toBe("Search (Ctrl+K or Cmd+K)");
+    expect(input.getAttribute("title")).toBe(
+      "Open search with Ctrl+K or Cmd+K",
+    );
   });
 
   it("leaves the search field room below very wide screens (#5523)", () => {
