@@ -302,7 +302,16 @@ export class SearchEngine {
           minlength: 2,
         },
       ],
-      store: ["id", "title", "path", "content", "type", "status"],
+      store: [
+        "id",
+        "title",
+        "aliases",
+        "keywords",
+        "path",
+        "content",
+        "type",
+        "status",
+      ],
     };
 
     this.index = new FlexSearch.Document(config);

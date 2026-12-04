@@ -151,4 +151,38 @@ describe("SearchEngine – resolution 6 recall", () => {
     const results = await engine.search("the of");
     expect(results.map((r) => r.id)).toContain("doc-1");
   });
+
+  it("boosts exact aliases and ranks alias and keyword token coverage (#5530)", async () => {
+    await engine.addBatch([
+      {
+        id: "exact-alias",
+        title: "A Wizard",
+        aliases: "Silver Mage",
+        keywords: "sorcerer arcane",
+        content: "",
+        path: "exact-alias.md",
+        updatedAt: 0,
+      },
+      {
+        id: "partial-alias",
+        title: "An Adept",
+        aliases: "Silver",
+        keywords: "sorcerer",
+        content: "",
+        path: "partial-alias.md",
+        updatedAt: 0,
+      },
+    ]);
+
+    const aliasResults = await engine.search("find Silver Mage");
+    expect(aliasResults[0]?.id).toBe("exact-alias");
+    expect(aliasResults[0]?.score).toBeGreaterThan(2.7);
+    expect(aliasResults[0]?.score).toBeGreaterThan(aliasResults[1]?.score ?? 0);
+
+    const keywordResults = await engine.search("sorcerer arcane");
+    expect(keywordResults[0]?.id).toBe("exact-alias");
+    expect(keywordResults[0]?.score).toBeGreaterThan(
+      keywordResults[1]?.score ?? 0,
+    );
+  });
 });
