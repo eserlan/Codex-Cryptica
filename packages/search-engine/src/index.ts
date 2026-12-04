@@ -174,7 +174,8 @@ function matchesQueryPhrase(candidate: string, rawQueryLower: string): boolean {
   return (
     Boolean(normalized) &&
     (normalized === rawQueryLower ||
-      containsWholePhrase(normalized, rawQueryLower))
+      containsWholePhrase(normalized, rawQueryLower) ||
+      containsWholePhrase(rawQueryLower, normalized))
   );
 }
 
