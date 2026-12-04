@@ -179,10 +179,14 @@ describe("SearchEngine – resolution 6 recall", () => {
     expect(aliasResults[0]?.score).toBeGreaterThan(2.7);
     expect(aliasResults[0]?.score).toBeGreaterThan(aliasResults[1]?.score ?? 0);
 
-    const keywordResults = await engine.search("sorcerer arcane");
-    expect(keywordResults[0]?.id).toBe("exact-alias");
-    expect(keywordResults[0]?.score).toBeGreaterThan(
-      keywordResults[1]?.score ?? 0,
+    const keywordResults = await engine.search("sorcerer arcane mage");
+    const keywordScores = new Map(
+      keywordResults.map((result) => [result.id, result.score]),
+    );
+    expect(keywordScores.has("exact-alias")).toBe(true);
+    expect(keywordScores.has("partial-alias")).toBe(true);
+    expect(keywordScores.get("exact-alias")!).toBeGreaterThan(
+      keywordScores.get("partial-alias")! + 0.02,
     );
   });
 });

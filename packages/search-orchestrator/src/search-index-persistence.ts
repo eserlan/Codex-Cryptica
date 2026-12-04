@@ -1,6 +1,8 @@
 import type { CompressedSearchIndex, SearchEngine } from "@codex/search-engine";
 
 const SEARCH_INDEX_COMPRESSION_FORMAT = "fflate-json-v1" as const;
+// Bump when the index configuration or stored fields change incompatibly.
+const SEARCH_INDEX_DATA_VERSION = 1;
 import type * as Comlink from "comlink";
 
 type DebugLogger = {
@@ -72,6 +74,12 @@ function validateSegmentedIndexData(data: any): string | null {
   return null;
 }
 
+function isCurrentSearchIndexRecord(record: any): boolean {
+  return (
+    record?.indexVersion === SEARCH_INDEX_DATA_VERSION && Boolean(record.data)
+  );
+}
+
 export interface SearchIndexPersistenceDeps {
   db?: any;
   debug?: DebugLogger;
@@ -112,7 +120,7 @@ export class SearchIndexPersistence {
     this.coordinator.activeVaultId = vaultId;
     try {
       const record = await this.getDb().searchIndex.get(vaultId);
-      if (record && record.data) {
+      if (isCurrentSearchIndexRecord(record)) {
         const compressedApi = api as PersistenceApi;
         if (
           record.format === SEARCH_INDEX_COMPRESSION_FORMAT &&
@@ -353,6 +361,7 @@ export class SearchIndexPersistence {
             data: payload.data,
             format: payload.format,
             keyCount: payload.keyCount,
+            indexVersion: SEARCH_INDEX_DATA_VERSION,
             updatedAt: systemClock.now(),
           });
           if (this.saveGenerations.get(vaultId) === generation) {
@@ -480,6 +489,7 @@ export class SearchIndexPersistence {
         await this.getDb().searchIndex.put({
           vaultId,
           data: persistedData,
+          indexVersion: SEARCH_INDEX_DATA_VERSION,
           updatedAt: systemClock.now(),
         });
         this.coordinator.isDirty = false;
