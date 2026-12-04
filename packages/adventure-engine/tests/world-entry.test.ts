@@ -109,7 +109,9 @@ describe("world entry session and GM contract", () => {
         relevant: [],
       });
       expect(behavior).toContain("If the player says you decide, decide.");
-      expect(behavior).toContain("must never be a dead end");
+      expect(behavior).toContain(
+        "state that limit clearly without inventing forced clues",
+      );
       expect(behavior).toContain("concrete observable clue or safe lead");
       expect(behavior).toContain("do not disclose GM-only truths");
       expect(behavior).toContain(

@@ -71,6 +71,35 @@ function trimText(value: string, limit: number): string {
     : `${value.slice(0, Math.max(0, limit - 1))}…`;
 }
 
+/** Drops oldest whole entries from a serialized JSON transcript array within `limit`. */
+function boundTranscriptJson(transcript: string, limit: number): string {
+  if (transcript.length <= limit) return transcript;
+  try {
+    const parsed = JSON.parse(transcript);
+    if (!Array.isArray(parsed)) return trimText(transcript, limit);
+    for (let start = 1; start <= parsed.length; start += 1) {
+      const candidate = JSON.stringify(parsed.slice(start));
+      if (candidate.length <= limit) return candidate;
+    }
+    return "[]";
+  } catch {
+    return trimText(transcript, limit);
+  }
+}
+
+const CLOSING_SCHEMA_MARKER = "For every newly created fact";
+
+/** Preserves the closing ID/schema instructions when bounding an oversized behavior prompt. */
+function boundBehaviorPrompt(behavior: string, limit: number): string {
+  if (behavior.length <= limit) return behavior;
+  const markerIndex = behavior.lastIndexOf(CLOSING_SCHEMA_MARKER);
+  if (markerIndex <= 0) return trimText(behavior, limit);
+  const closing = behavior.slice(markerIndex);
+  const headBudget = limit - closing.length - 1;
+  if (headBudget <= 1) return trimText(closing, limit);
+  return `${trimText(behavior.slice(0, markerIndex).trimEnd(), headBudget)} ${closing}`;
+}
+
 function parseJsonPayload(value: string): unknown {
   try {
     return JSON.parse(value);
@@ -198,11 +227,11 @@ export function allocatePromptBudget(
     throw new Error("state-budget-exceeded");
   }
   const result = {
-    behavior: trimText(input.behavior, MAX_BEHAVIOR_PROMPT_CHARS),
+    behavior: boundBehaviorPrompt(input.behavior, MAX_BEHAVIOR_PROMPT_CHARS),
     state: input.state,
     anchors: trimExcerpts(input.anchors, 24_000, 8_000),
     relevant: trimExcerpts(input.relevant, 12_000, 6_000),
-    transcript: trimText(input.transcript, 8_000),
+    transcript: boundTranscriptJson(input.transcript, 8_000),
   };
   const adventurePackage = input.adventurePackage
     ? renderPackage(
