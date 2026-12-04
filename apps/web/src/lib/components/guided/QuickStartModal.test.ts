@@ -274,15 +274,13 @@ describe("QuickStartModal", () => {
     expect(layoutOrder).toBeGreaterThan(lastConnectOrder);
   });
 
-  it("resolves the first-run goal invitation on generation so it does not pop up over the new world", async () => {
+  it("leaves the first-run goal invitation unresolved after generation", async () => {
     const { onClose } = renderModal();
 
     await fireEvent.click(screen.getByTestId("quick-start-generate"));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
 
-    expect(onboardingStoreMock.resolveGoalInvitation).toHaveBeenCalledWith(
-      "dismissed",
-    );
+    expect(onboardingStoreMock.resolveGoalInvitation).not.toHaveBeenCalled();
   });
 
   it("preserves an existing goal invitation choice when generating", async () => {
