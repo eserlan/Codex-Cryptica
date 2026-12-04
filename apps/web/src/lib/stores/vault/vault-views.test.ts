@@ -133,6 +133,29 @@ describe("VaultViews", () => {
       "extra",
       "host-extra",
     ]);
+
+    // In-place append on the same host array must invalidate the cache.
+    host.allEntities.push(entity("host-pushed"));
+    const afterInPlacePush = views.allEntities;
+    expect(afterInPlacePush).not.toBe(updatedHostSnapshot);
+    expect(afterInPlacePush.map(({ id }) => id)).toEqual([
+      "hero",
+      "guest-extra",
+      "extra",
+      "host-extra",
+      "host-pushed",
+    ]);
+
+    // In-place member replacement on the same host array must invalidate the cache.
+    const pushedIdx = host.allEntities.findIndex((e) => e.id === "host-pushed");
+    host.allEntities[pushedIdx] = entity("host-pushed", {
+      title: "Updated Pushed",
+    });
+    const afterInPlaceReplace = views.allEntities;
+    expect(afterInPlaceReplace).not.toBe(afterInPlacePush);
+    expect(afterInPlaceReplace.find((e) => e.id === "host-pushed")?.title).toBe(
+      "Updated Pushed",
+    );
   });
 
   it("indexes guest aliases, relationships and unique labels without host data leaking", () => {

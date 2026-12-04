@@ -38,11 +38,20 @@ interface VaultViewDependencies {
   >;
 }
 
+function sameEntityList(a: readonly Entity[], b: readonly Entity[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 /** Read models select the current host or guest data without caching reactive state. */
 export class VaultViews {
   private guestAllEntitiesCache?: {
     guestEntities: Entity[];
     hostEntities: LocalEntity[];
+    hostEntitySnapshot: LocalEntity[];
     guestEntitiesMap: GuestVaultStore["entitiesMap"];
     allEntities: Entity[];
   };
@@ -73,7 +82,8 @@ export class VaultViews {
       if (
         cached?.guestEntities === guestEntities &&
         cached.hostEntities === allEnts &&
-        cached.guestEntitiesMap === guestEntitiesMap
+        cached.guestEntitiesMap === guestEntitiesMap &&
+        sameEntityList(cached.hostEntitySnapshot, allEnts)
       ) {
         return cached.allEntities;
       }
@@ -87,6 +97,7 @@ export class VaultViews {
       this.guestAllEntitiesCache = {
         guestEntities,
         hostEntities: allEnts,
+        hostEntitySnapshot: [...allEnts],
         guestEntitiesMap,
         allEntities: combined,
       };
