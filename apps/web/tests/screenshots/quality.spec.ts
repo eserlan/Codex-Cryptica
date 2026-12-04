@@ -152,11 +152,15 @@ function countInPage(args: {
 
   const cut = texts.filter((el) => {
     const s = getComputedStyle(el);
+    const lineClamp = s.getPropertyValue("-webkit-line-clamp");
+    const ellipsized =
+      s.textOverflow === "ellipsis" ||
+      (lineClamp !== "" && lineClamp !== "none");
     return (
       el.clientWidth > 0 &&
-      el.scrollWidth > el.clientWidth + 1 &&
-      s.overflowX !== "visible" &&
-      s.textOverflow !== "ellipsis"
+      !ellipsized &&
+      ((el.scrollWidth > el.clientWidth + 1 && s.overflowX !== "visible") ||
+        (el.scrollHeight > el.clientHeight + 1 && s.overflowY !== "visible"))
     );
   }).length;
   const measurer = document.createElement("canvas").getContext("2d")!;
@@ -170,8 +174,8 @@ function countInPage(args: {
     return measurer.measureText(el.placeholder).width > room + 1;
   }).length;
 
-  // Mostly hidden, but not entirely: something is lying over a live control.
-  const coveredControls = reachable.filter(
+  // Three or more sample points hit something unrelated.
+  const coveredControls = controls.filter(
     (el) => blockedPoints(el) >= 3,
   ).length;
 
@@ -233,6 +237,49 @@ async function measure(
 }
 
 const RESULTS = path.join(OUT_DIR, "quality.json");
+
+test("quality counters include fully covered controls and vertical clipping", async ({
+  page,
+}) => {
+  await page.setContent(`
+      <style>
+        #covered {
+          position: absolute;
+          left: 0;
+          top: 0;
+          width: 100px;
+          height: 40px;
+        }
+        #cover {
+          position: absolute;
+          left: 0;
+          top: 0;
+          width: 100px;
+          height: 40px;
+          background: white;
+        }
+        #clipped {
+          position: absolute;
+          left: 120px;
+          top: 0;
+          width: 100px;
+          height: 20px;
+          overflow-y: hidden;
+          line-height: 20px;
+        }
+      </style>
+      <button id="covered">Covered</button>
+      <div id="cover"></div>
+      <div id="clipped">This text wraps onto another line and is clipped.</div>
+    `);
+
+  const counts = await page.evaluate(countInPage, {
+    minTarget: 44,
+    minText: 12,
+  });
+  expect(counts.coveredControls).toBe(1);
+  expect(counts.cutText).toBe(1);
+});
 
 /**
  * Written after every test, not at the end: Playwright starts a new worker

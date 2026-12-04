@@ -13,6 +13,7 @@ on:
       - ".github/workflows/quality-measures.yml"
       - "apps/web/playwright.screenshots.config.ts"
       - "apps/web/scripts/screenshots/quality*"
+      - "apps/web/scripts/screenshots/matrix.ts"
       - "apps/web/tests/screenshots/quality.spec.ts"
       - "apps/web/tests/screenshots/helpers.ts"
 
