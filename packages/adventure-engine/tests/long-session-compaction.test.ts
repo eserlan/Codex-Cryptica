@@ -170,23 +170,40 @@ describe("105-turn relevance-based working memory and compaction (#5202)", () =>
 
   it("keeps an older action-targeted active character through tight state pruning", () => {
     const longSession = build105TurnCourierSession();
+    longSession.people = [
+      {
+        id: "person-mirelle",
+        name: "Mirelle Vey",
+        aliases: ["Mirelle"],
+        linkedFactIds: [],
+      },
+    ];
+    const targetedCharacter = {
+      personId: "person-mirelle",
+      text: `A witness waits by the archive door. ${"m".repeat(260)}`,
+    };
+    const otherCharacters = Array.from({ length: 19 }, (_, index) => ({
+      personId: `person-${index}`,
+      text: `Guard ${index}. ${"g".repeat(260)}`,
+    }));
+    longSession.visibleState.activeCharacters = [
+      { id: "fact-mirelle", source: "provisional", ...targetedCharacter },
+      ...otherCharacters.map((character, index) => ({
+        id: `fact-guard-${index}`,
+        source: "provisional" as const,
+        ...character,
+      })),
+    ];
     const relevance = buildPromptRelevanceContext(
       longSession,
       "Ask Mirelle about the missing ledger.",
     );
-    const targetedCharacter = {
-      personId: "person-mirelle",
-      text: `Mirelle, the witness. ${"m".repeat(260)}`,
-    };
+    expect(relevance.actionTargetPersonIds).toEqual(
+      new Set(["person-mirelle"]),
+    );
     const state = {
       playerVisibleState: {
-        activeCharacters: [
-          targetedCharacter,
-          ...Array.from({ length: 19 }, (_, index) => ({
-            personId: `person-${index}`,
-            text: `Guard ${index}. ${"g".repeat(260)}`,
-          })),
-        ],
+        activeCharacters: [targetedCharacter, ...otherCharacters],
       },
     };
 
@@ -196,10 +213,43 @@ describe("105-turn relevance-based working memory and compaction (#5202)", () =>
 
     expect(
       bounded.playerVisibleState.activeCharacters.some((character) =>
-        character.text.startsWith("Mirelle"),
+        character.text.startsWith("A witness waits"),
       ),
     ).toBe(true);
     expect(JSON.stringify(bounded).length).toBeLessThanOrEqual(2_000);
+  });
+
+  it("does not resolve an ambiguous active-person name as an action target", () => {
+    const longSession = build105TurnCourierSession();
+    longSession.people = [
+      {
+        id: "person-mirelle-one",
+        name: "Mirelle Vey",
+        aliases: ["Mirelle"],
+        linkedFactIds: [],
+      },
+      {
+        id: "person-mirelle-two",
+        name: "Mirelle Rook",
+        aliases: ["Mirelle"],
+        linkedFactIds: [],
+      },
+    ];
+    longSession.visibleState.activeCharacters = longSession.people.map(
+      (person) => ({
+        id: `fact-${person.id}`,
+        personId: person.id,
+        text: "A witness waits by the archive door.",
+        source: "provisional",
+      }),
+    );
+
+    const relevance = buildPromptRelevanceContext(
+      longSession,
+      "Ask Mirelle about the missing ledger.",
+    );
+
+    expect(relevance.actionTargetPersonIds).toEqual(new Set());
   });
 
   it("preserves PC custody, active hidden secrets, and linked evidence within budget at 105 turns", () => {

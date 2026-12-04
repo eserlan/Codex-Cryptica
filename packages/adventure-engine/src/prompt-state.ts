@@ -540,6 +540,7 @@ const EMPTY_RELEVANCE: PromptRelevanceContext = {
   playerActionTokens: new Set(),
   playerCharacterName: "",
   activePersonIds: new Set(),
+  actionTargetPersonIds: new Set(),
   activeNames: new Set(),
   linkedFactIds: new Set(),
   linkedCommitmentIds: new Set(),

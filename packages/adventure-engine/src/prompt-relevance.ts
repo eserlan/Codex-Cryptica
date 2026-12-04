@@ -1,10 +1,12 @@
 import type { AdventureSession } from "./types";
+import type { AdventurePerson } from "./people-types";
 
 export interface PromptRelevanceContext {
   readonly playerActionTokens: ReadonlySet<string>;
   readonly playerCharacterName: string;
   readonly currentPlaceId?: string;
   readonly activePersonIds: ReadonlySet<string>;
+  readonly actionTargetPersonIds: ReadonlySet<string>;
   readonly activeNames: ReadonlySet<string>;
   readonly linkedFactIds: ReadonlySet<string>;
   readonly linkedCommitmentIds: ReadonlySet<string>;
@@ -54,6 +56,15 @@ function tokenize(text: string | undefined, target: Set<string>): void {
   }
 }
 
+function nameTokens(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean),
+  );
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object";
 }
@@ -81,6 +92,32 @@ function collectActivePeople(session: AdventureSession): {
     }
   }
   return { activePersonIds, activeNames, pcName };
+}
+
+function resolveActionTargetPersonIds(
+  people: readonly AdventurePerson[] | undefined,
+  activePersonIds: ReadonlySet<string>,
+  playerActionWords: ReadonlySet<string>,
+): Set<string> {
+  const matches = new Set<string>();
+  let bestScore = 0;
+  for (const person of people ?? []) {
+    if (!activePersonIds.has(person.id)) continue;
+    let score = 0;
+    for (const name of [person.name, ...person.aliases]) {
+      const tokens = nameTokens(name);
+      score = Math.max(
+        score,
+        [...tokens].filter((token) => playerActionWords.has(token)).length,
+      );
+    }
+    if (score > bestScore) {
+      matches.clear();
+      bestScore = score;
+    }
+    if (score > 0 && score === bestScore) matches.add(person.id);
+  }
+  return matches.size === 1 ? matches : new Set();
 }
 
 function addAll(
@@ -140,7 +177,13 @@ export function buildPromptRelevanceContext(
 ): PromptRelevanceContext {
   const playerActionTokens = new Set<string>();
   tokenize(playerAction, playerActionTokens);
+  const playerActionWords = nameTokens(playerAction);
   const { activePersonIds, activeNames, pcName } = collectActivePeople(session);
+  const actionTargetPersonIds = resolveActionTargetPersonIds(
+    session.people,
+    activePersonIds,
+    playerActionWords,
+  );
   const resolvedScenarioId =
     focusedScenarioId ??
     session.scenarioCollection?.focusedScenarioId ??
@@ -157,6 +200,7 @@ export function buildPromptRelevanceContext(
     playerCharacterName: pcName,
     currentPlaceId: session.currentPlaceId,
     activePersonIds,
+    actionTargetPersonIds,
     activeNames,
     linkedFactIds,
     linkedCommitmentIds,
@@ -217,6 +261,13 @@ function scoreFieldMatches(
         ctx.activePersonIds,
       ),
       6,
+    ],
+    [
+      matchesAnyId(
+        readStringField(entry, "personId", "subjectId"),
+        ctx.actionTargetPersonIds,
+      ),
+      12,
     ],
     [
       Boolean(
