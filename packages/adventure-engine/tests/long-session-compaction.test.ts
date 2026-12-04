@@ -347,4 +347,68 @@ describe("105-turn relevance-based working memory and compaction (#5202)", () =>
       ),
     ).toBe(true);
   });
+
+  it("ignores articles and prepositions in name/alias tokens when resolving actionTargetPersonIds under tight bounds", () => {
+    const s = build105TurnCourierSession();
+    s.people = [
+      {
+        id: "person-mirelle",
+        name: "Mirelle",
+        aliases: [],
+        source: "play",
+        firstSeenTurnId: "t-1",
+      },
+      {
+        id: "person-barnaby",
+        name: "Barnaby the Shepherd",
+        aliases: ["Barnaby", "the", "Shepherd"],
+        source: "play",
+        firstSeenTurnId: "t-2",
+      },
+    ];
+    s.visibleState.activeCharacters = [
+      {
+        id: "ac-mirelle",
+        personId: "person-mirelle",
+        text: "A quiet clerk sorting ledgers.",
+        source: "provisional",
+      },
+      ...Array.from({ length: 18 }, (_, i) => ({
+        id: `ac-filler-${i}`,
+        text: `Bystander ${i}: ${"b".repeat(320)}`,
+        source: "provisional" as const,
+      })),
+      {
+        id: "ac-barnaby",
+        personId: "person-barnaby",
+        text: "Leaning on a crook by the doorway.",
+        source: "provisional",
+      },
+    ];
+    const parsed = parseAdventureSession(s);
+    const relevance = buildPromptRelevanceContext(
+      parsed,
+      "Ask Mirelle about the missing ledger.",
+    );
+    expect([...relevance.actionTargetPersonIds]).toEqual(["person-mirelle"]);
+
+    const tightlyBounded = boundPromptState(
+      {
+        playerVisibleState: {
+          activeCharacters: parsed.visibleState.activeCharacters,
+        },
+      },
+      2_000,
+      relevance,
+    ) as {
+      playerVisibleState: {
+        activeCharacters: Array<{ id: string; personId?: string }>;
+      };
+    };
+    expect(
+      tightlyBounded.playerVisibleState.activeCharacters.some(
+        (c) => c.personId === "person-mirelle",
+      ),
+    ).toBe(true);
+  });
 });

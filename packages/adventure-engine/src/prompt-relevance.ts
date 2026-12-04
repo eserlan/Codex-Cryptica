@@ -56,12 +56,29 @@ function tokenize(text: string | undefined, target: Set<string>): void {
   }
 }
 
+const NAME_STOP_WORDS = new Set([
+  "a",
+  "an",
+  "and",
+  "at",
+  "by",
+  "for",
+  "from",
+  "in",
+  "of",
+  "on",
+  "or",
+  "the",
+  "to",
+  "with",
+]);
+
 function nameTokens(text: string): Set<string> {
   return new Set(
     text
       .toLowerCase()
       .split(/[^a-z0-9]+/)
-      .filter(Boolean),
+      .filter((token) => Boolean(token) && !NAME_STOP_WORDS.has(token)),
   );
 }
 
