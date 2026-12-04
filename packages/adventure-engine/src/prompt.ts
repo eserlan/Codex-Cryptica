@@ -17,6 +17,11 @@ import { ensureScenarioSecrets } from "./hidden-state";
 import { packageProgressPromptSummary } from "./package-progress";
 import { worldEntryPacing } from "./world-entry-pacing";
 import { compactHotPromptState } from "./prompt-compaction";
+import {
+  buildPromptRelevanceContext,
+  prioritizeCustodyEntries,
+  type PromptRelevanceContext,
+} from "./prompt-relevance";
 import { boundPromptState, projectVisibleState } from "./prompt-state";
 import { sceneStallPacing } from "./scene-pacing";
 import { dialogueLoopPacing } from "./dialogue-pacing";
@@ -197,9 +202,20 @@ export function buildAdventurePrompt(input: AdventurePromptInput) {
     input.session,
     input.playerAction,
   );
+  const relevance = buildPromptRelevanceContext(
+    input.session,
+    input.playerAction ?? "",
+    input.session.scenarioCollection?.focusedScenarioId ?? undefined,
+  );
   const baseState = boundPromptState(
-    compactHotPromptState(buildBasePromptState(input, scenarios, pacing)),
+    compactHotPromptState(
+      buildBasePromptState(input, scenarios, pacing, relevance),
+      undefined,
+      undefined,
+      relevance,
+    ),
     MAX_SERIALIZED_STATE_CHARS,
+    relevance,
   );
   const headroom =
     MAX_SERIALIZED_STATE_CHARS - JSON.stringify(baseState).length - 40;
@@ -264,13 +280,14 @@ function buildBasePromptState(
   input: AdventurePromptInput,
   scenarios: ReturnType<typeof candidateScenariosForLocation>,
   pacing: ReturnType<typeof worldEntryPacing> | undefined,
+  relevance: PromptRelevanceContext,
 ) {
   const focusedScenarioId = input.session.scenarioCollection?.focusedScenarioId;
   const worldEntry = input.session.worldEntry;
   const oocExchanges = projectOocPromptExchanges(input.session);
   return {
-    playerVisibleState: projectVisibleState(input.session),
-    ...gmOnlyCustodyPromptState(input.session),
+    playerVisibleState: projectVisibleState(input.session, relevance),
+    ...gmOnlyCustodyPromptState(input.session, relevance),
     playerScenarios: playerScenarioCollectionProjection(input.session),
     "GM-ONLY open emergent thread targets": (
       input.session.emergentThreads ?? []
@@ -442,13 +459,19 @@ function gmOnlyCustodyEntries(session: AdventureSession) {
 
 function gmOnlyCustodyPromptState(
   session: AdventureSession,
+  relevance: PromptRelevanceContext,
 ): Record<string, unknown> {
-  const entries = gmOnlyCustodyEntries(session);
+  const entries = prioritizeCustodyEntries(
+    gmOnlyCustodyEntries(session),
+    relevance,
+    12,
+  );
   return entries.length > 0
     ? {
-        "GM-ONLY custody continuity": entries
-          .slice(0, 12)
-          .map(({ item, custodian }) => ({ item, custodian })),
+        "GM-ONLY custody continuity": entries.map(({ item, custodian }) => ({
+          item,
+          custodian,
+        })),
       }
     : {};
 }
