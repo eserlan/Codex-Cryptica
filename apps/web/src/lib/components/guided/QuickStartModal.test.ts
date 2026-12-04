@@ -35,8 +35,12 @@ const {
   requestLayoutMock: vi.fn(),
   onboardingStoreMock: {
     goalInvitation: null as "goal" | "explore" | "dismissed" | null,
+    quickStartCompletedThisSession: false,
     resolveGoalInvitation: vi.fn((answer: "goal" | "explore" | "dismissed") => {
       onboardingStoreMock.goalInvitation = answer;
+    }),
+    markQuickStartCompletedThisSession: vi.fn(() => {
+      onboardingStoreMock.quickStartCompletedThisSession = true;
     }),
   },
 }));
@@ -274,12 +278,15 @@ describe("QuickStartModal", () => {
     expect(layoutOrder).toBeGreaterThan(lastConnectOrder);
   });
 
-  it("leaves the first-run goal invitation unresolved after generation", async () => {
+  it("defers the goal invitation for this session without resolving it after generation", async () => {
     const { onClose } = renderModal();
 
     await fireEvent.click(screen.getByTestId("quick-start-generate"));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
 
+    expect(
+      onboardingStoreMock.markQuickStartCompletedThisSession,
+    ).toHaveBeenCalledTimes(1);
     expect(onboardingStoreMock.resolveGoalInvitation).not.toHaveBeenCalled();
   });
 
@@ -293,12 +300,15 @@ describe("QuickStartModal", () => {
     expect(onboardingStoreMock.resolveGoalInvitation).not.toHaveBeenCalled();
   });
 
-  it("does not resolve the goal invitation when closed without generating", async () => {
+  it("does not resolve or defer the goal invitation when closed without generating", async () => {
     const { onClose } = renderModal();
 
     await fireEvent.click(screen.getByLabelText("Close"));
 
     expect(onClose).toHaveBeenCalled();
+    expect(
+      onboardingStoreMock.markQuickStartCompletedThisSession,
+    ).not.toHaveBeenCalled();
     expect(onboardingStoreMock.resolveGoalInvitation).not.toHaveBeenCalled();
   });
 });

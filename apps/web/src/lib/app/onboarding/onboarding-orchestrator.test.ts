@@ -146,6 +146,12 @@ describe("decideFirstRunAction", () => {
       kind: "none",
     });
   });
+
+  it("defers the goal invitation for the rest of the session after Quick Start", () => {
+    expect(
+      decideFirstRunAction({ ...base, quickStartCompletedThisSession: true }),
+    ).toEqual({ kind: "none" });
+  });
 });
 
 describe("hasUnseenMinorRelease", () => {

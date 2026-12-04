@@ -14,6 +14,7 @@
   import { oracle } from "#lib/stores/oracle.svelte.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
+  import { onboardingStore } from "#lib/stores/ui/onboarding.svelte.js";
   import { aiGeneratorGateway } from "#lib/services/generators/ai-generator-gateway.js";
   import { graph } from "#lib/stores/graph.svelte.js";
 
@@ -163,6 +164,7 @@
         `Generated "${vaultName}" with ${result.entities.length} entities`,
         "success",
       );
+      onboardingStore.markQuickStartCompletedThisSession();
       onClose();
     } catch (err) {
       errorMsg = err instanceof Error ? err.message : String(err);
