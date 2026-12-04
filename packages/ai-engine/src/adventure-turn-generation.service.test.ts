@@ -635,9 +635,11 @@ describe("AdventureTurnGenerationService", () => {
     expect(serializedPrompt.input.adventure.playerCharacter.name).toBe("Mara");
     expect(serializedPrompt.input.phase).toBe("action");
     expect(serializedPrompt).not.toHaveProperty("behavior");
-    expect(systemInstruction).toContain("response schema");
-    expect(systemInstruction).toContain('"oneOf"');
-    expect(systemInstruction).toContain("lore is GM-only");
+    expect(systemInstruction).toContain("Return only valid JSON matching");
+    expect(systemInstruction).toContain(
+      "type Response = CompleteTurn | RollRequired;",
+    );
+    expect(systemInstruction).toContain("source excerpt lore are private");
     expect(
       request.generationConfig.responseSchema.oneOf[0].properties.narration
         .maxLength,
