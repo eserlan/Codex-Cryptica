@@ -2,6 +2,12 @@ import { reconcileDuplicateActiveCharacters } from "./npc-presence";
 import { extractEstablishedItemCustody } from "./item-custody";
 import { isHere } from "./places";
 import { durablePlaceCues } from "./place-visual-cues";
+import {
+  buildPromptRelevanceContext,
+  orderByRelevanceForTailKeep,
+  prioritizeCustodyEntries,
+  type PromptRelevanceContext,
+} from "./prompt-relevance";
 import type {
   AdventureSession,
   Place,
@@ -39,6 +45,7 @@ function withoutPlaceTag(fact: StateFact): StateFact {
  */
 export function projectVisibleState(
   session: AdventureSession,
+  relevance?: PromptRelevanceContext,
 ): VisibleAdventureState | Record<string, unknown> {
   const places = session.places;
   const knownPeople = session.people?.length
@@ -52,13 +59,17 @@ export function projectVisibleState(
     : {};
   // Causal commitments are GM-only. Only facts already in player-visible
   // state may appear under playerVisibleState.establishedCustody.
-  const custodyEntries = extractEstablishedItemCustody({
-    ...session,
-    provisionalFacts: session.provisionalFacts.filter(
-      (fact) => fact.visibility === "player-visible",
-    ),
-    causalCommitments: [],
-  }).slice(0, 12);
+  const custodyEntries = prioritizeCustodyEntries(
+    extractEstablishedItemCustody({
+      ...session,
+      provisionalFacts: session.provisionalFacts.filter(
+        (fact) => fact.visibility === "player-visible",
+      ),
+      causalCommitments: [],
+    }),
+    relevance ?? buildPromptRelevanceContext(session, ""),
+    12,
+  );
   const establishedCustody =
     custodyEntries.length > 0
       ? {
@@ -525,6 +536,59 @@ function shrinkPlayerScenarioItems(
   );
 }
 
+const EMPTY_RELEVANCE: PromptRelevanceContext = {
+  playerActionTokens: new Set(),
+  playerCharacterName: "",
+  activePersonIds: new Set(),
+  actionTargetPersonIds: new Set(),
+  activeNames: new Set(),
+  linkedFactIds: new Set(),
+  linkedCommitmentIds: new Set(),
+  threadTokens: new Set(),
+};
+
+function orderFieldForTailKeep(
+  container: Record<string, unknown> | undefined,
+  key: string,
+  ctx: PromptRelevanceContext,
+  isProtected?: (item: unknown) => boolean,
+): void {
+  if (container && Array.isArray(container[key])) {
+    container[key] = orderByRelevanceForTailKeep(
+      container[key] as unknown[],
+      ctx,
+      isProtected,
+    );
+  }
+}
+
+function prioritizeCollectionsForPruning(
+  bounded: Record<string, unknown>,
+  visible: Record<string, unknown> | undefined,
+  gmState: Record<string, unknown> | undefined,
+  relevance?: PromptRelevanceContext,
+): void {
+  const ctx = relevance ?? EMPTY_RELEVANCE;
+  orderFieldForTailKeep(
+    gmState,
+    "secrets",
+    ctx,
+    (item) => isRecord(item) && item.status === "hidden",
+  );
+  if (!relevance) return;
+  const targets: Array<[Record<string, unknown> | undefined, string]> = [
+    [gmState, "gmThreads"],
+    [bounded, "provisionalFacts"],
+    [visible, "knownFacts"],
+    [visible, "relationships"],
+    [visible, "activeCharacters"],
+    [visible, "objectives"],
+  ];
+  for (const [container, key] of targets) {
+    orderFieldForTailKeep(container, key, ctx);
+  }
+}
+
 /**
  * Bounds a projected prompt-state payload to `maxChars` without mutating the
  * durable session. Only activates when the full projection exceeds `maxChars`.
@@ -532,6 +596,7 @@ function shrinkPlayerScenarioItems(
 export function boundPromptState<T extends Record<string, unknown>>(
   state: T,
   maxChars: number,
+  relevance?: PromptRelevanceContext,
 ): T {
   if (serializedFits(state, maxChars)) return state;
 
@@ -539,6 +604,8 @@ export function boundPromptState<T extends Record<string, unknown>>(
     clonePromptStateSections(state);
   capPromptStateSections(bounded, visible, gmState);
   if (serializedFits(bounded, maxChars)) return bounded as T;
+
+  prioritizeCollectionsForPruning(bounded, visible, gmState, relevance);
 
   if (
     shrinkPromptCollections(

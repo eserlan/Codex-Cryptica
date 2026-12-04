@@ -1,4 +1,8 @@
 import { MAX_SERIALIZED_STATE_CHARS } from "./session-budget";
+import {
+  selectRelevantKeepIndices,
+  type PromptRelevanceContext,
+} from "./prompt-relevance";
 
 /**
  * Target ceiling for `baseState` before the GM-only Director brief is added,
@@ -198,11 +202,12 @@ function compactFactList(
   facts: unknown,
   recentFull = HOT_FACT_RECENT_FULL,
   briefChars = HOT_FACT_BRIEF_CHARS,
+  relevance?: PromptRelevanceContext,
 ): unknown {
   if (!Array.isArray(facts) || facts.length <= recentFull) {
     return facts;
   }
-  const cutoff = facts.length - recentFull;
+  const keepIndices = selectRelevantKeepIndices(facts, recentFull, relevance);
   const seen = new Set<string>();
   const compacted: unknown[] = [];
   for (let i = 0; i < facts.length; i += 1) {
@@ -212,7 +217,7 @@ function compactFactList(
       continue;
     }
     const normalized = entry.text.trim().toLowerCase();
-    if (i < cutoff) {
+    if (!keepIndices.has(i)) {
       if (seen.has(normalized)) continue;
       seen.add(normalized);
       compacted.push({
@@ -231,6 +236,7 @@ function compactVisibleState(
   visible: unknown,
   recentFull = HOT_FACT_RECENT_FULL,
   briefChars = HOT_FACT_BRIEF_CHARS,
+  relevance?: PromptRelevanceContext,
 ): unknown {
   if (!isRecord(visible)) return visible;
   return {
@@ -241,6 +247,7 @@ function compactVisibleState(
             visible.knownFacts,
             recentFull,
             briefChars,
+            relevance,
           ),
         }
       : {}),
@@ -250,6 +257,7 @@ function compactVisibleState(
             visible.activeCharacters,
             recentFull,
             briefChars,
+            relevance,
           ),
         }
       : {}),
@@ -259,6 +267,7 @@ function compactVisibleState(
             visible.objectives,
             recentFull,
             briefChars,
+            relevance,
           ),
         }
       : {}),
@@ -268,6 +277,7 @@ function compactVisibleState(
             visible.relationships,
             recentFull,
             briefChars,
+            relevance,
           ),
         }
       : {}),
@@ -327,6 +337,7 @@ function compactProvisionalFacts(
   facts: unknown,
   recentFull = HOT_FACT_RECENT_FULL,
   briefChars = HOT_FACT_BRIEF_CHARS,
+  relevance?: PromptRelevanceContext,
 ): unknown {
   if (!Array.isArray(facts)) return facts;
   const activeIndices: number[] = [];
@@ -338,8 +349,15 @@ function compactProvisionalFacts(
       entry.supersededById.length > 0;
     if (!isSuperseded) activeIndices.push(i);
   }
-  const activeCutoff = Math.max(0, activeIndices.length - recentFull);
-  const fullActiveSet = new Set(activeIndices.slice(activeCutoff));
+  const activeEntries = activeIndices.map((idx) => facts[idx]);
+  const keepPositions = selectRelevantKeepIndices(
+    activeEntries,
+    recentFull,
+    relevance,
+  );
+  const fullActiveSet = new Set(
+    [...keepPositions].map((pos) => activeIndices[pos]!),
+  );
 
   return facts.map((entry, index) =>
     compactProvisionalFactEntry(entry, fullActiveSet.has(index), briefChars),
@@ -390,6 +408,7 @@ export function compactHotPromptState<T extends JsonRecord>(
     MAX_SERIALIZED_STATE_CHARS,
   ),
   triggerChars = MAX_SERIALIZED_STATE_CHARS,
+  relevance?: PromptRelevanceContext,
 ): T {
   if (JSON.stringify(baseState).length <= triggerChars) {
     return baseState;
@@ -422,13 +441,23 @@ export function compactHotPromptState<T extends JsonRecord>(
   if ("playerVisibleState" in next) {
     next = {
       ...next,
-      playerVisibleState: compactVisibleState(next.playerVisibleState),
+      playerVisibleState: compactVisibleState(
+        next.playerVisibleState,
+        HOT_FACT_RECENT_FULL,
+        HOT_FACT_BRIEF_CHARS,
+        relevance,
+      ),
     };
   }
   if (Array.isArray(next.provisionalFacts)) {
     next = {
       ...next,
-      provisionalFacts: compactProvisionalFacts(next.provisionalFacts),
+      provisionalFacts: compactProvisionalFacts(
+        next.provisionalFacts,
+        HOT_FACT_RECENT_FULL,
+        HOT_FACT_BRIEF_CHARS,
+        relevance,
+      ),
     };
   }
   if ("GM-ONLY state" in next) {
@@ -454,6 +483,7 @@ export function compactHotPromptState<T extends JsonRecord>(
         next.playerVisibleState,
         HOT_FACT_TIGHT_FULL,
         HOT_FACT_TIGHT_CHARS,
+        relevance,
       ),
     };
   }
@@ -464,6 +494,7 @@ export function compactHotPromptState<T extends JsonRecord>(
         next.provisionalFacts,
         HOT_FACT_TIGHT_FULL,
         HOT_FACT_TIGHT_CHARS,
+        relevance,
       ),
     };
   }
