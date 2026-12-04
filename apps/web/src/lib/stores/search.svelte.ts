@@ -133,7 +133,9 @@ export class SearchStore {
   }
 
   open() {
-    this.recents = this.loadRecents();
+    this.recents = this.isLiveSessionAwaitingSharedVault()
+      ? []
+      : this.loadRecents();
     this.isOpen = true;
     this.query = "";
     this.results = this.recents.length > 0 ? this.recents : [];
@@ -152,10 +154,37 @@ export class SearchStore {
     }
   }
 
+  /**
+   * Only a published world is read from the guest snapshot. A live-session
+   * player has a name, and what the host shares is in the search index.
+   */
+  private isLiveSessionAwaitingSharedVault(): boolean {
+    return this.isLiveSessionPlayer() && !this.sessionModeStore.sharedMode;
+  }
+
+  private isLiveSessionPlayer(): boolean {
+    return (
+      this.sessionModeStore.isGuestMode && !!this.sessionModeStore.guestUsername
+    );
+  }
+
+  private async findMatches(query: string) {
+    if (this.vault.isGuest && !this.sessionModeStore.guestUsername) {
+      return guestVault.search(query, 20);
+    }
+    return this.searchService.search(query, { limit: 20, includeDrafts: true });
+  }
+
   async setQuery(query: string) {
     this.query = query;
     this.isLoading = true;
     this.selectedIndex = 0;
+
+    if (this.isLiveSessionAwaitingSharedVault()) {
+      this.results = [];
+      this.isLoading = false;
+      return;
+    }
 
     try {
       if (!query.trim()) {
@@ -165,12 +194,7 @@ export class SearchStore {
       }
 
       debugStore.log(`[SearchStore] Searching for: "${query}"`);
-      const results = this.vault.isGuest
-        ? guestVault.search(query, 20)
-        : await this.searchService.search(query, {
-            limit: 20,
-            includeDrafts: true,
-          });
+      const results = await this.findMatches(query);
       debugStore.log(`[SearchStore] Found ${results.length} raw results.`);
 
       // Filter results based on visibility settings
@@ -185,6 +209,7 @@ export class SearchStore {
       for (let i = 0; i < len; i++) {
         const result = results[i];
         if (result.id && result.id.startsWith("quicknote-")) {
+          if (this.isLiveSessionPlayer()) continue;
           filteredResults.push(result);
           continue;
         }

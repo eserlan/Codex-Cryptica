@@ -18,6 +18,8 @@
   import { proposerStore } from "#lib/stores/proposer.svelte.js";
   import { tick } from "svelte";
   import { guidedModeStore } from "#lib/stores/ui/guided-mode.svelte.js";
+  import { isLiveSessionGuest } from "./layout/live-session";
+  import { leaveLiveSession } from "./layout/leave-session";
 
   let {
     orientation = "horizontal",
@@ -34,6 +36,18 @@
   let useTemplate = $state(true);
   let draftContent = $state("");
   let selectedTemplateId = $state<string | null>(null);
+
+  const guestExitLabel = $derived(
+    isLiveSessionGuest() ? "Leave session" : "Exit Guest Mode",
+  );
+
+  async function exitGuestMode() {
+    if (isLiveSessionGuest()) return leaveLiveSession();
+    await p2pGuestService.leaveSession();
+    sessionModeStore.guestUsername = null;
+    sessionModeStore.isGuestMode = false;
+    await goto(resolve(""), { replaceState: true });
+  }
 
   const availableTemplates = $derived(
     entityTemplateStore.loaded ? entityTemplateStore.templatesFor(newType) : [],
@@ -403,18 +417,13 @@
           class={isVertical
             ? `${btnAccent} py-3 text-sm justify-center`
             : `${btnAccent} px-3 md:px-4 py-1.5 text-micro md:text-xs`}
-          onclick={async () => {
-            await p2pGuestService.leaveSession();
-            sessionModeStore.guestUsername = null;
-            sessionModeStore.isGuestMode = false;
-            await goto(resolve(""), { replaceState: true });
-          }}
+          onclick={exitGuestMode}
           data-testid="exit-guest-mode-button"
-          aria-label="Exit Guest Mode"
+          aria-label={guestExitLabel}
         >
           <span class="icon-[lucide--log-out] w-3 h-3" aria-hidden="true"
           ></span>
-          EXIT GUEST MODE
+          {guestExitLabel.toUpperCase()}
         </button>
       {:else if !guidedModeStore.isGuidedMode}
         <!-- Main Actions — Full Toolbox only. The old "NEW ENTITY" button

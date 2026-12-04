@@ -15,6 +15,7 @@
   import GuidedModeToggle from "#lib/components/guided/GuidedModeToggle.svelte";
   import { guidedModeStore } from "#lib/stores/ui/guided-mode.svelte.js";
   import { isLiveSessionGuest } from "./live-session";
+  import LeaveSessionButton from "./LeaveSessionButton.svelte";
 
   let {
     isMobileMenuOpen = $bindable(false),
@@ -193,17 +194,19 @@
           ></span>
           Explore Worlds
         </a>
-        <button
-          type="button"
-          class="touch-target px-3 py-1.5 rounded-lg border border-chrome-border hover:border-chrome-accent hover:text-chrome-accent text-xs font-medium transition-all"
-          onclick={() => {
-            sessionModeStore.isGuestMode = false;
-            guestVault.clear();
-            void goto("/");
-          }}
-        >
-          Exit Guest Mode
-        </button>
+        {#if !isLiveSessionGuest()}
+          <button
+            type="button"
+            class="touch-target px-3 py-1.5 rounded-lg border border-chrome-border hover:border-chrome-accent hover:text-chrome-accent text-xs font-medium transition-all"
+            onclick={() => {
+              sessionModeStore.isGuestMode = false;
+              guestVault.clear();
+              void goto(`${basePath()}/`);
+            }}
+          >
+            Exit Guest Mode
+          </button>
+        {/if}
         <button
           type="button"
           class="touch-target flex h-8 w-8 items-center justify-center border border-chrome-border text-chrome-muted transition-all hover:border-chrome-accent hover:text-chrome-accent"
@@ -249,5 +252,12 @@
         </button>
       {/if}
     </div>
+
+    <!-- A live player's way out, one tap at every width (#5461). -->
+    {#if isLiveSessionGuest()}
+      <LeaveSessionButton
+        class="h-9 w-9 rounded-lg border border-chrome-muted text-chrome-muted transition-all hover:border-chrome-text hover:text-chrome-text"
+      />
+    {/if}
   </div>
 </header>

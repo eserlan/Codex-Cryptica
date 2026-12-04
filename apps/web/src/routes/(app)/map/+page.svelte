@@ -1,6 +1,7 @@
 <script lang="ts">
   import EntityDetailPanel from "#lib/components/EntityDetailPanel.svelte";
   import MapHUD from "#lib/components/map/MapHUD.svelte";
+  import LivePlayerControls from "#lib/components/map/LivePlayerControls.svelte";
   import HelpVttMapSurface from "#lib/components/help-assistant/HelpVttMapSurface.svelte";
   import MapUploadOverlay from "#lib/components/map/MapUploadOverlay.svelte";
   import MapView from "#lib/components/map/MapView.svelte";
@@ -71,6 +72,7 @@
   class="w-full h-full min-h-0 flex-1 flex flex-col bg-theme-bg overflow-hidden relative"
 >
   <HelpVttMapSurface />
+  <LivePlayerControls />
   {#if mapStore.activeMap}
     <MapView
       {hexCrawl}

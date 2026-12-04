@@ -35,6 +35,7 @@ export const appNavigation: FeatureEntry = {
         "In Guided Mode, published-world visitors do not see the Die Roller; live-session players keep it.",
         "Guided Mode also hides status icons, Manage vault, Save, Explore public worlds and the computer side bar.",
         "Only guests have a Die Roller button in the top bar. Otherwise roll from Play.",
+        "A live-session player leaves with the Leave session icon in the top bar, or near the top right of a full-screen map.",
       ],
       actionIds: ["app-navigation.open-help"],
     },
