@@ -151,7 +151,6 @@ describe("SearchStore", () => {
 
     mockStorage.getItem.mockReturnValue(JSON.stringify(recents));
 
-    // Need to re-instantiate to trigger loadRecents in constructor
     store?.destroy();
     store = new SearchStore(
       mockVault,
@@ -177,6 +176,7 @@ describe("SearchStore", () => {
       mockSearchService,
       mockStorage,
     );
+    store.open();
 
     expect(store.recents).toEqual([]);
     expect(spy).toHaveBeenCalled();
@@ -192,6 +192,7 @@ describe("SearchStore", () => {
       mockSearchService,
       mockStorage,
     );
+    store.open();
     expect(store.recents).toEqual([]);
   });
 
@@ -255,6 +256,7 @@ describe("SearchStore", () => {
         mockSearchService,
         mockStorage,
       );
+      store.open();
       expect(store.recents).toHaveLength(1);
       expect(store.recents[0].id).toBe("valid");
     });
@@ -264,6 +266,26 @@ describe("SearchStore", () => {
     mockVault.activeVaultId = "vault-a";
     store.open();
     expect(mockStorage.getItem).toHaveBeenCalledWith("search_recents_vault-a");
+  });
+
+  it("defers recents storage access until open and skips it for a live player", () => {
+    mockStorage.getItem.mockClear();
+    store?.destroy();
+    store = new SearchStore(
+      mockVault,
+      sessionModeStore,
+      mockSearchService,
+      mockStorage,
+    );
+
+    expect(mockStorage.getItem).not.toHaveBeenCalled();
+
+    sessionModeStore.isGuestMode = true;
+    sessionModeStore.guestUsername = "Rin";
+    sessionModeStore.sharedMode = true;
+    store.open();
+
+    expect(mockStorage.getItem).not.toHaveBeenCalled();
   });
 
   it("uses 'default' storage key if activeVaultId is missing", () => {

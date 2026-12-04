@@ -66,7 +66,6 @@ export class SearchStore {
     this.sessionModeStore = sessionStore;
     this.searchService = searchService;
     this.storage = storage;
-    this.recents = this.loadRecents();
     if (this.searchService.subscribeIndexProgress) {
       this.unsubscribeIndexProgress = this.searchService.subscribeIndexProgress(
         (progress) => {
