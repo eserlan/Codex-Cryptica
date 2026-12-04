@@ -148,7 +148,15 @@ function fieldTextForEntry(
   if (!entry) return "";
   if (field === "title") return entry.title || "";
   if (field === "aliases") return aliasList(entry).join(" ");
-  if (field === "keywords") return entry.keywords || "";
+  if (field === "keywords") {
+    const keywords: unknown = entry.keywords;
+    if (Array.isArray(keywords)) {
+      return keywords
+        .filter((keyword): keyword is string => typeof keyword === "string")
+        .join(" ");
+    }
+    return typeof keywords === "string" ? keywords : "";
+  }
   return entry.content || "";
 }
 
@@ -166,6 +174,7 @@ function matchesQueryPhrase(candidate: string, rawQueryLower: string): boolean {
   return (
     Boolean(normalized) &&
     (normalized === rawQueryLower ||
+      containsWholePhrase(normalized, rawQueryLower) ||
       containsWholePhrase(rawQueryLower, normalized))
   );
 }
