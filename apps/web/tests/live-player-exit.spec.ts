@@ -216,6 +216,52 @@ for (const viewport of [
   });
 }
 
+test.describe("live player recent searches", () => {
+  test("keeps the device's recents and the session's apart", async ({
+    page,
+  }) => {
+    // Joining and the first search are slow on a dev server.
+    test.slow();
+    await mockHostPeer(page, GRAPH);
+    // From the player's own vault, with an ID the host happens to share.
+    const own = JSON.stringify([
+      {
+        id: "peak",
+        title: "My Own Secret",
+        path: "peak.md",
+        matchType: "title",
+        score: 1,
+      },
+    ]);
+    await page.addInitScript(
+      (value) => localStorage.setItem("search_recents_default", value),
+      own,
+    );
+    await joinAsPlayer(page);
+
+    const open = () => page.getByTestId("search-input").click();
+    await open();
+    await expect(page.getByTestId("search-modal")).toBeVisible();
+    await expect(page.getByTestId("search-result")).toHaveCount(0);
+
+    await page.getByTestId("search-modal-input").fill("Mountain");
+    await expect(page.getByTestId("search-result").first()).toBeVisible();
+    // Picking with the keyboard is what records a recent search.
+    await page.getByTestId("search-modal-input").press("Enter");
+    await expect(page.getByTestId("search-modal")).toHaveCount(0);
+    await page.evaluate(() => (window as any).uiStore.closeZenMode());
+    await page.keyboard.press("Control+k");
+
+    await expect(page.getByTestId("search-result")).toHaveCount(1);
+    await expect(page.getByTestId("search-result")).toContainText(
+      "Shared Mountain",
+    );
+    expect(
+      await page.evaluate(() => localStorage.getItem("search_recents_default")),
+    ).toBe(own);
+  });
+});
+
 test.describe("live player drawer (#5461)", () => {
   test.use({ viewport: { width: 360, height: 740 } });
 
