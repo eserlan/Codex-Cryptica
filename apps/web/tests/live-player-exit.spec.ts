@@ -173,6 +173,8 @@ for (const viewport of [
           [list, chat],
         );
         const state = `list collapsed ${list}, chat collapsed ${chat}`;
+        // The chat panel slides; measure it where it comes to rest.
+        await page.waitForTimeout(400);
         await expect.poll(() => overlapped(page), state).toEqual([]);
         expect(await uncovered(page, "leave-session-button"), state).toBe(true);
         await page.screenshot({

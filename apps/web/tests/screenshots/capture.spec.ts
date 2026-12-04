@@ -12,6 +12,7 @@ import {
   hideDebugOverlay,
   prepareApp,
   settleGraph,
+  setUpScreen,
 } from "./helpers";
 
 const OUT_DIR = path.resolve(process.env.SHOT_OUT ?? "screenshots-out");
@@ -26,6 +27,7 @@ async function capture(page: Page, job: CaptureJob) {
     path: job.screen.path,
     readySelector: job.screen.readySelector,
   });
+  if (job.screen.setup) await setUpScreen(page, job.screen.setup);
   await applyTheme(page, job.theme);
   if (job.screen.id === "graph") await settleGraph(page);
   await page.evaluate(() => document.fonts.ready);

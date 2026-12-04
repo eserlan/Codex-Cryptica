@@ -85,8 +85,7 @@ Two more specs run in the same command and write next to the images:
 Run only one of them with a file filter: `bunx playwright test --config=playwright.screenshots.config.ts reachability`.
 Set `SHOT_OUT` to keep results from different runs apart.
 
-Not covered yet: the guest variants (they need a published guest vault), and screens that need a saved adventure session or a
-map with a VTT session.
+Not covered yet: the guest variants (they need a published guest vault), and screens that need a saved adventure session.
 
 ## Add a screen
 
@@ -100,8 +99,10 @@ Add one entry to `SCREENS` in `apps/web/scripts/screenshots/matrix.ts`:
 - `kind` is `standard` or `focused`; the classification comes from #5430.
 - `readySelector` waits for an element. A screen that has one is treated as the graph and is also waited on until its layout has stopped moving.
 
-Screens that need a click path rather than a URL (the mobile overflow drawer, panels, Adventure resume) are not covered
-yet. Add a `setup` step to the spec once #5430 agrees where each lives.
+- `setup` builds state no URL reaches. `vtt-session` and `vtt-session-hidden` create a blank map and start the table
+  (`map-vtt`, `map-vtt-hidden`); add a case to `setUpScreen` in `helpers.ts` for a new one.
+
+Other screens that need a click path (the mobile overflow drawer, panels, Adventure resume) are not covered yet.
 
 ## How it stays repeatable
 

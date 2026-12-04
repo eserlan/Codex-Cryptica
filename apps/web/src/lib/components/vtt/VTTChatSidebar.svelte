@@ -3,6 +3,7 @@
   import { mapSession } from "#lib/stores/map-session.svelte.js";
   import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
+  import { isLiveSessionGuest } from "#lib/components/layout/live-session.js";
 
   let {
     collapsed = $bindable(false),
@@ -15,6 +16,14 @@
   const canClearChat = $derived(
     !sessionModeStore.isGuestMode && mapSession.chatMessages.length > 0,
   );
+
+  // On a phone the open chat reaches under the map's corner buttons: one for
+  // a GM (#5462), Search and Leave for a live player (#5461). Keep the
+  // header's own buttons clear of them.
+  const cornerRoom = $derived.by(() => {
+    if (!sessionModeStore.isGuestMode) return "max-[429px]:pr-[4.25rem]";
+    return isLiveSessionGuest() ? "max-[479px]:pr-[7.5rem]" : "";
+  });
 
   const handleClearChat = async () => {
     if (!canClearChat) return;
@@ -90,7 +99,8 @@
       ></div>
 
       <div
-        class="flex items-center justify-between gap-3 border-b border-theme-primary/20 px-3 py-3"
+        class="flex items-center justify-between gap-3 border-b border-theme-primary/20 px-3 py-3 {cornerRoom}"
+        data-testid="vtt-chat-header"
       >
         <div>
           <div

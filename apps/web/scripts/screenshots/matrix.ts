@@ -37,7 +37,12 @@ export interface ScreenDef {
   kind?: "standard" | "focused";
   /** Test id or selector that signals the screen has rendered. */
   readySelector?: string;
+  /** State built after the path opens, for screens no URL reaches. */
+  setup?: ScreenSetup;
 }
+
+/** `vtt-session` is a blank map with the table running (#5462). */
+export type ScreenSetup = "vtt-session" | "vtt-session-hidden";
 
 /**
  * Starting set. #5430 may add to or reclassify these. Screens that need a
@@ -53,6 +58,20 @@ const SCREENS: readonly ScreenDef[] = [
   },
   { id: "table", path: "/table" },
   { id: "map", path: "/map" },
+  {
+    id: "map-vtt",
+    path: "/map",
+    kind: "focused",
+    vaults: ["small"],
+    setup: "vtt-session",
+  },
+  {
+    id: "map-vtt-hidden",
+    path: "/map",
+    kind: "focused",
+    vaults: ["small"],
+    setup: "vtt-session-hidden",
+  },
   { id: "timeline", path: "/timeline" },
   {
     id: "canvas",

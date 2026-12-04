@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { VaultSize } from "../../scripts/screenshots/matrix";
+import type { ScreenSetup } from "../../scripts/screenshots/matrix";
 import { seedOnboardingComplete } from "../test-helpers";
 import { installLargeVaultFixture } from "../performance/fixtures/large-vault";
 
@@ -81,6 +82,18 @@ async function clearSelection(page: Page) {
     if (vault) vault.selectedEntityId = null;
   });
   await page.waitForTimeout(500);
+}
+
+/** A blank map with the table running, optionally with the shell hidden. */
+export async function setUpScreen(page: Page, setup: ScreenSetup) {
+  await page.getByRole("button", { name: "Upload World Image" }).click();
+  await page.getByRole("button", { name: "Blank Map", exact: true }).click();
+  await page.getByRole("button", { name: "Create Blank Map" }).click();
+  await page.locator("canvas").first().waitFor({ timeout: 15_000 });
+  await page.evaluate(() => (window as any).mapSession.setVttEnabled(true));
+  const toggle = page.getByTestId("map-shell-toggle");
+  await toggle.waitFor({ timeout: 15_000 });
+  if (setup === "vtt-session-hidden") await toggle.click();
 }
 
 /** The theme is set through the store, the same call Settings makes. */
