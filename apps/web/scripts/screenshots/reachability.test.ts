@@ -60,6 +60,12 @@ describe("reachability", () => {
     );
   });
 
+  it("probes both Rolls & Decks routes, not only the tables one", () => {
+    const paths = STANDARD_VIEWS.map((v) => v.path);
+    expect(paths).toContain("/tables");
+    expect(paths).toContain("/decks");
+  });
+
   it("probes every standard view once, and every control has a test id", () => {
     const ids = STANDARD_VIEWS.map((v) => v.id);
     expect(new Set(ids).size).toBe(ids.length);
