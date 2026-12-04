@@ -12,7 +12,11 @@ import {
   toTurnExcerpt,
   type PeriodPolicy,
 } from "./adventure-source-projection";
-import { expandRelationshipCandidates } from "./adventure-relationship-retrieval";
+import {
+  collectLocationAncestorIds,
+  collectSessionEntityRoots,
+  expandRelationshipCandidates,
+} from "./adventure-relationship-retrieval";
 
 export async function resolveRelationshipExcerpts(
   resolver: AdventureSourceResolver,
@@ -33,11 +37,26 @@ export async function resolveRelationshipExcerpts(
   const anchoredIds = requiredGroundingSources(session).map(
     (reference) => reference.recordId,
   );
-  const roots = [
+  const locationSeeds = [
     session.visibleState?.location?.sourceRecordId,
     session.worldEntry?.location.kind === "canonical"
       ? session.worldEntry.location.recordId
       : undefined,
+  ];
+  const ancestorRoots = collectLocationAncestorIds(
+    snapshot.entities,
+    locationSeeds,
+    includeHidden,
+  );
+  const sessionRoots = collectSessionEntityRoots(
+    snapshot.entities,
+    session,
+    includeHidden,
+  );
+  const roots = [
+    ...locationSeeds,
+    ...ancestorRoots,
+    ...sessionRoots,
     session.playerCharacter.kind === "canonical"
       ? session.playerCharacter.recordId
       : undefined,

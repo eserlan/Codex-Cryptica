@@ -4,6 +4,8 @@ import type { AdventureSession } from "@codex/adventure-engine";
 const MAX_EXPANSION_DEPTH = 4;
 const MAX_VISITED_NODES = 64;
 const MAX_FANOUT_PER_NODE = 12;
+const MAX_INBOUND_PER_NODE = 48;
+const MAX_SESSION_ROOTS = 6;
 
 const STOP_WORDS = new Set([
   "the",
@@ -65,6 +67,151 @@ export function buildPrimaryActionTerms(
   return [action, session.visibleState?.location?.text];
 }
 
+function buildVisibleEntityMap(
+  entities: readonly Entity[],
+  includeHidden: boolean,
+): Map<string, Entity> {
+  const byId = new Map<string, Entity>();
+  for (const entity of entities) {
+    if (includeHidden || entity.visibility !== "hidden") {
+      byId.set(entity.id, entity);
+    }
+  }
+  return byId;
+}
+
+/** Walks `parent` links upward from `seedIds` so enclosing cities/polities stay in `roots`. */
+export function collectLocationAncestorIds(
+  entities: readonly Entity[],
+  seedIds: ReadonlyArray<string | undefined>,
+  includeHidden: boolean,
+  maxHops = MAX_EXPANSION_DEPTH,
+): string[] {
+  const byId = buildVisibleEntityMap(entities, includeHidden);
+  const seen = new Set<string>();
+  const ancestors: string[] = [];
+  for (const seedId of seedIds) {
+    if (!seedId) continue;
+    let current = byId.get(seedId);
+    for (let hop = 0; hop < maxHops && current?.parent; hop += 1) {
+      if (seen.has(current.parent)) break;
+      const parent = byId.get(current.parent);
+      if (!parent) break;
+      seen.add(parent.id);
+      ancestors.push(parent.id);
+      current = parent;
+    }
+  }
+  return ancestors;
+}
+
+function containsWholePhrase(haystack: string, phrase: string): boolean {
+  const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i").test(haystack);
+}
+
+interface SessionNameEntry {
+  entity: Entity;
+  names: string[];
+  position: number;
+}
+
+const sessionNameIndexes = new WeakMap<
+  readonly Entity[],
+  { entities: Entity[]; index: Map<string, SessionNameEntry[]> }
+>();
+
+function buildSessionNameIndex(
+  entities: readonly Entity[],
+): Map<string, SessionNameEntry[]> {
+  const cached = sessionNameIndexes.get(entities);
+  if (
+    cached &&
+    cached.entities.length === entities.length &&
+    cached.entities.every((entity, index) => entity === entities[index])
+  ) {
+    return cached.index;
+  }
+
+  const index = new Map<string, SessionNameEntry[]>();
+  entities.forEach((entity, position) => {
+    const names = [entity.title, ...(entity.aliases ?? [])]
+      .map((name) => name.trim())
+      .filter((name) => name.length >= 4);
+    if (names.length === 0) return;
+    const entry = { entity, names, position };
+    const firstTokens = new Set(
+      names
+        .map((name) => name.match(/[a-z0-9]+/i)?.[0].toLowerCase())
+        .filter((token): token is string => Boolean(token)),
+    );
+    for (const token of firstTokens) {
+      const entries = index.get(token) ?? [];
+      entries.push(entry);
+      index.set(token, entries);
+    }
+  });
+  sessionNameIndexes.set(entities, { entities: [...entities], index });
+  return index;
+}
+
+function buildSessionSearchText(session: AdventureSession): string {
+  return [
+    session.visibleState?.location?.text,
+    session.visibleState?.situation?.text,
+    ...(session.places ?? []).map((place) => place.name),
+    ...(session.visibleState?.knownFacts ?? []).map((fact) => fact.text),
+  ]
+    .filter((part): part is string => Boolean(part))
+    .join("\n");
+}
+
+function findSessionNameCandidates(
+  index: ReadonlyMap<string, SessionNameEntry[]>,
+  text: string,
+): SessionNameEntry[] {
+  const textTokens = new Set(
+    text.match(/[a-z0-9]+/gi)?.map((token) => token.toLowerCase()) ?? [],
+  );
+  const candidates = new Map<string, SessionNameEntry>();
+  for (const token of textTokens) {
+    for (const entry of index.get(token) ?? []) {
+      candidates.set(entry.entity.id, entry);
+    }
+  }
+  return [...candidates.values()].sort((a, b) => a.position - b.position);
+}
+
+function matchSessionNameCandidates(
+  candidates: readonly SessionNameEntry[],
+  text: string,
+  includeHidden: boolean,
+): string[] {
+  const matches: string[] = [];
+  for (const { entity, names } of candidates) {
+    if (!includeHidden && entity.visibility === "hidden") continue;
+    if (!names.some((name) => containsWholePhrase(text, name))) continue;
+    matches.push(entity.id);
+    if (matches.length >= MAX_SESSION_ROOTS) break;
+  }
+  return matches;
+}
+
+/** Matches Vault entity names/aliases already established in places or known facts. */
+export function collectSessionEntityRoots(
+  entities: readonly Entity[],
+  session: AdventureSession,
+  includeHidden: boolean,
+): string[] {
+  const text = buildSessionSearchText(session);
+  if (!text) return [];
+  const candidates = findSessionNameCandidates(
+    buildSessionNameIndex(entities),
+    text,
+  );
+  return matchSessionNameCandidates(candidates, text, includeHidden);
+}
+
 export function activeScenarioSearchTerms(
   session: AdventureSession,
   includeHidden: boolean,
@@ -113,7 +260,7 @@ function addInboundEdge(
   isParent = false,
 ): void {
   const list = inbound.get(targetId) ?? [];
-  if (list.length >= MAX_FANOUT_PER_NODE) return;
+  if (list.length >= MAX_INBOUND_PER_NODE) return;
   list.push({ targetId: sourceId, edgeType, isParent });
   inbound.set(targetId, list);
 }
@@ -123,6 +270,7 @@ function collectEntityEdges(
   byId: ReadonlyMap<string, Entity>,
   inbound: ReadonlyMap<string, NeighborEdge[]>,
   includeHidden: boolean,
+  tokens: readonly string[],
 ): NeighborEdge[] {
   const parentEdge: NeighborEdge[] =
     entity.parent && byId.has(entity.parent)
@@ -134,12 +282,30 @@ function collectEntityEdges(
     isParent: false,
   }));
   const reverse = inbound.get(entity.id) ?? [];
-  return [...parentEdge, ...outbound, ...reverse].slice(0, MAX_FANOUT_PER_NODE);
+  const other = [...outbound, ...reverse];
+  if (
+    tokens.length > 0 &&
+    other.length > MAX_FANOUT_PER_NODE - parentEdge.length
+  ) {
+    other.sort((a, b) => {
+      const aTarget = byId.get(a.targetId);
+      const bTarget = byId.get(b.targetId);
+      const aScore = aTarget
+        ? scoreNode(aTarget, a.edgeType, a.isParent, 1, tokens)
+        : 0;
+      const bScore = bTarget
+        ? scoreNode(bTarget, b.edgeType, b.isParent, 1, tokens)
+        : 0;
+      return bScore - aScore;
+    });
+  }
+  return [...parentEdge, ...other].slice(0, MAX_FANOUT_PER_NODE);
 }
 
 function buildAdjacency(
   entities: readonly Entity[],
   includeHidden: boolean,
+  tokens: readonly string[],
 ): {
   byId: Map<string, Entity>;
   edgesFor: (entity: Entity) => NeighborEdge[];
@@ -160,7 +326,7 @@ function buildAdjacency(
   return {
     byId,
     edgesFor: (entity: Entity) =>
-      collectEntityEdges(entity, byId, inbound, includeHidden),
+      collectEntityEdges(entity, byId, inbound, includeHidden, tokens),
   };
 }
 
@@ -253,11 +419,12 @@ export async function expandRelationshipCandidates(input: {
   canTraverse?: (entity: Entity) => boolean | Promise<boolean>;
 }): Promise<RelationshipCandidate[]> {
   if (input.maxCandidates <= 0 || input.roots.length === 0) return [];
+  const tokens = extractQueryTokens(input.query);
   const { byId, edgesFor } = buildAdjacency(
     input.entities,
     input.includeHidden,
+    tokens,
   );
-  const tokens = extractQueryTokens(input.query);
   const { visited, queue } = seedRoots(input.roots, byId);
   const candidates = new Map<string, RelationshipCandidate>();
   const eligibility = new Map<string, boolean>();

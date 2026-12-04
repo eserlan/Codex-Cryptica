@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_CALENDAR } from "chronology-engine";
 import { resolveRelationshipExcerpts } from "./adventure-relationship-sources";
+import { collectSessionEntityRoots } from "./adventure-relationship-retrieval";
 import {
   contextEntity,
   contextRecord,
@@ -30,6 +31,47 @@ describe("relationship source hydration", () => {
     contextEntity("pc", { type: "character" }),
     contextEntity("searched"),
   ];
+
+  it("reuses the name index for sparse no-match session text", () => {
+    let aliasReads = 0;
+    const largeSnapshot = Array.from({ length: 500 }, (_, index) => {
+      const entity = contextEntity(`record-${index}`);
+      Object.defineProperty(entity, "aliases", {
+        get() {
+          aliasReads += 1;
+          return [`alternate-${index}`];
+        },
+      });
+      return entity;
+    });
+    const sparseSession = contextSession({
+      places: [],
+      visibleState: {
+        situation: {
+          id: "situation",
+          text: "No names from the world index appear here.",
+          source: "provisional",
+        },
+        objectives: [],
+        activeCharacters: [],
+        knownFacts: [],
+        relationships: [],
+      },
+    });
+
+    expect(
+      collectSessionEntityRoots(largeSnapshot, sparseSession, true),
+    ).toEqual([]);
+    expect(aliasReads).toBe(largeSnapshot.length);
+    expect(
+      collectSessionEntityRoots(largeSnapshot, sparseSession, true),
+    ).toEqual([]);
+    expect(aliasReads).toBe(largeSnapshot.length);
+    largeSnapshot[0] = contextEntity("updated", { title: "world" });
+    expect(
+      collectSessionEntityRoots(largeSnapshot, sparseSession, true),
+    ).toEqual(["updated"]);
+  });
 
   it("puts query matches ahead of supplemental neighbors and excludes existing sources", async () => {
     const getById = vi.fn(async (_vault: string, id: string) =>
@@ -186,5 +228,115 @@ describe("relationship source hydration", () => {
         6,
       ),
     ).rejects.toThrow("read-failed");
+  });
+
+  it("climbs parent ancestry and ranks typed edges ahead of noisy search hubs", async () => {
+    const noiseIds = Array.from({ length: 16 }, (_, i) => `noise-${i}`);
+    const hubNeighbors = Array.from({ length: 30 }, (_, i) => `hub-leaf-${i}`);
+    const graphEntities = [
+      contextEntity("weigh-house", { parent: "karszek" }),
+      contextEntity("karszek", { parent: "pagen" }),
+      contextEntity("pagen", {
+        title: "Kingdom of Pagen",
+        connections: [
+          ...noiseIds.map((target) => ({ target, type: "near", strength: 1 })),
+          { target: "royal-seat", type: "capital", strength: 1 },
+        ],
+      }),
+      contextEntity("royal-seat", { title: "Szentvár" }),
+      ...noiseIds.map((id) => contextEntity(id)),
+      contextEntity("search-hub", {
+        connections: hubNeighbors.map((target) => ({
+          target,
+          type: "near",
+          strength: 1,
+        })),
+      }),
+      ...hubNeighbors.map((id) => contextEntity(id)),
+    ];
+    const nestedSession = contextSession({
+      visibleState: {
+        ...session.visibleState,
+        location: {
+          id: "location-weigh-house",
+          text: "Old weigh-house",
+          source: "canonical",
+          sourceRecordId: "weigh-house",
+        },
+      },
+    });
+    const result = await resolveRelationshipExcerpts(
+      contextResolver({
+        getById: async (_v, id) => contextRecord(id),
+        getWorldSnapshot: async () => ({
+          entities: graphEntities,
+          calendar: DEFAULT_CALENDAR,
+        }),
+      }),
+      nestedSession,
+      "what is name of capital",
+      ["search-hub"],
+      null,
+      true,
+      6,
+    );
+    expect(result.prioritized.map((r) => r.recordId)).toContain("royal-seat");
+  });
+
+  it("seeds established session polity names when parent links are absent and skips hidden entities in OOC", async () => {
+    const unlinkedEntities = [
+      contextEntity("weigh-house"),
+      contextEntity("pagen", {
+        title: "Pagen",
+        connections: [{ target: "royal-seat", type: "capital", strength: 1 }],
+      }),
+      contextEntity("royal-seat", { title: "Szentvár" }),
+      contextEntity("secret-realm", {
+        title: "Shadow Realm",
+        visibility: "hidden",
+        connections: [{ target: "secret-cap", type: "capital", strength: 1 }],
+      }),
+      contextEntity("secret-cap"),
+    ];
+    const unlinkedSession = contextSession({
+      visibleState: {
+        ...session.visibleState,
+        location: {
+          id: "location-weigh-house",
+          text: "Old weigh-house",
+          source: "canonical",
+          sourceRecordId: "weigh-house",
+        },
+        knownFacts: [
+          {
+            id: "f-country",
+            text: "You are in the Kingdom of Pagen and Shadow Realm.",
+            source: "provisional",
+          },
+        ],
+      },
+    });
+    const result = await resolveRelationshipExcerpts(
+      contextResolver({
+        getById: async (_v, id) =>
+          id === "secret-realm"
+            ? contextRecord(id, { visibility: "hidden" })
+            : contextRecord(id),
+        getWorldSnapshot: async () => ({
+          entities: unlinkedEntities,
+          calendar: DEFAULT_CALENDAR,
+        }),
+      }),
+      unlinkedSession,
+      "What is its capital?",
+      [],
+      null,
+      false,
+      6,
+    );
+    const ids = result.prioritized.map((r) => r.recordId);
+    expect(ids).toEqual(["royal-seat", "pagen"]);
+    expect(ids).not.toContain("secret-realm");
+    expect(ids).not.toContain("secret-cap");
   });
 });
