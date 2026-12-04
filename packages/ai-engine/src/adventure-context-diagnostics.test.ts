@@ -22,11 +22,15 @@ describe("ContextMeasurement", () => {
       retainedSourceIds: ["a"],
       input: { action: "PRIVATE ACTION" },
     });
-    const measurement = new ContextMeasurement(logical, "rules", [
-      "a",
-      "b",
-      "c",
-    ]);
+    const ticks = [100, 125, 200, 246];
+    const measurement = new ContextMeasurement(
+      logical,
+      "rules",
+      ["a", "b", "c"],
+      undefined,
+      false,
+      () => ticks.shift() ?? 0,
+    );
     const params = {
       input,
       systemInstruction: "rules and schema",
@@ -44,6 +48,7 @@ describe("ContextMeasurement", () => {
     expect(contextDiagnosticsSchema.parse(result)).toEqual(result);
     expect(result.logicalInputChars).toBe(logical.length);
     expect(result.attemptCount).toBe(2);
+    expect(result.attempts.map(({ latencyMs }) => latencyMs)).toEqual([25, 46]);
     expect(result.attempts[0]).toMatchObject({
       mode: "delta",
       inputChars: input.length,

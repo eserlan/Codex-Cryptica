@@ -144,6 +144,7 @@ export class ContextMeasurement {
     private readonly selected: string[],
     private readonly retrieval?: RetrievalDiagnostics,
     private readonly validationRetry = false,
+    private readonly measureNow: () => number = () => performance.now(),
   ) {
     const payload = JSON.parse(logical) as Payload;
     this.logicalSizes = sourceSizes(payload);
@@ -158,7 +159,7 @@ export class ContextMeasurement {
     const attempt = this.measureAttempt(transport, params);
     this.attemptCount++;
     if (this.attempts.length < 8) this.attempts.push(attempt);
-    const start = performance.now();
+    const start = this.measureNow();
     try {
       const result = await dispatch();
       attempt.status = "returned";
@@ -166,7 +167,7 @@ export class ContextMeasurement {
       if (usage) attempt.usage = usage;
       return result;
     } finally {
-      attempt.latencyMs = Math.max(0, Math.round(performance.now() - start));
+      attempt.latencyMs = Math.max(0, Math.round(this.measureNow() - start));
     }
   }
 
