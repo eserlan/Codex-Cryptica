@@ -137,6 +137,21 @@ describe("adventure surface runtime", () => {
     );
   });
 
+  it("treats entities with a hidden label as visibility hidden", async () => {
+    const { vault, entity, resolver } = setup();
+    entity.visibility = undefined;
+    entity.labels = ["Hidden"];
+    vault.entities.mill = entity;
+
+    const record = await resolver.getById("vault-1", "mill");
+    expect(record?.visibility).toBe("hidden");
+    expect(
+      await resolver.search("vault-1", "mill", 3, undefined, {
+        includeHidden: false,
+      }),
+    ).toEqual([]);
+  });
+
   it("skips blank searches and blank record bodies", async () => {
     const { vault, entity, resolver, search } = setup();
     expect(await resolver.search("vault-1", "  ", 3)).toEqual([]);
@@ -161,6 +176,21 @@ describe("adventure surface runtime", () => {
         { id: "missing", status: "unavailable" },
       ],
     );
+  });
+
+  it("treats entities with a hidden label as visibility hidden", async () => {
+    const { vault, entity, resolver } = setup();
+    entity.visibility = undefined;
+    entity.labels = ["Hidden"];
+    vault.entities.mill = entity;
+
+    const record = await resolver.getById("vault-1", "mill");
+    expect(record?.visibility).toBe("hidden");
+    expect(
+      await resolver.search("vault-1", "mill", 3, undefined, {
+        includeHidden: false,
+      }),
+    ).toEqual([]);
   });
 
   it("rejects lookup and search if the Vault changes while records load", async () => {

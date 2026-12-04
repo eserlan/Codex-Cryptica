@@ -5,6 +5,7 @@ import type {
   WorldCalendar,
 } from "chronology-engine";
 import type { Entity } from "schema";
+import { isEntityHidden } from "./adventure-context-records";
 
 /**
  * A bounded, source-linked, read-only view of the Vault at an in-world date.
@@ -261,11 +262,7 @@ function buildAdjacency(byId: ReadonlyMap<string, Entity>): Adjacency {
       const other = byId.get(target);
       if (!other) continue;
       link(all, entity.id, other.id);
-      if (
-        !hidden &&
-        entity.visibility !== "hidden" &&
-        other.visibility !== "hidden"
-      ) {
+      if (!hidden && !isEntityHidden(entity) && !isEntityHidden(other)) {
         link(visible, entity.id, other.id);
       }
     }
@@ -425,7 +422,7 @@ function projectRecords(
       ...record,
       ...(entity.lore ? { lore: entity.lore.slice(0, maxExcerptChars) } : {}),
     });
-    if (entity.visibility === "hidden" || !playerReachable.has(entity.id)) {
+    if (isEntityHidden(entity) || !playerReachable.has(entity.id)) {
       continue;
     }
     if (isEstablishedRecord(record, distance)) {
