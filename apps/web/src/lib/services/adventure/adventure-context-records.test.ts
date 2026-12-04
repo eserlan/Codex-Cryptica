@@ -3,11 +3,27 @@ import { MAX_GROUNDING_RECORDS } from "@codex/adventure-engine";
 import {
   remainingRecords,
   sourceSizeMetadata,
+  uniqueSourceExcerpts,
   withoutAnchored,
 } from "./adventure-context-records";
 import { contextRecord, contextSession } from "./adventure-context-fixtures";
 
 describe("context record selection", () => {
+  it("deduplicates excerpts using the last value and the first selection position", () => {
+    const first = {
+      recordId: "bridge",
+      displayName: "Bridge",
+      content: "First",
+      role: "turn-source" as const,
+    };
+    const other = { ...first, recordId: "ferry" };
+    const last = { ...first, content: "Last" };
+    const sources = [first, other, last];
+    expect(uniqueSourceExcerpts(sources)).toEqual([last, other]);
+    expect(uniqueSourceExcerpts([])).toEqual([]);
+    expect(sources).toHaveLength(3);
+  });
+
   it("exposes only text lengths for diagnostics, including records without lore", () => {
     expect(
       sourceSizeMetadata(contextRecord("bridge", { lore: "secret" })),

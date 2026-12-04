@@ -1,7 +1,10 @@
 import type { Entity } from "schema";
-import type {
-  AdventureSession,
-  WorldEntryContext,
+import {
+  createScenarioState,
+  type AdventureSession,
+  type ScenarioItem,
+  type SourceRecordReference,
+  type WorldEntryContext,
 } from "@codex/adventure-engine";
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
 import type {
@@ -37,6 +40,39 @@ export function contextWorldEntry(
     version: 1,
     intent: "explore",
     location: { kind: "provisional", name: "The crossing" },
+    ...overrides,
+  };
+}
+
+export function contextReference(
+  recordId: string,
+  overrides: Partial<SourceRecordReference> = {},
+): SourceRecordReference {
+  return {
+    recordId,
+    displayName: recordId,
+    recordType: "location",
+    role: "anchor",
+    availability: "available",
+    ...overrides,
+  };
+}
+
+export function contextScenario(
+  id: string,
+  overrides: Partial<ScenarioItem> = {},
+): ScenarioItem {
+  return {
+    ...createScenarioState({
+      id,
+      origin: { kind: "manual", manualId: id },
+      playerVisible: { rumour: `${id} rumour`, lead: `${id} lead` },
+      gmOnly: { truth: `${id} truth` },
+    }),
+    knowledge: "heard",
+    anchorRefs: [],
+    revealedSecretIds: [],
+    secretBindings: { truth: `${id}-secret`, eventIds: {} },
     ...overrides,
   };
 }

@@ -4,6 +4,7 @@ import {
   requiredGroundingSources,
   MAX_GROUNDING_RECORDS,
   type AdventureSession,
+  type ResolvedSourceExcerpt,
 } from "@codex/adventure-engine";
 
 /** Authoritative record data as loaded from the Vault. */
@@ -78,4 +79,13 @@ export function sourceSizeMetadata(record: AdventureSourceRecord): {
     rawContentChars: record.text.length,
     rawLoreChars: record.lore?.length ?? 0,
   };
+}
+
+/** Last excerpt wins for a repeated ID; its original selection order is kept. */
+export function uniqueSourceExcerpts(
+  sources: ResolvedSourceExcerpt[],
+): ResolvedSourceExcerpt[] {
+  return [
+    ...new Map(sources.map((source) => [source.recordId, source])).values(),
+  ];
 }
