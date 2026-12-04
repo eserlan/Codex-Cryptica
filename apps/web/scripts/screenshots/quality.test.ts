@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import baselineFile from "./quality-baseline.json";
 import {
@@ -95,6 +97,41 @@ describe("quality measures (#5522)", () => {
     const table = renderQualityTable({ [key]: measures() });
     for (const metric of METRICS) expect(table).toContain(metric);
     expect(table).toContain(`| ${key} | 5 | 3 |`);
+  });
+
+  it("runs on pull requests that change any file the measurement loads", () => {
+    const repo = path.resolve(__dirname, "../../../..");
+    const workflow = fs.readFileSync(
+      path.join(repo, ".github/workflows/quality-measures.yml"),
+      "utf8",
+    );
+    const watched = [...workflow.matchAll(/^\s+- "([^"]+)"$/gm)].map(
+      (match) => match[1],
+    );
+    const isWatched = (file: string) =>
+      watched.some((entry) =>
+        entry.endsWith("*")
+          ? file.startsWith(entry.slice(0, -1))
+          : file === entry,
+      );
+
+    const loaded = new Set<string>();
+    const follow = (file: string) => {
+      if (loaded.has(file)) return;
+      loaded.add(file);
+      const source = fs.readFileSync(file, "utf8");
+      for (const match of source.matchAll(/from\s+"(\.[^"]+)"/g)) {
+        const target = path.resolve(path.dirname(file), match[1]);
+        follow(fs.existsSync(`${target}.ts`) ? `${target}.ts` : target);
+      }
+    };
+    follow(path.join(repo, "apps/web/tests/screenshots/quality.spec.ts"));
+
+    const unwatched = [...loaded]
+      .map((file) => path.relative(repo, file).replaceAll("\\", "/"))
+      .filter((file) => !isWatched(file));
+    expect(loaded.size).toBeGreaterThan(1);
+    expect(unwatched).toEqual([]);
   });
 
   it("has a committed baseline for every surface, width and theme", () => {

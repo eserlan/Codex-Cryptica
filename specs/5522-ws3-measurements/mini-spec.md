@@ -20,7 +20,7 @@ Without a repeatable measure, fixes cannot be shown and regressions go unnoticed
 | Measure           | Counts                                                                                    |
 | ----------------- | ----------------------------------------------------------------------------------------- |
 | `smallTargets`    | reachable controls under 44px at 360, 24px at 1440; inline links in running text excluded |
-| `smallText`       | text elements under 12px                                                                  |
+| `smallText`       | text elements and painted graph node names under 12px on screen                           |
 | `capsControls`    | controls with text forced to capitals                                                     |
 | `contrast`        | axe `color-contrast` nodes                                                                |
 | `otherViolations` | all other axe WCAG A and AA nodes                                                         |

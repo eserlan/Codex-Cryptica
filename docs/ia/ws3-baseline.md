@@ -16,7 +16,7 @@ first screen is counted. The entity panel, full entity view and Settings are cou
 | Surface      | Width | Small targets | Small text | Capitals on controls | Contrast | Other axe | Cut text | Covered controls | Covered graph names |
 | ------------ | ----- | ------------- | ---------- | -------------------- | -------- | --------- | -------- | ---------------- | ------------------- |
 | graph        | 1440  | 7             | 12         | 10                   | 0        | 0         | 1        | 0                | 1                   |
-| graph        | 360   | 0             | 0          | 2                    | 0        | 1         | 0        | 0                | 0                   |
+| graph        | 360   | 0             | 7          | 2                    | 0        | 1         | 0        | 0                | 0                   |
 | table        | 1440  | 40            | 17         | 8                    | 0        | 0         | 1        | 0                | 0                   |
 | table        | 360   | 18            | 0          | 2                    | 0        | 1         | 1        | 1                | 0                   |
 | timeline     | 1440  | 6             | 12         | 11                   | 0        | 0         | 1        | 0                | 0                   |
@@ -35,6 +35,9 @@ first screen is counted. The entity panel, full entity view and Settings are cou
 | entity-full  | 360   | 5             | 0          | 5                    | 0        | 2         | 0        | 0                | 0                   |
 | settings     | 1440  | 0             | 6          | 8                    | 1        | 1         | 0        | 0                | 0                   |
 | settings     | 360   | 1             | 0          | 8                    | 0        | 1         | 0        | 0                | 0                   |
+
+Small text includes graph node names painted under 12px on screen. At 360px that is all seven names; they were added to
+the baseline from a production build of the pull request branch.
 
 A control counts as covered when something else lies over most of it. Controls that are only scrolled out of view, and
 a dialog's own backdrop, are not counted.

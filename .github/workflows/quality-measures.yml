@@ -16,6 +16,8 @@ on:
       - "apps/web/scripts/screenshots/matrix.ts"
       - "apps/web/tests/screenshots/quality.spec.ts"
       - "apps/web/tests/screenshots/helpers.ts"
+      - "apps/web/tests/test-helpers.ts"
+      - "apps/web/tests/performance/fixtures/large-vault.ts"
 
 concurrency:
   group: "quality-measures-${{ github.ref }}"

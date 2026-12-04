@@ -211,6 +211,7 @@ function countInPage(args: {
 
   // Graph names are painted on a canvas, so ask the graph where they are.
   let coveredNodes = 0;
+  let smallNames = 0;
   const cy = (window as any).graphViewController?.cy;
   const graph = document.querySelector('[data-testid="graph-view-root"]');
   if (!args.scope && graph && cy && !cy.destroyed()) {
@@ -228,11 +229,33 @@ function countInPage(args: {
           origin.y + n.y2 > b.top,
       );
     }).length;
+
+    smallNames = cy.nodes().filter((node: any) => {
+      if (!node.visible() || !node.style("label")) return false;
+      if (!node.effectiveOpacity() || !node.numericStyle("text-opacity"))
+        return false;
+      // The size on screen follows the zoom; the graph paints nothing below
+      // its own minimum.
+      const size = node.numericStyle("font-size") * cy.zoom();
+      if (size < node.numericStyle("min-zoomed-font-size")) return false;
+      if (Math.round(size * 10) / 10 >= args.minText) return false;
+      const n = node.renderedBoundingBox({
+        includeNodes: false,
+        includeLabels: true,
+        includeOverlays: false,
+      });
+      return (
+        origin.x + n.x1 < innerWidth &&
+        origin.x + n.x2 > 0 &&
+        origin.y + n.y1 < innerHeight &&
+        origin.y + n.y2 > 0
+      );
+    }).length;
   }
 
   return {
     smallTargets,
-    smallText,
+    smallText: smallText + smallNames,
     capsControls,
     cutText: cut + cutPlaceholders,
     coveredControls,
@@ -372,6 +395,71 @@ test("quality counters find covered controls and vertical clipping only", async 
   });
   expect(counts.coveredControls).toBe(1);
   expect(counts.cutText).toBe(2);
+});
+
+test("quality counters count graph names painted under the text minimum", async ({
+  page,
+}) => {
+  await page.setContent(
+    `<div data-testid="graph-view-root" style="width: 400px; height: 300px"></div>`,
+  );
+  // The graph paints names on a canvas, so stand in for the parts of
+  // Cytoscape the counter asks.
+  await page.evaluate(() => {
+    const node = (over: Record<string, unknown> = {}) => {
+      const n = {
+        label: "Mira Vale",
+        fontSize: 10,
+        textOpacity: 1,
+        visible: true,
+        x: 10,
+        ...over,
+      };
+      const numeric: Record<string, number> = {
+        "font-size": n.fontSize as number,
+        "min-zoomed-font-size": 8,
+        "text-opacity": n.textOpacity as number,
+      };
+      return {
+        visible: () => n.visible,
+        effectiveOpacity: () => 1,
+        style: () => n.label,
+        numericStyle: (name: string) => numeric[name],
+        renderedBoundingBox: () => ({
+          x1: n.x as number,
+          y1: 10,
+          x2: (n.x as number) + 40,
+          y2: 30,
+        }),
+      };
+    };
+    const nodes = [
+      node(),
+      node({ fontSize: 12 }),
+      // Too small for the graph to paint at all.
+      node({ fontSize: 7 }),
+      node({ label: "" }),
+      node({ textOpacity: 0 }),
+      node({ visible: false }),
+      // Beyond the first screen.
+      node({ x: 5_000 }),
+    ];
+    (window as any).graphViewController = {
+      cy: {
+        destroyed: () => false,
+        zoom: () => 1,
+        container: () =>
+          document.querySelector('[data-testid="graph-view-root"]'),
+        nodes: () => nodes,
+      },
+    };
+  });
+
+  const counts = await page.evaluate(countInPage, {
+    minTarget: 44,
+    minText: 12,
+  });
+  expect(counts.smallText).toBe(1);
 });
 
 /**

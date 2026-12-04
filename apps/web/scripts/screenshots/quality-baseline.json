@@ -234,7 +234,7 @@
     },
     "graph@360/fantasy": {
       "smallTargets": 0,
-      "smallText": 0,
+      "smallText": 7,
       "capsControls": 2,
       "cutText": 0,
       "coveredControls": 0,
@@ -245,7 +245,7 @@
     },
     "graph@360/scifi": {
       "smallTargets": 0,
-      "smallText": 0,
+      "smallText": 7,
       "capsControls": 2,
       "cutText": 0,
       "coveredControls": 0,
@@ -256,7 +256,7 @@
     },
     "graph@360/workspace": {
       "smallTargets": 0,
-      "smallText": 0,
+      "smallText": 7,
       "capsControls": 2,
       "cutText": 0,
       "coveredControls": 0,
