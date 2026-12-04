@@ -66,7 +66,7 @@
 
 {#if !sessionModeStore.isGuestMode && mapSession.vttEnabled}
   <div
-    class="absolute bottom-4 left-4 z-20 pointer-events-auto sm:left-[var(--map-hud-left)] max-sm:bottom-auto max-sm:top-16"
+    class="absolute bottom-4 left-[min(var(--map-hud-left),4rem)] z-20 pointer-events-auto sm:left-[var(--map-hud-left)] max-sm:bottom-auto max-sm:top-16"
     style="--map-hud-left: calc({chatSidebarOffset} + 1rem);"
   >
     <button

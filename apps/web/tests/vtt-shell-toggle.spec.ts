@@ -1,40 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import { setupVaultPage } from "./test-helpers";
+import { setSidebars, SIDEBARS, startSession } from "./vtt-helpers";
 
 const toggle = (page: Page) => page.getByTestId("map-shell-toggle");
 const header = (page: Page) => page.getByTestId("header-title");
-
-/** Opens the map with a blank map and the table on. */
-async function startSession(page: Page) {
-  await page.addInitScript(() =>
-    localStorage.setItem("codex_mobile_graph_coach_marks_seen", "true"),
-  );
-  await setupVaultPage(page);
-  await page.goto("/map");
-  await page.getByRole("button", { name: "Upload World Image" }).click();
-  await page.getByRole("button", { name: "Blank Map", exact: true }).click();
-  await page.getByRole("button", { name: "Create Blank Map" }).click();
-  await expect(page.locator("canvas").first()).toBeVisible();
-  await page.evaluate(() => (window as any).mapSession.setVttEnabled(true));
-  await expect(page.getByTestId("vtt-sidebar")).toBeVisible();
-}
-
-const setSidebars = (page: Page, list: boolean, chat: boolean) =>
-  page.evaluate(
-    ([list, chat]) => {
-      const ui = (window as any).codexUI.layout;
-      ui.vttSidebarCollapsed = list;
-      ui.vttChatSidebarCollapsed = chat;
-    },
-    [list, chat],
-  );
-
-const SIDEBARS = [
-  [true, true],
-  [true, false],
-  [false, true],
-  [false, false],
-] as const;
 
 /** The topmost element at the control's centre is the control itself. */
 const uncovered = (page: Page) =>
@@ -124,7 +92,6 @@ for (const viewport of [
         for (const [list, chat] of SIDEBARS) {
           await setSidebars(page, list, chat);
           const state = `hidden ${hidden}, list ${list}, chat ${chat}`;
-          await page.waitForTimeout(400);
           await page.screenshot({
             path: test
               .info()

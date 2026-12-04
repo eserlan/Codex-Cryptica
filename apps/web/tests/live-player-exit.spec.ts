@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mockHostPeer } from "./mock-host-peer";
+import { coveredPoints, setSidebars } from "./vtt-helpers";
 
 const GRAPH = {
   version: 1,
@@ -37,8 +38,8 @@ const sent = (page: Page) =>
   );
 
 /** Shows the player a map with the table on, which hides the shell. */
-const startTable = (page: Page) =>
-  page.evaluate(async () => {
+const startTable = (page: Page, name = "The Keep") =>
+  page.evaluate(async (name) => {
     const load = (path: string) => import(/* @vite-ignore */ path);
     const { mapSession } = await load("/src/lib/stores/map-session.svelte.ts");
     const { mapStore } = await load("/src/lib/stores/map.svelte.ts");
@@ -47,7 +48,7 @@ const startTable = (page: Page) =>
     guestVault.maps = [
       {
         id: "keep",
-        name: "The Keep",
+        name,
         assetPath: "",
         dimensions: { width: 1200, height: 800 },
         pins: [],
@@ -55,7 +56,7 @@ const startTable = (page: Page) =>
     ];
     mapStore.selectMap("keep");
     mapSession.vttEnabled = true;
-  });
+  }, name);
 
 /** Reachable controls that Search and Leave sit on top of. */
 const overlapped = (page: Page) =>
@@ -247,6 +248,32 @@ for (const viewport of [
         .click();
       await page.waitForURL((url) => !url.search.includes("shareId"));
       expect(await sent(page)).toContain("GUEST_LEAVE");
+    });
+  });
+}
+
+for (const width of [360, 390]) {
+  test.describe(`live player map name at ${width}px (#5515)`, () => {
+    test.use({ viewport: { width, height: 740 } });
+
+    test("stays clear of the chat strip and the corner buttons", async ({
+      page,
+    }) => {
+      const name = "The Sunken Cathedral of the Drowned King, Lower Crypts";
+      await mockHostPeer(page, GRAPH);
+      await joinAsPlayer(page, "/map");
+      await startTable(page, name);
+      await setSidebars(page, true, true);
+
+      const label = page.getByText(name).first();
+      await expect(label).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: test.info().outputPath("map-name.png") });
+      expect(await coveredPoints(label)).toBe(0);
+      const box = (await label.boundingBox())!;
+      const corner = (await page
+        .getByTestId("live-player-controls")
+        .boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(corner.x);
     });
   });
 }
