@@ -13,8 +13,8 @@ the #5424 re-score: no rubric dimension was scored here.
 All pass at 360px and 1440px on graph, table, map, timeline, canvas, play, tables, adventure and
 decks. The baseline was missing Create at 360px on six views.
 
-`/decks` is not in the probe's `STANDARD_VIEWS` list. It was added temporarily and probed
-separately against the same build, so a plain re-run of the probe does not cover it.
+`/decks` was not in the probe's `STANDARD_VIEWS` list for this run. It was added temporarily and
+probed separately against the same build; #5510 adds it to the list.
 
 ## 2. Task walkthrough
 
