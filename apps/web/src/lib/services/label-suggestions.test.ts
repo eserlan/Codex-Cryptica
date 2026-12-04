@@ -43,38 +43,44 @@ function dependencies() {
 }
 
 describe("LabelSuggestionService", () => {
-  it("persists dismissal per vault/entity and evidence revision, without storing lore", () => {
+  it("persists dismissal per vault and entity across evidence edits, without storing lore", () => {
     const deps = dependencies();
     const service = new LabelSuggestionService(deps.persistence, deps.generate);
-    service.dismiss("vault1", "entry", "rev1", ["smuggler"]);
-    service.dismiss("vault1", "entry", "rev1", ["veteran"]);
+    service.dismiss("vault1", "entry", ["smuggler"]);
+    service.dismiss("vault1", "entry", ["veteran"]);
     const reopened = new LabelSuggestionService(
       deps.persistence,
       deps.generate,
     );
-    expect(reopened.dismissed("vault1", "entry", "rev1")).toEqual([
+    expect(reopened.dismissed("vault1", "entry")).toEqual([
       "smuggler",
       "veteran",
     ]);
-    expect(reopened.dismissed("vault2", "entry", "rev1")).toEqual([]);
-    expect(reopened.dismissed("vault1", "other", "rev1")).toEqual([]);
-    expect(reopened.dismissed("vault1", "entry", "rev2")).toEqual([]);
+    expect(reopened.dismissed("vault2", "entry")).toEqual([]);
+    expect(reopened.dismissed("vault1", "other")).toEqual([]);
     expect([...deps.store.values()].join("")).not.toContain(input.description);
-    service.dismiss("vault1", "entry", "rev2", ["merchant"]);
-    expect(reopened.dismissed("vault1", "entry", "rev2")).toEqual(["merchant"]);
+  });
+
+  it("reads legacy revision-scoped dismissal records", () => {
+    const deps = dependencies();
+    const service = new LabelSuggestionService(deps.persistence, deps.generate);
+    deps.store.set(
+      "codex-label-suggestions:vault1:entry",
+      JSON.stringify({ revision: "old-rev", labels: ["merchant"] }),
+    );
+    expect(service.dismissed("vault1", "entry")).toEqual(["merchant"]);
   });
 
   it("falls back safely on corrupt persisted state", () => {
     const deps = dependencies();
     const service = new LabelSuggestionService(deps.persistence, deps.generate);
-    service.dismiss("vault1", "entry", "rev", ["smuggler"]);
+    service.dismiss("vault1", "entry", ["smuggler"]);
     const key = [...deps.store.keys()][0];
-    deps.store.set(key, '{"revision":"rev","labels":[null,12]}');
+    deps.store.set(key, '{"labels":[null,12]}');
     expect(
       new LabelSuggestionService(deps.persistence, deps.generate).dismissed(
         "vault1",
         "entry",
-        "rev",
       ),
     ).toEqual([]);
   });
