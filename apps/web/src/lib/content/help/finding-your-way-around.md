@@ -80,7 +80,9 @@ Next to the vault name you may also see:
 
 ### In a shared world
 
-The top bar is smaller. It shows a **READ-ONLY GUEST** badge, **Voice** during a live session, **Explore Worlds**, **Exit Guest Mode**, and **Help and legal information** (the question-mark icon).
+The top bar is smaller. It shows a **READ-ONLY GUEST** badge, **Voice** during a live session, **Explore Worlds**, and **Help and legal information** (the question-mark icon). A visitor to a published world also has **Exit Guest Mode**.
+
+A player in a live session has **Leave session** (the door-and-arrow icon) in the top bar at every screen width, also in the menu drawer on a phone. When the table is live the map fills the screen, and **Search** and **Leave session** are icons near its top right corner. Leaving asks you to confirm, because coming back needs the host's link and a player name.
 
 ### On a phone
 

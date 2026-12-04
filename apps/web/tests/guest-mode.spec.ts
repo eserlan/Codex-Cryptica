@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { mockHostPeer } from "./mock-host-peer";
 
 test.describe("Guest Mode (P2P Share)", () => {
   // Mock data for the P2P host to send
@@ -35,74 +36,7 @@ test.describe("Guest Mode (P2P Share)", () => {
   };
 
   test.beforeEach(async ({ page }) => {
-    // Mock PeerJS connection in Playwright's browser context
-    await page.addInitScript((data) => {
-      localStorage.setItem("codex_skip_landing", "true");
-      localStorage.setItem(
-        "codex-cryptica-help-state",
-        JSON.stringify({ completedTours: ["initial-onboarding"] }),
-      );
-
-      // Mock the PeerJS constructor and its methods
-      (window as any).Peer = class MockPeer {
-        onopenCallback: (id: string) => void = () => {};
-        onconnectionCallback: (conn: any) => void = () => {};
-        activeConnections: any[] = [];
-
-        constructor(_id: string | undefined, _options: any) {
-          (window as any).mockPeerInstance = this;
-          // Simulate the 'open' event with a slight delay
-          setTimeout(() => {
-            const mockId = "mock-guest-peer";
-            this.onopenCallback(mockId);
-          }, 100);
-        }
-
-        on(event: string, callback: (arg: any) => void) {
-          if (event === "open") this.onopenCallback = callback;
-          if (event === "connection") this.onconnectionCallback = callback;
-        }
-
-        connect(_peerId: string) {
-          const mockConnection = {
-            onopenCallback: () => {},
-            onmessageCallback: (_data: any) => {},
-            oncloseCallback: () => {},
-            onerrorCallback: (_err: any) => {},
-            on: (event: string, callback: (..._args: any[]) => void) => {
-              if (event === "open") mockConnection.onopenCallback = callback;
-              if (event === "data") mockConnection.onmessageCallback = callback;
-              if (event === "close") mockConnection.oncloseCallback = callback;
-              if (event === "error") mockConnection.onerrorCallback = callback;
-            },
-            send: (_data: any) => {},
-            close: () => {
-              mockConnection.oncloseCallback();
-            },
-            simulateData: (data: any) => {
-              mockConnection.onmessageCallback(data);
-            },
-          };
-
-          this.activeConnections.push(mockConnection);
-
-          // Simulate successful connection immediately
-          setTimeout(() => {
-            mockConnection.onopenCallback();
-            // Simulate receiving initial graph data from the host
-            setTimeout(() => {
-              mockConnection.onmessageCallback({
-                type: "GRAPH_SYNC",
-                payload: data,
-              });
-            }, 500);
-          }, 100);
-          return mockConnection;
-        }
-
-        destroy() {}
-      };
-    }, MOCK_GRAPH_DATA);
+    await mockHostPeer(page, MOCK_GRAPH_DATA);
   });
 
   test("should enter guest mode, load shared data, and disable editing", async ({
@@ -217,8 +151,8 @@ test.describe("Guest Mode (P2P Share)", () => {
       page.locator("h2", { hasText: "Updated Mountain" }),
     ).toBeVisible();
 
-    // 7. Verify "EXIT GUEST MODE" button appears
-    const exitButton = page.getByRole("button", { name: "Exit Guest Mode" });
+    // 7. A live player's way out is in the header (#5461)
+    const exitButton = page.getByTestId("leave-session-button");
     await expect(exitButton).toBeVisible();
   });
 });

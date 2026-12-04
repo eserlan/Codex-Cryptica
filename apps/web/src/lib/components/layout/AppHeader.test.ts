@@ -120,6 +120,28 @@ describe("AppHeader", () => {
     expect(modalUIStore.activeSettingsTab).toBe("help");
   });
 
+  it.each([
+    ["a GM", false, null, false, false],
+    ["a published visitor", true, null, false, true],
+    ["a live player", true, "Rin", true, false],
+  ])(
+    "decides the way out for %s (#5461)",
+    (_who, guestMode, username, leave, exit) => {
+      sessionModeStore.isGuestMode = guestMode;
+      sessionModeStore.guestUsername = username;
+      render(AppHeader);
+
+      const button = screen.queryByRole("button", { name: "Leave session" });
+      expect(button !== null).toBe(leave);
+      // Not inside the cluster that is hidden on phones.
+      expect(button?.closest(".hidden") ?? null).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Exit Guest Mode" }) !== null,
+      ).toBe(exit);
+      sessionModeStore.guestUsername = null;
+    },
+  );
+
   it("hides advanced toolbar utilities in Guided Mode", () => {
     render(AppHeader);
 

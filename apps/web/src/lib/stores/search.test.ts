@@ -399,6 +399,25 @@ describe("SearchStore", () => {
       ]);
     });
 
+    it("searches the index for a live-session player (#5461)", async () => {
+      mockVault.isGuest = true;
+      sessionModeStore.guestUsername = "Rin";
+      mockSearchService.search.mockResolvedValue([
+        { id: "shared-1", path: "shared-1.md", score: 1, matchType: "title" },
+      ]);
+      mockVault.entities = {
+        "shared-1": { id: "shared-1", visibility: "public" },
+      };
+      const { isEntityVisible } = await import("schema");
+      vi.mocked(isEntityVisible).mockReturnValue(true);
+
+      await store.setQuery("shared");
+      sessionModeStore.guestUsername = null;
+
+      expect(guestVault.search).not.toHaveBeenCalled();
+      expect(store.results.map((r) => r.id)).toEqual(["shared-1"]);
+    });
+
     it("still filters guest fallback results by visibility", async () => {
       mockVault.isGuest = true;
       vi.mocked(guestVault.search).mockReturnValue([

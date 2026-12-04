@@ -103,6 +103,18 @@ describe("P2PGuestService (facade)", () => {
     expect("peerId" in service).toBe(true);
   });
 
+  it("disconnects even when the goodbye cannot be sent (#5461)", async () => {
+    const noop = vi.fn();
+    await service.connectToHost("host-1", noop, noop, noop, noop, noop, "Ava");
+    vi.spyOn(transport, "send").mockImplementation(() => {
+      throw new Error("channel closed");
+    });
+
+    await expect(service.leaveSession()).rejects.toThrow("channel closed");
+
+    expect(service.connected).toBe(false);
+  });
+
   it("wires broadcaster, peerId and GUEST_JOIN on a successful connect", async () => {
     const noop = vi.fn();
     await service.connectToHost("host-1", noop, noop, noop, noop, noop, "Ava");

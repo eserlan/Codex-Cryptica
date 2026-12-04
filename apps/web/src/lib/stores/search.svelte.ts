@@ -152,6 +152,17 @@ export class SearchStore {
     }
   }
 
+  /**
+   * Only a published world is read from the guest snapshot. A live-session
+   * player has a name, and what the host shares is in the search index.
+   */
+  private async findMatches(query: string) {
+    if (this.vault.isGuest && !this.sessionModeStore.guestUsername) {
+      return guestVault.search(query, 20);
+    }
+    return this.searchService.search(query, { limit: 20, includeDrafts: true });
+  }
+
   async setQuery(query: string) {
     this.query = query;
     this.isLoading = true;
@@ -165,12 +176,7 @@ export class SearchStore {
       }
 
       debugStore.log(`[SearchStore] Searching for: "${query}"`);
-      const results = this.vault.isGuest
-        ? guestVault.search(query, 20)
-        : await this.searchService.search(query, {
-            limit: 20,
-            includeDrafts: true,
-          });
+      const results = await this.findMatches(query);
       debugStore.log(`[SearchStore] Found ${results.length} raw results.`);
 
       // Filter results based on visibility settings
