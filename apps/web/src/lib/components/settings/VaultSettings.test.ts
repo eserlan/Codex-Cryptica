@@ -21,6 +21,7 @@ vi.mock("#lib/stores/vault.svelte.js", () => ({
   vault: {
     defaultVisibility: "visible",
     setDefaultVisibility: vi.fn(),
+    isGuest: false,
     activeVaultId: "vault-1",
     entities: {},
   },
@@ -74,6 +75,7 @@ describe("VaultSettings - active archive and calendar toggle (#5523)", () => {
   beforeEach(() => {
     calendarStore.config = { ...DEFAULT_CALENDAR, revision: 1, eras: [] };
     (sessionModeStore as any).isDemoMode = false;
+    (vault as any).isGuest = false;
   });
 
   it("says in plain words where the archive is kept", () => {
@@ -93,6 +95,16 @@ describe("VaultSettings - active archive and calendar toggle (#5523)", () => {
     render(VaultSettings);
 
     expect(screen.getByText("Demo only, not saved")).toBeTruthy();
+    expect(screen.queryByText("Saved on this device")).toBeNull();
+  });
+
+  it("does not claim a published guest view is saved", () => {
+    (vault as any).isInitialized = true;
+    (vault as any).isGuest = true;
+
+    render(VaultSettings);
+
+    expect(screen.getByText("Guest view, not saved")).toBeTruthy();
     expect(screen.queryByText("Saved on this device")).toBeNull();
   });
 

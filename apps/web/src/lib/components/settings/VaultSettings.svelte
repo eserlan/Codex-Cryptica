@@ -21,6 +21,7 @@
   };
 
   const archiveStatus = $derived.by(() => {
+    if (vault.isGuest) return "Guest view, not saved";
     if (sessionModeStore.isDemoMode) return "Demo only, not saved";
     return vault.isInitialized ? "Saved on this device" : "No vault open";
   });

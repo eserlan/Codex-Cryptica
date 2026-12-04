@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import cytoscape from "cytoscape";
 import {
   applyFit,
@@ -23,6 +23,8 @@ const labelledGraph = (size = { width: 800, height: 600 }) => {
           label: "data(label)",
           "font-size": 10,
           "text-valign": "bottom",
+          "text-wrap": "wrap",
+          "text-max-width": 80,
         },
       },
     ],
@@ -68,8 +70,9 @@ describe("fitCamera (#5523)", () => {
     cy.destroy();
   });
 
-  it("allows for a name on a large graph filtered down to a few nodes", () => {
+  it("fits wrapped names when a large graph is filtered down to a few nodes", () => {
     const cy = labelledGraph();
+    cy.$("#b").data("label", "A long visible name ".repeat(6));
     cy.add(
       Array.from({ length: 400 }, (_, i) => ({
         group: "nodes" as const,
@@ -79,14 +82,12 @@ describe("fitCamera (#5523)", () => {
     );
     cy.$('[id ^= "hidden-"]').style("display", "none");
     setFitBottomInset(cy, 56);
+    const nodesSpy = vi.spyOn(cy, "nodes");
     const camera: any = fitCamera(cy, 20);
-    const nodeBottom =
-      cy.$("#a, #b").boundingBox({ includeLabels: false }).y2 * camera.zoom +
-      camera.pan.y;
-    // Headless Cytoscape measures no text, so allow for one 10px line.
-    expect(nodeBottom + 15 * camera.zoom).toBeLessThanOrEqual(
-      600 - 56 - 20 + 0.5,
-    );
+    const visibleBounds = cy.$("#a, #b").boundingBox({ includeLabels: true });
+    const labelBottom = visibleBounds.y2 * camera.zoom + camera.pan.y;
+    expect(nodesSpy).toHaveBeenCalledWith(":visible");
+    expect(labelBottom).toBeLessThanOrEqual(600 - 56 - 20 + 0.5);
     cy.destroy();
   });
 

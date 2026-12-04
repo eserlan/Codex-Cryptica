@@ -47,10 +47,11 @@ export function fitCamera(cy: Core, padding: number, eles?: any): any {
 /**
  * The nodes with room for their names. Only a small graph has its names
  * measured, and Cytoscape may not have measured them yet when a layout fits, so
- * one line below the lowest node is always allowed.
+ * one line below the lowest node is always allowed. The limit applies to the
+ * visible fit target, since filters can hide most nodes in a large graph.
  */
 function namedNodeBounds(cy: Core, bare: any) {
-  const nodes: any = cy.nodes();
+  const nodes: any = cy.nodes(":visible");
   const named =
     nodes.length <= NAMED_FIT_NODE_LIMIT ? nodes.boundingBox() : bare;
   const first = nodes[0];
