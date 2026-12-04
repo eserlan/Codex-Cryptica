@@ -133,6 +133,7 @@ describe("SearchIndexPersistence", () => {
           data: payload.data,
           format: "fflate-json-v1",
           keyCount: 5,
+          indexVersion: 1,
         }),
       );
     });
@@ -319,6 +320,7 @@ describe("SearchIndexPersistence", () => {
       const putArg = mockDb.searchIndex.put.mock.calls[0][0];
       expect(putArg.vaultId).toBe("vault-1");
       expect(putArg.data.constructor.name).toBe("Blob");
+      expect(putArg.indexVersion).toBe(1);
       expect(performanceSamples).toEqual([
         expect.objectContaining({
           operation: "search_index_persist",
@@ -422,6 +424,7 @@ describe("SearchIndexPersistence", () => {
         expect(mockDb.searchIndex.put).toHaveBeenCalledTimes(1);
         const putArg = mockDb.searchIndex.put.mock.calls[0][0];
         expect(putArg.data).toEqual(mockIndexData);
+        expect(putArg.indexVersion).toBe(1);
         expect(mockDebug.warn).toHaveBeenCalledWith(
           expect.stringContaining("Compression failed"),
           expect.any(Error),
@@ -475,6 +478,7 @@ describe("SearchIndexPersistence", () => {
         data: payload.data,
         format: payload.format,
         keyCount: payload.keyCount,
+        indexVersion: 1,
       });
 
       await expect(persistence.loadIndex("vault-1")).resolves.toBe(true);
@@ -491,6 +495,7 @@ describe("SearchIndexPersistence", () => {
         data: new Uint8Array([1, 2, 3]),
         format: "fflate-json-v1",
         keyCount: 5,
+        indexVersion: 1,
       });
 
       await expect(persistence.loadIndex("vault-1")).resolves.toBe(false);
@@ -524,6 +529,7 @@ describe("SearchIndexPersistence", () => {
       mockDb.searchIndex.get.mockResolvedValue({
         vaultId: "vault-1",
         data: compressedBlob,
+        indexVersion: 1,
         updatedAt: Date.now(),
       });
 
@@ -543,6 +549,7 @@ describe("SearchIndexPersistence", () => {
       mockDb.searchIndex.get.mockResolvedValue({
         vaultId: "vault-1",
         data: mockIndexData,
+        indexVersion: 1,
         updatedAt: Date.now(),
       });
 
@@ -565,6 +572,7 @@ describe("SearchIndexPersistence", () => {
       mockDb.searchIndex.get.mockResolvedValue({
         vaultId: "vault-1",
         data: mockIndexData,
+        indexVersion: 1,
         updatedAt: Date.now(),
       });
 
@@ -575,6 +583,20 @@ describe("SearchIndexPersistence", () => {
       expect(mockDebug.warn).toHaveBeenCalledWith(
         expect.stringContaining("missing document IDs"),
       );
+    });
+
+    it("rebuilds snapshots created before the stored search fields were versioned", async () => {
+      mockApi.importIndexCompressed = vi.fn();
+      mockDb.searchIndex.get.mockResolvedValue({
+        vaultId: "vault-1",
+        data: { isSegmented: true, segments: { _docIds: '["entity-1"]' } },
+        format: "fflate-json-v1",
+        keyCount: 5,
+      });
+
+      await expect(persistence.loadIndex("vault-1")).resolves.toBe(false);
+      expect(mockApi.importIndex).not.toHaveBeenCalled();
+      expect(mockApi.importIndexCompressed).not.toHaveBeenCalled();
     });
   });
 });
