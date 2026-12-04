@@ -6,7 +6,10 @@ import {
   compactHotPromptState,
   parseAdventureSession,
 } from "../src";
-import { buildPromptRelevanceContext } from "../src/prompt-relevance";
+import {
+  buildPromptRelevanceContext,
+  prioritizeCustodyEntries,
+} from "../src/prompt-relevance";
 import { boundPromptState } from "../src/prompt-state";
 import {
   emptyHiddenPatch,
@@ -135,6 +138,70 @@ function build105TurnCourierSession() {
 }
 
 describe("105-turn relevance-based working memory and compaction (#5202)", () => {
+  it("matches PC custody by full custodian name when the 12-entry cap overflows", () => {
+    const longSession = build105TurnCourierSession();
+    longSession.playerCharacter = {
+      kind: "provisional",
+      name: "Ann",
+      description: "A traveller.",
+    };
+    const baseContext = buildPromptRelevanceContext(longSession, "");
+    const context = {
+      ...baseContext,
+      linkedFactIds: new Set(
+        Array.from({ length: 11 }, (_, index) => `linked-${index}`),
+      ),
+    };
+    const entries = [
+      { item: "the sealed letter", custodian: "Ann" },
+      ...Array.from({ length: 11 }, (_, index) => ({
+        item: `unrelated item ${index}`,
+        custodian: `Keeper ${index}`,
+        factId: `linked-${index}`,
+      })),
+      { item: "a different item", custodian: "Annabelle" },
+    ];
+
+    const selected = prioritizeCustodyEntries(entries, context, 12);
+
+    expect(selected).toContain(entries[0]);
+    expect(selected).not.toContain(entries.at(-1));
+  });
+
+  it("keeps an older action-targeted active character through tight state pruning", () => {
+    const longSession = build105TurnCourierSession();
+    const relevance = buildPromptRelevanceContext(
+      longSession,
+      "Ask Mirelle about the missing ledger.",
+    );
+    const targetedCharacter = {
+      personId: "person-mirelle",
+      text: `Mirelle, the witness. ${"m".repeat(260)}`,
+    };
+    const state = {
+      playerVisibleState: {
+        activeCharacters: [
+          targetedCharacter,
+          ...Array.from({ length: 19 }, (_, index) => ({
+            personId: `person-${index}`,
+            text: `Guard ${index}. ${"g".repeat(260)}`,
+          })),
+        ],
+      },
+    };
+
+    const bounded = boundPromptState(state, 2_000, relevance) as {
+      playerVisibleState: { activeCharacters: Array<{ text: string }> };
+    };
+
+    expect(
+      bounded.playerVisibleState.activeCharacters.some((character) =>
+        character.text.startsWith("Mirelle"),
+      ),
+    ).toBe(true);
+    expect(JSON.stringify(bounded).length).toBeLessThanOrEqual(2_000);
+  });
+
   it("preserves PC custody, active hidden secrets, and linked evidence within budget at 105 turns", () => {
     const longSession = build105TurnCourierSession();
     const beforeSnapshot = JSON.stringify(longSession);

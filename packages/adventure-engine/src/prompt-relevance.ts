@@ -264,7 +264,7 @@ export function prioritizeCustodyEntries<
       const custodianLower = entry.custodian.trim().toLowerCase();
       if (
         ctx.playerCharacterName &&
-        custodianLower.includes(ctx.playerCharacterName)
+        custodianLower === ctx.playerCharacterName
       ) {
         score += 10;
       }

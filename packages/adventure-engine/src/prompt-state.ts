@@ -580,6 +580,7 @@ function prioritizeCollectionsForPruning(
     [bounded, "provisionalFacts"],
     [visible, "knownFacts"],
     [visible, "relationships"],
+    [visible, "activeCharacters"],
     [visible, "objectives"],
   ];
   for (const [container, key] of targets) {
