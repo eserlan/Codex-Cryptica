@@ -120,7 +120,9 @@ describe("quality measures (#5522)", () => {
       if (loaded.has(file)) return;
       loaded.add(file);
       const source = fs.readFileSync(file, "utf8");
-      for (const match of source.matchAll(/from\s+"(\.[^"]+)"/g)) {
+      // Named, side-effect and dynamic imports of a relative file.
+      const imports = /\b(?:from|import)\s*\(?\s*"(\.[^"]+)"/g;
+      for (const match of source.matchAll(imports)) {
         const target = path.resolve(path.dirname(file), match[1]);
         follow(fs.existsSync(`${target}.ts`) ? `${target}.ts` : target);
       }

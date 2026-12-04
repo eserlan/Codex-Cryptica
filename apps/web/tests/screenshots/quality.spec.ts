@@ -412,6 +412,7 @@ test("quality counters count graph names painted under the text minimum", async 
         fontSize: 10,
         textOpacity: 1,
         visible: true,
+        opacity: 1,
         x: 10,
         ...over,
       };
@@ -422,7 +423,7 @@ test("quality counters count graph names painted under the text minimum", async 
       };
       return {
         visible: () => n.visible,
-        effectiveOpacity: () => 1,
+        effectiveOpacity: () => n.opacity as number,
         style: () => n.label,
         numericStyle: (name: string) => numeric[name],
         renderedBoundingBox: () => ({
@@ -440,14 +441,16 @@ test("quality counters count graph names painted under the text minimum", async 
       node({ fontSize: 7 }),
       node({ label: "" }),
       node({ textOpacity: 0 }),
+      node({ opacity: 0 }),
       node({ visible: false }),
       // Beyond the first screen.
       node({ x: 5_000 }),
     ];
+    (window as any).graphZoom = 1;
     (window as any).graphViewController = {
       cy: {
         destroyed: () => false,
-        zoom: () => 1,
+        zoom: () => (window as any).graphZoom,
         container: () =>
           document.querySelector('[data-testid="graph-view-root"]'),
         nodes: () => nodes,
@@ -460,6 +463,16 @@ test("quality counters count graph names painted under the text minimum", async 
     minText: 12,
   });
   expect(counts.smallText).toBe(1);
+
+  // Zoomed in, every painted name reaches the minimum.
+  await page.evaluate(() => {
+    (window as any).graphZoom = 2;
+  });
+  const zoomed = await page.evaluate(countInPage, {
+    minTarget: 44,
+    minText: 12,
+  });
+  expect(zoomed.smallText).toBe(0);
 });
 
 /**
