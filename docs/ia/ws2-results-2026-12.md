@@ -53,7 +53,7 @@ the AI feature itself stays off.
 | T6 Start or resume AI GM play     | desktop | on  | 2    | done    | /adventure                                   |
 | T6 Start or resume AI GM play     | desktop | off | 2    | done    | /play                                        |
 | T7 Ask Cif for help               | phone   | on  | 2    | done    | /table                                       |
-| T7 Ask Cif for help               | phone   | off | 1    | done    | /table                                       |
+| T7 Ask Cif for help               | phone   | off | 2    | done    | /table                                       |
 | T7 Ask Cif for help               | desktop | on  | 1    | done    | /table                                       |
 | T7 Ask Cif for help               | desktop | off | 1    | done    | /table                                       |
 | T8 Ask the Lore Oracle a question | phone   | on  | 1    | done    | /table                                       |
@@ -80,8 +80,11 @@ the AI feature itself stays off.
 | T10 Roll dice                | phone and desktop | 1        | 2   | Accepted (map decision 3).                    |
 
 T3b (random table) did not complete at the baseline and now does: 3 taps on phone, 2 on desktop.
-The remaining completed runs take the same number of taps as before. With AI off, T7 phone takes
-1 tap to open Utilities, where the reason Cif is unavailable is already visible.
+The remaining completed runs take the same number of taps as before.
+
+The table keeps the taps the script made. With AI off, the last tap in phone T6 and T7 and desktop
+T6 lands on the unavailable entry and changes nothing: the reason is already visible one tap
+earlier (on Play for T6, in Utilities for T7).
 
 ## 3. Not covered
 
