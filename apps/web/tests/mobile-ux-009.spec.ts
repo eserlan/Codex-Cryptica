@@ -95,27 +95,18 @@ test.describe("Mobile UX - 009 Feature Requirements", () => {
       }
     });
 
-    test("settings button (in menu) should meet touch target requirements", async ({
+    test("settings button in Utilities should meet touch target requirements", async ({
       page,
     }) => {
       await page.setViewportSize({ width: 375, height: 667 });
-      await page.goto("/");
 
-      // Open Mobile Menu
-      const menuBtn = page.getByLabel("Toggle menu");
-      await expect(menuBtn).toBeVisible();
+      const phoneActivities = page.getByTestId("phone-activity-bar");
+      await expect(phoneActivities).toBeVisible();
+      await phoneActivities.getByRole("button", { name: "Utilities" }).click();
 
-      const menu = page.getByRole("dialog", { name: "Mobile Navigation" });
-
-      await expect(async () => {
-        if (!(await menu.isVisible())) {
-          await menuBtn.click({ force: true });
-        }
-        await expect(menu).toBeVisible();
-      }).toPass({ timeout: 10000 });
-      // Find settings button inside menu (text might be different in menu, let's use the click handler target or text)
-      // In MobileMenu.svelte: "Settings" button text
-      const settingsBtn = menu.getByRole("button", { name: "Settings" });
+      const utilities = page.getByRole("dialog", { name: "Utilities" });
+      await expect(utilities).toBeVisible();
+      const settingsBtn = utilities.getByRole("button", { name: "Settings" });
       await expect(settingsBtn).toBeVisible();
 
       const box = await settingsBtn.boundingBox();
