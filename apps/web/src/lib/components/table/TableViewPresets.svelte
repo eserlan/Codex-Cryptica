@@ -132,11 +132,14 @@
 <div class="relative inline-block">
   <button
     type="button"
-    class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 {isOpen
-      ? 'border-theme-primary bg-theme-primary/15 text-theme-primary'
-      : activePreset
-        ? 'border-theme-primary/60 bg-theme-surface text-theme-primary hover:border-theme-primary'
-        : 'border-theme-border bg-theme-surface text-theme-muted hover:border-theme-primary/50 hover:text-theme-text'}"
+    class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+    `inline-flex min-h-11 md:min-h-8 items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 ${
+      isOpen
+        ? /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "border-theme-primary bg-theme-primary/15 text-theme-primary"
+        : activePreset
+          ? /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "border-theme-primary/60 bg-theme-surface text-theme-primary hover:border-theme-primary"
+          : /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "border-theme-border bg-theme-surface text-theme-muted hover:border-theme-primary/50 hover:text-theme-text"
+    }`}
     onclick={() => (isOpen = !isOpen)}
     title="Saved Views"
     aria-label="Saved Views"

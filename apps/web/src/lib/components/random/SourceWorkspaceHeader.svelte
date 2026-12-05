@@ -22,7 +22,7 @@
 
   /** Both toggles share one shape so the header reads as one control strip. */
   const toggleClass = (current: boolean) =>
-    `flex items-center rounded px-2 py-1 text-xs font-semibold transition-colors ${
+    `flex min-h-11 md:min-h-7 items-center rounded px-2 py-1 text-xs font-semibold transition-colors ${
       current
         ? "bg-theme-primary/15 text-theme-primary"
         : "text-theme-muted hover:text-theme-text"

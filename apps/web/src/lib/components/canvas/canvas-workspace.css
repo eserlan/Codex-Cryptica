@@ -67,6 +67,14 @@
   fill: var(--color-theme-primary) !important;
   transition: all 0.2s ease;
 }
+@media (max-width: 767px) {
+  .svelte-flow__controls-button {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
+}
 .svelte-flow__controls-button:last-child {
   border-bottom: none !important;
 }

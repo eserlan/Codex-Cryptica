@@ -225,7 +225,7 @@
     onclick={() => (listOpen = !listOpen)}
     aria-expanded={listOpen}
     aria-controls="source-list"
-    class="flex shrink-0 items-center justify-between gap-2 border-b border-theme-border bg-theme-surface px-3 py-2 text-left md:hidden"
+    class="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-theme-border bg-theme-surface px-3 py-2 text-left md:hidden"
     data-testid="toggle-source-list"
   >
     <span

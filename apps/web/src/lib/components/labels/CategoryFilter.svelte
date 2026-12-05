@@ -35,7 +35,7 @@
     title={expanded ? "Hide type filters" : "Show type filters"}
     aria-label={expanded ? "Hide type filters" : "Show type filters"}
     aria-expanded={expanded}
-    class="relative p-1.5 rounded-md flex items-center justify-center transition-all {expanded ||
+    class="relative min-h-11 min-w-11 md:min-h-7 md:min-w-7 p-1.5 rounded-md flex items-center justify-center transition-all {expanded ||
     activeCategories.size > 0
       ? 'text-theme-primary'
       : 'text-theme-muted hover:text-theme-text'}"

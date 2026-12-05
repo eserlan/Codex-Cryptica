@@ -1,4 +1,5 @@
 <script lang="ts">
+  /* eslint-disable svelte/no-useless-mustaches -- Class expressions retain inline ui-check-ignore notes for preserved colours (#5525). */
   import { fade } from "svelte/transition";
   import type { Core } from "cytoscape";
   import { basePath } from "#lib/utils/base-path.js";
@@ -315,7 +316,8 @@
     >
     <button
       type="button"
-      class="text-micro font-black bg-theme-primary/10 text-theme-primary hover:bg-theme-primary hover:text-theme-bg px-1 rounded transition-colors uppercase tracking-tighter"
+      class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+      "inline-flex min-h-6 items-center justify-center text-micro font-black bg-theme-primary/10 text-theme-primary hover:bg-theme-primary hover:text-theme-bg px-1.5 rounded transition-colors uppercase tracking-tighter"}
       onclick={() =>
         cy?.animate({
           zoom: 9,

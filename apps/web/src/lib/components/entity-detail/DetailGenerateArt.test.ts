@@ -49,4 +49,15 @@ describe("DetailGenerateArt", () => {
     });
     expect(queryByTestId("generate-art-button")).toBeNull();
   });
+
+  it("enforces minimum click and tap target size classes (#5525)", () => {
+    const { getByTestId } = render(DetailGenerateArt, {
+      entity: entity as any,
+    });
+    const btn = getByTestId("generate-art-button");
+    expect(btn.className).toContain("min-h-11");
+    expect(btn.className).toContain("min-w-11");
+    expect(btn.className).toContain("md:min-h-6");
+    expect(btn.className).toContain("md:min-w-6");
+  });
 });

@@ -1,4 +1,5 @@
 <script lang="ts">
+  /* eslint-disable svelte/no-useless-mustaches -- Class expressions retain inline ui-check-ignore notes for preserved colours (#5525). */
   let {
     icon = "icon-[lucide--inbox]",
     headline,
@@ -45,7 +46,8 @@
       onclick={onCta}
       data-testid={ctaTestId}
       data-help-target={ctaHelpTarget}
-      class="mt-1 px-3 py-1 text-micro font-bold font-header uppercase tracking-wider rounded border border-theme-primary/40 text-theme-primary hover:bg-theme-primary/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40"
+      class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+      "mt-1 min-h-11 md:min-h-8 px-3 py-1 text-micro font-bold font-header uppercase tracking-wider rounded border border-theme-primary/40 text-theme-primary hover:bg-theme-primary/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40"}
     >
       {cta}
     </button>
@@ -55,7 +57,8 @@
       type="button"
       onclick={onSecondaryCta}
       data-testid="empty-state-secondary-cta"
-      class="px-3 py-1 text-micro font-bold font-header uppercase tracking-wider rounded border border-theme-border text-theme-muted hover:border-theme-primary/40 hover:text-theme-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40"
+      class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+      "min-h-11 md:min-h-8 px-3 py-1 text-micro font-bold font-header uppercase tracking-wider rounded border border-theme-border text-theme-muted hover:border-theme-primary/40 hover:text-theme-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40"}
     >
       {secondaryCta}
     </button>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  /* eslint-disable svelte/no-useless-mustaches -- Class expressions retain inline ui-check-ignore notes for preserved colours (#5525). */
   import CategoryFilter from "#lib/components/labels/CategoryFilter.svelte";
   import { canvasRegistry } from "#lib/stores/canvas-registry.svelte.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
@@ -135,17 +136,18 @@
 </script>
 
 <div
-  class="absolute top-6 left-6 z-40 flex flex-col items-start gap-2 pointer-events-none select-none"
+  class="absolute top-6 left-4 right-4 md:left-6 md:right-auto z-40 flex flex-col items-start gap-2 pointer-events-none select-none"
 >
-  <div class="pointer-events-auto flex items-center gap-1.5">
+  <div class="pointer-events-auto flex flex-wrap items-center gap-1.5">
     <button
       type="button"
       onclick={() => (modalUIStore.showCanvasSelector = true)}
       title="Manage canvases"
-      class="h-8 bg-theme-surface/80 backdrop-blur-md border border-theme-primary/30 px-5 shadow-[0_0_20px_rgba(var(--theme-primary-rgb),0.15)] pointer-events-auto transition-all hover:border-theme-primary/60 group flex items-center gap-2"
+      class="min-h-11 md:min-h-8 md:h-8 bg-theme-surface/80 backdrop-blur-md border border-theme-primary/30 px-3 md:px-5 shadow-[0_0_20px_rgba(var(--theme-primary-rgb),0.15)] pointer-events-auto transition-all hover:border-theme-primary/60 group flex items-center gap-2"
     >
       <span
-        class="text-xs font-black text-theme-primary uppercase tracking-[0.4em] group-hover:text-theme-accent transition-colors"
+        class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+        "text-xs font-black text-theme-primary uppercase tracking-[0.2em] md:tracking-[0.4em] group-hover:text-theme-accent transition-colors"}
       >
         {canvasName || "Untitled Workspace"}
       </span>
@@ -160,7 +162,8 @@
         onclick={onAutoArrange}
         title="Auto-arrange spatial node layout"
         aria-label="Auto-arrange spatial node layout"
-        class="flex h-8 w-8 items-center justify-center bg-theme-surface/80 backdrop-blur-md border border-theme-primary/30 shadow-sm pointer-events-auto transition-all hover:border-theme-primary text-theme-muted hover:text-theme-primary"
+        class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+        "flex h-11 w-11 md:h-8 md:w-8 shrink-0 items-center justify-center bg-theme-surface/80 backdrop-blur-md border border-theme-primary/30 shadow-sm pointer-events-auto transition-all hover:border-theme-primary text-theme-muted hover:text-theme-primary"}
       >
         <span class="icon-[lucide--wand-2] w-4 h-4" aria-hidden="true"></span>
       </button>
@@ -259,7 +262,8 @@
         onclick={onAddTextNode}
         title="Add a text note to canvas"
         aria-label="Add a text note to canvas"
-        class="flex h-8 w-8 items-center justify-center bg-theme-surface/80 backdrop-blur-md border border-theme-primary/30 shadow-sm pointer-events-auto transition-all hover:border-theme-primary text-theme-muted hover:text-theme-primary"
+        class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+        "flex h-11 w-11 md:h-8 md:w-8 shrink-0 items-center justify-center bg-theme-surface/80 backdrop-blur-md border border-theme-primary/30 shadow-sm pointer-events-auto transition-all hover:border-theme-primary text-theme-muted hover:text-theme-primary"}
       >
         <span class="icon-[lucide--sticky-note] w-4 h-4" aria-hidden="true"
         ></span>
@@ -277,9 +281,12 @@
             : "Draw on canvas (right-click or long-press for stroke width)"}
           aria-label={isDrawingMode ? "Exit drawing mode" : "Draw on canvas"}
           aria-pressed={isDrawingMode}
-          class="flex h-8 w-8 items-center justify-center bg-theme-surface/80 backdrop-blur-md border border-theme-primary/30 shadow-sm pointer-events-auto transition-all hover:border-theme-primary text-theme-muted hover:text-theme-primary {isDrawingMode
-            ? 'border-theme-primary bg-theme-primary/15 text-theme-primary'
-            : ''}"
+          class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+          `flex h-11 w-11 md:h-8 md:w-8 shrink-0 items-center justify-center bg-theme-surface/80 backdrop-blur-md border border-theme-primary/30 shadow-sm pointer-events-auto transition-all hover:border-theme-primary text-theme-muted hover:text-theme-primary ${
+            isDrawingMode
+              ? /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "border-theme-primary bg-theme-primary/15 text-theme-primary"
+              : ""
+          }`}
         >
           <span class="icon-[lucide--pencil] h-4 w-4" aria-hidden="true"></span>
         </button>
@@ -326,15 +333,18 @@
             ? "Exit eraser mode"
             : "Erase a drawing stroke"}
           aria-pressed={isErasingMode}
-          class="flex h-8 w-8 items-center justify-center bg-theme-surface/80 backdrop-blur-md border border-theme-primary/30 shadow-sm pointer-events-auto transition-all hover:border-theme-primary text-theme-muted hover:text-theme-primary {isErasingMode
-            ? 'border-theme-primary bg-theme-primary/15 text-theme-primary'
-            : ''}"
+          class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+          `flex h-11 w-11 md:h-8 md:w-8 shrink-0 items-center justify-center bg-theme-surface/80 backdrop-blur-md border border-theme-primary/30 shadow-sm pointer-events-auto transition-all hover:border-theme-primary text-theme-muted hover:text-theme-primary ${
+            isErasingMode
+              ? /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "border-theme-primary bg-theme-primary/15 text-theme-primary"
+              : ""
+          }`}
         >
           <span class="icon-[lucide--eraser] h-4 w-4" aria-hidden="true"></span>
         </button>
       {/if}
       <label
-        class="flex h-8 w-8 items-center justify-center overflow-hidden border border-theme-primary/30 bg-theme-surface/80 shadow-sm backdrop-blur-md"
+        class="flex h-11 w-11 md:h-8 md:w-8 shrink-0 items-center justify-center overflow-hidden border border-theme-primary/30 bg-theme-surface/80 shadow-sm backdrop-blur-md"
         title="Drawing color"
       >
         <span class="sr-only">Drawing color</span>
