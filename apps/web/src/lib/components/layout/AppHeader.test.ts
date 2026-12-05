@@ -293,4 +293,26 @@ describe("AppHeader", () => {
       container.querySelector('[data-help-target="create-entry"]'),
     ).toBeNull();
   });
+
+  it("defers the wide right cluster to lg while keeping Toggle menu and Settings reachable at md (#5469)", () => {
+    guidedModeStore.setGuidedMode(false);
+    render(AppHeader);
+
+    const toggleMenu = screen.getByRole("button", { name: "Toggle menu" });
+    expect(toggleMenu.className.split(/\s+/)).toContain("lg:hidden");
+    expect(toggleMenu.className.split(/\s+/)).not.toContain("md:hidden");
+
+    const exploreLink = screen.getByRole("link", {
+      name: "Explore public worlds",
+    });
+    const wideCluster = exploreLink.parentElement!;
+    expect(wideCluster.className.split(/\s+/)).toContain("hidden");
+    expect(wideCluster.className.split(/\s+/)).toContain("lg:flex");
+    expect(wideCluster.className.split(/\s+/)).not.toContain("md:flex");
+
+    const settingsBtn = screen.getByTestId("settings-button");
+    const settingsWrapper = settingsBtn.parentElement!;
+    expect(settingsWrapper.className.split(/\s+/)).toContain("hidden");
+    expect(settingsWrapper.className.split(/\s+/)).toContain("md:flex");
+  });
 });

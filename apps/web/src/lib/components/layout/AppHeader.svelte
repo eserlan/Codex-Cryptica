@@ -93,7 +93,7 @@
     <div class="flex items-center gap-2 md:gap-3 shrink-0">
       <button
         type="button"
-        class="touch-target flex items-center justify-center md:hidden text-chrome-muted hover:text-chrome-text transition-colors"
+        class="touch-target flex items-center justify-center lg:hidden text-chrome-muted hover:text-chrome-text transition-colors"
         onclick={() => (isMobileMenuOpen = !isMobileMenuOpen)}
         aria-label="Toggle menu"
       >
@@ -175,12 +175,45 @@
       </button>
     {/if}
 
-    <!-- Desktop: Right Controls -->
-    <div class="hidden md:flex items-center gap-2 2xl:gap-4 shrink-0">
+    <!-- Desktop: Right Controls — wide cluster waits until lg so tablet
+         viewports (768–1023px) never overflow (#5469); vault controls remain
+         reachable via the labelled Toggle menu drawer, while Settings stays
+         directly accessible in the header from md upward. -->
+    <div class="hidden lg:flex items-center gap-2 2xl:gap-4 shrink-0">
       {#if sessionModeStore.isGuestMode}
         {@render guestDesktopControls()}
       {:else}
         {@render hostDesktopControls()}
+      {/if}
+    </div>
+
+    <div class="hidden md:flex items-center shrink-0">
+      {#if sessionModeStore.isGuestMode}
+        <button
+          type="button"
+          class="touch-target flex h-8 w-8 items-center justify-center border border-chrome-border text-chrome-muted transition-all hover:border-chrome-accent hover:text-chrome-accent"
+          onclick={() => modalUIStore.openSettings("help")}
+          title="Help and legal information"
+          aria-label="Open Help and legal information"
+          data-testid="guest-settings-button"
+        >
+          <span class="icon-[lucide--circle-help] h-5 w-5" aria-hidden="true"
+          ></span>
+        </button>
+      {:else}
+        <button
+          type="button"
+          class="touch-target w-8 h-8 flex items-center justify-center border transition-all {modalUIStore.showSettings
+            ? 'border-chrome-accent bg-chrome-accent/10 text-chrome-accent'
+            : 'border-chrome-border hover:border-chrome-accent text-chrome-muted hover:text-chrome-accent'} relative"
+          onclick={() => modalUIStore.toggleSettings("vault")}
+          title="Application Settings"
+          aria-label="Open Application Settings"
+          data-testid="settings-button"
+        >
+          <span class="w-5 h-5 icon-[lucide--settings]" aria-hidden="true"
+          ></span>
+        </button>
       {/if}
     </div>
 
@@ -224,16 +257,6 @@
       Exit Guest Mode
     </button>
   {/if}
-  <button
-    type="button"
-    class="touch-target flex h-8 w-8 items-center justify-center border border-chrome-border text-chrome-muted transition-all hover:border-chrome-accent hover:text-chrome-accent"
-    onclick={() => modalUIStore.openSettings("help")}
-    title="Help and legal information"
-    aria-label="Open Help and legal information"
-    data-testid="guest-settings-button"
-  >
-    <span class="icon-[lucide--circle-help] h-5 w-5" aria-hidden="true"></span>
-  </button>
 {/snippet}
 
 {#snippet hostDesktopControls()}
@@ -258,16 +281,4 @@
       <span class="w-5 h-5 icon-[lucide--compass]" aria-hidden="true"></span>
     </a>
   {/if}
-  <button
-    type="button"
-    class="touch-target w-8 h-8 flex items-center justify-center border transition-all {modalUIStore.showSettings
-      ? 'border-chrome-accent bg-chrome-accent/10 text-chrome-accent'
-      : 'border-chrome-border hover:border-chrome-accent text-chrome-muted hover:text-chrome-accent'} relative"
-    onclick={() => modalUIStore.toggleSettings("vault")}
-    title="Application Settings"
-    aria-label="Open Application Settings"
-    data-testid="settings-button"
-  >
-    <span class="w-5 h-5 icon-[lucide--settings]" aria-hidden="true"></span>
-  </button>
 {/snippet}
