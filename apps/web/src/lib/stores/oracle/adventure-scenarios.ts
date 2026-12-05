@@ -4,6 +4,7 @@ import {
   advanceManualWorldTime,
   dismissAdventureDiscoveries,
   launchContinuationCandidate,
+  linkAdventurePersonRecord,
   linkAdventurePlaceRecord,
   recordScenarioTheory,
   setScenarioFocus,
@@ -123,6 +124,21 @@ export class AdventureScenarios {
       linkAdventurePlaceRecord(
         session,
         name,
+        recordId,
+        session.revision,
+        this.deps.now(),
+      ),
+    );
+  }
+
+  linkPersonRecord(
+    personId: string,
+    recordId: string,
+  ): Promise<AdventureSession> {
+    return this.mutate((session) =>
+      linkAdventurePersonRecord(
+        session,
+        personId,
         recordId,
         session.revision,
         this.deps.now(),

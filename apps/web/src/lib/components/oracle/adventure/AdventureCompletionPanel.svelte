@@ -14,6 +14,7 @@
     onFindAnother,
     onFinish,
     onLaunchContinuation,
+    onPromoteToVault,
   }: {
     completion: AdventureCompletionSummary;
     continuationSet?: AdventureContinuationSet | null;
@@ -25,6 +26,7 @@
     onLaunchContinuation?: (
       candidate: AdventureContinuationCandidate,
     ) => void | Promise<void>;
+    onPromoteToVault?: () => void;
   } = $props();
 
   let showRelated = $state(false);
@@ -168,6 +170,18 @@
         <span aria-hidden="true" class="icon-[lucide--git-branch] h-4 w-4"
         ></span>
         <span>Related adventures</span>
+      </button>
+    {/if}
+    {#if onPromoteToVault}
+      <button
+        type="button"
+        data-testid="adventure-completion-promote-trigger"
+        class="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-theme-text bg-theme-bg px-3 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary motion-reduce:transition-none"
+        disabled={busy}
+        onclick={() => onPromoteToVault()}
+      >
+        <span aria-hidden="true" class="icon-[lucide--book-up] h-4 w-4"></span>
+        <span>Promote to Vault</span>
       </button>
     {/if}
     {#if !readOnly}

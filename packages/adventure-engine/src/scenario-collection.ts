@@ -487,3 +487,24 @@ export function linkAdventurePlaceRecord(
     if (place) place.sourceRecordId = recordId;
   });
 }
+
+/**
+ * Tie the adventure person with `personId` to the Vault record the player has
+ * just saved or merged into, so the link survives the record being renamed.
+ * A person that is missing or already linked is left alone.
+ */
+export function linkAdventurePersonRecord(
+  session: AdventureSession,
+  personId: string,
+  recordId: string,
+  expectedRevision: number,
+  now = session.updatedAt,
+): ScenarioCommandResult {
+  const match = (session.people ?? []).find((entry) => entry.id === personId);
+  if (!match || match.sourceRecordId)
+    return { ok: true, session, changed: false };
+  return commit(session, expectedRevision, now, (copy) => {
+    const person = copy.people?.find((entry) => entry.id === personId);
+    if (person) person.sourceRecordId = recordId;
+  });
+}

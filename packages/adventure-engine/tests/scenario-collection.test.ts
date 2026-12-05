@@ -4,6 +4,7 @@ import {
   appendScenarioEvent,
   buildAdventureRecap,
   createScenarioState,
+  linkAdventurePersonRecord,
   parseAdventureSession,
   playerScenarioCollectionProjection,
   recordScenarioTheory,
@@ -404,5 +405,61 @@ describe("scenario collection commands", () => {
     expect(serialised).not.toContain("unheard-lead");
     expect(serialised).not.toContain("Secret Truth 99");
     expect(serialised).not.toContain("Private GM update");
+  });
+
+  it("links an unlinked adventure person to a Vault record id and leaves linked or unknown people unchanged", () => {
+    const base: AdventureSession = {
+      ...session(),
+      people: [
+        {
+          id: "person-1",
+          name: "Captain Vane",
+          aliases: ["Vane"],
+          linkedFactIds: [],
+        },
+        {
+          id: "person-2",
+          name: "Archivist Sol",
+          aliases: [],
+          linkedFactIds: [],
+          sourceRecordId: "existing-record",
+        },
+      ],
+    };
+
+    const linked = linkAdventurePersonRecord(
+      base,
+      "person-1",
+      "vault-char-1",
+      base.revision,
+    );
+    expect(linked.ok).toBe(true);
+    if (!linked.ok) return;
+    expect(linked.changed).toBe(true);
+    expect(linked.session.people?.[0]?.sourceRecordId).toBe("vault-char-1");
+
+    const alreadyLinked = linkAdventurePersonRecord(
+      linked.session,
+      "person-2",
+      "vault-char-2",
+      linked.session.revision,
+    );
+    expect(alreadyLinked).toEqual({
+      ok: true,
+      session: linked.session,
+      changed: false,
+    });
+
+    const missing = linkAdventurePersonRecord(
+      linked.session,
+      "person-missing",
+      "vault-char-3",
+      linked.session.revision,
+    );
+    expect(missing).toEqual({
+      ok: true,
+      session: linked.session,
+      changed: false,
+    });
   });
 });

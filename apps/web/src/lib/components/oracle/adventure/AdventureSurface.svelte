@@ -11,7 +11,12 @@
   import { AdventureWorldEntry } from "./adventure-world-entry.svelte.js";
   import { AdventureRumourActions } from "./adventure-rumour-actions.svelte.js";
   import AdventureFocusPlay from "./AdventureFocusPlay.svelte";
+  import AdventurePromoteToVaultDialog from "./AdventurePromoteToVaultDialog.svelte";
   import AdventureRumourConflict from "./AdventureRumourConflict.svelte";
+  import type {
+    VaultPromotionDeps,
+    VaultPromotionResult,
+  } from "#lib/services/adventure/adventure-vault-promotion.js";
   import { adventurePackageRepository } from "#lib/services/adventure/adventure-package-storage.js";
   import { configureAdventureSurfaceRuntime } from "./adventure-surface-runtime.js";
   import { isEntityHidden } from "#lib/services/adventure/adventure-context-service.js";
@@ -56,6 +61,61 @@
   let imports = $state.raw<AdventureImportController | null>(null);
   let library = $state.raw<AdventurePackageLibrary | null>(null);
   let promotions = $state.raw<AdventureSurfacePromotion | null>(null);
+  let promoteDialogOpen = $state(false);
+  let promoteDialogTrigger = $state<HTMLElement | null>(null);
+
+  const promoteReadOnly = $derived(
+    !oracle.vault.isInitialized || vault.isGuest,
+  );
+  const promoteReadOnlyReason = $derived(
+    vault.isGuest
+      ? "Guest mode is read-only. Sign in or open a local Vault to save adventure notes."
+      : "Open or initialise a Vault before saving adventure notes.",
+  );
+
+  function openPromoteDialog(): void {
+    promoteDialogTrigger =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    promoteDialogOpen = true;
+  }
+
+  function closePromoteDialog(): void {
+    promoteDialogOpen = false;
+    promoteDialogTrigger?.focus?.();
+    promoteDialogTrigger = null;
+  }
+
+  function createPromoteDeps(
+    manager: AdventureManager,
+    sessionId: string,
+    activeVaultId: string | null | undefined,
+  ): VaultPromotionDeps {
+    return {
+      isCurrent: () =>
+        manager.session?.id === sessionId &&
+        oracle.vault.activeVaultId === activeVaultId,
+      getEntities: () => oracle.vault.allEntities,
+      createEntity: (type, title, data) =>
+        oracle.vault.createEntity(type, title, data),
+      updateEntity: (id, data) => oracle.vault.updateEntity(id, data),
+      linkPlaceRecord: (name, recordId) =>
+        manager.linkPlaceRecord(name, recordId),
+      linkPersonRecord: (personId, recordId) =>
+        manager.linkPersonRecord(personId, recordId),
+    };
+  }
+
+  function handlePromoteCompleted(result: VaultPromotionResult): void {
+    const total = result.created + result.merged;
+    if (total > 0 && result.failed.length === 0 && !result.interrupted) {
+      notificationStore.notify(
+        `Saved ${total} ${total === 1 ? "item" : "items"} to your Vault.`,
+        "success",
+      );
+    }
+  }
 
   function configureManager(manager: AdventureManager) {
     worldEntry = new AdventureWorldEntry({
@@ -293,8 +353,23 @@
         onResumeArchived={async (sessionId) => {
           await adventure!.resumeArchived(vaultId, sessionId);
         }}
+        onOpenPromoteToVault={openPromoteDialog}
       />
     {/key}
+    <AdventurePromoteToVaultDialog
+      open={promoteDialogOpen}
+      session={adventure.session}
+      existingEntities={oracle.vault.allEntities}
+      deps={createPromoteDeps(
+        adventure,
+        adventure.session.id,
+        oracle.vault.activeVaultId,
+      )}
+      readOnly={promoteReadOnly}
+      readOnlyReason={promoteReadOnlyReason}
+      onClose={closePromoteDialog}
+      onCompleted={handlePromoteCompleted}
+    />
   {:else}
     <AdventureEntryFlow
       manager={adventure}

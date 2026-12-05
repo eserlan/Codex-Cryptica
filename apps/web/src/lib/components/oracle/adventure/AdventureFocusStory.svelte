@@ -13,12 +13,14 @@
     phone,
     keyboardOpen,
     focusElement,
+    onPromoteToVault,
   }: {
     manager: AdventureManager;
     completion: AdventureFocusCompletion;
     phone: boolean;
     keyboardOpen: boolean;
     focusElement?: HTMLElement;
+    onPromoteToVault?: () => void;
   } = $props();
   let playViewport = $state<HTMLElement>();
   const pendingCompletion = $derived(completion.pending);
@@ -75,6 +77,7 @@
           onFinish={() => completion.finish(pendingCompletion.eventId)}
           onLaunchContinuation={(candidate) =>
             completion.launch(pendingCompletion.eventId, candidate)}
+          {onPromoteToVault}
         />
       {/if}
     </div>
