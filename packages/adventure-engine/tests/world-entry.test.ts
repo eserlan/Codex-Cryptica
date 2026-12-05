@@ -189,11 +189,17 @@ describe("world entry session and GM contract", () => {
       anchors: [],
       relevant: [],
     });
+    expect(oocPrompt.systemInstruction).toContain(
+      "GROUNDED IMPROVISATIONAL AGENCY:",
+    );
+    expect(oocPrompt.systemInstruction).toContain(
+      "Do not refuse or defer ordinary unspecified details",
+    );
     expect(oocPrompt.systemInstruction).not.toContain(
       "Scene & GM IMPROVISATIONAL AUTHORITY:",
     );
     expect(oocPrompt.systemInstruction).not.toContain(
-      "regional rulers, post-houses",
+      "never use character ignorance as an excuse to stonewall ordinary regional, civic, or everyday world-building",
     );
   });
 
