@@ -271,4 +271,62 @@ describe("resolveConversationFocus (#5546)", () => {
       resolveConversationFocus("Really? In the year 640?", [], entities),
     ).toBeNull();
   });
+
+  it("does not append stale focusTitle on explicit topic queries with year phrases (#5556)", () => {
+    const solstice = {
+      id: "summer-solstice-year-640",
+      title: "Summer Solstice - year 640",
+      categoryId: "event",
+    };
+    const kingdomOfPagen = {
+      id: "kingdom-of-pagen",
+      title: "Kingdom of Pagen",
+      categoryId: "location",
+    };
+    const messages = [
+      {
+        id: "1",
+        role: "user" as const,
+        content: "Tell me about Summer Solstice - year 640",
+        entityId: "summer-solstice-year-640",
+      },
+      {
+        id: "2",
+        role: "assistant" as const,
+        content: "The Summer Solstice of year 640 was celebrated.",
+        entityId: "summer-solstice-year-640",
+        sources: ["summer-solstice-year-640"],
+      },
+    ];
+
+    // Explicit capitalized polity name not matching an exact standalone title
+    expect(
+      resolveConversationFocus(
+        "Who is the current king of Pagen in year 640",
+        messages,
+        [solstice, kingdomOfPagen],
+        "summer-solstice-year-640",
+      ),
+    ).toBeNull();
+
+    // Even when Pagen is lowercase, "Kingdom of Pagen" stripped core name matches
+    expect(
+      resolveConversationFocus(
+        "who is the current king of pagen in year 640",
+        messages,
+        [solstice, kingdomOfPagen],
+        "summer-solstice-year-640",
+      ),
+    ).toBeNull();
+
+    // Even when no entity in the vault matches the capitalized proper noun
+    expect(
+      resolveConversationFocus(
+        "Who is the current king of Valoria in year 640",
+        messages,
+        [solstice],
+        "summer-solstice-year-640",
+      ),
+    ).toBeNull();
+  });
 });

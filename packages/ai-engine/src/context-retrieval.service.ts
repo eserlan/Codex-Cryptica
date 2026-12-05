@@ -28,6 +28,23 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
     return this._searchService || getAISearchService();
   }
 
+  private async hydrateEntityContent(
+    vault: VaultMinimal,
+    id: string,
+  ): Promise<void> {
+    if (!vault.loadEntityContent) return;
+    const loaded = await vault.loadEntityContent(id);
+    if (!loaded || typeof loaded !== "object") return;
+    const target = vault.entities?.[id];
+    if (!target) return;
+    if (typeof loaded.content === "string") {
+      target.content = loaded.content;
+    }
+    if (typeof loaded.lore === "string") {
+      target.lore = loaded.lore;
+    }
+  }
+
   getConsolidatedContext(entity: any, options?: { isGuest?: boolean }): string {
     return getConsolidatedContext(entity, options);
   }
@@ -257,7 +274,7 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
 
       if (bestStyleId) {
         const styleId = bestStyleId;
-        await vault.loadEntityContent?.(styleId);
+        await this.hydrateEntityContent(vault, styleId);
         const styleEntity = vault.entities[styleId];
         const isVisible =
           !vault.isGuest ||
@@ -415,7 +432,10 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
     // below synchronous.
     if (vault.loadEntityContent) {
       const candidateIds = new Set<string>();
+      for (const id of pinned) candidateIds.add(id);
       if (activeId) candidateIds.add(activeId);
+      if (explicitSubject) candidateIds.add(explicitSubject);
+      if (primaryEntityId) candidateIds.add(primaryEntityId);
       if (lastEntityId) candidateIds.add(lastEntityId);
       for (const id of focusIds) candidateIds.add(id);
       for (const id of relatedIds) candidateIds.add(id);
@@ -430,7 +450,9 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
         }
       }
       await Promise.all(
-        Array.from(candidateIds).map((id) => vault.loadEntityContent!(id)),
+        Array.from(candidateIds).map((id) =>
+          this.hydrateEntityContent(vault, id),
+        ),
       );
     }
 
@@ -557,10 +579,6 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
       const mainContent = isEnrichment
         ? (entity.content || "").trim()
         : this.getConsolidatedContext(entity, { isGuest: vault.isGuest });
-      if (!mainContent && !isEnrichment) {
-        recordStatus(id, "omitted", fallbackMatchType, "empty");
-        return;
-      }
 
       const isActive = id === activeId;
       const prefix = isActive ? "[ACTIVE FILE] " : "";
@@ -610,8 +628,15 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
           "\n--- Connections ---\n" + [...outbound, ...inbound].join("\n");
       }
 
+      if (!mainContent && !connectionContext && !isEnrichment) {
+        recordStatus(id, "omitted", fallbackMatchType, "empty");
+        return;
+      }
+
       const header = `--- ${prefix}File: ${entity.title} ---\n`;
-      const fullSnippet = `${header}${mainContent}${connectionContext}`;
+      const fullSnippet = mainContent
+        ? `${header}${mainContent}${connectionContext}`
+        : `${header}${connectionContext.trimStart()}`;
 
       if (currentTotal + fullSnippet.length > MAX_CHARS) {
         if (!isEnrichment) {

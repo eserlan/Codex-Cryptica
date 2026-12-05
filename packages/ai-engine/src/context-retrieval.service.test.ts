@@ -486,4 +486,101 @@ describe("ContextRetrievalService pinned entities (#4052)", () => {
     expect(result.content).toContain("Alpha");
     expect(result.content).toContain("[truncated content]");
   });
+
+  it("hydrates detached vault snapshots when loadEntityContent returns loaded fields (#5556)", async () => {
+    const localSearch = {
+      search: vi
+        .fn()
+        .mockResolvedValue([
+          { id: "king-halrik", score: 1.0, matchType: "title" },
+        ]),
+    };
+    const localService = new DefaultContextRetrievalService(localSearch as any);
+    const mockVault: any = {
+      entities: {
+        "king-halrik": {
+          id: "king-halrik",
+          title: "King Halrik of Pagen",
+          content: "",
+        },
+      },
+      selectedEntityId: null,
+      inboundConnections: {},
+      isGuest: false,
+      defaultVisibility: "visible",
+      loadEntityContent: vi.fn().mockResolvedValue({
+        content: "Halrik ruled Pagen from year 632 to 650.",
+        lore: "Secretly advised by the Silver Court.",
+      }),
+    };
+
+    const result = await localService.retrieveContext(
+      "Who is the king of Pagen?",
+      new Set(),
+      mockVault,
+    );
+
+    expect(mockVault.loadEntityContent).toHaveBeenCalledWith("king-halrik");
+    expect(result.sourceIds).toContain("king-halrik");
+    expect(result.content).toContain(
+      "Halrik ruled Pagen from year 632 to 650.",
+    );
+    expect(result.content).toContain("Secretly advised by the Silver Court.");
+    expect(
+      result.diagnostics?.candidates.find((c) => c.id === "king-halrik")
+        ?.status,
+    ).toBe("delivered");
+  });
+
+  it("delivers connection-only entities instead of omitting them as empty, while omitting truly empty entities (#5556)", async () => {
+    const localSearch = {
+      search: vi.fn().mockResolvedValue([
+        { id: "king-halrik", score: 1.0, matchType: "title" },
+        { id: "empty-stub", score: 0.7, matchType: "title" },
+      ]),
+    };
+    const localService = new DefaultContextRetrievalService(localSearch as any);
+    const mockVault: any = {
+      entities: {
+        "king-halrik": {
+          id: "king-halrik",
+          title: "King Halrik of Pagen",
+          content: "",
+          connections: [{ target: "pagen", type: "rules", label: "rules" }],
+        },
+        pagen: {
+          id: "pagen",
+          title: "Pagen",
+          content: "A northern kingdom.",
+        },
+        "empty-stub": {
+          id: "empty-stub",
+          title: "Empty Stub",
+          content: "",
+        },
+      },
+      selectedEntityId: null,
+      inboundConnections: {},
+      isGuest: false,
+      defaultVisibility: "visible",
+    };
+
+    const result = await localService.retrieveContext(
+      "King Halrik",
+      new Set(),
+      mockVault,
+    );
+
+    expect(result.sourceIds).toContain("king-halrik");
+    expect(result.content).toContain("King Halrik of Pagen → rules → Pagen");
+    expect(
+      result.diagnostics?.candidates.find((c) => c.id === "king-halrik")
+        ?.status,
+    ).toBe("delivered");
+
+    expect(result.sourceIds).not.toContain("empty-stub");
+    expect(
+      result.diagnostics?.candidates.find((c) => c.id === "empty-stub"),
+    ).toMatchObject({ status: "omitted", reason: "empty" });
+  });
 });

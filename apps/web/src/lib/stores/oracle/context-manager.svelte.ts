@@ -116,7 +116,19 @@ export class OracleContextManager {
         addConnection: wrap(s.vault.addConnection?.bind(s.vault)),
         removeConnection: wrap(s.vault.removeConnection?.bind(s.vault)),
         saveImageToVault: wrap(s.vault.saveImageToVault?.bind(s.vault)),
-        loadEntityContent: wrap(s.vault.loadEntityContent?.bind(s.vault)),
+        loadEntityContent: wrap(
+          s.vault.loadEntityContent
+            ? async (id: string) => {
+                await s.vault.loadEntityContent!(id);
+                const loaded = s.vault.entities?.[id];
+                if (!loaded) return undefined;
+                return {
+                  content: loaded.content,
+                  lore: loaded.lore,
+                };
+              }
+            : undefined,
+        ),
       },
       uiStore: this.createUiStoreSnapshot(),
       chatHistory: {

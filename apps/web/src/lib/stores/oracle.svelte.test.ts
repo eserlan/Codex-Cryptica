@@ -649,6 +649,32 @@ describe("OracleStore", () => {
       expect(typeof context.searchService.search).toBe("function");
     });
 
+    it("returns hydrated content and lore from context.vault.loadEntityContent (#5556)", async () => {
+      mockVault.entities = {
+        halrik: {
+          id: "halrik",
+          title: "King Halrik of Pagen",
+          content: "",
+        } as any,
+      };
+      mockVault.loadEntityContent = vi.fn().mockImplementation(async (id) => {
+        mockVault.entities[id] = {
+          ...mockVault.entities[id],
+          content: "Ruled Pagen in 640.",
+          lore: "GM note.",
+        };
+      });
+
+      const context = oracle.getExecutionContext();
+      const loaded = await context.vault.loadEntityContent?.("halrik");
+
+      expect(mockVault.loadEntityContent).toHaveBeenCalledWith("halrik");
+      expect(loaded).toEqual({
+        content: "Ruled Pagen in 640.",
+        lore: "GM note.",
+      });
+    });
+
     it("should start a wizard", async () => {
       await oracle.startWizard("connection");
       expect(mockChatHistory.startWizard).toHaveBeenCalledWith("connection");
