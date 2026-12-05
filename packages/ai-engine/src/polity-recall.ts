@@ -36,7 +36,7 @@ function getNeighborIds(anchorId: string, vault: VaultMinimal): string[] {
   if (!entity) return [];
   const outbound = (entity.connections || []).map((c) => c.target);
   const inbound = (vault.inboundConnections?.[anchorId] || []).map(
-    (item) => item.sourceId,
+    (item: { sourceId: string }) => item.sourceId,
   );
   return [...outbound, ...inbound];
 }
