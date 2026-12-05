@@ -2,10 +2,9 @@ import {
   projectAdventurePlayContexts,
   type AdventureSession,
 } from "@codex/adventure-engine/oracle-play-context";
-import {
-  adventureSessionRepository,
-  type AdventureListResult,
-  type AdventureLoadResult,
+import type {
+  AdventureListResult,
+  AdventureLoadResult,
 } from "#lib/services/adventure/adventure-session-repository.js";
 import { browserStorage, type StorageLike } from "#lib/utils/runtime-deps.js";
 
@@ -28,6 +27,19 @@ export interface AdventureSessionReader {
   list(vaultId: string): Promise<AdventureListResult>;
   load(vaultId: string, sessionId: string): Promise<AdventureLoadResult>;
 }
+
+const lazyAdventureSessionReader: AdventureSessionReader = {
+  async list(vaultId) {
+    const { adventureSessionRepository } =
+      await import("#lib/services/adventure/adventure-session-repository.js");
+    return adventureSessionRepository.list(vaultId);
+  },
+  async load(vaultId, sessionId) {
+    const { adventureSessionRepository } =
+      await import("#lib/services/adventure/adventure-session-repository.js");
+    return adventureSessionRepository.load(vaultId, sessionId);
+  },
+};
 
 const STORAGE_PREFIX = "codex-oracle-adventure-context:";
 const DEFAULT_SELECTION: AdventureContextSelection = {
@@ -108,7 +120,7 @@ export class OracleAdventureContextSelection {
   private activeBlocked = false;
 
   constructor(
-    private repository: AdventureSessionReader = adventureSessionRepository,
+    private repository: AdventureSessionReader = lazyAdventureSessionReader,
     private storage: StorageLike = browserStorage,
   ) {}
 
