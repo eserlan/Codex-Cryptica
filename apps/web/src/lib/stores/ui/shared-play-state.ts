@@ -7,7 +7,7 @@ export interface SharedPlayReader {
   hosting(): boolean;
 }
 
-export const productionSharedPlayReader: SharedPlayReader = {
+const productionSharedPlayReader: SharedPlayReader = {
   sharedMode: () => sessionModeStore.sharedMode,
   hosting: () => p2pRuntimeState.isHosting,
 };

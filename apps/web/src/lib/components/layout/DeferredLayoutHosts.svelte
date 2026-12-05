@@ -3,6 +3,7 @@
   import { page } from "$app/state";
   import { onMount } from "svelte";
   import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
+  import { loadGuestSessionBootstrapOrdered } from "./deferred-layout-hosts.js";
 
   let {
     includeOnboarding = true,
@@ -12,7 +13,7 @@
 
   let OnboardingHostComponent = $state<any>(null);
   let GuestSessionBootstrapComponent = $state<any>(null);
-  let guestBootstrapLoaded = false;
+  let guestBootstrapLoading = false;
 
   const needsGuestSessionBootstrap = $derived(
     browser &&
@@ -32,25 +33,22 @@
 
   $effect(() => {
     if (!needsGuestSessionBootstrap) return;
-    if (!guestBootstrapLoaded) {
-      guestBootstrapLoaded = true;
-      void import("#lib/cloud-bridge/p2p/guest-bootstrap.js").catch((error) => {
-        guestBootstrapLoaded = false;
-        console.warn("[GuestMode] Failed to load guest bootstrap", error);
+    if (GuestSessionBootstrapComponent || guestBootstrapLoading) return;
+    guestBootstrapLoading = true;
+    void loadGuestSessionBootstrapOrdered(
+      () => import("#lib/cloud-bridge/p2p/guest-bootstrap.js"),
+      () => import("#lib/components/vtt/GuestSessionBootstrap.svelte"),
+    )
+      .then((component) => {
+        GuestSessionBootstrapComponent = component;
+      })
+      .catch((error) => {
+        guestBootstrapLoading = false;
+        console.warn(
+          "[GuestMode] Failed to load guest session bootstrap",
+          error,
+        );
       });
-    }
-    if (!GuestSessionBootstrapComponent) {
-      void import("#lib/components/vtt/GuestSessionBootstrap.svelte")
-        .then((m) => {
-          GuestSessionBootstrapComponent = m.default;
-        })
-        .catch((error) => {
-          console.warn(
-            "[GuestMode] Failed to load GuestSessionBootstrap",
-            error,
-          );
-        });
-    }
   });
 </script>
 

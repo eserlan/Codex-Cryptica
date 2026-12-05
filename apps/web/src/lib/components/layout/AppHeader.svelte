@@ -178,84 +178,9 @@
     <!-- Desktop: Right Controls -->
     <div class="hidden md:flex items-center gap-2 2xl:gap-4 shrink-0">
       {#if sessionModeStore.isGuestMode}
-        <span
-          class="text-xs font-mono px-2.5 py-1 rounded bg-chrome-accent/15 border border-chrome-accent/30 text-chrome-accent flex items-center gap-1.5"
-        >
-          <span class="icon-[lucide--eye] h-3.5 w-3.5" aria-hidden="true"
-          ></span>
-          READ-ONLY GUEST
-        </span>
-        {#if VoiceChatControlsComponent}
-          <VoiceChatControlsComponent />
-        {/if}
-        {#if !isLiveSessionGuest()}
-          <a
-            href="{basePath()}/worlds"
-            class="px-3 py-1.5 rounded-lg border border-chrome-border hover:border-chrome-accent hover:text-chrome-accent text-xs font-medium transition-all flex items-center gap-1.5"
-          >
-            <span class="icon-[lucide--compass] h-3.5 w-3.5" aria-hidden="true"
-            ></span>
-            Explore Worlds
-          </a>
-          <button
-            type="button"
-            class="touch-target px-3 py-1.5 rounded-lg border border-chrome-border hover:border-chrome-accent hover:text-chrome-accent text-xs font-medium transition-all"
-            onclick={() => {
-              sessionModeStore.isGuestMode = false;
-              guestVault.clear();
-              void goto(`${basePath()}/`);
-            }}
-          >
-            Exit Guest Mode
-          </button>
-        {/if}
-        <button
-          type="button"
-          class="touch-target flex h-8 w-8 items-center justify-center border border-chrome-border text-chrome-muted transition-all hover:border-chrome-accent hover:text-chrome-accent"
-          onclick={() => modalUIStore.openSettings("help")}
-          title="Help and legal information"
-          aria-label="Open Help and legal information"
-          data-testid="guest-settings-button"
-        >
-          <span class="icon-[lucide--circle-help] h-5 w-5" aria-hidden="true"
-          ></span>
-        </button>
+        {@render guestDesktopControls()}
       {:else}
-        <GuidedModeToggle />
-        {#if !guidedModeStore.isGuidedMode}
-          <DriveStatus />
-          {#if P2PStatusComponent}
-            <P2PStatusComponent />
-          {/if}
-          {#if VoiceChatControlsComponent}
-            <VoiceChatControlsComponent />
-          {/if}
-        {/if}
-        <VaultControls />
-        {#if !guidedModeStore.isGuidedMode}
-          <a
-            href="{basePath()}/worlds"
-            class="w-8 h-8 flex items-center justify-center border border-chrome-border hover:border-chrome-accent text-chrome-muted hover:text-chrome-accent transition-all"
-            title="Explore public worlds"
-            aria-label="Explore public worlds"
-          >
-            <span class="w-5 h-5 icon-[lucide--compass]" aria-hidden="true"
-            ></span>
-          </a>
-        {/if}
-        <button
-          type="button"
-          class="touch-target w-8 h-8 flex items-center justify-center border transition-all {modalUIStore.showSettings
-            ? 'border-chrome-accent bg-chrome-accent/10 text-chrome-accent'
-            : 'border-chrome-border hover:border-chrome-accent text-chrome-muted hover:text-chrome-accent'} relative"
-          onclick={() => modalUIStore.toggleSettings("vault")}
-          title="Application Settings"
-          aria-label="Open Application Settings"
-          data-testid="settings-button"
-        >
-          <span class="w-5 h-5 icon-[lucide--settings]" aria-hidden="true"
-          ></span>
-        </button>
+        {@render hostDesktopControls()}
       {/if}
     </div>
 
@@ -267,3 +192,82 @@
     {/if}
   </div>
 </header>
+
+{#snippet guestDesktopControls()}
+  <span
+    class="text-xs font-mono px-2.5 py-1 rounded bg-chrome-accent/15 border border-chrome-accent/30 text-chrome-accent flex items-center gap-1.5"
+  >
+    <span class="icon-[lucide--eye] h-3.5 w-3.5" aria-hidden="true"></span>
+    READ-ONLY GUEST
+  </span>
+  {#if VoiceChatControlsComponent}
+    <VoiceChatControlsComponent />
+  {/if}
+  {#if !isLiveSessionGuest()}
+    <a
+      href="{basePath()}/worlds"
+      class="px-3 py-1.5 rounded-lg border border-chrome-border hover:border-chrome-accent hover:text-chrome-accent text-xs font-medium transition-all flex items-center gap-1.5"
+    >
+      <span class="icon-[lucide--compass] h-3.5 w-3.5" aria-hidden="true"
+      ></span>
+      Explore Worlds
+    </a>
+    <button
+      type="button"
+      class="touch-target px-3 py-1.5 rounded-lg border border-chrome-border hover:border-chrome-accent hover:text-chrome-accent text-xs font-medium transition-all"
+      onclick={() => {
+        sessionModeStore.isGuestMode = false;
+        guestVault.clear();
+        void goto(`${basePath()}/`);
+      }}
+    >
+      Exit Guest Mode
+    </button>
+  {/if}
+  <button
+    type="button"
+    class="touch-target flex h-8 w-8 items-center justify-center border border-chrome-border text-chrome-muted transition-all hover:border-chrome-accent hover:text-chrome-accent"
+    onclick={() => modalUIStore.openSettings("help")}
+    title="Help and legal information"
+    aria-label="Open Help and legal information"
+    data-testid="guest-settings-button"
+  >
+    <span class="icon-[lucide--circle-help] h-5 w-5" aria-hidden="true"></span>
+  </button>
+{/snippet}
+
+{#snippet hostDesktopControls()}
+  <GuidedModeToggle />
+  {#if !guidedModeStore.isGuidedMode}
+    <DriveStatus />
+    {#if P2PStatusComponent}
+      <P2PStatusComponent />
+    {/if}
+    {#if VoiceChatControlsComponent}
+      <VoiceChatControlsComponent />
+    {/if}
+  {/if}
+  <VaultControls />
+  {#if !guidedModeStore.isGuidedMode}
+    <a
+      href="{basePath()}/worlds"
+      class="w-8 h-8 flex items-center justify-center border border-chrome-border hover:border-chrome-accent text-chrome-muted hover:text-chrome-accent transition-all"
+      title="Explore public worlds"
+      aria-label="Explore public worlds"
+    >
+      <span class="w-5 h-5 icon-[lucide--compass]" aria-hidden="true"></span>
+    </a>
+  {/if}
+  <button
+    type="button"
+    class="touch-target w-8 h-8 flex items-center justify-center border transition-all {modalUIStore.showSettings
+      ? 'border-chrome-accent bg-chrome-accent/10 text-chrome-accent'
+      : 'border-chrome-border hover:border-chrome-accent text-chrome-muted hover:text-chrome-accent'} relative"
+    onclick={() => modalUIStore.toggleSettings("vault")}
+    title="Application Settings"
+    aria-label="Open Application Settings"
+    data-testid="settings-button"
+  >
+    <span class="w-5 h-5 icon-[lucide--settings]" aria-hidden="true"></span>
+  </button>
+{/snippet}
