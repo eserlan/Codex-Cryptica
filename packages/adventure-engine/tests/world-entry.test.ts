@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  MAX_BEHAVIOR_PROMPT_CHARS,
   addScenario,
   appendScenarioEvent,
   applyCompletedTurn,
+  buildAdventureOocPrompt,
   buildAdventurePrompt,
   createPlayerTranscript,
   createScenarioState,
@@ -156,7 +158,36 @@ describe("world entry session and GM contract", () => {
       expect(behavior).toContain(
         "reveal scenario secrets only through justified fictional discovery",
       );
+      expect(behavior).toContain(
+        "regional rulers, post-houses, landmarks, minor NPCs",
+      );
+      expect(behavior).toContain(
+        "grounded in retrieved Vault culture, naming, and geography",
+      );
+      expect(behavior).toContain(
+        'with source: "provisional", yielding to any canonical Vault record retrieved later',
+      );
+      expect(behavior).toContain(
+        "never use character ignorance as an excuse to stonewall ordinary regional, civic, or everyday world-building",
+      );
+      expect(behavior).toContain(
+        "never contradict canonical source records, committed facts, explicit scenario truths, or historicalAnchor.openMechanisms",
+      );
+      expect(behavior.length).toBeLessThan(MAX_BEHAVIOR_PROMPT_CHARS);
     }
+
+    const oocPrompt = buildAdventureOocPrompt({
+      session,
+      question: "Who rules this province?",
+      anchors: [],
+      relevant: [],
+    });
+    expect(oocPrompt.systemInstruction).not.toContain(
+      "Scene & GM IMPROVISATIONAL AUTHORITY:",
+    );
+    expect(oocPrompt.systemInstruction).not.toContain(
+      "regional rulers, post-houses",
+    );
   });
 
   it("adds a bounded world style block only when a style is supplied", () => {
