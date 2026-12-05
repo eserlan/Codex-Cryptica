@@ -25,6 +25,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { relative, resolve } from "node:path";
 
 // ---------------------------------------------------------------- colours --
 
@@ -671,10 +672,13 @@ export function modalFocusProblems(source, file) {
   return problems;
 }
 
+export function normalizeRepoPath(file, cwd = process.cwd()) {
+  return relative(cwd, resolve(cwd, file)).replace(/\\/g, "/");
+}
+
 export function problemTouchesChangedLines(problem, lines) {
-  return (
-    !lines || (problem.lines ?? [problem.line]).some((line) => lines.has(line))
-  );
+  if (!lines || lines.size === 0) return false;
+  return (problem.lines ?? [problem.line]).some((line) => lines.has(line));
 }
 
 /** Drop problems on lines marked `ui-check-ignore`. */
@@ -824,20 +828,32 @@ if (import.meta.main) {
     },
   );
   const changed = changedLines(diff);
+  const untracked = new Set(
+    execFileSync("git", ["ls-files", "--others", "--exclude-standard"], {
+      encoding: "utf8",
+    })
+      .split("\n")
+      .filter(Boolean),
+  );
   const filesIndex = args.indexOf("--files");
   const files =
     filesIndex !== -1 ? args.slice(filesIndex + 1) : [...changed.keys()];
   const themes = await loadThemes();
 
   let count = 0;
-  for (const file of files) {
+  for (const rawFile of files) {
+    const file = normalizeRepoPath(rawFile);
     if (!existsSync(file) || /\.test\.ts$|\.spec\.ts$/.test(file)) continue;
+    const isUntracked = untracked.has(file);
     const lines = changed.get(file);
+    if (!isUntracked && (!lines || lines.size === 0)) continue;
     const problems = checkSource(
       readFileSync(file, "utf8"),
       file,
       themes,
-    ).filter((problem) => problemTouchesChangedLines(problem, lines));
+    ).filter(
+      (problem) => isUntracked || problemTouchesChangedLines(problem, lines),
+    );
     for (const problem of problems) {
       count++;
       console.log(

@@ -9,6 +9,7 @@ import {
   contrastRatio,
   loadThemes,
   modalFocusProblems,
+  normalizeRepoPath,
   parseColour,
   problemTouchesChangedLines,
   remoteImageProblems,
@@ -497,5 +498,41 @@ describe("changedLines", () => {
   it("records nothing for a pure deletion", () => {
     const diff = ["+++ b/x.ts", "@@ -5,3 +4,0 @@"].join("\n");
     expect([...changedLines(diff).get("x.ts")]).toEqual([]);
+  });
+});
+
+describe("problemTouchesChangedLines (#5468)", () => {
+  it("reports no problems for a file identical to the base (undefined or empty changed lines)", () => {
+    const problem = { line: 12, rule: "test", message: "old problem" };
+    expect(problemTouchesChangedLines(problem, undefined)).toBe(false);
+    expect(problemTouchesChangedLines(problem, new Set())).toBe(false);
+  });
+
+  it("still reports problems on lines the branch actually changes", () => {
+    const singleLine = { line: 12, rule: "test", message: "new problem" };
+    const multiLine = {
+      line: 4,
+      lines: [4, 9],
+      rule: "test",
+      message: "multi-line problem",
+    };
+    expect(problemTouchesChangedLines(singleLine, new Set([12]))).toBe(true);
+    expect(problemTouchesChangedLines(singleLine, new Set([11, 13]))).toBe(
+      false,
+    );
+    expect(problemTouchesChangedLines(multiLine, new Set([9]))).toBe(true);
+    expect(problemTouchesChangedLines(multiLine, new Set([5, 6]))).toBe(false);
+  });
+
+  it("normalizes ./ and absolute CLI paths to repo-relative git paths", () => {
+    expect(normalizeRepoPath("./apps/web/src/example.svelte", "/repo")).toBe(
+      "apps/web/src/example.svelte",
+    );
+    expect(normalizeRepoPath("apps/web/src/example.svelte", "/repo")).toBe(
+      "apps/web/src/example.svelte",
+    );
+    expect(
+      normalizeRepoPath("/repo/apps/web/src/example.svelte", "/repo"),
+    ).toBe("apps/web/src/example.svelte");
   });
 });
