@@ -23,6 +23,7 @@ const env = vi.hoisted(() => {
           selection: { mode: "auto", selectedIds: [] },
           syncVault: vi.fn(),
         },
+        isGuestSession: vi.fn(() => false),
         isAdventureContextBlocked: vi.fn(() => false),
       },
       messages: [] as unknown[],
