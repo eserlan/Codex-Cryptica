@@ -25,6 +25,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { relative, resolve } from "node:path";
 
 // ---------------------------------------------------------------- colours --
 
@@ -671,6 +672,10 @@ export function modalFocusProblems(source, file) {
   return problems;
 }
 
+export function normalizeRepoPath(file, cwd = process.cwd()) {
+  return relative(cwd, resolve(cwd, file)).replace(/\\/g, "/");
+}
+
 export function problemTouchesChangedLines(problem, lines) {
   if (!lines || lines.size === 0) return false;
   return (problem.lines ?? [problem.line]).some((line) => lines.has(line));
@@ -836,7 +841,8 @@ if (import.meta.main) {
   const themes = await loadThemes();
 
   let count = 0;
-  for (const file of files) {
+  for (const rawFile of files) {
+    const file = normalizeRepoPath(rawFile);
     if (!existsSync(file) || /\.test\.ts$|\.spec\.ts$/.test(file)) continue;
     const isUntracked = untracked.has(file);
     const lines = changed.get(file);

@@ -9,6 +9,7 @@ import {
   contrastRatio,
   loadThemes,
   modalFocusProblems,
+  normalizeRepoPath,
   parseColour,
   problemTouchesChangedLines,
   remoteImageProblems,
@@ -521,5 +522,17 @@ describe("problemTouchesChangedLines (#5468)", () => {
     );
     expect(problemTouchesChangedLines(multiLine, new Set([9]))).toBe(true);
     expect(problemTouchesChangedLines(multiLine, new Set([5, 6]))).toBe(false);
+  });
+
+  it("normalizes ./ and absolute CLI paths to repo-relative git paths", () => {
+    expect(normalizeRepoPath("./apps/web/src/example.svelte", "/repo")).toBe(
+      "apps/web/src/example.svelte",
+    );
+    expect(normalizeRepoPath("apps/web/src/example.svelte", "/repo")).toBe(
+      "apps/web/src/example.svelte",
+    );
+    expect(
+      normalizeRepoPath("/repo/apps/web/src/example.svelte", "/repo"),
+    ).toBe("apps/web/src/example.svelte");
   });
 });
