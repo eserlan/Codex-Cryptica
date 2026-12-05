@@ -48,6 +48,7 @@ vi.mock("#lib/services/adventure/adventure-session-repository.js", () => ({
 }));
 vi.mock("#lib/services/adventure/adventure-context-service.js", () => ({
   adventureContextService: { setResolver: vi.fn() },
+  isEntityHidden: () => false,
 }));
 vi.mock("#lib/stores/ui/notification.svelte.js", () => ({
   notificationStore: { notify: vi.fn(), confirm: vi.fn() },
