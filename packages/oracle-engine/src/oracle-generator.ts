@@ -15,6 +15,7 @@ import {
 } from "./image-defaults";
 import { resolveFocusQuery } from "./conversation-focus";
 import { oracleConversationId } from "./conversation-id";
+import { entityContentHash, type LoreEntry } from "./lore-delta";
 
 interface VisualEntityLike {
   id?: string;
@@ -281,6 +282,20 @@ Treat these labels as strong direction for the subject's appearance, attire, and
   }
 
   /**
+   * Resolves read-only Adventure Play context when allowed (never in Guest or Demo mode).
+   */
+  private async resolveAdventurePlayContext(
+    context: OracleExecutionContext,
+  ): Promise<string | undefined> {
+    if (context.vault?.isGuest || context.isGuestMode || context.isDemoMode) {
+      return undefined;
+    }
+    const raw = await context.getAdventurePlayContext?.();
+    const trimmed = raw?.trim();
+    return trimmed ? trimmed : undefined;
+  }
+
+  /**
    * Orchestrates the construction of context and the generation of an AI chat response.
    */
   async generateChatResponse(
@@ -298,14 +313,35 @@ Treat these labels as strong direction for the subject's appearance, attire, and
     const apiKey = context.effectiveApiKey || "";
 
     // 1. Resolve the query, pick the primary entity and gather its lore
+    const [retrieved, adventurePlayContext] = await Promise.all([
+      this.retrieveForQuery(query, context, options.pinnedEntityIds),
+      this.resolveAdventurePlayContext(context),
+    ]);
     const {
       primaryEntityId,
       sourceIds,
       focusTitle,
-      content: aiContext,
-      entries: loreEntries,
+      content: retrievedContent,
+      entries: retrievedEntries,
       noRelevantMatch,
-    } = await this.retrieveForQuery(query, context, options.pinnedEntityIds);
+    } = retrieved;
+
+    const aiContext = adventurePlayContext
+      ? retrievedContent?.trim()
+        ? `${retrievedContent}\n\n${adventurePlayContext}`
+        : adventurePlayContext
+      : retrievedContent;
+
+    const loreEntries: LoreEntry[] | undefined = adventurePlayContext
+      ? [
+          ...(retrievedEntries ?? []),
+          {
+            id: "__adventure_play__",
+            snippet: adventurePlayContext,
+            hash: entityContentHash(adventurePlayContext),
+          },
+        ]
+      : retrievedEntries;
 
     // 2. Trigger Generation
     const categoryList = this.getCategoryIds(context);
@@ -313,7 +349,9 @@ Treat these labels as strong direction for the subject's appearance, attire, and
     // The model only sees the raw query, so name the record the follow-up is
     // about rather than leaving it to guess from similar names in the lore.
     const modelQuery = noRelevantMatch
-      ? `${query}\n\n[VAULT RETRIEVAL STATUS] No matching Vault evidence was found for this question. Do not treat unrelated records, a list of available titles, or earlier conversation lore as evidence for this subject. If the user requests creative ideas, offer them clearly as proposals rather than established canon.`
+      ? adventurePlayContext
+        ? `${query}\n\n[VAULT RETRIEVAL STATUS] No matching Vault evidence was found for this question, though provisional [Adventure Play — provisional] context is provided. Answer from [Adventure Play — provisional] where relevant, clearly noting that it comes from provisional adventure play rather than canonical Vault records.`
+        : `${query}\n\n[VAULT RETRIEVAL STATUS] No matching Vault evidence was found for this question. Do not treat unrelated records, a list of available titles, or earlier conversation lore as evidence for this subject. If the user requests creative ideas, offer them clearly as proposals rather than established canon.`
       : focusTitle
         ? `${query}\n\n[CONVERSATION FOCUS] Pronouns here most likely refer to "${focusTitle}", the subject of the previous answer, unless the user says otherwise.`
         : query;
@@ -356,11 +394,17 @@ Treat these labels as strong direction for the subject's appearance, attire, and
   ): Promise<{ primaryEntityId?: string; sourceIds: string[] }> {
     const apiKey = context.effectiveApiKey || "";
 
-    const {
-      primaryEntityId,
-      sourceIds,
-      content: aiContext,
-    } = await this.retrieveForQuery(query, context);
+    const [retrieved, adventurePlayContext] = await Promise.all([
+      this.retrieveForQuery(query, context),
+      this.resolveAdventurePlayContext(context),
+    ]);
+    const { primaryEntityId, sourceIds, content: retrievedContent } = retrieved;
+
+    const aiContext = adventurePlayContext
+      ? retrievedContent?.trim()
+        ? `${retrievedContent}\n\n${adventurePlayContext}`
+        : adventurePlayContext
+      : retrievedContent;
 
     const categoryList = this.getCategoryIds(context);
 

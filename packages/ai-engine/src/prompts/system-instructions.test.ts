@@ -23,4 +23,13 @@ describe("buildSystemInstruction", () => {
     expect(result).toContain("transient");
     expect(result).toContain("Save as Campaign");
   });
+
+  it("includes Adventure Play canon precedence when not in guest mode, and omits it in guest mode", () => {
+    const standard = buildSystemInstruction(false, undefined, false);
+    expect(standard).toContain("Adventure Play Context (Provisional)");
+    expect(standard).toContain("Canonical Vault records always outrank");
+
+    const guest = buildSystemInstruction(false, undefined, true);
+    expect(guest).not.toContain("Adventure Play Context (Provisional)");
+  });
 });

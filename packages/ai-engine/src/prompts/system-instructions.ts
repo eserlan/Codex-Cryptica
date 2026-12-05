@@ -167,6 +167,14 @@ Before generating plots, the system will resolve established vault canon, unreso
 
 Always prioritize the vault context as the absolute truth.`;
 
+  if (!guestMode) {
+    systemInstruction += `\n\nAdventure Play Context (Provisional)
+When context includes a "[Adventure Play — provisional]" block:
+- Canonical Vault records always outrank provisional adventure-play material.
+- If [Adventure Play — provisional] conflicts with established Vault canon, flag the contradiction explicitly rather than silently overwriting Vault truth.
+- Clearly distinguish provisional play events, clues, or GM-only developments from permanent Vault canon when answering.`;
+  }
+
   if (demoMode) {
     systemInstruction += `\n\n--- ${isDemoMarker} ---\nNOTE: You are currently in DEMO MODE. Your task is to guide the user through the capabilities of Codex Cryptica. 
 Suggest things they can try, like asking for a detailed description of a tavern, or creating a new character using the /create command. 

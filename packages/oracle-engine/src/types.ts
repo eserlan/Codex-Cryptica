@@ -199,6 +199,8 @@ export interface OracleExecutionContext {
   cloudflareApiToken?: string;
   cloudflareModel?: string;
   isDemoMode?: boolean;
+  isGuestMode?: boolean;
+  getAdventurePlayContext?: () => Promise<string | undefined>;
   vault: any;
   uiStore: any;
   chatHistory: any;

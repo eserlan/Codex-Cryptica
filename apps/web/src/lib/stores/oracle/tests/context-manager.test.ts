@@ -66,4 +66,42 @@ describe("OracleContextManager", () => {
     expect(context.uiStore.isDemoMode).toBe(true);
     expect(context.isDemoMode).toBe(true);
   });
+
+  it("blocks getAdventurePlayContext in Guest or Demo mode", async () => {
+    const { OracleAdventureContextSelection } =
+      await import("../adventure-context-selection.svelte");
+    const repo = {
+      list: vi.fn().mockResolvedValue({ effectiveActiveId: null, entries: [] }),
+      load: vi.fn(),
+    };
+    const selection = new OracleAdventureContextSelection(repo, {
+      getItem: vi.fn().mockReturnValue(null),
+      setItem: vi.fn(),
+      removeItem: vi.fn(),
+    });
+    const guardedManager = new OracleContextManager(
+      mockStore as IOracleStore,
+      selection,
+    );
+
+    mockStore.vault.isGuest = true;
+    expect(
+      await guardedManager.getExecutionContext().getAdventurePlayContext?.(),
+    ).toBeUndefined();
+    expect(repo.list).not.toHaveBeenCalled();
+
+    mockStore.vault.isGuest = false;
+    mockStore.sessionModeStore.isGuestMode = true;
+    expect(
+      await guardedManager.getExecutionContext().getAdventurePlayContext?.(),
+    ).toBeUndefined();
+    expect(repo.list).not.toHaveBeenCalled();
+
+    mockStore.sessionModeStore.isGuestMode = false;
+    mockStore.sessionModeStore.isDemoMode = true;
+    expect(
+      await guardedManager.getExecutionContext().getAdventurePlayContext?.(),
+    ).toBeUndefined();
+    expect(repo.list).not.toHaveBeenCalled();
+  });
 });
