@@ -1,5 +1,6 @@
 import { threadTopicWords } from "./dialogue-pacing";
 import { countOverlap } from "./emergent-thread-collections";
+import { collectTurnFacts } from "./emergent-thread-evidence";
 import type {
   AdventureSession,
   CommittedAdventureTurn,
@@ -129,9 +130,7 @@ export function refineThreadTitle(
 ): string {
   if (thread.userEditedTitle) return thread.title;
   if (!isLowSignalThreadTitle(thread.title)) return thread.title;
-  const turnFacts = session.provisionalFacts.filter((f) =>
-    turn.provisionalFactIds.includes(f.id),
-  );
+  const turnFacts = collectTurnFacts(turn, session);
   const mergedTokens = [...new Set([...thread.topicTokens, ...tokens])];
   const candidate = deriveSemanticCaseTitle(
     session,

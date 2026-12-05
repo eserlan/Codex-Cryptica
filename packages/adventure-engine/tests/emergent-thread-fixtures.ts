@@ -1,7 +1,9 @@
 import type {
   AdventureOocExchange,
+  CausalCommitment,
   CommittedAdventureTurn,
   EmergentThread,
+  ProvisionalFact,
   ThreadOutcome,
 } from "../src/types";
 import { emptyHiddenPatch, emptyVisiblePatch, now } from "./reducer-fixtures";
@@ -74,6 +76,35 @@ export function outcome(overrides: Partial<ThreadOutcome> = {}): ThreadOutcome {
     supportingCommitmentIds: ["commitment-private"],
     recordedAt: now,
     sequence: 2,
+    ...overrides,
+  };
+}
+
+export function fact(
+  overrides: Partial<ProvisionalFact> = {},
+): ProvisionalFact {
+  return {
+    id: "fact-water",
+    kind: "clue",
+    name: "Water seal",
+    summary: "Broken compact seal.",
+    visibility: "player-visible",
+    ...overrides,
+  };
+}
+
+export function commitment(
+  overrides: Partial<CausalCommitment> = {},
+): CausalCommitment {
+  return {
+    id: "commitment-water",
+    kind: "mechanism",
+    commitmentClass: "supporting-explanation",
+    subject: "Water seal",
+    summary: "A hidden saboteur broke the seal.",
+    status: "committed",
+    sourceTurnId: "turn-1",
+    sourceRevision: 0,
     ...overrides,
   };
 }
