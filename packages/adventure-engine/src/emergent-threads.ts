@@ -17,27 +17,17 @@ import { deriveThreadTitle, refineThreadTitle } from "./emergent-thread-titles";
 export { MAX_EMERGENT_THREADS } from "./emergent-thread-collections";
 export { isLowSignalThreadTitle } from "./emergent-thread-titles";
 import { threadTopicWords } from "./dialogue-pacing";
-import {
-  isDisengagementAction,
-  latestResolvedGoal,
-} from "./gm-director-action-matching";
 import { resolvePersonByReference } from "./people";
 import { isInvestigativeInquiry } from "./turn-progression";
 import type {
-  AdventureOocExchange,
   AdventureSession,
   CommittedAdventureTurn,
   EmergentThread,
-  EmergentThreadStatus,
   ProvisionalFact,
-  PlayerThreadOutcome,
 } from "./types";
 
 const CASUAL_CHATTER_RE =
   /\b(?:price|prices|cost|costs|how\s+much|buy|sell|ale|beer|bread|stew|room\s+for\s+the\s+night|weather|greeting|hello|good\s+morning)\b/i;
-
-const EXPLORE_PIVOT_RE =
-  /^(?:i\s+)?(?:explore|browse|wander|stroll|shop|relax|rest|eat|drink|sleep|ignore|walk\s+away)\b/i;
 
 function collectTurnTopicTokens(
   turn: CommittedAdventureTurn,
@@ -436,169 +426,11 @@ export function updateEmergentThreadsOnTurn(
   );
   return [...existing, created];
 }
-
-/** Attaches OOC-established facts to a matching open emergent thread. */
-export function syncEmergentThreadsFromOoc(
-  session: AdventureSession,
-  exchange: AdventureOocExchange,
-  committedFactIds: readonly string[],
-): EmergentThread[] | undefined {
-  const existing = session.emergentThreads;
-  if (!existing?.length || committedFactIds.length === 0) return existing;
-  const tokens = [
-    ...threadTopicWords(`${exchange.question} ${exchange.answer ?? ""}`),
-  ];
-  const matched = findBestMatchingThread(
-    existing,
-    tokens,
-    [],
-    committedFactIds,
-  );
-  if (!matched) return existing;
-  const updated: EmergentThread = {
-    ...matched,
-    provenance: matched.provenance === "play" ? "mixed" : matched.provenance,
-    topicTokens: pushBoundedUnique(
-      matched.topicTokens,
-      tokens,
-      MAX_THREAD_TOKENS,
-    ),
-    linkedFactIds: pushBoundedUnique(
-      matched.linkedFactIds,
-      committedFactIds,
-      MAX_THREAD_FACTS,
-    ),
-  };
-  return existing.map((t) => (t.id === matched.id ? updated : t));
-}
-
-export function setFocusedEmergentThread(
-  session: AdventureSession,
-  threadId: string | null,
-): AdventureSession {
-  if (
-    threadId !== null &&
-    !(session.emergentThreads ?? []).some((t) => t.id === threadId)
-  ) {
-    return session;
-  }
-  return { ...session, focusedEmergentThreadId: threadId };
-}
-
-export function updateEmergentThreadStatus(
-  session: AdventureSession,
-  threadId: string,
-  status: EmergentThreadStatus,
-): AdventureSession {
-  const threads = session.emergentThreads ?? [];
-  if (!threads.some((t) => t.id === threadId)) return session;
-  const nextThreads = threads.map((t) =>
-    t.id === threadId ? { ...t, status } : t,
-  );
-  const clearFocus =
-    status !== "open" && session.focusedEmergentThreadId === threadId;
-  return {
-    ...session,
-    emergentThreads: nextThreads,
-    ...(clearFocus ? { focusedEmergentThreadId: null } : {}),
-  };
-}
-
-export function linkEmergentThreadToScenario(
-  session: AdventureSession,
-  threadId: string,
-  scenarioId: string,
-): AdventureSession {
-  const threads = session.emergentThreads ?? [];
-  const hasScenario = (session.scenarioCollection?.items ?? []).some(
-    (item) => item.id === scenarioId,
-  );
-  if (!hasScenario || !threads.some((t) => t.id === threadId)) return session;
-  return {
-    ...session,
-    emergentThreads: threads.map((t) =>
-      t.id === threadId ? { ...t, linkedScenarioId: scenarioId } : t,
-    ),
-  };
-}
-
-function selectRehydratedEmergentThread(
-  session: AdventureSession,
-  openThreads: readonly EmergentThread[],
-): EmergentThread | undefined {
-  const latest = openThreads.at(-1);
-  if (!latest) return undefined;
-  const updatedIdx = session.turns.findIndex(
-    (t) => t.id === latest.updatedAtTurnId,
-  );
-  const updatedSeq =
-    updatedIdx >= 0
-      ? session.turns[updatedIdx]!.sequence
-      : session.turns.length;
-  const resolvedGoal = latestResolvedGoal(session);
-  if (resolvedGoal && updatedSeq < resolvedGoal.sequence) return undefined;
-  if (updatedIdx >= 0 && session.turns.length - 1 - updatedIdx >= 2) {
-    return undefined;
-  }
-  return latest;
-}
-
-/**
- * Selects the emergent thread actively pursued by `effectiveAction` (or
- * rehydrated on reload when no unrelated free-play pivot or post-resolution
- * shift is occurring).
- */
-export function selectPursuedEmergentThread(
-  session: AdventureSession,
-  effectiveAction?: string,
-): EmergentThread | undefined {
-  const openThreads = (session.emergentThreads ?? []).filter(
-    (t) => t.status === "open",
-  );
-  if (openThreads.length === 0) return undefined;
-
-  const focused = session.focusedEmergentThreadId
-    ? openThreads.find((t) => t.id === session.focusedEmergentThreadId)
-    : undefined;
-
-  if (!effectiveAction) {
-    return focused ?? selectRehydratedEmergentThread(session, openThreads);
-  }
-  if (
-    isDisengagementAction(effectiveAction) ||
-    EXPLORE_PIVOT_RE.test(effectiveAction.trim())
-  ) {
-    return undefined;
-  }
-  const actionTokens = [...threadTopicWords(effectiveAction)];
-  return (
-    findBestMatchingThread(openThreads, actionTokens, [], [], 4) ?? focused
-  );
-}
-
-/** Spoiler-safe player projection stripping `gmOnlyDevelopments`. */
-export function projectPlayerEmergentThreads(session: AdventureSession): Array<
-  Omit<
-    EmergentThread,
-    "gmOnlyDevelopments" | "outcome" | "linkedCommitmentIds"
-  > & {
-    outcome?: PlayerThreadOutcome;
-  }
-> {
-  return (session.emergentThreads ?? []).map((thread) => {
-    const {
-      gmOnlyDevelopments: _gmOnly,
-      outcome,
-      linkedCommitmentIds: _linkedCommitmentIds,
-      ...playerSafe
-    } = thread;
-    if (!outcome) return playerSafe;
-    const {
-      sourceTurnId: _sourceTurnId,
-      supportingFactIds: _supportingFactIds,
-      supportingCommitmentIds: _supportingCommitmentIds,
-      ...playerSafeOutcome
-    } = outcome;
-    return { ...playerSafe, outcome: playerSafeOutcome };
-  });
-}
+export {
+  setFocusedEmergentThread,
+  updateEmergentThreadStatus,
+  linkEmergentThreadToScenario,
+} from "./emergent-thread-controls";
+export { selectPursuedEmergentThread } from "./emergent-thread-selection";
+export { projectPlayerEmergentThreads } from "./emergent-thread-projection";
+export { syncEmergentThreadsFromOoc } from "./emergent-thread-ooc";

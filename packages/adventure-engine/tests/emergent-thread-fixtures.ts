@@ -1,4 +1,9 @@
-import type { CommittedAdventureTurn, EmergentThread } from "../src/types";
+import type {
+  AdventureOocExchange,
+  CommittedAdventureTurn,
+  EmergentThread,
+  ThreadOutcome,
+} from "../src/types";
 import { emptyHiddenPatch, emptyVisiblePatch, now } from "./reducer-fixtures";
 
 export function thread(
@@ -39,6 +44,36 @@ export function turn(
     sourceRecordIds: [],
     provisionalFactIds: [],
     committedAt: now,
+    ...overrides,
+  };
+}
+
+export function exchange(
+  overrides: Partial<AdventureOocExchange> = {},
+): AdventureOocExchange {
+  return {
+    id: "ooc-water",
+    kind: "ooc",
+    question: "What about the water compact?",
+    answer: "The compact governs cistern access.",
+    status: "answered",
+    classification: "established",
+    afterTurnCount: 0,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+export function outcome(overrides: Partial<ThreadOutcome> = {}): ThreadOutcome {
+  return {
+    result: "achieved",
+    reason: "Water access restored",
+    sourceTurnId: "turn-2",
+    supportingFactIds: ["fact-private"],
+    supportingCommitmentIds: ["commitment-private"],
+    recordedAt: now,
+    sequence: 2,
     ...overrides,
   };
 }
