@@ -14,14 +14,14 @@ function stepForWorkspace(workspace, { ci = Boolean(process.env.CI) } = {}) {
       ? [
           "svelte-check",
           "--tsconfig",
-          "./tsconfig.json",
+          "./tsconfig.svelte-check.json",
           "--threshold",
           "error",
         ]
       : [
           "svelte-check",
           "--tsconfig",
-          "./tsconfig.typecheck.json",
+          "./tsconfig.svelte-check.json",
           "--threshold",
           "error",
           "--diagnostic-sources",
