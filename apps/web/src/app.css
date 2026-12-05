@@ -30,6 +30,7 @@
   --color-chrome-text: var(--chrome-text);
   --color-chrome-muted: var(--chrome-muted);
   --color-chrome-accent: var(--chrome-accent);
+  --color-chrome-danger: var(--chrome-danger);
 
   /* Override Tailwind colors to make existing UI theme-aware */
   --color-green-50: color-mix(
@@ -188,7 +189,8 @@
     --chrome-border: #e7e5e0;
     --chrome-text: #1c1917;
     --chrome-muted: #78716c;
-    --chrome-accent: #c8973a;
+    --chrome-accent: #92400e;
+    --chrome-danger: #b91c1c;
     --color-bg-surface: #eee8d5;
     --color-accent-primary: #78350f;
     --color-accent-dim: #451a03;
@@ -296,7 +298,8 @@
     --chrome-border: #e7e5e0;
     --chrome-text: #1c1917;
     --chrome-muted: #78716c;
-    --chrome-accent: #c8973a;
+    --chrome-accent: #92400e;
+    --chrome-danger: #b91c1c;
   }
 
   /* Per-theme muted/dim overrides — CSS fallback; script inline styles take precedence at runtime */
@@ -431,6 +434,7 @@
     --chrome-text: #f5f5f4;
     --chrome-muted: #a8a29e;
     --chrome-accent: #c8973a;
+    --chrome-danger: #f87171;
   }
 
   html[data-app-appearance="neutral-dark"],

@@ -39,6 +39,7 @@ vi.mock("./app-header-actions", () => ({
 describe("AppHeader", () => {
   beforeEach(() => {
     sessionModeStore.isStaging = false;
+    sessionModeStore.isDemoMode = false;
     sessionModeStore.isGuestMode = false;
     guidedModeStore.setGuidedMode(true);
     modalUIStore.showSettings = false;
@@ -56,6 +57,9 @@ describe("AppHeader", () => {
     expect(banner.textContent).toContain(
       "Changes here do not affect production.",
     );
+    expect(
+      screen.getByText("Changes here do not affect production.").className,
+    ).toContain("text-chrome-text");
   });
 
   it("hides the staging banner in production", () => {
@@ -134,10 +138,16 @@ describe("AppHeader", () => {
   it("keeps search controls visible in guest mode", () => {
     sessionModeStore.isGuestMode = true;
 
-    render(AppHeader);
+    const { container } = render(AppHeader);
 
     expect(screen.getByTestId("search-input")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Search" })).toBeTruthy();
+    expect(container.textContent).toContain("Read-only guest");
+    expect(
+      container
+        .querySelector(".bg-chrome-accent\\/15")
+        ?.classList.contains("text-chrome-text"),
+    ).toBe(true);
   });
 
   it("opens Help and legal information from the guest header", async () => {
@@ -315,5 +325,32 @@ describe("AppHeader", () => {
     const settingsWrapper = settingsBtn.parentElement!;
     expect(settingsWrapper.className.split(/\s+/)).toContain("hidden");
     expect(settingsWrapper.className.split(/\s+/)).toContain("md:flex");
+  });
+
+  it("styles Create with the appearance-owned primary accent (#5526)", () => {
+    for (const guided of [true, false]) {
+      guidedModeStore.setGuidedMode(guided);
+      const { container, unmount } = render(AppHeader);
+      const primaryFilled = container.querySelectorAll(".bg-chrome-accent");
+      expect(primaryFilled).toHaveLength(1);
+      expect(primaryFilled[0].getAttribute("data-testid")).toBe(
+        "header-create-button",
+      );
+      expect(primaryFilled[0].className).toContain("text-chrome-bg");
+      unmount();
+    }
+  });
+
+  it("keeps high-contrast chrome text on hover for the staging banner link (#5526)", () => {
+    sessionModeStore.isStaging = true;
+    try {
+      render(AppHeader);
+      const link = screen.getByRole("link", { name: "Open production" });
+      const classes = link.className.split(/\s+/);
+      expect(classes).toContain("hover:text-chrome-text");
+      expect(classes).not.toContain("hover:text-chrome-accent");
+    } finally {
+      sessionModeStore.isStaging = false;
+    }
   });
 });

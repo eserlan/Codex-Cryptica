@@ -65,20 +65,20 @@
 >
   {#if isStaging}
     <div
-      class="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-xl border border-amber-300/40 bg-gradient-to-r from-amber-500/20 via-orange-500/20 to-rose-500/20 px-3 py-2 text-center text-xs font-medium text-amber-50 shadow-lg shadow-amber-950/20"
+      class="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-xl border border-theme-warning/40 bg-theme-warning/15 px-3 py-2 text-center text-xs font-medium text-chrome-text shadow-sm"
       data-testid="staging-banner"
       aria-label="Staging preview banner"
     >
       <span
-        class="icon-[lucide--flask-conical] h-4 w-4 text-amber-200"
+        class="icon-[lucide--flask-conical] h-4 w-4 text-chrome-text"
         aria-hidden="true"
       ></span>
       <span class="font-semibold">Staging preview</span>
-      <span class="hidden sm:inline text-amber-100/80">
+      <span class="hidden sm:inline text-chrome-text">
         Changes here do not affect production.
       </span>
       <a
-        class="underline decoration-amber-200/60 underline-offset-4 transition-colors hover:text-white tracking-normal"
+        class="underline decoration-theme-warning/60 underline-offset-4 transition-colors hover:text-chrome-text hover:decoration-chrome-text tracking-normal"
         href="https://codexcryptica.com"
         target="_blank"
         rel="noreferrer"
@@ -163,7 +163,7 @@
     {#if !sessionModeStore.isGuestMode && !vault.isGuest}
       <button
         type="button"
-        class="touch-target flex shrink-0 items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-theme-primary text-theme-on-primary text-xs font-semibold transition-all"
+        class="touch-target flex shrink-0 items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-chrome-accent text-chrome-bg text-xs font-semibold transition-all"
         onclick={() => modalUIStore.openIntentCreateMenu()}
         data-testid="header-create-button"
         data-help-target="create-entry"
@@ -228,7 +228,7 @@
 
 {#snippet guestDesktopControls()}
   <span
-    class="text-xs font-medium px-2.5 py-1 rounded bg-chrome-accent/15 border border-chrome-accent/30 text-chrome-accent flex items-center gap-1.5"
+    class="text-xs font-medium px-2.5 py-1 rounded bg-chrome-accent/15 border border-chrome-accent/30 text-chrome-text flex items-center gap-1.5"
   >
     <span class="icon-[lucide--eye] h-3.5 w-3.5" aria-hidden="true"></span>
     Read-only guest

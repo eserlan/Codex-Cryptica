@@ -8,8 +8,8 @@
     if (!onlineStatus.current) return "text-chrome-muted grayscale";
     if (driveStore.status === "syncing")
       return "text-chrome-accent animate-pulse";
-    if (driveStore.status === "error") return "text-red-500";
-    if (driveStore.status === "connected") return "text-green-500";
+    if (driveStore.status === "error") return "text-chrome-danger";
+    if (driveStore.status === "connected") return "text-chrome-accent";
     return "text-chrome-muted";
   };
 
@@ -45,7 +45,7 @@
     {#if driveStore.status === "error"}
       <span
         aria-hidden="true"
-        class="absolute -bottom-0.5 -right-0.5 icon-[lucide--alert-circle] h-2.5 w-2.5 text-red-500"
+        class="absolute -bottom-0.5 -right-0.5 icon-[lucide--alert-circle] h-2.5 w-2.5 text-chrome-text"
       ></span>
     {/if}
   </button>
