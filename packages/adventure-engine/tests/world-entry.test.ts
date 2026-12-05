@@ -150,7 +150,7 @@ describe("world entry session and GM contract", () => {
       );
       expect(behavior).toContain("Record consequential new public details");
       expect(behavior).toContain(
-        "or unrevealed decisions in GM-only hidden state",
+        "record unrevealed decisions in GM-only hidden state",
       );
       expect(behavior).toContain(
         "Canonical source records outrank provisional session material",
@@ -165,7 +165,14 @@ describe("world entry session and GM contract", () => {
         "grounded in retrieved Vault culture, naming, and geography",
       );
       expect(behavior).toContain(
-        'with source: "provisional", yielding to any canonical Vault record retrieved later',
+        'as visiblePatch entries (source: "provisional") or as provisionalFacts using only their supported fields (visibility: "player-visible")',
+      );
+      expect(behavior).toContain(
+        "yielding to any canonical Vault record retrieved later",
+      );
+      // provisionalFacts use a strict schema without `source`; never instruct it.
+      expect(behavior).not.toContain(
+        'provisionalFacts (with source: "provisional"',
       );
       expect(behavior).toContain(
         "never use character ignorance as an excuse to stonewall ordinary regional, civic, or everyday world-building",
