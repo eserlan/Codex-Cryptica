@@ -20,6 +20,7 @@ type ReferentKind = "person" | "place" | "group" | "thing";
 const PERSONAL = /\b(he|she|him|her|hers|his|himself|herself)\b/i;
 const PLURAL = /\b(they|them|their|theirs|themselves)\b/i;
 const NEUTER = /\b(it|its|itself)\b/i;
+const PLACE_ANAPHORA = /\b(there)\b/i;
 const NOUN_PHRASES: Array<{ pattern: RegExp; kind: ReferentKind | null }> = [
   {
     pattern:
@@ -46,7 +47,17 @@ const NOUN_PHRASES: Array<{ pattern: RegExp; kind: ReferentKind | null }> = [
 const KIND_KEYWORDS: Array<{ kind: ReferentKind; words: string[] }> = [
   {
     kind: "person",
-    words: ["character", "npc", "person", "people", "deity", "god"],
+    words: [
+      "character",
+      "npc",
+      "person",
+      "people",
+      "deity",
+      "god",
+      "creature",
+      "monster",
+      "beast",
+    ],
   },
   {
     kind: "place",
@@ -92,6 +103,9 @@ function referencedKinds(query: string): Set<ReferentKind | null> | null {
     kinds.add("group");
     kinds.add("thing");
   }
+  if (PLACE_ANAPHORA.test(query)) {
+    kinds.add("place");
+  }
   return kinds.size > 0 ? kinds : null;
 }
 
@@ -136,4 +150,197 @@ export function resolveFocusQuery(
   }
 
   return `${query} (about ${focus.title})`;
+}
+
+interface FocusMessageLike {
+  role: string;
+  content: string;
+  entityId?: string;
+  sources?: string[];
+  mentions?: Array<{ entityId: string }>;
+}
+
+const STANDALONE_LISTING =
+  /^\s*(?:list|show|give me|what are|name|summarize|summarise)\s+(?:all\s+)?(?:the\s+)?(?:factions?|characters?|locations?|places?|items?|events?|notes?|creatures?|npcs?|gods?|deities|guilds?|cities|kingdoms?|realms?|people|entities|records)\b/i;
+
+const CONTINUATION_LEAD =
+  /^\s*(?:really\??|wait\b|and\b|but\b|what about\b|how about\b|so\b|then\b|in the year\b|in year\b|during\b|before\b|after\b|what if\b|who else\b|anything else\??|more\b|tell me more\b|elaborate\b)/i;
+
+const CONTEXTUAL_FOLLOWUP =
+  /\b(?:the king|the queen|the ruler|the leader|the emperor|the empress|the lord|the lady|the heir|the capital|the throne|the council|in the year \d+|in year \d+|at that time|back then|before that|after that)\b/i;
+
+const POLITY_ROLE_QUERY =
+  /\b(?:the king|the queen|the ruler|the leader|the emperor|the empress|the throne|the capital|the council|the government|the leadership)\b/i;
+
+function isSubjectOmittingFollowUp(query: string): boolean {
+  const trimmed = query.trim();
+  if (!trimmed || STANDALONE_LISTING.test(trimmed)) return false;
+  return CONTINUATION_LEAD.test(trimmed) || CONTEXTUAL_FOLLOWUP.test(trimmed);
+}
+
+function trimTrailingCurrentTurn(
+  messages: FocusMessageLike[],
+  query: string,
+): FocusMessageLike[] {
+  const trimmedQuery = query.trim();
+  let end = messages.length;
+  if (
+    end > 0 &&
+    messages[end - 1].role === "assistant" &&
+    !messages[end - 1].content.trim()
+  ) {
+    end -= 1;
+  }
+  if (
+    end > 0 &&
+    messages[end - 1].role === "user" &&
+    messages[end - 1].content.trim() === trimmedQuery
+  ) {
+    end -= 1;
+  }
+  return messages.slice(Math.max(0, end - 6), end);
+}
+
+function collectMessageAnchorIds(
+  msg: FocusMessageLike,
+  visibleEntities: FocusEntityLike[],
+): string[] {
+  const ids: string[] = [];
+  if (msg.role === "user" && msg.content) {
+    const lower = msg.content.toLowerCase();
+    for (const entity of visibleEntities) {
+      if (namesOf(entity).some((n) => mentions(lower, n))) {
+        ids.push(entity.id);
+      }
+    }
+  }
+  if (msg.mentions) {
+    for (const m of msg.mentions) ids.push(m.entityId);
+  }
+  if (msg.entityId) ids.push(msg.entityId);
+  if (msg.sources) {
+    for (const s of msg.sources.slice(0, 2)) ids.push(s);
+  }
+  return ids;
+}
+
+function extractRecentFocusEntities(
+  query: string,
+  messages: FocusMessageLike[],
+  visibleEntities: FocusEntityLike[],
+  lastEntityId?: string,
+): FocusEntityLike[] {
+  const byId = new Map(visibleEntities.map((e) => [e.id, e]));
+  const anchors: FocusEntityLike[] = [];
+  const seen = new Set<string>();
+
+  const addAnchor = (id: string | undefined) => {
+    if (!id || seen.has(id) || anchors.length >= 4) return;
+    const entity = byId.get(id);
+    if (!entity) return;
+    seen.add(id);
+    anchors.push(entity);
+  };
+
+  const recent = trimTrailingCurrentTurn(messages, query);
+  for (let i = recent.length - 1; i >= 0; i--) {
+    for (const id of collectMessageAnchorIds(recent[i], visibleEntities)) {
+      addAnchor(id);
+    }
+  }
+
+  if (anchors.length === 0 && lastEntityId) {
+    addAnchor(lastEntityId);
+  }
+  return anchors;
+}
+
+function resolveAnaphoraFocus(
+  query: string,
+  anchors: FocusEntityLike[],
+  visibleEntities: FocusEntityLike[],
+  lastEntityId?: string,
+): {
+  searchQuery: string;
+  focusTitle: string;
+  focusEntityIds: string[];
+} | null {
+  const ordered = lastEntityId
+    ? [
+        ...anchors.filter((a) => a.id === lastEntityId),
+        ...anchors.filter((a) => a.id !== lastEntityId),
+      ]
+    : anchors;
+  for (const anchor of ordered) {
+    const resolved = resolveFocusQuery(query, anchor, visibleEntities);
+    if (resolved) {
+      return {
+        searchQuery: resolved,
+        focusTitle: anchor.title,
+        focusEntityIds: [anchor.id],
+      };
+    }
+  }
+  return null;
+}
+
+function pickPrimaryAnchor(
+  query: string,
+  anchors: FocusEntityLike[],
+): FocusEntityLike {
+  if (POLITY_ROLE_QUERY.test(query)) {
+    const polityAnchor = anchors.find((a) => {
+      const k = entityKind(a);
+      return k === "place" || k === "group";
+    });
+    if (polityAnchor) return polityAnchor;
+  }
+  return anchors[0];
+}
+
+/**
+ * Resolves both pronoun follow-ups and subject-omitting multi-turn follow-ups
+ * against recent visible conversation anchors (#5546).
+ */
+export function resolveConversationFocus(
+  query: string,
+  messages: FocusMessageLike[],
+  visibleEntities: FocusEntityLike[],
+  lastEntityId?: string,
+): {
+  searchQuery: string;
+  focusTitle: string;
+  focusEntityIds: string[];
+} | null {
+  const anchors = extractRecentFocusEntities(
+    query,
+    messages,
+    visibleEntities,
+    lastEntityId,
+  );
+  if (anchors.length === 0) return null;
+
+  if (referencedKinds(query)) {
+    return resolveAnaphoraFocus(query, anchors, visibleEntities, lastEntityId);
+  }
+
+  if (!isSubjectOmittingFollowUp(query)) return null;
+
+  const queryLower = query.toLowerCase();
+  const namesExplicitEntity = visibleEntities.some((entity) =>
+    namesOf(entity).some((n) => mentions(queryLower, n)),
+  );
+  if (namesExplicitEntity) return null;
+
+  const primary = pickPrimaryAnchor(query, anchors);
+  const focusEntityIds = [
+    primary.id,
+    ...anchors.filter((a) => a.id !== primary.id).map((a) => a.id),
+  ];
+
+  return {
+    searchQuery: `${query} (about ${primary.title})`,
+    focusTitle: primary.title,
+    focusEntityIds,
+  };
 }

@@ -56,7 +56,7 @@ export interface ContextRetrievalService {
     vault: VaultMinimal,
     lastEntityId?: string,
     isImage?: boolean,
-    options?: { pinnedEntityIds?: string[] },
+    options?: { pinnedEntityIds?: string[]; focusEntityIds?: string[] },
   ): Promise<{
     content: string;
     primaryEntityId?: string;
