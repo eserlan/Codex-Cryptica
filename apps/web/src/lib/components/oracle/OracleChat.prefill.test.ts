@@ -17,6 +17,14 @@ const env = vi.hoisted(() => {
     ui,
     oracle: {
       ui,
+      context: {
+        adventureContext: {
+          availableAdventures: [],
+          selection: { mode: "auto", selectedIds: [] },
+          syncVault: vi.fn(),
+        },
+        isAdventureContextBlocked: vi.fn(() => false),
+      },
       messages: [] as unknown[],
       isEnabled: true,
       isLoading: false,
