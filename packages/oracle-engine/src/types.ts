@@ -182,6 +182,12 @@ export interface DiscoveryProposal {
  * Oracle execution context
  * Provides all services needed for Oracle operations
  */
+export interface AdventurePlayContextResult {
+  text?: string;
+  /** Stable identity of the selected/resolved Adventure context for session keying. */
+  contextKey?: string;
+}
+
 export interface OracleExecutionContext {
   userId?: string;
   vaultId?: string;
@@ -200,7 +206,9 @@ export interface OracleExecutionContext {
   cloudflareModel?: string;
   isDemoMode?: boolean;
   isGuestMode?: boolean;
-  getAdventurePlayContext?: () => Promise<string | undefined>;
+  getAdventurePlayContext?: () => Promise<
+    string | AdventurePlayContextResult | undefined
+  >;
   vault: any;
   uiStore: any;
   chatHistory: any;

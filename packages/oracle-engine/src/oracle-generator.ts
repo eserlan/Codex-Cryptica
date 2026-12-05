@@ -283,16 +283,29 @@ Treat these labels as strong direction for the subject's appearance, attire, and
 
   /**
    * Resolves read-only Adventure Play context when allowed (never in Guest or Demo mode).
+   * Returns both the projected text and a stable contextKey so Interactions sessions
+   * rekey whenever the selected Adventure context identity changes.
    */
   private async resolveAdventurePlayContext(
     context: OracleExecutionContext,
-  ): Promise<string | undefined> {
+  ): Promise<{ text?: string; contextKey?: string }> {
     if (context.vault?.isGuest || context.isGuestMode || context.isDemoMode) {
-      return undefined;
+      return {};
     }
     const raw = await context.getAdventurePlayContext?.();
-    const trimmed = raw?.trim();
-    return trimmed ? trimmed : undefined;
+    if (!raw) return {};
+    if (typeof raw === "string") {
+      const trimmed = raw.trim();
+      return trimmed
+        ? { text: trimmed, contextKey: entityContentHash(trimmed) }
+        : {};
+    }
+    const trimmed = raw.text?.trim();
+    if (!trimmed) return {};
+    return {
+      text: trimmed,
+      contextKey: raw.contextKey || entityContentHash(trimmed),
+    };
   }
 
   /**
@@ -313,10 +326,11 @@ Treat these labels as strong direction for the subject's appearance, attire, and
     const apiKey = context.effectiveApiKey || "";
 
     // 1. Resolve the query, pick the primary entity and gather its lore
-    const [retrieved, adventurePlayContext] = await Promise.all([
+    const [retrieved, resolvedAdventure] = await Promise.all([
       this.retrieveForQuery(query, context, options.pinnedEntityIds),
       this.resolveAdventurePlayContext(context),
     ]);
+    const adventurePlayContext = resolvedAdventure.text;
     const {
       primaryEntityId,
       sourceIds,
@@ -375,8 +389,11 @@ Treat these labels as strong direction for the subject's appearance, attire, and
         // read a main-thread module-global.
         loreEntries,
         // Keep normal Oracle context namespaced away from Adventure sessions
-        // and any future Oracle surfaces that use the same worker.
-        conversationId: oracleConversationId(context.vaultId),
+        // and rekey whenever the selected Adventure context identity changes.
+        conversationId: oracleConversationId(
+          context.vaultId,
+          resolvedAdventure.contextKey,
+        ),
         interactionsEnabled: context.interactionsEnabled,
       },
     );
@@ -394,10 +411,11 @@ Treat these labels as strong direction for the subject's appearance, attire, and
   ): Promise<{ primaryEntityId?: string; sourceIds: string[] }> {
     const apiKey = context.effectiveApiKey || "";
 
-    const [retrieved, adventurePlayContext] = await Promise.all([
+    const [retrieved, resolvedAdventure] = await Promise.all([
       this.retrieveForQuery(query, context),
       this.resolveAdventurePlayContext(context),
     ]);
+    const adventurePlayContext = resolvedAdventure.text;
     const { primaryEntityId, sourceIds, content: retrievedContent } = retrieved;
 
     const aiContext = adventurePlayContext

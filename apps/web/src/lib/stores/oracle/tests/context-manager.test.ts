@@ -104,4 +104,95 @@ describe("OracleContextManager", () => {
     ).toBeUndefined();
     expect(repo.list).not.toHaveBeenCalled();
   });
+
+  it("captures request vaultId and discards Adventure context if Vault switches before or during resolution", async () => {
+    const { OracleAdventureContextSelection } =
+      await import("../adventure-context-selection.svelte");
+    let resolveList!: (val: any) => void;
+    const repo = {
+      list: vi.fn().mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveList = resolve;
+          }),
+      ),
+      load: vi.fn(),
+    };
+    const selection = new OracleAdventureContextSelection(repo, {
+      getItem: vi.fn().mockReturnValue(null),
+      setItem: vi.fn(),
+      removeItem: vi.fn(),
+    });
+    const guardedManager = new OracleContextManager(
+      mockStore as IOracleStore,
+      selection,
+    );
+
+    // Case 1: Vault switches before getter is invoked
+    const ctxBeforeSwitch = guardedManager.getExecutionContext();
+    mockStore.vault.activeVaultId = "v2";
+    expect(await ctxBeforeSwitch.getAdventurePlayContext?.()).toBeUndefined();
+    expect(repo.list).not.toHaveBeenCalled();
+
+    // Case 2: Vault switches mid-flight while repository.list is pending
+    mockStore.vault.activeVaultId = "v1";
+    const ctxMidFlight = guardedManager.getExecutionContext();
+    const pending = ctxMidFlight.getAdventurePlayContext?.();
+    expect(repo.list).toHaveBeenCalledWith("v1");
+    mockStore.vault.activeVaultId = "v2";
+    resolveList({
+      effectiveActiveId: "adv-1",
+      entries: [
+        {
+          id: "adv-1",
+          title: "Vault 1 Adventure",
+          status: "active",
+          loadCondition: "normal",
+        },
+      ],
+    });
+    expect(await pending).toBeUndefined();
+    expect(repo.load).not.toHaveBeenCalled();
+  });
+
+  it("discards Adventure context if Guest or Demo mode activates mid-flight", async () => {
+    const { OracleAdventureContextSelection } =
+      await import("../adventure-context-selection.svelte");
+    let resolveList!: (val: any) => void;
+    const repo = {
+      list: vi.fn().mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveList = resolve;
+          }),
+      ),
+      load: vi.fn(),
+    };
+    const selection = new OracleAdventureContextSelection(repo, {
+      getItem: vi.fn().mockReturnValue(null),
+      setItem: vi.fn(),
+      removeItem: vi.fn(),
+    });
+    const guardedManager = new OracleContextManager(
+      mockStore as IOracleStore,
+      selection,
+    );
+
+    const ctx = guardedManager.getExecutionContext();
+    const pending = ctx.getAdventurePlayContext?.();
+    mockStore.sessionModeStore.isGuestMode = true;
+    resolveList({
+      effectiveActiveId: "adv-1",
+      entries: [
+        {
+          id: "adv-1",
+          title: "Secret Adventure",
+          status: "active",
+          loadCondition: "normal",
+        },
+      ],
+    });
+    expect(await pending).toBeUndefined();
+    expect(repo.load).not.toHaveBeenCalled();
+  });
 });

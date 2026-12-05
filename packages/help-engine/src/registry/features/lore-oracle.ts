@@ -42,6 +42,16 @@ export const loreOracle: FeatureEntry = {
       actionIds: ["lore-oracle.open-help"],
     },
     {
+      id: "adventure-play-context",
+      title: "Choose or disable Adventure Play context",
+      steps: [
+        "When your Vault has saved Adventures, use the Adventure Play selector above the Oracle chat input.",
+        "Choose Auto (default, uses the active or most recent Adventure), pick specific Adventures (up to 3 per request), or choose Off for Vault canon only.",
+        "Included Adventure context is read-only and provisional, and may include GM-only fields such as hidden stakes, clues, and GM notes. Turn on AI Disabled in Settings to stop all AI transmission.",
+      ],
+      actionIds: ["lore-oracle.open-help", "lore-oracle.open-settings"],
+    },
+    {
       id: "check-ai-access",
       title: "See or limit how AI is reached",
       steps: [

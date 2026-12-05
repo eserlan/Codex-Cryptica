@@ -193,4 +193,68 @@ describe("OracleAdventureContextSelection", () => {
     expect(repository.load).not.toHaveBeenCalled();
     expect(storage.getItem).not.toHaveBeenCalled();
   });
+
+  it("caps custom session repository reads to MAX_ORACLE_ADVENTURE_SESSIONS", async () => {
+    const { MAX_ORACLE_ADVENTURE_SESSIONS } =
+      await import("../adventure-context-selection.svelte");
+    const storage = makeStorage();
+    const ids = Array.from({ length: 10 }, (_, i) => `adv-${i + 1}`);
+    const repository: AdventureSessionReader = {
+      list: vi.fn().mockResolvedValue({
+        effectiveActiveId: ids[0],
+        entries: ids.map((id) => ({
+          id,
+          title: `Adventure ${id}`,
+          status: "active",
+          loadCondition: "normal",
+        })),
+      }),
+      load: vi.fn().mockImplementation(async (_v, id) => ({
+        condition: "normal",
+        session: makeSession(id, `Adventure ${id}`),
+      })),
+    };
+
+    const helper = new OracleAdventureContextSelection(repository, storage);
+    helper.syncVault("v1", false);
+    helper.setMode("custom", ids);
+
+    const resolved = await helper.resolveContextWithKey("v1", false);
+    expect(resolved?.text).toContain("Adventure: Adventure adv-1");
+    expect(repository.load).toHaveBeenCalledTimes(
+      MAX_ORACLE_ADVENTURE_SESSIONS,
+    );
+    expect(resolved?.contextKey).toBe("adv:adv-1,adv-2,adv-3");
+  });
+
+  it("discards in-flight resolution when isStillValid becomes false after list()", async () => {
+    const storage = makeStorage();
+    let valid = true;
+    const repository: AdventureSessionReader = {
+      list: vi.fn().mockImplementation(async () => {
+        valid = false;
+        return {
+          effectiveActiveId: "adv-1",
+          entries: [
+            {
+              id: "adv-1",
+              title: "Hidden",
+              status: "active",
+              loadCondition: "normal",
+            },
+          ],
+        };
+      }),
+      load: vi.fn(),
+    };
+
+    const helper = new OracleAdventureContextSelection(repository, storage);
+    helper.syncVault("v1", false);
+
+    const ctx = await helper.resolveContext("v1", false, {
+      isStillValid: () => valid,
+    });
+    expect(ctx).toBeUndefined();
+    expect(repository.load).not.toHaveBeenCalled();
+  });
 });

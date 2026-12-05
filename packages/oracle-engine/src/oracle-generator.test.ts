@@ -733,5 +733,31 @@ describe("OracleGenerator", () => {
       expect(aiContext).toBe("ctx");
       expect(options.loreEntries).toBeUndefined();
     });
+
+    it("rekeys Interactions conversationId when Adventure context identity changes or turns off", async () => {
+      mockContext.vaultId = "vault-1";
+      mockContext.getAdventurePlayContext = vi.fn().mockResolvedValue({
+        text: "[Adventure Play — provisional]\nAdventure: A",
+        contextKey: "adv:a",
+      });
+      await generator.generateChatResponse("q1", mockContext, vi.fn());
+
+      mockContext.getAdventurePlayContext = vi.fn().mockResolvedValue({
+        text: "[Adventure Play — provisional]\nAdventure: B",
+        contextKey: "adv:b",
+      });
+      await generator.generateChatResponse("q2", mockContext, vi.fn());
+
+      mockContext.getAdventurePlayContext = vi
+        .fn()
+        .mockResolvedValue(undefined);
+      await generator.generateChatResponse("q3", mockContext, vi.fn());
+
+      const calls = (mockContext.textGeneration.generateResponse as any).mock
+        .calls;
+      expect(calls[0][8].conversationId).toBe("oracle:vault-1:normal:adv:a");
+      expect(calls[1][8].conversationId).toBe("oracle:vault-1:normal:adv:b");
+      expect(calls[2][8].conversationId).toBe("oracle:vault-1:normal");
+    });
   });
 });

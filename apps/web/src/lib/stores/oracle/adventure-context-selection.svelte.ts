@@ -44,6 +44,22 @@ const DEFAULT_SELECTION: AdventureContextSelection = {
   selectedIds: [],
 };
 
+/**
+ * Maximum number of Adventure sessions loaded per Oracle request before
+ * repository reads, keeping per-turn I/O and prompt assembly bounded.
+ */
+export const MAX_ORACLE_ADVENTURE_SESSIONS = 3;
+
+export interface ResolveAdventureContextOptions {
+  /** Live authorization/Vault-identity check re-evaluated before each async load and before returning. */
+  isStillValid?: () => boolean;
+}
+
+export interface ResolvedAdventureContext {
+  text: string;
+  contextKey: string;
+}
+
 function storageKey(vaultId: string): string {
   return `${STORAGE_PREFIX}${vaultId}`;
 }
@@ -221,6 +237,7 @@ export class OracleAdventureContextSelection {
     vaultId: string,
     list: AdventureListResult,
     readable: AdventureListResult["entries"],
+    isStillValid: () => boolean,
   ): Promise<AdventureSession[]> {
     const preferredId =
       readable.find((e) => e.id === list.effectiveActiveId)?.id ??
@@ -228,9 +245,11 @@ export class OracleAdventureContextSelection {
     const orderedCandidates = [
       preferredId,
       ...readable.map((e) => e.id).filter((id) => id !== preferredId),
-    ];
+    ].slice(0, MAX_ORACLE_ADVENTURE_SESSIONS);
     for (const id of orderedCandidates) {
+      if (!isStillValid()) return [];
       const loaded = await this.tryLoadSession(vaultId, id);
+      if (!isStillValid()) return [];
       if (loaded) return [loaded];
     }
     return [];
@@ -240,22 +259,42 @@ export class OracleAdventureContextSelection {
     vaultId: string,
     selectedIds: string[],
     readable: AdventureListResult["entries"],
+    isStillValid: () => boolean,
   ): Promise<AdventureSession[]> {
     const readableSet = new Set(readable.map((e) => e.id));
-    const sessions: AdventureSession[] = [];
+    const boundedIds: string[] = [];
+    const seen = new Set<string>();
     for (const id of selectedIds) {
-      if (!readableSet.has(id)) continue;
-      const loaded = await this.tryLoadSession(vaultId, id);
-      if (loaded) sessions.push(loaded);
+      if (boundedIds.length >= MAX_ORACLE_ADVENTURE_SESSIONS) break;
+      if (!seen.has(id) && readableSet.has(id)) {
+        seen.add(id);
+        boundedIds.push(id);
+      }
     }
-    return sessions;
+    if (boundedIds.length === 0 || !isStillValid()) return [];
+
+    const loaded = await Promise.all(
+      boundedIds.map(async (id) => {
+        if (!isStillValid()) return null;
+        const session = await this.tryLoadSession(vaultId, id);
+        return isStillValid() ? session : null;
+      }),
+    );
+    if (!isStillValid()) return [];
+    return loaded.filter((s): s is AdventureSession => s !== null);
   }
 
-  async resolveContext(
+  async resolveContextWithKey(
     vaultId: string | null | undefined,
     blocked: boolean,
-  ): Promise<string | undefined> {
-    if (blocked || !vaultId) return undefined;
+    options?: ResolveAdventureContextOptions,
+  ): Promise<ResolvedAdventureContext | undefined> {
+    const isStillValid = () =>
+      !blocked &&
+      Boolean(vaultId) &&
+      (!options?.isStillValid || options.isStillValid());
+
+    if (!isStillValid() || !vaultId) return undefined;
 
     const activeSelection =
       vaultId === this.activeVaultId
@@ -270,21 +309,46 @@ export class OracleAdventureContextSelection {
     } catch {
       return undefined;
     }
+    if (!isStillValid()) return undefined;
 
     const readable = list.entries.filter(isReadableEntry);
     if (readable.length === 0) return undefined;
 
     const sessions =
       activeSelection.mode === "auto"
-        ? await this.loadAutoSessions(vaultId, list, readable)
+        ? await this.loadAutoSessions(vaultId, list, readable, isStillValid)
         : await this.loadCustomSessions(
             vaultId,
             activeSelection.selectedIds,
             readable,
+            isStillValid,
           );
+    if (!isStillValid() || sessions.length === 0) return undefined;
 
     const { projectAdventurePlayContexts } =
       await import("@codex/adventure-engine/oracle-play-context");
-    return projectAdventurePlayContexts(sessions);
+    if (!isStillValid()) return undefined;
+
+    const text = projectAdventurePlayContexts(sessions);
+    if (!text || !isStillValid()) return undefined;
+
+    const contextKey = `adv:${sessions
+      .map((s) => s.id)
+      .sort()
+      .join(",")}`;
+    return { text, contextKey };
+  }
+
+  async resolveContext(
+    vaultId: string | null | undefined,
+    blocked: boolean,
+    options?: ResolveAdventureContextOptions,
+  ): Promise<string | undefined> {
+    const resolved = await this.resolveContextWithKey(
+      vaultId,
+      blocked,
+      options,
+    );
+    return resolved?.text;
   }
 }

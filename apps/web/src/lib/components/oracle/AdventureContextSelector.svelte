@@ -12,15 +12,18 @@
 
   let open = $state(false);
   let containerEl = $state<HTMLDivElement | null>(null);
+  let triggerEl = $state<HTMLButtonElement | null>(null);
 
   const adventures = $derived(selectionHelper.availableAdventures);
   const selection = $derived(selectionHelper.selection);
+  const adventureById = $derived(new Map(adventures.map((a) => [a.id, a])));
   const autoTarget = $derived(
     adventures.find((a) => a.isDefaultAuto) ?? adventures[0] ?? null,
   );
   const validSelectedIds = $derived(
-    selection.selectedIds.filter((id) => adventures.some((a) => a.id === id)),
+    selection.selectedIds.filter((id) => adventureById.has(id)),
   );
+  const selectedIdSet = $derived(new Set(validSelectedIds));
 
   const pillLabel = $derived.by(() => {
     if (selection.mode === "off") return "Adventure: Off";
@@ -29,7 +32,7 @@
     }
     if (validSelectedIds.length === 0) return "Adventure: Off";
     if (validSelectedIds.length === 1) {
-      const match = adventures.find((a) => a.id === validSelectedIds[0]);
+      const match = adventureById.get(validSelectedIds[0]);
       return match ? match.title : "1 adventure";
     }
     return `${validSelectedIds.length} adventures`;
@@ -40,23 +43,33 @@
       (selection.mode === "custom" && validSelectedIds.length > 0),
   );
 
-  function togglePopover() {
-    open = !open;
-    if (open) {
-      void selectionHelper.refreshAvailable();
+  function closeMenu(restoreFocus = false) {
+    open = false;
+    if (restoreFocus) {
+      queueMicrotask(() => triggerEl?.focus());
     }
+  }
+
+  function togglePopover() {
+    if (open) {
+      closeMenu(true);
+      return;
+    }
+    open = true;
+    void selectionHelper.refreshAvailable();
   }
 
   $effect(() => {
     if (!open) return;
     function handleWindowClick(event: MouseEvent) {
       if (containerEl && !containerEl.contains(event.target as Node)) {
-        open = false;
+        closeMenu(false);
       }
     }
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        open = false;
+        event.preventDefault();
+        closeMenu(true);
       }
     }
     window.addEventListener("mousedown", handleWindowClick);
@@ -75,6 +88,7 @@
     data-testid="oracle-adventure-context-selector"
   >
     <button
+      bind:this={triggerEl}
       type="button"
       onclick={togglePopover}
       aria-expanded={open}
@@ -102,9 +116,9 @@
         {selectionHelper}
         {adventures}
         mode={selection.mode}
-        selectedIds={validSelectedIds}
+        {selectedIdSet}
         autoTitle={autoTarget ? `: ${autoTarget.title}` : ""}
-        onClose={() => (open = false)}
+        onClose={() => closeMenu(true)}
       />
     {/if}
   </div>
