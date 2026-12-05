@@ -288,3 +288,9 @@ Critical, codebase-specific lessons for the `palette` persona sweep. Merged from
 **Learning:** A button that displays a date can expose only that date as its accessible name, even when its `title` explains the action.
 
 **Action:** For clickable dates, include both the displayed date and navigation action in `aria-label`, keep the tooltip if useful, and hide the decorative calendar icon.
+
+## 2026-12-05 - Connect visible slider labels
+
+**Learning:** Text next to a range input does not name it unless the label is explicitly associated with the control.
+
+**Action:** Link visible range labels to their inputs with matching `for` and `id` attributes. Keep a separate value readout out of the label when the native slider already announces that value.

@@ -296,6 +296,7 @@
     <TableGenerateDialog
       open={generatingTable}
       mode="new"
+      entryCountInputId="source-workspace-entry-count"
       onAccept={handleCreateGeneratedTable}
       onClose={() => (generatingTable = false)}
     />
