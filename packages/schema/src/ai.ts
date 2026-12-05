@@ -24,6 +24,14 @@ export interface ChatHistoryMessage {
   content: string;
 }
 
+export interface TextGenerationMetadata {
+  usage?: {
+    promptTokens?: number | null;
+    candidatesTokens?: number | null;
+    totalTokens?: number | null;
+  } | null;
+}
+
 export interface PlotAnalysisEntity {
   entity: Entity;
   connectionType: string;
@@ -125,7 +133,7 @@ export interface TextGenerationService {
       /** Guest snapshot view: read-only system prompt, no invention/retcon. */
       guestMode?: boolean;
     },
-  ): Promise<void>;
+  ): Promise<void | TextGenerationMetadata>;
   generateMergeProposal(
     apiKey: string,
     modelName: string,

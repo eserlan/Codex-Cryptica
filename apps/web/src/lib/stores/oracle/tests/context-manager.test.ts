@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import type { OracleTurnDiagnostic } from "@codex/oracle-engine";
 import { OracleContextManager } from "../context-manager.svelte";
 import type { IOracleStore } from "../types";
 
@@ -56,6 +57,38 @@ describe("OracleContextManager", () => {
     expect(context.uiStore.activeThemeId).toBe("gothic_horror");
   });
 
+  it("ignores diagnostics from a generation invalidated by a clear or Vault switch", () => {
+    const diagnostic: OracleTurnDiagnostic = {
+      timestamp: "2026-12-05T00:00:00.000Z",
+      vaultId: "v1",
+      rawQuery: "question",
+      effectiveSearchQuery: "question",
+      queryExpanded: false,
+      candidates: [],
+      adventureContext: {
+        included: false,
+        sessionIds: [],
+        charCount: 0,
+      },
+      generation: {
+        model: "model",
+        transport: "stateless",
+        inputChars: 8,
+        latencyMs: 0,
+      },
+    };
+    const pendingBeforeClear = manager.getExecutionContext().onTurnDiagnostic;
+
+    manager.clearDiagnostics();
+    pendingBeforeClear?.(diagnostic);
+    expect(manager.diagnosticTurnCount).toBe(0);
+
+    const pendingBeforeSwitch = manager.getExecutionContext().onTurnDiagnostic;
+    mockStore.vault.activeVaultId = "v2";
+    pendingBeforeSwitch?.(diagnostic);
+    expect(manager.diagnosticTurnCount).toBe(0);
+  });
+
   it("should preserve AI gating flags in the draw execution context", () => {
     mockStore.discoveryPolicyStore.aiDisabled = true;
     mockStore.sessionModeStore.isDemoMode = true;
@@ -102,6 +135,27 @@ describe("OracleContextManager", () => {
     expect(
       await guardedManager.getExecutionContext().getAdventurePlayContext?.(),
     ).toBeUndefined();
+    expect(repo.list).not.toHaveBeenCalled();
+  });
+
+  it("reports Off as an explicit disabled Adventure context", async () => {
+    const { OracleAdventureContextSelection } =
+      await import("../adventure-context-selection.svelte");
+    const repo = { list: vi.fn(), load: vi.fn() };
+    const selection = new OracleAdventureContextSelection(repo as any, {
+      getItem: vi.fn().mockReturnValue(null),
+      setItem: vi.fn(),
+      removeItem: vi.fn(),
+    });
+    selection.selection = { mode: "off", selectedIds: [] };
+    const selectedManager = new OracleContextManager(
+      mockStore as IOracleStore,
+      selection,
+    );
+
+    await expect(
+      selectedManager.getExecutionContext().getAdventurePlayContext?.(),
+    ).resolves.toEqual({ mode: "off", blockedReason: "disabled" });
     expect(repo.list).not.toHaveBeenCalled();
   });
 
