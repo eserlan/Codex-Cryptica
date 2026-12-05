@@ -642,4 +642,122 @@ describe("OracleGenerator", () => {
       );
     });
   });
+
+  describe("adventure play context (#5537)", () => {
+    it("injects [Adventure Play — provisional] into aiContext and __adventure_play__ loreEntries", async () => {
+      const adventureBlock =
+        "[Adventure Play — provisional]\nAdventure: Shadows of Oakhaven (active)";
+      mockContext.getAdventurePlayContext = vi
+        .fn()
+        .mockResolvedValue(adventureBlock);
+      mockContext.contextRetrieval.retrieveContext.mockResolvedValue({
+        primaryEntityId: "e1",
+        sourceIds: ["e1"],
+        content: "Vault lore",
+        entries: [{ id: "e1", snippet: "Vault lore", hash: "h1" }],
+      });
+
+      await generator.generateChatResponse(
+        "What happened?",
+        mockContext,
+        vi.fn(),
+      );
+
+      const [, , , aiContext, , , , , options] = (
+        mockContext.textGeneration.generateResponse as any
+      ).mock.calls[0];
+      expect(aiContext).toContain("Vault lore");
+      expect(aiContext).toContain(adventureBlock);
+      expect(options.loreEntries).toEqual([
+        { id: "e1", snippet: "Vault lore", hash: "h1" },
+        expect.objectContaining({
+          id: "__adventure_play__",
+          snippet: adventureBlock,
+          hash: expect.any(String),
+        }),
+      ]);
+    });
+
+    it("allows answering from [Adventure Play — provisional] when noRelevantMatch is true", async () => {
+      const adventureBlock =
+        "[Adventure Play — provisional]\nAdventure: Shadows of Oakhaven (active)";
+      mockContext.getAdventurePlayContext = vi
+        .fn()
+        .mockResolvedValue(adventureBlock);
+      mockContext.contextRetrieval.retrieveContext.mockResolvedValue({
+        primaryEntityId: undefined,
+        sourceIds: [],
+        content: "",
+        entries: [],
+        noRelevantMatch: true,
+      });
+
+      await generator.generateChatResponse(
+        "Who stole the bell?",
+        mockContext,
+        vi.fn(),
+      );
+
+      const [, modelQuery, , aiContext] = (
+        mockContext.textGeneration.generateResponse as any
+      ).mock.calls[0];
+      expect(modelQuery).toContain(
+        "provisional [Adventure Play — provisional]",
+      );
+      expect(aiContext).toBe(adventureBlock);
+    });
+
+    it("strips adventure play context in Guest or Demo mode without calling getter", async () => {
+      const getter = vi
+        .fn()
+        .mockResolvedValue("[Adventure Play — provisional]\nSecret!");
+      mockContext.getAdventurePlayContext = getter;
+
+      mockContext.vault.isGuest = true;
+      await generator.generateChatResponse("q", mockContext, vi.fn());
+      expect(getter).not.toHaveBeenCalled();
+
+      mockContext.vault.isGuest = false;
+      mockContext.isGuestMode = true;
+      await generator.generateChatResponse("q", mockContext, vi.fn());
+      expect(getter).not.toHaveBeenCalled();
+
+      mockContext.isGuestMode = false;
+      mockContext.isDemoMode = true;
+      await generator.generateChatResponse("q", mockContext, vi.fn());
+      expect(getter).not.toHaveBeenCalled();
+
+      const [, , , aiContext, , , , , options] = (
+        mockContext.textGeneration.generateResponse as any
+      ).mock.calls[0];
+      expect(aiContext).toBe("ctx");
+      expect(options.loreEntries).toBeUndefined();
+    });
+
+    it("rekeys Interactions conversationId when Adventure context identity changes or turns off", async () => {
+      mockContext.vaultId = "vault-1";
+      mockContext.getAdventurePlayContext = vi.fn().mockResolvedValue({
+        text: "[Adventure Play — provisional]\nAdventure: A",
+        contextKey: "adv:a",
+      });
+      await generator.generateChatResponse("q1", mockContext, vi.fn());
+
+      mockContext.getAdventurePlayContext = vi.fn().mockResolvedValue({
+        text: "[Adventure Play — provisional]\nAdventure: B",
+        contextKey: "adv:b",
+      });
+      await generator.generateChatResponse("q2", mockContext, vi.fn());
+
+      mockContext.getAdventurePlayContext = vi
+        .fn()
+        .mockResolvedValue(undefined);
+      await generator.generateChatResponse("q3", mockContext, vi.fn());
+
+      const calls = (mockContext.textGeneration.generateResponse as any).mock
+        .calls;
+      expect(calls[0][8].conversationId).toBe("oracle:vault-1:normal:adv:a");
+      expect(calls[1][8].conversationId).toBe("oracle:vault-1:normal:adv:b");
+      expect(calls[2][8].conversationId).toBe("oracle:vault-1:normal");
+    });
+  });
 });

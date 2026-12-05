@@ -15,6 +15,7 @@ import {
 } from "./image-defaults";
 import { resolveFocusQuery } from "./conversation-focus";
 import { oracleConversationId } from "./conversation-id";
+import { entityContentHash, type LoreEntry } from "./lore-delta";
 
 interface VisualEntityLike {
   id?: string;
@@ -281,6 +282,33 @@ Treat these labels as strong direction for the subject's appearance, attire, and
   }
 
   /**
+   * Resolves read-only Adventure Play context when allowed (never in Guest or Demo mode).
+   * Returns both the projected text and a stable contextKey so Interactions sessions
+   * rekey whenever the selected Adventure context identity changes.
+   */
+  private async resolveAdventurePlayContext(
+    context: OracleExecutionContext,
+  ): Promise<{ text?: string; contextKey?: string }> {
+    if (context.vault?.isGuest || context.isGuestMode || context.isDemoMode) {
+      return {};
+    }
+    const raw = await context.getAdventurePlayContext?.();
+    if (!raw) return {};
+    if (typeof raw === "string") {
+      const trimmed = raw.trim();
+      return trimmed
+        ? { text: trimmed, contextKey: entityContentHash(trimmed) }
+        : {};
+    }
+    const trimmed = raw.text?.trim();
+    if (!trimmed) return {};
+    return {
+      text: trimmed,
+      contextKey: raw.contextKey || entityContentHash(trimmed),
+    };
+  }
+
+  /**
    * Orchestrates the construction of context and the generation of an AI chat response.
    */
   async generateChatResponse(
@@ -298,14 +326,36 @@ Treat these labels as strong direction for the subject's appearance, attire, and
     const apiKey = context.effectiveApiKey || "";
 
     // 1. Resolve the query, pick the primary entity and gather its lore
+    const [retrieved, resolvedAdventure] = await Promise.all([
+      this.retrieveForQuery(query, context, options.pinnedEntityIds),
+      this.resolveAdventurePlayContext(context),
+    ]);
+    const adventurePlayContext = resolvedAdventure.text;
     const {
       primaryEntityId,
       sourceIds,
       focusTitle,
-      content: aiContext,
-      entries: loreEntries,
+      content: retrievedContent,
+      entries: retrievedEntries,
       noRelevantMatch,
-    } = await this.retrieveForQuery(query, context, options.pinnedEntityIds);
+    } = retrieved;
+
+    const aiContext = adventurePlayContext
+      ? retrievedContent?.trim()
+        ? `${retrievedContent}\n\n${adventurePlayContext}`
+        : adventurePlayContext
+      : retrievedContent;
+
+    const loreEntries: LoreEntry[] | undefined = adventurePlayContext
+      ? [
+          ...(retrievedEntries ?? []),
+          {
+            id: "__adventure_play__",
+            snippet: adventurePlayContext,
+            hash: entityContentHash(adventurePlayContext),
+          },
+        ]
+      : retrievedEntries;
 
     // 2. Trigger Generation
     const categoryList = this.getCategoryIds(context);
@@ -313,7 +363,9 @@ Treat these labels as strong direction for the subject's appearance, attire, and
     // The model only sees the raw query, so name the record the follow-up is
     // about rather than leaving it to guess from similar names in the lore.
     const modelQuery = noRelevantMatch
-      ? `${query}\n\n[VAULT RETRIEVAL STATUS] No matching Vault evidence was found for this question. Do not treat unrelated records, a list of available titles, or earlier conversation lore as evidence for this subject. If the user requests creative ideas, offer them clearly as proposals rather than established canon.`
+      ? adventurePlayContext
+        ? `${query}\n\n[VAULT RETRIEVAL STATUS] No matching Vault evidence was found for this question, though provisional [Adventure Play — provisional] context is provided. Answer from [Adventure Play — provisional] where relevant, clearly noting that it comes from provisional adventure play rather than canonical Vault records.`
+        : `${query}\n\n[VAULT RETRIEVAL STATUS] No matching Vault evidence was found for this question. Do not treat unrelated records, a list of available titles, or earlier conversation lore as evidence for this subject. If the user requests creative ideas, offer them clearly as proposals rather than established canon.`
       : focusTitle
         ? `${query}\n\n[CONVERSATION FOCUS] Pronouns here most likely refer to "${focusTitle}", the subject of the previous answer, unless the user says otherwise.`
         : query;
@@ -337,8 +389,11 @@ Treat these labels as strong direction for the subject's appearance, attire, and
         // read a main-thread module-global.
         loreEntries,
         // Keep normal Oracle context namespaced away from Adventure sessions
-        // and any future Oracle surfaces that use the same worker.
-        conversationId: oracleConversationId(context.vaultId),
+        // and rekey whenever the selected Adventure context identity changes.
+        conversationId: oracleConversationId(
+          context.vaultId,
+          resolvedAdventure.contextKey,
+        ),
         interactionsEnabled: context.interactionsEnabled,
       },
     );
@@ -356,11 +411,18 @@ Treat these labels as strong direction for the subject's appearance, attire, and
   ): Promise<{ primaryEntityId?: string; sourceIds: string[] }> {
     const apiKey = context.effectiveApiKey || "";
 
-    const {
-      primaryEntityId,
-      sourceIds,
-      content: aiContext,
-    } = await this.retrieveForQuery(query, context);
+    const [retrieved, resolvedAdventure] = await Promise.all([
+      this.retrieveForQuery(query, context),
+      this.resolveAdventurePlayContext(context),
+    ]);
+    const adventurePlayContext = resolvedAdventure.text;
+    const { primaryEntityId, sourceIds, content: retrievedContent } = retrieved;
+
+    const aiContext = adventurePlayContext
+      ? retrievedContent?.trim()
+        ? `${retrievedContent}\n\n${adventurePlayContext}`
+        : adventurePlayContext
+      : retrievedContent;
 
     const categoryList = this.getCategoryIds(context);
 

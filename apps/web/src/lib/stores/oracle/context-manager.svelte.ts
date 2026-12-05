@@ -7,12 +7,25 @@ import { getConnectionProposer } from "./hooks";
 import { withLoreTemplate } from "./lore-template";
 import type { OracleUiSnapshot, IOracleStore } from "./types";
 import { createRandomSourceOracleAdapter } from "#lib/features/random/oracle-adapter.svelte.js";
+import { OracleAdventureContextSelection } from "./adventure-context-selection.svelte";
 
 /** One adapter for the session; it reads the open vault on every call. */
 const randomSourceOracle = createRandomSourceOracleAdapter();
 
 export class OracleContextManager {
-  constructor(private store: IOracleStore) {}
+  constructor(
+    private store: IOracleStore,
+    readonly adventureContext: OracleAdventureContextSelection = new OracleAdventureContextSelection(),
+  ) {}
+
+  isAdventureContextBlocked(): boolean {
+    const s = this.store;
+    return Boolean(
+      s.vault.isGuest ||
+      s.sessionModeStore.isGuestMode ||
+      s.sessionModeStore.isDemoMode,
+    );
+  }
 
   private createUiStoreSnapshot(): OracleUiSnapshot {
     const s = this.store;
@@ -29,6 +42,7 @@ export class OracleContextManager {
   getExecutionContext(): OracleExecutionContext {
     const s = this.store;
     const isWorker = oracleBridge.isReady;
+    const requestVaultId = s.vault.activeVaultId;
 
     /**
      * Helper to wrap a method with Comlink.proxy only if it exists.
@@ -245,6 +259,20 @@ export class OracleContextManager {
       customImageApiKey: s.settings?.customImageApiKey,
       customImageModel: s.settings?.customImageModel,
       isDemoMode: s.sessionModeStore.isDemoMode,
+      isGuestMode: Boolean(s.sessionModeStore.isGuestMode),
+      getAdventurePlayContext: wrap(async () => {
+        const isStillValid = () =>
+          Boolean(requestVaultId) &&
+          s.vault.activeVaultId === requestVaultId &&
+          !this.isAdventureContextBlocked();
+        if (!isStillValid()) return undefined;
+        const resolved = await this.adventureContext.resolveContextWithKey(
+          requestVaultId,
+          false,
+          { isStillValid },
+        );
+        return isStillValid() ? resolved : undefined;
+      }),
       // Guests can't accept proposals, and guest vault entities are $state
       // proxies that fail structured cloning across the worker boundary.
       automationPolicy: s.sessionModeStore.isGuestMode

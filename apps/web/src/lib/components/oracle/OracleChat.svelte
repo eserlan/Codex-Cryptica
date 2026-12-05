@@ -20,6 +20,7 @@
   import { isChatNearBottom, scrollChatToBottom } from "./oracle-chat-scroll";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import EmptyState from "#lib/components/ui/EmptyState.svelte";
+  import AdventureContextSelector from "./AdventureContextSelector.svelte";
   import {
     ORACLE_CHAT_INPUT_EVENT,
     getOracleChatDraft,
@@ -41,7 +42,12 @@
         .then((results) => results.map((r) => r.id)),
   );
   $effect(() => {
-    mentionController.syncVault((oracle.vault as any)?.activeVaultId);
+    const vaultId = (oracle.vault as any)?.activeVaultId;
+    mentionController.syncVault(vaultId);
+    oracle.context.adventureContext.syncVault(
+      vaultId,
+      oracle.context.isAdventureContextBlocked(),
+    );
   });
   $effect(() => () => mentionController.destroy());
   let lastInput = "";
@@ -547,6 +553,10 @@
         onSendAsText={() => void handleSubmit(true)}
       />
     {/if}
+    <AdventureContextSelector
+      selectionHelper={oracle.context.adventureContext}
+      blocked={oracle.context.isAdventureContextBlocked()}
+    />
     <form
       onsubmit={(e) => {
         e.preventDefault();
