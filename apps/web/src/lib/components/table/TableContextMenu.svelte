@@ -57,7 +57,7 @@
 >
   {#if isGuest}
     <div
-      class="px-4 py-2 text-micro uppercase font-bold text-theme-muted tracking-wider border-b border-theme-border/30"
+      class="px-4 py-2 text-xs uppercase font-semibold text-theme-text tracking-wider border-b border-theme-border/30"
     >
       Read-Only Guest Session
     </div>
@@ -70,7 +70,7 @@
     role="menuitem"
     disabled={isGuest}
     data-testid="context-menu-send-to-shelf"
-    class="w-full text-left px-4 py-2.5 text-xs text-theme-text hover:bg-theme-primary/10 hover:text-theme-primary flex items-center gap-3 transition-colors uppercase tracking-widest disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-theme-text"
+    class="w-full text-left px-4 py-2.5 text-xs text-theme-text hover:bg-theme-primary/10 flex items-center gap-3 transition-colors disabled:cursor-not-allowed disabled:hover:bg-transparent"
     onclick={() => {
       void shelf.shelve(selectedIds, vault.vaultName ?? "This vault");
       onClose();
@@ -86,7 +86,7 @@
     role="menuitem"
     disabled={isGuest}
     data-testid="context-menu-add-label"
-    class="w-full text-left px-4 py-2.5 text-xs text-theme-text hover:bg-theme-primary/10 hover:text-theme-primary flex items-center gap-3 transition-colors uppercase tracking-widest disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-theme-text"
+    class="w-full text-left px-4 py-2.5 text-xs text-theme-text hover:bg-theme-primary/10 flex items-center gap-3 transition-colors disabled:cursor-not-allowed disabled:hover:bg-transparent"
     onclick={() => {
       onManageLabels();
       onClose();
@@ -103,7 +103,7 @@
       role="menuitem"
       disabled={isGuest}
       data-testid="context-menu-change-type"
-      class="w-full text-left px-4 py-2.5 text-xs text-theme-text hover:bg-theme-primary/10 hover:text-theme-primary flex items-center gap-3 transition-colors uppercase tracking-widest disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-theme-text"
+      class="w-full text-left px-4 py-2.5 text-xs text-theme-text hover:bg-theme-primary/10 flex items-center gap-3 transition-colors disabled:cursor-not-allowed disabled:hover:bg-transparent"
     >
       <span class="icon-[lucide--folder-input] w-3.5 h-3.5" aria-hidden="true"
       ></span>
@@ -148,7 +148,7 @@
     role="menuitem"
     disabled={isGuest}
     data-testid="context-menu-delete"
-    class="w-full text-left px-4 py-2.5 text-xs text-red-500 hover:bg-red-500/10 flex items-center gap-3 transition-colors uppercase tracking-widest disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-red-500"
+    class="w-full text-left px-4 py-2.5 text-xs text-red-500 hover:bg-red-500/10 flex items-center gap-3 transition-colors disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-red-500"
     onclick={() => {
       onDelete();
       onClose();

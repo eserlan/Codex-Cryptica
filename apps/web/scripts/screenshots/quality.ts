@@ -44,7 +44,7 @@ export interface QualitySurface {
 export const QUALITY_SURFACES: readonly QualitySurface[] = [
   { id: "graph", path: "/", proof: '[data-testid="graph-view-root"]' },
   { id: "table", path: "/table", proof: '[data-testid="entity-table"]' },
-  { id: "timeline", path: "/timeline", proof: 'h2:has-text("Chronology")' },
+  { id: "timeline", path: "/timeline", proof: 'h2:has-text("Timeline")' },
   { id: "canvas", path: "/canvas", proof: '[aria-label="Canvas Workspace"]' },
   { id: "map", path: "/map", proof: 'h2:has-text("No active map")' },
   { id: "play", path: "/play", proof: '[data-testid="play-workspace"]' },

@@ -63,7 +63,7 @@
       {#if filters.activeFilterCount > 0}
         <span
           class={// ui-check-ignore: Colours copied unchanged from the table route during decomposition.
-          "rounded-full bg-theme-primary px-1.5 py-0.2 text-micro font-bold text-theme-bg"}
+          "rounded-full bg-theme-primary px-1.5 py-0.2 text-xs font-bold text-theme-bg"}
           data-testid="entity-table-active-filter-badge"
         >
           {filters.activeFilterCount}
@@ -104,7 +104,7 @@
       ></span>
       Incomplete only
       <span
-        class="rounded-full px-1.5 py-0.2 text-micro {filters.showIncompleteOnly
+        class="rounded-full px-1.5 py-0.2 text-xs {filters.showIncompleteOnly
           ? /* ui-check-ignore: Colours copied unchanged from the table route during decomposition. */ 'bg-amber-500/20 text-amber-600 dark:text-amber-400 font-bold'
           : /* ui-check-ignore: Colours copied unchanged from the table route during decomposition. */ 'bg-theme-border text-theme-muted'}"
       >
@@ -144,7 +144,7 @@
   {#if searchStatusMessage}
     <p
       class={// ui-check-ignore: Colours copied unchanged from the table route during decomposition.
-      "text-micro text-theme-muted"}
+      "text-xs text-theme-muted"}
       aria-live="polite"
     >
       {searchStatusMessage}

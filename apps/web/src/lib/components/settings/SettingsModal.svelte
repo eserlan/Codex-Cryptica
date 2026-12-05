@@ -100,7 +100,7 @@
     >
       <div class="px-6 mb-8 hidden md:block">
         <span
-          class="text-meta font-header text-chrome-muted uppercase tracking-[0.3em]"
+          class="text-xs font-header text-chrome-muted uppercase tracking-[0.2em]"
           >Configuration</span
         >
       </div>
@@ -127,8 +127,7 @@
               : ''}"
           >
             <span class="{tab.icon} w-5 h-5" aria-hidden="true"></span>
-            <span
-              class="text-sm font-bold uppercase font-header tracking-wider hidden md:block"
+            <span class="text-sm font-semibold hidden md:block"
               >{tab.label}</span
             >
 
@@ -141,9 +140,7 @@
         {/each}
       </div>
 
-      <div
-        class="mt-auto p-4 md:p-6 text-micro font-header text-chrome-muted uppercase hidden md:block"
-      >
+      <div class="mt-auto p-4 md:p-6 text-xs text-chrome-muted hidden md:block">
         Version {VERSION} // Build {CODENAME}
       </div>
     </div>
@@ -156,7 +153,7 @@
       >
         <h2
           id="settings-heading"
-          class="text-lg font-bold text-chrome-text uppercase font-header tracking-widest flex items-center gap-3"
+          class="text-lg font-bold text-chrome-text font-header flex items-center gap-3"
         >
           <span
             class="{tabs.find((t) => t.id === modalUIStore.activeSettingsTab)
@@ -207,7 +204,7 @@
               </p>
               <button
                 onclick={() => openImportWindow()}
-                class="w-full py-4 border border-chrome-accent/50 text-chrome-accent font-bold uppercase font-header tracking-[0.2em] text-xs rounded-lg hover:bg-chrome-accent/10 transition-all active:scale-95 flex items-center justify-center gap-2 group"
+                class="w-full py-4 border border-chrome-accent/50 text-chrome-accent font-semibold text-xs rounded-lg hover:bg-chrome-accent/10 transition-all active:scale-95 flex items-center justify-center gap-2 group"
               >
                 <span
                   class="icon-[lucide--folder-input] w-4 h-4 transition-transform group-hover:-translate-y-1"
@@ -230,10 +227,10 @@
               >
                 <div>
                   <label
-                    class="block text-sm font-bold text-chrome-text uppercase font-header cursor-pointer"
+                    class="block text-sm font-semibold text-chrome-text cursor-pointer"
                     for="ai-disabled-toggle">AI Disabled</label
                   >
-                  <p class="text-meta text-chrome-muted">
+                  <p class="text-xs text-chrome-muted">
                     Disable all AI-powered features (Oracle chat, image
                     generation, tag suggestions).
                   </p>
@@ -329,11 +326,11 @@
                 <div class="flex items-center justify-between pb-4">
                   <div>
                     <label
-                      class="block text-sm font-bold text-chrome-text uppercase font-header cursor-pointer"
+                      class="block text-sm font-semibold text-chrome-text cursor-pointer"
                       for="skip-welcome-screen-toggle"
                       >Skip Welcome Screen</label
                     >
-                    <p class="text-meta text-chrome-muted">
+                    <p class="text-xs text-chrome-muted">
                       Hide the marketing landing page on startup even when no
                       vault is initialized.
                     </p>

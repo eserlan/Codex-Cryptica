@@ -47,7 +47,7 @@
     {#if filters.columnFilters.imageMode && filters.columnFilters.imageMode !== "all"}
       <div
         class={// ui-check-ignore: Colours copied unchanged from the table route during decomposition.
-        "inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-theme-primary/10 border border-theme-primary/20 text-nano font-bold text-theme-primary uppercase tracking-wider"}
+        "inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-theme-primary/10 border border-theme-primary/20 text-xs font-semibold text-theme-primary"}
         data-testid="entity-table-image-filter"
       >
         <span
@@ -114,7 +114,7 @@
   {#each [...filters.labelFilters].sort() as label (label)}
     <div
       class={// ui-check-ignore: Colours copied unchanged from the table route during decomposition.
-      "inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-theme-primary/10 border border-theme-primary/20 text-nano font-bold text-theme-primary uppercase tracking-wider"}
+      "inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-theme-primary/10 border border-theme-primary/20 text-xs font-semibold text-theme-primary"}
       data-testid="entity-table-label-filter"
     >
       <span>{label}</span>

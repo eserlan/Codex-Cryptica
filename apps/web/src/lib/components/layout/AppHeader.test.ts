@@ -51,7 +51,8 @@ describe("AppHeader", () => {
     render(AppHeader);
 
     const banner = screen.getByTestId("staging-banner");
-    expect(banner.textContent).toContain("STAGING PREVIEW");
+    expect(banner.textContent).toContain("Staging preview");
+    expect(banner.className).not.toContain("text-meta");
     expect(banner.textContent).toContain(
       "Changes here do not affect production.",
     );

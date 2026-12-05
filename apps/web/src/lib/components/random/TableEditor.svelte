@@ -212,7 +212,7 @@
   <div class="flex flex-wrap items-end gap-4">
     <div class="flex flex-col gap-1">
       <span
-        class="text-nano font-bold font-header uppercase tracking-[0.2em] text-theme-muted"
+        class="text-xs font-semibold uppercase tracking-wider text-theme-text"
         >How entries are picked</span
       >
       <div class="flex overflow-hidden rounded border border-theme-border">
@@ -220,7 +220,7 @@
           <button
             type="button"
             title={option.help}
-            class="px-3 py-1.5 font-header text-micro uppercase tracking-widest transition-colors {(isRanged
+            class="px-3 py-1.5 text-xs font-semibold transition-colors {(isRanged
               ? 'ranged'
               : 'weighted') === option.mode
               ? 'bg-theme-primary text-theme-bg'
@@ -237,7 +237,7 @@
     {#if isRanged}
       <label class="flex flex-col gap-1">
         <span
-          class="text-nano font-bold font-header uppercase tracking-[0.2em] text-theme-muted"
+          class="text-xs font-semibold uppercase tracking-wider text-theme-text"
           >Dice</span
         >
         <div class="flex flex-wrap items-center gap-1">
@@ -328,7 +328,7 @@
     <div class="flex items-center gap-2">
       <button
         type="button"
-        class="flex items-center gap-1.5 rounded border border-theme-border px-2.5 py-1 font-header text-micro uppercase tracking-widest text-theme-text transition-colors hover:border-theme-primary hover:text-theme-primary"
+        class="flex items-center gap-1.5 rounded border border-theme-text/70 px-2.5 py-1 text-xs font-semibold text-theme-text transition-colors hover:border-theme-primary hover:bg-theme-primary/10"
         onclick={() => (showGenerateDialog = true)}
         data-testid="table-generate-entries-btn"
       >
@@ -340,7 +340,7 @@
       </button>
       <button
         type="button"
-        class="flex items-center gap-1.5 rounded border border-theme-border px-2.5 py-1 font-header text-micro uppercase tracking-widest text-theme-text transition-colors hover:border-theme-primary hover:text-theme-primary"
+        class="flex items-center gap-1.5 rounded border border-theme-text/70 px-2.5 py-1 text-xs font-semibold text-theme-text transition-colors hover:border-theme-primary hover:bg-theme-primary/10"
         onclick={addEntry}
         data-testid="add-entry"
       >
@@ -364,8 +364,7 @@
         class="flex items-center gap-2 border-b border-theme-border/40 px-2"
         style="height: {ROW_HEIGHT}px"
       >
-        <span
-          class="w-8 shrink-0 text-right font-mono text-micro text-theme-muted/60"
+        <span class="w-8 shrink-0 text-right font-mono text-xs text-theme-text"
           >{index + 1}</span
         >
 

@@ -78,7 +78,7 @@
   <div
     class="bg-theme-bg/50 border border-theme-border p-4 rounded-lg space-y-4"
   >
-    <p class="text-meta text-theme-muted leading-relaxed">
+    <p class="text-xs text-theme-text leading-relaxed">
       Download your entire vault as a single <code class="text-theme-secondary"
         >{VAULT_ARCHIVE_EXTENSION}</code
       >
@@ -106,9 +106,7 @@
             aria-hidden="true"
           ></span>
         {/if}
-        <span
-          class="text-xs font-bold uppercase tracking-widest text-theme-text"
-        >
+        <span class="text-xs font-semibold text-theme-text">
           {isExporting ? "Preparing..." : "Export Backup"}
         </span>
       </button>
@@ -131,9 +129,7 @@
             aria-hidden="true"
           ></span>
         {/if}
-        <span
-          class="text-xs font-bold uppercase tracking-widest text-theme-text"
-        >
+        <span class="text-xs font-semibold text-theme-text">
           {isImporting ? "Importing..." : "Import Backup"}
         </span>
       </button>

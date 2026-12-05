@@ -88,7 +88,7 @@
         >
           Transmuting Exploration into Reality
         </h3>
-        <p class="text-meta text-theme-muted mt-1 leading-relaxed">
+        <p class="text-xs text-theme-text mt-1 leading-relaxed">
           You are currently in **Demo Mode**. All changes are transient. <br />
           Save this dataset as a new {themeStore.jargon.vault} to begin your permanent
           chronicle.
@@ -113,7 +113,7 @@
             );
           }
         }}
-        class="px-8 py-3 bg-theme-primary text-theme-bg font-bold uppercase font-header tracking-[0.2em] text-xs rounded hover:bg-theme-secondary transition-all active:scale-95 shadow-[0_0_20px_rgba(var(--color-accent-primary-rgb),0.2)]"
+        class="px-8 py-3 bg-theme-primary text-theme-on-primary font-semibold text-xs rounded hover:brightness-110 transition-all active:scale-95 shadow-[0_0_20px_rgba(var(--color-accent-primary-rgb),0.2)]"
         title={`Save this demo exploration as your own persistent ${themeStore.jargon.vault}`}
       >
         Save as {themeStore.jargon.vault}
@@ -134,14 +134,14 @@
       <div class="flex flex-col gap-4">
         <div>
           <span
-            class="block text-micro font-bold text-theme-muted mb-1 uppercase font-header tracking-wider"
+            class="block text-xs font-semibold text-theme-text mb-1 uppercase tracking-wider"
             >Status</span
           >
-          <span class="text-sm font-mono text-theme-text">{archiveStatus}</span>
+          <span class="text-sm text-theme-text">{archiveStatus}</span>
         </div>
         <div>
           <span
-            class="block text-micro font-bold text-theme-muted mb-1 uppercase font-header tracking-wider"
+            class="block text-xs font-semibold text-theme-text mb-1 uppercase tracking-wider"
             >Entity Count</span
           >
           <span class="text-sm font-mono text-theme-text"
@@ -163,7 +163,7 @@
               </span>
             </div>
             <button
-              class="px-4 py-2 border border-amber-500/50 text-amber-500 hover:bg-amber-500/10 rounded transition-colors text-xs font-bold uppercase tracking-wider flex items-center gap-2"
+              class="px-4 py-2 border border-amber-500/50 text-amber-500 hover:bg-amber-500/10 rounded transition-colors text-xs font-semibold flex items-center gap-2"
               onclick={async () => {
                 const confirmed = await notificationStore.confirm({
                   title: "Squash History",

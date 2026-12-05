@@ -196,7 +196,7 @@
       </span>
     {:else if showIncompleteOnly}
       <span
-        class="inline-block rounded bg-amber-500/10 px-1.5 py-0.5 text-micro font-semibold text-amber-600 dark:text-amber-400"
+        class="inline-block rounded bg-amber-500/10 px-1.5 py-0.5 text-xs font-semibold text-amber-600 dark:text-amber-400"
         >0 connections</span
       >
     {:else}
@@ -210,7 +210,7 @@
       <span class="line-clamp-2 text-xs text-theme-muted/90">{snippet}</span>
     {:else if showIncompleteOnly}
       <span
-        class="inline-block rounded bg-amber-500/10 px-1.5 py-0.5 text-micro font-semibold text-amber-600 dark:text-amber-400"
+        class="inline-block rounded bg-amber-500/10 px-1.5 py-0.5 text-xs font-semibold text-amber-600 dark:text-amber-400"
         aria-label="No summary">Missing summary</span
       >
     {:else}
@@ -231,7 +231,7 @@
               onclick={() => onFilterLabel(chip)}
               title="Filter by {chip}"
               data-testid="entity-table-row-label-filter"
-              class="text-nano px-2 py-0.5 rounded-md uppercase font-header font-bold tracking-wider transition-all border cursor-pointer {activeLabels?.has(
+              class="text-xs px-2 py-0.5 rounded-md font-semibold transition-all border cursor-pointer {activeLabels?.has(
                 chip,
               )
                 ? 'bg-theme-primary text-theme-bg border-theme-primary shadow-sm'
@@ -242,7 +242,7 @@
             >
           {:else}
             <span
-              class="text-nano px-2 py-0.5 rounded-md uppercase font-header font-bold tracking-wider border {activeLabels?.has(
+              class="text-xs px-2 py-0.5 rounded-md font-semibold border {activeLabels?.has(
                 chip,
               )
                 ? 'bg-theme-primary text-theme-bg border-theme-primary shadow-sm'
@@ -252,15 +252,14 @@
           {/if}
         {/each}
         {#if extraChips > 0}
-          <span
-            class="text-nano text-theme-muted font-header font-bold flex items-center"
+          <span class="text-xs text-theme-text font-semibold flex items-center"
             >+{extraChips}</span
           >
         {/if}
       </span>
     {:else if showIncompleteOnly}
       <span
-        class="inline-block rounded bg-amber-500/10 px-1.5 py-0.5 text-micro font-semibold text-amber-600 dark:text-amber-400"
+        class="inline-block rounded bg-amber-500/10 px-1.5 py-0.5 text-xs font-semibold text-amber-600 dark:text-amber-400"
         aria-label="No labels">No labels</span
       >
     {:else}
