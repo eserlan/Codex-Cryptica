@@ -1,14 +1,17 @@
 <script lang="ts">
+  import { isOracleDiagnosticsEnabled } from "#lib/config/oracle-diagnostics.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 
   let {
     isGuest = false,
+    enabled,
     turnCount = 0,
     onGetSnapshot,
     copyToClipboard,
     onError,
   }: {
     isGuest?: boolean;
+    enabled?: boolean;
     turnCount?: number;
     onGetSnapshot: () => string | null;
     copyToClipboard?: (text: string) => Promise<void>;
@@ -18,6 +21,9 @@
   let copied = $state(false);
   let resetTimer: ReturnType<typeof setTimeout> | null = null;
 
+  const isVisible = $derived(
+    !isGuest && (enabled ?? isOracleDiagnosticsEnabled({ isGuest })),
+  );
   const isDisabled = $derived(turnCount <= 0);
   const tooltip = $derived(
     isDisabled
@@ -35,7 +41,7 @@
   });
 
   async function handleCopy() {
-    if (isGuest || isDisabled) return;
+    if (!isVisible || isDisabled) return;
 
     const json = onGetSnapshot();
     if (!json) return;
@@ -71,7 +77,7 @@
   }
 </script>
 
-{#if !isGuest}
+{#if isVisible}
   <button
     type="button"
     data-testid="copy-oracle-diagnostics"
