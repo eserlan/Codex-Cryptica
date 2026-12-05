@@ -45,13 +45,13 @@ Open **Settings → Intelligence** to see your connection mode and key controls.
 
 The Oracle sends only lore relevant to your question (plus any Adventure context selected above), not your full vault. For a custom NPC grounded in your notes, ask the Lore Oracle; generators use templates for structured drafts.
 
-### Copy Oracle diagnostics
-
-In Oracle chat, choose **Diagnostics** to copy a JSON snapshot of recent Oracle turns. The snapshot includes your raw questions, Vault and conversation identifiers, and candidate entity IDs, along with retrieval and generation metadata. It stays in memory for the current session and is cleared when you switch Vaults, clear chat history or reset the Oracle. This control is unavailable in Guest mode. Review the snapshot before sharing it, and do not share it with players because it can reveal GM-only details.
-
 Turn on **AI Disabled** in Settings to stop all AI assistance and prevent any Vault lore or Adventure Play context from being transmitted. Manual writing, connections, local roll tables and local generator templates remain available. AI revisions cannot run in a guest vault.
 
 **Cif**, the Codex guide, answers questions about using Codex Cryptica. It is separate from the Lore Oracle and cannot edit your vault.
+
+### Copy Oracle diagnostics
+
+In Oracle chat, choose **Diagnostics** to copy a JSON snapshot of recent Oracle turns. The snapshot includes your raw questions, Vault and conversation identifiers, and candidate entity IDs, along with retrieval and generation metadata. It stays in memory for the current session and is cleared when you switch Vaults, clear chat history or reset the Oracle. This control is unavailable in Guest mode. Review the snapshot before sharing it, and do not share it with players because it can reveal GM-only details.
 
 ### Related Blog Posts
 
