@@ -1,3 +1,21 @@
+import {
+  MAX_EMERGENT_THREADS,
+  MAX_THREAD_TOKENS,
+  MAX_THREAD_IDS,
+  MAX_THREAD_FACTS,
+  MAX_THREAD_QUESTIONS,
+  MAX_THREAD_CONSEQUENCES,
+  MAX_THREAD_GM_DEVS,
+  pushBoundedUnique,
+  countOverlap,
+} from "./emergent-thread-collections";
+import {
+  findBestMatchingThread,
+  findContinuationThread,
+} from "./emergent-thread-matching";
+import { deriveThreadTitle, refineThreadTitle } from "./emergent-thread-titles";
+export { MAX_EMERGENT_THREADS } from "./emergent-thread-collections";
+export { isLowSignalThreadTitle } from "./emergent-thread-titles";
 import { threadTopicWords } from "./dialogue-pacing";
 import {
   isDisengagementAction,
@@ -15,34 +33,11 @@ import type {
   PlayerThreadOutcome,
 } from "./types";
 
-export const MAX_EMERGENT_THREADS = 16;
-const MAX_THREAD_TOKENS = 16;
-const MAX_THREAD_IDS = 24;
-const MAX_THREAD_FACTS = 32;
-const MAX_THREAD_QUESTIONS = 8;
-const MAX_THREAD_CONSEQUENCES = 12;
-const MAX_THREAD_GM_DEVS = 8;
-
 const CASUAL_CHATTER_RE =
   /\b(?:price|prices|cost|costs|how\s+much|buy|sell|ale|beer|bread|stew|room\s+for\s+the\s+night|weather|greeting|hello|good\s+morning)\b/i;
 
 const EXPLORE_PIVOT_RE =
   /^(?:i\s+)?(?:explore|browse|wander|stroll|shop|relax|rest|eat|drink|sleep|ignore|walk\s+away)\b/i;
-
-function pushBoundedUnique(
-  target: string[],
-  items: readonly (string | undefined)[],
-  limit: number,
-): string[] {
-  const next = [...target];
-  for (const item of items) {
-    if (next.length >= limit) break;
-    const trimmed = item?.trim();
-    if (!trimmed || next.includes(trimmed)) continue;
-    next.push(trimmed);
-  }
-  return next;
-}
 
 function collectTurnTopicTokens(
   turn: CommittedAdventureTurn,
@@ -154,117 +149,6 @@ function isSubstantiveTurn(
   );
 }
 
-function countOverlap(a: readonly string[], b: readonly string[]): number {
-  const setB = new Set(b);
-  let count = 0;
-  for (const token of a) {
-    if (setB.has(token)) count += 1;
-  }
-  return count;
-}
-
-const REPORT_EVIDENCE_RE =
-  /\b(?:report|tell|inform|explain|show|bring|return\s+to|debrief|update|share\s+(?:what|the\s+evidence|the\s+findings)|what\s+(?:we|i)\s+found)\b/i;
-
-function threadAllTopicTokens(thread: EmergentThread): string[] {
-  const extra = [
-    thread.title,
-    ...thread.knownConsequences.slice(-4),
-    ...thread.openQuestions.slice(-3),
-  ].flatMap((text) => [...threadTopicWords(text)]);
-  return [...new Set([...thread.topicTokens, ...extra])];
-}
-
-function findBestMatchingThread(
-  threads: readonly EmergentThread[],
-  tokens: readonly string[],
-  personIds: readonly string[],
-  factIds: readonly string[],
-  minScore = 2,
-): EmergentThread | undefined {
-  let best: EmergentThread | undefined;
-  let bestScore = 0;
-  for (const thread of threads) {
-    if (thread.status !== "open") continue;
-    const allTokens = threadAllTopicTokens(thread);
-    const tokenScore = countOverlap(allTokens, tokens);
-    const factScore = countOverlap(thread.linkedFactIds, factIds);
-    const personScore = countOverlap(thread.linkedPersonIds, personIds);
-    // Never merge solely on shared location; require topic or fact/person+topic signal.
-    const total =
-      tokenScore > 0
-        ? tokenScore * 2 + factScore * 2 + personScore
-        : factScore > 0
-          ? factScore * 2 + personScore
-          : 0;
-    if (total > bestScore) {
-      bestScore = total;
-      best = thread;
-    }
-  }
-  return bestScore >= minScore ? best : undefined;
-}
-
-function hasUnrelatedNewClue(
-  facts: readonly ProvisionalFact[],
-  thread: EmergentThread,
-): boolean {
-  const clues = facts.filter((f) => f.kind === "clue" || f.kind === "event");
-  if (clues.length === 0) return false;
-  const threadTokens = threadAllTopicTokens(thread);
-  return clues.every(
-    (f) =>
-      countOverlap(
-        [...threadTopicWords(`${f.name} ${f.summary}`)],
-        threadTokens,
-      ) === 0,
-  );
-}
-
-function findContinuationThread(
-  threads: readonly EmergentThread[],
-  session: AdventureSession,
-  turn: CommittedAdventureTurn,
-  tokens: readonly string[],
-  personIds: readonly string[],
-  facts: readonly ProvisionalFact[],
-): EmergentThread | undefined {
-  const openThreads = threads.filter((t) => t.status === "open");
-  if (openThreads.length === 0) return undefined;
-
-  // 1. Shared active objective bridge (objective overlaps both current turn and an open thread)
-  const objMatches = openThreads.filter((thread) =>
-    session.visibleState.objectives.some((obj) => {
-      const objTokens = [...threadTopicWords(obj.text)];
-      return (
-        countOverlap(objTokens, tokens) >= 1 &&
-        countOverlap(objTokens, threadAllTopicTokens(thread)) >= 1
-      );
-    }),
-  );
-  if (objMatches.length === 1) return objMatches[0];
-
-  // 2. Contact/witness continuity when not introducing an unrelated new clue
-  if (personIds.length > 0) {
-    const personMatches = openThreads.filter(
-      (t) =>
-        countOverlap(t.linkedPersonIds, personIds) >= 1 &&
-        !hasUnrelatedNewClue(facts, t),
-    );
-    if (personMatches.length === 1) return personMatches[0];
-  }
-
-  // 3. Explicit return-to-contact / report-evidence turn on the sole open case
-  if (
-    openThreads.length === 1 &&
-    REPORT_EVIDENCE_RE.test(turn.playerAction) &&
-    !hasUnrelatedNewClue(facts, openThreads[0]!)
-  ) {
-    return openThreads[0];
-  }
-  return undefined;
-}
-
 function countStrongSignals(
   turn: CommittedAdventureTurn,
   facts: readonly ProvisionalFact[],
@@ -309,144 +193,6 @@ function hasEmergenceThreshold(
 ): boolean {
   if (countStrongSignals(turn, facts, commitmentIds) >= 2) return true;
   return hasPriorTopicOverlap(session, turn.id, tokens);
-}
-
-const IMPERATIVE_ACTION_PREFIX_RE =
-  /^(?:i\s+)?(?:inspect|examine|check|search|look\s+(?:at|around|for)|ask|question|inquire|investigate|probe|read|open|follow|talk|speak|go|head|walk|return|report)\b\s*(?:the\s+)?/i;
-
-const NARRATION_FRAGMENT_RE =
-  /^(?:you\s+|standing\s+(?:near|by|at|in)\b|the\s+(?:air|rain|wind|lanterns?|cobbles?)\b)/i;
-
-const DANGLING_CLAUSE_RE =
-  /\b(?:the|a|an|to|of|for|with|and|or|in|on|at)\s*\.{0,3}$/i;
-
-function clipThreadTitleAtBoundary(text: string, maxLen = 120): string {
-  const trimmed = text.replace(/\s+/g, " ").trim();
-  if (trimmed.length <= maxLen) return trimmed;
-  const slice = trimmed.slice(0, maxLen - 1);
-  const lastSpace = slice.lastIndexOf(" ");
-  const bounded =
-    lastSpace > Math.floor(maxLen * 0.5) ? slice.slice(0, lastSpace) : slice;
-  return `${bounded.trimEnd()}…`;
-}
-
-export function isLowSignalThreadTitle(title: string): boolean {
-  const trimmed = title.trim();
-  if (!trimmed || trimmed === "Improvised investigation") return true;
-  if (IMPERATIVE_ACTION_PREFIX_RE.test(trimmed)) return true;
-  if (NARRATION_FRAGMENT_RE.test(trimmed)) return true;
-  if (/\.{3}$|…$/.test(trimmed)) return true;
-  return DANGLING_CLAUSE_RE.test(trimmed);
-}
-
-function matchingObjectiveOrSituation(
-  session: AdventureSession,
-  tokens: readonly string[],
-): string | undefined {
-  for (const obj of session.visibleState.objectives) {
-    const candTokens = [...threadTopicWords(obj.text)];
-    if (countOverlap(candTokens, tokens) >= 1) {
-      return clipThreadTitleAtBoundary(obj.text, 120);
-    }
-  }
-  const sitText = session.visibleState.situation?.text?.trim();
-  if (sitText && sitText.length <= 80 && !NARRATION_FRAGMENT_RE.test(sitText)) {
-    const sitTokens = [...threadTopicWords(sitText)];
-    if (countOverlap(sitTokens, tokens) >= 1) {
-      return clipThreadTitleAtBoundary(sitText, 120);
-    }
-  }
-  return undefined;
-}
-
-function deriveSemanticCaseTitle(
-  session: AdventureSession,
-  tokens: readonly string[],
-  facts: readonly ProvisionalFact[],
-  thread?: Pick<EmergentThread, "goal" | "linkedScenarioId" | "linkedFactIds">,
-): string | undefined {
-  if (thread?.goal?.trim()) {
-    return clipThreadTitleAtBoundary(thread.goal, 120);
-  }
-  if (thread?.linkedScenarioId) {
-    const scenario = session.scenarioCollection?.items.find(
-      (item) =>
-        item.id === thread.linkedScenarioId && item.knowledge === "heard",
-    );
-    if (scenario?.playerVisible.lead?.trim()) {
-      return clipThreadTitleAtBoundary(scenario.playerVisible.lead, 120);
-    }
-  }
-  const candidateFacts =
-    facts.length > 0
-      ? facts
-      : session.provisionalFacts.filter((f) =>
-          thread?.linkedFactIds.includes(f.id),
-        );
-  const firstFact = candidateFacts.find(
-    (f) => f.visibility === "player-visible",
-  );
-  if (firstFact) {
-    return clipThreadTitleAtBoundary(
-      `${firstFact.name}: ${firstFact.summary}`,
-      120,
-    );
-  }
-  const caseSubject = matchingObjectiveOrSituation(session, tokens);
-  if (caseSubject) return caseSubject;
-
-  const recurringFact = session.visibleState.knownFacts.find(
-    (f) =>
-      !NARRATION_FRAGMENT_RE.test(f.text.trim()) &&
-      countOverlap([...threadTopicWords(f.text)], tokens) >= 2,
-  );
-  if (recurringFact) {
-    return clipThreadTitleAtBoundary(recurringFact.text, 120);
-  }
-  return undefined;
-}
-
-function deriveThreadTitle(
-  session: AdventureSession,
-  turn: CommittedAdventureTurn,
-  facts: readonly ProvisionalFact[],
-  tokens: readonly string[],
-): string {
-  const semantic = deriveSemanticCaseTitle(session, tokens, facts);
-  if (semantic) return semantic;
-
-  const cleanedAction = turn.playerAction
-    .trim()
-    .replace(IMPERATIVE_ACTION_PREFIX_RE, "");
-  return (
-    clipThreadTitleAtBoundary(cleanedAction, 120) ||
-    clipThreadTitleAtBoundary(turn.playerAction, 120) ||
-    "Improvised investigation"
-  );
-}
-
-function refineThreadTitle(
-  thread: EmergentThread,
-  session: AdventureSession,
-  turn: CommittedAdventureTurn,
-  tokens: readonly string[],
-): string {
-  if (thread.userEditedTitle) return thread.title;
-  if (!isLowSignalThreadTitle(thread.title)) return thread.title;
-  const turnFacts = session.provisionalFacts.filter((f) =>
-    turn.provisionalFactIds.includes(f.id),
-  );
-  const mergedTokens = [...new Set([...thread.topicTokens, ...tokens])];
-  const candidate = deriveSemanticCaseTitle(
-    session,
-    mergedTokens,
-    turnFacts,
-    thread,
-  );
-  if (candidate && !isLowSignalThreadTitle(candidate)) {
-    return candidate;
-  }
-  return thread.title;
 }
 
 function collectGmDevelopments(
