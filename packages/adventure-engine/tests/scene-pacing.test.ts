@@ -211,6 +211,10 @@ describe("scene stall pacing", () => {
     expect(behaviorFor(eightMixed)).toContain(
       "STALLED SCENE: the last 8 turns (1d 13h 30m of fictional time)",
     );
+    expect(behaviorFor(eightMixed)).toContain(
+      "never contradict canonical Vault records or openMechanisms, leak GM-ONLY truths",
+    );
+    expect(behaviorFor(eightMixed)).not.toContain("never invent canon");
   });
 
   it("allows 1-3 empty timeAdvance waits without triggering stall recovery", () => {
