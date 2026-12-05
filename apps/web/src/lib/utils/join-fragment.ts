@@ -1,5 +1,10 @@
 interface JoinWindow {
   __codexTakeJoinFragment?: () => string | null;
+  location: { hash: string; pathname: string; search: string };
+  history: {
+    state: unknown;
+    replaceState: (state: unknown, title: string, url: string) => void;
+  };
 }
 
 /**
@@ -7,11 +12,17 @@ interface JoinWindow {
  * address bar before anything else runs; without that script (unit tests) the
  * fragment is read from `location` and cleared the same way.
  */
-export function takeJoinFragment(): string | null {
-  const take = (window as unknown as JoinWindow).__codexTakeJoinFragment;
+export function takeJoinFragment(
+  windowRef: JoinWindow = window as unknown as JoinWindow,
+): string | null {
+  const take = windowRef.__codexTakeJoinFragment;
   if (typeof take === "function") return take();
-  const { hash, pathname, search } = window.location;
+  const { hash, pathname, search } = windowRef.location;
   if (hash)
-    window.history.replaceState(window.history.state, "", pathname + search);
+    windowRef.history.replaceState(
+      windowRef.history.state,
+      "",
+      pathname + search,
+    );
   return hash || null;
 }
