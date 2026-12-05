@@ -54,8 +54,8 @@ Parts of the app predate these principles. Apply them to new work and to any scr
 
 ### 4. Label navigation and actions
 
-- Navigation shows text labels by default. An icon-only rail is an opt-in collapsed state.
-- Icon-only buttons are for actions most people recognise without help (close, search, zoom, back) and for dense toolbars on the world canvas. They always carry `aria-label` and `title`.
+- Navigation bars and rails are icons only, with tooltips (`title`) and accessible names (`aria-label`). This is an intentional trade-off to keep workspace room; note that it may limit the "Finding things" re-score in #5424.
+- Icon-only buttons are also used for actions most people recognise without help (close, search, zoom, back) and for dense toolbars on the world canvas. They always carry `aria-label` and `title`.
 - Show at most three actions beside a title. Put the rest in a "More" menu with text labels.
 - One icon per meaning across the app, and one meaning per icon.
 - Simpler modes show fewer items in the same layout. Switching mode adds or removes items; it does not move them.
@@ -105,7 +105,7 @@ Parts of the app predate these principles. Apply them to new work and to any scr
 
 Before opening a pull request for a UI change, check that:
 
-1. A new user could say what every visible control does without hovering.
+1. A new user could say what every visible control does without hovering (outside icon-only navigation bars and rails, which carry tooltips and accessible names).
 2. The content is visible on the first screen at 1440 × 900 and at phone width.
 3. Every action you added ends in a result, a message or an undo, including with AI disabled.
 4. Action labels are plain words and read the same in a fantasy, a sci-fi and the Workspace theme.

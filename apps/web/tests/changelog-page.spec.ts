@@ -42,11 +42,17 @@ test.describe("Changelog Page", () => {
     });
     await expect(landingHeading).toBeVisible({ timeout: 45000 });
 
-    const exploreLink = page
-      .getByTestId("app-footer")
-      .getByRole("link", { name: "Explore", exact: true });
+    await page.getByRole("button", { name: /Settings/i }).click();
+    const settingsModal = page.getByTestId("settings-modal");
+    await expect(settingsModal).toBeVisible();
+    await settingsModal.getByRole("tab", { name: "About" }).click();
+
+    const exploreLink = settingsModal.getByRole("link", {
+      name: "Explore",
+      exact: true,
+    });
     await expect(exploreLink).toBeVisible();
-    await exploreLink.evaluate((el: HTMLAnchorElement) => el.click());
+    await exploreLink.click();
 
     await expect(page).toHaveURL(/\/explore/, { timeout: 45000 });
     const changelogLink = page.getByRole("link", {

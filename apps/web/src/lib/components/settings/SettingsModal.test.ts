@@ -1,18 +1,34 @@
 /** @vitest-environment jsdom */
 
 import { render, screen } from "@testing-library/svelte";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsModal from "./SettingsModal.svelte";
+
+const { modalUIStoreMock, sessionModeStoreMock } = vi.hoisted(() => ({
+  modalUIStoreMock: {
+    showSettings: true,
+    activeSettingsTab: "vault",
+    isImporting: false,
+  },
+  sessionModeStoreMock: {
+    isGuestMode: false,
+    guestUsername: null as string | null,
+  },
+}));
 
 vi.mock("#lib/stores/vault.svelte.js", () => ({
   vault: { isInitialized: true, allEntities: [] },
 }));
 vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
-  modalUIStore: {
-    showSettings: true,
-    activeSettingsTab: "vault",
-    isImporting: false,
-  },
+  modalUIStore: modalUIStoreMock,
+}));
+vi.mock("#lib/stores/ui/session-mode.svelte.js", () => ({
+  sessionModeStore: sessionModeStoreMock,
+}));
+vi.mock("#lib/config/index.js", () => ({
+  VERSION: "1.0.0",
+  CODENAME: "Codex",
+  PATREON_URL: "https://patreon.com/codexcryptica",
 }));
 vi.mock("#lib/stores/ui/notification.svelte.js", () => ({
   notificationStore: {},
@@ -57,4 +73,52 @@ describe("SettingsModal Vault tab (#5523)", () => {
       /text-chrome-muted\/\d/,
     );
   });
+});
+
+describe("SettingsModal moved footer links (#5527, #5513)", () => {
+  beforeEach(() => {
+    modalUIStoreMock.showSettings = true;
+    modalUIStoreMock.activeSettingsTab = "about";
+    sessionModeStoreMock.isGuestMode = false;
+    sessionModeStoreMock.guestUsername = null;
+  });
+
+  it.each([
+    ["a GM", false, null, true],
+    ["a published visitor", true, null, true],
+    ["a live player", true, "Rin", false],
+  ])(
+    "keeps moved links reachable and enforces same-tab rules for %s",
+    (_who, guestMode, username, sameTabShown) => {
+      sessionModeStoreMock.isGuestMode = guestMode;
+      sessionModeStoreMock.guestUsername = username;
+      render(SettingsModal);
+
+      // Help tab is always reachable in Settings.
+      expect(screen.getByRole("tab", { name: "Help" })).toBeTruthy();
+
+      // Same-tab links are hidden for live players (#5513).
+      for (const [name, href] of [
+        ["Generators", "/generators"],
+        ["Explore", "/explore"],
+      ] as const) {
+        const link = screen.queryByRole("link", { name });
+        expect(link !== null, name).toBe(sameTabShown);
+        if (sameTabShown) {
+          expect(link?.getAttribute("href")).toBe(href);
+        }
+      }
+
+      // New-tab links stay reachable for everyone.
+      for (const [name, href] of [
+        ["Support on Patreon", "https://patreon.com/codexcryptica"],
+        ["Privacy Policy", "/privacy"],
+        ["Terms of Service", "/terms"],
+      ] as const) {
+        const link = screen.getByRole("link", { name });
+        expect(link.getAttribute("href")).toBe(href);
+        expect(link.getAttribute("target")).toBe("_blank");
+      }
+    },
+  );
 });

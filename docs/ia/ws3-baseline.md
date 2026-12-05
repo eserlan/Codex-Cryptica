@@ -75,3 +75,16 @@ The layout decision #5521 deferred can now be made.
   check on whether they hold there.
 - Counts cannot judge hierarchy, the number of primary actions, or duplicated blocks.
 - Guest views, saved adventures, a live VTT map and the large vault are not measured.
+
+## Guidance alignment and gaps (#5527)
+
+- **Icon-only navigation bars and rails (Owner Decision #5):** `docs/STYLE_GUIDE.md` §4 now matches the product:
+  navigation bars and rails stay icons only, with `title` tooltips and `aria-label` accessible names. This is an
+  intentional trade-off for workspace room and may limit the "Finding things" re-score in #5424.
+- **No in-app footer:** `AppFooter` is removed from `(app)/+layout.svelte`, matching `docs/STYLE_GUIDE.md` §7. Privacy,
+  Terms, Help, Generators, Explore and Patreon remain reachable through Settings (About / Help) on phone and desktop,
+  preserving the `#5513` live-player rules. Public `(marketing)` pages keep `MarketingFooter` unchanged.
+- **Other guidance gaps found during WS3:**
+  - All-caps styling on buttons and controls vs. §6 sentence-case guidance (tracked in `quality-baseline.json`).
+  - Graph node labels painted under 12px at 360px width vs. §6 minimum readable size.
+  - Sub-24px desktop / sub-44px mobile touch targets on dense entity and table controls (tracked in `quality-baseline.json`).

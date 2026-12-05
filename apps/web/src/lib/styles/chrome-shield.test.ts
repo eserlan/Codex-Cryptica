@@ -81,12 +81,12 @@ describe("chrome components opt in", () => {
     expect(match?.[0]).toContain("chrome-shield");
   });
 
-  it.each([
-    ["lib/components/layout/AppHeader.svelte", "bg-chrome-surface"],
-    ["lib/components/layout/AppFooter.svelte", "bg-chrome"],
-  ])("%s is already shielded by %s", (path, marker) => {
-    expect(read(path)).toContain(marker);
-  });
+  it.each([["lib/components/layout/AppHeader.svelte", "bg-chrome-surface"]])(
+    "%s is already shielded by %s",
+    (path, marker) => {
+      expect(read(path)).toContain(marker);
+    },
+  );
 });
 
 describe("page-level headers are not shielded", () => {
