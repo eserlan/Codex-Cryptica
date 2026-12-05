@@ -13,6 +13,7 @@
     open = false,
     mode = "new",
     existingTableName,
+    entryCountInputId,
     onAccept,
     onClose,
     generatorService = defaultGeneratorService,
@@ -21,6 +22,7 @@
     open?: boolean;
     mode?: "new" | "append";
     existingTableName?: string;
+    entryCountInputId: string;
     onAccept: (
       entries: CandidateTableEntry[],
       tableTitle?: string,
@@ -181,7 +183,7 @@
 
             <div>
               <div class="block text-xs font-medium text-theme-text mb-1.5">
-                <label for="table-entry-count">Number of Entries: </label><span
+                <label for={entryCountInputId}>Number of Entries: </label><span
                   aria-hidden="true"
                   class="font-semibold text-theme-primary">{count}</span
                 >
@@ -202,7 +204,7 @@
               </div>
               <input
                 type="range"
-                id="table-entry-count"
+                id={entryCountInputId}
                 min="2"
                 max="50"
                 bind:value={count}

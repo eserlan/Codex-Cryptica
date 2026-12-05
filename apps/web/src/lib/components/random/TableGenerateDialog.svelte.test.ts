@@ -3,10 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { TableGenerationService } from "#lib/services/table-generation-service.js";
 import TableGenerateDialog from "./TableGenerateDialog.svelte";
 
-function renderDialog(open: boolean) {
+function renderDialog(open: boolean, entryCountInputId = "table-entry-count") {
   return render(TableGenerateDialog, {
     props: {
       open,
+      entryCountInputId,
       onAccept: vi.fn(),
       onClose: vi.fn(),
       generatorService: {
@@ -40,5 +41,16 @@ describe("TableGenerateDialog accessibility", () => {
     renderDialog(false);
 
     expect(screen.queryByRole("slider")).toBeNull();
+  });
+
+  it("keeps the entry count labels associated when two dialogs are open", () => {
+    renderDialog(true, "table-editor-entry-count");
+    renderDialog(true, "source-workspace-entry-count");
+
+    expect(
+      screen
+        .getAllByRole("slider", { name: "Number of Entries:" })
+        .map((slider) => slider.id),
+    ).toEqual(["table-editor-entry-count", "source-workspace-entry-count"]);
   });
 });

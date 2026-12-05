@@ -490,6 +490,7 @@
   <TableGenerateDialog
     open={showGenerateDialog}
     mode="append"
+    entryCountInputId="table-editor-entry-count"
     existingTableName={source.name}
     onAccept={handleAcceptGenerated}
     onClose={() => (showGenerateDialog = false)}
