@@ -10,7 +10,7 @@
 
 <SourceWorkspace
   kind="table"
-  heading="Random Tables"
+  heading="Rolls & Decks"
   icon="icon-[lucide--list-tree]"
   emptyBody="Tables live in your vault as plain files. Make one, add a few entries, and roll it."
   allowImport

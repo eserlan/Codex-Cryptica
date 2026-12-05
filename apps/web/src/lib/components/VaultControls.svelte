@@ -100,7 +100,7 @@
 
   // Styling derived states
   const btnBase =
-    "rounded font-bold tracking-widest transition whitespace-nowrap flex items-center";
+    "rounded font-semibold transition whitespace-nowrap flex items-center";
 
   const btnPrimary = $derived(
     `${btnBase} bg-chrome-accent text-chrome-bg hover:bg-chrome-accent/90`,
@@ -295,7 +295,7 @@
     {/if}
 
     <div
-      class="text-micro md:text-xs text-chrome-muted tracking-wider uppercase {isVertical
+      class="text-xs text-chrome-muted {isVertical
         ? 'text-center'
         : 'hidden sm:block'}"
       role="status"
@@ -305,15 +305,17 @@
         {@const determinate =
           vault.loadPhase === "parsing" && vault.syncStats.total > 0}
         <div class="flex flex-col gap-1 items-center min-w-[100px] py-1">
-          <span class="animate-pulse text-chrome-accent font-bold font-sans">
+          <span
+            class="animate-pulse text-chrome-accent font-semibold font-sans"
+          >
             {#if determinate}
-              LOADING... {vault.syncStats.progress}%
+              Loading... {vault.syncStats.progress}%
             {:else if vault.loadPhase === "syncing"}
-              SYNCING...
+              Syncing...
             {:else if vault.loadPhase === "scanning"}
-              PREPARING...
+              Preparing...
             {:else}
-              LOADING...
+              Loading...
             {/if}
           </span>
           <div class="w-full h-1 bg-chrome-border rounded-full overflow-hidden">
@@ -332,17 +334,17 @@
       {:else if vault.status === "error" || vault.failedFiles.length > 0}
         <div class="flex items-center gap-1.5">
           <span
-            class="text-red-400 font-bold text-micro bg-red-900/20 px-2 py-1 rounded border border-red-900/50 cursor-help"
+            class="text-red-400 font-semibold text-xs bg-red-900/20 px-2 py-1 rounded border border-red-900/50 cursor-help"
             title={vault.failedFiles.length > 0
               ? vault.failedFiles.map((f) => `${f.path}: ${f.error}`).join("\n")
-              : vault.errorMessage || "ERROR"}
+              : vault.errorMessage || "Error"}
           >
-            {vault.errorMessage || `${vault.failedFiles.length} FAILURES`}
+            {vault.errorMessage || `${vault.failedFiles.length} failures`}
           </span>
           {#if vault.failedFiles.length > 0}
             <button
-              class="text-nano text-chrome-muted hover:text-chrome-text underline font-sans"
-              onclick={() => (vault.failedFiles = [])}>CLEAR</button
+              class="text-xs text-chrome-muted hover:text-chrome-text underline font-sans"
+              onclick={() => (vault.failedFiles = [])}>Clear</button
             >
           {/if}
         </div>
@@ -568,7 +570,7 @@
 
       {#if prefillStartDate}
         <div
-          class="flex items-center gap-1.5 rounded px-2 py-1 text-micro bg-chrome-accent/10 border border-chrome-accent/30 text-chrome-accent font-mono tracking-wide"
+          class="flex items-center gap-1.5 rounded px-2 py-1 text-xs bg-chrome-accent/10 border border-chrome-accent/30 text-chrome-accent"
         >
           <span class="icon-[lucide--calendar] h-3 w-3" aria-hidden="true"
           ></span>
@@ -579,7 +581,7 @@
       {/if}
 
       <label
-        class="flex items-center gap-2 cursor-pointer group select-none text-micro md:text-xs text-chrome-muted hover:text-chrome-text {isVertical
+        class="flex items-center gap-2 cursor-pointer group select-none text-xs text-chrome-muted hover:text-chrome-text {isVertical
           ? 'py-1'
           : 'px-1'}"
       >

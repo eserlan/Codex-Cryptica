@@ -65,7 +65,7 @@
 >
   {#if isStaging}
     <div
-      class="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-xl border border-amber-300/40 bg-gradient-to-r from-amber-500/20 via-orange-500/20 to-rose-500/20 px-3 py-2 text-center text-meta font-medium tracking-[0.18em] text-amber-50 shadow-lg shadow-amber-950/20 md:text-xs"
+      class="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-xl border border-amber-300/40 bg-gradient-to-r from-amber-500/20 via-orange-500/20 to-rose-500/20 px-3 py-2 text-center text-xs font-medium text-amber-50 shadow-lg shadow-amber-950/20"
       data-testid="staging-banner"
       aria-label="Staging preview banner"
     >
@@ -73,8 +73,8 @@
         class="icon-[lucide--flask-conical] h-4 w-4 text-amber-200"
         aria-hidden="true"
       ></span>
-      <span>STAGING PREVIEW</span>
-      <span class="hidden sm:inline text-amber-100/80 tracking-normal">
+      <span class="font-semibold">Staging preview</span>
+      <span class="hidden sm:inline text-amber-100/80">
         Changes here do not affect production.
       </span>
       <a
@@ -163,7 +163,7 @@
     {#if !sessionModeStore.isGuestMode && !vault.isGuest}
       <button
         type="button"
-        class="touch-target flex shrink-0 items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-theme-primary text-theme-on-primary text-xs font-bold uppercase tracking-wider transition-all"
+        class="touch-target flex shrink-0 items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-theme-primary text-theme-on-primary text-xs font-semibold transition-all"
         onclick={() => modalUIStore.openIntentCreateMenu()}
         data-testid="header-create-button"
         data-help-target="create-entry"
@@ -228,10 +228,10 @@
 
 {#snippet guestDesktopControls()}
   <span
-    class="text-xs font-mono px-2.5 py-1 rounded bg-chrome-accent/15 border border-chrome-accent/30 text-chrome-accent flex items-center gap-1.5"
+    class="text-xs font-medium px-2.5 py-1 rounded bg-chrome-accent/15 border border-chrome-accent/30 text-chrome-accent flex items-center gap-1.5"
   >
     <span class="icon-[lucide--eye] h-3.5 w-3.5" aria-hidden="true"></span>
-    READ-ONLY GUEST
+    Read-only guest
   </span>
   {#if VoiceChatControlsComponent}
     <VoiceChatControlsComponent />

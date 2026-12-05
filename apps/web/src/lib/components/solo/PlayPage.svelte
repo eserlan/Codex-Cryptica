@@ -35,9 +35,7 @@
 
 <div class="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4 md:p-8">
   <header>
-    <h1 class="font-header text-xl tracking-widest text-theme-text uppercase">
-      Play
-    </h1>
+    <h1 class="font-header text-lg font-bold text-theme-text">Play</h1>
     <p class="mt-1 text-sm text-theme-muted">
       Play this campaign on your own, or hand the game to the Oracle.
     </p>

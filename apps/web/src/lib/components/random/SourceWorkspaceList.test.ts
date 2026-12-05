@@ -61,9 +61,9 @@ describe("workspace source browser", () => {
   it("disables export without a draft and forwards available actions", async () => {
     const callbacks = props();
     const { rerender } = render(SourceWorkspaceList, callbacks);
-    expect(
-      (screen.getByTestId("open-export") as HTMLButtonElement).disabled,
-    ).toBe(true);
+    const exportBtn = screen.getByTestId("open-export") as HTMLButtonElement;
+    expect(exportBtn.disabled).toBe(true);
+    expect(exportBtn.className).toContain("disabled:opacity-40");
     await fireEvent.click(screen.getByTestId("new-table"));
     await fireEvent.click(screen.getByTestId("generate-table-btn"));
     await fireEvent.click(screen.getByTestId("open-import"));

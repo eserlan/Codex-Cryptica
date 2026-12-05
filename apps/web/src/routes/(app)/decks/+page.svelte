@@ -10,7 +10,7 @@
 
 <SourceWorkspace
   kind="deck"
-  heading="Card Decks"
+  heading="Rolls & Decks"
   icon="icon-[lucide--layers]"
   emptyBody="Decks live in your vault as plain files, and their discard pile travels with them. Make one, add a few cards, and draw."
   allowImport

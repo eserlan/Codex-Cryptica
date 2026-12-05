@@ -92,11 +92,7 @@
         aria-hidden="true"
         class="icon-[lucide--calendar-days] text-theme-primary w-6 h-6"
       ></span>
-      <h2
-        class="text-xl font-bold text-theme-text font-mono tracking-wider uppercase font-header"
-      >
-        World Chronology
-      </h2>
+      <h2 class="font-header text-lg font-bold text-theme-text">Timeline</h2>
     </div>
 
     <div class="flex items-center gap-4">
