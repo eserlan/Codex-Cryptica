@@ -9,7 +9,7 @@ import { featuresConfig } from "../../config/seo-features";
 import { importsConfig } from "../../config/seo-imports";
 import { comparisons } from "../../config/seo-comparisons";
 import { getAllLandingPageSlugs } from "../for/registry";
-import { getAllAnswerSlugs } from "../answers/registry";
+import { getAllAnswerSlugs } from "../answers/metadata-registry";
 import { getAllExampleSlugs } from "../examples/registry";
 import { HUB_THEME_SLUGS } from "../hub-themes";
 import { GENERATOR_SLUGS } from "../../../params/generator_slug";

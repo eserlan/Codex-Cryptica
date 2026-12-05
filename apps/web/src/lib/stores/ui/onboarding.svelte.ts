@@ -1,4 +1,4 @@
-import { GOALS, type Goal } from "onboarding-journey-engine";
+import { GOALS, type Goal } from "onboarding-journey-engine/types";
 import type { UIPersistence } from "./persistence";
 import {
   UIPersistence as DefaultPersistence,

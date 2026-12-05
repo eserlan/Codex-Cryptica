@@ -36,7 +36,7 @@ beforeEach(() => {
   sessionModeStore.isGuestMode = false;
 });
 describe("VaultEntityEditing", () => {
-  it("applies category defaults without mutating the input or replacing an explicit sheet", () => {
+  it("applies category defaults without mutating the input or replacing an explicit sheet", async () => {
     const { vault, editing } = setup();
     const fields = [
       { id: "hp", name: "HP", type: "number", value: 10 },
@@ -47,7 +47,7 @@ describe("VaultEntityEditing", () => {
       fields,
     );
     const input = { content: "Lore" };
-    editing.createEntity("character", "Hero", input);
+    await editing.createEntity("character", "Hero", input);
     expect(vault.entityStore.createEntity).toHaveBeenCalledWith(
       "character",
       "Hero",
@@ -55,7 +55,7 @@ describe("VaultEntityEditing", () => {
     );
     expect(input).toEqual({ content: "Lore" });
     const explicit = { statSheet: { templateId: "mine", fields: [] } };
-    editing.createEntity("character", "Hero", explicit);
+    await editing.createEntity("character", "Hero", explicit);
     expect(vault.entityStore.createEntity).toHaveBeenLastCalledWith(
       "character",
       "Hero",
@@ -115,9 +115,9 @@ describe("VaultEntityEditing", () => {
     expect(vault.assetStore.importExternalImage).toHaveBeenCalledOnce();
   });
 
-  it("passes creation through when the category has no defaults", () => {
+  it("passes creation through when the category has no defaults", async () => {
     const { vault, editing } = setup();
-    editing.createEntity("note", "Note");
+    await editing.createEntity("note", "Note");
     expect(vault.entityStore.createEntity).toHaveBeenCalledWith(
       "note",
       "Note",

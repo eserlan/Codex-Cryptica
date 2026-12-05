@@ -6,8 +6,6 @@ import { cacheService } from "../../services/cache.svelte";
 import type { SyncStore } from "./sync-store.svelte";
 import type { AssetStore } from "./asset-store.svelte";
 import { vaultEventBus } from "./events.svelte";
-import { statSheetTemplates } from "../stat-sheet-templates.svelte";
-import { presentationTemplates } from "../presentation-templates.svelte";
 import { entityTemplateStore } from "../entity-templates/entity-template-store.svelte";
 import { sessionModeStore } from "../ui/session-mode.svelte";
 
@@ -229,8 +227,12 @@ export class VaultLifecycleManager {
         // Theme first (it styles the graph); templates load alongside files.
         await this.deps.themeStore.loadForVault(id);
         await Promise.all([
-          statSheetTemplates.loadForVault(id),
-          presentationTemplates.loadForVault(id),
+          import("../stat-sheet-templates.svelte").then((m) =>
+            m.statSheetTemplates.loadForVault(id),
+          ),
+          import("../presentation-templates.svelte").then((m) =>
+            m.presentationTemplates.loadForVault(id),
+          ),
           this.loadEntityTemplates(id),
           this.deps.loadFiles(),
         ]);

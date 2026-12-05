@@ -1,4 +1,4 @@
-import type { AnswerConfig } from "./schema";
+import type { AnswerSummary } from "./schema";
 import { browserStorage, type StorageLike } from "#lib/utils/runtime-deps.js";
 
 export type AnswerSortOption = "category" | "az" | "za" | "newest" | "oldest";
@@ -105,10 +105,9 @@ export function formatAnswerDate(isoDate?: string): string {
  * Sorts an array of answers according to the chosen sort option.
  * Returns a new shallow array without mutating the original.
  */
-export function sortAnswers(
-  answers: AnswerConfig[],
-  sortBy: AnswerSortOption,
-): AnswerConfig[] {
+export function sortAnswers<
+  T extends Pick<AnswerSummary, "question" | "publishedAt">,
+>(answers: T[], sortBy: AnswerSortOption): T[] {
   const cloned = [...answers];
 
   switch (sortBy) {

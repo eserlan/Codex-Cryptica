@@ -108,10 +108,8 @@ export interface CloudBackupPayloadResult {
 }
 
 /** Vault-owned file, as opposed to an external reference. */
-export function isLocalAssetPath(path: string): boolean {
-  if (!path) return false;
-  return !/^(data:|blob:|https?:)/i.test(path.trim());
-}
+import { isLocalAssetPath } from "./cloud-backup-restore-path";
+export { isLocalAssetPath };
 
 /** Stable, filesystem-safe id for an asset path. Mirrors PublishingService. */
 export function assetIdForPath(path: string): string {

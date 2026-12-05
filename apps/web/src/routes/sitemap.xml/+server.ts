@@ -8,7 +8,10 @@ import { loadLocalBlogArticles } from "#lib/content/blog-content.js";
 import { VALID_HUB_THEMES } from "../../params/theme_hub";
 import { GENERATOR_SLUGS } from "../../params/generator_slug";
 import { getAllLandingPageSlugs } from "#lib/content/for/registry.js";
-import { getAllAnswers, answerPath } from "#lib/content/answers/registry.js";
+import {
+  getAllAnswerSummaries,
+  answerPath,
+} from "#lib/content/answers/metadata-registry.js";
 import { getAllExamples, examplePath } from "#lib/content/examples/registry.js";
 import {
   STATIC_SITEMAP_ROUTES,
@@ -48,7 +51,9 @@ export async function GET() {
     // Answer pages (/answers/[slug]). Keyed off answerPath rather than the slug
     // so a page that canonicalises to another URL is never listed under one its
     // own <link rel="canonical"> disowns.
-    ...getAllAnswers().map((answer) => contentRoute(answerPath(answer))),
+    ...getAllAnswerSummaries().map((answer) =>
+      contentRoute(answerPath(answer)),
+    ),
     // Curated example pages (/examples/[slug]), keyed off the canonical path.
     ...getAllExamples().map((example) => contentRoute(examplePath(example))),
   ];

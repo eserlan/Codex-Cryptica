@@ -1,5 +1,5 @@
 import type { DiscoveryEntryInput } from "../schema";
-import { answers } from "../../answers/pages";
+import { answerSummaries } from "../../answers/pages/metadata";
 
 /**
  * `/answers/[slug]` — reference answers to real questions (#2564).
@@ -20,7 +20,7 @@ export const answerEntries: DiscoveryEntryInput[] = [
     indexable: true,
     status: "live",
   },
-  ...Object.values(answers).map((answer): DiscoveryEntryInput => {
+  ...Object.values(answerSummaries).map((answer): DiscoveryEntryInput => {
     const disc = answer.discovery;
     return {
       id: disc?.id ?? `answer-${answer.slug}`,

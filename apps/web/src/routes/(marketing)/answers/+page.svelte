@@ -9,8 +9,8 @@
     groupAnswersByCategory,
   } from "#lib/content/answers/categories.js";
   import type {
-    AnswerConfig,
     AnswerKind,
+    AnswerSummary,
   } from "#lib/content/answers/schema.js";
   import {
     ANSWER_SORT_OPTIONS,
@@ -32,7 +32,7 @@
     COMMUNITY_MAX_ITEMS,
     communityAggregates,
   } from "#lib/services/community/community-aggregates.js";
-  import { getAnswer } from "#lib/content/answers/registry.js";
+  import { getAnswerSummary } from "#lib/content/answers/metadata-registry.js";
 
   let { data }: { data: PageData } = $props();
 
@@ -78,7 +78,7 @@
     slug: string;
     yes: number;
   }): CommunityFavourite | null {
-    const answer = getAnswer(item.slug);
+    const answer = getAnswerSummary(item.slug);
     if (!answer) return null;
     const category = getCategoryInfo(answer.category);
     return {
@@ -267,7 +267,7 @@
   jsonLd={[buildAnswerIndexJsonLd(answers)]}
 />
 
-{#snippet answerCard(answer: AnswerConfig, showCategory: boolean)}
+{#snippet answerCard(answer: AnswerSummary, showCategory: boolean)}
   {@const cat = getCategoryInfo(answer.category)}
   <li class="group border-b border-theme-border/60">
     <a

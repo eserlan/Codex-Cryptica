@@ -12,11 +12,8 @@
   import { isHelpAssistantEnabled } from "#lib/config/help-assistant.js";
   import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
-  import {
-    cifPopout,
-    helpAssistant,
-    toggleCif,
-  } from "#lib/stores/help-assistant/help-runtime.js";
+  import { helpUIState } from "#lib/stores/help-assistant/help-ui-state.svelte.js";
+  import { toggleCifLazy } from "#lib/stores/help-assistant/help-lazy-actions.js";
   import HelpAskButton from "#lib/components/help-assistant/HelpAskButton.svelte";
 
   const cifEnabled = $derived(isHelpAssistantEnabled());
@@ -129,8 +126,8 @@
         />
       {:else}
         <HelpAskButton
-          open={helpAssistant.isOpen || cifPopout.connected}
-          onToggle={toggleCif}
+          open={helpUIState.isOpen || helpUIState.popoutConnected}
+          onToggle={() => void toggleCifLazy()}
         />
       {/if}
     {/if}

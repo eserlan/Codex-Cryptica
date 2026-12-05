@@ -6,6 +6,7 @@ import { mapStore as defaultMapStore } from "../../stores/map.svelte";
 import { sessionModeStore as defaultSessionModeStore } from "../../stores/ui/session-mode.svelte";
 import { notificationStore as defaultNotificationStore } from "../../stores/ui/notification.svelte";
 import { mapSession } from "../../stores/map-session.svelte";
+import { p2pRuntimeState } from "../../stores/ui/p2p-runtime-state.svelte";
 import { encodeSessionSnapshot, type P2PMessage } from "./p2p-protocol";
 import {
   sanitizeSessionForGuestTransport,
@@ -209,6 +210,7 @@ export class P2PHostService {
     debugStore.log("[P2P Host] Hosting started. ID:", id);
 
     this._isHosting = true;
+    p2pRuntimeState.isHosting = true;
     this.state.status = "connected";
     this.state.peerId = id;
     mapSession.setBroadcaster((message) => this.broadcastVttMessage(message));
@@ -369,6 +371,7 @@ export class P2PHostService {
     mapSession.myPeerId = null;
     this.transport.stop();
     this._isHosting = false;
+    p2pRuntimeState.isHosting = false;
     this.state.status = "disconnected";
     this.state.peerId = null;
     this.connections = [];

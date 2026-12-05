@@ -171,14 +171,16 @@ describe("utility items (#5459)", () => {
     expect(ids()).toContain("import");
   });
 
-  it("opens Cif, and does not close it if it is already open", () => {
+  it("opens Cif, and does not close it if it is already open", async () => {
     const cif = row("cif")!;
     expect(cif.kind).toBe("action");
     if (cif.kind !== "action") return;
 
     cif.run();
+    await vi.dynamicImportSettled();
     expect(helpAssistant.isOpen).toBe(true);
     cif.run();
+    await vi.dynamicImportSettled();
     expect(helpAssistant.isOpen).toBe(true);
   });
 
