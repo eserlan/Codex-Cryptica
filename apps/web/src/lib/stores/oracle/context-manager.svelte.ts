@@ -1,4 +1,7 @@
-import type { OracleExecutionContext } from "@codex/oracle-engine";
+import type {
+  OracleExecutionContext,
+  OracleTurnDiagnostic,
+} from "@codex/oracle-engine";
 import { oracleBridge } from "../../cloud-bridge/oracle-bridge";
 import * as Comlink from "comlink";
 import { appEventBus } from "@codex/events";
@@ -8,15 +11,47 @@ import { withLoreTemplate } from "./lore-template";
 import type { OracleUiSnapshot, IOracleStore } from "./types";
 import { createRandomSourceOracleAdapter } from "#lib/features/random/oracle-adapter.svelte.js";
 import { OracleAdventureContextSelection } from "./adventure-context-selection.svelte";
+import {
+  OracleDiagnosticBuffer,
+  oracleDiagnosticJson,
+} from "#lib/services/oracle/oracle-diagnostic-snapshot.js";
 
 /** One adapter for the session; it reads the open vault on every call. */
 const randomSourceOracle = createRandomSourceOracleAdapter();
 
 export class OracleContextManager {
+  diagnosticTurnCount = $state(0);
+
   constructor(
     private store: IOracleStore,
     readonly adventureContext: OracleAdventureContextSelection = new OracleAdventureContextSelection(),
+    readonly diagnostics: OracleDiagnosticBuffer = new OracleDiagnosticBuffer(),
   ) {}
+
+  isGuestSession(): boolean {
+    const s = this.store;
+    return Boolean(s.vault.isGuest || s.sessionModeStore.isGuestMode);
+  }
+
+  recordTurnDiagnostic(diagnostic: OracleTurnDiagnostic): void {
+    if (this.isGuestSession()) return;
+    this.diagnostics.record(diagnostic);
+    this.diagnosticTurnCount = this.diagnostics.count;
+  }
+
+  clearDiagnostics(): void {
+    this.diagnostics.clear();
+    this.diagnosticTurnCount = 0;
+  }
+
+  // fallow-ignore-next-line unused-class-member
+  getDiagnosticSnapshotJson(): string | null {
+    if (this.isGuestSession()) return null;
+    return oracleDiagnosticJson(this.diagnostics.getTurns(), {
+      isGuest: false,
+      evictedTurns: this.diagnostics.evictedTurns,
+    });
+  }
 
   isAdventureContextBlocked(): boolean {
     const s = this.store;
@@ -305,6 +340,11 @@ export class OracleContextManager {
           entityId: event.entityId,
         }),
       ),
+      onTurnDiagnostic: this.isGuestSession()
+        ? undefined
+        : wrap((diagnostic: OracleTurnDiagnostic) => {
+            this.recordTurnDiagnostic(diagnostic);
+          }),
       draftingEngine: s.draftingEngine,
       eventBus: appEventBus,
       nodeMergeService: {

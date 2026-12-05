@@ -1,7 +1,11 @@
 import { isEntityVisible } from "schema";
 import { getConsolidatedContext } from "./text-generation-context";
 import type { ContextRetrievalService, VaultMinimal } from "schema";
-import { entityContentHash, type LoreEntry } from "@codex/oracle-engine";
+import {
+  entityContentHash,
+  type LoreEntry,
+  type OracleRetrievedCandidateDiagnostic,
+} from "@codex/oracle-engine";
 import { getAISearchService, type AISearchService } from "./config";
 import { buildLinkedSummaryLines, filterPinnedIds } from "./pinned-context";
 import {
@@ -207,6 +211,9 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
     entries: LoreEntry[];
     activeStyleTitle?: string;
     noRelevantMatch?: boolean;
+    diagnostics?: {
+      candidates: OracleRetrievedCandidateDiagnostic[];
+    };
   }> {
     let styleContext = "";
     let activeStyleTitle: string | undefined;
@@ -427,7 +434,41 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
       (isFollowUp && !!lastEntityId && primaryEntityId === lastEntityId);
     const rejectedSuggestedHits =
       !hasSubjectAnchor && isUnrelatedSuggestedSearch(query, results, vault);
+    const searchMetaById = new Map<
+      string,
+      { matchType?: string; score?: number }
+    >();
+    const candidateDiagnostics = new Map<
+      string,
+      OracleRetrievedCandidateDiagnostic
+    >();
+    const recordCandidate = (entry: OracleRetrievedCandidateDiagnostic) => {
+      if (vault.isGuest) return;
+      const existing = candidateDiagnostics.get(entry.id);
+      if (
+        existing &&
+        (existing.status === "delivered" || existing.status === "truncated")
+      ) {
+        return;
+      }
+      candidateDiagnostics.set(entry.id, entry);
+    };
+    for (const res of results) {
+      searchMetaById.set(res.id, {
+        matchType: res.matchType,
+        score: res.score,
+      });
+    }
     if (rejectedSuggestedHits) {
+      for (const res of results) {
+        recordCandidate({
+          id: res.id,
+          matchType: res.matchType,
+          score: res.score,
+          status: "omitted",
+          reason: "rejected-suggested",
+        });
+      }
       results = [];
       primaryEntityId = undefined;
     }
@@ -451,14 +492,34 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
     const MAX_CHARS = 10000;
     let currentTotal = styleContext.length;
 
+    const recordStatus = (
+      id: string,
+      status: OracleRetrievedCandidateDiagnostic["status"],
+      fallbackMatchType?: string,
+      reason?: string,
+    ) => {
+      const meta = searchMetaById.get(id);
+      recordCandidate({
+        id,
+        matchType: meta?.matchType ?? fallbackMatchType,
+        score: meta?.score,
+        status,
+        ...(reason ? { reason } : {}),
+      });
+    };
+
     const addEntityToContext = (
       id: string,
       isEnrichment: boolean = false,
       isPinned: boolean = false,
+      fallbackMatchType?: string,
     ) => {
       if (contextMap.has(id)) return;
       const entity = vault.entities[id];
-      if (!entity || internalExclusions.has(entity.title)) return;
+      if (!entity || internalExclusions.has(entity.title)) {
+        recordStatus(id, "omitted", fallbackMatchType, "excluded");
+        return;
+      }
 
       // Enforce Fog of War for guests
       if (
@@ -474,7 +535,10 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
       const mainContent = isEnrichment
         ? (entity.content || "").trim()
         : this.getConsolidatedContext(entity, { isGuest: vault.isGuest });
-      if (!mainContent && !isEnrichment) return;
+      if (!mainContent && !isEnrichment) {
+        recordStatus(id, "omitted", fallbackMatchType, "empty");
+        return;
+      }
 
       const isActive = id === activeId;
       const prefix = isActive ? "[ACTIVE FILE] " : "";
@@ -549,6 +613,8 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
               ),
             });
             currentTotal = MAX_CHARS;
+            recordStatus(id, "truncated", fallbackMatchType, "budget");
+            return;
           } else if (isPinned) {
             // A pinned entity the user chose must not vanish silently when the
             // budget is spent: keep its header and mark the trimmed body.
@@ -560,8 +626,11 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
               snippet: marker,
               hash: entityContentHash(entity.content || ""),
             });
+            recordStatus(id, "truncated", fallbackMatchType, "budget");
+            return;
           }
         }
+        recordStatus(id, "omitted", fallbackMatchType, "budget");
         return;
       }
 
@@ -572,22 +641,35 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
         snippet: fullSnippet,
         hash: entityContentHash(`${entity.content || ""}${connectionContext}`),
       });
+      recordStatus(id, "delivered", fallbackMatchType);
       currentTotal += fullSnippet.length + 2;
     };
 
-    for (const id of pinned) addEntityToContext(id, false, true);
-    if (activeId) addEntityToContext(activeId);
+    for (const id of pinned) addEntityToContext(id, false, true, "pinned");
+    if (activeId) addEntityToContext(activeId, false, false, "active");
     // The resolved subject goes in before other search hits so a run of
     // similar records cannot use up the budget and leave it out (#4055).
-    if (primaryEntityId) addEntityToContext(primaryEntityId);
+    if (primaryEntityId)
+      addEntityToContext(primaryEntityId, false, false, "focus");
 
     for (const res of results) {
-      if (currentTotal >= MAX_CHARS) break;
+      if (currentTotal >= MAX_CHARS) {
+        if (!contextMap.has(res.id)) {
+          recordCandidate({
+            id: res.id,
+            matchType: res.matchType,
+            score: res.score,
+            status: "omitted",
+            reason: "budget",
+          });
+        }
+        continue;
+      }
       addEntityToContext(res.id);
     }
 
     if (lastEntityId && !rejectedSuggestedHits && currentTotal < MAX_CHARS) {
-      addEntityToContext(lastEntityId);
+      addEntityToContext(lastEntityId, false, false, "focus");
     }
 
     const topResults = results.slice(0, 3);
@@ -599,7 +681,7 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
       const connections = entity.connections || [];
       for (const conn of connections) {
         if (currentTotal >= MAX_CHARS) break;
-        addEntityToContext(conn.target, true);
+        addEntityToContext(conn.target, true, false, "connection");
       }
     }
 
@@ -718,6 +800,13 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
       entries,
       activeStyleTitle,
       noRelevantMatch,
+      ...(vault.isGuest
+        ? {}
+        : {
+            diagnostics: {
+              candidates: Array.from(candidateDiagnostics.values()),
+            },
+          }),
     };
   }
 

@@ -21,6 +21,7 @@
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import EmptyState from "#lib/components/ui/EmptyState.svelte";
   import AdventureContextSelector from "./AdventureContextSelector.svelte";
+  import OracleDiagnosticsButton from "./OracleDiagnosticsButton.svelte";
   import {
     ORACLE_CHAT_INPUT_EVENT,
     getOracleChatDraft,
@@ -553,10 +554,17 @@
         onSendAsText={() => void handleSubmit(true)}
       />
     {/if}
-    <AdventureContextSelector
-      selectionHelper={oracle.context.adventureContext}
-      blocked={oracle.context.isAdventureContextBlocked()}
-    />
+    <div class="mb-2 flex items-center justify-between gap-2">
+      <AdventureContextSelector
+        selectionHelper={oracle.context.adventureContext}
+        blocked={oracle.context.isAdventureContextBlocked()}
+      />
+      <OracleDiagnosticsButton
+        isGuest={oracle.context.isGuestSession()}
+        turnCount={oracle.context.diagnosticTurnCount}
+        onGetSnapshot={() => oracle.context.getDiagnosticSnapshotJson()}
+      />
+    </div>
     <form
       onsubmit={(e) => {
         e.preventDefault();
