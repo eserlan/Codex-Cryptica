@@ -74,7 +74,7 @@
         aria-hidden="true"
       ></span>
       <span class="font-semibold">Staging preview</span>
-      <span class="hidden sm:inline text-chrome-muted">
+      <span class="hidden sm:inline text-chrome-text">
         Changes here do not affect production.
       </span>
       <a

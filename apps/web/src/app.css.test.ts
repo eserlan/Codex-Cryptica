@@ -137,3 +137,26 @@ describe("Chrome accent contract (#5526)", () => {
     }
   });
 });
+
+describe("Chrome danger contract", () => {
+  it("keeps app chrome danger colors appearance-owned and readable", async () => {
+    const css = await readFile(appCssPath, "utf8");
+    expect(css).toContain("--color-chrome-danger: var(--chrome-danger)");
+
+    const blocks = [
+      css.match(/:root\s*\{[^}]*--chrome-bg:[^}]*\}/)?.[0] ?? "",
+      css.match(
+        /html\[data-app-appearance="neutral-light"\]\s*\{[^}]*\}/,
+      )?.[0] ?? "",
+      css.match(
+        /html\[data-app-appearance="neutral-dark"\]\s*\{[^}]*\}/,
+      )?.[0] ?? "",
+    ];
+
+    for (const block of blocks) {
+      const surface = extractCssVar(block, "--chrome-surface");
+      const danger = extractCssVar(block, "--chrome-danger");
+      expect(contrastRatio(danger, surface)).toBeGreaterThanOrEqual(3);
+    }
+  });
+});

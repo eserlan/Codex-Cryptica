@@ -8,7 +8,7 @@
     if (!onlineStatus.current) return "text-chrome-muted grayscale";
     if (driveStore.status === "syncing")
       return "text-chrome-accent animate-pulse";
-    if (driveStore.status === "error") return "text-theme-danger";
+    if (driveStore.status === "error") return "text-chrome-danger";
     if (driveStore.status === "connected") return "text-chrome-accent";
     return "text-chrome-muted";
   };

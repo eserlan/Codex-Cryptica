@@ -334,7 +334,7 @@
       {:else if vault.status === "error" || vault.failedFiles.length > 0}
         <div class="flex items-center gap-1.5">
           <span
-            class="text-chrome-text font-semibold text-xs bg-theme-danger/15 px-2 py-1 rounded border border-chrome-border cursor-help"
+            class="text-chrome-text font-semibold text-xs bg-chrome-danger/15 px-2 py-1 rounded border border-chrome-border cursor-help"
             title={vault.failedFiles.length > 0
               ? vault.failedFiles.map((f) => `${f.path}: ${f.error}`).join("\n")
               : vault.errorMessage || "Error"}

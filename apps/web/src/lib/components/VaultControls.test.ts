@@ -10,6 +10,7 @@ vi.mock("#lib/stores/vault.svelte.js", () => ({
     allEntities: [{ id: "e1" }],
     vaultName: "My World",
     status: "idle",
+    errorMessage: "",
     failedFiles: [],
     hasFolderHandle: false,
     isDirty: false,
@@ -127,6 +128,7 @@ vi.mock("#lib/stores/proposer.svelte.js", () => ({
 }));
 
 import VaultControls from "./VaultControls.svelte";
+import { vault } from "#lib/stores/vault.svelte.js";
 import { guidedModeStore } from "#lib/stores/ui/guided-mode.svelte.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 
@@ -134,6 +136,8 @@ describe("VaultControls", () => {
   beforeEach(() => {
     guidedModeStore.setGuidedMode(true);
     modalUIStore.pendingCreateEntity = false;
+    vault.status = "idle";
+    vault.errorMessage = "";
   });
 
   it("hides the vault-actions/save cluster in Guided Mode", () => {
@@ -151,6 +155,16 @@ describe("VaultControls", () => {
     render(VaultControls);
 
     expect(screen.getByTestId("vault-actions-menu-button")).toBeTruthy();
+  });
+
+  it("uses the appearance-owned danger surface for vault load errors", () => {
+    vault.status = "error";
+    vault.errorMessage = "Vault could not be loaded";
+    render(VaultControls);
+
+    const error = screen.getByText("Vault could not be loaded");
+    expect(error.className).toContain("bg-chrome-danger/15");
+    expect(error.className).not.toContain("bg-theme-danger");
   });
 
   it("no longer exposes the redundant generator button in the header (superseded by sidebar and footer)", () => {

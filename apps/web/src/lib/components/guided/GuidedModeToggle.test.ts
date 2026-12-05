@@ -34,6 +34,8 @@ describe("GuidedModeToggle", () => {
     const toggle = await screen.findByTestId("guided-mode-toggle");
 
     expect(toggle.className).toContain("bg-chrome-bg");
+    expect(toggle.className).toContain("border-chrome-muted");
+    expect(toggle.innerHTML).toContain("ring-chrome-muted");
     expect(toggle.className).not.toContain("bg-theme-primary");
     expect(toggle.innerHTML).not.toContain("bg-theme-primary");
     expect(toggle.innerHTML).not.toContain("bg-chrome-accent");

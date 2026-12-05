@@ -56,6 +56,9 @@ describe("AppHeader", () => {
     expect(banner.textContent).toContain(
       "Changes here do not affect production.",
     );
+    expect(
+      screen.getByText("Changes here do not affect production.").className,
+    ).toContain("text-chrome-text");
   });
 
   it("hides the staging banner in production", () => {

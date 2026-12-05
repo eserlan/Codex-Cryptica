@@ -18,13 +18,13 @@
     : "Full Toolbox mode — click for Guided Mode"}
   data-testid="guided-mode-toggle"
   onclick={toggle}
-  class="inline-flex items-center gap-1 rounded-full border border-chrome-border bg-chrome-bg p-0.5 text-xs font-medium text-chrome-text transition-colors hover:border-chrome-text/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent"
+  class="inline-flex items-center gap-1 rounded-full border border-chrome-muted bg-chrome-bg p-0.5 text-xs font-medium text-chrome-text transition-colors hover:border-chrome-text/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent"
 >
   <span
     class={[
       "rounded-full px-2.5 py-1 transition-colors",
       guidedModeStore.isGuidedMode
-        ? "bg-chrome-surface text-chrome-text font-semibold shadow-xs ring-1 ring-chrome-border"
+        ? "bg-chrome-surface text-chrome-text font-semibold shadow-xs ring-1 ring-chrome-muted"
         : "text-chrome-muted",
     ]}
   >
@@ -37,7 +37,7 @@
     class={[
       "rounded-full px-2.5 py-1 transition-colors",
       !guidedModeStore.isGuidedMode
-        ? "bg-chrome-surface text-chrome-text font-semibold shadow-xs ring-1 ring-chrome-border"
+        ? "bg-chrome-surface text-chrome-text font-semibold shadow-xs ring-1 ring-chrome-muted"
         : "text-chrome-muted",
     ]}
   >
