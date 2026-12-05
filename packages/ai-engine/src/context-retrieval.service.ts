@@ -588,8 +588,12 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
       const prefix = isActive ? "[ACTIVE FILE] " : "";
       const header = `--- ${prefix}File: ${entity.title} ---\n`;
 
-      const emitPinnedTruncationMarker = () => {
+      const emitPinnedTruncationMarker = (enforceBudget: boolean) => {
         const marker = `${header}[truncated content]`;
+        if (enforceBudget && currentTotal + marker.length + 2 > MAX_CHARS) {
+          recordStatus(id, "omitted", fallbackMatchType, "budget");
+          return;
+        }
         contextMap.set(id, marker);
         sourceIds.push(id);
         entries.push({
@@ -597,11 +601,14 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
           snippet: marker,
           hash: entityContentHash(entity.content || ""),
         });
+        if (enforceBudget) {
+          currentTotal += marker.length + 2;
+        }
         recordStatus(id, "truncated", fallbackMatchType, "budget");
       };
 
       if (isPinned && hydratedPinnedOverflow.has(id)) {
-        emitPinnedTruncationMarker();
+        emitPinnedTruncationMarker(true);
         return;
       }
 
@@ -686,7 +693,7 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
           } else if (isPinned) {
             // A pinned entity the user chose must not vanish silently when the
             // budget is spent: keep its header and mark the trimmed body.
-            emitPinnedTruncationMarker();
+            emitPinnedTruncationMarker(false);
             return;
           }
         }

@@ -1042,6 +1042,12 @@ describe("OracleStore", () => {
       const loadedAfterSwitch = await ctx.vault.loadEntityContent("e1");
       expect(loadedAfterSwitch).toBeUndefined();
       expect((mockVault as any).loadEntityContent).not.toHaveBeenCalled();
+
+      // Even if activeVaultId returns to vault-a (A -> B -> A), replaced entities map invalidates the handle
+      (mockVault as any).activeVaultId = "vault-a";
+      const loadedAfterReturn = await ctx.vault.loadEntityContent("e1");
+      expect(loadedAfterReturn).toBeUndefined();
+      expect((mockVault as any).loadEntityContent).not.toHaveBeenCalled();
     });
   });
 });

@@ -635,4 +635,51 @@ describe("ContextRetrievalService pinned entities (#4052)", () => {
       result.diagnostics?.candidates.find((c) => c.id === "pin-21"),
     ).toMatchObject({ status: "truncated", reason: "budget" });
   });
+
+  it("stops emitting overflow pin markers once the 10,000-char context budget is spent", async () => {
+    const localSearch = {
+      search: vi.fn().mockResolvedValue([]),
+    };
+    const localService = new DefaultContextRetrievalService(localSearch as any);
+    const entities: Record<string, any> = {};
+    const pinnedIds: string[] = [];
+    for (let i = 1; i <= 300; i++) {
+      const id = `pin-${i}`;
+      pinnedIds.push(id);
+      entities[id] = {
+        id,
+        title: `Pinned Entity With Longer Title ${i}`,
+        content: "",
+        connections: [],
+      };
+    }
+
+    const loadEntityContent = vi.fn(async (id: string) => ({
+      content: `Body for ${id} ${"x".repeat(400)}`,
+    }));
+    const mockVault: any = {
+      entities,
+      selectedEntityId: null,
+      inboundConnections: {},
+      isGuest: false,
+      defaultVisibility: "visible",
+      loadEntityContent,
+    };
+
+    const result = await localService.retrieveContext(
+      "Compare all of these",
+      new Set(),
+      mockVault,
+      undefined,
+      false,
+      { pinnedEntityIds: pinnedIds },
+    );
+
+    expect(loadEntityContent).toHaveBeenCalledTimes(20);
+    expect(result.content.length).toBeLessThanOrEqual(10500);
+    expect(result.sourceIds).not.toContain("pin-300");
+    expect(
+      result.diagnostics?.candidates.find((c) => c.id === "pin-300"),
+    ).toMatchObject({ status: "omitted", reason: "budget" });
+  });
 });
