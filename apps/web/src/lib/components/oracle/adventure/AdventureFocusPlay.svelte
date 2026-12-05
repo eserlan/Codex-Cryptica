@@ -32,6 +32,7 @@
     vaultId,
     onResume,
     onResumeArchived,
+    onOpenPromoteToVault,
   }: {
     manager: AdventureManager;
     existingTitles: string[];
@@ -41,6 +42,7 @@
     vaultId: string;
     onResume: (sessionId: string) => Promise<void>;
     onResumeArchived: (sessionId: string) => Promise<void>;
+    onOpenPromoteToVault?: () => void;
   } = $props();
 
   const viewport = new AdventureFocusViewport();
@@ -96,6 +98,7 @@
     {inToolsSheet}
     {focusElement}
     onAction={tools.close}
+    {onOpenPromoteToVault}
   />
 {/snippet}
 
@@ -158,6 +161,7 @@
       {phone}
       {focusElement}
       keyboardOpen={viewport.keyboard.keyboardOpen}
+      onPromoteToVault={onOpenPromoteToVault}
     />
   </div>
 
