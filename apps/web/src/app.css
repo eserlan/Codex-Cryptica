@@ -188,7 +188,7 @@
     --chrome-border: #e7e5e0;
     --chrome-text: #1c1917;
     --chrome-muted: #78716c;
-    --chrome-accent: #c8973a;
+    --chrome-accent: #92400e;
     --color-bg-surface: #eee8d5;
     --color-accent-primary: #78350f;
     --color-accent-dim: #451a03;
@@ -296,7 +296,7 @@
     --chrome-border: #e7e5e0;
     --chrome-text: #1c1917;
     --chrome-muted: #78716c;
-    --chrome-accent: #c8973a;
+    --chrome-accent: #92400e;
   }
 
   /* Per-theme muted/dim overrides — CSS fallback; script inline styles take precedence at runtime */

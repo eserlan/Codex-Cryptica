@@ -80,14 +80,60 @@ describe("Mobile typography contract (#3718)", () => {
   });
 });
 
+function hexLuminance(hex: string): number {
+  const clean = hex.replace("#", "");
+  const [r, g, b] = [0, 2, 4].map((offset) => {
+    const channel = parseInt(clean.slice(offset, offset + 2), 16) / 255;
+    return channel <= 0.03928
+      ? channel / 12.92
+      : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(hexA: string, hexB: string): number {
+  const l1 = hexLuminance(hexA);
+  const l2 = hexLuminance(hexB);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function extractCssVar(block: string, name: string): string {
+  const match = block.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6});`, "i"));
+  if (!match) {
+    throw new Error(`Missing hex declaration for ${name}`);
+  }
+  return match[1];
+}
+
 describe("Chrome accent contract (#5526)", () => {
-  it("keeps --chrome-accent appearance-owned instead of following the world theme", async () => {
+  it("keeps --chrome-accent appearance-owned with >= 4.5:1 contrast in both appearances", async () => {
     const css = await readFile(appCssPath, "utf8");
     const declarations = css.match(/--chrome-accent:\s*[^;]+;/g) ?? [];
 
     expect(declarations.length).toBeGreaterThanOrEqual(3);
     for (const decl of declarations) {
-      expect(decl).toBe("--chrome-accent: #c8973a;");
+      expect(decl).toMatch(/^--chrome-accent:\s*#[0-9a-f]{6};$/i);
+    }
+
+    const blocks = [
+      css.match(/:root\s*\{[^}]*--chrome-bg:[^}]*\}/)?.[0] ?? "",
+      css.match(
+        /html\[data-app-appearance="neutral-light"\]\s*\{[^}]*\}/,
+      )?.[0] ?? "",
+      css.match(
+        /html\[data-app-appearance="neutral-dark"\]\s*\{[^}]*\}/,
+      )?.[0] ?? "",
+    ];
+
+    for (const block of blocks) {
+      const bg = extractCssVar(block, "--chrome-bg");
+      const surface = extractCssVar(block, "--chrome-surface");
+      const accent = extractCssVar(block, "--chrome-accent");
+
+      expect(contrastRatio(accent, bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(accent, surface)).toBeGreaterThanOrEqual(4.5);
     }
   });
 });
