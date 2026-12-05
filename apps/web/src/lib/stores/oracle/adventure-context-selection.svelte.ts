@@ -1,7 +1,4 @@
-import {
-  projectAdventurePlayContexts,
-  type AdventureSession,
-} from "@codex/adventure-engine/oracle-play-context";
+import type { AdventureSession } from "@codex/adventure-engine/oracle-play-context";
 import type {
   AdventureListResult,
   AdventureLoadResult,
@@ -286,6 +283,8 @@ export class OracleAdventureContextSelection {
             readable,
           );
 
+    const { projectAdventurePlayContexts } =
+      await import("@codex/adventure-engine/oracle-play-context");
     return projectAdventurePlayContexts(sessions);
   }
 }
