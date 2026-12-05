@@ -129,6 +129,7 @@ vi.mock("#lib/stores/proposer.svelte.js", () => ({
 
 import VaultControls from "./VaultControls.svelte";
 import { vault } from "#lib/stores/vault.svelte.js";
+import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { guidedModeStore } from "#lib/stores/ui/guided-mode.svelte.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 
@@ -138,6 +139,7 @@ describe("VaultControls", () => {
     modalUIStore.pendingCreateEntity = false;
     vault.status = "idle";
     vault.errorMessage = "";
+    sessionModeStore.isDemoMode = false;
   });
 
   it("hides the vault-actions/save cluster in Guided Mode", () => {
@@ -165,6 +167,18 @@ describe("VaultControls", () => {
     const error = screen.getByText("Vault could not be loaded");
     expect(error.className).toContain("bg-chrome-danger/15");
     expect(error.className).not.toContain("bg-theme-danger");
+  });
+
+  it("keeps the Demo conversion action secondary in the header", () => {
+    sessionModeStore.isDemoMode = true;
+    render(VaultControls);
+
+    const makeThisMine = screen.getByRole("button", {
+      name: "Make this my Vault",
+    });
+    expect(makeThisMine.className).toContain("border");
+    expect(makeThisMine.className).toContain("text-chrome-accent");
+    expect(makeThisMine.className).not.toContain("bg-chrome-accent");
   });
 
   it("no longer exposes the redundant generator button in the header (superseded by sidebar and footer)", () => {

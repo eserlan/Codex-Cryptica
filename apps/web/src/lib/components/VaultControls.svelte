@@ -217,8 +217,8 @@
       </div>
       <button
         class={isVertical
-          ? `${btnPrimary} py-3 text-sm justify-center gap-2`
-          : `${btnPrimary} px-3 md:px-4 py-1.5 text-micro md:text-xs gap-2`}
+          ? `${btnAccent} py-3 text-sm justify-center gap-2`
+          : `${btnAccent} px-3 md:px-4 py-1.5 text-micro md:text-xs gap-2`}
         onclick={async () => {
           try {
             await demoService.convertToWorld();

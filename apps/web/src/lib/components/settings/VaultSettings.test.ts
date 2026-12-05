@@ -76,6 +76,7 @@ describe("VaultSettings - active archive and calendar toggle (#5523)", () => {
     calendarStore.config = { ...DEFAULT_CALENDAR, revision: 1, eras: [] };
     (sessionModeStore as any).isDemoMode = false;
     (vault as any).isGuest = false;
+    (vault as any).hasConflictFiles = false;
   });
 
   it("says in plain words where the archive is kept", () => {
@@ -122,6 +123,24 @@ describe("VaultSettings - active archive and calendar toggle (#5523)", () => {
 
     expect(screen.getByRole("checkbox", { name: "Standard Gregorian" })).toBe(
       screen.getByTestId("gregorian-toggle"),
+    );
+  });
+
+  it("keeps conflict and tag-reference labels on app chrome tokens", () => {
+    (vault as any).isInitialized = true;
+    (vault as any).hasConflictFiles = true;
+
+    render(VaultSettings);
+
+    expect(screen.getByText("Sync Conflicts Detected").className).toContain(
+      "text-chrome-text",
+    );
+    expect(
+      screen.getByRole("button", { name: "Squash History" }).className,
+    ).toContain("text-chrome-text");
+    expect(screen.getByText("hidden:").className).toContain("text-chrome-text");
+    expect(screen.getByText("revealed:").className).toContain(
+      "text-chrome-text",
     );
   });
 });

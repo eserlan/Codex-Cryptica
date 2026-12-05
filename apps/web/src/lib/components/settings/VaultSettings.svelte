@@ -154,7 +154,7 @@
           >
             <div>
               <span
-                class="block text-micro font-bold text-theme-text mb-1 uppercase font-header tracking-wider"
+                class="block text-micro font-bold text-chrome-text mb-1 uppercase font-header tracking-wider"
               >
                 Sync Conflicts Detected
               </span>
@@ -163,7 +163,7 @@
               </span>
             </div>
             <button
-              class="px-4 py-2 border border-theme-text/70 text-theme-text hover:bg-theme-warning/15 rounded transition-colors text-xs font-semibold flex items-center gap-2"
+              class="px-4 py-2 border border-chrome-text/70 text-chrome-text hover:bg-chrome-accent/10 rounded transition-colors text-xs font-semibold flex items-center gap-2"
               onclick={async () => {
                 const confirmed = await notificationStore.confirm({
                   title: "Squash History",
@@ -253,13 +253,13 @@
         </h4>
         <ul class="space-y-2 text-meta font-mono">
           <li class="flex gap-2">
-            <span class="text-theme-text font-bold shrink-0">hidden:</span>
+            <span class="text-chrome-text font-bold shrink-0">hidden:</span>
             <span class="text-theme-muted"
               >Always hides the node in Shared Mode.</span
             >
           </li>
           <li class="flex gap-2">
-            <span class="text-theme-text font-bold shrink-0">revealed:</span>
+            <span class="text-chrome-text font-bold shrink-0">revealed:</span>
             <span class="text-theme-muted"
               >Shows the node even if world is Hidden by Default.</span
             >
@@ -396,7 +396,7 @@
                 <button
                   type="button"
                   onclick={() => removeMonth(month.id)}
-                  class="p-1 text-theme-text opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                  class="p-1 text-chrome-text opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
                   aria-label="Remove Month"
                 >
                   <span

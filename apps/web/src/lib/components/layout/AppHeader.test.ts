@@ -39,6 +39,7 @@ vi.mock("./app-header-actions", () => ({
 describe("AppHeader", () => {
   beforeEach(() => {
     sessionModeStore.isStaging = false;
+    sessionModeStore.isDemoMode = false;
     sessionModeStore.isGuestMode = false;
     guidedModeStore.setGuidedMode(true);
     modalUIStore.showSettings = false;
@@ -326,15 +327,16 @@ describe("AppHeader", () => {
     expect(settingsWrapper.className.split(/\s+/)).toContain("md:flex");
   });
 
-  it("keeps Create as the only primary-filled action in the header (#5526)", () => {
+  it("styles Create with the appearance-owned primary accent (#5526)", () => {
     for (const guided of [true, false]) {
       guidedModeStore.setGuidedMode(guided);
       const { container, unmount } = render(AppHeader);
-      const primaryFilled = container.querySelectorAll(".bg-theme-primary");
+      const primaryFilled = container.querySelectorAll(".bg-chrome-accent");
       expect(primaryFilled).toHaveLength(1);
       expect(primaryFilled[0].getAttribute("data-testid")).toBe(
         "header-create-button",
       );
+      expect(primaryFilled[0].className).toContain("text-chrome-bg");
       unmount();
     }
   });
