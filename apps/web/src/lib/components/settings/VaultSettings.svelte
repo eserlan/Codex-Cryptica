@@ -113,7 +113,7 @@
             );
           }
         }}
-        class="px-8 py-3 bg-theme-primary text-theme-on-primary font-semibold text-xs rounded hover:brightness-110 transition-all active:scale-95 shadow-[0_0_20px_rgba(var(--color-accent-primary-rgb),0.2)]"
+        class="px-8 py-3 bg-theme-primary text-theme-on-primary font-semibold text-xs rounded transition-all active:scale-95 shadow-[0_0_20px_rgba(var(--color-accent-primary-rgb),0.2)]"
         title={`Save this demo exploration as your own persistent ${themeStore.jargon.vault}`}
       >
         Save as {themeStore.jargon.vault}

@@ -25,6 +25,9 @@
   let menuEl = $state<HTMLDivElement>();
   const isGuest = $derived(sessionModeStore.isGuestMode);
   const count = $derived(selectedIds.length);
+  // ui-check-ignore: WCAG 1.4.3 exempts disabled controls; opacity provides a visible disabled cue on touch devices.
+  const menuItemClass =
+    "w-full text-left px-4 py-2.5 text-xs text-theme-text hover:bg-theme-primary/10 flex items-center gap-3 transition-colors disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent";
 
   $effect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -70,7 +73,7 @@
     role="menuitem"
     disabled={isGuest}
     data-testid="context-menu-send-to-shelf"
-    class="w-full text-left px-4 py-2.5 text-xs text-theme-text hover:bg-theme-primary/10 flex items-center gap-3 transition-colors disabled:cursor-not-allowed disabled:hover:bg-transparent"
+    class={menuItemClass}
     onclick={() => {
       void shelf.shelve(selectedIds, vault.vaultName ?? "This vault");
       onClose();
@@ -86,7 +89,7 @@
     role="menuitem"
     disabled={isGuest}
     data-testid="context-menu-add-label"
-    class="w-full text-left px-4 py-2.5 text-xs text-theme-text hover:bg-theme-primary/10 flex items-center gap-3 transition-colors disabled:cursor-not-allowed disabled:hover:bg-transparent"
+    class={menuItemClass}
     onclick={() => {
       onManageLabels();
       onClose();
@@ -103,7 +106,7 @@
       role="menuitem"
       disabled={isGuest}
       data-testid="context-menu-change-type"
-      class="w-full text-left px-4 py-2.5 text-xs text-theme-text hover:bg-theme-primary/10 flex items-center gap-3 transition-colors disabled:cursor-not-allowed disabled:hover:bg-transparent"
+      class={menuItemClass}
     >
       <span class="icon-[lucide--folder-input] w-3.5 h-3.5" aria-hidden="true"
       ></span>

@@ -164,7 +164,8 @@
     onclick={onExport}
     disabled={!draft}
     title={draft ? `Export "${draft.name}"` : `Open a ${noun} to export it`}
-    class="flex items-center justify-center gap-2 rounded border border-theme-text/70 px-3 py-2 text-xs font-semibold text-theme-text transition-colors hover:border-theme-primary hover:bg-theme-primary/10 disabled:cursor-not-allowed disabled:hover:border-theme-text/70 disabled:hover:bg-transparent"
+    class={// ui-check-ignore: WCAG 1.4.3 exempts disabled controls; opacity provides a visible disabled cue on touch devices.
+    "flex items-center justify-center gap-2 rounded border border-theme-text/70 px-3 py-2 text-xs font-semibold text-theme-text transition-colors hover:border-theme-primary hover:bg-theme-primary/10 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-theme-text/70 disabled:hover:bg-transparent"}
     data-testid="open-export"
   >
     <span aria-hidden="true" class="icon-[lucide--download] h-3.5 w-3.5"></span>
