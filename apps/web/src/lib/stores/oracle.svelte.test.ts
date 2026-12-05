@@ -1014,5 +1014,34 @@ describe("OracleStore", () => {
       // Should not throw or do anything
       expect(() => (oracle as any).handleWorkerEvent(mockEvent)).not.toThrow();
     });
+
+    it("should discard loadEntityContent results if activeVaultId changes before or during load", async () => {
+      (mockVault as any).activeVaultId = "vault-a";
+      (mockVault as any).entities = {
+        e1: { id: "e1", title: "Secret", content: "", lore: "" },
+      };
+      (mockVault as any).loadEntityContent = vi.fn(async () => {
+        // Simulate vault switch while load is in-flight
+        (mockVault as any).activeVaultId = "vault-b";
+        (mockVault as any).entities = {
+          e1: {
+            id: "e1",
+            title: "Vault B Secret",
+            content: "Private vault B content",
+            lore: "Private vault B lore",
+          },
+        };
+      });
+
+      const ctx = (oracle as any).context.getExecutionContext();
+      const loadedDuringSwitch = await ctx.vault.loadEntityContent("e1");
+      expect(loadedDuringSwitch).toBeUndefined();
+
+      // Subsequent call after vault already switched should not even invoke loader
+      (mockVault as any).loadEntityContent.mockClear();
+      const loadedAfterSwitch = await ctx.vault.loadEntityContent("e1");
+      expect(loadedAfterSwitch).toBeUndefined();
+      expect((mockVault as any).loadEntityContent).not.toHaveBeenCalled();
+    });
   });
 });

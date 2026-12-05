@@ -119,7 +119,9 @@ export class OracleContextManager {
         loadEntityContent: wrap(
           s.vault.loadEntityContent
             ? async (id: string) => {
+                if (s.vault.activeVaultId !== requestVaultId) return undefined;
                 await s.vault.loadEntityContent!(id);
+                if (s.vault.activeVaultId !== requestVaultId) return undefined;
                 const loaded = s.vault.entities?.[id];
                 if (!loaded) return undefined;
                 return {

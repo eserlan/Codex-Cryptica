@@ -426,13 +426,17 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
         ? collectRelatedEntityIds(recallAnchorIds, vault)
         : [];
 
-    // Pre-load content for all entity IDs that will contribute to the oracle
+    // Pre-load content for entity IDs that will contribute to the oracle
     // context.  This is needed because graph entities start with content = ""
     // (lazy-loaded); the Dexie round-trip is batched here to keep the loop
-    // below synchronous.
+    // below synchronous.  Pinned IDs are capped to a budget-aligned window so
+    // a query with hundreds of @mentions cannot fan out unbounded OPFS reads.
+    const MAX_HYDRATED_PINNED = 20;
+    const pinnedToHydrate = pinned.slice(0, MAX_HYDRATED_PINNED);
+    const hydratedPinnedOverflow = new Set(pinned.slice(MAX_HYDRATED_PINNED));
     if (vault.loadEntityContent) {
       const candidateIds = new Set<string>();
-      for (const id of pinned) candidateIds.add(id);
+      for (const id of pinnedToHydrate) candidateIds.add(id);
       if (activeId) candidateIds.add(activeId);
       if (explicitSubject) candidateIds.add(explicitSubject);
       if (primaryEntityId) candidateIds.add(primaryEntityId);
@@ -582,6 +586,24 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
 
       const isActive = id === activeId;
       const prefix = isActive ? "[ACTIVE FILE] " : "";
+      const header = `--- ${prefix}File: ${entity.title} ---\n`;
+
+      const emitPinnedTruncationMarker = () => {
+        const marker = `${header}[truncated content]`;
+        contextMap.set(id, marker);
+        sourceIds.push(id);
+        entries.push({
+          id,
+          snippet: marker,
+          hash: entityContentHash(entity.content || ""),
+        });
+        recordStatus(id, "truncated", fallbackMatchType, "budget");
+      };
+
+      if (isPinned && hydratedPinnedOverflow.has(id)) {
+        emitPinnedTruncationMarker();
+        return;
+      }
 
       let connectionContext = "";
 
@@ -633,7 +655,6 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
         return;
       }
 
-      const header = `--- ${prefix}File: ${entity.title} ---\n`;
       const fullSnippet = mainContent
         ? `${header}${mainContent}${connectionContext}`
         : `${header}${connectionContext.trimStart()}`;
@@ -665,15 +686,7 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
           } else if (isPinned) {
             // A pinned entity the user chose must not vanish silently when the
             // budget is spent: keep its header and mark the trimmed body.
-            const marker = `${header}[truncated content]`;
-            contextMap.set(id, marker);
-            sourceIds.push(id);
-            entries.push({
-              id,
-              snippet: marker,
-              hash: entityContentHash(entity.content || ""),
-            });
-            recordStatus(id, "truncated", fallbackMatchType, "budget");
+            emitPinnedTruncationMarker();
             return;
           }
         }

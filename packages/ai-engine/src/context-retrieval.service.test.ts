@@ -583,4 +583,56 @@ describe("ContextRetrievalService pinned entities (#4052)", () => {
       result.diagnostics?.candidates.find((c) => c.id === "empty-stub"),
     ).toMatchObject({ status: "omitted", reason: "empty" });
   });
+
+  it("caps pinned entity hydration and preserves an explicit overflow marker for excess pins", async () => {
+    const localSearch = {
+      search: vi.fn().mockResolvedValue([]),
+    };
+    const localService = new DefaultContextRetrievalService(localSearch as any);
+    const entities: Record<string, any> = {};
+    const pinnedIds: string[] = [];
+    for (let i = 1; i <= 25; i++) {
+      const id = `pin-${i}`;
+      pinnedIds.push(id);
+      entities[id] = {
+        id,
+        title: `Pinned ${i}`,
+        content: "",
+        connections: [],
+      };
+    }
+
+    const loadEntityContent = vi.fn(async (id: string) => ({
+      content: `Body for ${id}`,
+    }));
+    const mockVault: any = {
+      entities,
+      selectedEntityId: null,
+      inboundConnections: {},
+      isGuest: false,
+      defaultVisibility: "visible",
+      loadEntityContent,
+    };
+
+    const result = await localService.retrieveContext(
+      "Tell me about these",
+      new Set(),
+      mockVault,
+      undefined,
+      false,
+      { pinnedEntityIds: pinnedIds },
+    );
+
+    expect(loadEntityContent).toHaveBeenCalledTimes(20);
+    expect(loadEntityContent).toHaveBeenCalledWith("pin-20");
+    expect(loadEntityContent).not.toHaveBeenCalledWith("pin-21");
+
+    expect(result.content).toContain(
+      "--- File: Pinned 21 ---\n[truncated content]",
+    );
+    expect(result.sourceIds).toContain("pin-21");
+    expect(
+      result.diagnostics?.candidates.find((c) => c.id === "pin-21"),
+    ).toMatchObject({ status: "truncated", reason: "budget" });
+  });
 });
