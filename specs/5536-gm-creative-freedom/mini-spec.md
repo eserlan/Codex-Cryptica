@@ -50,7 +50,7 @@ During in-character world exploration (for example, asking about a region's rule
 
 - **Prompt-level disambiguation over new runtime flags**: The refusal behaviour stems from conflicting instructions inside `prompt.ts` (`"never invent canon"` vs. `IMPROVISATIONAL AUTHORITY`). Clarifying the scope directly in `prompt.ts` resolves the conflict for all in-character turns without adding new session flags or UI toggles.
 - **Preserving `MAX_BEHAVIOR_PROMPT_CHARS` budget**: `allocatePromptBudget` in `packages/adventure-engine/src/context-budget.ts` caps `behavior` at `24_000` characters. Edits to `prompt.ts` must replace or tighten existing clauses rather than appending lengthy new paragraphs.
-- **Strict separation of Play vs. OOC**: Keeping `packages/adventure-engine/src/ooc.ts` untouched ensures OOC clarifications remain strictly grounded in Vault and committed session state.
+- **Strict separation of Play vs. OOC**: Keeping `packages/adventure-engine/src/ooc.ts` untouched preserves its separate player-safe flow, which may establish compatible unspecified details as session-scoped provisional facts while preserving Vault and committed-state canon, unresolved mysteries, hidden secrets, and player agency.
 
 ### Failure, Edge & Cancellation Paths
 
