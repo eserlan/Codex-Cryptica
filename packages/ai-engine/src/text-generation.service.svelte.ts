@@ -2,6 +2,7 @@ import { aiClientManager as defaultAiClientManager } from "./client-manager";
 import type {
   RelatedEntityContext,
   TextGenerationService,
+  TextGenerationMetadata,
   ChatHistoryMessage,
   ConnectedEntityPromptContext,
 } from "schema";
@@ -154,7 +155,7 @@ export class DefaultTextGenerationService implements TextGenerationService {
       interactionsEnabled?: boolean;
       guestMode?: boolean;
     },
-  ): Promise<void> {
+  ): Promise<void | TextGenerationMetadata> {
     return this.chatService.generateResponse(
       apiKey,
       query,

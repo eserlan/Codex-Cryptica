@@ -58,6 +58,8 @@ export interface ResolveAdventureContextOptions {
 export interface ResolvedAdventureContext {
   text: string;
   contextKey: string;
+  mode: AdventureContextMode;
+  sessionIds: string[];
 }
 
 function storageKey(vaultId: string): string {
@@ -332,11 +334,9 @@ export class OracleAdventureContextSelection {
     const text = projectAdventurePlayContexts(sessions);
     if (!text || !isStillValid()) return undefined;
 
-    const contextKey = `adv:${sessions
-      .map((s) => s.id)
-      .sort()
-      .join(",")}`;
-    return { text, contextKey };
+    const sessionIds = sessions.map((s) => s.id).sort();
+    const contextKey = `adv:${sessionIds.join(",")}`;
+    return { text, contextKey, mode: activeSelection.mode, sessionIds };
   }
 
   async resolveContext(

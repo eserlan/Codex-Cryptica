@@ -31,6 +31,7 @@ export class OracleChatManager {
   }
 
   async switchVault(vaultId: string) {
+    this.store.context?.clearDiagnostics?.();
     await this.store.chatHistoryService.switchVault(vaultId);
   }
 
@@ -114,6 +115,7 @@ export class OracleChatManager {
     ) {
       await this.store.chatHistoryService.clear();
       this.store.sessionActivity.clear();
+      this.store.context?.clearDiagnostics?.();
       await this.resetModelConversation();
     }
   }
@@ -141,6 +143,7 @@ export class OracleChatManager {
   }
 
   async reset() {
+    this.store.context?.clearDiagnostics?.();
     if (this.store.chatHistoryService) {
       await this.store.chatHistoryService.setMessages([]);
       await this.resetModelConversation();
