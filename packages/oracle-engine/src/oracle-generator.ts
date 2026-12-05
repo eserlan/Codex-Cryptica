@@ -20,7 +20,7 @@ import {
   DEFAULT_CF_IMAGE_MODEL,
   DEFAULT_CUSTOM_IMAGE_MODEL,
 } from "./image-defaults";
-import { resolveFocusQuery } from "./conversation-focus";
+import { resolveConversationFocus } from "./conversation-focus";
 import { oracleConversationId } from "./conversation-id";
 import { entityContentHash, type LoreEntry } from "./lore-delta";
 
@@ -235,11 +235,21 @@ Treat these labels as strong direction for the subject's appearance, attire, and
       (m: ChatMessage) => m.entityId,
     )?.entityId;
 
-    const { searchQuery, focusTitle, queryExpanded } =
+    const { searchQuery, focusTitle, focusEntityIds, queryExpanded } =
       await this.buildSearchQuery(query, context, lastEntityId);
 
-    // Pins are only passed when present, so plain turns keep the same call.
-    const pinOption = pinnedEntityIds.length > 0 ? [{ pinnedEntityIds }] : [];
+    // Options are only passed when present, so plain turns keep the same call.
+    const retrieveOptions: {
+      pinnedEntityIds?: string[];
+      focusEntityIds?: string[];
+    } = {};
+    if (pinnedEntityIds.length > 0) {
+      retrieveOptions.pinnedEntityIds = pinnedEntityIds;
+    }
+    if (focusEntityIds && focusEntityIds.length > 0) {
+      retrieveOptions.focusEntityIds = focusEntityIds;
+    }
+    const hasOptions = Object.keys(retrieveOptions).length > 0;
     const retrieved = await context.contextRetrieval.retrieveContext(
       searchQuery,
       // Lore is re-sent every turn on purpose: the stateless path has no
@@ -249,15 +259,15 @@ Treat these labels as strong direction for the subject's appearance, attire, and
       context.vault,
       lastEntityId,
       false,
-      ...pinOption,
+      ...(hasOptions ? [retrieveOptions] : []),
     );
 
     return { ...retrieved, searchQuery, focusTitle, queryExpanded };
   }
 
   /**
-   * Resolves a follow-up against the focus entity's id first; free-text
-   * pronoun expansion only runs when there is no usable focus (#4055).
+   * Resolves a follow-up against recent visible conversation anchors first;
+   * free-text pronoun expansion only runs when there is no usable focus (#4055, #5546).
    */
   private async buildSearchQuery(
     query: string,
@@ -266,23 +276,27 @@ Treat these labels as strong direction for the subject's appearance, attire, and
   ): Promise<{
     searchQuery: string;
     focusTitle?: string;
+    focusEntityIds?: string[];
     queryExpanded: boolean;
   }> {
-    const focus = this.getVisibleEntity(context, lastEntityId);
-    const focusQuery =
-      focus &&
-      resolveFocusQuery(
-        query,
-        focus,
-        context.vault.allEntities || Object.values(context.vault.entities),
-      );
-    if (focusQuery) {
-      return {
-        searchQuery: focusQuery,
-        focusTitle: focus.title,
-        queryExpanded: false,
-      };
-    }
+    const rawEntities =
+      context.vault.allEntities || Object.values(context.vault.entities || {});
+    const visibleEntities = context.vault.isGuest
+      ? rawEntities.filter((e: any) =>
+          isEntityVisible(e, {
+            sharedMode: true,
+            defaultVisibility: context.vault.defaultVisibility,
+          }),
+        )
+      : rawEntities;
+
+    const focus = resolveConversationFocus(
+      query,
+      context.chatHistory.messages,
+      visibleEntities,
+      lastEntityId,
+    );
+    if (focus) return { ...focus, queryExpanded: false };
 
     if (context.chatHistory.messages.length > 2 && context.textGeneration) {
       const searchQuery = await context.textGeneration.expandQuery(

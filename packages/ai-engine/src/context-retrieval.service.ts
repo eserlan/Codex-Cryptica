@@ -8,6 +8,7 @@ import {
 } from "@codex/oracle-engine";
 import { getAISearchService, type AISearchService } from "./config";
 import { buildLinkedSummaryLines, filterPinnedIds } from "./pinned-context";
+import { collectRelatedEntityIds, filterVisibleIds } from "./polity-recall";
 import {
   hasDistinctiveTerms,
   isUnrelatedSuggestedSearch,
@@ -203,7 +204,7 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
     vault: VaultMinimal,
     lastEntityId?: string,
     _isImage: boolean = false,
-    options: { pinnedEntityIds?: string[] } = {},
+    options: { pinnedEntityIds?: string[]; focusEntityIds?: string[] } = {},
   ): Promise<{
     content: string;
     primaryEntityId?: string;
@@ -353,6 +354,10 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
     // hand-edited id cannot bypass the visibility rules.
     const pinned = filterPinnedIds(options.pinnedEntityIds, vault);
     const explicitSubject = this.findExplicitSubject(query, vault);
+    // Carried-over conversation focus applies only when no new subject is named (#5546).
+    const focusIds = explicitSubject
+      ? []
+      : filterVisibleIds(options.focusEntityIds, vault);
     const topSearchResult = results[0];
     const isHighConfidenceSearch =
       topSearchResult && topSearchResult.score >= 0.6;
@@ -364,6 +369,8 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
       primaryEntityId = pinned[0];
     } else if (explicitSubject) {
       primaryEntityId = explicitSubject;
+    } else if (focusIds.length > 0) {
+      primaryEntityId = focusIds[0];
     } else if (isHighConfidenceSearch) {
       primaryEntityId = topSearchResult.id;
     } else if (isFollowUp && lastEntityId) {
@@ -390,6 +397,18 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
         : topSearchResult?.id;
     }
 
+    const recallAnchorIds = Array.from(
+      new Set(
+        [explicitSubject, ...focusIds, primaryEntityId].filter(
+          (id): id is string => Boolean(id),
+        ),
+      ),
+    );
+    const relatedIds =
+      results.length <= 2 || explicitSubject || focusIds.length > 0
+        ? collectRelatedEntityIds(recallAnchorIds, vault)
+        : [];
+
     // Pre-load content for all entity IDs that will contribute to the oracle
     // context.  This is needed because graph entities start with content = ""
     // (lazy-loaded); the Dexie round-trip is batched here to keep the loop
@@ -398,6 +417,8 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
       const candidateIds = new Set<string>();
       if (activeId) candidateIds.add(activeId);
       if (lastEntityId) candidateIds.add(lastEntityId);
+      for (const id of focusIds) candidateIds.add(id);
+      for (const id of relatedIds) candidateIds.add(id);
       for (const res of results) candidateIds.add(res.id);
       // Also pre-fetch connections of the top 3 results.
       for (const res of results.slice(0, 3)) {
@@ -430,6 +451,7 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
     const hasSubjectAnchor =
       pinned.length > 0 ||
       !!explicitSubject ||
+      focusIds.length > 0 ||
       validActiveRecord ||
       (isFollowUp && !!lastEntityId && primaryEntityId === lastEntityId);
     const rejectedSuggestedHits =
@@ -651,6 +673,10 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
     // similar records cannot use up the budget and leave it out (#4055).
     if (primaryEntityId)
       addEntityToContext(primaryEntityId, false, false, "focus");
+    for (const id of focusIds) {
+      if (currentTotal >= MAX_CHARS) break;
+      addEntityToContext(id, false, false, "focus");
+    }
 
     for (const res of results) {
       if (currentTotal >= MAX_CHARS) {
@@ -683,6 +709,11 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
         if (currentTotal >= MAX_CHARS) break;
         addEntityToContext(conn.target, true, false, "connection");
       }
+    }
+
+    for (const id of relatedIds) {
+      if (currentTotal >= MAX_CHARS) break;
+      addEntityToContext(id, true);
     }
 
     if (sourceIds.length > 0) {
