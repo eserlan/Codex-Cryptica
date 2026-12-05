@@ -11,10 +11,24 @@ describe("OracleDiagnosticsButton", () => {
     notificationStore.notify = vi.fn();
   });
 
-  it("is hidden in Guest / published Vault mode", () => {
+  it("is hidden in Guest / published Vault mode even when enabled is true", () => {
     render(OracleDiagnosticsButton, {
       props: {
         isGuest: true,
+        enabled: true,
+        turnCount: 3,
+        onGetSnapshot: () => '{"turns":[]}',
+      },
+    });
+
+    expect(screen.queryByTestId("copy-oracle-diagnostics")).toBeNull();
+  });
+
+  it("is hidden when diagnostics are not enabled", () => {
+    render(OracleDiagnosticsButton, {
+      props: {
+        isGuest: false,
+        enabled: false,
         turnCount: 3,
         onGetSnapshot: () => '{"turns":[]}',
       },
