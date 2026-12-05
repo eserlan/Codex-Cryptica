@@ -25,7 +25,7 @@ bun scripts/lint-changed.mjs --base "$BASE"
 
 if grep -qE '^- web:' <<<"$affected"; then
   echo "== typecheck (apps/web)"
-  (cd apps/web && bunx svelte-kit sync && bunx svelte-check --tsconfig ./tsconfig.json --threshold error)
+  (cd apps/web && bunx svelte-kit sync && bunx svelte-check --tsconfig ./tsconfig.svelte-check.json --threshold error)
 fi
 
 echo "== tests (impacted)"
