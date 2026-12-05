@@ -316,4 +316,17 @@ describe("AppHeader", () => {
     expect(settingsWrapper.className.split(/\s+/)).toContain("hidden");
     expect(settingsWrapper.className.split(/\s+/)).toContain("md:flex");
   });
+
+  it("keeps Create as the only primary-filled action in the header (#5526)", () => {
+    for (const guided of [true, false]) {
+      guidedModeStore.setGuidedMode(guided);
+      const { container, unmount } = render(AppHeader);
+      const primaryFilled = container.querySelectorAll(".bg-theme-primary");
+      expect(primaryFilled).toHaveLength(1);
+      expect(primaryFilled[0].getAttribute("data-testid")).toBe(
+        "header-create-button",
+      );
+      unmount();
+    }
+  });
 });

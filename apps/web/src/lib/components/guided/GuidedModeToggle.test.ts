@@ -28,4 +28,18 @@ describe("GuidedModeToggle", () => {
     expect(guidedModeStore.isGuidedMode).toBe(true);
     expect(toggle.getAttribute("aria-checked")).toBe("true");
   });
+
+  it("uses neutral chrome styling rather than a primary-filled button in both modes", async () => {
+    render(GuidedModeToggle);
+    const toggle = await screen.findByTestId("guided-mode-toggle");
+
+    expect(toggle.className).toContain("bg-chrome-bg");
+    expect(toggle.className).not.toContain("bg-theme-primary");
+    expect(toggle.innerHTML).not.toContain("bg-theme-primary");
+    expect(toggle.innerHTML).not.toContain("bg-chrome-accent");
+
+    await fireEvent.click(toggle);
+    expect(toggle.innerHTML).not.toContain("bg-theme-primary");
+    expect(toggle.innerHTML).not.toContain("bg-chrome-accent");
+  });
 });

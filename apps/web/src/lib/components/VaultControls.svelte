@@ -256,7 +256,7 @@
 
     {#if isOffline}
       <div
-        class="flex items-center gap-1.5 px-2 py-1 border border-amber-900/50 bg-amber-950/20 text-amber-500 rounded text-nano font-bold tracking-tighter cursor-help justify-center"
+        class="flex items-center gap-1.5 px-2 py-1 border border-chrome-border bg-theme-warning/15 text-chrome-text rounded text-nano font-bold tracking-tighter cursor-help justify-center"
         title="Sovereign data remains accessible. Cloud-backed features and Lore Oracle are suspended while offline."
       >
         <span class="icon-[lucide--wifi-off] w-3.5 h-3.5" aria-hidden="true"
@@ -334,7 +334,7 @@
       {:else if vault.status === "error" || vault.failedFiles.length > 0}
         <div class="flex items-center gap-1.5">
           <span
-            class="text-red-400 font-semibold text-xs bg-red-900/20 px-2 py-1 rounded border border-red-900/50 cursor-help"
+            class="text-chrome-text font-semibold text-xs bg-theme-danger/15 px-2 py-1 rounded border border-chrome-border cursor-help"
             title={vault.failedFiles.length > 0
               ? vault.failedFiles.map((f) => `${f.path}: ${f.error}`).join("\n")
               : vault.errorMessage || "Error"}
@@ -446,7 +446,7 @@
             <button
               class="{isVertical
                 ? 'py-3 text-sm justify-center gap-2'
-                : 'px-3 md:px-4 py-1.5 text-micro md:text-xs gap-2'} rounded font-bold tracking-widest transition whitespace-nowrap flex items-center border border-amber-500 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20"
+                : 'px-3 md:px-4 py-1.5 text-micro md:text-xs gap-2'} rounded font-bold tracking-widest transition whitespace-nowrap flex items-center border border-chrome-text/60 bg-theme-warning/15 text-chrome-text hover:bg-theme-warning/25"
               onclick={() => vault.saveToFolder()}
               title="Grant browser permission to access your linked local folder."
               aria-label="GRANT ACCESS"
@@ -460,7 +460,7 @@
             <button
               class="{isVertical
                 ? 'py-3 text-sm justify-center gap-2'
-                : 'px-3 md:px-4 py-1.5 text-micro md:text-xs gap-2'} rounded font-bold tracking-widest transition whitespace-nowrap flex items-center border border-green-500 bg-green-500/10 text-green-400 cursor-default"
+                : 'px-3 md:px-4 py-1.5 text-micro md:text-xs gap-2'} rounded font-bold tracking-widest transition whitespace-nowrap flex items-center border border-chrome-accent bg-chrome-accent/10 text-chrome-accent cursor-default"
               title="Changes successfully saved to folder."
               aria-label="SAVED"
               disabled
@@ -654,7 +654,7 @@
       {#if createError}
         <div
           id="create-error"
-          class="text-micro text-red-500 w-full text-center font-sans"
+          class="text-micro text-chrome-text w-full text-center font-sans"
           role="alert"
         >
           {createError}
