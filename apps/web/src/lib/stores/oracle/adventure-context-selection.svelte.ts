@@ -1,7 +1,7 @@
 import {
   projectAdventurePlayContexts,
   type AdventureSession,
-} from "@codex/adventure-engine";
+} from "@codex/adventure-engine/oracle-play-context";
 import {
   adventureSessionRepository,
   type AdventureListResult,

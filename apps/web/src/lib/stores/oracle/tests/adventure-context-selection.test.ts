@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { AdventureSession } from "@codex/adventure-engine";
+import type { AdventureSession } from "@codex/adventure-engine/oracle-play-context";
 import {
   OracleAdventureContextSelection,
   type AdventureSessionReader,
@@ -29,7 +29,11 @@ function makeSession(id: string, title: string): AdventureSession {
     updatedAt: "2026-12-02T10:00:00.000Z",
     lastPlayedAt: "2026-12-02T10:00:00.000Z",
     revision: 1,
-    playerCharacter: { name: "Hero", summary: "Brave" },
+    playerCharacter: {
+      kind: "provisional",
+      name: "Hero",
+      description: "Brave",
+    },
     premise: `Premise for ${title}`,
     sourceRecords: [],
     visibleState: {

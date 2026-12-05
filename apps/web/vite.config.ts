@@ -124,6 +124,10 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
+      "@codex/adventure-engine/oracle-play-context": resolve(
+        __dirname,
+        "../../packages/adventure-engine/src/oracle-play-context.ts",
+      ),
       "@codex/adventure-engine": resolve(
         __dirname,
         "../../packages/adventure-engine/src/index.ts",

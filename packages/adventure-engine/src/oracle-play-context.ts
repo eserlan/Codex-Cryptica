@@ -6,6 +6,8 @@ import type {
   ScenarioItem,
 } from "./types";
 
+export type { AdventureSession } from "./types";
+
 export const DEFAULT_ORACLE_ADVENTURE_CONTEXT_CHARS = 3500;
 export const MAX_ORACLE_ADVENTURE_CONTEXT_CHARS = 6000;
 
