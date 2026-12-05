@@ -1,7 +1,7 @@
 import { safeJsonLd } from "#lib/utils/json-ld.js";
 import { buildAbsoluteUrl } from "#lib/seo/site.js";
-import type { AnswerConfig } from "./schema";
-import { answerPath } from "./registry";
+import type { AnswerConfig, AnswerSummary } from "./schema";
+import { answerPath } from "./metadata-registry";
 
 /**
  * FAQPage carrying the one question the page owns and its direct answer.
@@ -57,7 +57,9 @@ export function buildAnswerBreadcrumbJsonLd(answer: AnswerConfig): string {
 }
 
 /** The answer index as an ItemList, so the hub is crawlable as a collection. */
-export function buildAnswerIndexJsonLd(answers: AnswerConfig[]): string {
+export function buildAnswerIndexJsonLd(
+  answers: Array<Pick<AnswerSummary, "slug" | "question" | "seo">>,
+): string {
   return safeJsonLd({
     "@context": "https://schema.org",
     "@type": "ItemList",

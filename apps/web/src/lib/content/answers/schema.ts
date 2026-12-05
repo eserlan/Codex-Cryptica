@@ -265,6 +265,25 @@ export const AnswerConfigSchema = z.object({
 export type AnswerConfig = z.infer<typeof AnswerConfigSchema>;
 
 /**
+ * Lightweight metadata representation of an answer used by listing, search,
+ * category, feed, and sitemap surfaces without bundling full article bodies.
+ */
+export interface AnswerSummary {
+  slug: string;
+  question: string;
+  kind: AnswerKind;
+  shortAnswer: string;
+  category: AnswerCategoryId;
+  publishedAt: string;
+  labels: AnswerConfig["labels"];
+  discovery?: AnswerDiscovery;
+  seo: {
+    description: string;
+    canonical?: string;
+  };
+}
+
+/**
  * The authoring shape. Identical to `AnswerConfig` except the defaulted link
  * arrays may be omitted; parsing fills them in.
  */
