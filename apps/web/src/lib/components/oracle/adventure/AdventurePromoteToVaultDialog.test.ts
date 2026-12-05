@@ -59,7 +59,11 @@ describe("AdventurePromoteToVaultDialog", () => {
       people: [
         { id: "p-1", name: "Captain Vane", aliases: [], linkedFactIds: [] },
       ],
-      storySoFar: { text: "We reached the belfry.", throughSequence: 1 },
+      storySoFar: {
+        text: "We reached the belfry.",
+        throughSequence: 1,
+        updatedAt: "2026-04-20T00:00:00.000Z",
+      },
     });
     const deps = makeDeps();
     const onClose = vi.fn();

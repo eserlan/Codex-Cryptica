@@ -92,7 +92,6 @@ describe("adventure-vault-promotion", () => {
           name: "Captain Vane",
           summary: "Guards the iron diving bell.",
           visibility: "player-visible",
-          firstSeenTurnId: "t-1",
         },
         {
           id: "f-place",
@@ -100,7 +99,6 @@ describe("adventure-vault-promotion", () => {
           name: "Drowned Nave",
           summary: "Echoes with brass chimes at low tide.",
           visibility: "player-visible",
-          firstSeenTurnId: "t-1",
         },
         {
           id: "f-item",
@@ -108,7 +106,6 @@ describe("adventure-vault-promotion", () => {
           name: "Salt-Etched Key",
           summary: "Opens the belfry sluice gate.",
           visibility: "player-visible",
-          firstSeenTurnId: "t-2",
         },
         {
           id: "f-secret",
@@ -116,7 +113,6 @@ describe("adventure-vault-promotion", () => {
           name: "Hidden Cult",
           summary: "GM-only secret.",
           visibility: "gm-only",
-          firstSeenTurnId: "t-2",
         },
         {
           id: "f-dismissed",
@@ -124,13 +120,13 @@ describe("adventure-vault-promotion", () => {
           name: "Old Lead",
           summary: "Dismissed by player.",
           visibility: "player-visible",
-          firstSeenTurnId: "t-2",
         },
       ],
       dismissedProvisionalFactIds: ["f-dismissed"],
       storySoFar: {
         text: "We descended into the Drowned Nave and struck a bargain with Captain Vane.",
         throughSequence: 2,
+        updatedAt: "2026-04-20T00:00:00.000Z",
       },
     });
 
@@ -251,6 +247,7 @@ describe("adventure-vault-promotion", () => {
       storySoFar: {
         text: "We recovered the brass clapper.",
         throughSequence: 3,
+        updatedAt: "2026-04-20T00:00:00.000Z",
       },
     });
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import type { AdventureSession } from "@codex/adventure-engine";
+  import { focusTrap } from "#lib/actions/focusTrap";
   import {
     buildVaultPromotionCandidates,
     executeVaultPromotion,
@@ -149,6 +150,7 @@
       aria-modal="true"
       aria-labelledby="promote-to-vault-title"
       data-testid="adventure-promote-dialog"
+      use:focusTrap
       class="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-theme-border bg-theme-surface text-theme-text shadow-xl"
     >
       <header
