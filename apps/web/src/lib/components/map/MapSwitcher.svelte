@@ -20,8 +20,8 @@
   const cornerRoom = $derived.by(() => {
     if (!mapSession.vttEnabled) return "";
     return isLiveSessionGuest()
-      ? "max-sm:max-w-[calc(100vw-14.5rem)]"
-      : "max-sm:max-w-[calc(100vw-11.25rem)]";
+      ? "max-sm:max-w-[calc(100vw-14.5rem)] sm:max-w-full"
+      : "max-sm:max-w-[calc(100vw-11.25rem)] sm:max-w-full";
   });
 
   const selectClass =
@@ -72,7 +72,7 @@
     {/if}
   {:else}
     <select
-      class="{selectClass} max-w-[13rem] sm:max-w-none"
+      class="{selectClass} max-w-[13rem] sm:max-w-full"
       aria-label="Select Map"
       value={mapStore.activeMapId}
       onchange={(e) =>

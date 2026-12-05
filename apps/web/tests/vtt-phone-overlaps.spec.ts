@@ -56,11 +56,12 @@ async function checkSidebarStates(page: Page, shell: string) {
   }
 }
 
-/** With the map controls out on a phone, the corner stays clear of itself. */
+/** With the map controls open, the corner and every bar control stay clear. */
 async function checkControlsOpen(page: Page) {
   await setSidebars(page, true, true);
   await fab(page).tap();
-  await expect(page.locator("#map-controls-bar")).toBeVisible();
+  const bar = page.locator("#map-controls-bar");
+  await expect(bar).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("controls-open.png") });
   await expectTappable(
     {
@@ -74,6 +75,26 @@ async function checkControlsOpen(page: Page) {
     },
     "map controls open",
   );
+
+  // Every control in the open bar stays clear of the collapsed side strips (#5520).
+  const debugLog = page.getByRole("button", { name: /^Debug Log/ });
+  if (await debugLog.isVisible()) {
+    await debugLog.evaluate((el) => {
+      (el as HTMLElement).style.display = "none";
+    });
+  }
+  const barButtons = bar.locator("button:visible");
+  const count = await barButtons.count();
+  expect(count).toBeGreaterThan(0);
+  for (let i = 0; i < count; i++) {
+    const button = barButtons.nth(i);
+    const label =
+      (await button.getAttribute("aria-label")) ||
+      (await button.textContent())?.trim() ||
+      `bar button ${i}`;
+    await expectTappable({ [label]: button }, "map controls bar");
+  }
+
   await fab(page).tap();
 }
 
@@ -122,8 +143,8 @@ for (const viewport of [
       await ruler(page).tap();
       await expect(ruler(page)).toHaveAttribute("aria-pressed", "true");
 
+      await checkControlsOpen(page);
       if (viewport.width < 640) {
-        await checkControlsOpen(page);
         await checkWithBackButton(page);
       }
 
