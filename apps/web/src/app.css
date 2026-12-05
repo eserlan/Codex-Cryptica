@@ -188,7 +188,7 @@
     --chrome-border: #e7e5e0;
     --chrome-text: #1c1917;
     --chrome-muted: #78716c;
-    --chrome-accent: var(--color-accent-primary);
+    --chrome-accent: #c8973a;
     --color-bg-surface: #eee8d5;
     --color-accent-primary: #78350f;
     --color-accent-dim: #451a03;
@@ -296,7 +296,7 @@
     --chrome-border: #e7e5e0;
     --chrome-text: #1c1917;
     --chrome-muted: #78716c;
-    --chrome-accent: var(--color-accent-primary);
+    --chrome-accent: #c8973a;
   }
 
   /* Per-theme muted/dim overrides — CSS fallback; script inline styles take precedence at runtime */
@@ -430,7 +430,7 @@
     --chrome-border: #44403c;
     --chrome-text: #f5f5f4;
     --chrome-muted: #a8a29e;
-    --chrome-accent: var(--color-accent-primary);
+    --chrome-accent: #c8973a;
   }
 
   html[data-app-appearance="neutral-dark"],

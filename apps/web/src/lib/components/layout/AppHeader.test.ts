@@ -134,10 +134,16 @@ describe("AppHeader", () => {
   it("keeps search controls visible in guest mode", () => {
     sessionModeStore.isGuestMode = true;
 
-    render(AppHeader);
+    const { container } = render(AppHeader);
 
     expect(screen.getByTestId("search-input")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Search" })).toBeTruthy();
+    expect(container.textContent).toContain("Read-only guest");
+    expect(
+      container
+        .querySelector(".bg-chrome-accent\\/15")
+        ?.classList.contains("text-chrome-text"),
+    ).toBe(true);
   });
 
   it("opens Help and legal information from the guest header", async () => {

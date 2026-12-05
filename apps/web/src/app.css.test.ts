@@ -81,14 +81,13 @@ describe("Mobile typography contract (#3718)", () => {
 });
 
 describe("Chrome accent contract (#5526)", () => {
-  it("binds --chrome-accent to --color-accent-primary instead of a hardcoded hex", async () => {
+  it("keeps --chrome-accent appearance-owned instead of following the world theme", async () => {
     const css = await readFile(appCssPath, "utf8");
     const declarations = css.match(/--chrome-accent:\s*[^;]+;/g) ?? [];
 
     expect(declarations.length).toBeGreaterThanOrEqual(3);
     for (const decl of declarations) {
-      expect(decl).toBe("--chrome-accent: var(--color-accent-primary);");
+      expect(decl).toBe("--chrome-accent: #c8973a;");
     }
-    expect(css).not.toMatch(/--chrome-accent:\s*#/i);
   });
 });

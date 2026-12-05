@@ -228,7 +228,7 @@
 
 {#snippet guestDesktopControls()}
   <span
-    class="text-xs font-medium px-2.5 py-1 rounded bg-chrome-accent/15 border border-chrome-accent/30 text-chrome-accent flex items-center gap-1.5"
+    class="text-xs font-medium px-2.5 py-1 rounded bg-chrome-accent/15 border border-chrome-accent/30 text-chrome-text flex items-center gap-1.5"
   >
     <span class="icon-[lucide--eye] h-3.5 w-3.5" aria-hidden="true"></span>
     Read-only guest
