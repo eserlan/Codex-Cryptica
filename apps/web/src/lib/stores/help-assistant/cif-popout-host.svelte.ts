@@ -1,4 +1,5 @@
 import type { GuidanceAction } from "help-engine";
+import { helpUIState } from "./help-ui-state.svelte";
 import {
   parseToHost,
   type CifChannel,
@@ -54,6 +55,7 @@ export class CifPopoutHost {
     this.channel = null;
     this.supported = false;
     this.connected = false;
+    helpUIState.popoutConnected = false;
     this.win = null;
   }
 
@@ -93,12 +95,14 @@ export class CifPopoutHost {
     switch (message.type) {
       case "hello":
         this.connected = true;
+        helpUIState.popoutConnected = true;
         // One Cif at a time: the docked panel steps aside for the window.
         a.close();
         this.publish();
         return;
       case "bye":
         this.connected = false;
+        helpUIState.popoutConnected = false;
         return;
       case "ask":
         return this.ask(message.id, message.text);

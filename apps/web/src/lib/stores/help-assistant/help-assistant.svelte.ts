@@ -1,3 +1,4 @@
+import { helpUIState } from "./help-ui-state.svelte";
 import {
   MAX_QUESTION_CHARS,
   quickPromptsFor,
@@ -82,14 +83,17 @@ export class HelpAssistantStore {
 
   open(): void {
     this.isOpen = true;
+    helpUIState.isOpen = true;
   }
 
   close(): void {
     this.isOpen = false;
+    helpUIState.isOpen = false;
   }
 
   toggle(): void {
     this.isOpen = !this.isOpen;
+    helpUIState.isOpen = this.isOpen;
   }
 
   /** Clears the conversation and cancels anything in flight. */

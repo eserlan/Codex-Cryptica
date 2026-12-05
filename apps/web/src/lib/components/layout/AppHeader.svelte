@@ -5,10 +5,9 @@
   import { searchStore } from "#lib/stores/search.svelte.js";
   import VaultControls from "../VaultControls.svelte";
   import DriveStatus from "./DriveStatus.svelte";
-  import P2PStatus from "./P2PStatus.svelte";
-  import VoiceChatControls from "../vtt/VoiceChatControls.svelte";
   import HeaderBrand from "./HeaderBrand.svelte";
   import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
+  import { p2pRuntimeState } from "#lib/stores/ui/p2p-runtime-state.svelte.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { guestVault } from "#lib/stores/guest-vault.svelte.js";
   import { vault } from "#lib/stores/vault.svelte.js";
@@ -32,6 +31,32 @@
       ((sessionModeStore.isGuestMode || vault.isGuest) &&
         !guidedModeStore.isGuidedMode),
   );
+
+  // Lazy-load P2P status and voice controls only when hosting or in guest mode
+  // so `cloud-bridge/p2p` stays off the initial `/` entry graph.
+  let P2PStatusComponent = $state<any>(null);
+  let VoiceChatControlsComponent = $state<any>(null);
+  const needsP2PControls = $derived(
+    p2pRuntimeState.isHosting || sessionModeStore.isGuestMode,
+  );
+
+  $effect(() => {
+    if (!needsP2PControls) return;
+    if (!P2PStatusComponent) {
+      void import("./P2PStatus.svelte")
+        .then((m) => {
+          P2PStatusComponent = m.default;
+        })
+        .catch(() => {});
+    }
+    if (!VoiceChatControlsComponent) {
+      void import("../vtt/VoiceChatControls.svelte")
+        .then((m) => {
+          VoiceChatControlsComponent = m.default;
+        })
+        .catch(() => {});
+    }
+  });
 </script>
 
 <header
@@ -160,7 +185,9 @@
           ></span>
           READ-ONLY GUEST
         </span>
-        <VoiceChatControls />
+        {#if VoiceChatControlsComponent}
+          <VoiceChatControlsComponent />
+        {/if}
         {#if !isLiveSessionGuest()}
           <a
             href="{basePath()}/worlds"
@@ -197,8 +224,12 @@
         <GuidedModeToggle />
         {#if !guidedModeStore.isGuidedMode}
           <DriveStatus />
-          <P2PStatus />
-          <VoiceChatControls />
+          {#if P2PStatusComponent}
+            <P2PStatusComponent />
+          {/if}
+          {#if VoiceChatControlsComponent}
+            <VoiceChatControlsComponent />
+          {/if}
         {/if}
         <VaultControls />
         {#if !guidedModeStore.isGuidedMode}

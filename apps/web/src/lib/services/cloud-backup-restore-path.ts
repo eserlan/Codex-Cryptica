@@ -19,3 +19,9 @@ export function isSafeRestoredAssetPath(path: unknown): path is string {
     .split("/")
     .every((segment) => segment !== "" && segment !== "." && segment !== "..");
 }
+
+/** Whether a path points to a vault-local asset rather than an inline/remote URL. */
+export function isLocalAssetPath(path: string): boolean {
+  if (!path) return false;
+  return !/^(data:|blob:|https?:)/i.test(path.trim());
+}

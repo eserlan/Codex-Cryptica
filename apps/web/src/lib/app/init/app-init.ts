@@ -7,10 +7,6 @@ import { registerFlushSavesOnHide } from "./flush-saves-on-hide";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { registerGlobalErrorListeners } from "./global-errors";
 import { registerVaultSwitchListener } from "./vault-switch";
-import {
-  initializeCloudBackup,
-  registerCloudBackupChanges,
-} from "./cloud-backup-lifecycle";
 
 /**
  * Sets up global error and rejection handlers.
@@ -31,22 +27,36 @@ export function initializeGlobalListeners(_calendarStore?: any) {
   const cleanupErrors = registerGlobalErrorListeners();
   const cleanupVaultSwitch = registerVaultSwitchListener();
 
-  const cleanupCloudBackup = initializeCloudBackup();
-
   // Debounced entity writes are otherwise lost if the app closes inside the
   // debounce window — see #2584.
   const unsubFlushSaves = registerFlushSavesOnHide({
     flushPendingSaves: () => vault.flushPendingSaves(),
   });
 
-  const cleanupCloudBackupChanges = registerCloudBackupChanges();
+  // Defer cloud-backup-sync off the initial `/` static entry graph.
+  let disposed = false;
+  let cleanupCloudBackup: (() => void) | null = null;
+  let cleanupCloudBackupChanges: (() => void) | null = null;
+  void import("./cloud-backup-lifecycle")
+    .then(({ initializeCloudBackup, registerCloudBackupChanges }) => {
+      if (disposed) return;
+      cleanupCloudBackup = initializeCloudBackup();
+      cleanupCloudBackupChanges = registerCloudBackupChanges();
+    })
+    .catch((error) => {
+      console.warn(
+        "[CloudBackup] Failed to load cloud backup lifecycle",
+        error,
+      );
+    });
 
   return () => {
+    disposed = true;
     unsubOracle();
     unsubJournalCapture();
     unsubFlushSaves();
-    cleanupCloudBackupChanges();
-    cleanupCloudBackup();
+    cleanupCloudBackupChanges?.();
+    cleanupCloudBackup?.();
     cleanupErrors();
     cleanupVaultSwitch();
   };

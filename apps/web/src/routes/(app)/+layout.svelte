@@ -5,7 +5,6 @@
   import { basePath } from "#lib/utils/base-path.js";
   import { page } from "$app/state";
   import { onMount, onDestroy } from "svelte";
-  import { shelf } from "#lib/features/shelf/index.js";
   import { ensureRandomSourcesLoaded } from "#lib/features/random/index.js";
   import { preloadCode } from "$app/navigation";
 
@@ -42,11 +41,10 @@
   import SoloSessionBar from "#lib/components/solo/SoloSessionBar.svelte";
   import MobileDemoBanner from "#lib/components/layout/MobileDemoBanner.svelte";
   import GlobalModalProvider from "#lib/components/modals/GlobalModalProvider.svelte";
-  import GuestSessionBootstrap from "#lib/components/vtt/GuestSessionBootstrap.svelte";
   import QuickNoteScratchpad from "#lib/components/quicknote/QuickNoteScratchpad.svelte";
   import EntityExplorerWorkspace from "#lib/components/layout/EntityExplorerWorkspace.svelte";
   import NavigationShortcuts from "#lib/components/layout/NavigationShortcuts.svelte";
-  import OnboardingHost from "#lib/components/onboarding/OnboardingHost.svelte";
+  import DeferredLayoutHosts from "#lib/components/layout/DeferredLayoutHosts.svelte";
 
   // Logic & Hooks
   import {
@@ -79,7 +77,6 @@
   import { debugStore } from "#lib/stores/debug.svelte.js";
   import { oracle } from "#lib/stores/oracle.svelte.js";
   import "#lib/stores/proposer.svelte.js";
-  import "#lib/cloud-bridge/p2p/guest-bootstrap.js";
   import { oracleBridge } from "#lib/cloud-bridge/oracle-bridge.js";
   import { writeOpfsFile, deleteOpfsEntry } from "#lib/utils/opfs.js";
 
@@ -237,9 +234,22 @@
   // (156-entity-shelf, FR-020).
   onMount(() => {
     if (!browser) return;
-    shelf.start();
-    void shelf.recoverCrashedImports().then(() => shelf.refresh());
-    return () => shelf.stop();
+    let disposed = false;
+    let stopShelf: (() => void) | null = null;
+    void import("#lib/features/shelf/index.js")
+      .then(({ shelf }) => {
+        if (disposed) return;
+        shelf.start();
+        stopShelf = () => shelf.stop();
+        void shelf.recoverCrashedImports().then(() => shelf.refresh());
+      })
+      .catch((error) => {
+        console.warn("[Shelf] Failed to load shelf store", error);
+      });
+    return () => {
+      disposed = true;
+      stopShelf?.();
+    };
   });
 
   // `100dvh` (app.css's --app-viewport-height fallback) is supposed to track
@@ -726,7 +736,7 @@
     <NotificationToast />
 
     {#if !isPopup && !isZenPopout}
-      <OnboardingHost />
+      <DeferredLayoutHosts includeOnboarding={!isPopup} />
     {/if}
 
     {#if !isPopup && !mapFullscreen && !isZenPopout}
@@ -790,7 +800,6 @@
     <QuickNoteScratchpad />
   {/if}
 
-  <GuestSessionBootstrap />
   {#if sessionModeStore.isGuestMode && mapSession && VTTSharedImageLightbox}
     <VTTSharedImageLightbox
       imageState={mapSession.sharedTokenImage}

@@ -43,6 +43,11 @@ export const ENTRY_GRAPH_DENYLIST = [
   "layout.worker",
   "packages/gdrive-sync/src/",
   "cytoscape",
+  "src/lib/cloud-bridge/p2p/",
+  "packages/cloud-backup-sync/src/",
+  "packages/stat-sheet-engine/src/",
+  "src/lib/stores/vtt/",
+  "packages/help-engine/src/",
 ];
 
 /** Heavy runtime that must stay off the first-load graph of public generators. */

@@ -1,5 +1,7 @@
-import { isLocalAssetPath } from "./cloud-backup-payload";
-import { isSafeRestoredAssetPath } from "./cloud-backup-restore-path";
+import {
+  isLocalAssetPath,
+  isSafeRestoredAssetPath,
+} from "./cloud-backup-restore-path";
 
 const MAP_MEDIA_PATH = /^maps\/[^/]+\.(png|jpe?g|webp|gif|avif)$/i;
 

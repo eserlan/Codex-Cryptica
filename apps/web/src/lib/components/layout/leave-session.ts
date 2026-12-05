@@ -1,4 +1,3 @@
-import { p2pGuestService } from "#lib/cloud-bridge/p2p/guest-service.js";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { basePath } from "#lib/utils/base-path.js";
 
@@ -52,7 +51,10 @@ export const leaveLiveSession = createLeaveSession({
     // A frame later, once the page is no longer inert.
     return () => requestAnimationFrame(() => element?.focus());
   },
-  leave: () => p2pGuestService.leaveSession(),
+  leave: async () =>
+    (
+      await import("#lib/cloud-bridge/p2p/guest-service.js")
+    ).p2pGuestService.leaveSession(),
   reload: () => window.location.assign(`${basePath()}/`),
   warn: (message, error) => console.warn(message, error),
 });
