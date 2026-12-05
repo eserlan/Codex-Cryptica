@@ -177,15 +177,20 @@ export async function seedEntities(page: Page, entities: SeedEntityOptions[]) {
   return ids;
 }
 
-/**
- * Open the Oracle sidebar via the activity bar. Uses a forced click so the
- * dev-only DebugConsole overlay (fixed, high z-index) can't intercept it.
- */
+/** Open Oracle through the phone's Prepare hub or the desktop activity rail. */
 export async function openOracle(page: Page) {
   await dismissFrontPage(page);
   const panel = page.getByTestId("oracle-sidebar-panel");
   if (!(await panel.isVisible().catch(() => false))) {
-    await page.getByTestId("activity-bar-oracle").click({ force: true });
+    const phoneActivities = page.getByTestId("phone-activity-bar");
+    if (await phoneActivities.isVisible().catch(() => false)) {
+      await phoneActivities.getByRole("button", { name: "Prepare" }).click();
+      const prepareHub = page.getByRole("dialog", { name: "Prepare" });
+      await expect(prepareHub).toBeVisible();
+      await prepareHub.getByRole("button", { name: /Lore Oracle/ }).click();
+    } else {
+      await page.getByTestId("activity-bar-oracle").click({ force: true });
+    }
   }
   await expect(panel).toBeVisible({ timeout: 10000 });
 }

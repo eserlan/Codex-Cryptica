@@ -27,3 +27,8 @@
 
 **Learning:** A generator's Canvas node can use a shared renderer whose registry key differs from the emitted node type; Svelte Flow selectors follow the emitted type.
 **Action:** In Canvas E2Es, target the generated node type and verify its renderer mapping when a selector stops matching.
+
+## 2026-12-05 - Follow phone activity controls
+
+**Learning:** On phones, Oracle opens from Prepare and Settings lives in Utilities; the desktop activity rail and legacy mobile drawer controls are unavailable.
+**Action:** Mobile E2E helpers should follow the phone activity bar into the current sheet before opening a tool.
