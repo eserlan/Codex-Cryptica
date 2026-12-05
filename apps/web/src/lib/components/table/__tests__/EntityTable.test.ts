@@ -542,5 +542,45 @@ describe("EntityTable", () => {
       await fireEvent.click(checkboxes[1]);
       expect(toggledId).toBe("e2");
     });
+
+    it("provides at least 24px desktop and 44px mobile hit targets for table controls (#5525)", () => {
+      render(EntityTable, {
+        props: {
+          entities: rows,
+          vaultId: "v1",
+          sort: { key: "title", direction: "asc" },
+          connectionCounts,
+          onSort: vi.fn(),
+          onFilterType: vi.fn(),
+        },
+      });
+
+      const selectAllLabel = screen
+        .getByTestId("entity-table-select-all")
+        .closest("label");
+      expect(selectAllLabel?.className).toContain("min-h-6");
+      expect(selectAllLabel?.className).toContain("min-w-6");
+
+      const rowCheckboxLabel = screen
+        .getAllByTestId("entity-table-row-select")[0]
+        .closest("label");
+      expect(rowCheckboxLabel?.className).toContain("min-h-6");
+      expect(rowCheckboxLabel?.className).toContain("min-w-6");
+
+      const sortBtn = screen.getByTestId("entity-table-sort-title");
+      expect(sortBtn.className).toContain("min-h-6");
+
+      const filterBtn = screen.getByTestId("column-filter-btn-title");
+      expect(filterBtn.className).toContain("min-h-6");
+      expect(filterBtn.className).toContain("min-w-6");
+
+      const rowLink = screen.getAllByTestId("entity-table-row-link")[0];
+      expect(rowLink.className).toContain("min-h-11");
+      expect(rowLink.className).toContain("md:min-h-6");
+
+      const typeChip = screen.getAllByTestId("entity-table-row-type-filter")[0];
+      expect(typeChip.className).toContain("min-h-11");
+      expect(typeChip.className).toContain("md:min-h-6");
+    });
   });
 });

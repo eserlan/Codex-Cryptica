@@ -732,8 +732,10 @@
 }
 
 @layer utilities {
-  /* Minimum 44x44px touch target on mobile only (#3718) */
+  /* Minimum 24x24px target on desktop and 44x44px touch target on mobile (#3718, #5525) */
   .touch-target {
+    min-height: 1.5rem;
+    min-width: 1.5rem;
     @media (max-width: 639.98px) {
       min-height: 2.75rem;
       min-width: 2.75rem;

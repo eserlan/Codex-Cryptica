@@ -1,4 +1,5 @@
 <script lang="ts">
+  /* eslint-disable svelte/no-useless-mustaches -- Class expressions retain inline ui-check-ignore notes for preserved colours (#5525). */
   import type { Entity } from "schema";
   import { vault } from "#lib/stores/vault.svelte.js";
   import { oracle } from "#lib/stores/oracle.svelte.js";
@@ -27,7 +28,8 @@
     aria-busy={isVisualizing}
     aria-label="{label} for {entity.title}"
     data-testid="generate-art-button"
-    class="relative mt-1.5 flex w-fit items-center gap-1.5 rounded border border-theme-primary/30 bg-theme-surface px-2 py-1 max-md:mt-0 max-md:p-1 max-md:after:absolute max-md:after:-inset-3 max-md:after:content-[''] text-nano font-bold uppercase tracking-widest text-theme-text transition hover:border-theme-primary disabled:opacity-60"
+    class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+    "relative mt-1.5 flex min-h-11 min-w-11 w-fit items-center justify-center gap-1.5 rounded border border-theme-primary/30 bg-theme-surface px-2 py-1 md:min-h-6 md:min-w-6 md:justify-start max-md:mt-0 text-nano font-bold uppercase tracking-widest text-theme-text transition hover:border-theme-primary disabled:opacity-60"}
   >
     <span
       aria-hidden="true"

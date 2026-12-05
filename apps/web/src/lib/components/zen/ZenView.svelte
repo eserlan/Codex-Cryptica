@@ -1,4 +1,5 @@
 <script lang="ts">
+  /* eslint-disable svelte/no-useless-mustaches -- Class expressions retain inline ui-check-ignore notes for preserved colours (#5525). */
   import { onDestroy } from "svelte";
   import { vault } from "#lib/stores/vault.svelte.js";
   import { clipboardService } from "#lib/services/ClipboardService.js";
@@ -393,7 +394,7 @@
         aria-selected={activeTab === "overview"}
         aria-controls="panel-overview"
         tabindex={activeTab === "overview" ? 0 : -1}
-        class="py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
+        class="touch-target shrink-0 py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
         'overview'
           ? 'text-theme-text border-theme-primary'
           : 'text-theme-text border-transparent'}"
@@ -410,7 +411,7 @@
         aria-selected={activeTab === "connections"}
         aria-controls="panel-connections"
         tabindex={activeTab === "connections" ? 0 : -1}
-        class="py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
+        class="touch-target shrink-0 py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
         'connections'
           ? 'text-theme-text border-theme-primary'
           : 'text-theme-text border-transparent'}"
@@ -427,7 +428,7 @@
           aria-selected={activeTab === "map"}
           aria-controls="panel-map"
           tabindex={activeTab === "map" ? 0 : -1}
-          class="py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
+          class="touch-target shrink-0 py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
           'map'
             ? 'text-theme-text border-theme-primary'
             : 'text-theme-text border-transparent'}"
@@ -445,7 +446,7 @@
           aria-selected={activeTab === "chats"}
           aria-controls="panel-chats"
           tabindex={activeTab === "chats" ? 0 : -1}
-          class="py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
+          class="touch-target shrink-0 py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
           'chats'
             ? 'text-theme-text border-theme-primary'
             : 'text-theme-text border-transparent'}"
@@ -463,7 +464,7 @@
           aria-selected={activeTab === "family"}
           aria-controls="panel-family"
           tabindex={activeTab === "family" ? 0 : -1}
-          class="py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
+          class="touch-target shrink-0 py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
           'family'
             ? 'text-theme-text border-theme-primary'
             : 'text-theme-text border-transparent'}"
@@ -481,7 +482,7 @@
           aria-selected={activeTab === "stats"}
           aria-controls="panel-stats"
           tabindex={activeTab === "stats" ? 0 : -1}
-          class="py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
+          class="touch-target shrink-0 py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
           'stats'
             ? 'text-theme-text border-theme-primary'
             : 'text-theme-text border-transparent'}"
@@ -541,7 +542,8 @@
               />
               <button
                 type="button"
-                class="hidden md:flex absolute top-3 right-px z-10 h-7 w-5 items-center justify-center rounded-l border border-r-0 border-theme-border bg-theme-surface text-theme-text hover:text-theme-primary hover:bg-theme-primary/10 transition-colors cursor-pointer"
+                class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+                "hidden md:flex absolute top-3 right-px z-10 h-7 w-6 items-center justify-center rounded-l border border-r-0 border-theme-border bg-theme-surface text-theme-text hover:text-theme-primary hover:bg-theme-primary/10 transition-colors cursor-pointer"}
                 onclick={toggleSidebar}
                 aria-label="Hide sidebar"
                 title="Hide sidebar"

@@ -53,10 +53,12 @@
       aria-expanded={filters.showMobileFilters}
       aria-controls={hasFilterPanel ? "entity-table-filter-panel" : undefined}
       data-testid="entity-table-mobile-filters-toggle"
-      class="inline-flex md:hidden items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 shrink-0 {filters.showMobileFilters ||
-      filters.activeFilterCount > 0
-        ? /* ui-check-ignore: Colours copied unchanged from the table route during decomposition. */ 'border-theme-primary bg-theme-primary/10 text-theme-primary'
-        : /* ui-check-ignore: Colours copied unchanged from the table route during decomposition. */ 'border-theme-border bg-theme-surface text-theme-muted hover:text-theme-text'}"
+      class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+      `inline-flex md:hidden min-h-11 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 shrink-0 ${
+        filters.showMobileFilters || filters.activeFilterCount > 0
+          ? /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "border-theme-primary bg-theme-primary/10 text-theme-primary"
+          : /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "border-theme-border bg-theme-surface text-theme-muted hover:text-theme-text"
+      }`}
     >
       <span class="icon-[lucide--filter] h-3.5 w-3.5" aria-hidden="true"></span>
       <span>Filters</span>
@@ -79,9 +81,12 @@
       aria-expanded={filters.showAuditPanel}
       aria-controls={filters.showAuditPanel ? "vault-audit-panel" : undefined}
       data-testid="entity-table-mobile-audit-toggle"
-      class="inline-flex md:hidden items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 shrink-0 {filters.showAuditPanel
-        ? /* ui-check-ignore: Colours copied unchanged from the table route during decomposition. */ 'border-theme-primary bg-theme-primary/10 text-theme-primary'
-        : /* ui-check-ignore: Colours copied unchanged from the table route during decomposition. */ 'border-theme-border bg-theme-surface text-theme-muted hover:text-theme-text'}"
+      class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+      `inline-flex md:hidden min-h-11 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 shrink-0 ${
+        filters.showAuditPanel
+          ? /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "border-theme-primary bg-theme-primary/10 text-theme-primary"
+          : /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "border-theme-border bg-theme-surface text-theme-muted hover:text-theme-text"
+      }`}
     >
       <span
         class="icon-[lucide--clipboard-check] h-3.5 w-3.5"

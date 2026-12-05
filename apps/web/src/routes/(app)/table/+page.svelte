@@ -145,7 +145,7 @@
 
     <a
       href={graphHref}
-      class="flex h-8 flex-shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-theme-border-interactive bg-theme-surface px-2.5 text-xs font-semibold text-theme-text transition hover:border-theme-primary hover:bg-theme-primary/10"
+      class="flex min-h-11 md:min-h-8 md:h-8 flex-shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-theme-border-interactive bg-theme-surface px-2.5 text-xs font-semibold text-theme-text transition hover:border-theme-primary hover:bg-theme-primary/10"
       data-testid="table-browse-as-graph"
       title="Browse the same entities as a knowledge graph"
     >

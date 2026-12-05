@@ -1,4 +1,5 @@
 <script lang="ts">
+  /* eslint-disable svelte/no-useless-mustaches -- Class expressions retain inline ui-check-ignore notes for preserved colours (#5525). */
   import { basePath } from "#lib/utils/base-path.js";
   import SoloSetupDialog from "./SoloSetupDialog.svelte";
   import {
@@ -70,7 +71,8 @@
         </p>
         <button
           type="button"
-          class="mt-3 rounded-md border border-theme-primary/60 px-4 py-2 text-sm font-bold text-theme-primary hover:bg-theme-primary/10 disabled:opacity-50"
+          class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+          "mt-3 min-h-11 md:min-h-9 rounded-md border border-theme-primary/60 px-4 py-2 text-sm font-bold text-theme-primary hover:bg-theme-primary/10 disabled:opacity-50"}
           data-testid="play-start-solo"
           data-help-target="play-start-solo-session"
           disabled={!!blockedReason}

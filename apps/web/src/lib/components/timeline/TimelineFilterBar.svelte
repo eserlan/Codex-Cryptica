@@ -1,4 +1,5 @@
 <script lang="ts">
+  /* eslint-disable svelte/no-useless-mustaches -- Class expressions retain inline ui-check-ignore notes for preserved colours (#5525). */
   import { timelineStore } from "#lib/stores/timeline.svelte.js";
   import { categories } from "#lib/stores/categories.svelte.js";
   import { getIconClass } from "#lib/utils/icons.js";
@@ -56,7 +57,8 @@
     aria-controls="timeline-filter-bar-body"
     data-testid="filter-bar-toggle"
     onclick={() => timelineStore.toggleFilterBar()}
-    class="relative flex items-center gap-1.5 rounded-md border border-theme-border px-2 py-1 text-micro font-mono uppercase tracking-widest text-theme-muted transition-colors hover:border-theme-primary/40 hover:text-theme-text"
+    class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+    "relative flex min-h-11 items-center gap-1.5 rounded-md border border-theme-border px-3 py-1 text-micro font-mono uppercase tracking-widest text-theme-muted transition-colors hover:border-theme-primary/40 hover:text-theme-text"}
   >
     <span class="icon-[lucide--sliders-horizontal] h-3 w-3" aria-hidden="true"
     ></span>

@@ -168,7 +168,7 @@
           title={modalUIStore.isImporting
             ? "Import in progress"
             : "Close Settings"}
-          class="text-chrome-muted hover:text-chrome-text transition-colors {modalUIStore.isImporting
+          class="inline-flex min-h-11 min-w-11 md:min-h-8 md:min-w-8 items-center justify-center rounded text-chrome-muted hover:text-chrome-text transition-colors {modalUIStore.isImporting
             ? 'opacity-30 cursor-not-allowed'
             : ''}"
           aria-label="Close Settings"

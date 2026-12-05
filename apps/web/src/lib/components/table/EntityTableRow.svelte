@@ -1,4 +1,5 @@
 <script lang="ts">
+  /* eslint-disable svelte/no-useless-mustaches -- Class expressions retain inline ui-check-ignore notes for preserved colours (#5525). */
   import { resolve } from "$app/paths";
   import type { Entity } from "schema";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
@@ -127,14 +128,18 @@
 >
   <!-- Select -->
   <td class="hidden md:table-cell px-3 py-2 align-top" data-row-select>
-    <input
-      type="checkbox"
-      checked={selected}
-      onchange={() => onToggleSelect?.(entity.id)}
-      aria-label="Select {entity.title}"
-      data-testid="entity-table-row-select"
-      class="h-4 w-4 cursor-pointer accent-theme-primary"
-    />
+    <label
+      class="inline-flex min-h-6 min-w-6 cursor-pointer items-center justify-center"
+    >
+      <input
+        type="checkbox"
+        checked={selected}
+        onchange={() => onToggleSelect?.(entity.id)}
+        aria-label="Select {entity.title}"
+        data-testid="entity-table-row-select"
+        class="h-4 w-4 cursor-pointer accent-theme-primary"
+      />
+    </label>
   </td>
 
   <!-- Name -->
@@ -142,10 +147,13 @@
     <a
       {href}
       onclick={handleTitleClick}
-      class="font-header text-sm font-semibold text-theme-text hover:text-theme-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 rounded block truncate md:inline md:whitespace-normal md:overflow-visible"
+      class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+      "font-header text-sm font-semibold text-theme-text hover:text-theme-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 rounded flex min-h-11 items-center min-w-0 md:inline-flex md:min-h-6"}
       data-testid="entity-table-row-link"
     >
-      {entity.title}
+      <span class="truncate md:whitespace-normal md:overflow-visible">
+        {entity.title}
+      </span>
     </a>
   </td>
 
@@ -159,16 +167,28 @@
         onclick={() => onFilterType(entity.type)}
         title="Filter by {cat?.label ?? entity.type}"
         data-testid="entity-table-row-type-filter"
-        class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium cursor-pointer hover:bg-theme-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 {cat
-          ? ''
-          : 'border-theme-border text-theme-muted'}"
-        style={cat ? `border-color: ${cat.color}55; color: ${cat.color};` : ""}
+        class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+        "inline-flex min-h-11 md:min-h-6 items-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 rounded-full"}
       >
-        {#if cat}
-          <span class="{getIconClass(cat.icon)} h-3.5 w-3.5" aria-hidden="true"
-          ></span>
-        {/if}
-        {cat?.label ?? (entity.type || "note")}
+        <span
+          class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+          `inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium hover:bg-theme-surface ${
+            cat
+              ? ""
+              : /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "border-theme-border text-theme-muted"
+          }`}
+          style={cat
+            ? `border-color: ${cat.color}55; color: ${cat.color};`
+            : ""}
+        >
+          {#if cat}
+            <span
+              class="{getIconClass(cat.icon)} h-3.5 w-3.5"
+              aria-hidden="true"
+            ></span>
+          {/if}
+          {cat?.label ?? (entity.type || "note")}
+        </span>
       </button>
     {:else if cat}
       <span
