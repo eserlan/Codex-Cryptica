@@ -51,7 +51,7 @@ Turn on **AI Disabled** in Settings to stop all AI assistance and prevent any Va
 
 ### Copy Oracle diagnostics
 
-In Oracle chat, choose **Diagnostics** to copy a JSON snapshot of recent Oracle turns. The snapshot includes your raw questions, Vault and conversation identifiers, and candidate entity IDs, along with retrieval and generation metadata. It stays in memory for the current session and is cleared when you switch Vaults, clear chat history or reset the Oracle. This control is unavailable in Guest mode. Review the snapshot before sharing it, and do not share it with players because it can reveal GM-only details.
+In Oracle chat, choose **Diagnostics** to copy a JSON snapshot of recent Oracle turns. In production, add `?diagnostics=1` to the app URL to reveal the **Diagnostics** control (it is shown by default in development and staging). The snapshot includes your raw questions, Vault and conversation identifiers, and candidate entity IDs, along with retrieval and generation metadata. It stays in memory for the current session and is cleared when you switch Vaults, clear chat history or reset the Oracle. This control is unavailable in Guest mode. Review the snapshot before sharing it, and do not share it with players because it can reveal GM-only details.
 
 ### Related Blog Posts
 
