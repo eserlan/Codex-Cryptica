@@ -1,4 +1,5 @@
 import Dexie from "dexie";
+import type { TextGenerationMetadata } from "schema";
 import { type Clock, systemClock } from "../runtime";
 
 interface GraphEntityRecord {
@@ -102,7 +103,7 @@ export interface WorldServiceDependencies {
       onUpdate: (partial: string) => void,
       demoMode?: boolean,
       categories?: string[],
-    ): Promise<void>;
+    ): Promise<void | TextGenerationMetadata>;
   } | null;
   clock?: Clock;
 }

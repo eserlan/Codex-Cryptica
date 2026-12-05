@@ -11,6 +11,7 @@ import type {
 } from "@codex/oracle-engine";
 import type { TextGenerationService, AspectRatio } from "schema";
 import type { AdventureManager } from "./adventure-manager.svelte";
+import type { OracleContextManager } from "./context-manager.svelte";
 
 /** Advanced Art Direction settings a user may apply when revising a prompt. */
 export interface PromptRegenerationOptions {
@@ -116,7 +117,7 @@ export interface IOracleStore {
   // Managers (Internal access)
   readonly ui: any;
   readonly chat: any;
-  readonly context: any;
+  readonly context: OracleContextManager;
   readonly actions: any;
   readonly settingsManager: any;
   readonly revision: any;
