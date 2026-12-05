@@ -196,6 +196,11 @@ describe("analyzeEntryGraph / findViolations", () => {
       "layout.worker",
       "packages/gdrive-sync/src/",
       "cytoscape",
+      "src/lib/cloud-bridge/p2p/",
+      "packages/cloud-backup-sync/src/",
+      "packages/stat-sheet-engine/src/",
+      "src/lib/stores/vtt/",
+      "packages/help-engine/src/",
     ]);
   });
 
