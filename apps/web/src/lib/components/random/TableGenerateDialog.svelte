@@ -13,6 +13,7 @@
     open = false,
     mode = "new",
     existingTableName,
+    entryCountInputId,
     onAccept,
     onClose,
     generatorService = defaultGeneratorService,
@@ -21,6 +22,7 @@
     open?: boolean;
     mode?: "new" | "append";
     existingTableName?: string;
+    entryCountInputId: string;
     onAccept: (
       entries: CandidateTableEntry[],
       tableTitle?: string,
@@ -180,11 +182,12 @@
             </div>
 
             <div>
-              <label class="block text-xs font-medium text-theme-text mb-1.5">
-                Number of Entries: <span
+              <div class="block text-xs font-medium text-theme-text mb-1.5">
+                <label for={entryCountInputId}>Number of Entries: </label><span
+                  aria-hidden="true"
                   class="font-semibold text-theme-primary">{count}</span
                 >
-              </label>
+              </div>
               <div class="flex flex-wrap items-center gap-1.5 mb-2">
                 {#each DICE_PRESETS as preset}
                   <button
@@ -201,6 +204,7 @@
               </div>
               <input
                 type="range"
+                id={entryCountInputId}
                 min="2"
                 max="50"
                 bind:value={count}
