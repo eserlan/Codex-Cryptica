@@ -253,4 +253,22 @@ describe("VaultControls: stat block import entry point", () => {
     render(VaultControls);
     expect(screen.queryByTestId("new-entity-from-stat-block")).toBeNull();
   });
+
+  it("keeps inline create form actions secondary so header Create remains the sole filled primary button (#5526)", () => {
+    profile.isTalesOfTheValiant = true;
+    modalUIStore.pendingCreateEntity = true;
+    const { container } = render(VaultControls);
+    expect(container.querySelectorAll("button.bg-chrome-accent")).toHaveLength(
+      0,
+    );
+    expect(container.querySelectorAll("button.bg-theme-primary")).toHaveLength(
+      0,
+    );
+    expect(
+      screen.getByTestId("new-entity-from-stat-block").className.split(/\s+/),
+    ).toContain("text-chrome-accent");
+    expect(
+      screen.getByRole("button", { name: "ADD" }).className.split(/\s+/),
+    ).toContain("text-chrome-accent");
+  });
 });

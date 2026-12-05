@@ -102,9 +102,6 @@
   const btnBase =
     "rounded font-semibold transition whitespace-nowrap flex items-center";
 
-  const btnPrimary = $derived(
-    `${btnBase} bg-chrome-accent text-chrome-bg hover:bg-chrome-accent/90`,
-  );
   const btnAccent = $derived(
     `${btnBase} border border-chrome-border text-chrome-accent hover:text-chrome-accent/85 hover:border-chrome-accent`,
   );
@@ -603,7 +600,7 @@
       {#if systemProfileStore.isTalesOfTheValiant}
         <button
           type="button"
-          class="{btnPrimary} {isVertical
+          class="{btnAccent} {isVertical
             ? 'py-3 text-sm justify-center'
             : 'px-4 py-1.5 text-xs'}"
           onclick={() => {
@@ -617,7 +614,7 @@
       {/if}
       <button
         type="submit"
-        class="{btnPrimary} {isVertical
+        class="{btnAccent} {isVertical
           ? 'py-3 text-sm justify-center'
           : 'px-4 py-1.5 text-xs'} {!newTitle.trim() || isCreating
           ? 'opacity-50 cursor-not-allowed'
