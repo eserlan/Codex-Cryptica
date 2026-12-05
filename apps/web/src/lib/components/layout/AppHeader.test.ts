@@ -329,4 +329,17 @@ describe("AppHeader", () => {
       unmount();
     }
   });
+
+  it("keeps high-contrast chrome text on hover for the staging banner link (#5526)", () => {
+    sessionModeStore.isStaging = true;
+    try {
+      render(AppHeader);
+      const link = screen.getByRole("link", { name: "Open production" });
+      const classes = link.className.split(/\s+/);
+      expect(classes).toContain("hover:text-chrome-text");
+      expect(classes).not.toContain("hover:text-chrome-accent");
+    } finally {
+      sessionModeStore.isStaging = false;
+    }
+  });
 });

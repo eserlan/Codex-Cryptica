@@ -78,7 +78,7 @@
         Changes here do not affect production.
       </span>
       <a
-        class="underline decoration-theme-warning/60 underline-offset-4 transition-colors hover:text-chrome-accent tracking-normal"
+        class="underline decoration-theme-warning/60 underline-offset-4 transition-colors hover:text-chrome-text hover:decoration-chrome-text tracking-normal"
         href="https://codexcryptica.com"
         target="_blank"
         rel="noreferrer"
