@@ -1,13 +1,16 @@
 import { loadBlogIndex } from "#lib/content/blog-content.js";
 import { getAnswerCategory } from "#lib/content/answers/categories.js";
-import { getAllAnswers, answerPath } from "#lib/content/answers/registry.js";
+import {
+  getAllAnswerSummaries,
+  answerPath,
+} from "#lib/content/answers/metadata-registry.js";
 import { buildAbsoluteUrl } from "./site";
 import { renderAtomFeed, type FeedEntry, type FeedMeta } from "./feed";
 
 const DEFAULT_BLOG_AUTHOR = "Codex Cryptica";
 
 export const answerFeedEntries = (): FeedEntry[] =>
-  getAllAnswers().map((answer) => {
+  getAllAnswerSummaries().map((answer) => {
     const category = getAnswerCategory(answer.category)?.title;
     return {
       title: answer.question,

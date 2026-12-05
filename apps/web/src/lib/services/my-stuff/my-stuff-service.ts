@@ -1,4 +1,4 @@
-import { getAnswer } from "#lib/content/answers/registry.js";
+import { getAnswerSummary } from "#lib/content/answers/metadata-registry.js";
 import { resolveOracleProxyUrl } from "#lib/config/oracle-proxy.js";
 import {
   browserStorage,
@@ -29,7 +29,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
 export interface MyStuffServiceDeps {
   clock?: Clock;
   storage?: StorageLike;
-  getAnswerFn?: typeof getAnswer;
+  getAnswerFn?: typeof getAnswerSummary;
   fetch?: typeof fetch;
   baseUrl?: string;
 }
@@ -109,14 +109,14 @@ function parseStoredShare(
 export class MyStuffService {
   private readonly clock: Clock;
   private readonly storage: StorageLike;
-  private readonly getAnswerFn: typeof getAnswer;
+  private readonly getAnswerFn: typeof getAnswerSummary;
   private readonly fetcher: typeof fetch;
   private readonly baseUrl: string;
 
   constructor(deps: MyStuffServiceDeps = {}) {
     this.storage = deps.storage ?? browserStorage;
     this.clock = deps.clock ?? systemClock;
-    this.getAnswerFn = deps.getAnswerFn ?? getAnswer;
+    this.getAnswerFn = deps.getAnswerFn ?? getAnswerSummary;
     this.fetcher =
       deps.fetch ??
       (typeof fetch !== "undefined"

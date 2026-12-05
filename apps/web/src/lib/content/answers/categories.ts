@@ -1,5 +1,5 @@
-import type { AnswerCategoryId, AnswerConfig } from "./schema";
-import { answers } from "./pages";
+import type { AnswerCategoryId, AnswerSummary } from "./schema";
+import { answerSummaries } from "./pages/metadata";
 
 export interface AnswerCategoryDefinition {
   id: AnswerCategoryId;
@@ -62,7 +62,10 @@ export const CATEGORY_DEFINITIONS: AnswerCategoryDefinition[] = [
  * according to each answer's `category` property.
  */
 export function buildAnswerCategories(
-  answersRegistry: Record<string, AnswerConfig> = answers,
+  answersRegistry: Record<
+    string,
+    Pick<AnswerSummary, "slug" | "category">
+  > = answerSummaries,
 ): AnswerCategory[] {
   const answerList = Object.values(answersRegistry);
   return CATEGORY_DEFINITIONS.map((category) => ({
@@ -80,15 +83,17 @@ export function getAnswerCategory(slug: string): AnswerCategory | undefined {
   return ANSWER_CATEGORIES.find((category) => category.slugs.includes(slug));
 }
 
-export interface CategorisedAnswers {
+export interface CategorisedAnswers<
+  T extends Pick<AnswerSummary, "category"> = AnswerSummary,
+> {
   category: AnswerCategory;
-  answers: AnswerConfig[];
+  answers: T[];
 }
 
 /** Group a list of answers into their respective categories, maintaining category order */
-export function groupAnswersByCategory(
-  answers: AnswerConfig[],
-): CategorisedAnswers[] {
+export function groupAnswersByCategory<
+  T extends Pick<AnswerSummary, "category">,
+>(answers: T[]): CategorisedAnswers<T>[] {
   return ANSWER_CATEGORIES.map((category) => {
     const categoryAnswers = answers.filter(
       (answer) => answer.category === category.id,

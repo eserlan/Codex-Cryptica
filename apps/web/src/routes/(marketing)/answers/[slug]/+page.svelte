@@ -3,7 +3,7 @@
   import { basePath } from "#lib/utils/base-path.js";
   import SeoHead from "#lib/components/seo/SeoHead.svelte";
   import { buildAbsoluteUrl } from "#lib/seo/site.js";
-  import { answerPath } from "#lib/content/answers/registry.js";
+  import { answerPath } from "#lib/content/answers/metadata-registry.js";
   import { parseInlineLinks } from "#lib/content/answers/inline-links.js";
   import {
     buildAnswerFaqJsonLd,

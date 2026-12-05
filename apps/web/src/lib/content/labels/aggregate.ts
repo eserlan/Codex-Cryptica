@@ -1,4 +1,7 @@
-import { getAllAnswers, answerPath } from "../answers/registry";
+import {
+  getAllAnswerSummaries,
+  answerPath,
+} from "../answers/metadata-registry";
 import { getAllLandingPages, landingPageLabels } from "../for/registry";
 import { getLandingPageCanonicalUrl } from "../for/canonical";
 import { getAllExamples, examplePath } from "../examples/registry";
@@ -66,7 +69,7 @@ const TOPIC_HUBS: Record<string, PublicLabelResult> = {
 };
 
 const answerResults = (label: string, isCluster: boolean) =>
-  getAllAnswers()
+  getAllAnswerSummaries()
     .filter(
       (answer) =>
         (answer.labels as string[]).includes(label) ||
@@ -159,7 +162,7 @@ export interface SearchablePublicContent extends PublicLabelResult {
 /** Every public answer, guide, example and generator, unfiltered. */
 export function getAllPublicContent(): SearchablePublicContent[] {
   return [
-    ...getAllAnswers().map((answer): SearchablePublicContent => ({
+    ...getAllAnswerSummaries().map((answer): SearchablePublicContent => ({
       kind: "answer",
       title: answer.question,
       summary: answer.shortAnswer,
