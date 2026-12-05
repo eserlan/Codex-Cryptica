@@ -168,16 +168,8 @@ for (const viewport of [
         ),
       ).toHaveCount(0);
 
-      // The footer is not shown on a phone.
-      if (viewport.width >= 768) {
-        const footer = page.getByTestId("app-footer");
-        await expect(
-          footer.getByRole("button", { name: "Help" }),
-        ).toBeVisible();
-        for (const name of ["Privacy", "Terms"]) {
-          await expect(footer.getByRole("link", { name })).toBeVisible();
-        }
-      }
+      // No in-app footer (#5527).
+      await expect(page.getByTestId("app-footer")).toHaveCount(0);
       await page.screenshot({
         path: test.info().outputPath(`shell-${viewport.width}.png`),
       });

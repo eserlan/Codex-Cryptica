@@ -29,7 +29,6 @@
 
   // Components & Providers
   import AppHeader from "#lib/components/layout/AppHeader.svelte";
-  import AppFooter from "#lib/components/layout/AppFooter.svelte";
   import NotificationToast from "#lib/components/layout/NotificationToast.svelte";
   import FatalErrorOverlay from "#lib/components/layout/FatalErrorOverlay.svelte";
   import ShellNav from "#lib/components/layout/ShellNav.svelte";
@@ -785,10 +784,6 @@
         {/if}
       </main>
     </div>
-
-    {#if !isPopup && !mapFullscreen && !isZenPopout}
-      <AppFooter />
-    {/if}
   </div>
 
   <!-- Modals rendered outside the inert wrapper -->
