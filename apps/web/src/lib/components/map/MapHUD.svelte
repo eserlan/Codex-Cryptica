@@ -16,8 +16,10 @@
     !layoutUIStore.isMobile || mapControlsUIStore.open,
   );
 
-  // Opened on a phone in VTT, the other actions take their own rows, below
-  // the measurement tool and clear of the token list's strip.
+  // On tablet/desktop in VTT, keep the top HUD clear of the top-right shell toggle.
+  const vttRightClearance = $derived(
+    mapSession.vttEnabled ? "sm:right-[7.5rem]" : "",
+  );
   const actionsRow = $derived(
     mapSession.vttEnabled
       ? "contents max-sm:mt-11 max-sm:flex max-sm:max-w-[calc(100vw-7.5rem)] max-sm:basis-full max-sm:flex-wrap max-sm:gap-2"
@@ -37,12 +39,12 @@
      covers this corner, and its full width would push it off screen (#5515). -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class="absolute top-4 left-[min(var(--map-hud-left),4rem)] z-10 flex flex-col items-start gap-2 sm:left-[var(--map-hud-left)]"
+  class="absolute top-4 left-[min(var(--map-hud-left),4rem)] z-10 flex flex-col items-start gap-2 sm:left-[var(--map-hud-left)] {vttRightClearance}"
   style="--map-hud-left: calc({chatSidebarOffset} + 1rem);"
   role="presentation"
   onmousedown={(e) => e.stopPropagation()}
 >
-  <div class="flex flex-wrap gap-2">
+  <div class="flex max-w-full flex-wrap gap-2">
     <MapSwitcher />
 
     {#if !sessionModeStore.isGuestMode && showSecondaryActions}
