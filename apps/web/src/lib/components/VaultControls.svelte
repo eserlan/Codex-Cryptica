@@ -460,7 +460,7 @@
             <button
               class="{isVertical
                 ? 'py-3 text-sm justify-center gap-2'
-                : 'px-3 md:px-4 py-1.5 text-micro md:text-xs gap-2'} rounded font-bold tracking-widest transition whitespace-nowrap flex items-center border border-chrome-accent bg-chrome-accent/10 text-chrome-accent cursor-default"
+                : 'px-3 md:px-4 py-1.5 text-micro md:text-xs gap-2'} rounded font-bold tracking-widest transition whitespace-nowrap flex items-center border border-chrome-accent/60 bg-chrome-accent/10 text-chrome-text cursor-default"
               title="Changes successfully saved to folder."
               aria-label="SAVED"
               disabled
