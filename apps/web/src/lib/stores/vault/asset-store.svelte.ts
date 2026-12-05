@@ -1,5 +1,4 @@
 import { AssetManager } from "@codex/vault-engine";
-import { p2pGuestService } from "../../cloud-bridge/p2p/guest-service";
 import { asset } from "$app/paths";
 import type { AssetPath } from "$app/types";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
@@ -22,7 +21,10 @@ export class AssetStore {
     const effectiveFetcher =
       fileFetcher ||
       (this.deps.isGuest()
-        ? (p: string) => p2pGuestService.getFile(p)
+        ? async (p: string) =>
+            (
+              await import("../../cloud-bridge/p2p/guest-service")
+            ).p2pGuestService.getFile(p)
         : undefined);
 
     return this.deps.assetManager.resolveImageUrl(
@@ -43,7 +45,10 @@ export class AssetStore {
       await this.deps.getActiveVaultHandle(),
       path,
       this.deps.isGuest()
-        ? (p: string) => p2pGuestService.getFile(p)
+        ? async (p: string) =>
+            (
+              await import("../../cloud-bridge/p2p/guest-service")
+            ).p2pGuestService.getFile(p)
         : undefined,
       await this.deps.getActiveFolderHandle(),
     );

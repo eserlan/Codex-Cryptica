@@ -1,5 +1,5 @@
 import { sessionModeStore } from "./session-mode.svelte";
-import { p2pHost } from "../../cloud-bridge/p2p/host-service.svelte";
+import { p2pRuntimeState } from "./p2p-runtime-state.svelte";
 
 /** Reads whether shared play (Shared Mode or hosting) is on. */
 export interface SharedPlayReader {
@@ -7,9 +7,9 @@ export interface SharedPlayReader {
   hosting(): boolean;
 }
 
-export const productionSharedPlayReader: SharedPlayReader = {
+const productionSharedPlayReader: SharedPlayReader = {
   sharedMode: () => sessionModeStore.sharedMode,
-  hosting: () => p2pHost.isHosting,
+  hosting: () => p2pRuntimeState.isHosting,
 };
 
 /**

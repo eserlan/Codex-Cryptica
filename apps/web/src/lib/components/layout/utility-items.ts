@@ -7,10 +7,7 @@ import { onboardingStore } from "#lib/stores/ui/onboarding.svelte.js";
 import { openImportWindow } from "#lib/stores/ui/navigation.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { soloPlayGuard } from "#lib/stores/solo-session-instance.js";
-import {
-  helpAssistant,
-  toggleCif,
-} from "#lib/stores/help-assistant/help-runtime.js";
+import { openCifLazy } from "#lib/stores/help-assistant/help-lazy-actions.js";
 import { goToFrontPage } from "./app-header-actions";
 import { isLiveSessionGuest } from "./live-session";
 import { navItems } from "./nav-items";
@@ -76,7 +73,7 @@ function cifRows(): UtilityRow[] {
   }
   return [
     action(base.id, base.label, base.icon, () => {
-      if (!helpAssistant.isOpen) toggleCif();
+      void openCifLazy();
     }),
   ];
 }

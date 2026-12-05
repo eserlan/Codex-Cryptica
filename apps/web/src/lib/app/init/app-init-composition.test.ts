@@ -79,7 +79,7 @@ describe("app initialization composition", () => {
     expect(api.collectVaultShellUrls).toBe(collectVaultShellUrls);
   });
 
-  it("preserves setup and cleanup order across the extracted responsibilities", () => {
+  it("preserves setup and cleanup order across the extracted responsibilities", async () => {
     const cleanup = api.initializeGlobalListeners();
     expect(mocks.calls).toEqual([
       "persistent",
@@ -87,8 +87,17 @@ describe("app initialization composition", () => {
       "journal",
       "errors",
       "vault",
-      "backup",
       "flush",
+    ]);
+    await vi.dynamicImportSettled();
+    expect(mocks.calls).toEqual([
+      "persistent",
+      "oracle",
+      "journal",
+      "errors",
+      "vault",
+      "flush",
+      "backup",
       "changes",
     ]);
     cleanup();
@@ -101,6 +110,14 @@ describe("app initialization composition", () => {
       "-errors",
       "-vault",
     ]);
+  });
+
+  it("cancels deferred cloud backup setup if cleaned up before the import resolves", async () => {
+    const cleanup = api.initializeGlobalListeners();
+    cleanup();
+    await vi.dynamicImportSettled();
+    expect(mocks.backup).not.toHaveBeenCalled();
+    expect(mocks.changes).not.toHaveBeenCalled();
   });
 
   it("forwards save flushes to the current vault", async () => {

@@ -263,9 +263,11 @@ describe("ActivityBar", () => {
       expect(helpAssistant.isOpen).toBe(false);
 
       await fireEvent.click(button);
+      await vi.dynamicImportSettled();
       expect(helpAssistant.isOpen).toBe(true);
 
       await fireEvent.click(button);
+      await vi.dynamicImportSettled();
       expect(helpAssistant.isOpen).toBe(false);
     });
 

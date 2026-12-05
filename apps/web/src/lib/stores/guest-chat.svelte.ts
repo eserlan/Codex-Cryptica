@@ -1,7 +1,10 @@
 import { getDB } from "../utils/idb";
 import type { GuestChatTranscript, GuestChatMessage } from "schema";
 import { vault } from "./vault.svelte";
-import { p2pGuestService } from "#lib/cloud-bridge/p2p/guest-service.js";
+async function loadP2pGuestService() {
+  return (await import("#lib/cloud-bridge/p2p/guest-service.js"))
+    .p2pGuestService;
+}
 import { oracle } from "./oracle.svelte";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
@@ -126,7 +129,8 @@ export class GuestChatStore {
   ) {
     this.activeCharacterId = characterId;
 
-    const guestId = p2pGuestService.peerId || "guest-local";
+    const guestService = await loadP2pGuestService();
+    const guestId = guestService.peerId || "guest-local";
     const guestName = sessionModeStore.guestUsername || "Invited Guest";
     const transcript: GuestChatTranscript = {
       id: this.idGenerator.uuid(),
@@ -155,7 +159,8 @@ export class GuestChatStore {
     this.activeCharacterId = characterId;
 
     if (!this.transcripts[characterId]) {
-      const guestId = p2pGuestService.peerId || "guest-local";
+      const guestService = await loadP2pGuestService();
+      const guestId = guestService.peerId || "guest-local";
       const guestName = sessionModeStore.guestUsername || "Invited Guest";
       const transcript: GuestChatTranscript = {
         id: this.idGenerator.uuid(),
@@ -209,7 +214,7 @@ export class GuestChatStore {
 
     this.isGenerating = true;
 
-    if (vault.isGuest && p2pGuestService.connected) {
+    if (vault.isGuest && (await loadP2pGuestService()).connected) {
       await this.sendMessageViaHost(
         characterId,
         effectiveQuery,
@@ -249,7 +254,8 @@ export class GuestChatStore {
       .filter((m) => m.id !== assistantMsgId)
       .map((m) => ({ id: m.id, role: m.role, content: m.content }));
 
-    const sent = p2pGuestService.sendToHost({
+    const guestService = await loadP2pGuestService();
+    const sent = guestService.sendToHost({
       type: "GUEST_CHAR_CHAT_REQUEST",
       requestId,
       characterId,
@@ -508,16 +514,18 @@ export class GuestChatStore {
   }
 
   syncTranscript(transcript: GuestChatTranscript) {
-    if (
-      vault.isGuest &&
-      p2pGuestService.connected &&
-      transcript.messages.length > 0 &&
-      p2pGuestService.sendToHost
-    ) {
-      p2pGuestService.sendToHost({
-        type: "GUEST_CHAT_TRANSCRIPT_SYNC",
-        payload: $state.snapshot(transcript),
-      });
+    if (vault.isGuest && transcript.messages.length > 0) {
+      const payload = $state.snapshot(transcript);
+      void loadP2pGuestService()
+        .then((guestService) => {
+          if (guestService.connected && guestService.sendToHost) {
+            guestService.sendToHost({
+              type: "GUEST_CHAT_TRANSCRIPT_SYNC",
+              payload,
+            });
+          }
+        })
+        .catch(() => {});
     }
   }
 }

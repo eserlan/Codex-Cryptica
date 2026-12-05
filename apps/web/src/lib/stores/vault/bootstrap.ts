@@ -4,8 +4,6 @@ import { debugStore } from "../debug.svelte";
 import { getDB } from "../../utils/idb";
 import { migrateStructure } from "./migration";
 import { sessionModeStore } from "../ui/session-mode.svelte";
-import { statSheetTemplates } from "../stat-sheet-templates.svelte";
-import { presentationTemplates } from "../presentation-templates.svelte";
 import type { VaultStore } from "../vault.svelte";
 import type { VaultLifecycleManager } from "./lifecycle";
 import type { LoadFilesOptions } from "./sync-store.svelte";
@@ -243,10 +241,19 @@ export class VaultBootstrap {
     );
 
     const templateTasks = [
-      ["stat_sheet_templates", () => statSheetTemplates.loadForVault(vaultId)],
+      [
+        "stat_sheet_templates",
+        async () =>
+          (
+            await import("../stat-sheet-templates.svelte")
+          ).statSheetTemplates.loadForVault(vaultId),
+      ],
       [
         "presentation_templates",
-        () => presentationTemplates.loadForVault(vaultId),
+        async () =>
+          (
+            await import("../presentation-templates.svelte")
+          ).presentationTemplates.loadForVault(vaultId),
       ],
       ["entity_templates", () => this.lifecycle.loadEntityTemplates(vaultId)],
     ] as const;

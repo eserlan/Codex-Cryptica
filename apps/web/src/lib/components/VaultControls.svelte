@@ -4,7 +4,6 @@
   import { systemProfileStore } from "#lib/stores/system-profile.svelte.js";
   import { themeStore } from "#lib/stores/theme.svelte.js";
   import { demoService } from "#lib/services/demo.js";
-  import { p2pGuestService } from "#lib/cloud-bridge/p2p/guest-service.js";
   import { resolve } from "$app/paths";
   import { goto } from "$app/navigation";
   import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
@@ -43,6 +42,8 @@
 
   async function exitGuestMode() {
     if (isLiveSessionGuest()) return leaveLiveSession();
+    const { p2pGuestService } =
+      await import("#lib/cloud-bridge/p2p/guest-service.js");
     await p2pGuestService.leaveSession();
     sessionModeStore.guestUsername = null;
     sessionModeStore.isGuestMode = false;
