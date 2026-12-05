@@ -21,6 +21,7 @@ const randomSourceOracle = createRandomSourceOracleAdapter();
 
 export class OracleContextManager {
   diagnosticTurnCount = $state(0);
+  private diagnosticSessionGeneration = 0;
 
   constructor(
     private store: IOracleStore,
@@ -33,13 +34,25 @@ export class OracleContextManager {
     return Boolean(s.vault.isGuest || s.sessionModeStore.isGuestMode);
   }
 
-  recordTurnDiagnostic(diagnostic: OracleTurnDiagnostic): void {
+  recordTurnDiagnostic(
+    diagnostic: OracleTurnDiagnostic,
+    expectedVaultId = this.store.vault.activeVaultId,
+    expectedGeneration = this.diagnosticSessionGeneration,
+  ): void {
     if (this.isGuestSession()) return;
+    if (
+      expectedGeneration !== this.diagnosticSessionGeneration ||
+      expectedVaultId !== this.store.vault.activeVaultId ||
+      diagnostic.vaultId !== expectedVaultId
+    ) {
+      return;
+    }
     this.diagnostics.record(diagnostic);
     this.diagnosticTurnCount = this.diagnostics.count;
   }
 
   clearDiagnostics(): void {
+    this.diagnosticSessionGeneration += 1;
     this.diagnostics.clear();
     this.diagnosticTurnCount = 0;
   }
@@ -296,6 +309,9 @@ export class OracleContextManager {
       isDemoMode: s.sessionModeStore.isDemoMode,
       isGuestMode: Boolean(s.sessionModeStore.isGuestMode),
       getAdventurePlayContext: wrap(async () => {
+        if (this.adventureContext.selection.mode === "off") {
+          return { mode: "off", blockedReason: "disabled" };
+        }
         const isStillValid = () =>
           Boolean(requestVaultId) &&
           s.vault.activeVaultId === requestVaultId &&
@@ -340,11 +356,18 @@ export class OracleContextManager {
           entityId: event.entityId,
         }),
       ),
-      onTurnDiagnostic: this.isGuestSession()
-        ? undefined
-        : wrap((diagnostic: OracleTurnDiagnostic) => {
-            this.recordTurnDiagnostic(diagnostic);
-          }),
+      onTurnDiagnostic: (() => {
+        if (this.isGuestSession()) return undefined;
+        const diagnosticVaultId = requestVaultId;
+        const diagnosticGeneration = this.diagnosticSessionGeneration;
+        return wrap((diagnostic: OracleTurnDiagnostic) => {
+          this.recordTurnDiagnostic(
+            diagnostic,
+            diagnosticVaultId,
+            diagnosticGeneration,
+          );
+        });
+      })(),
       draftingEngine: s.draftingEngine,
       eventBus: appEventBus,
       nodeMergeService: {

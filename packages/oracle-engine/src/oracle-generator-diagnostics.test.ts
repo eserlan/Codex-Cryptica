@@ -137,6 +137,28 @@ describe("OracleGenerator diagnostics", () => {
     expect(diag.generation.error).toBeUndefined();
   });
 
+  it("records Off Adventure context as disabled instead of empty", async () => {
+    const captured: OracleTurnDiagnostic[] = [];
+    const generator = new OracleGenerator();
+    const ctx = makeContext({
+      getAdventurePlayContext: async () => ({
+        mode: "off",
+        blockedReason: "disabled",
+      }),
+      onTurnDiagnostic: (d) => captured.push(d),
+    });
+
+    await generator.generateChatResponse("Question?", ctx, () => {});
+
+    expect(captured[0]?.adventureContext).toEqual({
+      included: false,
+      mode: "off",
+      sessionIds: [],
+      charCount: 0,
+      blockedReason: "disabled",
+    });
+  });
+
   it("records Adventure Play blockedReason in Demo mode", async () => {
     const captured: OracleTurnDiagnostic[] = [];
     const generator = new OracleGenerator();
