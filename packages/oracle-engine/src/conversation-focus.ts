@@ -109,10 +109,19 @@ function referencedKinds(query: string): Set<ReferentKind | null> | null {
   return kinds.size > 0 ? kinds : null;
 }
 
+const TITLE_PREFIX =
+  /^(?:the\s+)?(?:kingdom|empire|realm|city|town|village|duchy|republic|barony|principality|house|clan|order|guild|church|temple|cult|isle|island|land|lands|region|province)\s+of\s+/i;
+
 function namesOf(entity: FocusEntityLike): string[] {
-  return [entity.title, ...(entity.aliases || [])]
+  const names = [entity.title, ...(entity.aliases || [])]
     .map((n) => (n || "").trim().toLowerCase())
     .filter((n) => n.length > 2);
+  const titleLower = (entity.title || "").trim().toLowerCase();
+  const stripped = titleLower.replace(TITLE_PREFIX, "").trim();
+  if (stripped !== titleLower && stripped.length > 2) {
+    names.push(stripped);
+  }
+  return names;
 }
 
 /** Whole-word match that also works for names like "Zöldmező". */
@@ -172,9 +181,45 @@ const CONTEXTUAL_FOLLOWUP =
 const POLITY_ROLE_QUERY =
   /\b(?:the king|the queen|the ruler|the leader|the emperor|the empress|the throne|the capital|the council|the government|the leadership)\b/i;
 
+const EXPLICIT_SUBJECT_PREPOSITION =
+  /\b(?:of|in|at|from|about|for)\s+(?:the\s+)?(\p{Lu}[\p{L}\p{N}'’-]{2,})/gu;
+
+const GENERIC_SUBJECT_WORDS = new Set([
+  "year",
+  "years",
+  "day",
+  "days",
+  "month",
+  "months",
+  "era",
+  "age",
+  "time",
+  "past",
+  "future",
+  "present",
+  "this",
+  "that",
+  "these",
+  "those",
+  "here",
+  "there",
+  "the",
+]);
+
+function hasExplicitNamedSubject(query: string): boolean {
+  for (const match of query.matchAll(EXPLICIT_SUBJECT_PREPOSITION)) {
+    const candidate = match[1]?.toLowerCase();
+    if (candidate && !GENERIC_SUBJECT_WORDS.has(candidate)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function isSubjectOmittingFollowUp(query: string): boolean {
   const trimmed = query.trim();
   if (!trimmed || STANDALONE_LISTING.test(trimmed)) return false;
+  if (hasExplicitNamedSubject(trimmed)) return false;
   return CONTINUATION_LEAD.test(trimmed) || CONTEXTUAL_FOLLOWUP.test(trimmed);
 }
 

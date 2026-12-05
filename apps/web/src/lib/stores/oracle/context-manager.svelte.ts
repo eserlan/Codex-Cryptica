@@ -91,6 +91,7 @@ export class OracleContextManager {
     const s = this.store;
     const isWorker = oracleBridge.isReady;
     const requestVaultId = s.vault.activeVaultId;
+    const requestEntitiesRef = s.vault.entities;
 
     /**
      * Helper to wrap a method with Comlink.proxy only if it exists.
@@ -116,7 +117,31 @@ export class OracleContextManager {
         addConnection: wrap(s.vault.addConnection?.bind(s.vault)),
         removeConnection: wrap(s.vault.removeConnection?.bind(s.vault)),
         saveImageToVault: wrap(s.vault.saveImageToVault?.bind(s.vault)),
-        loadEntityContent: wrap(s.vault.loadEntityContent?.bind(s.vault)),
+        loadEntityContent: wrap(
+          s.vault.loadEntityContent
+            ? async (id: string) => {
+                if (
+                  s.vault.activeVaultId !== requestVaultId ||
+                  s.vault.entities !== requestEntitiesRef
+                ) {
+                  return undefined;
+                }
+                await s.vault.loadEntityContent!(id);
+                if (
+                  s.vault.activeVaultId !== requestVaultId ||
+                  s.vault.entities !== requestEntitiesRef
+                ) {
+                  return undefined;
+                }
+                const loaded = s.vault.entities?.[id];
+                if (!loaded) return undefined;
+                return {
+                  content: loaded.content,
+                  lore: loaded.lore,
+                };
+              }
+            : undefined,
+        ),
       },
       uiStore: this.createUiStoreSnapshot(),
       chatHistory: {

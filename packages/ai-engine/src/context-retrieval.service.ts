@@ -28,6 +28,23 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
     return this._searchService || getAISearchService();
   }
 
+  private async hydrateEntityContent(
+    vault: VaultMinimal,
+    id: string,
+  ): Promise<void> {
+    if (!vault.loadEntityContent) return;
+    const loaded = await vault.loadEntityContent(id);
+    if (!loaded || typeof loaded !== "object") return;
+    const target = vault.entities?.[id];
+    if (!target) return;
+    if (typeof loaded.content === "string") {
+      target.content = loaded.content;
+    }
+    if (typeof loaded.lore === "string") {
+      target.lore = loaded.lore;
+    }
+  }
+
   getConsolidatedContext(entity: any, options?: { isGuest?: boolean }): string {
     return getConsolidatedContext(entity, options);
   }
@@ -257,7 +274,7 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
 
       if (bestStyleId) {
         const styleId = bestStyleId;
-        await vault.loadEntityContent?.(styleId);
+        await this.hydrateEntityContent(vault, styleId);
         const styleEntity = vault.entities[styleId];
         const isVisible =
           !vault.isGuest ||
@@ -409,13 +426,20 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
         ? collectRelatedEntityIds(recallAnchorIds, vault)
         : [];
 
-    // Pre-load content for all entity IDs that will contribute to the oracle
+    // Pre-load content for entity IDs that will contribute to the oracle
     // context.  This is needed because graph entities start with content = ""
     // (lazy-loaded); the Dexie round-trip is batched here to keep the loop
-    // below synchronous.
+    // below synchronous.  Pinned IDs are capped to a budget-aligned window so
+    // a query with hundreds of @mentions cannot fan out unbounded OPFS reads.
+    const MAX_HYDRATED_PINNED = 20;
+    const pinnedToHydrate = pinned.slice(0, MAX_HYDRATED_PINNED);
+    const hydratedPinnedOverflow = new Set(pinned.slice(MAX_HYDRATED_PINNED));
     if (vault.loadEntityContent) {
       const candidateIds = new Set<string>();
+      for (const id of pinnedToHydrate) candidateIds.add(id);
       if (activeId) candidateIds.add(activeId);
+      if (explicitSubject) candidateIds.add(explicitSubject);
+      if (primaryEntityId) candidateIds.add(primaryEntityId);
       if (lastEntityId) candidateIds.add(lastEntityId);
       for (const id of focusIds) candidateIds.add(id);
       for (const id of relatedIds) candidateIds.add(id);
@@ -430,7 +454,9 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
         }
       }
       await Promise.all(
-        Array.from(candidateIds).map((id) => vault.loadEntityContent!(id)),
+        Array.from(candidateIds).map((id) =>
+          this.hydrateEntityContent(vault, id),
+        ),
       );
     }
 
@@ -557,13 +583,34 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
       const mainContent = isEnrichment
         ? (entity.content || "").trim()
         : this.getConsolidatedContext(entity, { isGuest: vault.isGuest });
-      if (!mainContent && !isEnrichment) {
-        recordStatus(id, "omitted", fallbackMatchType, "empty");
-        return;
-      }
 
       const isActive = id === activeId;
       const prefix = isActive ? "[ACTIVE FILE] " : "";
+      const header = `--- ${prefix}File: ${entity.title} ---\n`;
+
+      const emitPinnedTruncationMarker = (enforceBudget: boolean) => {
+        const marker = `${header}[truncated content]`;
+        if (enforceBudget && currentTotal + marker.length + 2 > MAX_CHARS) {
+          recordStatus(id, "omitted", fallbackMatchType, "budget");
+          return;
+        }
+        contextMap.set(id, marker);
+        sourceIds.push(id);
+        entries.push({
+          id,
+          snippet: marker,
+          hash: entityContentHash(entity.content || ""),
+        });
+        if (enforceBudget) {
+          currentTotal += marker.length + 2;
+        }
+        recordStatus(id, "truncated", fallbackMatchType, "budget");
+      };
+
+      if (isPinned && hydratedPinnedOverflow.has(id)) {
+        emitPinnedTruncationMarker(true);
+        return;
+      }
 
       let connectionContext = "";
 
@@ -610,8 +657,14 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
           "\n--- Connections ---\n" + [...outbound, ...inbound].join("\n");
       }
 
-      const header = `--- ${prefix}File: ${entity.title} ---\n`;
-      const fullSnippet = `${header}${mainContent}${connectionContext}`;
+      if (!mainContent && !connectionContext && !isEnrichment) {
+        recordStatus(id, "omitted", fallbackMatchType, "empty");
+        return;
+      }
+
+      const fullSnippet = mainContent
+        ? `${header}${mainContent}${connectionContext}`
+        : `${header}${connectionContext.trimStart()}`;
 
       if (currentTotal + fullSnippet.length > MAX_CHARS) {
         if (!isEnrichment) {
@@ -640,15 +693,7 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
           } else if (isPinned) {
             // A pinned entity the user chose must not vanish silently when the
             // budget is spent: keep its header and mark the trimmed body.
-            const marker = `${header}[truncated content]`;
-            contextMap.set(id, marker);
-            sourceIds.push(id);
-            entries.push({
-              id,
-              snippet: marker,
-              hash: entityContentHash(entity.content || ""),
-            });
-            recordStatus(id, "truncated", fallbackMatchType, "budget");
+            emitPinnedTruncationMarker(false);
             return;
           }
         }

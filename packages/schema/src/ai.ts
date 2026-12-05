@@ -14,7 +14,9 @@ export interface VaultMinimal {
   defaultVisibility: "visible" | "hidden";
   isGuest: boolean;
   activeVaultId?: string;
-  loadEntityContent?: (id: string) => Promise<void>;
+  loadEntityContent?: (
+    id: string,
+  ) => Promise<void | { content?: string; lore?: string }>;
   titleAliasIndex?: Map<string, string>;
   allTitlesString?: string;
 }
