@@ -538,15 +538,29 @@ describe("FrontPage", () => {
     ).toBeNull();
   });
 
-  it("places relevant entities before the world brief", async () => {
+  it("renders a visible world title heading without sr-only", async () => {
     render(FrontPage);
 
     await waitFor(() => expect(mocks.load).toHaveBeenCalledWith("vault-1", 6));
 
-    const entitiesSection = screen.getByTestId("entities-section");
-    const briefingSection = screen.getByTestId("briefing-content-section");
+    const heading = screen.getByRole("heading", { level: 1, name: "Moonfall" });
+    expect(heading).toBeTruthy();
+    expect(heading.closest(".sr-only")).toBeNull();
+  });
 
-    expect(entitiesSection.compareDocumentPosition(briefingSection)).toBe(
+  it("places the world brief before relevant entities and vault audit", async () => {
+    render(FrontPage);
+
+    await waitFor(() => expect(mocks.load).toHaveBeenCalledWith("vault-1", 6));
+
+    const briefingSection = screen.getByTestId("briefing-content-section");
+    const entitiesSection = screen.getByTestId("entities-section");
+    const auditCard = screen.getByTestId("front-page-audit-card");
+
+    expect(briefingSection.compareDocumentPosition(entitiesSection)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(entitiesSection.compareDocumentPosition(auditCard)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
   });
@@ -1204,6 +1218,162 @@ describe("FrontPage", () => {
       expect(screen.queryByTestId("front-page-audit-card")).toBeNull();
     } finally {
       sessionModeStore.isGuestMode = false;
+    }
+  });
+
+  it("hides the briefing AI-generate button when aiDisabled is true", async () => {
+    const { discoveryPolicyStore } =
+      await import("#lib/stores/ui/discovery-policy.svelte.js");
+    discoveryPolicyStore.aiDisabled = true;
+
+    try {
+      render(FrontPage);
+
+      await waitFor(() =>
+        expect(mocks.load).toHaveBeenCalledWith("vault-1", 6),
+      );
+
+      expect(screen.getByLabelText("Edit briefing")).toBeTruthy();
+      expect(screen.queryByLabelText("Generate briefing")).toBeNull();
+    } finally {
+      discoveryPolicyStore.aiDisabled = false;
+    }
+  });
+
+  it("aborts briefing generation if aiDisabled is enabled while context retrieval is pending", async () => {
+    const { discoveryPolicyStore } =
+      await import("#lib/stores/ui/discovery-policy.svelte.js");
+    let resolveRetrieval:
+      | ((value: { content: string; results: unknown[] }) => void)
+      | undefined;
+    mocks.retrieveContext.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRetrieval = resolve;
+        }),
+    );
+
+    try {
+      render(FrontPage);
+
+      await waitFor(() =>
+        expect(mocks.load).toHaveBeenCalledWith("vault-1", 6),
+      );
+
+      await fireEvent.click(screen.getByLabelText("Generate briefing"));
+
+      await waitFor(() => expect(resolveRetrieval).toBeDefined());
+      discoveryPolicyStore.aiDisabled = true;
+      resolveRetrieval?.({
+        content: "Sensitive campaign context",
+        results: [],
+      });
+
+      await waitFor(() =>
+        expect(
+          screen.getByLabelText("Generate briefing").getAttribute("aria-busy"),
+        ).toBe("false"),
+      );
+      expect(mocks.generateBriefing).not.toHaveBeenCalled();
+    } finally {
+      discoveryPolicyStore.aiDisabled = false;
+    }
+  });
+
+  it("shows edit-only empty briefing guidance when aiDisabled is true and no briefing exists", async () => {
+    const { discoveryPolicyStore } =
+      await import("#lib/stores/ui/discovery-policy.svelte.js");
+    discoveryPolicyStore.aiDisabled = true;
+    Object.assign(worldMock.metadata, {
+      id: "vault-1",
+      name: "Moonfall",
+      description: "",
+      coverImage: "images/cover.webp",
+    });
+    Object.assign(worldMock.frontPageEntity, {
+      id: "front-1",
+      content: "",
+      chronicle: "",
+    });
+
+    try {
+      render(FrontPage);
+
+      await waitFor(() =>
+        expect(mocks.load).toHaveBeenCalledWith("vault-1", 6),
+      );
+
+      expect(
+        screen.getByText(
+          "No world briefing yet. Use the edit button to add one.",
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByLabelText("Generate briefing")).toBeNull();
+    } finally {
+      discoveryPolicyStore.aiDisabled = false;
+    }
+  });
+
+  it("renders read-only briefing and visible title in guest mode", async () => {
+    const { sessionModeStore } =
+      await import("#lib/stores/ui/session-mode.svelte.js");
+    const { guestVault } = await import("#lib/stores/guest-vault.svelte.js");
+    const originalMetadata = guestVault.metadata;
+    sessionModeStore.isGuestMode = true;
+    guestVault.metadata = {
+      id: "guest-1",
+      name: "Guest Realm",
+      description: "A shared **chronicle**.",
+      coverImage: "images/cover.webp",
+    };
+
+    try {
+      render(FrontPage);
+
+      const heading = screen.getByRole("heading", {
+        level: 1,
+        name: "Guest Realm",
+      });
+      expect(heading).toBeTruthy();
+      expect(heading.closest(".sr-only")).toBeNull();
+      expect(screen.queryByLabelText("Edit briefing")).toBeNull();
+      expect(screen.queryByLabelText("Generate briefing")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Change Image" })).toBeNull();
+      expect(screen.queryByTestId("front-page-audit-card")).toBeNull();
+    } finally {
+      sessionModeStore.isGuestMode = false;
+      guestVault.metadata = originalMetadata;
+    }
+  });
+
+  it("shows Set up AI action in empty vault state when aiDisabled is true", async () => {
+    const { discoveryPolicyStore } =
+      await import("#lib/stores/ui/discovery-policy.svelte.js");
+    const { vault } = await import("#lib/stores/vault.svelte.js");
+    const { worldStore } = await import("#lib/stores/world.svelte.js");
+    const originalAllEntities = vault.allEntities;
+    const originalRecentActivity = worldStore.recentActivity;
+    discoveryPolicyStore.aiDisabled = true;
+    (vault as any).allEntities = [];
+    worldStore.recentActivity = [];
+
+    try {
+      render(FrontPage);
+
+      await waitFor(() =>
+        expect(screen.getByTestId("start-your-world-card")).toBeTruthy(),
+      );
+      expect(
+        screen.getByRole("button", { name: /Set up AI to generate/i }),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: /Generate starter world/i }),
+      ).toBeNull();
+      expect(screen.queryByLabelText("Generate briefing")).toBeNull();
+    } finally {
+      discoveryPolicyStore.aiDisabled = false;
+      (vault as any).allEntities = originalAllEntities;
+      worldStore.recentActivity = originalRecentActivity;
     }
   });
 

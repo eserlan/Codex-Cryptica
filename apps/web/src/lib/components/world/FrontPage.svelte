@@ -10,8 +10,11 @@
   } from "./front-page/front-page-prefs";
   import { DEFAULT_RECENT_LIMIT } from "./front-page/front-page-constants";
   import { FrontPageController } from "./front-page/front-page-controller";
+  import FrontPageHeader from "./FrontPageHeader.svelte";
   import FrontPageHero from "./FrontPageHero.svelte";
+  import FrontPageEmptyState from "./FrontPageEmptyState.svelte";
   import FrontPageEntities from "./FrontPageEntities.svelte";
+  import FrontPageAuditCard from "./FrontPageAuditCard.svelte";
   import FrontPageOpenThreads from "./FrontPageOpenThreads.svelte";
   import FrontPageBriefing from "./FrontPageBriefing.svelte";
   import FrontPageResumePlay from "./FrontPageResumePlay.svelte";
@@ -75,7 +78,7 @@
     partitionAndSortRecentActivity(recentActivity, recentLimit),
   );
   const coverImage = $derived(metadata?.coverImage || "");
-  const _worldName = $derived(metadata?.name?.trim() || vault.vaultName || "");
+  const worldName = $derived(metadata?.name?.trim() || vault.vaultName || "");
   const isEmpty = $derived(vault.allEntities.length === 0);
   const aiDisabled = $derived(discoveryPolicyStore.aiDisabled);
   const hasBriefing = $derived(
@@ -187,6 +190,8 @@
   };
 
   const handleGenerateBriefing = async () => {
+    if (discoveryPolicyStore.aiDisabled) return;
+
     // Check confirmation FIRST (before expensive context building)
     if (hasBriefing) {
       const confirmed = await notificationStore.confirm({
@@ -196,7 +201,7 @@
         confirmLabel: "Revise",
         cancelLabel: "Keep Existing",
       });
-      if (!confirmed) return;
+      if (!confirmed || discoveryPolicyStore.aiDisabled) return;
     }
 
     // Build context and generate
@@ -219,6 +224,8 @@
           contextResult.devWarning,
         );
       }
+
+      if (discoveryPolicyStore.aiDisabled) return;
 
       const result = await controller.generateBriefing(contextResult.content);
       if (result.success) {
@@ -387,148 +394,25 @@
     <div
       class="relative z-10 flex min-h-[inherit] flex-col gap-6 md:gap-8 xl:gap-10"
     >
-      <header
-        class="relative flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between"
-      >
-        <div class="w-full space-y-4 xl:pr-56 sr-only">
-          <div
-            class="inline-flex items-center gap-2 rounded-full border border-theme-primary/45 bg-theme-surface/80 px-3 py-1 text-micro font-bold uppercase tracking-[0.24em] text-theme-primary shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-theme-primary)_12%,transparent)] backdrop-blur-sm"
-          >
-            <span class="w-2 h-2 rounded-full bg-theme-primary animate-pulse"
-            ></span>
-            Front Page
-          </div>
-          <h1
-            class="font-header text-4xl font-black tracking-tight text-theme-text sm:text-5xl xl:text-6xl uppercase"
-          >
-            {_worldName}
-          </h1>
-        </div>
-
-        {#if coverImage}
-          <div
-            class="flex items-center gap-2 max-xl:absolute max-xl:right-0 max-xl:top-0 xl:ml-auto"
-          >
-            {#if !sessionModeStore.isGuestMode}
-              <button
-                class="inline-flex h-9 items-center rounded-full border border-theme-primary/45 px-4 text-nano font-bold uppercase tracking-[0.2em] text-theme-primary transition-colors hover:bg-theme-primary/12 hover:border-theme-primary/60 disabled:opacity-50"
-                onclick={openCoverEditor}
-                disabled={worldStore.isSaving}
-              >
-                Change Image
-              </button>
-            {/if}
-            <button
-              type="button"
-              class="inline-flex h-9 w-9 items-center justify-center rounded-full border border-theme-border bg-theme-bg/70 text-theme-muted backdrop-blur-sm transition-colors hover:border-theme-primary/50 hover:text-theme-primary"
-              onclick={openCoverLightbox}
-              aria-label="Open cover image lightbox"
-              title="Open cover image"
-            >
-              <span aria-hidden="true" class="icon-[lucide--maximize-2] h-4 w-4"
-              ></span>
-            </button>
-            {#if onClose}
-              <button
-                type="button"
-                class="touch-target inline-flex h-9 w-9 items-center justify-center rounded-full border border-theme-border bg-theme-bg/70 text-theme-muted backdrop-blur-sm transition-colors hover:border-theme-primary/50 hover:text-theme-primary"
-                onclick={onClose}
-                aria-label="Close front page"
-                title="Close front page"
-              >
-                <span aria-hidden="true" class="icon-[lucide--x] h-4 w-4"
-                ></span>
-              </button>
-            {/if}
-          </div>
-        {:else if onClose}
-          <div
-            class="flex justify-end xl:absolute xl:right-0 xl:top-0 xl:ml-auto"
-          >
-            <button
-              type="button"
-              class="touch-target inline-flex h-9 w-9 items-center justify-center rounded-full border border-theme-border bg-theme-bg/70 text-theme-muted backdrop-blur-sm transition-colors hover:border-theme-primary/50 hover:text-theme-primary"
-              onclick={onClose}
-              aria-label="Close front page"
-              title="Close front page"
-            >
-              <span aria-hidden="true" class="icon-[lucide--x] h-4 w-4"></span>
-            </button>
-          </div>
-        {/if}
-      </header>
+      <FrontPageHeader
+        {worldName}
+        {coverImage}
+        isGuestMode={sessionModeStore.isGuestMode}
+        isSaving={worldStore.isSaving}
+        onOpenCoverEditor={openCoverEditor}
+        onOpenLightbox={openCoverLightbox}
+        {onClose}
+      />
 
       <div class="flex flex-1 flex-col gap-5 lg:gap-6">
         {#if isEmpty && !showCoverEditor}
-          <div
-            data-testid="start-your-world-card"
-            class="rounded-3xl border border-theme-primary/30 bg-theme-surface/90 p-6 sm:p-8 flex flex-col gap-4 shadow-xl backdrop-blur-sm"
-          >
-            <div>
-              <div
-                class="inline-flex items-center gap-2 rounded-full border border-theme-primary/30 bg-theme-primary/10 px-3 py-1 text-micro font-bold uppercase tracking-[0.2em] text-theme-primary mb-3"
-              >
-                <span
-                  aria-hidden="true"
-                  class="icon-[lucide--sparkles] h-3.5 w-3.5"
-                ></span>
-                First Steps
-              </div>
-              <h2
-                class="font-header text-xl font-bold text-theme-text sm:text-2xl"
-              >
-                Start your world
-              </h2>
-
-              <p class="mt-2 text-sm text-theme-muted leading-relaxed max-w-xl">
-                Welcome to your new archive! Start shaping your world by
-                creating your first entity, importing existing notes, or letting
-                the Oracle generate starter content.
-              </p>
-            </div>
-
-            <div class="flex flex-wrap gap-3 mt-2">
-              <button
-                class="inline-flex items-center gap-2 rounded-full bg-theme-primary px-5 py-2.5 text-xs font-bold uppercase tracking-[0.15em] text-theme-bg hover:opacity-90 transition-opacity"
-                onclick={() => modalUIStore.openIntentCreateMenu()}
-              >
-                <span aria-hidden="true" class="icon-[lucide--plus] h-4 w-4"
-                ></span>
-                Create Entity
-              </button>
-
-              <button
-                class="inline-flex items-center gap-2 rounded-full border border-theme-border bg-theme-surface hover:bg-theme-bg/50 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.15em] text-theme-text transition-colors"
-                onclick={() => openImportWindow()}
-              >
-                <span aria-hidden="true" class="icon-[lucide--upload] h-4 w-4"
-                ></span>
-                Import
-              </button>
-
-              {#if !discoveryPolicyStore.aiDisabled}
-                <button
-                  class="inline-flex items-center gap-2 rounded-full border border-theme-primary/45 bg-theme-primary/10 hover:bg-theme-primary/20 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.15em] text-theme-primary transition-colors"
-                  onclick={handleGenerateStarterWorld}
-                >
-                  <span aria-hidden="true" class="icon-[lucide--bot] h-4 w-4"
-                  ></span>
-                  Generate starter world
-                </button>
-              {:else}
-                <button
-                  class="inline-flex items-center gap-2 rounded-full border border-dashed border-theme-border bg-theme-surface/30 hover:bg-theme-surface px-5 py-2.5 text-xs font-medium uppercase tracking-[0.15em] text-theme-muted transition-colors"
-                  onclick={() => modalUIStore.openSettings("intelligence")}
-                >
-                  <span
-                    aria-hidden="true"
-                    class="icon-[lucide--settings] h-4 w-4"
-                  ></span>
-                  Set up AI to generate
-                </button>
-              {/if}
-            </div>
-          </div>
+          <FrontPageEmptyState
+            {aiDisabled}
+            onCreateEntity={() => modalUIStore.openIntentCreateMenu()}
+            onImport={() => openImportWindow()}
+            onGenerateStarterWorld={handleGenerateStarterWorld}
+            onSetupAI={() => modalUIStore.openSettings("intelligence")}
+          />
         {:else if !sessionModeStore.isGuestMode && (showCoverEditor || !coverImage)}
           <FrontPageHero
             {coverImageUrl}
@@ -546,6 +430,7 @@
             class="w-full"
           />
         {/if}
+
         {#if worldStore.error}
           <p
             class="rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200"
@@ -555,6 +440,22 @@
         {/if}
 
         <FrontPageResumePlay {isEmpty} isGuest={sessionModeStore.isGuestMode} />
+
+        <FrontPageBriefing
+          bind:draftDescription
+          {isEditingBriefing}
+          {isDraftDirty}
+          {hasBriefing}
+          {aiDisabled}
+          isSaving={worldStore.isSaving}
+          isRevising={isRevisingBriefing}
+          isReadOnly={sessionModeStore.isGuestMode}
+          onSave={handleSaveDescription}
+          onCancel={cancelEditingBriefing}
+          onGenerate={handleGenerateBriefing}
+          onEdit={startEditingBriefing}
+          onDraftChange={handleDraftDescriptionChange}
+        />
 
         <FrontPageEntities
           {displayedRecentActivity}
@@ -569,63 +470,8 @@
         />
 
         {#if !isEmpty && !sessionModeStore.isGuestMode}
-          <div
-            data-testid="front-page-audit-card"
-            class="rounded-3xl border border-theme-border/70 bg-theme-surface/70 p-5 sm:p-6 backdrop-blur-sm shadow-lg flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 transition-colors hover:border-theme-primary/40"
-          >
-            <div class="flex items-start sm:items-center gap-4">
-              <div
-                class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-theme-primary/10 text-theme-primary border border-theme-primary/20 shadow-sm"
-              >
-                <span
-                  aria-hidden="true"
-                  class="icon-[lucide--stethoscope] h-5 w-5"
-                ></span>
-              </div>
-              <div class="space-y-1">
-                <div class="flex items-center gap-2">
-                  <span
-                    class="text-micro font-bold uppercase tracking-[0.2em] text-theme-primary"
-                  >
-                    World Health
-                  </span>
-                </div>
-                <h3 class="text-base font-bold text-theme-text font-header">
-                  Vault Audit Workbench
-                </h3>
-                <p class="text-xs text-theme-muted max-w-xl leading-relaxed">
-                  Review and clean up incomplete entities, missing portraits,
-                  sparse summaries, and unconnected lore across your campaign.
-                </p>
-              </div>
-            </div>
-            <a
-              href="{basePath()}/table?mode=audit"
-              class="inline-flex shrink-0 items-center justify-center gap-2 rounded-full border border-theme-primary/40 bg-theme-primary/10 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.15em] text-theme-primary transition-all hover:bg-theme-primary hover:text-theme-bg"
-            >
-              <span>Open Audit</span>
-              <span
-                aria-hidden="true"
-                class="icon-[lucide--arrow-right] h-4 w-4"
-              ></span>
-            </a>
-          </div>
+          <FrontPageAuditCard />
         {/if}
-
-        <FrontPageBriefing
-          bind:draftDescription
-          {isEditingBriefing}
-          {isDraftDirty}
-          {hasBriefing}
-          isSaving={worldStore.isSaving}
-          isRevising={isRevisingBriefing}
-          isReadOnly={sessionModeStore.isGuestMode}
-          onSave={handleSaveDescription}
-          onCancel={cancelEditingBriefing}
-          onGenerate={handleGenerateBriefing}
-          onEdit={startEditingBriefing}
-          onDraftChange={handleDraftDescriptionChange}
-        />
 
         {#if offersPublicWorlds}
           <div class="flex justify-center pt-2">
