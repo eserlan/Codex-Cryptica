@@ -216,6 +216,27 @@
           generate a draft, copy it, or save it into your local Codex Cryptica
           campaign vault.
         </p>
+
+        <p
+          class="mt-4 text-sm text-theme-text flex flex-wrap items-center gap-x-4 gap-y-2"
+        >
+          <span>
+            Looking for prep tools, reference libraries, or importers?
+            <a
+              href="{cleanBase}/tools"
+              class="text-theme-text underline decoration-theme-primary underline-offset-4 hover:decoration-2 font-medium"
+            >
+              Browse Prep Tools
+            </a>
+          </span>
+          <span class="text-theme-border" aria-hidden="true">·</span>
+          <a
+            href="{cleanBase}/my-stuff"
+            class="text-theme-text underline decoration-theme-primary underline-offset-4 hover:decoration-2 font-medium"
+          >
+            View My Stuff
+          </a>
+        </p>
       </div>
     </div>
   </section>

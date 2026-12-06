@@ -294,15 +294,15 @@ export const productEntries: DiscoveryEntryInput[] = [
       "Existing app users navigating from the in-app footer or mobile menu, not organic searchers arriving cold.",
     userJob: "navigate",
     uniqueValue:
-      "The in-app navigation index linked from the app footer and mobile drawer — points an existing user at every section (worlds, examples, tools, guides, legal) at once, rather than one family. /tools covers the same ground for an arriving searcher evaluating generators; this page exists so the app chrome has one link to maintain instead of several that drift.",
-    relatedIntents: ["tools-index"],
+      "The comprehensive site-wide directory linked from the app footer and mobile drawer — points a reader at every section (worlds, examples, generators, prep tools, answers, comparisons, guides, legal) at once, rather than one family.",
+    relatedIntents: ["tools-index", "generators-index"],
     indexable: true,
     status: "live",
     acknowledgedOverlap: [
       {
         with: "tools-index",
         reason:
-          "Both are comprehensive directories, but for different readers: tools-index is the SEO entry point for someone searching for generators, while explore-index is in-app chrome for someone already using the product who wants any section, tools included.",
+          "explore-index is the site-wide directory covering every section of Codex Cryptica, while tools-index is a focused hub for interactive RPG prep tools, reference utilities, and local-first importers.",
       },
     ],
   },
