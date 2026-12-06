@@ -21,7 +21,7 @@ test.describe("Staging Indicator", () => {
 
     const indicator = page.getByTestId("staging-banner");
     await expect(indicator).toBeVisible();
-    await expect(indicator).toContainText("STAGING PREVIEW");
+    await expect(indicator).toContainText("Staging preview");
   });
 
   test("should not show indicator when not in staging mode", async ({
