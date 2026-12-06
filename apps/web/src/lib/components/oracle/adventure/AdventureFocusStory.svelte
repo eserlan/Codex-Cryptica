@@ -78,6 +78,7 @@
           onLaunchContinuation={(candidate) =>
             completion.launch(pendingCompletion.eventId, candidate)}
           {onPromoteToVault}
+          onReturnToWorkspace={() => void manager.close()}
         />
       {/if}
     </div>
