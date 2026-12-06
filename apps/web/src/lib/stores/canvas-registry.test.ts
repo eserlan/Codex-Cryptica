@@ -270,6 +270,112 @@ describe("CanvasRegistryStore", () => {
     expect(vaultIO.saveCanvasToDisk).not.toHaveBeenCalled();
   });
 
+  it("waits for an in-flight imported canvas save before starting a second disk read", async () => {
+    let finishSave!: () => void;
+    let savedToDisk: Record<string, any> = {};
+
+    vi.mocked(vaultIO.saveCanvasToDisk).mockImplementationOnce(
+      (_vaultDir, id, data) =>
+        new Promise((resolve) => {
+          finishSave = () => {
+            savedToDisk = { [id]: data };
+            resolve();
+          };
+        }),
+    );
+    vi.mocked(vaultIO.loadCanvasesFromDisk).mockImplementation(async () => ({
+      ...savedToDisk,
+    }));
+
+    // Initial registry read completes before the import starts.
+    await canvasRegistry.loadFromVault("test-vault");
+    expect(vaultIO.loadCanvasesFromDisk).toHaveBeenCalledTimes(1);
+
+    const imported = canvasRegistry.importCanvas({
+      id: "adv-canvas-1",
+      title: "The Sunken Spire",
+      nodes: [],
+      edges: [],
+    });
+    await vi.waitFor(() => expect(finishSave).toBeDefined());
+
+    // Deferred vault sync triggers a second loadFromVault while saveCanvasToDisk is in flight.
+    const secondLoad = canvasRegistry.loadFromVault("test-vault");
+    await Promise.resolve();
+    expect(vaultIO.loadCanvasesFromDisk).toHaveBeenCalledTimes(1);
+
+    finishSave();
+    await Promise.all([imported, secondLoad]);
+
+    expect(vaultIO.loadCanvasesFromDisk).toHaveBeenCalledTimes(2);
+    expect(canvasRegistry.canvases["adv-canvas-1"]?.name).toBe(
+      "The Sunken Spire",
+    );
+  });
+
+  it("preserves an in-memory canvas whose save starts during an active disk read", async () => {
+    let finishRead!: (canvases: Record<string, never>) => void;
+    let finishSave!: () => void;
+
+    vi.mocked(vaultIO.loadCanvasesFromDisk).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishRead = resolve;
+        }),
+    );
+    vi.mocked(vaultIO.saveCanvasToDisk).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishSave = resolve;
+        }),
+    );
+
+    const pendingRead = canvasRegistry.loadFromVault("test-vault");
+    await vi.waitFor(() => expect(finishRead).toBeDefined());
+
+    const created = canvasRegistry.create("In-Flight Canvas");
+    await vi.waitFor(() => expect(finishSave).toBeDefined());
+
+    // Disk read returns empty (stale/truncated before save completes).
+    finishRead({});
+    await pendingRead;
+
+    expect(canvasRegistry.allCanvases).toHaveLength(1);
+    expect(canvasRegistry.allCanvases[0].name).toBe("In-Flight Canvas");
+
+    finishSave();
+    await created;
+  });
+
+  it("cancels a load waiting on an in-flight save when the vault switches", async () => {
+    let finishSave!: () => void;
+    vi.mocked(vaultIO.saveCanvasToDisk).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishSave = resolve;
+        }),
+    );
+
+    const imported = canvasRegistry.importCanvas({
+      id: "adv-canvas-switch",
+      title: "Before Switch",
+      nodes: [],
+      edges: [],
+    });
+    await vi.waitFor(() => expect(finishSave).toBeDefined());
+
+    const waitingLoad = canvasRegistry.loadFromVault("test-vault");
+    canvasRegistry.clear();
+    vaultRegistry.activeVaultId = "other-vault";
+
+    finishSave();
+    await Promise.all([imported, waitingLoad]);
+
+    expect(vaultIO.loadCanvasesFromDisk).not.toHaveBeenCalled();
+    expect(canvasRegistry.isLoaded).toBe(false);
+    expect(canvasRegistry.canvases["adv-canvas-switch"]).toBeUndefined();
+  });
+
   describe("addEntities", () => {
     beforeEach(async () => {
       await canvasRegistry.create("Test Canvas");
