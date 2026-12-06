@@ -100,9 +100,7 @@
             <span class="text-sm font-bold text-theme-text">
               {item.entry.title}
             </span>
-            <span
-              class="text-micro uppercase tracking-[0.18em] text-theme-muted"
-            >
+            <span class="text-xs tracking-wide text-theme-text">
               {item.entry.entityType}
             </span>
           </div>

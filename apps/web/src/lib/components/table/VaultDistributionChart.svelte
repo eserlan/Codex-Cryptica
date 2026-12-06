@@ -189,7 +189,7 @@
       <button
         type="button"
         onclick={() => handleItemClick(item)}
-        class="rounded-md border border-theme-border px-2 py-0.5 text-nano font-medium transition hover:border-theme-primary/50 hover:bg-theme-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40"
+        class="inline-flex min-h-6 items-center rounded-md border border-theme-border-interactive px-2 py-0.5 text-xs font-medium transition hover:border-theme-primary/50 hover:bg-theme-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-primary"
         data-testid={`distribution-filter-btn-${item.id}`}
       >
         {isActive ? "Clear" : "Filter"}

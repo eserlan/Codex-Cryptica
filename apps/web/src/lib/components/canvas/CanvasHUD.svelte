@@ -147,7 +147,7 @@
     >
       <span
         class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
-        "text-xs font-black text-theme-primary uppercase tracking-[0.2em] md:tracking-[0.4em] group-hover:text-theme-accent transition-colors"}
+        "text-xs font-bold text-theme-primary tracking-wide group-hover:text-theme-accent transition-colors"}
       >
         {canvasName || "Untitled Workspace"}
       </span>
@@ -491,7 +491,7 @@
           aria-hidden="true"
         ></span>
         <span
-          class="truncate text-micro font-bold uppercase tracking-wider text-theme-text group-hover:text-theme-primary"
+          class="truncate text-xs font-semibold text-theme-text group-hover:text-theme-primary"
         >
           {buttonText}
         </span>
@@ -516,7 +516,7 @@
             aria-hidden="true"
           ></span>
           <span
-            class="truncate text-micro font-bold uppercase tracking-wider text-theme-text group-hover:text-theme-primary"
+            class="truncate text-xs font-semibold text-theme-text group-hover:text-theme-primary"
           >
             Open Dossier
           </span>
@@ -550,7 +550,7 @@
             aria-hidden="true"
           ></span>
           <span
-            class="truncate text-micro font-bold uppercase tracking-wider text-theme-text group-hover:text-theme-primary"
+            class="truncate text-xs font-semibold text-theme-text group-hover:text-theme-primary"
           >
             Finalize Dossier
           </span>
@@ -575,11 +575,7 @@
         aria-hidden="true"
         class="icon-[lucide--save] w-3 h-3 text-theme-primary"
       ></span>
-      <span
-        class="text-nano font-bold text-theme-primary tracking-[0.2em] uppercase"
-      >
-        Syncing...
-      </span>
+      <span class="text-xs font-semibold text-theme-text"> Syncing... </span>
     </div>
   {/if}
 </div>

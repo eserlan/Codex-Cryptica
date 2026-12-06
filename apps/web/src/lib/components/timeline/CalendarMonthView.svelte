@@ -173,7 +173,7 @@
   ontouchend={handleTouchEnd}
 >
   <div
-    class="grid grid-cols-7 gap-0 sm:gap-2 text-center text-micro font-bold uppercase tracking-[0.22em] text-theme-muted"
+    class="grid grid-cols-7 gap-0 sm:gap-2 text-center text-xs font-semibold tracking-wide text-theme-text"
   >
     {#each weekdayLabels as label (label)}
       <div class="px-1 py-1 sm:rounded-full sm:px-2">{label}</div>
@@ -257,7 +257,7 @@
               class="absolute inset-0 flex items-center justify-center rounded-none sm:rounded-2xl pointer-events-none z-10"
             >
               <div
-                class="flex items-center gap-1.5 rounded-full bg-theme-primary px-3 py-1.5 text-micro font-bold uppercase tracking-widest text-theme-bg shadow-lg animate-pulse"
+                class="flex items-center gap-1.5 rounded-full bg-theme-primary px-3 py-1.5 text-xs font-semibold text-theme-on-primary shadow-lg animate-pulse"
               >
                 <span
                   aria-hidden="true"

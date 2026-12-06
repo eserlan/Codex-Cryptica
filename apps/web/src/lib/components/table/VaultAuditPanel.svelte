@@ -250,7 +250,7 @@
         <h2 class="text-xs font-bold uppercase tracking-wider text-theme-text">
           Vault Audit
         </h2>
-        <p class="text-micro text-theme-muted">
+        <p class="text-xs text-theme-text">
           Fact-based checks across this vault. Not every entity requires every
           field; select a finding to review and clean up.
         </p>
