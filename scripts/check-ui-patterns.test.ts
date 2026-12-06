@@ -1,5 +1,15 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   basePathProblems,
   changedLines,
@@ -498,6 +508,63 @@ describe("changedLines", () => {
   it("records nothing for a pure deletion", () => {
     const diff = ["+++ b/x.ts", "@@ -5,3 +4,0 @@"].join("\n");
     expect([...changedLines(diff).get("x.ts")]).toEqual([]);
+  });
+});
+
+describe("UI checker CLI", () => {
+  it("handles large deletions and still rejects newly introduced UI problems", () => {
+    const directory = mkdtempSync(join(tmpdir(), "ui-check-large-diff-"));
+    try {
+      execFileSync("git", ["init", "-q"], { cwd: directory });
+      mkdirSync(join(directory, "components"));
+      const file = join(directory, "components/Example.svelte");
+      writeFileSync(file, `<!-- ${"x".repeat(2 * 1024 * 1024)} -->\n`);
+      execFileSync("git", ["add", "components/Example.svelte"], {
+        cwd: directory,
+      });
+      execFileSync(
+        "git",
+        [
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@example.com",
+          "commit",
+          "-qm",
+          "fixture",
+        ],
+        { cwd: directory },
+      );
+      const checker = fileURLToPath(
+        new URL("./check-ui-patterns.mjs", import.meta.url),
+      );
+      const run = () =>
+        Bun.spawnSync(
+          [
+            process.execPath,
+            checker,
+            "--base",
+            "HEAD",
+            "--files",
+            "components/Example.svelte",
+          ],
+          { cwd: directory, stdout: "pipe", stderr: "pipe" },
+        );
+      writeFileSync(file, "<p>Updated content</p>\n");
+      const success = run();
+      expect(success.exitCode).toBe(0);
+      expect(success.stdout.toString()).toContain("UI patterns");
+
+      writeFileSync(
+        file,
+        '<div role="dialog" aria-modal="true">Dialog</div>\n',
+      );
+      const failure = run();
+      expect(failure.exitCode).toBe(1);
+      expect(failure.stdout.toString()).toContain("modal-focus");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });
 

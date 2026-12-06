@@ -1,13 +1,13 @@
+import metadata from "./metadata/how-do-you-improvise-npcs-on-the-spot";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoYouImproviseNpcsOnTheSpot: AnswerConfigInput = {
   slug: "how-do-you-improvise-npcs-on-the-spot",
-  category: "running-the-game",
-  publishedAt: "2026-09-07",
-  question: "How do you improvise NPCs on the spot?",
-  kind: "how-to",
-  shortAnswer:
-    "Improvise an NPC on the spot by fixing five things in the order the table will notice them: role, immediate want, attitude toward the party, one distinguishing behaviour you can repeat every time they speak, and one connection to something already in the campaign. Say the role out loud first so the scene has a name to react to, then let the rest surface through dialogue instead of description.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -139,30 +139,10 @@ export const howDoYouImproviseNpcsOnTheSpot: AnswerConfigInput = {
     "how-do-you-run-a-scene-with-multiple-npcs",
     "how-do-i-prepare-an-rpg-session-step-by-step",
   ],
-  discovery: {
-    id: "answer-npcs-improvise-on-the-spot",
-    parentCluster: "npc-creation",
-    primaryIntent: "how to improvise npcs on the spot",
-    intentAliases: [
-      "improvise npcs on the spot",
-      "how to make up npcs during a session",
-      "quick npc improvisation method",
-    ],
-    uniqueValue:
-      "A fixed five-beat sequence (role, immediate want, attitude, one behaviour, one connection) run live during play, distinct from the memorable-NPC page's prep-time framework for characters written ahead of the session.",
-    relatedIntents: ["generator-npc", "answer-npcs-memorable"],
-    acknowledgedOverlap: [
-      {
-        with: "answer-npcs-memorable",
-        reason:
-          "Both cover fast NPC characterisation, but this page is a live, at-the-table improvisation sequence for unplanned characters, while the memorable-NPC page is a prep-time framework applied before the session.",
-      },
-    ],
-  },
+  discovery: metadata.discovery,
   seo: {
     title: "How do you improvise NPCs on the spot? | Codex Cryptica",
-    description:
-      "Improvise usable RPG NPCs in seconds with a 5-beat method: role, immediate want, attitude, one distinguishing behaviour, and one campaign connection.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-do-you-improvise-npcs-on-the-spot.jpg",
     imageAlt:

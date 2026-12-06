@@ -1,13 +1,13 @@
+import metadata from "./metadata/is-my-rpg-campaign-idea-good";
 import type { AnswerConfigInput } from "../schema";
 
 export const isMyRpgCampaignIdeaGood: AnswerConfigInput = {
   slug: "is-my-rpg-campaign-idea-good",
-  category: "session-prep",
-  publishedAt: "2026-09-20",
-  question: "Is my RPG campaign idea good?",
-  kind: "framework",
-  shortAnswer:
-    "An idea does not need to be original to be good, because tables run familiar premises well all the time. It needs to make the players curious, put something at risk, give several people competing goals, and leave the party with things to do. Test it with five questions: curiosity, pressure, competing goals, player actions and discovery.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -158,45 +158,10 @@ export const isMyRpgCampaignIdeaGood: AnswerConfigInput = {
     "how-do-you-prepare-a-sandbox-rpg-campaign",
     "how-do-i-expand-a-simple-rpg-campaign-idea",
   ],
-  discovery: {
-    id: "answer-is-my-rpg-campaign-idea-good",
-    parentCluster: "adventure-design",
-    primaryIntent: "is my rpg campaign idea good",
-    intentAliases: [
-      "is my dnd campaign idea good",
-      "how do i know if my rpg idea is good",
-      "does my dnd idea need to be original",
-      "has my rpg idea been done before",
-      "how to test a campaign idea",
-    ],
-    userJob: "understand",
-    uniqueValue:
-      "Gives a five-question diagnostic for judging a campaign idea by what it does at the table instead of how original it is, and shows which missing piece to fix first.",
-    relatedIntents: [
-      "answer-turn-rpg-idea-into-adventure",
-      "generator-adventure-generator",
-      "generator-adventure-idea-generator",
-      "answer-quest-hooks-without-railroading",
-      "answer-run-factions-sandbox",
-      "tools-idea-developer",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-turn-rpg-idea-into-adventure",
-        reason:
-          "This page diagnoses whether an idea is workable and which piece is missing; the other page is the step-by-step procedure for building the playable situation.",
-      },
-      {
-        with: "tools-idea-developer",
-        reason:
-          "This page helps the reader assess an idea themselves; the interactive tool works directly on the premise to produce optional development while preserving its core.",
-      },
-    ],
-  },
+  discovery: metadata.discovery,
   seo: {
     title: "Is my RPG campaign idea good? Five questions | Codex Cryptica",
-    description:
-      "Originality is not the test. Check an RPG or D&D campaign idea against five questions on curiosity, pressure, competing goals, player actions and discovery.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/is-my-rpg-campaign-idea-good.jpg",
     imageAlt:

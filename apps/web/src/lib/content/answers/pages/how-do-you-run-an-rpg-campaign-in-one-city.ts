@@ -1,13 +1,13 @@
+import metadata from "./metadata/how-do-you-run-an-rpg-campaign-in-one-city";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoYouRunAnRpgCampaignInOneCity: AnswerConfigInput = {
   slug: "how-do-you-run-an-rpg-campaign-in-one-city",
-  category: "adventure-design",
-  publishedAt: "2026-09-07",
-  question: "How do you run an RPG campaign in one city?",
-  kind: "framework",
-  shortAnswer:
-    "Run a campaign in one city by trading breadth for depth: prepare a handful of districts instead of a whole map, build a small recurring cast the party keeps running into, let locations change permanently when the party acts, and layer secrets so each one implicates people the table already knows. A city campaign works when the same names, streets, and debts keep resurfacing rather than when new ones get introduced every session.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -151,40 +151,10 @@ export const howDoYouRunAnRpgCampaignInOneCity: AnswerConfigInput = {
     "how-do-i-run-exploration-in-a-huge-ruined-city",
     "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
   ],
-  discovery: {
-    id: "answer-single-city-campaign",
-    parentCluster: "sandbox-campaigns",
-    primaryIntent: "how to run an rpg campaign in one city",
-    intentAliases: [
-      "single city rpg campaign",
-      "urban sandbox campaign",
-      "how to run a campaign confined to one city",
-    ],
-    uniqueValue:
-      "A depth-over-breadth framework for confining a whole campaign to one city: three to five districts, a recurring cast of six to eight NPCs with relationships to each other, locations that change permanently, and secrets split across the cast rather than held by one villain.",
-    relatedIntents: [
-      "answer-sandbox-campaign-prep",
-      "answer-settlement-contents",
-      "answer-cyberpunk-city-district",
-      "answer-run-factions-sandbox",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-sandbox-campaign-prep",
-        reason:
-          "That page preps a breadth-first regional sandbox (one hub, three sites, six rumours) that expands outward as players travel. This page assumes the campaign stays inside one city and goes for depth instead: fewer locations and NPCs, reused repeatedly, with consequences that compound.",
-      },
-      {
-        with: "answer-settlement-contents",
-        reason:
-          "That page covers what a single settlement needs for a session or two. This page covers structuring an entire multi-session campaign around one city: districts as recurring sites, a cast that persists, and secrets layered across sessions.",
-      },
-    ],
-  },
+  discovery: metadata.discovery,
   seo: {
     title: "How do you run an RPG campaign in one city? | Codex Cryptica",
-    description:
-      "Run a whole campaign in one city with a depth-over-breadth framework: a few districts, a recurring NPC cast, permanent consequences, and layered secrets.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-do-you-run-an-rpg-campaign-in-one-city.jpg",
     imageAlt:

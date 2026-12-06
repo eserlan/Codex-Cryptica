@@ -1,14 +1,14 @@
+import metadata from "./metadata/how-should-magic-have-been-discovered-in-my-world";
 import type { AnswerConfigInput } from "../schema";
 
 export const howShouldMagicHaveBeenDiscoveredInMyWorld: AnswerConfigInput = {
   slug: "how-should-magic-have-been-discovered-in-my-world",
-  category: "worldbuilding",
-  labels: ["fantasy"],
-  publishedAt: "2026-10-02",
-  question: "How should magic have been discovered in my world?",
-  kind: "framework",
-  shortAnswer:
-    "Choose how your people first learned to use magic separately from where magic itself comes from, then decide who remembers, controls, or forbids that discovery today. The model you pick, whether slow natural enquiry, divine gift, inheritance from a fallen civilisation, planar catastrophe, outsider teaching, rediscovery of banned lore, multiple independent traditions, or an ancient force only recently made usable, shapes who claims authority, which institutions guard the knowledge, and what laws, customs, and beliefs shape play now.",
+  category: metadata.summary.category,
+  labels: metadata.summary.labels,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -212,42 +212,11 @@ export const howShouldMagicHaveBeenDiscoveredInMyWorld: AnswerConfigInput = {
     "how-common-should-magic-be-in-a-fantasy-world",
     "how-does-magic-change-society-in-a-fantasy-world",
   ],
-  discovery: {
-    id: "answer-magic-discovery-origin",
-    parentCluster: "worldbuilding",
-    primaryIntent: "how should magic have been discovered in my world",
-    intentAliases: [
-      "magic origin vs discovery worldbuilding",
-      "how was magic discovered fantasy setting",
-      "magic discovery history fantasy world",
-      "divine gift vs natural magic discovery",
-    ],
-    userJob: "understand",
-    uniqueValue:
-      "A framework that separates the origin of magic from how people learned to use it, with eight discovery models and a checklist that traces each history into modern authority, law, and cultural difference.",
-    relatedIntents: [
-      "answer-create-magic-system",
-      "answer-fictional-religion",
-      "answer-pantheon",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-create-magic-system",
-        reason:
-          "This answer explains how people discovered magic and how that history shapes access and authority; the magic-system answer designs the rules, costs, and limits of using it.",
-      },
-      {
-        with: "answer-gods-vs-demon-lords",
-        reason:
-          "Magic discovery traces how people learned to use magic and who claims it; the gods and demon lords answer distinguishes the supernatural sources and patrons that may provide power.",
-      },
-    ],
-  },
+  discovery: metadata.discovery,
   seo: {
     title:
       "How Should Magic Have Been Discovered in My World? | Codex Cryptica",
-    description:
-      "Pick a magic discovery model for your setting and trace how it shapes who controls lore, faith, and law today, with eight origins and a table-ready checklist.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-should-magic-have-been-discovered-in-my-world.jpg",
     imageAlt:

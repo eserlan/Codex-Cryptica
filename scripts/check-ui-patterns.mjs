@@ -825,6 +825,7 @@ if (import.meta.main) {
     ],
     {
       encoding: "utf8",
+      maxBuffer: 50 * 1024 * 1024,
     },
   );
   const changed = changedLines(diff);

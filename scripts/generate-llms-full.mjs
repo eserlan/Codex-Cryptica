@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { readAnswerSummaryField } from "./answer-summary-source.mjs";
 import { fileURLToPath } from "node:url";
 import { load as yamlLoad } from "js-yaml";
 
@@ -143,25 +144,6 @@ if (fs.existsSync(answersDir)) {
     ...indexSource.matchAll(/from '\.\/([a-z0-9-]+)'|from "\.\/([a-z0-9-]+)"/g),
   ].map((m) => m[1] ?? m[2]);
 
-  // Tolerant of both quote styles and of indentation, because Prettier
-  // reformats these modules after they are written: it rewrites a string
-  // containing a double quote into a single-quoted one, and re-indents a file
-  // whose export name is long enough to wrap. A pattern assuming double quotes
-  // at two spaces silently drops exactly those files.
-  const readString = (content, field) => {
-    const regex = new RegExp(
-      `\\n[ \\t]*${field}:[ \\t]*\\n?[ \\t]*(?:"([^"\\\\]*(?:\\\\.[^"\\\\]*)*)"|'([^'\\\\]*(?:\\\\.[^'\\\\]*)*)')`,
-    );
-    const match = content.match(regex);
-    if (!match) return "";
-    const raw = match[1] ?? match[2] ?? "";
-    return raw
-      .replace(/\\"/g, '"')
-      .replace(/\\'/g, "'")
-      .replace(/\\\\/g, "\\")
-      .trim();
-  };
-
   const entries = [];
   for (const slug of slugs) {
     const file = path.join(answersDir, `${slug}.ts`);
@@ -170,8 +152,26 @@ if (fs.existsSync(answersDir)) {
       continue;
     }
     const content = fs.readFileSync(file, "utf8");
-    const question = readString(content, "question");
-    const shortAnswer = readString(content, "shortAnswer");
+    const metadataImport = content.match(
+      /import\s+\w+\s+from\s+["']\.\/metadata\/([^"']+)["']\s*;/,
+    );
+    const metadataFile = metadataImport
+      ? path.join(answersDir, "metadata", `${metadataImport[1]}.ts`)
+      : "";
+    const metadataSource =
+      metadataFile && fs.existsSync(metadataFile)
+        ? fs.readFileSync(metadataFile, "utf8")
+        : "";
+    const question = readAnswerSummaryField(
+      content,
+      "question",
+      metadataSource,
+    );
+    const shortAnswer = readAnswerSummaryField(
+      content,
+      "shortAnswer",
+      metadataSource,
+    );
     if (!question || !shortAnswer) {
       // Fatal on purpose: a silent skip here removes a page from the
       // agent-readable index with no visible failure.

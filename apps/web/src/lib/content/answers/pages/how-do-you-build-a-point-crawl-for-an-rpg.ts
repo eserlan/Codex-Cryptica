@@ -1,13 +1,13 @@
+import metadata from "./metadata/how-do-you-build-a-point-crawl-for-an-rpg";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoYouBuildAPointCrawlForAnRpg: AnswerConfigInput = {
   slug: "how-do-you-build-a-point-crawl-for-an-rpg",
-  category: "worldbuilding",
-  publishedAt: "2026-09-04",
-  question: "How do you build a point crawl for an RPG?",
-  kind: "how-to",
-  shortAnswer:
-    "To build a point crawl, name five to seven places the party could visit, connect them with routes, and note each route's travel time, cost, and known risk. Give the party at least two meaningful ways to reach an important destination, then decide what changes if they take longer or accept a hazard.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -173,42 +173,11 @@ export const howDoYouBuildAPointCrawlForAnRpg: AnswerConfigInput = {
     "how-do-i-make-sea-travel-interesting-in-a-ttrpg",
     "how-do-i-run-a-pirate-campaign-focused-on-exploration",
   ],
-  discovery: {
-    id: "answer-build-a-point-crawl",
-    parentCluster: "adventure-mapping",
-    primaryIntent: "how to build a point crawl for an rpg",
-    intentAliases: [
-      "how to design a point crawl",
-      "point crawl creation guide",
-      "building a point crawl map",
-      "pointcrawl prep rpg",
-      "how to make a point crawl",
-    ],
-    uniqueValue:
-      "A five-step construction guide and copyable six-node example with route costs, alternate approaches, and consequences to track during play.",
-    relatedIntents: [
-      "answer-point-crawl",
-      "answer-travel-interesting",
-      "for-sandbox-campaigns",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-point-crawl",
-        reason:
-          "The definition page ('what is a point crawl') defines the structure, component anatomy, and when to choose point crawls over hex crawls; this how-to page teaches the step-by-step procedure for laying out nodes, establishing travel trade-offs, and engineering loops.",
-      },
-      {
-        with: "answer-travel-interesting",
-        reason:
-          "Travel interesting teaches journey procedures (camp roles, road dilemmas, weather hazards); this page teaches how to map and lay out the static point crawl network.",
-      },
-    ],
-  },
+  discovery: metadata.discovery,
   seo: {
     title:
       "How to Build a Point Crawl for an RPG (Worked Example) | Codex Cryptica",
-    description:
-      "Build a playable RPG point crawl in five steps. Copy a six-location route map with travel times, hazards, alternate approaches and consequences.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-do-you-build-a-point-crawl-for-an-rpg.jpg",
     imageAlt:

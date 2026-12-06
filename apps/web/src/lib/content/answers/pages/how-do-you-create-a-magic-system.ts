@@ -1,14 +1,14 @@
+import metadata from "./metadata/how-do-you-create-a-magic-system";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
   slug: "how-do-you-create-a-magic-system",
-  category: "worldbuilding",
-  labels: ["fantasy"],
-  publishedAt: "2026-09-04",
-  question: "How do you create a magic system?",
-  kind: "framework",
-  shortAnswer:
-    "A magic system gets interesting from its limitations, costs, and societal consequences, not from a list of spectacular spells. Define where the energy originates, what physical or psychological price it extracts from the caster, what problems it can't solve, and how mundane institutions like law, commerce, and warfare have adapted to its existence.",
+  category: metadata.summary.category,
+  labels: metadata.summary.labels,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -146,53 +146,11 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
     "how-does-magic-change-society-in-a-fantasy-world",
     "how-to-keep-character-death-meaningful-with-resurrection",
   ],
-  discovery: {
-    id: "answer-create-magic-system",
-    parentCluster: "worldbuilding",
-    primaryIntent: "how to create a magic system",
-    intentAliases: [
-      "how to design a magic system",
-      "worldbuilding magic system guide",
-      "creating magic rules for ttrpg",
-      "hard vs soft magic system design",
-      "tabletop rpg magic system creation",
-    ],
-    userJob: "adopt-workflow",
-    uniqueValue:
-      "A step-by-step worldbuilding framework for designing gameable, thematic magic systems rooted in tangible costs, hard limits, and institutional consequences.",
-    relatedIntents: [
-      "answer-worldbuilding-from-scratch",
-      "answer-npcs-memorable",
-      "answer-magic-affects-politics-and-government",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-magic-discovery-origin",
-        reason:
-          "This answer designs a magic system's costs and limits and considers their consequences; the discovery answer traces how people learned magic and how that history shapes access and authority.",
-      },
-      {
-        with: "answer-gods-vs-demon-lords",
-        reason:
-          "The magic-system answer defines magical rules, costs, and limits; the gods and demon lords answer applies those questions to supernatural patrons and their grants of power.",
-      },
-      {
-        with: "answer-magic-affects-politics-and-government",
-        reason:
-          "This answer designs magical rules, costs and limits; the politics answer assumes those capabilities exist and traces who controls, regulates and counters them through government and public institutions.",
-      },
-      {
-        with: "answer-magic-creates-social-classes-and-inequality",
-        reason:
-          "This answer designs the rules, costs and limits of magic itself; the social-classes answer assumes a system exists and traces how talent, training and access turn those rules into social stratification.",
-      },
-    ],
-  },
+  discovery: metadata.discovery,
   seo: {
     title:
       "How to Create a Magic System for Worldbuilding & TTRPGs | Codex Cryptica",
-    description:
-      "Learn how to design a cohesive magic system for tabletop RPGs and fiction. Focus on hard limits, tangible costs, and societal consequences to deepen worldbuilding.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-do-you-create-a-magic-system.jpg",
     imageAlt:

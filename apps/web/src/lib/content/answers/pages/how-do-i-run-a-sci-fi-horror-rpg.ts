@@ -1,14 +1,14 @@
+import metadata from "./metadata/how-do-i-run-a-sci-fi-horror-rpg";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoIRunASciFiHorrorRpg: AnswerConfigInput = {
   slug: "how-do-i-run-a-sci-fi-horror-rpg",
-  category: "running-the-game",
-  labels: ["sci-fi"],
-  publishedAt: "2026-11-18",
-  question: "How do I run a sci-fi horror RPG?",
-  kind: "how-to",
-  shortAnswer:
-    "Run sci-fi horror by making the situation dangerous, understandable and open-ended. Give a small, vulnerable crew ordinary work and a clear reason to stay, cut off easy help through distance, failing equipment or limited authority, and seed observable clues early enough that players can act on them. Then escalate through visible clocks, costs and changed environments rather than scripted jump scares, reveal the threat in stages, and agree tone boundaries in advance so fear comes from hard choices the players made with fair information.",
+  category: metadata.summary.category,
+  labels: metadata.summary.labels,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -225,60 +225,10 @@ export const howDoIRunASciFiHorrorRpg: AnswerConfigInput = {
     "what-rpg-should-i-play-for-investigative-horror",
     "how-do-i-run-a-stealth-mission-in-a-tabletop-rpg",
   ],
-  discovery: {
-    id: "answer-run-sci-fi-horror-rpg",
-    parentCluster: "running-the-game",
-    clusters: ["running-the-game", "sci-fi-space-opera"],
-    primaryIntent: "how to run a sci-fi horror rpg",
-    intentAliases: [
-      "sci-fi horror gm tips",
-      "how to run a space horror rpg",
-      "how to gm mothership style horror",
-      "science fiction horror rpg warden advice",
-      "running horror on a spaceship rpg",
-      "sci-fi horror scenario prep for gms",
-    ],
-    userJob: "adopt-workflow",
-    uniqueValue:
-      "A system-neutral method for running sci-fi horror through vulnerable crews, credible isolation, staged clues, visible clocks and persistent consequences, with an original one-shift worked example and a one-page Warden worksheet. It covers the horror situation itself rather than crew roles, investigative horror archetypes or system choice.",
-    relatedIntents: [
-      "answer-sci-fi-character-roles",
-      "answer-character-roles-investigative-horror",
-      "answer-run-mystery-without-railroading",
-      "answer-campaign-threat-without-railroading",
-      "answer-starter-ship-sci-fi",
-      "answer-pace-rpg-one-shot",
-      "answer-make-alien-species-believable",
-      "answer-investigative-horror-system-selection",
-      "answer-run-stealth-mission-in-tabletop-rpg",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-sci-fi-character-roles",
-        reason:
-          "That page runs pilot, engineer, scientist, medic and other crew functions inside shared sci-fi play; this page builds the horror situation around any crew: isolation, clues, escalation and consequences.",
-      },
-      {
-        with: "answer-character-roles-investigative-horror",
-        reason:
-          "That page covers investigator, journalist, occultist and related archetypes inside an investigation; this page covers GM technique for sci-fi horror scenarios regardless of which roles are present.",
-      },
-      {
-        with: "answer-investigative-horror-system-selection",
-        reason:
-          "That page compares systems for investigative horror; this page assumes a system is already chosen and gives system-neutral running technique without reproducing any game's rules.",
-      },
-      {
-        with: "answer-campaign-threat-without-railroading",
-        reason:
-          "That page builds urgency from a campaign threat's agenda across sessions; this page applies clocks and consequences inside a single ship, station or site scenario where isolation limits the crew's options.",
-      },
-    ],
-  },
+  discovery: metadata.discovery,
   seo: {
     title: "How do I run a sci-fi horror RPG? | Codex Cryptica",
-    description:
-      "System-neutral sci-fi horror GM advice: vulnerable crews, credible isolation, staged clues, visible clocks and hard choices, with a worked example and Warden worksheet.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-do-i-run-a-sci-fi-horror-rpg.jpg",
     imageAlt:

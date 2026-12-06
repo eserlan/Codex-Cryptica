@@ -1,13 +1,13 @@
+import metadata from "./metadata/point-crawl-vs-hex-crawl";
 import type { AnswerConfigInput } from "../schema";
 
 export const pointCrawlVsHexCrawl: AnswerConfigInput = {
   slug: "point-crawl-vs-hex-crawl",
-  category: "worldbuilding",
-  publishedAt: "2026-09-07",
-  question: "Point crawl vs hex crawl: which should you use?",
-  kind: "comparison",
-  shortAnswer:
-    "Use a point crawl when play is about choosing between known or rumoured destinations and routes, with each journey carrying a clear cost. Use a hex crawl when finding the landscape is itself the game: the party chooses a direction, exposes unknown ground, and manages time and supplies across a broad region. Neither is more open by default; they make different parts of exploration visible at the table.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -147,35 +147,10 @@ export const pointCrawlVsHexCrawl: AnswerConfigInput = {
     "how-do-i-run-exploration-in-a-huge-ruined-city",
     "how-many-random-encounters-during-rpg-travel",
   ],
-  discovery: {
-    id: "answer-point-crawl-vs-hex-crawl",
-    parentCluster: "adventure-mapping",
-    primaryIntent: "point crawl vs hex crawl for rpg campaigns",
-    intentAliases: [
-      "point crawl versus hex crawl",
-      "should i use a point crawl or hex crawl",
-    ],
-    userJob: "evaluate",
-    uniqueValue:
-      "Compares the two exploration structures by what players can choose and discover, how much geography remains on the map, and the prep each demands, with direct campaign-fit guidance.",
-    relatedIntents: [
-      "answer-point-crawl",
-      "answer-build-a-point-crawl",
-      "answer-travel-interesting",
-      "for-west-marches",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-point-crawl",
-        reason:
-          "The point-crawl definition explains its nodes, links, and basic use; this comparison helps a GM choose between that structure and a hex crawl before preparing a region.",
-      },
-    ],
-  },
+  discovery: metadata.discovery,
   seo: {
     title: "Point crawl vs hex crawl: which should you use? | Codex Cryptica",
-    description:
-      "Choose between a point crawl and hex crawl for your RPG campaign. Compare player freedom, prep, map detail, hidden information, and campaign fit.",
+    description: metadata.summary.seo.description,
     image: "https://assets.codexcryptica.com/og/point-crawl-vs-hex-crawl.jpg",
     imageAlt:
       "Candle-lit tabletop with a route-node point crawl map beside a hex-grid wilderness map",
