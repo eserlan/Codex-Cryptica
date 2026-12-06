@@ -251,23 +251,23 @@
               onclick={() => onFilterLabel(chip)}
               title="Filter by {chip}"
               data-testid="entity-table-row-label-filter"
-              class="text-xs px-2 py-0.5 rounded-md font-semibold transition-all border cursor-pointer {activeLabels?.has(
+              class="inline-flex min-h-6 items-center text-xs px-2 py-0.5 rounded-md font-semibold transition-all border cursor-pointer {activeLabels?.has(
                 chip,
               )
                 ? 'bg-theme-primary text-theme-bg border-theme-primary shadow-sm'
                 : chip.toLowerCase() === 'chatty'
                   ? 'bg-theme-secondary/20 text-theme-secondary border-theme-secondary/35 hover:border-theme-secondary/60 hover:bg-theme-secondary/30'
                   : 'bg-theme-primary/20 text-theme-primary border-theme-primary/35 hover:border-theme-primary/60 hover:bg-theme-primary/30'} focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-theme-accent/40"
-              >{chip.toUpperCase()}</button
+              >{chip}</button
             >
           {:else}
             <span
-              class="text-xs px-2 py-0.5 rounded-md font-semibold border {activeLabels?.has(
+              class="inline-flex min-h-6 items-center text-xs px-2 py-0.5 rounded-md font-semibold border {activeLabels?.has(
                 chip,
               )
                 ? 'bg-theme-primary text-theme-bg border-theme-primary shadow-sm'
                 : 'border-theme-primary/35 bg-theme-primary/20 text-theme-primary'}"
-              >{chip.toUpperCase()}</span
+              >{chip}</span
             >
           {/if}
         {/each}

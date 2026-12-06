@@ -15,14 +15,14 @@
 >
   <button
     type="button"
-    class="flex-1 py-1.5 text-micro font-bold uppercase font-header tracking-widest border border-theme-border text-theme-muted hover:text-theme-text transition-colors rounded"
+    class="flex-1 py-1.5 text-xs font-semibold font-header border border-theme-text/70 text-theme-text hover:bg-theme-surface transition-colors rounded"
     onclick={onCancel}
   >
     Cancel
   </button>
   <button
     type="button"
-    class="flex-1 py-1.5 text-micro font-bold uppercase font-header tracking-widest bg-theme-primary text-theme-bg hover:bg-theme-secondary transition-colors rounded"
+    class="flex-1 py-1.5 text-xs font-semibold font-header bg-theme-primary text-theme-on-primary hover:brightness-110 transition-all rounded"
     data-testid="apply-date-button"
     disabled={isDisabled}
     onclick={() => {

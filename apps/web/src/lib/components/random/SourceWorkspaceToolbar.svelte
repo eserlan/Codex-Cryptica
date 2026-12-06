@@ -26,7 +26,7 @@
       type="button"
       onclick={onRename}
       class={// ui-check-ignore: Existing SourceWorkspace colours preserved during decomposition; contrast repair is separate work.
-      "flex items-center gap-1 rounded border border-theme-border px-2 py-1 font-header text-micro uppercase tracking-wider text-theme-muted transition-colors hover:border-theme-primary hover:text-theme-primary"}
+      "flex min-h-6 items-center gap-1 rounded border border-theme-border px-2 py-1 font-header text-xs font-medium text-theme-muted transition-colors hover:border-theme-primary hover:text-theme-primary"}
       title="Rename {noun}"
       data-testid="header-rename-{noun}"
     >
@@ -37,7 +37,7 @@
       type="button"
       onclick={onDuplicate}
       class={// ui-check-ignore: Existing SourceWorkspace colours preserved during decomposition; contrast repair is separate work.
-      "flex items-center gap-1 rounded border border-theme-border px-2 py-1 font-header text-micro uppercase tracking-wider text-theme-muted transition-colors hover:border-theme-primary hover:text-theme-primary"}
+      "flex min-h-6 items-center gap-1 rounded border border-theme-border px-2 py-1 font-header text-xs font-medium text-theme-muted transition-colors hover:border-theme-primary hover:text-theme-primary"}
       title="Duplicate {noun}"
       data-testid="header-duplicate-{noun}"
     >
@@ -50,7 +50,7 @@
       type="button"
       onclick={() => onMode(mode === "use" ? "build" : "use")}
       class={// ui-check-ignore: Existing SourceWorkspace colours preserved during decomposition; contrast repair is separate work.
-      "flex items-center gap-1.5 rounded bg-theme-primary/10 px-2.5 py-1 font-header text-micro font-bold uppercase tracking-wider text-theme-primary transition-colors hover:bg-theme-primary hover:text-theme-bg"}
+      "flex min-h-6 items-center gap-1.5 rounded bg-theme-primary/10 px-2.5 py-1 font-header text-xs font-semibold text-theme-primary transition-colors hover:bg-theme-primary hover:text-theme-bg"}
       data-testid="header-{mode === 'use' ? 'edit' : 'use'}-{noun}"
     >
       <span
@@ -65,8 +65,8 @@
       type="button"
       onclick={onDelete}
       class={mode === "use"
-        ? /* ui-check-ignore: Existing SourceWorkspace colours preserved during decomposition; contrast repair is separate work. */ "flex items-center gap-1 rounded border border-theme-border px-2 py-1 font-header text-micro uppercase tracking-wider text-theme-muted transition-colors hover:border-red-500 hover:text-red-500"
-        : /* ui-check-ignore: Existing SourceWorkspace colours preserved during decomposition; contrast repair is separate work. */ "flex items-center gap-1.5 rounded border border-theme-border px-2.5 py-1 font-header text-micro uppercase tracking-widest text-theme-muted transition-colors hover:border-red-500 hover:text-red-500"}
+        ? /* ui-check-ignore: Existing SourceWorkspace colours preserved during decomposition; contrast repair is separate work. */ "flex min-h-6 items-center gap-1 rounded border border-theme-border px-2 py-1 font-header text-xs font-medium text-theme-muted transition-colors hover:border-red-500 hover:text-red-500"
+        : /* ui-check-ignore: Existing SourceWorkspace colours preserved during decomposition; contrast repair is separate work. */ "flex min-h-6 items-center gap-1.5 rounded border border-theme-border px-2.5 py-1 font-header text-xs font-medium text-theme-muted transition-colors hover:border-red-500 hover:text-red-500"}
       title={mode === "use" ? `Delete ${noun}` : undefined}
       data-testid={mode === "use" ? `header-delete-${noun}` : `delete-${noun}`}
     >

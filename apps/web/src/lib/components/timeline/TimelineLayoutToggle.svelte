@@ -17,7 +17,7 @@
     <button
       type="button"
       onclick={() => timelineStore.setViewMode(mode.id)}
-      class="min-h-11 min-w-11 md:min-h-0 md:min-w-0 px-3 py-1.5 flex items-center justify-center gap-2 rounded text-micro font-bold tracking-widest transition-all
+      class="min-h-11 min-w-11 md:min-h-0 md:min-w-0 px-3 py-1.5 flex items-center justify-center gap-2 rounded text-xs font-semibold transition-all
       {mode.id === 'horizontal' ? 'hidden md:flex' : ''}
       {timelineStore.viewMode === mode.id
         ? 'bg-theme-primary/20 text-theme-primary'
@@ -25,7 +25,7 @@
       title="Switch to {mode.label} View"
     >
       <span class="{mode.icon} w-3.5 h-3.5" aria-hidden="true"></span>
-      <span class="hidden md:inline uppercase">{mode.label}</span>
+      <span class="hidden md:inline">{mode.label}</span>
     </button>
   {/each}
 </div>
