@@ -79,7 +79,7 @@ describe("/explore route", () => {
     ]);
   });
 
-  it("groups creation tools under Create with non-overlapping Generators and Prep Tools descriptions", () => {
+  it("groups creation tools under Create with accurate Generators and RPG Tools descriptions", () => {
     render(Page, { props: { data: emptyData } });
 
     const createSection = screen
@@ -99,12 +99,11 @@ describe("/explore route", () => {
     const generatorsLink = createSection?.querySelector(
       'a[href="/generators"]',
     );
-    const prepToolsLink = createSection?.querySelector('a[href="/tools"]');
+    const toolsLink = createSection?.querySelector('a[href="/tools"]');
     expect(generatorsLink?.textContent).toContain("Generators");
-    expect(prepToolsLink?.textContent).toContain("Prep Tools");
-    expect(prepToolsLink?.textContent?.toLowerCase()).not.toContain(
-      "generator",
-    );
+    expect(toolsLink?.textContent).toContain("RPG Tools");
+    expect(toolsLink?.textContent).toContain("Idea Developer");
+    expect(toolsLink?.textContent).toContain("Session Prep Builder");
 
     const templatesLink = createSection?.querySelector('a[href="/templates"]');
     expect(templatesLink?.textContent).toContain("Templates");

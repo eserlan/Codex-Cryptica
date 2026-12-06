@@ -35,9 +35,9 @@ export const EXPLORE_SECTIONS: ExploreSection[] = [
       },
       {
         href: "/tools",
-        label: "Prep Tools",
+        label: "RPG Tools",
         summary:
-          "Interactive utilities for hex maps, timelines, calendars, dice, and session prep.",
+          "Develop an existing premise with the Idea Developer and Session Prep Builder, or browse standalone tabletop tools by category.",
         icon: "icon-[lucide--wrench]",
       },
       {
