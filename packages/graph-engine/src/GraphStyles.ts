@@ -189,6 +189,15 @@ export const getGraphStyles = (
       ]
     : [];
 
+  const labelCullingStyles = [
+    {
+      selector: "node.label-culled",
+      style: {
+        label: "",
+      },
+    },
+  ];
+
   const transitionStyles = animateTransitions
     ? []
     : [{ selector: "node, edge", style: { "transition-duration": 0 } }];
@@ -199,6 +208,7 @@ export const getGraphStyles = (
     ...filteringStyles,
     ...labelOverrides,
     ...lodStyles,
+    ...labelCullingStyles,
     ...performanceStyles,
     ...transitionStyles,
   ];

@@ -12,6 +12,7 @@ export * from "./defaults";
 export * from "./LayoutManager";
 export * from "./GraphStyles";
 export * from "./events/useGraphEvents";
+export * from "./events/label-culling";
 export * from "./sync/useGraphSync";
 export * from "./sync/ImageManager";
 
