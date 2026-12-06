@@ -28,6 +28,24 @@ export interface GeneratorSaveFlowDependencies {
 
 const PENDING_IMPORT_KEY = "__codex_pending_import";
 
+function attachSourceGeneratorType(
+  value: unknown,
+  generatorType: string,
+): unknown {
+  if (!generatorType) return value;
+  if (Array.isArray(value)) {
+    return value.map((item) =>
+      item && typeof item === "object"
+        ? { ...item, sourceGeneratorType: generatorType }
+        : item,
+    );
+  }
+  if (value && typeof value === "object") {
+    return { ...value, sourceGeneratorType: generatorType };
+  }
+  return value;
+}
+
 // Store runs before track, so a throwing store yields the failure signal and
 // never entity_saved; the original error is always the one rethrown.
 function stagePendingImport(
@@ -35,8 +53,9 @@ function stagePendingImport(
   failure: SaveHandoffFailedInput,
   dependencies: GeneratorSaveFlowDependencies,
 ): void {
+  const staged = attachSourceGeneratorType(value, failure.generatorType);
   try {
-    dependencies.store(PENDING_IMPORT_KEY, JSON.stringify(value));
+    dependencies.store(PENDING_IMPORT_KEY, JSON.stringify(staged));
   } catch (error) {
     try {
       (dependencies.trackFailure ?? trackSaveHandoffFailed)(failure);

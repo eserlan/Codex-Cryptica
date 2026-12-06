@@ -48,6 +48,8 @@ export const ImportDraftSchema = z.object({
     )
     .optional(),
   discoverySource: z.string().optional(),
+  /** Transient handoff hint from public generators; never persisted to OPFS. */
+  sourceGeneratorType: z.string().optional(),
   systemId: z.string().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
   /**
@@ -69,6 +71,8 @@ export type PendingImportResult =
       count: number;
       vaultName: string;
       rootTitle: string;
+      sourceGeneratorType: string | null;
+      isFirstRunVault: boolean;
     }
   | { status: "invalid" }
   | { status: "failed"; message: string };
@@ -217,8 +221,8 @@ export class SeoImportService {
     }
 
     try {
-      await this.ensureVault();
-      return await this.importDrafts(drafts, payload);
+      const createdNewVault = await this.ensureVault();
+      return await this.importDrafts(drafts, payload, createdNewVault);
     } catch (err) {
       console.error("Failed to import pending SEO draft:", err);
       return {
@@ -248,11 +252,13 @@ export class SeoImportService {
   private async importDrafts(
     drafts: ImportDraft[],
     payload: string,
+    createdNewVault: boolean,
   ): Promise<PendingImportResult> {
     const progress = await this.loadProgress(payload);
     // title → entityId map for wiring [[wiki links]] after creation
     const titleToId = new Map<string, string>();
     const allEntities = this.vaultStore.allEntities;
+    const isFirstRunVault = createdNewVault || allEntities.length === 0;
     const titles = new Set(
       allEntities.map((entity) => entity.title.toLowerCase()),
     );
@@ -280,7 +286,12 @@ export class SeoImportService {
 
     await this.wireDrafts(drafts, titleToId);
 
-    const root = progress.created[pickRootIndex(drafts)];
+    const rootIndex = pickRootIndex(drafts);
+    const root = progress.created[rootIndex];
+    const sourceGeneratorType =
+      drafts[rootIndex]?.sourceGeneratorType ??
+      drafts.find((d) => d.sourceGeneratorType)?.sourceGeneratorType ??
+      null;
     // Consume the retry payload before removing its per-entity recovery
     // markers. A marker update can mutate memory and then fail to persist; if
     // the payload remained, a same-tab retry could no longer find that entry.
@@ -300,6 +311,8 @@ export class SeoImportService {
       count: drafts.length,
       vaultName: this.registryStore.vaultName,
       rootTitle: root.title,
+      sourceGeneratorType,
+      isFirstRunVault,
     };
   }
 
@@ -354,19 +367,21 @@ export class SeoImportService {
     }
   }
 
-  private async ensureVault(): Promise<void> {
+  private async ensureVault(): Promise<boolean> {
     if (!this.vaultStore.isInitialized) {
       await this.vaultStore.init();
     }
-    if (this.vaultStore.activeVaultId) return;
+    if (this.vaultStore.activeVaultId) return false;
     await this.registryStore.init();
     if (this.registryStore.availableVaults.length === 0) {
       const newVaultId = await this.registryStore.createVault("My Codex Vault");
       await this.vaultStore.switchVault(newVaultId);
+      return true;
     } else {
       await this.vaultStore.switchVault(
         this.registryStore.availableVaults[0].id,
       );
+      return false;
     }
   }
 

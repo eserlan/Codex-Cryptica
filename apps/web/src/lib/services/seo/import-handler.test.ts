@@ -84,6 +84,8 @@ describe("SeoImportService", () => {
       count: 1,
       vaultName: "Vault 1",
       rootTitle: "Valen Frost",
+      sourceGeneratorType: null,
+      isFirstRunVault: true,
     });
     expect(mockVaultStore.createEntity).toHaveBeenCalledWith(
       "character",
@@ -103,6 +105,34 @@ describe("SeoImportService", () => {
     );
     expect(mockVaultStore.selectedEntityId).toBe("e1");
     expect(localStorage.getItem("__codex_pending_import")).toBeNull();
+  });
+
+  it("returns transient sourceGeneratorType and isFirstRunVault=false for populated vaults without persisting sourceGeneratorType", async () => {
+    mockVaultStore.entities["existing-1"] = {
+      id: "existing-1",
+      title: "Existing",
+    };
+    const draft = {
+      type: "character",
+      title: "Lyra Vance",
+      content: "Scout",
+      sourceGeneratorType: "dnd-npc",
+    };
+    localStorage.setItem("__codex_pending_import", JSON.stringify(draft));
+
+    const res = await service.checkAndHandlePendingImport();
+
+    expect(res).toEqual({
+      status: "imported",
+      rootId: "e1",
+      count: 1,
+      vaultName: "Vault 1",
+      rootTitle: "Lyra Vance",
+      sourceGeneratorType: "dnd-npc",
+      isFirstRunVault: false,
+    });
+    const createArgs = mockVaultStore.createEntity.mock.calls[0]?.[2];
+    expect(createArgs).not.toHaveProperty("sourceGeneratorType");
   });
 
   it("does not reuse progress for distinct payloads with a colliding 32-bit hash", async () => {
