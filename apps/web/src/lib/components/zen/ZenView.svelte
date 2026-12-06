@@ -74,6 +74,20 @@
     writeSidebarCollapsed(sidebarCollapsed);
   };
 
+  // On phones (< 768px), render body content before sidebar in DOM order so
+  // visual order and keyboard/screen-reader order both put text above the fold.
+  let isMobileViewport = $state(false);
+  $effect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(max-width: 767px)");
+    isMobileViewport = mq.matches;
+    const onChange = (e: MediaQueryListEvent) => {
+      isMobileViewport = e.matches;
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  });
+
   let activeTab = $derived(modalUIStore.zenModeActiveTab);
   let scrollContainer = $state<HTMLDivElement>();
   let mobileScroller = $state<HTMLDivElement>();
@@ -523,52 +537,58 @@
           data-testid="zen-mobile-scroll-container"
           style="touch-action: pan-y;"
         >
-          {#if !sidebarCollapsed}
-            <div class="relative flex shrink-0 w-full md:w-auto">
-              <ZenSidebar
-                {entity}
-                bind:editState
-                {resolvedImageUrl}
-                {isPopout}
-                onShowLightbox={(rect) =>
-                  modalUIStore.openLightbox(
-                    resolvedImageUrl,
-                    entity.title,
-                    rect,
-                    entity.image,
-                  )}
-                onNavigate={navigateTo}
-                onDelete={handleDelete}
-              />
+          {#snippet zenSidebarBlock()}
+            {#if !sidebarCollapsed}
+              <div class="relative flex shrink-0 w-full md:w-auto">
+                <ZenSidebar
+                  {entity}
+                  bind:editState
+                  {resolvedImageUrl}
+                  {isPopout}
+                  onShowLightbox={(rect) =>
+                    modalUIStore.openLightbox(
+                      resolvedImageUrl,
+                      entity.title,
+                      rect,
+                      entity.image,
+                    )}
+                  onNavigate={navigateTo}
+                  onDelete={handleDelete}
+                />
+                <button
+                  type="button"
+                  class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+                  "hidden md:flex absolute top-3 right-px z-10 h-7 w-6 items-center justify-center rounded-l border border-r-0 border-theme-border bg-theme-surface text-theme-text hover:text-theme-primary hover:bg-theme-primary/10 transition-colors cursor-pointer"}
+                  onclick={toggleSidebar}
+                  aria-label="Hide sidebar"
+                  title="Hide sidebar"
+                  data-testid="zen-sidebar-toggle"
+                >
+                  <span
+                    class="icon-[lucide--chevron-left] h-4 w-4"
+                    aria-hidden="true"
+                  ></span>
+                </button>
+              </div>
+            {:else}
               <button
                 type="button"
-                class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
-                "hidden md:flex absolute top-3 right-px z-10 h-7 w-6 items-center justify-center rounded-l border border-r-0 border-theme-border bg-theme-surface text-theme-text hover:text-theme-primary hover:bg-theme-primary/10 transition-colors cursor-pointer"}
+                class="hidden md:flex w-6 shrink-0 items-start justify-center pt-3 border-r border-theme-text/70 bg-theme-surface text-theme-text hover:bg-theme-primary/10 transition-colors cursor-pointer"
                 onclick={toggleSidebar}
-                aria-label="Hide sidebar"
-                title="Hide sidebar"
+                aria-label="Show sidebar"
+                title="Show sidebar"
                 data-testid="zen-sidebar-toggle"
               >
                 <span
-                  class="icon-[lucide--chevron-left] h-4 w-4"
+                  class="icon-[lucide--chevron-right] h-4 w-4"
                   aria-hidden="true"
                 ></span>
               </button>
-            </div>
-          {:else}
-            <button
-              type="button"
-              class="hidden md:flex w-6 shrink-0 items-start justify-center pt-3 border-r border-theme-border bg-theme-surface text-theme-text hover:text-theme-primary hover:bg-theme-primary/10 transition-colors cursor-pointer"
-              onclick={toggleSidebar}
-              aria-label="Show sidebar"
-              title="Show sidebar"
-              data-testid="zen-sidebar-toggle"
-            >
-              <span
-                class="icon-[lucide--chevron-right] h-4 w-4"
-                aria-hidden="true"
-              ></span>
-            </button>
+            {/if}
+          {/snippet}
+
+          {#if !isMobileViewport}
+            {@render zenSidebarBlock()}
           {/if}
 
           <ZenContent
@@ -578,6 +598,10 @@
             onNavigate={navigateTo}
             {isPopout}
           />
+
+          {#if isMobileViewport}
+            {@render zenSidebarBlock()}
+          {/if}
         </div>
       {:else if activeTab === "connections"}
         <div

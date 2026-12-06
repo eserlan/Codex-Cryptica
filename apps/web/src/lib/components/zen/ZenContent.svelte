@@ -219,8 +219,10 @@
               onclick={() => modalUIStore.openRevisionDialog(entity.id)}
               disabled={revisionService.isRevising}
               class="text-xs font-bold uppercase tracking-widest bg-theme-surface text-theme-text border border-theme-primary/50 hover:bg-theme-primary/10 hover:border-theme-primary px-4 py-2 rounded-xl flex items-center gap-1.5 transition disabled:cursor-not-allowed disabled:opacity-50"
-              aria-label="Revise Chronicle and Lore with AI"
-              title="Revise Chronicle and Lore with AI"
+              aria-label={revisionService.isRevising
+                ? "Revising Chronicle and Lore"
+                : "AI Revise Chronicle and Lore"}
+              title="AI Revise Chronicle and Lore"
             >
               {#if revisionService.isRevising}
                 <span

@@ -296,7 +296,7 @@
                 <button
                   type="button"
                   onclick={() => modalUIStore.openParentPicker(entity.id)}
-                  class="touch-target flex items-center gap-1.5 text-xs text-theme-text hover:text-theme-text hover:underline transition-colors focus:outline-none"
+                  class="touch-target flex min-h-[44px] md:min-h-6 items-center gap-1.5 py-1 text-xs text-theme-text hover:text-theme-text hover:underline transition-colors focus:outline-none"
                   title="Nest this under another entity"
                   data-testid="set-parent-button"
                 >
@@ -316,7 +316,7 @@
     </div>
 
     <div
-      class="ml-2 hidden min-w-0 items-center gap-1.5 md:ml-auto md:flex md:gap-2"
+      class="ml-2 hidden shrink-0 flex-nowrap items-center gap-1.5 md:ml-auto md:flex md:gap-2"
     >
       {@render headerActions()}
 
