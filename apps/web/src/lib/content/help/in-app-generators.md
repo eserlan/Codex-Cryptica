@@ -56,6 +56,17 @@ On supported public name generators, the **Quick Names** panel rolls names on yo
 
 When the generator is opened from an entity's detail panel, it automatically includes that entity's name and a summary of its immediate neighbors as generation context. This grounds the new entity in your existing lore without sending your full vault to any server.
 
+### Continuing After a Public Generator Import
+
+When you save a result from a public generator into your vault, the imported entry opens with a **Continue building** card suggesting next steps tailored to what you imported:
+
+- **NPCs & characters**: link the character to a faction or place via the Connections tab, create a new linked entry, or open Solo Adventure setup (when **AI Disabled** is turned on, **View on the graph** replaces the adventure option).
+- **Point crawls**: explore the imported locations on the graph, add a connected location, or open the entries in the Table view.
+- **Star systems**: add a planet or station, connect a faction, or explore the system on the graph.
+- **Other generators**: add a connection, view the entry on the graph, or run **Generate related** (replaced by **Create another entry** when **AI Disabled** is turned on).
+
+You can dismiss the card at any time without affecting your imported entries; all of these actions remain available from the entity detail panel and main navigation.
+
 ### Privacy
 
 When AI generation is enabled, your instruction plus a small, bounded slice of relevant lore (the source entity and its immediate neighbours) is sent to the Lore Oracle to write the draft — your **full vault is never sent**. When Oracle Memory is enabled for a supported system-proxy conversation, context can also be retained server-side between turns. A personal-key connection bypasses that proxy memory path. Prefer to keep everything on your device? Turn **AI Disabled** on in Settings: generators then use built-in local templates and no generation context leaves your device. A personal API key still sends AI requests and relevant lore to the selected provider; it changes the connection, not where the AI runs.

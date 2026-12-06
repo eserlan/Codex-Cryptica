@@ -38,7 +38,7 @@
         {/if}
       </div>
       {#if isFirstRunVault}
-        <p class="mt-1 text-xs text-theme-text-muted">
+        <p class="mt-1 text-xs text-theme-text">
           Saved locally in this browser — no account needed.
         </p>
       {/if}
@@ -49,7 +49,7 @@
       onclick={onDismiss}
       aria-label="Dismiss next actions"
       title="Dismiss next actions"
-      class="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-theme-text-muted transition hover:bg-theme-surface-hover hover:text-theme-text md:min-h-6 md:min-w-6 cursor-pointer"
+      class="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-theme-icon-interactive transition hover:bg-theme-primary/10 hover:text-theme-text md:min-h-6 md:min-w-6 cursor-pointer"
     >
       <span aria-hidden="true" class="icon-[lucide--x] h-4 w-4"></span>
     </button>
@@ -61,7 +61,7 @@
         type="button"
         onclick={() => onAction(action)}
         data-testid={`post-import-action-${action.id}`}
-        class="flex min-h-11 w-full items-center gap-2.5 rounded-lg border border-theme-border bg-theme-bg px-3 py-2 text-left transition hover:border-theme-primary/50 hover:bg-theme-surface-hover md:min-h-9 cursor-pointer"
+        class="flex min-h-11 w-full items-center gap-2.5 rounded-lg border border-theme-border-interactive bg-theme-bg px-3 py-2 text-left transition hover:border-theme-primary hover:bg-theme-primary/10 md:min-h-9 cursor-pointer"
       >
         <span
           aria-hidden="true"
@@ -71,13 +71,13 @@
           <span class="block text-xs font-medium text-theme-text">
             {action.label}
           </span>
-          <span class="block text-xs text-theme-text-muted">
+          <span class="block text-xs text-theme-text">
             {action.description}
           </span>
         </span>
         <span
           aria-hidden="true"
-          class="icon-[lucide--chevron-right] h-4 w-4 shrink-0 text-theme-text-muted"
+          class="icon-[lucide--chevron-right] h-4 w-4 shrink-0 text-theme-icon-interactive"
         ></span>
       </button>
     {/each}

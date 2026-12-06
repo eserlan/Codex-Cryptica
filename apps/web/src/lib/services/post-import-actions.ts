@@ -59,7 +59,7 @@ function buildNpcActions(aiDisabled: boolean): PostImportAction[] {
     actions.push({
       id: "npc-start-adventure",
       label: "Start an adventure",
-      description: "Play a solo scene featuring this character",
+      description: "Open solo adventure setup and pick this character",
       icon: "icon-[lucide--compass]",
       kind: "start-adventure",
     });
