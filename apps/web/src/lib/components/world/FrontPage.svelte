@@ -408,6 +408,7 @@
         {#if isEmpty && !showCoverEditor}
           <FrontPageEmptyState
             {aiDisabled}
+            readOnly={isLiveSessionGuest()}
             onCreateEntity={() => modalUIStore.openIntentCreateMenu()}
             onImport={() => openImportWindow()}
             onGenerateStarterWorld={handleGenerateStarterWorld}
@@ -461,6 +462,7 @@
           {displayedRecentActivity}
           {recentLimit}
           isLoading={worldStore.isLoading}
+          readOnly={isLiveSessionGuest()}
           onRecentLimitChange={handleRecentLimitChange}
         />
 

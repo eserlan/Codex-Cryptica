@@ -84,32 +84,39 @@ describe("SettingsModal moved footer links (#5527, #5513)", () => {
   });
 
   it.each([
-    ["a GM", false, null, true],
-    ["a published visitor", true, null, true],
-    ["a live player", true, "Rin", false],
+    ["a GM", false, null],
+    ["a published visitor", true, null],
   ])(
-    "keeps moved links reachable and enforces same-tab rules for %s",
-    (_who, guestMode, username, sameTabShown) => {
+    "keeps moved links reachable and shows all settings tabs for %s",
+    (_who, guestMode, username) => {
       sessionModeStoreMock.isGuestMode = guestMode;
       sessionModeStoreMock.guestUsername = username;
       render(SettingsModal);
 
-      // Help tab is always reachable in Settings.
-      expect(screen.getByRole("tab", { name: "Help" })).toBeTruthy();
+      // All tabs remain reachable for GMs and published visitors.
+      for (const tabName of [
+        "Vault",
+        "AI",
+        "Schema",
+        "Templates",
+        "Theme",
+        "Publishing",
+        "Help",
+        "About",
+      ]) {
+        expect(screen.getByRole("tab", { name: tabName })).toBeTruthy();
+      }
 
-      // Same-tab links are hidden for live players (#5513).
+      // Same-tab links stay reachable for GMs and published visitors.
       for (const [name, href] of [
         ["Generators", "/generators"],
         ["Explore", "/explore"],
       ] as const) {
-        const link = screen.queryByRole("link", { name });
-        expect(link !== null, name).toBe(sameTabShown);
-        if (sameTabShown) {
-          expect(link?.getAttribute("href")).toBe(href);
-        }
+        const link = screen.getByRole("link", { name });
+        expect(link.getAttribute("href")).toBe(href);
       }
 
-      // New-tab links stay reachable for everyone.
+      // New-tab links stay reachable for GMs and published visitors.
       for (const [name, href] of [
         ["Support on Patreon", "https://patreon.com/codexcryptica"],
         ["Privacy Policy", "/privacy"],
@@ -121,4 +128,20 @@ describe("SettingsModal moved footer links (#5527, #5513)", () => {
       }
     },
   );
+
+  it("shows only the Help tab and panel for a live player (#5519)", () => {
+    modalUIStoreMock.activeSettingsTab = "vault";
+    sessionModeStoreMock.isGuestMode = true;
+    sessionModeStoreMock.guestUsername = "Rin";
+    render(SettingsModal);
+
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs).toHaveLength(1);
+    expect(tabs[0].getAttribute("aria-label")).toBe("Help");
+    expect(screen.getByRole("tabpanel").id).toBe("settings-panel-help");
+    expect(screen.queryByRole("tab", { name: "Vault" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Publishing" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Templates" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "About" })).toBeNull();
+  });
 });

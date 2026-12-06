@@ -85,7 +85,11 @@ vi.mock("$app/paths", () => ({
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
 
 vi.mock("#lib/stores/ui/session-mode.svelte.js", () => ({
-  sessionModeStore: { isDemoMode: false, isGuestMode: false },
+  sessionModeStore: {
+    isDemoMode: false,
+    isGuestMode: false,
+    guestUsername: null as string | null,
+  },
 }));
 
 vi.mock("#lib/stores/ui/notification.svelte.js", () => ({
@@ -271,4 +275,36 @@ describe("VaultControls: stat block import entry point", () => {
       screen.getByRole("button", { name: "ADD" }).className.split(/\s+/),
     ).toContain("text-chrome-accent");
   });
+
+  it.each([
+    ["a GM", false, false, null, true],
+    ["a published visitor", true, true, null, true],
+    ["a live player", true, true, "Rin", false],
+  ])(
+    "decides Switch Vault visibility for %s (#5519)",
+    async (_who, isGuestVault, guestMode, username, shown) => {
+      const { vault } = await import("#lib/stores/vault.svelte.js");
+      const { sessionModeStore } =
+        await import("#lib/stores/ui/session-mode.svelte.js");
+      const origGuest = vault.isGuest;
+      const origName = vault.vaultName;
+      (vault as any).isGuest = isGuestVault;
+      (vault as any).vaultName = isGuestVault ? "Guest Vault" : "My World";
+      sessionModeStore.isGuestMode = guestMode;
+      sessionModeStore.guestUsername = username;
+
+      try {
+        render(VaultControls, { props: { orientation: "vertical" } });
+        expect(screen.queryByTestId("open-vault-button") !== null).toBe(shown);
+        if (isGuestVault) {
+          expect(screen.getByTestId("exit-guest-mode-button")).toBeTruthy();
+        }
+      } finally {
+        (vault as any).isGuest = origGuest;
+        (vault as any).vaultName = origName;
+        sessionModeStore.isGuestMode = false;
+        sessionModeStore.guestUsername = null;
+      }
+    },
+  );
 });

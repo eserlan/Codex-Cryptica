@@ -262,7 +262,7 @@
       </div>
     {/if}
 
-    {#if vault.isInitialized}
+    {#if vault.isInitialized && !isLiveSessionGuest()}
       <button
         type="button"
         class="flex items-center gap-2 rounded transition-colors group {isVertical
