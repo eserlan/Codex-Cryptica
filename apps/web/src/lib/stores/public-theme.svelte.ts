@@ -1,5 +1,9 @@
 import { THEMES } from "schema";
 import type { WorldThemeId } from "schema";
+import {
+  browserSessionStorage,
+  type StorageLike,
+} from "#lib/utils/runtime-deps.js";
 
 /**
  * A visitor's public browsing genre, separate from the persisted vault theme.
@@ -8,17 +12,10 @@ import type { WorldThemeId } from "schema";
  */
 export const PUBLIC_THEME_STORAGE_KEY = "cc-public-genre";
 
-type SessionStorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
-
-function browserSessionStorage(): SessionStorageLike | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return window.sessionStorage;
-  } catch {
-    // Storage can be disabled (e.g. private browsing or restricted embeds).
-    return null;
-  }
-}
+type SessionStorageLike = Pick<
+  StorageLike,
+  "getItem" | "setItem" | "removeItem"
+>;
 
 function validTheme(id: string | null): id is WorldThemeId {
   return Boolean(id && Object.prototype.hasOwnProperty.call(THEMES, id));
@@ -28,7 +25,7 @@ export class PublicThemeStore {
   #themeId = $state<WorldThemeId | null>(null);
   private storage: SessionStorageLike | null;
 
-  constructor(storage: SessionStorageLike | null = browserSessionStorage()) {
+  constructor(storage: SessionStorageLike | null = browserSessionStorage) {
     this.storage = storage;
     // Read synchronously, before generator defaults are constructed.
     this.#themeId = this.readStoredTheme();

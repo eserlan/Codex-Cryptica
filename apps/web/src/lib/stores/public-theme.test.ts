@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { browserSessionStorage } from "#lib/utils/runtime-deps.js";
 import {
   PUBLIC_THEME_STORAGE_KEY,
   PublicThemeStore,
@@ -19,6 +20,28 @@ function session() {
 }
 
 describe("public browsing theme", () => {
+  it("uses the shared session storage adapter by default", () => {
+    const storage = session();
+    const read = vi
+      .spyOn(browserSessionStorage, "getItem")
+      .mockImplementation(storage.getItem);
+    const write = vi
+      .spyOn(browserSessionStorage, "setItem")
+      .mockImplementation(storage.setItem);
+
+    try {
+      const store = new PublicThemeStore();
+      store.setTheme("cyberpunk");
+
+      expect(read).toHaveBeenCalledWith(PUBLIC_THEME_STORAGE_KEY);
+      expect(write).toHaveBeenCalledWith(PUBLIC_THEME_STORAGE_KEY, "cyberpunk");
+      expect(storage.values.get(PUBLIC_THEME_STORAGE_KEY)).toBe("cyberpunk");
+    } finally {
+      read.mockRestore();
+      write.mockRestore();
+    }
+  });
+
   it("inherits the selected genre between otherwise unthemed destinations", () => {
     const storage = session();
     const store = new PublicThemeStore(storage);
@@ -54,12 +77,16 @@ describe("public browsing theme", () => {
   });
 
   it("is isolated from other tabs and supports explicit reset", () => {
-    const first = new PublicThemeStore(session());
+    const firstStorage = session();
+    const first = new PublicThemeStore(firstStorage);
     const second = new PublicThemeStore(session());
     first.setTheme("fantasy");
     expect(second.themeId).toBeNull();
     first.clear();
     expect(first.themeId).toBeNull();
+    expect(firstStorage.removeItem).toHaveBeenCalledWith(
+      PUBLIC_THEME_STORAGE_KEY,
+    );
   });
 
   it("degrades gracefully if sessionStorage is blocked", () => {
