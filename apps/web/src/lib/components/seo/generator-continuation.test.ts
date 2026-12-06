@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  CONTINUATION_EXEMPT_GENERATOR_SLUGS,
   getGeneratorContinuationConfig,
   shouldShowGeneratorContinuation,
 } from "./generator-continuation";
+import { GENERATOR_SLUGS } from "./generator-slugs";
 
 describe("generator-continuation", () => {
   it("describes the Urban Faction summary as GM notes", () => {
@@ -614,4 +616,107 @@ it("places the faction continuation next to successful results, never examples",
       userGenerationSucceeded: false,
     }),
   ).toBe(false);
+});
+
+describe("canonical public generator parity and alias resolution", () => {
+  it("covers every canonical GENERATOR_SLUGS entry or lists it in CONTINUATION_EXEMPT_GENERATOR_SLUGS", () => {
+    const uncovered: string[] = [];
+    const bothConfiguredAndExempt: string[] = [];
+
+    for (const slug of GENERATOR_SLUGS) {
+      const config = getGeneratorContinuationConfig(slug);
+      const isExempt = CONTINUATION_EXEMPT_GENERATOR_SLUGS.has(slug);
+
+      if (config === null && !isExempt) {
+        uncovered.push(slug);
+      }
+      if (config !== null && isExempt) {
+        bothConfiguredAndExempt.push(slug);
+      }
+    }
+
+    expect(uncovered).toEqual([]);
+    expect(bothConfiguredAndExempt).toEqual([]);
+  });
+
+  it("keeps copy-first exempt slugs out of the continuation callout", () => {
+    for (const slug of CONTINUATION_EXEMPT_GENERATOR_SLUGS) {
+      expect(getGeneratorContinuationConfig(slug)).toBeNull();
+      expect(
+        shouldShowGeneratorContinuation({
+          generatorType: slug,
+          userGenerationSucceeded: true,
+          isExampleDraft: false,
+          isBusy: false,
+          variant: "default",
+        }),
+      ).toBe(false);
+    }
+  });
+
+  it("resolves canonical, legacy, and /tools/* route aliases to the same continuation config", () => {
+    const aliases: Array<[string, string]> = [
+      ["adventure-idea-generator", "adventure-generator"],
+      ["rpg-npc-generator", "npc"],
+      ["vampire-clan-generator", "vampire-clan"],
+      ["quest-hook-generator", "quest"],
+      ["cyberpunk-nomad-clan-generator", "nomad-clan"],
+    ];
+
+    for (const [alias, canonical] of aliases) {
+      const canonicalConfig = getGeneratorContinuationConfig(canonical);
+      expect(canonicalConfig).not.toBeNull();
+      expect(getGeneratorContinuationConfig(alias)).toBe(canonicalConfig);
+    }
+  });
+
+  it("configures random, idea-developer, and session-prep-builder with truthful near-result handoffs", () => {
+    const randomConfig = getGeneratorContinuationConfig("random");
+    expect(randomConfig).toMatchObject({
+      placement: "near-result",
+      ctaLabel: "Add to my Codex",
+      localFirstNotice: "No account needed; stored locally in this browser.",
+    });
+
+    const ideaConfig = getGeneratorContinuationConfig("idea-developer");
+    expect(ideaConfig).toMatchObject({
+      placement: "near-result",
+      ctaLabel: "Add to my Codex",
+      localFirstNotice: "No account needed; stored locally in this browser.",
+    });
+    expect(ideaConfig?.summary).toContain("one Note");
+
+    const prepConfig = getGeneratorContinuationConfig("session-prep-builder");
+    expect(prepConfig).toMatchObject({
+      placement: "near-result",
+      ctaLabel: "Add to my Codex",
+      localFirstNotice: "No account needed; stored locally in this browser.",
+    });
+    expect(prepConfig?.summary).toContain("one Note");
+
+    for (const generatorType of [
+      "random",
+      "idea-developer",
+      "session-prep-builder",
+    ]) {
+      expect(
+        shouldShowGeneratorContinuation({
+          generatorType,
+          userGenerationSucceeded: true,
+          isExampleDraft: false,
+          isBusy: false,
+          variant: "default",
+        }),
+      ).toBe(true);
+      expect(
+        shouldShowGeneratorContinuation({
+          generatorType,
+          userGenerationSucceeded: false,
+          isExampleDraft: false,
+          isBusy: false,
+          variant: "default",
+        }),
+      ).toBe(false);
+    }
+  });
 });
