@@ -30,7 +30,7 @@
     dismissedIds?: string[];
     canDismiss?: boolean;
     settings?: AdventurePromotionSettings;
-    variant?: "header" | "sheet";
+    variant?: "header" | "playbar" | "sheet";
     overlayHost?: HTMLElement;
   } = $props();
 
@@ -226,21 +226,30 @@
       {visibleFacts.length}
     </span>
   </button>
-{:else if visibleFacts.length > 0}
+{:else}
   <button
     bind:this={triggerButton}
     type="button"
-    class="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-md border border-theme-border px-2.5 text-xs font-medium text-theme-text transition hover:border-theme-primary hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary sm:gap-2 sm:px-3 sm:text-sm"
-    aria-label={`Review ${visibleFacts.length} adventure ${visibleFacts.length === 1 ? "discovery" : "discoveries"}`}
+    data-testid="adventure-discoveries-trigger"
+    class={variant === "playbar"
+      ? "inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md border border-theme-text bg-theme-surface px-2 text-xs font-medium text-theme-text transition hover:border-theme-primary hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+      : "inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-md border border-theme-text px-2.5 text-xs font-medium text-theme-text transition hover:border-theme-primary hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary sm:gap-2 sm:px-3 sm:text-sm"}
+    aria-label={visibleFacts.length > 0
+      ? `Review ${visibleFacts.length} adventure ${visibleFacts.length === 1 ? "discovery" : "discoveries"}`
+      : "Adventure discoveries (0 awaiting review)"}
     aria-expanded={expanded}
     aria-controls="adventure-discoveries-review"
     onclick={openReview}
   >
-    <span class="icon-[lucide--sparkles] h-4 w-4" aria-hidden="true"></span>
-    <span class="rounded-full bg-theme-primary/10 px-1.5 py-0.5 tabular-nums"
-      >{visibleFacts.length}</span
-    >
-    <span class="hidden sm:inline">Discoveries</span>
+    <span class="icon-[lucide--sparkles] h-4 w-4 shrink-0" aria-hidden="true"
+    ></span>
+    <span class="truncate">Discoveries</span>
+    {#if visibleFacts.length > 0}
+      <span
+        class="rounded-full bg-theme-primary px-1.5 py-0.5 text-xs font-semibold leading-none tabular-nums text-theme-on-primary"
+        >{visibleFacts.length}</span
+      >
+    {/if}
   </button>
 {/if}
 
