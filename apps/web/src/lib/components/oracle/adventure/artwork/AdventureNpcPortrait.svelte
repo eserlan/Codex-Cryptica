@@ -34,7 +34,7 @@
   const imgHeight = $derived(size === "inline" ? 144 : 128);
   const imgClass = $derived(
     size === "inline"
-      ? "h-36 w-28 rounded object-cover"
+      ? "h-16 w-14 rounded object-cover sm:h-28 sm:w-22"
       : "h-32 w-24 rounded object-cover",
   );
 
@@ -66,7 +66,9 @@
 
 {#if visibleSrc}
   <figure
-    class="inline-flex max-w-xs items-center gap-2.5 rounded-lg border border-theme-border bg-theme-surface p-2"
+    class={size === "inline"
+      ? "inline-flex max-w-full items-center gap-2 rounded-lg border border-theme-border bg-theme-surface p-1.5 sm:max-w-xs sm:gap-2.5 sm:p-2"
+      : "inline-flex max-w-xs items-center gap-2.5 rounded-lg border border-theme-border bg-theme-surface p-2"}
   >
     <button
       type="button"

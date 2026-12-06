@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ArtworkDisplayService } from "#lib/services/adventure/artwork/artwork-display-service.js";
 import type { TurnArtworkReveal } from "#lib/services/adventure/artwork/turn-artwork-reveals.js";
@@ -358,4 +364,20 @@ it("keeps distinct creatures with the same catalogue description distinct in the
   await fireEvent.click(second);
   expect(get().current?.title).toBe("Claw");
   await waitFor(() => expect(get().items).toHaveLength(2));
+});
+
+it("constrains inline turn location artwork and NPC portraits for 390px viewports", async () => {
+  setup(makeReveal());
+  const full = screen.getByTestId("adventure-turn-artwork");
+  const compactScene = await screen.findByTestId(
+    "adventure-scene-artwork-compact",
+  );
+  expect(full.contains(compactScene)).toBe(true);
+  expect(compactScene.className).toContain("max-w-[260px]");
+
+  const portraitImg = (await within(full).findByRole("img", {
+    name: "Portrait of Mira",
+  })) as HTMLImageElement;
+  expect(portraitImg.className).toContain("h-16");
+  expect(portraitImg.className).toContain("w-14");
 });

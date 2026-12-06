@@ -203,4 +203,113 @@ describe("AdventureLiveTranscript", () => {
 
     expect(screen.queryByRole("status")).toBeNull();
   });
+
+  it("renders a reduced-motion-safe scene transition divider when location changes between turns, even with artwork off", () => {
+    const turns = [
+      {
+        sequence: 0,
+        playerAction: "",
+        narration: "Rain drums on the inn shutters.",
+        committedAt: "2026-08-18T00:00:00.000Z",
+        visiblePatch: {
+          location: {
+            id: "loc-1",
+            text: "The Drowned Lantern, common room",
+            source: "provisional",
+          },
+        },
+      },
+      {
+        sequence: 1,
+        playerAction: "Step out onto the quay",
+        narration: "Salt mist clings to the pilings.",
+        committedAt: "2026-08-18T00:01:00.000Z",
+        visiblePatch: {
+          location: {
+            id: "loc-2",
+            text: "Harbour Quay — north pier",
+            source: "provisional",
+          },
+        },
+      },
+    ];
+    const m = manager({
+      transcript: {
+        sessionId: "session-1",
+        title: "The Drowned March",
+        turns,
+      },
+      session: {
+        turns,
+        visibleState: {
+          location: turns[1].visiblePatch.location,
+        },
+      },
+    });
+
+    render(AdventureLiveTranscript, { props: { manager: m } });
+
+    const dividers = screen.getAllByTestId("adventure-scene-transition");
+    expect(dividers).toHaveLength(1);
+    expect(dividers[0]?.getAttribute("role")).toBe("separator");
+    expect(dividers[0]?.getAttribute("aria-label")).toBe(
+      "Scene transition: Harbour Quay",
+    );
+    expect(dividers[0]?.textContent).toContain("Harbour Quay");
+    expect(dividers[0]?.className).toContain("motion-reduce:transition-none");
+  });
+
+  it("omits scene transition dividers when the location does not change (negative)", () => {
+    const turns = [
+      {
+        sequence: 0,
+        playerAction: "",
+        narration: "You stand at the crossroads.",
+        committedAt: "2026-08-18T00:00:00.000Z",
+        visiblePatch: {
+          location: {
+            id: "loc-1",
+            text: "Old Crossroads",
+            source: "provisional",
+          },
+        },
+      },
+      {
+        sequence: 1,
+        playerAction: "Check the signpost",
+        narration: "The paint has weathered away.",
+        committedAt: "2026-08-18T00:01:00.000Z",
+        visiblePatch: {
+          location: {
+            id: "loc-1",
+            text: "old crossroads",
+            source: "provisional",
+          },
+        },
+      },
+      {
+        sequence: 2,
+        playerAction: "Listen for hoofbeats",
+        narration: "Only wind in the hedgerows.",
+        committedAt: "2026-08-18T00:02:00.000Z",
+      },
+    ];
+    const m = manager({
+      transcript: {
+        sessionId: "session-1",
+        title: "The Drowned March",
+        turns,
+      },
+      session: {
+        turns,
+        visibleState: {
+          location: turns[0].visiblePatch.location,
+        },
+      },
+    });
+
+    render(AdventureLiveTranscript, { props: { manager: m } });
+
+    expect(screen.queryByTestId("adventure-scene-transition")).toBeNull();
+  });
 });
