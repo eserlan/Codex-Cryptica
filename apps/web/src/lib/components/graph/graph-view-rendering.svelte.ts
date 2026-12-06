@@ -101,10 +101,10 @@ export function connectGraphPresentation(
     if (currentCy && graph.fitRequest > 0 && !controller.isSuspended) {
       untrack(() =>
         currentCy.animate({
-          // Cytoscape includes edge-label bounds in fit calculations. Leave a
-          // larger rendered margin so label backplates do not sit against the
-          // graph frame or the desktop detail-panel boundary.
-          ...fitCamera(currentCy, 48, currentCy.elements()),
+          // Omit explicit elements so fitCamera uses nodeFitBounds(cy)'s
+          // NAMED_FIT_NODE_LIMIT fast path on large graphs while keeping a
+          // comfortable margin around the frame.
+          ...fitCamera(currentCy, 48),
           duration: 800,
           easing: "ease-out-cubic",
         }),

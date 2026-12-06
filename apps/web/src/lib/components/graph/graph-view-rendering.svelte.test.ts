@@ -13,6 +13,7 @@ function setup() {
     style: vi.fn(),
     animate: vi.fn(),
     elements: vi.fn(() => []),
+    nodes: vi.fn(() => ({})),
     $: vi.fn(() => ({ removeClass: vi.fn() })),
   };
   const controller = $state({
@@ -159,13 +160,15 @@ describe("graph view rendering subscriptions", () => {
     });
   });
 
-  it("fits above the toolbar when the graph reserves room for it (#5523)", () => {
+  it("fits above the toolbar using nodeFitBounds when the graph reserves room for it (#5523, #5594)", () => {
     const { cy, deps } = setup();
+    const bb = { x1: 0, y1: 0, x2: 100, y2: 100, w: 100, h: 100 };
+    const visibleNodes = Object.assign([], { boundingBox: () => bb });
     Object.assign(cy, {
       scratch: () => 56,
-      elements: () => ({
-        boundingBox: () => ({ x1: 0, y1: 0, x2: 100, y2: 100, w: 100, h: 100 }),
-      }),
+      nodes: vi.fn((selector?: string) =>
+        selector === ":visible" ? visibleNodes : { boundingBox: () => bb },
+      ),
       width: () => 496,
       height: () => 452,
       minZoom: () => 0.1,
@@ -173,6 +176,8 @@ describe("graph view rendering subscriptions", () => {
     });
     deps.graph.fitRequest++;
     flushSync();
+    expect(cy.elements).not.toHaveBeenCalled();
+    expect(cy.nodes).toHaveBeenCalled();
     expect(cy.animate).toHaveBeenLastCalledWith({
       zoom: 3,
       pan: { x: 98, y: 48 },

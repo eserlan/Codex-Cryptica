@@ -37,6 +37,14 @@ export function setupGraphEvents(cy: Core, handlers: GraphEventHandlers) {
     handlers.onNodeMouseOut?.();
   });
 
+  cy.on("mouseover", "edge", (evt: any) => {
+    evt.target.addClass("hovered");
+  });
+
+  cy.on("mouseout", "edge", (evt: any) => {
+    evt.target.removeClass("hovered");
+  });
+
   cy.on("position", "node", (evt: any) => {
     const renderedPos = evt.target.renderedPosition();
     handlers.onPositionChange?.(evt.target.id(), renderedPos);

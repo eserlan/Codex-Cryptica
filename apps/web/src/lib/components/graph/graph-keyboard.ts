@@ -17,13 +17,14 @@ export interface GraphDeleteShortcutDependencies {
   clearSelectedId: () => void;
 }
 
-export const isEditableTarget = (target: EventTarget | null) => {
+const isEditableTarget = (target: EventTarget | null) => {
   if (!(target instanceof HTMLElement)) return false;
   return (
     target.tagName === "INPUT" ||
     target.tagName === "TEXTAREA" ||
     target.tagName === "SELECT" ||
-    target.isContentEditable
+    target.isContentEditable ||
+    target.contentEditable === "true"
   );
 };
 
@@ -37,6 +38,8 @@ export interface GraphActionShortcutDependencies {
   toggleSelectionConnector: () => void;
   toggleLabels: () => void;
   toggleImages: () => void;
+  requestFit: () => void;
+  toggleCommunities: () => void;
 }
 
 export function handleGraphActionShortcut(
@@ -59,39 +62,33 @@ export function handleGraphActionShortcut(
   const key = event.key.toLowerCase();
   const isPlainKey = !event.ctrlKey && !event.metaKey && !event.altKey;
 
-  if (isPlainKey && key === "t") {
-    deps.toggleTimeline();
-    deps.applyTimelineLayout();
-    return true;
-  }
-
-  if (isPlainKey && key === "c") {
-    if (!deps.isGuest) {
-      if (deps.selectedCount === 2) {
-        deps.toggleSelectionConnector();
-      } else {
-        deps.toggleConnectMode();
-      }
-    }
-    return true;
-  }
-
-  if (isPlainKey && key === "l") {
-    deps.toggleLabels();
-    return true;
-  }
-
-  if (isPlainKey && key === "i") {
-    deps.toggleImages();
-    return true;
-  }
-
   if (event.key === "Escape" && deps.isConnecting) {
     deps.toggleConnectMode();
     return true;
   }
 
-  return false;
+  if (!isPlainKey) return false;
+
+  const plainActions: Record<string, () => void> = {
+    t: () => {
+      deps.toggleTimeline();
+      deps.applyTimelineLayout();
+    },
+    c: () => {
+      if (deps.isGuest) return;
+      if (deps.selectedCount === 2) deps.toggleSelectionConnector();
+      else deps.toggleConnectMode();
+    },
+    l: () => deps.toggleLabels(),
+    i: () => deps.toggleImages(),
+    f: () => deps.requestFit(),
+    g: () => deps.toggleCommunities(),
+  };
+
+  const action = plainActions[key];
+  if (!action) return false;
+  action();
+  return true;
 }
 
 export async function handleGraphDeleteShortcut(
@@ -205,6 +202,8 @@ export function createGraphKeyboardHandler(
       },
       toggleLabels: () => deps.graph.toggleLabels(),
       toggleImages: () => deps.graph.toggleImages(),
+      requestFit: () => deps.graph.requestFit(),
+      toggleCommunities: () => deps.graph.toggleCommunities(),
     });
   };
 }
