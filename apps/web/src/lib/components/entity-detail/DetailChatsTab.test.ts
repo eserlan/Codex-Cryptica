@@ -126,6 +126,69 @@ describe("DetailChatsTab", () => {
       }
     });
 
+    it("names each host message editor with its author", async () => {
+      render(DetailChatsTab, { entity: character });
+      await vi.waitFor(() =>
+        screen.getAllByRole("button", { name: "Edit message" }),
+      );
+
+      await fireEvent.click(
+        screen.getAllByRole("button", { name: "Edit message" })[0],
+      );
+      expect(
+        screen.getByRole("textbox", { name: "Edit message from Alice" }),
+      ).toBeTruthy();
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Edit message" }),
+      );
+      expect(
+        screen.getByRole("textbox", {
+          name: "Edit message from Mara the Blacksmith",
+        }),
+      ).toBeTruthy();
+    });
+
+    it("uses a fallback author name for host messages with a blank guest name", async () => {
+      const { vault } = await import("#lib/stores/vault.svelte.js");
+      vi.mocked(vault.loadTranscriptsForCharacter).mockResolvedValue([
+        { ...transcriptWithMessages, guestName: " " },
+      ] as any);
+
+      render(DetailChatsTab, { entity: character });
+      await vi.waitFor(() =>
+        screen.getAllByRole("button", { name: "Edit message" }),
+      );
+
+      await fireEvent.click(
+        screen.getAllByRole("button", { name: "Edit message" })[0],
+      );
+
+      expect(
+        screen.getByRole("textbox", { name: "Edit message from Guest" }),
+      ).toBeTruthy();
+    });
+
+    it("uses a fallback author name for host messages with a non-string guest name", async () => {
+      const { vault } = await import("#lib/stores/vault.svelte.js");
+      vi.mocked(vault.loadTranscriptsForCharacter).mockResolvedValue([
+        { ...transcriptWithMessages, guestName: null },
+      ] as any);
+
+      render(DetailChatsTab, { entity: character });
+      await vi.waitFor(() =>
+        screen.getAllByRole("button", { name: "Edit message" }),
+      );
+
+      await fireEvent.click(
+        screen.getAllByRole("button", { name: "Edit message" })[0],
+      );
+
+      expect(
+        screen.getByRole("textbox", { name: "Edit message from Guest" }),
+      ).toBeTruthy();
+    });
+
     it("delete-message buttons have an accessible aria-label and their icons are aria-hidden", async () => {
       render(DetailChatsTab, { entity: character });
       await vi.waitFor(() =>
@@ -352,6 +415,18 @@ describe("DetailChatsTab", () => {
         expect.objectContaining({ id: "guest-session-1" }),
         expect.objectContaining({ speakerName: "Adventurer" }),
       );
+    });
+
+    it("names the guest message editor", async () => {
+      render(DetailChatsTab, { entity: character });
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Edit message" }),
+      );
+
+      expect(
+        screen.getByRole("textbox", { name: "Edit your message" }),
+      ).toBeTruthy();
     });
   });
 });
