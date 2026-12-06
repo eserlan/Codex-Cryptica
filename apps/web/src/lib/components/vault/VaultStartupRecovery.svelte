@@ -101,7 +101,8 @@
         {detail}
       </p>
       <p class="font-body text-xs leading-relaxed text-theme-text">
-        Your local vault files have not been modified or removed.
+        Retry does not clear your browser's stored vault data. An operation may
+        still be running.
       </p>
 
       {#if phase || errorCode}

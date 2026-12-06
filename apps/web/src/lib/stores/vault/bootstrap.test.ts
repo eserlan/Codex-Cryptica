@@ -440,4 +440,38 @@ describe("VaultBootstrap", () => {
     expect(diagnostics.status).toBe("ready");
     diagnostics.dispose();
   });
+
+  it("ignores stale auxiliary theme/template rejections after a vault switch", async () => {
+    const { vault, diagnostics, bootstrap } = setup();
+    let rejectTheme!: (err: Error) => void;
+    vi.mocked(themeStore.loadForVault).mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectTheme = reject;
+        }),
+    );
+
+    await bootstrap.init();
+    vault.activeVaultId = "vault-2";
+    rejectTheme(new Error("stale theme error"));
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(diagnostics.degradedAuxiliary).not.toContain("theme");
+    diagnostics.dispose();
+  });
+
+  it("uses truthful failure copy without claiming local files were unchanged", async () => {
+    const { vault, diagnostics, bootstrap } = setup();
+    vi.mocked(vaultRegistry.init).mockRejectedValueOnce(
+      new Error("storage failed"),
+    );
+
+    await bootstrap.init();
+    expect(vault.errorMessage).toContain(
+      "Retry does not clear your browser's stored vault data.",
+    );
+    expect(vault.errorMessage).not.toContain("files were not changed");
+    diagnostics.dispose();
+  });
 });

@@ -48,6 +48,7 @@ class VaultRegistryStore {
         lastSavedToFolder: 0,
       });
     }
+    if (this.activeVaultId) return;
     this.activeVaultId = "default";
     await db.put("settings", "default", "activeVaultId");
   }
@@ -68,8 +69,11 @@ class VaultRegistryStore {
         this.#opfsRoot = await getOpfsRoot();
         const db = await getDB();
 
-        this.activeVaultId =
+        const storedActiveVaultId =
           (await db.get("settings", "activeVaultId")) || null;
+        if (!this.activeVaultId) {
+          this.activeVaultId = storedActiveVaultId;
+        }
 
         if (!this.activeVaultId && createDefault) {
           await this.ensureDefaultVault(db);

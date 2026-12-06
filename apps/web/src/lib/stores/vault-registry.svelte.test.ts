@@ -144,4 +144,25 @@ describe("VaultRegistryStore.init — default vault", () => {
     expect(getDB).toHaveBeenCalledTimes(1);
     expect(vaultRegistry.isInitialized).toBe(true);
   });
+
+  it("does not overwrite activeVaultId if another vault was selected while init was in flight", async () => {
+    let resolveDb!: (v: any) => void;
+    vi.mocked(getDB).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveDb = resolve;
+        }),
+    );
+    db.get.mockResolvedValue("stored-old-vault");
+
+    const initPromise = vaultRegistry.init();
+    await vi.waitFor(() => expect(getDB).toHaveBeenCalledTimes(1));
+
+    // Simulate a concurrent vault selection winning before init finishes
+    (vaultRegistry as any).activeVaultId = "newly-selected-vault";
+    resolveDb(db);
+    await initPromise;
+
+    expect(vaultRegistry.activeVaultId).toBe("newly-selected-vault");
+  });
 });

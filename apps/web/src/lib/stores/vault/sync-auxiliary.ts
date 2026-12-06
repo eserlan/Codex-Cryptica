@@ -28,10 +28,14 @@ export class VaultSyncAuxiliary {
       task: () => Promise<unknown>,
     ): Promise<void> =>
       Promise.resolve()
-        .then(task)
+        .then(() => {
+          if (this.context.isStale(vaultId, signal)) return undefined;
+          return task();
+        })
         .then(
           () => undefined,
           () => {
+            if (this.context.isStale(vaultId, signal)) return;
             onDegraded?.(source);
           },
         );
@@ -79,13 +83,21 @@ export class VaultSyncAuxiliary {
       });
     } else {
       await this.deps.updateEntityCount(vaultId, count);
+      if (this.context.isStale(vaultId, signal)) return;
       await this.deps.loadMaps(vaultId);
+      if (this.context.isStale(vaultId, signal)) return;
       await this.deps.loadCanvases(vaultId);
+      if (this.context.isStale(vaultId, signal)) return;
       void this.deps.getActiveVaultHandle();
     }
   }
 
-  async loadAfterParse(vaultId: string, vaultDir: FileSystemDirectoryHandle) {
+  async loadAfterParse(
+    vaultId: string,
+    vaultDir: FileSystemDirectoryHandle,
+    signal?: AbortSignal,
+  ) {
+    if (this.context.isStale(vaultId, signal)) return;
     await Promise.all([
       this.deps.loadMaps(vaultId),
       this.deps.loadCanvases(vaultId),

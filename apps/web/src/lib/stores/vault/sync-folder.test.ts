@@ -2,13 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appEventBus } from "@codex/events";
 import { cacheService } from "../../services/cache.svelte";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
+import * as vaultEntities from "./entities";
 import { updateLastSavedToFolder } from "./registry";
 import { VaultFolderSync } from "./sync-folder";
 import { createSyncFixture } from "./tests/sync-fixtures";
 
 vi.mock("../../services/cache.svelte", () => ({
-  cacheService: { clearVault: vi.fn() },
+  cacheService: { clearVault: vi.fn(), remove: vi.fn() },
 }));
+vi.mock("./entities", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./entities")>();
+  return { ...actual, deleteEntityFiles: vi.fn().mockResolvedValue(undefined) };
+});
 vi.mock("./registry", () => ({ updateLastSavedToFolder: vi.fn() }));
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => {
@@ -174,5 +179,208 @@ describe("VaultFolderSync", () => {
     expect(degraded).toHaveBeenCalledWith("local_sync");
     expect(state.status).toBe("idle");
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("skips deferred pull when unsaved local edits or pending saves already exist", async () => {
+    const { folder, deps, coordinator, handle, reload } = fixture();
+    deps.getActiveFolderHandle.mockResolvedValue({
+      queryPermission: vi.fn().mockResolvedValue("granted"),
+    });
+    deps.activeVaultRecord = () =>
+      ({
+        id: "vault-1",
+        lastInternalChange: 200,
+        lastSavedToFolder: 100,
+      }) as any;
+    const signal = new AbortController().signal;
+
+    await folder.runDeferred("vault-1", handle, signal);
+    expect(coordinator.syncWithLocalFolder).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+
+    deps.activeVaultRecord = () =>
+      ({
+        id: "vault-1",
+        lastInternalChange: 100,
+        lastSavedToFolder: 100,
+      }) as any;
+    deps.repository.pendingSaveCount = 1;
+    await folder.runDeferred("vault-1", handle, signal);
+    expect(coordinator.syncWithLocalFolder).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("preserves entity edits made after early UI readiness while a delayed folder pull completes", async () => {
+    const { folder, deps, coordinator, handle, reload } = fixture();
+    deps.getActiveFolderHandle.mockResolvedValue({
+      queryPermission: vi.fn().mockResolvedValue("granted"),
+    });
+    deps.activeVaultRecord = () =>
+      ({
+        id: "vault-1",
+        lastInternalChange: 100,
+        lastSavedToFolder: 100,
+      }) as any;
+    deps.repository.entities = {
+      "ent-1": { id: "ent-1", name: "Original", updatedAt: 100 } as any,
+    };
+
+    coordinator.syncWithLocalFolder.mockImplementationOnce(async () => {
+      // Simulate user editing the entity after early UI readiness while pull is in flight
+      deps.repository.entities["ent-1"] = {
+        id: "ent-1",
+        name: "User Edit",
+        updatedAt: 250,
+      } as any;
+    });
+
+    const signal = new AbortController().signal;
+    await folder.runDeferred("vault-1", handle, signal);
+
+    expect(deps.flushPendingSaves).toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+    expect(deps.repository.saveToDisk).toHaveBeenCalledWith(
+      handle,
+      "vault-1",
+      expect.objectContaining({
+        id: "ent-1",
+        name: "User Edit",
+        updatedAt: 250,
+      }),
+      false,
+    );
+    expect(deps.repository.entities["ent-1"].name).toBe("User Edit");
+    expect(deps.repository.entities["ent-1"].updatedAt).toBe(250);
+  });
+
+  it("replays same-path entity edits to OPFS when an in-flight folder import overwrites the file", async () => {
+    const { folder, deps, repository, coordinator, handle, reload } = fixture();
+    deps.getActiveFolderHandle.mockResolvedValue({
+      queryPermission: vi.fn().mockResolvedValue("granted"),
+    });
+    deps.activeVaultRecord = () =>
+      ({
+        id: "vault-1",
+        lastInternalChange: 100,
+        lastSavedToFolder: 100,
+      }) as any;
+
+    const opfsFiles = new Map<string, { name: string; updatedAt: number }>();
+    opfsFiles.set("ent-1.md", { name: "Original", updatedAt: 100 });
+    opfsFiles.set("ent-2.md", { name: "Unchanged", updatedAt: 100 });
+
+    repository.entities = {
+      "ent-1": { id: "ent-1", name: "Original", updatedAt: 100 } as any,
+      "ent-2": { id: "ent-2", name: "Unchanged", updatedAt: 100 } as any,
+    };
+    repository.saveToDisk.mockImplementation(async (_dir, _vaultId, entity) => {
+      opfsFiles.set(`${entity.id}.md`, {
+        name: (entity as any).name,
+        updatedAt: entity.updatedAt ?? 0,
+      });
+    });
+
+    coordinator.syncWithLocalFolder.mockImplementationOnce(async () => {
+      // 1. User edits ent-1 and saves it to OPFS while the pull is in flight
+      const edited = { id: "ent-1", name: "User Edit", updatedAt: 250 } as any;
+      repository.entities["ent-1"] = edited;
+      await repository.saveToDisk(handle, "vault-1", edited, false);
+      // 2. In-flight IMPORT_TO_OPFS overwrites ent-1.md with the older folder bytes
+      opfsFiles.set("ent-1.md", { name: "Stale Folder Copy", updatedAt: 90 });
+    });
+
+    const signal = new AbortController().signal;
+    await folder.runDeferred("vault-1", handle, signal);
+
+    expect(reload).not.toHaveBeenCalled();
+    // OPFS must hold the user's edit after replay so a later cache miss/reload sees it
+    expect(opfsFiles.get("ent-1.md")).toEqual({
+      name: "User Edit",
+      updatedAt: 250,
+    });
+    // Unchanged entities are not needlessly rewritten
+    expect(opfsFiles.get("ent-2.md")).toEqual({
+      name: "Unchanged",
+      updatedAt: 100,
+    });
+  });
+
+  it("replays entity deletions after an in-flight folder import restores stale bytes", async () => {
+    const { folder, deps, repository, coordinator, handle, reload } = fixture();
+    deps.getActiveFolderHandle.mockResolvedValue({
+      queryPermission: vi.fn().mockResolvedValue("granted"),
+    });
+    let lastInternalChange = 100;
+    deps.activeVaultRecord = () =>
+      ({ id: "vault-1", lastInternalChange, lastSavedToFolder: 100 }) as any;
+
+    const opfsFiles = new Map<string, { name: string; updatedAt: number }>();
+    opfsFiles.set("notes/ent-1.md", { name: "Original", updatedAt: 100 });
+    repository.entities = {
+      "ent-1": {
+        id: "ent-1",
+        name: "Original",
+        updatedAt: 100,
+        _path: ["notes", "ent-1.md"],
+      } as any,
+    };
+    vi.mocked(vaultEntities.deleteEntityFiles).mockImplementation(
+      async (_vaultDir, entity) => {
+        opfsFiles.delete((entity._path || [`${entity.id}.md`]).join("/"));
+      },
+    );
+
+    coordinator.syncWithLocalFolder.mockImplementationOnce(async () => {
+      // The user deletes the entity after its old folder bytes were downloaded.
+      opfsFiles.delete("notes/ent-1.md");
+      delete repository.entities["ent-1"];
+      lastInternalChange = 200;
+      // The in-flight import uploads the downloaded bytes after that deletion.
+      opfsFiles.set("notes/ent-1.md", {
+        name: "Stale Folder Copy",
+        updatedAt: 90,
+      });
+    });
+
+    await folder.runDeferred("vault-1", handle, new AbortController().signal);
+
+    expect(reload).not.toHaveBeenCalled();
+    expect(repository.entities["ent-1"]).toBeUndefined();
+    expect(opfsFiles.has("notes/ent-1.md")).toBe(false);
+    expect(vaultEntities.deleteEntityFiles).toHaveBeenCalledWith(
+      handle,
+      expect.objectContaining({ id: "ent-1", _path: ["notes", "ent-1.md"] }),
+    );
+    expect(cacheService.remove).toHaveBeenCalledWith("vault-1:notes/ent-1.md");
+  });
+
+  it("degrades deferred sync when replaying a deletion to OPFS fails", async () => {
+    const { folder, deps, repository, coordinator, handle } = fixture();
+    deps.getActiveFolderHandle.mockResolvedValue({
+      queryPermission: vi.fn().mockResolvedValue("granted"),
+    });
+    let lastInternalChange = 100;
+    deps.activeVaultRecord = () =>
+      ({ id: "vault-1", lastInternalChange, lastSavedToFolder: 100 }) as any;
+    repository.entities = {
+      "ent-1": { id: "ent-1", name: "Original", updatedAt: 100 } as any,
+    };
+    vi.mocked(vaultEntities.deleteEntityFiles).mockRejectedValueOnce(
+      new Error("OPFS unavailable"),
+    );
+    coordinator.syncWithLocalFolder.mockImplementationOnce(async () => {
+      delete repository.entities["ent-1"];
+      lastInternalChange = 200;
+    });
+    const degraded = vi.fn();
+
+    await folder.runDeferred(
+      "vault-1",
+      handle,
+      new AbortController().signal,
+      degraded,
+    );
+
+    expect(degraded).toHaveBeenCalledWith("local_sync");
   });
 });

@@ -59,4 +59,26 @@ describe("VaultSyncAuxiliary", () => {
       "unreadable canvases",
     );
   });
+
+  it("suppresses stale degraded callbacks after a vault switch or abort", async () => {
+    const { context, deps, handle, switchVault } = createSyncFixture();
+    let rejectMaps!: (err: Error) => void;
+    deps.loadMaps.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectMaps = reject;
+        }),
+    );
+    const auxiliary = new VaultSyncAuxiliary(context, vi.fn());
+    const degraded = vi.fn();
+    const controller = new AbortController();
+
+    auxiliary.dispatch("vault-1", handle, controller.signal, degraded);
+    await vi.waitFor(() => expect(deps.loadMaps).toHaveBeenCalledOnce());
+    switchVault("vault-2");
+    rejectMaps(new Error("stale maps failure"));
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(degraded).not.toHaveBeenCalled();
+  });
 });
