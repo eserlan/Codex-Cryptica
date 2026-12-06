@@ -3,6 +3,56 @@ import { parseGeneratorShareMarkdown } from "./generator-copy";
 import { resolveGeneratorShareTheme } from "./generator-page-identity";
 import { getSourceHandoffEntityType } from "./generator-document-layout";
 
+/**
+ * Canonical-route entity type policy for text-only shared remixes.
+ * Share links concatenate public content and GM lore without a reliable
+ * delimiter, so remixes always retain the combined text in GM notes (`lore`)
+ * and preserve the route's known entity type (or a safe `note` fallback).
+ */
+const REMIX_ENTITY_TYPE_BY_SLUG: Readonly<
+  Record<string, GeneratorOutput["type"]>
+> = {
+  "alien-race": "creature",
+  "artifact-generator": "item",
+  "comic-book-event-generator": "event",
+  constellation: "location",
+  "council-vote": "event",
+  creature: "creature",
+  "dark-fantasy-faction": "faction",
+  "god-generator": "character",
+  heist: "event",
+  holiday: "event",
+  item: "item",
+  kingdom: "location",
+  "magic-item": "item",
+  "minor-magic-item": "item",
+  nation: "location",
+  "nomad-clan": "faction",
+  personality: "character",
+  "secret-society": "faction",
+  settlement: "location",
+  "ship-generator": "location",
+  "social-hub": "location",
+  "star-system": "location",
+  tavern: "location",
+  tome: "item",
+  "urban-fantasy-faction": "faction",
+  "vampire-clan": "faction",
+  world: "location",
+};
+
+function getTextOnlyRemixEntityType(
+  targetPath: string | undefined,
+): GeneratorOutput["type"] {
+  const slug = targetPath?.split("/").at(-1);
+  if (!slug) return "note";
+  return (
+    getSourceHandoffEntityType(slug) ??
+    REMIX_ENTITY_TYPE_BY_SLUG[slug] ??
+    "note"
+  );
+}
+
 interface SharedGeneratorSnapshot {
   title: string;
   content: string;
@@ -40,58 +90,19 @@ export async function loadGeneratorRemixDraft(
       return null;
     }
 
-    if (options.targetPath === "/generators/heist") {
-      const score = parseGeneratorShareMarkdown(shared.content);
-      return {
-        draft: {
-          type: "event",
-          title: shared.title,
-          summary: "",
-          content: "",
-          lore: [score.summary ? `*${score.summary}*` : "", score.content]
-            .filter(Boolean)
-            .join("\n\n"),
-          labels: shared.metadata.labels ?? [],
-          status: "draft",
-        },
-        theme: resolveGeneratorShareTheme(shared.metadata.theme),
-      };
-    }
     const parsed = parseGeneratorShareMarkdown(shared.content);
-    // The business share contains text only, not its structured batch state.
-    // Preserve that inseparable draft in GM notes instead of exposing its secret.
-    if (options.targetPath === "/generators/business") {
-      return {
-        draft: {
-          type: "note",
-          title: shared.title,
-          summary: "",
-          content: "",
-          lore: [parsed.summary ? `*${parsed.summary}*` : "", parsed.content]
-            .filter(Boolean)
-            .join("\n\n"),
-          labels: shared.metadata.labels ?? [],
-          status: "draft",
-        },
-        theme: resolveGeneratorShareTheme(shared.metadata.theme),
-      };
-    }
     // Share markdown combines the original content and lore without a reliable
-    // delimiter. Private restoration must not guess which text is player-safe.
-    const privateEntityType = getSourceHandoffEntityType(
-      options.targetPath?.split("/").at(-1),
-    );
+    // delimiter. Retain the combined text in GM notes instead of guessing
+    // which sections are player-safe or fabricating structured batch entities.
     return {
       draft: {
-        type: privateEntityType ?? "note",
+        type: getTextOnlyRemixEntityType(options.targetPath),
         title: shared.title,
-        summary: privateEntityType ? "" : parsed.summary,
-        content: privateEntityType ? "" : parsed.content,
-        lore: privateEntityType
-          ? [parsed.summary ? `*${parsed.summary}*` : "", parsed.content]
-              .filter(Boolean)
-              .join("\n\n")
-          : "",
+        summary: "",
+        content: "",
+        lore: [parsed.summary ? `*${parsed.summary}*` : "", parsed.content]
+          .filter(Boolean)
+          .join("\n\n"),
         labels: shared.metadata.labels ?? [],
         status: "draft",
       },

@@ -1190,7 +1190,7 @@ export const slugMeta: Record<ValidSlug, SlugMetaEntry> = {
       {
         question: "What happens when I save a generated D&D NPC?",
         answer:
-          "After you generate a result, Add to my Codex stages the NPC in your browser's local storage with no account required. Opening Codex Cryptica imports it as a Character entity with its At a Glance notes, Faction Connection, and labels.",
+          "After you generate a result, Add to my Codex stages one Character in your browser's local storage with no account required. Full Dossier At a Glance notes (including quick stats, Secret, and Immediate Hook) and labelled Table Card Knowledge & Secrets stay in GM notes rather than the public description. Copy and Share links include the complete draft; text-only remixes keep the restored text in GM notes because the original public/GM split cannot be recovered reliably.",
       },
     ],
   },
