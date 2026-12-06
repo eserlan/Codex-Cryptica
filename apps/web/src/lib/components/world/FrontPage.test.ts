@@ -1240,6 +1240,46 @@ describe("FrontPage", () => {
     }
   });
 
+  it("aborts briefing generation if aiDisabled is enabled while context retrieval is pending", async () => {
+    const { discoveryPolicyStore } =
+      await import("#lib/stores/ui/discovery-policy.svelte.js");
+    let resolveRetrieval:
+      | ((value: { content: string; results: unknown[] }) => void)
+      | undefined;
+    mocks.retrieveContext.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRetrieval = resolve;
+        }),
+    );
+
+    try {
+      render(FrontPage);
+
+      await waitFor(() =>
+        expect(mocks.load).toHaveBeenCalledWith("vault-1", 6),
+      );
+
+      await fireEvent.click(screen.getByLabelText("Generate briefing"));
+
+      await waitFor(() => expect(resolveRetrieval).toBeDefined());
+      discoveryPolicyStore.aiDisabled = true;
+      resolveRetrieval?.({
+        content: "Sensitive campaign context",
+        results: [],
+      });
+
+      await waitFor(() =>
+        expect(
+          screen.getByLabelText("Generate briefing").getAttribute("aria-busy"),
+        ).toBe("false"),
+      );
+      expect(mocks.generateBriefing).not.toHaveBeenCalled();
+    } finally {
+      discoveryPolicyStore.aiDisabled = false;
+    }
+  });
+
   it("shows edit-only empty briefing guidance when aiDisabled is true and no briefing exists", async () => {
     const { discoveryPolicyStore } =
       await import("#lib/stores/ui/discovery-policy.svelte.js");

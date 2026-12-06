@@ -188,7 +188,7 @@
   };
 
   const handleGenerateBriefing = async () => {
-    if (aiDisabled) return;
+    if (discoveryPolicyStore.aiDisabled) return;
 
     // Check confirmation FIRST (before expensive context building)
     if (hasBriefing) {
@@ -199,7 +199,7 @@
         confirmLabel: "Revise",
         cancelLabel: "Keep Existing",
       });
-      if (!confirmed) return;
+      if (!confirmed || discoveryPolicyStore.aiDisabled) return;
     }
 
     // Build context and generate
@@ -222,6 +222,8 @@
           contextResult.devWarning,
         );
       }
+
+      if (discoveryPolicyStore.aiDisabled) return;
 
       const result = await controller.generateBriefing(contextResult.content);
       if (result.success) {
