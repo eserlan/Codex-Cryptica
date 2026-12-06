@@ -169,13 +169,34 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
     );
   }
 
+  function getPreferredScrollBehavior(): ScrollBehavior {
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return "instant";
+    }
+    return "smooth";
+  }
+
   /** Side-by-side layouts already show the output; stacked ones scroll to it. */
   async function scrollToOutputIfStacked() {
     const outputCard = inputs.getOutputCard();
     const isStacked = inputs.getSingleColumn() || window.innerWidth < 1024;
-    if (!browser || !isStacked || !outputCard) return;
+    if (
+      !browser ||
+      !isStacked ||
+      !outputCard ||
+      typeof outputCard.scrollIntoView !== "function"
+    ) {
+      return;
+    }
     await tick();
-    outputCard.scrollIntoView({ behavior: "smooth", block: "start" });
+    outputCard.scrollIntoView({
+      behavior: getPreferredScrollBehavior(),
+      block: "start",
+    });
   }
 
   /** AI only when the user opted in *and* we are online, read at click time. */
@@ -248,9 +269,8 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
 
       try {
         if (result) recordCurrentOutputInHub(result);
-        await scrollToOutputIfStacked();
       } catch (err) {
-        // Generation has already succeeded. Hub bookkeeping or scrolling
+        // Generation has already succeeded. Hub bookkeeping
         // failures must not turn that run into a generation failure.
         console.warn("Failed to finish generated-result bookkeeping:", err);
       }

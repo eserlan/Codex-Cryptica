@@ -428,5 +428,97 @@ describe("useGeneratorSession", () => {
 
     release();
     await pending;
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses instant scroll when prefers-reduced-motion is enabled and does not steal focus", async () => {
+    const originalMatchMedia = window.matchMedia;
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      configurable: true,
+      value: vi.fn((query: string) => ({
+        matches: query === "(prefers-reduced-motion: reduce)",
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+
+    const triggerButton = document.createElement("button");
+    document.body.appendChild(triggerButton);
+    triggerButton.focus();
+
+    const scrollIntoView = vi.fn();
+    const outputCard = { scrollIntoView } as unknown as HTMLElement;
+    const generate = vi.fn(async () => output);
+
+    try {
+      let session!: ReturnType<typeof useGeneratorSession>;
+      cleanup = $effect.root(() => {
+        session = useGeneratorSession({
+          getCanonicalPath: () => "/generators/star-system",
+          getInitialDraft: () => null,
+          getInitialDraftIsUserGenerated: () => false,
+          getAutoGenerateExplicit: () => true,
+          getAiModeRequired: () => false,
+          getSupportsStreaming: () => false,
+          getSingleColumn: () => true,
+          getGeneratorType: () => "star-system",
+          getDocumentLayout: () => ({ content: "Body", lore: "Lore" }) as never,
+          getContextSelection: () =>
+            ({ entities: [], trimmed: false }) as never,
+          getOutputCard: () => outputCard,
+          generate: generate as never,
+        });
+      });
+      flushSync();
+
+      await session.handleGenerate();
+
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView).toHaveBeenCalledWith({
+        behavior: "instant",
+        block: "start",
+      });
+      expect(document.activeElement).toBe(triggerButton);
+    } finally {
+      triggerButton.remove();
+      Object.defineProperty(window, "matchMedia", {
+        writable: true,
+        configurable: true,
+        value: originalMatchMedia,
+      });
+    }
+  });
+
+  it("does not scroll on mount seed draft or initial draft restoration", async () => {
+    const scrollIntoView = vi.fn();
+    const outputCard = { scrollIntoView } as unknown as HTMLElement;
+    const generate = vi.fn(async () => output);
+
+    cleanup = $effect.root(() => {
+      useGeneratorSession({
+        getCanonicalPath: () => "/generators/star-system",
+        getInitialDraft: () => output,
+        getInitialDraftIsUserGenerated: () => false,
+        getAutoGenerateExplicit: () => false,
+        getAiModeRequired: () => false,
+        getSupportsStreaming: () => false,
+        getSingleColumn: () => true,
+        getGeneratorType: () => "star-system",
+        getDocumentLayout: () => ({ content: "Body", lore: "Lore" }) as never,
+        getContextSelection: () => ({ entities: [], trimmed: false }) as never,
+        getOutputCard: () => outputCard,
+        generate: generate as never,
+      });
+    });
+    flushSync();
+    await Promise.resolve();
+
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 });
