@@ -12,6 +12,7 @@
   import { FrontPageController } from "./front-page/front-page-controller";
   import FrontPageHero from "./FrontPageHero.svelte";
   import FrontPageEntities from "./FrontPageEntities.svelte";
+  import FrontPageOpenThreads from "./FrontPageOpenThreads.svelte";
   import FrontPageBriefing from "./FrontPageBriefing.svelte";
   import FrontPageResumePlay from "./FrontPageResumePlay.svelte";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
@@ -560,6 +561,11 @@
           {recentLimit}
           isLoading={worldStore.isLoading}
           onRecentLimitChange={handleRecentLimitChange}
+        />
+
+        <FrontPageOpenThreads
+          isGuest={sessionModeStore.isGuestMode}
+          {isEmpty}
         />
 
         {#if !isEmpty && !sessionModeStore.isGuestMode}
