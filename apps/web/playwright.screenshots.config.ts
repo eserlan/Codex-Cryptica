@@ -17,6 +17,7 @@ export default defineConfig({
     "reachability.spec.ts",
     "walkthrough.spec.ts",
     "quality.spec.ts",
+    "graph-scale.spec.ts",
   ],
   fullyParallel: false,
   workers: 1,
