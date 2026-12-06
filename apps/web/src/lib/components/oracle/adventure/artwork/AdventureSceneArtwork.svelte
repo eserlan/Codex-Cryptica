@@ -10,6 +10,7 @@
     credit,
     title = "Scene illustration",
     aiIllustration = true,
+    compact = false,
     load,
     loadFull,
     onDisplayStatus,
@@ -19,6 +20,7 @@
     credit?: string;
     title?: string;
     aiIllustration?: boolean;
+    compact?: boolean;
     load: (signal: AbortSignal) => Promise<ArtworkBlobHandle | null>;
     onDisplayStatus?: (status: ArtworkDisplayStatus) => void;
     loadFull?: (signal: AbortSignal) => Promise<ArtworkBlobHandle | null>;
@@ -81,9 +83,16 @@
 <div bind:this={container}>
   {#if pending || handle}
     <figure
-      class="mx-auto w-full max-w-xl overflow-hidden rounded-lg border border-theme-border bg-theme-surface"
+      class={compact
+        ? "w-full max-w-[260px] overflow-hidden rounded-lg border border-theme-border bg-theme-surface sm:max-w-md"
+        : "mx-auto w-full max-w-xl overflow-hidden rounded-lg border border-theme-border bg-theme-surface"}
+      data-testid={compact ? "adventure-scene-artwork-compact" : undefined}
     >
-      <div class="aspect-video w-full overflow-hidden">
+      <div
+        class={compact
+          ? "aspect-video max-h-36 w-full overflow-hidden sm:max-h-48"
+          : "aspect-video w-full overflow-hidden"}
+      >
         {#if handle && lightboxItem}
           <button
             type="button"

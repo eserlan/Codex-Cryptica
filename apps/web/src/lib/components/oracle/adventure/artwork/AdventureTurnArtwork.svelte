@@ -82,9 +82,9 @@
     <p class="text-xs font-medium text-theme-text">
       {loc.name}
     </p>
-    <div class="max-w-md">
+    <div class="max-w-[260px] sm:max-w-md">
       {#key scene.subjectKey}
-        <AdventureSceneArtwork {...scene} />
+        <AdventureSceneArtwork {...scene} compact />
       {/key}
     </div>
   </div>
