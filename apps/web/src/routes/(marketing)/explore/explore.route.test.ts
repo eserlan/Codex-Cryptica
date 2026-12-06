@@ -63,44 +63,85 @@ describe("/explore route", () => {
     ).not.toBe("https://codexcryptica.com/og-image.png");
   });
 
-  it("renders Features, silhouettes, and biomes links under Build & Explore", () => {
-    render(Page, { props: { data: emptyData } });
-
-    const featuresLink = document.querySelector('a[href="/features"]');
-    expect(featuresLink).toBeTruthy();
-    expect(featuresLink?.textContent).toContain("Features");
-
-    const silhouettesLink = document.querySelector('a[href="/silhouettes"]');
-    expect(silhouettesLink).toBeTruthy();
-    expect(silhouettesLink?.textContent).toContain("Vector Silhouettes");
-
-    const biomesLink = document.querySelector('a[href="/biomes"]');
-    expect(biomesLink).toBeTruthy();
-    expect(biomesLink?.textContent).toContain("Biome Explorer");
-  });
-
-  it("groups the topic links under Browse by Topic in directory order", () => {
+  it("renders the task-oriented WS5 sections in order", () => {
     render(Page, { props: { data: emptyData } });
 
     const headingNames = screen
       .getAllByRole("heading", { level: 2 })
       .map((heading) => heading.textContent?.trim());
     expect(headingNames).toEqual([
-      "Build & Explore",
-      "Find Your Setup",
-      "Browse by Topic",
+      "Create",
+      "Get inspired",
+      "Find your campaign",
       "Learn",
+      "My Stuff",
       "Community & Legal",
     ]);
+  });
 
-    const topicSection = screen
-      .getByRole("heading", { name: "Browse by Topic", level: 2 })
+  it("groups creation tools under Create with non-overlapping Generators and Prep Tools descriptions", () => {
+    render(Page, { props: { data: emptyData } });
+
+    const createSection = screen
+      .getByRole("heading", { name: "Create", level: 2 })
       .closest("section");
-    expect(topicSection?.textContent).toContain(
-      "Guides, worked examples, and tools for the campaign you’re running.",
+    const createHrefs = Array.from(
+      createSection?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? [],
+    ).map((link) => link.getAttribute("href"));
+    expect(createHrefs).toEqual([
+      "/generators",
+      "/tools",
+      "/templates",
+      "/biomes",
+      "/silhouettes",
+    ]);
+
+    const generatorsLink = createSection?.querySelector(
+      'a[href="/generators"]',
     );
+    const prepToolsLink = createSection?.querySelector('a[href="/tools"]');
+    expect(generatorsLink?.textContent).toContain("Generators");
+    expect(prepToolsLink?.textContent).toContain("Prep Tools");
+    expect(prepToolsLink?.textContent?.toLowerCase()).not.toContain(
+      "generator",
+    );
+
+    const templatesLink = createSection?.querySelector('a[href="/templates"]');
+    expect(templatesLink?.textContent).toContain("Templates");
+    const biomesLink = createSection?.querySelector('a[href="/biomes"]');
+    expect(biomesLink?.textContent).toContain("Biome Explorer");
+    const silhouettesLink = createSection?.querySelector(
+      'a[href="/silhouettes"]',
+    );
+    expect(silhouettesLink?.textContent).toContain("Vector Silhouettes");
+  });
+
+  it("groups inspiration destinations under Get inspired", () => {
+    render(Page, { props: { data: emptyData } });
+
+    const inspiredSection = screen
+      .getByRole("heading", { name: "Get inspired", level: 2 })
+      .closest("section");
+    const inspiredHrefs = Array.from(
+      inspiredSection?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? [],
+    ).map((link) => link.getAttribute("href"));
+    expect(inspiredHrefs).toEqual([
+      "/worlds",
+      "/examples",
+      "/resources/castle-floorplans",
+    ]);
+  });
+
+  it("groups campaign setup and topic links under Find your campaign in directory order", () => {
+    render(Page, { props: { data: emptyData } });
+
+    const campaignSection = screen
+      .getByRole("heading", { name: "Find your campaign", level: 2 })
+      .closest("section");
+    expect(campaignSection?.querySelector('a[href="/for"]')).toBeTruthy();
+
     const topicLinks = Array.from(
-      topicSection?.querySelectorAll<HTMLAnchorElement>(
+      campaignSection?.querySelectorAll<HTMLAnchorElement>(
         'a[href^="/topics/"]',
       ) ?? [],
     );
@@ -114,8 +155,8 @@ describe("/explore route", () => {
       "/topics/dnd-beginners",
       "/topics/star-systems",
     ]);
-    const allTopics = topicSection?.querySelector('a[href="/topics"]');
-    expect(allTopics?.textContent).toContain("All topics");
+    const allTopics = campaignSection?.querySelector('a[href="/topics"]');
+    expect(allTopics?.textContent).toContain("Browse by Topic");
     for (const href of [
       "/topics/heists",
       "/topics/puzzles",
@@ -142,13 +183,36 @@ describe("/explore route", () => {
       "D&D for Beginners",
       "Star Systems & Sci-Fi",
     ]);
+  });
+
+  it("keeps Learn focused on guides and separates My Stuff into its own top-level section", () => {
+    render(Page, { props: { data: emptyData } });
 
     const learnSection = screen
       .getByRole("heading", { name: "Learn", level: 2 })
       .closest("section");
+    const learnHrefs = Array.from(
+      learnSection?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? [],
+    ).map((link) => link.getAttribute("href"));
+    expect(learnHrefs).toEqual([
+      "/features",
+      "/answers",
+      "/blog",
+      "/responsible-ai-worldbuilding",
+      "/migrations",
+    ]);
+    expect(learnSection?.querySelector('a[href="/my-stuff"]')).toBeNull();
     expect(learnSection?.querySelectorAll('a[href^="/topics/"]')).toHaveLength(
       0,
     );
+
+    const myStuffSection = screen
+      .getByRole("heading", { name: "My Stuff", level: 2 })
+      .closest("section");
+    const myStuffLinks = Array.from(
+      myStuffSection?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? [],
+    ).map((link) => link.getAttribute("href"));
+    expect(myStuffLinks).toEqual(["/my-stuff"]);
   });
 
   it("hides the directory while searching and restores it when search clears", async () => {
@@ -159,38 +223,32 @@ describe("/explore route", () => {
 
     await fireEvent.input(search, { target: { value: "pirate" } });
     expect(
-      screen.queryByRole("heading", { name: "Browse by Topic", level: 2 }),
+      screen.queryByRole("heading", { name: "Find your campaign", level: 2 }),
     ).toBeNull();
 
     await fireEvent.input(search, { target: { value: "" } });
     expect(
-      screen.getByRole("heading", { name: "Browse by Topic", level: 2 }),
+      screen.getByRole("heading", { name: "Find your campaign", level: 2 }),
     ).toBeTruthy();
   });
 
-  it("links to the community templates directory under Build & Explore", () => {
-    render(Page, { props: { data: emptyData } });
-
-    const templatesLink = document.querySelector('a[href="/templates"]');
-    expect(templatesLink).toBeTruthy();
-    expect(templatesLink?.textContent).toContain("Templates");
-  });
-
-  it("does not show the templates link on a label view", () => {
+  it("does not show the directory sections on a label view", () => {
     render(Page, {
       props: { data: { ...emptyData, label: "cyberpunk" } },
     });
 
     expect(document.querySelector('a[href="/templates"]')).toBeNull();
     expect(
-      screen.queryByRole("heading", { name: "Browse by Topic", level: 2 }),
+      screen.queryByRole("heading", { name: "Find your campaign", level: 2 }),
     ).toBeNull();
   });
 });
 
-describe("Browse by Topic registry parity", () => {
+describe("Find your campaign topic registry parity", () => {
   it("builds every topic link from the listing helper", () => {
-    const section = EXPLORE_SECTIONS.find((s) => s.title === "Browse by Topic");
+    const section = EXPLORE_SECTIONS.find(
+      (s) => s.title === "Find your campaign",
+    );
     const topicLinks = (section?.links ?? []).filter((l) =>
       l.href.startsWith("/topics/"),
     );

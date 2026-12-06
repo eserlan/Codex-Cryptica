@@ -22,16 +22,52 @@ export type ExploreSection = {
 
 export const EXPLORE_SECTIONS: ExploreSection[] = [
   {
-    title: "Build & Explore",
-    description: "See the vault in action and generate content of your own.",
+    title: "Create",
+    description:
+      "Generate campaign content, build biomes, and grab ready-to-use templates and tokens.",
     links: [
       {
-        href: "/features",
-        label: "Features",
+        href: "/generators",
+        label: "Generators",
         summary:
-          "See the core Codex workflow and the tools that connect your campaign.",
-        icon: "icon-[lucide--layout-grid]",
+          "Roll NPCs, factions, quests, taverns, and encounters on demand, styled for your genre.",
+        icon: "icon-[lucide--sparkles]",
       },
+      {
+        href: "/tools",
+        label: "Prep Tools",
+        summary:
+          "Interactive utilities for hex maps, timelines, calendars, dice, and session prep.",
+        icon: "icon-[lucide--wrench]",
+      },
+      {
+        href: "/templates",
+        label: "Templates",
+        summary:
+          "Browse and share entity templates from the community directory.",
+        icon: "icon-[lucide--layout-template]",
+      },
+      {
+        href: "/biomes",
+        label: "Biome Explorer",
+        summary:
+          "Browse curated real-world environments, compare biomes side by side, and build your own.",
+        icon: "icon-[lucide--mountain-snow]",
+      },
+      {
+        href: "/silhouettes",
+        label: "Vector Silhouettes",
+        summary:
+          "Curated, theme-reactive vector RPG silhouettes and token art for characters, creatures, and locations.",
+        icon: "icon-[lucide--shapes]",
+      },
+    ],
+  },
+  {
+    title: "Get inspired",
+    description:
+      "Browse shared worlds, unedited outputs, and real-world floorplans for your next session.",
+    links: [
       {
         href: "/worlds",
         label: "Explore Worlds",
@@ -46,46 +82,18 @@ export const EXPLORE_SECTIONS: ExploreSection[] = [
         icon: "icon-[lucide--file-text]",
       },
       {
-        href: "/generators",
-        label: "Generators",
+        href: "/resources/castle-floorplans",
+        label: "Castle Floorplans",
         summary:
-          "The reusable generator interface: NPCs, factions, quests, and more, theme by theme.",
-        icon: "icon-[lucide--sparkles]",
-      },
-      {
-        href: "/tools",
-        label: "Tools",
-        summary:
-          "Every standalone generator and utility, grouped by what you're building.",
-        icon: "icon-[lucide--wrench]",
-      },
-      {
-        href: "/templates",
-        label: "Templates",
-        summary:
-          "Browse and share entity templates from the community directory.",
-        icon: "icon-[lucide--layout-template]",
-      },
-      {
-        href: "/silhouettes",
-        label: "Vector Silhouettes",
-        summary:
-          "Curated, theme-reactive vector RPG silhouettes and token art for characters, creatures, and locations.",
-        icon: "icon-[lucide--shapes]",
-      },
-      {
-        href: "/biomes",
-        label: "Biome Explorer",
-        summary:
-          "Browse curated real-world environments, compare biomes side by side, and build your own.",
-        icon: "icon-[lucide--mountain-snow]",
+          "Curated links to real castle and palace floor plans for mapping your own locations.",
+        icon: "icon-[lucide--map]",
       },
     ],
   },
   {
-    title: "Find Your Setup",
+    title: "Find your campaign",
     description:
-      "Campaign- and genre-specific guides to running Codex Cryptica.",
+      "Pick a setup by system, genre, or play style, or browse by topic.",
     links: [
       {
         href: "/for",
@@ -94,13 +102,6 @@ export const EXPLORE_SECTIONS: ExploreSection[] = [
           "Find the right setup for your system, genre, or campaign style.",
         icon: "icon-[lucide--compass]",
       },
-    ],
-  },
-  {
-    title: "Browse by Topic",
-    description:
-      "Guides, worked examples, and tools for the campaign you’re running.",
-    links: [
       ...listLiveTopics().map(
         ({ href, title, summary, icon }): ExploreLink => ({
           href,
@@ -111,7 +112,7 @@ export const EXPLORE_SECTIONS: ExploreSection[] = [
       ),
       {
         href: "/topics",
-        label: "All topics",
+        label: "Browse by Topic",
         summary: "See every topic hub in one directory.",
         icon: "icon-[lucide--list]",
       },
@@ -122,6 +123,13 @@ export const EXPLORE_SECTIONS: ExploreSection[] = [
     description:
       "Guides, answers, and the reasoning behind how Codex Cryptica works.",
     links: [
+      {
+        href: "/features",
+        label: "Features",
+        summary:
+          "See the core Codex workflow and the tools that connect your campaign.",
+        icon: "icon-[lucide--layout-grid]",
+      },
       {
         href: "/answers",
         label: "Answers",
@@ -149,18 +157,18 @@ export const EXPLORE_SECTIONS: ExploreSection[] = [
           "Bring a campaign in from another tool without losing your notes.",
         icon: "icon-[lucide--import]",
       },
-      {
-        href: "/resources/castle-floorplans",
-        label: "Castle Floorplans",
-        summary:
-          "Curated links to real castle and palace floor plans for mapping your own locations.",
-        icon: "icon-[lucide--map]",
-      },
+    ],
+  },
+  {
+    title: "My Stuff",
+    description:
+      "Your local bookmarks, saved answers, and shared generator results on this device.",
+    links: [
       {
         href: "/my-stuff",
         label: "My Stuff",
         summary:
-          "Your local bookmarks, saved answers, and shared generator results.",
+          "Open your local bookmarks, saved answers, and shared generator results.",
         icon: "icon-[lucide--bookmark]",
       },
     ],
