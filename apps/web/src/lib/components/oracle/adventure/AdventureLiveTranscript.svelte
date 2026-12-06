@@ -12,6 +12,7 @@
   import AdventureTurnArtwork from "./artwork/AdventureTurnArtwork.svelte";
   import AdventureNarrativeTurn from "./AdventureNarrativeTurn.svelte";
   import AdventureOocTurn from "./AdventureOocTurn.svelte";
+  import { computeTurnSceneTransitions } from "./adventure-scene-transitions.js";
 
   let { manager }: { manager: AdventureManager } = $props();
 
@@ -75,6 +76,10 @@
       : new Map(),
   );
 
+  const sceneTransitions = $derived(
+    computeTurnSceneTransitions(manager.session),
+  );
+
   function rollFor(sequence: number) {
     return manager.rollHistory.find((entry) => entry.turn.sequence === sequence)
       ?.resolvedRoll;
@@ -99,9 +104,30 @@
   totalTurns: number,
 )}
   {@const reveal = turnReveals.get(turn.sequence)}
+  {@const sceneTransition = sceneTransitions.get(turn.sequence)}
   {@const turnCountAfter = index + 1}
   {@const isLastTurn = index === totalTurns - 1}
   <div class="space-y-3">
+    {#if sceneTransition}
+      <div
+        class="flex items-center gap-3 py-1 motion-safe:transition-opacity motion-safe:duration-200 motion-reduce:transition-none"
+        role="separator"
+        aria-label={`Scene transition: ${sceneTransition}`}
+        data-testid="adventure-scene-transition"
+      >
+        <div class="h-px flex-1 bg-theme-border/60" aria-hidden="true"></div>
+        <span
+          class="inline-flex max-w-[80%] items-center gap-1.5 rounded-full border border-theme-border/60 bg-theme-surface px-2.5 py-0.5 text-xs font-medium text-theme-text"
+        >
+          <span
+            aria-hidden="true"
+            class="icon-[lucide--map-pin] h-3.5 w-3.5 shrink-0 text-theme-primary"
+          ></span>
+          <span class="truncate">{sceneTransition}</span>
+        </span>
+        <div class="h-px flex-1 bg-theme-border/60" aria-hidden="true"></div>
+      </div>
+    {/if}
     <AdventureNarrativeTurn {turn} roll={rollFor(turn.sequence)} />
     {#if reveal && artworkDisplay}
       <AdventureTurnArtwork

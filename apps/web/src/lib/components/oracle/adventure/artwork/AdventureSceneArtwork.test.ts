@@ -91,3 +91,20 @@ it("reports load outcomes only when the preview actually settles or the image lo
     expect(onDisplayStatus).toHaveBeenLastCalledWith("failed"),
   );
 });
+
+it("applies compact narrow-viewport bounds when compact is enabled", async () => {
+  render(AdventureSceneArtwork, {
+    props: {
+      subjectKey: "place:bridge",
+      alt: "A mossy bridge",
+      compact: true,
+      load: async () => ({ url: "blob:bridge", release: vi.fn() }),
+    },
+  });
+  await screen.findByAltText("A mossy bridge");
+  const figure = screen.getByTestId("adventure-scene-artwork-compact");
+  expect(figure.className).toContain("max-w-[260px]");
+  const frame = figure.firstElementChild;
+  expect(frame?.className).toContain("max-h-36");
+  expect(frame?.className).toContain("sm:max-h-48");
+});
