@@ -16,11 +16,7 @@
   const menu = $derived(actions.filter((a) => !keepsOnBar(a)));
 </script>
 
-<div
-  class="flex min-w-0 items-center justify-end gap-1 {compact
-    ? ''
-    : 'flex-wrap'}"
->
+<div class="flex min-w-0 flex-nowrap items-center justify-end gap-1">
   {#each primary as action (action.id)}
     <button
       type="button"

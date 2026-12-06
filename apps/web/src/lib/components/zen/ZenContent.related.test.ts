@@ -133,7 +133,7 @@ describe("ZenContent Related Entity Generation Trigger", () => {
     });
 
     await fireEvent.click(
-      screen.getByRole("button", { name: "Revise Chronicle and Lore with AI" }),
+      screen.getByRole("button", { name: "AI Revise Chronicle and Lore" }),
     );
 
     expect(modalUIStore.openRevisionDialog).toHaveBeenCalledWith("entity-1");
@@ -155,7 +155,7 @@ describe("ZenContent Related Entity Generation Trigger", () => {
     });
     expect(
       screen.queryByRole("button", {
-        name: "Revise Chronicle and Lore with AI",
+        name: "AI Revise Chronicle and Lore",
       }),
     ).toBeNull();
     guestView.unmount();
@@ -168,7 +168,7 @@ describe("ZenContent Related Entity Generation Trigger", () => {
       scrollContainer: undefined,
     });
     const revisionButton = screen.getByRole("button", {
-      name: "Revise Chronicle and Lore with AI",
+      name: "Revising Chronicle and Lore",
     }) as HTMLButtonElement;
     expect(revisionButton.disabled).toBe(true);
   });
