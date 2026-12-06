@@ -21,15 +21,15 @@
     aria-live="polite"
     aria-labelledby="roll-heading"
   >
-    <h3 id="roll-heading" class="font-semibold text-theme-primary">
+    <h3 id="roll-heading" class="font-semibold text-theme-text">
       A roll matters
     </h3>
     {#if manager.session.pendingRoll.setupNarration}
-      <p class="whitespace-pre-wrap text-sm text-theme-primary">
+      <p class="whitespace-pre-wrap text-sm leading-relaxed text-theme-text">
         {manager.session.pendingRoll.setupNarration}
       </p>
     {/if}
-    <p class="text-sm text-theme-primary">
+    <p class="text-sm leading-relaxed text-theme-text">
       {manager.session.pendingRoll.uncertainty}
     </p>
     {#if manager.oocGenerating}
@@ -51,8 +51,13 @@
       </p>
     {/if}
     {#if manager.session.pendingRoll.dice}
-      <div class="space-y-2">
-        <div class="flex items-center gap-1.5 text-sm text-theme-secondary">
+      <div
+        class="rounded-md border border-theme-border/60 bg-theme-surface/50 px-3 py-2"
+        data-testid="adventure-roll-mechanics"
+      >
+        <div class="flex items-center gap-1.5 text-xs text-theme-text">
+          <span aria-hidden="true" class="icon-[lucide--dices] h-3.5 w-3.5"
+          ></span>
           <span>Roll {manager.session.pendingRoll.dice.expression}</span>
           <span class="group relative inline-flex">
             <button
@@ -113,12 +118,12 @@
       {/if}
     </div>
     <div class={recorded ? "hidden" : "space-y-2"}>
-      <label class="block text-sm text-theme-primary" for="roll-outcome"
+      <label class="block text-sm text-theme-text" for="roll-outcome"
         >Your outcome</label
       >
       <input
         id="roll-outcome"
-        class="w-full rounded-md border border-theme-border bg-theme-surface px-3 py-2 text-theme-primary"
+        class="w-full rounded-md border border-theme-text/70 bg-theme-surface px-3 py-2 text-theme-text"
         bind:value={outcome}
         disabled={actionsDisabled}
       />
@@ -129,13 +134,13 @@
           disabled={actionsDisabled}
           onclick={() => void report()}>Report outcome</button
         >{#if manager.session.pendingRoll.dice}<button
-            class="min-h-12 rounded-md border border-theme-border px-4 py-2 text-theme-primary"
+            class="min-h-12 rounded-md border border-theme-text/70 px-4 py-2 text-theme-text"
             type="button"
             disabled={actionsDisabled}
             onclick={() => void manager.rollCodexDice()}
             >Roll {manager.session.pendingRoll.dice.expression}</button
           >{/if}<button
-          class="min-h-12 rounded-md border border-theme-border px-4 py-2 text-theme-primary"
+          class="min-h-12 rounded-md border border-theme-text/70 px-4 py-2 text-theme-text"
           type="button"
           disabled={actionsDisabled}
           onclick={() => void manager.dismissRoll()}>Change approach</button
