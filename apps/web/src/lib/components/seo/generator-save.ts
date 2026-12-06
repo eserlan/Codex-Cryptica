@@ -265,24 +265,34 @@ function vaultSaveLayout(
       );
 }
 
+function isLoreOnlyDraft(data: GeneratorOutput): boolean {
+  return (
+    !data.summary?.trim() && !data.content.trim() && Boolean(data.lore?.trim())
+  );
+}
+
 export function buildGeneratorSavePayload(
   data: GeneratorOutput,
   layout: GeneratorSaveLayout,
   mapImageDataUrl?: string,
   generatorType?: string,
 ): GeneratorSavePayload {
+  const loreOnly = isLoreOnlyDraft(data);
   const isAdventure =
+    !loreOnly &&
     !usesPrivateBodyAndLore(generatorType) &&
     (data.kind === "adventure" || data.labels.includes("adventure"));
-  const { content, lore: initialLore } = resolveCalendarTwistSaveBodyAndLore(
-    data,
-    vaultSaveLayout(
-      data,
-      getInhabitedPlaceHandoffLayout(data, layout, generatorType),
-      generatorType,
-    ),
-    generatorType,
-  );
+  const { content, lore: initialLore } = loreOnly
+    ? { content: "", lore: data.lore ?? "" }
+    : resolveCalendarTwistSaveBodyAndLore(
+        data,
+        vaultSaveLayout(
+          data,
+          getInhabitedPlaceHandoffLayout(data, layout, generatorType),
+          generatorType,
+        ),
+        generatorType,
+      );
   let lore = initialLore;
 
   const { markdown, metadata } = resolveMechanicsSaveExtension(data.mechanics);

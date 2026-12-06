@@ -586,9 +586,14 @@ function getDarkOrVampireHandoffLayout(
   };
 }
 
-/** Canonical RPG NPC routes share one generator and import contract. */
+/** Canonical RPG and D&D NPC routes share one generator and import contract. */
 function isRpgNpcGenerator(generatorType?: string) {
-  return generatorType === "npc" || generatorType === "rpg-npc-generator";
+  return (
+    generatorType === "npc" ||
+    generatorType === "rpg-npc-generator" ||
+    generatorType === "dnd-npc" ||
+    generatorType === "dnd-npc-generator"
+  );
 }
 
 export function getSourceHandoffEntityType(generatorType?: string) {
@@ -684,6 +689,9 @@ export function getGeneratorHandoffLayout(
   layout: { content: string; lore: string },
   generatorType?: string,
 ): { content: string; lore: string } {
+  if (!data.summary?.trim() && !data.content.trim() && data.lore?.trim()) {
+    return { content: "", lore: data.lore };
+  }
   if (generatorType === "urban-fantasy-faction") {
     return {
       content: "",
