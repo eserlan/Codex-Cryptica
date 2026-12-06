@@ -175,4 +175,66 @@ describe("VaultFolderSync", () => {
     expect(state.status).toBe("idle");
     expect(reload).not.toHaveBeenCalled();
   });
+
+  it("skips deferred pull when unsaved local edits or pending saves already exist", async () => {
+    const { folder, deps, coordinator, handle, reload } = fixture();
+    deps.getActiveFolderHandle.mockResolvedValue({
+      queryPermission: vi.fn().mockResolvedValue("granted"),
+    });
+    deps.activeVaultRecord = () =>
+      ({
+        id: "vault-1",
+        lastInternalChange: 200,
+        lastSavedToFolder: 100,
+      }) as any;
+    const signal = new AbortController().signal;
+
+    await folder.runDeferred("vault-1", handle, signal);
+    expect(coordinator.syncWithLocalFolder).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+
+    deps.activeVaultRecord = () =>
+      ({
+        id: "vault-1",
+        lastInternalChange: 100,
+        lastSavedToFolder: 100,
+      }) as any;
+    deps.repository.pendingSaveCount = 1;
+    await folder.runDeferred("vault-1", handle, signal);
+    expect(coordinator.syncWithLocalFolder).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("preserves entity edits made after early UI readiness while a delayed folder pull completes", async () => {
+    const { folder, deps, coordinator, handle, reload } = fixture();
+    deps.getActiveFolderHandle.mockResolvedValue({
+      queryPermission: vi.fn().mockResolvedValue("granted"),
+    });
+    deps.activeVaultRecord = () =>
+      ({
+        id: "vault-1",
+        lastInternalChange: 100,
+        lastSavedToFolder: 100,
+      }) as any;
+    deps.repository.entities = {
+      "ent-1": { id: "ent-1", name: "Original", updatedAt: 100 } as any,
+    };
+
+    coordinator.syncWithLocalFolder.mockImplementationOnce(async () => {
+      // Simulate user editing the entity after early UI readiness while pull is in flight
+      deps.repository.entities["ent-1"] = {
+        id: "ent-1",
+        name: "User Edit",
+        updatedAt: 250,
+      } as any;
+    });
+
+    const signal = new AbortController().signal;
+    await folder.runDeferred("vault-1", handle, signal);
+
+    expect(deps.flushPendingSaves).toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+    expect(deps.repository.entities["ent-1"].name).toBe("User Edit");
+    expect(deps.repository.entities["ent-1"].updatedAt).toBe(250);
+  });
 });

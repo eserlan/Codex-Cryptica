@@ -118,7 +118,9 @@ export class SyncStore {
             `[SyncStore] GDrive pull completed for active vault ${activeId}. Reloading files...`,
           );
           await cacheService.clearVault(activeId);
+          if (this.deps.activeVaultId() !== activeId) return;
           await this.loadFiles(false);
+          if (this.deps.activeVaultId() !== activeId) return;
           await updateLastInternalChange(activeId);
         }
       },

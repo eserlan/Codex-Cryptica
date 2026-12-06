@@ -46,15 +46,25 @@ export class VaultFolderSync {
     return false;
   }
 
-  async queryAutoSyncPermission(isDemo: boolean) {
+  async queryAutoSyncPermission(
+    isDemo: boolean,
+    vaultId?: string,
+    signal?: AbortSignal,
+  ) {
     let skipLocalSync = false;
     const localHandle = await this.deps.getActiveFolderHandle();
+    if (vaultId && this.context.isStale(vaultId, signal)) {
+      return { localHandle: undefined, skipLocalSync: true };
+    }
     this.state.hasFolderHandle = !!localHandle;
     if (localHandle && !isDemo) {
       try {
         const permission = await localHandle.queryPermission({
           mode: "readwrite",
         });
+        if (vaultId && this.context.isStale(vaultId, signal)) {
+          return { localHandle: undefined, skipLocalSync: true };
+        }
         if (permission !== "granted") {
           debugStore.log(
             `[SyncStore] Local folder permission is ${permission}. Skipping auto-sync.`,
@@ -144,6 +154,31 @@ export class VaultFolderSync {
     return syncCoordinator;
   }
 
+  private snapshotEntityRevisions(): Map<string, number> {
+    const revisions = new Map<string, number>();
+    for (const [id, entity] of Object.entries(this.deps.repository.entities)) {
+      revisions.set(id, entity?.updatedAt ?? 0);
+    }
+    return revisions;
+  }
+
+  private hasConcurrentLocalEdits(
+    baselineRevisions: Map<string, number>,
+    baselineLastInternalChange: number,
+  ): boolean {
+    if (this.deps.repository.pendingSaveCount > 0) return true;
+    const currentLastInternalChange =
+      this.deps.activeVaultRecord()?.lastInternalChange ?? 0;
+    if (currentLastInternalChange > baselineLastInternalChange) return true;
+    for (const [id, entity] of Object.entries(this.deps.repository.entities)) {
+      const prev = baselineRevisions.get(id);
+      if (prev === undefined || (entity?.updatedAt ?? 0) > prev) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   async runDeferred(
     vaultIdAtStart: string,
     vaultDir: FileSystemDirectoryHandle,
@@ -157,6 +192,19 @@ export class VaultFolderSync {
         signal,
       );
       if (!syncCoordinator) return;
+
+      // Never pull an older local folder snapshot over unsaved local edits or
+      // pending saves made after early UI readiness (#5123).
+      if (this.state.isDirty || this.deps.repository.pendingSaveCount > 0) {
+        debugStore.log(
+          "[SyncStore] Skipping deferred local folder pull: local edits or pending saves present.",
+        );
+        return;
+      }
+
+      const baselineRevisions = this.snapshotEntityRevisions();
+      const baselineLastInternalChange =
+        this.deps.activeVaultRecord()?.lastInternalChange ?? 0;
 
       await this.executePull(
         syncCoordinator,
@@ -177,9 +225,31 @@ export class VaultFolderSync {
       if (localSyncFailed || this.context.isStale(vaultIdAtStart, signal))
         return;
 
+      if (
+        this.hasConcurrentLocalEdits(
+          baselineRevisions,
+          baselineLastInternalChange,
+        )
+      ) {
+        debugStore.log(
+          "[SyncStore] Preserving local edits made during deferred folder pull; skipping reload.",
+        );
+        await this.context.waitForSaves();
+        return;
+      }
+
       this.emitLocalComplete("pull", vaultIdAtStart);
       await cacheService.clearVault(vaultIdAtStart);
       if (this.context.isStale(vaultIdAtStart, signal)) return;
+      if (
+        this.hasConcurrentLocalEdits(
+          baselineRevisions,
+          baselineLastInternalChange,
+        )
+      ) {
+        await this.context.waitForSaves();
+        return;
+      }
       await this.reload(false, { deferAuxiliary: true });
     } catch {
       if (!this.context.isStale(vaultIdAtStart, signal)) {
@@ -293,12 +363,14 @@ export class VaultFolderSync {
     if (direction === "push") {
       const { updateLastSavedToFolder } = await import("./registry");
       await updateLastSavedToFolder(vaultId);
+      if (this.context.isStale(vaultId)) return;
       this.emitLocalComplete(direction, vaultId);
       this.state.setStatus("saved");
     } else {
       this.emitLocalComplete(direction, vaultId);
       // A folder pull changes OPFS; a warm cache still holds the pre-pull data.
       await cacheService.clearVault(vaultId);
+      if (this.context.isStale(vaultId)) return;
       await this.reload(false);
     }
   }
