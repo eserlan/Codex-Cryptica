@@ -250,6 +250,9 @@ async function measureFocusSnapshot(
     const twoHopNodes = cy.nodes(".secondary-neighborhood").length;
     const dimmedNodes = cy.nodes(".dimmed").length;
 
+    // Scope focus collision count strictly to the hub + immediate 1-hop
+    // `.neighborhood` elements (`.secondary-neighborhood` stays painted at 0.5
+    // opacity and is intentionally excluded from this 1-hop legibility metric).
     const oneHopBoxes: Box[] = [];
     const collectLabelBox = (el: any, isNode: boolean) => {
       if (!el.visible() || el.effectiveOpacity() <= 0) return;

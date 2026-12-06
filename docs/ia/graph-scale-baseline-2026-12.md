@@ -55,10 +55,10 @@ All numbers below were collected by running `graph-scale.spec.ts` in headless Ch
 
 ### 1.5 Cross-Cutting Observations from Measured Data
 
-1. **Zero labels are painted at fit zoom across all 18 cells**, including 50 entities on 1440px (`zoom = 0.610`, `high` LOD). Because node and edge `min-zoomed-font-size` is `8px` and base font size is `~10px`, Cytoscape suppresses all labels below `~0.8x` zoom.
+1. **Zero labels are painted at fit zoom across all 18 cells**, including 50 entities on 1440px (`zoom = 0.610`, `high` LOD). Because `min-zoomed-font-size` is `8px` while base font sizes are `10px` on nodes and `9px` on edges, Cytoscape suppresses node labels below `0.8x` zoom and edge labels below `~0.89x` zoom.
 2. **At 1.0x zoom, edge labels outnumber node labels by ~3:1** and drive heavy pairwise overlap: 65–70 collisions at 50 entities (1440px), 423–440 at 250 entities (1440px), and 316–325 at 750 entities (1440px).
-3. **Neighbourhood focus cuts label collisions by 95–98%**: from 423–440 down to 7–8 collisions at 250 entities (1440px), and from 316–325 down to 9–11 collisions at 750 entities (1440px).
-4. **Layout & settle time grows super-linearly with scale**: ~1.7–2.4s at 50 entities, ~3.6–4.6s at 250 entities, and ~12.5–13.1s at 750 entities.
+3. **Within the focused 1-hop neighbourhood (hub + `.neighborhood` elements), label collisions are low**: 7–8 at 250 entities (1440px) and 9–11 at 750 entities (1440px), compared with 423–440 and 316–325 across the full 1.0x viewport before focus. Note that `.secondary-neighborhood` (2-hop) labels remain painted at `0.5` opacity and are excluded from this 1-hop count, so this metric measures immediate-neighbourhood legibility rather than total in-view collisions after focus.
+4. **Layout & settle time rises substantially with scale**: ~1.7–2.4s at 50 entities, ~3.6–4.6s at 250 entities, and ~12.5–13.1s at 750 entities. Across the full 50→750 range (15x entities), settle time increases ~5.5x at 390px and ~7.2x at 1440px; in the upper 250→750 interval (3x entities), settle time grows ~2.8x at 390px and ~3.4x at 1440px (faster than entity count on desktop).
 5. **Theme variance is small (~1–4% collision spread)** across Ancient Parchment, Workspace, and Sci-Fi Terminal, showing that legibility bottlenecks are structural rather than theme-specific.
 
 ---
@@ -67,13 +67,13 @@ All numbers below were collected by running `graph-scale.spec.ts` in headless Ch
 
 ### 2.1 Level of Detail (LOD)
 
-- **Current mechanism**: Three zoom tiers (`low < 0.2`, `medium < 0.5`, `high >= 0.5` with `1.1x` exit hysteresis in `packages/graph-engine/src/events/zoom-detail.ts`) plus `min-zoomed-font-size: 8` on nodes and edges.
-- **Judgement**: Effective at preventing unreadable sub-8px text noise at overview zoom, but creates a dead zone between `0.5x` and `~0.8x` where the graph is in `high` LOD yet paints zero labels. At `>= 0.8x`, all node and edge labels turn on simultaneously with no priority ranking (e.g. hubs/factions first), causing an abrupt jump from 0 labels to 300–450 colliding labels.
+- **Current mechanism**: Three zoom tiers (`low < 0.2`, `medium < 0.5`, `high >= 0.5` with `1.1x` exit hysteresis in `packages/graph-engine/src/events/zoom-detail.ts`) plus `min-zoomed-font-size: 8` on nodes (`10px` font → `0.8x` threshold) and edges (`9px` font → `~0.89x` threshold).
+- **Judgement**: Effective at preventing unreadable sub-8px text noise at overview zoom, but creates a dead zone between `0.5x` and `0.8x` where the graph is in `high` LOD yet paints zero labels. At `0.8x` all node labels appear at once, followed at `~0.89x` by all edge labels, with no priority ranking (e.g. hubs/factions first), causing an abrupt jump from 0 labels to 300–450 colliding labels by `1.0x`.
 
 ### 2.2 Neighbourhood Focus
 
-- **Current mechanism**: Selecting a node applies `.neighborhood` (1-hop, opacity `0.75`), `.secondary-neighborhood` (2-hop, opacity `0.5`), and `.dimmed` (opacity `0.08`, `events: "no"`, and `label: ""` on `edge.dimmed`).
-- **Judgement**: Strongest existing scale affordance. Suppressing dimmed edge labels eliminates >95% of label collisions around a busy hub even at 750 entities. Remaining 1-hop collisions (6–11 on a 21–33-neighbour hub) come from dense radial edge labels around the hub itself.
+- **Current mechanism**: Selecting a node applies `.neighborhood` (1-hop, opacity `0.75`), `.secondary-neighborhood` (2-hop, opacity `0.5`, labels still painted), and `.dimmed` (opacity `0.08`, `events: "no"`, and `label: ""` on `edge.dimmed`).
+- **Judgement**: Strongest existing scale affordance for inspecting a hub's immediate connections. Suppressing dimmed edge labels keeps 1-hop collisions low (6–11 on a 21–33-neighbour hub, driven by dense radial edge labels around the hub itself), though `.secondary-neighborhood` labels remain painted at `0.5` opacity and still contribute background clutter in the wider viewport.
 
 ### 2.3 Communities (Label Propagation & Hulls)
 
@@ -82,7 +82,7 @@ All numbers below were collected by running `graph-scale.spec.ts` in headless Ch
 
 ### 2.4 Relationship Labels
 
-- **Current mechanism**: Edge labels render whenever zoom reaches the `min-zoomed-font-size` threshold (`~0.8x`) in `high` LOD, unless the edge is `.dimmed`.
+- **Current mechanism**: Edge labels render whenever zoom reaches the `min-zoomed-font-size` threshold (`~0.89x` for `9px` edge font vs `0.8x` for `10px` node font) in `high` LOD, unless the edge is `.dimmed`.
 - **Judgement**: Primary driver of visual clutter at 1.0x zoom. With ~3 edges per node, painting every visible edge label unconditionally triples the label count in the viewport and accounts for the majority of the 316–440 pairwise collisions at 250–750 entities. Progressive disclosure (showing edge labels on hover, selection, or within active focus) would have the highest immediate legibility payoff.
 
 ### 2.5 Fit / Centre (and Mobile Entry)
