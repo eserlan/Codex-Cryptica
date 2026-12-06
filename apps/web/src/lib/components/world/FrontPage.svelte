@@ -16,6 +16,7 @@
   import FrontPageEntities from "./FrontPageEntities.svelte";
   import FrontPageAuditCard from "./FrontPageAuditCard.svelte";
   import FrontPageBriefing from "./FrontPageBriefing.svelte";
+  import FrontPageResumePlay from "./FrontPageResumePlay.svelte";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { oracle } from "#lib/stores/oracle.svelte.js";
@@ -436,6 +437,8 @@
             {worldStore.error}
           </p>
         {/if}
+
+        <FrontPageResumePlay {isEmpty} isGuest={sessionModeStore.isGuestMode} />
 
         <FrontPageBriefing
           bind:draftDescription
