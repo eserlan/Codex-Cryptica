@@ -2,6 +2,7 @@
   import type { ProvisionalFact } from "@codex/adventure-engine";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   import AdventureProvisionalFacts from "./AdventureProvisionalFacts.svelte";
+  import AdventureRecapDialog from "./AdventureRecapDialog.svelte";
   import AdventureSituationsDialog from "./AdventureSituationsDialog.svelte";
   let {
     manager,
@@ -9,6 +10,7 @@
     onAddProvisionalFact,
     onAddAllProvisionalFacts,
     inToolsSheet = false,
+    playbar = false,
     focusElement,
     onAction,
     onOpenPromoteToVault,
@@ -18,32 +20,40 @@
     onAddProvisionalFact: (fact: ProvisionalFact) => Promise<void>;
     onAddAllProvisionalFacts?: (facts: ProvisionalFact[]) => Promise<void>;
     inToolsSheet?: boolean;
+    playbar?: boolean;
     focusElement?: HTMLElement;
     onAction?: () => void;
     onOpenPromoteToVault?: () => void;
   } = $props();
+  const controlVariant = $derived(playbar ? "playbar" : "header");
 </script>
 
-<AdventureProvisionalFacts
-  variant={inToolsSheet ? "sheet" : "header"}
-  overlayHost={inToolsSheet ? focusElement : undefined}
-  facts={manager.session?.provisionalFacts ?? []}
-  dismissedIds={manager.session?.dismissedProvisionalFactIds ?? []}
-  onDismiss={(ids) => manager.dismissDiscoveries(ids).then(() => {})}
-  canDismiss={!manager.readOnly &&
-    manager.phase !== "generating" &&
-    !manager.session?.pendingRoll}
-  {existingTitles}
-  onAdd={onAddProvisionalFact}
-  onAddAll={onAddAllProvisionalFacts}
-/>
-<AdventureSituationsDialog
-  variant={inToolsSheet ? "sheet" : "header"}
-  overlayHost={inToolsSheet ? focusElement : undefined}
-  {manager}
-  onAction={inToolsSheet ? onAction : undefined}
-/>
-{#if onOpenPromoteToVault && manager.session}
+{#if !inToolsSheet}
+  <AdventureProvisionalFacts
+    variant={controlVariant}
+    overlayHost={focusElement}
+    facts={manager.session?.provisionalFacts ?? []}
+    dismissedIds={manager.session?.dismissedProvisionalFactIds ?? []}
+    onDismiss={(ids) => manager.dismissDiscoveries(ids).then(() => {})}
+    canDismiss={!manager.readOnly &&
+      manager.phase !== "generating" &&
+      !manager.session?.pendingRoll}
+    {existingTitles}
+    onAdd={onAddProvisionalFact}
+    onAddAll={onAddAllProvisionalFacts}
+  />
+  <AdventureSituationsDialog
+    variant={controlVariant}
+    overlayHost={focusElement}
+    {manager}
+  />
+  <AdventureRecapDialog
+    variant={controlVariant}
+    overlayHost={focusElement}
+    {manager}
+  />
+{/if}
+{#if !playbar && onOpenPromoteToVault && manager.session}
   <button
     type="button"
     data-testid="adventure-promote-trigger"

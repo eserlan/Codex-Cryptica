@@ -964,7 +964,7 @@ describe("AdventureFocusPlay", () => {
       });
     });
 
-    it("renders a single-row compact header with 44px touch targets and no desktop toolbar controls", () => {
+    it("renders a compact header with 44px touch targets and one-tap play bar on phone", () => {
       const m = manager();
       const longTitle =
         "The Endless Chronicles of the Sunken Lantern Marsh and Forgotten Causeway";
@@ -997,7 +997,6 @@ describe("AdventureFocusPlay", () => {
 
       const surface = screen.getByTestId("adventure-play-surface");
       const header = surface.querySelector("header")!;
-      expect(header.className).toContain("flex-nowrap");
 
       const heading = within(header).getByRole("heading", { name: longTitle });
       expect(heading.className).toContain("truncate");
@@ -1012,9 +1011,23 @@ describe("AdventureFocusPlay", () => {
       });
       expect(leaveBtn.className).toContain("min-h-11");
       expect(leaveBtn.className).toContain("min-w-11");
+      expect(leaveBtn.textContent).toContain("Exit");
       expect(toolsBtn.className).toContain("min-h-11");
       expect(toolsBtn.className).toContain("min-w-11");
-      expect(within(header).getAllByRole("button")).toHaveLength(2);
+
+      const playBar = within(header).getByTestId("adventure-play-bar");
+      const discoveriesBtn = within(playBar).getByRole("button", {
+        name: "Review 1 adventure discovery",
+      });
+      const situationsBtn = within(playBar).getByRole("button", {
+        name: "Adventure situations (1 active)",
+      });
+      const recapBtn = within(playBar).getByRole("button", {
+        name: "Adventure journal and recap",
+      });
+      expect(discoveriesBtn.className).toContain("min-h-11");
+      expect(situationsBtn.className).toContain("min-h-11");
+      expect(recapBtn.className).toContain("min-h-11");
 
       expect(
         within(header).queryByTestId("adventure-management-menu-button"),
@@ -1022,16 +1035,10 @@ describe("AdventureFocusPlay", () => {
       expect(
         within(header).queryByRole("button", { name: /fullscreen/i }),
       ).toBeNull();
-      expect(
-        within(header).queryByRole("button", { name: /review \d+ adventure/i }),
-      ).toBeNull();
-      expect(
-        within(header).queryByRole("button", { name: /adventure situations/i }),
-      ).toBeNull();
       expect(screen.getByTestId("adventure-tools-badge").textContent).toBe("2");
     });
 
-    it("relocates Discoveries, Situations, Fullscreen, and Management into the tools sheet and portals sub-dialogs", async () => {
+    it("opens Discoveries, Situations, and Recap in one tap from the play bar and keeps Fullscreen/Management in tools", async () => {
       const m = manager();
       const longTitle =
         "The Endless Chronicles of the Sunken Lantern Marsh and Forgotten Causeway";
@@ -1076,12 +1083,54 @@ describe("AdventureFocusPlay", () => {
         props: props({ manager: m, repository: repo }),
       });
 
+      const surface = screen.getByTestId("adventure-play-surface");
+      const playBar = screen.getByTestId("adventure-play-bar");
+
+      // One-tap Discoveries from play bar -> portaled directly under surface
+      const discoveriesTrigger = within(playBar).getByRole("button", {
+        name: "Review 1 adventure discovery",
+      });
+      await fireEvent.click(discoveriesTrigger);
+      const discoveryOverlay = screen.getByTestId(
+        "adventure-discovery-overlay",
+      );
+      expect(discoveryOverlay.parentElement).toBe(surface);
+      expect(
+        screen.getByRole("dialog", { name: "Review discoveries" }),
+      ).toBeTruthy();
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Close discoveries" }),
+      );
+
+      // One-tap Situations from play bar -> portaled directly under surface
+      const situationsTrigger = within(playBar).getByRole("button", {
+        name: "Adventure situations (1 active)",
+      });
+      await fireEvent.click(situationsTrigger);
+      const situationsOverlay = screen.getByTestId(
+        "adventure-situations-overlay",
+      );
+      expect(situationsOverlay.parentElement).toBe(surface);
+      await fireEvent.keyDown(window, { key: "Escape" });
+
+      // One-tap Journal/Recap from play bar -> portaled directly under surface
+      const recapTrigger = within(playBar).getByRole("button", {
+        name: "Adventure journal and recap",
+      });
+      await fireEvent.click(recapTrigger);
+      const recapOverlay = screen.getByTestId("adventure-recap-overlay");
+      expect(recapOverlay.parentElement).toBe(surface);
+      expect(
+        screen.getByRole("dialog", { name: "Journal & recap" }),
+      ).toBeTruthy();
+      await fireEvent.keyDown(window, { key: "Escape" });
+
+      // Fullscreen and Management remain in Adventure tools
       await fireEvent.click(
         screen.getByRole("button", {
           name: "Adventure tools (1 discovery, 1 active situation)",
         }),
       );
-
       const sheet = screen.getByRole("complementary", {
         name: "Adventure tools",
       });
@@ -1103,37 +1152,6 @@ describe("AdventureFocusPlay", () => {
         }),
       ).toBeTruthy();
       expect(repo.list).toHaveBeenCalledTimes(1);
-
-      // Open Discoveries from sheet -> portaled directly under surface, not trapped in sheet
-      const discoveriesTrigger = within(sheet).getByRole("button", {
-        name: "Review 1 adventure discovery",
-      });
-      await fireEvent.click(discoveriesTrigger);
-
-      const surface = screen.getByTestId("adventure-play-surface");
-      const discoveryOverlay = screen.getByTestId(
-        "adventure-discovery-overlay",
-      );
-      expect(discoveryOverlay.parentElement).toBe(surface);
-      expect(sheet.contains(discoveryOverlay)).toBe(false);
-      expect(
-        screen.getByRole("dialog", { name: "Review discoveries" }),
-      ).toBeTruthy();
-
-      await fireEvent.click(
-        screen.getByRole("button", { name: "Close discoveries" }),
-      );
-
-      // Open Situations from sheet -> portaled directly under surface
-      const situationsTrigger = within(sheet).getByRole("button", {
-        name: "Adventure situations (1 active)",
-      });
-      await fireEvent.click(situationsTrigger);
-      const situationsOverlay = screen.getByTestId(
-        "adventure-situations-overlay",
-      );
-      expect(situationsOverlay.parentElement).toBe(surface);
-      expect(sheet.contains(situationsOverlay)).toBe(false);
     });
 
     it("updates badge count, aria-label, and polite live region when discoveries or situations change", async () => {
@@ -1238,8 +1256,8 @@ describe("AdventureFocusPlay", () => {
       expect(sheet.contains(document.activeElement)).toBe(true);
       expect(document.activeElement).not.toBe(closeBtn);
 
-      // Open sub-dialog from sheet -> first Escape closes sub-dialog only
-      const discoveriesTrigger = within(sheet).getByRole("button", {
+      // Open sub-dialog from play bar -> first Escape closes sub-dialog only
+      const discoveriesTrigger = screen.getByRole("button", {
         name: "Review 1 adventure discovery",
       });
       await fireEvent.click(discoveriesTrigger);
@@ -1323,8 +1341,8 @@ describe("AdventureFocusPlay", () => {
         }),
       ).toBeTruthy();
 
-      // 0-count Discoveries still opens empty state cleanly and restores focus
-      const zeroDiscoveriesBtn = within(sheet).getByRole("button", {
+      // 0-count Discoveries on play bar still opens empty state cleanly and restores focus
+      const zeroDiscoveriesBtn = screen.getByRole("button", {
         name: "Adventure discoveries (0 awaiting review)",
       });
       await fireEvent.click(zeroDiscoveriesBtn);
@@ -1463,6 +1481,77 @@ describe("AdventureFocusPlay", () => {
       screen.getByRole("dialog", { name: "Situations & Rumours" }),
     ).toBeTruthy();
     expect(screen.getAllByText("The High Beacon").length).toBeGreaterThan(0);
+  });
+
+  it("opens journal and recap in one tap from the desktop header and restores focus on close", async () => {
+    const m = manager();
+    render(AdventureFocusPlay, { props: props({ manager: m }) });
+
+    const recapTrigger = screen.getByRole("button", {
+      name: "Adventure journal and recap",
+    });
+    await fireEvent.click(recapTrigger);
+
+    const dialog = screen.getByRole("dialog", { name: "Journal & recap" });
+    expect(within(dialog).getByText("The lantern road")).toBeTruthy();
+
+    await fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Journal & recap" }),
+      ).toBeNull();
+      expect(document.activeElement).toBe(recapTrigger);
+    });
+  });
+
+  it("shows an empty state in journal and recap when no recap is available yet", async () => {
+    const m = manager();
+    m.recap = null;
+    render(AdventureFocusPlay, { props: props({ manager: m }) });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Adventure journal and recap" }),
+    );
+    expect(screen.getByTestId("adventure-recap-empty")).toBeTruthy();
+  });
+
+  it("announces focused-mode entry and exit and restores keyboard focus on desktop unmount", async () => {
+    const opener = document.createElement("button");
+    opener.textContent = "Open adventure";
+    document.body.appendChild(opener);
+    opener.focus();
+
+    const m = manager();
+    const { unmount } = render(AdventureFocusPlay, {
+      props: props({ manager: m }),
+    });
+
+    const live = screen.getByTestId("adventure-focus-live-status");
+    expect(live.textContent).toContain("Focused adventure: The Drowned March");
+
+    const exitButton = screen.getByTestId("adventure-exit-button");
+    expect(exitButton.textContent).toContain("Exit");
+    exitButton.focus();
+    await fireEvent.click(exitButton);
+    expect(m.close).toHaveBeenCalledTimes(1);
+    expect(live.textContent).toContain("Leaving adventure. Progress saved.");
+
+    unmount();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
+  it("announces an error in the live region if leaving the adventure fails", async () => {
+    const m = manager();
+    m.close = vi.fn().mockRejectedValue(new Error("save failed"));
+    render(AdventureFocusPlay, { props: props({ manager: m }) });
+
+    await fireEvent.click(screen.getByTestId("adventure-exit-button"));
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("adventure-focus-live-status").textContent,
+      ).toContain("Unable to leave this adventure right now.");
+    });
   });
 
   describe("artwork matching details", () => {

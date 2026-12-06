@@ -260,7 +260,7 @@ describe("AdventureFocusControls", () => {
       manager: activeManager,
       existingTitles: [],
       onAddProvisionalFact: vi.fn(),
-      inToolsSheet: true,
+      playbar: true,
     };
   }
 

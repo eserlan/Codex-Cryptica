@@ -102,6 +102,17 @@
   />
 {/snippet}
 
+{#snippet playBarControls()}
+  <AdventureFocusControls
+    {manager}
+    {existingTitles}
+    {onAddProvisionalFact}
+    {onAddAllProvisionalFacts}
+    playbar={true}
+    {focusElement}
+  />
+{/snippet}
+
 {#snippet fullscreenControl(inToolsSheet: boolean)}
   <AdventureFocusFullscreenButton
     {inToolsSheet}
@@ -143,6 +154,7 @@
     bind:toolsButton={tools.button}
     onToggleTools={tools.toggle}
     controls={adventureControls}
+    {playBarControls}
     {fullscreenControl}
     {management}
   />
