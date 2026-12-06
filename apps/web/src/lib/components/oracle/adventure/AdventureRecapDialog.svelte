@@ -76,7 +76,7 @@
     ></button>
     <div
       bind:this={dialogPanel}
-      use:focusTrap={true}
+      use:focusTrap
       id="adventure-recap-dialog"
       tabindex="-1"
       class="absolute inset-0 z-10 flex min-h-0 w-full flex-col overflow-hidden bg-theme-surface shadow-2xl sm:inset-y-0 sm:left-auto sm:right-0 sm:max-w-lg sm:border-l sm:border-theme-border"
