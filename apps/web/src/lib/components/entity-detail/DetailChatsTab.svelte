@@ -450,7 +450,7 @@
                       >
                         <textarea
                           bind:value={messageEditContent}
-                          aria-label={`Edit message from ${msg.role === "user" ? transcript.guestName : entity.title}`}
+                          aria-label={`Edit message from ${msg.role === "user" ? transcript.guestName.trim() || "Guest" : entity.title}`}
                           class="w-full text-xs bg-theme-bg border border-theme-border rounded p-1.5 text-theme-text focus:ring-1 focus:ring-theme-primary outline-none"
                           rows="2"></textarea>
                         <div class="flex justify-end gap-1.5">
