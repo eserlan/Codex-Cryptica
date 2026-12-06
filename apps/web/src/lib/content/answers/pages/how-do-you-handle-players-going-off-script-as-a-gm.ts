@@ -1,13 +1,13 @@
+import metadata from "./metadata/how-do-you-handle-players-going-off-script-as-a-gm";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoYouHandlePlayersGoingOffScriptAsAGm: AnswerConfigInput = {
   slug: "how-do-you-handle-players-going-off-script-as-a-gm",
-  category: "running-the-game",
-  publishedAt: "2026-09-09",
-  question: "How do you handle players going off script as a GM?",
-  kind: "how-to",
-  shortAnswer:
-    "Handle players going off script by treating your prep as a toolbox rather than a route. Identify what the nearest NPC, faction, or site actually wants, reuse that motivation to improvise the new direction, and let the fiction absorb the consequences instead of steering the party back by force. Reserve a hard pause, calling for a short break to think, for the rare moment a rule, a safety concern, or a genuine plot dead end requires it, not for every deviation from your notes.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -139,43 +139,11 @@ export const howDoYouHandlePlayersGoingOffScriptAsAGm: AnswerConfigInput = {
     "stop-players-investigating-every-detail",
     "how-do-i-run-a-one-shot-rpg-session",
   ],
-  discovery: {
-    id: "answer-players-going-off-script",
-    parentCluster: "gm-improvisation",
-    primaryIntent: "how to handle players going off script as a gm",
-    intentAliases: [
-      "players go off script",
-      "what to do when players go off the rails",
-      "improvising when players ignore your plot",
-      "gm improvisation when players deviate from prep",
-    ],
-    uniqueValue:
-      "A live, at-the-table response method for unplanned player direction: reuse existing NPC and faction motivations, reposition prepped sites instead of inventing from scratch, say yes before complicating, and reserve a genuine pause for rules or safety moments rather than every deviation.",
-    relatedIntents: [
-      "answer-sandbox-campaign-prep",
-      "answer-npcs-improvise-on-the-spot",
-      "answer-quest-hooks-without-railroading",
-      "for-sandbox-campaigns",
-      "answer-how-much-rule-of-cool-should-a-dm-allow",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-quest-hooks-without-railroading",
-        reason:
-          "The quest hooks page covers designing open-ended hooks before the session; this page covers the live, in-the-moment response once the party has already gone somewhere unplanned.",
-      },
-      {
-        with: "answer-how-much-rule-of-cool-should-a-dm-allow",
-        reason:
-          "This page covers broad narrative direction and repositioning prep when players ignore hooks; the Rule of Cool page focuses specifically on resolving tactical and mechanical stunts without breaking game balance.",
-      },
-    ],
-  },
+  discovery: metadata.discovery,
   seo: {
     title:
       "How do you handle players going off script as a GM? | Codex Cryptica",
-    description:
-      "Handle players going off script by reusing NPC and faction motivations, repositioning prepped sites, and saying yes before complicating, without railroading them back.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-do-you-handle-players-going-off-script-as-a-gm.jpg",
     imageAlt:

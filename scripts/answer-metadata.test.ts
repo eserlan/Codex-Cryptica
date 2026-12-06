@@ -58,7 +58,7 @@ describe("answer metadata generation", () => {
       "zeta-answer",
     ]);
     expect(answerSummaries["alpha-answer"].category).toBe("worldbuilding");
-    const { summaries } = await import(
+    const { default: summaries } = await import(
       path.join(directory, "metadata/categories/getting-started.ts")
     );
     expect(summaries.map((entry: AnswerSummary) => entry.slug)).toEqual([
@@ -85,9 +85,9 @@ describe("answer metadata generation", () => {
       },
     });
     await writeAnswerMetadata({ [entry.slug]: entry }, metadataPath);
-    const { summary } = await import(
-      path.join(directory, "metadata/first-answer.ts")
-    );
+    const {
+      default: { summary },
+    } = await import(path.join(directory, "metadata/first-answer.ts"));
 
     expect(summary.discovery).toEqual(entry.discovery);
     expect(summary.labels).toEqual([]);
@@ -105,7 +105,9 @@ describe("answer metadata generation", () => {
     const entries = { [entry.slug]: entry };
     await writeAnswerMetadata(entries, metadataPath);
     const summaryPath = path.join(directory, "metadata/first-answer.ts");
-    const { summary } = await import(summaryPath);
+    const {
+      default: { summary },
+    } = await import(summaryPath);
     const originalMtime = fs.statSync(summaryPath).mtimeMs;
 
     expect(summary).not.toHaveProperty("discovery");
@@ -134,17 +136,83 @@ describe("answer metadata generation", () => {
     });
   });
 
+  it("removes metadata for deleted answers while preserving unowned files", async () => {
+    const first = answer();
+    const second = answer({ slug: "second-answer", category: "worldbuilding" });
+    await writeAnswerMetadata(
+      { [first.slug]: first, [second.slug]: second },
+      metadataPath,
+    );
+    const notesPath = path.join(directory, "metadata/notes.ts");
+    const testPath = path.join(directory, "metadata/catalogue.test.ts");
+    fs.writeFileSync(notesPath, "// Handwritten notes\n");
+    fs.writeFileSync(
+      testPath,
+      "// Shared listing and discovery metadata test\n",
+    );
+
+    expect(
+      await writeAnswerMetadata({ [first.slug]: first }, metadataPath),
+    ).toEqual({
+      changed: true,
+      count: 1,
+    });
+    expect(
+      fs.existsSync(path.join(directory, "metadata/second-answer.ts")),
+    ).toBe(false);
+    expect(
+      fs.existsSync(
+        path.join(directory, "metadata/categories/worldbuilding.ts"),
+      ),
+    ).toBe(false);
+    expect(fs.readFileSync(notesPath, "utf8")).toBe("// Handwritten notes\n");
+    expect(fs.existsSync(testPath)).toBe(true);
+
+    await writeAnswerMetadata({}, metadataPath);
+    expect(
+      fs.existsSync(path.join(directory, "metadata/first-answer.ts")),
+    ).toBe(false);
+    expect(
+      fs.existsSync(
+        path.join(directory, "metadata/categories/getting-started.ts"),
+      ),
+    ).toBe(false);
+    expect(await writeAnswerMetadata({}, metadataPath)).toEqual({
+      changed: false,
+      count: 0,
+    });
+  });
+
   it("keeps syncAnswerMetadata's custom index and destination API", async () => {
-    const entry = answer();
+    metadataPath = path.join(directory, "listing.ts");
+    const input = {
+      ...answer(),
+      discovery: { parentCluster: "getting-started" },
+    };
+    const entry = AnswerConfigSchema.parse(input);
     const indexPath = path.join(directory, "index.ts");
     fs.writeFileSync(
       indexPath,
       `export const answers = ${JSON.stringify({ [entry.slug]: entry })};`,
     );
+    fs.writeFileSync(
+      path.join(directory, "first-answer.ts"),
+      `export const firstAnswer = ${JSON.stringify(input).replace('"slug":', "slug:")};`,
+    );
+    fs.writeFileSync(
+      path.join(directory, "utility.ts"),
+      "export const value = 1;",
+    );
     expect(await syncAnswerMetadata(indexPath, metadataPath)).toEqual({
       changed: true,
       count: 1,
     });
+    const {
+      default: { summary, discovery },
+    } = await import(path.join(directory, "listing/first-answer.ts"));
+    expect(discovery).toEqual(input.discovery);
+    expect(discovery).not.toHaveProperty("userJob");
+    expect(summary.discovery).toEqual(entry.discovery);
     expect(await syncAnswerMetadata(indexPath, metadataPath)).toEqual({
       changed: false,
       count: 1,

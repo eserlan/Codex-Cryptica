@@ -1,13 +1,13 @@
+import metadata from "./metadata/what-is-a-point-crawl";
 import type { AnswerConfigInput } from "../schema";
 
 export const whatIsAPointCrawl: AnswerConfigInput = {
   slug: "what-is-a-point-crawl",
-  category: "worldbuilding",
-  publishedAt: "2026-08-30",
-  question: "What is a point crawl?",
-  kind: "definition",
-  shortAnswer:
-    "A point crawl is a way of mapping an adventure area as a set of named locations joined by explicit routes, rather than as a grid of hexes or squares. Players choose which link to travel along instead of which direction to walk, so the map is a small network of nodes and edges: this village connects to that ford, the ford connects to the ruined watchtower. It keeps overland and dungeon travel meaningful without asking anyone to track movement rates across empty terrain.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -157,30 +157,11 @@ export const whatIsAPointCrawl: AnswerConfigInput = {
     "how-do-i-run-a-pirate-campaign-focused-on-exploration",
     "how-many-random-encounters-during-rpg-travel",
   ],
-  discovery: {
-    id: "answer-point-crawl",
-    parentCluster: "adventure-mapping",
-    primaryIntent: "what is a point crawl",
-    intentAliases: ["point crawl meaning"],
-    uniqueValue:
-      "Defines the structure, names its parts, works a fen example with real travel costs, and says when not to use one.",
-    relatedIntents: [
-      "answer-point-crawl-vs-hex-crawl",
-      "generator-point-crawl",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-point-crawl-vs-hex-crawl",
-        reason:
-          "This page defines point crawls and their component parts; the comparison page helps a GM decide between point crawls and hex crawls before choosing a mapping structure.",
-      },
-    ],
-  },
+  discovery: metadata.discovery,
 
   seo: {
     title: "What is a point crawl? | Codex Cryptica",
-    description:
-      "A point crawl maps an adventure as named locations joined by explicit routes, not a hex grid. What it is made of, a worked fen example, and when not to use one.",
+    description: metadata.summary.seo.description,
     image: "https://assets.codexcryptica.com/og/what-is-a-point-crawl.jpg",
     imageAlt:
       "Travelers pause at a forking waystone above a highland valley, with paths leading to a ruined tower, a stone bridge, a camp and a shrine",

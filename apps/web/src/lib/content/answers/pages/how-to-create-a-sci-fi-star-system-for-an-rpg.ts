@@ -1,13 +1,13 @@
+import metadata from "./metadata/how-to-create-a-sci-fi-star-system-for-an-rpg";
 import type { AnswerConfigInput } from "../schema";
 
 export const howToCreateASciFiStarSystemForAnRpg: AnswerConfigInput = {
   slug: "how-to-create-a-sci-fi-star-system-for-an-rpg",
-  category: "worldbuilding",
-  publishedAt: "2026-09-08",
-  question: "How do you create a sci-fi star system for an RPG?",
-  kind: "framework",
-  shortAnswer:
-    "Create a sci-fi star system for an RPG by giving each major body a job in the local economy, then placing travel limits, competing factions, hazards, and a current dispute between those places. Start with three to five destinations the crew can reach, decide what moves between them, and make at least one route or resource worth fighting over. The system becomes playable when a journey changes who can act, what supplies cost, or which problem reaches the crew first.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -171,44 +171,11 @@ export const howToCreateASciFiStarSystemForAnRpg: AnswerConfigInput = {
     "what-rpg-should-i-play-for-an-over-the-top-space-opera",
     "how-do-i-run-common-character-roles-in-a-sci-fi-or-space-opera-rpg",
   ],
-  labels: ["sci-fi"],
-  discovery: {
-    id: "answer-create-sci-fi-star-system",
-    parentCluster: "worldbuilding",
-    primaryIntent: "how to create a sci-fi star system for an rpg",
-    intentAliases: [
-      "sci-fi star system worldbuilding",
-      "how to design a space rpg star system",
-      "rpg star system design",
-    ],
-    uniqueValue:
-      "A tabletop-first star system framework that turns locations into an economic network, then adds travel constraints, competing claimants, hazards, and a live flashpoint that creates immediate crew decisions.",
-    relatedIntents: [
-      "generator-star-system",
-      "generator-world",
-      "for-space-opera",
-      "for-traveller",
-      "answer-make-alien-species-believable",
-      "answer-travel-interesting",
-      "answer-worldbuilding-from-scratch",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-make-alien-species-believable",
-        reason:
-          "The alien species answer develops one culture from biology and environment, while this answer organises destinations, travel, trade, and disputes across a whole playable system.",
-      },
-      {
-        with: "answer-worldbuilding-from-scratch",
-        reason:
-          "The worldbuilding answer starts any campaign from a local sandbox, while this page gives science-fiction campaigns a system-scale route and faction framework.",
-      },
-    ],
-  },
+  labels: metadata.summary.labels,
+  discovery: metadata.discovery,
   seo: {
     title: "How to Create a Sci-Fi Star System for an RPG | Codex Cryptica",
-    description:
-      "Build a playable sci-fi RPG star system with useful locations, travel limits, competing factions, hazards, resources, and adventure hooks.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-to-create-a-sci-fi-star-system-for-an-rpg.jpg",
     imageAlt:

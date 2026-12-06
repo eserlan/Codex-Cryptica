@@ -1,15 +1,14 @@
+import metadata from "./metadata/how-do-i-make-rival-captains-navies-and-pirate-factions-matter";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoIMakeRivalCaptainsNaviesAndPirateFactionsMatter: AnswerConfigInput =
   {
     slug: "how-do-i-make-rival-captains-navies-and-pirate-factions-matter",
-    category: "worldbuilding",
-    publishedAt: "2026-10-02",
-    question:
-      "How do I make rival captains, navies, and pirate factions matter?",
-    kind: "framework",
-    shortAnswer:
-      "Give each rival captain, navy, company, or pirate faction a concrete goal, an asset or dependency, and a move that can change the sea around the crew. Review factions at natural breaks in fictional time, often between sessions, and advance only moves that had the time, means, and opportunity to progress. Show the results in prices, patrols, routes, port access, and local reputation; let recurring rivals change their relationship with the crew as well as their plans.",
+    category: metadata.summary.category,
+    publishedAt: metadata.summary.publishedAt,
+    question: metadata.summary.question,
+    kind: metadata.summary.kind,
+    shortAnswer: metadata.summary.shortAnswer,
     sections: [
       {
         kind: "prose",
@@ -212,54 +211,12 @@ export const howDoIMakeRivalCaptainsNaviesAndPirateFactionsMatter: AnswerConfigI
       "how-do-i-run-a-pirate-campaign-focused-on-exploration",
       "what-ttrpg-should-i-play-for-a-pirate-campaign",
     ],
-    labels: ["pirate"],
-    discovery: {
-      id: "answer-rival-captains-navies-pirate-factions-matter",
-      parentCluster: "pirates-high-seas",
-      clusters: ["pirates-high-seas", "pirate"],
-      primaryIntent:
-        "how to make rival captains navies and pirate factions matter",
-      intentAliases: [
-        "how to make pirate factions matter in a campaign",
-        "how to run rival captains in a pirate rpg",
-        "pirate faction turns and clocks",
-        "how to make navies matter in a pirate campaign",
-        "pirate trading company rivalries ttrpg",
-        "how to run bounties blockades and letters of marque",
-        "reputation consequences pirate campaign between ports",
-        "recurring rival captains who evolve",
-      ],
-      uniqueValue:
-        "A six-line faction engine that makes rival captains, navies, companies, and pirate factions change the sea through fiction-driven moves, visible port consequences, and local reputation.",
-      relatedIntents: [
-        "answer-starter-ship-pirate",
-        "answer-run-factions-sandbox",
-        "answer-track-faction-turns-between-sessions",
-        "answer-fantasy-faction",
-        "answer-travel-interesting",
-        "generator-faction",
-        "generator-settlement",
-        "generator-ship-generator",
-        "hub-pirate",
-      ],
-      acknowledgedOverlap: [
-        {
-          with: "answer-run-factions-sandbox",
-          reason:
-            "That page provides the general four-part active faction framework for any sandbox. This page applies that structure to pirate seas, with naval squadrons, trading companies, rival captains, bounties, blockades, letters of marque, and port-control changes that carry between harbours.",
-        },
-        {
-          with: "answer-track-faction-turns-between-sessions",
-          reason:
-            "That page teaches the five-step procedure for resolving off-screen faction turns and logging them on the timeline. This page uses a lighter 4-step clock and pirate-specific signals (prices, patrols, flags, rumours, reputation) to show how recurring rivals evolve and reshape the map.",
-        },
-      ],
-    },
+    labels: metadata.summary.labels,
+    discovery: metadata.discovery,
     seo: {
       title:
         "How Do I Make Rival Captains and Pirate Factions Matter? | Codex Cryptica",
-      description:
-        "Give each rival and faction a goal, asset or dependency, and fiction-driven move; show the result in rumours, prices, patrols, routes, and port access.",
+      description: metadata.summary.seo.description,
       image:
         "https://assets.codexcryptica.com/og/how-do-i-make-rival-captains-navies-and-pirate-factions-matter.jpg",
       imageAlt:

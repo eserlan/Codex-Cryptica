@@ -1,13 +1,13 @@
+import metadata from "./metadata/how-do-you-organise-npc-relationships";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoYouOrganiseNpcRelationships: AnswerConfigInput = {
   slug: "how-do-you-organise-npc-relationships",
-  category: "campaign-notes",
-  publishedAt: "2026-08-30",
-  question: "How do you organise NPC relationships?",
-  kind: "how-to",
-  shortAnswer:
-    'Record relationships as directed, named links between two named people, stored once rather than restated on both pages. "Alder Cass owes a debt to Vess Marrow" is a fact with a direction and a reason; a list headed "Allies" on each character\'s page is not, and it will drift out of step the first time the relationship changes. Keep the direction, the reason, and whether the party knows about it.',
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -178,20 +178,11 @@ export const howDoYouOrganiseNpcRelationships: AnswerConfigInput = {
     "how-do-i-make-roleplay-more-engaging",
     "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
   ],
-  discovery: {
-    id: "answer-npc-relationships",
-    parentCluster: "relationship-modelling",
-    primaryIntent: "how do you organise npc relationships",
-    intentAliases: ["track npc relationships rpg", "npc relationship map"],
-    uniqueValue:
-      "Argues for directed, named links over ally/enemy lists, says what each link must record, and gives a five-link worked scenario.",
-    relatedIntents: ["solution-rpg-knowledge-graph"],
-  },
+  discovery: metadata.discovery,
 
   seo: {
     title: "How do you organise NPC relationships? | Codex Cryptica",
-    description:
-      "Store NPC relationships as directed, named links with a reason and a visibility, not as ally lists on each page. What to record, a worked example, and when to stop.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-do-you-organise-npc-relationships.jpg",
     imageAlt:

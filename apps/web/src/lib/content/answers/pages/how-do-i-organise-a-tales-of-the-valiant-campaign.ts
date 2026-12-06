@@ -1,13 +1,13 @@
+import metadata from "./metadata/how-do-i-organise-a-tales-of-the-valiant-campaign";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoIOrganiseATalesOfTheValiantCampaign: AnswerConfigInput = {
   slug: "how-do-i-organise-a-tales-of-the-valiant-campaign",
-  category: "campaign-notes",
-  publishedAt: "2026-10-16",
-  question: "How do I organise a Tales of the Valiant campaign?",
-  kind: "framework",
-  shortAnswer:
-    "Build a campaign hub that links characters, locations, factions and quests; keep events in a session journal, then prepare a one-screen run sheet for the next game. Track ToV rules state alongside that structure: record each character's current Luck, and note whether you use the optional BFRD Doom rule or a house rule. Store conversion choices with the encounters where they apply.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -148,29 +148,10 @@ export const howDoIOrganiseATalesOfTheValiantCampaign: AnswerConfigInput = {
     "how-do-you-keep-track-of-npcs-in-a-long-campaign",
     "how-do-you-track-unresolved-plot-hooks-in-an-rpg-campaign",
   ],
-  discovery: {
-    id: "answer-organise-tales-of-the-valiant-campaign",
-    parentCluster: "campaign-notes",
-    clusters: ["campaign-notes", "system-guides"],
-    primaryIntent: "how to organise a tales of the valiant campaign",
-    intentAliases: [
-      "how do i organise a tales of the valiant campaign",
-      "organising a tov campaign",
-      "running tales of the valiant tips",
-      "tales of the valiant campaign prep",
-      "black flag roleplaying campaign notes",
-    ],
-    uniqueValue:
-      "A practical ToV campaign structure that connects character details and open threads with session journals, run sheets and accurately labelled rules tracking.",
-    relatedIntents: [
-      "for-tales-of-the-valiant",
-      "answer-dnd-campaign-organisation",
-    ],
-  },
+  discovery: metadata.discovery,
   seo: {
     title: "How to organise a Tales of the Valiant campaign | Codex Cryptica",
-    description:
-      "Organise a Tales of the Valiant campaign with linked character, location, faction and quest notes, a session journal, a focused run sheet and accurate Luck and Doom tracking.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-do-i-organise-a-tales-of-the-valiant-campaign.jpg",
     imageAlt:

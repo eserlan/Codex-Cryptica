@@ -1,0 +1,57 @@
+import type { AnswerConfigInput, AnswerSummary } from "../../schema";
+
+/**
+ * Shared listing and discovery metadata. Edit these fields here;
+ * the full article in ../how-do-you-run-a-heist-in-a-tabletop-rpg.ts reuses this summary.
+ */
+const discovery = {
+  id: "answer-run-heist-in-tabletop-rpg",
+  parentCluster: "adventure-mapping",
+  clusters: ["heist", "adventure-mapping"],
+  primaryIntent: "how to run a heist in a tabletop rpg",
+  intentAliases: [
+    "how to run an rpg heist",
+    "dnd 5e heist rules",
+    "running a heist tabletop session",
+    "rpg heist prep guide",
+    "heist structure for game masters",
+  ],
+  userJob: "adopt-workflow",
+  uniqueValue:
+    "Provides a four-beat heist running framework using optional flashback opportunities, layered security, a five-state alarm track, and a pressured getaway, with guidance for different rulesets.",
+  relatedIntents: [
+    "answer-rpg-puzzles",
+    "answer-prep-weekly-session-quickly",
+    "answer-heist-target-design",
+  ],
+  acknowledgedOverlap: [
+    {
+      with: "answer-run-stealth-mission-in-tabletop-rpg",
+      reason:
+        "This answer frames the complete score from casing through escape; the stealth mission answer provides a zone-based procedure for resolving movement, group roles, and gradual detection during the mission itself.",
+    },
+    {
+      with: "answer-run-rogue-scout-without-splitting-party",
+      reason:
+        "This answer covers the full heist score and its preparation; the rogue and scout guide handles the narrower reconnaissance scene and how its discoveries return decisions to the party.",
+    },
+  ],
+} satisfies NonNullable<AnswerConfigInput["discovery"]>;
+
+const summary: AnswerSummary = {
+  slug: "how-do-you-run-a-heist-in-a-tabletop-rpg",
+  question: "How do you run a heist in a tabletop RPG?",
+  kind: "framework",
+  shortAnswer:
+    "Start with a score that gives the crew a target, casing intel, layered security, an escalating alarm track, complications, and a pressured getaway. Use those details to frame choices during play, and let players establish plausible preparations with flashbacks when obstacles arise instead of planning for every possibility in advance.",
+  category: "adventure-design",
+  publishedAt: "2026-09-04",
+  labels: ["cyberpunk", "heist"],
+  discovery: discovery,
+  seo: {
+    description:
+      "Run RPG heists with useful casing intel, security rings, optional flashbacks, a five-state alarm track and a getaway that forces new choices.",
+  },
+};
+
+export default { summary, discovery };

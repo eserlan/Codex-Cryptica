@@ -1,7 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { AnswerConfig } from "../apps/web/src/lib/content/answers/schema";
+import type {
+  AnswerConfig,
+  AnswerConfigInput,
+} from "../apps/web/src/lib/content/answers/schema";
 import { writeAnswerMetadata } from "./answer-metadata";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -182,7 +185,36 @@ export async function syncAnswerMetadata(
   const { answers } = (await import(indexPath)) as {
     answers: Record<string, AnswerConfig>;
   };
-  return writeAnswerMetadata(answers, metadataPath);
+  const pagesDir = path.dirname(indexPath);
+  const inputs = await readAnswerInputs(pagesDir, Object.keys(answers));
+  return writeAnswerMetadata(answers, metadataPath, inputs);
+}
+
+/** Reads the authoring values before schema defaults are applied by the index. */
+async function readAnswerInputs(
+  pagesDir: string,
+  slugs: string[],
+): Promise<Record<string, AnswerConfigInput>> {
+  const files = slugs
+    .map((slug) => `${slug}.ts`)
+    .filter((fileName) => fs.existsSync(path.join(pagesDir, fileName)));
+  const entries = await Promise.all(
+    files.map(async (fileName) => {
+      const filePath = path.join(pagesDir, fileName);
+      const info = parseAnswerExport(
+        fileName,
+        fs.readFileSync(filePath, "utf8"),
+      );
+      if (!info) {
+        throw new Error(
+          `[sync-answers] Could not parse answer export from ${fileName}.`,
+        );
+      }
+      const module = await import(filePath);
+      return [info.slug, module[info.exportName] as AnswerConfigInput] as const;
+    }),
+  );
+  return Object.fromEntries(entries);
 }
 
 // CLI entry point

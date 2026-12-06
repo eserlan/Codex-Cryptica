@@ -1,13 +1,13 @@
+import metadata from "./metadata/how-to-create-rumours-for-a-fantasy-town";
 import type { AnswerConfigInput } from "../schema";
 
 export const howToCreateRumoursForAFantasyTown: AnswerConfigInput = {
   slug: "how-to-create-rumours-for-a-fantasy-town",
-  category: "worldbuilding",
-  publishedAt: "2026-09-08",
-  question: "How do you create rumours for a fantasy town?",
-  kind: "framework",
-  shortAnswer:
-    "Create fantasy-town rumours by tying each one to a named source, a local tension, and a consequence the party can discover or change. Write a small mix of true, distorted, and false reports, but make every one point towards a person, place, object, or event the players can pursue. The useful question is not whether a rumour is accurate, but why this speaker believes it and what changes if the party repeats, tests, or ignores it.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -146,49 +146,11 @@ export const howToCreateRumoursForAFantasyTown: AnswerConfigInput = {
     "how-do-i-decide-what-a-settlement-produces-imports-and-exports",
     "how-do-scarcity-and-shortages-affect-prices-and-conflict-in-an-rpg-world",
   ],
-  labels: ["fantasy", "rumour"],
-  discovery: {
-    id: "answer-create-fantasy-town-rumours",
-    parentCluster: "settlement-creation",
-    clusters: ["rumour", "settlement-creation"],
-    primaryIntent: "how to create rumours for a fantasy town",
-    intentAliases: [
-      "fantasy town rumour table",
-      "how to write rpg town rumours",
-      "fantasy rumour ideas for a town",
-    ],
-    uniqueValue:
-      "A source-and-consequence rumour method that makes true, distorted, and false reports actionable, so each one leads to an investigation and changes the town when the party acts on it.",
-    relatedIntents: [
-      "answer-settlement-contents",
-      "answer-sandbox-campaign-prep",
-      "generator-rumour",
-      "generator-settlement",
-      "generator-tavern",
-      "generator-news-sheet-generator",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-settlement-contents",
-        reason:
-          "The settlement answer prepares the town's locations, economy, people, and local problem, while this page builds the information network that reveals and changes those elements.",
-      },
-      {
-        with: "answer-sandbox-campaign-prep",
-        reason:
-          "The sandbox answer uses a compact set of rumours as part of regional campaign preparation, while this page explains how to write and update each rumour inside one fantasy town.",
-      },
-      {
-        with: "answer-cyberpunk-city-district",
-        reason:
-          "The cyberpunk district answer designs the physical and political structure of one district, while this page designs the rumour sources and consequences that make information travel through a fantasy town.",
-      },
-    ],
-  },
+  labels: metadata.summary.labels,
+  discovery: metadata.discovery,
   seo: {
     title: "How to Create Rumours for a Fantasy Town | Codex Cryptica",
-    description:
-      "Write useful fantasy-town rumours with sources, true and false claims, local tension, consequences, and leads players can investigate.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-to-create-rumours-for-a-fantasy-town.jpg",
     imageAlt:

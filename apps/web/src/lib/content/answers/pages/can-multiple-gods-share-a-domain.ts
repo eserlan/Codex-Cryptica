@@ -1,14 +1,14 @@
+import metadata from "./metadata/can-multiple-gods-share-a-domain";
 import type { AnswerConfigInput } from "../schema";
 
 export const canMultipleGodsShareADomain: AnswerConfigInput = {
   slug: "can-multiple-gods-share-a-domain",
-  category: "worldbuilding",
-  labels: ["fantasy", "religion"],
-  publishedAt: "2026-10-03",
-  question: "Can multiple gods or supernatural beings share the same domain?",
-  kind: "framework",
-  shortAnswer:
-    "Yes. A world can give several gods or other supernatural beings influence over the same concept, with each expressing a different aspect, claiming it in a different culture, or competing for the same power. Decide what their overlap means to worshippers and play, rather than treating every domain as exclusive by default.",
+  category: metadata.summary.category,
+  labels: metadata.summary.labels,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -139,36 +139,10 @@ export const canMultipleGodsShareADomain: AnswerConfigInput = {
     "how-do-you-create-a-fantasy-faction",
     "how-do-i-make-different-cultures-feel-distinct-without-relying-on-stereotypes",
   ],
-  discovery: {
-    id: "answer-overlapping-divine-domains",
-    parentCluster: "gods-and-faith",
-    clusters: ["religion", "gods-and-faith", "fantasy-worldbuilding"],
-    primaryIntent: "can multiple gods share the same domain",
-    intentAliases: [
-      "can two gods have the same domain",
-      "can gods and demons share a domain",
-      "overlapping divine portfolios in fantasy worldbuilding",
-    ],
-    uniqueValue:
-      "Explains five system-neutral models for overlapping divine claims, then shows how a pestilence god and worm demon create practical choices for a campaign.",
-    relatedIntents: ["answer-pantheon", "answer-fictional-religion"],
-    acknowledgedOverlap: [
-      {
-        with: "answer-fictional-religion",
-        reason:
-          "The fictional-religion answer covers the rites and institutions of a faith; this page focuses on how supernatural claims can overlap and what those claims cause in play.",
-      },
-      {
-        with: "answer-pantheon",
-        reason:
-          "Pantheon design uses overlapping claims to create relationships between gods; this page helps a worldbuilder choose how shared domains work and what their consequences look like in play.",
-      },
-    ],
-  },
+  discovery: metadata.discovery,
   seo: {
     title: "Can multiple gods share a domain? | Codex Cryptica",
-    description:
-      "Choose how gods and other powers share a portfolio, compete for influence, or serve different cultures, with a pestilence god and worm demon example.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/can-multiple-gods-share-a-domain.jpg",
     imageAlt:

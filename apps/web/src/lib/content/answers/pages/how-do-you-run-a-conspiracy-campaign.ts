@@ -1,14 +1,14 @@
+import metadata from "./metadata/how-do-you-run-a-conspiracy-campaign";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoYouRunAConspiracyCampaign: AnswerConfigInput = {
   slug: "how-do-you-run-a-conspiracy-campaign",
-  category: "adventure-design",
-  labels: ["modern"],
-  publishedAt: "2026-08-30",
-  question: "How do you run a conspiracy campaign?",
-  kind: "how-to",
-  shortAnswer:
-    "Decide the truth in full before the first session, then design how it leaks. A conspiracy campaign works when you know exactly who did what and why, and the play consists of the party assembling that picture from partial, contradictory and deliberately planted evidence. If the truth is still undecided, the trail cannot be consistent, and players notice inconsistency in a mystery faster than in any other genre.",
+  category: metadata.summary.category,
+  labels: metadata.summary.labels,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -189,27 +189,11 @@ export const howDoYouRunAConspiracyCampaign: AnswerConfigInput = {
     "how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",
     "how-do-i-make-a-campaign-threat-feel-urgent-without-railroading",
   ],
-  discovery: {
-    id: "answer-conspiracy-campaign",
-    parentCluster: "conspiracy-campaigns",
-    primaryIntent: "how do you run a conspiracy campaign",
-    intentAliases: ["running a mystery campaign", "conspiracy campaign prep"],
-    uniqueValue:
-      "Write the truth first, then design the leak: three prep documents, the three-clue redundancy rule, and one fact reached three ways.",
-    relatedIntents: ["for-conspiracy"],
-    acknowledgedOverlap: [
-      {
-        with: "for-conspiracy",
-        reason:
-          "The answer teaches how to run the campaign; the /for page shows how Codex holds the evidence map. Technique versus tooling, and each is useful without the other.",
-      },
-    ],
-  },
+  discovery: metadata.discovery,
 
   seo: {
     title: "How do you run a conspiracy campaign? | Codex Cryptica",
-    description:
-      "Decide the truth in full, then design how it leaks. The three documents to write first, why every conclusion needs three routes, and how to keep the trail consistent.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-do-you-run-a-conspiracy-campaign.jpg",
     imageAlt:

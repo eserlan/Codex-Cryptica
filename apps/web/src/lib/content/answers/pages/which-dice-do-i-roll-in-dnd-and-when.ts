@@ -1,13 +1,13 @@
+import metadata from "./metadata/which-dice-do-i-roll-in-dnd-and-when";
 import type { AnswerConfigInput } from "../schema";
 
 export const whichDiceDoIRollInDndAndWhen: AnswerConfigInput = {
   slug: "which-dice-do-i-roll-in-dnd-and-when",
-  category: "getting-started",
-  publishedAt: "2026-10-08",
-  question: "Which dice do I roll in D&D, and when?",
-  kind: "framework",
-  shortAnswer:
-    "Most D&D ability checks, attack rolls and saving throws use a d20 plus the relevant modifier. For an attack that requires an attack roll, a successful hit is followed by the listed damage dice. Healing and other effects name their own dice and do not always require a d20 first. Your character sheet, spell, item or Dungeon Master normally tells you what to roll.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "table",
@@ -188,60 +188,10 @@ export const whichDiceDoIRollInDndAndWhen: AnswerConfigInput = {
     "how-do-i-introduce-children-to-dnd-without-overwhelming-them",
     "how-can-i-practise-being-a-dungeon-master-without-a-group",
   ],
-  discovery: {
-    id: "answer-which-dice-to-roll-in-dnd",
-    parentCluster: "beginner-entry",
-    clusters: ["beginner-entry", "dnd-new-player"],
-    primaryIntent: "which dice to roll in dnd and when",
-    intentAliases: [
-      "which dice do i roll in dnd",
-      "what dice do you roll in dnd",
-      "dnd dice explained for beginners",
-      "d20 checks attacks and saves explained",
-      "dnd dice notation explained",
-      "how does advantage and disadvantage work in dnd",
-    ],
-    uniqueValue:
-      "Teaches the single d20 habit for checks, attacks and saves, shows how weapon and spell entries name the damage die, decodes notation such as 1d8 + 3, and gives a plain-English advantage and disadvantage rule that reassures beginners the sheet or DM names the die.",
-    relatedIntents: [
-      "topic-dnd-beginners",
-      "answer-new-dnd-player-first-game",
-      "answer-read-dnd-character-sheet-beginner",
-      "answer-what-can-i-do-on-my-turn-in-dnd-combat",
-      "answer-new-dnd-player-learn-first",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-new-dnd-player-learn-first",
-        reason:
-          "The cornerstone orients a new player across the whole first session, while this page focuses only on dice literacy: which die to roll, how to read notation, and how advantage works.",
-      },
-      {
-        with: "answer-new-dnd-player-first-game",
-        reason:
-          "The first-game guide orients a new player across the session, while this page focuses on choosing dice and resolving common rolls.",
-      },
-      {
-        with: "answer-beginner-start",
-        reason:
-          "The general beginner start page covers starting any tabletop RPG, while this page is D&D-specific and teaches the d20 habit, damage dice, notation, and advantage in D&D terms.",
-      },
-      {
-        with: "answer-read-dnd-character-sheet-beginner",
-        reason:
-          "The character-sheet guide explains where to find values across the whole sheet, while this page focuses on choosing dice and resolving common rolls at the table.",
-      },
-      {
-        with: "answer-what-can-i-do-on-my-turn-in-dnd-combat",
-        reason:
-          "The combat-turn guide explains which actions are available during a turn, while this page explains which dice resolve checks, attacks, saves, and damage.",
-      },
-    ],
-  },
+  discovery: metadata.discovery,
   seo: {
     title: "D&D Dice Explained: What to Roll and When | Codex Cryptica",
-    description:
-      "Learn which D&D dice to roll: d20 for checks, attacks and saves; other dice for damage and healing. Includes dice notation and advantage.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/which-dice-do-i-roll-in-dnd-and-when.jpg",
     imageAlt:

@@ -1,13 +1,13 @@
+import metadata from "./metadata/how-much-rule-of-cool-should-a-dm-allow";
 import type { AnswerConfigInput } from "../schema";
 
 export const howMuchRuleOfCoolShouldADmAllow: AnswerConfigInput = {
   slug: "how-much-rule-of-cool-should-a-dm-allow",
-  category: "running-the-game",
-  question: "How much Rule of Cool should a DM allow?",
-  kind: "framework",
-  publishedAt: "2026-09-10",
-  shortAnswer:
-    "Use the Rule of Cool when a player attempts something creative that fits the fictional situation, but resolve it using existing game mechanics whenever possible. Let creativity change what a character can attempt within the narrative world, rather than automatically granting a numerically superior mechanical result. By separating narrative permission from mechanical resolution, Dungeon Masters reward clever thinking while preserving tactical balance and avoiding broken campaign precedents.",
+  category: metadata.summary.category,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  publishedAt: metadata.summary.publishedAt,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -171,36 +171,10 @@ export const howMuchRuleOfCoolShouldADmAllow: AnswerConfigInput = {
     "how-do-i-balance-rpg-combat-encounters-without-a-tpk",
     "what-do-you-do-with-murder-hobos-in-an-rpg-campaign",
   ],
-  discovery: {
-    id: "answer-how-much-rule-of-cool-should-a-dm-allow",
-    parentCluster: "gm-improvisation",
-    primaryIntent: "how much rule of cool should a dm allow",
-    intentAliases: [
-      "rule of cool dnd",
-      "does rule of cool override raw",
-      "how to use rule of cool without breaking the game",
-      "rule of cool examples for dms",
-      "when to say no as a dm",
-    ],
-    uniqueValue:
-      "A five-tier ruling framework for Dungeon Masters that separates fictional permission from mechanical effect, allowing creative player actions without breaking game balance or setting overpowered precedents.",
-    relatedIntents: [
-      "answer-players-going-off-script",
-      "answer-session-zero",
-      "answer-encounter-balance",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-players-going-off-script",
-        reason:
-          "The off-script page covers broad narrative direction and repositioning prep when players ignore hooks; this page focuses specifically on resolving tactical and mechanical stunts through the five-tier Rule of Cool framework without breaking game balance.",
-      },
-    ],
-  },
+  discovery: metadata.discovery,
   seo: {
     title: "How Much Rule of Cool Should a DM Allow? | Codex Cryptica",
-    description:
-      "Learn how to use the Rule of Cool in tabletop RPGs without breaking game balance. Use our 5-tier ruling framework to reward player creativity fairly.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-much-rule-of-cool-should-a-dm-allow.jpg",
     imageAlt:

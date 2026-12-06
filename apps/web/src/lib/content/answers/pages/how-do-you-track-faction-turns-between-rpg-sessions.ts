@@ -1,13 +1,13 @@
+import metadata from "./metadata/how-do-you-track-faction-turns-between-rpg-sessions";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoYouTrackFactionTurnsBetweenRpgSessions: AnswerConfigInput = {
   slug: "how-do-you-track-faction-turns-between-rpg-sessions",
-  category: "campaign-notes",
-  publishedAt: "2026-09-07",
-  question: "How do you track faction turns between RPG sessions?",
-  kind: "framework",
-  shortAnswer:
-    "A faction turn should answer one question: what changed in the world while the players were busy elsewhere? Track it with a five-step record for each active organisation: define its immediate intent, choose one action against a specific target, resolve the outcome, surface a visible consequence in the game world, and log the change on your campaign timeline. Limiting each organisation to one action per downtime cycle keeps that answer clear without turning prep into spreadsheet bookkeeping.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -179,38 +179,11 @@ export const howDoYouTrackFactionTurnsBetweenRpgSessions: AnswerConfigInput = {
     "how-do-i-make-a-campaign-threat-feel-urgent-without-railroading",
     "how-do-i-organise-a-dnd-campaign",
   ],
-  discovery: {
-    id: "answer-track-faction-turns-between-sessions",
-    parentCluster: "faction-creation",
-    primaryIntent: "how to track faction turns between sessions",
-    intentAliases: [
-      "track faction turns between rpg sessions",
-      "how to resolve faction turns between sessions",
-      "between session faction turn tracker",
-      "tabletop rpg faction turn system",
-    ],
-    userJob: "adopt-workflow",
-    uniqueValue:
-      "A five-step between-session faction turn framework (intent, action, outcome, consequence, history) for resolving off-screen organisation activity and updating the campaign timeline without spreadsheet bloat.",
-    relatedIntents: [
-      "answer-run-factions-sandbox",
-      "answer-fantasy-faction",
-      "answer-manage-campaign-timeline",
-      "generator-faction",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-run-factions-sandbox",
-        reason:
-          "That page establishes the core four-part faction concept (goal, resource, rival, scheduled move) and how to run factions under sandbox pressure. This page provides the concrete five-step downtime procedure (intent, action, outcome, consequence, history) for resolving off-screen faction clashes and updating the campaign timeline and relationship graph.",
-      },
-    ],
-  },
+  discovery: metadata.discovery,
   seo: {
     title:
       "How do you track faction turns between RPG sessions? | Codex Cryptica",
-    description:
-      "Track between-session faction turns with a five-step framework: intent, action, outcome, consequence, and history, without spreadsheet bloat.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-do-you-track-faction-turns-between-rpg-sessions.jpg",
     imageAlt:
