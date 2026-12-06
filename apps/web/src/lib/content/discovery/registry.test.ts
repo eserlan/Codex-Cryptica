@@ -641,6 +641,19 @@ describe("the committed registry", () => {
     }
   });
 
+  it("separates /tools (prep tools & utilities) from /generators (generator catalogue) and /explore", () => {
+    const toolsIndex = getEntryById("tools-index", registry);
+    const generatorsIndex = getEntryById("generators-index", registry);
+    const exploreIndex = getEntryById("explore-index", registry);
+
+    expect(toolsIndex?.primaryIntent).toBe("rpg prep tools and utilities");
+    expect(toolsIndex?.relatedIntents).toContain("generators-index");
+    expect(toolsIndex?.relatedIntents).toContain("explore-index");
+    expect(generatorsIndex?.primaryIntent).toBe("free rpg generators");
+    expect(exploreIndex?.relatedIntents).toContain("tools-index");
+    expect(exploreIndex?.relatedIntents).toContain("generators-index");
+  });
+
   it("keeps the judgement warnings to a reviewable number", () => {
     // Not a quality bar — a tripwire. If this climbs, the overlap heuristic has
     // started reporting noise and needs tightening rather than muting.
