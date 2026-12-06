@@ -36,15 +36,20 @@ if (process.env.VITE_USE_POLLING === "true") {
 const NODE_TEST_PREFIXES = [
   "src/lib/utils/**",
   "src/lib/config/**",
-  "src/lib/services/adventure/**",
+  "src/lib/services/**",
+  "src/lib/cloud-bridge/**",
+  "src/lib/seo/**",
+  "src/lib/listeners/**",
+  "src/lib/events/**",
+  "src/lib/test-utils/**",
+  "src/routes/sitemap.xml/**",
+  "src/tests/workers/**",
+  "scripts/**",
   "../../functions/**",
   "src/lib/content/**",
   "../../packages/ai-engine/src/prompts/**",
   "../../packages/ai-engine/src/capability-guard*",
   "../../packages/ai-engine/src/text-generation*",
-  "src/lib/services/node-merge*",
-  "src/lib/services/vtt-session*",
-  "src/lib/services/cache*",
   "src/lib/stores/categories*",
   "src/lib/stores/dice-history*",
   "src/lib/stores/canvas-registry*",
@@ -74,6 +79,18 @@ const NODE_TEST_PREFIXES = [
   "src/lib/components/zen/ZenContent*",
   "src/lib/workers/**",
   "src/smoke*",
+];
+
+// DOM-dependent tests inside otherwise node-safe directories stay in jsdom.
+const NODE_TEST_EXCLUDES = [
+  "src/lib/cloud-bridge/p2p/guest-service.test.ts",
+  "src/lib/cloud-bridge/p2p/token-move-coalescer.test.ts",
+  "src/lib/seo/shell-canonical.test.ts",
+  "src/lib/services/help-assistant/help-highlight.test.ts",
+  "src/lib/services/mobile/capacitor-bridge.test.ts",
+  "src/lib/services/publishing/turnstile.test.ts",
+  "src/lib/services/seo/faction-generation.test.ts",
+  "src/lib/services/seo/import-handler.test.ts",
 ];
 
 const NODE_TEST_GLOBS = NODE_TEST_PREFIXES.map((pattern) =>
@@ -287,6 +304,7 @@ export default defineConfig({
           name: "node",
           environment: "node",
           include: NODE_TEST_GLOBS,
+          exclude: [...NODE_TEST_EXCLUDES, "**/node_modules/**", "**/.git/**"],
           setupFiles: ["tests/setup.ts"],
         },
       },
@@ -303,6 +321,15 @@ export default defineConfig({
             "../../functions/**/*.{test,spec}.{js,ts}",
           ],
           exclude: [...NODE_TEST_GLOBS, "**/node_modules/**", "**/.git/**"],
+          setupFiles: ["tests/setup.ts"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "jsdom-overrides",
+          environment: "jsdom",
+          include: NODE_TEST_EXCLUDES,
           setupFiles: ["tests/setup.ts"],
         },
       },
