@@ -4,7 +4,7 @@ Part of #5424. This document records the final measurements and rubric re-score 
 
 - **Commit measured:** `origin/staging` `40533f893c363fb073e216434fa36ab9969f94fb` (`40533f893`), production build (`bun run build` + `vite preview`), 2026-12-06.
 - **Test run:** `apps/web/tests/screenshots/` (`reachability.spec.ts`, `walkthrough.spec.ts`, `quality.spec.ts`) — **85 of 85 Playwright tests passed** (0 failures, 0 regressions against `quality-baseline.json`).
-- **Screenshots:** Generated locally under gitignored `apps/web/screenshots-out/final-rescore/` for measurement and verification only; no images were committed to git (per R2-only and #5424 rules).
+- **Evidence artifact:** [Final screenshots and raw measurements](https://github.com/eserlan/Codex-Cryptica/actions/runs/47658193116/artifacts/15991915965) (`final-rescore-evidence`, generated from commit `7d0bc0641f063345c3b889799a9ca8c48c301c6d`, product tree measured at `40533f893c363fb073e216434fa36ab9969f94fb`; retained for 90 days). It contains the reachability, walkthrough, and quality outputs. No images are committed to git (per R2-only and #5424 rules).
 
 ## Independence limitation
 
