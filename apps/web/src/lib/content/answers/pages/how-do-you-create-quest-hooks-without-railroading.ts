@@ -1,13 +1,13 @@
+import metadata from "./metadata/how-do-you-create-quest-hooks-without-railroading";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoYouCreateQuestHooksWithoutRailroading: AnswerConfigInput = {
   slug: "how-do-you-create-quest-hooks-without-railroading",
-  category: "adventure-design",
-  publishedAt: "2026-09-07",
-  question: "How do you create quest hooks without railroading?",
-  kind: "framework",
-  shortAnswer:
-    "Create quest hooks without railroading by framing every hook as a visible situation with clear information, tangible stakes, and an actionable choice rather than an assignment from an untouchable authority. Offer at least three distinct entry points to any major scenario, ensure players can decline or approach the problem on their own terms, and attach an escalating world consequence to inaction so the situation develops dynamically whether the party intervenes or walks away.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -152,31 +152,11 @@ export const howDoYouCreateQuestHooksWithoutRailroading: AnswerConfigInput = {
     "how-to-adapt-a-video-game-into-a-tabletop-rpg",
     "stop-players-investigating-every-detail",
   ],
-  discovery: {
-    id: "answer-quest-hooks-without-railroading",
-    parentCluster: "quest-design",
-    primaryIntent: "how to create quest hooks without railroading",
-    intentAliases: [
-      "how to make quest hooks without railroading",
-      "quest hooks without railroading",
-      "how to write open quest hooks",
-      "rpg quest hooks without railroading",
-    ],
-    uniqueValue:
-      "A non-railroaded quest design method framing hooks as volatile situations with visible information, tangible stakes, multiple entry points, and living consequences for inaction.",
-    relatedIntents: [
-      "tools-quest-hook-generator",
-      "generator-quest",
-      "answer-unresolved-plot-hooks",
-      "answer-sandbox-campaign-prep",
-      "for-sandbox-campaigns",
-    ],
-  },
+  discovery: metadata.discovery,
   seo: {
     title:
       "How do you create quest hooks without railroading? | Codex Cryptica",
-    description:
-      "Design compelling RPG quest hooks that protect player agency. Frame leads as living situations with visible stakes, multiple entry points, and real consequences.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-do-you-create-quest-hooks-without-railroading.jpg",
     imageAlt:

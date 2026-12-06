@@ -1,13 +1,13 @@
+import metadata from "./metadata/how-to-create-a-cyberpunk-city-district";
 import type { AnswerConfigInput } from "../schema";
 
 export const howToCreateACyberpunkCityDistrict: AnswerConfigInput = {
   slug: "how-to-create-a-cyberpunk-city-district",
-  category: "worldbuilding",
-  publishedAt: "2026-09-07",
-  question: "How do you create a cyberpunk city district?",
-  kind: "framework",
-  shortAnswer:
-    "Create a cyberpunk district by deciding what work it does for the city, who extracts value from that work, and what daily cost residents pay for staying there. Give it one stressed piece of infrastructure, a visible social divide, a local authority with limits, and a problem that forces people into difficult bargains. Then prepare a few places where that pressure can meet the crew.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -139,44 +139,11 @@ export const howToCreateACyberpunkCityDistrict: AnswerConfigInput = {
     "how-do-you-run-character-roles-in-a-cyberpunk-rpg",
     "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
   ],
-  labels: ["cyberpunk"],
-  discovery: {
-    id: "answer-cyberpunk-city-district",
-    parentCluster: "settlement-creation",
-    primaryIntent: "how to create a cyberpunk city district",
-    intentAliases: [
-      "how to make a cyberpunk district",
-      "cyberpunk district worldbuilding",
-    ],
-    uniqueValue:
-      "A cyberpunk-specific district framework built around extraction, exclusion, stressed infrastructure, local control, and conflicting street-level jobs.",
-    relatedIntents: [
-      "answer-settlement-contents",
-      "generator-settlement",
-      "example-arc-hub",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-settlement-contents",
-        reason:
-          "The settlement answer gives general low-prep settlement design, while this answer applies that method to cyberpunk power, infrastructure, and social exclusion.",
-      },
-      {
-        with: "example-arc-hub",
-        reason:
-          "Arc Hub shows a finished cyberpunk district; this page explains the reusable design process that can produce other districts.",
-      },
-      {
-        with: "answer-create-fantasy-town-rumours",
-        reason:
-          "This answer builds a cyberpunk district through local power and infrastructure, while the fantasy-town rumours answer builds the information sources and consequences that expose a town's existing tensions.",
-      },
-    ],
-  },
+  labels: metadata.summary.labels,
+  discovery: metadata.discovery,
   seo: {
     title: "How do you create a cyberpunk city district? | Codex Cryptica",
-    description:
-      "Build a cyberpunk district through function, power, exclusion, infrastructure, tension, and street-level hooks. Includes a compact worked example.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-to-create-a-cyberpunk-city-district.jpg",
     imageAlt:

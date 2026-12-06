@@ -1,13 +1,13 @@
+import metadata from "./metadata/what-rpg-should-i-use-for-tactical-combat";
 import type { AnswerConfigInput } from "../schema";
 
 export const whatRpgShouldIUseForTacticalCombat: AnswerConfigInput = {
   slug: "what-rpg-should-i-use-for-tactical-combat",
-  category: "getting-started",
-  publishedAt: "2026-09-19",
-  question: "What RPG should I use for tactical combat?",
-  kind: "comparison",
-  shortAnswer:
-    "Tactical can mean deep character builds, positioning on a grid, party teamwork, or fast decisions with little rules weight, and different games serve each. For fantasy teamwork and build depth, Pathfinder Second Edition is the usual first pick. For mech combat where the map and your loadout decide everything, Lancer. For arena-style fantasy fights with roles and cooldown-style abilities, ICON. If you like D&D fights but want them faster, Dragonbane keeps meaningful choices with far less bookkeeping.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -180,43 +180,10 @@ export const whatRpgShouldIUseForTacticalCombat: AnswerConfigInput = {
     "which-tabletop-rpgs-have-squad-and-mass-battle-rules",
     "what-are-the-best-classless-fantasy-rpgs-with-skill-based-progression",
   ],
-  discovery: {
-    id: "answer-tactical-combat-system-selection",
-    parentCluster: "rpg-system-selection",
-    clusters: ["rpg-system-selection"],
-    primaryIntent: "choose a tabletop rpg system for tactical combat",
-    intentAliases: [
-      "best tactical tabletop rpg",
-      "rpg with deep tactical combat",
-      "tabletop rpg like dnd with better tactical combat",
-      "best rpg for grid combat",
-      "tactical fantasy rpg system",
-    ],
-    uniqueValue:
-      "Separates build depth, positioning and party teamwork so a group picks a system for the kind of tactics it enjoys instead of a ranked popularity list.",
-    userJob: "evaluate",
-    relatedIntents: [
-      "answer-dungeon-crawl-system-selection",
-      "answer-system-selection",
-      "answer-encounter-balance",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-dungeon-crawl-system-selection",
-        reason:
-          "That page chooses systems by dungeon procedures and lethality; this one chooses by tactical depth and may name some of the same games for different reasons.",
-      },
-      {
-        with: "answer-encounter-balance",
-        reason:
-          "That page teaches GMs to balance fights inside a chosen system; this one helps groups choose a system for tactical play.",
-      },
-    ],
-  },
+  discovery: metadata.discovery,
   seo: {
     title: "What RPG should I use for tactical combat? | Codex Cryptica",
-    description:
-      "Pick a tactical RPG by the tactics you enjoy: deep builds, grid positioning, party teamwork or fast choices, with Pathfinder 2e, Lancer, ICON and more.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/what-rpg-should-i-use-for-tactical-combat.jpg",
     imageAlt:

@@ -1,14 +1,14 @@
+import metadata from "./metadata/how-do-you-use-player-backstories-in-an-rpg-campaign-world";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoYouUsePlayerBackstoriesInAnRpgCampaignWorld: AnswerConfigInput =
   {
     slug: "how-do-you-use-player-backstories-in-an-rpg-campaign-world",
-    category: "session-prep",
-    publishedAt: "2026-09-08",
-    question: "How do you use player backstories in an RPG campaign world?",
-    kind: "how-to",
-    shortAnswer:
-      "Break each backstory into reusable pieces (specific people, places, debts and goals) and wire them into the world you already run, rather than building a subplot around one character. Bring those pieces back through consequences that surface naturally in play, not through sessions engineered to spotlight a single backstory, and every player gets material without any one of them owning the campaign.",
+    category: metadata.summary.category,
+    publishedAt: metadata.summary.publishedAt,
+    question: metadata.summary.question,
+    kind: metadata.summary.kind,
+    shortAnswer: metadata.summary.shortAnswer,
     sections: [
       {
         kind: "prose",
@@ -138,36 +138,12 @@ export const howDoYouUsePlayerBackstoriesInAnRpgCampaignWorld: AnswerConfigInput
       "how-do-i-run-a-successful-session-0",
       "how-do-you-make-a-tabletop-rpg-session-more-engaging",
     ],
-    discovery: {
-      id: "answer-player-backstories",
-      parentCluster: "player-engagement",
-      primaryIntent: "how do you use player backstories in an rpg campaign",
-      intentAliases: [
-        "how to incorporate player backstories",
-        "using character backstory in a campaign",
-        "player backstory hooks",
-      ],
-      uniqueValue:
-        "Treats a backstory as raw material to extract and wire into the existing world, then reintroduced through consequence, rather than a subplot built around one character.",
-      relatedIntents: [
-        "answer-player-engagement",
-        "answer-npc-relationships",
-        "answer-fantasy-faction",
-      ],
-      acknowledgedOverlap: [
-        {
-          with: "answer-player-engagement",
-          reason:
-            "The engagement answer covers turning existing lore into choices in general. This page is specifically about extracting and reintroducing player-authored backstory material, a narrower and more concrete case.",
-        },
-      ],
-    },
+    discovery: metadata.discovery,
 
     seo: {
       title:
         "How do you use player backstories in a campaign world? | Codex Cryptica",
-      description:
-        "Extract the people, places, debts and goals from a backstory, link them to your existing world, and bring them back through consequence. A worked example included.",
+      description: metadata.summary.seo.description,
       image:
         "https://assets.codexcryptica.com/og/how-do-you-use-player-backstories-in-an-rpg-campaign-world.jpg",
       imageAlt:

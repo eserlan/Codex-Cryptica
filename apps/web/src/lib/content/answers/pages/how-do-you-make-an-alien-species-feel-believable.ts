@@ -1,13 +1,13 @@
+import metadata from "./metadata/how-do-you-make-an-alien-species-feel-believable";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoYouMakeAnAlienSpeciesFeelBelievable: AnswerConfigInput = {
   slug: "how-do-you-make-an-alien-species-feel-believable",
-  category: "worldbuilding",
-  publishedAt: "2026-09-07",
-  question: "How do you make an alien species feel believable?",
-  kind: "framework",
-  shortAnswer:
-    "Make an alien species feel believable by linking its biology, environment, and social institutions into a single chain of cause and effect instead of relying on a single psychological gimmick. Start with the evolutionary pressures of their homeworld, derive physical constraints and sensory organs from those pressures, establish what resources their biology makes scarce, and build institutions around those needs. Give them competing factions and internal disagreements so the species never behaves as a monolithic monoculture at the table.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -139,37 +139,11 @@ export const howDoYouMakeAnAlienSpeciesFeelBelievable: AnswerConfigInput = {
     "how-do-i-build-a-believable-post-scarcity-civilisation",
     "how-do-i-run-a-sci-fi-horror-rpg",
   ],
-  labels: ["sci-fi"],
-  discovery: {
-    id: "answer-make-alien-species-believable",
-    parentCluster: "worldbuilding",
-    primaryIntent: "how to make an alien species feel believable",
-    intentAliases: [
-      "how to design believable aliens",
-      "alien species worldbuilding",
-      "how to create an alien species for an rpg",
-    ],
-    uniqueValue:
-      "A coherence-first alien design framework that derives body plan, sensory apparatus, basic needs, social structures, and internal diversity directly from evolutionary pressures.",
-    relatedIntents: [
-      "generator-alien-race",
-      "generator-world",
-      "for-space-opera",
-      "answer-worldbuilding-from-scratch",
-      "answer-fictional-language",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-constitutional-crisis-or-coup",
-        reason:
-          "This page designs the biology and culture of a species; the constitutional crisis page designs the institutional fault lines of a government. They share the word believable but serve different worldbuilding jobs.",
-      },
-    ],
-  },
+  labels: metadata.summary.labels,
+  discovery: metadata.discovery,
   seo: {
     title: "How do you make an alien species feel believable? | Codex Cryptica",
-    description:
-      "Design believable alien species for sci-fi RPGs by linking planetary pressures, biology, sensory organs, material needs, and internal cultural diversity.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-do-you-make-an-alien-species-feel-believable.jpg",
     imageAlt:

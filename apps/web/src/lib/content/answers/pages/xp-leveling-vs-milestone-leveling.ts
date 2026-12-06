@@ -1,13 +1,13 @@
+import metadata from "./metadata/xp-leveling-vs-milestone-leveling";
 import type { AnswerConfigInput } from "../schema";
 
 export const xpLevelingVsMilestoneLeveling: AnswerConfigInput = {
   slug: "xp-leveling-vs-milestone-leveling",
-  category: "session-prep",
-  publishedAt: "2026-09-22",
-  question: "XP vs milestone levelling: which should I use?",
-  kind: "comparison",
-  shortAnswer:
-    "Use XP levelling when you want progress to be visible and tied to what characters accomplish; use milestones when you want levels to follow agreed campaign goals or story developments. XP can reward the wrong behaviour if its sources are narrow, while milestones can feel arbitrary if players cannot see what moves them forward. Choose the reward signal and pace your group wants, not a universal winner.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -192,33 +192,10 @@ export const xpLevelingVsMilestoneLeveling: AnswerConfigInput = {
     "how-do-you-keep-track-of-time-in-a-tabletop-campaign",
     "how-do-i-structure-a-dnd-campaign",
   ],
-  discovery: {
-    id: "answer-xp-leveling-vs-milestone-leveling",
-    parentCluster: "character-campaign-progression",
-    clusters: ["character-campaign-progression"],
-    primaryIntent:
-      "choose between xp and milestone levelling in a tabletop rpg campaign",
-    intentAliases: [
-      "xp vs milestone leveling",
-      "should I use XP or milestone leveling",
-      "advantages of XP leveling",
-      "advantages of milestone leveling",
-      "how to award XP without encouraging combat",
-      "milestone vs xp d&d",
-    ],
-    userJob: "evaluate",
-    uniqueValue:
-      "A system-neutral decision guide comparing the behaviour and pacing signalled by XP and milestone advancement, with hybrid options and worked examples across dungeon, sandbox, intrigue, and mission campaigns.",
-    relatedIntents: [
-      "answer-sandbox-campaign-prep",
-      "answer-manage-campaign-timeline",
-      "answer-track-time-in-campaign",
-    ],
-  },
+  discovery: metadata.discovery,
   seo: {
     title: "XP vs Milestone Levelling: Which Should I Use? | Codex Cryptica",
-    description:
-      "Compare XP and milestone levelling, see how each shapes player behaviour and campaign pace, and choose a method or hybrid that fits your table.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/xp-leveling-vs-milestone-leveling.jpg",
     imageAlt:

@@ -1,13 +1,13 @@
+import metadata from "./metadata/how-many-random-encounters-during-rpg-travel";
 import type { AnswerConfigInput } from "../schema";
 
 export const howManyRandomEncountersDuringRpgTravel: AnswerConfigInput = {
   slug: "how-many-random-encounters-during-rpg-travel",
-  category: "adventure-design",
-  publishedAt: "2026-10-25",
-  question: "How many random encounters should you use during RPG travel?",
-  kind: "framework",
-  shortAnswer:
-    "As a pacing heuristic, start with roughly one substantial encounter per week of travel, not a rule. Some weeks should pass without incident, and a dangerous or unfamiliar route can support two or three in a week when each one offers a real choice. Decide first how much table time the journey deserves, then spend that time on a small number of scenes. A sighting, rumour, or brief choice can stay brief, and many rolled prompts work best as colour or foreshadowing instead of a full encounter.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -170,39 +170,10 @@ export const howManyRandomEncountersDuringRpgTravel: AnswerConfigInput = {
     "point-crawl-vs-hex-crawl",
     "what-is-a-point-crawl",
   ],
-  discovery: {
-    id: "answer-encounter-frequency-travel",
-    parentCluster: "encounter-design",
-    primaryIntent: "how many random encounters during rpg travel",
-    intentAliases: [
-      "how often should random encounters happen during travel",
-      "random encounter frequency rpg travel",
-      "how many encounters per week of travel rpg",
-    ],
-    uniqueValue:
-      "Pacing heuristics for how often random encounters should occur during RPG travel, separating frequency from scene duration, budgeting substantial scenes by table time, and showing a worked three-week journey with quiet travel and two consequential scenes.",
-    relatedIntents: [
-      "answer-travel-interesting",
-      "answer-random-encounter",
-      "answer-point-crawl",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-random-encounter",
-        reason:
-          "Encounter design concerns what makes a single random encounter worth playing; this answer concerns how often encounters of any quality should occur during travel and how much table time each should receive.",
-      },
-      {
-        with: "answer-travel-interesting",
-        reason:
-          "The travel framework concerns how to structure an engaging journey with routes, roles, and costs; this answer concerns the narrower pacing decision of encounter frequency and scene budgeting along the way.",
-      },
-    ],
-  },
+  discovery: metadata.discovery,
   seo: {
     title: "How many random encounters during RPG travel? | Codex Cryptica",
-    description:
-      "Roughly one substantial encounter per travel week, with quiet weeks included. Rates by journey type, a scene budget method, and a worked three-week example.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-many-random-encounters-during-rpg-travel.jpg",
     imageAlt:

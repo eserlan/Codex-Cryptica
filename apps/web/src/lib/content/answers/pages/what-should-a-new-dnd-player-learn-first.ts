@@ -1,13 +1,13 @@
+import metadata from "./metadata/what-should-a-new-dnd-player-learn-first";
 import type { AnswerConfigInput } from "../schema";
 
 export const whatShouldANewDndPlayerLearnFirst: AnswerConfigInput = {
   slug: "what-should-a-new-dnd-player-learn-first",
-  category: "getting-started",
-  publishedAt: "2026-09-09",
-  question: "What should a new D&D player learn first?",
-  kind: "framework",
-  shortAnswer:
-    "Before your first D&D session, learn only what your own character can do, how the basic d20 roll works, and how the table takes turns describing actions and resolving them. You do not need to memorise every class, species, background, rule, or spell. Ask the Dungeon Master which books and options the campaign uses, bring a simple reason for your character to join the party, and expect to ask questions while you play.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -164,44 +164,10 @@ export const whatShouldANewDndPlayerLearnFirst: AnswerConfigInput = {
     "how-do-i-get-my-friends-interested-in-playing-dnd",
     "how-do-i-introduce-children-to-dnd-without-overwhelming-them",
   ],
-  discovery: {
-    id: "answer-new-dnd-player-learn-first",
-    parentCluster: "beginner-entry",
-    clusters: ["beginner-entry", "dnd-new-player"],
-    primaryIntent:
-      "what a new dnd player should learn before their first session",
-    intentAliases: [
-      "what should i learn before playing dnd",
-      "how much dnd do i need to know before playing",
-      "what do i need to know to play dnd",
-      "how to make a first dnd character",
-      "where do i start with dnd as a new player",
-    ],
-    uniqueValue:
-      "Reduces D&D's character and rules choices to the small set a player needs before session one, with a d20 primer, a playable-concept test, and questions to ask the DM.",
-    relatedIntents: [
-      "topic-dnd-beginners",
-      "answer-beginner-start",
-      "answer-session-zero",
-      "answer-system-selection",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-beginner-start",
-        reason:
-          "Both help someone enter tabletop RPGs, but the existing page covers the minimum needed to start any RPG while this page focuses on the D&D player's first rules, character choices, and questions for the DM.",
-      },
-      {
-        with: "answer-introduce-children-to-dnd",
-        reason:
-          "This answer prepares a new player to learn their own D&D rules and character choices; the children-focused answer helps an adult teach those rules gradually and run a first session for children aged 8 to 12.",
-      },
-    ],
-  },
+  discovery: metadata.discovery,
   seo: {
     title: "What should a new D&D player learn first? | Codex Cryptica",
-    description:
-      "A focused first-session guide for new D&D players: the basic d20 rules, what to learn about your character, what to ask the DM, and what you can ignore for now.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/what-should-a-new-dnd-player-learn-first.jpg",
     imageAlt:

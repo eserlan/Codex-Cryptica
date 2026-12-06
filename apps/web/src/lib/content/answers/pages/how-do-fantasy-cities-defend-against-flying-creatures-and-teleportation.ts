@@ -1,16 +1,15 @@
+import metadata from "./metadata/how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoFantasyCitiesDefendAgainstFlyingCreaturesAndTeleportation: AnswerConfigInput =
   {
     slug: "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
-    category: "worldbuilding",
-    labels: ["fantasy"],
-    publishedAt: "2026-09-30",
-    question:
-      "How do fantasy cities defend against flying creatures and teleportation?",
-    kind: "framework",
-    shortAnswer:
-      "Fantasy cities keep their walls because walls still control ordinary movement, trade, taxation, and conventional siege, then add layered defences for the new vectors. Define how common, fast, heavy, and vulnerable your fliers and teleporters are, harden critical infrastructure such as granaries, wells, armouries, and command posts rather than every roof, and treat teleportation as access control through wards, registered arrival points, and compartmented layouts that carry clear costs and trade-offs.",
+    category: metadata.summary.category,
+    labels: metadata.summary.labels,
+    publishedAt: metadata.summary.publishedAt,
+    question: metadata.summary.question,
+    kind: metadata.summary.kind,
+    shortAnswer: metadata.summary.shortAnswer,
     sections: [
       {
         kind: "prose",
@@ -305,42 +304,10 @@ export const howDoFantasyCitiesDefendAgainstFlyingCreaturesAndTeleportation: Ans
       "how-does-magic-affect-politics-and-government",
       "how-would-a-realistic-adventurers-guild-work",
     ],
-    discovery: {
-      id: "answer-fantasy-city-defence-flight-teleportation",
-      parentCluster: "worldbuilding",
-      clusters: ["worldbuilding", "settlement-creation"],
-      primaryIntent:
-        "how do fantasy cities defend against flying creatures and teleportation",
-      intentAliases: [
-        "fantasy city defence against flying mounts",
-        "how do fantasy walls work against teleportation",
-        "defending a fantasy castle from dragons and teleport",
-        "fantasy city aerial defence and anti teleport wards",
-        "how to design fantasy fortifications for flying enemies",
-      ],
-      userJob: "understand",
-      uniqueValue:
-        "A layered framework for fantasy fortification when walls are bypassed from above or by magic, tying every defence to threat limits, infrastructure priorities, and trade-offs rather than sealed bunkers.",
-      relatedIntents: [
-        "answer-create-magic-system",
-        "answer-living-fantasy-city",
-        "answer-settlement-contents",
-        "answer-large-battle-pcs-in-army",
-        "answer-civilisation-strengths-weaknesses",
-        "answer-cultures-without-stereotypes",
-      ],
-      acknowledgedOverlap: [
-        {
-          with: "resource-castle-floorplans",
-          reason:
-            "Both serve readers thinking about castles, but this answer explains how a city adapts to aerial and teleport threats while the resource page curates external floorplans and layout references.",
-        },
-      ],
-    },
+    discovery: metadata.discovery,
     seo: {
       title: "How Do Fantasy Cities Defend Against Flying and Teleportation?",
-      description:
-        "Walls still matter, but they are not enough. Define flight and teleport limits, layer aerial and ward defences, and prioritise critical infrastructure.",
+      description: metadata.summary.seo.description,
       image:
         "https://assets.codexcryptica.com/og/how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation.jpg",
       imageAlt:

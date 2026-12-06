@@ -1,14 +1,14 @@
+import metadata from "./metadata/how-do-you-create-a-believable-fictional-religion";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoYouCreateABelievableFictionalReligion: AnswerConfigInput = {
   slug: "how-do-you-create-a-believable-fictional-religion",
-  labels: ["fantasy", "religion"],
-  category: "worldbuilding",
-  publishedAt: "2026-08-30",
-  question: "How do you create a believable fictional religion?",
-  kind: "how-to",
-  shortAnswer:
-    "Start with what adherents do, and let belief follow from that. A religion becomes believable through practice: the rites people perform, the days they cannot work, who pays for it, the questions it will not permit, because that is how a religion is encountered from outside. Doctrine is the last thing a visitor learns and the first thing most invented religions over-specify.",
+  labels: metadata.summary.labels,
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -181,41 +181,12 @@ export const howDoYouCreateABelievableFictionalReligion: AnswerConfigInput = {
     "how-does-magic-change-society-in-a-fantasy-world",
     "how-to-keep-character-death-meaningful-with-resurrection",
   ],
-  discovery: {
-    id: "answer-fictional-religion",
-    parentCluster: "gods-and-faith",
-    clusters: ["religion", "gods-and-faith"],
-    primaryIntent: "how do you create a believable fictional religion",
-    intentAliases: [
-      "how to write a fictional religion",
-      "designing religions for worldbuilding",
-    ],
-    uniqueValue:
-      "Practice before doctrine: one rite, one prohibition, who funds it, what adherents dispute, and why total coherence reads as fake.",
-    relatedIntents: [
-      "answer-pantheon",
-      "answer-gods-vs-demon-lords",
-      "answer-overlapping-divine-domains",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-gods-vs-demon-lords",
-        reason:
-          "Religion covers mortal practice and institutions; the gods and demon lords answer defines the cosmic beings those traditions may worship or bargain with.",
-      },
-      {
-        with: "answer-overlapping-divine-domains",
-        reason:
-          "Religion design centres on the rites and institutions people practise; the overlapping-domains answer centres on supernatural claims and the conflicts those claims create.",
-      },
-    ],
-  },
+  discovery: metadata.discovery,
 
   seo: {
     title:
       "How do you create a believable fictional religion? | Codex Cryptica",
-    description:
-      "Write the practice before the doctrine: one rite, one prohibition, who pays, and what adherents disagree about. A worked example, and why coherence reads as fake.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-do-you-create-a-believable-fictional-religion.jpg",
     imageAlt:
