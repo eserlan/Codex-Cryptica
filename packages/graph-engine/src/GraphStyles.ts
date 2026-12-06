@@ -95,6 +95,12 @@ export const getGraphStyles = (
               label: "",
             },
           },
+          {
+            selector: "edge",
+            style: {
+              label: "",
+            },
+          },
         ]
       : [];
 
@@ -169,13 +175,17 @@ export const getGraphStyles = (
             opacity: 0.22,
           },
         },
-        {
-          selector: "node:selected, .neighborhood",
-          style: {
-            label: "data(label)",
-            "text-opacity": 1,
-          },
-        },
+        ...(showLabels && !timelineMode
+          ? [
+              {
+                selector: "node:selected, .neighborhood",
+                style: {
+                  label: "data(label)",
+                  "text-opacity": 1,
+                },
+              },
+            ]
+          : []),
       ]
     : [];
 

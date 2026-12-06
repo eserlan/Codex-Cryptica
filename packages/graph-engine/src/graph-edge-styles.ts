@@ -40,7 +40,10 @@ export const getEdgeStyles = (template: StylingTemplate): any[] => {
         // invisible — semantic connection types like member_of/participant_of
         // hit this default path, so keep base opacity high enough to read.
         opacity: 0.6,
-        label: "data(label)",
+        // Hide edge labels by default so dense graphs do not flood the viewport
+        // with opaque label backplates; reveal them for focused, selected, or
+        // hovered edges below.
+        label: "",
         // Keep relationship labels horizontal. Autorotation turns labels on
         // steep or reciprocal edges into hard-to-scan text and makes crowded
         // clusters look denser than they are.
@@ -68,5 +71,12 @@ export const getEdgeStyles = (template: StylingTemplate): any[] => {
         "target-arrow-color": CONNECTION_COLORS[type],
       },
     })),
+
+    {
+      selector: "edge.neighborhood, edge:selected, edge.hovered",
+      style: {
+        label: "data(label)",
+      },
+    },
   ];
 };

@@ -18,7 +18,6 @@ export const getFocusStyles = (): any[] => [
     selector: ".dimmed",
     style: {
       opacity: 0.08,
-      "text-opacity": 0.08,
       events: "no",
     },
   },
@@ -27,6 +26,12 @@ export const getFocusStyles = (): any[] => [
     // neighbourhood and remove the dimmed background labels. This avoids
     // labels competing with the entity-detail panel without trying to route
     // canvas text around a DOM overlay.
+    selector: "node.dimmed",
+    style: {
+      label: "",
+    },
+  },
+  {
     selector: "edge.dimmed",
     style: {
       label: "",
@@ -160,10 +165,10 @@ export const getSelectionStyles = (template: StylingTemplate): any[] => {
         "background-opacity": 1,
         "border-color": tokens.primary,
         "border-width": graph.nodeBorderWidth + 4,
-        color: "#fff",
+        color: tokens.text,
         opacity: 1,
         "text-opacity": 1,
-        "text-outline-color": "#000",
+        "text-outline-color": tokens.background,
         "text-outline-width": 2,
         "underlay-color": tokens.primary,
         "underlay-padding": 8,

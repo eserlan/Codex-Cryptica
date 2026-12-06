@@ -4,18 +4,27 @@ import { CONNECTION_COLORS } from "./defaults";
 import { getEdgeStyles } from "./graph-edge-styles";
 
 describe("graph edge styles", () => {
-  it("keeps default relationships legible with horizontal labels", () => {
-    const base = getEdgeStyles(THEMES.scifi)[0];
+  it("hides edge labels by default and reveals them on focused, selected, or hovered edges", () => {
+    const styles = getEdgeStyles(THEMES.scifi);
+    const base = styles[0];
     expect(base.selector).toBe("edge");
     expect(base.style).toMatchObject({
       opacity: 0.6,
+      label: "",
       "text-rotation": "none",
       "line-color": THEMES.scifi.graph.edgeColor,
     });
+    const revealed = styles.find(
+      ({ selector }) =>
+        selector === "edge.neighborhood, edge:selected, edge.hovered",
+    );
+    expect(revealed?.style).toEqual({ label: "data(label)" });
   });
 
   it("keeps semantic connection colours in their original order", () => {
-    const styles = getEdgeStyles(THEMES.scifi).slice(1);
+    const styles = getEdgeStyles(THEMES.scifi).filter(({ selector }) =>
+      selector.startsWith("edge[connectionType="),
+    );
     expect(styles.map(({ selector }) => selector)).toEqual([
       'edge[connectionType="friendly"]',
       'edge[connectionType="enemy"]',

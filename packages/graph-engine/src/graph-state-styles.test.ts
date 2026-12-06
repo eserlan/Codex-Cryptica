@@ -9,14 +9,17 @@ import {
 } from "./graph-state-styles";
 
 describe("graph state styles", () => {
-  it("dims background edges and hides their labels", () => {
+  it("dims background nodes and edges and blanks their labels", () => {
     const styles = getFocusStyles();
-    expect(
-      styles.find(({ selector }) => selector === ".dimmed")?.style,
-    ).toMatchObject({
+    const dimmed = styles.find(({ selector }) => selector === ".dimmed")?.style;
+    expect(dimmed).toMatchObject({
       opacity: 0.08,
       events: "no",
     });
+    expect(dimmed?.["text-opacity"]).toBeUndefined();
+    expect(
+      styles.find(({ selector }) => selector === "node.dimmed")?.style.label,
+    ).toBe("");
     expect(
       styles.find(({ selector }) => selector === "edge.dimmed")?.style.label,
     ).toBe("");
@@ -66,5 +69,17 @@ describe("graph state styles", () => {
     expect(
       getSelectionStyles(THEMES.scifi).at(-2)?.style["underlay-opacity"],
     ).toBe(0.3);
+  });
+
+  it("uses theme-aware text and outline tokens for selected nodes", () => {
+    for (const theme of [THEMES.scifi, THEMES.fantasy]) {
+      const selectedNode = getSelectionStyles(theme).find(
+        ({ selector }) => selector === "node:selected",
+      );
+      expect(selectedNode?.style.color).toBe(theme.tokens.text);
+      expect(selectedNode?.style["text-outline-color"]).toBe(
+        theme.tokens.background,
+      );
+    }
   });
 });
