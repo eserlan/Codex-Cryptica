@@ -77,6 +77,18 @@ describe("/explore route", () => {
       "My Stuff",
       "Community & Legal",
     ]);
+
+    const descriptions = screen
+      .getAllByRole("heading", { level: 2 })
+      .map((heading) => heading.parentElement?.querySelector("p"))
+      .filter(
+        (el): el is HTMLParagraphElement => el !== null && el !== undefined,
+      );
+    expect(descriptions.length).toBeGreaterThan(0);
+    for (const description of descriptions) {
+      expect(description.className).toContain("text-theme-text");
+      expect(description.className).not.toContain("text-theme-muted");
+    }
   });
 
   it("groups creation tools under Create with accurate Generators and RPG Tools descriptions", () => {
