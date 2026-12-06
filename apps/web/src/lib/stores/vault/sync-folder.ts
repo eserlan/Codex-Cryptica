@@ -195,27 +195,35 @@ export class VaultFolderSync {
     return false;
   }
 
-  private async persistConcurrentLocalEdits(
+  private async replayModifiedEntities(
+    baselineRevisions: Map<string, { revision: number; entity: LocalEntity }>,
+    vaultIdAtStart: string,
+    vaultDir: FileSystemDirectoryHandle,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    for (const [id, entity] of Object.entries(this.deps.repository.entities)) {
+      if (!entity) continue;
+      const prev = baselineRevisions.get(id);
+      if (prev !== undefined && (entity.updatedAt ?? 0) <= prev.revision) {
+        continue;
+      }
+      await this.deps.repository.saveToDisk(
+        vaultDir,
+        vaultIdAtStart,
+        entity,
+        false,
+      );
+      if (this.context.isStale(vaultIdAtStart, signal)) return false;
+    }
+    return true;
+  }
+
+  private async replayDeletedEntities(
     baselineRevisions: Map<string, { revision: number; entity: LocalEntity }>,
     vaultIdAtStart: string,
     vaultDir: FileSystemDirectoryHandle,
     signal: AbortSignal,
   ): Promise<void> {
-    await this.context.waitForSaves();
-    if (this.context.isStale(vaultIdAtStart, signal)) return;
-    for (const [id, entity] of Object.entries(this.deps.repository.entities)) {
-      if (!entity) continue;
-      const prev = baselineRevisions.get(id);
-      if (prev === undefined || (entity.updatedAt ?? 0) > prev.revision) {
-        await this.deps.repository.saveToDisk(
-          vaultDir,
-          vaultIdAtStart,
-          entity,
-          false,
-        );
-        if (this.context.isStale(vaultIdAtStart, signal)) return;
-      }
-    }
     for (const [id, baseline] of baselineRevisions) {
       if (this.deps.repository.entities[id]) continue;
       await vaultEntities.deleteEntityFiles(vaultDir, baseline.entity);
@@ -224,6 +232,29 @@ export class VaultFolderSync {
       await cacheService.remove(`${vaultIdAtStart}:${path.join("/")}`);
       if (this.context.isStale(vaultIdAtStart, signal)) return;
     }
+  }
+
+  private async persistConcurrentLocalEdits(
+    baselineRevisions: Map<string, { revision: number; entity: LocalEntity }>,
+    vaultIdAtStart: string,
+    vaultDir: FileSystemDirectoryHandle,
+    signal: AbortSignal,
+  ): Promise<void> {
+    await this.context.waitForSaves();
+    if (this.context.isStale(vaultIdAtStart, signal)) return;
+    const active = await this.replayModifiedEntities(
+      baselineRevisions,
+      vaultIdAtStart,
+      vaultDir,
+      signal,
+    );
+    if (!active) return;
+    await this.replayDeletedEntities(
+      baselineRevisions,
+      vaultIdAtStart,
+      vaultDir,
+      signal,
+    );
   }
 
   async runDeferred(
