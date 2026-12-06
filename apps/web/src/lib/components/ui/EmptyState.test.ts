@@ -11,9 +11,12 @@ vi.mock("$app/paths", () => ({
 }));
 
 describe("EmptyState", () => {
-  it("renders headline", () => {
+  it("renders headline with >= 12px sentence-case typography", () => {
     render(EmptyState, { headline: "Your graph is empty" });
-    expect(screen.getByText("Your graph is empty")).toBeTruthy();
+    const headline = screen.getByText("Your graph is empty");
+    expect(headline).toBeTruthy();
+    expect(headline.className).not.toContain("text-micro");
+    expect(headline.className).not.toContain("uppercase");
   });
 
   it("does not fade the body below readable contrast (#5523)", () => {

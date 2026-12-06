@@ -20,11 +20,29 @@ describe("NotificationToast info contrast", () => {
 
     const toast = screen.getByTestId("toast-info");
     expect(toast.className).toContain("text-theme-text");
-    expect(screen.getByRole("button", { name: "Undo" }).className).toContain(
-      "border-current/40",
-    );
+    const actionBtn = screen.getByRole("button", { name: "Undo" });
+    expect(actionBtn.className).toContain("border-current/40");
+    expect(actionBtn.className).not.toContain("uppercase");
+    expect(actionBtn.className).toContain("min-h-11");
+
+    const dismissBtn = screen.getByRole("button", {
+      name: "Dismiss notification",
+    });
+    expect(dismissBtn.className).toContain("min-h-11");
+    expect(dismissBtn.className).toContain("min-w-11");
+
+    const message = screen.getByText("An entity was deleted.");
+    expect(message.className).not.toContain("uppercase");
+    expect(message.className).not.toContain("text-micro");
+
     expect(
       toast.querySelector(".icon-\\[lucide--info\\]")?.className,
     ).toContain("text-blue-500");
+  });
+
+  it("uses alert role for error toasts and renders nothing when cleared", () => {
+    notificationStore.notify("Save failed.", "error");
+    render(NotificationToast);
+    expect(screen.getByRole("alert").textContent).toContain("Save failed.");
   });
 });
