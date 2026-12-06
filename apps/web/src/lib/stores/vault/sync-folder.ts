@@ -4,9 +4,11 @@ import { cacheService } from "../../services/cache.svelte";
 import { debugStore } from "../debug.svelte";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { systemClock } from "#lib/utils/runtime-deps.js";
+import * as vaultEntities from "./entities";
 import type { VaultSyncContext } from "./sync-context";
 import type { VaultSyncState } from "./sync-state.svelte";
 import type { LoadFilesOptions } from "./sync-types";
+import type { LocalEntity } from "./types";
 
 /** Local-folder permissions and foreground, deferred and interactive transfers. */
 export class VaultFolderSync {
@@ -154,16 +156,30 @@ export class VaultFolderSync {
     return syncCoordinator;
   }
 
-  private snapshotEntityRevisions(): Map<string, number> {
-    const revisions = new Map<string, number>();
+  private snapshotEntityRevisions(): Map<
+    string,
+    { revision: number; entity: LocalEntity }
+  > {
+    const revisions = new Map<
+      string,
+      { revision: number; entity: LocalEntity }
+    >();
     for (const [id, entity] of Object.entries(this.deps.repository.entities)) {
-      revisions.set(id, entity?.updatedAt ?? 0);
+      if (entity) {
+        revisions.set(id, {
+          revision: entity.updatedAt ?? 0,
+          entity: {
+            ...entity,
+            _path: entity._path ? [...entity._path] : undefined,
+          },
+        });
+      }
     }
     return revisions;
   }
 
   private hasConcurrentLocalEdits(
-    baselineRevisions: Map<string, number>,
+    baselineRevisions: Map<string, { revision: number; entity: LocalEntity }>,
     baselineLastInternalChange: number,
   ): boolean {
     if (this.deps.repository.pendingSaveCount > 0) return true;
@@ -172,7 +188,7 @@ export class VaultFolderSync {
     if (currentLastInternalChange > baselineLastInternalChange) return true;
     for (const [id, entity] of Object.entries(this.deps.repository.entities)) {
       const prev = baselineRevisions.get(id);
-      if (prev === undefined || (entity?.updatedAt ?? 0) > prev) {
+      if (prev === undefined || (entity?.updatedAt ?? 0) > prev.revision) {
         return true;
       }
     }
@@ -180,7 +196,7 @@ export class VaultFolderSync {
   }
 
   private async persistConcurrentLocalEdits(
-    baselineRevisions: Map<string, number>,
+    baselineRevisions: Map<string, { revision: number; entity: LocalEntity }>,
     vaultIdAtStart: string,
     vaultDir: FileSystemDirectoryHandle,
     signal: AbortSignal,
@@ -190,7 +206,7 @@ export class VaultFolderSync {
     for (const [id, entity] of Object.entries(this.deps.repository.entities)) {
       if (!entity) continue;
       const prev = baselineRevisions.get(id);
-      if (prev === undefined || (entity.updatedAt ?? 0) > prev) {
+      if (prev === undefined || (entity.updatedAt ?? 0) > prev.revision) {
         await this.deps.repository.saveToDisk(
           vaultDir,
           vaultIdAtStart,
@@ -199,6 +215,14 @@ export class VaultFolderSync {
         );
         if (this.context.isStale(vaultIdAtStart, signal)) return;
       }
+    }
+    for (const [id, baseline] of baselineRevisions) {
+      if (this.deps.repository.entities[id]) continue;
+      await vaultEntities.deleteEntityFiles(vaultDir, baseline.entity);
+      if (this.context.isStale(vaultIdAtStart, signal)) return;
+      const path = baseline.entity._path || [`${id}.md`];
+      await cacheService.remove(`${vaultIdAtStart}:${path.join("/")}`);
+      if (this.context.isStale(vaultIdAtStart, signal)) return;
     }
   }
 

@@ -2,13 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appEventBus } from "@codex/events";
 import { cacheService } from "../../services/cache.svelte";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
+import * as vaultEntities from "./entities";
 import { updateLastSavedToFolder } from "./registry";
 import { VaultFolderSync } from "./sync-folder";
 import { createSyncFixture } from "./tests/sync-fixtures";
 
 vi.mock("../../services/cache.svelte", () => ({
-  cacheService: { clearVault: vi.fn() },
+  cacheService: { clearVault: vi.fn(), remove: vi.fn() },
 }));
+vi.mock("./entities", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./entities")>();
+  return { ...actual, deleteEntityFiles: vi.fn().mockResolvedValue(undefined) };
+});
 vi.mock("./registry", () => ({ updateLastSavedToFolder: vi.fn() }));
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => {
@@ -298,5 +303,84 @@ describe("VaultFolderSync", () => {
       name: "Unchanged",
       updatedAt: 100,
     });
+  });
+
+  it("replays entity deletions after an in-flight folder import restores stale bytes", async () => {
+    const { folder, deps, repository, coordinator, handle, reload } = fixture();
+    deps.getActiveFolderHandle.mockResolvedValue({
+      queryPermission: vi.fn().mockResolvedValue("granted"),
+    });
+    let lastInternalChange = 100;
+    deps.activeVaultRecord = () =>
+      ({ id: "vault-1", lastInternalChange, lastSavedToFolder: 100 }) as any;
+
+    const opfsFiles = new Map<string, { name: string; updatedAt: number }>();
+    opfsFiles.set("notes/ent-1.md", { name: "Original", updatedAt: 100 });
+    repository.entities = {
+      "ent-1": {
+        id: "ent-1",
+        name: "Original",
+        updatedAt: 100,
+        _path: ["notes", "ent-1.md"],
+      } as any,
+    };
+    vi.mocked(vaultEntities.deleteEntityFiles).mockImplementation(
+      async (_vaultDir, entity) => {
+        opfsFiles.delete((entity._path || [`${entity.id}.md`]).join("/"));
+      },
+    );
+
+    coordinator.syncWithLocalFolder.mockImplementationOnce(async () => {
+      // The user deletes the entity after its old folder bytes were downloaded.
+      opfsFiles.delete("notes/ent-1.md");
+      delete repository.entities["ent-1"];
+      lastInternalChange = 200;
+      // The in-flight import uploads the downloaded bytes after that deletion.
+      opfsFiles.set("notes/ent-1.md", {
+        name: "Stale Folder Copy",
+        updatedAt: 90,
+      });
+    });
+
+    await folder.runDeferred("vault-1", handle, new AbortController().signal);
+
+    expect(reload).not.toHaveBeenCalled();
+    expect(repository.entities["ent-1"]).toBeUndefined();
+    expect(opfsFiles.has("notes/ent-1.md")).toBe(false);
+    expect(vaultEntities.deleteEntityFiles).toHaveBeenCalledWith(
+      handle,
+      expect.objectContaining({ id: "ent-1", _path: ["notes", "ent-1.md"] }),
+    );
+    expect(cacheService.remove).toHaveBeenCalledWith("vault-1:notes/ent-1.md");
+  });
+
+  it("degrades deferred sync when replaying a deletion to OPFS fails", async () => {
+    const { folder, deps, repository, coordinator, handle } = fixture();
+    deps.getActiveFolderHandle.mockResolvedValue({
+      queryPermission: vi.fn().mockResolvedValue("granted"),
+    });
+    let lastInternalChange = 100;
+    deps.activeVaultRecord = () =>
+      ({ id: "vault-1", lastInternalChange, lastSavedToFolder: 100 }) as any;
+    repository.entities = {
+      "ent-1": { id: "ent-1", name: "Original", updatedAt: 100 } as any,
+    };
+    vi.mocked(vaultEntities.deleteEntityFiles).mockRejectedValueOnce(
+      new Error("OPFS unavailable"),
+    );
+    coordinator.syncWithLocalFolder.mockImplementationOnce(async () => {
+      delete repository.entities["ent-1"];
+      lastInternalChange = 200;
+    });
+    const degraded = vi.fn();
+
+    await folder.runDeferred(
+      "vault-1",
+      handle,
+      new AbortController().signal,
+      degraded,
+    );
+
+    expect(degraded).toHaveBeenCalledWith("local_sync");
   });
 });
