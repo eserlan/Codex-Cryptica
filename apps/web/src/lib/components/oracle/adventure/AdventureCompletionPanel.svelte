@@ -15,6 +15,7 @@
     onFinish,
     onLaunchContinuation,
     onPromoteToVault,
+    onReturnToWorkspace,
   }: {
     completion: AdventureCompletionSummary;
     continuationSet?: AdventureContinuationSet | null;
@@ -27,6 +28,7 @@
       candidate: AdventureContinuationCandidate,
     ) => void | Promise<void>;
     onPromoteToVault?: () => void;
+    onReturnToWorkspace?: () => void | Promise<void>;
   } = $props();
 
   let showRelated = $state(false);
@@ -138,63 +140,88 @@
     </p>
   {/if}
 
-  <div class="mt-4 flex flex-wrap items-center gap-2">
-    <button
-      type="button"
-      class="inline-flex min-h-10 items-center gap-1.5 rounded-md bg-theme-primary px-3.5 py-2 text-sm font-semibold text-theme-on-primary transition hover:ring-2 hover:ring-theme-primary/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary motion-reduce:transition-none"
-      disabled={busy}
-      onclick={() => void onContinue()}
+  <div class="mt-4 space-y-2.5 border-t border-theme-border/80 pt-3">
+    <p class="text-xs font-semibold uppercase tracking-wide text-theme-text">
+      Next step
+    </p>
+    <div
+      class="flex flex-wrap items-center gap-2"
+      data-testid="adventure-completion-actions"
     >
-      <span aria-hidden="true" class="icon-[lucide--compass] h-4 w-4"></span>
-      <span>Continue exploring</span>
-    </button>
-    <button
-      type="button"
-      class="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-theme-text bg-theme-bg px-3 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary motion-reduce:transition-none"
-      disabled={busy}
-      onclick={() => void onFindAnother()}
-    >
-      <span aria-hidden="true" class="icon-[lucide--book-open] h-4 w-4"></span>
-      <span>Find another adventure</span>
-    </button>
-    {#if hasRelated}
       <button
         type="button"
-        class="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-theme-text px-3 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary motion-reduce:transition-none"
-        aria-expanded={showRelated}
+        data-testid="adventure-completion-primary-action"
+        class="inline-flex min-h-11 items-center gap-1.5 rounded-md bg-theme-primary px-4 py-2 text-sm font-semibold text-theme-on-primary transition hover:ring-2 hover:ring-theme-primary/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary motion-reduce:transition-none sm:min-h-10"
         disabled={busy}
-        onclick={() => {
-          showRelated = !showRelated;
-        }}
+        onclick={() => void onContinue()}
       >
-        <span aria-hidden="true" class="icon-[lucide--git-branch] h-4 w-4"
+        <span aria-hidden="true" class="icon-[lucide--compass] h-4 w-4"></span>
+        <span>Continue exploring</span>
+      </button>
+      {#if onPromoteToVault}
+        <button
+          type="button"
+          data-testid="adventure-completion-promote-trigger"
+          class="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-theme-text bg-theme-bg px-3 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary motion-reduce:transition-none sm:min-h-10"
+          disabled={busy}
+          onclick={() => onPromoteToVault()}
+        >
+          <span aria-hidden="true" class="icon-[lucide--book-up] h-4 w-4"
+          ></span>
+          <span>Promote to Vault</span>
+        </button>
+      {/if}
+      <button
+        type="button"
+        class="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-theme-text bg-theme-bg px-3 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary motion-reduce:transition-none sm:min-h-10"
+        disabled={busy}
+        onclick={() => void onFindAnother()}
+      >
+        <span aria-hidden="true" class="icon-[lucide--book-open] h-4 w-4"
         ></span>
-        <span>Related adventures</span>
+        <span>Find another adventure</span>
       </button>
-    {/if}
-    {#if onPromoteToVault}
-      <button
-        type="button"
-        data-testid="adventure-completion-promote-trigger"
-        class="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-theme-text bg-theme-bg px-3 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary motion-reduce:transition-none"
-        disabled={busy}
-        onclick={() => onPromoteToVault()}
-      >
-        <span aria-hidden="true" class="icon-[lucide--book-up] h-4 w-4"></span>
-        <span>Promote to Vault</span>
-      </button>
-    {/if}
-    {#if !readOnly}
-      <button
-        type="button"
-        class="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-theme-text px-3 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary motion-reduce:transition-none"
-        disabled={busy}
-        onclick={() => void onFinish()}
-      >
-        <span aria-hidden="true" class="icon-[lucide--archive] h-4 w-4"></span>
-        <span>Finish for now</span>
-      </button>
-    {/if}
+      {#if hasRelated}
+        <button
+          type="button"
+          class="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-theme-text px-3 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary motion-reduce:transition-none sm:min-h-10"
+          aria-expanded={showRelated}
+          disabled={busy}
+          onclick={() => {
+            showRelated = !showRelated;
+          }}
+        >
+          <span aria-hidden="true" class="icon-[lucide--git-branch] h-4 w-4"
+          ></span>
+          <span>Related adventures</span>
+        </button>
+      {/if}
+      {#if !readOnly}
+        <button
+          type="button"
+          class="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-theme-text px-3 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary motion-reduce:transition-none sm:min-h-10"
+          disabled={busy}
+          onclick={() => void onFinish()}
+        >
+          <span aria-hidden="true" class="icon-[lucide--archive] h-4 w-4"
+          ></span>
+          <span>Finish for now</span>
+        </button>
+      {/if}
+      {#if onReturnToWorkspace}
+        <button
+          type="button"
+          data-testid="adventure-completion-return-workspace"
+          class="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-theme-text bg-theme-bg px-3 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary motion-reduce:transition-none sm:min-h-10"
+          disabled={busy}
+          onclick={() => void onReturnToWorkspace()}
+        >
+          <span aria-hidden="true" class="icon-[lucide--arrow-left] h-4 w-4"
+          ></span>
+          <span>Return to workspace</span>
+        </button>
+      {/if}
+    </div>
   </div>
 
   {#if showRelated && hasRelated && continuationSet}

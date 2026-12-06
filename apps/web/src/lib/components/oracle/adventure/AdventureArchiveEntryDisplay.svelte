@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { AdventureArchiveEntry } from "#lib/services/adventure/adventure-session-repository.js";
   import AdventureArchivePackageDisclosure from "./AdventureArchivePackageDisclosure.svelte";
+  import AdventureArchiveResumeSummary from "./AdventureArchiveResumeSummary.svelte";
 
   let {
     entry,
@@ -73,6 +74,7 @@
         {statusLabel}
       </span>
     </span>
+    <AdventureArchiveResumeSummary {entry} {isReadable} />
     {#if entry.sourcePackage}
       {@const fullPackageLabel = `${entry.sourcePackage.packageId} v${entry.sourcePackage.version} · ${entry.sourcePackage.hash}`}
       <span id={`archive-entry-package-${entry.id}`} class="sr-only">

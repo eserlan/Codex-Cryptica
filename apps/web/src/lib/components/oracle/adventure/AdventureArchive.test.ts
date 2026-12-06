@@ -442,4 +442,72 @@ describe("AdventureArchive", () => {
     expect(screen.queryByTestId("archive-entry-actions")).toBeNull();
     expect(screen.queryByTestId("archive-entry-source-package")).toBeNull();
   });
+
+  it("renders a player-visible resume summary with last location, recap, and open threads (#5602)", async () => {
+    const repo = repository();
+    repo.list.mockResolvedValue({
+      effectiveActiveId: "active-summary",
+      entries: [
+        {
+          id: "active-summary",
+          title: "The Sunken Watchtower",
+          status: "active",
+          loadCondition: "normal",
+          lastLocation: "North Pier Gatehouse",
+          recapSnippet:
+            "Lantern light flickers over the flooded causeway as the harbour bell tolls twice.",
+          openThreads: ["Inspect the sealed cistern", "Question Clerk Sándor"],
+          openThreadCount: 3,
+        },
+      ],
+    });
+    const onResume = vi.fn(async () => undefined);
+    render(AdventureArchive, {
+      repository: repo as any,
+      vaultId: "vault-1",
+      onResume,
+    });
+
+    const summary = await screen.findByTestId("archive-entry-resume-summary");
+    expect(screen.getByTestId("archive-entry-location").textContent).toContain(
+      "North Pier Gatehouse",
+    );
+    expect(screen.getByTestId("archive-entry-recap").textContent).toContain(
+      "flooded causeway",
+    );
+    const threads = screen.getByTestId("archive-entry-open-threads");
+    expect(threads.textContent).toContain("3 open threads");
+    expect(threads.textContent).toContain("Inspect the sealed cistern");
+    expect(summary.textContent).not.toContain("hiddenState");
+  });
+
+  it("omits the resume summary for minimal or unreadable entries (#5602)", async () => {
+    const repo = repository();
+    repo.list.mockResolvedValue({
+      effectiveActiveId: null,
+      entries: [
+        {
+          id: "minimal-1",
+          title: "Minimal Run",
+          status: "archived",
+          loadCondition: "normal",
+        },
+        {
+          id: "broken-2",
+          title: "Unreadable adventure",
+          status: "unreadable",
+          loadCondition: "unreadable",
+          lastLocation: "Should not display",
+          recapSnippet: "Should not display",
+        },
+      ],
+    });
+    render(AdventureArchive, {
+      repository: repo as any,
+      vaultId: "vault-1",
+    });
+
+    await screen.findByRole("button", { name: "Open adventure Minimal Run" });
+    expect(screen.queryByTestId("archive-entry-resume-summary")).toBeNull();
+  });
 });
