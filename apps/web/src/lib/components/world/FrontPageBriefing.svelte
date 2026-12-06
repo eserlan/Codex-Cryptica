@@ -10,6 +10,7 @@
     isSaving = false,
     isRevising = false,
     isReadOnly = false,
+    aiDisabled = false,
     onSave,
     onCancel,
     onGenerate,
@@ -23,6 +24,7 @@
     isSaving?: boolean;
     isRevising?: boolean;
     isReadOnly?: boolean;
+    aiDisabled?: boolean;
     onSave: () => Promise<void>;
     onCancel: () => void;
     onGenerate: () => Promise<void>;
@@ -33,6 +35,20 @@
   let briefingTextarea = $state<HTMLTextAreaElement | null>(null);
   let isBriefingExpanded = $state(false);
   let briefingHoverTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const emptyBriefingMessage = $derived(
+    isReadOnly
+      ? "No world briefing yet."
+      : aiDisabled
+        ? "No world briefing yet. Use the edit button to add one."
+        : "No world briefing yet. Use the edit or generate button to add one.",
+  );
+  const previewMaxHeightClass = $derived(
+    isBriefingExpanded ? "max-h-[48rem]" : "max-h-[14rem]",
+  );
+  const showGenerateAction = $derived(!isReadOnly && !aiDisabled);
+  const showGradientFade = $derived(hasBriefing && !isBriefingExpanded);
+  const showEditFooter = $derived(isEditingBriefing && !isReadOnly);
 
   const clearBriefingHoverTimer = () => {
     if (briefingHoverTimer) {
@@ -90,7 +106,7 @@
           data-testid="briefing-preview"
           role="region"
           aria-label="World briefing preview"
-          class={`relative flex-1 overflow-hidden prose prose-invert max-w-none prose-p:my-0 prose-p:leading-relaxed prose-ul:my-4 prose-ul:list-disc prose-ul:pl-5 prose-li:my-1 prose-li:marker:text-theme-primary prose-strong:text-theme-primary prose-a:text-theme-primary transition-[max-height] duration-300 ease-out ${isBriefingExpanded ? "max-h-[48rem]" : "max-h-[14rem]"}`}
+          class={`relative flex-1 overflow-hidden prose prose-invert max-w-none prose-p:my-0 prose-p:leading-relaxed prose-ul:my-4 prose-ul:list-disc prose-ul:pl-5 prose-li:my-1 prose-li:marker:text-theme-primary prose-strong:text-theme-primary prose-a:text-theme-primary transition-[max-height] duration-300 ease-out ${previewMaxHeightClass}`}
           onmouseenter={beginBriefingPreviewHover}
           onmouseleave={endBriefingPreviewHover}
           onfocusin={beginBriefingPreviewHover}
@@ -98,19 +114,17 @@
         >
           {#if hasBriefing}
             <ArticleRenderer content={draftDescription} />
-            {#if !isBriefingExpanded}
-              <div
-                class="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-b from-transparent to-theme-bg/95"
-              ></div>
-            {/if}
           {:else}
             <div
               class="flex min-h-[12rem] items-center justify-center px-4 py-8 text-center text-sm text-theme-muted/70"
             >
-              {isReadOnly
-                ? "No world briefing yet."
-                : "No world briefing yet. Use the edit or generate button to add one."}
+              {emptyBriefingMessage}
             </div>
+          {/if}
+          {#if showGradientFade}
+            <div
+              class="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-b from-transparent to-theme-bg/95"
+            ></div>
           {/if}
         </div>
         {#if !isReadOnly}
@@ -128,44 +142,45 @@
               <span aria-hidden="true" class="icon-[lucide--pencil] h-4 w-4"
               ></span>
             </button>
-            <button
-              type="button"
-              class="touch-target group inline-flex h-8 w-8 items-center justify-center rounded-full border border-theme-primary/30 bg-theme-bg/75 text-theme-primary backdrop-blur-sm transition-colors hover:bg-theme-primary/15 disabled:opacity-50"
-              onclick={onGenerate}
-              disabled={isSaving || isRevising}
-              title="Generate briefing"
-              aria-label="Generate briefing"
-              aria-busy={isRevising}
-            >
-              {#if isRevising}
+            {#if showGenerateAction}
+              <button
+                type="button"
+                class="touch-target group inline-flex h-8 w-8 items-center justify-center rounded-full border border-theme-text/75 bg-theme-bg text-theme-text backdrop-blur-sm transition-colors hover:bg-theme-surface disabled:cursor-not-allowed"
+                onclick={onGenerate}
+                disabled={isSaving || isRevising}
+                title="Generate briefing"
+                aria-label="Generate briefing"
+                aria-busy={isRevising}
+              >
                 <span
-                  class="icon-[lucide--loader-2] h-4 w-4 animate-spin"
                   aria-hidden="true"
+                  class={isRevising
+                    ? "icon-[lucide--loader-2] h-4 w-4 animate-spin"
+                    : "icon-[lucide--sparkles] h-4 w-4"}
                 ></span>
-              {:else}
-                <span aria-hidden="true" class="icon-[lucide--sparkles] h-4 w-4"
-                ></span>
-              {/if}
-            </button>
+              </button>
+            {/if}
           </div>
         {/if}
       </div>
     {/if}
   </div>
 
-  {#if isEditingBriefing && !isReadOnly}
+  {#if showEditFooter}
     <div
       class="flex flex-wrap gap-2 border-t border-theme-border/60 px-5 py-4 sm:px-6"
     >
       <button
-        class="rounded-lg bg-theme-primary px-4 py-2 text-micro font-bold uppercase tracking-[0.2em] text-theme-bg disabled:opacity-50"
+        type="button"
+        class="touch-target rounded-lg bg-theme-primary px-4 py-2 text-xs font-bold uppercase tracking-[0.15em] text-theme-on-primary disabled:cursor-not-allowed"
         onclick={onSave}
         disabled={isSaving || !isDraftDirty}
       >
         Save Briefing
       </button>
       <button
-        class="rounded-lg px-4 py-2 text-micro font-bold uppercase tracking-[0.2em] text-theme-muted hover:text-theme-text disabled:opacity-50"
+        type="button"
+        class="touch-target rounded-lg px-4 py-2 text-xs font-bold uppercase tracking-[0.15em] text-theme-text hover:bg-theme-surface disabled:cursor-not-allowed"
         onclick={onCancel}
         disabled={isSaving}
       >
