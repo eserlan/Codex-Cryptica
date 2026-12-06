@@ -8,6 +8,7 @@
   import { onMount } from "svelte";
   import HelpHeader from "./HelpHeader.svelte";
   import GettingStartedChecklist from "./GettingStartedChecklist.svelte";
+  import { isLiveSessionGuest } from "../layout/live-session";
 
   let {
     isStandalone = false,
@@ -18,27 +19,52 @@
     void helpStore.ensureIndex();
   });
 
+  function rewriteLinksForNewTab(html: string): string {
+    if (typeof document === "undefined") return html;
+    const container = document.createElement("div");
+    container.innerHTML = html;
+    for (const link of container.querySelectorAll("a[href]")) {
+      const href = link.getAttribute("href")?.trim() ?? "";
+      if (!href || href.startsWith("#")) continue;
+      link.setAttribute("target", "_blank");
+      const relTokens = new Set(
+        (link.getAttribute("rel") ?? "").split(/\s+/).filter(Boolean),
+      );
+      relTokens.add("noopener");
+      relTokens.add("noreferrer");
+      link.setAttribute("rel", [...relTokens].join(" "));
+    }
+    return container.innerHTML;
+  }
+
+  const openLinksInNewTab = $derived(isLiveSessionGuest());
+
   const memo = new Map<string, Promise<string>>();
-  const parseContent = (content: string) => {
-    if (memo.has(content)) return memo.get(content)!;
+  const parseContent = (content: string, newTab: boolean) => {
+    const cacheKey = `${newTab ? "1" : "0"}:${content}`;
+    if (memo.has(cacheKey)) return memo.get(cacheKey)!;
 
     const promise = (async () => {
+      let sanitized: string;
       try {
         const html = await parserService.parse(content);
-        if (!browser) return html;
-        return DOMPurify.sanitize(html, {
-          ADD_TAGS: ["mark"],
-          ADD_ATTR: ["class"],
-          ALLOWED_URI_REGEXP:
-            /^(?:(?:https?|mailto|tel|data|blob):|[^&#?./]?(?:[#/?]|$))/i,
-        });
+        sanitized = browser
+          ? DOMPurify.sanitize(html, {
+              ADD_TAGS: ["mark"],
+              ADD_ATTR: ["class"],
+              ALLOWED_URI_REGEXP:
+                /^(?:(?:https?|mailto|tel|data|blob):|[^&#?./]?(?:[#/?]|$))/i,
+            })
+          : html;
       } catch (e) {
         console.error("Failed to parse help article", e);
-        return renderMarkdown(content);
+        // ui-check-ignore: bundled help articles are trusted first-party content
+        sanitized = renderMarkdown(content);
       }
+      return newTab ? rewriteLinksForNewTab(sanitized) : sanitized;
     })();
 
-    memo.set(content, promise);
+    memo.set(cacheKey, promise);
     return promise;
   };
 </script>
@@ -119,7 +145,7 @@
               <div
                 class="text-sm text-theme-text/90 leading-relaxed prose prose-theme prose-p:my-3 prose-headings:text-theme-primary prose-headings:text-sm prose-headings:font-bold prose-headings:uppercase font-header prose-headings: prose-headings:tracking-widest prose-headings:mt-6 prose-headings:mb-3 prose-strong:text-theme-primary prose-code:text-theme-primary prose-li:my-1"
               >
-                {#await parseContent(article.content) then html}
+                {#await parseContent(article.content, openLinksInNewTab) then html}
                   {@html html}
                 {/await}
               </div>

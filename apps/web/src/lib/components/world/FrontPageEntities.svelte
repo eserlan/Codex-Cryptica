@@ -8,11 +8,13 @@
     displayedRecentActivity,
     recentLimit,
     isLoading,
+    readOnly = false,
     onRecentLimitChange,
   }: {
     displayedRecentActivity: RecentActivity[];
     recentLimit: number;
     isLoading: boolean;
+    readOnly?: boolean;
     onRecentLimitChange: (limit: number) => void;
   } = $props();
 
@@ -132,29 +134,35 @@
     <div
       class="rounded-2xl border border-dashed border-theme-border px-4 py-8 text-center text-sm text-theme-muted flex flex-col items-center justify-center gap-4"
     >
-      <div>No recent entities yet. Create or import a note to see it here.</div>
-      <div class="flex gap-3">
-        <button
-          type="button"
-          class="inline-flex items-center gap-1.5 rounded-full border border-theme-primary/40 bg-theme-primary/10 px-4 py-2 text-micro font-bold uppercase tracking-[0.15em] text-theme-primary hover:bg-theme-primary/20 transition-colors"
-          onclick={() => modalUIStore.openIntentCreateMenu()}
-          data-testid="entities-create-button"
-        >
-          <span aria-hidden="true" class="icon-[lucide--plus] h-3.5 w-3.5"
-          ></span>
-          Create Entity
-        </button>
-        <button
-          type="button"
-          class="inline-flex items-center gap-1.5 rounded-full border border-theme-border bg-theme-surface/50 px-4 py-2 text-micro font-bold uppercase tracking-[0.15em] text-theme-text hover:bg-theme-bg/50 transition-colors"
-          onclick={() => openImportWindow()}
-          data-testid="entities-import-button"
-        >
-          <span aria-hidden="true" class="icon-[lucide--upload] h-3.5 w-3.5"
-          ></span>
-          Import
-        </button>
-      </div>
+      {#if readOnly}
+        <div>No shared entries yet.</div>
+      {:else}
+        <div>
+          No recent entities yet. Create or import a note to see it here.
+        </div>
+        <div class="flex gap-3">
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-full border border-theme-text/75 bg-theme-surface px-4 py-2 text-micro font-bold uppercase tracking-[0.15em] text-theme-text hover:bg-theme-bg transition-colors"
+            onclick={() => modalUIStore.openIntentCreateMenu()}
+            data-testid="entities-create-button"
+          >
+            <span aria-hidden="true" class="icon-[lucide--plus] h-3.5 w-3.5"
+            ></span>
+            Create Entity
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-full border border-theme-text/75 bg-theme-surface/50 px-4 py-2 text-micro font-bold uppercase tracking-[0.15em] text-theme-text hover:bg-theme-bg/50 transition-colors"
+            onclick={() => openImportWindow()}
+            data-testid="entities-import-button"
+          >
+            <span aria-hidden="true" class="icon-[lucide--upload] h-3.5 w-3.5"
+            ></span>
+            Import
+          </button>
+        </div>
+      {/if}
     </div>
   {/if}
 </section>

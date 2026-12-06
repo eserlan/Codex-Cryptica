@@ -5,8 +5,28 @@ import NavigationShortcuts from "./NavigationShortcuts.svelte";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
 
+vi.mock("$app/env", () => ({
+  browser: true,
+}));
+
 vi.mock("$app/environment", () => ({
   browser: true,
+}));
+
+const { sessionModeStoreMock, leaveLiveSessionMock } = vi.hoisted(() => ({
+  sessionModeStoreMock: {
+    isGuestMode: false,
+    guestUsername: null as string | null,
+  },
+  leaveLiveSessionMock: vi.fn(),
+}));
+
+vi.mock("#lib/stores/ui/session-mode.svelte.js", () => ({
+  sessionModeStore: sessionModeStoreMock,
+}));
+
+vi.mock("./leave-session", () => ({
+  leaveLiveSession: leaveLiveSessionMock,
 }));
 
 vi.mock("$app/navigation", () => ({
@@ -48,6 +68,9 @@ describe("NavigationShortcuts", () => {
 
     modalUIStore.showSettings = false;
     modalUIStore.showZenMode = false;
+    sessionModeStoreMock.isGuestMode = false;
+    sessionModeStoreMock.guestUsername = null;
+    leaveLiveSessionMock.mockReset();
     vi.mocked(beforeNavigate).mockReset();
   });
 
@@ -169,5 +192,89 @@ describe("NavigationShortcuts", () => {
     expect(historyStore.back).not.toHaveBeenCalled();
     expect(historyStore.forward).not.toHaveBeenCalled();
     expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a GM", false, null, false],
+    ["a published visitor", true, null, false],
+    ["a live player", true, "Rin", true],
+  ])(
+    "guards Shift+ArrowLeft history fallback for %s (#5519)",
+    async (_who, guestMode, username, guarded) => {
+      sessionModeStoreMock.isGuestMode = guestMode;
+      sessionModeStoreMock.guestUsername = username;
+      const backSpy = vi
+        .spyOn(window.history, "back")
+        .mockImplementation(() => {});
+      const forwardSpy = vi
+        .spyOn(window.history, "forward")
+        .mockImplementation(() => {});
+
+      try {
+        render(NavigationShortcuts);
+        await fireEvent.keyDown(window, { key: "ArrowLeft", shiftKey: true });
+
+        expect(leaveLiveSessionMock).toHaveBeenCalledTimes(guarded ? 1 : 0);
+        expect(backSpy).toHaveBeenCalledTimes(guarded ? 0 : 1);
+
+        await fireEvent.keyDown(window, { key: "ArrowRight", shiftKey: true });
+        expect(forwardSpy).toHaveBeenCalledTimes(guarded ? 0 : 1);
+      } finally {
+        backSpy.mockRestore();
+        forwardSpy.mockRestore();
+      }
+    },
+  );
+
+  it.each([
+    ["a GM", false, null, false],
+    ["a published visitor", true, null, false],
+    ["a live player", true, "Rin", true],
+  ])(
+    "guards browser Back popstate fallback for %s (#5519)",
+    (_who, guestMode, username, guarded) => {
+      sessionModeStoreMock.isGuestMode = guestMode;
+      sessionModeStoreMock.guestUsername = username;
+      let navigateCallback: (nav: any) => void = () => {};
+      vi.mocked(beforeNavigate).mockImplementation((cb: any) => {
+        navigateCallback = cb;
+      });
+      const cancel = vi.fn();
+
+      render(NavigationShortcuts);
+      navigateCallback({
+        from: null,
+        to: { url: new URL("https://example.com/") },
+        type: "popstate",
+        delta: -1,
+        cancel,
+      });
+
+      expect(cancel).toHaveBeenCalledTimes(guarded ? 1 : 0);
+      expect(leaveLiveSessionMock).toHaveBeenCalledTimes(guarded ? 1 : 0);
+    },
+  );
+
+  it("allows in-session entity Back popstate for a live player without asking to leave (#5519)", () => {
+    sessionModeStoreMock.isGuestMode = true;
+    sessionModeStoreMock.guestUsername = "Rin";
+    historyStore.back.mockReturnValueOnce("entity-1");
+    let navigateCallback: (nav: any) => void = () => {};
+    vi.mocked(beforeNavigate).mockImplementation((cb: any) => {
+      navigateCallback = cb;
+    });
+    const cancel = vi.fn();
+
+    render(NavigationShortcuts);
+    navigateCallback({
+      from: null,
+      to: { url: new URL("https://example.com/") },
+      type: "popstate",
+      delta: -1,
+      cancel,
+    });
+
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(leaveLiveSessionMock).not.toHaveBeenCalled();
   });
 });

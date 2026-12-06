@@ -5,6 +5,8 @@
   import { browser } from "$app/env";
   import { beforeNavigate } from "$app/navigation";
   import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
+  import { isLiveSessionGuest } from "./live-session";
+  import { leaveLiveSession } from "./leave-session";
 
   $effect(() => {
     const id = layoutUIStore.isEntityExplorerWorkspace
@@ -38,6 +40,10 @@
 
     if (newId) {
       applyNewEntity(newId);
+    } else if (isLiveSessionGuest()) {
+      if (direction === "back") {
+        void leaveLiveSession();
+      }
     } else {
       if (browser) {
         if (direction === "back") {
@@ -92,8 +98,8 @@
     }
   }
 
-  function handleHistoryPop(delta: number, cancel: () => void) {
-    if (delta === 0) return;
+  function handleHistoryPop(delta: number, cancel: () => void): boolean {
+    if (delta === 0) return false;
 
     const newId =
       delta < 0
@@ -103,7 +109,10 @@
     if (newId) {
       cancel();
       applyNewEntity(newId);
+      return true;
     }
+
+    return false;
   }
 
   beforeNavigate((navigation) => {
@@ -111,8 +120,14 @@
 
     trackOriginPath(navigation.from?.url);
 
-    if (navigation.type === "popstate" && navigation.delta !== undefined) {
-      handleHistoryPop(navigation.delta, () => navigation.cancel());
+    if (navigation.type === "popstate") {
+      const handled =
+        navigation.delta !== undefined &&
+        handleHistoryPop(navigation.delta, () => navigation.cancel());
+      if (!handled && isLiveSessionGuest()) {
+        navigation.cancel();
+        void leaveLiveSession();
+      }
     }
   });
 </script>

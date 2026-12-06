@@ -19,6 +19,7 @@
   import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
   import { onboardingStore } from "#lib/stores/ui/onboarding.svelte.js";
   import { openImportWindow } from "#lib/stores/ui/navigation.js";
+  import { isLiveSessionGuest } from "../layout/live-session";
 
   const tabs: { id: SettingsTab; label: string; icon: string }[] = [
     { id: "vault", label: "Vault", icon: "icon-[lucide--database]" },
@@ -42,6 +43,14 @@
     { id: "help", label: "Help", icon: "icon-[lucide--help-circle]" },
     { id: "about", label: "About", icon: "icon-[lucide--info]" },
   ];
+
+  // Live-session players only see Help in Settings (#5519).
+  const visibleTabs = $derived(
+    isLiveSessionGuest() ? tabs.filter((t) => t.id === "help") : tabs,
+  );
+  const activeTab = $derived<SettingsTab>(
+    isLiveSessionGuest() ? "help" : modalUIStore.activeSettingsTab,
+  );
 
   const close = async () => {
     if (modalUIStore.isImporting) {
@@ -106,7 +115,7 @@
       </div>
 
       <div class="flex flex-col gap-1">
-        {#each tabs as tab}
+        {#each visibleTabs as tab}
           <button
             onclick={() => (modalUIStore.activeSettingsTab = tab.id)}
             disabled={modalUIStore.isImporting}
@@ -116,10 +125,10 @@
               : ""}
             role="tab"
             aria-label={tab.label}
-            aria-selected={modalUIStore.activeSettingsTab === tab.id}
+            aria-selected={activeTab === tab.id}
             aria-controls="settings-panel-{tab.id}"
             id="settings-tab-{tab.id}"
-            class="px-4 md:px-6 py-3 flex items-center gap-3 transition-all relative {modalUIStore.activeSettingsTab ===
+            class="px-4 md:px-6 py-3 flex items-center gap-3 transition-all relative {activeTab ===
             tab.id
               ? 'text-chrome-accent bg-chrome-accent/10'
               : 'text-chrome-muted hover:text-chrome-text hover:bg-chrome-muted/10'} {modalUIStore.isImporting
@@ -131,7 +140,7 @@
               >{tab.label}</span
             >
 
-            {#if modalUIStore.activeSettingsTab === tab.id}
+            {#if activeTab === tab.id}
               <div
                 class="absolute left-0 top-0 bottom-0 w-1 bg-chrome-accent shadow-[0_0_10px_var(--chrome-accent)]"
               ></div>
@@ -156,10 +165,10 @@
           class="text-lg font-bold text-chrome-text font-header flex items-center gap-3"
         >
           <span
-            class="{tabs.find((t) => t.id === modalUIStore.activeSettingsTab)
+            class="{tabs.find((t) => t.id === activeTab)
               ?.icon} text-chrome-accent opacity-50"
           ></span>
-          {tabs.find((t) => t.id === modalUIStore.activeSettingsTab)?.label}
+          {tabs.find((t) => t.id === activeTab)?.label}
         </h2>
         <button
           type="button"
@@ -179,7 +188,7 @@
 
       <!-- Body -->
       <div class="flex-1 overflow-y-auto p-8 custom-scrollbar">
-        {#if modalUIStore.activeSettingsTab === "vault"}
+        {#if activeTab === "vault"}
           <div
             role="tabpanel"
             id="settings-panel-vault"
@@ -214,7 +223,7 @@
               </button>
             </section>
           </div>
-        {:else if modalUIStore.activeSettingsTab === "intelligence"}
+        {:else if activeTab === "intelligence"}
           <div
             role="tabpanel"
             id="settings-panel-intelligence"
@@ -275,7 +284,7 @@
               <EraEditor />
             </section>
           </div>
-        {:else if modalUIStore.activeSettingsTab === "schema"}
+        {:else if activeTab === "schema"}
           <div
             role="tabpanel"
             id="settings-panel-schema"
@@ -305,9 +314,9 @@
             </p>
             <LabelSettings />
           </div>
-        {:else if modalUIStore.activeSettingsTab === "templates"}
+        {:else if activeTab === "templates"}
           <TemplatesTab />
-        {:else if modalUIStore.activeSettingsTab === "theme"}
+        {:else if activeTab === "theme"}
           <div
             role="tabpanel"
             id="settings-panel-theme"
@@ -357,7 +366,7 @@
               <ThemeSelector />
             </section>
           </div>
-        {:else if modalUIStore.activeSettingsTab === "publishing"}
+        {:else if activeTab === "publishing"}
           <div
             role="tabpanel"
             id="settings-panel-publishing"
@@ -366,7 +375,7 @@
           >
             <PublishingSettings />
           </div>
-        {:else if modalUIStore.activeSettingsTab === "help"}
+        {:else if activeTab === "help"}
           <div
             role="tabpanel"
             id="settings-panel-help"
@@ -379,7 +388,7 @@
             </p>
             <HelpTab />
           </div>
-        {:else if modalUIStore.activeSettingsTab === "about"}
+        {:else if activeTab === "about"}
           <AboutSettingsTab />
         {/if}
       </div>

@@ -1401,4 +1401,46 @@ describe("FrontPage", () => {
       }
     },
   );
+
+  it.each([
+    ["a GM", false, null, true],
+    ["a published visitor", true, null, true],
+    ["a live player", true, "Rin", false],
+  ])(
+    "decides empty-world creation controls for %s (#5519)",
+    async (_who, guestMode, username, showsCreationActions) => {
+      const { sessionModeStore } =
+        await import("#lib/stores/ui/session-mode.svelte.js");
+      const { vault } = await import("#lib/stores/vault.svelte.js");
+      const { worldStore } = await import("#lib/stores/world.svelte.js");
+      const originalAllEntities = vault.allEntities;
+      const originalRecentActivity = worldStore.recentActivity;
+      sessionModeStore.isGuestMode = guestMode;
+      sessionModeStore.guestUsername = username;
+      (vault as any).allEntities = [];
+      worldStore.recentActivity = [];
+
+      try {
+        render(FrontPage);
+        await waitFor(() =>
+          expect(screen.getByTestId("start-your-world-card")).toBeTruthy(),
+        );
+        expect(
+          screen.queryAllByRole("button", { name: /Create Entity/i }).length >
+            0,
+        ).toBe(showsCreationActions);
+        expect(
+          screen.queryAllByRole("button", { name: /^Import$/i }).length > 0,
+        ).toBe(showsCreationActions);
+        if (!showsCreationActions) {
+          expect(screen.getByText(/Nothing shared yet/i)).toBeTruthy();
+        }
+      } finally {
+        sessionModeStore.isGuestMode = false;
+        sessionModeStore.guestUsername = null;
+        (vault as any).allEntities = originalAllEntities;
+        worldStore.recentActivity = originalRecentActivity;
+      }
+    },
+  );
 });
