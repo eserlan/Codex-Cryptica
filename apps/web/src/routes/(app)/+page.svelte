@@ -21,6 +21,7 @@
     type PendingImportResult,
   } from "#lib/services/seo/import-handler.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
+  import { postImportContextStore } from "#lib/stores/ui/post-import-context.svelte.js";
   import PendingImportNotice from "#lib/components/PendingImportNotice.svelte";
   import VaultStartupRecovery from "#lib/components/vault/VaultStartupRecovery.svelte";
   import WelcomeGraphPreview from "#lib/components/welcome/WelcomeGraphPreview.svelte";
@@ -239,6 +240,13 @@
     if (result.status === "imported") {
       onboardingStore.dismissLandingPage();
       onboardingStore.dismissWorldPage();
+      postImportContextStore.recordImport({
+        entityId: result.rootId,
+        vaultId: vault.activeVaultId ?? null,
+        sourceGeneratorType: result.sourceGeneratorType,
+        importedCount: result.count,
+        isFirstRunVault: result.isFirstRunVault,
+      });
       notificationStore.notify(
         result.count > 1
           ? `Added ${result.count} entries to ${result.vaultName}`

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { goto } from "$app/navigation";
+  import { resolve } from "$app/paths";
   import type { Entity, GuestChatConfig } from "schema";
   import { fade } from "svelte/transition";
   import { quintOut } from "svelte/easing";
@@ -18,6 +20,7 @@
   import DetailStatsTab from "./entity-detail/DetailStatsTab.svelte";
   import DetailTimelineTab from "./entity-detail/DetailTimelineTab.svelte";
   import EntityNotices from "./entity-detail/EntityNotices.svelte";
+  import PostImportNextActions from "./entity-detail/PostImportNextActions.svelte";
   import DetailFooter from "./entity-detail/DetailFooter.svelte";
   import InlinePreviewOverlay from "./ui/InlinePreviewOverlay.svelte";
   import {
@@ -32,6 +35,13 @@
   } from "#lib/stores/ui/layout-ui.svelte.js";
   import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
   import { guestVault } from "#lib/stores/guest-vault.svelte.js";
+  import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
+  import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
+  import { postImportContextStore } from "#lib/stores/ui/post-import-context.svelte.js";
+  import {
+    getPostImportActions,
+    type PostImportAction,
+  } from "#lib/services/post-import-actions.js";
 
   let {
     entity: _entity,
@@ -65,6 +75,10 @@
     if (entity?.id) {
       vault.loadEntityContent(entity.id);
     }
+  });
+
+  $effect(() => {
+    postImportContextStore.clearForVaultChange(vault.activeVaultId ?? null);
   });
 
   let isEditing = $state(false);
@@ -140,6 +154,55 @@
   let activeTab = $state<EntityDetailTab>("overview");
   let isSaving = $state(false);
   const { tabIds, panelIds } = createEntityDetailTabIds(tabInstanceId);
+
+  const postImportContext = $derived(
+    !vault.isGuest &&
+      !isEditing &&
+      activeEntity &&
+      postImportContextStore.matches(
+        activeEntity.id,
+        vault.activeVaultId ?? null,
+      )
+      ? postImportContextStore.current
+      : null,
+  );
+
+  const postImportActions = $derived(
+    postImportContext && activeEntity
+      ? getPostImportActions({
+          sourceGeneratorType: postImportContext.sourceGeneratorType,
+          entityType: activeEntity.type,
+          importedCount: postImportContext.importedCount,
+          aiDisabled: discoveryPolicyStore.aiDisabled,
+        })
+      : [],
+  );
+
+  const handlePostImportAction = (action: PostImportAction) => {
+    if (!entity) return;
+    postImportContextStore.dismiss();
+    switch (action.kind) {
+      case "open-connections":
+        activeTab = "connections";
+        break;
+      case "create-entity":
+        modalUIStore.openIntentCreateMenu();
+        break;
+      case "generate-related":
+        modalUIStore.openGeneratorWorkflowForEntity(entity.id);
+        break;
+      case "view-graph":
+        layoutUIStore.mainViewMode = "visualization";
+        onClose();
+        break;
+      case "open-table":
+        void goto(resolve("/(app)/table"));
+        break;
+      case "start-adventure":
+        void goto(resolve("/(app)/adventure"));
+        break;
+    }
+  };
 
   // Clear lastSelectedNodePosition whenever entity changes (or component is destroyed).
   // This prevents the next intro animation from inheriting a stale graph-node position
@@ -401,6 +464,15 @@
             class="col-start-1 row-start-1 flex flex-col w-full min-w-0 min-h-full"
           >
             <EntityNotices isDemoMode={sessionModeStore.isDemoMode} />
+            {#if postImportContext && postImportActions.length > 0}
+              <PostImportNextActions
+                actions={postImportActions}
+                importedCount={postImportContext.importedCount}
+                isFirstRunVault={postImportContext.isFirstRunVault}
+                onAction={handlePostImportAction}
+                onDismiss={() => postImportContextStore.dismiss()}
+              />
+            {/if}
             {#if activeEntity.status === "draft" && !vault.isGuest}
               <div
                 class="flex items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2"
