@@ -234,7 +234,69 @@ describe("VaultFolderSync", () => {
 
     expect(deps.flushPendingSaves).toHaveBeenCalled();
     expect(reload).not.toHaveBeenCalled();
+    expect(deps.repository.saveToDisk).toHaveBeenCalledWith(
+      handle,
+      "vault-1",
+      expect.objectContaining({
+        id: "ent-1",
+        name: "User Edit",
+        updatedAt: 250,
+      }),
+      false,
+    );
     expect(deps.repository.entities["ent-1"].name).toBe("User Edit");
     expect(deps.repository.entities["ent-1"].updatedAt).toBe(250);
+  });
+
+  it("replays same-path entity edits to OPFS when an in-flight folder import overwrites the file", async () => {
+    const { folder, deps, repository, coordinator, handle, reload } = fixture();
+    deps.getActiveFolderHandle.mockResolvedValue({
+      queryPermission: vi.fn().mockResolvedValue("granted"),
+    });
+    deps.activeVaultRecord = () =>
+      ({
+        id: "vault-1",
+        lastInternalChange: 100,
+        lastSavedToFolder: 100,
+      }) as any;
+
+    const opfsFiles = new Map<string, { name: string; updatedAt: number }>();
+    opfsFiles.set("ent-1.md", { name: "Original", updatedAt: 100 });
+    opfsFiles.set("ent-2.md", { name: "Unchanged", updatedAt: 100 });
+
+    repository.entities = {
+      "ent-1": { id: "ent-1", name: "Original", updatedAt: 100 } as any,
+      "ent-2": { id: "ent-2", name: "Unchanged", updatedAt: 100 } as any,
+    };
+    repository.saveToDisk.mockImplementation(async (_dir, _vaultId, entity) => {
+      opfsFiles.set(`${entity.id}.md`, {
+        name: (entity as any).name,
+        updatedAt: entity.updatedAt ?? 0,
+      });
+    });
+
+    coordinator.syncWithLocalFolder.mockImplementationOnce(async () => {
+      // 1. User edits ent-1 and saves it to OPFS while the pull is in flight
+      const edited = { id: "ent-1", name: "User Edit", updatedAt: 250 } as any;
+      repository.entities["ent-1"] = edited;
+      await repository.saveToDisk(handle, "vault-1", edited, false);
+      // 2. In-flight IMPORT_TO_OPFS overwrites ent-1.md with the older folder bytes
+      opfsFiles.set("ent-1.md", { name: "Stale Folder Copy", updatedAt: 90 });
+    });
+
+    const signal = new AbortController().signal;
+    await folder.runDeferred("vault-1", handle, signal);
+
+    expect(reload).not.toHaveBeenCalled();
+    // OPFS must hold the user's edit after replay so a later cache miss/reload sees it
+    expect(opfsFiles.get("ent-1.md")).toEqual({
+      name: "User Edit",
+      updatedAt: 250,
+    });
+    // Unchanged entities are not needlessly rewritten
+    expect(opfsFiles.get("ent-2.md")).toEqual({
+      name: "Unchanged",
+      updatedAt: 100,
+    });
   });
 });

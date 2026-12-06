@@ -13,6 +13,7 @@ export function createSyncFixture() {
     entities: {} as Record<string, LocalEntity>,
     pendingSaveCount: 0,
     loadFiles: vi.fn<VaultRepository["loadFiles"]>().mockResolvedValue({}),
+    saveToDisk: vi.fn<VaultRepository["saveToDisk"]>().mockResolvedValue(),
     waitForAllSaves: vi.fn().mockResolvedValue(undefined),
   };
   const coordinator = {

@@ -179,6 +179,29 @@ export class VaultFolderSync {
     return false;
   }
 
+  private async persistConcurrentLocalEdits(
+    baselineRevisions: Map<string, number>,
+    vaultIdAtStart: string,
+    vaultDir: FileSystemDirectoryHandle,
+    signal: AbortSignal,
+  ): Promise<void> {
+    await this.context.waitForSaves();
+    if (this.context.isStale(vaultIdAtStart, signal)) return;
+    for (const [id, entity] of Object.entries(this.deps.repository.entities)) {
+      if (!entity) continue;
+      const prev = baselineRevisions.get(id);
+      if (prev === undefined || (entity.updatedAt ?? 0) > prev) {
+        await this.deps.repository.saveToDisk(
+          vaultDir,
+          vaultIdAtStart,
+          entity,
+          false,
+        );
+        if (this.context.isStale(vaultIdAtStart, signal)) return;
+      }
+    }
+  }
+
   async runDeferred(
     vaultIdAtStart: string,
     vaultDir: FileSystemDirectoryHandle,
@@ -232,9 +255,14 @@ export class VaultFolderSync {
         )
       ) {
         debugStore.log(
-          "[SyncStore] Preserving local edits made during deferred folder pull; skipping reload.",
+          "[SyncStore] Preserving local edits made during deferred folder pull; replaying to OPFS and skipping reload.",
         );
-        await this.context.waitForSaves();
+        await this.persistConcurrentLocalEdits(
+          baselineRevisions,
+          vaultIdAtStart,
+          vaultDir,
+          signal,
+        );
         return;
       }
 
@@ -247,7 +275,12 @@ export class VaultFolderSync {
           baselineLastInternalChange,
         )
       ) {
-        await this.context.waitForSaves();
+        await this.persistConcurrentLocalEdits(
+          baselineRevisions,
+          vaultIdAtStart,
+          vaultDir,
+          signal,
+        );
         return;
       }
       await this.reload(false, { deferAuxiliary: true });
