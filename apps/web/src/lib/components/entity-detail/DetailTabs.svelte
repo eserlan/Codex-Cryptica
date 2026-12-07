@@ -160,215 +160,222 @@
 
   <HelpEntityDetailSurface {entity} bind:activeTab {isEditing} />
 
-  <div
-    role="tablist"
-    aria-label="Entity detail sections"
-    tabindex="0"
-    class="flex overflow-x-auto md:flex-wrap md:overflow-visible custom-scrollbar gap-x-3 md:gap-x-4 gap-y-1.5 text-sm font-bold text-theme-text border-b border-theme-border pb-2 font-body"
-    style:border-color={isFantasyTheme
-      ? "var(--theme-selected-border)"
-      : undefined}
-    onkeydown={handleTabKeydown}
-  >
-    <button
-      id={tabIds.overview}
-      type="button"
-      role="tab"
-      class:shrink-0={true}
-      class:touch-target={true}
-      class:items-center={true}
-      aria-selected={activeTab === "overview"}
-      aria-controls={panelIds.overview}
-      tabindex={activeTab === "overview" ? 0 : -1}
-      data-testid="tab-status"
-      data-help-target="status-tab"
-      class={activeTab === "overview"
-        ? isFantasyTheme
-          ? "border px-3 py-1.5 rounded-sm text-[color:var(--color-accent-primary)]"
-          : "text-theme-primary border-b-2 border-theme-primary pb-2 -mb-2.5"
-        : isFantasyTheme
-          ? "transition text-[color:var(--theme-meta-text)] hover:text-[color:var(--theme-title-ink)]"
-          : "hover:text-theme-text transition"}
-      style:border-color={activeTab === "overview" && isFantasyTheme
-        ? "var(--theme-focus-border)"
+  <div class="relative">
+    <div
+      role="tablist"
+      aria-label="Entity detail sections"
+      tabindex="0"
+      class="flex overflow-x-auto pr-6 md:pr-0 md:flex-wrap md:overflow-visible custom-scrollbar gap-x-3 md:gap-x-4 gap-y-1.5 text-sm font-bold text-theme-text border-b border-theme-border pb-2 font-body"
+      style:border-color={isFantasyTheme
+        ? "var(--theme-selected-border)"
         : undefined}
-      style:background-color={activeTab === "overview" && isFantasyTheme
-        ? "var(--theme-focus-bg)"
-        : undefined}
-      onclick={() => (activeTab = "overview")}
-      >{entityDetailTabLabels.overview}</button
+      onkeydown={handleTabKeydown}
     >
-    <button
-      id={tabIds.connections}
-      type="button"
-      role="tab"
-      class:shrink-0={true}
-      class:touch-target={true}
-      class:items-center={true}
-      aria-selected={activeTab === "connections"}
-      aria-controls={panelIds.connections}
-      tabindex={activeTab === "connections" ? 0 : -1}
-      data-testid="tab-connections"
-      data-help-target="connections-tab"
-      class={activeTab === "connections"
-        ? isFantasyTheme
-          ? "border px-3 py-1.5 rounded-sm text-[color:var(--color-accent-primary)]"
-          : "text-theme-primary border-b-2 border-theme-primary pb-2 -mb-2.5"
-        : isFantasyTheme
-          ? "transition text-[color:var(--theme-meta-text)] hover:text-[color:var(--theme-title-ink)]"
-          : "hover:text-theme-text transition"}
-      style:border-color={activeTab === "connections" && isFantasyTheme
-        ? "var(--theme-focus-border)"
-        : undefined}
-      style:background-color={activeTab === "connections" && isFantasyTheme
-        ? "var(--theme-focus-bg)"
-        : undefined}
-      onclick={() => (activeTab = "connections")}
-      >{entityDetailTabLabels.connections}</button
-    >
-
-    <button
-      id={tabIds.map}
-      type="button"
-      role="tab"
-      class:shrink-0={true}
-      class:touch-target={true}
-      class:items-center={true}
-      aria-selected={activeTab === "map"}
-      aria-controls={panelIds.map}
-      tabindex={activeTab === "map" ? 0 : -1}
-      data-testid="tab-map"
-      class={activeTab === "map"
-        ? isFantasyTheme
-          ? "border px-3 py-1.5 rounded-sm text-[color:var(--color-accent-primary)]"
-          : "text-theme-primary border-b-2 border-theme-primary pb-2 -mb-2.5"
-        : isFantasyTheme
-          ? "transition text-[color:var(--theme-meta-text)] hover:text-[color:var(--theme-title-ink)]"
-          : "hover:text-theme-text transition"}
-      style:border-color={activeTab === "map" && isFantasyTheme
-        ? "var(--theme-focus-border)"
-        : undefined}
-      style:background-color={activeTab === "map" && isFantasyTheme
-        ? "var(--theme-focus-bg)"
-        : undefined}
-      onclick={() => (activeTab = "map")}>{entityDetailTabLabels.map}</button
-    >
-
-    {#if visibleTabs.includes("chats")}
       <button
-        id={tabIds.chats}
+        id={tabIds.overview}
         type="button"
         role="tab"
         class:shrink-0={true}
         class:touch-target={true}
         class:items-center={true}
-        aria-selected={activeTab === "chats"}
-        aria-controls={panelIds.chats}
-        tabindex={activeTab === "chats" ? 0 : -1}
-        data-testid="tab-chats"
-        class={activeTab === "chats"
+        aria-selected={activeTab === "overview"}
+        aria-controls={panelIds.overview}
+        tabindex={activeTab === "overview" ? 0 : -1}
+        data-testid="tab-status"
+        data-help-target="status-tab"
+        class={activeTab === "overview"
           ? isFantasyTheme
             ? "border px-3 py-1.5 rounded-sm text-[color:var(--color-accent-primary)]"
-            : "text-theme-primary border-b-2 border-theme-primary pb-2 -mb-2.5"
+            : "text-theme-text border-b-2 border-theme-primary pb-2 -mb-2.5"
           : isFantasyTheme
             ? "transition text-[color:var(--theme-meta-text)] hover:text-[color:var(--theme-title-ink)]"
             : "hover:text-theme-text transition"}
-        style:border-color={activeTab === "chats" && isFantasyTheme
+        style:border-color={activeTab === "overview" && isFantasyTheme
           ? "var(--theme-focus-border)"
           : undefined}
-        style:background-color={activeTab === "chats" && isFantasyTheme
+        style:background-color={activeTab === "overview" && isFantasyTheme
           ? "var(--theme-focus-bg)"
           : undefined}
-        onclick={() => (activeTab = "chats")}
-        >{entityDetailTabLabels.chats}</button
+        onclick={() => (activeTab = "overview")}
+        >{entityDetailTabLabels.overview}</button
       >
-    {/if}
-
-    {#if visibleTabs.includes("family")}
       <button
-        id={tabIds.family}
+        id={tabIds.connections}
         type="button"
         role="tab"
         class:shrink-0={true}
         class:touch-target={true}
         class:items-center={true}
-        aria-selected={activeTab === "family"}
-        aria-controls={panelIds.family}
-        tabindex={activeTab === "family" ? 0 : -1}
-        data-testid="tab-family"
-        class={activeTab === "family"
+        aria-selected={activeTab === "connections"}
+        aria-controls={panelIds.connections}
+        tabindex={activeTab === "connections" ? 0 : -1}
+        data-testid="tab-connections"
+        data-help-target="connections-tab"
+        class={activeTab === "connections"
           ? isFantasyTheme
             ? "border px-3 py-1.5 rounded-sm text-[color:var(--color-accent-primary)]"
-            : "text-theme-primary border-b-2 border-theme-primary pb-2 -mb-2.5"
+            : "text-theme-text border-b-2 border-theme-primary pb-2 -mb-2.5"
           : isFantasyTheme
             ? "transition text-[color:var(--theme-meta-text)] hover:text-[color:var(--theme-title-ink)]"
             : "hover:text-theme-text transition"}
-        style:border-color={activeTab === "family" && isFantasyTheme
+        style:border-color={activeTab === "connections" && isFantasyTheme
           ? "var(--theme-focus-border)"
           : undefined}
-        style:background-color={activeTab === "family" && isFantasyTheme
+        style:background-color={activeTab === "connections" && isFantasyTheme
           ? "var(--theme-focus-bg)"
           : undefined}
-        onclick={() => (activeTab = "family")}
-        >{entityDetailTabLabels.family}</button
+        onclick={() => (activeTab = "connections")}
+        >{entityDetailTabLabels.connections}</button
       >
-    {/if}
 
-    <button
-      id={tabIds.stats}
-      type="button"
-      role="tab"
-      class:shrink-0={true}
-      class:touch-target={true}
-      class:items-center={true}
-      aria-selected={activeTab === "stats"}
-      aria-controls={panelIds.stats}
-      tabindex={activeTab === "stats" ? 0 : -1}
-      data-testid="tab-stats"
-      class={activeTab === "stats"
-        ? isFantasyTheme
-          ? "border px-3 py-1.5 rounded-sm text-[color:var(--color-accent-primary)]"
-          : "text-theme-primary border-b-2 border-theme-primary pb-2 -mb-2.5"
-        : isFantasyTheme
-          ? "transition text-[color:var(--theme-meta-text)] hover:text-[color:var(--theme-title-ink)]"
-          : "hover:text-theme-text transition"}
-      style:border-color={activeTab === "stats" && isFantasyTheme
-        ? "var(--theme-focus-border)"
-        : undefined}
-      style:background-color={activeTab === "stats" && isFantasyTheme
-        ? "var(--theme-focus-bg)"
-        : undefined}
-      onclick={() => (activeTab = "stats")}
-      >{entityDetailTabLabels.stats}</button
-    >
+      <button
+        id={tabIds.map}
+        type="button"
+        role="tab"
+        class:shrink-0={true}
+        class:touch-target={true}
+        class:items-center={true}
+        aria-selected={activeTab === "map"}
+        aria-controls={panelIds.map}
+        tabindex={activeTab === "map" ? 0 : -1}
+        data-testid="tab-map"
+        class={activeTab === "map"
+          ? isFantasyTheme
+            ? "border px-3 py-1.5 rounded-sm text-[color:var(--color-accent-primary)]"
+            : "text-theme-text border-b-2 border-theme-primary pb-2 -mb-2.5"
+          : isFantasyTheme
+            ? "transition text-[color:var(--theme-meta-text)] hover:text-[color:var(--theme-title-ink)]"
+            : "hover:text-theme-text transition"}
+        style:border-color={activeTab === "map" && isFantasyTheme
+          ? "var(--theme-focus-border)"
+          : undefined}
+        style:background-color={activeTab === "map" && isFantasyTheme
+          ? "var(--theme-focus-bg)"
+          : undefined}
+        onclick={() => (activeTab = "map")}>{entityDetailTabLabels.map}</button
+      >
 
-    <button
-      id={tabIds.timeline}
-      type="button"
-      role="tab"
-      class:shrink-0={true}
-      class:touch-target={true}
-      class:items-center={true}
-      aria-selected={activeTab === "timeline"}
-      aria-controls={panelIds.timeline}
-      tabindex={activeTab === "timeline" ? 0 : -1}
-      data-testid="tab-timeline"
-      class={activeTab === "timeline"
-        ? isFantasyTheme
-          ? "border px-3 py-1.5 rounded-sm text-[color:var(--color-accent-primary)]"
-          : "text-theme-primary border-b-2 border-theme-primary pb-2 -mb-2.5"
-        : isFantasyTheme
-          ? "transition text-[color:var(--theme-meta-text)] hover:text-[color:var(--theme-title-ink)]"
-          : "hover:text-theme-text transition"}
-      style:border-color={activeTab === "timeline" && isFantasyTheme
-        ? "var(--theme-focus-border)"
-        : undefined}
-      style:background-color={activeTab === "timeline" && isFantasyTheme
-        ? "var(--theme-focus-bg)"
-        : undefined}
-      onclick={() => (activeTab = "timeline")}
-      >{entityDetailTabLabels.timeline}</button
-    >
+      {#if visibleTabs.includes("chats")}
+        <button
+          id={tabIds.chats}
+          type="button"
+          role="tab"
+          class:shrink-0={true}
+          class:touch-target={true}
+          class:items-center={true}
+          aria-selected={activeTab === "chats"}
+          aria-controls={panelIds.chats}
+          tabindex={activeTab === "chats" ? 0 : -1}
+          data-testid="tab-chats"
+          class={activeTab === "chats"
+            ? isFantasyTheme
+              ? "border px-3 py-1.5 rounded-sm text-[color:var(--color-accent-primary)]"
+              : "text-theme-text border-b-2 border-theme-primary pb-2 -mb-2.5"
+            : isFantasyTheme
+              ? "transition text-[color:var(--theme-meta-text)] hover:text-[color:var(--theme-title-ink)]"
+              : "hover:text-theme-text transition"}
+          style:border-color={activeTab === "chats" && isFantasyTheme
+            ? "var(--theme-focus-border)"
+            : undefined}
+          style:background-color={activeTab === "chats" && isFantasyTheme
+            ? "var(--theme-focus-bg)"
+            : undefined}
+          onclick={() => (activeTab = "chats")}
+          >{entityDetailTabLabels.chats}</button
+        >
+      {/if}
+
+      {#if visibleTabs.includes("family")}
+        <button
+          id={tabIds.family}
+          type="button"
+          role="tab"
+          class:shrink-0={true}
+          class:touch-target={true}
+          class:items-center={true}
+          aria-selected={activeTab === "family"}
+          aria-controls={panelIds.family}
+          tabindex={activeTab === "family" ? 0 : -1}
+          data-testid="tab-family"
+          class={activeTab === "family"
+            ? isFantasyTheme
+              ? "border px-3 py-1.5 rounded-sm text-[color:var(--color-accent-primary)]"
+              : "text-theme-text border-b-2 border-theme-primary pb-2 -mb-2.5"
+            : isFantasyTheme
+              ? "transition text-[color:var(--theme-meta-text)] hover:text-[color:var(--theme-title-ink)]"
+              : "hover:text-theme-text transition"}
+          style:border-color={activeTab === "family" && isFantasyTheme
+            ? "var(--theme-focus-border)"
+            : undefined}
+          style:background-color={activeTab === "family" && isFantasyTheme
+            ? "var(--theme-focus-bg)"
+            : undefined}
+          onclick={() => (activeTab = "family")}
+          >{entityDetailTabLabels.family}</button
+        >
+      {/if}
+
+      <button
+        id={tabIds.stats}
+        type="button"
+        role="tab"
+        class:shrink-0={true}
+        class:touch-target={true}
+        class:items-center={true}
+        aria-selected={activeTab === "stats"}
+        aria-controls={panelIds.stats}
+        tabindex={activeTab === "stats" ? 0 : -1}
+        data-testid="tab-stats"
+        class={activeTab === "stats"
+          ? isFantasyTheme
+            ? "border px-3 py-1.5 rounded-sm text-[color:var(--color-accent-primary)]"
+            : "text-theme-text border-b-2 border-theme-primary pb-2 -mb-2.5"
+          : isFantasyTheme
+            ? "transition text-[color:var(--theme-meta-text)] hover:text-[color:var(--theme-title-ink)]"
+            : "hover:text-theme-text transition"}
+        style:border-color={activeTab === "stats" && isFantasyTheme
+          ? "var(--theme-focus-border)"
+          : undefined}
+        style:background-color={activeTab === "stats" && isFantasyTheme
+          ? "var(--theme-focus-bg)"
+          : undefined}
+        onclick={() => (activeTab = "stats")}
+        >{entityDetailTabLabels.stats}</button
+      >
+
+      <button
+        id={tabIds.timeline}
+        type="button"
+        role="tab"
+        class:shrink-0={true}
+        class:touch-target={true}
+        class:items-center={true}
+        aria-selected={activeTab === "timeline"}
+        aria-controls={panelIds.timeline}
+        tabindex={activeTab === "timeline" ? 0 : -1}
+        data-testid="tab-timeline"
+        class={activeTab === "timeline"
+          ? isFantasyTheme
+            ? "border px-3 py-1.5 rounded-sm text-[color:var(--color-accent-primary)]"
+            : "text-theme-text border-b-2 border-theme-primary pb-2 -mb-2.5"
+          : isFantasyTheme
+            ? "transition text-[color:var(--theme-meta-text)] hover:text-[color:var(--theme-title-ink)]"
+            : "hover:text-theme-text transition"}
+        style:border-color={activeTab === "timeline" && isFantasyTheme
+          ? "var(--theme-focus-border)"
+          : undefined}
+        style:background-color={activeTab === "timeline" && isFantasyTheme
+          ? "var(--theme-focus-bg)"
+          : undefined}
+        onclick={() => (activeTab = "timeline")}
+        >{entityDetailTabLabels.timeline}</button
+      >
+    </div>
+    <div
+      aria-hidden="true"
+      data-testid="detail-tabs-scroll-fade"
+      class="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-theme-surface to-transparent md:hidden"
+    ></div>
   </div>
 </div>
 
