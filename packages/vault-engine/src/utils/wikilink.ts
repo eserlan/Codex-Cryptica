@@ -1,3 +1,5 @@
+import { marked, type Token, type Tokens } from "marked";
+
 export const ENTITY_LINK_HREF_PREFIX = "#codex-entity-";
 
 /** Decode a reserved entity-link fragment without letting malformed Markdown fail rendering. */
@@ -42,19 +44,67 @@ export function stripWikilinks(text: string): string {
   );
 }
 
+function cleanProseText(text: string): string {
+  return stripWikilinks(text.replace(/!\[\[[^[\]]*\]\]/g, " "));
+}
+
+function collectTableTokens(table: Tokens.Table, parts: string[]): void {
+  const rows = [table.header, ...table.rows];
+  for (const row of rows) {
+    for (const cell of row) {
+      collectExcerptFromTokens(cell.tokens, parts);
+      parts.push(" ");
+    }
+  }
+}
+
+function collectSingleToken(token: Token, parts: string[]): void {
+  if (token.type === "code" || token.type === "codespan") {
+    parts.push(token.text);
+    return;
+  }
+  if (token.type === "space" || token.type === "br") {
+    parts.push(" ");
+    return;
+  }
+  if (token.type === "list") {
+    for (const item of (token as Tokens.List).items) {
+      collectExcerptFromTokens(item.tokens, parts);
+      parts.push(" ");
+    }
+    return;
+  }
+  if (token.type === "table") {
+    collectTableTokens(token as Tokens.Table, parts);
+    return;
+  }
+  if ("tokens" in token && Array.isArray(token.tokens)) {
+    collectExcerptFromTokens(token.tokens, parts);
+    parts.push(" ");
+    return;
+  }
+  if ("text" in token && typeof token.text === "string") {
+    parts.push(cleanProseText(token.text));
+  }
+}
+
+function collectExcerptFromTokens(tokens: Token[], parts: string[]): void {
+  for (const token of tokens) {
+    collectSingleToken(token, parts);
+  }
+}
+
 /**
  * Normalize raw markdown content into a clean plain-text excerpt by stripping
- * wikilink brackets, embeds, and leading markdown heading markers.
+ * wikilink brackets, embeds, and leading markdown heading markers in prose
+ * while preserving code spans and code blocks literally.
  */
 export function stripExcerptSyntax(content: string): string {
   if (!content) return "";
-  return stripWikilinks(
-    content
-      .replace(/!\[\[[^[\]]*\]\]/g, " ")
-      .replace(/^\s{0,3}#{1,6}\s+/gm, ""),
-  )
-    .replace(/\s+/g, " ")
-    .trim();
+  const tokens = marked.lexer(content);
+  const parts: string[] = [];
+  collectExcerptFromTokens(tokens, parts);
+  return parts.join("").replace(/\s+/g, " ").trim();
 }
 
 export function getExcerpt(content: string, max = 150): string {

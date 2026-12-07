@@ -66,6 +66,27 @@ describe("wikilink helpers", () => {
       );
     });
 
+    it("preserves wikilinks and heading markers inside inline code, fenced blocks, quoted fences, and indented code", () => {
+      const input = [
+        "Prose [[The Salt Road]] and `[[InlineCode]]`.",
+        "",
+        "```md",
+        "## HeadingInFence",
+        "[[FencedCode]]",
+        "```",
+        "",
+        "> ~~~",
+        "> [[QuotedFence]]",
+        "> ~~~",
+        "",
+        "    ## HeadingInIndent",
+        "    [[IndentedCode]]",
+      ].join("\n");
+      expect(stripExcerptSyntax(input)).toBe(
+        "Prose The Salt Road and [[InlineCode]]. ## HeadingInFence [[FencedCode]] [[QuotedFence]] ## HeadingInIndent [[IndentedCode]]",
+      );
+    });
+
     it("truncates long cleaned excerpts with an ellipsis", () => {
       const input = `## Title\n\n[[${"A".repeat(40)}]] ${"word ".repeat(30)}`;
       const excerpt = getExcerpt(input, 50);
