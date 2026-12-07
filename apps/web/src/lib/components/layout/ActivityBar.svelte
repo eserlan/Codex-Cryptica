@@ -10,6 +10,7 @@
   } from "./nav-items";
   import { guidedCoreItems, railGroups, type RailGroup } from "./rail-groups";
   import { isHelpAssistantEnabled } from "#lib/config/help-assistant.js";
+  import { PATREON_URL } from "#lib/config/index.js";
   import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
   import { guidedModeStore } from "#lib/stores/ui/guided-mode.svelte.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
@@ -122,6 +123,10 @@
       {@render entry(item)}
     {/each}
 
+    {#if group.activity === "utility" && PATREON_URL}
+      {@render patreonLink()}
+    {/if}
+
     {#if group.activity === "utility" && cifEnabled}
       {#if cifOff}
         <HelpAskButton
@@ -137,6 +142,23 @@
       {/if}
     {/if}
   </div>
+{/snippet}
+
+{#snippet patreonLink()}
+  <a
+    href={PATREON_URL}
+    target="_blank"
+    rel="noopener noreferrer"
+    class="{shellClass} {stateClass(false)}"
+    aria-label="Support Codex Cryptica on Patreon"
+    title="Support on Patreon"
+    data-testid="activity-bar-patreon"
+  >
+    <span
+      class="icon-[mdi--patreon] w-5 h-5 transition-transform duration-200 group-hover:scale-110"
+      aria-hidden="true"
+    ></span>
+  </a>
 {/snippet}
 
 <!-- The desktop rail. Phones have `PhoneActivityBar` instead (#5458). -->
@@ -159,7 +181,9 @@
       {/each}
     </div>
 
-    <div class="mt-auto flex shrink-0 flex-col items-center">
+    <div
+      class="mt-auto flex shrink-0 flex-col items-center gap-0.5 [@media(max-height:799px)]:gap-0 [@media(min-height:900px)]:gap-2"
+    >
       {@render divider()}
       <button
         type="button"
@@ -174,6 +198,9 @@
           aria-hidden="true"
         ></span>
       </button>
+      {#if PATREON_URL}
+        {@render patreonLink()}
+      {/if}
     </div>
   {:else}
     {#each mainGroups as group, index (group.activity)}

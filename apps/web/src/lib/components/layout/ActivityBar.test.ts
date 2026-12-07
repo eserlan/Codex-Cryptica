@@ -345,7 +345,10 @@ describe("ActivityBar", () => {
         },
         { name: "Prepare", ids: ["random", "generators"] },
         { name: "Play", ids: ["adventure", "session-journal"] },
-        { name: "Utilities", ids: ["shelf", "quicknote", "guest-chat"] },
+        {
+          name: "Utilities",
+          ids: ["explore", "shelf", "quicknote", "guest-chat", "patreon"],
+        },
       ]);
     });
 
@@ -358,7 +361,7 @@ describe("ActivityBar", () => {
       expect(rail().slice(1)).toEqual([
         { name: "Prepare", ids: ["random"] },
         { name: "Play", ids: ["adventure"] },
-        { name: "Utilities", ids: ["guest-chat"] },
+        { name: "Utilities", ids: ["explore", "guest-chat", "patreon"] },
       ]);
     });
 
@@ -457,6 +460,24 @@ describe("ActivityBar", () => {
       expect(screen.getByTestId("rail-group-world")).toBeDefined();
       expect(screen.getByTestId("activity-bar-canvas")).toBeDefined();
       expect(screen.getByTestId("activity-bar-generators")).toBeDefined();
+    });
+
+    it("renders a one-click Patreon support link in both Guided Mode and Full Toolbox", async () => {
+      render(ActivityBar);
+
+      const guidedPatreon = screen.getByTestId("activity-bar-patreon");
+      expect(guidedPatreon.getAttribute("href")).toMatch(/patreon\.com/i);
+      expect(guidedPatreon.getAttribute("target")).toBe("_blank");
+      expect(guidedPatreon.getAttribute("rel")).toBe("noopener noreferrer");
+      expect(guidedPatreon.getAttribute("aria-label")).toBe(
+        "Support Codex Cryptica on Patreon",
+      );
+
+      await fireEvent.click(screen.getByTestId("activity-bar-more"));
+
+      const fullPatreon = screen.getByTestId("activity-bar-patreon");
+      expect(fullPatreon.getAttribute("href")).toMatch(/patreon\.com/i);
+      expect(fullPatreon.getAttribute("target")).toBe("_blank");
     });
   });
 });
