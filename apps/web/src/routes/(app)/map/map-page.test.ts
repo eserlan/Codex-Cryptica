@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { render, screen, waitFor } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const controllerState = vi.hoisted(() => ({
@@ -222,5 +222,29 @@ describe("map/+page", () => {
     render(MapPage);
 
     await waitFor(() => expect(screen.getByTestId("modal-stub")).toBeTruthy());
+  });
+
+  it("renders the Map header and EmptyState upload action when no active map exists", async () => {
+    mapStoreMock.activeMap = null;
+    controllerState.showUpload = false;
+
+    render(MapPage);
+
+    expect(screen.getByRole("heading", { name: "Map" })).toBeTruthy();
+    expect(screen.getByText("No active map")).toBeTruthy();
+    const uploadButton = screen.getByTestId("map-upload-cta");
+    expect(uploadButton.textContent?.trim()).toBe("Upload world image");
+
+    await fireEvent.click(uploadButton);
+    expect(screen.getByRole("heading", { name: "Map" })).toBeTruthy();
+  });
+
+  it("omits the Map page header when an active map is displayed so fullscreen VTT mode is unaffected", () => {
+    mapStoreMock.activeMap = { id: "map-1" };
+
+    render(MapPage);
+
+    expect(screen.queryByRole("heading", { name: "Map" })).toBeNull();
+    expect(screen.queryByTestId("map-upload-cta")).toBeNull();
   });
 });

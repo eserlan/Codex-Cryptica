@@ -9,6 +9,7 @@
   import CalendarMonthView from "#lib/components/timeline/CalendarMonthView.svelte";
   import CalendarAgendaView from "#lib/components/timeline/CalendarAgendaView.svelte";
   import YearWheelPicker from "#lib/components/timeline/YearWheelPicker.svelte";
+  import EmptyState from "#lib/components/ui/EmptyState.svelte";
   import { onMount } from "svelte";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { calendarStore } from "#lib/stores/calendar.svelte.js";
@@ -69,6 +70,35 @@
       await vault.updateEntity(entityId, { end_date: date });
     }
   };
+  const openCreateDatedEvent = () => {
+    modalUIStore.openGeneratorWorkflow("event", {
+      year: timelineStore.activeYear,
+      month: timelineStore.activeMonth,
+      day: 1,
+    });
+  };
+
+  const emptyStateProps = $derived(
+    timelineStore.hasActiveFilters
+      ? {
+          icon: "icon-[lucide--calendar-search]",
+          headline: "No matching events",
+          body: "Try adjusting or clearing your filters to see events on the timeline.",
+          cta: "Clear filters",
+          onCta: () => timelineStore.clearFilters(),
+          secondaryCta: "Create dated event",
+          onSecondaryCta: openCreateDatedEvent,
+        }
+      : {
+          icon: "icon-[lucide--calendar-days]",
+          headline: "No dated events yet",
+          body: "Add a dated event to start building your world timeline. Approximate and undated entries appear in agenda mode when available.",
+          cta: "Create dated event",
+          onCta: openCreateDatedEvent,
+          secondaryCta: undefined,
+          onSecondaryCta: undefined,
+        },
+  );
 </script>
 
 <svelte:head>
@@ -123,22 +153,17 @@
       {/if}
 
       {#if timelineStore.filteredCalendarEntries.length === 0 && !timelineStore.isLoading}
-        <div
-          class="h-full flex flex-col items-center justify-center text-center p-8 space-y-4"
-        >
-          <span
-            class="icon-[lucide--calendar-search] w-16 h-16 text-theme-border"
-          ></span>
-          <h3
-            class="text-theme-muted font-bold uppercase font-header tracking-widest"
-          >
-            No Matching Events
-          </h3>
-          <p class="text-xs text-theme-muted/70 max-w-sm leading-relaxed">
-            Add dated events or clear your filters to see the calendar fill in.
-            Approximate and undated entries appear in agenda mode when
-            available.
-          </p>
+        <div class="h-full flex flex-col items-center justify-center p-8">
+          <EmptyState
+            icon={emptyStateProps.icon}
+            headline={emptyStateProps.headline}
+            body={emptyStateProps.body}
+            cta={emptyStateProps.cta}
+            onCta={emptyStateProps.onCta}
+            ctaTestId="timeline-empty-cta"
+            secondaryCta={emptyStateProps.secondaryCta}
+            onSecondaryCta={emptyStateProps.onSecondaryCta}
+          />
         </div>
       {:else}
         <div class="h-full overflow-y-auto p-4 sm:p-6">

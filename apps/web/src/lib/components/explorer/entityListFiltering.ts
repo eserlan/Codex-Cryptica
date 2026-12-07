@@ -149,7 +149,8 @@ export function evaluateEntityMissingFields(
   const hasSummary = Boolean(
     entity.summary?.trim() ||
     entity.contentPreview?.trim() ||
-    entity.content?.trim(),
+    entity.content?.trim() ||
+    entity.lore?.trim(),
   );
   const effectiveLabels: string[] = entity.labels?.length
     ? entity.labels
@@ -171,7 +172,7 @@ export function evaluateEntityMissingFields(
     labels: labelsMissing,
     connections: connectionsMissing,
     image: imageMissing,
-    isIncomplete: summaryMissing || labelsMissing || connectionsMissing,
+    isIncomplete: summaryMissing || connectionsMissing,
   };
 }
 
@@ -187,7 +188,7 @@ export interface FilterOptions {
   textSearchUnavailable?: boolean;
   /** Worker request is in flight; use metadata-only matching until it resolves. */
   textSearchPending?: boolean;
-  /** Filter to incomplete entities (missing summary, labels, or connections). */
+  /** Filter to incomplete entities (missing summary/content or connections). */
   showIncompleteOnly?: boolean;
   /** Column-level filters. */
   columnFilters?: TableColumnFilters;
