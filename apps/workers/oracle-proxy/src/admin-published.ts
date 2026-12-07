@@ -87,7 +87,8 @@ export async function handleAdminPublishedDetail(
     listing,
     notice,
     entities: entitySummaries(text),
-    reports,
+    reports: reports.reports,
+    reportsMore: reports.more,
   });
 }
 

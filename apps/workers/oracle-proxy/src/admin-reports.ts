@@ -7,49 +7,38 @@ import {
   type ReportStatusValue,
 } from "../../../../packages/schema/src/admin-moderation";
 import { appendAuditEntry } from "./admin-audit";
+import {
+  isReportIndexName,
+  REPORT_BY_PUBLISH_PREFIX,
+  REPORT_INDEX_PREFIX,
+  summaryFromMetadata,
+  writeReportIndex,
+  type ReportSummary,
+} from "./report-index";
 import { json } from "./cloud-backup-http";
 import type { CloudBackupEnv } from "./cloud-backup-storage";
 
 /**
  * Copyright reports for the operator. Reports are kept exactly as received
- * under `moderation/reports/`; their open/resolved state lives beside them
- * under `moderation/report-status/`.
+ * under `moderation/reports/`; their open/resolved state is recorded under
+ * `moderation/report-status/` and mirrored into the time-ordered index
+ * (`report-index.ts`), which is what the inbox and world detail page through.
  *
- * Report keys are random ids, so key order is not time order. Each request
- * paginates both metadata prefixes (which carry `receivedAt`, `publishId` and
- * status), sorts in memory and reads only one page of report bodies.
+ * Reports stored before the index existed are indexed once, on the first
+ * admin read, from a full scan of both prefixes; a marker records that it ran.
  */
 
 const REPORT_PREFIX = "moderation/reports/";
 const STATUS_PREFIX = "moderation/report-status/";
+const BACKFILL_MARKER = "moderation/report-index-v1.json";
 const MAX_LIST_KEYS = 1000;
 export const ADMIN_REPORT_PAGE_SIZE = 50;
-
-export interface ReportSummary {
-  reportId: string;
-  publishId: string | null;
-  receivedAt: string;
-  status: ReportStatusValue;
-}
+export const PUBLISHED_REPORT_LIMIT = 50;
 
 type AdminReport = CopyrightReport & { status: ReportStatusValue };
 
 function idFromKey(key: string, prefix: string): string {
   return key.slice(prefix.length).replace(/\.json$/, "");
-}
-
-async function listStatuses(
-  env: CloudBackupEnv,
-): Promise<Map<string, ReportStatusValue>> {
-  const objects = await listPrefix(env, STATUS_PREFIX);
-  const statuses = new Map<string, ReportStatusValue>();
-  for (const object of objects) {
-    const status = object.customMetadata?.status;
-    if (status === "open" || status === "resolved") {
-      statuses.set(idFromKey(object.key, STATUS_PREFIX), status);
-    }
-  }
-  return statuses;
 }
 
 async function listPrefix(
@@ -79,34 +68,75 @@ async function listPrefix(
   return objects;
 }
 
-/** Every report's summary, newest first, from list metadata alone. */
-async function listReportSummaries(
-  env: CloudBackupEnv,
-): Promise<{ summaries: ReportSummary[]; truncated: boolean }> {
-  const [objects, statuses] = await Promise.all([
+/** One-time index of reports written before the index existed. */
+async function ensureReportIndex(env: CloudBackupEnv): Promise<void> {
+  if (await env.BUCKET.head(BACKFILL_MARKER)) return;
+  const [reports, statusObjects] = await Promise.all([
     listPrefix(env, REPORT_PREFIX),
-    listStatuses(env),
+    listPrefix(env, STATUS_PREFIX),
   ]);
-  const summaries: ReportSummary[] = objects.map((object) => {
+  const statuses = new Map<string, ReportStatusValue>();
+  for (const object of statusObjects) {
+    const status = object.customMetadata?.status;
+    if (status === "open" || status === "resolved") {
+      statuses.set(idFromKey(object.key, STATUS_PREFIX), status);
+    }
+  }
+  for (const object of reports) {
     const reportId = idFromKey(object.key, REPORT_PREFIX);
-    const publishId = object.customMetadata?.publishId;
-    return {
+    const summary = summaryFromMetadata({
+      ...object.customMetadata,
       reportId,
-      publishId: publishId && publishId !== "unknown" ? publishId : null,
-      receivedAt: object.customMetadata?.receivedAt ?? "",
       status: statuses.get(reportId) ?? "open",
-    };
-  });
-  summaries.sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
-  return { summaries, truncated: false };
+    });
+    if (summary) await writeReportIndex(env, summary);
+  }
+  await env.BUCKET.put(
+    BACKFILL_MARKER,
+    JSON.stringify({ indexedAt: new Date().toISOString() }),
+  );
 }
 
+async function listIndexPage(
+  env: CloudBackupEnv,
+  prefix: string,
+  limit: number,
+  after?: string,
+): Promise<{
+  summaries: ReportSummary[];
+  lastName: string | null;
+  more: boolean;
+}> {
+  await ensureReportIndex(env);
+  const listed = await env.BUCKET.list({
+    prefix,
+    limit,
+    include: ["customMetadata"],
+    ...(after ? { startAfter: `${prefix}${after}` } : {}),
+  });
+  const objects = listed.objects ?? [];
+  const summaries = objects
+    .map((object) => summaryFromMetadata(object.customMetadata))
+    .filter((summary): summary is ReportSummary => summary !== null);
+  const last = objects.at(-1);
+  return {
+    summaries,
+    lastName: last ? last.key.slice(prefix.length) : null,
+    more: Boolean(listed.truncated),
+  };
+}
+
+/** The newest reports for one world, capped, with whether more exist. */
 export async function reportSummariesFor(
   env: CloudBackupEnv,
   publishId: string,
-): Promise<ReportSummary[]> {
-  const { summaries } = await listReportSummaries(env);
-  return summaries.filter((summary) => summary.publishId === publishId);
+): Promise<{ reports: ReportSummary[]; more: boolean }> {
+  const page = await listIndexPage(
+    env,
+    `${REPORT_BY_PUBLISH_PREFIX}${publishId}/`,
+    PUBLISHED_REPORT_LIMIT,
+  );
+  return { reports: page.summaries, more: page.more };
 }
 
 async function readReport(
@@ -127,23 +157,30 @@ async function readReport(
   }
 }
 
-/** GET /api/admin/reports?cursor=<offset> */
+/**
+ * GET /api/admin/reports?cursor=<index name>. The cursor is the last index
+ * entry of the previous page, so new reports never shift a later page.
+ */
 export async function handleAdminReportList(
   request: Request,
   env: CloudBackupEnv,
 ): Promise<Response> {
-  const raw = new URL(request.url).searchParams.get("cursor");
-  const offset = Math.max(0, Number.parseInt(raw ?? "0", 10) || 0);
-  const { summaries, truncated } = await listReportSummaries(env);
-  const page = summaries.slice(offset, offset + ADMIN_REPORT_PAGE_SIZE);
+  const after = new URL(request.url).searchParams.get("cursor") ?? undefined;
+  if (after !== undefined && !isReportIndexName(after)) {
+    return json(request, { error: { message: "Invalid cursor" } }, 400);
+  }
+  const page = await listIndexPage(
+    env,
+    REPORT_INDEX_PREFIX,
+    ADMIN_REPORT_PAGE_SIZE,
+    after,
+  );
   const reports = (
-    await Promise.all(page.map((summary) => readReport(env, summary)))
+    await Promise.all(page.summaries.map((summary) => readReport(env, summary)))
   ).filter((report): report is AdminReport => report !== null);
-  const next = offset + ADMIN_REPORT_PAGE_SIZE;
   return json(request, {
     reports,
-    cursor: next < summaries.length ? String(next) : null,
-    truncated,
+    cursor: page.more ? page.lastName : null,
   });
 }
 
@@ -163,9 +200,11 @@ export async function handleAdminReportStatus(
   if (status !== "open" && status !== "resolved") {
     return json(request, { error: { message: "Invalid status" } }, 400);
   }
-  if (!(await env.BUCKET.head(`${REPORT_PREFIX}${reportId}.json`))) {
+  const head = await env.BUCKET.head(`${REPORT_PREFIX}${reportId}.json`);
+  if (!head) {
     return json(request, { error: { message: "Not found" } }, 404);
   }
+  await ensureReportIndex(env);
   const record = ReportStatusSchema.parse({
     schemaVersion: 1,
     reportId,
@@ -180,6 +219,12 @@ export async function handleAdminReportStatus(
       customMetadata: { status: record.status, updatedAt: record.updatedAt },
     },
   );
+  const summary = summaryFromMetadata({
+    ...head.customMetadata,
+    reportId,
+    status: record.status,
+  });
+  if (summary) await writeReportIndex(env, summary);
   const audited = await appendAuditEntry(env, {
     action: status === "resolved" ? "report.resolve" : "report.reopen",
     target: { kind: "report", id: reportId },

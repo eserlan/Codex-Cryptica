@@ -157,8 +157,13 @@
     </div>
     <div>
       <h4 class="mb-1 text-xs font-bold text-theme-text">
-        Reports ({world.reports.length})
+        Reports ({world.reports.length}{world.reportsMore ? "+" : ""})
       </h4>
+      {#if world.reportsMore}
+        <p class="mb-1 text-xs text-theme-text">
+          Showing the {world.reports.length} newest. The Reports tab lists them all.
+        </p>
+      {/if}
       <ul>
         {#each world.reports as report (report.reportId)}
           <li>

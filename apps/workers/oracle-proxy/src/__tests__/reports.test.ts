@@ -157,6 +157,41 @@ describe("POST /api/reports/copyright", () => {
     expect(reportJson.publishId).toBe("abc123");
     expect(reportJson.vaultState).toBe("listed");
     expect(reportJson.reporterContact).toBe("legal@example.com");
+
+    // Indexed newest-first for the operator, overall and per world.
+    const indexKeys = [...bucket.store.keys()].filter(
+      (key) =>
+        key.includes("report-index/") || key.includes("report-by-publish/"),
+    );
+    expect(indexKeys).toEqual([
+      expect.stringMatching(
+        /^moderation\/report-index\/\d{13}-fixed-report-id$/,
+      ),
+      expect.stringMatching(
+        /^moderation\/report-by-publish\/abc123\/\d{13}-fixed-report-id$/,
+      ),
+    ]);
+  });
+
+  it("leaves no index entry when the report itself cannot be stored", async () => {
+    const put = bucket.put.bind(bucket);
+    bucket.put = async (key: string, value: any, options?: any) => {
+      if (key.startsWith("moderation/reports/")) throw new Error("R2 down");
+      return put(key, value, options);
+    };
+    const req = createRequest(
+      "https://worker.dev/api/reports/copyright",
+      "POST",
+      {
+        vaultUrl: "https://codexcryptica.com/guest/abc123",
+        reporterContact: "legal@example.com",
+        turnstileToken: "dev-turnstile-token",
+      },
+    );
+    await expect(handleCopyrightReport(req, env)).rejects.toThrow("R2 down");
+    expect(
+      [...bucket.store.keys()].filter((key) => key.includes("report")),
+    ).toEqual([]);
   });
 
   it("should enforce IP rate limiting when rate limit is exceeded", async () => {

@@ -41,7 +41,9 @@ export interface PublishedDetail {
   listing: PublicListing | null;
   notice: PublishedNotice | null;
   entities: EntitySummary[];
+  /** The newest reports for the world, capped by the worker. */
   reports: ReportSummary[];
+  reportsMore?: boolean;
 }
 
 export type AdminReport = CopyrightReport & { status: ReportStatusValue };
@@ -233,7 +235,6 @@ export class AdminConsoleService {
     return this.call<{
       reports: AdminReport[];
       cursor: string | null;
-      truncated: boolean;
     }>(`/api/admin/reports${query}`, token);
   }
 

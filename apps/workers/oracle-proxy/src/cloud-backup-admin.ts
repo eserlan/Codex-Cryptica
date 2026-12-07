@@ -40,15 +40,19 @@ export async function handleCloudBackupAdminDelete(
   if (authError) return authError;
 
   const record = await readManifest(env, backupId);
-  await eraseBackupObjects(env, backupId);
-  if (!record) return json(request, { deleted: true, existed: false });
+  const removed = await eraseBackupObjects(env, backupId);
+  // A retry after a partial erase finds no manifest but may still remove the
+  // leftovers; that is a change to stored data, so it is audited too.
+  if (!record && removed === 0) {
+    return json(request, { deleted: true, existed: false });
+  }
 
   const audited = await appendAuditEntry(env, {
     action: "backup.delete",
     target: {
       kind: "backup",
       id: backupId,
-      title: record.manifest.vaultTitle,
+      ...(record ? { title: record.manifest.vaultTitle } : {}),
     },
   });
   return json(request, {

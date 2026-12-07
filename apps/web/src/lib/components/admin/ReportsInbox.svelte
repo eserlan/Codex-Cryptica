@@ -22,7 +22,6 @@
 
   let reports = $state<AdminReport[]>([]);
   let cursor = $state<string | null>(null);
-  let truncated = $state(false);
   let loading = $state(false);
   let error = $state("");
   let expanded = $state<string | null>(null);
@@ -35,9 +34,17 @@
     error = "";
     try {
       const page = await service.listReports(token, next);
-      reports = next ? [...reports, ...page.reports] : page.reports;
+      if (next) {
+        // A report already shown is never listed twice.
+        const seen = new Set(reports.map((report) => report.reportId));
+        reports = [
+          ...reports,
+          ...page.reports.filter((report) => !seen.has(report.reportId)),
+        ];
+      } else {
+        reports = page.reports;
+      }
       cursor = page.cursor;
-      truncated = page.truncated;
     } catch (cause) {
       error =
         cause instanceof AdminConsoleError
@@ -174,11 +181,6 @@
       <span class="icon-[lucide--triangle-alert] h-4 w-4" aria-hidden="true"
       ></span>
       Done, but the audit log could not record it.
-    </p>
-  {/if}
-  {#if truncated}
-    <p class="text-xs text-theme-text">
-      Over 1,000 reports are stored; only the first 1,000 are listed.
     </p>
   {/if}
   {#if reports.length === 0 && !loading && !error}
