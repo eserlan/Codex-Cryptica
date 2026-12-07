@@ -596,10 +596,14 @@ describe("SessionPrepBuilderForm clue routes", () => {
     expect(button("Remove fact 1")).toBeTruthy();
     expect(button("Remove fact 2")).toBeTruthy();
     expect(
-      screen.getByRole("checkbox", { name: "Progress depends on fact 1" }),
+      screen.getByRole("checkbox", {
+        name: "Progress depends on this, fact 1",
+      }),
     ).toBeTruthy();
     expect(
-      screen.getByRole("checkbox", { name: "Progress depends on fact 2" }),
+      screen.getByRole("checkbox", {
+        name: "Progress depends on this, fact 2",
+      }),
     ).toBeTruthy();
     expect(screen.queryByText(/has only one way to be found/)).toBeNull();
   });

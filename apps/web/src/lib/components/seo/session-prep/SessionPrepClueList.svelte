@@ -91,7 +91,7 @@
           type="checkbox"
           bind:checked={clue.critical}
           disabled={locked}
-          aria-label="Progress depends on fact {index + 1}"
+          aria-label="Progress depends on this, fact {index + 1}"
         />
         Progress depends on this
       </label>
