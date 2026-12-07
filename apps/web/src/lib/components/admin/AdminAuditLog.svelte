@@ -24,6 +24,8 @@
     "published.delete": "Deleted world",
     "report.resolve": "Resolved report",
     "report.reopen": "Reopened report",
+    "artwork.generate": "Generated artwork",
+    "artwork.upload": "Published artwork",
   };
 
   async function load(next: string | null) {

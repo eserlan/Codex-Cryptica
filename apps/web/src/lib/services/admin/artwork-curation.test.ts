@@ -1,0 +1,357 @@
+import { describe, expect, it, vi } from "vitest";
+import { parseCatalogue } from "@codex/adventure-artwork-engine";
+import {
+  buildArtworkBacklog,
+  readyArtworkCatalogue,
+  type ArtProposal,
+} from "@codex/adventure-artwork-engine/curation";
+import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
+import {
+  ArtworkCurationService,
+  base64ToBlob,
+  checkSeedEntry,
+  housePrompt,
+  nextFreeId,
+  orientationFor,
+  seedEntry,
+  type PublishedVariant,
+} from "./artwork-curation";
+import {
+  coverCrop,
+  encodeVariants,
+  encodeWithinBudget,
+  WebpUnsupportedError,
+} from "./webp-variants";
+
+const proposal = (overrides: Partial<ArtProposal> = {}): ArtProposal => ({
+  key: "npc:fantasy:smith:smith:female",
+  type: "npc",
+  genre: "fantasy",
+  archetype: "smith",
+  action: "generate",
+  review: "approved",
+  unmetObservations: 9,
+  coverableObservations: 9,
+  remainingObservations: 0,
+  distinctSignatures: 2,
+  lastSeenAt: "2026-12-01T10:00:00.000Z",
+  requiredPrimary: ["smith"],
+  requiredDemographic: ["female"],
+  optionalCues: [],
+  evidenceSignatures: [],
+  existingArchetypeAssetIds: [],
+  variantSearchLimited: false,
+  brief: { prompt: "x", rationale: "y" },
+  ...overrides,
+});
+
+const published = (
+  variant: "preview" | "display",
+  width: number,
+  height: number,
+): PublishedVariant => ({
+  key: `adventure-artwork/npc-fantasy-smith-01-${variant}-abcdef123456.webp`,
+  url: `https://assets.codexcryptica.com/adventure-artwork/npc-fantasy-smith-01-${variant}-abcdef123456.webp`,
+  sha256: "abcdef123456".padEnd(64, "0"),
+  bytes: 20_000,
+  width,
+  height,
+  existed: false,
+});
+
+describe("house prompt", () => {
+  it("uses the portrait format for people and creatures", () => {
+    expect(housePrompt(proposal())).toBe(
+      "Painterly tabletop RPG character illustration, vertical 3:4 portrait, expressive bust or half-body: female smith. Atmospheric lighting, cohesive fantasy palette. No text, watermarks, borders or UI.",
+    );
+    expect(orientationFor("monster")).toBe("portrait");
+  });
+
+  it("uses the 16:9 format for places and adds the common context", () => {
+    const prompt = housePrompt(
+      proposal({
+        type: "location",
+        genre: "science-fiction",
+        requiredPrimary: ["space-station"],
+        requiredDemographic: [],
+        optionalCues: ["night", "ominous"],
+      }),
+    );
+    expect(prompt).toBe(
+      "Painterly tabletop RPG environment illustration, wide 16:9 scene: space station, night, ominous. Atmospheric lighting, cohesive science fiction palette. No text, watermarks, borders or UI.",
+    );
+  });
+});
+
+describe("nextFreeId", () => {
+  it("takes the first free number and the catalogue prefix", () => {
+    const taken = new Set(["npc-fantasy-smith-01", "npc-fantasy-smith-02"]);
+    expect(nextFreeId(proposal(), taken)).toBe("npc-fantasy-smith-03");
+    expect(
+      nextFreeId(
+        proposal({ type: "atmosphere", archetype: "fog+night" }),
+        new Set(),
+      ),
+    ).toBe("atmo-fantasy-fog-night-01");
+  });
+
+  it("gives up rather than reuse an id", () => {
+    const all = new Set(
+      Array.from(
+        { length: 99 },
+        (_, i) => `npc-fantasy-smith-${String(i + 1).padStart(2, "0")}`,
+      ),
+    );
+    expect(() => nextFreeId(proposal(), all)).toThrow("No free artwork id");
+  });
+});
+
+describe("seed entry", () => {
+  const entryFor = (id = "npc-fantasy-smith-01") =>
+    seedEntry({
+      proposal: proposal(),
+      id,
+      alt: " Broad-shouldered smith at a glowing anvil. ",
+      prompt: "the prompt",
+      date: "2026-12-07",
+      preview: published("preview", 240, 320),
+      display: published("display", 768, 1024),
+    });
+
+  it("builds an entry the catalogue accepts", () => {
+    const entry = entryFor();
+    expect(checkSeedEntry(entry, seedArtwork)).toBeNull();
+    expect(entry).toMatchObject({
+      alt: "Broad-shouldered smith at a glowing anvil.",
+      demographicCues: ["female"],
+      provenance: { model: "gpt-image-1", prompt: "the prompt" },
+    });
+  });
+
+  it("reports a clash with an existing catalogue id", () => {
+    const existing = seedArtwork[0].id;
+    expect(checkSeedEntry(entryFor(existing), seedArtwork)).toMatch(/./);
+  });
+
+  it("reports an entry the catalogue would reject", () => {
+    const entry = { ...entryFor(), alt: "" };
+    expect(checkSeedEntry(entry, [])).not.toBeNull();
+  });
+
+  it("turns live backlog proposals into valid entries", async () => {
+    const assets = parseCatalogue(seedArtwork);
+    const catalogue = await readyArtworkCatalogue(assets);
+    if (catalogue.status !== "ready") throw new Error("catalogue");
+    // Two rows in the admin demand export shape, as recorded in D1.
+    const row = {
+      unmappedCues: [],
+      matchedAssetId: null,
+      lastSeenAt: "2026-12-06T14:16:30.470Z",
+      catalogueVersion: catalogue.catalogueVersion,
+      matcherVersion: 8,
+      resolutionStatus: "no-match",
+      outcome: "catalogue-gap",
+      gap: "catalogue-gap",
+      candidateQuality: "none",
+      selectionSource: "none",
+      selectedAssetType: null,
+      displayStatus: "not-observed",
+    };
+    const report = buildArtworkBacklog(
+      [
+        {
+          ...row,
+          signature: "a".repeat(64),
+          type: "npc",
+          genre: "fantasy",
+          knownCues: ["human", "official"],
+          demographicCues: ["adult", "female"],
+          observationCount: 17,
+        },
+        {
+          ...row,
+          signature: "b".repeat(64),
+          type: "atmosphere",
+          genre: "fantasy",
+          knownCues: ["dawn", "quiet", "interior", "town"],
+          demographicCues: [],
+          observationCount: 17,
+        },
+      ],
+      assets,
+      catalogue,
+    );
+    const ready = report.proposals.filter((p) => p.action !== "defer");
+    expect(ready.map((p) => p.type).sort()).toEqual(["atmosphere", "npc"]);
+    const ids = new Set(seedArtwork.map((asset) => asset.id));
+    for (const proposal of ready) {
+      const portrait = orientationFor(proposal.type) === "portrait";
+      const entry = seedEntry({
+        proposal,
+        id: nextFreeId(proposal, ids),
+        alt: "Generated artwork.",
+        prompt: housePrompt(proposal),
+        date: "2026-12-07",
+        preview: published(
+          "preview",
+          portrait ? 240 : 320,
+          portrait ? 320 : 180,
+        ),
+        display: published(
+          "display",
+          portrait ? 768 : 1280,
+          portrait ? 1024 : 720,
+        ),
+      });
+      expect(checkSeedEntry(entry, seedArtwork)).toBeNull();
+    }
+  });
+});
+
+describe("ArtworkCurationService", () => {
+  it("sends each call with the admin token to its route", async () => {
+    const calls: string[] = [];
+    const fetchImpl = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push(
+          `${init?.method} ${String(input).replace("https://w.test", "")} ${new Headers(init?.headers).get("Content-Type") ?? ""}`,
+        );
+        return new Response("{}");
+      },
+    );
+    const service = new ArtworkCurationService(
+      fetchImpl as unknown as typeof fetch,
+      "https://w.test",
+    );
+    await service.demand("t");
+    await service.reviews("t");
+    await service.saveReviews("t", { k: "approved" });
+    await service.generate("t", {
+      prompt: "p",
+      orientation: "portrait",
+      quality: "high",
+      proposalKey: "k",
+    });
+    await service.upload(
+      "t",
+      "npc-fantasy-smith-01",
+      "display",
+      new Blob(["x"], { type: "image/webp" }),
+    );
+    expect(calls).toEqual([
+      "GET /api/admin/artwork/demand ",
+      "GET /api/admin/artwork/reviews ",
+      "PUT /api/admin/artwork/reviews application/json",
+      "POST /api/admin/artwork/generate application/json",
+      "PUT /api/admin/artwork/assets/npc-fantasy-smith-01/display image/webp",
+    ]);
+    for (const [, init] of fetchImpl.mock.calls) {
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer t");
+    }
+  });
+
+  it("surfaces the worker's message on a failed generation", async () => {
+    const service = new ArtworkCurationService(
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: { message: "Image generation is not configured." },
+            }),
+            { status: 503 },
+          ),
+      ) as unknown as typeof fetch,
+      "https://w.test",
+    );
+    await expect(
+      service.generate("t", {
+        prompt: "p",
+        orientation: "portrait",
+        quality: "high",
+        proposalKey: "k",
+      }),
+    ).rejects.toThrow("Image generation is not configured.");
+  });
+});
+
+describe("WebP variants", () => {
+  it("crops the centre to cover the target", () => {
+    // 1024×1536 portrait source into 768×1024 (3:4): trim top and bottom.
+    expect(coverCrop(1024, 1536, 768, 1024)).toEqual({
+      sx: 0,
+      sy: 85,
+      sw: 1024,
+      sh: 1365,
+    });
+    // 1536×1024 landscape into 1280×720 (16:9).
+    expect(coverCrop(1536, 1024, 1280, 720)).toEqual({
+      sx: 0,
+      sy: 80,
+      sw: 1536,
+      sh: 864,
+    });
+  });
+
+  it("lowers quality until the image fits the budget", async () => {
+    const sizes = [50_000, 40_000, 30_000];
+    const encode = vi.fn(
+      async () =>
+        new Blob([new Uint8Array(sizes.shift() ?? 1)], { type: "image/webp" }),
+    );
+    const result = await encodeWithinBudget(encode, 32 * 1024);
+    expect(result.blob.size).toBe(30_000);
+    expect(encode).toHaveBeenCalledTimes(3);
+    expect(result.quality).toBeLessThan(0.86);
+  });
+
+  it("refuses a browser that falls back to PNG", async () => {
+    await expect(
+      encodeWithinBudget(
+        async () => new Blob(["x"], { type: "image/png" }),
+        32_000,
+      ),
+    ).rejects.toBeInstanceOf(WebpUnsupportedError);
+  });
+
+  it("gives up when even the lowest quality is too large", async () => {
+    await expect(
+      encodeWithinBudget(
+        async () => new Blob([new Uint8Array(40_000)], { type: "image/webp" }),
+        32_000,
+      ),
+    ).rejects.toThrow("byte budget");
+  });
+
+  it("renders both variants at the catalogue sizes", async () => {
+    const drawn: number[][] = [];
+    const bitmap = { width: 1024, height: 1536, close: vi.fn() };
+    const deps = {
+      decode: async () => bitmap as unknown as ImageBitmap,
+      canvas: (width: number, height: number) =>
+        ({
+          width,
+          height,
+          getContext: () => ({
+            drawImage: (...args: number[]) => drawn.push(args.slice(1)),
+          }),
+          toBlob: (callback: (blob: Blob) => void) =>
+            callback(new Blob(["w"], { type: "image/webp" })),
+        }) as unknown as HTMLCanvasElement,
+    };
+    const variants = await encodeVariants(new Blob(), "portrait", deps);
+    expect([variants.display.width, variants.display.height]).toEqual([
+      768, 1024,
+    ]);
+    expect([variants.preview.width, variants.preview.height]).toEqual([
+      240, 320,
+    ]);
+    expect(drawn[0].slice(4)).toEqual([0, 0, 768, 1024]);
+    expect(bitmap.close).toHaveBeenCalled();
+  });
+
+  it("decodes base64 into image bytes", async () => {
+    const blob = base64ToBlob(btoa("PNG"));
+    expect(blob.type).toBe("image/png");
+    expect(await blob.text()).toBe("PNG");
+  });
+});
