@@ -24,31 +24,11 @@ import { resolveConversationFocus } from "./conversation-focus";
 import { oracleConversationId } from "./conversation-id";
 import { entityContentHash, type LoreEntry } from "./lore-delta";
 
-interface VisualEntityLike {
-  id?: string;
-  title: string;
-  type?: string;
-  categoryId?: string;
-  labels?: string[];
-  content?: string;
-  lore?: string;
-  artDirection?: string;
-  imageArtDirection?: { statureId?: string };
-  parent?: string;
-  connections?: Array<{ target: string }>;
-}
-
-/** How far up a parent chain a look is inherited before giving up. */
-const MAX_ART_DIRECTION_DEPTH = 4;
-
-/** Entity types whose look is meant to be shared by what belongs to them. */
-const LOOK_DEFINING_TYPES = new Set([
-  "faction",
-  "organization",
-  "organisation",
-  "culture",
-  "world",
-]);
+import {
+  extractArtDirectionFromText,
+  resolveArtDirection,
+  type VisualEntityLike,
+} from "./visualization-art-direction";
 
 export interface PreparedVisualizationPrompt {
   /** The composed positive prompt, before provider formatting. */
@@ -116,63 +96,6 @@ HIGH-PRIORITY VISUAL LABELS:
 ${cleanLabels.map((label) => `- ${label}`).join("\n")}
 
 Treat these labels as strong direction for the subject's appearance, attire, and condition.`;
-  }
-
-  private extractEntityArtDirection(entity: VisualEntityLike) {
-    return (
-      entity.artDirection ||
-      this.extractArtDirectionFromText(entity.content) ||
-      this.extractArtDirectionFromText(entity.lore)
-    );
-  }
-
-  /**
-   * Resolves the look an entity should be drawn with: its own block, else one
-   * inherited from what it belongs to.
-   *
-   * A knight of a faction drawn on their own otherwise gets the plain vault
-   * theme and looks nothing like the faction portrait beside it. Inheritance
-   * runs up the parent chain first — the hierarchy the user built by hand — and
-   * then to connected factions, cultures and worlds, whose whole purpose is a
-   * shared look. It deliberately does not inherit from an arbitrary connection:
-   * being linked to a character is not a reason to look like them.
-   */
-  private resolveArtDirection(
-    entity: VisualEntityLike,
-    entities: Record<string, VisualEntityLike> | undefined,
-  ): { text?: string; inherited: boolean } {
-    const own = this.extractEntityArtDirection(entity);
-    if (own) return { text: own, inherited: false };
-    if (!entities) return { inherited: false };
-
-    const seen = new Set<string>([entity.id || ""]);
-
-    let ancestor = entity.parent ? entities[entity.parent] : undefined;
-    for (let depth = 0; ancestor && depth < MAX_ART_DIRECTION_DEPTH; depth++) {
-      if (seen.has(ancestor.id || "")) break;
-      seen.add(ancestor.id || "");
-      const inheritedText = this.extractEntityArtDirection(ancestor);
-      if (inheritedText) return { text: inheritedText, inherited: true };
-      ancestor = ancestor.parent ? entities[ancestor.parent] : undefined;
-    }
-
-    for (const connection of entity.connections || []) {
-      const linked = entities[connection.target];
-      if (!linked || seen.has(linked.id || "")) continue;
-      if (!LOOK_DEFINING_TYPES.has((linked.type || "").toLowerCase())) continue;
-      const inheritedText = this.extractEntityArtDirection(linked);
-      if (inheritedText) return { text: inheritedText, inherited: true };
-    }
-
-    return { inherited: false };
-  }
-
-  private extractArtDirectionFromText(text?: string) {
-    if (!text) return undefined;
-    const match = text.match(
-      /(?:^|\n)#{1,4}\s*(?:art direction|default art style|visual direction)\s*\n+([\s\S]*?)(?=\n#{1,4}\s|\n---|\s*$)/i,
-    );
-    return match?.[1]?.trim();
   }
 
   private extractMessageSubject(content: string) {
@@ -740,7 +663,7 @@ Treat these labels as strong direction for the subject's appearance, attire, and
 
     const artDirection = options.ignoreSavedArtDirection
       ? { inherited: false }
-      : this.resolveArtDirection(entity, context.vault?.entities);
+      : resolveArtDirection(entity, context.vault?.entities);
 
     // Stage 2: deterministic composition around that subject.
     const composed = composeImagePrompt({
@@ -831,7 +754,7 @@ Treat these labels as strong direction for the subject's appearance, attire, and
       inferredStature: distilled.stature,
       cameraVariant: options.cameraVariant,
       styleReferenceMode: options.styleReferenceMode,
-      styleOverride: this.extractArtDirectionFromText(message.content),
+      styleOverride: extractArtDirectionFromText(message.content),
     });
 
     return {
