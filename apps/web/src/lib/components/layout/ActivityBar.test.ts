@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ActivityBar from "./ActivityBar.svelte";
 import { page } from "$app/state";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
+import { guidedModeStore } from "#lib/stores/ui/guided-mode.svelte.js";
 import { guestChatStore } from "#lib/stores/guest-chat.svelte.js";
 import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
@@ -42,6 +43,7 @@ vi.mock("#lib/stores/guest-chat.svelte.js", () => ({
 describe("ActivityBar", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    guidedModeStore.setGuidedMode(false);
     modalUIStore.closeGeneratorWorkflow();
     discoveryPolicyStore.aiDisabled = false;
     discoveryPolicyStore.connectionDiscoveryMode = "suggest";
@@ -383,6 +385,74 @@ describe("ActivityBar", () => {
       expect(get("graph").hasAttribute("aria-current")).toBe(false);
       expect(get("oracle").getAttribute("aria-pressed")).toBe("true");
       expect(get("explorer").getAttribute("aria-pressed")).toBe("false");
+    });
+  });
+
+  describe("Guided Mode core rail (#5622)", () => {
+    beforeEach(() => {
+      guidedModeStore.setGuidedMode(true);
+    });
+
+    it("renders the 5 text-labelled core tools in order plus More button", () => {
+      render(ActivityBar);
+
+      const bar = screen.getByTestId("activity-bar");
+      expect(bar.getAttribute("data-guided")).toBe("true");
+
+      const coreGroup = screen.getByTestId("rail-group-guided-core");
+      const items = [
+        ...coreGroup.querySelectorAll("[data-testid^='activity-bar-']"),
+      ];
+      expect(
+        items.map((el) => ({
+          id: el.getAttribute("data-testid")!.replace("activity-bar-", ""),
+          label: el.textContent?.trim(),
+        })),
+      ).toEqual([
+        { id: "graph", label: "Graph" },
+        { id: "table", label: "Table" },
+        { id: "map", label: "Map" },
+        { id: "adventure", label: "Play" },
+        { id: "oracle", label: "Oracle" },
+      ]);
+
+      const more = screen.getByTestId("activity-bar-more");
+      expect(more.textContent?.trim()).toBe("More");
+      expect(more.getAttribute("aria-label")).toContain("Full Toolbox");
+    });
+
+    it("hides non-core items while in Guided Mode (negative)", () => {
+      render(ActivityBar);
+
+      expect(screen.queryByTestId("activity-bar-canvas")).toBeNull();
+      expect(screen.queryByTestId("activity-bar-timeline")).toBeNull();
+      expect(screen.queryByTestId("activity-bar-explorer")).toBeNull();
+      expect(screen.queryByTestId("activity-bar-random")).toBeNull();
+      expect(screen.queryByTestId("activity-bar-generators")).toBeNull();
+      expect(screen.queryByTestId("activity-bar-shelf")).toBeNull();
+      expect(screen.queryByTestId("activity-bar-quicknote")).toBeNull();
+      expect(screen.queryByTestId("rail-group-world")).toBeNull();
+    });
+
+    it("opens the Oracle sidebar when Oracle is clicked in Guided Mode", async () => {
+      render(ActivityBar);
+
+      await fireEvent.click(screen.getByTestId("activity-bar-oracle"));
+
+      expect(layoutUIStore.toggleSidebarTool).toHaveBeenCalledWith("oracle");
+    });
+
+    it("exits Guided Mode and reveals the full rail when More is clicked", async () => {
+      render(ActivityBar);
+
+      await fireEvent.click(screen.getByTestId("activity-bar-more"));
+
+      expect(guidedModeStore.isGuidedMode).toBe(false);
+      expect(screen.queryByTestId("rail-group-guided-core")).toBeNull();
+      expect(screen.queryByTestId("activity-bar-more")).toBeNull();
+      expect(screen.getByTestId("rail-group-world")).toBeDefined();
+      expect(screen.getByTestId("activity-bar-canvas")).toBeDefined();
+      expect(screen.getByTestId("activity-bar-generators")).toBeDefined();
     });
   });
 });
