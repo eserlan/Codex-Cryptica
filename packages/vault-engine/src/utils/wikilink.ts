@@ -112,16 +112,60 @@ function buildInlineCodeEndMap(text: string): Map<number, number> {
   return endByStart;
 }
 
-function findCodeSegmentEnd(
+function splitFencedCodeSegments(
   text: string,
-  index: number,
-  inlineCodeEnds: Map<number, number>,
-): number {
-  if (index === 0 || text[index - 1] === "\n") {
-    const fenceEnd = findFencedCodeEnd(text, index);
-    if (fenceEnd !== -1) return fenceEnd;
+): Array<{ text: string; isFence: boolean }> {
+  const segments: Array<{ text: string; isFence: boolean }> = [];
+  let proseStart = 0;
+  let cursor = 0;
+
+  while (cursor < text.length) {
+    const fenceEnd = findFencedCodeEnd(text, cursor);
+    if (fenceEnd !== -1) {
+      if (cursor > proseStart) {
+        segments.push({ text: text.slice(proseStart, cursor), isFence: false });
+      }
+      segments.push({ text: text.slice(cursor, fenceEnd), isFence: true });
+      cursor = fenceEnd;
+      proseStart = cursor;
+      continue;
+    }
+    const nextNewline = text.indexOf("\n", cursor);
+    if (nextNewline === -1) break;
+    cursor = nextNewline + 1;
   }
-  return inlineCodeEnds.get(index) ?? -1;
+
+  if (proseStart < text.length) {
+    segments.push({ text: text.slice(proseStart), isFence: false });
+  }
+  return segments;
+}
+
+function mapProseOutsideInlineCode(
+  chunk: string,
+  transform: (prose: string) => string,
+): string {
+  const out: string[] = [];
+  const inlineCodeEnds = buildInlineCodeEndMap(chunk);
+  let proseStart = 0;
+  let i = 0;
+
+  while (i < chunk.length) {
+    const codeEnd = inlineCodeEnds.get(i);
+    if (codeEnd !== undefined) {
+      if (i > proseStart) out.push(transform(chunk.slice(proseStart, i)));
+      out.push(chunk.slice(i, codeEnd));
+      i = codeEnd;
+      proseStart = i;
+      continue;
+    }
+    i += chunk[i] === "`" ? countCharRun(chunk, i, "`") : 1;
+  }
+
+  if (proseStart < chunk.length) {
+    out.push(transform(chunk.slice(proseStart)));
+  }
+  return out.join("");
 }
 
 /**
@@ -133,28 +177,13 @@ export function mapProseOutsideCode(
   transform: (prose: string) => string,
 ): string {
   if (!text) return "";
-
-  const out: string[] = [];
-  const inlineCodeEnds = buildInlineCodeEndMap(text);
-  let proseStart = 0;
-  let i = 0;
-
-  while (i < text.length) {
-    const codeEnd = findCodeSegmentEnd(text, i, inlineCodeEnds);
-    if (codeEnd !== -1) {
-      if (i > proseStart) out.push(transform(text.slice(proseStart, i)));
-      out.push(text.slice(i, codeEnd));
-      i = codeEnd;
-      proseStart = i;
-      continue;
-    }
-    i += text[i] === "`" ? countCharRun(text, i, "`") : 1;
-  }
-
-  if (proseStart < text.length) {
-    out.push(transform(text.slice(proseStart)));
-  }
-  return out.join("");
+  return splitFencedCodeSegments(text)
+    .map((segment) =>
+      segment.isFence
+        ? segment.text
+        : mapProseOutsideInlineCode(segment.text, transform),
+    )
+    .join("");
 }
 
 /**

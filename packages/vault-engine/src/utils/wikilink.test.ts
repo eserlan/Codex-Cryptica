@@ -61,6 +61,19 @@ describe("wikilink helpers", () => {
         stripWikilinksOutsideCode("Unclosed ` tick and [[The Salt Road]]."),
       ).toBe("Unclosed ` tick and The Salt Road.");
     });
+    it("does not pair prose backticks across fenced code block boundaries", () => {
+      const input =
+        "Unclosed ``` in prose.\n\n```\n[[FencedLiteral]]\n```\n\nAfter [[The Salt Road]].";
+      expect(stripWikilinksOutsideCode(input)).toBe(
+        "Unclosed ``` in prose.\n\n```\n[[FencedLiteral]]\n```\n\nAfter The Salt Road.",
+      );
+
+      const tildeInput =
+        "Unclosed ``` in prose.\n\n~~~\n```\n[[TildeLiteral]]\n~~~\n\nAfter [[The Salt Road]].";
+      expect(stripWikilinksOutsideCode(tildeInput)).toBe(
+        "Unclosed ``` in prose.\n\n~~~\n```\n[[TildeLiteral]]\n~~~\n\nAfter The Salt Road.",
+      );
+    });
   });
 
   describe("resolveWikilinksOutsideCode", () => {

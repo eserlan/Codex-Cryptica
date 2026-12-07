@@ -80,12 +80,20 @@
   // which is the exact violation the label exists to prevent.
   const editorLabel = $derived(label?.trim() ? label.trim() : "Lore editor");
 
+  const entityLookup = $derived.by(() => {
+    const map = new Map<string, string>();
+    for (const entry of entityIndex) {
+      if (entry.id === currentEntityId) continue;
+      if (!map.has(entry.text)) {
+        map.set(entry.text, entry.id);
+      }
+    }
+    return map;
+  });
+
   function resolveWikilinkEntityId(target: string): string | undefined {
     const normalized = target.trim().toLowerCase();
-    if (!normalized) return undefined;
-    return entityIndex.find(
-      (entry) => entry.id !== currentEntityId && entry.text === normalized,
-    )?.id;
+    return normalized ? entityLookup.get(normalized) : undefined;
   }
 
   // Strip raw [[Target]] / [[Target|Alias]] brackets only in read-only mode so
