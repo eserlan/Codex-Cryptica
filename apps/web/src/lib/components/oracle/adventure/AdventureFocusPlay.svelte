@@ -97,8 +97,6 @@
     {onAddAllProvisionalFacts}
     {inToolsSheet}
     {focusElement}
-    onAction={tools.close}
-    {onOpenPromoteToVault}
   />
 {/snippet}
 
