@@ -182,6 +182,19 @@ describe("OnboardingHost", () => {
     expect(screen.getByTestId("goal-invitation")).toBeTruthy();
   });
 
+  it("shows the goal invitation on the direct-vault route once FrontPage empty state is dismissed", async () => {
+    reactiveImport.route.id = "/(app)/vault/[id]";
+    onboardingStore.dismissedWorldPage = false;
+    h.vault.allEntities = [];
+    render(OnboardingHost);
+    await tick();
+    expect(screen.queryByTestId("goal-invitation")).toBeNull();
+
+    onboardingStore.dismissedWorldPage = true;
+    await tick();
+    expect(screen.getByTestId("goal-invitation")).toBeTruthy();
+  });
+
   it("defers the invitation while importing or viewing the imported root without recording a choice", async () => {
     onboardingStore.publicImportHandoff = "pending";
     render(OnboardingHost);

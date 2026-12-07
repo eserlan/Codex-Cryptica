@@ -47,9 +47,9 @@
     vault.isInitialized &&
       Array.isArray(vault.allEntities) &&
       vault.allEntities.length === 0 &&
+      !onboardingStore.dismissedWorldPage &&
       ((page.route.id === "/(app)" &&
         onboardingStore.skipWelcomeScreen &&
-        !onboardingStore.dismissedWorldPage &&
         !vault.selectedEntityId) ||
         page.route.id === "/(app)/vault/[id]"),
   );
