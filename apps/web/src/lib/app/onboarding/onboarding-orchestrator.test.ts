@@ -53,6 +53,7 @@ describe("decideFirstRunAction", () => {
     ["landing visible", { isLandingVisible: true }],
     ["demo query param", { hasDemoQueryParam: true }],
     ["vault switcher open", { vaultSwitcherOpen: true }],
+    ["front page empty state visible", { frontPageEmptyStateVisible: true }],
   ])("does nothing during %s", (_label, patch) => {
     expect(decideFirstRunAction({ ...base, ...patch })).toEqual({
       kind: "none",

@@ -3,37 +3,41 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { canvasLogic, canvasRegistry, importFileToVault } = vi.hoisted(() => ({
-  canvasLogic: {
-    handleQuickSpawn: vi.fn(),
-    labelModal: { isOpen: false, edgeId: "", currentLabel: "" },
-    flushSave: vi.fn(),
-    saveNow: vi.fn(),
-    activeCategories: new Set(),
-    nodes: [] as any[],
-    edges: [],
-    drawings: [] as any[],
-    addDrawing: vi.fn(),
-    removeDrawing: vi.fn(),
-    updateNodeRotation: vi.fn(),
-    initializeCanvas: vi.fn(),
-    pruneNodes: vi.fn(),
-    syncEngine: vi.fn(),
-    handleBatchSpawn: vi.fn(),
-    onConnect: vi.fn(),
-    isConnecting: false,
-    contextMenu: null,
-    handleDelete: vi.fn(),
-    handleCreateEntity: vi.fn(),
-    saveLabelModal: vi.fn(),
-    screenToFlowPosition: vi.fn((p) => p),
-  },
-  importFileToVault: vi.fn(),
-  canvasRegistry: {
-    allCanvases: [] as any[],
-    pendingEntities: [],
-  },
-}));
+const { canvasLogic, canvasRegistry, importFileToVault, searchStore } =
+  vi.hoisted(() => ({
+    searchStore: {
+      open: vi.fn(),
+    },
+    canvasLogic: {
+      handleQuickSpawn: vi.fn(),
+      labelModal: { isOpen: false, edgeId: "", currentLabel: "" },
+      flushSave: vi.fn(),
+      saveNow: vi.fn(),
+      activeCategories: new Set(),
+      nodes: [] as any[],
+      edges: [],
+      drawings: [] as any[],
+      addDrawing: vi.fn(),
+      removeDrawing: vi.fn(),
+      updateNodeRotation: vi.fn(),
+      initializeCanvas: vi.fn(),
+      pruneNodes: vi.fn(),
+      syncEngine: vi.fn(),
+      handleBatchSpawn: vi.fn(),
+      onConnect: vi.fn(),
+      isConnecting: false,
+      contextMenu: null,
+      handleDelete: vi.fn(),
+      handleCreateEntity: vi.fn(),
+      saveLabelModal: vi.fn(),
+      screenToFlowPosition: vi.fn((p) => p),
+    },
+    importFileToVault: vi.fn(),
+    canvasRegistry: {
+      allCanvases: [] as any[],
+      pendingEntities: [],
+    },
+  }));
 
 vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
   modalUIStore: {
@@ -95,6 +99,10 @@ vi.mock("#lib/stores/ui/session-mode.svelte.js", () => ({
   sessionModeStore: {
     isGuestMode: false,
   },
+}));
+
+vi.mock("#lib/stores/search.svelte.js", () => ({
+  searchStore,
 }));
 
 vi.mock("./use-canvas-logic.svelte", () => ({
@@ -474,5 +482,28 @@ describe("CanvasWorkspace", () => {
     await fireEvent.keyDown(window, { key: "z", ctrlKey: true });
 
     expect(canvasLogic.removeDrawing).not.toHaveBeenCalled();
+  });
+
+  it("renders an empty state card on 0 nodes with working add-entity and sticky-note actions", async () => {
+    searchStore.open.mockClear();
+    const addTextNode = vi.fn().mockReturnValue("text-node-1");
+    render(CanvasWorkspace, { props: { engine: { addTextNode } as any } });
+
+    expect(screen.getByTestId("canvas-empty-state")).toBeTruthy();
+
+    await fireEvent.click(screen.getByTestId("canvas-empty-add-entity"));
+    expect(searchStore.open).toHaveBeenCalledOnce();
+
+    await fireEvent.click(screen.getByTestId("empty-state-secondary-cta"));
+    expect(addTextNode).toHaveBeenCalledOnce();
+  });
+
+  it("hides the empty state card when the canvas has at least one node", () => {
+    canvasLogic.nodes = [
+      { id: "node-1", type: "entity", position: { x: 0, y: 0 }, data: {} },
+    ];
+    render(CanvasWorkspace, { props: { engine: {} as any } });
+
+    expect(screen.queryByTestId("canvas-empty-state")).toBeNull();
   });
 });

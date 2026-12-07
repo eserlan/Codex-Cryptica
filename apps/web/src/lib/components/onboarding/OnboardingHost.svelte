@@ -41,6 +41,18 @@
         page.route.id === "/(app)" &&
         onboardingStore.publicImportHandoff.rootId === vault.selectedEntityId),
   );
+  // Suppress GoalInvitation while FrontPage empty state ("Start your world") is
+  // already visible so the two first-run prompts never stack (#5623).
+  const frontPageEmptyStateVisible = $derived(
+    vault.isInitialized &&
+      Array.isArray(vault.allEntities) &&
+      vault.allEntities.length === 0 &&
+      ((page.route.id === "/(app)" &&
+        onboardingStore.skipWelcomeScreen &&
+        !onboardingStore.dismissedWorldPage &&
+        !vault.selectedEntityId) ||
+        page.route.id === "/(app)/vault/[id]"),
+  );
 
   // Other first-run prompts (theme prompt, phone coach marks) wait on this.
   $effect(() => {
@@ -89,6 +101,7 @@
       goalInvitationResolved: onboardingStore.goalInvitation !== null,
       journeyActive: journeyStore.active || invitationOpen,
       publicImportActive,
+      frontPageEmptyStateVisible,
       activeTour: !!helpStore.activeTour,
       anyModalOpen: modalUIStore.isAnyModalOpen || modalUIStore.showZenMode,
       hasUnseenRelease: hasUnseenMinorRelease(
@@ -142,6 +155,7 @@
         modalUIStore.isAnyModalOpen ||
         modalUIStore.showVaultSwitcher ||
         onboardingStore.isLandingPageVisible ||
+        frontPageEmptyStateVisible ||
         sessionModeStore.isGuestMode ||
         sessionModeStore.isDemoMode)
     ) {
