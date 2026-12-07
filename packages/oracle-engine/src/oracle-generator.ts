@@ -6,126 +6,27 @@ import type {
   OracleRetrievedCandidateDiagnostic,
   OracleTurnDiagnostic,
 } from "./types";
-import {
-  ASPECT_RATIO_DIMENSIONS,
-  composeImagePrompt,
-  formatForProvider,
-  isEntityVisible,
-  type AspectRatio,
-  type ComposedPromptMetadata,
-  type ImageProviderId,
-  type StyleReferenceMode,
-} from "schema";
-import {
-  DEFAULT_CF_IMAGE_MODEL,
-  DEFAULT_CUSTOM_IMAGE_MODEL,
-} from "./image-defaults";
+import { isEntityVisible } from "schema";
+import { generateVisualizationFromPrompt } from "./visualization-image";
 import { resolveConversationFocus } from "./conversation-focus";
 import { oracleConversationId } from "./conversation-id";
 import { entityContentHash, type LoreEntry } from "./lore-delta";
 
 import {
-  extractArtDirectionFromText,
-  resolveArtDirection,
-  type VisualEntityLike,
-} from "./visualization-art-direction";
-
-export interface PreparedVisualizationPrompt {
-  /** The composed positive prompt, before provider formatting. */
-  prompt: string;
-  /** Provider-neutral negative terms. */
-  negativeTerms: string[];
-  /** Art Direction v2 inputs, stored alongside the generated image. */
-  metadata: ComposedPromptMetadata;
-}
-
-/**
- * A prompt a user has seen and possibly edited, carrying the parts of the
- * composition that are not recoverable from its text.
- */
-export interface ReviewedVisualizationPrompt {
-  prompt: string;
-  negativeTerms?: string[];
-  aspectRatio?: AspectRatio;
-}
-
-export type VisualizationPromptInput =
-  | string
-  | PreparedVisualizationPrompt
-  | ReviewedVisualizationPrompt;
-
-/** Advanced overrides an entry point may pass through to the composer. */
-export interface VisualizationPromptOptions {
-  ignoreSavedArtDirection?: boolean;
-  cameraVariant?: string;
-  styleReferenceMode?: StyleReferenceMode;
-  /** Overrides the stature the entity's labels imply. */
-  stature?: string;
-}
+  prepareEntityVisualizationPrompt,
+  prepareUnlinkedVisualizationPrompt,
+  type PreparedVisualizationPrompt,
+  type VisualizationPromptInput,
+  type VisualizationPromptOptions,
+} from "./visualization-prompts";
+export type {
+  PreparedVisualizationPrompt,
+  ReviewedVisualizationPrompt,
+  VisualizationPromptInput,
+  VisualizationPromptOptions,
+} from "./visualization-prompts";
 
 export class OracleGenerator {
-  /**
-   * Builds the seed sent to the subject distiller. This is a request for a
-   * description, not a prompt — the distiller answers with physical facts and
-   * the composer supplies everything else.
-   */
-  private buildEntitySubjectSeed(
-    entity: VisualEntityLike,
-    labels?: string[],
-  ): string {
-    const descriptors = [
-      entity.type ? `a ${entity.type}` : "",
-      `named "${entity.title}"`,
-    ]
-      .filter(Boolean)
-      .join(" ");
-
-    return this.appendVisualLabels(
-      `Describe what ${descriptors} physically looks like, for an illustration.`,
-      labels,
-    );
-  }
-
-  private appendVisualLabels(basePrompt: string, labels?: string[]): string {
-    const cleanLabels = (labels || []).filter(Boolean);
-    if (cleanLabels.length === 0) return basePrompt;
-
-    return `${basePrompt}
-
-HIGH-PRIORITY VISUAL LABELS:
-${cleanLabels.map((label) => `- ${label}`).join("\n")}
-
-Treat these labels as strong direction for the subject's appearance, attire, and condition.`;
-  }
-
-  private extractMessageSubject(content: string) {
-    const firstLine = content
-      .split("\n")
-      .map((line) => line.trim())
-      .find(Boolean);
-    return (firstLine || content).slice(0, 180);
-  }
-
-  private extractDrawCommandSubject(content: string): {
-    subject: string;
-    categoryId?: string;
-  } {
-    const firstLine = this.extractMessageSubject(content);
-    const match = firstLine.match(/^\/(?:draw|image)\s+(.+)$/i);
-    if (!match) return { subject: firstLine };
-
-    const rawSubject = match[1].trim();
-    const categoryMatch = rawSubject.match(
-      /^(character|npc|creature|location|place|item|object|faction|event|note|concept|world|cover)\s+(.+)$/i,
-    );
-    if (!categoryMatch) return { subject: rawSubject };
-
-    return {
-      categoryId: categoryMatch[1].toLowerCase(),
-      subject: categoryMatch[2].trim(),
-    };
-  }
-
   /**
    * Identifies the primary entity and gathered source IDs for a query
    * without triggering a full text generation cycle.
@@ -638,63 +539,7 @@ Treat these labels as strong direction for the subject's appearance, attire, and
     context: OracleExecutionContext,
     options: VisualizationPromptOptions = {},
   ): Promise<PreparedVisualizationPrompt> {
-    const apiKey = context.effectiveApiKey || "";
-    const entity = context.vault.entities[entityId];
-    const { content: aiContext } =
-      await context.contextRetrieval.retrieveContext(
-        entity.title,
-        new Set(),
-        context.vault,
-        entityId,
-        true,
-      );
-
-    // Stage 1: the model resolves vault canon into physical description, and
-    // reads the standing that canon implies. It is the only stage that sees the
-    // lore, so it is the only one that can tell a god from a well-armed
-    // soldier.
-    const distilled = await context.imageGeneration.distillVisualSubject(
-      apiKey,
-      this.buildEntitySubjectSeed(entity, entity.labels),
-      aiContext,
-      context.modelName,
-      context.isDemoMode,
-    );
-
-    const artDirection = options.ignoreSavedArtDirection
-      ? { inherited: false }
-      : resolveArtDirection(entity, context.vault?.entities);
-
-    // Stage 2: deterministic composition around that subject.
-    const composed = composeImagePrompt({
-      subject: distilled.subject,
-      category: entity.categoryId || entity.type,
-      theme: context?.uiStore?.activeThemeId,
-      // Labels already steer the distiller; a label like "deity" now also
-      // steers the layers the subject text cannot reach. The model's reading of
-      // the canon fills in only where neither says anything.
-      stature: options.stature,
-      statureLabels: entity.labels,
-      // The stature recorded on the last image wins over a fresh reading: a
-      // model that classifies an entity divine today and mythic next week
-      // produces a gallery that does not match itself, which is worse than
-      // being wrong once. A label or an explicit choice still overrides it.
-      inferredStature: entity.imageArtDirection?.statureId || distilled.stature,
-      cameraVariant: options.cameraVariant,
-      styleReferenceMode: options.styleReferenceMode,
-      styleOverride: artDirection.text,
-      styleOverrideSource: artDirection.inherited ? "inherited" : undefined,
-      subjectOptions: {
-        names: [entity.title],
-        descriptor: entity.type ? `a ${entity.type}` : undefined,
-      },
-    });
-
-    return {
-      prompt: composed.prompt,
-      negativeTerms: composed.negativeTerms,
-      metadata: composed.metadata,
-    };
+    return prepareEntityVisualizationPrompt(entityId, context, options);
   }
 
   /**
@@ -724,44 +569,7 @@ Treat these labels as strong direction for the subject's appearance, attire, and
       );
     }
 
-    const apiKey = context.effectiveApiKey || "";
-    const command = this.extractDrawCommandSubject(message.content);
-
-    const { content: aiContext } =
-      await context.contextRetrieval.retrieveContext(
-        message.content.slice(0, 100),
-        new Set(),
-        context.vault,
-        message.entityId,
-        true,
-      );
-
-    const distilled = await context.imageGeneration.distillVisualSubject(
-      apiKey,
-      command.subject,
-      aiContext,
-      context.modelName,
-      context.isDemoMode,
-    );
-
-    const composed = composeImagePrompt({
-      subject: distilled.subject,
-      category: command.categoryId,
-      theme: context.uiStore?.activeThemeId,
-      // A free-text draw command has no entity and therefore no labels; the
-      // model's reading of the retrieved canon is the only implicit signal.
-      stature: options.stature,
-      inferredStature: distilled.stature,
-      cameraVariant: options.cameraVariant,
-      styleReferenceMode: options.styleReferenceMode,
-      styleOverride: extractArtDirectionFromText(message.content),
-    });
-
-    return {
-      prompt: composed.prompt,
-      negativeTerms: composed.negativeTerms,
-      metadata: composed.metadata,
-    };
+    return prepareUnlinkedVisualizationPrompt(message, context, options);
   }
 
   /**
@@ -772,66 +580,7 @@ Treat these labels as strong direction for the subject's appearance, attire, and
     input: VisualizationPromptInput,
     context: OracleExecutionContext,
   ): Promise<Blob> {
-    // A bare string is the last-resort form and carries nothing with it. The
-    // review dialog used to send one, which silently dropped every negative
-    // term and the composed framing on the path most images actually take.
-    const reviewed = typeof input === "string" ? { prompt: input } : input;
-    const composed = {
-      prompt: reviewed.prompt,
-      negativeTerms: reviewed.negativeTerms || [],
-    };
-    const aspectRatio =
-      "metadata" in reviewed
-        ? reviewed.metadata?.aspectRatio
-        : reviewed.aspectRatio;
-
-    const apiKey = context.effectiveApiKey || "";
-    const isCustom = context.imageProvider === "custom";
-    const isCloudflare = context.imageProvider === "cloudflare";
-
-    let targetKey = apiKey;
-    if (isCustom && context.customImageApiKey) {
-      targetKey = context.customImageApiKey;
-    } else if (isCloudflare) {
-      targetKey = "";
-    }
-
-    let targetModel = "gemini-2.5-flash-image";
-    if (isCustom) {
-      targetModel = context.customImageModel || DEFAULT_CUSTOM_IMAGE_MODEL;
-    } else if (isCloudflare) {
-      targetModel = context.cloudflareModel || DEFAULT_CF_IMAGE_MODEL;
-    }
-
-    const needsKey =
-      (isCustom && !targetKey) || (!isCustom && !isCloudflare && !targetKey);
-
-    // Negatives are attached in whichever form this provider understands:
-    // a dedicated field, or inline in the prompt.
-    const payload = formatForProvider(
-      composed,
-      context.imageProvider as ImageProviderId | undefined,
-    );
-
-    if (needsKey) {
-      throw new Error(`MISSING_KEY_PROMPT|${payload.prompt}`);
-    }
-
-    return await context.imageGeneration.generateImage(
-      targetKey,
-      payload.prompt,
-      targetModel,
-      {
-        provider: context.imageProvider,
-        baseUrl: context.customImageBaseUrl,
-        negativePrompt: payload.negativePrompt,
-        // The hand-edited prompt path has no composed metadata; the provider
-        // default applies there.
-        dimensions: aspectRatio
-          ? ASPECT_RATIO_DIMENSIONS[aspectRatio]
-          : undefined,
-      },
-    );
+    return generateVisualizationFromPrompt(input, context);
   }
 
   private getCategoryIds(context: OracleExecutionContext): string[] {
