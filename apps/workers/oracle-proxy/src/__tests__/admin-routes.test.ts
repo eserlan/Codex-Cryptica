@@ -304,7 +304,7 @@ describe("admin routes: published worlds", () => {
       (entry) => entry.action === "published.delist",
     );
     expect(delist).toMatchObject({
-      target: { kind: "published", id: "p1", title: "Ashfall" },
+      target: { kind: "published", id: "p1" },
       reason: "Copyright concern",
     });
   });
@@ -375,7 +375,7 @@ describe("admin routes: published worlds", () => {
     expect(auditEntries(env)).toContainEqual(
       expect.objectContaining({
         action: "published.delete",
-        target: { kind: "published", id: "p1", title: "Ashfall" },
+        target: { kind: "published", id: "p1" },
       }),
     );
   });

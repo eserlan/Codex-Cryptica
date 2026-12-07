@@ -80,13 +80,16 @@ async function readAuthoritativeStatus(
  * Advances legacy report indexing by at most one bounded batch per request.
  * Uses conditional writes on the marker so concurrent workers never regress
  * progress, and reads authoritative status per report before writing.
+ * Returns true when legacy indexing is complete.
  */
-async function advanceReportIndexBackfill(env: CloudBackupEnv): Promise<void> {
+async function advanceReportIndexBackfill(
+  env: CloudBackupEnv,
+): Promise<boolean> {
   const markerObj = await env.BUCKET.get(REPORT_BACKFILL_MARKER);
   const state: BackfillState = markerObj
     ? parseBackfillState(await markerObj.text())
     : { complete: false };
-  if (state.complete) return;
+  if (state.complete) return true;
 
   const listed = await env.BUCKET.list({
     prefix: REPORT_PREFIX,
@@ -122,6 +125,7 @@ async function advanceReportIndexBackfill(env: CloudBackupEnv): Promise<void> {
     httpMetadata: { contentType: "application/json" },
     onlyIf,
   });
+  return complete;
 }
 
 async function listIndexPage(
@@ -133,8 +137,9 @@ async function listIndexPage(
   summaries: ReportSummary[];
   lastName: string | null;
   more: boolean;
+  indexing: boolean;
 }> {
-  await advanceReportIndexBackfill(env);
+  const complete = await advanceReportIndexBackfill(env);
   const listed = await env.BUCKET.list({
     prefix,
     limit,
@@ -150,6 +155,7 @@ async function listIndexPage(
     summaries,
     lastName: last ? last.key.slice(prefix.length) : null,
     more: Boolean(listed.truncated),
+    indexing: !complete,
   };
 }
 
@@ -160,7 +166,7 @@ async function listIndexPage(
 export async function reportSummariesFor(
   env: CloudBackupEnv,
   publishId: string,
-): Promise<{ reports: ReportSummary[]; more: boolean }> {
+): Promise<{ reports: ReportSummary[]; more: boolean; indexing: boolean }> {
   const page = await listIndexPage(
     env,
     `${REPORT_BY_PUBLISH_PREFIX}${publishId}/`,
@@ -178,7 +184,11 @@ export async function reportSummariesFor(
       }),
     )
   ).filter((summary): summary is ReportSummary => summary !== null);
-  return { reports: verified, more: page.more };
+  return {
+    reports: verified,
+    more: page.more || page.indexing,
+    indexing: page.indexing,
+  };
 }
 
 async function readReport(
@@ -224,6 +234,7 @@ export async function handleAdminReportList(
   return json(request, {
     reports,
     cursor: page.more ? page.lastName : null,
+    indexing: page.indexing,
   });
 }
 

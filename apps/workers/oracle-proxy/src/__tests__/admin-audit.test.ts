@@ -46,7 +46,7 @@ describe("admin audit log", () => {
       schemaVersion: 1,
       id: "id-1",
       at: "2026-12-07T10:00:01.000Z",
-      target: { kind: "published", id: "p1", title: "Ashfall" },
+      target: { kind: "published", id: "p1" },
       reason: "Copyright concern",
     });
     expect(page.cursor).toBeNull();
@@ -109,7 +109,7 @@ describe("admin audit log", () => {
     expect(page.entries[0]).not.toHaveProperty("reason");
   });
 
-  it("keeps an entry whose vault title is longer than the log allows", async () => {
+  it("omits arbitrary vault titles from audit records", async () => {
     const env = makeEnv();
     expect(
       await appendAuditEntry(env, {
@@ -118,7 +118,8 @@ describe("admin audit log", () => {
       }),
     ).toBe(true);
     const [entry] = (await listAuditEntries(env, undefined)).entries;
-    expect(entry.target.title).toHaveLength(300);
+    expect(entry.target).toEqual({ kind: "backup", id: "b1" });
+    expect(entry.target.title).toBeUndefined();
   });
 
   it("reports failure instead of throwing when the entry is invalid or storage fails", async () => {

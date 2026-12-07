@@ -163,7 +163,7 @@
       placeholder="Admin token"
       aria-label="Admin token"
       autocomplete="off"
-      class="flex-1 rounded border border-theme-text bg-theme-bg px-3 py-2 text-theme-text placeholder-theme-muted focus:border-theme-primary focus:outline-none"
+      class="flex-1 rounded border border-theme-text bg-theme-bg px-3 py-2 text-theme-text placeholder:text-theme-text focus:border-theme-primary focus:outline-none"
     />
     <button
       type="submit"

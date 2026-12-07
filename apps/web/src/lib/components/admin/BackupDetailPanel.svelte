@@ -128,7 +128,7 @@
       placeholder="Vault key"
       aria-label="Vault key"
       autocomplete="off"
-      class="flex-1 rounded border border-theme-text bg-theme-bg px-2 py-1 text-theme-text placeholder-theme-muted focus:border-theme-primary focus:outline-none"
+      class="flex-1 rounded border border-theme-text bg-theme-bg px-2 py-1 text-theme-text placeholder:text-theme-text focus:border-theme-primary focus:outline-none"
     />
     <button
       type="submit"
