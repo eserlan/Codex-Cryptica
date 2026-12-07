@@ -2,8 +2,37 @@ export interface ShellNavState {
   isPopup: boolean;
   isMapFullscreen: boolean;
   isZenPopout: boolean;
+  isColdWelcome?: boolean;
   isGuidedMode: boolean;
   isMobile: boolean;
+}
+
+export interface ColdWelcomeState {
+  pathname: string;
+  basePath?: string;
+  isLandingPageVisible: boolean;
+  isGuestMode: boolean;
+  isBuilding: boolean;
+  hasDemoParam: boolean;
+}
+
+/**
+ * Whether the root `/` route is currently showing the cold welcome screen
+ * (before a vault is opened or a demo/guest session starts). When true, the
+ * app shell hides dead workspace chrome (AppHeader, ShellNav, WorldSwitcher)
+ * and renders a slim minimal brand bar instead (#5620).
+ */
+export function isColdWelcomeVisible(state: ColdWelcomeState): boolean {
+  if (!state.isLandingPageVisible) return false;
+  if (state.isGuestMode) return false;
+  if (!state.isBuilding && state.hasDemoParam) return false;
+
+  const base = state.basePath ?? "";
+  const normalizedPath =
+    base && state.pathname.startsWith(base)
+      ? state.pathname.slice(base.length) || "/"
+      : state.pathname || "/";
+  return normalizedPath === "/";
 }
 
 /**
@@ -15,7 +44,10 @@ export interface ShellNavState {
  */
 export function shellNav(state: ShellNavState) {
   const visible =
-    !state.isPopup && !state.isMapFullscreen && !state.isZenPopout;
+    !state.isPopup &&
+    !state.isMapFullscreen &&
+    !state.isZenPopout &&
+    !state.isColdWelcome;
   return { phone: visible, rail: visible, panels: visible };
 }
 
