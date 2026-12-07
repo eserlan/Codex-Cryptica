@@ -21,80 +21,107 @@ import type { CloudBackupEnv } from "./cloud-backup-storage";
 /**
  * Copyright reports for the operator. Reports are kept exactly as received
  * under `moderation/reports/`; their open/resolved state is recorded under
- * `moderation/report-status/` and mirrored into the time-ordered index
- * (`report-index.ts`), which is what the inbox and world detail page through.
+ * `moderation/report-status/`. Those two prefixes are authoritative for
+ * existence, content, and status.
  *
- * Reports stored before the index existed are indexed once, on the first
- * admin read, from a full scan of both prefixes; a marker records that it ran.
+ * The time-ordered index (`report-index.ts`) is a repairable key projection
+ * used only for newest-first pagination. Reports stored before the index
+ * existed are indexed incrementally in bounded, resumable batches recorded in
+ * `moderation/report-index-v1.json`.
  */
 
 const REPORT_PREFIX = "moderation/reports/";
 const STATUS_PREFIX = "moderation/report-status/";
-const BACKFILL_MARKER = "moderation/report-index-v1.json";
-const MAX_LIST_KEYS = 1000;
+export const REPORT_BACKFILL_MARKER = "moderation/report-index-v1.json";
+export const BACKFILL_BATCH_LIMIT = 50;
 export const ADMIN_REPORT_PAGE_SIZE = 50;
 export const PUBLISHED_REPORT_LIMIT = 50;
 
 type AdminReport = CopyrightReport & { status: ReportStatusValue };
 
+interface BackfillState {
+  complete: boolean;
+  lastKey?: string;
+  indexedAt?: string;
+}
+
 function idFromKey(key: string, prefix: string): string {
   return key.slice(prefix.length).replace(/\.json$/, "");
 }
 
-async function listPrefix(
-  env: CloudBackupEnv,
-  prefix: string,
-): Promise<Array<{ key: string; customMetadata?: Record<string, string> }>> {
-  const objects: Array<{
-    key: string;
-    customMetadata?: Record<string, string>;
-  }> = [];
-  let cursor: string | undefined;
-  do {
-    const listed = await env.BUCKET.list({
-      prefix,
-      limit: MAX_LIST_KEYS,
-      include: ["customMetadata"],
-      cursor,
-    });
-    objects.push(...(listed.objects ?? []));
-    if (listed.truncated && !listed.cursor) {
-      throw new Error(
-        `R2 listing for ${prefix} was truncated without a cursor`,
-      );
+function parseBackfillState(raw: string): BackfillState {
+  try {
+    const parsed = JSON.parse(raw) as Partial<BackfillState>;
+    if (parsed.complete === false) {
+      return {
+        complete: false,
+        lastKey:
+          typeof parsed.lastKey === "string" ? parsed.lastKey : undefined,
+      };
     }
-    cursor = listed.truncated ? listed.cursor : undefined;
-  } while (cursor);
-  return objects;
+    if (parsed.complete === true || typeof parsed.indexedAt === "string") {
+      return { complete: true, indexedAt: parsed.indexedAt };
+    }
+  } catch {
+    // Treat unreadable marker as not started.
+  }
+  return { complete: false };
 }
 
-/** One-time index of reports written before the index existed. */
-async function ensureReportIndex(env: CloudBackupEnv): Promise<void> {
-  if (await env.BUCKET.head(BACKFILL_MARKER)) return;
-  const [reports, statusObjects] = await Promise.all([
-    listPrefix(env, REPORT_PREFIX),
-    listPrefix(env, STATUS_PREFIX),
-  ]);
-  const statuses = new Map<string, ReportStatusValue>();
-  for (const object of statusObjects) {
-    const status = object.customMetadata?.status;
-    if (status === "open" || status === "resolved") {
-      statuses.set(idFromKey(object.key, STATUS_PREFIX), status);
-    }
-  }
-  for (const object of reports) {
-    const reportId = idFromKey(object.key, REPORT_PREFIX);
-    const summary = summaryFromMetadata({
-      ...object.customMetadata,
-      reportId,
-      status: statuses.get(reportId) ?? "open",
-    });
-    if (summary) await writeReportIndex(env, summary);
-  }
-  await env.BUCKET.put(
-    BACKFILL_MARKER,
-    JSON.stringify({ indexedAt: new Date().toISOString() }),
+async function readAuthoritativeStatus(
+  env: CloudBackupEnv,
+  reportId: string,
+): Promise<ReportStatusValue> {
+  const head = await env.BUCKET.head(`${STATUS_PREFIX}${reportId}.json`);
+  return head?.customMetadata?.status === "resolved" ? "resolved" : "open";
+}
+
+/**
+ * Advances legacy report indexing by at most one bounded batch per request.
+ * Uses conditional writes on the marker so concurrent workers never regress
+ * progress, and reads authoritative status per report before writing.
+ */
+async function advanceReportIndexBackfill(env: CloudBackupEnv): Promise<void> {
+  const markerObj = await env.BUCKET.get(REPORT_BACKFILL_MARKER);
+  const state: BackfillState = markerObj
+    ? parseBackfillState(await markerObj.text())
+    : { complete: false };
+  if (state.complete) return;
+
+  const listed = await env.BUCKET.list({
+    prefix: REPORT_PREFIX,
+    limit: BACKFILL_BATCH_LIMIT,
+    include: ["customMetadata"],
+    ...(state.lastKey ? { startAfter: state.lastKey } : {}),
+  });
+  const objects = listed.objects ?? [];
+
+  await Promise.all(
+    objects.map(async (object) => {
+      const reportId = idFromKey(object.key, REPORT_PREFIX);
+      const status = await readAuthoritativeStatus(env, reportId);
+      const summary = summaryFromMetadata({
+        ...object.customMetadata,
+        reportId,
+        status,
+      });
+      if (summary) await writeReportIndex(env, summary);
+    }),
   );
+
+  const lastKey = objects.at(-1)?.key ?? state.lastKey;
+  const complete = !listed.truncated || objects.length === 0;
+  const nextState: BackfillState = complete
+    ? { complete: true, indexedAt: new Date().toISOString() }
+    : { complete: false, lastKey };
+
+  const onlyIf = markerObj?.etag
+    ? { etagMatches: markerObj.etag }
+    : { etagDoesNotMatch: "*" };
+  await env.BUCKET.put(REPORT_BACKFILL_MARKER, JSON.stringify(nextState), {
+    httpMetadata: { contentType: "application/json" },
+    onlyIf,
+  });
 }
 
 async function listIndexPage(
@@ -107,7 +134,7 @@ async function listIndexPage(
   lastName: string | null;
   more: boolean;
 }> {
-  await ensureReportIndex(env);
+  await advanceReportIndexBackfill(env);
   const listed = await env.BUCKET.list({
     prefix,
     limit,
@@ -126,7 +153,10 @@ async function listIndexPage(
   };
 }
 
-/** The newest reports for one world, capped, with whether more exist. */
+/**
+ * The newest reports for one world, capped, with whether more exist.
+ * Verifies each indexed report still exists and reads its authoritative status.
+ */
 export async function reportSummariesFor(
   env: CloudBackupEnv,
   publishId: string,
@@ -136,7 +166,19 @@ export async function reportSummariesFor(
     `${REPORT_BY_PUBLISH_PREFIX}${publishId}/`,
     PUBLISHED_REPORT_LIMIT,
   );
-  return { reports: page.summaries, more: page.more };
+  const verified = (
+    await Promise.all(
+      page.summaries.map(async (summary) => {
+        const [reportHead, status] = await Promise.all([
+          env.BUCKET.head(`${REPORT_PREFIX}${summary.reportId}.json`),
+          readAuthoritativeStatus(env, summary.reportId),
+        ]);
+        if (!reportHead) return null;
+        return { ...summary, status };
+      }),
+    )
+  ).filter((summary): summary is ReportSummary => summary !== null);
+  return { reports: verified, more: page.more };
 }
 
 async function readReport(
@@ -144,14 +186,15 @@ async function readReport(
   summary: ReportSummary,
 ): Promise<AdminReport | null> {
   try {
-    const object = await env.BUCKET.get(
-      `${REPORT_PREFIX}${summary.reportId}.json`,
-    );
+    const [object, status] = await Promise.all([
+      env.BUCKET.get(`${REPORT_PREFIX}${summary.reportId}.json`),
+      readAuthoritativeStatus(env, summary.reportId),
+    ]);
     if (!object) return null;
     const parsed = CopyrightReportSchema.safeParse(
       JSON.parse(await object.text()),
     );
-    return parsed.success ? { ...parsed.data, status: summary.status } : null;
+    return parsed.success ? { ...parsed.data, status } : null;
   } catch {
     return null;
   }
@@ -204,7 +247,6 @@ export async function handleAdminReportStatus(
   if (!head) {
     return json(request, { error: { message: "Not found" } }, 404);
   }
-  await ensureReportIndex(env);
   const record = ReportStatusSchema.parse({
     schemaVersion: 1,
     reportId,
@@ -224,7 +266,13 @@ export async function handleAdminReportStatus(
     reportId,
     status: record.status,
   });
-  if (summary) await writeReportIndex(env, summary);
+  if (summary) {
+    try {
+      await writeReportIndex(env, summary);
+    } catch {
+      // Index is a projection; authoritative status is already stored.
+    }
+  }
   const audited = await appendAuditEntry(env, {
     action: status === "resolved" ? "report.resolve" : "report.reopen",
     target: { kind: "report", id: reportId },

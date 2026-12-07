@@ -62,14 +62,19 @@
   let panelBusy = $state(false);
   let notice = $state("");
 
-  const LEAVE_NOTICE =
-    "Finish the pending backup action before leaving this page.";
+  const LEAVE_NOTICE = "Finish the pending action before leaving this page.";
 
   beforeNavigate((navigation) => {
     if (!panelBusy) return;
     notice = LEAVE_NOTICE;
     navigation.cancel();
   });
+
+  function setPanelBusy(busy: boolean) {
+    panelBusy = busy;
+    // The "finish first" notice is stale once the action settles.
+    if (!busy && notice === LEAVE_NOTICE) notice = "";
+  }
 
   const inventoryTab = $derived(
     activeTab === "backups" || activeTab === "published" ? activeTab : null,
@@ -130,6 +135,7 @@
   }
 
   function openWorld(publishId: string) {
+    if (panelBusy) return;
     activeTab = "published";
     notice = "";
     selected = rows.published.find((row) => row.id === publishId) ?? {
@@ -203,11 +209,7 @@
         onclose={() => {
           if (!panelBusy) selected = null;
         }}
-        onbusychange={(busy) => {
-          panelBusy = busy;
-          // The "finish first" notice is stale once the action settles.
-          if (!busy && notice === LEAVE_NOTICE) notice = "";
-        }}
+        onbusychange={setPanelBusy}
         ondeleted={(id, auditFailed) => removeRow("backups", id, !auditFailed)}
       />
     {:else}
@@ -215,7 +217,10 @@
         service={consoleService}
         token={activeToken}
         {row}
-        onclose={() => (selected = null)}
+        onclose={() => {
+          if (!panelBusy) selected = null;
+        }}
+        onbusychange={setPanelBusy}
         onsuspension={setSuspension}
         ondeleted={(id, auditFailed) =>
           removeRow("published", id, !auditFailed)}
@@ -273,10 +278,14 @@
     {#if inventoryTab}
       {@render inventory(inventoryTab)}
     {:else if loaded && activeTab === "reports"}
+      {#if notice}
+        <p class="mt-2 text-theme-text" role="status">{notice}</p>
+      {/if}
       <ReportsInbox
         service={consoleService}
         token={activeToken}
         onopenworld={openWorld}
+        onbusychange={setPanelBusy}
       />
     {:else if loaded && activeTab === "log"}
       <AdminAuditLog service={consoleService} token={activeToken} />

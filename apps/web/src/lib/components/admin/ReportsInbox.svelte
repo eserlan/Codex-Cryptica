@@ -14,10 +14,12 @@
     service,
     token,
     onopenworld,
+    onbusychange,
   }: {
     service: AdminConsoleService;
     token: string;
     onopenworld: (publishId: string) => void;
+    onbusychange?: (busy: boolean) => void;
   } = $props();
 
   let reports = $state<AdminReport[]>([]);
@@ -60,8 +62,10 @@
   });
 
   async function toggle(report: AdminReport) {
+    if (busyId) return;
     const status = report.status === "resolved" ? "open" : "resolved";
     busyId = report.reportId;
+    onbusychange?.(true);
     error = "";
     try {
       const result = await service.setReportStatus(
@@ -79,6 +83,7 @@
           : "Could not update the report.";
     } finally {
       busyId = null;
+      onbusychange?.(false);
     }
   }
 </script>

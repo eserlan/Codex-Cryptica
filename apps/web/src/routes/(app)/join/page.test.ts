@@ -57,6 +57,11 @@ describe("join page", () => {
     ]) {
       expect(screen.getByText(label)).toBeTruthy();
     }
+    expect(
+      screen.getByText(
+        /Support can access backup summaries and the full bundle only when the owner provides the recovery key/i,
+      ),
+    ).toBeTruthy();
     const input = screen.getByLabelText("Your name") as HTMLInputElement;
     expect(input.maxLength).toBe(40);
     const button = screen.getByRole("button", {
