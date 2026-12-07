@@ -19,6 +19,7 @@
     backLabel,
     formFields,
     onGenerate,
+    onQuickRoll = undefined,
     isBusy,
     isOnline,
     aiModeRequired,
@@ -42,11 +43,12 @@
     introTitle: string;
     introText: string;
     labels: string[];
-    inputHint: string;
+    inputHint?: string;
     backHref?: string;
     backLabel?: string;
     formFields: Snippet<[() => void, boolean]>;
     onGenerate: () => void;
+    onQuickRoll?: () => void;
     isBusy: boolean;
     isOnline: boolean;
     aiModeRequired: boolean;
@@ -64,6 +66,46 @@
     errorMessage: string | null;
     copyError: boolean;
   } = $props();
+
+  let formElement = $state<HTMLFormElement | null>(null);
+  let formSurpriseButton = $state<HTMLButtonElement | null>(null);
+
+  function findFormSurpriseButton(
+    form: HTMLFormElement | null,
+  ): HTMLButtonElement | null {
+    if (!form) return null;
+    const buttons = form.querySelectorAll<HTMLButtonElement>(
+      'button[type="button"]:not([data-testid="mobile-quick-roll-button"])',
+    );
+    for (const button of buttons) {
+      const label = button.textContent?.replace(/\s+/g, " ").trim() ?? "";
+      if (/^surprise me$/i.test(label)) {
+        return button;
+      }
+    }
+    return null;
+  }
+
+  $effect(() => {
+    void canonicalPath;
+    formSurpriseButton = findFormSurpriseButton(formElement);
+  });
+
+  const hasQuickRoll = $derived(
+    showSubmitButton && Boolean(onQuickRoll || formSurpriseButton),
+  );
+  const isQuickRollDisabled = $derived(
+    isBusy || !generationReady || (aiModeRequired && !isOnline),
+  );
+
+  function handleQuickRoll() {
+    if (isQuickRollDisabled) return;
+    if (onQuickRoll) {
+      onQuickRoll();
+      return;
+    }
+    formSurpriseButton?.click();
+  }
 </script>
 
 <div
@@ -84,6 +126,7 @@
   <GeneratorOfflineNotice {isOnline} {aiModeRequired} {offlineMessage} />
 
   <form
+    bind:this={formElement}
     class="generator-form space-y-4"
     action={canonicalPath ? `${cleanBase}${canonicalPath}` : undefined}
     method={canonicalPath ? "GET" : undefined}
@@ -92,6 +135,31 @@
       if (showSubmitButton && generationReady) onGenerate();
     }}
   >
+    {#if hasQuickRoll}
+      <div class="lg:hidden">
+        <button
+          type="button"
+          data-testid="mobile-quick-roll-button"
+          disabled={isQuickRollDisabled}
+          aria-busy={isBusy}
+          title="Randomize options and generate a draft in one tap"
+          onclick={handleQuickRoll}
+          class="w-full min-h-11 min-w-11 flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-theme-text/80 bg-theme-surface/60 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-theme-text transition-all enabled:hover:border-theme-primary enabled:hover:bg-theme-primary enabled:hover:text-theme-on-primary disabled:cursor-not-allowed disabled:bg-theme-surface/30 disabled:text-theme-text"
+        >
+          {#if isBusy}
+            <span
+              class="icon-[lucide--loader-2] h-4 w-4 animate-spin"
+              aria-hidden="true"
+            ></span>
+            {busyLabel ?? "Forging..."}
+          {:else}
+            <span class="icon-[lucide--dices] h-4 w-4" aria-hidden="true"
+            ></span>
+            Surprise Me
+          {/if}
+        </button>
+      </div>
+    {/if}
     {@render formFields(onGenerate, isBusy)}
     <GeneratorSubmitControls
       {isBusy}
