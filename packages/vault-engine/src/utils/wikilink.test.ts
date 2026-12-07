@@ -87,6 +87,14 @@ describe("wikilink helpers", () => {
       );
     });
 
+    it("preserves inline markdown emphasis while stripping wikilinks inside it", () => {
+      expect(
+        stripExcerptSyntax(
+          "The **moon** breaks over [[The Salt Road|the city]].",
+        ),
+      ).toBe("The **moon** breaks over the city.");
+    });
+
     it("truncates long cleaned excerpts with an ellipsis", () => {
       const input = `## Title\n\n[[${"A".repeat(40)}]] ${"word ".repeat(30)}`;
       const excerpt = getExcerpt(input, 50);

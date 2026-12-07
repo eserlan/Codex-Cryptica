@@ -58,6 +58,12 @@ function collectTableTokens(table: Tokens.Table, parts: string[]): void {
   }
 }
 
+const INLINE_MARKER_LENGTH: Record<string, number> = {
+  strong: 2,
+  del: 2,
+  em: 1,
+};
+
 function collectSingleToken(token: Token, parts: string[]): void {
   if (token.type === "code" || token.type === "codespan") {
     parts.push(token.text);
@@ -65,6 +71,14 @@ function collectSingleToken(token: Token, parts: string[]): void {
   }
   if (token.type === "space" || token.type === "br") {
     parts.push(" ");
+    return;
+  }
+  const markerLen = INLINE_MARKER_LENGTH[token.type];
+  if (markerLen && "tokens" in token && Array.isArray(token.tokens)) {
+    const marker = token.raw.slice(0, markerLen);
+    parts.push(marker);
+    collectExcerptFromTokens(token.tokens, parts);
+    parts.push(marker);
     return;
   }
   if (token.type === "list") {
