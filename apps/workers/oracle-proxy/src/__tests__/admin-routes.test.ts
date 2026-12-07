@@ -380,6 +380,20 @@ describe("admin routes: reports", () => {
     expect(second.body.cursor).toBeNull();
   });
 
+  it("flags a list cut short at the R2 listing cap", async () => {
+    const env = makeEnv();
+    for (let i = 0; i < 1001; i++) {
+      await seedReport(env.BUCKET, `r${i}`, "2026-12-01T10:00:00.000Z");
+    }
+    const { body } = await call(env, "GET", "/api/admin/reports");
+    expect(body.truncated).toBe(true);
+    const small = makeEnv();
+    await seedReport(small.BUCKET, "r1", "2026-12-01T10:00:00.000Z");
+    expect(
+      (await call(small, "GET", "/api/admin/reports")).body.truncated,
+    ).toBe(false);
+  });
+
   it("resolves and reopens without changing the report itself", async () => {
     const env = makeEnv();
     await seedReport(env.BUCKET, "r1", "2026-12-01T10:00:00.000Z");

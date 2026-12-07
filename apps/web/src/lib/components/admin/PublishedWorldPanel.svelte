@@ -5,6 +5,8 @@
    * enough; the owner's write token is never needed or shown.
    */
   import ConfirmByTitle from "./ConfirmByTitle.svelte";
+  import EntityList from "./EntityList.svelte";
+  import { basePath } from "#lib/utils/base-path.js";
   import {
     AdminConsoleError,
     type AdminConsoleService,
@@ -170,16 +172,12 @@
   <h4 class="mt-4 mb-1 text-xs font-bold text-theme-text">
     Entities ({world.entities.length})
   </h4>
-  <ul class="max-h-64 overflow-y-auto">
-    {#each world.entities as entity (entity.id)}
-      <li>
-        {entity.title}
-        <span class="text-xs text-theme-text">{entity.type}</span>
-      </li>
-    {/each}
-  </ul>
+  <EntityList
+    items={world.entities.map((entity) => ({ ...entity, label: entity.type }))}
+    empty="No entities."
+  />
   <a
-    href="/guest/{world.id}"
+    href="{basePath()}/guest/{world.id}"
     target="_blank"
     rel="noopener"
     class="mt-2 inline-flex items-center gap-1 text-theme-text underline"
@@ -289,11 +287,11 @@
     <p class="mt-3 text-theme-text" role="alert">{loadError}</p>
   {:else if detail}
     {@render overview(detail)}
+    <!-- Actions wait for the detail, so a late load cannot overwrite a change. -->
+    {@render actions()}
   {:else}
     <p class="mt-3 text-theme-text">Loading…</p>
   {/if}
-
-  {@render actions()}
 
   {#if actionError}
     <p class="mt-3 text-theme-text" role="alert">{actionError}</p>

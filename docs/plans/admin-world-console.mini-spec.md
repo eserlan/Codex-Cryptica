@@ -104,7 +104,7 @@ The operator can list private Cloud Backups and published worlds at `/admin/vaul
 - [x] **Task 6: Web service (TDD)** — `admin-console.test.ts` with an injected fetch: each method sends the right method, path and bearer; owner-route reads send the vault key and never the admin token; 404 maps to typed "not found / wrong key" errors; abort is honoured.
 - [x] **Task 7: UI** — Split `VaultInventoryTable.svelte` out, add tabs and the panels; component tests for: delete stays disabled until the title matches; reissued code disappears on close; wrong vault key message; Delist updates the badge; empty states.
 - [x] **Task 8: Edge Cases & Polish** — `auditFailed` warning, 503 retry message, loading states, keyboard and screen-reader labels on icon-only tabs and actions.
-- [ ] **Task 9: Local Review (`codex-review`)** — Run `codex-review` (Sweeps 0–8) on `git diff origin/staging...HEAD`, fix findings, and stamp `HEAD` (`bun scripts/codex-review-stamp.mjs`).
+- [x] **Task 9: Local Review (`codex-review`)** — Run `codex-review` (Sweeps 0–8) on `git diff origin/staging...HEAD`, fix findings, and stamp `HEAD` (`bun scripts/codex-review-stamp.mjs`).
 - [ ] **Task 10: Verification Gate** — Run the checks below. Deploy the worker with the `deploy-worker` skill after merge; the console's new tabs need it.
 
 ---

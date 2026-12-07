@@ -85,6 +85,18 @@ describe("admin audit log", () => {
     expect(page.entries).toHaveLength(1);
   });
 
+  it("keeps an entry whose vault title is longer than the log allows", async () => {
+    const env = makeEnv();
+    expect(
+      await appendAuditEntry(env, {
+        action: "backup.delete",
+        target: { kind: "backup", id: "b1", title: "x".repeat(1000) },
+      }),
+    ).toBe(true);
+    const [entry] = (await listAuditEntries(env, undefined)).entries;
+    expect(entry.target.title).toHaveLength(300);
+  });
+
   it("reports failure instead of throwing when the entry is invalid or storage fails", async () => {
     const env = makeEnv();
     expect(

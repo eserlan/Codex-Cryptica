@@ -221,7 +221,122 @@ describe("admin console: published worlds", () => {
   });
 });
 
+describe("admin console: published world delete and large worlds", () => {
+  it("offers no actions until the world has loaded", async () => {
+    const services = setup();
+    vi.spyOn(services.console, "publishedDetail").mockReturnValue(
+      new Promise(() => {}),
+    );
+    await loadConsole(services);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Published (1)" }),
+    );
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Vault p1" }),
+    );
+    expect(screen.getByText("Loading…")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delist" })).toBeNull();
+  });
+
+  it("deletes a world after its title is typed", async () => {
+    const services = setup();
+    vi.spyOn(services.console, "publishedDetail").mockResolvedValue(
+      detail("p1"),
+    );
+    const remove = vi
+      .spyOn(services.console, "deletePublished")
+      .mockResolvedValue({ deleted: true, existed: true });
+    await loadConsole(services);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Published (1)" }),
+    );
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Vault p1" }),
+    );
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Delete world" }),
+    );
+    await fireEvent.input(screen.getByLabelText("Type the title to confirm"), {
+      target: { value: "Vault p1" },
+    });
+    const buttons = screen.getAllByRole("button", { name: "Delete world" });
+    await fireEvent.click(buttons.at(-1)!);
+    expect(remove).toHaveBeenCalledWith("admin", "p1");
+    expect(await screen.findByText("Deleted.")).toBeTruthy();
+    expect(screen.queryAllByTestId("inventory-row")).toHaveLength(0);
+  });
+
+  it("survives a bundle with a repeated entity id", async () => {
+    const services = setup();
+    vi.spyOn(services.console, "publishedDetail").mockResolvedValue({
+      ...detail("p1"),
+      entities: [
+        { id: "dup", title: "First", type: "note" },
+        { id: "dup", title: "Second", type: "note" },
+      ],
+    });
+    await loadConsole(services);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Published (1)" }),
+    );
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Vault p1" }),
+    );
+    expect(await screen.findByText("Second")).toBeTruthy();
+    expect(screen.getByText("First")).toBeTruthy();
+  });
+
+  it("renders only the first 200 entities of a large world", async () => {
+    const services = setup();
+    vi.spyOn(services.console, "publishedDetail").mockResolvedValue({
+      ...detail("p1"),
+      entities: Array.from({ length: 5000 }, (_, i) => ({
+        id: `e${i}`,
+        title: `Entity ${i}`,
+        type: "note",
+      })),
+    });
+    await loadConsole(services);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Published (1)" }),
+    );
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Vault p1" }),
+    );
+    expect((await screen.findByTestId("list-overflow")).textContent).toContain(
+      "4800 more",
+    );
+    expect(screen.getByText("Entity 199")).toBeTruthy();
+    expect(screen.queryByText("Entity 200")).toBeNull();
+  });
+});
+
 describe("admin console: reports and log", () => {
+  it("loads the next page of the log on request", async () => {
+    const services = setup();
+    const entry = (id: string) => ({
+      schemaVersion: 1 as const,
+      id,
+      at: "2026-12-07T10:00:00.000Z",
+      action: "backup.delete" as const,
+      target: { kind: "backup" as const, id: `b-${id}` },
+    });
+    const listAudit = vi
+      .spyOn(services.console, "listAudit")
+      .mockResolvedValueOnce({ entries: [entry("1")], cursor: "next" })
+      .mockResolvedValueOnce({ entries: [entry("2")], cursor: null });
+    await loadConsole(services);
+    await fireEvent.click(screen.getByRole("button", { name: "Log" }));
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Load more" }),
+    );
+    expect(listAudit).toHaveBeenLastCalledWith("admin", "next");
+    await vi.waitFor(() =>
+      expect(screen.getAllByTestId("audit-row")).toHaveLength(2),
+    );
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  });
+
   const report: AdminReport = {
     schemaVersion: 1,
     reportId: "r1",

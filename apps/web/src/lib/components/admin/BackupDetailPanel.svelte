@@ -5,6 +5,8 @@
    * its owner's vault key, which is held here only while the panel is open.
    */
   import ConfirmByTitle from "./ConfirmByTitle.svelte";
+  import EntityList from "./EntityList.svelte";
+  import { downloadBlob } from "#lib/utils/download.js";
   import {
     AdminConsoleError,
     backupFileName,
@@ -69,13 +71,8 @@
   }
 
   function download() {
-    if (!detail) return;
-    const url = URL.createObjectURL(detail.download);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = backupFileName(row.title, row.id);
-    link.click();
-    URL.revokeObjectURL(url);
+    if (detail)
+      downloadBlob(detail.download, backupFileName(row.title, row.id));
   }
 
   async function run<T extends { auditFailed?: true }>(
@@ -148,21 +145,18 @@
       <h4 class="mb-1 text-xs font-bold text-theme-text">
         Entities ({backup.entities.length})
       </h4>
-      <ul class="max-h-64 overflow-y-auto">
-        {#each backup.entities as entity (entity.id)}
-          <li>
-            {entity.title}
-            <span class="text-xs text-theme-text">{entity.type}</span>
-          </li>
-        {:else}
-          <li class="text-theme-text">No entities.</li>
-        {/each}
-      </ul>
+      <EntityList
+        items={backup.entities.map((entity) => ({
+          ...entity,
+          label: entity.type,
+        }))}
+        empty="No entities."
+      />
     </div>
     <div>
       <h4 class="mb-1 text-xs font-bold text-theme-text">Restore points</h4>
       <ul>
-        {#each backup.restorePoints as point (point.date)}
+        {#each backup.restorePoints as point, index (index)}
           <li>
             {point.date}
             <span class="text-xs text-theme-text">rev {point.revision}</span>
@@ -174,16 +168,10 @@
     </div>
     <div>
       <h4 class="mb-1 text-xs font-bold text-theme-text">Deleted items</h4>
-      <ul>
-        {#each backup.deleted as item (item.id)}
-          <li>
-            {item.title ?? item.id}
-            <span class="text-xs text-theme-text">{item.kind}</span>
-          </li>
-        {:else}
-          <li class="text-theme-text">Nothing deleted.</li>
-        {/each}
-      </ul>
+      <EntityList
+        items={backup.deleted.map((item) => ({ ...item, label: item.kind }))}
+        empty="Nothing deleted."
+      />
     </div>
   </div>
   <button
