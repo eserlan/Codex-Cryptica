@@ -1,3 +1,4 @@
+import { resolveAdventurePlayContext } from "./oracle-adventure-context";
 import type {
   ChatMessage,
   OracleAdventureContextDiagnostic,
@@ -6,9 +7,8 @@ import type {
   OracleRetrievedCandidateDiagnostic,
   OracleTurnDiagnostic,
 } from "./types";
-import { isEntityVisible } from "schema";
 import { generateVisualizationFromPrompt } from "./visualization-image";
-import { resolveConversationFocus } from "./conversation-focus";
+import { getVisibleEntity, retrieveForQuery } from "./oracle-query-context";
 import { oracleConversationId } from "./conversation-id";
 import { entityContentHash, type LoreEntry } from "./lore-delta";
 
@@ -46,191 +46,16 @@ export class OracleGenerator {
     return { primaryEntityId, sourceIds, searchQuery, focusTitle };
   }
 
-  /**
-   * Resolves the query and runs retrieval once per turn. The same result
-   * feeds both the primary-entity choice and the lore sent to the model.
-   */
   private async retrieveForQuery(
     query: string,
     context: OracleExecutionContext,
     pinnedEntityIds: string[] = [],
   ) {
-    const lastEntityId = context.chatHistory.messages.findLast(
-      (m: ChatMessage) => m.entityId,
-    )?.entityId;
-
-    const { searchQuery, focusTitle, focusEntityIds, queryExpanded } =
-      await this.buildSearchQuery(query, context, lastEntityId);
-
-    // Options are only passed when present, so plain turns keep the same call.
-    const retrieveOptions: {
-      pinnedEntityIds?: string[];
-      focusEntityIds?: string[];
-    } = {};
-    if (pinnedEntityIds.length > 0) {
-      retrieveOptions.pinnedEntityIds = pinnedEntityIds;
-    }
-    if (focusEntityIds && focusEntityIds.length > 0) {
-      retrieveOptions.focusEntityIds = focusEntityIds;
-    }
-    const hasOptions = Object.keys(retrieveOptions).length > 0;
-    const retrieved = await context.contextRetrieval.retrieveContext(
-      searchQuery,
-      // Lore is re-sent every turn on purpose: the stateless path has no
-      // memory between calls, and the Interactions path tracks what it has
-      // already sent per conversation (LoreDeltaTracker).
-      new Set<string>(),
-      context.vault,
-      lastEntityId,
-      false,
-      ...(hasOptions ? [retrieveOptions] : []),
-    );
-
-    return { ...retrieved, searchQuery, focusTitle, queryExpanded };
+    return retrieveForQuery(query, context, pinnedEntityIds);
   }
 
-  /**
-   * Resolves a follow-up against recent visible conversation anchors first;
-   * free-text pronoun expansion only runs when there is no usable focus (#4055, #5546).
-   */
-  private async buildSearchQuery(
-    query: string,
-    context: OracleExecutionContext,
-    lastEntityId?: string,
-  ): Promise<{
-    searchQuery: string;
-    focusTitle?: string;
-    focusEntityIds?: string[];
-    queryExpanded: boolean;
-  }> {
-    const rawEntities =
-      context.vault.allEntities || Object.values(context.vault.entities || {});
-    const visibleEntities = context.vault.isGuest
-      ? rawEntities.filter((e: any) =>
-          isEntityVisible(e, {
-            sharedMode: true,
-            defaultVisibility: context.vault.defaultVisibility,
-          }),
-        )
-      : rawEntities;
-
-    const focus = resolveConversationFocus(
-      query,
-      context.chatHistory.messages,
-      visibleEntities,
-      lastEntityId,
-    );
-    if (focus) return { ...focus, queryExpanded: false };
-
-    if (context.chatHistory.messages.length > 2 && context.textGeneration) {
-      const searchQuery = await context.textGeneration.expandQuery(
-        context.effectiveApiKey || "",
-        query,
-        context.chatHistory.messages.slice(0, -2),
-      );
-      return { searchQuery, queryExpanded: searchQuery !== query };
-    }
-    return { searchQuery: query, queryExpanded: false };
-  }
-
-  /**
-   * Resolves read-only Adventure Play context when allowed (never in Guest or Demo mode).
-   * Returns both the projected text and a stable contextKey so Interactions sessions
-   * rekey whenever the selected Adventure context identity changes.
-   */
-  private async resolveAdventurePlayContext(
-    context: OracleExecutionContext,
-  ): Promise<{
-    text?: string;
-    contextKey?: string;
-    diagnostic: OracleAdventureContextDiagnostic;
-  }> {
-    if (context.vault?.isGuest || context.isGuestMode) {
-      return {
-        diagnostic: {
-          included: false,
-          sessionIds: [],
-          charCount: 0,
-          blockedReason: "guest-mode",
-        },
-      };
-    }
-    if (context.isDemoMode) {
-      return {
-        diagnostic: {
-          included: false,
-          sessionIds: [],
-          charCount: 0,
-          blockedReason: "demo-mode",
-        },
-      };
-    }
-    if (!context.getAdventurePlayContext) {
-      return {
-        diagnostic: {
-          included: false,
-          sessionIds: [],
-          charCount: 0,
-          blockedReason: "disabled",
-        },
-      };
-    }
-    const raw = await context.getAdventurePlayContext();
-    if (!raw) {
-      return {
-        diagnostic: {
-          included: false,
-          sessionIds: [],
-          charCount: 0,
-          blockedReason: "empty",
-        },
-      };
-    }
-    if (typeof raw === "string") {
-      const trimmed = raw.trim();
-      return trimmed
-        ? {
-            text: trimmed,
-            contextKey: entityContentHash(trimmed),
-            diagnostic: {
-              included: true,
-              sessionIds: [],
-              charCount: trimmed.length,
-            },
-          }
-        : {
-            diagnostic: {
-              included: false,
-              sessionIds: [],
-              charCount: 0,
-              blockedReason: "empty",
-            },
-          };
-    }
-    const trimmed = raw.text?.trim();
-    const sessionIds = Array.isArray(raw.sessionIds) ? raw.sessionIds : [];
-    if (!trimmed) {
-      return {
-        diagnostic: {
-          included: false,
-          mode: raw.mode,
-          sessionIds,
-          charCount: 0,
-          blockedReason:
-            raw.blockedReason ?? (raw.mode === "off" ? "disabled" : "empty"),
-        },
-      };
-    }
-    return {
-      text: trimmed,
-      contextKey: raw.contextKey || entityContentHash(trimmed),
-      diagnostic: {
-        included: true,
-        mode: raw.mode,
-        sessionIds,
-        charCount: trimmed.length,
-      },
-    };
+  private async resolveAdventurePlayContext(context: OracleExecutionContext) {
+    return resolveAdventurePlayContext(context);
   }
 
   private buildChatModelQuery(
@@ -593,19 +418,7 @@ export class OracleGenerator {
     );
   }
 
-  /** The entity behind a focus id, if it exists and this viewer may see it. */
   private getVisibleEntity(context: OracleExecutionContext, entityId?: string) {
-    const entity = entityId ? context.vault.entities?.[entityId] : undefined;
-    if (!entity) return undefined;
-    if (
-      context.vault.isGuest &&
-      !isEntityVisible(entity, {
-        sharedMode: true,
-        defaultVisibility: context.vault.defaultVisibility,
-      })
-    ) {
-      return undefined;
-    }
-    return entity;
+    return getVisibleEntity(context, entityId);
   }
 }
