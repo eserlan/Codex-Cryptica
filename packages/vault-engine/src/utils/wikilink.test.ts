@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   getExcerpt,
+  decodeEntityLinkId,
   resolveWikilinksOutsideCode,
   stripExcerptSyntax,
   stripWikilinks,
@@ -74,6 +75,44 @@ describe("wikilink helpers", () => {
       ).toBe(
         "Meet [Thorne](#codex-entity-thorne-1) at the docks and `` `[[Captain Thorne|Literal]]` ``.",
       );
+    });
+
+    it("resolves links after a CRLF fenced block", () => {
+      expect(
+        resolveWikilinksOutsideCode(
+          "```\r\n[[Code]]\r\n```\r\nOutside [[Target]]",
+          () => "target-id",
+        ),
+      ).toBe(
+        "```\r\n[[Code]]\r\n```\r\nOutside [Target](#codex-entity-target-id)",
+      );
+    });
+
+    it("preserves inline code spans that contain blank lines", () => {
+      const input = "`before [[Literal]]\n\nafter` and [[Target]]";
+      expect(resolveWikilinksOutsideCode(input, () => "target-id")).toBe(
+        "`before [[Literal]]\n\nafter` and [Target](#codex-entity-target-id)",
+      );
+    });
+
+    it("handles many unmatched delimiter runs in linear scanning", () => {
+      const runs = Array.from(
+        { length: 1000 },
+        (_, index) => `${"`".repeat(1000 - index)} [[Literal]]`,
+      ).join(" ");
+      const output = resolveWikilinksOutsideCode(runs, () => undefined);
+      expect(output).toContain(" Literal");
+      expect(output).not.toContain("#codex-entity-");
+    });
+  });
+
+  describe("decodeEntityLinkId", () => {
+    it("decodes valid reserved fragments and safely rejects malformed ones", () => {
+      expect(decodeEntityLinkId("#codex-entity-id%20with%20spaces")).toBe(
+        "id with spaces",
+      );
+      expect(decodeEntityLinkId("#codex-entity-%")).toBeUndefined();
+      expect(decodeEntityLinkId("#other-id")).toBeUndefined();
     });
   });
 

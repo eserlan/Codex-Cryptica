@@ -19,6 +19,7 @@
   import { openCanvasHref } from "#lib/stores/ui/navigation.js";
   import { vault } from "#lib/stores/vault.svelte.js";
   import {
+    decodeEntityLinkId,
     ENTITY_LINK_HREF_PREFIX,
     resolveWikilinksOutsideCode,
   } from "@codex/vault-engine";
@@ -129,14 +130,12 @@
             const href =
               typeof attrs.href === "string" ? attrs.href : undefined;
             if (!href?.startsWith(ENTITY_LINK_HREF_PREFIX)) return {};
-            const entityId = decodeURIComponent(
-              href.slice(ENTITY_LINK_HREF_PREFIX.length),
-            );
+            const entityId = decodeEntityLinkId(href);
             if (!entityId) return {};
             return {
               "data-entity-id": entityId,
               class:
-                "entity-auto-link text-theme-primary underline cursor-pointer",
+                "entity-auto-link text-theme-text underline cursor-pointer",
               role: "link",
               tabindex: "0",
             };
@@ -207,7 +206,7 @@
           openOnClick: false,
           autolink: true,
           HTMLAttributes: {
-            class: "text-theme-primary underline cursor-pointer",
+            class: "text-theme-text underline cursor-pointer",
           },
         }) as any,
         VaultImage.configure({

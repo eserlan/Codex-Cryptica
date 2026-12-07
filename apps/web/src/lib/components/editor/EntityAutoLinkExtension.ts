@@ -2,6 +2,7 @@ import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Node as PMNode } from "@tiptap/pm/model";
+import { decodeEntityLinkId } from "@codex/vault-engine";
 import {
   detectEntityMentions,
   sortEntityIndex,
@@ -173,9 +174,7 @@ function buildDecorations(
     );
     if (explicitEntityMark) {
       const href = explicitEntityMark.attrs.href as string;
-      const existingId = decodeURIComponent(
-        href.slice("#codex-entity-".length),
-      );
+      const existingId = decodeEntityLinkId(href);
       if (existingId) seen.add(existingId);
       return;
     }
@@ -185,7 +184,7 @@ function buildDecorations(
       seen.add(m.entityId);
       decos.push(
         Decoration.inline(pos + m.start, pos + m.end, {
-          class: "entity-auto-link text-theme-primary underline cursor-pointer",
+          class: "entity-auto-link text-theme-text underline cursor-pointer",
           "data-entity-id": m.entityId,
           role: "link",
           tabindex: "0",

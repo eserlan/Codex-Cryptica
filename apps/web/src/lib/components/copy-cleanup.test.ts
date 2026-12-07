@@ -189,5 +189,7 @@ describe("UX F6 plain copy cleanup", () => {
     expect(FEATURE_HINTS["oracle-memory"]?.content).not.toContain(
       "System Proxy",
     );
+    expect(FEATURE_HINTS["lore-oracle"]?.content).toContain("Free shared AI");
+    expect(FEATURE_HINTS["lore-oracle"]?.content).not.toContain("system proxy");
   });
 });

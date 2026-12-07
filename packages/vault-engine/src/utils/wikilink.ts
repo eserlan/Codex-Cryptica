@@ -1,5 +1,18 @@
 export const ENTITY_LINK_HREF_PREFIX = "#codex-entity-";
 
+/** Decode a reserved entity-link fragment without letting malformed Markdown fail rendering. */
+export function decodeEntityLinkId(href: string): string | undefined {
+  if (!href.startsWith(ENTITY_LINK_HREF_PREFIX)) return undefined;
+  try {
+    return (
+      decodeURIComponent(href.slice(ENTITY_LINK_HREF_PREFIX.length)) ||
+      undefined
+    );
+  } catch {
+    return undefined;
+  }
+}
+
 function parseWikilinkParts(inner: string): {
   target: string;
   display: string;
@@ -39,20 +52,15 @@ function countCharRun(text: string, start: number, ch: string): number {
   return len;
 }
 
-function isBlankLineAfter(text: string, newlineIdx: number): boolean {
-  let idx = newlineIdx + 1;
-  while (text[idx] === " " || text[idx] === "\t") idx++;
-  return idx >= text.length || text[idx] === "\n";
-}
-
 /**
  * Find the end index of a fenced code block starting at `start` (at line start),
  * or -1 if `text.slice(start)` does not open a fenced code block.
  */
 function findFencedCodeEnd(text: string, start: number): number {
   const lineEnd = text.indexOf("\n", start);
-  const firstLine =
-    lineEnd === -1 ? text.slice(start) : text.slice(start, lineEnd);
+  const firstLine = (
+    lineEnd === -1 ? text.slice(start) : text.slice(start, lineEnd)
+  ).replace(/\r$/, "");
   const openMatch = /^[ ]{0,3}(`{3,}|~{3,})(.*)$/.exec(firstLine);
   if (!openMatch) return -1;
 
@@ -67,8 +75,9 @@ function findFencedCodeEnd(text: string, start: number): number {
   let cursor = lineEnd + 1;
   while (cursor < text.length) {
     const nextNewline = text.indexOf("\n", cursor);
-    const line =
-      nextNewline === -1 ? text.slice(cursor) : text.slice(cursor, nextNewline);
+    const line = (
+      nextNewline === -1 ? text.slice(cursor) : text.slice(cursor, nextNewline)
+    ).replace(/\r$/, "");
     if (closePattern.test(line)) {
       return nextNewline === -1 ? text.length : nextNewline + 1;
     }
@@ -78,37 +87,10 @@ function findFencedCodeEnd(text: string, start: number): number {
   return text.length;
 }
 
-/**
- * Find the end index of a CommonMark inline code span starting at `start`
- * (where `text[start] === "`"`), or -1 if no matching closing backtick run exists.
- */
-function findInlineCodeEnd(text: string, start: number): number {
-  const openLen = countCharRun(text, start, "`");
-  let cursor = start + openLen;
-
-  while (cursor < text.length) {
-    const ch = text[cursor];
-    if (ch === "\n") {
-      if (isBlankLineAfter(text, cursor)) return -1;
-      cursor++;
-    } else if (ch === "`") {
-      const closeLen = countCharRun(text, cursor, "`");
-      if (closeLen === openLen) return cursor + closeLen;
-      cursor += closeLen;
-    } else {
-      cursor++;
-    }
-  }
-  return -1;
-}
-
 function findCodeSegmentEnd(text: string, index: number): number {
   if (index === 0 || text[index - 1] === "\n") {
     const fenceEnd = findFencedCodeEnd(text, index);
     if (fenceEnd !== -1) return fenceEnd;
-  }
-  if (text[index] === "`") {
-    return findInlineCodeEnd(text, index);
   }
   return -1;
 }
@@ -124,6 +106,25 @@ export function mapProseOutsideCode(
   if (!text) return "";
 
   const out: string[] = [];
+  const backtickRuns: Array<{ start: number; length: number }> = [];
+  for (let cursor = 0; cursor < text.length;) {
+    if (text[cursor] !== "`") {
+      cursor++;
+      continue;
+    }
+    const length = countCharRun(text, cursor, "`");
+    backtickRuns.push({ start: cursor, length });
+    cursor += length;
+  }
+  const nextRunByStart = new Map<number, number>();
+  const nextRunByLength = new Map<number, number>();
+  for (let runIndex = backtickRuns.length - 1; runIndex >= 0; runIndex--) {
+    const run = backtickRuns[runIndex];
+    const next = nextRunByLength.get(run.length);
+    if (next !== undefined) nextRunByStart.set(run.start, next);
+    nextRunByLength.set(run.length, run.start);
+  }
+
   let proseStart = 0;
   let i = 0;
 
@@ -136,7 +137,20 @@ export function mapProseOutsideCode(
       proseStart = i;
       continue;
     }
-    i += text[i] === "`" ? countCharRun(text, i, "`") : 1;
+    if (text[i] === "`") {
+      const runLength = countCharRun(text, i, "`");
+      const closingRunStart = nextRunByStart.get(i);
+      if (closingRunStart !== undefined) {
+        if (i > proseStart) out.push(transform(text.slice(proseStart, i)));
+        out.push(text.slice(i, closingRunStart + runLength));
+        i = closingRunStart + runLength;
+        proseStart = i;
+      } else {
+        i += runLength;
+      }
+      continue;
+    }
+    i++;
   }
 
   if (proseStart < text.length) {

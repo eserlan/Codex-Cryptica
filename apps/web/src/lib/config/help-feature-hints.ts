@@ -111,7 +111,7 @@ export const FEATURE_HINTS: Record<string, FeatureHint> = {
     id: "lore-oracle",
     title: "AI Oracle",
     content:
-      "Chat with the AI about your world. Ask questions, brainstorm ideas, or get help writing descriptions directly from your notes. Use the system proxy for free access, or add your own API key for direct connection.",
+      "Chat with the AI about your world. Ask questions, brainstorm ideas, or get help writing descriptions directly from your notes. Use Free shared AI for shared access, or add your own API key for a direct connection.",
     icon: "icon-[lucide--sparkles]",
   },
   "oracle-connection-modes": {

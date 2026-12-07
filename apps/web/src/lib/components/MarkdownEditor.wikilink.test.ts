@@ -71,6 +71,22 @@ describe("MarkdownEditor wikilink rendering", () => {
     expect(onEntityClick).toHaveBeenCalledWith("thorne-1");
   });
 
+  it("keeps malformed reserved-fragment links from breaking read-only rendering", async () => {
+    render(MarkdownEditor, {
+      props: {
+        content: "Visible [note](#codex-entity-%) text.",
+        editable: false,
+        entityIndex: [{ id: "thorne-1", text: "captain thorne" }],
+        testId: "malformed-entity-link",
+      },
+    });
+
+    const surface = await screen.findByTestId("malformed-entity-link");
+    await waitFor(() =>
+      expect(surface.textContent).toContain("Visible note text."),
+    );
+  });
+
   it("preserves raw [[Target]] syntax in editable mode and inside code spans (negative)", async () => {
     render(MarkdownEditor, {
       props: {
