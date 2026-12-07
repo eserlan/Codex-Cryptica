@@ -40,9 +40,6 @@
   const shellClass =
     "flex shrink-0 w-10 h-10 [@media(max-height:799px)]:w-9 [@media(max-height:799px)]:h-9 items-center justify-center rounded-md transition-all duration-200 group relative border";
 
-  const guidedShellClass =
-    "flex shrink-0 w-full flex-col items-center justify-center gap-1 py-2 px-1 rounded-md transition-all duration-200 group relative border";
-
   const stateClass = (active: boolean) =>
     active
       ? "bg-chrome-accent/10 text-chrome-accent border-chrome-accent/30 shadow-sm"
@@ -69,28 +66,18 @@
   ></div>
 {/snippet}
 
-{#snippet entryContent(item: NavItem, showLabel: boolean)}
-  {@render icon(item)}
-  {#if showLabel}
-    <span class="text-xs font-medium leading-tight truncate max-w-full">
-      {item.label}
-    </span>
-  {/if}
-{/snippet}
-
-{#snippet entry(item: NavItem, showLabel = false)}
-  {@const itemShellClass = showLabel ? guidedShellClass : shellClass}
+{#snippet entry(item: NavItem)}
   {#if item.group === "view"}
     {@const active = isViewActive(item, page.url)}
     <a
       href={item.href}
-      class="{itemShellClass} {stateClass(active)}"
+      class="{shellClass} {stateClass(active)}"
       aria-label={item.label}
       aria-current={active ? "page" : undefined}
       title={item.title ?? item.label}
       data-testid={`activity-bar-${item.id}`}
     >
-      {@render entryContent(item, showLabel)}
+      {@render icon(item)}
       {#if active}{@render marker()}{/if}
     </a>
   {:else}
@@ -98,13 +85,13 @@
     <button
       type="button"
       onclick={item.action}
-      class="{itemShellClass} {stateClass(active)}"
+      class="{shellClass} {stateClass(active)}"
       aria-label={item.label}
       aria-pressed={active}
       title={item.title ?? item.label}
       data-testid={`activity-bar-${item.id}`}
     >
-      {@render entryContent(item, showLabel)}
+      {@render icon(item)}
 
       {#if item.id === "quicknote" && quickNoteStore.count > 0}
         <span
@@ -155,30 +142,29 @@
 <!-- The desktop rail. Phones have `PhoneActivityBar` instead (#5458). -->
 <nav
   class="bg-chrome-surface border-chrome-border hidden md:flex min-h-0 shrink-0 z-[80]
-    flex-col items-center justify-start py-2 [@media(max-height:799px)]:py-1 h-full overflow-y-auto border-r
-    {isGuided ? 'w-20 px-1.5' : 'w-14'}"
+    flex-col items-center justify-start py-2 [@media(max-height:799px)]:py-1 w-14 h-full overflow-y-auto border-r"
   aria-label="Activity Bar"
   data-testid="activity-bar"
   data-guided={isGuided ? "true" : "false"}
 >
   {#if isGuided}
     <div
-      class="flex shrink-0 w-full flex-col items-stretch gap-1"
+      class={groupClass}
       role="group"
       aria-label="Core Tools"
       data-testid="rail-group-guided-core"
     >
       {#each coreItems as item (item.id)}
-        {@render entry(item, true)}
+        {@render entry(item)}
       {/each}
     </div>
 
-    <div class="mt-auto flex shrink-0 w-full flex-col items-center">
+    <div class="mt-auto flex shrink-0 flex-col items-center">
       {@render divider()}
       <button
         type="button"
         onclick={() => guidedModeStore.setGuidedMode(false)}
-        class="{guidedShellClass} {stateClass(false)}"
+        class="{shellClass} {stateClass(false)}"
         aria-label="Full Toolbox — show all tools"
         title="Full Toolbox — show all workspace tools"
         data-testid="activity-bar-more"
@@ -187,7 +173,6 @@
           class="icon-[lucide--layout-grid] w-5 h-5 transition-transform duration-200 group-hover:scale-110"
           aria-hidden="true"
         ></span>
-        <span class="text-xs font-medium leading-tight">More</span>
       </button>
     </div>
   {:else}

@@ -393,11 +393,12 @@ describe("ActivityBar", () => {
       guidedModeStore.setGuidedMode(true);
     });
 
-    it("renders the 5 text-labelled core tools in order plus More button", () => {
+    it("renders the 5 icon-only core tools in order plus More button with accessible labels and tooltips", () => {
       render(ActivityBar);
 
       const bar = screen.getByTestId("activity-bar");
       expect(bar.getAttribute("data-guided")).toBe("true");
+      expect(bar.className).toContain("w-14");
 
       const coreGroup = screen.getByTestId("rail-group-guided-core");
       const items = [
@@ -406,19 +407,22 @@ describe("ActivityBar", () => {
       expect(
         items.map((el) => ({
           id: el.getAttribute("data-testid")!.replace("activity-bar-", ""),
-          label: el.textContent?.trim(),
+          ariaLabel: el.getAttribute("aria-label"),
+          hasTitle: Boolean(el.getAttribute("title")),
+          text: el.textContent?.trim(),
         })),
       ).toEqual([
-        { id: "graph", label: "Graph" },
-        { id: "table", label: "Table" },
-        { id: "map", label: "Map" },
-        { id: "adventure", label: "Play" },
-        { id: "oracle", label: "Oracle" },
+        { id: "graph", ariaLabel: "Graph", hasTitle: true, text: "" },
+        { id: "table", ariaLabel: "Table", hasTitle: true, text: "" },
+        { id: "map", ariaLabel: "Map", hasTitle: true, text: "" },
+        { id: "adventure", ariaLabel: "Play", hasTitle: true, text: "" },
+        { id: "oracle", ariaLabel: "Oracle", hasTitle: true, text: "" },
       ]);
 
       const more = screen.getByTestId("activity-bar-more");
-      expect(more.textContent?.trim()).toBe("More");
+      expect(more.textContent?.trim()).toBe("");
       expect(more.getAttribute("aria-label")).toContain("Full Toolbox");
+      expect(more.getAttribute("title")).toContain("Full Toolbox");
     });
 
     it("hides non-core items while in Guided Mode (negative)", () => {
