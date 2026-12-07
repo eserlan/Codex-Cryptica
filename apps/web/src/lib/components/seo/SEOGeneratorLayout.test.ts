@@ -1709,5 +1709,154 @@ describe("SEOGeneratorLayout Theming Sync", () => {
         });
       }
     });
+
+    it("renders responsive mobile/desktop helper copy and single-column below copy (#5626)", () => {
+      const generate = vi.fn().mockResolvedValue({});
+      const { unmount } = render(SEOGeneratorLayout, {
+        props: {
+          canonicalPath: "/generators/star-system",
+          eyebrow: "Star System Generator",
+          generate,
+          formFields: noopSnippet,
+        },
+      });
+
+      const mobileHint = screen.getByTestId("generator-input-hint-mobile");
+      expect(mobileHint.textContent).toContain("updates below");
+      expect(mobileHint.className).toContain("lg:hidden");
+
+      const desktopHint = screen.getByTestId("generator-input-hint-desktop");
+      expect(desktopHint.textContent).toContain("updates to the right");
+      expect(desktopHint.className).toContain("hidden");
+      expect(desktopHint.className).toContain("lg:flex");
+
+      unmount();
+
+      render(SEOGeneratorLayout, {
+        props: {
+          canonicalPath: "/generators/star-system",
+          eyebrow: "Star System Generator",
+          singleColumn: true,
+          generate,
+          formFields: noopSnippet,
+        },
+      });
+
+      expect(
+        screen.getByText("Set your inputs — your draft updates below"),
+      ).toBeTruthy();
+      expect(screen.queryByText(/updates to the right/i)).toBeNull();
+    });
+
+    it("surfaces a mobile top Surprise Me quick-roll button that delegates and respects busy/disabled states (#5626)", async () => {
+      let resolveGenerate!: (value: any) => void;
+      const generate = vi.fn(
+        () =>
+          new Promise((resolve) => {
+            resolveGenerate = resolve;
+          }),
+      );
+      const onSurpriseClick = vi.fn();
+
+      const fieldsWithSurprise = createRawSnippet(() => ({
+        render: () =>
+          '<div><button type="button" data-testid="inner-surprise">Surprise Me</button></div>',
+        setup: (node) => {
+          const btn = node.querySelector(
+            '[data-testid="inner-surprise"]',
+          ) as HTMLButtonElement | null;
+          const handler = () => {
+            onSurpriseClick();
+            const form = node.closest("form");
+            form?.requestSubmit();
+          };
+          btn?.addEventListener("click", handler);
+          return () => btn?.removeEventListener("click", handler);
+        },
+      }));
+
+      render(SEOGeneratorLayout, {
+        props: {
+          canonicalPath: "/generators/star-system",
+          eyebrow: "Star System Generator",
+          autoGenerateExplicit: true,
+          generate,
+          formFields: fieldsWithSurprise,
+        },
+      });
+
+      const quickRollBtn = await vi.waitFor(() =>
+        screen.getByTestId("mobile-quick-roll-button"),
+      );
+      expect(quickRollBtn.className).toContain("min-h-11");
+      expect(quickRollBtn.className).toContain("focus-visible:ring-theme-text");
+      expect(quickRollBtn.closest(".lg\\:hidden")).toBeTruthy();
+      expect(quickRollBtn.hasAttribute("disabled")).toBe(false);
+
+      await fireEvent.click(quickRollBtn);
+      expect(onSurpriseClick).toHaveBeenCalledTimes(1);
+      expect(generate).toHaveBeenCalledTimes(1);
+
+      // While generation is in-flight, the quick-roll button is disabled & busy
+      await vi.waitFor(() => {
+        expect(quickRollBtn.hasAttribute("disabled")).toBe(true);
+        expect(quickRollBtn.getAttribute("aria-busy")).toBe("true");
+      });
+
+      await fireEvent.click(quickRollBtn);
+      expect(onSurpriseClick).toHaveBeenCalledTimes(1);
+
+      resolveGenerate({
+        type: "location",
+        title: "Kepler Reach",
+        content: "A binary system.",
+        labels: [],
+        status: "draft",
+      });
+
+      await vi.waitFor(() => {
+        expect(quickRollBtn.hasAttribute("disabled")).toBe(false);
+        expect(quickRollBtn.getAttribute("aria-busy")).toBe("false");
+      });
+    });
+
+    it("hides the mobile quick-roll button when formFields has no Surprise Me action or generationReady is false (#5626)", async () => {
+      const generate = vi.fn().mockResolvedValue({});
+      const { unmount } = render(SEOGeneratorLayout, {
+        props: {
+          canonicalPath: "/generators/magic-item",
+          eyebrow: "Magic Item Generator",
+          autoGenerateExplicit: true,
+          generate,
+          formFields: noopSnippet,
+        },
+      });
+
+      await tick();
+      expect(screen.queryByTestId("mobile-quick-roll-button")).toBeNull();
+      unmount();
+
+      const fieldsWithSurprise = createRawSnippet(() => ({
+        render: () => '<div><button type="button">Surprise Me</button></div>',
+      }));
+
+      render(SEOGeneratorLayout, {
+        props: {
+          canonicalPath: "/generators/star-system",
+          eyebrow: "Star System Generator",
+          autoGenerateExplicit: true,
+          generationReady: false,
+          generate,
+          formFields: fieldsWithSurprise,
+        },
+      });
+
+      const quickRollBtn = await vi.waitFor(() =>
+        screen.getByTestId("mobile-quick-roll-button"),
+      );
+      expect(quickRollBtn.hasAttribute("disabled")).toBe(true);
+      await fireEvent.click(quickRollBtn);
+      expect(generate).not.toHaveBeenCalled();
+    });
   });
 });

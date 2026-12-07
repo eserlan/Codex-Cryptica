@@ -292,9 +292,7 @@
   );
   const activeInputHint = $derived(
     inputHint ??
-      (isNarrowViewport
-        ? "Set your inputs — your draft updates below"
-        : "Set your inputs — your draft updates to the right"),
+      (singleColumn ? "Set your inputs — your draft updates below" : undefined),
   );
   const contextSelection = $derived(
     getContextSelection(sessionHubStore.entities),

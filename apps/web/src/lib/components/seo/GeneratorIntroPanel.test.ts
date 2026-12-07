@@ -102,4 +102,35 @@ describe("GeneratorIntroPanel", () => {
     expect(screen.queryByTestId("public-label-chip")).toBeNull();
     expect(screen.queryByText("Choose a role to begin")).toBeNull();
   });
+
+  it("renders responsive mobile-below and desktop-right hints when inputHint is omitted", () => {
+    render(GeneratorIntroPanel, {
+      props: {
+        eyebrow: "Star System Generator",
+        showGeneratorSwitcher: false,
+        introTitle: "Star System Generator",
+        introText: "Create a star system.",
+        labels: [],
+      },
+    });
+
+    const mobileHint = screen.getByTestId("generator-input-hint-mobile");
+    expect(mobileHint.textContent).toContain(
+      "Set your inputs — your draft updates below",
+    );
+    expect(mobileHint.className).toContain("lg:hidden");
+    expect(
+      mobileHint.querySelector(".icon-\\[lucide--arrow-down\\]"),
+    ).toBeTruthy();
+
+    const desktopHint = screen.getByTestId("generator-input-hint-desktop");
+    expect(desktopHint.textContent).toContain(
+      "Set your inputs — your draft updates to the right",
+    );
+    expect(desktopHint.className).toContain("hidden");
+    expect(desktopHint.className).toContain("lg:flex");
+    expect(
+      desktopHint.querySelector(".icon-\\[lucide--arrow-right\\]"),
+    ).toBeTruthy();
+  });
 });

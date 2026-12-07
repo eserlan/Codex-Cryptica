@@ -9,7 +9,7 @@
     introTitle,
     introText,
     labels,
-    inputHint,
+    inputHint = undefined,
     backHref,
     backLabel,
   }: {
@@ -19,7 +19,7 @@
     introTitle: string;
     introText: string;
     labels: string[];
-    inputHint: string;
+    inputHint?: string;
     backHref?: string;
     backLabel?: string;
   } = $props();
@@ -53,21 +53,40 @@
     {/each}
   </div>
 {/if}
-{#if inputHint}
+{#if inputHint !== undefined}
+  {#if inputHint}
+    <p
+      class="text-sm text-theme-text font-header mb-5 flex items-center gap-2 leading-relaxed"
+    >
+      {#if inputHint.includes("below")}
+        <span
+          class="icon-[lucide--arrow-down] w-4 h-4 shrink-0"
+          aria-hidden="true"
+        ></span>
+      {:else if inputHint.includes("right")}
+        <span
+          class="icon-[lucide--arrow-right] w-4 h-4 shrink-0"
+          aria-hidden="true"
+        ></span>
+      {/if}
+      {inputHint}
+    </p>
+  {/if}
+{:else}
   <p
-    class="text-sm text-theme-text font-header mb-5 flex items-center gap-2 leading-relaxed"
+    class="text-sm text-theme-text font-header mb-5 flex lg:hidden items-center gap-2 leading-relaxed"
+    data-testid="generator-input-hint-mobile"
   >
-    {#if inputHint.includes("below")}
-      <span
-        class="icon-[lucide--arrow-down] w-4 h-4 shrink-0"
-        aria-hidden="true"
-      ></span>
-    {:else if inputHint.includes("right")}
-      <span
-        class="icon-[lucide--arrow-right] w-4 h-4 shrink-0"
-        aria-hidden="true"
-      ></span>
-    {/if}
-    {inputHint}
+    <span class="icon-[lucide--arrow-down] w-4 h-4 shrink-0" aria-hidden="true"
+    ></span>
+    Set your inputs — your draft updates below
+  </p>
+  <p
+    class="text-sm text-theme-text font-header mb-5 hidden lg:flex items-center gap-2 leading-relaxed"
+    data-testid="generator-input-hint-desktop"
+  >
+    <span class="icon-[lucide--arrow-right] w-4 h-4 shrink-0" aria-hidden="true"
+    ></span>
+    Set your inputs — your draft updates to the right
   </p>
 {/if}
