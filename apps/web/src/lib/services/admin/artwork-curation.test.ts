@@ -272,6 +272,27 @@ describe("ArtworkCurationService", () => {
       }),
     ).rejects.toThrow("Image generation is not configured.");
   });
+
+  it("sends the starting review snapshot for conflict-safe merging", async () => {
+    const fetchImpl = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        expect(JSON.parse(String(init?.body))).toEqual({
+          reviews: { "npc:fantasy:a": "approved", "npc:fantasy:b": "rejected" },
+          baseReviews: { "npc:fantasy:a": "pending" },
+        });
+        return new Response('{"reviews":{}}', { status: 200 });
+      },
+    );
+    const service = new ArtworkCurationService(
+      fetchImpl as unknown as typeof fetch,
+      "https://w.test",
+    );
+    await service.saveReviews(
+      "t",
+      { "npc:fantasy:a": "approved", "npc:fantasy:b": "rejected" },
+      { "npc:fantasy:a": "pending" },
+    );
+  });
 });
 
 describe("WebP variants", () => {

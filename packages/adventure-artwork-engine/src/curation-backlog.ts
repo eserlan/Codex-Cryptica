@@ -38,6 +38,7 @@ export type CurationAction = (typeof CURATION_ACTIONS)[number];
 export interface ArtworkBacklogOptions {
   minObservations?: number;
   limit?: number;
+  offset?: number;
   type?: ArtworkDemandType;
   genre?: ArtworkDemandGenre;
   reason?: CurationAction;
@@ -151,6 +152,13 @@ function boundedOption(value: number, maximum: number): number {
   return value;
 }
 
+function boundedOffset(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error("Invalid backlog offset");
+  }
+  return value;
+}
+
 /** Read-only curation from anonymous, bounded observations. No new reports,
  * historical count writes, image generation or guessed raw vocabulary. */
 export function buildArtworkBacklog(
@@ -166,6 +174,7 @@ export function buildArtworkBacklog(
     Number.MAX_SAFE_INTEGER,
   );
   const limit = boundedOption(options.limit ?? 10, 100);
+  const offset = boundedOffset(options.offset ?? 0);
   const replay = replayArtworkDemand(inputs, assets, catalogue);
   const publicAssets = assets
     .filter((asset) => catalogue.publicAssetIds.has(asset.id))
@@ -197,7 +206,7 @@ export function buildArtworkBacklog(
     },
     byTypeGenre: byTypeGenre(evidence),
     totalProposals: proposals.length,
-    proposals: proposals.slice(0, limit),
+    proposals: proposals.slice(offset, offset + limit),
     reviews,
     evidence,
   };

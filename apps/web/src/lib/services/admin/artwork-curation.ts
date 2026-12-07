@@ -196,11 +196,15 @@ export class ArtworkCurationService extends AdminConsoleService {
     }>("/api/admin/artwork/reviews", token);
   }
 
-  saveReviews(token: string, reviews: Record<string, CurationReviewState>) {
+  saveReviews(
+    token: string,
+    reviews: Record<string, CurationReviewState>,
+    baseReviews: Record<string, CurationReviewState> = {},
+  ) {
     return this.call<{ reviews: Record<string, CurationReviewState> }>(
       "/api/admin/artwork/reviews",
       token,
-      { method: "PUT", body: { reviews } },
+      { method: "PUT", body: { reviews, baseReviews } },
     );
   }
 

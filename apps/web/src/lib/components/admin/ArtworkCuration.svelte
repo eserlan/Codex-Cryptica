@@ -15,6 +15,10 @@
     type CurationReviewState,
   } from "@codex/adventure-artwork-engine/curation";
   import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
+  import type {
+    ArtworkDemandType,
+    ArtworkDemandGenre,
+  } from "@codex/adventure-artwork-engine/demand";
   import { AdminConsoleError } from "#lib/services/admin/admin-console.js";
   import type { ArtworkCurationService } from "#lib/services/admin/artwork-curation.js";
 
@@ -34,6 +38,7 @@
   let minObservations = $state(5);
   let typeFilter = $state("");
   let genreFilter = $state("");
+  let page = $state(0);
   let studio = $state<ArtProposal | null>(null);
 
   const failure = (cause: unknown, fallback: string) =>
@@ -52,12 +57,16 @@
     report = buildArtworkBacklog(rows, assets, catalogue, {
       minObservations,
       limit: 100,
+      offset: page * 100,
+      ...(typeFilter ? { type: typeFilter as ArtworkDemandType } : {}),
+      ...(genreFilter ? { genre: genreFilter as ArtworkDemandGenre } : {}),
       reviews,
     });
   }
 
   async function load() {
     loading = true;
+    page = 0;
     error = "";
     try {
       const [demand, saved] = await Promise.all([
@@ -91,10 +100,11 @@
     if (state === "pending") delete next[key];
     else next[key] = state;
     savingKey = key;
+    page = 0;
     error = "";
     reviews = next;
     try {
-      reviews = (await service.saveReviews(token, next)).reviews;
+      reviews = (await service.saveReviews(token, next, previous)).reviews;
       reviewsDamaged = false;
       await rebuild();
       return true;
@@ -107,18 +117,12 @@
     }
   }
 
-  const proposals = $derived(
-    (report?.proposals ?? []).filter(
-      (proposal) =>
-        (!typeFilter || proposal.type === typeFilter) &&
-        (!genreFilter || proposal.genre === genreFilter),
-    ),
-  );
+  const proposals = $derived(report?.proposals ?? []);
   const types = $derived([
-    ...new Set((report?.proposals ?? []).map((p) => p.type)),
+    ...new Set((report?.byTypeGenre ?? []).map((item) => item.type)),
   ]);
   const genres = $derived([
-    ...new Set((report?.proposals ?? []).map((p) => p.genre)),
+    ...new Set((report?.byTypeGenre ?? []).map((item) => item.genre)),
   ]);
 </script>
 
@@ -128,6 +132,10 @@
       Type
       <select
         bind:value={typeFilter}
+        onchange={() => {
+          page = 0;
+          void rebuild();
+        }}
         class="rounded border border-theme-text bg-theme-bg px-2 py-1 text-theme-text"
       >
         <option value="">All</option>
@@ -140,6 +148,10 @@
       Genre
       <select
         bind:value={genreFilter}
+        onchange={() => {
+          page = 0;
+          void rebuild();
+        }}
         class="rounded border border-theme-text bg-theme-bg px-2 py-1 text-theme-text"
       >
         <option value="">All</option>
@@ -155,7 +167,10 @@
         min="1"
         max="1000"
         bind:value={minObservations}
-        onchange={() => void rebuild()}
+        onchange={() => {
+          page = 0;
+          void rebuild();
+        }}
         class="w-20 rounded border border-theme-text bg-theme-bg px-2 py-1 text-theme-text"
       />
     </label>
@@ -175,7 +190,7 @@
   <p class="mt-3 text-xs text-theme-text" data-testid="artwork-summary">
     {rows.length} demand rows · {current.summary.unmetObservations} unmet of
     {current.summary.eligibleObservations} observations ·
-    {current.proposals.length} proposals · catalogue
+    {current.totalProposals} proposals · catalogue
     {current.catalogueVersion.slice(0, 12)} · matcher {current.matcherVersion}
   </p>
   {#if truncated}
@@ -229,4 +244,31 @@
       />
     {/each}
   </ul>
+  {#if report && report.totalProposals > 100}
+    <nav class="mt-3 flex items-center gap-3" aria-label="Proposal pages">
+      <button
+        type="button"
+        disabled={page === 0}
+        onclick={() => {
+          page -= 1;
+          void rebuild();
+        }}
+        class="rounded border border-theme-text px-2 py-1 disabled:opacity-50"
+        >Previous</button
+      >
+      <span class="text-xs text-theme-text"
+        >Showing {page * 100 + 1}–{page * 100 + proposals.length} of {report.totalProposals}</span
+      >
+      <button
+        type="button"
+        disabled={(page + 1) * 100 >= report.totalProposals}
+        onclick={() => {
+          page += 1;
+          void rebuild();
+        }}
+        class="rounded border border-theme-text px-2 py-1 disabled:opacity-50"
+        >Next</button
+      >
+    </nav>
+  {/if}
 </div>

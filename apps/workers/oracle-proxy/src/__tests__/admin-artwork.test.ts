@@ -17,11 +17,33 @@ function webp(width: number, height: number, length = 2000): Uint8Array {
   const bytes = new Uint8Array(Math.max(length, 30));
   bytes.set(new TextEncoder().encode("RIFF"), 0);
   bytes.set(new TextEncoder().encode("WEBPVP8 "), 8);
+  const riffSize = bytes.length - 8;
+  const chunkSize = bytes.length - 20;
+  bytes.set(
+    [
+      riffSize & 0xff,
+      (riffSize >> 8) & 0xff,
+      (riffSize >> 16) & 0xff,
+      riffSize >>> 24,
+    ],
+    4,
+  );
+  bytes.set(
+    [
+      chunkSize & 0xff,
+      (chunkSize >> 8) & 0xff,
+      (chunkSize >> 16) & 0xff,
+      chunkSize >>> 24,
+    ],
+    16,
+  );
+  bytes[20] = 0x30; // key frame, visible, one-byte first partition
   bytes.set([0x9d, 0x01, 0x2a], 23);
   bytes[26] = width & 0xff;
   bytes[27] = (width >> 8) & 0x3f;
   bytes[28] = height & 0xff;
   bytes[29] = (height >> 8) & 0x3f;
+  bytes[30] = 0x01;
   return bytes;
 }
 
@@ -115,6 +137,8 @@ describe("webpDimensions", () => {
     const lossless = new Uint8Array(40);
     lossless.set(new TextEncoder().encode("RIFF"), 0);
     lossless.set(new TextEncoder().encode("WEBPVP8L"), 8);
+    lossless.set([32, 0, 0, 0], 4);
+    lossless.set([20, 0, 0, 0], 16);
     lossless[20] = 0x2f;
     const bits = (320 - 1) | ((180 - 1) << 14);
     lossless.set(
@@ -123,11 +147,22 @@ describe("webpDimensions", () => {
     );
     expect(webpDimensions(lossless)).toEqual({ width: 320, height: 180 });
 
-    const extended = new Uint8Array(40);
+    const extended = new Uint8Array(50);
     extended.set(new TextEncoder().encode("RIFF"), 0);
     extended.set(new TextEncoder().encode("WEBPVP8X"), 8);
+    extended.set([42, 0, 0, 0], 4);
+    extended.set([10, 0, 0, 0], 16);
     extended.set([0xff, 0x04, 0x00, 0xcf, 0x02, 0x00], 24); // 1280 × 720
+    extended.set(new TextEncoder().encode("VP8 "), 30);
+    extended.set([12, 0, 0, 0], 34);
+    extended[38] = 0x30;
+    extended.set([0x9d, 0x01, 0x2a], 41);
+    extended.set([0x00, 0x05, 0xd0, 0x02], 44);
+    extended[48] = 0x01;
     expect(webpDimensions(extended)).toEqual({ width: 1280, height: 720 });
+    const mismatchedExtended = extended.slice();
+    mismatchedExtended[44] = 0x01;
+    expect(webpDimensions(mismatchedExtended)).toBeNull();
   });
 
   it("rejects anything that is not a WebP header", () => {
@@ -138,6 +173,21 @@ describe("webpDimensions", () => {
     const badStart = webp(768, 1024);
     badStart[23] = 0;
     expect(webpDimensions(badStart)).toBeNull();
+    const badFrame = webp(768, 1024);
+    badFrame[20] = 0x31;
+    expect(webpDimensions(badFrame)).toBeNull();
+    const badLength = webp(768, 1024);
+    badLength[4] = 0xff;
+    expect(webpDimensions(badLength)).toBeNull();
+    const badChunk = webp(768, 1024);
+    badChunk[16] = 0xff;
+    expect(webpDimensions(badChunk)).toBeNull();
+    const truncatedPartition = webp(768, 1024, 30);
+    truncatedPartition[20] = 0xf0;
+    expect(webpDimensions(truncatedPartition)).toBeNull();
+    const noImageChunk = webp(768, 1024);
+    noImageChunk.set(new TextEncoder().encode("JUNK"), 12);
+    expect(webpDimensions(noImageChunk)).toBeNull();
   });
 });
 
@@ -233,6 +283,43 @@ describe("admin artwork: reviews", () => {
         reviews,
       },
     );
+  });
+
+  it("merges decisions from clients that started from the same snapshot", async () => {
+    const env = makeEnv();
+    await call(env, "PUT", "/api/admin/artwork/reviews", {
+      json: { baseReviews: {}, reviews: { "npc:fantasy:a": "approved" } },
+    });
+    const second = await call(env, "PUT", "/api/admin/artwork/reviews", {
+      json: { baseReviews: {}, reviews: { "npc:fantasy:b": "deferred" } },
+    });
+    expect(second.status).toBe(200);
+    expect(second.body.reviews).toEqual({
+      "npc:fantasy:a": "approved",
+      "npc:fantasy:b": "deferred",
+    });
+    env.BUCKET.injectConflicts(1);
+    const third = await call(env, "PUT", "/api/admin/artwork/reviews", {
+      json: { baseReviews: {}, reviews: { "npc:fantasy:c": "rejected" } },
+    });
+    expect(third.status).toBe(200);
+    expect(third.body.reviews).toEqual({
+      "npc:fantasy:a": "approved",
+      "npc:fantasy:b": "deferred",
+      "npc:fantasy:c": "rejected",
+    });
+  });
+
+  it("rejects oversized review JSON before parsing it", async () => {
+    const response = await call(
+      makeEnv(),
+      "PUT",
+      "/api/admin/artwork/reviews",
+      {
+        body: JSON.stringify({ reviews: {}, ignored: "x".repeat(300 * 1024) }),
+      },
+    );
+    expect(response.status).toBe(413);
   });
 
   it("starts empty and rejects an invalid map without writing", async () => {
@@ -409,6 +496,32 @@ describe("admin artwork: generate", () => {
     );
     expect(response.status).toBe(502);
   });
+
+  it("passes request cancellation to the upstream image request", async () => {
+    const controller = new AbortController();
+    const env = makeEnv();
+    const fetchImpl = vi.fn(
+      async (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () => {
+            reject(new DOMException("cancelled", "AbortError"));
+          });
+          controller.abort();
+        }),
+    );
+    const response = await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        body: JSON.stringify(valid),
+        signal: controller.signal,
+      }),
+      env,
+      fetchImpl as unknown as typeof fetch,
+    );
+    expect(response.status).toBe(499);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(auditActions(env)).toEqual([]);
+  });
 });
 
 describe("admin artwork: upload", () => {
@@ -469,6 +582,18 @@ describe("admin artwork: upload", () => {
       "/api/admin/artwork/assets/loc-fantasy-forge-02/display",
     );
     expect(response?.status).toBe(413);
+    expect(env.BUCKET.store.size).toBe(0);
+  });
+
+  it("bounds upload bodies without a declared length", async () => {
+    const env = makeEnv();
+    const response = await call(
+      env,
+      "PUT",
+      "/api/admin/artwork/assets/loc-fantasy-forge-02/display",
+      { body: new Uint8Array(400 * 1024) },
+    );
+    expect(response.status).toBe(413);
     expect(env.BUCKET.store.size).toBe(0);
   });
 

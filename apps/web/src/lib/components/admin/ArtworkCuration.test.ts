@@ -4,6 +4,7 @@ import { parseCatalogue } from "@codex/adventure-artwork-engine";
 import { readyArtworkCatalogue } from "@codex/adventure-artwork-engine/curation";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import ArtworkCuration from "./ArtworkCuration.svelte";
+import { encodeVariants } from "#lib/services/admin/webp-variants.js";
 import { AdminConsoleError } from "#lib/services/admin/admin-console.js";
 import {
   ArtworkCurationService,
@@ -184,6 +185,66 @@ describe("artwork curation: studio", () => {
     );
     return within(service && screen.getByTestId("artwork-studio"));
   }
+
+  it("revokes the previous generation URLs before replacing them", async () => {
+    const { service } = setup();
+    vi.mocked(URL.revokeObjectURL).mockClear();
+    vi.mocked(encodeVariants).mockClear();
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-1",
+    });
+    const studio = await openStudio(service);
+    const button = studio.getByRole("button", { name: /Generate/ });
+    await fireEvent.click(button);
+    await studio.findByAltText("preview variant");
+    await vi.waitFor(() =>
+      expect((button as HTMLButtonElement).disabled).toBe(false),
+    );
+    await fireEvent.click(button);
+    await vi.waitFor(() => expect(encodeVariants).toHaveBeenCalledTimes(2));
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not create variant URLs when encoding finishes after the studio closes", async () => {
+    const { service } = setup();
+    const create = vi.mocked(URL.createObjectURL);
+    const revoke = vi.mocked(URL.revokeObjectURL);
+    create.mockClear();
+    revoke.mockClear();
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-1",
+    });
+    let finishEncoding!: (
+      value: Awaited<ReturnType<typeof encodeVariants>>,
+    ) => void;
+    vi.mocked(encodeVariants).mockReturnValueOnce(
+      new Promise((resolve) => (finishEncoding = resolve)),
+    );
+    const studio = await openStudio(service);
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    await fireEvent.click(studio.getByRole("button", { name: /Close/ }));
+    finishEncoding({
+      display: {
+        blob: new Blob(["d"]),
+        width: 768,
+        height: 1024,
+        bytes: 1,
+        quality: 1,
+      },
+      preview: {
+        blob: new Blob(["p"]),
+        width: 240,
+        height: 320,
+        bytes: 1,
+        quality: 1,
+      },
+    });
+    await vi.waitFor(() => expect(revoke).toHaveBeenCalledWith("blob:test"));
+    expect(create).toHaveBeenCalledTimes(1);
+  });
 
   it("generates once, publishes both variants and offers a valid seed entry", async () => {
     const { service } = setup();

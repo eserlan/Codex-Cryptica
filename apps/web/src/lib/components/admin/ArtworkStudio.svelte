@@ -63,19 +63,34 @@
   let copied = $state(false);
   let controller: AbortController | null = null;
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
+  let disposed = false;
 
-  const objectUrls: string[] = [];
+  let objectUrls: string[] = [];
   function track(blob: Blob) {
     const url = URL.createObjectURL(blob);
+    if (disposed) {
+      URL.revokeObjectURL(url);
+      return null;
+    }
     objectUrls.push(url);
     return url;
   }
 
+  function discardGeneration() {
+    objectUrls.forEach((url) => URL.revokeObjectURL(url));
+    objectUrls = [];
+    sourceUrl = null;
+    variantUrls = null;
+    variants = null;
+  }
+
   $effect(() => {
     return () => {
+      disposed = true;
       controller?.abort();
       clearTimeout(copyTimer);
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
+      objectUrls = [];
     };
   });
 
@@ -84,40 +99,47 @@
       ? cause.message
       : fallback;
 
+  async function generateAndEncode(signal: AbortSignal): Promise<void> {
+    const result = await service.generate(
+      token,
+      {
+        prompt: prompt.trim(),
+        orientation,
+        quality,
+        proposalKey: proposal.key,
+      },
+      signal,
+    );
+    if (disposed) return;
+    if (result.auditFailed) warning = "The audit log could not record it.";
+    const source = base64ToBlob(result.image);
+    sourceUrl = track(source);
+    if (!sourceUrl) return;
+    const encoded = await encodeVariants(source, orientation);
+    if (disposed) return;
+    variants = encoded;
+    const previewUrl = track(encoded.preview.blob);
+    const displayUrl = track(encoded.display.blob);
+    if (previewUrl && displayUrl) {
+      variantUrls = { preview: previewUrl, display: displayUrl };
+    }
+  }
+
   async function generate() {
-    // Once published, the links and seed entry stay until the studio closes.
     if (generating || publishing || published || !prompt.trim()) return;
+    discardGeneration();
     generating = true;
     error = "";
     warning = "";
     controller = new AbortController();
     try {
-      const result = await service.generate(
-        token,
-        {
-          prompt: prompt.trim(),
-          orientation,
-          quality,
-          proposalKey: proposal.key,
-        },
-        controller.signal,
-      );
-      if (result.auditFailed) warning = "The audit log could not record it.";
-      const source = base64ToBlob(result.image);
-      sourceUrl = track(source);
-      variants = null;
-      variantUrls = null;
-      const encoded = await encodeVariants(source, orientation);
-      variants = encoded;
-      variantUrls = {
-        preview: track(encoded.preview.blob),
-        display: track(encoded.display.blob),
-      };
+      await generateAndEncode(controller.signal);
     } catch (cause) {
-      if (controller?.signal.aborted) return;
-      error = failure(cause, "Generation failed.");
+      if (!disposed && !controller.signal.aborted) {
+        error = failure(cause, "Generation failed.");
+      }
     } finally {
-      generating = false;
+      if (!disposed) generating = false;
       controller = null;
     }
   }

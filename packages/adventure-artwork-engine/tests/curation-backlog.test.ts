@@ -67,6 +67,82 @@ async function report(
 }
 
 describe("artwork curation backlog", () => {
+  it("pages proposals after filters are applied instead of hiding overflow categories", async () => {
+    const cues = [
+      "forest",
+      "mountain",
+      "hills",
+      "plains",
+      "desert",
+      "swamp",
+      "river",
+      "coast",
+      "ocean",
+      "island",
+      "tundra",
+      "cave",
+      "ruins",
+      "village",
+      "town",
+      "city",
+      "harbour",
+      "road",
+      "castle",
+      "temple",
+      "tavern",
+      "market",
+      "farm",
+      "space-station",
+      "starship",
+      "laboratory",
+      "industrial",
+      "urban",
+      "rural",
+      "wilderness",
+      "interior",
+      "exterior",
+    ];
+    const genres = [
+      "neutral",
+      "fantasy",
+      "contemporary",
+      "science-fiction",
+      "horror",
+    ] as const;
+    const rows = cues.flatMap((cue, cueIndex) =>
+      genres.map((genre, genreIndex) =>
+        row(cueIndex * genres.length + genreIndex + 1, {
+          type: "location",
+          genre,
+          knownCues: [cue],
+        }),
+      ),
+    );
+    const first = await report(rows, [], { limit: 100 });
+    expect(first.totalProposals).toBeGreaterThan(100);
+    expect(first.proposals).toHaveLength(100);
+    const overflowPage = await report(rows, [], { limit: 100, offset: 100 });
+    expect(overflowPage.proposals.length).toBeGreaterThan(0);
+    expect(
+      overflowPage.proposals.some((proposal) =>
+        first.proposals.some(
+          (firstProposal) => firstProposal.key === proposal.key,
+        ),
+      ),
+    ).toBe(false);
+    const overflow = await report(rows, [], {
+      type: "location",
+      genre: "science-fiction",
+      limit: 100,
+    });
+    expect(overflow.proposals.length).toBeGreaterThan(0);
+    expect(
+      overflow.proposals.every(
+        (proposal) => proposal.genre === "science-fiction",
+      ),
+    ).toBe(true);
+  });
+
   it("aggregates optional context and compatible variants once, ranks by coverable observations and keeps incompatible variations separate", async () => {
     const rows = [
       row(1, { knownCues: ["smith", "town"], ...count(7) }),
@@ -113,6 +189,9 @@ describe("artwork curation backlog", () => {
     expect(result.proposals[0]?.brief?.prompt).toStartWith(
       "fantasy, illustration of",
     );
+    const secondPage = await report(rows, [], { limit: 1, offset: 1 });
+    expect(secondPage.totalProposals).toBe(result.totalProposals);
+    expect(secondPage.proposals).toEqual([result.proposals[1]]);
     expect(result.summary).toMatchObject({
       acceptedSignatures: 6,
       unmetObservations: 39,
