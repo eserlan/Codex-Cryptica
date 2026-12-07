@@ -80,7 +80,7 @@
   bind:this={container}
   class={kind === "location"
     ? "inline-flex min-h-px w-full max-w-md"
-    : "inline-flex min-h-px max-w-full"}
+    : "inline-flex min-h-px w-full max-w-[260px]"}
 >
   {#if handle && lightboxItem}
     {#if kind === "location"}
@@ -107,24 +107,24 @@
     {:else}
       <button
         type="button"
-        class="mr-2 mb-1 inline-flex max-w-full cursor-zoom-in items-center gap-3 rounded-lg border border-theme-text bg-theme-surface p-2 pr-4 text-left text-xs text-theme-text transition-colors hover:border-theme-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+        class="mr-2 mb-2 block w-full cursor-zoom-in overflow-hidden rounded-lg border border-theme-text bg-theme-surface text-left text-xs text-theme-text transition-colors hover:border-theme-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
         aria-label={label}
         onclick={() => lightbox?.open(lightboxItem)}
       >
-        <img
-          src={handle.url}
-          {alt}
-          width="64"
-          height="64"
-          class={kind === "monster"
-            ? "h-16 w-16 shrink-0 rounded-md object-cover"
-            : "h-16 w-16 shrink-0 rounded-full object-cover"}
-          onerror={failed}
-        />
-        <span class="truncate">
+        <div class="aspect-[3/4] w-full overflow-hidden">
+          <img
+            src={handle.url}
+            {alt}
+            width="260"
+            height="347"
+            class="h-full w-full object-cover object-top"
+            onerror={failed}
+          />
+        </div>
+        <div class="px-3 py-1.5 truncate">
           <span class="font-medium">{name}</span>
           {cue}
-        </span>
+        </div>
       </button>
     {/if}
   {/if}

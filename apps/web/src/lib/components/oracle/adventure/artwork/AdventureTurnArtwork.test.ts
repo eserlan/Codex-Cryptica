@@ -382,14 +382,14 @@ it("constrains inline turn location artwork and NPC portraits for 390px viewport
   expect(portraitImg.className).toContain("w-14");
 });
 
-it("renders compact NPC and monster callout portraits at 64x64", async () => {
+it("renders compact NPC and monster callouts as portrait-aspect cards", async () => {
   setup(makeReveal());
   const compact = screen.getByTestId("adventure-turn-artwork-compact");
   const portraitImg = (await within(compact).findByRole("img", {
     name: "Portrait of Mira",
   })) as HTMLImageElement;
-  expect(portraitImg.getAttribute("width")).toBe("64");
-  expect(portraitImg.getAttribute("height")).toBe("64");
-  expect(portraitImg.className).toContain("h-16");
-  expect(portraitImg.className).toContain("w-16");
+  expect(portraitImg.getAttribute("width")).toBe("260");
+  expect(portraitImg.getAttribute("height")).toBe("347");
+  expect(portraitImg.className).toContain("object-cover");
+  expect(portraitImg.className).toContain("object-top");
 });
