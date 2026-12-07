@@ -267,4 +267,32 @@ test.describe("UX F1–F8 Polish Regression (#5620–#5627)", () => {
       page.getByText("NO MATCHING EVENTS", { exact: true }),
     ).toHaveCount(0);
   });
+
+  test("Desktop rail utilities expose Explore and Patreon links without viewport clipping at 1440x900", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(seedOnboardingComplete);
+    await page.goto("/");
+    await waitForVaultReady(page, 30000);
+
+    const exploreLink = page.getByTestId("activity-bar-explore");
+    const patreonLink = page.getByTestId("activity-bar-patreon");
+
+    await expect(exploreLink).toBeVisible({ timeout: 15000 });
+    await expect(exploreLink).toHaveAttribute("href", /\/explore$/);
+
+    await expect(patreonLink).toBeVisible({ timeout: 15000 });
+    await expect(patreonLink).toHaveAttribute("target", "_blank");
+    await expect(patreonLink).toHaveAttribute("rel", /noopener/);
+
+    const [exploreBox, patreonBox] = await Promise.all([
+      exploreLink.boundingBox(),
+      patreonLink.boundingBox(),
+    ]);
+    expect(exploreBox).not.toBeNull();
+    expect(patreonBox).not.toBeNull();
+    expect(exploreBox!.y + exploreBox!.height).toBeLessThanOrEqual(900);
+    expect(patreonBox!.y + patreonBox!.height).toBeLessThanOrEqual(900);
+  });
 });

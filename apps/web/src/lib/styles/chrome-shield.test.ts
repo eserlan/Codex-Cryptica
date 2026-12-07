@@ -113,13 +113,14 @@ describe("page-level headers are not shielded", () => {
         if (match[0].includes("chrome-shield")) shielded.push(path);
       }
     }
-    // Exactly the two components that render site chrome. AppHeader/AppFooter
-    // are covered by their existing bg-chrome-* classes instead.
+    // The two marketing chrome components and the cold-welcome shell header
+    // opt in directly. AppHeader/AppFooter are covered by bg-chrome-* classes.
     expect(
       [...new Set(shielded)].map((p) => p.slice(SRC.length + 1)).sort(),
     ).toEqual([
       "lib/components/seo/MarketingFooter.svelte",
       "lib/components/seo/MarketingShell.svelte",
+      "routes/(app)/+layout.svelte",
     ]);
   });
 
