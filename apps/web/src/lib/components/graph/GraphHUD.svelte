@@ -129,7 +129,7 @@
         class="hidden sm:flex items-center gap-2 text-micro font-bold text-theme-primary animate-pulse bg-theme-surface/40 px-2 py-0.5 border border-theme-primary/20"
       >
         <div class="w-1.5 h-1.5 bg-theme-primary rounded-full"></div>
-        ARCHIVE DETAIL MODE
+        Detail View
       </div>
     {/if}
 
@@ -221,7 +221,7 @@
           class="icon-[lucide--history] w-3 h-3 animate-pulse"
         ></span>
         <span class="hidden md:inline"
-          >Chronological Synchrony Active ({graph.timelineAxis === "x"
+          >Timeline Active ({graph.timelineAxis === "x"
             ? "Horizontal"
             : "Vertical"})</span
         >
@@ -236,9 +236,7 @@
       >
         <span aria-hidden="true" class="icon-[lucide--cpu] w-3 h-3 animate-spin"
         ></span>
-        <span class="hidden md:inline"
-          >Neural Layout Synthesis Processing...</span
-        >
+        <span class="hidden md:inline">Processing Layout...</span>
         <span class="md:hidden">Processing Layout...</span>
       </div>
     {/if}

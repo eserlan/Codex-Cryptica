@@ -14,3 +14,4 @@ export * from "./services/GuestExporter";
 export * from "./artwork-snapshots";
 
 export * from "./label-suggestions";
+export * from "./utils/wikilink";

@@ -66,7 +66,7 @@ test.describe("Oracle Clear Chat", () => {
 
     // 6. Messages should be gone and the empty state restored.
     await expect(page.getByText("Hello Oracle")).not.toBeVisible();
-    await expect(page.getByText("The Archives are Open")).toBeVisible({
+    await expect(page.getByText("Ask the Oracle")).toBeVisible({
       timeout: 10000,
     });
   });

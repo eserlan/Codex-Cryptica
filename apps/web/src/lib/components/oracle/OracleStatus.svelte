@@ -5,7 +5,7 @@
    * OracleStatus - Displays the current Oracle connection mode
    *
    * Shows either:
-   * - "System Proxy" when using the shared Cloudflare Worker
+   * - "Free shared AI" when using the shared Cloudflare Worker
    * - "Direct Connection: Custom Key" when using user's own API key
    */
 
@@ -14,13 +14,13 @@
   const statusText = $derived(
     connectionMode === "custom-key"
       ? "Direct Connection: Custom Key"
-      : "System Proxy",
+      : "Free shared AI",
   );
   const statusIcon = $derived(connectionMode === "custom-key" ? "🔐" : "☁️");
   const accessibleDescription = $derived(
     connectionMode === "custom-key"
       ? "Using your personal API key for direct connection"
-      : "Using free system proxy",
+      : "Using free shared AI",
   );
 </script>
 

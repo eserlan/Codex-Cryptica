@@ -1,4 +1,5 @@
 import type { Entity } from "schema";
+import { stripWikilinks } from "@codex/vault-engine";
 
 const DEFAULT_MAX_LENGTH = 140;
 
@@ -23,11 +24,14 @@ export function entitySnippet(
 }
 
 function stripMarkdown(md: string): string {
-  return md
+  const withoutBlocks = md
     .replace(/```[\s\S]*?```/g, " ") // fenced code blocks
     .replace(/`[^`]*`/g, " ") // inline code
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ") // images
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1") // links -> link text
+    .replace(/!\[\[[^[\]]*\]\]/g, " ") // wikilink embeds
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1"); // links -> link text
+
+  return stripWikilinks(withoutBlocks)
     .replace(/^\s{0,3}#{1,6}\s+/gm, "") // headings
     .replace(/^\s{0,3}>\s?/gm, "") // blockquotes
     .replace(/[*_~]/g, "") // emphasis markers

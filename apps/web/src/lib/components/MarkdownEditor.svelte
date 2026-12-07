@@ -18,6 +18,7 @@
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { openCanvasHref } from "#lib/stores/ui/navigation.js";
   import { vault } from "#lib/stores/vault.svelte.js";
+  import { stripWikilinksOutsideCode } from "@codex/vault-engine";
   import {
     createEntityAutoLinkExtension,
     ENTITY_INDEX_CHANGED_META,
@@ -74,6 +75,12 @@
   // whitespace) from a caller would leave the role="textbox" unnamed again,
   // which is the exact violation the label exists to prevent.
   const editorLabel = $derived(label?.trim() ? label.trim() : "Lore editor");
+
+  // Strip raw [[Target]] / [[Target|Alias]] brackets only in read-only mode so
+  // edit mode preserves the author's underlying markdown source.
+  const renderedContent = $derived(
+    editable ? content : stripWikilinksOutsideCode(content),
+  );
 
   // Options object shared with the EntityAutoLinkExtension closure.
   // Getters are used so the plugin reads current prop values at call-time
@@ -193,7 +200,7 @@
           return false;
         },
       },
-      content: content,
+      content: renderedContent,
       editable: editable,
       onUpdate: ({ editor }) => {
         const markdown = (editor.storage as any).markdown.getMarkdown();
@@ -222,10 +229,10 @@
   $effect(() => {
     if (
       editor &&
-      content !== undefined &&
-      (editor.storage as any).markdown.getMarkdown() !== content
+      renderedContent !== undefined &&
+      (editor.storage as any).markdown.getMarkdown() !== renderedContent
     ) {
-      editor.commands.setContent(content);
+      editor.commands.setContent(renderedContent);
       void resolveLocalImages();
     }
   });

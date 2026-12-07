@@ -162,14 +162,14 @@ test.describe("Oracle Proxy E2E Flow", () => {
       await page.waitForTimeout(500);
     }
 
-    // Verify System Proxy status is shown
+    // Verify Free shared AI status is shown
     const statusIndicator = page.locator(".oracle-status");
     if (await statusIndicator.isVisible()) {
       const statusText = statusIndicator.locator(".status-text");
       const text = await statusText.textContent();
 
-      // Should show "System Proxy" when no API key is set
-      expect(text).toContain("System Proxy");
+      // Should show "Free shared AI" when no API key is set
+      expect(text).toContain("Free shared AI");
     }
 
     // Note: We don't actually send a message here because that would:
@@ -197,10 +197,10 @@ test.describe("Oracle Proxy E2E Flow", () => {
     const statusIndicator = page.locator(".oracle-status");
     await expect(statusIndicator).toBeVisible();
 
-    // Status should be either "System Proxy" or "Direct Connection: Custom Key"
+    // Status should be either "Free shared AI" or "Direct Connection: Custom Key"
     const statusText = statusIndicator.locator(".status-text");
     const text = await statusText.textContent();
 
-    expect(text).toMatch(/(System Proxy|Direct Connection)/);
+    expect(text).toMatch(/(Free shared AI|Direct Connection)/);
   });
 });

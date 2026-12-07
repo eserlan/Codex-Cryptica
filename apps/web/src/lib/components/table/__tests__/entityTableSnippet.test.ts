@@ -40,4 +40,18 @@ describe("entitySnippet", () => {
   it("does not truncate text within the limit", () => {
     expect(entitySnippet({ content: "short" }, 20)).toBe("short");
   });
+
+  it("strips [[Target]] and [[Target|Alias]] wikilinks", () => {
+    const md =
+      "Smuggles goods along [[The Salt Road]] for [[Captain Thorne|Thorne]].";
+    expect(entitySnippet({ content: md })).toBe(
+      "Smuggles goods along The Salt Road for Thorne.",
+    );
+  });
+
+  it("leaves unclosed wikilink brackets untouched (negative)", () => {
+    expect(entitySnippet({ content: "Unclosed [[The Salt Road" })).toBe(
+      "Unclosed [[The Salt Road",
+    );
+  });
 });

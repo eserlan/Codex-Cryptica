@@ -39,6 +39,9 @@
   const guestExitLabel = $derived(
     isLiveSessionGuest() ? "Leave session" : "Exit Guest Mode",
   );
+  const entityCountLabel = $derived(
+    `${vault.allEntities.length} ${vault.allEntities.length === 1 ? "NOTE" : "NOTES"}`,
+  );
 
   async function exitGuestMode() {
     if (isLiveSessionGuest()) return leaveLiveSession();
@@ -345,16 +348,9 @@
             >
           {/if}
         </div>
-      {:else if vault.allEntities.length > 0}
+      {:else if vault.allEntities.length > 0 || vault.isInitialized}
         <span class="text-chrome-muted font-sans" data-testid="entity-count"
-          >{vault.allEntities.length}
-          {themeStore
-            .resolveJargon("entity", vault.allEntities.length)
-            .toUpperCase()}</span
-        >
-      {:else if vault.isInitialized}
-        <span class="text-chrome-muted font-sans" data-testid="entity-count"
-          >0 {themeStore.resolveJargon("entity", 0).toUpperCase()}</span
+          >{entityCountLabel}</span
         >
       {:else}
         <div class="relative inline-block normal-case">
