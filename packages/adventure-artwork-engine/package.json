@@ -22,6 +22,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./seed": "./src/catalogue/seed.ts",
+    "./curation": "./src/curation.ts",
     "./demand": "./src/demand-telemetry.ts",
     "./cues": "./src/cues.ts",
     "./silhouettes": "./src/silhouettes.ts",

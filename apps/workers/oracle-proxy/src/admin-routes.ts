@@ -1,4 +1,12 @@
 import { checkAdminAccess } from "./admin-access";
+import {
+  handleAdminArtworkDemand,
+  handleAdminArtworkGenerate,
+  handleAdminArtworkReviewsGet,
+  handleAdminArtworkReviewsPut,
+  handleAdminArtworkUpload,
+  type AdminArtworkEnv,
+} from "./admin-artwork";
 import { handleAdminAuditList } from "./admin-audit";
 import {
   handleAdminPublishedDelete,
@@ -24,6 +32,7 @@ import type { CloudBackupEnv } from "./cloud-backup-storage";
  *   DELETE /api/admin/published/{publishId}
  *   PUT    /api/admin/published/{publishId}/suspension
  *   DELETE /api/admin/published/{publishId}/suspension
+ *   /api/admin/artwork/*  (see admin-artwork.ts)
  *
  * The token is checked before the path is matched, so a wrong token and an
  * unknown path give the same 404.
@@ -68,9 +77,39 @@ function routePublished(
   return notFound(request);
 }
 
+function routeArtwork(
+  request: Request,
+  env: AdminArtworkEnv,
+  id: string | undefined,
+  rest: string[],
+) {
+  if (id === "demand" && rest.length === 0) {
+    return byMethod(request, {
+      GET: () => handleAdminArtworkDemand(request, env),
+    });
+  }
+  if (id === "reviews" && rest.length === 0) {
+    return byMethod(request, {
+      GET: () => handleAdminArtworkReviewsGet(request, env),
+      PUT: () => handleAdminArtworkReviewsPut(request, env),
+    });
+  }
+  if (id === "generate" && rest.length === 0) {
+    return byMethod(request, {
+      POST: () => handleAdminArtworkGenerate(request, env),
+    });
+  }
+  if (id === "assets" && rest.length === 2) {
+    return byMethod(request, {
+      PUT: () => handleAdminArtworkUpload(request, env, rest[0], rest[1]),
+    });
+  }
+  return notFound(request);
+}
+
 export async function handleAdminRoutes(
   request: Request,
-  env: CloudBackupEnv,
+  env: AdminArtworkEnv,
   pathname: string,
 ): Promise<Response | null> {
   if (
@@ -100,6 +139,7 @@ export async function handleAdminRoutes(
       PUT: () => handleAdminReportStatus(request, env, id!),
     });
   }
+  if (section === "artwork") return routeArtwork(request, env, id, rest);
   if (section === "published" && id !== undefined) {
     return routePublished(request, env, id, rest);
   }

@@ -1,0 +1,498 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  ARTWORK_IMAGE_MODEL,
+  handleAdminArtworkGenerate,
+  variantProblem,
+  type AdminArtworkEnv,
+} from "../admin-artwork";
+import { handleAdminRoutes } from "../admin-routes";
+import { webpDimensions } from "../webp-dimensions";
+import { Bucket } from "./r2-memory-bucket";
+
+const ADMIN_TOKEN = "admin-secret";
+const OPENAI_KEY = "sk-test-SECRET";
+
+/** A lossy (`VP8 `) WebP header of the given size, padded to `length`. */
+function webp(width: number, height: number, length = 2000): Uint8Array {
+  const bytes = new Uint8Array(Math.max(length, 30));
+  bytes.set(new TextEncoder().encode("RIFF"), 0);
+  bytes.set(new TextEncoder().encode("WEBPVP8 "), 8);
+  bytes.set([0x9d, 0x01, 0x2a], 23);
+  bytes[26] = width & 0xff;
+  bytes[27] = (width >> 8) & 0x3f;
+  bytes[28] = height & 0xff;
+  bytes[29] = (height >> 8) & 0x3f;
+  return bytes;
+}
+
+const demandRow = (signature: string, hitCount: number) => ({
+  signature,
+  type: "npc",
+  genre: "fantasy",
+  known_cues: JSON.stringify(["smith"]),
+  unmapped_cues: "[]",
+  demographic_cues: JSON.stringify(["female"]),
+  matched_asset_id: null,
+  hit_count: hitCount,
+  last_seen_at: "2026-12-01T10:00:00.000Z",
+  catalogue_version: "a".repeat(64),
+  matcher_version: 8,
+  resolution_status: "no-match",
+  outcome: "catalogue-gap",
+  gap: "catalogue-gap",
+  candidate_quality: "none",
+  selection_source: "none",
+  selected_asset_type: null,
+  display_status: "not-observed",
+});
+
+function fakeD1(rows: unknown[]) {
+  const bound: unknown[][] = [];
+  return {
+    bound,
+    db: {
+      prepare: () => ({
+        bind: (...values: unknown[]) => {
+          bound.push(values);
+          return {
+            run: async () => ({ success: true }),
+            all: async <T>() => ({ results: rows as T[] }),
+          };
+        },
+      }),
+    },
+  };
+}
+
+function makeEnv(overrides: Partial<AdminArtworkEnv> = {}) {
+  return {
+    BUCKET: new Bucket(),
+    CLOUD_BACKUP_ADMIN_TOKEN: ADMIN_TOKEN,
+    OPENAI_API_KEY: OPENAI_KEY,
+    ...overrides,
+  } as AdminArtworkEnv & { BUCKET: Bucket };
+}
+
+async function call(
+  env: AdminArtworkEnv,
+  method: string,
+  path: string,
+  options: { body?: BodyInit; json?: unknown; auth?: string } = {},
+) {
+  const url = new URL(`https://example.test${path}`);
+  const headers: Record<string, string> = {};
+  const auth = options.auth ?? ADMIN_TOKEN;
+  if (auth) headers.Authorization = `Bearer ${auth}`;
+  const body =
+    options.json !== undefined ? JSON.stringify(options.json) : options.body;
+  const response = await handleAdminRoutes(
+    new Request(url, { method, headers, body }),
+    env,
+    url.pathname,
+  );
+  if (!response) throw new Error("route not handled");
+  const text = await response.text();
+  return {
+    status: response.status,
+    text,
+    body: text ? JSON.parse(text) : null,
+  };
+}
+
+function auditActions(env: { BUCKET: Bucket }) {
+  return [...env.BUCKET.store.entries()]
+    .filter(([key]) => key.startsWith("moderation/audit/"))
+    .map(([, value]) => JSON.parse(String(value.body)));
+}
+
+describe("webpDimensions", () => {
+  it("reads lossy, lossless and extended headers", () => {
+    expect(webpDimensions(webp(768, 1024))).toEqual({
+      width: 768,
+      height: 1024,
+    });
+
+    const lossless = new Uint8Array(40);
+    lossless.set(new TextEncoder().encode("RIFF"), 0);
+    lossless.set(new TextEncoder().encode("WEBPVP8L"), 8);
+    lossless[20] = 0x2f;
+    const bits = (320 - 1) | ((180 - 1) << 14);
+    lossless.set(
+      [bits & 0xff, (bits >> 8) & 0xff, (bits >> 16) & 0xff, bits >>> 24],
+      21,
+    );
+    expect(webpDimensions(lossless)).toEqual({ width: 320, height: 180 });
+
+    const extended = new Uint8Array(40);
+    extended.set(new TextEncoder().encode("RIFF"), 0);
+    extended.set(new TextEncoder().encode("WEBPVP8X"), 8);
+    extended.set([0xff, 0x04, 0x00, 0xcf, 0x02, 0x00], 24); // 1280 × 720
+    expect(webpDimensions(extended)).toEqual({ width: 1280, height: 720 });
+  });
+
+  it("rejects anything that is not a WebP header", () => {
+    expect(webpDimensions(new Uint8Array(10))).toBeNull();
+    const png = new Uint8Array(40);
+    png.set([0x89, 0x50, 0x4e, 0x47], 0);
+    expect(webpDimensions(png)).toBeNull();
+    const badStart = webp(768, 1024);
+    badStart[23] = 0;
+    expect(webpDimensions(badStart)).toBeNull();
+  });
+});
+
+describe("variantProblem", () => {
+  const cases: [string, string, Uint8Array, string | null][] = [
+    ["npc-fantasy-smith-03", "display", webp(768, 1024), null],
+    ["npc-fantasy-smith-03", "preview", webp(240, 320), null],
+    ["monster-fantasy-wolf-01", "display", webp(768, 1024), null],
+    ["loc-fantasy-forge-02", "display", webp(1280, 720), null],
+    ["atmo-fantasy-fog-02", "preview", webp(320, 180), null],
+    [
+      "npc-fantasy-smith-03",
+      "display",
+      webp(1280, 720),
+      "Must be 768×1024, got 1280×720",
+    ],
+    [
+      "loc-fantasy-forge-02",
+      "preview",
+      webp(320, 180, 40_000),
+      "Exceeds the 32768-byte budget",
+    ],
+    ["npc-fantasy-smith-03", "display", new Uint8Array(0), "Empty upload"],
+    [
+      "npc-fantasy-smith-03",
+      "display",
+      new Uint8Array(100),
+      "Not a WebP image",
+    ],
+  ];
+  it.each(cases)("%s %s", (id, variant, bytes, expected) => {
+    expect(variantProblem(id, variant as "preview" | "display", bytes)).toBe(
+      expected,
+    );
+  });
+});
+
+describe("admin artwork: access", () => {
+  it("answers 404 for every route without the admin token", async () => {
+    const env = makeEnv({ ANSWER_AGGREGATES: fakeD1([]).db as any });
+    for (const [method, path] of [
+      ["GET", "/api/admin/artwork/demand"],
+      ["GET", "/api/admin/artwork/reviews"],
+      ["POST", "/api/admin/artwork/generate"],
+      ["PUT", "/api/admin/artwork/assets/npc-fantasy-smith-03/display"],
+    ]) {
+      expect((await call(env, method, path, { auth: "wrong" })).status).toBe(
+        404,
+      );
+    }
+    expect(env.BUCKET.store.size).toBe(0);
+  });
+});
+
+describe("admin artwork: demand", () => {
+  it("returns every row in the export shape, bounded", async () => {
+    const d1 = fakeD1([demandRow("s1", 9), demandRow("s2", 3)]);
+    const env = makeEnv({ ANSWER_AGGREGATES: d1.db as any });
+    const { status, body } = await call(
+      env,
+      "GET",
+      "/api/admin/artwork/demand",
+    );
+    expect(status).toBe(200);
+    expect(body.items.map((item: any) => item.signature)).toEqual(["s1", "s2"]);
+    expect(body.items[0]).toMatchObject({
+      type: "npc",
+      observationCount: 9,
+      outcome: "catalogue-gap",
+      matcherVersion: 8,
+    });
+    expect(body.truncated).toBe(false);
+    expect(d1.bound[0]).toEqual([5001]);
+  });
+
+  it("reports a missing database", async () => {
+    const env = makeEnv();
+    const { status } = await call(env, "GET", "/api/admin/artwork/demand");
+    expect(status).toBe(500);
+  });
+});
+
+describe("admin artwork: reviews", () => {
+  it("saves and returns review decisions", async () => {
+    const env = makeEnv();
+    const reviews = { "npc:fantasy:smith:human+smith:female": "approved" };
+    const saved = await call(env, "PUT", "/api/admin/artwork/reviews", {
+      json: { reviews },
+    });
+    expect(saved.body).toEqual({ reviews });
+    expect((await call(env, "GET", "/api/admin/artwork/reviews")).body).toEqual(
+      {
+        reviews,
+      },
+    );
+  });
+
+  it("starts empty and rejects an invalid map without writing", async () => {
+    const env = makeEnv();
+    expect((await call(env, "GET", "/api/admin/artwork/reviews")).body).toEqual(
+      {
+        reviews: {},
+      },
+    );
+    for (const reviews of [
+      { "Bad Key!": "approved" },
+      { key: "maybe" },
+      null,
+    ]) {
+      const result = await call(env, "PUT", "/api/admin/artwork/reviews", {
+        json: { reviews },
+      });
+      expect(result.status).toBe(400);
+    }
+    expect(env.BUCKET.store.size).toBe(0);
+  });
+
+  it("treats a damaged file as empty instead of failing", async () => {
+    const env = makeEnv();
+    await env.BUCKET.put("admin/artwork-curation/reviews.json", "{broken");
+    expect((await call(env, "GET", "/api/admin/artwork/reviews")).body).toEqual(
+      {
+        reviews: {},
+        damaged: true,
+      },
+    );
+  });
+});
+
+describe("admin artwork: generate", () => {
+  const request = (body: unknown) =>
+    new Request("https://example.test/api/admin/artwork/generate", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  const valid = {
+    prompt: "Painterly portrait of a female smith",
+    orientation: "portrait",
+    quality: "high",
+    proposalKey: "npc:fantasy:smith:human+smith:female",
+  };
+
+  it("calls gpt-image-1 with the right size and returns the image", async () => {
+    const env = makeEnv();
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ data: [{ b64_json: "AAAA" }] })),
+    );
+    const response = await handleAdminArtworkGenerate(
+      request(valid),
+      env,
+      fetchImpl as unknown as typeof fetch,
+    );
+    expect(await response.json()).toEqual({
+      image: "AAAA",
+      model: ARTWORK_IMAGE_MODEL,
+    });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: "gpt-image-1",
+      prompt: valid.prompt,
+      size: "1024x1536",
+      quality: "high",
+      n: 1,
+    });
+    const [entry] = auditActions(env);
+    expect(entry).toMatchObject({
+      action: "artwork.generate",
+      target: { kind: "artwork", id: valid.proposalKey },
+    });
+    expect(JSON.stringify(entry)).not.toContain("AAAA");
+  });
+
+  it("uses the landscape size for environments", async () => {
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ data: [{ b64_json: "AAAA" }] })),
+    );
+    await handleAdminArtworkGenerate(
+      request({ ...valid, orientation: "landscape" }),
+      makeEnv(),
+      fetchImpl as unknown as typeof fetch,
+    );
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(JSON.parse(String(init.body)).size).toBe("1536x1024");
+  });
+
+  it("refuses without a key, and rejects bad input before calling out", async () => {
+    const fetchImpl = vi.fn();
+    const noKey = await handleAdminArtworkGenerate(
+      request(valid),
+      makeEnv({ OPENAI_API_KEY: undefined }),
+      fetchImpl as unknown as typeof fetch,
+    );
+    expect(noKey.status).toBe(503);
+    for (const body of [
+      { ...valid, prompt: "" },
+      { ...valid, prompt: "x".repeat(4001) },
+      { ...valid, orientation: "square" },
+      { ...valid, quality: "ultra" },
+      { ...valid, proposalKey: "" },
+    ]) {
+      const response = await handleAdminArtworkGenerate(
+        request(body),
+        makeEnv(),
+        fetchImpl as unknown as typeof fetch,
+      );
+      expect(response.status).toBe(400);
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("passes on the image service's error without the API key", async () => {
+    const env = makeEnv();
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ error: { message: "Your prompt was rejected." } }),
+          { status: 400 },
+        ),
+    );
+    const response = await handleAdminArtworkGenerate(
+      request(valid),
+      env,
+      fetchImpl as unknown as typeof fetch,
+    );
+    expect(response.status).toBe(502);
+    const text = await response.text();
+    expect(text).toContain("Your prompt was rejected.");
+    expect(text).not.toContain(OPENAI_KEY);
+    expect(auditActions(env)).toEqual([]);
+  });
+
+  it("reports an unreachable service or an empty answer", async () => {
+    const offline = vi.fn(async () => {
+      throw new TypeError("network");
+    });
+    expect(
+      (
+        await handleAdminArtworkGenerate(
+          request(valid),
+          makeEnv(),
+          offline as unknown as typeof fetch,
+        )
+      ).status,
+    ).toBe(502);
+    const slow = vi.fn(async () => {
+      throw new DOMException("timed out", "TimeoutError");
+    });
+    const timedOut = await handleAdminArtworkGenerate(
+      request(valid),
+      makeEnv(),
+      slow as unknown as typeof fetch,
+    );
+    expect(timedOut.status).toBe(504);
+    const [, init] = slow.mock.calls[0] as unknown as [string, RequestInit];
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    const empty = vi.fn(async () => new Response(JSON.stringify({ data: [] })));
+    const response = await handleAdminArtworkGenerate(
+      request(valid),
+      makeEnv(),
+      empty as unknown as typeof fetch,
+    );
+    expect(response.status).toBe(502);
+  });
+});
+
+describe("admin artwork: upload", () => {
+  it("publishes a valid variant under its content hash", async () => {
+    const env = makeEnv();
+    const bytes = webp(768, 1024);
+    const { status, body } = await call(
+      env,
+      "PUT",
+      "/api/admin/artwork/assets/npc-fantasy-smith-03/display",
+      { body: bytes },
+    );
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      width: 768,
+      height: 1024,
+      bytes: bytes.length,
+      existed: false,
+    });
+    expect(body.key).toBe(
+      `adventure-artwork/npc-fantasy-smith-03-display-${body.sha256.slice(0, 12)}.webp`,
+    );
+    expect(body.url).toBe(`https://assets.codexcryptica.com/${body.key}`);
+    expect(env.BUCKET.store.get(body.key)?.httpMetadata).toMatchObject({
+      contentType: "image/webp",
+      cacheControl: "public, max-age=31536000, immutable",
+    });
+    expect(auditActions(env).map((entry) => entry.action)).toEqual([
+      "artwork.upload",
+    ]);
+  });
+
+  it("is idempotent for identical bytes", async () => {
+    const env = makeEnv();
+    const bytes = webp(240, 320);
+    const path = "/api/admin/artwork/assets/npc-fantasy-smith-03/preview";
+    await call(env, "PUT", path, { body: bytes });
+    const again = await call(env, "PUT", path, { body: bytes });
+    expect(again.body.existed).toBe(true);
+    expect(auditActions(env)).toHaveLength(1);
+  });
+
+  it("refuses an oversized declared body before reading it", async () => {
+    const env = makeEnv();
+    const response = await handleAdminRoutes(
+      new Request(
+        "https://example.test/api/admin/artwork/assets/loc-fantasy-forge-02/display",
+        {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${ADMIN_TOKEN}`,
+            "Content-Length": String(400 * 1024),
+          },
+          body: webp(1280, 720),
+        },
+      ),
+      env,
+      "/api/admin/artwork/assets/loc-fantasy-forge-02/display",
+    );
+    expect(response?.status).toBe(413);
+    expect(env.BUCKET.store.size).toBe(0);
+  });
+
+  it("writes nothing for an invalid id, variant or image", async () => {
+    const env = makeEnv();
+    for (const [path, body] of [
+      ["/api/admin/artwork/assets/Smith/display", webp(768, 1024)],
+      ["/api/admin/artwork/assets/npc-fantasy-smith/display", webp(768, 1024)],
+      [
+        "/api/admin/artwork/assets/npc-fantasy-smith-03/original",
+        webp(768, 1024),
+      ],
+      [
+        "/api/admin/artwork/assets/npc-fantasy-smith-03/display",
+        webp(1280, 720),
+      ],
+      [
+        "/api/admin/artwork/assets/npc-fantasy-smith-03/display",
+        new Uint8Array(50),
+      ],
+    ] as const) {
+      const result = await call(env, "PUT", path, { body });
+      expect(result.status).toBe(400);
+    }
+    expect(env.BUCKET.store.size).toBe(0);
+  });
+});

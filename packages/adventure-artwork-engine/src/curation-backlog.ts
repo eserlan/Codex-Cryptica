@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { CurationReviewsSchema } from "schema";
 import type { ArtworkAsset } from "./catalogue";
 import type { ReadyArtworkCatalogue } from "./demand-payload";
 import {
@@ -17,7 +17,6 @@ import {
   groupBy,
   mostRecent,
   sumObservations,
-  CURATION_REVIEW_STATES,
   type CurationReviewState,
 } from "./curation-proposals";
 
@@ -45,12 +44,8 @@ export interface ArtworkBacklogOptions {
   reviews?: Readonly<Record<string, CurationReviewState>>;
 }
 const MAX_ROWS = 10_000;
-const reviewSchema = z.record(
-  z.string().regex(/^[a-z0-9:+-]{1,512}$/),
-  z.enum(CURATION_REVIEW_STATES),
-);
 export function parseCurationReviews(input: unknown) {
-  return reviewSchema.parse(input);
+  return CurationReviewsSchema.parse(input);
 }
 
 const reviewActions: Partial<Record<CurationDisposition, CurationAction>> = {
