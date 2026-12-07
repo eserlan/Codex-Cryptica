@@ -58,7 +58,7 @@ function escapeRegExp(value: string): string {
 }
 
 function extractFactLabel(fact: Pick<StateFact, "text">): string {
-  const beforePunctuation = fact.text.split(/[,(—–-]/)[0]?.trim() ?? "";
+  const beforePunctuation = fact.text.split(/[,(—–]|\s+-\s+/)[0]?.trim() ?? "";
   return beforePunctuation || fact.text.trim();
 }
 

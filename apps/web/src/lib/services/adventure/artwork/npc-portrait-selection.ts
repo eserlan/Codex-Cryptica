@@ -73,7 +73,7 @@ function describePersonFact(
   let result = text;
   if (lowerName && text.toLowerCase().startsWith(lowerName)) {
     const rest = text.slice(lowerName.length);
-    const match = /^\s*[,:;—–-]/.exec(rest);
+    const match = /^\s*[,:;—–]|^\s+-\s+/.exec(rest);
     if (match) result = rest.slice(match[0].length).trim();
   }
   if (!result || result.toLowerCase() === lowerName) return undefined;
@@ -191,7 +191,7 @@ export function filterHereCharacters(
 function provisionalPerson(fact: StateFact): AdventurePerson {
   return {
     id: fact.personId ?? fact.id,
-    name: fact.text.split(/[.,:—–-]/, 1)[0]?.trim() || fact.text,
+    name: fact.text.split(/[.,:—–]|\s+-\s+/, 1)[0]?.trim() || fact.text,
     aliases: [],
     linkedFactIds: [fact.id],
     ...(fact.sourceRecordId ? { sourceRecordId: fact.sourceRecordId } : {}),

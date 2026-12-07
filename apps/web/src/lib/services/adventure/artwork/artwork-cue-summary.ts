@@ -183,7 +183,7 @@ function addFactNames(
       ? entities[fact.sourceRecordId]
       : undefined;
     addEntityNames(names, entity);
-    const firstPart = fact.text.split(/[.,:—–-]/, 1)[0];
+    const firstPart = fact.text.split(/[.,:—–]|\s+-\s+/, 1)[0];
     addNormalizedName(names, firstPart);
     addNormalizedName(names, fact.text);
   }
