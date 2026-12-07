@@ -16,9 +16,8 @@ import type { CloudBackupEnv } from "./cloud-backup-storage";
  * under `moderation/report-status/`.
  *
  * Report keys are random ids, so key order is not time order. Each request
- * lists both prefixes once (report metadata carries `receivedAt` and
- * `publishId`), sorts in memory and reads only one page of report bodies:
- * two list calls plus at most one page of reads, whatever the total.
+ * paginates both metadata prefixes (which carry `receivedAt`, `publishId` and
+ * status), sorts in memory and reads only one page of report bodies.
  */
 
 const REPORT_PREFIX = "moderation/reports/";
@@ -42,13 +41,9 @@ function idFromKey(key: string, prefix: string): string {
 async function listStatuses(
   env: CloudBackupEnv,
 ): Promise<Map<string, ReportStatusValue>> {
-  const listed = await env.BUCKET.list({
-    prefix: STATUS_PREFIX,
-    limit: MAX_LIST_KEYS,
-    include: ["customMetadata"],
-  });
+  const objects = await listPrefix(env, STATUS_PREFIX);
   const statuses = new Map<string, ReportStatusValue>();
-  for (const object of listed.objects ?? []) {
+  for (const object of objects) {
     const status = object.customMetadata?.status;
     if (status === "open" || status === "resolved") {
       statuses.set(idFromKey(object.key, STATUS_PREFIX), status);
@@ -57,32 +52,53 @@ async function listStatuses(
   return statuses;
 }
 
+async function listPrefix(
+  env: CloudBackupEnv,
+  prefix: string,
+): Promise<Array<{ key: string; customMetadata?: Record<string, string> }>> {
+  const objects: Array<{
+    key: string;
+    customMetadata?: Record<string, string>;
+  }> = [];
+  let cursor: string | undefined;
+  do {
+    const listed = await env.BUCKET.list({
+      prefix,
+      limit: MAX_LIST_KEYS,
+      include: ["customMetadata"],
+      cursor,
+    });
+    objects.push(...(listed.objects ?? []));
+    if (listed.truncated && !listed.cursor) {
+      throw new Error(
+        `R2 listing for ${prefix} was truncated without a cursor`,
+      );
+    }
+    cursor = listed.truncated ? listed.cursor : undefined;
+  } while (cursor);
+  return objects;
+}
+
 /** Every report's summary, newest first, from list metadata alone. */
 async function listReportSummaries(
   env: CloudBackupEnv,
 ): Promise<{ summaries: ReportSummary[]; truncated: boolean }> {
-  const [listed, statuses] = await Promise.all([
-    env.BUCKET.list({
-      prefix: REPORT_PREFIX,
-      limit: MAX_LIST_KEYS,
-      include: ["customMetadata"],
-    }),
+  const [objects, statuses] = await Promise.all([
+    listPrefix(env, REPORT_PREFIX),
     listStatuses(env),
   ]);
-  const summaries: ReportSummary[] = (listed.objects ?? []).map(
-    (object: { key: string; customMetadata?: Record<string, string> }) => {
-      const reportId = idFromKey(object.key, REPORT_PREFIX);
-      const publishId = object.customMetadata?.publishId;
-      return {
-        reportId,
-        publishId: publishId && publishId !== "unknown" ? publishId : null,
-        receivedAt: object.customMetadata?.receivedAt ?? "",
-        status: statuses.get(reportId) ?? "open",
-      };
-    },
-  );
+  const summaries: ReportSummary[] = objects.map((object) => {
+    const reportId = idFromKey(object.key, REPORT_PREFIX);
+    const publishId = object.customMetadata?.publishId;
+    return {
+      reportId,
+      publishId: publishId && publishId !== "unknown" ? publishId : null,
+      receivedAt: object.customMetadata?.receivedAt ?? "",
+      status: statuses.get(reportId) ?? "open",
+    };
+  });
   summaries.sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
-  return { summaries, truncated: Boolean(listed.truncated) };
+  return { summaries, truncated: false };
 }
 
 export async function reportSummariesFor(

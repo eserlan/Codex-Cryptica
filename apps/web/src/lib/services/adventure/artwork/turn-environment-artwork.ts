@@ -32,7 +32,7 @@ type ReplayContext = {
 };
 
 function placeLabel(fact: Pick<StateFact, "text">): string {
-  return fact.text.split(/[,(—–-]/)[0]?.trim() || fact.text.trim();
+  return fact.text.split(/[,(—–]|\s+-\s+/)[0]?.trim() || fact.text.trim();
 }
 
 function findPlace(

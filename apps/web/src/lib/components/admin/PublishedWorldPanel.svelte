@@ -42,7 +42,9 @@
   let actionError = $state("");
   let auditWarning = $state(false);
 
-  const current = $derived(detail?.suspension?.mode ?? row.suspension ?? null);
+  const current = $derived(
+    detail ? (detail.suspension?.mode ?? null) : (row.suspension ?? null),
+  );
 
   $effect(() => {
     service
@@ -195,7 +197,7 @@
         "delist",
         "Delist",
         "icon-[lucide--eye-off]",
-        "border-theme-border hover:underline",
+        "border-theme-text hover:underline",
       )}
     {/if}
     {#if current !== "disable"}
@@ -203,7 +205,7 @@
         "disable",
         "Disable",
         "icon-[lucide--ban]",
-        "border-theme-border hover:underline",
+        "border-theme-text hover:underline",
       )}
     {/if}
     {#if current}
@@ -211,7 +213,7 @@
         "restore",
         "Restore",
         "icon-[lucide--rotate-ccw]",
-        "border-theme-border hover:underline",
+        "border-theme-text hover:underline",
       )}
     {/if}
     {@render actionButton(
@@ -233,13 +235,19 @@
     <div class="mt-3 rounded border border-theme-border p-3">
       <p class="text-xs text-theme-text">{confirmText[pending]}</p>
       {#if pending !== "restore"}
-        <input
+        <label class="mt-2 block text-xs" for="published-action-reason">
+          Reason (optional, kept in the log)
+        </label>
+        <select
+          id="published-action-reason"
           bind:value={reason}
-          maxlength="500"
-          placeholder="Reason (optional, kept in the log)"
-          aria-label="Reason"
-          class="mt-2 w-full rounded border border-theme-text bg-theme-bg px-2 py-1 text-theme-text placeholder-theme-muted focus:border-theme-primary focus:outline-none"
-        />
+          class="mt-1 w-full rounded border border-theme-text bg-theme-bg px-2 py-1 text-theme-text focus:border-theme-primary focus:outline-none"
+        >
+          <option value="">No reason</option>
+          <option value="Copyright concern">Copyright concern</option>
+          <option value="Policy review">Policy review</option>
+          <option value="Owner request">Owner request</option>
+        </select>
       {/if}
       <div class="mt-2 flex gap-2">
         <button

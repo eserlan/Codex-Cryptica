@@ -1,5 +1,8 @@
 import {
+  ADMIN_MODERATION_REASONS,
   AdminAuditEntrySchema,
+  AdminAuditWriteEntrySchema,
+  type AdminModerationReason,
   type AdminAuditAction,
   type AdminAuditEntry,
 } from "../../../../packages/schema/src/admin-moderation";
@@ -19,7 +22,7 @@ export const ADMIN_AUDIT_PAGE_SIZE = 50;
 export interface AuditInput {
   action: AdminAuditAction;
   target: AdminAuditEntry["target"];
-  reason?: string;
+  reason?: AdminModerationReason;
 }
 
 export interface AuditDeps {
@@ -44,7 +47,7 @@ export async function appendAuditEntry(
   try {
     const at = (deps.now ?? (() => new Date()))();
     const id = (deps.uuid ?? (() => crypto.randomUUID()))();
-    const entry = AdminAuditEntrySchema.parse({
+    const entry = AdminAuditWriteEntrySchema.parse({
       schemaVersion: 1,
       id,
       at: at.toISOString(),
@@ -75,7 +78,16 @@ async function readEntry(env: { BUCKET?: any }, key: string) {
     const parsed = AdminAuditEntrySchema.safeParse(
       JSON.parse(await object.text()),
     );
-    return parsed.success ? parsed.data : null;
+    if (!parsed.success) return null;
+    const entry = parsed.data;
+    if (
+      entry.reason !== undefined &&
+      !ADMIN_MODERATION_REASONS.includes(entry.reason as AdminModerationReason)
+    ) {
+      const { reason: _legacyReason, ...redacted } = entry;
+      return redacted;
+    }
+    return entry;
   } catch {
     return null;
   }

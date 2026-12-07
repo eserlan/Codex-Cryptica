@@ -32,7 +32,7 @@ describe("admin audit log", () => {
       {
         action: "published.delist",
         target: { kind: "published", id: "p1", title: "Ashfall" },
-        reason: "Report r-1",
+        reason: "Copyright concern",
       },
       deps,
     );
@@ -47,7 +47,7 @@ describe("admin audit log", () => {
       id: "id-1",
       at: "2026-12-07T10:00:01.000Z",
       target: { kind: "published", id: "p1", title: "Ashfall" },
-      reason: "Report r-1",
+      reason: "Copyright concern",
     });
     expect(page.cursor).toBeNull();
   });
@@ -83,6 +83,30 @@ describe("admin audit log", () => {
     );
     const page = await listAuditEntries(env, undefined);
     expect(page.entries).toHaveLength(1);
+  });
+
+  it("keeps legacy free-text audit entries and redacts their reasons", async () => {
+    const env = makeEnv();
+    await env.BUCKET.put(
+      auditKey(new Date("2026-12-07T10:00:00.000Z"), "legacy"),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: "legacy",
+        at: "2026-12-07T10:00:00.000Z",
+        action: "report.resolve",
+        target: { kind: "report", id: "r-1" },
+        reason: "Report r-1",
+      }),
+    );
+
+    const page = await listAuditEntries(env, undefined);
+    expect(page.entries).toHaveLength(1);
+    expect(page.entries[0]).toMatchObject({
+      id: "legacy",
+      action: "report.resolve",
+      target: { kind: "report", id: "r-1" },
+    });
+    expect(page.entries[0]).not.toHaveProperty("reason");
   });
 
   it("keeps an entry whose vault title is longer than the log allows", async () => {

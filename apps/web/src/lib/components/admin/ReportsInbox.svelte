@@ -27,6 +27,7 @@
   let error = $state("");
   let expanded = $state<string | null>(null);
   let busyId = $state<string | null>(null);
+  let confirming = $state<string | null>(null);
   let auditWarning = $state(false);
 
   async function load(next: string | null) {
@@ -63,6 +64,7 @@
       );
       report.status = result.status;
       auditWarning = result.auditFailed === true;
+      confirming = null;
     } catch (cause) {
       error =
         cause instanceof AdminConsoleError
@@ -128,11 +130,35 @@
         type="button"
         disabled={busyId === report.reportId}
         class="ml-auto rounded border border-theme-text px-2 py-0.5 text-xs hover:underline disabled:cursor-not-allowed disabled:border-dashed"
-        onclick={() => toggle(report)}
+        onclick={() => (confirming = report.reportId)}
       >
         {report.status === "resolved" ? "Reopen" : "Mark resolved"}
       </button>
     </div>
+    {#if confirming === report.reportId}
+      <div
+        class="mt-2 flex items-center gap-2"
+        data-testid="report-confirmation"
+      >
+        <span class="text-xs">Change this report's status?</span>
+        <button
+          type="button"
+          disabled={busyId === report.reportId}
+          class="rounded border border-theme-text px-2 py-0.5 text-xs hover:underline disabled:cursor-not-allowed"
+          onclick={() => toggle(report)}
+        >
+          Confirm
+        </button>
+        <button
+          type="button"
+          disabled={busyId === report.reportId}
+          class="rounded px-2 py-0.5 text-xs text-theme-text hover:underline"
+          onclick={() => (confirming = null)}
+        >
+          Cancel
+        </button>
+      </div>
+    {/if}
     {#if open}
       {@render reportBody(report)}
     {/if}

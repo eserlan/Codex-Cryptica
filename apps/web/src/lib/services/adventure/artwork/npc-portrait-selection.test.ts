@@ -784,3 +784,57 @@ it("does not use the cues from known facts that merely mention the present perso
     ]),
   ).toMatchObject({ kind: "catalogue", asset: { id: "smith" } });
 });
+
+describe("provisional NPC label extraction with hyphenated adjectives", () => {
+  it("does not truncate hyphenated compound adjectives into broken names like 'A square'", () => {
+    const smithAsset = makeNpcAsset("smith", ["smith"]);
+    const guardAsset = makeNpcAsset("guard", ["guard"]);
+
+    const cases = [
+      {
+        text: "A square-shouldered woman with soot on her sleeves, a blacksmith.",
+        cues: ["smith"],
+        expectedName: "A square-shouldered woman with soot on her sleeves",
+        asset: smithAsset,
+      },
+      {
+        text: "The smith, a square-shouldered woman with soot on her sleeves, glances up as you pause.",
+        cues: ["smith"],
+        expectedName: "The smith",
+        asset: smithAsset,
+      },
+      {
+        text: "A broad-chested guard - watching the northern gate.",
+        cues: ["guard"],
+        expectedName: "A broad-chested guard",
+        asset: guardAsset,
+      },
+      {
+        text: "Half-elf guard — leaning against the post.",
+        cues: ["guard"],
+        expectedName: "Half-elf guard",
+        asset: guardAsset,
+      },
+    ];
+
+    for (const { text, cues, expectedName, asset } of cases) {
+      const session: ArtworkNpcSession = {
+        vaultId: "v1",
+        visibleState: {
+          activeCharacters: [
+            { id: "c-hyphen", text, cues, source: "provisional" },
+          ],
+        },
+      };
+      const portrait = selectPresentNpcPortrait(
+        session,
+        "v1",
+        {},
+        true,
+        "fantasy",
+        [asset],
+      );
+      expect(portrait?.name).toBe(expectedName);
+    }
+  });
+});

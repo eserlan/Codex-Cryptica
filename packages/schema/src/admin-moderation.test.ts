@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ADMIN_AUDIT_ACTIONS,
   AdminAuditEntrySchema,
+  AdminAuditWriteEntrySchema,
   ReportStatusSchema,
 } from "./admin-moderation";
 
@@ -11,7 +12,7 @@ const entry = {
   at: "2026-12-07T10:00:00.000Z",
   action: "published.delist",
   target: { kind: "published", id: "pub-1", title: "Ashfall" },
-  reason: "Copyright report",
+  reason: "Copyright concern",
 };
 
 describe("AdminAuditEntrySchema", () => {
@@ -48,6 +49,19 @@ describe("AdminAuditEntrySchema", () => {
       AdminAuditEntrySchema.safeParse({
         ...entry,
         target: { ...entry.target, writeToken: "SECRET" },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("reads legacy free-text reasons while write validation rejects them", () => {
+    expect(
+      AdminAuditEntrySchema.safeParse({ ...entry, reason: "Report r-1" })
+        .success,
+    ).toBe(true);
+    expect(
+      AdminAuditWriteEntrySchema.safeParse({
+        ...entry,
+        reason: "OWNER-KEY-SECRET",
       }).success,
     ).toBe(false);
   });

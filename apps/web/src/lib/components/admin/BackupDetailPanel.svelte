@@ -20,12 +20,14 @@
     token,
     row,
     onclose,
+    onbusychange,
     ondeleted,
   }: {
     service: AdminConsoleService;
     token: string;
     row: VaultInventoryRow;
     onclose: () => void;
+    onbusychange: (busy: boolean) => void;
     ondeleted: (id: string, auditFailed: boolean) => void;
   } = $props();
 
@@ -79,6 +81,7 @@
     action: () => Promise<T>,
   ): Promise<T | null> {
     busy = true;
+    onbusychange(true);
     actionError = "";
     auditWarning = false;
     try {
@@ -90,6 +93,7 @@
       return null;
     } finally {
       busy = false;
+      onbusychange(false);
     }
   }
 
@@ -255,6 +259,7 @@
       aria-label="Close"
       title="Close"
       class="text-theme-text hover:underline"
+      disabled={busy}
       onclick={onclose}
     >
       <span class="icon-[lucide--x] h-4 w-4" aria-hidden="true"></span>

@@ -22,6 +22,14 @@ export const ADMIN_AUDIT_ACTIONS = [
 
 export type AdminAuditAction = (typeof ADMIN_AUDIT_ACTIONS)[number];
 
+export const ADMIN_MODERATION_REASONS = [
+  "Copyright concern",
+  "Policy review",
+  "Owner request",
+] as const;
+
+export type AdminModerationReason = (typeof ADMIN_MODERATION_REASONS)[number];
+
 export const AdminAuditTargetSchema = z
   .object({
     kind: z.enum(["backup", "published", "report", "artwork"]),
@@ -37,11 +45,17 @@ export const AdminAuditEntrySchema = z
     at: z.string().datetime(),
     action: z.enum(ADMIN_AUDIT_ACTIONS),
     target: AdminAuditTargetSchema,
+    // Read compatibility: older audit records allowed free-text reasons.
     reason: z.string().trim().max(500).optional(),
   })
   .strict();
 
 export type AdminAuditEntry = z.infer<typeof AdminAuditEntrySchema>;
+
+/** New audit writes use only the current moderation reason allowlist. */
+export const AdminAuditWriteEntrySchema = AdminAuditEntrySchema.extend({
+  reason: z.enum(ADMIN_MODERATION_REASONS).optional(),
+}).strict();
 
 export const REPORT_STATUSES = ["open", "resolved"] as const;
 

@@ -273,9 +273,13 @@
             AI.
           </p>
           <p>
-            <strong>What we can see:</strong> Codex Cryptica support can see only
-            backup metadata (vault title, size, entry count, last backup time), not
-            the contents.
+            <strong>Support access:</strong> support can see backup metadata (vault
+            title, size, entry count, last backup time). If you give support your
+            recovery key for a support request, they can also view entity titles and
+            types, restore points and deleted-item summaries, and download the full
+            backup as JSON. The key is sent only to the backup's read routes, held
+            while the support panel is open, and then cleared. Share it only when
+            you want support to access that backup.
           </p>
           <p>
             <strong>Turning it off:</strong> you can turn sharing off here at any
