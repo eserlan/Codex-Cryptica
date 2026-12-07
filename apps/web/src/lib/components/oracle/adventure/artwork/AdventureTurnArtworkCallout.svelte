@@ -76,25 +76,41 @@
   }
 </script>
 
-<div bind:this={container} class="inline-flex min-h-px max-w-full">
+<div
+  bind:this={container}
+  class={kind === "location"
+    ? "inline-flex min-h-px w-full max-w-md"
+    : "inline-flex min-h-px max-w-full"}
+>
   {#if handle && lightboxItem}
-    <button
-      type="button"
-      class="mr-2 mb-1 inline-flex max-w-full cursor-zoom-in items-center gap-2 rounded-lg border border-theme-text bg-theme-surface p-1.5 pr-3 text-left text-xs text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
-      aria-label={label}
-      onclick={() => lightbox?.open(lightboxItem)}
-    >
-      {#if kind === "location"}
-        <img
-          src={handle.url}
-          {alt}
-          width="80"
-          height="45"
-          class="h-11 w-20 shrink-0 rounded object-cover"
-          onerror={failed}
-        />
-        <span class="truncate font-medium">{name}</span>
-      {:else}
+    {#if kind === "location"}
+      <button
+        type="button"
+        class="mb-2 block w-full cursor-zoom-in overflow-hidden rounded-lg border border-theme-text/70 bg-theme-surface text-left text-xs text-theme-text transition-colors hover:border-theme-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+        aria-label={label}
+        onclick={() => lightbox?.open(lightboxItem)}
+      >
+        <div class="aspect-video w-full overflow-hidden">
+          <img
+            src={handle.url}
+            {alt}
+            width="448"
+            height="252"
+            class="h-full w-full object-cover"
+            onerror={failed}
+          />
+        </div>
+        <div class="px-3 py-1.5 font-medium truncate">
+          {name}
+        </div>
+      </button>
+    {:else}
+      <button
+        type="button"
+        class="mr-2 mb-1 inline-flex max-w-full cursor-zoom-in items-center gap-2 rounded-lg border border-theme-text bg-theme-surface p-1.5 pr-3 text-left text-xs text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+        aria-label={label}
+        onclick={() => lightbox?.open(lightboxItem)}
+      >
         <img
           src={handle.url}
           {alt}
@@ -109,7 +125,7 @@
           <span class="font-medium">{name}</span>
           {cue}
         </span>
-      {/if}
-    </button>
+      </button>
+    {/if}
   {/if}
 </div>
