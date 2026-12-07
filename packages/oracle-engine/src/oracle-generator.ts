@@ -20,6 +20,7 @@ import {
   DEFAULT_CF_IMAGE_MODEL,
   DEFAULT_CUSTOM_IMAGE_MODEL,
 } from "./image-defaults";
+import { type Clock, systemClock } from "./runtime";
 import { resolveConversationFocus } from "./conversation-focus";
 import { oracleConversationId } from "./conversation-id";
 import { entityContentHash, type LoreEntry } from "./lore-delta";
@@ -84,6 +85,8 @@ export interface VisualizationPromptOptions {
 }
 
 export class OracleGenerator {
+  constructor(private readonly clock: Clock = systemClock) {}
+
   /**
    * Builds the seed sent to the subject distiller. This is a request for a
    * description, not a prompt — the distiller answers with physical facts and
@@ -488,7 +491,7 @@ Treat these labels as strong direction for the subject's appearance, attire, and
         status: "delivered" as const,
       }));
     const diagnostic: OracleTurnDiagnostic = {
-      timestamp: new Date().toISOString(),
+      timestamp: new Date(this.clock.now()).toISOString(),
       vaultId: context.vaultId,
       rawQuery: payload.rawQuery,
       effectiveSearchQuery: payload.effectiveSearchQuery,
@@ -503,7 +506,7 @@ Treat these labels as strong direction for the subject's appearance, attire, and
         transport: payload.transport,
         conversationId: payload.conversationId,
         inputChars: payload.inputChars,
-        latencyMs: Math.max(0, Date.now() - payload.startedAt),
+        latencyMs: Math.max(0, this.clock.now() - payload.startedAt),
         usage: payload.usage,
         ...(payload.error ? { error: payload.error } : {}),
       },
@@ -531,7 +534,7 @@ Treat these labels as strong direction for the subject's appearance, attire, and
     } = {},
   ): Promise<{ primaryEntityId?: string; sourceIds: string[] }> {
     const apiKey = context.effectiveApiKey || "";
-    const startedAt = Date.now();
+    const startedAt = this.clock.now();
 
     // 1. Resolve the query, pick the primary entity and gather its lore
     const [retrieved, resolvedAdventure] = await Promise.all([
