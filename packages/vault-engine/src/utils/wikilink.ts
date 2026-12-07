@@ -44,18 +44,9 @@ export function stripWikilinks(text: string): string {
   );
 }
 
-function cleanProseText(text: string): string {
-  return stripWikilinks(text.replace(/!\[\[[^[\]]*\]\]/g, " "));
-}
-
-function collectTableTokens(table: Tokens.Table, parts: string[]): void {
-  const rows = [table.header, ...table.rows];
-  for (const row of rows) {
-    for (const cell of row) {
-      collectExcerptFromTokens(cell.tokens, parts);
-      parts.push(" ");
-    }
-  }
+interface ExcerptOptions {
+  omitCode?: boolean;
+  preserveInlineFormatting?: boolean;
 }
 
 const INLINE_MARKER_LENGTH: Record<string, number> = {
@@ -64,37 +55,108 @@ const INLINE_MARKER_LENGTH: Record<string, number> = {
   em: 1,
 };
 
-function collectSingleToken(token: Token, parts: string[]): void {
-  if (token.type === "code" || token.type === "codespan") {
-    parts.push(token.text);
+const BLOCK_TOKEN_TYPES = new Set([
+  "paragraph",
+  "heading",
+  "blockquote",
+  "list_item",
+]);
+
+function cleanProseText(text: string): string {
+  return stripWikilinks(text.replace(/!\[\[[^[\]]*\]\]/g, " "));
+}
+
+function wrapAsInlineCodeSpan(text: string): string {
+  const collapsed = text.replace(/\s+/g, " ").trim();
+  if (!collapsed) return "";
+  const matches = collapsed.match(/`+/g);
+  const maxRun = matches ? Math.max(...matches.map((m) => m.length)) : 0;
+  const fence = "`".repeat(maxRun + 1);
+  const pad = collapsed.startsWith("`") || collapsed.endsWith("`") ? " " : "";
+  return `${fence}${pad}${collapsed}${pad}${fence}`;
+}
+
+function collectTableTokens(
+  table: Tokens.Table,
+  parts: string[],
+  options: ExcerptOptions,
+): void {
+  const rows = [table.header, ...table.rows];
+  for (const row of rows) {
+    for (const cell of row) {
+      collectTokens(cell.tokens, parts, options);
+      parts.push(" ");
+    }
+  }
+}
+
+function collectCodeToken(
+  token: Token,
+  parts: string[],
+  options: ExcerptOptions,
+): boolean {
+  if (token.type !== "code" && token.type !== "codespan") return false;
+  if (options.omitCode) {
+    parts.push(" ");
+    return true;
+  }
+  parts.push(
+    token.type === "codespan"
+      ? token.raw
+      : wrapAsInlineCodeSpan((token as Tokens.Code).text),
+  );
+  return true;
+}
+
+function collectContainerToken(
+  token: Token,
+  parts: string[],
+  options: ExcerptOptions,
+): boolean {
+  if (token.type === "list") {
+    for (const item of (token as Tokens.List).items) {
+      collectTokens(item.tokens, parts, options);
+      parts.push(" ");
+    }
+    return true;
+  }
+  if (token.type === "table") {
+    collectTableTokens(token as Tokens.Table, parts, options);
+    return true;
+  }
+  return false;
+}
+
+function collectSingleToken(
+  token: Token,
+  parts: string[],
+  options: ExcerptOptions,
+): void {
+  if (collectCodeToken(token, parts, options)) return;
+  if (token.type === "image") {
+    parts.push(" ");
     return;
   }
   if (token.type === "space" || token.type === "br") {
     parts.push(" ");
     return;
   }
-  const markerLen = INLINE_MARKER_LENGTH[token.type];
+  const markerLen = options.preserveInlineFormatting
+    ? INLINE_MARKER_LENGTH[token.type]
+    : undefined;
   if (markerLen && "tokens" in token && Array.isArray(token.tokens)) {
     const marker = token.raw.slice(0, markerLen);
     parts.push(marker);
-    collectExcerptFromTokens(token.tokens, parts);
+    collectTokens(token.tokens, parts, options);
     parts.push(marker);
     return;
   }
-  if (token.type === "list") {
-    for (const item of (token as Tokens.List).items) {
-      collectExcerptFromTokens(item.tokens, parts);
+  if (collectContainerToken(token, parts, options)) return;
+  if ("tokens" in token && Array.isArray(token.tokens)) {
+    collectTokens(token.tokens, parts, options);
+    if (BLOCK_TOKEN_TYPES.has(token.type)) {
       parts.push(" ");
     }
-    return;
-  }
-  if (token.type === "table") {
-    collectTableTokens(token as Tokens.Table, parts);
-    return;
-  }
-  if ("tokens" in token && Array.isArray(token.tokens)) {
-    collectExcerptFromTokens(token.tokens, parts);
-    parts.push(" ");
     return;
   }
   if ("text" in token && typeof token.text === "string") {
@@ -102,22 +164,38 @@ function collectSingleToken(token: Token, parts: string[]): void {
   }
 }
 
-function collectExcerptFromTokens(tokens: Token[], parts: string[]): void {
+function collectTokens(
+  tokens: Token[],
+  parts: string[],
+  options: ExcerptOptions,
+): void {
   for (const token of tokens) {
-    collectSingleToken(token, parts);
+    collectSingleToken(token, parts, options);
   }
 }
 
 /**
- * Normalize raw markdown content into a clean plain-text excerpt by stripping
- * wikilink brackets, embeds, and leading markdown heading markers in prose
- * while preserving code spans and code blocks literally.
+ * Normalize raw markdown content into a clean excerpt by stripping wikilink
+ * brackets, embeds, and leading markdown heading markers in prose while
+ * preserving code spans and code blocks as inline code.
  */
 export function stripExcerptSyntax(content: string): string {
   if (!content) return "";
-  const tokens = marked.lexer(content);
   const parts: string[] = [];
-  collectExcerptFromTokens(tokens, parts);
+  collectTokens(marked.lexer(content), parts, {
+    preserveInlineFormatting: true,
+  });
+  return parts.join("").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Strip markdown formatting, code spans/blocks, images, embeds, and wikilinks
+ * into a flat plain-text snippet for table cells.
+ */
+export function stripPlainSnippet(content: string): string {
+  if (!content) return "";
+  const parts: string[] = [];
+  collectTokens(marked.lexer(content), parts, { omitCode: true });
   return parts.join("").replace(/\s+/g, " ").trim();
 }
 

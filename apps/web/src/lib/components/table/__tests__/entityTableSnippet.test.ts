@@ -22,7 +22,8 @@ describe("entitySnippet", () => {
   });
 
   it("removes code fences and inline code", () => {
-    const md = "Run `npm test` then:\n\n```\nconst x = 1;\n```\ndone";
+    const md =
+      "Run `npm test` then:\n\n```\nconst x = 1;\n```\n\n~~~\n[[TildeCode]]\n~~~\ndone";
     expect(entitySnippet({ content: md })).toBe("Run then: done");
   });
 

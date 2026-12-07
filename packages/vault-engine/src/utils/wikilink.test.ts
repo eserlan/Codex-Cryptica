@@ -82,9 +82,11 @@ describe("wikilink helpers", () => {
         "    ## HeadingInIndent",
         "    [[IndentedCode]]",
       ].join("\n");
-      expect(stripExcerptSyntax(input)).toBe(
-        "Prose The Salt Road and [[InlineCode]]. ## HeadingInFence [[FencedCode]] [[QuotedFence]] ## HeadingInIndent [[IndentedCode]]",
+      const cleaned = stripExcerptSyntax(input);
+      expect(cleaned).toBe(
+        "Prose The Salt Road and `[[InlineCode]]`. `## HeadingInFence [[FencedCode]]` `[[QuotedFence]]` `## HeadingInIndent [[IndentedCode]]`",
       );
+      expect(stripExcerptSyntax(cleaned)).toBe(cleaned);
     });
 
     it("preserves inline markdown emphasis while stripping wikilinks inside it", () => {
