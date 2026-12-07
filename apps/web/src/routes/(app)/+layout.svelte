@@ -1,6 +1,6 @@
 <script lang="ts">
   import "../../app.css";
-  import { browser } from "$app/env";
+  import { browser, building } from "$app/env";
   import { match, resolve } from "$app/paths";
   import { basePath } from "#lib/utils/base-path.js";
   import { page } from "$app/state";
@@ -33,6 +33,7 @@
   import FatalErrorOverlay from "#lib/components/layout/FatalErrorOverlay.svelte";
   import ShellNav from "#lib/components/layout/ShellNav.svelte";
   import {
+    isColdWelcomeVisible,
     isMapFullscreen,
     shellNav,
   } from "#lib/components/layout/shell-nav.js";
@@ -147,12 +148,24 @@
     }),
   );
 
+  const coldWelcome = $derived(
+    isColdWelcomeVisible({
+      pathname: page.url.pathname,
+      basePath: basePath(),
+      isLandingPageVisible: onboardingStore.isLandingPageVisible,
+      isGuestMode: sessionModeStore.isGuestMode,
+      isBuilding: building,
+      hasDemoParam: !building && page.url.searchParams.has("demo"),
+    }),
+  );
+
   // The navigation around a view.
   const nav = $derived(
     shellNav({
       isPopup,
       isMapFullscreen: mapFullscreen,
       isZenPopout,
+      isColdWelcome: coldWelcome,
       isGuidedMode: guidedModeStore.isGuidedMode,
       isMobile: layoutUIStore.isMobile,
     }),
@@ -739,11 +752,55 @@
     {/if}
 
     {#if !isPopup && !mapFullscreen && !isZenPopout}
-      <AppHeader bind:isMobileMenuOpen bind:headerEl />
-      {#if sessionModeStore.isDemoMode}
-        <MobileDemoBanner />
+      {#if coldWelcome}
+        <header
+          class="chrome-shield w-full border-b border-theme-border/60 bg-theme-surface/40 backdrop-blur-md py-3 sticky top-0 z-50 shrink-0"
+          data-testid="cold-welcome-header"
+        >
+          <div
+            class="max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-4"
+          >
+            <a
+              href={resolve("")}
+              class="flex items-center gap-2 group min-w-0"
+              data-testid="cold-welcome-wordmark"
+            >
+              <span
+                aria-hidden="true"
+                class="icon-[lucide--castle] text-theme-primary w-5 h-5 shrink-0 transition-transform group-hover:rotate-12"
+              ></span>
+              <span
+                class="font-header font-bold text-sm uppercase tracking-[0.2em] text-theme-text group-hover:text-theme-primary transition-colors whitespace-nowrap truncate"
+              >
+                Codex Cryptica
+              </span>
+            </a>
+            <nav
+              aria-label="Explore"
+              class="flex items-center gap-5 text-sm font-header text-theme-text"
+            >
+              <a
+                href={resolve("/(marketing)/explore")}
+                class="hover:underline underline-offset-4 transition-colors"
+              >
+                Explore
+              </a>
+              <a
+                href={resolve("/(marketing)/generators")}
+                class="hover:underline underline-offset-4 transition-colors"
+              >
+                Generators
+              </a>
+            </nav>
+          </div>
+        </header>
+      {:else}
+        <AppHeader bind:isMobileMenuOpen bind:headerEl />
+        {#if sessionModeStore.isDemoMode}
+          <MobileDemoBanner />
+        {/if}
+        <SoloSessionBar />
       {/if}
-      <SoloSessionBar />
     {/if}
 
     <div
