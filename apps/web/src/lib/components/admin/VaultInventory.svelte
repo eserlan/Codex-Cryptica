@@ -8,6 +8,7 @@
    * storage. The token alone never reads a private backup's content: that
    * needs the owner's vault key, entered in the backup panel.
    */
+  import { beforeNavigate } from "$app/navigation";
   import AdminAuditLog from "./AdminAuditLog.svelte";
   import BackupDetailPanel from "./BackupDetailPanel.svelte";
   import PublishedWorldPanel from "./PublishedWorldPanel.svelte";
@@ -60,6 +61,12 @@
   let selected = $state<VaultInventoryRow | null>(null);
   let panelBusy = $state(false);
   let notice = $state("");
+
+  beforeNavigate((navigation) => {
+    if (!panelBusy) return;
+    notice = "Finish the pending backup action before leaving this page.";
+    navigation.cancel();
+  });
 
   const inventoryTab = $derived(
     activeTab === "backups" || activeTab === "published" ? activeTab : null,

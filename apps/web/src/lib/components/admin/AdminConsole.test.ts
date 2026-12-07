@@ -12,6 +12,11 @@ import {
   type VaultInventoryRow,
 } from "#lib/services/admin/vault-inventory.js";
 
+const navigation = vi.hoisted(() => ({ beforeNavigate: vi.fn() }));
+vi.mock("$app/navigation", () => ({
+  beforeNavigate: navigation.beforeNavigate,
+}));
+
 const row = (
   id: string,
   overrides: Partial<VaultInventoryRow> = {},
@@ -124,6 +129,15 @@ describe("admin console: backups", () => {
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
+    const guard = navigation.beforeNavigate.mock.calls.at(-1)?.[0] as
+      | ((navigation: { cancel: () => void }) => void)
+      | undefined;
+    const cancelNavigation = vi.fn();
+    guard?.({ cancel: cancelNavigation });
+    expect(cancelNavigation).toHaveBeenCalledOnce();
+    expect(
+      await screen.findByText(/Finish the pending backup action/),
+    ).toBeTruthy();
     finishReissue({ ownerCode: "NEW-CODE-123" });
 
     expect((await screen.findByTestId("new-owner-code")).textContent).toBe(

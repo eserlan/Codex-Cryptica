@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ADMIN_AUDIT_ACTIONS,
   AdminAuditEntrySchema,
+  AdminAuditWriteEntrySchema,
   ReportStatusSchema,
 } from "./admin-moderation";
 
@@ -52,10 +53,16 @@ describe("AdminAuditEntrySchema", () => {
     ).toBe(false);
   });
 
-  it("rejects credential-shaped free text as a reason", () => {
+  it("reads legacy free-text reasons while write validation rejects them", () => {
     expect(
-      AdminAuditEntrySchema.safeParse({ ...entry, reason: "OWNER-KEY-SECRET" })
+      AdminAuditEntrySchema.safeParse({ ...entry, reason: "Report r-1" })
         .success,
+    ).toBe(true);
+    expect(
+      AdminAuditWriteEntrySchema.safeParse({
+        ...entry,
+        reason: "OWNER-KEY-SECRET",
+      }).success,
     ).toBe(false);
   });
 });
