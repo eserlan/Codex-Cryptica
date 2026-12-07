@@ -565,7 +565,7 @@ describe("SessionPrepBuilderForm clue routes", () => {
     );
   });
 
-  it("does not flag optional facts", async () => {
+  it("gives each optional fact distinct control names without flagging it", async () => {
     const prep = seeded();
     prep.information = [
       {
@@ -575,9 +575,32 @@ describe("SessionPrepBuilderForm clue routes", () => {
         critical: false,
         source: "gm",
       },
+      {
+        id: "c2",
+        fact: "A bell rings at dusk",
+        routes: [],
+        critical: false,
+        source: "gm",
+      },
     ];
     renderForm(prep, makeService());
     await goToQuestion("Information");
+
+    expect(screen.getByRole("textbox", { name: "Fact 1" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Fact 2" })).toBeTruthy();
+    expect(
+      screen.getByRole("textbox", {
+        name: "Ways to find fact 1, one per line",
+      }),
+    ).toBeTruthy();
+    expect(button("Remove fact 1")).toBeTruthy();
+    expect(button("Remove fact 2")).toBeTruthy();
+    expect(
+      screen.getByRole("checkbox", { name: "Progress depends on fact 1" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("checkbox", { name: "Progress depends on fact 2" }),
+    ).toBeTruthy();
     expect(screen.queryByText(/has only one way to be found/)).toBeNull();
   });
 });
