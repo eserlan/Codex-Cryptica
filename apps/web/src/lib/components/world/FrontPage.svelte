@@ -152,11 +152,11 @@
     };
   });
 
-  // Cover-editor initial state: show editor only when there is no cover image
+  // Close cover editor once a cover image is saved or changed
   $effect(() => {
     if (coverImage !== lastCoverImage) {
       lastCoverImage = coverImage;
-      showCoverEditor = !coverImage;
+      showCoverEditor = false;
     }
   });
 
@@ -442,29 +442,31 @@
 
         <FrontPageResumePlay {isEmpty} isGuest={sessionModeStore.isGuestMode} />
 
-        <FrontPageBriefing
-          bind:draftDescription
-          {isEditingBriefing}
-          {isDraftDirty}
-          {hasBriefing}
-          {aiDisabled}
-          isSaving={worldStore.isSaving}
-          isRevising={isRevisingBriefing}
-          isReadOnly={sessionModeStore.isGuestMode}
-          onSave={handleSaveDescription}
-          onCancel={cancelEditingBriefing}
-          onGenerate={handleGenerateBriefing}
-          onEdit={startEditingBriefing}
-          onDraftChange={handleDraftDescriptionChange}
-        />
+        {#if !isEmpty}
+          <FrontPageBriefing
+            bind:draftDescription
+            {isEditingBriefing}
+            {isDraftDirty}
+            {hasBriefing}
+            {aiDisabled}
+            isSaving={worldStore.isSaving}
+            isRevising={isRevisingBriefing}
+            isReadOnly={sessionModeStore.isGuestMode}
+            onSave={handleSaveDescription}
+            onCancel={cancelEditingBriefing}
+            onGenerate={handleGenerateBriefing}
+            onEdit={startEditingBriefing}
+            onDraftChange={handleDraftDescriptionChange}
+          />
 
-        <FrontPageEntities
-          {displayedRecentActivity}
-          {recentLimit}
-          isLoading={worldStore.isLoading}
-          readOnly={isLiveSessionGuest()}
-          onRecentLimitChange={handleRecentLimitChange}
-        />
+          <FrontPageEntities
+            {displayedRecentActivity}
+            {recentLimit}
+            isLoading={worldStore.isLoading}
+            readOnly={isLiveSessionGuest()}
+            onRecentLimitChange={handleRecentLimitChange}
+          />
+        {/if}
 
         <FrontPageOpenThreads
           isGuest={sessionModeStore.isGuestMode}
