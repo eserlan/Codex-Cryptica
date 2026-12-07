@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { ADMIN_REPORT_PAGE_SIZE } from "../admin-reports";
+import {
+  ADMIN_REPORT_PAGE_SIZE,
+  PUBLISHED_REPORT_LIMIT,
+} from "../admin-reports";
 import { handleAdminRoutes } from "../admin-routes";
 import type { CloudBackupEnv } from "../cloud-backup";
+import { writeReportIndex } from "../report-index";
 import { readSuspensionMarker } from "../suspension";
 import { Bucket } from "./r2-memory-bucket";
 
@@ -88,6 +92,7 @@ async function seedReport(
   reportId: string,
   receivedAt: string,
   publishId?: string,
+  { indexed = true }: { indexed?: boolean } = {},
 ) {
   await bucket.put(
     `moderation/reports/${reportId}.json`,
@@ -108,6 +113,19 @@ async function seedReport(
       },
     },
   );
+  // As the public report route does; `indexed: false` stands for a report
+  // stored before the index existed.
+  if (indexed) {
+    await writeReportIndex(
+      { BUCKET: bucket },
+      {
+        reportId,
+        publishId: publishId ?? null,
+        receivedAt,
+        status: "open",
+      },
+    );
+  }
 }
 
 function auditEntries(env: { BUCKET: Bucket }) {
@@ -199,10 +217,32 @@ describe("admin routes: published worlds", () => {
         { id: "e2", title: "Duskhold", type: "location" },
       ],
       reports: [{ reportId: "r1", status: "open" }],
+      reportsMore: false,
     });
     expect(text).not.toContain(WRITE_TOKEN);
     expect(text).not.toContain("SECRET LORE");
     expect(text).not.toContain("rights@example.test");
+  });
+
+  it("caps a world's reports at the newest and says more exist", async () => {
+    const env = makeEnv();
+    await seedPublished(env.BUCKET, "p1");
+    for (let i = 0; i <= PUBLISHED_REPORT_LIMIT; i++) {
+      await seedReport(
+        env.BUCKET,
+        `r${String(i).padStart(3, "0")}`,
+        new Date(
+          Date.parse("2026-11-01T00:00:00.000Z") + i * 60_000,
+        ).toISOString(),
+        "p1",
+      );
+    }
+    const { body } = await call(env, "GET", "/api/admin/published/p1");
+    expect(body.reports).toHaveLength(PUBLISHED_REPORT_LIMIT);
+    expect(body.reports[0].reportId).toBe(
+      `r${String(PUBLISHED_REPORT_LIMIT).padStart(3, "0")}`,
+    );
+    expect(body.reportsMore).toBe(true);
   });
 
   it("answers 404 for a world that does not exist", async () => {
@@ -414,7 +454,6 @@ describe("admin routes: reports", () => {
       );
     }
     const { body } = await call(env, "GET", "/api/admin/reports");
-    expect(body.truncated).toBe(false);
     let reports = body.reports;
     let cursor = body.cursor;
     while (cursor) {
@@ -428,11 +467,76 @@ describe("admin routes: reports", () => {
     }
     expect(reports[0].reportId).toBe("r1000");
     expect(reports).toHaveLength(1001);
-    const small = makeEnv();
-    await seedReport(small.BUCKET, "r1", "2026-12-01T10:00:00.000Z");
-    expect(
-      (await call(small, "GET", "/api/admin/reports")).body.truncated,
-    ).toBe(false);
+  });
+
+  it("neither repeats nor skips a report when one arrives between pages", async () => {
+    const env = makeEnv();
+    const total = ADMIN_REPORT_PAGE_SIZE + 5;
+    for (let i = 0; i < total; i++) {
+      await seedReport(
+        env.BUCKET,
+        `r${String(i).padStart(3, "0")}`,
+        new Date(
+          Date.parse("2026-11-01T00:00:00.000Z") + i * 60_000,
+        ).toISOString(),
+      );
+    }
+    const first = await call(env, "GET", "/api/admin/reports");
+    await seedReport(env.BUCKET, "late", "2026-12-07T10:00:00.000Z");
+    const second = await call(
+      env,
+      "GET",
+      `/api/admin/reports?cursor=${first.body.cursor}`,
+    );
+    const ids = [...first.body.reports, ...second.body.reports].map(
+      (report: any) => report.reportId,
+    );
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toHaveLength(total);
+    expect(ids).not.toContain("late");
+    expect(second.body.cursor).toBeNull();
+  });
+
+  it("reads one bounded listing per page, whatever the history", async () => {
+    const env = makeEnv();
+    for (let i = 0; i < 300; i++) {
+      await seedReport(
+        env.BUCKET,
+        `r${String(i).padStart(3, "0")}`,
+        "2026-12-01T10:00:00.000Z",
+      );
+    }
+    await call(env, "GET", "/api/admin/reports");
+    env.BUCKET.ops.list = 0;
+    await call(env, "GET", "/api/admin/reports");
+    expect(env.BUCKET.ops.list).toBe(1);
+  });
+
+  it("indexes reports stored before the index, once, keeping their status", async () => {
+    const env = makeEnv();
+    await seedReport(env.BUCKET, "old", "2026-10-01T10:00:00.000Z", "p1", {
+      indexed: false,
+    });
+    await env.BUCKET.put(
+      "moderation/report-status/old.json",
+      JSON.stringify({ status: "resolved" }),
+      { customMetadata: { status: "resolved" } },
+    );
+    const { body } = await call(env, "GET", "/api/admin/reports");
+    expect(body.reports).toEqual([
+      expect.objectContaining({ reportId: "old", status: "resolved" }),
+    ]);
+    expect(env.BUCKET.store.has("moderation/report-index-v1.json")).toBe(true);
+  });
+
+  it("refuses a cursor that is not an index position", async () => {
+    const env = makeEnv();
+    const { status } = await call(
+      env,
+      "GET",
+      "/api/admin/reports?cursor=../reports/x",
+    );
+    expect(status).toBe(400);
   });
 
   it("resolves and reopens without changing the report itself", async () => {

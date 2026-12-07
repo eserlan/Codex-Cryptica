@@ -795,6 +795,44 @@ describe("operator delete", () => {
     ).toBe(false);
   });
 
+  it("audits a retry that only removes leftovers of a partial erase", async () => {
+    const env = makeEnv();
+    const { backupId } = await enable(env);
+    // A first erase removed the manifest, then stopped before the rest.
+    for (const key of [...env.BUCKET.store.keys()]) {
+      if (
+        key.startsWith(`cloud-backup/${backupId}/`) &&
+        key.endsWith("manifest.json")
+      ) {
+        env.BUCKET.store.delete(key);
+      }
+    }
+    expect(
+      [...env.BUCKET.store.keys()].some((key) =>
+        key.startsWith(`cloud-backup/${backupId}/`),
+      ),
+    ).toBe(true);
+
+    const body = (await (
+      await handleCloudBackupAdminDelete(del(ADMIN_TOKEN), env, backupId)
+    ).json()) as any;
+
+    expect(body).toEqual({ deleted: true, existed: true });
+    expect(
+      [...env.BUCKET.store.keys()].filter((key) =>
+        key.startsWith(`cloud-backup/${backupId}/`),
+      ),
+    ).toEqual([]);
+    const audit = [...env.BUCKET.store.entries()]
+      .filter(([key]) => key.startsWith("moderation/audit/"))
+      .map(([, value]) => JSON.parse(String(value.body)));
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({
+      action: "backup.delete",
+      target: { kind: "backup", id: backupId },
+    });
+  });
+
   it("records the deletion in the audit log", async () => {
     const env = makeEnv();
     const { backupId } = await enable(env);

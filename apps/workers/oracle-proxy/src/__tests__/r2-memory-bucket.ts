@@ -117,11 +117,14 @@ export class Bucket {
     limit,
     cursor,
     delimiter,
+    startAfter,
   }: {
     prefix: string;
     limit?: number;
     cursor?: string;
     delimiter?: string;
+    startAfter?: string;
+    include?: string[];
   }) {
     this.ops.list++;
     // With a delimiter, keys below the next delimiter collapse into one
@@ -129,7 +132,10 @@ export class Bucket {
     const entries = [
       ...new Set(
         [...this.store.keys()]
-          .filter((key) => key.startsWith(prefix))
+          .filter(
+            (key) =>
+              key.startsWith(prefix) && (!startAfter || key > startAfter),
+          )
           .map((key) => {
             const at = delimiter ? key.indexOf(delimiter, prefix.length) : -1;
             return at === -1 ? key : key.slice(0, at + delimiter!.length);

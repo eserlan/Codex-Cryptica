@@ -143,6 +143,8 @@ describe("admin console: backups", () => {
     expect((await screen.findByTestId("new-owner-code")).textContent).toBe(
       "NEW-CODE-123",
     );
+    // The "finish first" notice no longer applies once the action settled.
+    expect(screen.queryByText(/Finish the pending backup action/)).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByText("NEW-CODE-123")).toBeNull();
     await fireEvent.click(
@@ -406,7 +408,6 @@ describe("admin console: reports and log", () => {
     vi.spyOn(services.console, "listReports").mockResolvedValue({
       reports: [{ ...report }],
       cursor: null,
-      truncated: false,
     });
     const setStatus = vi
       .spyOn(services.console, "setReportStatus")
@@ -445,12 +446,55 @@ describe("admin console: reports and log", () => {
     expect(screen.getByRole("button", { name: "Reopen" })).toBeTruthy();
   });
 
+  it("does not list a report twice when it appears on the next page too", async () => {
+    const services = setup();
+    vi.spyOn(services.console, "listReports")
+      .mockResolvedValueOnce({ reports: [{ ...report }], cursor: "next" })
+      .mockResolvedValueOnce({
+        reports: [{ ...report }, { ...report, reportId: "r2" }],
+        cursor: null,
+      });
+    await loadConsole(services);
+    await fireEvent.click(screen.getByRole("button", { name: "Reports" }));
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Load more" }),
+    );
+    await vi.waitFor(() =>
+      expect(screen.getAllByTestId("report-row")).toHaveLength(2),
+    );
+  });
+
+  it("says when a world's report list shows only the newest", async () => {
+    const services = setup();
+    vi.spyOn(services.console, "publishedDetail").mockResolvedValue({
+      ...detail("p1"),
+      reports: [
+        {
+          reportId: "r1",
+          publishId: "p1",
+          receivedAt: "2026-12-01T10:00:00.000Z",
+          status: "open",
+        },
+      ],
+      reportsMore: true,
+    });
+    await loadConsole(services);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Published (1)" }),
+    );
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Vault p1" }),
+    );
+    const panel = await screen.findByTestId("published-panel");
+    expect(within(panel).getByText("Reports (1+)")).toBeTruthy();
+    expect(within(panel).getByText(/Showing the 1 newest/)).toBeTruthy();
+  });
+
   it("shows plain empty states for reports and the log", async () => {
     const services = setup();
     vi.spyOn(services.console, "listReports").mockResolvedValue({
       reports: [],
       cursor: null,
-      truncated: false,
     });
     vi.spyOn(services.console, "listAudit").mockResolvedValue({
       entries: [],
