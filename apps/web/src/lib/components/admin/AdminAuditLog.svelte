@@ -1,0 +1,76 @@
+<script lang="ts">
+  import LoadMore from "./LoadMore.svelte";
+  /** Every change made from this console, newest first. Read-only. */
+  import {
+    AdminConsoleError,
+    type AdminConsoleService,
+  } from "#lib/services/admin/admin-console.js";
+  import type { AdminAuditEntry } from "schema";
+
+  let { service, token }: { service: AdminConsoleService; token: string } =
+    $props();
+
+  let entries = $state<AdminAuditEntry[]>([]);
+  let cursor = $state<string | null>(null);
+  let loading = $state(false);
+  let error = $state("");
+
+  const actionLabels: Record<AdminAuditEntry["action"], string> = {
+    "backup.delete": "Deleted backup",
+    "backup.reissue-code": "Reissued code",
+    "published.delist": "Delisted",
+    "published.disable": "Disabled",
+    "published.restore": "Restored",
+    "published.delete": "Deleted world",
+    "report.resolve": "Resolved report",
+    "report.reopen": "Reopened report",
+  };
+
+  async function load(next: string | null) {
+    loading = true;
+    error = "";
+    try {
+      const page = await service.listAudit(token, next);
+      entries = next ? [...entries, ...page.entries] : page.entries;
+      cursor = page.cursor;
+    } catch (cause) {
+      error =
+        cause instanceof AdminConsoleError
+          ? cause.message
+          : "Could not load the log.";
+    } finally {
+      loading = false;
+    }
+  }
+
+  $effect(() => {
+    void load(null);
+  });
+</script>
+
+<div class="mt-3" data-testid="audit-log">
+  {#if error}
+    <p class="text-theme-text" role="alert">{error}</p>
+  {/if}
+  {#if entries.length === 0 && !loading && !error}
+    <p class="mt-3 text-theme-text">Nothing recorded yet.</p>
+  {/if}
+  <table class="w-full border-collapse text-left">
+    <tbody>
+      {#each entries as entry (entry.id)}
+        <tr class="border-b border-theme-border/40" data-testid="audit-row">
+          <td class="px-2 py-1 whitespace-nowrap text-theme-text">
+            {entry.at.slice(0, 16).replace("T", " ")}
+          </td>
+          <td class="px-2 py-1 font-bold">{actionLabels[entry.action]}</td>
+          <td class="px-2 py-1">
+            {entry.target.title ?? entry.target.id}
+            <span class="text-xs text-theme-text">{entry.target.kind}</span>
+          </td>
+          <td class="px-2 py-1 text-theme-text">{entry.reason ?? ""}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+  <LoadMore {loading} hasMore={cursor !== null} onmore={() => load(cursor)} />
+</div>

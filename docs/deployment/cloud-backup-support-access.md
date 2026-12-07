@@ -23,10 +23,17 @@ What it can do:
   stored bytes — with no per-vault detail in the response at all.
 - List every backup and every published vault, one page at a time, with
   metadata only: title, size, entity count and last-active time (FR-024).
+- Delete a backup by id (takedown, or a user who lost their key).
+- Moderate a published vault: read its public listing, notice and entity
+  titles; delist, disable, restore or delete it, without its write token.
+- List copyright reports and mark them resolved or open again.
+- Read the audit log of every change made with the token.
 
 What it cannot do, because the routes do not exist:
 
-- Read, download, or restore a vault's contents.
+- Read, download, or restore a private backup's contents. The admin console
+  can open a backup read-only only with that backup's own recovery key, sent
+  to the owner's routes exactly as the owner's own app would send it.
 - Search or browse backups by content.
 - Return an ownership code, its hash, or a published vault's write token.
 
@@ -199,8 +206,45 @@ entity counts were recorded show no count until their next sync.
 Users are told about this list on the Cloud Backup consent screen and in the
 help article. If a column is ever added, update both before it ships.
 
+## Admin Console
+
+`/admin/vaults` is also the operator console. Enter the admin token once; it is
+kept only while the page is open. Four tabs:
+
+- **Backups** — open a row to delete the backup (type its title to confirm) or
+  reissue its code (the new code is shown once). Its contents stay hidden
+  unless you enter the vault key the owner gave you; then you see entity
+  titles, restore points and deleted items, and can download the backup as
+  JSON. The key is never stored and is forgotten when the panel closes.
+- **Published** — open a row for the listing, notice, entity titles and any
+  reports, then **Delist** (hidden from the directory, link still works),
+  **Disable** (link stops working), **Restore**, or **Delete** (type the title
+  to confirm). An optional reason goes into the log.
+- **Reports** — copyright reports, newest first. Contact details show only
+  when a report is expanded. Resolving stores a status beside the report and
+  never changes the report itself.
+- **Log** — every change made from the console: when, what, which vault, and
+  the reason if one was given. Never codes, keys or tokens.
+
+Routes, all `Authorization: Bearer $CLOUD_BACKUP_ADMIN_TOKEN`, all 404 on a
+wrong token:
+
+```text
+GET    /api/admin/published/{publishId}
+PUT    /api/admin/published/{publishId}/suspension   {"mode":"delist"|"disable","reason"?}
+DELETE /api/admin/published/{publishId}/suspension
+DELETE /api/admin/published/{publishId}
+GET    /api/admin/reports?cursor=
+PUT    /api/admin/reports/{reportId}/status          {"status":"open"|"resolved"}
+GET    /api/admin/audit?cursor=
+```
+
+If a change succeeds but its log entry cannot be written, the response carries
+`auditFailed: true` and the console says so. The change is not undone.
+
 ## What To Refuse
 
-Any request to read a vault's contents, to search backups by content, or to add
-content, credentials or anything derived from them to the inventory. See FR-016
+Any request to read a vault's contents without its owner's own recovery key,
+given by the owner for that support request; to search backups by content; or
+to add content, credentials or anything derived from them to the inventory. See FR-016
 and FR-024 in `specs/162-cc-cloud-backup/spec.md`.

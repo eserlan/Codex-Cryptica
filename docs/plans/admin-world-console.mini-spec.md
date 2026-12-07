@@ -11,7 +11,7 @@ The operator can list private Cloud Backups and published worlds at `/admin/vaul
 - **In Scope**:
   - One admin console at `/admin/vaults` with four tabs: **Backups**, **Published**, **Reports**, **Log**. The admin token is entered once and held in component state only (never `localStorage`, never the URL), as today.
   - **Backups, admin token only**: delete a backup (existing `DELETE /api/cloud-backup/admin/:id`), reissue its owner code (existing `POST /api/cloud-backup/admin/:id/reissue-code`), and show the new code once.
-  - **Backups, admin token + vault key**: a read-only detail view (status, entity list, restore points, deleted items, sharing state) and a download of the backup bundle as a JSON file. Uses the existing owner routes (`status`, `index`, `bundle`, `restore-points`, `trash`) with the vault key as the bearer; the worker gains no new read path.
+  - **Backups, admin token + vault key**: a read-only detail view (entity list, restore points, deleted items) and a download of the backup bundle as a JSON file. Uses the existing owner routes (`bundle`, `restore-points`, `trash`) with the vault key as the bearer; the worker gains no new read path. Sharing state has no owner read route, so it is not shown.
   - **Published, admin token only**: detail view (listing, notice, suspension state, entity list from the public bundle, linked reports), **Delist**, **Disable**, **Restore** (remove suspension) and **Delete**. None needs the owner's write token.
   - **Reports**: paged list of copyright reports, newest first, each linked to its published world when `publishId` is set, with **Mark resolved** / **Reopen**.
   - **Log**: an append-only audit record in R2 for every admin mutation (backup delete, code reissue, delist, disable, restore, published delete, report resolve/reopen), shown newest first.
@@ -30,7 +30,7 @@ The operator can list private Cloud Backups and published worlds at `/admin/vaul
 - [ ] With a wrong or missing admin token, every new `/api/admin/*` route answers 404 with no body detail, exactly like the existing admin routes; with no `CLOUD_BACKUP_ADMIN_TOKEN` configured, all answer 404.
 - [ ] From the Backups tab, the operator can delete a backup after typing its title; the row disappears, and a `backup.delete` entry appears in the Log.
 - [ ] From the Backups tab, the operator can reissue a code; the new code is shown once with a copy button and is gone after the panel closes; a `backup.reissue-code` entry appears in the Log and the entry does not contain the code.
-- [ ] Entering a vault key for a backup shows its status, entity titles and categories, restore points, deleted items and sharing state; nothing is shown without a correct key, and a wrong key shows "That key does not open this backup." The key is not stored and is cleared when the panel closes.
+- [ ] Entering a vault key for a backup shows its entity titles and categories, restore points and deleted items; nothing is shown without a correct key, and a wrong key shows "That key does not open this backup." The key is not stored and is cleared when the panel closes.
 - [ ] **Download** saves the backup bundle as `<title>-<backupId>.json` using the vault key; no request in this flow uses the admin token as the bearer for an owner route.
 - [ ] From the Published tab, Delist hides the world from the public directory while its link still loads; Disable makes the link answer as unavailable; Restore returns it to live. The row's status badge updates and each action writes a Log entry with the optional reason.
 - [ ] Deleting a published world (after typing its title) removes `published/<id>/…` and its directory listing without the owner's write token, and writes a `published.delete` Log entry.
@@ -48,7 +48,7 @@ The operator can list private Cloud Backups and published worlds at `/admin/vaul
   - `packages/schema/src/publishing.ts`: add `AdminAuditEntrySchema` and `ReportStatusSchema` (strict Zod, `schemaVersion: 1`).
   - `apps/workers/oracle-proxy/src/admin-audit.ts` _(new)_: `appendAuditEntry(env, entry)` writes `moderation/audit/<invertedTimestamp>-<uuid>.json` so an R2 prefix list returns newest first; `handleAdminAuditList` pages it (50 per page, cursor).
   - `apps/workers/oracle-proxy/src/admin-published.ts` _(new)_: `GET /api/admin/published/:id` (listing, notice, suspension, bundle entity summary: id, title, category only), `PUT /api/admin/published/:id/suspension` `{ mode, reason? }`, `DELETE /api/admin/published/:id/suspension`, `DELETE /api/admin/published/:id`.
-  - `apps/workers/oracle-proxy/src/admin-reports.ts` _(new)_: `GET /api/admin/reports` (paged, joins `moderation/report-status/<id>.json`), `PUT /api/admin/reports/:id/status` `{ status: "open" | "resolved" }`.
+  - `apps/workers/oracle-proxy/src/admin-reports.ts` _(new)_: `GET /api/admin/reports` (one list call per prefix, sorted by `receivedAt` from report metadata, one page of bodies read; status objects carry their state in custom metadata), `PUT /api/admin/reports/:id/status` `{ status: "open" | "resolved" }`.
   - `apps/workers/oracle-proxy/src/suspension.ts`: add `deleteSuspensionMarker`.
   - `apps/workers/oracle-proxy/src/publish-delete.ts`: extract the object-removal body of `handleDeleteVault` into exported `erasePublishedVault(bucket, publishId)`, reused by the owner route and the admin route.
   - `apps/workers/oracle-proxy/src/cloud-backup-admin.ts`: append audit entries after a successful delete and reissue.
@@ -57,12 +57,13 @@ The operator can list private Cloud Backups and published worlds at `/admin/vaul
   - `apps/web/src/lib/components/admin/VaultInventory.svelte`: becomes the tab host and token holder; rows open a detail panel. Keep under ~250 lines by moving the table into `VaultInventoryTable.svelte`.
   - `apps/web/src/lib/components/admin/BackupDetailPanel.svelte`, `PublishedWorldPanel.svelte`, `ReportsInbox.svelte`, `AdminAuditLog.svelte`, `ConfirmByTitle.svelte` _(new)_.
 - **Data Contracts & State Flow**:
-  - Admin routes: `Authorization: Bearer <admin token>`. Owner reads from the Backup panel: `Authorization: Bearer <vault key>` against the existing `/api/cloud-backup/:id/{status,index,bundle,restore-points,trash}`. The two credentials never share a request.
+  - Admin routes: `Authorization: Bearer <admin token>`. Owner reads from the Backup panel: `Authorization: Bearer <vault key>` against the existing `/api/cloud-backup/:id/{bundle,restore-points,trash}`. The two credentials never share a request.
   - `AdminAuditEntry`: `{ schemaVersion: 1, id, at, action, target: { kind: "backup" | "published" | "report", id, title? }, reason? }`, with `action` from a fixed enum.
   - `ReportStatus`: `{ schemaVersion: 1, reportId, status, updatedAt }`, stored beside reports, never altering the report itself.
   - Web state: Svelte 5 runes in each component (`$state` for token, vault key, panel selection; `$derived` for sorted rows). Nothing is persisted on the device.
 - **UI & Design Tokens**:
   - Existing admin look: `bg-theme-surface`, `text-theme-text`, `text-theme-muted`, `border-theme-border`, `text-theme-warning` (Delisted), `text-theme-danger` (Disabled, delete buttons).
+  - Every new line passes the repo contrast check in all themes, so text is `text-theme-text` and control borders `border-theme-text`; emphasis comes from weight and icons, not colour. Disabled controls use a dashed border rather than opacity.
   - Tabs icon-only, with `aria-label` and a tooltip, per the bar convention: `icon-[lucide--hard-drive]` Backups, `icon-[lucide--globe]` Published, `icon-[lucide--flag]` Reports, `icon-[lucide--scroll-text]` Log.
   - Actions: `icon-[lucide--eye-off]` Delist, `icon-[lucide--ban]` Disable, `icon-[lucide--rotate-ccw]` Restore, `icon-[lucide--trash-2]` Delete, `icon-[lucide--key-round]` Reissue, `icon-[lucide--download]` Download.
 
@@ -95,14 +96,14 @@ The operator can list private Cloud Backups and published worlds at `/admin/vaul
 
 ## 3. Tasks & Execution Sequence (When)
 
-- [ ] **Task 1: Schemas (TDD)** — Tests then `AdminAuditEntrySchema` and `ReportStatusSchema`: valid entries parse; unknown action, extra keys and a secret-shaped field are rejected.
-- [ ] **Task 2: Audit log (TDD)** — `admin-audit.test.ts`: append then list returns newest first and pages with a cursor; skips malformed objects; list without the admin token is 404. Implement `admin-audit.ts`.
-- [ ] **Task 3: Published moderation routes (TDD)** — `admin-published.test.ts`: detail returns listing, notice, suspension and entity summary but no write token or bundle content; delist/disable/restore write and remove the marker and an audit entry; delete erases `published/<id>/` and the listing without a write token; every route is 404 with a wrong token and with no secret set; unknown id is 404. Extract `erasePublishedVault` and keep the owner delete test passing.
-- [ ] **Task 4: Reports routes (TDD)** — `admin-reports.test.ts`: paged newest-first list joined with status; resolve/reopen writes status and an audit entry and leaves the report object unchanged; 404 without the token.
-- [ ] **Task 5: Backup audit hooks (TDD)** — extend `cloud-backup.test.ts`: delete and reissue write audit entries that do not contain the new code; audit failure sets `auditFailed` without undoing the action.
-- [ ] **Task 6: Web service (TDD)** — `admin-console.test.ts` with an injected fetch: each method sends the right method, path and bearer; owner-route reads send the vault key and never the admin token; 404 maps to typed "not found / wrong key" errors; abort is honoured.
-- [ ] **Task 7: UI** — Split `VaultInventoryTable.svelte` out, add tabs and the panels; component tests for: delete stays disabled until the title matches; reissued code disappears on close; wrong vault key message; Delist updates the badge; empty states.
-- [ ] **Task 8: Edge Cases & Polish** — `auditFailed` warning, 503 retry message, loading states, keyboard and screen-reader labels on icon-only tabs and actions.
+- [x] **Task 1: Schemas (TDD)** — Tests then `AdminAuditEntrySchema` and `ReportStatusSchema`: valid entries parse; unknown action, extra keys and a secret-shaped field are rejected.
+- [x] **Task 2: Audit log (TDD)** — `admin-audit.test.ts`: append then list returns newest first and pages with a cursor; skips malformed objects; list without the admin token is 404. Implement `admin-audit.ts`.
+- [x] **Task 3: Published moderation routes (TDD)** — `admin-published.test.ts`: detail returns listing, notice, suspension and entity summary but no write token or bundle content; delist/disable/restore write and remove the marker and an audit entry; delete erases `published/<id>/` and the listing without a write token; every route is 404 with a wrong token and with no secret set; unknown id is 404. Extract `erasePublishedVault` and keep the owner delete test passing.
+- [x] **Task 4: Reports routes (TDD)** — `admin-reports.test.ts`: paged newest-first list joined with status; resolve/reopen writes status and an audit entry and leaves the report object unchanged; 404 without the token.
+- [x] **Task 5: Backup audit hooks (TDD)** — extend `cloud-backup.test.ts`: delete and reissue write audit entries that do not contain the new code; audit failure sets `auditFailed` without undoing the action.
+- [x] **Task 6: Web service (TDD)** — `admin-console.test.ts` with an injected fetch: each method sends the right method, path and bearer; owner-route reads send the vault key and never the admin token; 404 maps to typed "not found / wrong key" errors; abort is honoured.
+- [x] **Task 7: UI** — Split `VaultInventoryTable.svelte` out, add tabs and the panels; component tests for: delete stays disabled until the title matches; reissued code disappears on close; wrong vault key message; Delist updates the badge; empty states.
+- [x] **Task 8: Edge Cases & Polish** — `auditFailed` warning, 503 retry message, loading states, keyboard and screen-reader labels on icon-only tabs and actions.
 - [ ] **Task 9: Local Review (`codex-review`)** — Run `codex-review` (Sweeps 0–8) on `git diff origin/staging...HEAD`, fix findings, and stamp `HEAD` (`bun scripts/codex-review-stamp.mjs`).
 - [ ] **Task 10: Verification Gate** — Run the checks below. Deploy the worker with the `deploy-worker` skill after merge; the console's new tabs need it.
 

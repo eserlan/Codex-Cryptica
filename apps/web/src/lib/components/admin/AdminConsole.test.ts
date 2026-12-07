@@ -1,0 +1,292 @@
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { describe, expect, it, vi } from "vitest";
+import VaultInventory from "./VaultInventory.svelte";
+import {
+  AdminConsoleError,
+  AdminConsoleService,
+  type AdminReport,
+  type PublishedDetail,
+} from "#lib/services/admin/admin-console.js";
+import {
+  VaultInventoryService,
+  type VaultInventoryRow,
+} from "#lib/services/admin/vault-inventory.js";
+
+const row = (
+  id: string,
+  overrides: Partial<VaultInventoryRow> = {},
+): VaultInventoryRow => ({
+  id,
+  title: `Vault ${id}`,
+  sizeBytes: 1024,
+  entityCount: 2,
+  createdAt: null,
+  lastActiveAt: "2026-10-20T10:00:00.000Z",
+  ...overrides,
+});
+
+const detail = (id: string): PublishedDetail => ({
+  id,
+  title: `Vault ${id}`,
+  entityCount: 1,
+  lastActiveAt: null,
+  suspension: null,
+  listing: null,
+  notice: null,
+  entities: [{ id: "e1", title: "<b>Mira</b>", type: "character" }],
+  reports: [],
+});
+
+function setup() {
+  const inventory = new VaultInventoryService(vi.fn(), "https://w.test");
+  vi.spyOn(inventory, "fetchAll").mockImplementation(
+    async (kind, _token, onPage) => {
+      const rows = kind === "backups" ? [row("b1")] : [row("p1")];
+      onPage?.(rows);
+      return rows;
+    },
+  );
+  const console = new AdminConsoleService(vi.fn(), "https://w.test");
+  return { inventory, console };
+}
+
+async function loadConsole(services: ReturnType<typeof setup>) {
+  render(VaultInventory, {
+    props: { service: services.inventory, consoleService: services.console },
+  });
+  await fireEvent.input(screen.getByLabelText("Admin token"), {
+    target: { value: "admin" },
+  });
+  await fireEvent.click(screen.getByRole("button", { name: "Load" }));
+  await screen.findAllByTestId("inventory-row");
+}
+
+describe("admin console: backups", () => {
+  it("keeps delete disabled until the title is typed, then removes the row", async () => {
+    const services = setup();
+    const deleteBackup = vi
+      .spyOn(services.console, "deleteBackup")
+      .mockResolvedValue({ deleted: true, existed: true });
+    await loadConsole(services);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Vault b1" }),
+    );
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Delete backup" }),
+    );
+
+    const confirm = screen
+      .getAllByRole("button", { name: "Delete backup" })
+      .at(-1) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    await fireEvent.input(screen.getByLabelText("Type the title to confirm"), {
+      target: { value: "Vault b" },
+    });
+    expect(confirm.disabled).toBe(true);
+    await fireEvent.input(screen.getByLabelText("Type the title to confirm"), {
+      target: { value: "Vault b1" },
+    });
+    expect(confirm.disabled).toBe(false);
+    await fireEvent.click(confirm);
+
+    expect(deleteBackup).toHaveBeenCalledWith("admin", "b1");
+    expect(await screen.findByText("Deleted.")).toBeTruthy();
+    expect(screen.queryByTestId("backup-panel")).toBeNull();
+    expect(screen.queryAllByTestId("inventory-row")).toHaveLength(0);
+  });
+
+  it("shows a reissued code once and forgets it when the panel closes", async () => {
+    const services = setup();
+    vi.spyOn(services.console, "reissueBackupCode").mockResolvedValue({
+      ownerCode: "NEW-CODE-123",
+    });
+    await loadConsole(services);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Vault b1" }),
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Reissue code" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Reissue" }));
+
+    expect((await screen.findByTestId("new-owner-code")).textContent).toBe(
+      "NEW-CODE-123",
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByText("NEW-CODE-123")).toBeNull();
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Vault b1" }),
+    );
+    expect(screen.queryByText("NEW-CODE-123")).toBeNull();
+  });
+
+  it("opens contents only with the vault key and explains a wrong one", async () => {
+    const services = setup();
+    const openBackup = vi
+      .spyOn(services.console, "openBackup")
+      .mockRejectedValueOnce(
+        new AdminConsoleError("That key does not open this backup.", 404),
+      )
+      .mockResolvedValueOnce({
+        entities: [{ id: "e1", title: "Mira", type: "character" }],
+        restorePoints: [],
+        deleted: [],
+        download: new Blob(["{}"]),
+      });
+    await loadConsole(services);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Vault b1" }),
+    );
+    expect(screen.queryByTestId("backup-contents")).toBeNull();
+
+    await fireEvent.input(screen.getByLabelText("Vault key"), {
+      target: { value: "wrong" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(
+      await screen.findByText("That key does not open this backup."),
+    ).toBeTruthy();
+    expect(screen.queryByTestId("backup-contents")).toBeNull();
+
+    await fireEvent.input(screen.getByLabelText("Vault key"), {
+      target: { value: " right " },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    const contents = await screen.findByTestId("backup-contents");
+    expect(within(contents).getByText("Mira")).toBeTruthy();
+    expect(within(contents).getByText("No restore points.")).toBeTruthy();
+    expect(openBackup).toHaveBeenLastCalledWith(
+      "right",
+      "b1",
+      expect.any(AbortSignal),
+    );
+  });
+});
+
+describe("admin console: published worlds", () => {
+  it("delists a world and updates its status badge", async () => {
+    const services = setup();
+    vi.spyOn(services.console, "publishedDetail").mockResolvedValue(
+      detail("p1"),
+    );
+    const suspend = vi
+      .spyOn(services.console, "suspendPublished")
+      .mockResolvedValue({ suspension: "delist" });
+    await loadConsole(services);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Published (1)" }),
+    );
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Vault p1" }),
+    );
+    const panel = await screen.findByTestId("published-panel");
+    // Entity titles are text, never markup.
+    expect(await within(panel).findByText("<b>Mira</b>")).toBeTruthy();
+
+    await fireEvent.click(
+      within(panel).getByRole("button", { name: "Delist" }),
+    );
+    await fireEvent.input(within(panel).getByLabelText("Reason"), {
+      target: { value: "Report r1" },
+    });
+    await fireEvent.click(
+      within(panel).getByRole("button", { name: "Confirm" }),
+    );
+
+    expect(suspend).toHaveBeenCalledWith("admin", "p1", "delist", "Report r1");
+    expect(await screen.findByText("Delisted")).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: "Delist" })).toBeNull();
+    expect(within(panel).getByRole("button", { name: "Restore" })).toBeTruthy();
+  });
+
+  it("warns when the action succeeded but the log write failed", async () => {
+    const services = setup();
+    vi.spyOn(services.console, "publishedDetail").mockResolvedValue(
+      detail("p1"),
+    );
+    vi.spyOn(services.console, "suspendPublished").mockResolvedValue({
+      suspension: "disable",
+      auditFailed: true,
+    });
+    await loadConsole(services);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Published (1)" }),
+    );
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Vault p1" }),
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Disable" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(
+      await screen.findByText("Done, but the audit log could not record it."),
+    ).toBeTruthy();
+  });
+});
+
+describe("admin console: reports and log", () => {
+  const report: AdminReport = {
+    schemaVersion: 1,
+    reportId: "r1",
+    vaultUrl: "https://codexcryptica.com/guest/p1",
+    publishId: "p1",
+    reporterContact: "rights@example.test",
+    receivedAt: "2026-12-01T10:00:00.000Z",
+    vaultState: "listed",
+    status: "open",
+  };
+
+  it("hides contact details until expanded and resolves a report", async () => {
+    const services = setup();
+    vi.spyOn(services.console, "listReports").mockResolvedValue({
+      reports: [{ ...report }],
+      cursor: null,
+      truncated: false,
+    });
+    const setStatus = vi
+      .spyOn(services.console, "setReportStatus")
+      .mockResolvedValue({ status: "resolved" });
+    await loadConsole(services);
+    await fireEvent.click(screen.getByRole("button", { name: "Reports" }));
+
+    await screen.findByTestId("report-row");
+    expect(screen.queryByText("rights@example.test")).toBeNull();
+    await fireEvent.click(
+      screen.getByRole("button", { name: /2026-12-01 10:00/ }),
+    );
+    expect(screen.getByText("rights@example.test")).toBeTruthy();
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Mark resolved" }),
+    );
+    expect(setStatus).toHaveBeenCalledWith("admin", "r1", "resolved");
+    expect(await screen.findByText("Resolved")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reopen" })).toBeTruthy();
+  });
+
+  it("shows plain empty states for reports and the log", async () => {
+    const services = setup();
+    vi.spyOn(services.console, "listReports").mockResolvedValue({
+      reports: [],
+      cursor: null,
+      truncated: false,
+    });
+    vi.spyOn(services.console, "listAudit").mockResolvedValue({
+      entries: [],
+      cursor: null,
+    });
+    await loadConsole(services);
+    await fireEvent.click(screen.getByRole("button", { name: "Reports" }));
+    expect(await screen.findByText("No reports.")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Log" }));
+    expect(await screen.findByText("Nothing recorded yet.")).toBeTruthy();
+  });
+
+  it("shows a load failure instead of an empty log", async () => {
+    const services = setup();
+    vi.spyOn(services.console, "listAudit").mockRejectedValue(
+      new AdminConsoleError("Could not reach the worker."),
+    );
+    await loadConsole(services);
+    await fireEvent.click(screen.getByRole("button", { name: "Log" }));
+    expect(await screen.findByText("Could not reach the worker.")).toBeTruthy();
+    expect(screen.queryByText("Nothing recorded yet.")).toBeNull();
+  });
+});
