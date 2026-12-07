@@ -23,7 +23,7 @@ test.describe("Oracle Status", () => {
     await page.waitForLoadState("networkidle");
   });
 
-  test("should display System Proxy status when no API key is set", async ({
+  test("should display Free shared AI status when no API key is set", async ({
     page,
   }) => {
     // Open Oracle sidebar
@@ -31,13 +31,13 @@ test.describe("Oracle Status", () => {
     await expect(oracleToggle).toBeVisible();
     await oracleToggle.click();
 
-    // Check for System Proxy indicator
+    // Check for Free shared AI indicator
     const statusIndicator = page.locator(".oracle-status");
     await expect(statusIndicator).toBeVisible();
 
-    // Verify the status text shows "System Proxy"
+    // Verify the status text shows "Free shared AI"
     const statusText = statusIndicator.locator(".status-text");
-    await expect(statusText).toContainText("System Proxy");
+    await expect(statusText).toContainText("Free shared AI");
   });
 
   test("should display Custom Key status after API key is entered", async ({
@@ -69,7 +69,7 @@ test.describe("Oracle Status", () => {
 
     const statusIndicator = page.locator(".oracle-status");
     const statusText = statusIndicator.locator(".status-text");
-    await expect(statusText).toContainText("System Proxy");
+    await expect(statusText).toContainText("Free shared AI");
 
     await page.evaluate(async () => {
       await (window as any).oracle.setKey("new-test-key");
@@ -82,6 +82,6 @@ test.describe("Oracle Status", () => {
       await (window as any).oracle.clearKey();
     });
 
-    await expect(statusText).toContainText("System Proxy");
+    await expect(statusText).toContainText("Free shared AI");
   });
 });

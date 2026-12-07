@@ -1,4 +1,5 @@
 import type { Entity } from "schema";
+import { stripPlainSnippet } from "@codex/vault-engine";
 
 const DEFAULT_MAX_LENGTH = 140;
 
@@ -15,22 +16,9 @@ export function entitySnippet(
   const raw = entity.content?.trim() || entity.lore?.trim() || "";
   if (!raw) return "";
 
-  const plain = stripMarkdown(raw);
+  const plain = stripPlainSnippet(raw);
   if (!plain) return "";
   if (plain.length <= maxLength) return plain;
 
   return `${plain.slice(0, maxLength).trimEnd()}…`;
-}
-
-function stripMarkdown(md: string): string {
-  return md
-    .replace(/```[\s\S]*?```/g, " ") // fenced code blocks
-    .replace(/`[^`]*`/g, " ") // inline code
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ") // images
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1") // links -> link text
-    .replace(/^\s{0,3}#{1,6}\s+/gm, "") // headings
-    .replace(/^\s{0,3}>\s?/gm, "") // blockquotes
-    .replace(/[*_~]/g, "") // emphasis markers
-    .replace(/\s+/g, " ") // collapse whitespace
-    .trim();
 }

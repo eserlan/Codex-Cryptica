@@ -79,7 +79,7 @@ describe("EntityAutoLinkExtension — read mode", () => {
     );
     const span = getDecoratedSpans(editor)[0];
     expect(span.classList.contains("entity-auto-link")).toBe(true);
-    expect(span.classList.contains("text-theme-primary")).toBe(true);
+    expect(span.classList.contains("text-theme-text")).toBe(true);
     expect(span.classList.contains("underline")).toBe(true);
     expect(span.classList.contains("cursor-pointer")).toBe(true);
   });

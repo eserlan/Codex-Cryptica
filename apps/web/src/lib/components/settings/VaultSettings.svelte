@@ -86,12 +86,12 @@
         <h3
           class="text-base font-bold text-theme-text uppercase font-header tracking-widest"
         >
-          Transmuting Exploration into Reality
+          Save Your Demo
         </h3>
         <p class="text-xs text-theme-text mt-1 leading-relaxed">
-          You are currently in **Demo Mode**. All changes are transient. <br />
-          Save this dataset as a new {themeStore.jargon.vault} to begin your permanent
-          chronicle.
+          You are currently in <strong>Demo Mode</strong>. Changes are temporary
+          and will not be saved. <br />
+          Save this demo as a new {themeStore.jargon.vault} to keep your work.
         </p>
       </div>
       <button

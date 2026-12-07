@@ -2,6 +2,7 @@ import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Node as PMNode } from "@tiptap/pm/model";
+import { decodeEntityLinkId } from "@codex/vault-engine";
 import {
   detectEntityMentions,
   sortEntityIndex,
@@ -11,6 +12,7 @@ import {
 export type { EntityIndexEntry };
 
 /** ProseMirror plugin key — exported so tests can inspect plugin state directly. */
+// fallow-ignore-next-line unused-export
 export const ENTITY_AUTO_LINK_KEY = new PluginKey<DecorationSet>(
   "entityAutoLink",
 );
@@ -163,13 +165,28 @@ function buildDecorations(
 
   doc.descendants((node, pos) => {
     if (!node.isText || !node.text) return;
+    // Skip text nodes that already carry an explicit wikilink entity mark.
+    const explicitEntityMark = node.marks.find(
+      (mark) =>
+        mark.type.name === "link" &&
+        typeof mark.attrs?.href === "string" &&
+        mark.attrs.href.startsWith("#codex-entity-"),
+    );
+    if (explicitEntityMark) {
+      const href = explicitEntityMark.attrs.href as string;
+      const existingId = decodeEntityLinkId(href);
+      if (existingId) {
+        seen.add(existingId);
+        return;
+      }
+    }
     const matches = detectEntityMentions(node.text, sorted, currentEntityId);
     for (const m of matches) {
       if (seen.has(m.entityId)) continue;
       seen.add(m.entityId);
       decos.push(
         Decoration.inline(pos + m.start, pos + m.end, {
-          class: "entity-auto-link text-theme-primary underline cursor-pointer",
+          class: "entity-auto-link text-theme-text underline cursor-pointer",
           "data-entity-id": m.entityId,
           role: "link",
           tabindex: "0",

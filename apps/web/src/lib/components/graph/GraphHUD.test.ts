@@ -182,4 +182,26 @@ describe("GraphHUD", () => {
 
     expect(screen.queryByText(/performance mode|Focus view/i)).toBeNull();
   });
+
+  it("uses plain HUD status copy instead of internal/RP jargon", () => {
+    mockGraph.timelineMode = true;
+    mockGraph.timelineAxis = "x";
+
+    render(GraphHUD, {
+      selectedEntity: { id: "e1", title: "Oakhaven", type: "location" } as any,
+      parentEntity: null,
+      selectedId: "e1",
+      isLayoutRunning: true,
+      cy: undefined,
+    });
+
+    expect(screen.getByText("Detail View")).toBeTruthy();
+    expect(screen.getByText("Timeline Active (Horizontal)")).toBeTruthy();
+    expect(screen.getAllByText("Processing Layout...").length).toBeGreaterThan(
+      0,
+    );
+    expect(screen.queryByText(/ARCHIVE DETAIL MODE/i)).toBeNull();
+    expect(screen.queryByText(/Chronological Synchrony/i)).toBeNull();
+    expect(screen.queryByText(/Neural Layout Synthesis/i)).toBeNull();
+  });
 });

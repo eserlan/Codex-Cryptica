@@ -18,6 +18,12 @@
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { openCanvasHref } from "#lib/stores/ui/navigation.js";
   import { vault } from "#lib/stores/vault.svelte.js";
+  import type { Mark } from "@tiptap/pm/model";
+  import {
+    decodeEntityLinkId,
+    ENTITY_LINK_HREF_PREFIX,
+    parseWikilinkParts,
+  } from "@codex/vault-engine";
   import {
     createEntityAutoLinkExtension,
     ENTITY_INDEX_CHANGED_META,
@@ -75,6 +81,83 @@
   // which is the exact violation the label exists to prevent.
   const editorLabel = $derived(label?.trim() ? label.trim() : "Lore editor");
 
+  const entityLookup = $derived.by(() => {
+    const map = new Map<string, string>();
+    for (const entry of entityIndex) {
+      if (entry.id === currentEntityId) continue;
+      if (!map.has(entry.text)) {
+        map.set(entry.text, entry.id);
+      }
+    }
+    return map;
+  });
+
+  function applyReadOnlyWikilinks(
+    ed: Editor,
+    lookup: Map<string, string>,
+  ): void {
+    const linkMarkType = ed.schema.marks.link;
+    const replacements: Array<{
+      from: number;
+      to: number;
+      display: string;
+      entityId?: string;
+      marks: readonly Mark[];
+    }> = [];
+
+    ed.state.doc.descendants((node, pos, parent) => {
+      if (parent?.type.spec.code) return false;
+      if (!node.isText || !node.text) return;
+      if (
+        node.marks.some(
+          (m) =>
+            m.type.name === "code" ||
+            m.type.spec.code ||
+            m.type.name === "link",
+        )
+      ) {
+        return;
+      }
+
+      const regex = /\[\[([^[\]]*?)\]\]/g;
+      let match: RegExpExecArray | null;
+      while ((match = regex.exec(node.text)) !== null) {
+        const { target, display } = parseWikilinkParts(match[1]);
+        const normalized = target.trim().toLowerCase();
+        const entityId = normalized ? lookup.get(normalized) : undefined;
+        replacements.push({
+          from: pos + match.index,
+          to: pos + match.index + match[0].length,
+          display,
+          entityId,
+          marks: node.marks,
+        });
+      }
+    });
+
+    if (replacements.length === 0) return;
+
+    const tr = ed.state.tr.setMeta("addToHistory", false);
+    for (let i = replacements.length - 1; i >= 0; i--) {
+      const { from, to, display, entityId, marks } = replacements[i];
+      if (!display) {
+        tr.delete(from, to);
+        continue;
+      }
+      const nextMarks =
+        entityId && linkMarkType
+          ? [
+              ...marks,
+              linkMarkType.create({
+                href: `${ENTITY_LINK_HREF_PREFIX}${encodeURIComponent(entityId)}`,
+              }),
+            ]
+          : marks;
+      tr.replaceWith(from, to, ed.schema.text(display, nextMarks));
+    }
+    ed.view.dispatch(tr);
+  }
+
   // Options object shared with the EntityAutoLinkExtension closure.
   // Getters are used so the plugin reads current prop values at call-time
   // rather than capturing initial values (avoids Svelte state_referenced_locally
@@ -96,6 +179,32 @@
   let bubbleMenuComponent: ReturnType<typeof mount> | undefined;
   let isZenMode = $state(false);
   const resolvedVaultImages = new Map<string, string>();
+
+  const EntityAwareLink = Link.extend({
+    addAttributes() {
+      return {
+        ...this.parent?.(),
+        "data-entity-id": {
+          default: null,
+          parseHTML: (el: HTMLElement) => el.getAttribute("data-entity-id"),
+          renderHTML: (attrs: Record<string, unknown>) => {
+            const href =
+              typeof attrs.href === "string" ? attrs.href : undefined;
+            if (!href?.startsWith(ENTITY_LINK_HREF_PREFIX)) return {};
+            const entityId = decodeEntityLinkId(href);
+            if (!entityId) return {};
+            return {
+              "data-entity-id": entityId,
+              class:
+                "entity-auto-link text-theme-text underline cursor-pointer",
+              role: "link",
+              tabindex: "0",
+            };
+          },
+        },
+      };
+    },
+  });
 
   const VaultImage = Image.extend({
     renderHTML({ HTMLAttributes }) {
@@ -154,11 +263,11 @@
         MarkdownTablePasteExtension,
         EmbedExtension,
         createEntityAutoLinkExtension(autoLinkOptions),
-        Link.configure({
+        EntityAwareLink.configure({
           openOnClick: false,
           autolink: true,
           HTMLAttributes: {
-            class: "text-theme-primary underline cursor-pointer",
+            class: "text-theme-text underline cursor-pointer",
           },
         }) as any,
         VaultImage.configure({
@@ -196,10 +305,17 @@
       content: content,
       editable: editable,
       onUpdate: ({ editor }) => {
+        if (!editable) return;
         const markdown = (editor.storage as any).markdown.getMarkdown();
         if (onUpdate) onUpdate(markdown);
       },
     });
+    if (!editable) {
+      applyReadOnlyWikilinks(editor, entityLookup);
+    }
+    lastAppliedContent = content;
+    lastAppliedEditable = editable;
+    lastAppliedLookup = entityLookup;
     void resolveLocalImages();
 
     try {
@@ -219,15 +335,32 @@
     });
   }
 
+  let lastAppliedContent: string | undefined;
+  let lastAppliedEditable: boolean | undefined;
+  let lastAppliedLookup: Map<string, string> | undefined;
+
   $effect(() => {
-    if (
-      editor &&
-      content !== undefined &&
-      (editor.storage as any).markdown.getMarkdown() !== content
+    if (!editor || content === undefined) return;
+    if (editable) {
+      if (
+        (lastAppliedEditable !== true || content !== lastAppliedContent) &&
+        (editor.storage as any).markdown.getMarkdown() !== content
+      ) {
+        editor.commands.setContent(content);
+        void resolveLocalImages();
+      }
+    } else if (
+      content !== lastAppliedContent ||
+      editable !== lastAppliedEditable ||
+      entityLookup !== lastAppliedLookup
     ) {
       editor.commands.setContent(content);
+      applyReadOnlyWikilinks(editor, entityLookup);
       void resolveLocalImages();
     }
+    lastAppliedContent = content;
+    lastAppliedEditable = editable;
+    lastAppliedLookup = entityLookup;
   });
 
   $effect(() => {
@@ -302,6 +435,10 @@
       const target = e.target as HTMLElement;
       const anchor = target?.closest<HTMLAnchorElement>("a[href]");
       const href = anchor?.getAttribute("href");
+      if (!editable && href?.startsWith(ENTITY_LINK_HREF_PREFIX)) {
+        e.preventDefault();
+        return;
+      }
       if (!editable && href && openCanvasHref(href, goto)) {
         e.preventDefault();
         return;

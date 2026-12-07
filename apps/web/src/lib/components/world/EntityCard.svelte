@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import type { RecentActivity } from "@codex/vault-engine";
+  import { stripExcerptSyntax, type RecentActivity } from "@codex/vault-engine";
   import { vault } from "#lib/stores/vault.svelte.js";
   import { categories } from "#lib/stores/categories.svelte.js";
   import { getIconClass } from "#lib/utils/icon.js";
@@ -29,7 +29,10 @@
     return formatter.format(-diffDays, "day");
   });
 
-  const excerpt = $derived(activity.excerpt || "No excerpt available yet.");
+  const excerpt = $derived(
+    (activity.excerpt ? stripExcerptSyntax(activity.excerpt) : "") ||
+      "No excerpt available yet.",
+  );
   const renderedExcerpt = $derived(
     excerpt ? renderMarkdown(excerpt, { inline: true }) : "",
   );

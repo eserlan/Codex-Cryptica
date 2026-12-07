@@ -1,4 +1,5 @@
 import Dexie from "dexie";
+import { getExcerpt } from "../utils/wikilink";
 import type { TextGenerationMetadata } from "schema";
 import { type Clock, systemClock } from "../runtime";
 
@@ -134,12 +135,6 @@ function getEntityPath(
   record: Partial<GraphEntityRecord> & { filePath?: string },
 ) {
   return record.filePath || (record as any)._path?.join("/") || "";
-}
-
-function getExcerpt(content: string, max = 150): string {
-  const trimmed = content.trim().replace(/\s+/g, " ");
-  if (trimmed.length <= max) return trimmed;
-  return `${trimmed.slice(0, max).trimEnd()}…`;
 }
 
 async function fetchFrontpageRecords(

@@ -469,8 +469,8 @@
       >
         <EmptyState
           icon="icon-[heroicons--sparkles]"
-          headline="The Archives are Open"
-          body="Greetings, Seeker. Ask of any entity in your vault and I shall consult the echoes of your lore."
+          headline="Ask the Oracle"
+          body="Ask a question about any entity, connection, or note in your vault."
         />
       </div>
     {/if}
