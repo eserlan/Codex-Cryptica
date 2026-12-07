@@ -87,12 +87,41 @@ function findFencedCodeEnd(text: string, start: number): number {
   return text.length;
 }
 
-function findCodeSegmentEnd(text: string, index: number): number {
+function buildInlineCodeEndMap(text: string): Map<number, number> {
+  const runs: Array<{ start: number; length: number }> = [];
+  for (let cursor = 0; cursor < text.length;) {
+    if (text[cursor] !== "`") {
+      cursor++;
+      continue;
+    }
+    const length = countCharRun(text, cursor, "`");
+    runs.push({ start: cursor, length });
+    cursor += length;
+  }
+
+  const endByStart = new Map<number, number>();
+  const nextStartByLength = new Map<number, number>();
+  for (let idx = runs.length - 1; idx >= 0; idx--) {
+    const run = runs[idx];
+    const nextStart = nextStartByLength.get(run.length);
+    if (nextStart !== undefined) {
+      endByStart.set(run.start, nextStart + run.length);
+    }
+    nextStartByLength.set(run.length, run.start);
+  }
+  return endByStart;
+}
+
+function findCodeSegmentEnd(
+  text: string,
+  index: number,
+  inlineCodeEnds: Map<number, number>,
+): number {
   if (index === 0 || text[index - 1] === "\n") {
     const fenceEnd = findFencedCodeEnd(text, index);
     if (fenceEnd !== -1) return fenceEnd;
   }
-  return -1;
+  return inlineCodeEnds.get(index) ?? -1;
 }
 
 /**
@@ -106,30 +135,12 @@ export function mapProseOutsideCode(
   if (!text) return "";
 
   const out: string[] = [];
-  const backtickRuns: Array<{ start: number; length: number }> = [];
-  for (let cursor = 0; cursor < text.length;) {
-    if (text[cursor] !== "`") {
-      cursor++;
-      continue;
-    }
-    const length = countCharRun(text, cursor, "`");
-    backtickRuns.push({ start: cursor, length });
-    cursor += length;
-  }
-  const nextRunByStart = new Map<number, number>();
-  const nextRunByLength = new Map<number, number>();
-  for (let runIndex = backtickRuns.length - 1; runIndex >= 0; runIndex--) {
-    const run = backtickRuns[runIndex];
-    const next = nextRunByLength.get(run.length);
-    if (next !== undefined) nextRunByStart.set(run.start, next);
-    nextRunByLength.set(run.length, run.start);
-  }
-
+  const inlineCodeEnds = buildInlineCodeEndMap(text);
   let proseStart = 0;
   let i = 0;
 
   while (i < text.length) {
-    const codeEnd = findCodeSegmentEnd(text, i);
+    const codeEnd = findCodeSegmentEnd(text, i, inlineCodeEnds);
     if (codeEnd !== -1) {
       if (i > proseStart) out.push(transform(text.slice(proseStart, i)));
       out.push(text.slice(i, codeEnd));
@@ -137,20 +148,7 @@ export function mapProseOutsideCode(
       proseStart = i;
       continue;
     }
-    if (text[i] === "`") {
-      const runLength = countCharRun(text, i, "`");
-      const closingRunStart = nextRunByStart.get(i);
-      if (closingRunStart !== undefined) {
-        if (i > proseStart) out.push(transform(text.slice(proseStart, i)));
-        out.push(text.slice(i, closingRunStart + runLength));
-        i = closingRunStart + runLength;
-        proseStart = i;
-      } else {
-        i += runLength;
-      }
-      continue;
-    }
-    i++;
+    i += text[i] === "`" ? countCharRun(text, i, "`") : 1;
   }
 
   if (proseStart < text.length) {
