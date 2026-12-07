@@ -21,6 +21,7 @@ import { sessionJournalStore } from "#lib/stores/session-journal.svelte.js";
 describe("nav items", () => {
   beforeEach(() => {
     sessionModeStore.isGuestMode = false;
+    sessionModeStore.guestUsername = null;
     discoveryPolicyStore.aiDisabled = false;
     vault.isInitialized = true;
     vaultRegistry.activeVaultId = "vault-1";
@@ -76,6 +77,13 @@ describe("nav items", () => {
       expect(ids).not.toContain("shelf");
       expect(ids).not.toContain("quicknote");
       expect(ids).not.toContain("session-journal");
+    });
+
+    it("keeps live-session players in the session", () => {
+      sessionModeStore.isGuestMode = true;
+      sessionModeStore.guestUsername = "Rin";
+
+      expect(navItems().map((item) => item.id)).not.toContain("explore");
     });
 
     it("drops generators when no vault is initialized", () => {

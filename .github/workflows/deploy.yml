@@ -278,11 +278,11 @@ jobs:
         run: |
           playwright_files=()
           if [ -n "$BASE_SHA" ]; then
-            mapfile -t changed_specs < <(git diff --name-only "$BASE_SHA" HEAD -- apps/web/tests | rg '\.spec\.ts$' || true)
+            mapfile -t changed_specs < <(git diff --name-only "$BASE_SHA" HEAD -- apps/web/tests | grep -E '\.spec\.ts$' || true)
             for f in "${changed_specs[@]}"; do
               playwright_files+=("${f#apps/web/}")
             done
-            if git diff --name-only "$BASE_SHA" HEAD -- apps/web/src | rg -q '.'; then
+            if git diff --name-only "$BASE_SHA" HEAD -- apps/web/src | grep -q .; then
               playwright_files+=("tests/ux-polish-regression.spec.ts" "tests/responsive-header.spec.ts")
             fi
             if [ "${#playwright_files[@]}" -gt 0 ]; then
