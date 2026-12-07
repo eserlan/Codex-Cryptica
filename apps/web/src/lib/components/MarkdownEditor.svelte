@@ -18,10 +18,11 @@
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { openCanvasHref } from "#lib/stores/ui/navigation.js";
   import { vault } from "#lib/stores/vault.svelte.js";
+  import type { Mark } from "@tiptap/pm/model";
   import {
     decodeEntityLinkId,
     ENTITY_LINK_HREF_PREFIX,
-    resolveWikilinksOutsideCode,
+    parseWikilinkParts,
   } from "@codex/vault-engine";
   import {
     createEntityAutoLinkExtension,
@@ -91,19 +92,71 @@
     return map;
   });
 
-  function resolveWikilinkEntityId(target: string): string | undefined {
-    const normalized = target.trim().toLowerCase();
-    return normalized ? entityLookup.get(normalized) : undefined;
-  }
+  function applyReadOnlyWikilinks(
+    ed: Editor,
+    lookup: Map<string, string>,
+  ): void {
+    const linkMarkType = ed.schema.marks.link;
+    const replacements: Array<{
+      from: number;
+      to: number;
+      display: string;
+      entityId?: string;
+      marks: readonly Mark[];
+    }> = [];
 
-  // Strip raw [[Target]] / [[Target|Alias]] brackets only in read-only mode so
-  // edit mode preserves the author's underlying markdown source, while preserving
-  // navigation to resolved target entities even when an alias is displayed.
-  const renderedContent = $derived(
-    editable
-      ? content
-      : resolveWikilinksOutsideCode(content, resolveWikilinkEntityId),
-  );
+    ed.state.doc.descendants((node, pos, parent) => {
+      if (parent?.type.spec.code) return false;
+      if (!node.isText || !node.text) return;
+      if (
+        node.marks.some(
+          (m) =>
+            m.type.name === "code" ||
+            m.type.spec.code ||
+            m.type.name === "link",
+        )
+      ) {
+        return;
+      }
+
+      const regex = /\[\[([^[\]]*?)\]\]/g;
+      let match: RegExpExecArray | null;
+      while ((match = regex.exec(node.text)) !== null) {
+        const { target, display } = parseWikilinkParts(match[1]);
+        const normalized = target.trim().toLowerCase();
+        const entityId = normalized ? lookup.get(normalized) : undefined;
+        replacements.push({
+          from: pos + match.index,
+          to: pos + match.index + match[0].length,
+          display,
+          entityId,
+          marks: node.marks,
+        });
+      }
+    });
+
+    if (replacements.length === 0) return;
+
+    const tr = ed.state.tr.setMeta("addToHistory", false);
+    for (let i = replacements.length - 1; i >= 0; i--) {
+      const { from, to, display, entityId, marks } = replacements[i];
+      if (!display) {
+        tr.delete(from, to);
+        continue;
+      }
+      const nextMarks =
+        entityId && linkMarkType
+          ? [
+              ...marks,
+              linkMarkType.create({
+                href: `${ENTITY_LINK_HREF_PREFIX}${encodeURIComponent(entityId)}`,
+              }),
+            ]
+          : marks;
+      tr.replaceWith(from, to, ed.schema.text(display, nextMarks));
+    }
+    ed.view.dispatch(tr);
+  }
 
   // Options object shared with the EntityAutoLinkExtension closure.
   // Getters are used so the plugin reads current prop values at call-time
@@ -249,13 +302,20 @@
           return false;
         },
       },
-      content: renderedContent,
+      content: content,
       editable: editable,
       onUpdate: ({ editor }) => {
+        if (!editable) return;
         const markdown = (editor.storage as any).markdown.getMarkdown();
         if (onUpdate) onUpdate(markdown);
       },
     });
+    if (!editable) {
+      applyReadOnlyWikilinks(editor, entityLookup);
+    }
+    lastAppliedContent = content;
+    lastAppliedEditable = editable;
+    lastAppliedLookup = entityLookup;
     void resolveLocalImages();
 
     try {
@@ -275,15 +335,32 @@
     });
   }
 
+  let lastAppliedContent: string | undefined;
+  let lastAppliedEditable: boolean | undefined;
+  let lastAppliedLookup: Map<string, string> | undefined;
+
   $effect(() => {
-    if (
-      editor &&
-      renderedContent !== undefined &&
-      (editor.storage as any).markdown.getMarkdown() !== renderedContent
+    if (!editor || content === undefined) return;
+    if (editable) {
+      if (
+        (lastAppliedEditable !== true || content !== lastAppliedContent) &&
+        (editor.storage as any).markdown.getMarkdown() !== content
+      ) {
+        editor.commands.setContent(content);
+        void resolveLocalImages();
+      }
+    } else if (
+      content !== lastAppliedContent ||
+      editable !== lastAppliedEditable ||
+      entityLookup !== lastAppliedLookup
     ) {
-      editor.commands.setContent(renderedContent);
+      editor.commands.setContent(content);
+      applyReadOnlyWikilinks(editor, entityLookup);
       void resolveLocalImages();
     }
+    lastAppliedContent = content;
+    lastAppliedEditable = editable;
+    lastAppliedLookup = entityLookup;
   });
 
   $effect(() => {

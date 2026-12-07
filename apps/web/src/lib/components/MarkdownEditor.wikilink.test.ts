@@ -71,10 +71,10 @@ describe("MarkdownEditor wikilink rendering", () => {
     expect(onEntityClick).toHaveBeenCalledWith("thorne-1");
   });
 
-  it("keeps malformed reserved-fragment links from breaking read-only rendering", async () => {
+  it("keeps malformed reserved-fragment links from blocking auto-link detection", async () => {
     render(MarkdownEditor, {
       props: {
-        content: "Visible [note](#codex-entity-%) text.",
+        content: 'Visible <a href="#codex-entity-%">Captain Thorne</a> text.',
         editable: false,
         entityIndex: [{ id: "thorne-1", text: "captain thorne" }],
         testId: "malformed-entity-link",
@@ -82,9 +82,29 @@ describe("MarkdownEditor wikilink rendering", () => {
     });
 
     const surface = await screen.findByTestId("malformed-entity-link");
-    await waitFor(() =>
-      expect(surface.textContent).toContain("Visible note text."),
-    );
+    await waitFor(() => {
+      expect(surface.textContent).toContain("Visible Captain Thorne text.");
+      expect(
+        surface.querySelector('[data-entity-id="thorne-1"]'),
+      ).not.toBeNull();
+    });
+  });
+
+  it("preserves wikilinks inside quoted fences and indented code blocks in read-only mode", async () => {
+    render(MarkdownEditor, {
+      props: {
+        content:
+          "> ```\n> [[QuotedFence]]\n> ```\n\n    [[IndentedCode]]\n\nProse [[Captain Thorne|Thorne]].",
+        editable: false,
+        entityIndex: [{ id: "thorne-1", text: "captain thorne" }],
+        testId: "entity-prose-code-blocks",
+      },
+    });
+
+    const surface = await screen.findByTestId("entity-prose-code-blocks");
+    await waitFor(() => expect(surface.textContent).toContain("Prose Thorne."));
+    expect(surface.textContent).toContain("[[QuotedFence]]");
+    expect(surface.textContent).toContain("[[IndentedCode]]");
   });
 
   it("preserves raw [[Target]] syntax in editable mode and inside code spans (negative)", async () => {

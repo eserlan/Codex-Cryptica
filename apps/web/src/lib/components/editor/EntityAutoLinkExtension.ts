@@ -175,8 +175,10 @@ function buildDecorations(
     if (explicitEntityMark) {
       const href = explicitEntityMark.attrs.href as string;
       const existingId = decodeEntityLinkId(href);
-      if (existingId) seen.add(existingId);
-      return;
+      if (existingId) {
+        seen.add(existingId);
+        return;
+      }
     }
     const matches = detectEntityMentions(node.text, sorted, currentEntityId);
     for (const m of matches) {
