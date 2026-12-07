@@ -14,6 +14,7 @@
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { calendarStore } from "#lib/stores/calendar.svelte.js";
   import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
+  import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 
   let EntityDetailPanel = $state<any>(null);
   let showYearPicker = $state(false);
@@ -86,15 +87,21 @@
           body: "Try adjusting or clearing your filters to see events on the timeline.",
           cta: "Clear filters",
           onCta: () => timelineStore.clearFilters(),
-          secondaryCta: "Create dated event",
-          onSecondaryCta: openCreateDatedEvent,
+          secondaryCta: sessionModeStore.isGuestMode
+            ? undefined
+            : "Create dated event",
+          onSecondaryCta: sessionModeStore.isGuestMode
+            ? undefined
+            : openCreateDatedEvent,
         }
       : {
           icon: "icon-[lucide--calendar-days]",
           headline: "No dated events yet",
           body: "Add a dated event to start building your world timeline. Approximate and undated entries appear in agenda mode when available.",
-          cta: "Create dated event",
-          onCta: openCreateDatedEvent,
+          cta: sessionModeStore.isGuestMode ? undefined : "Create dated event",
+          onCta: sessionModeStore.isGuestMode
+            ? undefined
+            : openCreateDatedEvent,
           secondaryCta: undefined,
           onSecondaryCta: undefined,
         },

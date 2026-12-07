@@ -34,9 +34,9 @@
 
   const variantClasses: Record<ButtonVariant, string> = {
     primary:
-      "border border-theme-primary bg-theme-primary/15 text-theme-text hover:bg-theme-primary/25",
+      "border border-theme-primary bg-theme-primary/15 text-theme-text hover:bg-theme-primary/20",
     secondary:
-      "border border-theme-border bg-theme-surface text-theme-text hover:border-theme-primary/50 hover:bg-theme-primary/10",
+      "border border-theme-primary bg-theme-surface text-theme-text hover:bg-theme-primary/10",
     ghost:
       "border border-transparent bg-transparent text-theme-text hover:bg-theme-primary/10",
     danger: "border border-red-600 bg-red-600 text-white hover:bg-red-700",

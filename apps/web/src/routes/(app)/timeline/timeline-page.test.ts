@@ -23,6 +23,10 @@ const modalUIStoreMock = vi.hoisted(() => ({
   openZenMode: vi.fn(),
 }));
 
+const sessionModeStoreMock = vi.hoisted(() => ({
+  isGuestMode: false,
+}));
+
 vi.mock("#lib/stores/timeline.svelte.js", () => ({
   timelineStore: timelineStoreMock,
 }));
@@ -49,6 +53,10 @@ vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
 
 vi.mock("#lib/stores/ui/layout-ui.svelte.js", () => ({
   layoutUIStore: { rightSidebarWidth: 360 },
+}));
+
+vi.mock("#lib/stores/ui/session-mode.svelte.js", () => ({
+  sessionModeStore: sessionModeStoreMock,
 }));
 
 vi.mock("#lib/components/timeline/TimelineFilterBar.svelte", () => ({
@@ -104,6 +112,7 @@ describe("timeline/+page", () => {
     timelineStoreMock.activeMonth = 3;
     timelineStoreMock.clearFilters.mockClear();
     modalUIStoreMock.openGeneratorWorkflow.mockClear();
+    sessionModeStoreMock.isGuestMode = false;
   });
 
   it("renders EmptyState with a working 'Create dated event' action when no events exist", async () => {
@@ -152,5 +161,26 @@ describe("timeline/+page", () => {
     timelineStoreMock.filteredCalendarEntries = [{ entityId: "evt-1" }];
     render(TimelinePage);
     expect(screen.queryByTestId("timeline-empty-cta")).toBeNull();
+  });
+
+  it("omits the create CTA in guest mode while keeping Clear filters when filtered", async () => {
+    sessionModeStoreMock.isGuestMode = true;
+    const { unmount } = render(TimelinePage);
+
+    expect(screen.getByText("No dated events yet")).toBeTruthy();
+    expect(screen.queryByTestId("timeline-empty-cta")).toBeNull();
+    expect(screen.queryByTestId("empty-state-secondary-cta")).toBeNull();
+    unmount();
+
+    timelineStoreMock.hasActiveFilters = true;
+    render(TimelinePage);
+
+    expect(screen.getByText("No matching events")).toBeTruthy();
+    const clearCta = screen.getByTestId("timeline-empty-cta");
+    expect(clearCta.textContent?.trim()).toBe("Clear filters");
+    expect(screen.queryByTestId("empty-state-secondary-cta")).toBeNull();
+
+    await fireEvent.click(clearCta);
+    expect(timelineStoreMock.clearFilters).toHaveBeenCalledTimes(1);
   });
 });
