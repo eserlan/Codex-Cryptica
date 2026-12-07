@@ -157,7 +157,11 @@
     if (!FrontPage) {
       import("../../lib/components/world/FrontPage.svelte")
         .then((m) => (FrontPage = m?.default))
-        .catch((err) => logChunkError("FrontPage", err));
+        .catch((err) => {
+          logChunkError("FrontPage", err);
+          // Release GoalInvitation if FrontPage fails to load (#5623).
+          onboardingStore.dismissedWorldPage = true;
+        });
     }
     if (!EntityDetailPanel) {
       import("../../lib/components/EntityDetailPanel.svelte")

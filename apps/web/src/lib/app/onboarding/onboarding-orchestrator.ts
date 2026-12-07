@@ -48,6 +48,8 @@ export interface FirstRunState {
   journeyActive: boolean;
   /** A public draft is being imported or its imported root is still open. */
   publicImportActive: boolean;
+  /** The FrontPage empty state ("Start your world") is currently visible on screen. */
+  frontPageEmptyStateVisible?: boolean;
   /** A guided tour is already running. */
   activeTour: boolean;
   /** Any modal is currently open. */
@@ -81,7 +83,8 @@ export function decideFirstRunAction(state: FirstRunState): FirstRunAction {
     state.isLandingVisible ||
     state.hasDemoQueryParam ||
     state.vaultSwitcherOpen ||
-    state.publicImportActive
+    state.publicImportActive ||
+    state.frontPageEmptyStateVisible
   ) {
     return { kind: "none" };
   }
