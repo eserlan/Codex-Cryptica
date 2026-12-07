@@ -308,12 +308,13 @@ test.describe("Cif tip chip placement (spec 176, plan D7)", () => {
     });
   }
 
-  test("uses the corner, clear of the footer, when the Cif button is cut off", async ({
+  test("uses the lower-right corner, clear of controls, when Cif is cut off", async ({
     page,
   }, testInfo) => {
     // The rail only scrolls on very short windows (#5460); at this height Cif,
     // at its foot, starts out of view.
-    await page.setViewportSize({ width: 1280, height: 560 });
+    const viewport = { width: 1280, height: 560 };
+    await page.setViewportSize(viewport);
     await seedSetupEnded(page);
 
     const chip = page.getByTestId("cif-tip-chip");
@@ -323,9 +324,15 @@ test.describe("Cif tip chip placement (spec 176, plan D7)", () => {
     ).not.toBeInViewport();
 
     const chipBox = (await chip.boundingBox())!;
-    const footerBox = (await page.locator("footer").first().boundingBox())!;
-    expect(chipBox.y + chipBox.height).toBeLessThanOrEqual(footerBox.y);
-    expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(1280);
+    expect(chipBox.x).toBeGreaterThanOrEqual(0);
+    expect(chipBox.y).toBeGreaterThanOrEqual(0);
+    expect(chipBox.y + chipBox.height).toBeLessThanOrEqual(viewport.height);
+    const chipRight = chipBox.x + chipBox.width;
+    const chipBottom = chipBox.y + chipBox.height;
+    expect(chipRight).toBeGreaterThanOrEqual(viewport.width - 24);
+    expect(chipRight).toBeLessThanOrEqual(viewport.width);
+    expect(chipBottom).toBeGreaterThanOrEqual(viewport.height - 80);
+    expect(chipBottom).toBeLessThanOrEqual(viewport.height - 48);
     expect(await controlsUnderChip(page)).toEqual([]);
 
     await page.screenshot({
