@@ -143,6 +143,8 @@ describe("admin console: backups", () => {
     expect((await screen.findByTestId("new-owner-code")).textContent).toBe(
       "NEW-CODE-123",
     );
+    // The "finish first" notice no longer applies once the action settled.
+    expect(screen.queryByText(/Finish the pending backup action/)).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByText("NEW-CODE-123")).toBeNull();
     await fireEvent.click(

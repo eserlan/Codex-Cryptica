@@ -62,9 +62,12 @@
   let panelBusy = $state(false);
   let notice = $state("");
 
+  const LEAVE_NOTICE =
+    "Finish the pending backup action before leaving this page.";
+
   beforeNavigate((navigation) => {
     if (!panelBusy) return;
-    notice = "Finish the pending backup action before leaving this page.";
+    notice = LEAVE_NOTICE;
     navigation.cancel();
   });
 
@@ -200,7 +203,11 @@
         onclose={() => {
           if (!panelBusy) selected = null;
         }}
-        onbusychange={(busy) => (panelBusy = busy)}
+        onbusychange={(busy) => {
+          panelBusy = busy;
+          // The "finish first" notice is stale once the action settles.
+          if (!busy && notice === LEAVE_NOTICE) notice = "";
+        }}
         ondeleted={(id, auditFailed) => removeRow("backups", id, !auditFailed)}
       />
     {:else}
