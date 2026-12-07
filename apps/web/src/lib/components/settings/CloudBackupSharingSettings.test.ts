@@ -38,15 +38,19 @@ describe("CloudBackupSharingSettings", () => {
     const p = setup();
     await click("Share with group");
     const dialog = screen.getByRole("dialog");
+    const consentText = dialog.textContent?.replace(/\s+/g, " ") ?? "";
     for (const phrase of [
       "hidden",
       "Cloudflare",
       "not end-to-end encrypted",
       "keeps",
       "sync automatically",
-      "vault title, size, entry count, last backup time",
+      "vault title",
+      "last backup time",
+      "recovery key for a support request",
+      "download the full backup as JSON",
     ]) {
-      expect(dialog.textContent).toContain(phrase);
+      expect(consentText).toContain(phrase);
     }
     expect(p.enable).not.toHaveBeenCalled();
   });

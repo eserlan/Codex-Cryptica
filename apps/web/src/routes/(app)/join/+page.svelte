@@ -113,8 +113,10 @@
         it. It is never sold, forwarded or used to train AI.
       </p>
       <p>
-        <strong>What we can see:</strong> support sees only backup metadata (vault
-        title, size, entry count, last backup time), not contents.
+        <strong>What we can see:</strong> support can see backup metadata (vault title,
+        size, entry count, last backup time). Support can access backup summaries
+        and the full bundle only when the owner provides the recovery key for a support
+        request.
       </p>
       <p>
         <strong>Your copy stays yours:</strong> the vault on this device keeps working

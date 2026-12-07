@@ -7,6 +7,9 @@ import {
   writeManifest,
 } from "./cloud-backup-storage";
 
+import { checkAdminAccess } from "./admin-access";
+import { appendAuditEntry } from "./admin-audit";
+
 const REISSUE_ATTEMPTS = 3;
 import {
   PREFIX,
@@ -14,22 +17,8 @@ import {
   eraseBackupObjects,
   generateOwnerCode,
   hashOwnerCode,
-  isAdmin,
   json,
 } from "./cloud-backup";
-
-function checkAdminAccess(
-  request: Request,
-  env: CloudBackupEnv,
-): Response | null {
-  if (!isAdmin(request, env)) {
-    return json(request, { error: { message: "Not found" } }, 404);
-  }
-  if (!env.BUCKET) {
-    return json(request, { error: { message: "Storage unavailable" } }, 500);
-  }
-  return null;
-}
 
 /**
  * The owner route needs the vault's code, which is exactly what a user who
@@ -50,10 +39,27 @@ export async function handleCloudBackupAdminDelete(
   const authError = checkAdminAccess(request, env);
   if (authError) return authError;
 
-  const existed = (await readManifest(env, backupId)) !== null;
-  await eraseBackupObjects(env, backupId);
+  const record = await readManifest(env, backupId);
+  const removed = await eraseBackupObjects(env, backupId);
+  // A retry after a partial erase finds no manifest but may still remove the
+  // leftovers; that is a change to stored data, so it is audited too.
+  if (!record && removed === 0) {
+    return json(request, { deleted: true, existed: false });
+  }
 
-  return json(request, { deleted: true, existed });
+  const audited = await appendAuditEntry(env, {
+    action: "backup.delete",
+    target: {
+      kind: "backup",
+      id: backupId,
+      ...(record ? { title: record.manifest.vaultTitle } : {}),
+    },
+  });
+  return json(request, {
+    deleted: true,
+    existed: true,
+    ...(audited ? {} : { auditFailed: true }),
+  });
 }
 
 /**
@@ -257,7 +263,21 @@ export async function handleCloudBackupReissueCode(
     if (outcome === "busy") {
       return json(request, { error: { message: "Try again shortly." } }, 503);
     }
-    if (outcome === "written") return json(request, { ownerCode });
+    if (outcome === "written") {
+      // The new code goes back to the operator once and is never logged.
+      const audited = await appendAuditEntry(env, {
+        action: "backup.reissue-code",
+        target: {
+          kind: "backup",
+          id: backupId,
+          title: record.manifest.vaultTitle,
+        },
+      });
+      return json(request, {
+        ownerCode,
+        ...(audited ? {} : { auditFailed: true }),
+      });
+    }
   }
 
   return json(
