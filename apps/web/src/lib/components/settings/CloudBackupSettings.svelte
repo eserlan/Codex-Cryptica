@@ -382,7 +382,11 @@
             <strong class="text-theme-text">What we can see:</strong> Codex Cryptica
             keeps a list of stored backups showing each vault's title, size, number
             of entries and last backup time. We use it to run the service and to help
-            you recover a lost key. The list never includes your vault's contents.
+            you recover a lost key. Support can view backup contents only if you provide
+            the recovery key for a support request. The support viewer shows entity
+            titles and types, restore points and deleted-item summaries, and can download
+            the full backup as JSON. The key is sent to the backup's read routes and
+            cleared when the support panel closes.
           </p>
           <p>
             <strong class="text-theme-text">Turning it off:</strong> you can stop

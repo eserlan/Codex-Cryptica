@@ -228,13 +228,13 @@ describe("admin routes: published worlds", () => {
       "PUT",
       "/api/admin/published/p1/suspension",
       {
-        body: { mode: "delist", reason: "  Report r1  " },
+        body: { mode: "delist", reason: "Copyright concern" },
       },
     );
     expect(delisted.body).toEqual({ suspension: "delist" });
     expect(await readSuspensionMarker(env, "p1")).toMatchObject({
       mode: "delist",
-      reason: "Report r1",
+      reason: "Copyright concern",
     });
 
     await call(env, "PUT", "/api/admin/published/p1/suspension", {
@@ -263,7 +263,7 @@ describe("admin routes: published worlds", () => {
     );
     expect(delist).toMatchObject({
       target: { kind: "published", id: "p1", title: "Ashfall" },
-      reason: "Report r1",
+      reason: "Copyright concern",
     });
   });
 
@@ -274,6 +274,7 @@ describe("admin routes: published worlds", () => {
       { mode: "hide" },
       { mode: "delist", reason: "x".repeat(501) },
       { mode: "delist", reason: 42 },
+      { mode: "delist", reason: WRITE_TOKEN },
     ]) {
       const result = await call(
         env,
@@ -312,6 +313,29 @@ describe("admin routes: published worlds", () => {
     const result = await call(env, "DELETE", "/api/admin/published/gone");
     expect(result.body).toEqual({ deleted: true, existed: false });
     expect(auditEntries(env)).toEqual([]);
+  });
+
+  it("finishes cleanup and audits a retry after the bundle was already removed", async () => {
+    const env = makeEnv();
+    await seedPublished(env.BUCKET, "p1");
+    await env.BUCKET.delete("published/p1/bundle.json");
+
+    const result = await call(env, "DELETE", "/api/admin/published/p1");
+
+    expect(result.body).toEqual({ deleted: true, existed: true });
+    expect(
+      [...env.BUCKET.store.keys()].filter(
+        (key) =>
+          key.startsWith("published/p1/") ||
+          key === "directory/listings/p1.json",
+      ),
+    ).toEqual([]);
+    expect(auditEntries(env)).toContainEqual(
+      expect.objectContaining({
+        action: "published.delete",
+        target: { kind: "published", id: "p1", title: "Ashfall" },
+      }),
+    );
   });
 
   it("completes the action and flags a failed log write", async () => {
@@ -380,13 +404,30 @@ describe("admin routes: reports", () => {
     expect(second.body.cursor).toBeNull();
   });
 
-  it("flags a list cut short at the R2 listing cap", async () => {
+  it("paginates report metadata past the R2 cap before sorting newest first", async () => {
     const env = makeEnv();
     for (let i = 0; i < 1001; i++) {
-      await seedReport(env.BUCKET, `r${i}`, "2026-12-01T10:00:00.000Z");
+      await seedReport(
+        env.BUCKET,
+        `r${String(i).padStart(4, "0")}`,
+        i === 1000 ? "2026-12-02T10:00:00.000Z" : "2026-12-01T10:00:00.000Z",
+      );
     }
     const { body } = await call(env, "GET", "/api/admin/reports");
-    expect(body.truncated).toBe(true);
+    expect(body.truncated).toBe(false);
+    let reports = body.reports;
+    let cursor = body.cursor;
+    while (cursor) {
+      const next = await call(
+        env,
+        "GET",
+        `/api/admin/reports?cursor=${cursor}`,
+      );
+      reports = [...reports, ...next.body.reports];
+      cursor = next.body.cursor;
+    }
+    expect(reports[0].reportId).toBe("r1000");
+    expect(reports).toHaveLength(1001);
     const small = makeEnv();
     await seedReport(small.BUCKET, "r1", "2026-12-01T10:00:00.000Z");
     expect(

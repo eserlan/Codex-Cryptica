@@ -1,3 +1,7 @@
+import {
+  ADMIN_MODERATION_REASONS,
+  type AdminModerationReason,
+} from "../../../../packages/schema/src/admin-moderation";
 import { PublicListingSchema } from "../../../../packages/schema/src/publishing";
 import { appendAuditEntry } from "./admin-audit";
 import { reportSummariesFor } from "./admin-reports";
@@ -87,12 +91,20 @@ export async function handleAdminPublishedDetail(
   });
 }
 
-function readReason(body: any): string | undefined | null {
+function readReason(body: any): AdminModerationReason | undefined | null {
   if (body?.reason === undefined || body.reason === null) return undefined;
   if (typeof body.reason !== "string") return null;
   const reason = body.reason.trim();
-  if (reason.length > MAX_REASON_LENGTH) return null;
-  return reason || undefined;
+  if (!reason) return undefined;
+  if (
+    reason.length > MAX_REASON_LENGTH ||
+    !ADMIN_MODERATION_REASONS.includes(
+      reason as (typeof ADMIN_MODERATION_REASONS)[number],
+    )
+  ) {
+    return null;
+  }
+  return reason as AdminModerationReason;
 }
 
 async function publishedTitle(env: CloudBackupEnv, publishId: string) {
@@ -158,7 +170,33 @@ export async function handleAdminPublishedDelete(
 ): Promise<Response> {
   const title = await publishedTitle(env, publishId);
   if (title === null) {
-    return json(request, { deleted: true, existed: false });
+    const [listing, prefix, listingObject, suspensionObject] =
+      await Promise.all([
+        readListing(env, publishId),
+        env.BUCKET.list({ prefix: `published/${publishId}/`, limit: 1 }),
+        env.BUCKET.head(getListingObjectKey(publishId)),
+        env.BUCKET.head(`moderation/suspensions/${publishId}.json`),
+      ]);
+    const hadRemnants =
+      (prefix.objects?.length ?? 0) > 0 ||
+      prefix.truncated === true ||
+      listingObject !== null ||
+      suspensionObject !== null;
+    if (!hadRemnants) {
+      return json(request, { deleted: true, existed: false });
+    }
+
+    await erasePublishedVault(env.BUCKET, publishId);
+    await deleteSuspensionMarker(env, publishId);
+    const audited = await appendAuditEntry(env, {
+      action: "published.delete",
+      target: {
+        kind: "published",
+        id: publishId,
+        ...(listing?.title ? { title: listing.title } : {}),
+      },
+    });
+    return withAudit(request, { deleted: true, existed: true }, audited);
   }
   await erasePublishedVault(env.BUCKET, publishId);
   // The world is gone, so a moderation marker for it would only be an orphan.

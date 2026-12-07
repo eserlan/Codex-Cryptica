@@ -95,17 +95,36 @@ describe("admin console: backups", () => {
     expect(screen.queryAllByTestId("inventory-row")).toHaveLength(0);
   });
 
-  it("shows a reissued code once and forgets it when the panel closes", async () => {
+  it("keeps a pending reissue open until its one-time code can be shown", async () => {
     const services = setup();
-    vi.spyOn(services.console, "reissueBackupCode").mockResolvedValue({
-      ownerCode: "NEW-CODE-123",
-    });
+    let finishReissue!: (value: { ownerCode: string }) => void;
+    const reissue = vi
+      .spyOn(services.console, "reissueBackupCode")
+      .mockReturnValue(
+        new Promise((resolve) => {
+          finishReissue = resolve;
+        }),
+      );
     await loadConsole(services);
     await fireEvent.click(
       screen.getByRole("button", { name: "Open Vault b1" }),
     );
     await fireEvent.click(screen.getByRole("button", { name: "Reissue code" }));
     await fireEvent.click(screen.getByRole("button", { name: "Reissue" }));
+
+    expect(reissue).toHaveBeenCalled();
+    expect(
+      (screen.getByRole("button", { name: "Close" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Published (1)",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    finishReissue({ ownerCode: "NEW-CODE-123" });
 
     expect((await screen.findByTestId("new-owner-code")).textContent).toBe(
       "NEW-CODE-123",
@@ -184,17 +203,37 @@ describe("admin console: published worlds", () => {
     await fireEvent.click(
       within(panel).getByRole("button", { name: "Delist" }),
     );
-    await fireEvent.input(within(panel).getByLabelText("Reason"), {
-      target: { value: "Report r1" },
-    });
+    await fireEvent.change(
+      within(panel).getByLabelText("Reason (optional, kept in the log)"),
+      {
+        target: { value: "Copyright concern" },
+      },
+    );
     await fireEvent.click(
       within(panel).getByRole("button", { name: "Confirm" }),
     );
 
-    expect(suspend).toHaveBeenCalledWith("admin", "p1", "delist", "Report r1");
+    expect(suspend).toHaveBeenCalledWith(
+      "admin",
+      "p1",
+      "delist",
+      "Copyright concern",
+    );
     expect(await screen.findByText("Delisted")).toBeTruthy();
     expect(within(panel).queryByRole("button", { name: "Delist" })).toBeNull();
     expect(within(panel).getByRole("button", { name: "Restore" })).toBeTruthy();
+
+    vi.spyOn(services.console, "restorePublished").mockResolvedValue({
+      suspension: null,
+    });
+    await fireEvent.click(
+      within(panel).getByRole("button", { name: "Restore" }),
+    );
+    await fireEvent.click(
+      within(panel).getByRole("button", { name: "Confirm" }),
+    );
+    expect(within(panel).getByRole("button", { name: "Delist" })).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: "Restore" })).toBeNull();
   });
 
   it("warns when the action succeeded but the log write failed", async () => {
@@ -348,7 +387,7 @@ describe("admin console: reports and log", () => {
     status: "open",
   };
 
-  it("hides contact details until expanded and resolves a report", async () => {
+  it("confirms status changes and hides contact details until expanded", async () => {
     const services = setup();
     vi.spyOn(services.console, "listReports").mockResolvedValue({
       reports: [{ ...report }],
@@ -370,6 +409,22 @@ describe("admin console: reports and log", () => {
 
     await fireEvent.click(
       screen.getByRole("button", { name: "Mark resolved" }),
+    );
+    expect(screen.getByTestId("report-confirmation")).toBeTruthy();
+    expect(setStatus).not.toHaveBeenCalled();
+    await fireEvent.click(
+      within(screen.getByTestId("report-confirmation")).getByRole("button", {
+        name: "Cancel",
+      }),
+    );
+    expect(setStatus).not.toHaveBeenCalled();
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Mark resolved" }),
+    );
+    await fireEvent.click(
+      within(screen.getByTestId("report-confirmation")).getByRole("button", {
+        name: "Confirm",
+      }),
     );
     expect(setStatus).toHaveBeenCalledWith("admin", "r1", "resolved");
     expect(await screen.findByText("Resolved")).toBeTruthy();

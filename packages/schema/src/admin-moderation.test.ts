@@ -11,7 +11,7 @@ const entry = {
   at: "2026-12-07T10:00:00.000Z",
   action: "published.delist",
   target: { kind: "published", id: "pub-1", title: "Ashfall" },
-  reason: "Copyright report",
+  reason: "Copyright concern",
 };
 
 describe("AdminAuditEntrySchema", () => {
@@ -49,6 +49,13 @@ describe("AdminAuditEntrySchema", () => {
         ...entry,
         target: { ...entry.target, writeToken: "SECRET" },
       }).success,
+    ).toBe(false);
+  });
+
+  it("rejects credential-shaped free text as a reason", () => {
+    expect(
+      AdminAuditEntrySchema.safeParse({ ...entry, reason: "OWNER-KEY-SECRET" })
+        .success,
     ).toBe(false);
   });
 });

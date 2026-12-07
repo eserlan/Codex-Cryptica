@@ -29,7 +29,7 @@ What it can do:
 - List copyright reports and mark them resolved or open again.
 - Read the audit log of every change made with the token.
 
-What it cannot do, because the routes do not exist:
+What the admin token alone cannot do:
 
 - Read, download, or restore a private backup's contents. The admin console
   can open a backup read-only only with that backup's own recovery key, sent
@@ -64,8 +64,9 @@ rotate whenever someone who held it stops needing it.
 
 ## Runbook: A User Has Lost Their Recovery Key
 
-**Before anything else**: what you can see is a vault's title, size and
-last-backup time. Never its contents.
+**Before anything else**: without the owner's recovery key, you can see only
+the vault's title, size and last-backup time. Never ask an owner to share the
+key unless they want you to access the backup contents for that support request.
 
 ### 1. Get an identifying detail
 

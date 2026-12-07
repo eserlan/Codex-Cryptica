@@ -20,6 +20,14 @@ export const ADMIN_AUDIT_ACTIONS = [
 
 export type AdminAuditAction = (typeof ADMIN_AUDIT_ACTIONS)[number];
 
+export const ADMIN_MODERATION_REASONS = [
+  "Copyright concern",
+  "Policy review",
+  "Owner request",
+] as const;
+
+export type AdminModerationReason = (typeof ADMIN_MODERATION_REASONS)[number];
+
 export const AdminAuditTargetSchema = z
   .object({
     kind: z.enum(["backup", "published", "report"]),
@@ -35,7 +43,7 @@ export const AdminAuditEntrySchema = z
     at: z.string().datetime(),
     action: z.enum(ADMIN_AUDIT_ACTIONS),
     target: AdminAuditTargetSchema,
-    reason: z.string().trim().max(500).optional(),
+    reason: z.enum(ADMIN_MODERATION_REASONS).optional(),
   })
   .strict();
 

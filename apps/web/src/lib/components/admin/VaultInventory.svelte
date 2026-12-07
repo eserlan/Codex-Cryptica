@@ -58,6 +58,7 @@
     published: [],
   });
   let selected = $state<VaultInventoryRow | null>(null);
+  let panelBusy = $state(false);
   let notice = $state("");
 
   const inventoryTab = $derived(
@@ -67,7 +68,7 @@
 
   async function load() {
     const secret = token.trim();
-    if (!secret || loading) return;
+    if (!secret || loading || panelBusy) return;
     loading = true;
     error = "";
     loaded = false;
@@ -92,6 +93,7 @@
   }
 
   function switchTab(tab: Tab) {
+    if (panelBusy) return;
     activeTab = tab;
     selected = null;
     notice = "";
@@ -149,7 +151,7 @@
     />
     <button
       type="submit"
-      disabled={loading || !token.trim()}
+      disabled={loading || panelBusy || !token.trim()}
       class="rounded bg-theme-primary px-4 py-2 font-bold text-theme-on-primary disabled:cursor-not-allowed"
     >
       {loading ? "Loading…" : "Load"}
@@ -163,6 +165,7 @@
       {@const active = activeTab === tab.id}
       <button
         type="button"
+        disabled={panelBusy}
         aria-pressed={active}
         aria-label={tabLabel(tab)}
         title={tab.label}
@@ -187,7 +190,10 @@
         service={consoleService}
         token={activeToken}
         {row}
-        onclose={() => (selected = null)}
+        onclose={() => {
+          if (!panelBusy) selected = null;
+        }}
+        onbusychange={(busy) => (panelBusy = busy)}
         ondeleted={(id, auditFailed) => removeRow("backups", id, !auditFailed)}
       />
     {:else}
@@ -223,6 +229,7 @@
       showStatus={kind === "published"}
       selectedId={selected?.id ?? null}
       onselect={(row) => {
+        if (panelBusy) return;
         notice = "";
         selected = row;
       }}

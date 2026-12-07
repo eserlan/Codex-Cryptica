@@ -46,7 +46,7 @@
     return confirm({
       title: "Include adventures in cloud backup?",
       message:
-        "This adds adventure transcripts, private GM notes, artwork choices and kept pictures to your backup. Cloudflare hosts the data. The backup is not end-to-end encrypted, so Codex Cryptica staff and Cloudflare can technically read it; support can also see backup metadata. It is not sold, shared onward or used to train AI. You can turn this inclusion off here to remove the added cloud data, or delete the whole backup. Your local Vault stays on this device.",
+        "This adds adventure transcripts, private GM notes, artwork choices and kept pictures to your backup. Cloudflare hosts the data. The backup is not end-to-end encrypted, so Codex Cryptica staff and Cloudflare can technically read it. Support can view backup contents only if you provide the recovery key for a support request; the viewer shows entity titles and types, restore points and deleted-item summaries, and can download the full backup as JSON. The key is sent to the backup's read routes and cleared when the support panel closes. It is not sold, shared onward or used to train AI. You can turn this inclusion off here to remove the added cloud data, or delete the whole backup. Your local Vault stays on this device.",
       confirmLabel: "Include adventures",
       cancelLabel: "Not now",
     });

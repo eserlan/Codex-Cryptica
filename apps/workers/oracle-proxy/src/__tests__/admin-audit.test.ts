@@ -32,7 +32,7 @@ describe("admin audit log", () => {
       {
         action: "published.delist",
         target: { kind: "published", id: "p1", title: "Ashfall" },
-        reason: "Report r-1",
+        reason: "Copyright concern",
       },
       deps,
     );
@@ -47,7 +47,7 @@ describe("admin audit log", () => {
       id: "id-1",
       at: "2026-12-07T10:00:01.000Z",
       target: { kind: "published", id: "p1", title: "Ashfall" },
-      reason: "Report r-1",
+      reason: "Copyright concern",
     });
     expect(page.cursor).toBeNull();
   });

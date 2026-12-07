@@ -1,5 +1,6 @@
 import {
   AdminAuditEntrySchema,
+  type AdminModerationReason,
   type AdminAuditAction,
   type AdminAuditEntry,
 } from "../../../../packages/schema/src/admin-moderation";
@@ -19,7 +20,7 @@ export const ADMIN_AUDIT_PAGE_SIZE = 50;
 export interface AuditInput {
   action: AdminAuditAction;
   target: AdminAuditEntry["target"];
-  reason?: string;
+  reason?: AdminModerationReason;
 }
 
 export interface AuditDeps {
