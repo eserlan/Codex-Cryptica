@@ -1,16 +1,148 @@
+export const ENTITY_LINK_HREF_PREFIX = "#codex-entity-";
+
+function parseWikilinkParts(inner: string): {
+  target: string;
+  display: string;
+} {
+  const pipeIndex = inner.indexOf("|");
+  if (pipeIndex === -1) {
+    const target = inner.trim();
+    return { target, display: target };
+  }
+  const target = inner.slice(0, pipeIndex).trim();
+  const alias = inner.slice(pipeIndex + 1).trim();
+  return {
+    target,
+    display: alias || target,
+  };
+}
+
+function escapeMarkdownLinkText(text: string): string {
+  return text.replace(/[[\]\\]/g, "\\$&");
+}
+
 /**
  * Replace `[[Target]]` with `Target` and `[[Target|Alias]]` with `Alias`.
  * Leaves unclosed brackets untouched and falls back to Target when the alias is empty.
  */
 export function stripWikilinks(text: string): string {
   if (!text) return "";
-  return text.replace(/\[\[([^[\]]*?)\]\]/g, (_match, inner: string) => {
-    const pipeIndex = inner.indexOf("|");
-    if (pipeIndex === -1) return inner.trim();
-    const alias = inner.slice(pipeIndex + 1).trim();
-    if (alias) return alias;
-    return inner.slice(0, pipeIndex).trim();
-  });
+  return text.replace(
+    /\[\[([^[\]]*?)\]\]/g,
+    (_match, inner: string) => parseWikilinkParts(inner).display,
+  );
+}
+
+function countCharRun(text: string, start: number, ch: string): number {
+  let len = 0;
+  while (text[start + len] === ch) len++;
+  return len;
+}
+
+function isBlankLineAfter(text: string, newlineIdx: number): boolean {
+  let idx = newlineIdx + 1;
+  while (text[idx] === " " || text[idx] === "\t") idx++;
+  return idx >= text.length || text[idx] === "\n";
+}
+
+/**
+ * Find the end index of a fenced code block starting at `start` (at line start),
+ * or -1 if `text.slice(start)` does not open a fenced code block.
+ */
+function findFencedCodeEnd(text: string, start: number): number {
+  const lineEnd = text.indexOf("\n", start);
+  const firstLine =
+    lineEnd === -1 ? text.slice(start) : text.slice(start, lineEnd);
+  const openMatch = /^[ ]{0,3}(`{3,}|~{3,})(.*)$/.exec(firstLine);
+  if (!openMatch) return -1;
+
+  const fence = openMatch[1];
+  // CommonMark: backtick fence info strings cannot contain backticks.
+  if (fence[0] === "`" && openMatch[2].includes("`")) return -1;
+  if (lineEnd === -1) return text.length;
+
+  const closePattern = new RegExp(
+    `^[ ]{0,3}${fence[0]}{${fence.length},}[ \\t]*$`,
+  );
+  let cursor = lineEnd + 1;
+  while (cursor < text.length) {
+    const nextNewline = text.indexOf("\n", cursor);
+    const line =
+      nextNewline === -1 ? text.slice(cursor) : text.slice(cursor, nextNewline);
+    if (closePattern.test(line)) {
+      return nextNewline === -1 ? text.length : nextNewline + 1;
+    }
+    if (nextNewline === -1) break;
+    cursor = nextNewline + 1;
+  }
+  return text.length;
+}
+
+/**
+ * Find the end index of a CommonMark inline code span starting at `start`
+ * (where `text[start] === "`"`), or -1 if no matching closing backtick run exists.
+ */
+function findInlineCodeEnd(text: string, start: number): number {
+  const openLen = countCharRun(text, start, "`");
+  let cursor = start + openLen;
+
+  while (cursor < text.length) {
+    const ch = text[cursor];
+    if (ch === "\n") {
+      if (isBlankLineAfter(text, cursor)) return -1;
+      cursor++;
+    } else if (ch === "`") {
+      const closeLen = countCharRun(text, cursor, "`");
+      if (closeLen === openLen) return cursor + closeLen;
+      cursor += closeLen;
+    } else {
+      cursor++;
+    }
+  }
+  return -1;
+}
+
+function findCodeSegmentEnd(text: string, index: number): number {
+  if (index === 0 || text[index - 1] === "\n") {
+    const fenceEnd = findFencedCodeEnd(text, index);
+    if (fenceEnd !== -1) return fenceEnd;
+  }
+  if (text[index] === "`") {
+    return findInlineCodeEnd(text, index);
+  }
+  return -1;
+}
+
+/**
+ * Apply `transform` only to prose segments outside CommonMark fenced code blocks
+ * (``` or ~~~) and inline code spans (matching exact backtick-run lengths).
+ */
+export function mapProseOutsideCode(
+  text: string,
+  transform: (prose: string) => string,
+): string {
+  if (!text) return "";
+
+  const out: string[] = [];
+  let proseStart = 0;
+  let i = 0;
+
+  while (i < text.length) {
+    const codeEnd = findCodeSegmentEnd(text, i);
+    if (codeEnd !== -1) {
+      if (i > proseStart) out.push(transform(text.slice(proseStart, i)));
+      out.push(text.slice(i, codeEnd));
+      i = codeEnd;
+      proseStart = i;
+      continue;
+    }
+    i += text[i] === "`" ? countCharRun(text, i, "`") : 1;
+  }
+
+  if (proseStart < text.length) {
+    out.push(transform(text.slice(proseStart)));
+  }
+  return out.join("");
 }
 
 /**
@@ -18,13 +150,30 @@ export function stripWikilinks(text: string): string {
  * and inline code spans so code examples remain literal.
  */
 export function stripWikilinksOutsideCode(text: string): string {
-  if (!text) return "";
-  return text
-    .split(/(```[\s\S]*?```|`[^`\n]*`)/g)
-    .map((segment, index) =>
-      index % 2 === 1 ? segment : stripWikilinks(segment),
-    )
-    .join("");
+  return mapProseOutsideCode(text, stripWikilinks);
+}
+
+/**
+ * Resolve `[[Target]]` / `[[Target|Alias]]` wikilinks outside code blocks/spans.
+ * When `resolveEntity` returns an entity ID for `Target`, emits a markdown link
+ * targeting `#codex-entity-<id>` so aliased wikilinks remain navigable in read mode.
+ */
+export function resolveWikilinksOutsideCode(
+  text: string,
+  resolveEntity?: (target: string) => string | undefined,
+): string {
+  if (!resolveEntity) return stripWikilinksOutsideCode(text);
+  return mapProseOutsideCode(text, (prose) =>
+    prose.replace(/\[\[([^[\]]*?)\]\]/g, (_match, inner: string) => {
+      const { target, display } = parseWikilinkParts(inner);
+      if (!display) return "";
+      const entityId = target ? resolveEntity(target) : undefined;
+      if (entityId) {
+        return `[${escapeMarkdownLinkText(display)}](${ENTITY_LINK_HREF_PREFIX}${encodeURIComponent(entityId)})`;
+      }
+      return display;
+    }),
+  );
 }
 
 /**

@@ -11,6 +11,7 @@ import {
 export type { EntityIndexEntry };
 
 /** ProseMirror plugin key — exported so tests can inspect plugin state directly. */
+// fallow-ignore-next-line unused-export
 export const ENTITY_AUTO_LINK_KEY = new PluginKey<DecorationSet>(
   "entityAutoLink",
 );
@@ -163,6 +164,21 @@ function buildDecorations(
 
   doc.descendants((node, pos) => {
     if (!node.isText || !node.text) return;
+    // Skip text nodes that already carry an explicit wikilink entity mark.
+    const explicitEntityMark = node.marks.find(
+      (mark) =>
+        mark.type.name === "link" &&
+        typeof mark.attrs?.href === "string" &&
+        mark.attrs.href.startsWith("#codex-entity-"),
+    );
+    if (explicitEntityMark) {
+      const href = explicitEntityMark.attrs.href as string;
+      const existingId = decodeURIComponent(
+        href.slice("#codex-entity-".length),
+      );
+      if (existingId) seen.add(existingId);
+      return;
+    }
     const matches = detectEntityMentions(node.text, sorted, currentEntityId);
     for (const m of matches) {
       if (seen.has(m.entityId)) continue;

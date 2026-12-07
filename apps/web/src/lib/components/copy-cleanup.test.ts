@@ -141,6 +141,8 @@ import OracleStatus from "./oracle/OracleStatus.svelte";
 import AISettings from "./settings/AISettings.svelte";
 import VaultSettings from "./settings/VaultSettings.svelte";
 import VaultControls from "./VaultControls.svelte";
+import { FEATURE_HINTS } from "#lib/config/help-feature-hints.js";
+import geminiApiKeyGuide from "#lib/content/help/gemini-api-key.md?raw";
 
 describe("UX F6 plain copy cleanup", () => {
   it("shows 'Free shared AI' instead of 'System Proxy' in OracleStatus", () => {
@@ -170,5 +172,22 @@ describe("UX F6 plain copy cleanup", () => {
     expect(count.textContent?.replace(/\s+/g, " ").trim()).toBe("2 NOTES");
     expect(count.textContent).not.toContain("CHRONICLES");
     expect(count.textContent).not.toContain("DATA NODES");
+  });
+
+  it("uses 'Free shared AI' in Oracle help guide and feature hints", () => {
+    expect(geminiApiKeyGuide).toContain("**Free shared AI**");
+    expect(geminiApiKeyGuide).not.toContain(
+      "shows whether you are using the **System Proxy**",
+    );
+    expect(FEATURE_HINTS["oracle-connection-modes"]?.content).toContain(
+      "Free shared AI",
+    );
+    expect(FEATURE_HINTS["oracle-connection-modes"]?.content).not.toContain(
+      "System Proxy",
+    );
+    expect(FEATURE_HINTS["oracle-memory"]?.content).toContain("Free shared AI");
+    expect(FEATURE_HINTS["oracle-memory"]?.content).not.toContain(
+      "System Proxy",
+    );
   });
 });

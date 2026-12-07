@@ -18,7 +18,10 @@
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { openCanvasHref } from "#lib/stores/ui/navigation.js";
   import { vault } from "#lib/stores/vault.svelte.js";
-  import { stripWikilinksOutsideCode } from "@codex/vault-engine";
+  import {
+    ENTITY_LINK_HREF_PREFIX,
+    resolveWikilinksOutsideCode,
+  } from "@codex/vault-engine";
   import {
     createEntityAutoLinkExtension,
     ENTITY_INDEX_CHANGED_META,
@@ -76,10 +79,21 @@
   // which is the exact violation the label exists to prevent.
   const editorLabel = $derived(label?.trim() ? label.trim() : "Lore editor");
 
+  function resolveWikilinkEntityId(target: string): string | undefined {
+    const normalized = target.trim().toLowerCase();
+    if (!normalized) return undefined;
+    return entityIndex.find(
+      (entry) => entry.id !== currentEntityId && entry.text === normalized,
+    )?.id;
+  }
+
   // Strip raw [[Target]] / [[Target|Alias]] brackets only in read-only mode so
-  // edit mode preserves the author's underlying markdown source.
+  // edit mode preserves the author's underlying markdown source, while preserving
+  // navigation to resolved target entities even when an alias is displayed.
   const renderedContent = $derived(
-    editable ? content : stripWikilinksOutsideCode(content),
+    editable
+      ? content
+      : resolveWikilinksOutsideCode(content, resolveWikilinkEntityId),
   );
 
   // Options object shared with the EntityAutoLinkExtension closure.
@@ -103,6 +117,34 @@
   let bubbleMenuComponent: ReturnType<typeof mount> | undefined;
   let isZenMode = $state(false);
   const resolvedVaultImages = new Map<string, string>();
+
+  const EntityAwareLink = Link.extend({
+    addAttributes() {
+      return {
+        ...this.parent?.(),
+        "data-entity-id": {
+          default: null,
+          parseHTML: (el: HTMLElement) => el.getAttribute("data-entity-id"),
+          renderHTML: (attrs: Record<string, unknown>) => {
+            const href =
+              typeof attrs.href === "string" ? attrs.href : undefined;
+            if (!href?.startsWith(ENTITY_LINK_HREF_PREFIX)) return {};
+            const entityId = decodeURIComponent(
+              href.slice(ENTITY_LINK_HREF_PREFIX.length),
+            );
+            if (!entityId) return {};
+            return {
+              "data-entity-id": entityId,
+              class:
+                "entity-auto-link text-theme-primary underline cursor-pointer",
+              role: "link",
+              tabindex: "0",
+            };
+          },
+        },
+      };
+    },
+  });
 
   const VaultImage = Image.extend({
     renderHTML({ HTMLAttributes }) {
@@ -161,7 +203,7 @@
         MarkdownTablePasteExtension,
         EmbedExtension,
         createEntityAutoLinkExtension(autoLinkOptions),
-        Link.configure({
+        EntityAwareLink.configure({
           openOnClick: false,
           autolink: true,
           HTMLAttributes: {
@@ -309,6 +351,10 @@
       const target = e.target as HTMLElement;
       const anchor = target?.closest<HTMLAnchorElement>("a[href]");
       const href = anchor?.getAttribute("href");
+      if (!editable && href?.startsWith(ENTITY_LINK_HREF_PREFIX)) {
+        e.preventDefault();
+        return;
+      }
       if (!editable && href && openCanvasHref(href, goto)) {
         e.preventDefault();
         return;

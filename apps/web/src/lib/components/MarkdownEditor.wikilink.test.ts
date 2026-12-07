@@ -42,6 +42,35 @@ describe("MarkdownEditor wikilink rendering", () => {
     expect(onEntityClick).toHaveBeenCalledWith("salt-road");
   });
 
+  it("navigates to the target entity when clicking an aliased [[Target|Alias]] link", async () => {
+    const onEntityClick = vi.fn();
+    render(MarkdownEditor, {
+      props: {
+        content:
+          "Meet [[Captain Thorne|Thorne]] and `` `[[Captain Thorne|Literal]]` ``.",
+        editable: false,
+        entityIndex: [{ id: "thorne-1", text: "captain thorne" }],
+        onEntityClick,
+        testId: "entity-prose-alias",
+      },
+    });
+
+    const surface = await screen.findByTestId("entity-prose-alias");
+    await waitFor(() =>
+      expect(surface.textContent).toContain(
+        "Meet Thorne and `[[Captain Thorne|Literal]]`.",
+      ),
+    );
+
+    const aliasLink = surface.querySelector<HTMLElement>(
+      '[data-entity-id="thorne-1"]',
+    );
+    expect(aliasLink).not.toBeNull();
+    expect(aliasLink?.textContent).toBe("Thorne");
+    aliasLink?.click();
+    expect(onEntityClick).toHaveBeenCalledWith("thorne-1");
+  });
+
   it("preserves raw [[Target]] syntax in editable mode and inside code spans (negative)", async () => {
     render(MarkdownEditor, {
       props: {

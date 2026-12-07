@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   getExcerpt,
+  resolveWikilinksOutsideCode,
   stripExcerptSyntax,
   stripWikilinks,
   stripWikilinksOutsideCode,
@@ -43,6 +44,35 @@ describe("wikilink helpers", () => {
         "Walk [[The Salt Road]] or use `[[LiteralCode]]`.\n\n```\n[[FencedCode]]\n```";
       expect(stripWikilinksOutsideCode(input)).toBe(
         "Walk The Salt Road or use `[[LiteralCode]]`.\n\n```\n[[FencedCode]]\n```",
+      );
+    });
+
+    it("preserves wikilinks inside multi-backtick code spans and tilde fences", () => {
+      const input =
+        "Use `` `[[Literal]]` `` here.\n~~~md\n```\n[[TildeFence]]\n```\n~~~\nOutside [[The Salt Road]].";
+      expect(stripWikilinksOutsideCode(input)).toBe(
+        "Use `` `[[Literal]]` `` here.\n~~~md\n```\n[[TildeFence]]\n```\n~~~\nOutside The Salt Road.",
+      );
+    });
+
+    it("does not treat an unclosed backtick as a code span", () => {
+      expect(
+        stripWikilinksOutsideCode("Unclosed ` tick and [[The Salt Road]]."),
+      ).toBe("Unclosed ` tick and The Salt Road.");
+    });
+  });
+
+  describe("resolveWikilinksOutsideCode", () => {
+    it("resolves aliased wikilinks to #codex-entity-<id> links while keeping unresolved ones plain", () => {
+      const resolver = (target: string) =>
+        target.toLowerCase() === "captain thorne" ? "thorne-1" : undefined;
+      expect(
+        resolveWikilinksOutsideCode(
+          "Meet [[Captain Thorne|Thorne]] at [[Unknown Place|the docks]] and `` `[[Captain Thorne|Literal]]` ``.",
+          resolver,
+        ),
+      ).toBe(
+        "Meet [Thorne](#codex-entity-thorne-1) at the docks and `` `[[Captain Thorne|Literal]]` ``.",
       );
     });
   });
