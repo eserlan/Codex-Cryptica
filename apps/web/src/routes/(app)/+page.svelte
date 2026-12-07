@@ -578,7 +578,7 @@
               <button
                 type="button"
                 onclick={() => openQuickStartFromWelcome("quick_start")}
-                class="group w-full sm:w-auto px-12 py-4 md:py-4 bg-theme-primary text-theme-on-primary font-bold uppercase font-header tracking-[0.2em] text-sm rounded-lg hover:brightness-110 hover:shadow-[0_0_30px_var(--color-accent-primary)] transition-all active:scale-95 flex items-center justify-center gap-2"
+                class="group w-full sm:w-auto px-12 py-4 md:py-4 bg-theme-primary text-theme-on-primary font-bold uppercase font-header tracking-[0.2em] text-sm rounded-lg hover:shadow-[0_0_30px_var(--color-accent-primary)] transition-all active:scale-95 flex items-center justify-center gap-2"
                 data-testid="welcome-quick-start-button"
               >
                 <span class="icon-[lucide--sparkles] w-4 h-4" aria-hidden="true"

@@ -754,7 +754,7 @@
     {#if !isPopup && !mapFullscreen && !isZenPopout}
       {#if coldWelcome}
         <header
-          class="chrome-shield w-full border-b border-theme-border/60 bg-theme-surface/40 backdrop-blur-md py-3 sticky top-0 z-50 shrink-0"
+          class="chrome-shield w-full border-b border-chrome-border bg-chrome-surface/80 backdrop-blur-md py-3 sticky top-0 z-50 shrink-0"
           data-testid="cold-welcome-header"
         >
           <div
@@ -767,17 +767,17 @@
             >
               <span
                 aria-hidden="true"
-                class="icon-[lucide--castle] text-theme-primary w-5 h-5 shrink-0 transition-transform group-hover:rotate-12"
+                class="icon-[lucide--castle] text-chrome-accent w-5 h-5 shrink-0 transition-transform group-hover:rotate-12"
               ></span>
               <span
-                class="font-header font-bold text-sm uppercase tracking-[0.2em] text-theme-text group-hover:text-theme-primary transition-colors whitespace-nowrap truncate"
+                class="font-header font-bold text-sm uppercase tracking-[0.2em] text-chrome-text group-hover:text-chrome-accent transition-colors whitespace-nowrap truncate"
               >
                 Codex Cryptica
               </span>
             </a>
             <nav
               aria-label="Explore"
-              class="flex items-center gap-5 text-sm font-header text-theme-text"
+              class="flex items-center gap-5 text-sm font-header text-chrome-text"
             >
               <a
                 href={resolve("/(marketing)/explore")}
