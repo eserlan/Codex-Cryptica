@@ -107,18 +107,18 @@
     {:else}
       <button
         type="button"
-        class="mr-2 mb-1 inline-flex max-w-full cursor-zoom-in items-center gap-2 rounded-lg border border-theme-text bg-theme-surface p-1.5 pr-3 text-left text-xs text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+        class="mr-2 mb-1 inline-flex max-w-full cursor-zoom-in items-center gap-3 rounded-lg border border-theme-text bg-theme-surface p-2 pr-4 text-left text-xs text-theme-text transition-colors hover:border-theme-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
         aria-label={label}
         onclick={() => lightbox?.open(lightboxItem)}
       >
         <img
           src={handle.url}
           {alt}
-          width="36"
-          height="36"
+          width="64"
+          height="64"
           class={kind === "monster"
-            ? "h-9 w-9 shrink-0 rounded object-cover"
-            : "h-9 w-9 shrink-0 rounded-full object-cover"}
+            ? "h-16 w-16 shrink-0 rounded-md object-cover"
+            : "h-16 w-16 shrink-0 rounded-full object-cover"}
           onerror={failed}
         />
         <span class="truncate">
