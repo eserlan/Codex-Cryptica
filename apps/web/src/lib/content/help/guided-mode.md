@@ -26,7 +26,7 @@ Guided mode keeps the main workspace focused on your entities and common creatio
 
 Some advanced header controls are hidden while Guided mode is on, including the header die roller (for visitors to a published world), vault actions menu, sync and voice controls, and the public-world explorer. Switch to **Full Toolbox** to show those controls and the full tool selection. The mode changes which controls are visible; it does not delete, rewrite, or hide campaign entities.
 
-On a computer, Guided mode also hides the side bar of buttons. On a phone, the bottom bar and the row of views stay, so you can always get around. That includes everything in **Utilities**, such as **Import data** and **Share campaign**.
+On a computer, Guided mode simplifies the side bar to five core tools — Graph, Table, Maps, Adventure, and Oracle — plus a **Full Toolbox** button to reveal the rest of the workspace. On a phone, the bottom bar and the row of views stay, so you can always get around. That includes everything in **Utilities**, such as **Import data** and **Share campaign**.
 
 ## Contextual suggestions
 

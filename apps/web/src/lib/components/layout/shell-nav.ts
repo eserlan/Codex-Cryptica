@@ -9,13 +9,14 @@ export interface ShellNavState {
 /**
  * Which navigation surrounds a view. `phone` is the bottom bar and World
  * switcher, `rail` the desktop Activity Bar, and `panels` the side panels they
- * open. Guided Mode hides the desktop rail only: on a phone the bar is the one
- * way around, so it stays, with its panels (#5458).
+ * open. Both stay mounted in Guided Mode (#5458, #5622): the desktop rail
+ * renders a short, icon-only core set instead of disappearing, and side
+ * panels remain reachable from it.
  */
 export function shellNav(state: ShellNavState) {
-  const phone = !state.isPopup && !state.isMapFullscreen && !state.isZenPopout;
-  const rail = phone && !state.isGuidedMode;
-  return { phone, rail, panels: rail || (phone && state.isMobile) };
+  const visible =
+    !state.isPopup && !state.isMapFullscreen && !state.isZenPopout;
+  return { phone: visible, rail: visible, panels: visible };
 }
 
 export interface MapShellState {

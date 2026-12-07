@@ -25,3 +25,23 @@ export function railGroups(items: NavItem[]): RailGroup[] {
     items: items.filter((item) => item.activity === activity),
   }));
 }
+
+/**
+ * The five core tools shown in the desktop Guided Mode rail (#5622), in
+ * display order. Respects whatever visibility guards `navItems()` applied.
+ */
+const GUIDED_CORE_IDS = [
+  "graph",
+  "table",
+  "map",
+  "adventure",
+  "oracle",
+] as const;
+
+export function guidedCoreItems(items: NavItem[]): NavItem[] {
+  const byId = new Map(items.map((item) => [item.id, item]));
+  return GUIDED_CORE_IDS.flatMap((id) => {
+    const item = byId.get(id);
+    return item ? [item] : [];
+  });
+}
