@@ -138,6 +138,7 @@ describe("nav items", () => {
         generators: "prepare",
         shelf: "utility",
         quicknote: "utility",
+        explore: "utility",
       });
     });
   });

@@ -203,6 +203,15 @@ export function navItems(): NavItem[] {
       activity: "prepare",
     },
     {
+      id: "explore",
+      icon: "icon-[lucide--compass]",
+      label: "Explore",
+      title: "Explore — public generators, tools, guides, and examples",
+      href: resolve("/(marketing)/explore"),
+      group: "view",
+      activity: "utility",
+    },
+    {
       id: "explorer",
       icon: "icon-[lucide--database]",
       label: "Entities",
