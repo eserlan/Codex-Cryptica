@@ -17,7 +17,10 @@ export interface VaultAuditCounts {
 
 function hasDescription(e: EntityWithPreview): boolean {
   return Boolean(
-    e.summary?.trim() || e.contentPreview?.trim() || e.content?.trim(),
+    e.summary?.trim() ||
+    e.contentPreview?.trim() ||
+    e.content?.trim() ||
+    e.lore?.trim(),
   );
 }
 
@@ -114,7 +117,7 @@ export const VAULT_AUDIT_PRESETS: readonly VaultAuditPreset[] = [
   {
     id: "all-flagged",
     title: "All flagged entities",
-    description: "Entities missing descriptions, labels, or connections",
+    description: "Entities missing descriptions or connections",
     icon: "icon-[lucide--alert-triangle]",
     showIncompleteOnly: true,
   },

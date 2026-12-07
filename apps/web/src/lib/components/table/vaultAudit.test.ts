@@ -142,8 +142,8 @@ describe("vaultAudit pure functions", () => {
       expect(counts.zeroConnections).toBe(2);
       // e5 is unlabelled
       expect(counts.unlabelled).toBe(1);
-      // Incomplete: e2 (0 conn), e4 (no desc & 0 conn), e5 (no labels)
-      expect(counts.incomplete).toBe(3);
+      // Incomplete: e2 (0 conn), e4 (no desc & 0 conn). e5 has prose + connection so missing optional labels alone does not flag it.
+      expect(counts.incomplete).toBe(2);
     });
 
     it("evaluates large vaults (1,500 entities) in a single fast pass", () => {

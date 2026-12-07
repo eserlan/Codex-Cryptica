@@ -424,8 +424,63 @@ describe("entityListFiltering pure functions", () => {
         connectionCounts,
       });
 
-      // t1 is complete. t2 is missing labels and connections. t3 is missing content/summary and connections.
+      // t1 is complete. t2 is missing connections. t3 is missing content/summary and connections.
       expect(result.map((e) => e.id)).toEqual(["t2", "t3"]);
+    });
+
+    it("does not flag populated entities with prose or GM notes and connections as incomplete when optional image, summary, or labels are absent", () => {
+      const populatedEntities: EntityWithPreview[] = [
+        {
+          id: "populated-prose",
+          title: "Populated Prose Note",
+          type: "npc",
+          labels: [],
+          aliases: [],
+          connections: [],
+          content: "Detailed character backstory and motivations.",
+          status: "active",
+          updatedAt: 2000,
+        },
+        {
+          id: "populated-lore",
+          title: "Populated GM Note",
+          type: "location",
+          labels: [],
+          aliases: [],
+          connections: [],
+          content: "",
+          lore: "Secret GM notes about the hidden vault.",
+          status: "active",
+          updatedAt: 2000,
+        },
+        {
+          id: "sparse-stub",
+          title: "Sparse Stub",
+          type: "item",
+          labels: ["Relic"],
+          aliases: [],
+          connections: [],
+          content: "",
+          status: "active",
+          updatedAt: 2000,
+        },
+      ];
+
+      const result = filterEntities(populatedEntities, {
+        searchQuery: "",
+        typeFilters: new Set(),
+        labelFilters: new Set(),
+        allowedTypes: null,
+        showDraftsOnly: false,
+        showIncompleteOnly: true,
+        connectionCounts: {
+          "populated-prose": { inbound: 1, outbound: 0, total: 1 },
+          "populated-lore": { inbound: 0, outbound: 2, total: 2 },
+          "sparse-stub": { inbound: 1, outbound: 0, total: 1 },
+        },
+      });
+
+      expect(result.map((e) => e.id)).toEqual(["sparse-stub"]);
     });
 
     it("filters by column filters (labels, connections, summary, dates)", () => {
