@@ -1,7 +1,7 @@
 import type { AdventureSession, StateFact } from "@codex/adventure-engine";
 
 function extractLocationLabel(fact: Pick<StateFact, "text">): string {
-  return fact.text.split(/[,(—–-]/)[0]?.trim() || fact.text.trim();
+  return fact.text.split(/[,(—–]|\s+-\s+/)[0]?.trim() || fact.text.trim();
 }
 
 function resolveInitialLocationLabel(
