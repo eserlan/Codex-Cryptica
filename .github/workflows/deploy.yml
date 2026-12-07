@@ -276,8 +276,19 @@ jobs:
           FULL: ${{ needs.select-validation.outputs.full }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ -n "$BASE_SHA" ] && git diff --name-only "$BASE_SHA" HEAD -- apps/web/tests | rg -q '\.spec\.ts$'; then
-            bunx playwright install --with-deps chromium
+          playwright_files=()
+          if [ -n "$BASE_SHA" ]; then
+            mapfile -t changed_specs < <(git diff --name-only "$BASE_SHA" HEAD -- apps/web/tests | rg '\.spec\.ts$' || true)
+            for f in "${changed_specs[@]}"; do
+              playwright_files+=("${f#apps/web/}")
+            done
+            if git diff --name-only "$BASE_SHA" HEAD -- apps/web/src | rg -q '.'; then
+              playwright_files+=("tests/ux-polish-regression.spec.ts" "tests/responsive-header.spec.ts")
+            fi
+            if [ "${#playwright_files[@]}" -gt 0 ]; then
+              mapfile -t playwright_files < <(printf '%s\n' "${playwright_files[@]}" | sort -u)
+              bunx playwright install --with-deps chromium
+            fi
           fi
 
           if [ "$FULL" = "true" ] || [ -z "$BASE_SHA" ]; then
@@ -286,10 +297,9 @@ jobs:
             bun scripts/test-changed.mjs --base "$BASE_SHA"
           fi
 
-          if [ -n "$BASE_SHA" ] && git diff --name-only "$BASE_SHA" HEAD -- apps/web/tests | rg -q '\.spec\.ts$'; then
-            mapfile -t playwright_files < <(git diff --name-only "$BASE_SHA" HEAD -- apps/web/tests | rg '\.spec\.ts$')
+          if [ "${#playwright_files[@]}" -gt 0 ]; then
             pushd apps/web
-            bunx playwright test "${playwright_files[@]#apps/web/}"
+            bunx playwright test "${playwright_files[@]}"
             popd
           fi
 
