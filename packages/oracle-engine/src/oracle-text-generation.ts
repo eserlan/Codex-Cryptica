@@ -159,23 +159,27 @@ export async function generateChatResponse(
     generationError = err instanceof Error ? err.message : String(err);
     throw err;
   } finally {
-    emitTurnDiagnostic(context, {
-      rawQuery: query,
-      effectiveSearchQuery: retrieved.searchQuery ?? query,
-      focusTitle: retrieved.focusTitle,
-      queryExpanded: Boolean(retrieved.queryExpanded),
-      primaryEntityId: retrieved.primaryEntityId,
-      noRelevantMatch: retrieved.noRelevantMatch,
-      sourceIds: retrieved.sourceIds,
-      retrievalCandidates: retrieved.diagnostics?.candidates,
-      adventureContext: resolvedAdventure.diagnostic,
-      transport: genMeta.transport,
-      conversationId: request.conversationId,
-      inputChars: request.inputChars,
-      startedAt,
-      usage: genMeta.usage,
-      error: generationError,
-    }, clock);
+    emitTurnDiagnostic(
+      context,
+      {
+        rawQuery: query,
+        effectiveSearchQuery: retrieved.searchQuery ?? query,
+        focusTitle: retrieved.focusTitle,
+        queryExpanded: Boolean(retrieved.queryExpanded),
+        primaryEntityId: retrieved.primaryEntityId,
+        noRelevantMatch: retrieved.noRelevantMatch,
+        sourceIds: retrieved.sourceIds,
+        retrievalCandidates: retrieved.diagnostics?.candidates,
+        adventureContext: resolvedAdventure.diagnostic,
+        transport: genMeta.transport,
+        conversationId: request.conversationId,
+        inputChars: request.inputChars,
+        startedAt,
+        usage: genMeta.usage,
+        error: generationError,
+      },
+      clock,
+    );
   }
   return {
     primaryEntityId: retrieved.primaryEntityId,

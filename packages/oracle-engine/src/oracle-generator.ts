@@ -6,6 +6,7 @@ import {
   generateCreationResponse,
   type ChatGenerationOptions,
 } from "./oracle-text-generation";
+import { type Clock, systemClock } from "./runtime";
 import {
   prepareEntityVisualizationPrompt,
   prepareUnlinkedVisualizationPrompt,
@@ -22,6 +23,8 @@ export type {
 } from "./visualization-prompts";
 
 export class OracleGenerator {
+  constructor(private readonly clock: Clock = systemClock) {}
+
   /**
    * Identifies the primary entity and gathered source IDs for a query
    * without triggering a full text generation cycle.
