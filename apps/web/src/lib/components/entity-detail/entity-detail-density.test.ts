@@ -64,4 +64,34 @@ describe("Entity detail density, clipping, target sizes, and accessible names (#
     );
     expect(zenSidebar).not.toContain('aria-label="Revise Chronicle and Lore"');
   });
+
+  it("compacts non-Edit action labels at <= 440px so More never clips in the 384px desktop side panel (#5624)", () => {
+    const actionBar = readComponent("entity-detail/EntityActionBar.svelte");
+    const actionMenu = readComponent("entity-detail/EntityActionMenu.svelte");
+
+    expect(actionBar).toContain("@max-[440px]:hidden");
+    expect(actionMenu).toContain("@max-[440px]:hidden");
+  });
+
+  it("provides a mobile-only horizontal scroll fade affordance on DetailTabs (#5624)", () => {
+    const detailTabs = readComponent("entity-detail/DetailTabs.svelte");
+
+    expect(detailTabs).toContain('data-testid="detail-tabs-scroll-fade"');
+    expect(detailTabs).toContain("pr-6 md:pr-0");
+    expect(detailTabs).toContain("bg-gradient-to-l from-theme-surface");
+    expect(detailTabs).toContain("md:hidden");
+  });
+
+  it("uses secondary styling on Generate related instead of competing primary fill (#5624)", () => {
+    const generateRelated = readComponent(
+      "entity-detail/GenerateRelatedButton.svelte",
+    );
+
+    expect(generateRelated).toContain("border-theme-border-interactive");
+    expect(generateRelated).toContain("bg-theme-surface");
+    expect(generateRelated).toContain("text-theme-text");
+    expect(generateRelated).toContain("hover:bg-theme-primary/10");
+    expect(generateRelated).not.toContain("bg-theme-primary ");
+    expect(generateRelated).not.toContain("text-theme-on-primary");
+  });
 });

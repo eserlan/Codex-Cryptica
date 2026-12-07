@@ -40,7 +40,7 @@ describe("EntityActionBar", () => {
     const text = (id: string) =>
       getByTestId(`${id}-button`).querySelector("span:not([aria-hidden])")!;
     expect(text("edit").className).not.toContain("hidden");
-    expect(text("expand").className).toContain("@max-[300px]:hidden");
+    expect(text("expand").className).toContain("@max-[440px]:hidden");
   });
 
   it("in compact mode keeps only Edit on the bar, icon-only, and moves the rest into More", () => {

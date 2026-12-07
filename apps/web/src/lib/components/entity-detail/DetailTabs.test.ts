@@ -168,4 +168,25 @@ describe("DetailTabs Date Display", () => {
     expect(radios[0].getAttribute("aria-checked")).toBe("true");
     expect(radios[1].getAttribute("aria-checked")).toBe("false");
   });
+
+  it("renders a non-interactive mobile scroll fade affordance on the tablist", () => {
+    const mockEntity = {
+      id: "entity-7",
+      title: "Test Character",
+      type: "character",
+    } as any;
+
+    const { getByTestId } = render(DetailTabs, {
+      entity: mockEntity,
+      activeTab: "overview",
+      isEditing: false,
+      editType: "character",
+      idPrefix: "test-prefix",
+    });
+
+    const fade = getByTestId("detail-tabs-scroll-fade");
+    expect(fade.getAttribute("aria-hidden")).toBe("true");
+    expect(fade.className).toContain("pointer-events-none");
+    expect(fade.className).toContain("md:hidden");
+  });
 });

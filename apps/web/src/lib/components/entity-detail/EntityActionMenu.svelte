@@ -127,7 +127,7 @@
     <button
       bind:this={triggerEl}
       type="button"
-      class="touch-target flex items-center justify-center gap-1.5 rounded px-2 py-1 text-sm text-theme-text transition hover:bg-theme-primary/10 hover:text-theme-primary focus-visible:outline-2 focus-visible:outline-theme-primary"
+      class="touch-target flex items-center justify-center gap-1 rounded px-1.5 py-1 text-sm text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-theme-primary"
       onclick={() => (isOpen ? close() : void open())}
       aria-haspopup="menu"
       aria-expanded={isOpen}
@@ -136,7 +136,7 @@
       data-testid="entity-actions-more-button"
     >
       <span aria-hidden="true" class="icon-[lucide--ellipsis] h-5 w-5"></span>
-      <span class={compact ? "sr-only" : "@max-[300px]:hidden"}>More</span>
+      <span class={compact ? "sr-only" : "@max-[440px]:hidden"}>More</span>
     </button>
 
     <div
