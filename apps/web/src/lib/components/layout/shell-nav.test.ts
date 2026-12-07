@@ -11,24 +11,24 @@ const base = {
   isMobile: false,
 };
 
-describe("shell navigation visibility (#5458)", () => {
+describe("shell navigation visibility (#5458, #5622)", () => {
   it("shows everything in the full toolbox", () => {
     expect(shellNav(base)).toEqual({ phone: true, rail: true, panels: true });
   });
 
-  it("keeps the phone bar and its panels in Guided Mode", () => {
+  it("keeps the phone bar, rail and panels mounted in Guided Mode on mobile", () => {
     expect(shellNav({ ...base, isGuidedMode: true, isMobile: true })).toEqual({
       phone: true,
-      rail: false,
+      rail: true,
       panels: true,
     });
   });
 
-  it("still hides the desktop rail and panels in Guided Mode", () => {
+  it("keeps the desktop rail and panels mounted in Guided Mode (#5622)", () => {
     expect(shellNav({ ...base, isGuidedMode: true })).toEqual({
       phone: true,
-      rail: false,
-      panels: false,
+      rail: true,
+      panels: true,
     });
   });
 
@@ -37,7 +37,19 @@ describe("shell navigation visibility (#5458)", () => {
     "isMapFullscreen",
     "isZenPopout",
     "isColdWelcome",
-  ] as const)("hides all of it when %s", (flag) => {
+  ] as const)("hides all of it when %s (even in Guided Mode)", (flag) => {
+    expect(
+      shellNav({
+        ...base,
+        isGuidedMode: true,
+        isMobile: false,
+        [flag]: true,
+      }),
+    ).toEqual({
+      phone: false,
+      rail: false,
+      panels: false,
+    });
     expect(shellNav({ ...base, isMobile: true, [flag]: true })).toEqual({
       phone: false,
       rail: false,

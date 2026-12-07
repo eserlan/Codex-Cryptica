@@ -8,9 +8,10 @@
     navItems,
     type NavItem,
   } from "./nav-items";
-  import { railGroups, type RailGroup } from "./rail-groups";
+  import { guidedCoreItems, railGroups, type RailGroup } from "./rail-groups";
   import { isHelpAssistantEnabled } from "#lib/config/help-assistant.js";
   import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
+  import { guidedModeStore } from "#lib/stores/ui/guided-mode.svelte.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { helpUIState } from "#lib/stores/help-assistant/help-ui-state.svelte.js";
   import { toggleCifLazy } from "#lib/stores/help-assistant/help-lazy-actions.js";
@@ -18,10 +19,14 @@
 
   const cifEnabled = $derived(isHelpAssistantEnabled());
   const cifOff = $derived(discoveryPolicyStore.aiDisabled);
+  const isGuided = $derived(guidedModeStore.isGuidedMode);
+
+  const allItems = $derived(navItems());
+  const coreItems = $derived(guidedCoreItems(allItems));
 
   // Utilities sits at the foot of the rail and also holds Cif, so it is drawn
   // apart from the others. A group with nothing in it is left out.
-  const groups = $derived(railGroups(navItems()));
+  const groups = $derived(railGroups(allItems));
   const mainGroups = $derived(
     groups.filter((g) => g.activity !== "utility" && g.items.length > 0),
   );
@@ -140,16 +145,47 @@
     flex-col items-center justify-start py-2 [@media(max-height:799px)]:py-1 w-14 h-full overflow-y-auto border-r"
   aria-label="Activity Bar"
   data-testid="activity-bar"
+  data-guided={isGuided ? "true" : "false"}
 >
-  {#each mainGroups as group, index (group.activity)}
-    {#if index > 0}{@render divider()}{/if}
-    {@render railGroup(group)}
-  {/each}
+  {#if isGuided}
+    <div
+      class={groupClass}
+      role="group"
+      aria-label="Core Tools"
+      data-testid="rail-group-guided-core"
+    >
+      {#each coreItems as item (item.id)}
+        {@render entry(item)}
+      {/each}
+    </div>
 
-  {#each utilities as group (group.activity)}
     <div class="mt-auto flex shrink-0 flex-col items-center">
       {@render divider()}
-      {@render railGroup(group)}
+      <button
+        type="button"
+        onclick={() => guidedModeStore.setGuidedMode(false)}
+        class="{shellClass} {stateClass(false)}"
+        aria-label="Full Toolbox — show all tools"
+        title="Full Toolbox — show all workspace tools"
+        data-testid="activity-bar-more"
+      >
+        <span
+          class="icon-[lucide--layout-grid] w-5 h-5 transition-transform duration-200 group-hover:scale-110"
+          aria-hidden="true"
+        ></span>
+      </button>
     </div>
-  {/each}
+  {:else}
+    {#each mainGroups as group, index (group.activity)}
+      {#if index > 0}{@render divider()}{/if}
+      {@render railGroup(group)}
+    {/each}
+
+    {#each utilities as group (group.activity)}
+      <div class="mt-auto flex shrink-0 flex-col items-center">
+        {@render divider()}
+        {@render railGroup(group)}
+      </div>
+    {/each}
+  {/if}
 </nav>
