@@ -1789,6 +1789,7 @@ describe("SEOGeneratorLayout Theming Sync", () => {
         screen.getByTestId("mobile-quick-roll-button"),
       );
       expect(quickRollBtn.className).toContain("min-h-11");
+      expect(quickRollBtn.className).toContain("focus-visible:ring-theme-text");
       expect(quickRollBtn.closest(".lg\\:hidden")).toBeTruthy();
       expect(quickRollBtn.hasAttribute("disabled")).toBe(false);
 

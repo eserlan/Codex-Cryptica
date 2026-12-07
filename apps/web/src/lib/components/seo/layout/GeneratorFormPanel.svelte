@@ -144,7 +144,7 @@
           aria-busy={isBusy}
           title="Randomize options and generate a draft in one tap"
           onclick={handleQuickRoll}
-          class="w-full min-h-11 min-w-11 flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-theme-text/80 bg-theme-surface/60 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-theme-text transition-all enabled:hover:border-theme-primary enabled:hover:bg-theme-primary enabled:hover:text-theme-on-primary disabled:cursor-not-allowed disabled:bg-theme-surface/30 disabled:text-theme-text"
+          class="w-full min-h-11 min-w-11 flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-theme-text/80 bg-theme-surface/60 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-theme-text transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-text enabled:hover:border-theme-primary enabled:hover:bg-theme-primary enabled:hover:text-theme-on-primary disabled:cursor-not-allowed disabled:bg-theme-surface/30 disabled:text-theme-text"
         >
           {#if isBusy}
             <span
