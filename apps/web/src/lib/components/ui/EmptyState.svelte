@@ -57,7 +57,7 @@
       variant="secondary"
       onclick={onSecondaryCta}
       data-testid="empty-state-secondary-cta"
-      class="border-theme-text/60!"
+      class="border-theme-text/70!"
     >
       {secondaryCta}
     </Button>
