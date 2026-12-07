@@ -6,6 +6,7 @@ import {
   parseGenerationMeta,
 } from "./oracle-generation-diagnostics";
 import { retrieveForQuery } from "./oracle-query-context";
+import { type Clock, systemClock } from "./runtime";
 import type { OracleExecutionContext } from "./types";
 
 export interface ChatGenerationOptions {
@@ -126,9 +127,10 @@ export async function generateChatResponse(
   context: OracleExecutionContext,
   onPartial: (partial: string) => void,
   options: ChatGenerationOptions = {},
+  clock: Clock = systemClock,
 ): Promise<{ primaryEntityId?: string; sourceIds: string[] }> {
   const apiKey = context.effectiveApiKey || "";
-  const startedAt = Date.now();
+  const startedAt = clock.now();
   const resolved = await resolveGenerationContext(
     query,
     context,
@@ -173,7 +175,7 @@ export async function generateChatResponse(
       startedAt,
       usage: genMeta.usage,
       error: generationError,
-    });
+    }, clock);
   }
   return {
     primaryEntityId: retrieved.primaryEntityId,

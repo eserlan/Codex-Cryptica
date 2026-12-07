@@ -56,7 +56,7 @@ export class OracleGenerator {
     onPartial: (partial: string) => void,
     options: ChatGenerationOptions = {},
   ): Promise<{ primaryEntityId?: string; sourceIds: string[] }> {
-    return generateChatResponse(query, context, onPartial, options);
+    return generateChatResponse(query, context, onPartial, options, this.clock);
   }
 
   /** Generates a structured entity creation response. */

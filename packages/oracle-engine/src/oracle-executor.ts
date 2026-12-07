@@ -47,9 +47,9 @@ export class OracleActionExecutor {
     clock?: Clock,
     idGenerator?: IdGenerator,
   ) {
-    this.generator = generator ?? new OracleGenerator();
-    this.draftingEngine = engine ?? draftingEngine;
     this.clock = clock ?? systemClock;
+    this.generator = generator ?? new OracleGenerator(this.clock);
+    this.draftingEngine = engine ?? draftingEngine;
     this.idGenerator = idGenerator ?? systemIdGenerator;
 
     // Inject dependencies into handlers

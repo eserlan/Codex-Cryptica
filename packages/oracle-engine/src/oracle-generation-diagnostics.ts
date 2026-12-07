@@ -5,6 +5,7 @@ import type {
   OracleRetrievedCandidateDiagnostic,
   OracleTurnDiagnostic,
 } from "./types";
+import { type Clock, systemClock } from "./runtime";
 
 export interface TurnDiagnosticPayload {
   rawQuery: string;
@@ -61,6 +62,7 @@ export function parseGenerationMeta(
 export function emitTurnDiagnostic(
   context: OracleExecutionContext,
   payload: TurnDiagnosticPayload,
+  clock: Clock = systemClock,
 ): void {
   if (
     context.vault?.isGuest ||
@@ -76,7 +78,7 @@ export function emitTurnDiagnostic(
       status: "delivered" as const,
     }));
   const diagnostic: OracleTurnDiagnostic = {
-    timestamp: new Date().toISOString(),
+    timestamp: new Date(clock.now()).toISOString(),
     vaultId: context.vaultId,
     rawQuery: payload.rawQuery,
     effectiveSearchQuery: payload.effectiveSearchQuery,
@@ -91,7 +93,7 @@ export function emitTurnDiagnostic(
       transport: payload.transport,
       conversationId: payload.conversationId,
       inputChars: payload.inputChars,
-      latencyMs: Math.max(0, Date.now() - payload.startedAt),
+      latencyMs: Math.max(0, clock.now() - payload.startedAt),
       usage: payload.usage,
       ...(payload.error ? { error: payload.error } : {}),
     },

@@ -1,4 +1,5 @@
 import { describe, expect, it, mock } from "bun:test";
+import { OracleActionExecutor } from "./oracle-executor";
 import { OracleGenerator } from "./oracle-generator";
 import type { OracleExecutionContext, OracleTurnDiagnostic } from "./types";
 
@@ -85,9 +86,72 @@ function makeContext(
 }
 
 describe("OracleGenerator diagnostics", () => {
+  it("uses the executor clock for its default generator", async () => {
+    const captured: OracleTurnDiagnostic[] = [];
+    const times = [150_000, 150_120, 150_125];
+    const clock = { now: () => times.shift() ?? 150_125 };
+    const executor = new OracleActionExecutor(
+      undefined,
+      { propose: async () => [] } as any,
+      clock,
+    );
+    const context = makeContext({
+      onTurnDiagnostic: (diagnostic) => captured.push(diagnostic),
+    });
+    const history = context.chatHistory;
+    context.chatHistory = {
+      ...history,
+      addMessage: async (message: {
+        id: string;
+        role: string;
+        content: string;
+      }) => {
+        history.messages.push(message);
+      },
+      updateMessage: async (id: string, updates: Record<string, unknown>) => {
+        const message = history.messages.find(
+          (item: { id: string }) => item.id === id,
+        );
+        if (message) Object.assign(message, updates);
+      },
+      getMessages: async () => history.messages,
+      setMessages: async (messages: unknown[]) => {
+        history.messages = messages;
+      },
+    };
+
+    const navigatorDescriptor = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "navigator",
+    );
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: { onLine: true },
+    });
+    try {
+      await executor.execute(
+        { type: "chat", query: "What does she carry?", isAIIntent: true },
+        context,
+      );
+    } finally {
+      if (navigatorDescriptor) {
+        Object.defineProperty(globalThis, "navigator", navigatorDescriptor);
+      } else {
+        Reflect.deleteProperty(globalThis, "navigator");
+      }
+    }
+
+    expect(captured).toHaveLength(1);
+    expect(captured[0].timestamp).toBe("1970-01-01T00:02:30.120Z");
+    expect(captured[0].generation.latencyMs).toBe(125);
+  });
+
   it("captures query, candidates, Adventure Play context, and generation metadata on success", async () => {
     const captured: OracleTurnDiagnostic[] = [];
-    const generator = new OracleGenerator();
+    const times = [150_000, 150_120, 150_125];
+    const generator = new OracleGenerator({
+      now: () => times.shift() ?? 150_125,
+    });
     const ctx = makeContext({
       getAdventurePlayContext: async () => ({
         text: "[Adventure Play — provisional]\nScene: The Dockyard",
@@ -128,7 +192,8 @@ describe("OracleGenerator diagnostics", () => {
     expect(diag.generation.transport).toBe("interaction");
     expect(diag.generation.conversationId).toContain("vault-1");
     expect(diag.generation.inputChars).toBeGreaterThan(0);
-    expect(diag.generation.latencyMs).toBeGreaterThanOrEqual(0);
+    expect(diag.timestamp).toBe("1970-01-01T00:02:30.120Z");
+    expect(diag.generation.latencyMs).toBe(125);
     expect(diag.generation.usage).toEqual({
       promptTokens: 120,
       candidatesTokens: 45,
@@ -180,7 +245,10 @@ describe("OracleGenerator diagnostics", () => {
 
   it("records failed turn diagnostics without masking the original error", async () => {
     const captured: OracleTurnDiagnostic[] = [];
-    const generator = new OracleGenerator();
+    const times = [150_000, 150_350, 150_375];
+    const generator = new OracleGenerator({
+      now: () => times.shift() ?? 150_375,
+    });
     const ctx = makeContext({
       textGeneration: {
         expandQuery: mock(async (_key: string, q: string) => q),
@@ -197,7 +265,8 @@ describe("OracleGenerator diagnostics", () => {
 
     expect(captured).toHaveLength(1);
     expect(captured[0].generation.error).toBe("Upstream 503");
-    expect(captured[0].generation.latencyMs).toBeGreaterThanOrEqual(0);
+    expect(captured[0].timestamp).toBe("1970-01-01T00:02:30.350Z");
+    expect(captured[0].generation.latencyMs).toBe(375);
   });
 
   it("never emits diagnostics in Guest mode", async () => {
