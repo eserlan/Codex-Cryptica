@@ -20,6 +20,7 @@ export * from "./art-direction-stature";
 export * from "./art-direction-subject";
 export * from "./migrations";
 export * from "./publishing";
+export * from "./admin-moderation";
 export * from "./entity-template-listing";
 export * from "./entity-template-public";
 export * from "./generator-share";

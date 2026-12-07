@@ -15,6 +15,20 @@ async function deletePublishedObjects(
   }
 }
 
+/**
+ * Removes a published world: bundle first (so readers stop at once), then the
+ * rest of its folder, then its directory listing. Shared by the owner route and
+ * the operator route.
+ */
+export async function erasePublishedVault(
+  bucket: any,
+  publishId: string,
+): Promise<void> {
+  await bucket.delete(`published/${publishId}/bundle.json`);
+  await deletePublishedObjects(bucket, publishId);
+  await bucket.delete(`directory/listings/${publishId}.json`);
+}
+
 /** Handle DELETE /api/published/:publishId. */
 export async function handleDeleteVault(
   request: Request,
@@ -30,10 +44,6 @@ export async function handleDeleteVault(
       unauthorized: "Unauthorized deletion",
       failure: "Failed to delete snapshot",
     },
-    async () => {
-      await env.BUCKET.delete(`published/${publishId}/bundle.json`);
-      await deletePublishedObjects(env.BUCKET, publishId);
-      await env.BUCKET.delete(`directory/listings/${publishId}.json`);
-    },
+    () => erasePublishedVault(env.BUCKET, publishId),
   );
 }

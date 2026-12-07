@@ -633,8 +633,52 @@ describe("support lookup", () => {
     expect(env.BUCKET.store.get(getManifestKey(backupId))!.body).not.toContain(
       '"sharing"',
     );
-    expect([...env.BUCKET.store.keys()].sort()).toEqual(keys);
+    const backupKeys = [...env.BUCKET.store.keys()]
+      .filter((key) => !key.startsWith("moderation/audit/"))
+      .sort();
+    expect(backupKeys).toEqual(keys);
     expect(keys.some((key) => key.includes("sharing-devices/"))).toBe(false);
+  });
+
+  it("records a reissue in the audit log without the new code", async () => {
+    const env = makeEnv();
+    const { backupId } = await enableAndCommit(env, "Ashfall");
+    const res = await handleCloudBackupReissueCode(
+      post({}, ADMIN_TOKEN),
+      env,
+      backupId,
+    );
+    const { ownerCode, auditFailed } = (await res.json()) as any;
+    expect(auditFailed).toBeUndefined();
+    const audit = [...env.BUCKET.store.entries()].filter(([key]) =>
+      key.startsWith("moderation/audit/"),
+    );
+    expect(audit).toHaveLength(1);
+    const body = String(audit[0][1].body);
+    expect(JSON.parse(body)).toMatchObject({
+      action: "backup.reissue-code",
+      target: { kind: "backup", id: backupId, title: "Ashfall" },
+    });
+    expect(body).not.toContain(ownerCode);
+  });
+
+  it("still returns the new code when the audit write fails", async () => {
+    const env = makeEnv();
+    const { backupId } = await enableAndCommit(env);
+    const put = env.BUCKET.put.bind(env.BUCKET);
+    env.BUCKET.put = (async (key: string, ...rest: any[]) => {
+      if (key.startsWith("moderation/audit/")) throw new Error("R2 down");
+      return (put as any)(key, ...rest);
+    }) as typeof env.BUCKET.put;
+    const res = await handleCloudBackupReissueCode(
+      post({}, ADMIN_TOKEN),
+      env,
+      backupId,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.ownerCode).toEqual(expect.any(String));
+    expect(body.auditFailed).toBe(true);
   });
 
   it("keeps the stored objects through a re-issue", async () => {
@@ -744,6 +788,25 @@ describe("operator delete", () => {
     ).json()) as any;
 
     expect(body).toEqual({ deleted: true, existed: false });
+    expect(
+      [...env.BUCKET.store.keys()].some((key) =>
+        key.startsWith("moderation/audit/"),
+      ),
+    ).toBe(false);
+  });
+
+  it("records the deletion in the audit log", async () => {
+    const env = makeEnv();
+    const { backupId } = await enable(env);
+    await handleCloudBackupAdminDelete(del(ADMIN_TOKEN), env, backupId);
+    const audit = [...env.BUCKET.store.entries()].filter(([key]) =>
+      key.startsWith("moderation/audit/"),
+    );
+    expect(audit).toHaveLength(1);
+    expect(JSON.parse(String(audit[0][1].body))).toMatchObject({
+      action: "backup.delete",
+      target: { kind: "backup", id: backupId },
+    });
   });
 
   it("answers 404 for a wrong or missing token, never 401", async () => {

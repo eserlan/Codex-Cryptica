@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import {
+  ADMIN_AUDIT_ACTIONS,
+  AdminAuditEntrySchema,
+  ReportStatusSchema,
+} from "./admin-moderation";
+
+const entry = {
+  schemaVersion: 1,
+  id: "a1",
+  at: "2026-12-07T10:00:00.000Z",
+  action: "published.delist",
+  target: { kind: "published", id: "pub-1", title: "Ashfall" },
+  reason: "Copyright report",
+};
+
+describe("AdminAuditEntrySchema", () => {
+  it("accepts every known action", () => {
+    for (const action of ADMIN_AUDIT_ACTIONS) {
+      expect(
+        AdminAuditEntrySchema.safeParse({ ...entry, action }).success,
+      ).toBe(true);
+    }
+  });
+
+  it("accepts an entry without a title or reason", () => {
+    const { reason: _reason, ...rest } = entry;
+    const parsed = AdminAuditEntrySchema.safeParse({
+      ...rest,
+      target: { kind: "backup", id: "b-1" },
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("rejects an unknown action", () => {
+    expect(
+      AdminAuditEntrySchema.safeParse({ ...entry, action: "published.edit" })
+        .success,
+    ).toBe(false);
+  });
+
+  it("rejects extra fields, so a secret cannot ride along", () => {
+    expect(
+      AdminAuditEntrySchema.safeParse({ ...entry, ownerCode: "SECRET" })
+        .success,
+    ).toBe(false);
+    expect(
+      AdminAuditEntrySchema.safeParse({
+        ...entry,
+        target: { ...entry.target, writeToken: "SECRET" },
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("ReportStatusSchema", () => {
+  const status = {
+    schemaVersion: 1,
+    reportId: "r-1",
+    status: "resolved",
+    updatedAt: "2026-12-07T10:00:00.000Z",
+  };
+
+  it("accepts open and resolved", () => {
+    expect(ReportStatusSchema.safeParse(status).success).toBe(true);
+    expect(
+      ReportStatusSchema.safeParse({ ...status, status: "open" }).success,
+    ).toBe(true);
+  });
+
+  it("rejects any other status", () => {
+    expect(
+      ReportStatusSchema.safeParse({ ...status, status: "deleted" }).success,
+    ).toBe(false);
+  });
+});

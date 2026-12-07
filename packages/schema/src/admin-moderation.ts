@@ -1,0 +1,58 @@
+import { z } from "zod";
+
+/**
+ * Operator console records (docs/plans/admin-world-console.mini-spec.md).
+ *
+ * Both schemas are strict so nothing beyond the listed fields — in particular
+ * no owner code, vault key, write token or admin token — can be stored in them.
+ */
+
+export const ADMIN_AUDIT_ACTIONS = [
+  "backup.delete",
+  "backup.reissue-code",
+  "published.delist",
+  "published.disable",
+  "published.restore",
+  "published.delete",
+  "report.resolve",
+  "report.reopen",
+] as const;
+
+export type AdminAuditAction = (typeof ADMIN_AUDIT_ACTIONS)[number];
+
+export const AdminAuditTargetSchema = z
+  .object({
+    kind: z.enum(["backup", "published", "report"]),
+    id: z.string().trim().min(1).max(200),
+    title: z.string().max(300).optional(),
+  })
+  .strict();
+
+export const AdminAuditEntrySchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    id: z.string().min(1).max(100),
+    at: z.string().datetime(),
+    action: z.enum(ADMIN_AUDIT_ACTIONS),
+    target: AdminAuditTargetSchema,
+    reason: z.string().trim().max(500).optional(),
+  })
+  .strict();
+
+export type AdminAuditEntry = z.infer<typeof AdminAuditEntrySchema>;
+
+export const REPORT_STATUSES = ["open", "resolved"] as const;
+
+export type ReportStatusValue = (typeof REPORT_STATUSES)[number];
+
+/** Stored beside a copyright report; the report itself is never rewritten. */
+export const ReportStatusSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    reportId: z.string().min(1),
+    status: z.enum(REPORT_STATUSES),
+    updatedAt: z.string().datetime(),
+  })
+  .strict();
+
+export type ReportStatus = z.infer<typeof ReportStatusSchema>;
