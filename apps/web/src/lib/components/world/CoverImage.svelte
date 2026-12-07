@@ -89,9 +89,10 @@
       </p>
     </div>
 
-    {#if onCancel && hasImage}
+    {#if onCancel}
       <button
-        class="rounded-lg px-3 py-1.5 text-micro uppercase tracking-[0.2em] text-theme-muted hover:text-theme-text"
+        type="button"
+        class="touch-target rounded-lg px-3 py-1.5 text-xs uppercase tracking-[0.2em] text-theme-text hover:bg-theme-surface"
         onclick={onCancel}
         disabled={isBusy}
       >

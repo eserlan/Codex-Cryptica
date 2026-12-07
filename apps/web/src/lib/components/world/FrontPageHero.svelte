@@ -42,16 +42,29 @@
   class={["flex flex-col", className].filter(Boolean).join(" ")}
   {...restProps}
 >
-  {#if showPanel && (showCoverEditor || !coverImage)}
+  {#if showPanel && showCoverEditor}
     <CoverImage
       hasImage={!!coverImage}
       {isSaving}
       {aiDisabled}
       onDrop={onUploadCover}
       onGenerate={onGenerateCover}
-      onCancel={coverImage ? onCloseCoverEditor : undefined}
+      onCancel={onCloseCoverEditor}
       {onSetupAI}
     />
+  {:else if showPanel && !coverImage}
+    <div data-testid="front-page-cover-prompt" class="flex items-center">
+      <button
+        type="button"
+        class="touch-target inline-flex items-center gap-2 rounded-full border border-dashed border-theme-text/75 bg-theme-surface/80 px-3.5 py-1.5 text-xs font-medium text-theme-text transition-colors hover:border-theme-primary/70 hover:bg-theme-surface disabled:cursor-not-allowed"
+        onclick={onOpenCoverEditor}
+        disabled={isSaving}
+      >
+        <span aria-hidden="true" class="icon-[lucide--image-plus] h-4 w-4"
+        ></span>
+        Add cover art
+      </button>
+    </div>
   {/if}
 
   {#if showActions}

@@ -1169,7 +1169,7 @@ describe("FrontPage", () => {
     );
   });
 
-  it("renders 'Start your world' card and empty state actions when vault has no entities", async () => {
+  it("renders 'Start your world' card and hides empty briefing and entities when vault has no entities", async () => {
     const { vault } = await import("#lib/stores/vault.svelte.js");
     const { worldStore } = await import("#lib/stores/world.svelte.js");
     const originalAllEntities = vault.allEntities;
@@ -1187,10 +1187,14 @@ describe("FrontPage", () => {
       expect(screen.getByText("Start your world")).toBeTruthy();
       expect(
         screen.getAllByRole("button", { name: /Create Entity/i }),
-      ).toHaveLength(2); // One in start your world, one in empty state
+      ).toHaveLength(1);
       expect(screen.getAllByRole("button", { name: /Import/i })).toHaveLength(
-        2,
-      ); // One in start your world, one in empty state
+        1,
+      );
+      expect(screen.queryByTestId("briefing-content-section")).toBeNull();
+      expect(screen.queryByTestId("front-page-briefing-prompt")).toBeNull();
+      expect(screen.queryByTestId("entities-section")).toBeNull();
+      expect(screen.queryByTestId("front-page-cover-prompt")).toBeNull();
     } finally {
       (vault as any).allEntities = originalAllEntities;
       worldStore.recentActivity = originalRecentActivity;
@@ -1280,7 +1284,7 @@ describe("FrontPage", () => {
     }
   });
 
-  it("shows edit-only empty briefing guidance when aiDisabled is true and no briefing exists", async () => {
+  it("shows edit-only compact briefing prompt when aiDisabled is true and no briefing exists", async () => {
     const { discoveryPolicyStore } =
       await import("#lib/stores/ui/discovery-policy.svelte.js");
     discoveryPolicyStore.aiDisabled = true;
@@ -1303,14 +1307,92 @@ describe("FrontPage", () => {
         expect(mocks.load).toHaveBeenCalledWith("vault-1", 6),
       );
 
+      expect(screen.getByTestId("front-page-briefing-prompt")).toBeTruthy();
       expect(
-        screen.getByText(
-          "No world briefing yet. Use the edit button to add one.",
-        ),
+        screen.getByRole("button", { name: /Write world briefing/i }),
       ).toBeTruthy();
-      expect(screen.queryByLabelText("Generate briefing")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: /Generate briefing/i }),
+      ).toBeNull();
+      expect(screen.queryByTestId("briefing-content-section")).toBeNull();
     } finally {
       discoveryPolicyStore.aiDisabled = false;
+    }
+  });
+
+  it("collapses unset cover art and briefing into compact prompts on a populated vault (#5621)", async () => {
+    Object.assign(worldMock.metadata, {
+      id: "vault-1",
+      name: "Moonfall",
+      description: "",
+      coverImage: "",
+    });
+    Object.assign(worldMock.frontPageEntity, {
+      id: "front-1",
+      content: "",
+      chronicle: "",
+    });
+
+    render(FrontPage);
+
+    await waitFor(() => expect(mocks.load).toHaveBeenCalledWith("vault-1", 6));
+
+    // Compact prompts shown instead of large empty boxes
+    expect(screen.getByTestId("front-page-cover-prompt")).toBeTruthy();
+    expect(screen.getByTestId("front-page-briefing-prompt")).toBeTruthy();
+    expect(screen.queryByTestId("briefing-content-section")).toBeNull();
+    expect(screen.getByTestId("entities-section")).toBeTruthy();
+
+    // Clicking Add cover art opens the cover editor
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Add cover art/i }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("front-page-cover-prompt")).toBeNull(),
+    );
+    expect(screen.getByRole("button", { name: /Cancel/i })).toBeTruthy();
+
+    // Cancelling returns to the compact cover prompt
+    await fireEvent.click(screen.getByRole("button", { name: /Cancel/i }));
+    await waitFor(() =>
+      expect(screen.getByTestId("front-page-cover-prompt")).toBeTruthy(),
+    );
+
+    // Clicking Write world briefing opens the briefing editor
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Write world briefing/i }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByPlaceholderText("Write a short world briefing…"),
+      ).toBeTruthy(),
+    );
+    expect(screen.getByRole("button", { name: "Save Briefing" })).toBeTruthy();
+  });
+
+  it("hides unset cover art and briefing prompts in guest mode (#5621)", async () => {
+    const { sessionModeStore } =
+      await import("#lib/stores/ui/session-mode.svelte.js");
+    const { guestVault } = await import("#lib/stores/guest-vault.svelte.js");
+    const originalMetadata = guestVault.metadata;
+    sessionModeStore.isGuestMode = true;
+    guestVault.metadata = {
+      id: "guest-1",
+      name: "Guest Realm",
+      description: "",
+      coverImage: "",
+    };
+
+    try {
+      render(FrontPage);
+
+      expect(screen.queryByTestId("front-page-cover-prompt")).toBeNull();
+      expect(screen.queryByTestId("front-page-briefing-prompt")).toBeNull();
+      expect(screen.queryByTestId("briefing-content-section")).toBeNull();
+      expect(screen.getByTestId("entities-section")).toBeTruthy();
+    } finally {
+      sessionModeStore.isGuestMode = false;
+      guestVault.metadata = originalMetadata;
     }
   });
 
