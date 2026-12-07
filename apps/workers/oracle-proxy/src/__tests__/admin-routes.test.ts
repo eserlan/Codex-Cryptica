@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   ADMIN_REPORT_PAGE_SIZE,
   PUBLISHED_REPORT_LIMIT,
+  BACKFILL_BATCH_LIMIT,
+  PUBLISHED_REPORT_LIMIT,
+  REPORT_BACKFILL_MARKER,
 } from "../admin-reports";
 import { handleAdminRoutes } from "../admin-routes";
 import type { CloudBackupEnv } from "../cloud-backup";
@@ -302,7 +305,7 @@ describe("admin routes: published worlds", () => {
       (entry) => entry.action === "published.delist",
     );
     expect(delist).toMatchObject({
-      target: { kind: "published", id: "p1", title: "Ashfall" },
+      target: { kind: "published", id: "p1" },
       reason: "Copyright concern",
     });
   });
@@ -373,7 +376,7 @@ describe("admin routes: published worlds", () => {
     expect(auditEntries(env)).toContainEqual(
       expect.objectContaining({
         action: "published.delete",
-        target: { kind: "published", id: "p1", title: "Ashfall" },
+        target: { kind: "published", id: "p1" },
       }),
     );
   });
@@ -506,10 +509,43 @@ describe("admin routes: reports", () => {
         "2026-12-01T10:00:00.000Z",
       );
     }
-    await call(env, "GET", "/api/admin/reports");
+    await env.BUCKET.put(
+      REPORT_BACKFILL_MARKER,
+      JSON.stringify({ complete: true, indexedAt: "2026-12-01T10:00:00.000Z" }),
+    );
     env.BUCKET.ops.list = 0;
     await call(env, "GET", "/api/admin/reports");
     expect(env.BUCKET.ops.list).toBe(1);
+  });
+
+  it("advances legacy report backfill in bounded resumable batches", async () => {
+    const env = makeEnv();
+    const total = BACKFILL_BATCH_LIMIT + 10;
+    for (let i = 0; i < total; i++) {
+      await seedReport(
+        env.BUCKET,
+        `legacy-${String(i).padStart(3, "0")}`,
+        "2026-10-01T10:00:00.000Z",
+        undefined,
+        { indexed: false },
+      );
+    }
+
+    env.BUCKET.resetOps();
+    await call(env, "GET", "/api/admin/reports");
+    // Bounded to one backfill list + one index list, and at most BACKFILL_BATCH_LIMIT index writes + 1 marker write.
+    expect(env.BUCKET.ops.list).toBe(2);
+    expect(env.BUCKET.ops.put).toBeLessThanOrEqual(BACKFILL_BATCH_LIMIT + 1);
+    const midMarker = JSON.parse(
+      String(env.BUCKET.store.get(REPORT_BACKFILL_MARKER)?.body),
+    );
+    expect(midMarker.complete).toBe(false);
+
+    await call(env, "GET", "/api/admin/reports");
+    const finalMarker = JSON.parse(
+      String(env.BUCKET.store.get(REPORT_BACKFILL_MARKER)?.body),
+    );
+    expect(finalMarker.complete).toBe(true);
   });
 
   it("indexes reports stored before the index, once, keeping their status", async () => {
@@ -526,7 +562,55 @@ describe("admin routes: reports", () => {
     expect(body.reports).toEqual([
       expect.objectContaining({ reportId: "old", status: "resolved" }),
     ]);
-    expect(env.BUCKET.store.has("moderation/report-index-v1.json")).toBe(true);
+    expect(env.BUCKET.store.has(REPORT_BACKFILL_MARKER)).toBe(true);
+  });
+
+  it("keeps inbox, world detail, and audit consistent when index writes fail on status change", async () => {
+    const env = makeEnv();
+    await seedPublished(env.BUCKET, "p1");
+    await seedReport(env.BUCKET, "r1", "2026-12-01T10:00:00.000Z", "p1");
+    await env.BUCKET.put(
+      REPORT_BACKFILL_MARKER,
+      JSON.stringify({ complete: true, indexedAt: "2026-12-01T10:00:00.000Z" }),
+    );
+
+    const origPut = env.BUCKET.put.bind(env.BUCKET);
+    env.BUCKET.put = async (key, body, options) => {
+      if (key.startsWith("moderation/report-by-publish/")) {
+        throw new Error("simulated index write failure");
+      }
+      return origPut(key, body, options);
+    };
+
+    const res = await call(env, "PUT", "/api/admin/reports/r1/status", {
+      body: { status: "resolved" },
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe("resolved");
+    expect(auditEntries(env).map((e) => e.action)).toContain("report.resolve");
+
+    const inbox = await call(env, "GET", "/api/admin/reports");
+    expect(inbox.body.reports[0].status).toBe("resolved");
+
+    const world = await call(env, "GET", "/api/admin/published/p1");
+    expect(world.body.reports[0].status).toBe("resolved");
+  });
+
+  it("omits phantom per-world index entries whose report body does not exist", async () => {
+    const env = makeEnv();
+    await seedPublished(env.BUCKET, "p1");
+    await env.BUCKET.put(
+      REPORT_BACKFILL_MARKER,
+      JSON.stringify({ complete: true, indexedAt: "2026-12-01T10:00:00.000Z" }),
+    );
+    await writeReportIndex(env, {
+      reportId: "phantom",
+      publishId: "p1",
+      receivedAt: "2026-12-01T10:00:00.000Z",
+      status: "open",
+    });
+    const world = await call(env, "GET", "/api/admin/published/p1");
+    expect(world.body.reports).toEqual([]);
   });
 
   it("refuses a cursor that is not an index position", async () => {

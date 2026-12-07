@@ -186,4 +186,41 @@ describe("backupFileName", () => {
     );
     expect(backupFileName("", "b1")).toBe("backup-b1.json");
   });
+
+  it("extracts the owner code from a backupId:ownerCode recovery key and rejects a wrong backupId", async () => {
+    const authHeaders: string[] = [];
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        authHeaders.push(
+          String(
+            (init?.headers as Record<string, string>)?.Authorization ?? "",
+          ),
+        );
+        if (url.endsWith("/bundle")) {
+          return new Response(JSON.stringify({ bundle: { entities: [] } }), {
+            status: 200,
+          });
+        }
+        return new Response(JSON.stringify({ restorePoints: [], items: [] }), {
+          status: 200,
+        });
+      },
+    );
+    const service = new AdminConsoleService(
+      fetchMock as any,
+      "https://worker.test",
+    );
+
+    await service.openBackup("b1:OWNER-CODE-99", "b1");
+    expect(authHeaders).toEqual([
+      "Bearer OWNER-CODE-99",
+      "Bearer OWNER-CODE-99",
+      "Bearer OWNER-CODE-99",
+    ]);
+
+    await expect(
+      service.openBackup("other:OWNER-CODE-99", "b1"),
+    ).rejects.toThrow(/different backup/);
+  });
 });

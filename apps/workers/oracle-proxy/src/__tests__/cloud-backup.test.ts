@@ -657,7 +657,7 @@ describe("support lookup", () => {
     const body = String(audit[0][1].body);
     expect(JSON.parse(body)).toMatchObject({
       action: "backup.reissue-code",
-      target: { kind: "backup", id: backupId, title: "Ashfall" },
+      target: { kind: "backup", id: backupId },
     });
     expect(body).not.toContain(ownerCode);
   });

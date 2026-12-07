@@ -172,6 +172,7 @@ describe("every navigation item keeps a phone entry point (#5458)", () => {
     table: "world",
     explorer: "world",
     oracle: "world",
+    explore: "utilities",
     generators: "prepare",
     random: "prepare",
     adventure: "play",

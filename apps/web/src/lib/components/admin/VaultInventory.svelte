@@ -76,6 +76,12 @@
     navigation.cancel();
   });
 
+  function setPanelBusy(busy: boolean) {
+    panelBusy = busy;
+    // The "finish first" notice is stale once the action settles.
+    if (!busy && notice === LEAVE_NOTICE) notice = "";
+  }
+
   const inventoryTab = $derived(
     activeTab === "backups" || activeTab === "published" ? activeTab : null,
   );
@@ -135,6 +141,7 @@
   }
 
   function openWorld(publishId: string) {
+    if (panelBusy) return;
     activeTab = "published";
     notice = "";
     selected = rows.published.find((row) => row.id === publishId) ?? {
@@ -162,7 +169,7 @@
       placeholder="Admin token"
       aria-label="Admin token"
       autocomplete="off"
-      class="flex-1 rounded border border-theme-text bg-theme-bg px-3 py-2 text-theme-text placeholder-theme-muted focus:border-theme-primary focus:outline-none"
+      class="flex-1 rounded border border-theme-text bg-theme-bg px-3 py-2 text-theme-text placeholder:text-theme-text focus:border-theme-primary focus:outline-none"
     />
     <button
       type="submit"
@@ -208,11 +215,7 @@
         onclose={() => {
           if (!panelBusy) selected = null;
         }}
-        onbusychange={(busy) => {
-          panelBusy = busy;
-          // The "finish first" notice is stale once the action settles.
-          if (!busy && notice === LEAVE_NOTICE) notice = "";
-        }}
+        onbusychange={setPanelBusy}
         ondeleted={(id, auditFailed) => removeRow("backups", id, !auditFailed)}
       />
     {:else}
@@ -220,7 +223,10 @@
         service={consoleService}
         token={activeToken}
         {row}
-        onclose={() => (selected = null)}
+        onclose={() => {
+          if (!panelBusy) selected = null;
+        }}
+        onbusychange={setPanelBusy}
         onsuspension={setSuspension}
         ondeleted={(id, auditFailed) =>
           removeRow("published", id, !auditFailed)}
@@ -278,10 +284,14 @@
     {#if inventoryTab}
       {@render inventory(inventoryTab)}
     {:else if loaded && activeTab === "reports"}
+      {#if notice}
+        <p class="mt-2 text-theme-text" role="status">{notice}</p>
+      {/if}
       <ReportsInbox
         service={consoleService}
         token={activeToken}
         onopenworld={openWorld}
+        onbusychange={setPanelBusy}
       />
     {:else if loaded && activeTab === "artwork"}
       <ArtworkCuration service={artworkService} token={activeToken} />

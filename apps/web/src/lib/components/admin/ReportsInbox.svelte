@@ -14,14 +14,17 @@
     service,
     token,
     onopenworld,
+    onbusychange,
   }: {
     service: AdminConsoleService;
     token: string;
     onopenworld: (publishId: string) => void;
+    onbusychange?: (busy: boolean) => void;
   } = $props();
 
   let reports = $state<AdminReport[]>([]);
   let cursor = $state<string | null>(null);
+  let indexing = $state(false);
   let loading = $state(false);
   let error = $state("");
   let expanded = $state<string | null>(null);
@@ -45,6 +48,7 @@
         reports = page.reports;
       }
       cursor = page.cursor;
+      indexing = page.indexing === true;
     } catch (cause) {
       error =
         cause instanceof AdminConsoleError
@@ -60,8 +64,10 @@
   });
 
   async function toggle(report: AdminReport) {
+    if (busyId) return;
     const status = report.status === "resolved" ? "open" : "resolved";
     busyId = report.reportId;
+    onbusychange?.(true);
     error = "";
     try {
       const result = await service.setReportStatus(
@@ -79,6 +85,7 @@
           : "Could not update the report.";
     } finally {
       busyId = null;
+      onbusychange?.(false);
     }
   }
 </script>
@@ -183,7 +190,12 @@
       Done, but the audit log could not record it.
     </p>
   {/if}
-  {#if reports.length === 0 && !loading && !error}
+  {#if indexing}
+    <p class="mt-2 text-xs text-theme-text" role="status">
+      Indexing older reports… load more to continue.
+    </p>
+  {/if}
+  {#if reports.length === 0 && !loading && !error && !indexing}
     <p class="mt-3 text-theme-text">No reports.</p>
   {/if}
   <ul>
@@ -191,5 +203,9 @@
       {@render reportRow(report)}
     {/each}
   </ul>
-  <LoadMore {loading} hasMore={cursor !== null} onmore={() => load(cursor)} />
+  <LoadMore
+    {loading}
+    hasMore={cursor !== null || indexing}
+    onmore={() => load(indexing ? null : cursor)}
+  />
 </div>

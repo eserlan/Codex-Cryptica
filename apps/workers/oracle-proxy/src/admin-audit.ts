@@ -53,11 +53,8 @@ export async function appendAuditEntry(
       at: at.toISOString(),
       action: input.action,
       target: {
-        ...input.target,
-        // A long vault title must not cost the record.
-        ...(input.target.title !== undefined
-          ? { title: input.target.title.slice(0, 300) }
-          : {}),
+        kind: input.target.kind,
+        id: input.target.id,
       },
       ...(input.reason ? { reason: input.reason } : {}),
     });

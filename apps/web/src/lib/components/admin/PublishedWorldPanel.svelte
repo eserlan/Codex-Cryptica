@@ -20,6 +20,7 @@
     token,
     row,
     onclose,
+    onbusychange,
     onsuspension,
     ondeleted,
   }: {
@@ -27,6 +28,7 @@
     token: string;
     row: VaultInventoryRow;
     onclose: () => void;
+    onbusychange?: (busy: boolean) => void;
     onsuspension: (id: string, mode: SuspensionMode | null) => void;
     ondeleted: (id: string, auditFailed: boolean) => void;
   } = $props();
@@ -106,6 +108,7 @@
     const action = pending;
     if (!action || busy) return;
     busy = true;
+    onbusychange?.(true);
     actionError = "";
     auditWarning = false;
     try {
@@ -117,6 +120,7 @@
           : "The action failed.";
     } finally {
       busy = false;
+      onbusychange?.(false);
     }
   }
 </script>

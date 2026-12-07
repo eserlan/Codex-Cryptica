@@ -238,6 +238,7 @@ export class AdminConsoleService {
     return this.call<{
       reports: AdminReport[];
       cursor: string | null;
+      indexing?: boolean;
     }>(`/api/admin/reports${query}`, token);
   }
 
@@ -257,22 +258,37 @@ export class AdminConsoleService {
     );
   }
 
-  /** Reads a private backup with its owner's vault key. Read-only. */
+  /** Reads a private backup with its owner's recovery key or owner code. Read-only. */
   async openBackup(
     vaultKey: string,
     backupId: string,
     signal?: AbortSignal,
   ): Promise<BackupDetail> {
+    const trimmed = vaultKey.trim();
+    const colon = trimmed.indexOf(":");
+    let ownerCode = trimmed;
+    if (colon !== -1) {
+      const keyBackupId = trimmed.slice(0, colon);
+      ownerCode = trimmed.slice(colon + 1);
+      if (keyBackupId !== backupId) {
+        throw new AdminConsoleError(
+          "That recovery key belongs to a different backup.",
+        );
+      }
+      if (!ownerCode) {
+        throw new AdminConsoleError("That recovery key is incomplete.");
+      }
+    }
     const base = `/api/cloud-backup/${encodeURIComponent(backupId)}`;
     const options = { signal, notFound: KEY_NOT_FOUND };
     const [bundleResponse, points, trash] = await Promise.all([
-      this.send(`${base}/bundle`, vaultKey, options),
+      this.send(`${base}/bundle`, ownerCode, options),
       this.call<{ restorePoints?: RestorePoint[] }>(
         `${base}/restore-points`,
-        vaultKey,
+        ownerCode,
         options,
       ),
-      this.call<{ items?: DeletedItem[] }>(`${base}/trash`, vaultKey, options),
+      this.call<{ items?: DeletedItem[] }>(`${base}/trash`, ownerCode, options),
     ]);
     const text = await bundleResponse.text();
     let parsed: { bundle?: unknown } | null;

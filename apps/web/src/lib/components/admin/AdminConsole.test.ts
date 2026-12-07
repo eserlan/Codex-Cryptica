@@ -517,4 +517,35 @@ describe("admin console: reports and log", () => {
     expect(await screen.findByText("Could not reach the worker.")).toBeTruthy();
     expect(screen.queryByText("Nothing recorded yet.")).toBeNull();
   });
+
+  it("blocks tab switching while a report status mutation is in flight", async () => {
+    const services = setup();
+    let resolveStatus!: (value: { status: "resolved" }) => void;
+    vi.spyOn(services.console, "listReports").mockResolvedValue({
+      reports: [{ ...report }],
+      cursor: null,
+    });
+    vi.spyOn(services.console, "setReportStatus").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveStatus = resolve;
+        }),
+    );
+    await loadConsole(services);
+    await fireEvent.click(screen.getByRole("button", { name: "Reports" }));
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Mark resolved" }),
+    );
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Confirm" }),
+    );
+
+    const logTab = screen.getByRole("button", {
+      name: "Log",
+    }) as HTMLButtonElement;
+    expect(logTab.disabled).toBe(true);
+
+    resolveStatus({ status: "resolved" });
+    await vi.waitFor(() => expect(logTab.disabled).toBe(false));
+  });
 });

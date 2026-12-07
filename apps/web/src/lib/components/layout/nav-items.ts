@@ -4,6 +4,7 @@ import { quickNoteStore } from "#lib/stores/quicknote.svelte.js";
 import { sessionJournalStore } from "#lib/stores/session-journal.svelte.js";
 import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
+import { isLiveSessionGuest } from "./live-session";
 import { guestVault } from "#lib/stores/guest-vault.svelte.js";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { guestChatStore } from "#lib/stores/guest-chat.svelte.js";
@@ -203,15 +204,6 @@ export function navItems(): NavItem[] {
       activity: "prepare",
     },
     {
-      id: "explore",
-      icon: "icon-[lucide--compass]",
-      label: "Explore",
-      title: "Explore — public generators, tools, guides, and examples",
-      href: resolve("/(marketing)/explore"),
-      group: "view",
-      activity: "utility",
-    },
-    {
       id: "explorer",
       icon: "icon-[lucide--database]",
       label: "Entities",
@@ -232,6 +224,21 @@ export function navItems(): NavItem[] {
       activity: "world",
     },
   ];
+
+  // Live-session players stay in the session and have no Utilities entry point.
+  if (!isLiveSessionGuest()) {
+    const exploreItem: NavItem = {
+      id: "explore",
+      icon: "icon-[lucide--compass]",
+      label: "Explore",
+      title: "Explore — public generators, tools, guides, and examples",
+      href: resolve("/(marketing)/explore"),
+      group: "view",
+      activity: "utility",
+    };
+    const explorerIndex = items.findIndex((item) => item.id === "explorer");
+    items.splice(explorerIndex, 0, exploreItem);
+  }
 
   if (!sessionModeStore.isGuestMode && isVaultReadyForGenerators(vault)) {
     items.push({
