@@ -460,9 +460,8 @@ jobs:
       ) &&
       needs.build.result == 'success' &&
       (needs.lint.result == 'success' || needs.lint.result == 'skipped') &&
-      (needs.type-check.result == 'success' || needs.type-check.result == 'skipped') &&
-      (needs.deploy-worker.result == 'success' || needs.deploy-worker.result == 'skipped')
-    needs: [build, lint, type-check, deploy-worker]
+      (needs.type-check.result == 'success' || needs.type-check.result == 'skipped')
+    needs: [build, lint, type-check]
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -578,12 +577,3 @@ jobs:
           check "/answers/how-do-you-run-a-heist-in-a-tabletop-rpg" "200"
           # A representative generator landing page.
           check "/generators/heist" "200"
-
-  deploy-worker:
-    name: Deploy Worker before staging client
-    if: github.event_name == 'push' && github.ref_name == 'staging' && needs.select-validation.outputs.artwork_engine_changed == 'true'
-    needs: [select-validation]
-    uses: ./.github/workflows/deploy-worker.yml
-    with:
-      environment: staging
-    secrets: inherit
