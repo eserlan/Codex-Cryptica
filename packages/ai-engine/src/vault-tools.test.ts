@@ -76,6 +76,24 @@ describe("vault-tools", () => {
     });
   });
 
+  it("searches the active guest bundle when the host index has no guest records", async () => {
+    const guestRecord = makeEntity({
+      id: "guest-only",
+      title: "Pagen Archive",
+      content: "The old Pagen records.",
+    });
+    const vault = makeVault([guestRecord], { isGuest: true });
+    const searchService = { search: vi.fn().mockResolvedValue([]) };
+
+    const result = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "Pagen" } },
+      { vault, searchService },
+    );
+
+    expect(result.entityIds).toEqual(["guest-only"]);
+    expect(searchService.search).not.toHaveBeenCalled();
+  });
+
   it("get_entity returns visible lore and strips GM-only lore in guest mode", async () => {
     const king = makeEntity({ id: "king-tamas" });
     const guestVault = makeVault([king], { isGuest: true });
@@ -93,10 +111,36 @@ describe("vault-tools", () => {
     expect(String(result.response.content)).not.toContain("GM SECRET");
   });
 
+  it("hydrates a lazy entity before returning its full visible lore", async () => {
+    const preview = makeEntity({
+      id: "lazy-entity",
+      content: "Short preview",
+      contentLoaded: false,
+      lore: undefined,
+    } as Partial<Entity>);
+    const vault = makeVault([preview]);
+    const loadEntityContent = vi.fn().mockResolvedValue({
+      content: "Full body beyond the cache preview.",
+      lore: "A detailed lore field.",
+    });
+
+    const result = await executeVaultToolCall(
+      { name: "get_entity", args: { id: "lazy-entity" } },
+      { vault, loadEntityContent },
+    );
+
+    expect(loadEntityContent).toHaveBeenCalledWith("lazy-entity", undefined);
+    expect(String(result.response.content)).toContain(
+      "Full body beyond the cache preview.",
+    );
+    expect(String(result.response.content)).toContain("A detailed lore field.");
+  });
+
   it("filters out hidden entities in guest mode across search, get_entity, and get_connections", async () => {
     const publicEntity = makeEntity({
       id: "pub-1",
       title: "Public Ally",
+      content: "Public records mention the Regent.",
       visibility: "visible",
       connections: [
         {
@@ -135,6 +179,7 @@ describe("vault-tools", () => {
     );
     expect(searchRes.ok).toBe(true);
     expect(searchRes.entityIds).toEqual(["pub-1"]);
+    expect(searchService.search).not.toHaveBeenCalled();
 
     const getRes = await executeVaultToolCall(
       { name: "get_entity", args: { id: "secret-1" } },

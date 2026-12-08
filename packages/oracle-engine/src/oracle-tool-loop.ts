@@ -38,7 +38,10 @@ export interface RunOracleToolLoopOptions {
     messages: ToolLoopMessage[],
     includeTools: boolean,
   ) => Promise<ToolLoopModelTurn>;
-  executeTool: (call: OracleToolCall) => Promise<OracleToolExecutionResult>;
+  executeTool: (
+    call: OracleToolCall,
+    signal?: AbortSignal,
+  ) => Promise<OracleToolExecutionResult>;
   maxRounds?: number;
   maxToolResponseChars?: number;
   signal?: AbortSignal;
@@ -83,6 +86,34 @@ function fitResponseToBudget(
   };
 }
 
+function awaitWithAbort<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (!signal) return promise;
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      cleanup();
+      const error = new Error("Oracle tool loop aborted");
+      error.name = "AbortError";
+      reject(error);
+    };
+    const cleanup = () => signal.removeEventListener("abort", onAbort);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        cleanup();
+        resolve(value);
+      },
+      (error) => {
+        cleanup();
+        reject(error);
+      },
+    );
+    if (signal.aborted) onAbort();
+  });
+}
+
 async function executeToolRound(
   calls: OracleToolCall[],
   options: RunOracleToolLoopOptions,
@@ -101,7 +132,11 @@ async function executeToolRound(
   for (const call of calls) {
     assertNotAborted(options.signal);
     const startedAt = clock.now();
-    const result = await options.executeTool(call);
+    const result = await awaitWithAbort(
+      options.executeTool(call, options.signal),
+      options.signal,
+    );
+    assertNotAborted(options.signal);
     const durationMs = Math.max(0, clock.now() - startedAt);
     for (const id of result.entityIds) {
       state.retrievedEntityIds.add(id);
@@ -117,6 +152,9 @@ async function executeToolRound(
       result.response,
       Math.max(0, state.remainingChars),
     );
+    if (usedChars > state.remainingChars) {
+      throw new Error("Oracle tool response budget exhausted");
+    }
     state.remainingChars = Math.max(0, state.remainingChars - usedChars);
     responseParts.push({
       functionResponse: { name: call.name, response: payload },
@@ -149,7 +187,11 @@ export async function runOracleToolLoop(
   try {
     for (let round = 0; round < maxRounds; round++) {
       assertNotAborted(options.signal);
-      lastTurn = await options.invokeModel(messages, true);
+      lastTurn = await awaitWithAbort(
+        options.invokeModel(messages, true),
+        options.signal,
+      );
+      assertNotAborted(options.signal);
       const calls = lastTurn.functionCalls ?? [];
       if (calls.length === 0) {
         return {
@@ -176,7 +218,11 @@ export async function runOracleToolLoop(
     }
 
     assertNotAborted(options.signal);
-    const finalTurn = await options.invokeModel(messages, false);
+    const finalTurn = await awaitWithAbort(
+      options.invokeModel(messages, false),
+      options.signal,
+    );
+    assertNotAborted(options.signal);
     return {
       text: finalTurn.text ?? lastTurn.text ?? "",
       toolCalls: state.toolCalls,

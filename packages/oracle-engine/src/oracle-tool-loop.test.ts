@@ -115,4 +115,70 @@ describe("runOracleToolLoop", () => {
     expect(executeTool).not.toHaveBeenCalled();
     expect(statusEvents.at(-1)).toBe(false);
   });
+
+  it("stops waiting for a pending tool when the signal aborts", async () => {
+    const controller = new AbortController();
+    const statusEvents: boolean[] = [];
+    const invokeModel = vi.fn().mockResolvedValue({
+      functionCalls: [{ name: "search_vault", args: { query: "Pagen" } }],
+    });
+
+    const pendingTool = new Promise<never>(() => {});
+    const executeTool = vi.fn(
+      (_call: unknown, _signal?: AbortSignal) => pendingTool,
+    );
+    const run = runOracleToolLoop({
+      initialMessages: [{ role: "user", content: "Who rules Pagen?" }],
+      invokeModel,
+      executeTool,
+      signal: controller.signal,
+      onToolStatus: (searching) => statusEvents.push(searching),
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(executeTool).toHaveBeenCalledOnce();
+    controller.abort();
+    await expect(run).rejects.toMatchObject({ name: "AbortError" });
+    expect(statusEvents.at(-1)).toBe(false);
+    expect(executeTool.mock.calls[0][1]).toBe(controller.signal);
+  });
+
+  it("stops waiting for a pending model turn when the signal aborts", async () => {
+    const controller = new AbortController();
+    const invokeModel = vi.fn(() => new Promise<never>(() => {}));
+    const run = runOracleToolLoop({
+      initialMessages: [{ role: "user", content: "Search" }],
+      invokeModel,
+      executeTool: vi.fn(),
+      signal: controller.signal,
+    });
+
+    await Promise.resolve();
+    expect(invokeModel).toHaveBeenCalledOnce();
+    controller.abort();
+    await expect(run).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("does not exceed the response budget when the truncation notice cannot fit", async () => {
+    const invokeModel = vi.fn().mockResolvedValue({
+      functionCalls: [{ name: "search_vault", args: { query: "Pagen" } }],
+    });
+    const executeTool = vi.fn().mockResolvedValue({
+      ok: true,
+      name: "search_vault",
+      entityIds: [],
+      response: { results: [{ id: "too-large" }] },
+    });
+
+    await expect(
+      runOracleToolLoop({
+        initialMessages: [{ role: "user", content: "Search" }],
+        invokeModel,
+        executeTool,
+        maxToolResponseChars: 10,
+      }),
+    ).rejects.toThrow("Oracle tool response budget exhausted");
+    expect(invokeModel).toHaveBeenCalledOnce();
+  });
 });

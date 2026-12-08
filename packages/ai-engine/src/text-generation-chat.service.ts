@@ -33,6 +33,69 @@ function normalizeInteractionUsage(usage?: {
 export class TextGenerationChatService {
   constructor(private aiClientManager = defaultAiClientManager) {}
 
+  async generateToolTurn(request: {
+    apiKey: string;
+    messages: Array<{
+      role: "user" | "assistant";
+      content: string;
+      parts?: unknown[];
+    }>;
+    systemInstruction?: string;
+    modelName: string;
+    tools?: unknown[];
+    signal?: AbortSignal;
+    demoMode?: boolean;
+    categories?: string[];
+    guestMode?: boolean;
+  }): Promise<{
+    text?: string;
+    functionCalls?: Array<{ name: string; args?: Record<string, unknown> }>;
+  }> {
+    if (request.signal?.aborted) {
+      const error = new Error("Oracle tool turn aborted");
+      error.name = "AbortError";
+      throw error;
+    }
+    const model = await this.aiClientManager.getModel(
+      request.apiKey,
+      request.modelName,
+      request.systemInstruction ??
+        buildSystemInstruction(
+          request.demoMode ?? false,
+          request.categories,
+          request.guestMode,
+        ),
+    );
+    const result = await (model as any).generateContent(
+      {
+        contents: request.messages.map((message) => ({
+          role: message.role === "assistant" ? "model" : "user",
+          parts: message.parts?.length
+            ? message.parts
+            : [{ text: message.content }],
+        })),
+        ...(request.tools ? { tools: request.tools } : {}),
+      },
+      { signal: request.signal },
+    );
+    const parts = result?.response?.candidates?.[0]?.content?.parts ?? [];
+    const functionCalls = parts
+      .map((part: any) => part?.functionCall)
+      .filter((call: any) => call && typeof call.name === "string");
+    const text =
+      typeof result?.response?.text === "function"
+        ? result.response.text()
+        : parts
+            .map((part: any) =>
+              typeof part?.text === "string" ? part.text : "",
+            )
+            .join("");
+    return {
+      ...(text ? { text } : {}),
+      ...(functionCalls.length ? { functionCalls } : {}),
+    };
+  }
+
   async generateResponse(
     apiKey: string,
     query: string,

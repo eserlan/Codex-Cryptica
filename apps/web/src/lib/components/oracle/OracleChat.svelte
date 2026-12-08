@@ -485,6 +485,7 @@
         transition:fade
         role="status"
         aria-live="polite"
+        aria-hidden={!oracle.chat?.isSearchingVault}
         data-testid="oracle-searching-vault-status"
       >
         <div

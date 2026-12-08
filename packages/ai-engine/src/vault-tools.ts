@@ -1,6 +1,7 @@
 import type { Entity, VaultMinimal } from "schema";
 import type { AISearchService } from "./config";
 import { isRetrievalEntityVisible } from "./context-retrieval-records";
+import { searchVault } from "./context-retrieval-search";
 import { getConsolidatedContext } from "./text-generation-context";
 
 export const MAX_VAULT_SEARCH_LIMIT = 10;
@@ -130,6 +131,12 @@ export interface VaultToolCall {
 export interface VaultToolDependencies {
   vault: VaultMinimal;
   searchService?: AISearchService;
+  loadEntityContent?: (
+    id: string,
+    signal?: AbortSignal,
+  ) => Promise<{ content?: string; lore?: string } | undefined>;
+  getEntity?: (id: string) => Entity | undefined;
+  signal?: AbortSignal;
   excludeIds?: ReadonlySet<string>;
 }
 
@@ -161,6 +168,13 @@ function isAllowedEntity(
   return isRetrievalEntityVisible(entity, deps.vault);
 }
 
+function assertNotAborted(signal?: AbortSignal): void {
+  if (!signal?.aborted) return;
+  const error = new Error("Vault tool execution aborted");
+  error.name = "AbortError";
+  throw error;
+}
+
 function buildExcerpt(entity: Entity, isGuest: boolean): string {
   const source =
     entity.content?.trim() || (!isGuest ? entity.lore?.trim() : "") || "";
@@ -172,13 +186,27 @@ async function runSearchVault(
   args: { query: string; limit?: number },
   deps: VaultToolDependencies,
 ): Promise<VaultToolExecutionResult> {
+  assertNotAborted(deps.signal);
   const limit = args.limit ?? DEFAULT_VAULT_SEARCH_LIMIT;
   const isGuest = Boolean(deps.vault.isGuest);
   let candidateIds: string[];
 
-  if (deps.searchService) {
+  if (deps.vault.isGuest && deps.searchService) {
+    const rawResults = await searchVault(
+      args.query,
+      deps.vault,
+      deps.searchService,
+      {
+        limit: Math.max(limit * 2, MAX_VAULT_SEARCH_LIMIT),
+        includeDrafts: true,
+        signal: deps.signal,
+      },
+    );
+    candidateIds = rawResults.map((r) => r.id);
+  } else if (deps.searchService) {
     const rawResults = await deps.searchService.search(args.query, {
       limit: Math.max(limit * 2, MAX_VAULT_SEARCH_LIMIT),
+      signal: deps.signal,
     });
     candidateIds = rawResults.map((r) => r.id);
   } else {
@@ -197,6 +225,8 @@ async function runSearchVault(
       })
       .map((e) => e.id);
   }
+
+  assertNotAborted(deps.signal);
 
   const results: Array<{
     id: string;
@@ -227,11 +257,14 @@ async function runSearchVault(
   };
 }
 
-function runGetEntity(
+async function runGetEntity(
   args: { id: string },
   deps: VaultToolDependencies,
-): VaultToolExecutionResult {
-  const entity = findEntityById(deps.vault, args.id);
+): Promise<VaultToolExecutionResult> {
+  assertNotAborted(deps.signal);
+  let entity = deps.getEntity
+    ? deps.getEntity(args.id)
+    : findEntityById(deps.vault, args.id);
   if (!isAllowedEntity(entity, deps)) {
     return {
       ok: false,
@@ -239,6 +272,26 @@ function runGetEntity(
       entityIds: [],
       response: { error: "Not found" },
     };
+  }
+
+  if (
+    (entity as Entity & { contentLoaded?: boolean }).contentLoaded === false &&
+    deps.loadEntityContent
+  ) {
+    const hydrated = await deps.loadEntityContent(entity.id, deps.signal);
+    assertNotAborted(deps.signal);
+    entity = deps.getEntity
+      ? deps.getEntity(args.id)
+      : findEntityById(deps.vault, args.id);
+    if (!isAllowedEntity(entity, deps) || !hydrated) {
+      return {
+        ok: false,
+        name: "get_entity",
+        entityIds: [],
+        response: { error: "Not found" },
+      };
+    }
+    entity = { ...entity, ...hydrated };
   }
 
   const isGuest = Boolean(deps.vault.isGuest);

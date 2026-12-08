@@ -23,6 +23,7 @@ describe("OracleChatManager", () => {
     mockStore = {
       chatHistoryService: mockChatService,
       discoveryPolicyStore: { aiDisabled: false },
+      sessionModeStore: { isGuestMode: false },
       getExecutionContext: vi.fn(),
       executor: { execute: vi.fn() },
       notificationStore: { confirm: vi.fn().mockResolvedValue(true) },
@@ -37,6 +38,22 @@ describe("OracleChatManager", () => {
 
   it("should expose messages", () => {
     expect(manager.messages).toEqual([{ id: "m1", content: "hello" }]);
+  });
+
+  it("provides a cancellable signal for the active execution context", async () => {
+    let executionSignal: AbortSignal | undefined;
+    mockStore.getExecutionContext.mockImplementation(() => ({
+      abortSignal: manager.activeTurnSignal,
+    }));
+    mockStore.executor.execute.mockImplementation(async (_intent, context) => {
+      executionSignal = context.abortSignal;
+      manager.cancelPendingTurn();
+    });
+
+    await manager.sendMessage("Tell me about Pagen");
+
+    expect(executionSignal).toBeDefined();
+    expect(executionSignal?.aborted).toBe(true);
   });
 
   it("should clear messages with confirmation", async () => {

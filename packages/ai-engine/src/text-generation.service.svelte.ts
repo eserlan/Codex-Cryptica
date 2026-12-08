@@ -39,6 +39,12 @@ export class DefaultTextGenerationService implements TextGenerationService {
     this.sessions.resetSession(conversationId);
   }
 
+  generateToolTurn(
+    request: Parameters<TextGenerationChatService["generateToolTurn"]>[0],
+  ) {
+    return this.chatService.generateToolTurn(request);
+  }
+
   expandQuery(
     apiKey: string,
     query: string,

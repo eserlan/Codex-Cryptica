@@ -575,6 +575,49 @@ describe("streamGemini", () => {
     });
   });
 
+  it("returns structured function calls in the streaming completion event", async () => {
+    const tools = [{ functionDeclarations: [{ name: "search_vault" }] }];
+    const fetcher = vi.fn(async () =>
+      sseResponse([
+        {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    functionCall: {
+                      name: "search_vault",
+                      args: { query: "Pagen" },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ]),
+    );
+
+    const events = await collect(
+      streamGemini(
+        { ...request, tools },
+        model,
+        env,
+        fetcher as unknown as typeof fetch,
+      ),
+    );
+
+    expect(events.at(-1)).toEqual({
+      type: "complete",
+      text: "",
+      usage: undefined,
+      functionCalls: [{ name: "search_vault", args: { query: "Pagen" } }],
+    });
+    expect(JSON.parse(fetcher.mock.calls[0][1]!.body as string).tools).toEqual(
+      tools,
+    );
+  });
+
   it("hits the :streamGenerateContent endpoint with alt=sse", async () => {
     const fetcher = vi.fn(async () => sseResponse([]));
     await collect(

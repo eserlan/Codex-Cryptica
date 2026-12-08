@@ -87,7 +87,27 @@ export interface ContextRetrievalService {
   ): string;
 }
 
+export interface TextGenerationToolTurnRequest {
+  apiKey: string;
+  messages: Array<{
+    role: "user" | "assistant";
+    content: string;
+    parts?: unknown[];
+  }>;
+  systemInstruction?: string;
+  modelName: string;
+  tools?: unknown[];
+  signal?: AbortSignal;
+  demoMode?: boolean;
+  categories?: string[];
+  guestMode?: boolean;
+}
+
 export interface TextGenerationService {
+  generateToolTurn?(request: TextGenerationToolTurnRequest): Promise<{
+    text?: string;
+    functionCalls?: Array<{ name: string; args?: Record<string, unknown> }>;
+  }>;
   /**
    * Forgets the server-side Interactions API state for a conversation, so the
    * next turn starts fresh and re-sends full lore. Optional: stateless

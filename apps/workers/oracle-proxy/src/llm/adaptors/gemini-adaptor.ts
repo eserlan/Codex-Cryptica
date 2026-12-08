@@ -525,6 +525,8 @@ export async function* streamGemini(
   const reader = response.body.getReader();
   let usage: LlmUsage | undefined;
   let fullText = "";
+  const functionCalls: Array<{ name: string; args?: Record<string, unknown> }> =
+    [];
 
   try {
     for await (const dataStr of readSseData(reader)) {
@@ -541,6 +543,17 @@ export async function* streamGemini(
       }
 
       const candidate = chunk?.candidates?.[0];
+      for (const part of candidate?.content?.parts ?? []) {
+        const call = part?.functionCall;
+        if (typeof call?.name === "string") {
+          functionCalls.push({
+            name: call.name,
+            ...(call.args && typeof call.args === "object"
+              ? { args: call.args }
+              : {}),
+          });
+        }
+      }
       const deltaText: string =
         candidate?.content?.parts?.map((p: any) => p?.text ?? "").join("") ??
         "";
@@ -568,5 +581,10 @@ export async function* streamGemini(
     return;
   }
 
-  yield { type: "complete", text: fullText, usage };
+  yield {
+    type: "complete",
+    text: fullText,
+    usage,
+    ...(functionCalls.length ? { functionCalls } : {}),
+  };
 }

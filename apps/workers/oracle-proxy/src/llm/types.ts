@@ -141,7 +141,12 @@ export type LlmAdaptorFn = (
 export type GenerationEvent =
   | { type: "started" }
   | { type: "delta"; text: string }
-  | { type: "complete"; text: string; usage?: LlmUsage }
+  | {
+      type: "complete";
+      text: string;
+      usage?: LlmUsage;
+      functionCalls?: LlmFunctionCall[];
+    }
   | { type: "error"; error: string };
 
 export type LlmStreamingAdaptorFn = (

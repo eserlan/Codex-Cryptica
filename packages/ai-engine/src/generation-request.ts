@@ -7,6 +7,8 @@ export interface NormalizedGenerationRequest {
   finalSysInst: string | undefined;
   isPlainTextRequest: boolean;
   reasoningEffort?: string;
+  tools?: unknown[];
+  toolConfig?: Record<string, unknown>;
 }
 
 function isFullRequest(raw: any): boolean {
@@ -97,6 +99,10 @@ export function normalizeGenerateContentRequest(
     finalSysInst,
     isPlainTextRequest: isPlainText(contents, parsed.generationConfig),
     ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
+    ...(Array.isArray(raw?.tools) ? { tools: raw.tools } : {}),
+    ...(raw?.toolConfig && typeof raw.toolConfig === "object"
+      ? { toolConfig: raw.toolConfig }
+      : {}),
   };
 }
 
@@ -125,17 +131,26 @@ export function buildOperationPipelineBody(params: {
   generationConfig: any;
   finalSysInst?: string;
   reasoningEffort?: string;
+  tools?: unknown[];
+  toolConfig?: Record<string, unknown>;
 }): Record<string, unknown> {
   const { contents, generationConfig, finalSysInst, reasoningEffort } = params;
-  const messages: Array<{ role: string; content: string }> = [];
+  const messages: Array<{ role: string; content: string; parts?: unknown[] }> =
+    [];
   if (finalSysInst) messages.push({ role: "system", content: finalSysInst });
   for (const c of contents) {
-    messages.push({
+    const message: { role: string; content: string; parts?: unknown[] } = {
       role: c.role === "model" ? "assistant" : "user",
       content: (c.parts || [])
         .map((p: any) => (typeof p?.text === "string" ? p.text : ""))
         .join(""),
-    });
+    };
+    if (
+      (c.parts || []).some((p: any) => p?.functionCall || p?.functionResponse)
+    ) {
+      message.parts = c.parts;
+    }
+    messages.push(message);
   }
   const wantsJson =
     generationConfig?.responseMimeType === "application/json" ||
@@ -145,5 +160,7 @@ export function buildOperationPipelineBody(params: {
     messages,
     ...operationSettings(generationConfig),
     ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
+    ...(params.tools ? { tools: params.tools } : {}),
+    ...(params.toolConfig ? { toolConfig: params.toolConfig } : {}),
   };
 }

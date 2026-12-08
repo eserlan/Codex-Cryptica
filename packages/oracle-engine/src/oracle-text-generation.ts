@@ -135,22 +135,34 @@ async function runToolChatTurn(
     .filter((m: any) => m.role === "user" || m.role === "assistant")
     .map((m: any) => ({ role: m.role, content: String(m.content ?? "") }));
   return runOracleToolLoop({
-    initialMessages: [...history, { role: "user", content: modelQuery }],
+    initialMessages: [
+      ...history,
+      {
+        role: "user",
+        content: aiContext
+          ? `[VAULT LORE CONTEXT]\n${aiContext}\n\n[USER QUERY]\n${modelQuery}`
+          : modelQuery,
+      },
+    ],
     invokeModel: (messages, includeTools) =>
       context.textGeneration.generateToolTurn({
         apiKey,
         messages,
         aiContext,
         modelName: context.modelName,
+        demoMode: context.uiStore?.isDemoMode,
+        guestMode: context.vault.isGuest,
+        categories: getCategoryIds(context),
         tools: includeTools
           ? context.textGeneration.vaultToolDeclarations
           : undefined,
         signal: context.abortSignal,
       }),
-    executeTool: (call) =>
+    executeTool: (call, signal) =>
       context.textGeneration.executeVaultTool(call, {
         vault: context.vault,
         searchService: context.searchService,
+        signal,
       }),
     signal: context.abortSignal,
     onToolStatus: context.onToolStatus,
