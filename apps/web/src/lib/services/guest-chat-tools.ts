@@ -1,9 +1,9 @@
 import {
   VAULT_TOOL_DECLARATIONS,
   executeVaultToolCall,
-  type AISearchService,
   type VaultToolCall,
-} from "@codex/ai-engine";
+} from "@codex/ai-engine/vault-tools";
+import type { AISearchService } from "@codex/ai-engine/config";
 import type {
   Entity,
   TextGenerationToolTurnRequest,
