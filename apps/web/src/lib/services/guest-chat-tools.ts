@@ -47,26 +47,49 @@ export function buildGuestChatToolDependencies(options: {
   searchService?: AISearchService;
 }) {
   const { vault, textGeneration, searchService } = options;
+  const requestVaultId = vault.activeVaultId;
+  const requestEntitiesRef = vault.entities;
+  const entities = snapshotValue(vault.entities ?? {});
+  const allEntities = vault.allEntities
+    ? snapshotValue(vault.allEntities)
+    : Object.values(entities);
+  const inboundConnections = vault.inboundConnections
+    ? snapshotValue(vault.inboundConnections)
+    : {};
+  const defaultVisibility = vault.defaultVisibility ?? "hidden";
+  const selectedEntityId = vault.selectedEntityId ?? null;
+
+  const assertRequestVaultIsCurrent = () => {
+    if (
+      vault.activeVaultId === requestVaultId &&
+      vault.entities === requestEntitiesRef
+    )
+      return;
+    const error = new Error("Guest chat vault changed during the request");
+    error.name = "AbortError";
+    throw error;
+  };
 
   const generateToolTurn =
     typeof textGeneration.generateToolTurn === "function"
-      ? (request: TextGenerationToolTurnRequest) =>
-          textGeneration.generateToolTurn!({
+      ? async (request: TextGenerationToolTurnRequest) => {
+          assertRequestVaultIsCurrent();
+          const result = await textGeneration.generateToolTurn!({
             ...request,
             guestMode: true,
             messages: snapshotValue(request.messages),
             tools: request.tools ? snapshotValue(request.tools) : undefined,
-          })
+          });
+          assertRequestVaultIsCurrent();
+          return result;
+        }
       : undefined;
 
   const executeVaultTool = async (
     call: VaultToolCall,
     dependencies?: { signal?: AbortSignal },
   ) => {
-    const entities = snapshotValue(vault.entities ?? {});
-    const allEntities = vault.allEntities
-      ? snapshotValue(vault.allEntities)
-      : Object.values(entities);
+    assertRequestVaultIsCurrent();
     const excludeIds = new Set<string>();
     for (const entity of allEntities) {
       const vis = (entity as { visibility?: string }).visibility;
@@ -74,44 +97,40 @@ export function buildGuestChatToolDependencies(options: {
         excludeIds.add(entity.id);
       }
     }
-    return executeVaultToolCall(call, {
+    const result = await executeVaultToolCall(call, {
       vault: {
-        activeVaultId: vault.activeVaultId ?? undefined,
-        selectedEntityId: vault.selectedEntityId ?? null,
+        activeVaultId: requestVaultId ?? undefined,
+        selectedEntityId,
         entities,
         allEntities,
-        inboundConnections: vault.inboundConnections
-          ? snapshotValue(vault.inboundConnections)
-          : {},
-        defaultVisibility: vault.defaultVisibility ?? "hidden",
+        inboundConnections,
+        defaultVisibility,
         isGuest: true,
       },
       searchService,
       signal: dependencies?.signal,
       excludeIds,
-      getEntity: (id) => vault.entities?.[id],
+      getEntity: (id) => entities[id],
+      maxEntityContentChars: 8_000,
+      maxConnectionsToExamine: 100,
       loadEntityContent: vault.loadEntityContent
         ? async (id, signal) => {
+            assertRequestVaultIsCurrent();
             if (signal?.aborted) {
               const error = new Error("Vault tool execution aborted");
               error.name = "AbortError";
               throw error;
             }
-            const vaultId = vault.activeVaultId;
-            const entitiesRef = vault.entities;
             await vault.loadEntityContent?.(id);
             if (signal?.aborted) return undefined;
-            if (
-              vault.activeVaultId !== vaultId ||
-              vault.entities !== entitiesRef
-            ) {
-              return undefined;
-            }
+            assertRequestVaultIsCurrent();
             const entity = vault.entities?.[id];
             return entity ? { content: entity.content } : undefined;
           }
         : undefined,
     });
+    assertRequestVaultIsCurrent();
+    return result;
   };
 
   return {

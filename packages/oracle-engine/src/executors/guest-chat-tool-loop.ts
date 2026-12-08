@@ -7,6 +7,7 @@ import { type Clock, systemClock } from "../runtime";
 import type { OracleExecutionContext } from "../types";
 
 export const MAX_GUEST_CHAT_TOOL_ROUNDS = 2;
+export const MAX_GUEST_CHAT_TOOL_CALLS_PER_ROUND = 3;
 
 function canRunGuestChatToolLoop(context: OracleExecutionContext): boolean {
   return (
@@ -66,8 +67,8 @@ async function runGuestChatToolTurn(options: {
   return runOracleToolLoop({
     initialMessages: buildInitialMessages(context, query),
     maxRounds: MAX_GUEST_CHAT_TOOL_ROUNDS,
-    invokeModel: (messages, includeTools) =>
-      context.textGeneration.generateToolTurn({
+    invokeModel: async (messages, includeTools) => {
+      const turn = await context.textGeneration.generateToolTurn({
         apiKey,
         messages,
         systemInstruction,
@@ -85,7 +86,19 @@ async function runGuestChatToolTurn(options: {
               ]
             : undefined,
         signal: context.abortSignal,
-      }),
+      });
+      return {
+        ...turn,
+        ...(turn.functionCalls
+          ? {
+              functionCalls: turn.functionCalls.slice(
+                0,
+                MAX_GUEST_CHAT_TOOL_CALLS_PER_ROUND,
+              ),
+            }
+          : {}),
+      };
+    },
     executeTool: (call, signal) =>
       context.textGeneration.executeVaultTool(call, {
         vault: guestScopedVault,

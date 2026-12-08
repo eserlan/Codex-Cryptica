@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { GuestChatExecutor } from "./guest-chat-executor";
 import { MAX_GUEST_CHAT_TOOL_ROUNDS } from "./guest-chat-tool-loop";
+import { MAX_GUEST_CHAT_TOOL_CALLS_PER_ROUND } from "./guest-chat-tool-loop";
 import type { OracleExecutionContext } from "../types";
 
 const originalNavigator = globalThis.navigator;
@@ -91,6 +92,39 @@ function makeBaseContext(overrides: Partial<OracleExecutionContext> = {}) {
 describe("GuestChatExecutor vault tool calling", () => {
   it("caps guest chat tool execution at MAX_GUEST_CHAT_TOOL_ROUNDS = 2", () => {
     expect(MAX_GUEST_CHAT_TOOL_ROUNDS).toBe(2);
+  });
+
+  it("limits model supplied tool calls processed in a round", async () => {
+    const calls = Array.from({ length: 6 }, (_, index) => ({
+      name: "search_vault",
+      args: { query: `query-${index}` },
+    }));
+    const generateToolTurn = mock()
+      .mockResolvedValueOnce({ functionCalls: calls })
+      .mockResolvedValueOnce({ text: "Finished." });
+    const executeVaultTool = mock(async (call: any) => ({
+      ok: true,
+      name: call.name,
+      entityIds: [],
+      response: {},
+    }));
+    const { context } = makeBaseContext({
+      textGeneration: {
+        generateResponse: mock(async () => {}),
+        vaultToolDeclarations: [{ name: "search_vault" }],
+        generateToolTurn,
+        executeVaultTool,
+      } as any,
+    });
+
+    await new GuestChatExecutor().execute(
+      { type: "guest-chat", query: "Search.", entityId: "npc-1" },
+      context,
+    );
+
+    expect(executeVaultTool).toHaveBeenCalledTimes(
+      MAX_GUEST_CHAT_TOOL_CALLS_PER_ROUND,
+    );
   });
 
   it("forces isGuest: true and guestMode: true and executes player-visible tool calls", async () => {

@@ -138,6 +138,9 @@ export interface VaultToolDependencies {
   getEntity?: (id: string) => Entity | undefined;
   signal?: AbortSignal;
   excludeIds?: ReadonlySet<string>;
+  /** Optional limits for callers that need a smaller per-call work budget. */
+  maxEntityContentChars?: number;
+  maxConnectionsToExamine?: number;
 }
 
 export interface VaultToolExecutionResult {
@@ -295,7 +298,18 @@ async function runGetEntity(
   }
 
   const isGuest = Boolean(deps.vault.isGuest);
-  const content = getConsolidatedContext(entity, { isGuest });
+  const maxContentChars = deps.maxEntityContentChars;
+  const boundedEntity =
+    maxContentChars === undefined
+      ? entity
+      : {
+          ...entity,
+          content:
+            typeof entity.content === "string"
+              ? entity.content.slice(0, maxContentChars)
+              : entity.content,
+        };
+  const content = getConsolidatedContext(boundedEntity, { isGuest });
   return {
     ok: true,
     name: "get_entity",
@@ -343,14 +357,18 @@ function runGetConnections(
   }
 
   const seen = new Set<string>();
-  const connections = (entity.connections ?? [])
-    .map((conn) => resolveVisibleConnection(conn, deps, seen))
-    .filter(
-      (
-        item,
-      ): item is { id: string; title: string; type: string; label?: string } =>
-        item !== null,
-    );
+  const connections: Array<{
+    id: string;
+    title: string;
+    type: string;
+    label?: string;
+  }> = [];
+  const maxToExamine = deps.maxConnectionsToExamine ?? Infinity;
+  const source = entity.connections ?? [];
+  for (let index = 0; index < source.length && index < maxToExamine; index++) {
+    const connection = resolveVisibleConnection(source[index], deps, seen);
+    if (connection) connections.push(connection);
+  }
 
   return {
     ok: true,

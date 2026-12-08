@@ -228,4 +228,82 @@ describe("buildGuestChatToolDependencies (strict guest visibility)", () => {
       ),
     ).rejects.toThrow("Vault tool execution aborted");
   });
+
+  it("keeps each turn scoped to its starting vault and discards stale results", async () => {
+    const vault: any = {
+      activeVaultId: "vault-a",
+      entities: { "town-1": publicTown },
+      allEntities: [publicTown],
+      defaultVisibility: "visible",
+    };
+    let resolveModelTurn!: (value: { functionCalls: [] }) => void;
+    const deps = buildGuestChatToolDependencies({
+      vault,
+      textGeneration: {
+        generateToolTurn: () =>
+          new Promise((resolve) => {
+            resolveModelTurn = resolve;
+          }),
+      },
+    });
+    const pendingTurn = deps.generateToolTurn!({
+      apiKey: "test-key",
+      messages: [{ role: "user", content: "Look this up" }],
+      modelName: "test-model",
+      guestMode: true,
+    });
+    vault.activeVaultId = "vault-b";
+    vault.entities = {
+      "other-town": makeEntity({
+        id: "other-town",
+        title: "Other vault secret",
+        visibility: "visible",
+        content: "Must not enter this turn.",
+      }),
+    };
+    resolveModelTurn({ functionCalls: [] });
+
+    await expect(pendingTurn).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("bounds get_entity content and connection traversal for guest turns", async () => {
+    const manyConnections = Array.from({ length: 150 }, (_, index) => ({
+      target: `missing-${index}`,
+      type: "related",
+    }));
+    const boundedConnections = new Proxy(manyConnections, {
+      get(target, key, receiver) {
+        if (key === "100") throw new Error("connection scan exceeded limit");
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    const oversized = makeEntity({
+      id: "large",
+      title: "Large record",
+      visibility: "visible",
+      content: "x".repeat(20_000),
+      connections: boundedConnections as any,
+    });
+    const deps = buildGuestChatToolDependencies({
+      vault: {
+        activeVaultId: "vault-1",
+        entities: { large: oversized },
+        allEntities: [oversized],
+        defaultVisibility: "visible",
+      },
+      textGeneration: {},
+    });
+
+    const entityResult = await deps.executeVaultTool({
+      name: "get_entity",
+      args: { id: "large" },
+    });
+    expect(String(entityResult.response.content)).toHaveLength(8_000);
+
+    const connectionsResult = await deps.executeVaultTool({
+      name: "get_connections",
+      args: { id: "large" },
+    });
+    expect(connectionsResult.response.connections).toEqual([]);
+  });
 });
