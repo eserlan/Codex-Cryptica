@@ -31,7 +31,7 @@ export interface PublishedVariant {
   existed: boolean;
 }
 
-const ARTWORK_MODEL = "gpt-image-1.5";
+const ARTWORK_MODEL = "gpt-image-2";
 
 const ID_PREFIX: Record<ArtProposal["type"], string> = {
   npc: "npc",

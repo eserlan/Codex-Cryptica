@@ -22,7 +22,7 @@ import { webpDimensions } from "./webp-dimensions";
  *   GET  /api/admin/artwork/demand                 every demand row, export shape
  *   GET  /api/admin/artwork/reviews                review decisions
  *   PUT  /api/admin/artwork/reviews                replace review decisions
- *   POST /api/admin/artwork/generate               gpt-image-1.5, returns the image
+ *   POST /api/admin/artwork/generate               gpt-image-2, returns the image
  *   PUT  /api/admin/artwork/assets/{id}/{variant}  publish one WebP variant
  *
  * The router has already checked the admin token. Generated images are never
@@ -41,7 +41,7 @@ const MAX_REVIEW_BODY_BYTES = MAX_REVIEWS_BYTES + 16 * 1024;
 const MAX_GENERATE_BODY_BYTES = 16 * 1024;
 const MAX_REVIEW_WRITE_ATTEMPTS = 5;
 const OPENAI_IMAGES_URL = "https://api.openai.com/v1/images/generations";
-export const ARTWORK_IMAGE_MODEL = "gpt-image-1.5";
+export const ARTWORK_IMAGE_MODEL = "gpt-image-2";
 /** High-quality portraits can take over a minute. */
 const GENERATE_TIMEOUT_MS = 180_000;
 const IMMUTABLE = "public, max-age=31536000, immutable";
