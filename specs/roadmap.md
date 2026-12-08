@@ -105,6 +105,15 @@ The following high-impact candidate specifications target performance, scaling, 
 
 ## 🏛️ Historical Roadmap & Release Timeline
 
+### v0.38.0 — The Story, Graph & Craft Update (2026-12-08)
+
+- **Highlights**: Major visual quality, IA, and usability wave across the entire app (clean cold welcome & above-the-fold CTAs, compact icon-only Guided Mode core rail, slim Campaign Home with Resume Active Play & Open Threads, Entity Side Panel & mobile tab clipping fixes, raw wikilink & copy cleanup, Canvas/Map/Timeline empty states, and refined Table completeness audit); large-scale graph legibility (default edge-label culling, mid-zoom node-label collision culling, focus/dim contrast, fast Fit, F/G shortcuts); immersive AI GM presentation (narrative-first typography, widescreen location cards & portrait-aspect NPC/monster cards, scene dividers, 390px one-tap play bar, resume summary, and Promote to Vault in wrap-up); task-oriented `/explore` with `/tools` vs `/generators` separation, contextual post-import next actions, and mobile generator quick-roll CTA; Lore Oracle topic-anchor follow-ups & read-only adventure context; and operator admin console with artwork curation.
+- **Associated Epics & Assessments**:
+  - Visual Quality & Task-Oriented IA (`#5424`, [`docs/ia/final-rescore-2026-12.md`](../docs/ia/final-rescore-2026-12.md))
+  - Graph Legibility at Scale (`#5426`)
+  - AI GM Presentation & Immersion (`#5427`)
+  - Usability & Look-and-Feel Assessment (`#5620`–`#5627`, [`docs/usability-look-feel-assessment-2026-12-06.md`](../docs/usability-look-feel-assessment-2026-12-06.md))
+
 ### v0.37.0 — The Living World & AI GM Update (2026-11-13)
 
 - **Highlights**: Major solo adventure AI GM upgrades (rolling story memory, place tracking, vault genre awareness, stall nudges, forgiving turn recovery, and quick header access for situations and rumours); living-world exploration with concurrent scenarios, event-driven world time, scenario pressure, contextual rumours, emerging-leads journal, ready-made adventure starts, and reviewable vault canon promotion with location linking; seeded hex region generation with preview and undo; the Biome Explorer with reusable biome profiles; Business/Enterprise and staged Villain generators plus Quick Names; adjustable dice pools on stat sheets; and unified, text-first entity views.

@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.38.0",
+    "title": "The Story, Graph & Craft Update",
+    "date": "2026-12-08",
+    "type": "minor",
+    "highlights": [
+      "Immersive AI GM Presentation: Enjoy narrative-first transcript typography with collapsible mechanics, widescreen scene cards and portrait-aspect character cards, scene transition dividers, and one-tap access to Discoveries, Situations, and Recap on phones.",
+      "Smarter Story Continuity & Wrap-Up: Your AI GM builds on your vault's lore with greater creative freedom, greets you with a clear resume summary when returning to a session, and keeps Promote to Vault in the end-of-adventure wrap-up.",
+      "Readable Lore Graphs at Scale: Large worlds stay legible with default edge-label culling, mid-zoom node-label collision culling, improved focus and dim contrast across themes, faster Fit, and F/G shortcuts.",
+      "Calmer Welcome & Campaign Home: First-time visitors land on a focused welcome screen with entry actions above the fold, Guided Mode keeps a compact core rail on desktop, and Campaign Home collapses unset cover art and briefings while surfacing Resume Active Play and Open Threads.",
+      "Cleaner Reading & Consistent Views: Raw wikilink brackets are stripped from entity prose, table summaries, and home cards; Entity Side Panel actions and mobile tabs no longer clip; and empty Canvas, Map, and Timeline views offer clear starting actions.",
+      "Task-Oriented Explore & Mobile Generators: Explore is organized around clear creative goals with tools separated from generators, public generators hand off into your vault with contextual next steps, and mobile generators add a top Surprise Me quick-roll button.",
+      "Smarter Lore Oracle Follow-Ups: Lore Oracle carries conversation topics into follow-up searches and reads your active adventure context while keeping hidden GM notes private."
+    ]
+  },
+  {
     "version": "0.37.2",
     "title": "Adventure Package Versions",
     "date": "2026-11-16",
