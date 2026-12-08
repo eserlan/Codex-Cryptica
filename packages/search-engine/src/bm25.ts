@@ -249,6 +249,37 @@ export class CorpusIndexStats {
     const docFreq = Math.min(this.df.get(token) ?? 0, n);
     return Math.log(1 + (n - docFreq + 0.5) / (docFreq + 0.5));
   }
+
+  /**
+   * Checks whether an indexed entity has entity-wide whole-token evidence (any length)
+   * or full-prefix coverage (length >= 3) across its pre-tokenized corpus set.
+   */
+  hasEntityTokenEvidence(
+    docId: string,
+    significantTokens: readonly string[],
+  ): boolean {
+    const tokens = this.docTokens.get(docId);
+    if (!tokens || significantTokens.length === 0) return false;
+    let hasWholeToken = false;
+    let allCovered = true;
+    for (const qToken of significantTokens) {
+      if (tokens.has(qToken)) {
+        hasWholeToken = true;
+        continue;
+      }
+      if (qToken.length < 3 || !hasPrefixInSet(tokens, qToken)) {
+        allCovered = false;
+      }
+    }
+    return hasWholeToken || allCovered;
+  }
+}
+
+function hasPrefixInSet(tokens: Set<string>, prefix: string): boolean {
+  for (const token of tokens) {
+    if (token.startsWith(prefix)) return true;
+  }
+  return false;
 }
 
 export interface Bm25FieldScoreInput {
@@ -332,23 +363,6 @@ function accumulateFieldTokenScores(
   return { wholeTokenScore, partialScore, prefixMatchedCount };
 }
 
-function entryMatchesAllPrefixes(
-  entry: SearchEntry,
-  significantTokens: readonly string[],
-): boolean {
-  if (significantTokens.length === 0) return false;
-  const allTokens = [
-    ...tokenizeText(entry.title || ""),
-    ...tokenizeText(aliasList(entry).join(" ")),
-    ...tokenizeText(fieldTextForEntry(entry, "keywords")),
-    ...tokenizeText(entry.content || ""),
-  ];
-  return significantTokens.every(
-    (qToken) =>
-      qToken.length >= 3 && allTokens.some((ft) => ft.startsWith(qToken)),
-  );
-}
-
 /**
  * Computes an IDF-weighted BM25 + whole-token score for a single field match.
  * Returns `0` when the candidate only matched via noisy 2-char substrings or
@@ -389,19 +403,15 @@ export function computeBm25FieldScore({
       corpusDocCount,
     );
 
-  const allTermsPrefixMatched =
-    significantTokens.length > 0 &&
-    (prefixMatchedCount === significantTokens.length ||
-      entryMatchesAllPrefixes(entry, significantTokens));
+  const hasMultiTokenEvidence =
+    wholeTokenScore > 0 ||
+    exactBonus > 0 ||
+    prefixMatchedCount === significantTokens.length ||
+    stats.hasEntityTokenEvidence(entry.id, significantTokens);
 
   // On multi-token queries, suppress candidates that have zero whole-token, exact,
   // or full-prefix matches so accidental substrings cannot crowd out real entity matches.
-  if (
-    significantTokens.length >= 2 &&
-    wholeTokenScore === 0 &&
-    exactBonus === 0 &&
-    !allTermsPrefixMatched
-  ) {
+  if (significantTokens.length >= 2 && !hasMultiTokenEvidence) {
     return 0;
   }
 

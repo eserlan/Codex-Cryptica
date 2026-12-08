@@ -196,5 +196,16 @@ describe("SearchEngine BM25 / IDF retrieval (#5648)", () => {
     const crossField = await engine.search("Emberl Silverw", { limit: 5 });
     expect(crossField.length).toBeGreaterThan(0);
     expect(crossField[0].id).toBe("ember");
+
+    // 2-char whole token in title + 3-char prefix in alias
+    await engine.add(
+      makeEntry("io-temple", "Io", {
+        aliases: "Rosintas",
+        content: "Moon shrine.",
+      }),
+    );
+    const shortAndPrefix = await engine.search("Io Rosin", { limit: 5 });
+    expect(shortAndPrefix.length).toBeGreaterThan(0);
+    expect(shortAndPrefix[0].id).toBe("io-temple");
   });
 });
