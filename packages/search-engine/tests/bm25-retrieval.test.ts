@@ -185,5 +185,16 @@ describe("SearchEngine BM25 / IDF retrieval (#5648)", () => {
     const results = await engine.search("Kingd Rosin", { limit: 5 });
     expect(results.length).toBeGreaterThan(0);
     expect(results[0].id).toBe("rosintas");
+
+    // Cross-field prefix match (title + alias) is also preserved
+    await engine.add(
+      makeEntry("ember", "Emberleaf", {
+        aliases: "Silverwarden",
+        content: "A secret society.",
+      }),
+    );
+    const crossField = await engine.search("Emberl Silverw", { limit: 5 });
+    expect(crossField.length).toBeGreaterThan(0);
+    expect(crossField[0].id).toBe("ember");
   });
 });

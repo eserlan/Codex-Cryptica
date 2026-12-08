@@ -332,6 +332,23 @@ function accumulateFieldTokenScores(
   return { wholeTokenScore, partialScore, prefixMatchedCount };
 }
 
+function entryMatchesAllPrefixes(
+  entry: SearchEntry,
+  significantTokens: readonly string[],
+): boolean {
+  if (significantTokens.length === 0) return false;
+  const allTokens = [
+    ...tokenizeText(entry.title || ""),
+    ...tokenizeText(aliasList(entry).join(" ")),
+    ...tokenizeText(fieldTextForEntry(entry, "keywords")),
+    ...tokenizeText(entry.content || ""),
+  ];
+  return significantTokens.every(
+    (qToken) =>
+      qToken.length >= 3 && allTokens.some((ft) => ft.startsWith(qToken)),
+  );
+}
+
 /**
  * Computes an IDF-weighted BM25 + whole-token score for a single field match.
  * Returns `0` when the candidate only matched via noisy 2-char substrings or
@@ -374,7 +391,8 @@ export function computeBm25FieldScore({
 
   const allTermsPrefixMatched =
     significantTokens.length > 0 &&
-    prefixMatchedCount === significantTokens.length;
+    (prefixMatchedCount === significantTokens.length ||
+      entryMatchesAllPrefixes(entry, significantTokens));
 
   // On multi-token queries, suppress candidates that have zero whole-token, exact,
   // or full-prefix matches so accidental substrings cannot crowd out real entity matches.
