@@ -15,6 +15,7 @@ import {
 
 export class OracleChatManager {
   isChatHistoryReady = $state(false);
+  isSearchingVault = $state(false);
 
   constructor(
     private store: IOracleStore,
@@ -31,11 +32,13 @@ export class OracleChatManager {
   }
 
   async switchVault(vaultId: string) {
+    this.isSearchingVault = false;
     this.store.context?.clearDiagnostics?.();
     await this.store.chatHistoryService.switchVault(vaultId);
   }
 
   destroy() {
+    this.isSearchingVault = false;
     this.store.chatHistoryService.destroy();
   }
 

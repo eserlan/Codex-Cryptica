@@ -393,6 +393,10 @@ export class OracleContextManager {
           );
         });
       })(),
+      onToolStatus: wrap((searching: boolean) => {
+        const chat = (s as { chat?: { isSearchingVault: boolean } }).chat;
+        if (chat) chat.isSearchingVault = searching;
+      }),
       draftingEngine: s.draftingEngine,
       eventBus: appEventBus,
       nodeMergeService: {

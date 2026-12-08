@@ -726,3 +726,139 @@ describe("streamGemini", () => {
     });
   });
 });
+
+describe("tool calling pass-through (#5649)", () => {
+  const sampleTools = [
+    {
+      functionDeclarations: [
+        {
+          name: "search_vault",
+          description: "Search vault",
+          parameters: {
+            type: "OBJECT",
+            properties: { query: { type: "STRING" } },
+            required: ["query"],
+          },
+        },
+      ],
+    },
+  ];
+
+  const geminiModel: LlmModelDefinition = {
+    key: "gemini-flash-lite",
+    provider: "gemini",
+    modelId: "gemini-3.5-flash-lite",
+    displayName: "Gemini Flash Lite",
+    capabilities: {
+      structuredOutput: true,
+      freeformGeneration: true,
+      revision: true,
+    },
+    costTier: "low",
+    pricing: { inputPer1kTokens: 0.0001, outputPer1kTokens: 0.0004 },
+    availability: { public: true, authenticated: true, admin: true },
+    enabled: true,
+  };
+
+  it("forwardToGemini forwards tools and toolConfig when provided", async () => {
+    const fetcher = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ candidates: [] }), { status: 200 }),
+    );
+
+    await forwardToGemini(
+      {
+        contents: [{ role: "user", parts: [{ text: "Who rules Pagen?" }] }],
+        tools: sampleTools,
+        toolConfig: { functionCallingConfig: { mode: "AUTO" } },
+      },
+      env,
+      fetcher as unknown as typeof fetch,
+    );
+
+    const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    const sent = JSON.parse(init.body as string);
+    expect(sent.tools).toEqual(sampleTools);
+    expect(sent.tool_config).toEqual({
+      functionCallingConfig: { mode: "AUTO" },
+    });
+  });
+
+  it("callGemini forwards tools, functionResponse parts, and returns functionCalls", async () => {
+    const fetcher = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  role: "model",
+                  parts: [
+                    {
+                      functionCall: {
+                        name: "search_vault",
+                        args: { query: "Pagen" },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+    );
+
+    const req: LlmRequest = {
+      operation: "freeform-generation",
+      messages: [
+        { role: "user", content: "Who rules Pagen?" },
+        {
+          role: "assistant",
+          content: "",
+          parts: [
+            {
+              functionCall: { name: "search_vault", args: { query: "Pagen" } },
+            },
+          ],
+        },
+        {
+          role: "user",
+          content: "",
+          parts: [
+            {
+              functionResponse: {
+                name: "search_vault",
+                response: {
+                  results: [{ id: "king-tamas", title: "Király Tamas VII" }],
+                },
+              },
+            },
+          ],
+        },
+      ],
+      tools: sampleTools,
+    };
+
+    const result = await callGemini(
+      req,
+      geminiModel,
+      env,
+      fetcher as unknown as typeof fetch,
+    );
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.response.functionCalls).toEqual([
+        { name: "search_vault", args: { query: "Pagen" } },
+      ]);
+    }
+
+    const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    const sent = JSON.parse(init.body as string);
+    expect(sent.tools).toEqual(sampleTools);
+    expect(sent.contents[2].parts[0].functionResponse.name).toBe(
+      "search_vault",
+    );
+  });
+});

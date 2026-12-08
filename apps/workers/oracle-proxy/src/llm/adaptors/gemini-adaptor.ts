@@ -142,12 +142,18 @@ export async function forwardToGemini(
       ? { parts: [{ text: system_instruction }] }
       : system_instruction;
 
-  const outgoingPayload = {
+  const outgoingPayload: Record<string, unknown> = {
     contents: body.contents,
     generation_config,
     system_instruction: formattedSystemInstruction,
     safety_settings,
   };
+  if (body.tools !== undefined) {
+    outgoingPayload.tools = body.tools;
+  }
+  if (body.tool_config !== undefined || body.toolConfig !== undefined) {
+    outgoingPayload.tool_config = body.tool_config ?? body.toolConfig;
+  }
 
   console.log(`[Oracle Proxy] Forwarding to Google model: ${targetModel}`);
 
@@ -298,7 +304,10 @@ export async function callGemini(
 
   const contents = conversational.map((m) => ({
     role: m.role === "assistant" ? "model" : "user",
-    parts: [{ text: m.content }],
+    parts:
+      Array.isArray(m.parts) && m.parts.length > 0
+        ? m.parts
+        : [{ text: m.content }],
   }));
 
   const generation_config: Record<string, unknown> = {};
@@ -317,13 +326,19 @@ export async function callGemini(
     generation_config.response_mime_type = "application/json";
   }
 
-  const payload = {
+  const payload: Record<string, unknown> = {
     contents,
     generation_config,
     system_instruction: systemMessages.length
       ? { parts: [{ text: systemMessages.map((m) => m.content).join("\n\n") }] }
       : undefined,
   };
+  if (request.tools !== undefined) {
+    payload.tools = request.tools;
+  }
+  if (request.toolConfig !== undefined) {
+    payload.tool_config = request.toolConfig;
+  }
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
@@ -363,8 +378,20 @@ export async function callGemini(
   }
 
   const candidate = data?.candidates?.[0];
-  const text: string =
-    candidate?.content?.parts?.map((p: any) => p?.text ?? "").join("") ?? "";
+  const parts: any[] = Array.isArray(candidate?.content?.parts)
+    ? candidate.content.parts
+    : [];
+  const text: string = parts.map((p: any) => p?.text ?? "").join("");
+  const functionCalls = parts
+    .filter(
+      (p: any) => p?.functionCall && typeof p.functionCall.name === "string",
+    )
+    .map((p: any) => ({
+      name: p.functionCall.name as string,
+      ...(p.functionCall.args && typeof p.functionCall.args === "object"
+        ? { args: p.functionCall.args as Record<string, unknown> }
+        : {}),
+    }));
 
   const usage = data?.usageMetadata
     ? {
@@ -406,7 +433,12 @@ export async function callGemini(
 
   return {
     ok: true,
-    response: { content: text, modelKey: model.key, usage },
+    response: {
+      content: text,
+      modelKey: model.key,
+      usage,
+      ...(functionCalls.length > 0 ? { functionCalls } : {}),
+    },
   };
 }
 
@@ -432,7 +464,10 @@ export async function* streamGemini(
 
   const contents = conversational.map((m) => ({
     role: m.role === "assistant" ? "model" : "user",
-    parts: [{ text: m.content }],
+    parts:
+      Array.isArray(m.parts) && m.parts.length > 0
+        ? m.parts
+        : [{ text: m.content }],
   }));
 
   const generation_config: Record<string, unknown> = {};
@@ -449,13 +484,19 @@ export async function* streamGemini(
     generation_config.response_mime_type = "application/json";
   }
 
-  const payload = {
+  const payload: Record<string, unknown> = {
     contents,
     generation_config,
     system_instruction: systemMessages.length
       ? { parts: [{ text: systemMessages.map((m) => m.content).join("\n\n") }] }
       : undefined,
   };
+  if (request.tools !== undefined) {
+    payload.tools = request.tools;
+  }
+  if (request.toolConfig !== undefined) {
+    payload.tool_config = request.toolConfig;
+  }
 
   const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model.modelId}:streamGenerateContent?alt=sse&key=${env.GEMINI_API_KEY}`;
 

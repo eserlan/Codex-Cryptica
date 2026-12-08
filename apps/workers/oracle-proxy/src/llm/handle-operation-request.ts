@@ -71,6 +71,10 @@ function prepareOperation(
     operation: body.operation,
     messages: body.messages,
     schema: body.schema,
+    ...(body.tools !== undefined ? { tools: body.tools } : {}),
+    ...(body.toolConfig !== undefined || body.tool_config !== undefined
+      ? { toolConfig: body.toolConfig ?? body.tool_config }
+      : {}),
     temperature: body.temperature,
     maxOutputTokens: body.maxOutputTokens,
     modelKeyOverride: body.modelKeyOverride,
@@ -120,6 +124,9 @@ export async function handleLlmOperationRequest(
         modelKey: outcome.result.response.modelKey,
         usage: outcome.result.response.usage,
         structuredOutputValid: outcome.result.response.structuredOutputValid,
+        ...(outcome.result.response.functionCalls?.length
+          ? { functionCalls: outcome.result.response.functionCalls }
+          : {}),
       },
       200,
     );

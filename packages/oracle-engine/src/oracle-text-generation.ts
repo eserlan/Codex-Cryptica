@@ -7,8 +7,9 @@ import {
   parseGenerationMeta,
 } from "./oracle-generation-diagnostics";
 import { retrieveForQuery } from "./oracle-query-context";
+import { runOracleToolLoop } from "./oracle-tool-loop";
 import { type Clock, systemClock } from "./runtime";
-import type { OracleExecutionContext } from "./types";
+import type { OracleExecutionContext, OracleToolCallDiagnostic } from "./types";
 
 export interface ChatGenerationOptions {
   requestId?: string;
@@ -122,6 +123,116 @@ function requestChatGeneration(
   );
 }
 
+async function runToolChatTurn(
+  apiKey: string,
+  context: OracleExecutionContext,
+  modelQuery: string,
+  aiContext: string | undefined,
+  clock: Clock,
+) {
+  const history = context.chatHistory.messages
+    .slice(0, -2)
+    .filter((m: any) => m.role === "user" || m.role === "assistant")
+    .map((m: any) => ({ role: m.role, content: String(m.content ?? "") }));
+  return runOracleToolLoop({
+    initialMessages: [...history, { role: "user", content: modelQuery }],
+    invokeModel: (messages, includeTools) =>
+      context.textGeneration.generateToolTurn({
+        apiKey,
+        messages,
+        aiContext,
+        modelName: context.modelName,
+        tools: includeTools
+          ? context.textGeneration.vaultToolDeclarations
+          : undefined,
+        signal: context.abortSignal,
+      }),
+    executeTool: (call) =>
+      context.textGeneration.executeVaultTool(call, {
+        vault: context.vault,
+        searchService: context.searchService,
+      }),
+    signal: context.abortSignal,
+    onToolStatus: context.onToolStatus,
+    clock,
+  });
+}
+
+function extractReplyText(genResult: unknown): string {
+  if (typeof genResult === "string") return genResult;
+  if (
+    genResult &&
+    typeof genResult === "object" &&
+    "text" in genResult &&
+    typeof (genResult as { text?: unknown }).text === "string"
+  ) {
+    return (genResult as { text: string }).text;
+  }
+  return "";
+}
+
+async function executeChatGeneration(
+  apiKey: string,
+  context: OracleExecutionContext,
+  onPartial: (partial: string) => void,
+  options: ChatGenerationOptions,
+  request: ReturnType<typeof prepareChatRequest>,
+  resolved: GenerationContext,
+  defaultTransport: "interaction" | "stateless",
+  clock: Clock,
+): Promise<{
+  replyText: string;
+  genMeta: ReturnType<typeof parseGenerationMeta>;
+  toolCalls?: OracleToolCallDiagnostic[];
+  mergedSourceIds: string[];
+}> {
+  const { retrieved, aiContext } = resolved;
+  if (
+    typeof context.textGeneration.generateToolTurn === "function" &&
+    typeof context.textGeneration.executeVaultTool === "function"
+  ) {
+    const loopResult = await runToolChatTurn(
+      apiKey,
+      context,
+      request.modelQuery,
+      aiContext,
+      clock,
+    );
+    if (loopResult.text) onPartial(loopResult.text);
+    return {
+      replyText: loopResult.text,
+      toolCalls: loopResult.toolCalls,
+      mergedSourceIds: Array.from(
+        new Set([
+          ...(retrieved.sourceIds ?? []),
+          ...loopResult.retrievedEntityIds,
+        ]),
+      ),
+      genMeta: {
+        transport: loopResult.transport ?? defaultTransport,
+        usage: loopResult.usage ?? null,
+      },
+    };
+  }
+
+  let streamedText = "";
+  const genResult = await requestChatGeneration(
+    apiKey,
+    context,
+    (partial) => {
+      streamedText = partial;
+      onPartial(partial);
+    },
+    options,
+    { ...request, aiContext },
+  );
+  return {
+    replyText: streamedText.trim() ? streamedText : extractReplyText(genResult),
+    genMeta: parseGenerationMeta(genResult, defaultTransport),
+    mergedSourceIds: retrieved.sourceIds,
+  };
+}
+
 /** Builds context and streams an AI chat response, recording success or failure. */
 export async function generateChatResponse(
   query: string,
@@ -137,7 +248,7 @@ export async function generateChatResponse(
     context,
     options.pinnedEntityIds,
   );
-  const { retrieved, resolvedAdventure, aiContext } = resolved;
+  const { retrieved, resolvedAdventure } = resolved;
   const request = prepareChatRequest(query, context, resolved);
   const defaultTransport =
     context.interactionsEnabled && !apiKey ? "interaction" : "stateless";
@@ -146,45 +257,34 @@ export async function generateChatResponse(
     usage: null,
   };
   let generationError: string | undefined;
-  let replyText = "";
   let resolvedPrimaryEntityId = retrieved.primaryEntityId;
-
-  const handlePartial = (partial: string) => {
-    replyText = partial;
-    onPartial(partial);
-  };
+  let toolCalls: OracleToolCallDiagnostic[] | undefined;
+  let mergedSourceIds = retrieved.sourceIds;
 
   try {
-    const genResult = await requestChatGeneration(
+    const outcome = await executeChatGeneration(
       apiKey,
       context,
-      handlePartial,
+      onPartial,
       options,
-      { ...request, aiContext },
+      request,
+      resolved,
+      defaultTransport,
+      clock,
     );
-    genMeta = parseGenerationMeta(genResult, defaultTransport);
-    if (!replyText.trim()) {
-      if (typeof genResult === "string") {
-        replyText = genResult;
-      } else if (
-        genResult &&
-        typeof genResult === "object" &&
-        "text" in genResult &&
-        typeof (genResult as { text?: unknown }).text === "string"
-      ) {
-        replyText = (genResult as { text: string }).text;
-      }
-    }
+    genMeta = outcome.genMeta;
+    toolCalls = outcome.toolCalls;
+    mergedSourceIds = outcome.mergedSourceIds;
     const candidateIds = Array.from(
       new Set([
-        ...(retrieved.sourceIds ?? []),
+        ...(mergedSourceIds ?? []),
         ...(retrieved.diagnostics?.candidates?.map(
           (c: { id: string }) => c.id,
         ) ?? []),
       ]),
     );
     resolvedPrimaryEntityId = resolveReplyPrimaryEntityId(
-      replyText,
+      outcome.replyText,
       candidateIds,
       context.vault.entities || context.vault.allEntities,
       retrieved.primaryEntityId,
@@ -202,7 +302,7 @@ export async function generateChatResponse(
         queryExpanded: Boolean(retrieved.queryExpanded),
         primaryEntityId: resolvedPrimaryEntityId,
         noRelevantMatch: retrieved.noRelevantMatch,
-        sourceIds: retrieved.sourceIds,
+        sourceIds: mergedSourceIds,
         retrievalCandidates: retrieved.diagnostics?.candidates,
         adventureContext: resolvedAdventure.diagnostic,
         transport: genMeta.transport,
@@ -210,6 +310,7 @@ export async function generateChatResponse(
         inputChars: request.inputChars,
         startedAt,
         usage: genMeta.usage,
+        toolCalls,
         error: generationError,
       },
       clock,
@@ -217,7 +318,7 @@ export async function generateChatResponse(
   }
   return {
     primaryEntityId: resolvedPrimaryEntityId,
-    sourceIds: retrieved.sourceIds,
+    sourceIds: mergedSourceIds,
   };
 }
 

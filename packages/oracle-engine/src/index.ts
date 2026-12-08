@@ -14,3 +14,4 @@ export * from "./image-defaults";
 export * from "./lore-delta";
 export * from "./quick-oracle";
 export * from "./conversation-id";
+export * from "./oracle-tool-loop";
