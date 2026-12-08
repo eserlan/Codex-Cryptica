@@ -324,4 +324,137 @@ describe("WorldServiceImplementation", () => {
     expect(result[0].id).toBe("pinned1");
     expect(result[1].id).toBe("unpinned1");
   });
+
+  describe("generateWorldBriefing", () => {
+    it("uses generateWorldBriefingWithTools when tool calling is wired and persists metadata", async () => {
+      const put = vi.fn().mockResolvedValue(undefined);
+      const get = vi.fn().mockResolvedValue({
+        id: "vault-1",
+        name: "Moonfall",
+        lastModified: 10,
+      });
+      const generateResponse = vi.fn();
+      const generateToolTurn = vi.fn();
+      const generateWorldBriefingWithTools = vi
+        .fn()
+        .mockResolvedValue("  Three paragraphs grounded in vault hubs.  ");
+
+      const service = new WorldServiceImplementation({
+        clock: { now: () => 500 },
+        db: {
+          vaultMetadata: { get, put } as any,
+          graphEntities: createGraphEntitiesMock() as any,
+          entityContent: { get: vi.fn() } as any,
+        },
+        getApiKey: () => "key-1",
+        getSummaryModel: () => "gemini-3.5-flash-lite",
+        getSummaryGenerator: () => ({
+          generateResponse,
+          generateToolTurn,
+        }),
+        generateWorldBriefingWithTools,
+      });
+
+      const controller = new AbortController();
+      const result = await service.generateWorldBriefing(
+        "vault-1",
+        "Briefing prompt",
+        { signal: controller.signal },
+      );
+
+      expect(result).toBe("Three paragraphs grounded in vault hubs.");
+      expect(generateWorldBriefingWithTools).toHaveBeenCalledWith(
+        expect.objectContaining({
+          apiKey: "key-1",
+          modelName: "gemini-3.5-flash-lite",
+          promptBase: "Briefing prompt",
+          vaultId: "vault-1",
+          signal: controller.signal,
+          generateToolTurn: expect.any(Function),
+        }),
+      );
+      expect(generateResponse).not.toHaveBeenCalled();
+      expect(put).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: "vault-1",
+          description: "Three paragraphs grounded in vault hubs.",
+          lastModified: 500,
+        }),
+      );
+    });
+
+    it("falls back to generateResponse when generateWorldBriefingWithTools returns null", async () => {
+      const put = vi.fn().mockResolvedValue(undefined);
+      const generateResponse = vi.fn(
+        async (_k, _q, _h, _c, _m, onUpdate: (partial: string) => void) => {
+          onUpdate("Fallback briefing prose.");
+        },
+      );
+      const service = new WorldServiceImplementation({
+        db: {
+          vaultMetadata: {
+            get: vi.fn().mockResolvedValue({ id: "vault-1" }),
+            put,
+          } as any,
+          graphEntities: createGraphEntitiesMock() as any,
+          entityContent: { get: vi.fn() } as any,
+        },
+        getSummaryGenerator: () => ({
+          generateResponse,
+          generateToolTurn: vi.fn(),
+        }),
+        generateWorldBriefingWithTools: vi.fn().mockResolvedValue(null),
+      });
+
+      const result = await service.generateWorldBriefing(
+        "vault-1",
+        "Briefing prompt",
+      );
+
+      expect(result).toBe("Fallback briefing prose.");
+      expect(generateResponse).toHaveBeenCalledTimes(1);
+      expect(put).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: "vault-1",
+          description: "Fallback briefing prose.",
+        }),
+      );
+    });
+
+    it("aborts cleanly before or during generation without saving metadata", async () => {
+      const put = vi.fn().mockResolvedValue(undefined);
+      const controller = new AbortController();
+      const generateWorldBriefingWithTools = vi.fn(async () => {
+        controller.abort();
+        return "Stale output that must not be saved";
+      });
+      const service = new WorldServiceImplementation({
+        db: {
+          vaultMetadata: { get: vi.fn(), put } as any,
+          graphEntities: createGraphEntitiesMock() as any,
+          entityContent: { get: vi.fn() } as any,
+        },
+        getSummaryGenerator: () => ({
+          generateResponse: vi.fn(),
+          generateToolTurn: vi.fn(),
+        }),
+        generateWorldBriefingWithTools,
+      });
+
+      await expect(
+        service.generateWorldBriefing("vault-1", "Prompt", {
+          signal: controller.signal,
+        }),
+      ).rejects.toMatchObject({ name: "AbortError" });
+      expect(put).not.toHaveBeenCalled();
+
+      await expect(
+        service.generateWorldBriefing("vault-1", "Prompt", {
+          signal: controller.signal,
+        }),
+      ).rejects.toMatchObject({ name: "AbortError" });
+      expect(generateWorldBriefingWithTools).toHaveBeenCalledTimes(1);
+      expect(put).not.toHaveBeenCalled();
+    });
+  });
 });
