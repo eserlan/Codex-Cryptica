@@ -294,3 +294,9 @@ Critical, codebase-specific lessons for the `palette` persona sweep. Merged from
 **Learning:** Text next to a range input does not name it unless the label is explicitly associated with the control.
 
 **Action:** Link visible range labels to their inputs with matching `for` and `id` attributes. Keep a separate value readout out of the label when the native slider already announces that value.
+
+## 2026-12-08 - Keep backdrop buttons inside the focus loop
+
+**Learning:** The shared `focusTrap` only cycles focusable controls inside its dialog root, so a sibling backdrop button outside the root can be skipped by keyboard navigation.
+
+**Action:** Put clickable backdrop buttons inside the dialog root as siblings of the foreground content, behind the controls, so they remain in the modal focus loop without wrapping the dialog in a button.
