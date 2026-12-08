@@ -179,6 +179,24 @@ function isNonWordBoundary(ch: string | undefined): boolean {
   return Boolean(ch && /[\p{L}\p{N}]/u.test(ch));
 }
 
+function codePointBefore(text: string, index: number): string | undefined {
+  if (index <= 0) return undefined;
+  const prev = text.charCodeAt(index - 1);
+  if (prev >= 0xdc00 && prev <= 0xdfff && index >= 2) {
+    const high = text.charCodeAt(index - 2);
+    if (high >= 0xd800 && high <= 0xdbff) {
+      return text.slice(index - 2, index);
+    }
+  }
+  return text[index - 1];
+}
+
+function codePointAt(text: string, index: number): string | undefined {
+  if (index >= text.length) return undefined;
+  const cp = text.codePointAt(index);
+  return cp === undefined ? undefined : String.fromCodePoint(cp);
+}
+
 function containsWholeTokenPhrase(longer: string, shorter: string): boolean {
   if (!shorter) return false;
   let offset = 0;
@@ -186,8 +204,8 @@ function containsWholeTokenPhrase(longer: string, shorter: string): boolean {
     const index = longer.indexOf(shorter, offset);
     if (index === -1) return false;
     if (
-      !isNonWordBoundary(longer[index - 1]) &&
-      !isNonWordBoundary(longer[index + shorter.length])
+      !isNonWordBoundary(codePointBefore(longer, index)) &&
+      !isNonWordBoundary(codePointAt(longer, index + shorter.length))
     ) {
       return true;
     }

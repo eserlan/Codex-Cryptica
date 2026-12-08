@@ -170,5 +170,10 @@ describe("retrieval search", () => {
     expect(
       (await searchVault("Aranymez", vault, search, { limit: 5 }))[0]?.id,
     ).toBe("new-city");
+
+    // Two-token prefix query matches while typing
+    expect(
+      (await searchVault("Merch Hou", vault, search, { limit: 5 }))[0]?.id,
+    ).toBe("guild");
   });
 });

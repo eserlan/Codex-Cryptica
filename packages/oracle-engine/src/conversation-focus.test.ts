@@ -493,5 +493,22 @@ describe("resolveReplyPrimaryEntityId (#5646)", () => {
         art.id,
       ),
     ).toBe(art.id);
+
+    // Supplementary-plane letter before "sun" must not trigger a word-boundary collision
+    const sun = { id: "sun", title: "Sun", categoryId: "concept" };
+    const deseretSun = {
+      id: "deseret-sun",
+      title: "𐐨sun",
+      categoryId: "concept",
+    };
+    const unicodeWorld = { [sun.id]: sun, [deseretSun.id]: deseretSun };
+    expect(
+      resolveReplyPrimaryEntityId(
+        "The Sun shines over 𐐨sun.",
+        [sun.id, deseretSun.id],
+        unicodeWorld,
+        sun.id,
+      ),
+    ).toBe(sun.id);
   });
 });

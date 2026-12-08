@@ -202,13 +202,16 @@ function scoreGuestFieldBm25(
   avgFieldLen: number,
   fieldWeight: number,
   allowSubstring: boolean,
-): { wholeScore: number; partialScore: number } {
-  if (fieldTokens.length === 0) return { wholeScore: 0, partialScore: 0 };
+): { wholeScore: number; partialScore: number; prefixMatches: string[] } {
+  if (fieldTokens.length === 0) {
+    return { wholeScore: 0, partialScore: 0, prefixMatches: [] };
+  }
 
   const dl = fieldTokens.length;
   const n = Math.max(docCount, 1);
   let wholeScore = 0;
   let partialScore = 0;
+  const prefixMatches: string[] = [];
 
   for (const qToken of queryTokens) {
     const docFreq = Math.min(df.get(qToken) ?? 0, n);
@@ -225,6 +228,7 @@ function scoreGuestFieldBm25(
     } else if (qToken.length >= 3) {
       if (fieldTokens.some((ft) => ft.startsWith(qToken))) {
         partialScore += idf * 0.25 * fieldWeight;
+        prefixMatches.push(qToken);
       } else if (
         allowSubstring &&
         fieldTokens.some((ft) => ft.includes(qToken))
@@ -234,7 +238,7 @@ function scoreGuestFieldBm25(
     }
   }
 
-  return { wholeScore, partialScore };
+  return { wholeScore, partialScore, prefixMatches };
 }
 
 function scoreGuestRecord(
@@ -296,8 +300,18 @@ function scoreGuestRecord(
     keywordRes.partialScore +
     contentRes.partialScore;
 
-  // On multi-token queries, suppress candidates with zero whole-token matches.
-  if (queryTokens.length >= 2 && totalWhole === 0) {
+  const prefixMatchedTokens = new Set([
+    ...titleRes.prefixMatches,
+    ...aliasRes.prefixMatches,
+    ...keywordRes.prefixMatches,
+    ...contentRes.prefixMatches,
+  ]);
+  const allTermsPrefixMatched =
+    queryTokens.length > 0 &&
+    queryTokens.every((token) => prefixMatchedTokens.has(token));
+
+  // On multi-token queries, suppress candidates with zero whole-token or full-prefix matches.
+  if (queryTokens.length >= 2 && totalWhole === 0 && !allTermsPrefixMatched) {
     return { id: record.id, score: 0, matchType: "content" as const };
   }
 

@@ -285,7 +285,11 @@ function accumulateFieldTokenScores(
   significantTokens: readonly string[],
   stats: CorpusIndexStats,
   corpusDocCount: number,
-): { wholeTokenScore: number; partialScore: number } {
+): {
+  wholeTokenScore: number;
+  partialScore: number;
+  prefixMatchedCount: number;
+} {
   const tfMap = new Map<string, number>();
   for (const token of fieldTokens) {
     tfMap.set(token, (tfMap.get(token) ?? 0) + 1);
@@ -297,6 +301,7 @@ function accumulateFieldTokenScores(
 
   let wholeTokenScore = 0;
   let partialScore = 0;
+  let prefixMatchedCount = 0;
 
   for (const qToken of significantTokens) {
     const idf = stats.idf(qToken, corpusDocCount);
@@ -308,6 +313,12 @@ function accumulateFieldTokenScores(
         (tf + BM25_K1 * (1 - BM25_B + BM25_B * (dl / avgdl)));
       wholeTokenScore += idf * tfNorm * fieldWeight;
     } else {
+      if (
+        qToken.length >= 3 &&
+        fieldTokens.some((ft) => ft.startsWith(qToken))
+      ) {
+        prefixMatchedCount += 1;
+      }
       partialScore += scorePartialToken(
         field,
         fieldTokens,
@@ -318,13 +329,13 @@ function accumulateFieldTokenScores(
     }
   }
 
-  return { wholeTokenScore, partialScore };
+  return { wholeTokenScore, partialScore, prefixMatchedCount };
 }
 
 /**
  * Computes an IDF-weighted BM25 + whole-token score for a single field match.
  * Returns `0` when the candidate only matched via noisy 2-char substrings or
- * has no whole-token match on a multi-token query.
+ * has no whole-token, exact, or all-terms-prefix match on a multi-token query.
  */
 export function computeBm25FieldScore({
   field,
@@ -352,20 +363,26 @@ export function computeBm25FieldScore({
     return exactBonus > 0 ? exactBonus - rankAdjustment : 0;
   }
 
-  const { wholeTokenScore, partialScore } = accumulateFieldTokenScores(
-    field,
-    fieldTokens,
-    significantTokens,
-    stats,
-    corpusDocCount,
-  );
+  const { wholeTokenScore, partialScore, prefixMatchedCount } =
+    accumulateFieldTokenScores(
+      field,
+      fieldTokens,
+      significantTokens,
+      stats,
+      corpusDocCount,
+    );
 
-  // On multi-token queries, suppress candidates that have zero whole-token or exact matches
-  // so accidental substrings cannot crowd out real entity matches.
+  const allTermsPrefixMatched =
+    significantTokens.length > 0 &&
+    prefixMatchedCount === significantTokens.length;
+
+  // On multi-token queries, suppress candidates that have zero whole-token, exact,
+  // or full-prefix matches so accidental substrings cannot crowd out real entity matches.
   if (
     significantTokens.length >= 2 &&
     wholeTokenScore === 0 &&
-    exactBonus === 0
+    exactBonus === 0 &&
+    !allTermsPrefixMatched
   ) {
     return 0;
   }

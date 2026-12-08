@@ -169,4 +169,21 @@ describe("SearchEngine BM25 / IDF retrieval (#5648)", () => {
     expect(results.length).toBeGreaterThan(0);
     expect(results[0].id).toBe("rare-lore");
   });
+
+  it("returns matching records for two-token prefix queries while typing", async () => {
+    const engine = new SearchEngine();
+    await engine.clear();
+    await engine.addBatch([
+      makeEntry("rosintas", "Kingdom of Rosintas", {
+        content: "Coastal realm.",
+      }),
+      makeEntry("other", "Unrelated Tavern", {
+        content: "A quiet inn.",
+      }),
+    ]);
+
+    const results = await engine.search("Kingd Rosin", { limit: 5 });
+    expect(results.length).toBeGreaterThan(0);
+    expect(results[0].id).toBe("rosintas");
+  });
 });
