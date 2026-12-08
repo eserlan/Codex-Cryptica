@@ -1,5 +1,6 @@
 import { browser } from "$app/env";
 import type { Proposal } from "@codex/proposer";
+import type { TextGenerationToolTurnRequest } from "schema";
 import {
   type IdGenerator,
   systemIdGenerator,
@@ -9,6 +10,12 @@ import { registerWorkerSessionBridge } from "./worker-session-bridge.js";
 
 const defaultLoadWorker = (): Promise<Worker> =>
   import("#lib/workers/proposer.worker?worker").then((m) => new m.default());
+
+function createAbortError(message: string): Error {
+  const error = new Error(message);
+  error.name = "AbortError";
+  return error;
+}
 
 export class ProposerBridge {
   private worker: Worker | null = null;
@@ -47,7 +54,7 @@ export class ProposerBridge {
 
   private attachWorkerHandler(worker: Worker) {
     worker.onmessage = (event) => {
-      const { type, payload, id } = event.data;
+      const { type, payload, id, errorName } = event.data;
       if (type === "REQUEST_SESSION_TOKEN") {
         void this.respondToTokenRequest(
           worker,
@@ -59,7 +66,11 @@ export class ProposerBridge {
       if (id && this.pendingRequests.has(id)) {
         const { resolve, reject } = this.pendingRequests.get(id)!;
         if (type === "ERROR") {
-          reject(new Error(payload));
+          const error = new Error(payload);
+          if (typeof errorName === "string" && errorName.length > 0) {
+            error.name = errorName;
+          }
+          reject(error);
         } else {
           resolve(payload);
         }
@@ -177,6 +188,75 @@ export class ProposerBridge {
           content,
           availableTargets,
         },
+      });
+    });
+  }
+
+  /**
+   * Executes one tool-capable model turn inside the Proposer Web Worker.
+   * Strips non-cloneable `AbortSignal` before `postMessage` and relays aborts
+   * via `CANCEL_TOOL_TURN`.
+   */
+  public async generateToolTurn(
+    request: TextGenerationToolTurnRequest,
+  ): Promise<{
+    text?: string;
+    functionCalls?: Array<{ name: string; args?: Record<string, unknown> }>;
+  }> {
+    const signal = request.signal;
+    if (signal?.aborted) {
+      throw createAbortError("Proposer tool turn aborted");
+    }
+
+    let worker = this.worker;
+    if (!worker) {
+      if (!this.canStart) return { text: "" };
+      worker = await this.ensureWorker();
+      if (signal?.aborted) {
+        throw createAbortError("Proposer tool turn aborted");
+      }
+      if (!worker) {
+        return { text: "" };
+      }
+    }
+
+    const id = this.idGenerator.uuid();
+    const { signal: _signal, ...workerRequest } = request;
+
+    return new Promise((resolve, reject) => {
+      const cleanup = () => {
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const onAbort = () => {
+        cleanup();
+        worker.postMessage({ type: "CANCEL_TOOL_TURN", id });
+        const pending = this.pendingRequests.get(id);
+        if (pending) {
+          this.pendingRequests.delete(id);
+          pending.reject(createAbortError("Proposer tool turn aborted"));
+        }
+      };
+
+      this.pendingRequests.set(id, {
+        resolve: (value) => {
+          cleanup();
+          resolve(value);
+        },
+        reject: (err) => {
+          cleanup();
+          reject(err);
+        },
+      });
+      signal?.addEventListener("abort", onAbort, { once: true });
+      if (signal?.aborted) {
+        onAbort();
+        return;
+      }
+
+      worker.postMessage({
+        type: "TOOL_TURN",
+        id,
+        payload: workerRequest,
       });
     });
   }
