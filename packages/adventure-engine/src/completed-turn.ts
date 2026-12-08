@@ -556,9 +556,16 @@ function copyGenerationMetadata(
       : {}),
     ...(generation.toolCalls
       ? {
-          toolCalls: generation.toolCalls.map((call) => ({
-            ...call,
-            ...(call.entityIds ? { entityIds: [...call.entityIds] } : {}),
+          toolCalls: generation.toolCalls.slice(0, 16).map((call) => ({
+            name: call.name.slice(0, 64),
+            ok: call.ok,
+            durationMs: Math.min(
+              600_000,
+              Math.max(0, Math.round(call.durationMs)),
+            ),
+            ...(call.entityIds?.length
+              ? { entityIds: call.entityIds.slice(0, 16) }
+              : {}),
           })),
         }
       : {}),

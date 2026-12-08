@@ -158,7 +158,7 @@
   {/if}
   {#if manager.phase === "generating" && manager.consultingVault}
     <div
-      class="flex items-center gap-2 px-3 py-1.5 text-xs text-theme-text-muted"
+      class="flex items-center gap-2 px-3 py-1.5 text-xs text-theme-text"
       role="status"
       aria-live="polite"
       data-testid="adventure-vault-tool-status"

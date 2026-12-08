@@ -30,6 +30,78 @@ const VAULT_TOOL_SECRECY_NOTE =
 const REPAIR_NOTE =
   "\n\nThe preceding response was invalid. Regenerate the turn as one complete JSON object matching the supplied schema. Do not include markdown.";
 
+const MAX_DIAGNOSTIC_TOOL_CALLS = 16;
+const MAX_DIAGNOSTIC_ENTITY_IDS = 16;
+const MAX_DIAGNOSTIC_DURATION_MS = 600_000;
+
+function boundToolCallDiagnostics(
+  toolCalls: AdventureToolCallDiagnostic[],
+): AdventureToolCallDiagnostic[] {
+  return toolCalls.slice(0, MAX_DIAGNOSTIC_TOOL_CALLS).map((call) => ({
+    name: call.name.slice(0, 64),
+    ok: call.ok,
+    durationMs: Math.min(
+      MAX_DIAGNOSTIC_DURATION_MS,
+      Math.max(0, Math.round(call.durationMs)),
+    ),
+    ...(call.entityIds?.length
+      ? { entityIds: call.entityIds.slice(0, MAX_DIAGNOSTIC_ENTITY_IDS) }
+      : {}),
+  }));
+}
+
+function collectPlayerFacingText(proposal: AdventureTurnProposal): string {
+  const parts: string[] = [];
+  const visit = (value: unknown) => {
+    if (typeof value === "string") {
+      parts.push(value);
+    } else if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+    } else if (value && typeof value === "object") {
+      for (const item of Object.values(value)) visit(item);
+    }
+  };
+  if (proposal.kind === "complete") {
+    const {
+      hiddenPatch: _hidden,
+      revealSecretIds: _reveals,
+      packageEvents: _packageEvents,
+      actorEvents: _actorEvents,
+      causalCommitments: _commitments,
+      timeAdvance,
+      ...visible
+    } = proposal;
+    visit(visible);
+    if (timeAdvance) {
+      visit({ minutes: timeAdvance.minutes, cause: timeAdvance.cause });
+    }
+  } else {
+    visit(proposal);
+  }
+  return parts.join("\n").toLowerCase();
+}
+
+function assertNoRetrievedLoreLeakage(
+  proposal: AdventureTurnProposal,
+  retrievedPrivateLore: readonly string[],
+): void {
+  if (retrievedPrivateLore.length === 0) return;
+  const playerText = collectPlayerFacingText(proposal);
+  for (const lore of retrievedPrivateLore) {
+    const segments = lore
+      .split(/\n+/)
+      .map((line) => line.trim())
+      .filter((line) => line.length >= 12);
+    for (const segment of segments) {
+      if (playerText.includes(segment.toLowerCase())) {
+        throw new Error(
+          "Player-facing narration leaked GM-only vault lore retrieved during tool execution.",
+        );
+      }
+    }
+  }
+}
+
 interface RawModelResponse {
   response?: {
     text?: () => string;
@@ -157,20 +229,38 @@ export class AdventureToolGeneration {
       return extractToolTurn(raw);
     };
 
+    const retrievedPrivateLore: string[] = [];
+    const executeTool = async (
+      call: Parameters<
+        NonNullable<AdventureTurnGenerationRequest["executeVaultTool"]>
+      >[0],
+      toolSignal?: AbortSignal,
+    ) => {
+      const result = await request.executeVaultTool!(call, toolSignal);
+      const privateLore = (result as { privateLore?: string }).privateLore;
+      if (typeof privateLore === "string" && privateLore.trim()) {
+        retrievedPrivateLore.push(privateLore.trim());
+      }
+      return result;
+    };
+
     const loopResult = await runOracleToolLoop({
       initialMessages: lastMessages,
       invokeModel,
-      executeTool: request.executeVaultTool,
+      executeTool,
       signal,
       onToolStatus: request.onToolStatus,
     });
 
     streamAborted(signal);
+    const boundedToolCalls = boundToolCallDiagnostics(loopResult.toolCalls);
 
     try {
+      const proposal = parseAdventureResponse(loopResult.text);
+      assertNoRetrievedLoreLeakage(proposal, retrievedPrivateLore);
       return {
-        proposal: parseAdventureResponse(loopResult.text),
-        toolCalls: loopResult.toolCalls,
+        proposal,
+        toolCalls: boundedToolCalls,
       };
     } catch (error) {
       if (!isInvalidAdventureResponse(error)) throw error;
@@ -188,9 +278,11 @@ export class AdventureToolGeneration {
         signal,
       });
       streamAborted(signal);
+      const proposal = parseAdventureResponse(repaired.response.text());
+      assertNoRetrievedLoreLeakage(proposal, retrievedPrivateLore);
       return {
-        proposal: parseAdventureResponse(repaired.response.text()),
-        toolCalls: loopResult.toolCalls,
+        proposal,
+        toolCalls: boundedToolCalls,
       };
     }
   }

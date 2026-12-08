@@ -144,6 +144,7 @@ export interface VaultToolExecutionResult {
   ok: boolean;
   name: string;
   entityIds: string[];
+  privateLore?: string;
   response: Record<string, unknown>;
 }
 
@@ -296,10 +297,12 @@ async function runGetEntity(
 
   const isGuest = Boolean(deps.vault.isGuest);
   const content = getConsolidatedContext(entity, { isGuest });
+  const privateLore = !isGuest ? entity.lore?.trim() || undefined : undefined;
   return {
     ok: true,
     name: "get_entity",
     entityIds: [entity.id],
+    ...(privateLore ? { privateLore } : {}),
     response: {
       id: entity.id,
       title: entity.title,

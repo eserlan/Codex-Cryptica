@@ -316,4 +316,106 @@ describe("AdventureTurnGenerationService vault tool calling", () => {
 
     expect(statusEvents.at(-1)).toBe(false);
   });
+
+  it("rejects player-facing narration that echoes tool-retrieved GM-only vault lore", async () => {
+    const vault = makeVault();
+    const generateContent = vi
+      .fn()
+      .mockResolvedValueOnce({
+        response: {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    functionCall: {
+                      name: "get_entity",
+                      args: { id: "npc-maren" },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+          text: () => "",
+        },
+      })
+      .mockResolvedValueOnce({
+        response: {
+          text: () =>
+            validTurnJson(
+              "Maren whispers: GM-SECRET-SIGIL: Maren hid the smuggler ledger beneath the oil cistern.",
+            ),
+        },
+      });
+
+    const aiClient: AdventureAIClient = {
+      getModel: vi.fn().mockResolvedValue({ generateContent }),
+    };
+
+    const service = new AdventureTurnGenerationService(aiClient);
+    await expect(
+      service.generate({
+        session: makeSession(),
+        phase: "action",
+        playerAction: "Ask Maren about the ledger.",
+        anchors: [],
+        relevant: [],
+        executeVaultTool: (call, signal) =>
+          executeVaultToolCall(call, { vault, signal }),
+      }),
+    ).rejects.toThrow(/leaked GM-only vault lore/i);
+  });
+
+  it("bounds toolCalls diagnostic entityIds to 16 entries for schema round-trip safety", async () => {
+    const manyEntityIds = Array.from({ length: 20 }, (_, i) => `entity-${i}`);
+    const generateContent = vi
+      .fn()
+      .mockResolvedValueOnce({
+        response: {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    functionCall: {
+                      name: "get_connections",
+                      args: { id: "entity-0" },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+          text: () => "",
+        },
+      })
+      .mockResolvedValueOnce({
+        response: {
+          text: () =>
+            validTurnJson("You survey the bustling dockyard connections."),
+        },
+      });
+
+    const aiClient: AdventureAIClient = {
+      getModel: vi.fn().mockResolvedValue({ generateContent }),
+    };
+
+    const service = new AdventureTurnGenerationService(aiClient);
+    const result = await service.generate({
+      session: makeSession(),
+      phase: "action",
+      playerAction: "Survey the dockyard.",
+      anchors: [],
+      relevant: [],
+      executeVaultTool: async () => ({
+        ok: true,
+        name: "get_connections",
+        entityIds: manyEntityIds,
+        response: { id: "entity-0", connections: [] },
+      }),
+    });
+
+    expect(result.generationInfo?.toolCalls?.[0]?.entityIds).toHaveLength(16);
+  });
 });

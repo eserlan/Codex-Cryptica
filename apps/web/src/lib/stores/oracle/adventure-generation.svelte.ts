@@ -195,15 +195,18 @@ export function defaultExecuteVaultTool(): AdventureVaultToolExecutor {
       vault: {
         activeVaultId: vault.activeVaultId ?? undefined,
         selectedEntityId: vault.selectedEntityId,
-        entities: $state.snapshot(vault.entities),
-        allEntities: $state.snapshot(vault.allEntities),
-        inboundConnections: $state.snapshot(vault.inboundConnections),
+        entities: vault.entities,
+        allEntities: vault.allEntities,
+        inboundConnections: vault.inboundConnections,
         defaultVisibility: vault.defaultVisibility,
         isGuest: vault.isGuest,
       },
       searchService,
       signal,
-      getEntity: (id) => vault.entities?.[id],
+      getEntity: (id) => {
+        const entity = vault.entities?.[id];
+        return entity ? $state.snapshot(entity) : undefined;
+      },
       loadEntityContent: async (id, toolSignal) => {
         if (toolSignal?.aborted) {
           const error = new Error("Vault tool execution aborted");
