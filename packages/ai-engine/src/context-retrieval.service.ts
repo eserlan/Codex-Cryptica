@@ -1,4 +1,14 @@
 import { isEntityVisible } from "schema";
+import { availableRecordTitles } from "./context-retrieval-records";
+import {
+  searchVault,
+  searchContextCandidates,
+} from "./context-retrieval-search";
+import {
+  findExplicitSubject,
+  isFollowUp,
+  selectPrimaryEntityId,
+} from "./context-retrieval-subject";
 import { getConsolidatedContext } from "./text-generation-context";
 import type { ContextRetrievalService, VaultMinimal } from "schema";
 import {
@@ -49,170 +59,12 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
     return getConsolidatedContext(entity, options);
   }
 
-  private escapeRegExp(str: string): string {
-    return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  }
-
-  /**
-   * Guest sessions never populate the shared worker-backed search index
-   * (it's keyed off the host's local IndexedDB entity store), so `search()`
-   * falls back to a lightweight in-memory scan over the guest bundle's own
-   * entities. Visibility filtering still applies to callers downstream.
-   */
-  private async guestSearch(
-    query: string,
-    vault: VaultMinimal,
-    options: { limit?: number } = {},
-  ): Promise<Array<{ id: string; score: number; matchType: string }>> {
-    const terms = query
-      .toLowerCase()
-      .split(/\s+/)
-      .filter((t) => t.length > 1);
-    if (terms.length === 0) return [];
-
-    const entities = vault.allEntities || Object.values(vault.entities || {});
-    const results: Array<{ id: string; score: number; matchType: string }> = [];
-
-    for (const entity of entities as any[]) {
-      const title = (entity.title || "").toLowerCase();
-      const aliases = (entity.aliases || []).join(" ").toLowerCase();
-      const content = (entity.content || "").toLowerCase();
-
-      let score = 0;
-      let matchType: "title" | "aliases" | "content" = "content";
-      for (const term of terms) {
-        if (title.includes(term)) {
-          score += 1;
-          matchType = "title";
-        } else if (aliases.includes(term)) {
-          score += 0.7;
-          if (matchType !== "title") matchType = "aliases";
-        } else if (content.includes(term)) {
-          score += 0.3;
-        }
-      }
-
-      if (score > 0) {
-        results.push({
-          id: entity.id,
-          score: Math.min(score / terms.length, 1),
-          matchType,
-        });
-      }
-    }
-
-    results.sort((a, b) => b.score - a.score);
-    return options.limit ? results.slice(0, options.limit) : results;
-  }
-
-  private async search(
+  private search(
     query: string,
     vault: VaultMinimal,
     options: { limit?: number; includeDrafts?: boolean } = {},
   ) {
-    if (vault.isGuest) {
-      return this.guestSearch(query, vault, options);
-    }
-    return this.searchService.search(query, options);
-  }
-
-  private findExplicitSubject(
-    query: string,
-    vault: VaultMinimal,
-  ): string | undefined {
-    const queryLower = query.toLowerCase();
-
-    if ((vault as any).titleAndAliasIndex) {
-      const index = (vault as any).titleAndAliasIndex;
-      for (const entry of index) {
-        if (entry.status === "draft") continue;
-
-        if (vault.isGuest) {
-          const realEntity = vault.entities?.[entry.entityId];
-          const checkEntity = realEntity || {
-            visibility: entry.visibility,
-            labels: entry.labels,
-          };
-          if (
-            !isEntityVisible(checkEntity as any, {
-              sharedMode: true,
-              defaultVisibility: vault.defaultVisibility,
-            })
-          ) {
-            continue;
-          }
-        }
-
-        const text = entry.lowercaseText;
-        let matched = false;
-        if (text.length > 2) {
-          if (queryLower.includes(text)) matched = true;
-        } else {
-          const pattern = new RegExp(`\\b${this.escapeRegExp(text)}\\b`);
-          if (pattern.test(queryLower)) matched = true;
-        }
-
-        if (matched) {
-          return entry.entityId;
-        }
-      }
-      return undefined;
-    }
-
-    const matches = [];
-    const entities = vault.entities || {};
-
-    for (const id in entities) {
-      const e = entities[id];
-
-      // Enforce Fog of War for guests in explicit subject matching
-      if (
-        vault.isGuest &&
-        !isEntityVisible(e, {
-          sharedMode: true,
-          defaultVisibility: vault.defaultVisibility,
-        })
-      ) {
-        continue;
-      }
-
-      const titleLower = e.title.toLowerCase();
-      let matched = false;
-
-      if (titleLower.length > 2) {
-        if (queryLower.includes(titleLower)) matched = true;
-      } else {
-        const pattern = new RegExp(`\\b${this.escapeRegExp(titleLower)}\\b`);
-        if (pattern.test(queryLower)) matched = true;
-      }
-
-      if (matched) matches.push(e);
-    }
-
-    matches.sort((a: any, b: any) => b.title.length - a.title.length);
-
-    return matches[0]?.id;
-  }
-
-  private isFollowUp(query: string): boolean {
-    const q = query.toLowerCase().trim();
-    const followUpPatterns = [
-      /^tell me more$/i,
-      /^more$/i,
-      /^elaborate$/i,
-      /^anything else\??$/i,
-      /^and\b/i,
-      /^what about (it|him|her|them|that|she|he|they)\??$/i,
-    ];
-
-    const isShort = q.split(/\s+/).length <= 3;
-    if (isShort) {
-      const pronounOnlyPattern =
-        /^(it|him|her|them|that|she|he|they|his|hers|its)\??$/i;
-      if (pronounOnlyPattern.test(q)) return true;
-    }
-
-    return followUpPatterns.some((p) => p.test(q));
+    return searchVault(query, vault, this.searchService, options);
   }
 
   async retrieveContext(
@@ -301,118 +153,31 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
       internalExclusions.add(activeStyleTitle);
     }
 
-    let results = await this.search(query, vault, {
-      limit: 8,
-      includeDrafts: true,
-    });
-
-    // Enforce Fog of War for guests in search results
-    if (vault.isGuest) {
-      results = results.filter((res: any) => {
-        const entity = vault.entities[res.id];
-        return (
-          entity &&
-          isEntityVisible(entity, {
-            sharedMode: true,
-            defaultVisibility: vault.defaultVisibility,
-          })
-        );
-      });
-    }
-
-    if (results.length === 0) {
-      const keywords = query
-        .toLowerCase()
-        .replace(/[^\w\s']/g, "")
-        .split(/\s+/)
-        .filter(
-          (w) =>
-            w.length > 2 &&
-            ![
-              "the",
-              "and",
-              "was",
-              "for",
-              "who",
-              "how",
-              "did",
-              "his",
-              "her",
-              "they",
-              "with",
-              "from",
-            ].includes(w),
-        );
-
-      if (keywords.length > 0) {
-        results = await this.search(keywords.join(" "), vault, {
-          limit: 8,
-          includeDrafts: true,
-        });
-
-        // Enforce Fog of War for guests in keyword results
-        if (vault.isGuest) {
-          results = results.filter((res: any) => {
-            const entity = vault.entities[res.id];
-            return (
-              entity &&
-              isEntityVisible(entity, {
-                sharedMode: true,
-                defaultVisibility: vault.defaultVisibility,
-              })
-            );
-          });
-        }
-      }
-    }
+    let results = await searchContextCandidates(
+      query,
+      vault,
+      this.searchService,
+    );
 
     const activeId = vault.selectedEntityId;
     // Explicit `@` mentions (#4052) are validated here, so a stale or
     // hand-edited id cannot bypass the visibility rules.
     const pinned = filterPinnedIds(options.pinnedEntityIds, vault);
-    const explicitSubject = this.findExplicitSubject(query, vault);
+    const explicitSubject = findExplicitSubject(query, vault);
     // Carried-over conversation focus applies only when no new subject is named (#5546).
     const focusIds = explicitSubject
       ? []
       : filterVisibleIds(options.focusEntityIds, vault);
-    const topSearchResult = results[0];
-    const isHighConfidenceSearch =
-      topSearchResult && topSearchResult.score >= 0.6;
-    const isFollowUp = this.isFollowUp(query);
-
-    let primaryEntityId: string | undefined;
-
-    if (pinned.length > 0) {
-      primaryEntityId = pinned[0];
-    } else if (explicitSubject) {
-      primaryEntityId = explicitSubject;
-    } else if (focusIds.length > 0) {
-      primaryEntityId = focusIds[0];
-    } else if (isHighConfidenceSearch) {
-      primaryEntityId = topSearchResult.id;
-    } else if (isFollowUp && lastEntityId) {
-      const lastEntity = vault.entities[lastEntityId];
-      const isVisible =
-        !vault.isGuest ||
-        (lastEntity &&
-          isEntityVisible(lastEntity, {
-            sharedMode: true,
-            defaultVisibility: vault.defaultVisibility,
-          }));
-      if (isVisible) primaryEntityId = lastEntityId;
-    } else {
-      const activeEntity = activeId ? vault.entities[activeId] : null;
-      const isActiveVisible =
-        !vault.isGuest ||
-        (activeEntity &&
-          isEntityVisible(activeEntity, {
-            sharedMode: true,
-            defaultVisibility: vault.defaultVisibility,
-          }));
-      primaryEntityId = isActiveVisible
-        ? activeId || topSearchResult?.id
-        : topSearchResult?.id;
-    }
+    const followUp = isFollowUp(query);
+    let primaryEntityId = selectPrimaryEntityId({
+      vault,
+      pinned,
+      explicitSubject,
+      focusIds,
+      results,
+      isFollowUp: followUp,
+      lastEntityId,
+    });
 
     const recallAnchorIds = Array.from(
       new Set(
@@ -479,7 +244,7 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
       !!explicitSubject ||
       focusIds.length > 0 ||
       validActiveRecord ||
-      (isFollowUp && !!lastEntityId && primaryEntityId === lastEntityId);
+      (followUp && !!lastEntityId && primaryEntityId === lastEntityId);
     const rejectedSuggestedHits =
       !hasSubjectAnchor && isUnrelatedSuggestedSearch(query, results, vault);
     const searchMetaById = new Map<
@@ -778,71 +543,7 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
       finalContent += `\n\n--- Linked entities ---\n${linkedLines.join("\n")}`;
     }
     if (contextMap.size === 0 && excludeTitles.size === 0) {
-      // ⚡ Bolt Optimization: Use pre-derived vault.allEntities and build string in a single pass
-      // to avoid an extra titles array from .map(), reducing GC overhead.
-      // When vault.allEntities is present, this also avoids an Object.values() allocation.
-      let allTitles = "";
-      let first = true;
-
-      if ((vault as any).titleAndAliasIndex) {
-        const index = (vault as any).titleAndAliasIndex;
-        const seen = new Set<string>();
-        for (const entry of index) {
-          if (entry.isAlias || entry.status === "draft") continue;
-          if (seen.has(entry.entityId)) continue;
-          seen.add(entry.entityId);
-
-          const title = entry.actualTitle;
-          if (title && !internalExclusions.has(title)) {
-            if (vault.isGuest) {
-              const realEntity = vault.entities?.[entry.entityId];
-              const checkEntity = realEntity || {
-                visibility: entry.visibility,
-                labels: entry.labels,
-              };
-              if (
-                !isEntityVisible(checkEntity as any, {
-                  sharedMode: true,
-                  defaultVisibility: vault.defaultVisibility,
-                })
-              ) {
-                continue;
-              }
-            }
-            if (!first) {
-              allTitles += ", ";
-            }
-            allTitles += title;
-            first = false;
-          }
-        }
-      } else {
-        const allEntities =
-          vault.allEntities || Object.values(vault.entities || {});
-        const count = allEntities.length;
-        for (let i = 0; i < count; i++) {
-          const e = allEntities[i];
-          const title = e.title;
-          if (title && !internalExclusions.has(title)) {
-            // Enforce Fog of War for guests in title list
-            if (
-              vault.isGuest &&
-              !isEntityVisible(e, {
-                sharedMode: true,
-                defaultVisibility: vault.defaultVisibility,
-              })
-            ) {
-              continue;
-            }
-
-            if (!first) {
-              allTitles += ", ";
-            }
-            allTitles += title;
-            first = false;
-          }
-        }
-      }
+      const allTitles = availableRecordTitles(vault, internalExclusions);
 
       if (allTitles) {
         finalContent = `--- Available Records ---\nYou have records on the following subjects: ${allTitles}. None specifically matched, but they are available.`;
