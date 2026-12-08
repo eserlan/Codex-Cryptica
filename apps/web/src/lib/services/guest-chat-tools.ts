@@ -48,7 +48,10 @@ export function buildGuestChatToolDependencies(options: {
 }) {
   const { vault, textGeneration, searchService } = options;
   const requestVaultId = vault.activeVaultId;
-  const requestEntitiesRef = vault.entities;
+  // VaultViews.entities synthesizes a new merged map on every guest-mode read.
+  // Its allEntities view is stable until the underlying guest/host collections
+  // change, so use that as the request identity when available.
+  const requestEntitiesRef = vault.allEntities ?? vault.entities;
   const entities = snapshotValue(vault.entities ?? {});
   const allEntities = vault.allEntities
     ? snapshotValue(vault.allEntities)
@@ -62,7 +65,7 @@ export function buildGuestChatToolDependencies(options: {
   const assertRequestVaultIsCurrent = () => {
     if (
       vault.activeVaultId === requestVaultId &&
-      vault.entities === requestEntitiesRef
+      (vault.allEntities ?? vault.entities) === requestEntitiesRef
     )
       return;
     const error = new Error("Guest chat vault changed during the request");

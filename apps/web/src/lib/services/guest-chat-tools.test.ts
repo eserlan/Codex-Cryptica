@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Entity } from "schema";
 import { buildGuestChatToolDependencies } from "./guest-chat-tools";
+import { VaultViews } from "../stores/vault/vault-views";
 
 function makeEntity(
   overrides: Partial<Entity> & { id: string; title: string },
@@ -264,6 +265,68 @@ describe("buildGuestChatToolDependencies (strict guest visibility)", () => {
     resolveModelTurn({ functionCalls: [] });
 
     await expect(pendingTurn).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("allows tool turns with VaultViews' synthesized guest entities map", async () => {
+    const guestEntity = makeEntity({
+      id: "guest-town",
+      title: "Guest Town",
+      visibility: "visible",
+    });
+    const localEntity = makeEntity({
+      id: "local-town",
+      title: "Local Town",
+      visibility: "visible",
+    });
+    const host = {
+      entities: { "local-town": localEntity },
+      allEntities: [localEntity],
+      graphEntities: [localEntity],
+      graphStructureVersion: 1,
+      titleAndAliasIndex: [],
+      inboundConnections: {},
+      labelIndex: [],
+      labelCounts: {},
+    };
+    const views = new VaultViews({
+      entityStore: () => host,
+      mode: { isGuestMode: true },
+      guest: {
+        isInitialized: true,
+        entities: [guestEntity],
+        entitiesMap: { "guest-town": guestEntity },
+        relationships: [],
+        maps: [],
+        canvases: [],
+        publishId: "published-vault",
+        vaultTitle: "Guest World",
+      },
+      maps: { maps: {}, allMaps: [] },
+      canvases: { canvases: {} },
+      registry: {
+        activeVaultId: "host-vault",
+        activeVaultRecord: { id: "host-vault" },
+        vaultName: "Host World",
+      },
+    } as any);
+    const generateToolTurn = vi.fn(async () => ({
+      text: "A guest-safe answer",
+    }));
+    const deps = buildGuestChatToolDependencies({
+      vault: views,
+      textGeneration: { generateToolTurn },
+    });
+
+    expect(views.entities).not.toBe(views.entities);
+    await expect(
+      deps.generateToolTurn?.({
+        apiKey: "test-key",
+        messages: [{ role: "user", content: "Look this up" }],
+        modelName: "test-model",
+        guestMode: true,
+      }),
+    ).resolves.toEqual({ text: "A guest-safe answer" });
+    expect(generateToolTurn).toHaveBeenCalledOnce();
   });
 
   it("bounds get_entity content and connection traversal for guest turns", async () => {
