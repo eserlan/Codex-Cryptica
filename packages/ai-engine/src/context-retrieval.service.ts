@@ -1,39 +1,22 @@
-import { RetrievalStyleCache } from "./context-retrieval-style";
-import { hydrateContextCandidates } from "./context-retrieval-hydration";
-import { isEntityVisible } from "schema";
-import { availableRecordTitles } from "./context-retrieval-records";
-import {
-  searchVault,
-  searchContextCandidates,
-} from "./context-retrieval-search";
-import {
-  findExplicitSubject,
-  isFollowUp,
-  selectPrimaryEntityId,
-} from "./context-retrieval-subject";
-import { getConsolidatedContext } from "./text-generation-context";
 import type { ContextRetrievalService, VaultMinimal } from "schema";
-import {
-  entityContentHash,
-  type LoreEntry,
-  type OracleRetrievedCandidateDiagnostic,
-} from "@codex/oracle-engine";
 import { getAISearchService, type AISearchService } from "./config";
-import { buildLinkedSummaryLines, filterPinnedIds } from "./pinned-context";
-import { collectRelatedEntityIds, filterVisibleIds } from "./polity-recall";
+import { RetrievalContextAssembly } from "./context-retrieval-assembly";
+import { retrieveContextCandidates } from "./context-retrieval-candidates";
 import {
-  hasDistinctiveTerms,
-  isUnrelatedSuggestedSearch,
-} from "./retrieval-evidence";
+  buildRetrievalResult,
+  type RetrievalContextResult,
+} from "./context-retrieval-output";
+import { searchVault } from "./context-retrieval-search";
+import { RetrievalStyleCache } from "./context-retrieval-style";
+import { getConsolidatedContext } from "./text-generation-context";
 
 export class DefaultContextRetrievalService implements ContextRetrievalService {
   private readonly styleCache: RetrievalStyleCache;
-  private _searchService?: AISearchService;
 
-  constructor(searchService?: AISearchService) {
-    this._searchService = searchService;
+  constructor(private readonly _searchService?: AISearchService) {
     this.styleCache = new RetrievalStyleCache(
-      (query, vault, options) => this.search(query, vault, options),
+      (query, vault, options) =>
+        searchVault(query, vault, this.searchService, options),
       (entity, options) => this.getConsolidatedContext(entity, options),
     );
   }
@@ -46,14 +29,6 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
     return getConsolidatedContext(entity, options);
   }
 
-  private search(
-    query: string,
-    vault: VaultMinimal,
-    options: { limit?: number; includeDrafts?: boolean } = {},
-  ) {
-    return searchVault(query, vault, this.searchService, options);
-  }
-
   async retrieveContext(
     query: string,
     excludeTitles: Set<string>,
@@ -61,438 +36,47 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
     lastEntityId?: string,
     _isImage: boolean = false,
     options: { pinnedEntityIds?: string[]; focusEntityIds?: string[] } = {},
-  ): Promise<{
-    content: string;
-    primaryEntityId?: string;
-    sourceIds: string[];
-    entries: LoreEntry[];
-    activeStyleTitle?: string;
-    noRelevantMatch?: boolean;
-    diagnostics?: {
-      candidates: OracleRetrievedCandidateDiagnostic[];
-    };
-  }> {
+  ): Promise<RetrievalContextResult> {
     const { context: styleContext, title: activeStyleTitle } =
       await this.styleCache.retrieve(vault);
-
-    // Ensure the style entity itself isn't treated as a subject in the prose.
-    // We use a local set to avoid polluting the caller's excludeTitles,
-    // which would suppress the "Available Records" fallback logic below.
+    // Keep the style out of prose without mutating caller exclusions, which
+    // independently govern whether the Available Records fallback is shown.
     const internalExclusions = new Set(excludeTitles);
-    if (activeStyleTitle) {
-      internalExclusions.add(activeStyleTitle);
-    }
+    if (activeStyleTitle) internalExclusions.add(activeStyleTitle);
 
-    let results = await searchContextCandidates(
+    const candidates = await retrieveContextCandidates({
       query,
       vault,
-      this.searchService,
-    );
-
-    const activeId = vault.selectedEntityId;
-    // Explicit `@` mentions (#4052) are validated here, so a stale or
-    // hand-edited id cannot bypass the visibility rules.
-    const pinned = filterPinnedIds(options.pinnedEntityIds, vault);
-    const explicitSubject = findExplicitSubject(query, vault);
-    // Carried-over conversation focus applies only when no new subject is named (#5546).
-    const focusIds = explicitSubject
-      ? []
-      : filterVisibleIds(options.focusEntityIds, vault);
-    const followUp = isFollowUp(query);
-    let primaryEntityId = selectPrimaryEntityId({
+      searchService: this.searchService,
+      lastEntityId,
+      options,
+    });
+    const assembly = new RetrievalContextAssembly({
       vault,
-      pinned,
-      explicitSubject,
-      focusIds,
-      results,
-      isFollowUp: followUp,
-      lastEntityId,
+      diagnostics: candidates.diagnostics,
+      exclusions: internalExclusions,
+      activeId: candidates.activeId,
+      styleContext,
+      hydratedPinnedOverflow: candidates.hydratedPinnedOverflow,
+      consolidate: (entity, options) =>
+        this.getConsolidatedContext(entity, options),
     });
-
-    const recallAnchorIds = Array.from(
-      new Set(
-        [explicitSubject, ...focusIds, primaryEntityId].filter(
-          (id): id is string => Boolean(id),
-        ),
-      ),
-    );
-    const relatedIds =
-      results.length <= 2 || explicitSubject || focusIds.length > 0
-        ? collectRelatedEntityIds(recallAnchorIds, vault)
-        : [];
-
-    // Hydrate bodies before checking lexical evidence, including lore-only hits.
-    const hydratedPinnedOverflow = await hydrateContextCandidates(vault, {
-      pinned,
-      activeId,
-      explicitSubject,
-      primaryEntityId,
-      lastEntityId,
-      focusIds,
-      relatedIds,
-      results,
-    });
-
-    // FlexSearch's suggested hits can carry a high field-weight score even
-    // when none of the user's distinctive terms occurs in the retrieved lore.
-    // Only reject the whole hit set when there is *zero* lexical evidence and
-    // the user has not anchored this turn to an explicit/active/follow-up file.
-    // Record bodies are hydrated above so lore-only hits remain eligible.
-    const activeRecord = activeId ? vault.entities[activeId] : null;
-    const validActiveRecord =
-      !!activeRecord &&
-      (!vault.isGuest ||
-        isEntityVisible(activeRecord, {
-          sharedMode: true,
-          defaultVisibility: vault.defaultVisibility,
-        }));
-    // Entities the user picked with `@` are an explicit anchor too (#4052).
-    const hasSubjectAnchor =
-      pinned.length > 0 ||
-      !!explicitSubject ||
-      focusIds.length > 0 ||
-      validActiveRecord ||
-      (followUp && !!lastEntityId && primaryEntityId === lastEntityId);
-    const rejectedSuggestedHits =
-      !hasSubjectAnchor && isUnrelatedSuggestedSearch(query, results, vault);
-    const searchMetaById = new Map<
-      string,
-      { matchType?: string; score?: number }
-    >();
-    const candidateDiagnostics = new Map<
-      string,
-      OracleRetrievedCandidateDiagnostic
-    >();
-    const recordCandidate = (entry: OracleRetrievedCandidateDiagnostic) => {
-      if (vault.isGuest) return;
-      const existing = candidateDiagnostics.get(entry.id);
-      if (
-        existing &&
-        (existing.status === "delivered" || existing.status === "truncated")
-      ) {
-        return;
-      }
-      candidateDiagnostics.set(entry.id, entry);
-    };
-    for (const res of results) {
-      searchMetaById.set(res.id, {
-        matchType: res.matchType,
-        score: res.score,
-      });
-    }
-    if (rejectedSuggestedHits) {
-      for (const res of results) {
-        recordCandidate({
-          id: res.id,
-          matchType: res.matchType,
-          score: res.score,
-          status: "omitted",
-          reason: "rejected-suggested",
-        });
-      }
-      results = [];
-      primaryEntityId = undefined;
-    }
-    // Signal "no evidence" only when hits were rejected, or when a specific
-    // question found nothing and there is no conversation subject to fall back
-    // on. Chit-chat, one-word prompts and ongoing conversations keep the old
-    // behaviour.
-    const noRelevantMatch =
-      rejectedSuggestedHits ||
-      (!hasSubjectAnchor &&
-        !lastEntityId &&
-        results.length === 0 &&
-        hasDistinctiveTerms(query));
-
-    const contextMap = new Map<string, string>();
-    const sourceIds: string[] = [];
-    // Per-entity records for lore-delta tracking. The hash covers the stable
-    // body only (mainContent + connections), excluding the volatile
-    // `[ACTIVE FILE]` header so toggling the active file does not force resends.
-    const entries: LoreEntry[] = [];
-    const MAX_CHARS = 10000;
-    let currentTotal = styleContext.length;
-
-    const recordStatus = (
-      id: string,
-      status: OracleRetrievedCandidateDiagnostic["status"],
-      fallbackMatchType?: string,
-      reason?: string,
-    ) => {
-      const meta = searchMetaById.get(id);
-      recordCandidate({
-        id,
-        matchType: meta?.matchType ?? fallbackMatchType,
-        score: meta?.score,
-        status,
-        ...(reason ? { reason } : {}),
-      });
-    };
-
-    const addEntityToContext = (
-      id: string,
-      isEnrichment: boolean = false,
-      isPinned: boolean = false,
-      fallbackMatchType?: string,
-    ) => {
-      if (contextMap.has(id)) return;
-      const entity = vault.entities[id];
-      if (!entity || internalExclusions.has(entity.title)) {
-        recordStatus(id, "omitted", fallbackMatchType, "excluded");
-        return;
-      }
-
-      // Enforce Fog of War for guests
-      if (
-        vault.isGuest &&
-        !isEntityVisible(entity, {
-          sharedMode: true,
-          defaultVisibility: vault.defaultVisibility,
-        })
-      ) {
-        return;
-      }
-
-      const mainContent = isEnrichment
-        ? (entity.content || "").trim()
-        : this.getConsolidatedContext(entity, { isGuest: vault.isGuest });
-
-      const isActive = id === activeId;
-      const prefix = isActive ? "[ACTIVE FILE] " : "";
-      const header = `--- ${prefix}File: ${entity.title} ---\n`;
-
-      const emitPinnedTruncationMarker = (enforceBudget: boolean) => {
-        const marker = `${header}[truncated content]`;
-        if (enforceBudget && currentTotal + marker.length + 2 > MAX_CHARS) {
-          recordStatus(id, "omitted", fallbackMatchType, "budget");
-          return;
-        }
-        contextMap.set(id, marker);
-        sourceIds.push(id);
-        entries.push({
-          id,
-          snippet: marker,
-          hash: entityContentHash(entity.content || ""),
-        });
-        if (enforceBudget) {
-          currentTotal += marker.length + 2;
-        }
-        recordStatus(id, "truncated", fallbackMatchType, "budget");
-      };
-
-      if (isPinned && hydratedPinnedOverflow.has(id)) {
-        emitPinnedTruncationMarker(true);
-        return;
-      }
-
-      let connectionContext = "";
-
-      // ⚡ Bolt Optimization: Replace .reduce() that returns an array with an imperative loop to eliminate closure allocation overhead.
-      const outbound: string[] = [];
-      const connections = entity.connections || [];
-      for (const c of connections) {
-        const targetEntity = vault.entities[c.target];
-        if (
-          targetEntity &&
-          (!vault.isGuest ||
-            isEntityVisible(targetEntity, {
-              sharedMode: true,
-              defaultVisibility: vault.defaultVisibility,
-            }))
-        ) {
-          outbound.push(
-            `- ${entity.title} → ${c.label || c.type} → ${targetEntity.title}`,
-          );
-        }
-      }
-
-      // ⚡ Bolt Optimization: Replace .reduce() that returns an array with an imperative loop to eliminate closure allocation overhead.
-      const inbound: string[] = [];
-      const inboundConn = vault.inboundConnections[id] || [];
-      for (const item of inboundConn) {
-        const sourceEntity = vault.entities[item.sourceId];
-        if (
-          sourceEntity &&
-          (!vault.isGuest ||
-            isEntityVisible(sourceEntity, {
-              sharedMode: true,
-              defaultVisibility: vault.defaultVisibility,
-            }))
-        ) {
-          inbound.push(
-            `- ${sourceEntity.title} → ${item.connection.label || item.connection.type} → ${entity.title}`,
-          );
-        }
-      }
-
-      if (outbound.length > 0 || inbound.length > 0) {
-        connectionContext =
-          "\n--- Connections ---\n" + [...outbound, ...inbound].join("\n");
-      }
-
-      if (!mainContent && !connectionContext && !isEnrichment) {
-        recordStatus(id, "omitted", fallbackMatchType, "empty");
-        return;
-      }
-
-      const fullSnippet = mainContent
-        ? `${header}${mainContent}${connectionContext}`
-        : `${header}${connectionContext.trimStart()}`;
-
-      if (currentTotal + fullSnippet.length > MAX_CHARS) {
-        if (!isEnrichment) {
-          // Exclude the volatile `[ACTIVE FILE]` prefix from the budget so the
-          // truncated body length (and thus its hash) is stable when the active
-          // file toggles — otherwise delta tracking would force needless resends.
-          const stableHeaderLen = header.length - prefix.length;
-          const overhead = stableHeaderLen + connectionContext.length + 50;
-          const allowed = MAX_CHARS - currentTotal - overhead;
-          if (allowed > 100) {
-            const truncated =
-              mainContent.slice(0, allowed) + "... [truncated content]";
-            const truncatedSnippet = `${header}${truncated}${connectionContext}`;
-            contextMap.set(id, truncatedSnippet);
-            sourceIds.push(id);
-            entries.push({
-              id,
-              snippet: truncatedSnippet,
-              hash: entityContentHash(
-                `${entity.content || ""}${connectionContext}`,
-              ),
-            });
-            currentTotal = MAX_CHARS;
-            recordStatus(id, "truncated", fallbackMatchType, "budget");
-            return;
-          } else if (isPinned) {
-            // A pinned entity the user chose must not vanish silently when the
-            // budget is spent: keep its header and mark the trimmed body.
-            emitPinnedTruncationMarker(false);
-            return;
-          }
-        }
-        recordStatus(id, "omitted", fallbackMatchType, "budget");
-        return;
-      }
-
-      contextMap.set(id, fullSnippet);
-      sourceIds.push(id);
-      entries.push({
-        id,
-        snippet: fullSnippet,
-        hash: entityContentHash(`${entity.content || ""}${connectionContext}`),
-      });
-      recordStatus(id, "delivered", fallbackMatchType);
-      currentTotal += fullSnippet.length + 2;
-    };
-
-    for (const id of pinned) addEntityToContext(id, false, true, "pinned");
-    if (activeId) addEntityToContext(activeId, false, false, "active");
-    // The resolved subject goes in before other search hits so a run of
-    // similar records cannot use up the budget and leave it out (#4055).
-    if (primaryEntityId)
-      addEntityToContext(primaryEntityId, false, false, "focus");
-    for (const id of focusIds) {
-      if (currentTotal >= MAX_CHARS) break;
-      addEntityToContext(id, false, false, "focus");
-    }
-
-    for (const res of results) {
-      if (currentTotal >= MAX_CHARS) {
-        if (!contextMap.has(res.id)) {
-          recordCandidate({
-            id: res.id,
-            matchType: res.matchType,
-            score: res.score,
-            status: "omitted",
-            reason: "budget",
-          });
-        }
-        continue;
-      }
-      addEntityToContext(res.id);
-    }
-
-    if (lastEntityId && !rejectedSuggestedHits && currentTotal < MAX_CHARS) {
-      addEntityToContext(lastEntityId, false, false, "focus");
-    }
-
-    const topResults = results.slice(0, 3);
-    for (const res of topResults) {
-      if (currentTotal >= MAX_CHARS) break;
-      const entity = vault.entities[res.id];
-      if (!entity) continue;
-
-      const connections = entity.connections || [];
-      for (const conn of connections) {
-        if (currentTotal >= MAX_CHARS) break;
-        addEntityToContext(conn.target, true, false, "connection");
-      }
-    }
-
-    for (const id of relatedIds) {
-      if (currentTotal >= MAX_CHARS) break;
-      addEntityToContext(id, true);
-    }
-
-    if (sourceIds.length > 0) {
+    assembly.addSources(candidates);
+    if (assembly.sourceIds.length > 0) {
       console.log(
-        `[ContextRetrievalService] Consulted ${sourceIds.length} records:`,
-        sourceIds,
+        `[ContextRetrievalService] Consulted ${assembly.sourceIds.length} records:`,
+        assembly.sourceIds,
       );
     }
-
-    let finalContent = Array.from(contextMap.values()).join("\n\n");
-    const linkedLines = buildLinkedSummaryLines(
-      pinned,
+    return buildRetrievalResult({
+      assembly,
+      candidates,
       vault,
-      Math.max(0, MAX_CHARS - currentTotal),
-    );
-    if (linkedLines.length > 0) {
-      finalContent += `\n\n--- Linked entities ---\n${linkedLines.join("\n")}`;
-    }
-    if (contextMap.size === 0 && excludeTitles.size === 0) {
-      const allTitles = availableRecordTitles(vault, internalExclusions);
-
-      if (allTitles) {
-        finalContent = `--- Available Records ---\nYou have records on the following subjects: ${allTitles}. None specifically matched, but they are available.`;
-      }
-    }
-
-    if (noRelevantMatch) {
-      const note =
-        "--- Retrieval Status ---\nNo relevant Vault evidence was found for this turn. Listed record names are navigation hints, not supporting facts.\n\n";
-      // Stateless path only. It is kept out of `entries`: the Interactions
-      // lore delta sends an entry once and never withdraws it, so a stored
-      // note would keep weakening later, grounded turns. That path gets the
-      // per-turn status in the model query instead.
-      finalContent = note + finalContent;
-    }
-
-    // The global art-style block follows the same send-once / resend-on-change
-    // rule under a synthetic id so it is not re-uploaded every turn.
-    if (styleContext) {
-      entries.unshift({
-        id: "__style__",
-        snippet: styleContext,
-        hash: entityContentHash(styleContext),
-      });
-    }
-
-    return {
-      content: styleContext + finalContent,
-      primaryEntityId: primaryEntityId || undefined,
-      sourceIds,
-      entries,
+      excludeTitles,
+      internalExclusions,
+      styleContext,
       activeStyleTitle,
-      noRelevantMatch,
-      ...(vault.isGuest
-        ? {}
-        : {
-            diagnostics: {
-              candidates: Array.from(candidateDiagnostics.values()),
-            },
-          }),
-    };
+    });
   }
 
   clearStyleCache() {

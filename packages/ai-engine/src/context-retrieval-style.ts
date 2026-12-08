@@ -18,6 +18,16 @@ const styleKeywords = [
   "visual direction",
 ];
 
+function findStyleId(results: RetrievalSearchResults, vault: VaultMinimal) {
+  return results.find((result) => {
+    const title = vault.entities[result.id]?.title?.toLowerCase() || "";
+    return (
+      result.score > 0.4 &&
+      styleKeywords.some((keyword) => title.includes(keyword))
+    );
+  })?.id;
+}
+
 export class RetrievalStyleCache {
   private context: string | null = null;
   private title: string | null = null;
@@ -31,11 +41,7 @@ export class RetrievalStyleCache {
   async retrieve(
     vault: VaultMinimal,
   ): Promise<{ context: string; title?: string }> {
-    const currentVaultId = vault.activeVaultId || vault.id || "default";
-    if (this.vaultId !== currentVaultId) {
-      this.clear();
-      this.vaultId = currentVaultId;
-    }
+    this.useVault(vault);
     if (this.context !== null)
       return { context: this.context, title: this.title || undefined };
 
@@ -44,15 +50,7 @@ export class RetrievalStyleCache {
       vault,
       { limit: 3, includeDrafts: true },
     );
-    const bestStyleId = results.find(
-      (result) =>
-        result.score > 0.4 &&
-        styleKeywords.some((keyword) =>
-          (vault.entities[result.id]?.title?.toLowerCase() || "").includes(
-            keyword,
-          ),
-        ),
-    )?.id;
+    const bestStyleId = findStyleId(results, vault);
     if (!bestStyleId) return { context: "", title: undefined };
 
     await hydrateEntityContent(vault, bestStyleId);
@@ -63,6 +61,14 @@ export class RetrievalStyleCache {
     this.context = `--- GLOBAL ART STYLE ---\n${this.consolidate(entity, { isGuest: vault.isGuest })}\n\n`;
     this.title = entity.title || "";
     return { context: this.context, title: entity.title };
+  }
+
+  private useVault(vault: VaultMinimal) {
+    const currentVaultId = vault.activeVaultId || vault.id || "default";
+    if (this.vaultId !== currentVaultId) {
+      this.clear();
+      this.vaultId = currentVaultId;
+    }
   }
 
   clear() {

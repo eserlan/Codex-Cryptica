@@ -5,6 +5,8 @@ import {
   titleAndAliasIndex,
 } from "./context-retrieval-records";
 import type { RetrievalSearchResults } from "./context-retrieval-search";
+import { filterPinnedIds } from "./pinned-context";
+import { collectRelatedEntityIds, filterVisibleIds } from "./polity-recall";
 
 function matchesSubjectText(query: string, text: string): boolean {
   if (text.length > 2) return query.includes(text);
@@ -27,11 +29,16 @@ export function findExplicitSubject(
     )?.entityId;
   }
 
-  const matches = Object.values(vault.entities || {}).filter(
-    (entity) =>
+  const matches = [];
+  const entities = vault.entities || {};
+  for (const id in entities) {
+    const entity = entities[id];
+    if (
       isRetrievalEntityVisible(entity, vault) &&
-      matchesSubjectText(queryLower, entity.title.toLowerCase()),
-  );
+      matchesSubjectText(queryLower, entity.title.toLowerCase())
+    )
+      matches.push(entity);
+  }
   matches.sort((a, b) => b.title.length - a.title.length);
   return matches[0]?.id;
 }
@@ -86,4 +93,71 @@ export function selectPrimaryEntityId({
   return isRetrievalEntityVisible(activeEntity, vault)
     ? activeId || top?.id
     : top?.id;
+}
+
+export function resolveRetrievalSubjects(
+  query: string,
+  results: RetrievalSearchResults,
+  vault: VaultMinimal,
+  lastEntityId?: string,
+  options: { pinnedEntityIds?: string[]; focusEntityIds?: string[] } = {},
+) {
+  // Validate explicit pins here so stale ids cannot bypass visibility (#4052).
+  const pinned = filterPinnedIds(options.pinnedEntityIds, vault);
+  const explicitSubject = findExplicitSubject(query, vault);
+  // A newly named subject supersedes carried conversation focus (#5546).
+  const focusIds = explicitSubject
+    ? []
+    : filterVisibleIds(options.focusEntityIds, vault);
+  const followUp = isFollowUp(query);
+  const primaryEntityId = selectPrimaryEntityId({
+    vault,
+    pinned,
+    explicitSubject,
+    focusIds,
+    results,
+    isFollowUp: followUp,
+    lastEntityId,
+  });
+  const recallAnchorIds = Array.from(
+    new Set(
+      [explicitSubject, ...focusIds, primaryEntityId].filter(
+        (id): id is string => Boolean(id),
+      ),
+    ),
+  );
+  const relatedIds =
+    results.length <= 2 || explicitSubject || focusIds.length > 0
+      ? collectRelatedEntityIds(recallAnchorIds, vault)
+      : [];
+  return {
+    activeId: vault.selectedEntityId,
+    pinned,
+    explicitSubject,
+    focusIds,
+    followUp,
+    primaryEntityId,
+    relatedIds,
+  };
+}
+
+export function hasRetrievalSubjectAnchor(
+  subjects: ReturnType<typeof resolveRetrievalSubjects>,
+  vault: VaultMinimal,
+  lastEntityId?: string,
+): boolean {
+  const activeRecord = subjects.activeId
+    ? vault.entities[subjects.activeId]
+    : null;
+  const validActiveRecord =
+    !!activeRecord && isRetrievalEntityVisible(activeRecord, vault);
+  return (
+    subjects.pinned.length > 0 ||
+    !!subjects.explicitSubject ||
+    subjects.focusIds.length > 0 ||
+    validActiveRecord ||
+    (subjects.followUp &&
+      !!lastEntityId &&
+      subjects.primaryEntityId === lastEntityId)
+  );
 }
