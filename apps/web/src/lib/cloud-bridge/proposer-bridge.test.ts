@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { VAULT_TOOL_DECLARATIONS } from "@codex/ai-engine/vault-tools";
 import { ProposerBridge } from "./proposer-bridge";
 
 describe("ProposerBridge", () => {
@@ -251,6 +252,99 @@ describe("ProposerBridge", () => {
       expect(loadWorker).toHaveBeenCalledTimes(1);
       expect(consoleSpy).toHaveBeenCalled();
       consoleSpy.mockRestore();
+    });
+  });
+
+  describe("generateToolTurn", () => {
+    it("forwards exact tools payload without signal and resolves TOOL_TURN_RESULT", async () => {
+      const controller = new AbortController();
+      const mockIdGen = { uuid: vi.fn().mockReturnValue("tool-turn-1") };
+      const bridge = new ProposerBridge({
+        idGenerator: mockIdGen,
+        worker: mockWorker,
+      });
+      const tools = [{ functionDeclarations: [...VAULT_TOOL_DECLARATIONS] }];
+
+      const pending = bridge.generateToolTurn({
+        apiKey: "",
+        modelName: "gemini-3.5-flash-lite",
+        messages: [{ role: "user", content: "Find links" }],
+        tools,
+        signal: controller.signal,
+      });
+
+      const posted = mockWorker.postMessage.mock.calls[0][0];
+      expect(posted).toEqual({
+        type: "TOOL_TURN",
+        id: "tool-turn-1",
+        payload: {
+          apiKey: "",
+          modelName: "gemini-3.5-flash-lite",
+          messages: [{ role: "user", content: "Find links" }],
+          tools,
+        },
+      });
+      expect(posted.payload).not.toHaveProperty("signal");
+      expect(() => structuredClone(posted)).not.toThrow();
+
+      mockWorker.onmessage({
+        data: {
+          type: "TOOL_TURN_RESULT",
+          id: "tool-turn-1",
+          payload: {
+            functionCalls: [{ name: "get_connections", args: { id: "e1" } }],
+          },
+        },
+      });
+
+      await expect(pending).resolves.toEqual({
+        functionCalls: [{ name: "get_connections", args: { id: "e1" } }],
+      });
+    });
+
+    it("rejects immediately when signal is already aborted and cancels mid-flight turns", async () => {
+      const preAborted = new AbortController();
+      preAborted.abort();
+      const bridge = new ProposerBridge({
+        idGenerator: { uuid: vi.fn().mockReturnValue("tool-turn-2") },
+        worker: mockWorker,
+      });
+
+      await expect(
+        bridge.generateToolTurn({
+          apiKey: "",
+          modelName: "model",
+          messages: [{ role: "user", content: "Hi" }],
+          signal: preAborted.signal,
+        }),
+      ).rejects.toMatchObject({ name: "AbortError" });
+      expect(mockWorker.postMessage).not.toHaveBeenCalled();
+
+      const midFlight = new AbortController();
+      const pending = bridge.generateToolTurn({
+        apiKey: "",
+        modelName: "model",
+        messages: [{ role: "user", content: "Hi" }],
+        signal: midFlight.signal,
+      });
+
+      midFlight.abort();
+      await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+      expect(mockWorker.postMessage).toHaveBeenCalledWith({
+        type: "CANCEL_TOOL_TURN",
+        id: "tool-turn-2",
+      });
+    });
+
+    it("degrades gracefully when worker is unavailable", async () => {
+      const bridge = new ProposerBridge({ worker: null });
+      await expect(
+        bridge.generateToolTurn({
+          apiKey: "",
+          modelName: "model",
+          messages: [{ role: "user", content: "Hi" }],
+        }),
+      ).resolves.toEqual({ text: "" });
     });
   });
 });
