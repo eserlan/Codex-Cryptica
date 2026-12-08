@@ -71,7 +71,7 @@ describe("Oracle text generation", () => {
       [],
       "Vault lore\n\nScene",
       "model",
-      onPartial,
+      expect.any(Function),
       undefined,
       ["character"],
       {
@@ -213,6 +213,82 @@ describe("Oracle text generation", () => {
     },
   );
 
+  it("anchors primaryEntityId on the retrieved candidate named in the streamed reply (#5646)", async () => {
+    context.vault.entities = {
+      andras: { id: "andras", title: "Király András the Wise" },
+      kiraly: { id: "kiraly", title: "Király" },
+      tamas: { id: "tamas", title: "Király Tamas VII" },
+    };
+    context.contextRetrieval.retrieveContext = vi.fn().mockResolvedValue({
+      content: "Vault lore",
+      primaryEntityId: "andras",
+      sourceIds: ["andras", "kiraly", "tamas"],
+    });
+    context.textGeneration.generateResponse = vi
+      .fn()
+      .mockImplementation(
+        async (
+          _key,
+          _q,
+          _hist,
+          _ctx,
+          _model,
+          onPartial: (partial: string) => void,
+        ) => {
+          onPartial("The current king of Pagen is Király Tamas VII.");
+        },
+      );
+
+    const onPartial = vi.fn();
+    const result = await generateChatResponse(
+      "Who is the current king of Pagen?",
+      context,
+      onPartial,
+    );
+
+    expect(result.primaryEntityId).toBe("tamas");
+    expect(onPartial).toHaveBeenCalledWith(
+      "The current king of Pagen is Király Tamas VII.",
+    );
+    expect(context.onTurnDiagnostic).toHaveBeenCalledWith(
+      expect.objectContaining({ primaryEntityId: "tamas" }),
+    );
+  });
+
+  it("falls back to retrieved primaryEntityId when the reply mentions no candidate (#5646)", async () => {
+    context.vault.entities = {
+      andras: { id: "andras", title: "Király András the Wise" },
+      tamas: { id: "tamas", title: "Király Tamas VII" },
+    };
+    context.contextRetrieval.retrieveContext = vi.fn().mockResolvedValue({
+      content: "Vault lore",
+      primaryEntityId: "andras",
+      sourceIds: ["andras", "tamas"],
+    });
+    context.textGeneration.generateResponse = vi
+      .fn()
+      .mockImplementation(
+        async (
+          _key,
+          _q,
+          _hist,
+          _ctx,
+          _model,
+          onPartial: (partial: string) => void,
+        ) => {
+          onPartial("The records are silent on who holds the throne today.");
+        },
+      );
+
+    const result = await generateChatResponse(
+      "Who is the current king of Pagen?",
+      context,
+      vi.fn(),
+    );
+
+    expect(result.primaryEntityId).toBe("andras");
+  });
+
   it("propagates context failures without invoking generation or its diagnostic callback", async () => {
     context.getAdventurePlayContext = vi
       .fn()
@@ -255,7 +331,7 @@ describe("Oracle text generation", () => {
       [],
       "Vault lore",
       "model",
-      onPartial,
+      expect.any(Function),
       undefined,
       [],
     );

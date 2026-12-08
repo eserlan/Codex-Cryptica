@@ -124,13 +124,117 @@ function namesOf(entity: FocusEntityLike): string[] {
   return names;
 }
 
+function normalizeForMatch(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase();
+}
+
 /** Whole-word match that also works for names like "Zöldmező". */
-function mentions(queryLower: string, name: string): boolean {
+function findMentionIndex(text: string, name: string): number {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(
+  const match = new RegExp(
     `(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`,
     "u",
-  ).test(queryLower);
+  ).exec(text);
+  return match ? match.index : -1;
+}
+
+function mentions(queryLower: string, name: string): boolean {
+  return findMentionIndex(queryLower, name) !== -1;
+}
+
+interface ReplyCandidateMatch {
+  id: string;
+  matchLength: number;
+  matchIndex: number;
+}
+
+function indexEntitiesById(
+  entities:
+    | Record<string, FocusEntityLike>
+    | Iterable<FocusEntityLike>
+    | undefined,
+): Map<string, FocusEntityLike> {
+  const byId = new Map<string, FocusEntityLike>();
+  if (!entities) return byId;
+  if (Symbol.iterator in Object(entities)) {
+    for (const entity of entities as Iterable<FocusEntityLike>) {
+      if (entity?.id) byId.set(entity.id, entity);
+    }
+    return byId;
+  }
+  for (const [id, entity] of Object.entries(
+    entities as Record<string, FocusEntityLike>,
+  )) {
+    if (entity) byId.set(entity.id || id, entity);
+  }
+  return byId;
+}
+
+function isBetterReplyMatch(
+  candidate: ReplyCandidateMatch,
+  current: ReplyCandidateMatch | null,
+): boolean {
+  if (!current) return true;
+  if (candidate.matchLength !== current.matchLength) {
+    return candidate.matchLength > current.matchLength;
+  }
+  return candidate.matchIndex < current.matchIndex;
+}
+
+function findBestEntityMention(
+  normalizedReply: string,
+  entity: FocusEntityLike,
+): ReplyCandidateMatch | null {
+  let best: ReplyCandidateMatch | null = null;
+  for (const rawName of namesOf(entity)) {
+    const normalizedName = normalizeForMatch(rawName);
+    if (normalizedName.length <= 2) continue;
+    const matchIndex = findMentionIndex(normalizedReply, normalizedName);
+    if (matchIndex === -1) continue;
+    const match: ReplyCandidateMatch = {
+      id: entity.id,
+      matchLength: normalizedName.length,
+      matchIndex,
+    };
+    if (isBetterReplyMatch(match, best)) best = match;
+  }
+  return best;
+}
+
+/**
+ * Picks the retrieved candidate whose title or alias is actually named in the
+ * Oracle's reply (#5646). Prefers the most specific (longest) match, then the
+ * earliest mention in the reply, then candidate order. Falls back to
+ * `fallbackEntityId` when no retrieved candidate is mentioned.
+ */
+export function resolveReplyPrimaryEntityId(
+  replyText: string,
+  candidateIds: readonly string[],
+  entities:
+    | Record<string, FocusEntityLike>
+    | Iterable<FocusEntityLike>
+    | undefined,
+  fallbackEntityId?: string,
+): string | undefined {
+  if (!replyText.trim() || candidateIds.length === 0 || !entities) {
+    return fallbackEntityId;
+  }
+
+  const byId = indexEntitiesById(entities);
+  const normalizedReply = normalizeForMatch(replyText);
+  let best: ReplyCandidateMatch | null = null;
+
+  for (const id of candidateIds) {
+    const entity = byId.get(id);
+    if (!entity) continue;
+    const match = findBestEntityMention(normalizedReply, entity);
+    if (match && isBetterReplyMatch(match, best)) best = match;
+  }
+
+  return best?.id ?? fallbackEntityId;
 }
 
 /**
