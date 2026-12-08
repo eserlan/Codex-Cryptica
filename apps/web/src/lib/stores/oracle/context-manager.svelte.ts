@@ -18,7 +18,7 @@ import {
 import {
   VAULT_TOOL_DECLARATIONS,
   executeVaultToolCall,
-} from "@codex/ai-engine";
+} from "@codex/ai-engine/vault-tools";
 
 /** One adapter for the session; it reads the open vault on every call. */
 const randomSourceOracle = createRandomSourceOracleAdapter();
