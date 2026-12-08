@@ -131,4 +131,44 @@ describe("retrieval search", () => {
     expect(results.length).toBeGreaterThan(0);
     expect(results[0].id).toBe("kiraly");
   });
+
+  it("matches guest entities by labels, lore, and metadata and invalidates cache on vault change", async () => {
+    const search = { search: vi.fn() };
+    const vault: any = {
+      isGuest: true,
+      allEntities: [
+        {
+          id: "guild",
+          title: "Merchant House",
+          content: "Controls river trade.",
+          labels: ["smugglers"],
+          lore: "Secretly funds the Emberleaf insurgency.",
+          metadata: { region: "Rosintas", ranks: ["wardens"] },
+        },
+      ],
+    };
+
+    expect(
+      (await searchVault("smugglers", vault, search, { limit: 5 }))[0]?.id,
+    ).toBe("guild");
+    expect(
+      (await searchVault("Emberleaf", vault, search, { limit: 5 }))[0]?.id,
+    ).toBe("guild");
+    expect(
+      (await searchVault("Rosintas", vault, search, { limit: 5 }))[0]?.id,
+    ).toBe("guild");
+
+    // Replacing vault entities invalidates the cached guest index
+    vault.allEntities = [
+      ...vault.allEntities,
+      {
+        id: "new-city",
+        title: "Aranymez",
+        content: "Newly added settlement.",
+      },
+    ];
+    expect(
+      (await searchVault("Aranymez", vault, search, { limit: 5 }))[0]?.id,
+    ).toBe("new-city");
+  });
 });

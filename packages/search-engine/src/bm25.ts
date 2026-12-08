@@ -181,7 +181,11 @@ export class CorpusIndexStats {
   rebuildFromStore(storedDocs: unknown): void {
     this.clear();
     if (!storedDocs || typeof storedDocs !== "object") return;
-    for (const doc of Object.values(storedDocs) as SearchEntry[]) {
+    const docs =
+      storedDocs instanceof Map
+        ? storedDocs.values()
+        : Object.values(storedDocs);
+    for (const doc of docs as Iterable<SearchEntry>) {
       if (doc && typeof doc === "object" && doc.id) {
         this.addDoc(doc);
       }

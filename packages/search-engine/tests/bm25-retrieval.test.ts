@@ -140,4 +140,33 @@ describe("SearchEngine BM25 / IDF retrieval (#5648)", () => {
     expect(remaining).toHaveLength(1);
     expect(remaining[0].id).toBe("b");
   });
+
+  it("preserves rare-term IDF ranking after exportIndex and importIndex", async () => {
+    const engine = new SearchEngine();
+    await engine.clear();
+
+    const entries: SearchEntry[] = [];
+    for (let i = 0; i < 8; i++) {
+      entries.push(
+        makeEntry(`chronicle-${i}`, `Chronicle ${i}`, {
+          content: "A common chronicle entry.",
+        }),
+      );
+    }
+    entries.push(
+      makeEntry("rare-lore", "Hidden Archive", {
+        content: "Mentions the ancient Rosintas treaty in passing.",
+      }),
+    );
+    await engine.addBatch(entries);
+
+    const exported = await engine.exportIndex();
+
+    const restored = new SearchEngine();
+    await restored.importIndex(exported);
+
+    const results = await restored.search("Chronicle Rosintas", { limit: 3 });
+    expect(results.length).toBeGreaterThan(0);
+    expect(results[0].id).toBe("rare-lore");
+  });
 });

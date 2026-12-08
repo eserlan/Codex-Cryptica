@@ -175,9 +175,32 @@ function indexEntitiesById(
   return byId;
 }
 
+function isNonWordBoundary(ch: string | undefined): boolean {
+  return Boolean(ch && /[\p{L}\p{N}]/u.test(ch));
+}
+
+function containsWholeTokenPhrase(longer: string, shorter: string): boolean {
+  if (!shorter) return false;
+  let offset = 0;
+  while (offset <= longer.length - shorter.length) {
+    const index = longer.indexOf(shorter, offset);
+    if (index === -1) return false;
+    if (
+      !isNonWordBoundary(longer[index - 1]) &&
+      !isNonWordBoundary(longer[index + shorter.length])
+    ) {
+      return true;
+    }
+    offset = index + 1;
+  }
+  return false;
+}
+
 function isSubstringCollision(a: string, b: string): boolean {
   if (a === b) return false;
-  return a.includes(b) || b.includes(a);
+  return a.length > b.length
+    ? containsWholeTokenPhrase(a, b)
+    : containsWholeTokenPhrase(b, a);
 }
 
 function isBetterReplyMatch(

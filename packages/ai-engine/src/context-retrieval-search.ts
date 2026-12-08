@@ -63,8 +63,139 @@ function extractGuestQueryTokens(query: string): string[] {
   return [...new Set(filtered)];
 }
 
+function appendNonNullishStrings(target: string[], value: unknown): void {
+  if (value === null || value === undefined) return;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (item !== null && item !== undefined) {
+        target.push(typeof item === "string" ? item : String(item));
+      }
+    }
+    return;
+  }
+  target.push(typeof value === "string" ? value : String(value));
+}
+
+function buildGuestKeywords(entity: Entity): string {
+  const parts: string[] = [];
+  const rawEntity = entity as Entity & { tags?: unknown };
+  appendNonNullishStrings(parts, rawEntity.labels || rawEntity.tags);
+  appendNonNullishStrings(parts, entity.lore);
+  if (entity.metadata && typeof entity.metadata === "object") {
+    for (const val of Object.values(entity.metadata)) {
+      appendNonNullishStrings(parts, val);
+    }
+  }
+  return parts.join(" ");
+}
+
+function buildTermFrequencies(tokens: readonly string[]): Map<string, number> {
+  const tfMap = new Map<string, number>();
+  for (const token of tokens) {
+    tfMap.set(token, (tfMap.get(token) ?? 0) + 1);
+  }
+  return tfMap;
+}
+
+interface PretokenizedGuestRecord {
+  entity: Entity;
+  id: string;
+  titleTokens: string[];
+  titleTf: Map<string, number>;
+  aliasTokens: string[];
+  aliasTf: Map<string, number>;
+  keywordTokens: string[];
+  keywordTf: Map<string, number>;
+  contentTokens: string[];
+  contentTf: Map<string, number>;
+}
+
+interface CachedGuestIndex {
+  records: PretokenizedGuestRecord[];
+  df: Map<string, number>;
+  avgKeywordLen: number;
+  avgContentLen: number;
+}
+
+const guestIndexCache = new WeakMap<VaultMinimal, CachedGuestIndex>();
+
+function isGuestCacheValid(
+  cached: CachedGuestIndex | undefined,
+  entities: Entity[],
+): cached is CachedGuestIndex {
+  return Boolean(
+    cached &&
+    cached.records.length === entities.length &&
+    entities.every((entity, idx) => cached.records[idx]?.entity === entity),
+  );
+}
+
+function pretokenizeGuestEntity(entity: Entity): {
+  record: PretokenizedGuestRecord;
+  uniqueTokens: Set<string>;
+} {
+  const titleTokens = tokenizeGuestText(entity.title || "");
+  const aliasTokens = tokenizeGuestText((entity.aliases || []).join(" "));
+  const keywordTokens = tokenizeGuestText(buildGuestKeywords(entity));
+  const contentTokens = tokenizeGuestText(entity.content || "");
+  const uniqueTokens = new Set([
+    ...titleTokens,
+    ...aliasTokens,
+    ...keywordTokens,
+    ...contentTokens,
+  ]);
+  return {
+    record: {
+      entity,
+      id: entity.id,
+      titleTokens,
+      titleTf: buildTermFrequencies(titleTokens),
+      aliasTokens,
+      aliasTf: buildTermFrequencies(aliasTokens),
+      keywordTokens,
+      keywordTf: buildTermFrequencies(keywordTokens),
+      contentTokens,
+      contentTf: buildTermFrequencies(contentTokens),
+    },
+    uniqueTokens,
+  };
+}
+
+function getOrBuildGuestIndex(
+  vault: VaultMinimal,
+  entities: Entity[],
+): CachedGuestIndex {
+  const cached = guestIndexCache.get(vault);
+  if (isGuestCacheValid(cached, entities)) return cached;
+
+  const df = new Map<string, number>();
+  const records: PretokenizedGuestRecord[] = [];
+  let totalKeywordLen = 0;
+  let totalContentLen = 0;
+
+  for (const entity of entities) {
+    const { record, uniqueTokens } = pretokenizeGuestEntity(entity);
+    totalKeywordLen += record.keywordTokens.length;
+    totalContentLen += record.contentTokens.length;
+    for (const token of uniqueTokens) {
+      df.set(token, (df.get(token) ?? 0) + 1);
+    }
+    records.push(record);
+  }
+
+  const index: CachedGuestIndex = {
+    records,
+    df,
+    avgKeywordLen: Math.max(totalKeywordLen / Math.max(entities.length, 1), 1),
+    avgContentLen: Math.max(totalContentLen / Math.max(entities.length, 1), 1),
+  };
+  guestIndexCache.set(vault, index);
+  return index;
+}
+
 function scoreGuestFieldBm25(
-  fieldTokens: string[],
+  fieldTokens: readonly string[],
+  tfMap: Map<string, number>,
   queryTokens: readonly string[],
   df: Map<string, number>,
   docCount: number,
@@ -73,11 +204,6 @@ function scoreGuestFieldBm25(
   allowSubstring: boolean,
 ): { wholeScore: number; partialScore: number } {
   if (fieldTokens.length === 0) return { wholeScore: 0, partialScore: 0 };
-
-  const tfMap = new Map<string, number>();
-  for (const token of fieldTokens) {
-    tfMap.set(token, (tfMap.get(token) ?? 0) + 1);
-  }
 
   const dl = fieldTokens.length;
   const n = Math.max(docCount, 1);
@@ -111,72 +237,87 @@ function scoreGuestFieldBm25(
   return { wholeScore, partialScore };
 }
 
-function scoreGuestEntity(
-  entity: Entity,
+function scoreGuestRecord(
+  record: PretokenizedGuestRecord,
   queryTokens: readonly string[],
-  df: Map<string, number>,
-  docCount: number,
-  avgContentLen: number,
+  index: CachedGuestIndex,
 ) {
-  const titleTokens = tokenizeGuestText(entity.title || "");
-  const aliasTokens = tokenizeGuestText((entity.aliases || []).join(" "));
-  const contentTokens = tokenizeGuestText(entity.content || "");
+  const docCount = index.records.length;
 
   const titleRes = scoreGuestFieldBm25(
-    titleTokens,
+    record.titleTokens,
+    record.titleTf,
     queryTokens,
-    df,
+    index.df,
     docCount,
     4,
     3.0,
     true,
   );
   const aliasRes = scoreGuestFieldBm25(
-    aliasTokens,
+    record.aliasTokens,
+    record.aliasTf,
     queryTokens,
-    df,
+    index.df,
     docCount,
     4,
     2.5,
     true,
   );
-  const contentRes = scoreGuestFieldBm25(
-    contentTokens,
+  const keywordRes = scoreGuestFieldBm25(
+    record.keywordTokens,
+    record.keywordTf,
     queryTokens,
-    df,
+    index.df,
     docCount,
-    avgContentLen,
+    index.avgKeywordLen,
+    1.8,
+    true,
+  );
+  const contentRes = scoreGuestFieldBm25(
+    record.contentTokens,
+    record.contentTf,
+    queryTokens,
+    index.df,
+    docCount,
+    index.avgContentLen,
     1.0,
     false,
   );
 
   const totalWhole =
-    titleRes.wholeScore + aliasRes.wholeScore + contentRes.wholeScore;
+    titleRes.wholeScore +
+    aliasRes.wholeScore +
+    keywordRes.wholeScore +
+    contentRes.wholeScore;
   const totalPartial =
-    titleRes.partialScore + aliasRes.partialScore + contentRes.partialScore;
+    titleRes.partialScore +
+    aliasRes.partialScore +
+    keywordRes.partialScore +
+    contentRes.partialScore;
 
   // On multi-token queries, suppress candidates with zero whole-token matches.
   if (queryTokens.length >= 2 && totalWhole === 0) {
-    return { id: entity.id, score: 0, matchType: "content" as const };
+    return { id: record.id, score: 0, matchType: "content" as const };
   }
 
   const titleScore = titleRes.wholeScore + titleRes.partialScore;
   const aliasScore = aliasRes.wholeScore + aliasRes.partialScore;
-  const contentScore = contentRes.wholeScore + contentRes.partialScore;
+  const bodyScore =
+    keywordRes.wholeScore +
+    keywordRes.partialScore +
+    contentRes.wholeScore +
+    contentRes.partialScore;
   const totalScore = totalWhole + totalPartial;
 
   let matchType: "title" | "aliases" | "content" = "content";
-  if (
-    titleScore > 0 &&
-    titleScore >= aliasScore &&
-    titleScore >= contentScore
-  ) {
+  if (titleScore > 0 && titleScore >= aliasScore && titleScore >= bodyScore) {
     matchType = "title";
-  } else if (aliasScore > 0 && aliasScore >= contentScore) {
+  } else if (aliasScore > 0 && aliasScore >= bodyScore) {
     matchType = "aliases";
   }
 
-  return { id: entity.id, score: totalScore, matchType };
+  return { id: record.id, score: totalScore, matchType };
 }
 
 /** Guest bundles never populate the host's worker-backed search index. */
@@ -186,26 +327,10 @@ function guestSearch(query: string, vault: VaultMinimal, limit?: number) {
   const entities = vault.allEntities || Object.values(vault.entities || {});
   if (entities.length === 0) return [];
 
-  const df = new Map<string, number>();
-  let totalContentLen = 0;
-  for (const entity of entities) {
-    const contentTokens = tokenizeGuestText(entity.content || "");
-    totalContentLen += contentTokens.length;
-    const unique = new Set([
-      ...tokenizeGuestText(entity.title || ""),
-      ...tokenizeGuestText((entity.aliases || []).join(" ")),
-      ...contentTokens,
-    ]);
-    for (const token of unique) {
-      df.set(token, (df.get(token) ?? 0) + 1);
-    }
-  }
-  const avgContentLen = Math.max(totalContentLen / entities.length, 1);
+  const index = getOrBuildGuestIndex(vault, entities);
 
-  const results = entities
-    .map((entity) =>
-      scoreGuestEntity(entity, terms, df, entities.length, avgContentLen),
-    )
+  const results = index.records
+    .map((record) => scoreGuestRecord(record, terms, index))
     .filter((result) => result.score > 0);
   results.sort((a, b) => b.score - a.score);
   return limit ? results.slice(0, limit) : results;

@@ -473,4 +473,25 @@ describe("resolveReplyPrimaryEntityId (#5646)", () => {
       ),
     ).toBe(rosintas.id);
   });
+
+  it("does not treat non-boundary substrings like Art vs Martial Arts as collisions", () => {
+    const art = { id: "art", title: "Art", categoryId: "concept" };
+    const martialArts = {
+      id: "martial-arts",
+      title: "Martial Arts",
+      categoryId: "concept",
+    };
+    const world = { [art.id]: art, [martialArts.id]: martialArts };
+    const reply =
+      "Art flourishes across the capital, alongside schools of Martial Arts.";
+
+    expect(
+      resolveReplyPrimaryEntityId(
+        reply,
+        [art.id, martialArts.id],
+        world,
+        art.id,
+      ),
+    ).toBe(art.id);
+  });
 });
