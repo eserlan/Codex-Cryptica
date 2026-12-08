@@ -1,0 +1,235 @@
+import {
+  isMoodCue,
+  isSettingCue,
+  isTimeCue,
+  parseCatalogue,
+  type ArtworkAsset,
+} from "@codex/adventure-artwork-engine";
+import type {
+  ArtProposal,
+  CurationReviewState,
+} from "@codex/adventure-artwork-engine/curation";
+import type { ArtworkOrientation, ArtworkVariantName } from "schema";
+import { AdminConsoleService, type Audited } from "./admin-console";
+
+/**
+ * Operator artwork curation (docs/plans/admin-world-console.mini-spec.md and
+ * docs/plans/admin-artwork-curation.mini-spec.md): the client for
+ * `/api/admin/artwork/*` plus the pure helpers the studio needs — the house
+ * prompt, the next free catalogue id and the `seed.ts` entry.
+ */
+
+export type ArtworkQuality = "medium" | "high";
+
+export interface PublishedVariant {
+  key: string;
+  url: string;
+  sha256: string;
+  bytes: number;
+  width: number;
+  height: number;
+  existed: boolean;
+}
+
+const ARTWORK_MODEL = "gpt-image-1";
+
+const ID_PREFIX: Record<ArtProposal["type"], string> = {
+  npc: "npc",
+  location: "loc",
+  scene: "scene",
+  atmosphere: "atmo",
+  monster: "monster",
+};
+
+export function orientationFor(type: ArtProposal["type"]): ArtworkOrientation {
+  return type === "npc" || type === "monster" ? "portrait" : "landscape";
+}
+
+const words = (values: readonly string[]) =>
+  values.map((value) => value.replaceAll("-", " "));
+
+/** The subject line: required facets first, then the common context. */
+function proposalSubject(proposal: ArtProposal): string {
+  const required = [
+    ...new Set(
+      words([...proposal.requiredDemographic, ...proposal.requiredPrimary]),
+    ),
+  ];
+  const context = words(proposal.optionalCues);
+  return context.length
+    ? `${required.join(" ")}, ${context.join(", ")}`
+    : required.join(" ");
+}
+
+/** The house prompt format from `.agent/skills/adventure-artwork/SKILL.md`. */
+export function housePrompt(proposal: ArtProposal): string {
+  const palette = `cohesive ${proposal.genre.replaceAll("-", " ")} palette`;
+  const tail = `Atmospheric lighting, ${palette}. No text, watermarks, borders or UI.`;
+  return orientationFor(proposal.type) === "portrait"
+    ? `Painterly tabletop RPG character illustration, vertical 3:4 portrait, expressive bust or half-body: ${proposalSubject(proposal)}. ${tail}`
+    : `Painterly tabletop RPG environment illustration, wide 16:9 scene: ${proposalSubject(proposal)}. ${tail}`;
+}
+
+function slug(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/** `<prefix>-<genre>-<archetype>-NN`, the first number not already taken. */
+export function nextFreeId(
+  proposal: Pick<ArtProposal, "type" | "genre" | "archetype">,
+  existingIds: ReadonlySet<string>,
+): string {
+  const base = [
+    ID_PREFIX[proposal.type],
+    slug(proposal.genre),
+    slug(proposal.archetype) || "artwork",
+  ].join("-");
+  for (let n = 1; n < 100; n++) {
+    const id = `${base}-${String(n).padStart(2, "0")}`;
+    if (!existingIds.has(id)) return id;
+  }
+  throw new Error("No free artwork id");
+}
+
+export interface SeedEntryInput {
+  proposal: ArtProposal;
+  id: string;
+  alt: string;
+  prompt: string;
+  date: string;
+  preview: PublishedVariant;
+  display: PublishedVariant;
+}
+
+const variantOf = (published: PublishedVariant) => ({
+  url: published.url,
+  mime: "image/webp" as const,
+  width: published.width,
+  height: published.height,
+  bytes: published.bytes,
+  sha256: published.sha256,
+});
+
+export function seedEntry(input: SeedEntryInput) {
+  const { proposal } = input;
+  const optional = proposal.optionalCues;
+  return {
+    id: input.id,
+    version: 1,
+    type: proposal.type,
+    genres: [proposal.genre],
+    primaryCues: [...proposal.requiredPrimary],
+    ...(proposal.type === "npc"
+      ? { demographicCues: [...proposal.requiredDemographic] }
+      : {}),
+    settingCues: optional.filter(isSettingCue),
+    moodCues: optional.filter(isMoodCue),
+    timeCues: optional.filter(isTimeCue),
+    excludes: [],
+    alt: input.alt.trim(),
+    variants: {
+      preview: variantOf(input.preview),
+      display: variantOf(input.display),
+    },
+    origin: "team-generated-ai",
+    provenance: {
+      tool: "OpenAI image generation",
+      model: ARTWORK_MODEL,
+      generatedAt: input.date,
+      prompt: input.prompt,
+      creator: "Codex Cryptica Team",
+      distributionBasis: "First-party team-generated artwork",
+      referencePermissions: "None required",
+      attribution: "Codex Cryptica Team (AI-assisted)",
+    },
+    review: {
+      status: "approved",
+      reviewer: "Codex Cryptica Team",
+      date: input.date,
+      notes: "Reviewed in the admin artwork console.",
+    },
+  };
+}
+
+/**
+ * Validates the entry the way the app will: inside the whole catalogue, so a
+ * clashing id or a full catalogue shows up here rather than at build time.
+ */
+export function checkSeedEntry(
+  entry: ReturnType<typeof seedEntry>,
+  catalogue: readonly ArtworkAsset[],
+): string | null {
+  try {
+    parseCatalogue([...catalogue, entry]);
+    return null;
+  } catch (cause) {
+    const issues = (cause as { issues?: { message: string }[] }).issues;
+    if (issues?.length) {
+      return [...new Set(issues.map((issue) => issue.message))].join("; ");
+    }
+    return cause instanceof Error ? cause.message : "Invalid catalogue entry";
+  }
+}
+
+export function base64ToBlob(base64: string, type = "image/png"): Blob {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type });
+}
+
+export class ArtworkCurationService extends AdminConsoleService {
+  demand(token: string) {
+    return this.call<{ items: unknown[]; truncated: boolean }>(
+      "/api/admin/artwork/demand",
+      token,
+    );
+  }
+
+  reviews(token: string) {
+    return this.call<{
+      reviews: Record<string, CurationReviewState>;
+      damaged?: true;
+    }>("/api/admin/artwork/reviews", token);
+  }
+
+  saveReviews(
+    token: string,
+    reviews: Record<string, CurationReviewState>,
+    baseReviews: Record<string, CurationReviewState> = {},
+  ) {
+    return this.call<{ reviews: Record<string, CurationReviewState> }>(
+      "/api/admin/artwork/reviews",
+      token,
+      { method: "PUT", body: { reviews, baseReviews } },
+    );
+  }
+
+  generate(
+    token: string,
+    input: {
+      prompt: string;
+      orientation: ArtworkOrientation;
+      quality: ArtworkQuality;
+      proposalKey: string;
+    },
+    signal?: AbortSignal,
+  ) {
+    return this.call<{ image: string; model: string } & Audited>(
+      "/api/admin/artwork/generate",
+      token,
+      { method: "POST", body: input, signal },
+    );
+  }
+
+  upload(token: string, id: string, variant: ArtworkVariantName, blob: Blob) {
+    return this.call<PublishedVariant & Audited>(
+      `/api/admin/artwork/assets/${encodeURIComponent(id)}/${variant}`,
+      token,
+      { method: "PUT", raw: blob },
+    );
+  }
+}

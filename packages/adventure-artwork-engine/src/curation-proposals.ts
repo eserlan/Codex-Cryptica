@@ -8,13 +8,8 @@ import {
   type CurationIdentity,
 } from "./curation-identity";
 
-export const CURATION_REVIEW_STATES = [
-  "pending",
-  "approved",
-  "deferred",
-  "rejected",
-] as const;
-export type CurationReviewState = (typeof CURATION_REVIEW_STATES)[number];
+import type { CurationReviewState } from "schema";
+export { CURATION_REVIEW_STATES, type CurationReviewState } from "schema";
 
 type ArtAction = "generate" | "vary" | "defer";
 type GapEvidence = CurationEvidence & { identity: CurationIdentity };

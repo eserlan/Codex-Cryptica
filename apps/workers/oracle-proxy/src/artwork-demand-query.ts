@@ -21,7 +21,7 @@ import {
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
 
-interface ArtworkDemandRow {
+export interface ArtworkDemandRow {
   signature: string;
   type: ArtworkDemandType;
   genre: ArtworkDemandGenre;
@@ -180,7 +180,10 @@ function parseQuery(params: URLSearchParams): QueryFilter[] | null {
     : null;
 }
 
-function summarizeRows(rows: ArtworkDemandRow[], protocolVersion: number) {
+export function summarizeRows(
+  rows: ArtworkDemandRow[],
+  protocolVersion: number,
+) {
   const items = rows.map((row) => ({
     signature: row.signature,
     type: row.type,

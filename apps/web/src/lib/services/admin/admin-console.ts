@@ -87,9 +87,11 @@ const ADMIN_NOT_FOUND =
   "Not found — wrong token, or the admin route isn't configured.";
 const KEY_NOT_FOUND = "That key does not open this backup.";
 
-interface CallOptions {
+export interface CallOptions {
   method?: string;
   body?: unknown;
+  /** Sent as-is, for binary uploads; `body` is JSON-encoded instead. */
+  raw?: Blob;
   signal?: AbortSignal;
   notFound?: string;
 }
@@ -110,10 +112,11 @@ function requestInit(credential: string, options: CallOptions): RequestInit {
   };
   const hasBody = options.body !== undefined;
   if (hasBody) headers["Content-Type"] = "application/json";
+  if (options.raw) headers["Content-Type"] = options.raw.type;
   return {
     method: options.method ?? "GET",
     headers,
-    body: hasBody ? JSON.stringify(options.body) : undefined,
+    body: options.raw ?? (hasBody ? JSON.stringify(options.body) : undefined),
     signal: options.signal,
   };
 }
@@ -150,7 +153,7 @@ export class AdminConsoleService {
     private readonly baseUrl: string = resolveOracleProxyUrl(),
   ) {}
 
-  private async send(
+  protected async send(
     path: string,
     credential: string,
     options: CallOptions = {},
@@ -169,7 +172,7 @@ export class AdminConsoleService {
     return response;
   }
 
-  private async call<T>(
+  protected async call<T>(
     path: string,
     credential: string,
     options?: CallOptions,

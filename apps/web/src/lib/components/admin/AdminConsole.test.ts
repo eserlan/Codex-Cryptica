@@ -135,7 +135,9 @@ describe("admin console: backups", () => {
     const cancelNavigation = vi.fn();
     guard?.({ cancel: cancelNavigation });
     expect(cancelNavigation).toHaveBeenCalledOnce();
-    expect(await screen.findByText(/Finish the pending action/)).toBeTruthy();
+    expect(
+      await screen.findByText(/Finish the pending backup action/),
+    ).toBeTruthy();
     finishReissue({ ownerCode: "NEW-CODE-123" });
 
     expect((await screen.findByTestId("new-owner-code")).textContent).toBe(

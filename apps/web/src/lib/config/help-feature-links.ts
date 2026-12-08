@@ -8,4 +8,5 @@ export const FEATURE_HELP_ARTICLES = {
   POINT_CRAWL_GENERATOR: "point-crawl-generator",
   MYSTERY_INVESTIGATION_GENERATOR: "mystery-investigation-generator",
   TOV_GENERATORS: "tales-of-the-valiant-generators",
+  ADMIN_ARTWORK_CURATION: "admin-artwork-curation",
 } as const;

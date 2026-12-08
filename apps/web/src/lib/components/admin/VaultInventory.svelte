@@ -10,6 +10,7 @@
    */
   import { beforeNavigate } from "$app/navigation";
   import AdminAuditLog from "./AdminAuditLog.svelte";
+  import ArtworkCuration from "./ArtworkCuration.svelte";
   import BackupDetailPanel from "./BackupDetailPanel.svelte";
   import PublishedWorldPanel from "./PublishedWorldPanel.svelte";
   import ReportsInbox from "./ReportsInbox.svelte";
@@ -18,6 +19,7 @@
     AdminConsoleService,
     type SuspensionMode,
   } from "#lib/services/admin/admin-console.js";
+  import { ArtworkCurationService } from "#lib/services/admin/artwork-curation.js";
   import {
     VaultInventoryError,
     VaultInventoryService,
@@ -30,12 +32,14 @@
   let {
     service = new VaultInventoryService(),
     consoleService = new AdminConsoleService(),
+    artworkService = new ArtworkCurationService(),
   }: {
     service?: VaultInventoryService;
     consoleService?: AdminConsoleService;
+    artworkService?: ArtworkCurationService;
   } = $props();
 
-  type Tab = VaultInventoryKind | "reports" | "log";
+  type Tab = VaultInventoryKind | "reports" | "artwork" | "log";
 
   const tabs: { id: Tab; label: string; icon: string }[] = [
     {
@@ -45,6 +49,7 @@
     },
     { id: "published", label: "Published", icon: "icon-[lucide--globe]" },
     { id: "reports", label: "Reports", icon: "icon-[lucide--flag]" },
+    { id: "artwork", label: "Artwork", icon: "icon-[lucide--image]" },
     { id: "log", label: "Log", icon: "icon-[lucide--scroll-text]" },
   ];
 
@@ -62,7 +67,8 @@
   let panelBusy = $state(false);
   let notice = $state("");
 
-  const LEAVE_NOTICE = "Finish the pending action before leaving this page.";
+  const LEAVE_NOTICE =
+    "Finish the pending backup action before leaving this page.";
 
   beforeNavigate((navigation) => {
     if (!panelBusy) return;
@@ -287,6 +293,8 @@
         onopenworld={openWorld}
         onbusychange={setPanelBusy}
       />
+    {:else if loaded && activeTab === "artwork"}
+      <ArtworkCuration service={artworkService} token={activeToken} />
     {:else if loaded && activeTab === "log"}
       <AdminAuditLog service={consoleService} token={activeToken} />
     {/if}

@@ -1,0 +1,440 @@
+import { CLASSIFIED_DEMAND_PROTOCOL } from "@codex/adventure-artwork-engine/demand";
+import { appendAuditEntry } from "./admin-audit";
+import type { D1DatabaseLike } from "./answer-aggregates";
+import { summarizeRows, type ArtworkDemandRow } from "./artwork-demand-query";
+import { json } from "./cloud-backup-http";
+import type { CloudBackupEnv } from "./cloud-backup-storage";
+import {
+  ARTWORK_ID_PATTERN,
+  ARTWORK_VARIANT_SIZES,
+  ArtworkGenerateRequestSchema,
+  CurationReviewsSchema,
+  type CurationReviewState,
+  type ArtworkGenerateRequest,
+  artworkOrientationForId,
+  type ArtworkVariantName,
+} from "../../../../packages/schema/src/admin-artwork";
+import { webpDimensions } from "./webp-dimensions";
+
+/**
+ * Operator artwork curation (docs/plans/admin-artwork-curation.mini-spec.md).
+ *
+ *   GET  /api/admin/artwork/demand                 every demand row, export shape
+ *   GET  /api/admin/artwork/reviews                review decisions
+ *   PUT  /api/admin/artwork/reviews                replace review decisions
+ *   POST /api/admin/artwork/generate               gpt-image-1, returns the image
+ *   PUT  /api/admin/artwork/assets/{id}/{variant}  publish one WebP variant
+ *
+ * The router has already checked the admin token. Generated images are never
+ * stored here: only a published, validated variant reaches R2.
+ */
+
+export interface AdminArtworkEnv extends CloudBackupEnv {
+  OPENAI_API_KEY?: string;
+  ANSWER_AGGREGATES?: D1DatabaseLike;
+}
+
+const MAX_DEMAND_ROWS = 5000;
+const REVIEWS_KEY = "admin/artwork-curation/reviews.json";
+const MAX_REVIEWS_BYTES = 256 * 1024;
+const MAX_REVIEW_BODY_BYTES = MAX_REVIEWS_BYTES + 16 * 1024;
+const MAX_GENERATE_BODY_BYTES = 16 * 1024;
+const MAX_REVIEW_WRITE_ATTEMPTS = 5;
+const OPENAI_IMAGES_URL = "https://api.openai.com/v1/images/generations";
+export const ARTWORK_IMAGE_MODEL = "gpt-image-1";
+/** High-quality portraits can take over a minute. */
+const GENERATE_TIMEOUT_MS = 180_000;
+const IMMUTABLE = "public, max-age=31536000, immutable";
+
+function fail(request: Request, message: string, status: number) {
+  return json(request, { error: { message } }, status);
+}
+
+function withAudit(request: Request, body: object, audited: boolean) {
+  return json(request, audited ? body : { ...body, auditFailed: true });
+}
+
+async function readBoundedBody(
+  request: Request,
+  maximum: number,
+): Promise<{ bytes: Uint8Array } | { error: "too-large" | "invalid" }> {
+  const declaredError = contentLengthError(request, maximum);
+  if (declaredError) return { error: declaredError };
+  if (!request.body) return { bytes: new Uint8Array() };
+  const read = await readBodyChunks(request.body.getReader(), maximum);
+  if ("error" in read) return read;
+  return { bytes: joinBodyChunks(read.chunks, read.length) };
+}
+
+function contentLengthError(
+  request: Request,
+  maximum: number,
+): "too-large" | "invalid" | null {
+  const rawLength = request.headers.get("Content-Length");
+  if (rawLength === null) return null;
+  const declared = Number(rawLength);
+  if (!Number.isSafeInteger(declared) || declared < 0) return "invalid";
+  return declared > maximum ? "too-large" : null;
+}
+
+async function readBodyChunks(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  maximum: number,
+): Promise<
+  { chunks: Uint8Array[]; length: number } | { error: "too-large" | "invalid" }
+> {
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > maximum) {
+        await reader.cancel();
+        return { error: "too-large" };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { error: "invalid" };
+  }
+  return { chunks, length };
+}
+
+function joinBodyChunks(chunks: Uint8Array[], length: number): Uint8Array {
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+async function readJson(
+  request: Request,
+  maximum: number,
+): Promise<{ value: unknown } | { error: "too-large" | "invalid" }> {
+  const body = await readBoundedBody(request, maximum);
+  if ("error" in body) return body;
+  try {
+    return { value: JSON.parse(new TextDecoder().decode(body.bytes)) };
+  } catch {
+    return { error: "invalid" };
+  }
+}
+
+type ReviewMap = Record<string, CurationReviewState>;
+
+function parseReviewMap(input: unknown): ReviewMap | null {
+  const result = CurationReviewsSchema.safeParse(input);
+  return result.success ? result.data : null;
+}
+
+function reviewChanges(base: ReviewMap, requested: ReviewMap) {
+  const changes = new Map<string, CurationReviewState | undefined>();
+  for (const key of new Set([
+    ...Object.keys(base),
+    ...Object.keys(requested),
+  ])) {
+    if (base[key] !== requested[key]) changes.set(key, requested[key]);
+  }
+  return changes;
+}
+
+function mergeReviewChanges(
+  current: ReviewMap,
+  changes: Map<string, CurationReviewState | undefined>,
+) {
+  for (const [key, state] of changes) {
+    if (state === undefined) delete current[key];
+    else current[key] = state;
+  }
+  return current;
+}
+
+async function readStoredReviewMap(
+  object: Awaited<ReturnType<AdminArtworkEnv["BUCKET"]["get"]>>,
+): Promise<ReviewMap> {
+  if (!object) return {};
+  try {
+    return CurationReviewsSchema.parse(JSON.parse(await object.text()));
+  } catch {
+    return {};
+  }
+}
+
+async function saveReviewChanges(
+  env: AdminArtworkEnv,
+  changes: Map<string, CurationReviewState | undefined>,
+): Promise<
+  | { kind: "saved"; reviews: ReviewMap }
+  | { kind: "invalid" | "too-many" | "conflict" }
+> {
+  for (let attempt = 0; attempt < MAX_REVIEW_WRITE_ATTEMPTS; attempt++) {
+    const currentObject = await env.BUCKET.get(REVIEWS_KEY);
+    const current = await readStoredReviewMap(currentObject);
+    const merged = parseReviewMap(mergeReviewChanges(current, changes));
+    if (!merged) return { kind: "invalid" };
+    const text = JSON.stringify(merged);
+    if (new TextEncoder().encode(text).length > MAX_REVIEWS_BYTES) {
+      return { kind: "too-many" };
+    }
+    const onlyIf = currentObject
+      ? { etagMatches: currentObject.etag }
+      : { etagDoesNotMatch: "*" };
+    const saved = await env.BUCKET.put(REVIEWS_KEY, text, {
+      httpMetadata: { contentType: "application/json" },
+      onlyIf,
+    });
+    if (saved) return { kind: "saved", reviews: merged };
+  }
+  return { kind: "conflict" };
+}
+
+/** GET /api/admin/artwork/demand */
+export async function handleAdminArtworkDemand(
+  request: Request,
+  env: AdminArtworkEnv,
+): Promise<Response> {
+  if (!env.ANSWER_AGGREGATES) return fail(request, "Database unavailable", 500);
+  try {
+    const { results } = await env.ANSWER_AGGREGATES.prepare(
+      `SELECT signature, type, genre, known_cues, unmapped_cues, demographic_cues, matched_asset_id,
+        hit_count, last_seen_at, catalogue_version, matcher_version, resolution_status,
+        outcome, gap, candidate_quality, selection_source, selected_asset_type, display_status
+      FROM artwork_cue_demand ORDER BY hit_count DESC, last_seen_at DESC, signature ASC LIMIT ?`,
+    )
+      .bind(MAX_DEMAND_ROWS + 1)
+      .all<ArtworkDemandRow>();
+    const rows = results ?? [];
+    return json(request, {
+      ...summarizeRows(
+        rows.slice(0, MAX_DEMAND_ROWS),
+        CLASSIFIED_DEMAND_PROTOCOL,
+      ),
+      truncated: rows.length > MAX_DEMAND_ROWS,
+    });
+  } catch {
+    return fail(request, "Artwork demand unavailable", 500);
+  }
+}
+
+/** GET /api/admin/artwork/reviews */
+export async function handleAdminArtworkReviewsGet(
+  request: Request,
+  env: AdminArtworkEnv,
+): Promise<Response> {
+  const object = await env.BUCKET.get(REVIEWS_KEY);
+  if (!object) return json(request, { reviews: {} });
+  try {
+    return json(request, {
+      reviews: CurationReviewsSchema.parse(JSON.parse(await object.text())),
+    });
+  } catch {
+    // A damaged file must not block curation; it is replaced on next save.
+    return json(request, { reviews: {}, damaged: true });
+  }
+}
+
+/** PUT /api/admin/artwork/reviews — body `{ reviews }`. */
+export async function handleAdminArtworkReviewsPut(
+  request: Request,
+  env: AdminArtworkEnv,
+): Promise<Response> {
+  const body = await readJson(request, MAX_REVIEW_BODY_BYTES);
+  if ("error" in body) {
+    return fail(
+      request,
+      body.error === "too-large" ? "Review body too large" : "Invalid reviews",
+      body.error === "too-large" ? 413 : 400,
+    );
+  }
+  const input = body.value as
+    | { reviews?: unknown; baseReviews?: unknown }
+    | undefined;
+  const requested = parseReviewMap(input?.reviews);
+  const base = parseReviewMap(input?.baseReviews ?? {});
+  if (!requested || !base) return fail(request, "Invalid reviews", 400);
+  const result = await saveReviewChanges(env, reviewChanges(base, requested));
+  if (result.kind === "saved")
+    return json(request, { reviews: result.reviews });
+  if (result.kind === "too-many") return fail(request, "Too many reviews", 400);
+  if (result.kind === "invalid") return fail(request, "Invalid reviews", 400);
+  return fail(
+    request,
+    "Review changed concurrently; reload and try again",
+    409,
+  );
+}
+
+async function openAiError(response: Response): Promise<string> {
+  const message = await response
+    .json()
+    .then((body: any) => body?.error?.message)
+    .catch(() => undefined);
+  return typeof message === "string" && message
+    ? `Image generation failed: ${message.slice(0, 300)}`
+    : `Image generation failed (${response.status}).`;
+}
+
+async function requestGeneratedImage(
+  request: Request,
+  env: AdminArtworkEnv,
+  input: ArtworkGenerateRequest,
+  fetchImpl: typeof fetch,
+): Promise<{ response: Response } | { error: Response }> {
+  try {
+    const response = await fetchImpl(OPENAI_IMAGES_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: ARTWORK_IMAGE_MODEL,
+        prompt: input.prompt,
+        size: input.orientation === "portrait" ? "1024x1536" : "1536x1024",
+        quality: input.quality,
+        n: 1,
+      }),
+      signal: AbortSignal.any([
+        request.signal,
+        AbortSignal.timeout(GENERATE_TIMEOUT_MS),
+      ]),
+    });
+    return { response };
+  } catch (cause) {
+    if (request.signal.aborted)
+      return { error: fail(request, "Generation cancelled", 499) };
+    const timedOut = (cause as Error)?.name === "TimeoutError";
+    const error = timedOut
+      ? fail(request, "The image service timed out.", 504)
+      : fail(request, "Could not reach the image service.", 502);
+    return { error };
+  }
+}
+
+async function generatedImage(
+  request: Request,
+  response: Response,
+): Promise<string | Response> {
+  if (request.signal.aborted) return fail(request, "Generation cancelled", 499);
+  if (!response.ok) return fail(request, await openAiError(response), 502);
+  const body = (await response.json().catch(() => null)) as any;
+  if (request.signal.aborted) return fail(request, "Generation cancelled", 499);
+  const image = body?.data?.[0]?.b64_json;
+  if (typeof image !== "string" || !image)
+    return fail(request, "The image service returned no image.", 502);
+  return image;
+}
+
+/** POST /api/admin/artwork/generate */
+export async function handleAdminArtworkGenerate(
+  request: Request,
+  env: AdminArtworkEnv,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Response> {
+  if (!env.OPENAI_API_KEY) {
+    return fail(request, "Image generation is not configured.", 503);
+  }
+  const parsedBody = await readJson(request, MAX_GENERATE_BODY_BYTES);
+  if ("error" in parsedBody)
+    return fail(
+      request,
+      parsedBody.error === "too-large"
+        ? "Generation request too large"
+        : "Invalid generation request",
+      parsedBody.error === "too-large" ? 413 : 400,
+    );
+  const parsed = ArtworkGenerateRequestSchema.safeParse(parsedBody.value);
+  if (!parsed.success) return fail(request, "Invalid generation request", 400);
+  const input = parsed.data;
+  const provider = await requestGeneratedImage(request, env, input, fetchImpl);
+  if ("error" in provider) return provider.error;
+  const image = await generatedImage(request, provider.response);
+  if (image instanceof Response) return image;
+  const audited = await appendAuditEntry(env, {
+    action: "artwork.generate",
+    target: { kind: "artwork", id: input.proposalKey.slice(0, 200) },
+  });
+  return withAudit(request, { image, model: ARTWORK_IMAGE_MODEL }, audited);
+}
+
+function hex(buffer: ArrayBuffer): string {
+  return [...new Uint8Array(buffer)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/** The first problem with a variant upload, or null when it is acceptable. */
+export function variantProblem(
+  id: string,
+  variant: ArtworkVariantName,
+  bytes: Uint8Array,
+): string | null {
+  const rule = ARTWORK_VARIANT_SIZES[artworkOrientationForId(id)][variant];
+  if (bytes.length === 0) return "Empty upload";
+  if (bytes.length > rule.bytes) return `Exceeds the ${rule.bytes}-byte budget`;
+  const size = webpDimensions(bytes);
+  if (!size) return "Not a WebP image";
+  if (size.width !== rule.width || size.height !== rule.height) {
+    return `Must be ${rule.width}×${rule.height}, got ${size.width}×${size.height}`;
+  }
+  return null;
+}
+
+/** PUT /api/admin/artwork/assets/{id}/{variant} — raw `image/webp` body. */
+export async function handleAdminArtworkUpload(
+  request: Request,
+  env: AdminArtworkEnv,
+  id: string,
+  variant: string,
+): Promise<Response> {
+  if (!ARTWORK_ID_PATTERN.test(id))
+    return fail(request, "Invalid artwork id", 400);
+  if (variant !== "preview" && variant !== "display") {
+    return fail(request, "Invalid variant", 400);
+  }
+  const rule = ARTWORK_VARIANT_SIZES[artworkOrientationForId(id)][variant];
+  const maxBytes = rule.bytes;
+  const body = await readBoundedBody(request, maxBytes);
+  if ("error" in body) {
+    return fail(
+      request,
+      body.error === "too-large" ? "Upload too large" : "Invalid upload body",
+      body.error === "too-large" ? 413 : 400,
+    );
+  }
+  const bytes = body.bytes;
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  const problem = variantProblem(id, variant, bytes);
+  if (problem) return fail(request, problem, 400);
+
+  const sha256 = hex(await crypto.subtle.digest("SHA-256", buffer));
+  const key = `adventure-artwork/${id}-${variant}-${sha256.slice(0, 12)}.webp`;
+  const size = webpDimensions(bytes)!;
+  const result = {
+    key,
+    url: `https://assets.codexcryptica.com/${key}`,
+    sha256,
+    bytes: bytes.length,
+    width: size.width,
+    height: size.height,
+  };
+  // Content-addressed: the same bytes always land on the same key, so an
+  // existing object is this image and is never overwritten.
+  if (await env.BUCKET.head(key)) {
+    return json(request, { ...result, existed: true });
+  }
+  await env.BUCKET.put(key, buffer, {
+    httpMetadata: { contentType: "image/webp", cacheControl: IMMUTABLE },
+  });
+  const audited = await appendAuditEntry(env, {
+    action: "artwork.upload",
+    target: { kind: "artwork", id: `${id}-${variant}` },
+  });
+  return withAudit(request, { ...result, existed: false }, audited);
+}

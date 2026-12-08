@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { CurationReviewsSchema } from "schema";
 import type { ArtworkAsset } from "./catalogue";
 import type { ReadyArtworkCatalogue } from "./demand-payload";
 import {
@@ -17,7 +17,6 @@ import {
   groupBy,
   mostRecent,
   sumObservations,
-  CURATION_REVIEW_STATES,
   type CurationReviewState,
 } from "./curation-proposals";
 
@@ -39,18 +38,15 @@ export type CurationAction = (typeof CURATION_ACTIONS)[number];
 export interface ArtworkBacklogOptions {
   minObservations?: number;
   limit?: number;
+  offset?: number;
   type?: ArtworkDemandType;
   genre?: ArtworkDemandGenre;
   reason?: CurationAction;
   reviews?: Readonly<Record<string, CurationReviewState>>;
 }
 const MAX_ROWS = 10_000;
-const reviewSchema = z.record(
-  z.string().regex(/^[a-z0-9:+-]{1,512}$/),
-  z.enum(CURATION_REVIEW_STATES),
-);
 export function parseCurationReviews(input: unknown) {
-  return reviewSchema.parse(input);
+  return CurationReviewsSchema.parse(input);
 }
 
 const reviewActions: Partial<Record<CurationDisposition, CurationAction>> = {
@@ -156,6 +152,13 @@ function boundedOption(value: number, maximum: number): number {
   return value;
 }
 
+function boundedOffset(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error("Invalid backlog offset");
+  }
+  return value;
+}
+
 /** Read-only curation from anonymous, bounded observations. No new reports,
  * historical count writes, image generation or guessed raw vocabulary. */
 export function buildArtworkBacklog(
@@ -171,6 +174,7 @@ export function buildArtworkBacklog(
     Number.MAX_SAFE_INTEGER,
   );
   const limit = boundedOption(options.limit ?? 10, 100);
+  const offset = boundedOffset(options.offset ?? 0);
   const replay = replayArtworkDemand(inputs, assets, catalogue);
   const publicAssets = assets
     .filter((asset) => catalogue.publicAssetIds.has(asset.id))
@@ -202,7 +206,7 @@ export function buildArtworkBacklog(
     },
     byTypeGenre: byTypeGenre(evidence),
     totalProposals: proposals.length,
-    proposals: proposals.slice(0, limit),
+    proposals: proposals.slice(offset, offset + limit),
     reviews,
     evidence,
   };

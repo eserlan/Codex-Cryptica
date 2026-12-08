@@ -16,6 +16,8 @@ export const ADMIN_AUDIT_ACTIONS = [
   "published.delete",
   "report.resolve",
   "report.reopen",
+  "artwork.generate",
+  "artwork.upload",
 ] as const;
 
 export type AdminAuditAction = (typeof ADMIN_AUDIT_ACTIONS)[number];
@@ -30,7 +32,7 @@ export type AdminModerationReason = (typeof ADMIN_MODERATION_REASONS)[number];
 
 export const AdminAuditTargetSchema = z
   .object({
-    kind: z.enum(["backup", "published", "report"]),
+    kind: z.enum(["backup", "published", "report", "artwork"]),
     id: z.string().trim().min(1).max(200),
     title: z.string().max(300).optional(),
   })
