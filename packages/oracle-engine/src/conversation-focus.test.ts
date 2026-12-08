@@ -432,4 +432,45 @@ describe("resolveReplyPrimaryEntityId (#5646)", () => {
       resolveReplyPrimaryEntityId("", candidateIds, entities, andras.id),
     ).toBe(andras.id);
   });
+
+  it("keeps higher-ranked Kingdom of Rosintas over longer unrelated The Emberleaf Circle (#5648)", () => {
+    const rosintas = {
+      id: "kingdom-of-rosintas",
+      title: "Kingdom of Rosintas",
+      categoryId: "location",
+    };
+    const emberleaf = {
+      id: "emberleaf-circle",
+      title: "The Emberleaf Circle",
+      categoryId: "faction",
+    };
+    const world = {
+      [rosintas.id]: rosintas,
+      [emberleaf.id]: emberleaf,
+    };
+    const reply =
+      "Kingdom of Rosintas is a coastal realm with ties to The Emberleaf Circle.";
+
+    expect(
+      resolveReplyPrimaryEntityId(
+        reply,
+        [rosintas.id, emberleaf.id],
+        world,
+        rosintas.id,
+      ),
+    ).toBe(rosintas.id);
+
+    // Even when the longer unrelated entity is mentioned earlier in the reply,
+    // higher retrieval rank (candidateIndex) wins.
+    const reversedReply =
+      "The Emberleaf Circle maintains embassies in the Kingdom of Rosintas.";
+    expect(
+      resolveReplyPrimaryEntityId(
+        reversedReply,
+        [rosintas.id, emberleaf.id],
+        world,
+        rosintas.id,
+      ),
+    ).toBe(rosintas.id);
+  });
 });

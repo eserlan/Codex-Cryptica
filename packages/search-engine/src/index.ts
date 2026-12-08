@@ -2,6 +2,13 @@ import FlexSearch from "flexsearch";
 import type { SearchEntry, SearchResult, SearchOptions } from "schema";
 import * as Comlink from "comlink";
 import { compressSync, decompressSync, strFromU8, strToU8 } from "fflate";
+import {
+  CorpusIndexStats,
+  computeBm25FieldScore,
+  extractSignificantTokens,
+  stripStopWords,
+  type SearchField,
+} from "./bm25";
 
 /**
  * Rebuilds bytes from a JSON-serialised typed array (`{ "0": 12, "1": 34 }`)
@@ -75,157 +82,10 @@ export function extractIdAndDoc(item: any): { id: string | null; doc: any } {
   return { id: item.id || item, doc: item.doc || item };
 }
 
-const SEARCH_STOP_WORDS = new Set([
-  "a",
-  "an",
-  "and",
-  "are",
-  "as",
-  "at",
-  "be",
-  "by",
-  "for",
-  "from",
-  "how",
-  "in",
-  "is",
-  "it",
-  "its",
-  "of",
-  "on",
-  "or",
-  "that",
-  "the",
-  "this",
-  "to",
-  "was",
-  "were",
-  "what",
-  "when",
-  "where",
-  "which",
-  "who",
-  "will",
-  "with",
-]);
-
-function stripStopWords(query: string): string {
-  const words = query.trim().split(/\s+/).filter(Boolean);
-  if (words.length <= 1) return query.trim();
-  const kept = words.filter((word) => {
-    const cleaned = word
-      .toLowerCase()
-      .replace(/^[^a-z0-9+]+|[^a-z0-9+]+$/g, "");
-    return Boolean(cleaned) && !SEARCH_STOP_WORDS.has(cleaned);
-  });
-  return kept.length > 0 ? kept.join(" ") : query.trim();
-}
-
-function extractSignificantTokens(query: string): string[] {
-  const raw = query.toLowerCase().match(/[a-z0-9+]+/g) ?? [];
-  const filtered = raw.filter(
-    (token) => token.length >= 2 && !SEARCH_STOP_WORDS.has(token),
-  );
-  return [...new Set(filtered.length > 0 ? filtered : raw)];
-}
-
-function containsWholePhrase(haystack: string, phrase: string): boolean {
-  const trimmed = phrase.trim().toLowerCase();
-  if (trimmed.length < 3) return false;
-  const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i").test(haystack);
-}
-
-function aliasList(entry: SearchEntry | undefined): string[] {
-  if (!entry?.aliases) return [];
-  return Array.isArray(entry.aliases) ? entry.aliases : [entry.aliases];
-}
-
-function fieldTextForEntry(
-  entry: SearchEntry | undefined,
-  field: string,
-): string {
-  if (!entry) return "";
-  if (field === "title") return entry.title || "";
-  if (field === "aliases") return aliasList(entry).join(" ");
-  if (field === "keywords") {
-    const keywords: unknown = entry.keywords;
-    if (Array.isArray(keywords)) {
-      return keywords
-        .filter((keyword): keyword is string => typeof keyword === "string")
-        .join(" ");
-    }
-    return typeof keywords === "string" ? keywords : "";
-  }
-  return entry.content || "";
-}
-
-type SearchField = "title" | "aliases" | "content" | "keywords";
-
-const FIELD_BASE_SCORE: Record<SearchField, number> = {
-  title: 1.0,
-  aliases: 0.9,
-  keywords: 0.8,
-  content: 0.5,
-};
-
-function matchesQueryPhrase(candidate: string, rawQueryLower: string): boolean {
-  const normalized = candidate.trim().toLowerCase();
-  return (
-    Boolean(normalized) &&
-    (normalized === rawQueryLower ||
-      containsWholePhrase(normalized, rawQueryLower) ||
-      containsWholePhrase(rawQueryLower, normalized))
-  );
-}
-
-function computeExactBonus(
-  field: SearchField,
-  entry: SearchEntry | undefined,
-  rawQueryLower: string,
-): number {
-  if (field === "title" && entry?.title) {
-    return matchesQueryPhrase(entry.title, rawQueryLower) ? 2.0 : 0;
-  }
-  if (field === "aliases") {
-    return aliasList(entry).some((a) => matchesQueryPhrase(a, rawQueryLower))
-      ? 1.8
-      : 0;
-  }
-  return 0;
-}
-
-function computeTokenCoverage(
-  text: string,
-  significantTokens: readonly string[],
-): number {
-  if (!text || significantTokens.length === 0) return 0;
-  const matched = significantTokens.filter((t) => text.includes(t)).length;
-  return matched / significantTokens.length;
-}
-
-function computeFieldScore(
-  field: SearchField,
-  entry: SearchEntry | undefined,
-  rawQueryLower: string,
-  significantTokens: readonly string[],
-  isStrict: boolean,
-  rankIndex: number,
-): number {
-  const baseScore = FIELD_BASE_SCORE[field];
-  const strictBonus = isStrict ? 1.0 : 0;
-  const exactBonus = computeExactBonus(field, entry, rawQueryLower);
-  const text = fieldTextForEntry(entry, field).toLowerCase();
-  const coverage = computeTokenCoverage(text, significantTokens);
-  const rankAdjustment = Math.min(rankIndex * 0.0001, 0.05);
-  return (
-    baseScore + strictBonus + exactBonus + coverage * 0.08 - rankAdjustment
-  );
-}
-
 export class SearchEngine {
   private index: any = null;
   private docIds = new Set<string>();
+  private corpusStats = new CorpusIndexStats();
   private taskQueue: Promise<void> = Promise.resolve();
   private onLog:
     | ((level: "info" | "warn" | "error", msg: string, data?: any) => void)
@@ -335,6 +195,7 @@ export class SearchEngine {
       try {
         this.index.add(doc);
         this.docIds.add(doc.id);
+        this.corpusStats.addDoc(doc);
         this.notifyChange();
       } catch (err) {
         this.log("error", `Failed to add document ${doc.id}`, err);
@@ -378,6 +239,7 @@ export class SearchEngine {
         try {
           this.index.add(doc);
           this.docIds.add(doc.id);
+          this.corpusStats.addDoc(doc);
           count++;
         } catch (err) {
           this.log("error", `Failed to add document ${doc.id}`, err);
@@ -411,6 +273,7 @@ export class SearchEngine {
       this.log("info", `Removing document: ${id}`);
       this.index.remove(id);
       this.docIds.delete(id);
+      this.corpusStats.removeDoc(id);
       this.notifyChange();
     });
     return this.taskQueue;
@@ -434,14 +297,17 @@ export class SearchEngine {
     }
     if (entry?.status === "draft" && !options.includeDrafts) return;
 
-    const currentScore = computeFieldScore(
+    const currentScore = computeBm25FieldScore({
       field,
       entry,
       rawQueryLower,
       significantTokens,
       isStrict,
       rankIndex,
-    );
+      stats: this.corpusStats,
+      corpusDocCount: this.docCount,
+    });
+    if (currentScore <= 0) return;
     const existing = resultsMap.get(id);
     if (!existing || currentScore > existing.score) {
       resultsMap.set(id as string, {
@@ -504,6 +370,9 @@ export class SearchEngine {
     const effectiveQuery = stripStopWords(query);
     const rawQueryLower = query.trim().toLowerCase();
     const significantTokens = extractSignificantTokens(effectiveQuery);
+    if (!rawQueryLower || significantTokens.length === 0) {
+      return [];
+    }
     this.log(
       "info",
       `Searching ${this.docCount} documents for: "${effectiveQuery}" (limit: ${limit})`,
@@ -525,6 +394,36 @@ export class SearchEngine {
       options,
       true,
     );
+
+    if (resultsMap.size < limit && significantTokens.length >= 2) {
+      // Query rarest tokens (>= 3 chars) individually so rare proper nouns are
+      // always recalled even when high-frequency/2-char tokens flood OR-mode.
+      const prioritizedTokens = [...significantTokens]
+        .filter((token) => token.length >= 3)
+        .sort(
+          (a, b) =>
+            this.corpusStats.idf(b, this.docCount) -
+            this.corpusStats.idf(a, this.docCount),
+        )
+        .slice(0, 6);
+
+      for (const token of prioritizedTokens) {
+        const tokenResults = await this.index.searchAsync(token, {
+          limit: fetchLimit,
+          enrich: true,
+          suggest: false,
+        });
+        this.collectFieldResults(
+          tokenResults,
+          resultsMap,
+          query,
+          rawQueryLower,
+          significantTokens,
+          options,
+          false,
+        );
+      }
+    }
 
     if (resultsMap.size < limit) {
       const suggestResults = await this.index.searchAsync(effectiveQuery, {
@@ -591,6 +490,7 @@ export class SearchEngine {
     this.taskQueue = this.taskQueue.then(async () => {
       this.log("info", "Clearing index...");
       this.docIds.clear();
+      this.corpusStats.clear();
       this.initIndex();
       this.notifyChange();
     });
@@ -834,6 +734,7 @@ export class SearchEngine {
         this.index.import(key, value);
         count++;
       }
+      this.corpusStats.rebuildFromStore(this.index?.store);
       this.log(
         "info",
         `Index imported with ${this.docCount} documents (${count} segments).`,
