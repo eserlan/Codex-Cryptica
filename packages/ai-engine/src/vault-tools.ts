@@ -4,6 +4,8 @@ import { isRetrievalEntityVisible } from "./context-retrieval-records";
 import { searchVault } from "./context-retrieval-search";
 import { getConsolidatedContext } from "./text-generation-context";
 
+export { isRetrievalEntityVisible };
+
 export const MAX_VAULT_SEARCH_LIMIT = 10;
 export const DEFAULT_VAULT_SEARCH_LIMIT = 5;
 const EXCERPT_MAX_CHARS = 240;

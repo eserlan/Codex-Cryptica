@@ -3,22 +3,38 @@ import { getOracleApiKey, setConnectionProposer } from "./oracle/hooks";
 import { proposerBridge } from "../cloud-bridge/proposer-bridge";
 import { debugStore } from "./debug.svelte";
 import { vaultEventBus } from "./vault/events.svelte";
-import { TIER_MODES } from "schema";
+import { TIER_MODES, type VaultMinimal } from "schema";
 import type { Proposal } from "@codex/proposer";
 import { ProposerService } from "@codex/proposer";
+import type { AISearchService } from "@codex/ai-engine/config";
+import { getConsolidatedContext } from "@codex/ai-engine/text-generation-context";
+import { isRetrievalEntityVisible } from "@codex/ai-engine/vault-tools";
+import { searchService as defaultSearchService } from "@codex/search-orchestrator";
 import { getDB, DB_NAME, DB_VERSION } from "../utils/idb";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { notificationStore } from "./ui/notification.svelte";
 import { systemClock, type Clock } from "#lib/utils/runtime-deps.js";
+import {
+  analyzeEntityConnectionsWithTools,
+  collectExcludedTargetIds,
+  collectVisibleAvailableTargets,
+  createProposerVaultToolDeps,
+  filterPersistableProposals,
+} from "./proposer-analysis";
 
 class ProposerStore {
   private service: ProposerService | null = null;
   private activeAnalysisCounts = new Map<string, number>();
+  private activeAnalysisControllers = new Map<string, AbortController>();
   private activeAnalysisTotal = 0;
 
-  constructor(private clock: Clock = systemClock) {
+  constructor(
+    private clock: Clock = systemClock,
+    private searchService: AISearchService = defaultSearchService,
+  ) {
     vaultEventBus.subscribe((event) => {
       if (event.type === "VAULT_DELETED") {
+        this.cancelAnalysis();
         void this.clearVault(event.vaultId);
       } else if (event.type === "CONNECTION_REMOVED") {
         void this.handleManualRemoval(
@@ -28,6 +44,7 @@ class ProposerStore {
           event.connectionType,
         );
       } else if (event.type === "VAULT_SWITCHED") {
+        this.cancelAnalysis();
         void this.loadGlobalProposals().catch((err) =>
           debugStore.error(
             "[ProposerStore] Failed to load global proposals on vault switch",
@@ -36,6 +53,21 @@ class ProposerStore {
         );
       }
     });
+  }
+
+  cancelAnalysis(entityId?: string): void {
+    if (entityId) {
+      const controller = this.activeAnalysisControllers.get(entityId);
+      if (controller) {
+        this.activeAnalysisControllers.delete(entityId);
+        controller.abort();
+      }
+      return;
+    }
+    for (const controller of this.activeAnalysisControllers.values()) {
+      controller.abort();
+    }
+    this.activeAnalysisControllers.clear();
   }
 
   private async handleManualRemoval(
@@ -360,14 +392,213 @@ class ProposerStore {
     await this.analyzeEntityById(entityId, true);
   }
 
+  private createVaultSnapshot(): VaultMinimal {
+    return {
+      activeVaultId: vault.activeVaultId ?? undefined,
+      selectedEntityId: vault.selectedEntityId,
+      entities: $state.snapshot(vault.entities),
+      allEntities: $state.snapshot(vault.allEntities),
+      inboundConnections: $state.snapshot(vault.inboundConnections),
+      defaultVisibility: vault.defaultVisibility,
+      isGuest: Boolean(vault.isGuest),
+    };
+  }
+
+  private isStaleAnalysis(
+    entityId: string,
+    vaultId: string,
+    requireSelection: boolean,
+    signal: AbortSignal,
+  ): boolean {
+    return (
+      signal.aborted ||
+      vault.activeVaultId !== vaultId ||
+      (requireSelection && vault.selectedEntityId !== entityId)
+    );
+  }
+
+  private async runConnectionAnalysis(params: {
+    apiKey: string;
+    modelName: string;
+    vaultId: string;
+    entityId: string;
+    entity: any;
+    vaultSnapshot: VaultMinimal;
+    requestEntitiesRef: typeof vault.entities;
+    initialHistory: Proposal[];
+    analysisText?: string;
+    signal: AbortSignal;
+  }): Promise<Proposal[]> {
+    const generateToolTurn = (
+      proposerBridge as {
+        generateToolTurn?: typeof proposerBridge.generateToolTurn;
+      }
+    ).generateToolTurn;
+
+    if (typeof generateToolTurn === "function") {
+      const toolDeps = createProposerVaultToolDeps({
+        vaultSource: vault,
+        vaultId: params.vaultId,
+        vaultSnapshot: params.vaultSnapshot,
+        entitiesRef: params.requestEntitiesRef,
+        searchService: this.searchService,
+      });
+      return analyzeEntityConnectionsWithTools({
+        apiKey: params.apiKey,
+        modelName: params.modelName,
+        vaultId: params.vaultId,
+        entityId: params.entityId,
+        entity: $state.snapshot(params.entity),
+        vault: params.vaultSnapshot,
+        history: params.initialHistory,
+        analysisText: params.analysisText,
+        ...toolDeps,
+        generateToolTurn: (req) => generateToolTurn.call(proposerBridge, req),
+        signal: params.signal,
+        now: () => this.clock.now(),
+      });
+    }
+
+    const excludeIds = collectExcludedTargetIds(
+      params.entity,
+      params.vaultSnapshot.inboundConnections,
+      params.entityId,
+      params.initialHistory,
+    );
+    const targets = collectVisibleAvailableTargets(
+      params.vaultSnapshot,
+      excludeIds,
+    );
+    const sourceText = params.analysisText?.trim()
+      ? params.analysisText.trim()
+      : getConsolidatedContext(params.entity, {
+          isGuest: Boolean(params.vaultSnapshot.isGuest),
+        });
+    return proposerBridge.analyzeEntity(
+      params.apiKey,
+      params.modelName,
+      params.vaultId,
+      params.entityId,
+      sourceText,
+      targets,
+    );
+  }
+
+  private async persistAnalyzedProposals(
+    entityId: string,
+    vaultSnapshot: VaultMinimal,
+    rawNewProposals: Proposal[],
+  ): Promise<void> {
+    const liveEntity = vault.entities[entityId];
+    if (!liveEntity || !isRetrievalEntityVisible(liveEntity, vaultSnapshot)) {
+      return;
+    }
+
+    // Re-check exclusions against live vault state in case links changed mid-flight.
+    const newProposals = filterPersistableProposals({
+      liveEntity,
+      inboundConnections: vault.inboundConnections,
+      entityId,
+      history: this.history[entityId] || [],
+      proposals: rawNewProposals,
+      liveEntities: vault.entities,
+      vaultSnapshot,
+    });
+
+    const service = this.getService();
+    if (newProposals.length > 0) {
+      await service.saveProposals(newProposals);
+      if (vault.activeVaultId !== vaultSnapshot.activeVaultId) {
+        return;
+      }
+    }
+
+    const existing = this.proposals[entityId] || [];
+    const existingIds = new Set(existing.map((p) => p.id));
+    const historyIds = new Set((this.history[entityId] || []).map((p) => p.id));
+    const toAdd = newProposals.filter(
+      (p) => !existingIds.has(p.id) && !historyIds.has(p.id),
+    );
+    this.proposals[entityId] = [...existing, ...toAdd];
+
+    debugStore.log("[ProposerStore] Connection analysis completed", {
+      entityId,
+      title: liveEntity.title,
+      rawProposalCount: newProposals.length,
+      addedProposalCount: toAdd.length,
+    });
+  }
+
+  private handleAnalysisError(
+    entityId: string,
+    err: any,
+    isManual: boolean,
+    signal: AbortSignal,
+  ): void {
+    if (err?.name === "AbortError" || signal.aborted) {
+      debugStore.log("[ProposerStore] Connection analysis cancelled", {
+        entityId,
+      });
+      return;
+    }
+    debugStore.error("[ProposerStore] Connection analysis failed", {
+      entityId,
+      error: err,
+    });
+    this.setAnalysisError(entityId, err.message || "Analysis failed");
+    if (isManual) {
+      notificationStore.notify(err.message || "Analysis failed", "error");
+    }
+  }
+
+  private registerAnalysisController(
+    entityId: string,
+    externalSignal?: AbortSignal,
+  ): { controller: AbortController; dispose: () => void } {
+    const controller = new AbortController();
+    this.activeAnalysisControllers.set(entityId, controller);
+    const onExternalAbort = () => controller.abort();
+    externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
+    return {
+      controller,
+      dispose: () => {
+        externalSignal?.removeEventListener("abort", onExternalAbort);
+        if (this.activeAnalysisControllers.get(entityId) === controller) {
+          this.activeAnalysisControllers.delete(entityId);
+        }
+      },
+    };
+  }
+
+  private async prepareVisibleAnalysisContext(
+    entityId: string,
+    vaultId: string,
+    requireSelection: boolean,
+    signal: AbortSignal,
+  ) {
+    if (!this.proposals[entityId]) {
+      await this.loadProposals(entityId, requireSelection);
+      if (this.isStaleAnalysis(entityId, vaultId, requireSelection, signal)) {
+        return null;
+      }
+    }
+    const entity = vault.entities[entityId];
+    const requestEntitiesRef = vault.entities;
+    const vaultSnapshot = this.createVaultSnapshot();
+    if (!entity || !isRetrievalEntityVisible(entity, vaultSnapshot)) {
+      return null;
+    }
+    return { entity, requestEntitiesRef, vaultSnapshot };
+  }
+
   async analyzeEntityById(
     entityId: string,
     requireSelection = false,
     analysisText?: string,
     isManual = false,
+    signal?: AbortSignal,
   ) {
-    if (discoveryPolicyStore.aiDisabled) return;
-
+    if (discoveryPolicyStore.aiDisabled || signal?.aborted) return;
     if (this.isEntityAnalyzing(entityId)) {
       debugStore.warn(
         `[ProposerStore] Skipping duplicate connection analysis for ${entityId}: already running`,
@@ -378,116 +609,60 @@ class ProposerStore {
     const vaultId = vault.activeVaultId;
     if (!vaultId) return;
 
+    const { controller, dispose } = this.registerAnalysisController(
+      entityId,
+      signal,
+    );
+    let shouldSyncGlobal = false;
     this.beginAnalysis(entityId);
 
     try {
-      // Load existing proposals/history if not loaded
-      if (!this.proposals[entityId]) {
-        await this.loadProposals(entityId, requireSelection);
-        // If the user changed the selected entity while loading, abort this analysis
-        if (requireSelection && vault.selectedEntityId !== entityId) return;
-      }
+      const context = await this.prepareVisibleAnalysisContext(
+        entityId,
+        vaultId,
+        requireSelection,
+        controller.signal,
+      );
+      if (!context) return;
 
-      const apiKey = getOracleApiKey() || "";
+      const rawNewProposals = await this.runConnectionAnalysis({
+        apiKey: getOracleApiKey() || "",
+        modelName: TIER_MODES["lite"],
+        vaultId,
+        entityId,
+        ...context,
+        initialHistory: $state.snapshot(this.history[entityId] || []),
+        analysisText,
+        signal: controller.signal,
+      });
 
-      const entity = vault.entities[entityId];
-      if (!entity) {
-        debugStore.warn(
-          `[ProposerStore] Skipping connection analysis for ${entityId}: entity missing from vault`,
-        );
+      if (
+        this.isStaleAnalysis(
+          entityId,
+          vaultId,
+          requireSelection,
+          controller.signal,
+        )
+      ) {
         return;
       }
 
-      // Prepare available targets (all other entities)
-      // Exclude already connected entities (FR-007)
-      // Also exclude entities that have an inbound connection to this entity (bidirectional prevention)
-      // Also exclude entities in rejected history to respect manual pruning (US4)
-      const excludeIds = new Set(entity.connections.map((c) => c.target));
-      for (const inbound of vault.inboundConnections[entityId] || []) {
-        excludeIds.add(inbound.sourceId);
-      }
-      for (const h of this.history[entityId] || []) {
-        excludeIds.add(h.targetId);
-      }
-
-      // ⚡ Bolt Optimization: Use a single imperative loop over vault.allEntities instead of chaining .filter().map().
-      const allEntities = vault.allEntities;
-      const count = allEntities.length;
-      const targets: { id: string; name: string }[] = [];
-
-      for (let i = 0; i < count; i++) {
-        const e = allEntities[i];
-        if (e.id !== entityId && !excludeIds.has(e.id)) {
-          targets.push({ id: e.id, name: e.title });
-        }
-      }
-
-      // Use the basic model for background tasks to save cost/latency
-      const modelName = TIER_MODES["lite"];
-
-      const sourceText = analysisText?.trim()
-        ? analysisText.trim()
-        : `${entity.content || ""} 
- 
-
-  ${entity.lore || ""}`.trim();
-
-      debugStore.log("[ProposerStore] Starting connection analysis", {
+      await this.persistAnalyzedProposals(
         entityId,
-        title: entity.title,
-        targetCount: targets.length,
-        sourceTextLength: sourceText.length,
-        usedOverrideText: Boolean(analysisText?.trim()),
-        mode: apiKey ? "custom-key" : "system-proxy",
-      });
-
-      const newProposals = await proposerBridge.analyzeEntity(
-        apiKey,
-        modelName,
-        vaultId,
-        entityId,
-        sourceText,
-        targets,
+        context.vaultSnapshot,
+        rawNewProposals,
       );
-
-      // Guard against stale updates
-      if (requireSelection && vault.selectedEntityId !== entityId) return;
-
-      const service = this.getService();
-      await service.saveProposals(newProposals);
-
-      const existing = this.proposals[entityId] || [];
-      const existingIds = new Set(existing.map((p) => p.id));
-      const historyIds = new Set(
-        (this.history[entityId] || []).map((p) => p.id),
-      );
-
-      const toAdd = newProposals.filter(
-        (p) => !existingIds.has(p.id) && !historyIds.has(p.id),
-      );
-
-      this.proposals[entityId] = [...existing, ...toAdd];
-
-      debugStore.log("[ProposerStore] Connection analysis completed", {
-        entityId,
-        title: entity.title,
-        rawProposalCount: newProposals.length,
-        addedProposalCount: toAdd.length,
-      });
+      shouldSyncGlobal = true;
     } catch (err: any) {
-      debugStore.error("[ProposerStore] Connection analysis failed", {
-        entityId,
-        error: err,
-      });
-      this.setAnalysisError(entityId, err.message || "Analysis failed");
-      if (isManual) {
-        notificationStore.notify(err.message || "Analysis failed", "error");
-      }
+      this.handleAnalysisError(entityId, err, isManual, controller.signal);
     } finally {
+      dispose();
       this.finishAnalysis(entityId);
     }
 
-    await this.loadGlobalProposals();
+    if (shouldSyncGlobal && vault.activeVaultId === vaultId) {
+      await this.loadGlobalProposals();
+    }
   }
 
   async analyzeAndApplyEntityById(entityId: string, analysisText?: string) {
@@ -631,6 +806,9 @@ class ProposerStore {
 
   /** @internal - For testing only */
   reset() {
+    this.cancelAnalysis();
+    this.activeAnalysisCounts.clear();
+    this.activeAnalysisTotal = 0;
     this.proposals = {};
     this.history = {};
     this.allPendingProposals = [];
@@ -639,6 +817,7 @@ class ProposerStore {
     this.isAnalyzing = false;
     this.isLoadingProposals = false;
     this.analysisError = null;
+    this.analysisErrors = {};
   }
 }
 
