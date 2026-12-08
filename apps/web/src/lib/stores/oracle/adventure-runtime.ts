@@ -68,6 +68,7 @@ function addThreadDiagnostics(
   if (info?.contextDiagnostics)
     metadata.contextDiagnostics = info.contextDiagnostics;
   if (info?.directorDelivery) metadata.directorDelivery = info.directorDelivery;
+  if (info?.toolCalls?.length) metadata.toolCalls = info.toolCalls;
 }
 
 // fallow-ignore-next-line complexity
@@ -164,7 +165,22 @@ export class AdventureRuntime {
       deps.packages,
     );
     this.grounding = grounding;
-    deps.generation = grounding.wrap(deps.generation);
+    const groundedGeneration = grounding.wrap(deps.generation);
+    deps.generation = {
+      generate: (request, options) =>
+        groundedGeneration.generate(
+          {
+            ...request,
+            executeVaultTool: request.executeVaultTool ?? deps.executeVaultTool,
+            onToolStatus:
+              request.onToolStatus ??
+              ((searching) => {
+                this.state.consultingVault = searching;
+              }),
+          },
+          options,
+        ),
+    };
     this.background = new AdventureBackground(deps.idGenerator, grounding, () =>
       genreForTheme(themeStore.worldThemeId),
     );
@@ -449,6 +465,7 @@ export class AdventureRuntime {
     this.generationController = new AbortController();
     this.state.phase = "generating";
     this.state.streamedNarration = "";
+    this.state.consultingVault = false;
     this.state.errorMessage = null;
     return this.generationController.signal;
   }
@@ -456,6 +473,7 @@ export class AdventureRuntime {
   endTurnGeneration(signal: AbortSignal): void {
     if (this.generationController?.signal === signal) {
       this.generationController = null;
+      this.state.consultingVault = false;
     }
   }
 
@@ -492,6 +510,7 @@ export class AdventureRuntime {
   ): void {
     if (signal.aborted) return;
     this.state.streamedNarration = "";
+    this.state.consultingVault = false;
     const message = cause instanceof Error ? cause.message : String(cause);
     const cancelled =
       (cause instanceof DOMException && cause.name === "AbortError") ||

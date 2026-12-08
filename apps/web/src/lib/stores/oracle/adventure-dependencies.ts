@@ -2,6 +2,7 @@ import type {
   AdventureOocService,
   AdventureSummaryService,
   AdventureTurnGenerationService,
+  AdventureVaultToolExecutor,
 } from "@codex/ai-engine";
 import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
 import { defaultArtworkCatalogue } from "#lib/services/adventure/artwork/default-artwork-catalogue.js";
@@ -28,6 +29,7 @@ import {
 import { diceEngine as defaultDiceEngine } from "dice-engine";
 import { systemIdGenerator } from "#lib/utils/runtime-deps.js";
 import {
+  defaultExecuteVaultTool,
   defaultGenerationService,
   defaultOocService,
   defaultSummaryService,
@@ -56,6 +58,8 @@ export interface AdventureManagerDependencies {
   idGenerator?: () => string;
   /** Already-loaded public metadata; turn commits never wait for a catalogue fetch. */
   artworkCatalogue?: () => readonly ArtworkAsset[];
+  /** Optional read-only local vault tool executor for AI GM turns. */
+  executeVaultTool?: AdventureVaultToolExecutor;
 }
 
 export function resolveAdventureDependencies({
@@ -73,6 +77,7 @@ export function resolveAdventureDependencies({
   dice = defaultDiceEngine,
   idGenerator = systemIdGenerator.uuid,
   artworkCatalogue = () => defaultArtworkCatalogue.peek() ?? [],
+  executeVaultTool = defaultExecuteVaultTool(),
 }: AdventureManagerDependencies = {}): Required<AdventureManagerDependencies> {
   return {
     repository,
@@ -89,5 +94,6 @@ export function resolveAdventureDependencies({
     dice,
     idGenerator,
     artworkCatalogue,
+    executeVaultTool,
   };
 }

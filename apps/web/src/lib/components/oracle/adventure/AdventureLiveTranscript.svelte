@@ -156,6 +156,20 @@
       {@render committedTurnBlock(turn, index, manager.transcript.turns.length)}
     {/each}
   {/if}
+  {#if manager.phase === "generating" && manager.consultingVault}
+    <div
+      class="flex items-center gap-2 px-3 py-1.5 text-xs text-theme-text-muted"
+      role="status"
+      aria-live="polite"
+      data-testid="adventure-vault-tool-status"
+    >
+      <span
+        class="icon-[lucide--search] h-3.5 w-3.5 animate-pulse"
+        aria-hidden="true"
+      ></span>
+      <span>Consulting vault…</span>
+    </div>
+  {/if}
   {#if manager.phase === "generating" && manager.streamedNarration}
     <!-- Same component as a committed turn, so committing swaps content in
          place instead of re-flowing the page (type size, "You" bubble). -->

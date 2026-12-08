@@ -215,6 +215,17 @@ export const generationMetadataSchema = z.object({
     })
     .optional(),
   scenarioIds: z.array(id).max(32).optional(),
+  toolCalls: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(64),
+        ok: z.boolean(),
+        durationMs: z.number().int().nonnegative().max(600_000),
+        entityIds: z.array(id).max(16).optional(),
+      }),
+    )
+    .max(16)
+    .optional(),
   progressCategory: z
     .enum([
       "scenario-stage-or-status-change",

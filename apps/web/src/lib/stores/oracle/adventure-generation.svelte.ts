@@ -1,9 +1,13 @@
-import type {
-  AdventureOocService,
-  AdventureSummaryService,
-  AdventureTurnGenerationService,
+import {
+  executeVaultToolCall,
+  type AdventureOocService,
+  type AdventureSummaryService,
+  type AdventureTurnGenerationService,
+  type AdventureVaultToolExecutor,
 } from "@codex/ai-engine";
+import { searchService } from "@codex/search-orchestrator";
 import { oracleBridge } from "#lib/cloud-bridge/oracle-bridge.js";
+import { vault } from "#lib/stores/vault.svelte.js";
 
 let nextAdventureTurnRequestId = 0;
 
@@ -121,12 +125,29 @@ function generateWorkerTurn(
   // Signals and callbacks cannot be structured-cloned across Comlink.
   const signal = options?.signal ?? request.signal;
   const { signal: _signal, ...workerOptions } = options ?? {};
-  const { onNarration, signal: _requestSignal, ...cloneableRequest } = request;
+  const {
+    onNarration,
+    executeVaultTool,
+    onToolStatus,
+    signal: _requestSignal,
+    ...cloneableRequest
+  } = request;
   const workerRequest = $state.snapshot(cloneableRequest);
   const requestId = String(++nextAdventureTurnRequestId);
   const removeCancellation = forwardWorkerCancellation(requestId, signal);
+  const boundVaultTool = executeVaultTool
+    ? (call: { name: string; args?: Record<string, unknown> }) =>
+        executeVaultTool(call, signal)
+    : undefined;
   return oracleBridge
-    .generateAdventureTurn(workerRequest, requestId, workerOptions, onNarration)
+    .generateAdventureTurn(
+      workerRequest,
+      requestId,
+      workerOptions,
+      onNarration,
+      boundVaultTool,
+      onToolStatus,
+    )
     .finally(removeCancellation) as ReturnType<GenerateTurn>;
 }
 
@@ -166,6 +187,42 @@ export async function clearDefaultGenerationInteraction(sessionId: string) {
     : loadAdventureAIServices().then(({ adventureTurnGenerationService }) =>
         adventureTurnGenerationService.clearInteraction(sessionId),
       );
+}
+
+export function defaultExecuteVaultTool(): AdventureVaultToolExecutor {
+  return (call, signal) =>
+    executeVaultToolCall(call, {
+      vault: {
+        activeVaultId: vault.activeVaultId ?? undefined,
+        selectedEntityId: vault.selectedEntityId,
+        entities: $state.snapshot(vault.entities),
+        allEntities: $state.snapshot(vault.allEntities),
+        inboundConnections: $state.snapshot(vault.inboundConnections),
+        defaultVisibility: vault.defaultVisibility,
+        isGuest: vault.isGuest,
+      },
+      searchService,
+      signal,
+      getEntity: (id) => vault.entities?.[id],
+      loadEntityContent: async (id, toolSignal) => {
+        if (toolSignal?.aborted) {
+          const error = new Error("Vault tool execution aborted");
+          error.name = "AbortError";
+          throw error;
+        }
+        const vaultId = vault.activeVaultId;
+        const entitiesRef = vault.entities;
+        await vault.loadEntityContent?.(id);
+        if (toolSignal?.aborted) return undefined;
+        if (vault.activeVaultId !== vaultId || vault.entities !== entitiesRef) {
+          return undefined;
+        }
+        const loaded = vault.entities?.[id];
+        return loaded
+          ? { content: loaded.content, lore: loaded.lore }
+          : undefined;
+      },
+    });
 }
 
 export function isAbort(cause: unknown, signal?: AbortSignal): boolean {

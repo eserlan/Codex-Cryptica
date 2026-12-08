@@ -554,6 +554,14 @@ function copyGenerationMetadata(
     ...(generation.scenarioIds
       ? { scenarioIds: [...generation.scenarioIds] }
       : {}),
+    ...(generation.toolCalls
+      ? {
+          toolCalls: generation.toolCalls.map((call) => ({
+            ...call,
+            ...(call.entityIds ? { entityIds: [...call.entityIds] } : {}),
+          })),
+        }
+      : {}),
   };
 }
 
