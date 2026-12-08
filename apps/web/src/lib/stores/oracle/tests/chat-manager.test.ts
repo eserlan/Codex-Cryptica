@@ -23,6 +23,7 @@ describe("OracleChatManager", () => {
     mockStore = {
       chatHistoryService: mockChatService,
       discoveryPolicyStore: { aiDisabled: false },
+      sessionModeStore: { isGuestMode: false },
       getExecutionContext: vi.fn(),
       executor: { execute: vi.fn() },
       notificationStore: { confirm: vi.fn().mockResolvedValue(true) },
@@ -37,6 +38,51 @@ describe("OracleChatManager", () => {
 
   it("should expose messages", () => {
     expect(manager.messages).toEqual([{ id: "m1", content: "hello" }]);
+  });
+
+  it("provides a cancellable signal for the active execution context", async () => {
+    let executionSignal: AbortSignal | undefined;
+    mockStore.getExecutionContext.mockImplementation(() => ({
+      abortSignal: manager.activeTurnSignal,
+    }));
+    mockStore.executor.execute.mockImplementation(async (_intent, context) => {
+      executionSignal = context.abortSignal;
+      manager.cancelPendingTurn();
+    });
+
+    await manager.sendMessage("Tell me about Pagen");
+
+    expect(executionSignal).toBeDefined();
+    expect(executionSignal?.aborted).toBe(true);
+  });
+
+  it("keeps the active turn cancellable when another send is rejected", async () => {
+    const execution = Promise.withResolvers<void>();
+    let executionSignal: AbortSignal | undefined;
+    mockStore.getExecutionContext.mockImplementation(() => ({
+      abortSignal: manager.activeTurnSignal,
+    }));
+    mockStore.executor.execute.mockImplementation(async (_intent, context) => {
+      executionSignal = context.abortSignal;
+      manager.isSearchingVault = true;
+      await execution.promise;
+    });
+
+    const firstSend = manager.sendMessage("First question");
+    await Promise.resolve();
+    await manager.sendMessage("Overlapping question");
+
+    expect(mockStore.executor.execute).toHaveBeenCalledTimes(1);
+    expect(manager.activeTurnSignal).toBe(executionSignal);
+    expect(executionSignal?.aborted).toBe(false);
+    expect(manager.isSearchingVault).toBe(true);
+
+    await manager.switchVault("v2");
+    expect(executionSignal?.aborted).toBe(true);
+    expect(manager.isSearchingVault).toBe(false);
+
+    execution.resolve();
+    await firstSend;
   });
 
   it("should clear messages with confirmation", async () => {

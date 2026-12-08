@@ -15,6 +15,8 @@ import {
 
 export class OracleChatManager {
   isChatHistoryReady = $state(false);
+  isSearchingVault = $state(false);
+  private activeTurnController: AbortController | null = null;
 
   constructor(
     private store: IOracleStore,
@@ -25,17 +27,29 @@ export class OracleChatManager {
     return this.store.chatHistoryService?.messages ?? [];
   }
 
+  get activeTurnSignal(): AbortSignal | undefined {
+    return this.activeTurnController?.signal;
+  }
+
+  cancelPendingTurn(): void {
+    this.activeTurnController?.abort();
+  }
+
   async init(db: any, vaultId: string) {
     await this.store.chatHistoryService.init(db, vaultId);
     this.isChatHistoryReady = true;
   }
 
   async switchVault(vaultId: string) {
+    this.cancelPendingTurn();
+    this.isSearchingVault = false;
     this.store.context?.clearDiagnostics?.();
     await this.store.chatHistoryService.switchVault(vaultId);
   }
 
   destroy() {
+    this.cancelPendingTurn();
+    this.isSearchingVault = false;
     this.store.chatHistoryService.destroy();
   }
 
@@ -44,7 +58,7 @@ export class OracleChatManager {
    * against the Vault again here, and only plain chat questions carry them.
    */
   async sendMessage(content: string, mentions: MessageMention[] = []) {
-    if (!content.trim()) return;
+    if (!content.trim() || this.activeTurnController) return;
 
     const intent = OracleCommandParser.parse(
       content,
@@ -96,7 +110,20 @@ export class OracleChatManager {
       }
     }
 
-    await this.store.executor.execute(intent, this.store.getExecutionContext());
+    const controller = new AbortController();
+    this.activeTurnController = controller;
+    try {
+      await this.store.executor.execute(
+        intent,
+        this.store.getExecutionContext(),
+      );
+    } finally {
+      controller.abort();
+      if (this.activeTurnController === controller) {
+        this.activeTurnController = null;
+        this.isSearchingVault = false;
+      }
+    }
   }
 
   async ask(content: string, mentions: MessageMention[] = []) {

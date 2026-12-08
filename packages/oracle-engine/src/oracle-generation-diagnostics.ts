@@ -3,6 +3,7 @@ import type {
   OracleExecutionContext,
   OracleGenerationUsageDiagnostic,
   OracleRetrievedCandidateDiagnostic,
+  OracleToolCallDiagnostic,
   OracleTurnDiagnostic,
 } from "./types";
 import { type Clock, systemClock } from "./runtime";
@@ -22,6 +23,7 @@ export interface TurnDiagnosticPayload {
   inputChars: number;
   startedAt: number;
   usage: OracleGenerationUsageDiagnostic | null;
+  toolCalls?: OracleToolCallDiagnostic[];
   error?: string;
 }
 
@@ -97,6 +99,7 @@ export function emitTurnDiagnostic(
       usage: payload.usage,
       ...(payload.error ? { error: payload.error } : {}),
     },
+    ...(payload.toolCalls?.length ? { toolCalls: payload.toolCalls } : {}),
   };
   try {
     context.onTurnDiagnostic(diagnostic);

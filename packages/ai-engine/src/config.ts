@@ -3,7 +3,7 @@ import { GENERIC_TEMPLATES } from "schema";
 export interface AISearchService {
   search(
     query: string,
-    options?: { limit?: number; includeDrafts?: boolean },
+    options?: { limit?: number; includeDrafts?: boolean; signal?: AbortSignal },
   ): Promise<Array<{ id: string; score: number; matchType?: string }>>;
 }
 

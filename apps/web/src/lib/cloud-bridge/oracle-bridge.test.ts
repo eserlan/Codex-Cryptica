@@ -16,25 +16,35 @@ const {
   setSessionTokenProviderMock,
   proxyMock,
   generateResponseMock,
+  generateToolTurnMock,
   generateAdventureTurnMock,
   cancelAdventureTurnMock,
+  cancelToolTurnMock,
 } = vi.hoisted(() => {
   const setSessionTokenMock = vi.fn();
   const setSessionTokenProviderMock = vi.fn();
   const generateResponseMock = vi.fn().mockResolvedValue("response");
+  const generateToolTurnMock = vi
+    .fn()
+    .mockResolvedValue({ text: "tool response" });
   const generateAdventureTurnMock = vi
     .fn()
     .mockResolvedValue({ kind: "complete" });
   const cancelAdventureTurnMock = vi.fn().mockResolvedValue(undefined);
+  const cancelToolTurnMock = vi.fn().mockResolvedValue(undefined);
   return {
     setSessionTokenMock,
     setSessionTokenProviderMock,
     generateResponseMock,
+    generateToolTurnMock,
     generateAdventureTurnMock,
     cancelAdventureTurnMock,
+    cancelToolTurnMock,
     proxyMock: vi.fn((fn: unknown) => fn),
     apiMock: {
       generateResponse: generateResponseMock,
+      generateToolTurn: generateToolTurnMock,
+      cancelToolTurn: cancelToolTurnMock,
       expandQuery: vi.fn(),
       generateAdventureTurn: generateAdventureTurnMock,
       cancelAdventureTurn: cancelAdventureTurnMock,
@@ -90,6 +100,41 @@ describe("OracleBridge", () => {
     expect(loadWorker).toHaveBeenCalledTimes(1);
     expect(generateResponseMock).toHaveBeenCalledWith("a", "b");
     expect(result).toBe("response");
+  });
+
+  it("cancels tool turns through the worker without cloning AbortSignal", async () => {
+    const controller = new AbortController();
+    let rejectPending: ((reason: Error) => void) | undefined;
+    generateToolTurnMock.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectPending = reject;
+        }),
+    );
+    cancelToolTurnMock.mockImplementationOnce(() => {
+      const error = new Error("Oracle tool turn aborted");
+      error.name = "AbortError";
+      rejectPending?.(error);
+    });
+
+    const pending = bridge.textGeneration.generateToolTurn!({
+      apiKey: "key",
+      modelName: "model",
+      messages: [{ role: "user", content: "Search" }],
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(generateToolTurnMock).toHaveBeenCalledOnce());
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(generateToolTurnMock).toHaveBeenCalledWith(
+      expect.objectContaining({ apiKey: "key", modelName: "model" }),
+      expect.any(String),
+    );
+    expect(generateToolTurnMock.mock.calls[0][0]).not.toHaveProperty("signal");
+    expect(cancelToolTurnMock).toHaveBeenCalledWith(
+      generateToolTurnMock.mock.calls[0][1],
+    );
   });
 
   it("starts the worker for draftingEngine calls too", async () => {

@@ -173,6 +173,10 @@ export default defineConfig({
         __dirname,
         "../../packages/ai-engine/src/text-generation-context.ts",
       ),
+      "@codex/ai-engine/vault-tools": resolve(
+        __dirname,
+        "../../packages/ai-engine/src/vault-tools.ts",
+      ),
       "@codex/ai-engine": resolve(
         __dirname,
         "../../packages/ai-engine/src/index.ts",

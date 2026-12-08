@@ -12,3 +12,4 @@ export * from "./adventure-summary.service";
 export * from "./adventure-ooc.service";
 export * from "./text-generation.service.svelte";
 export * from "./image-generation.service";
+export * from "./vault-tools";

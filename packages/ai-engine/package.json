@@ -12,7 +12,8 @@
     "./interaction-session": "./src/interaction-session.ts",
     "./client-manager": "./src/client-manager.ts",
     "./session-manager": "./src/session-manager.ts",
-    "./text-generation-context": "./src/text-generation-context.ts"
+    "./text-generation-context": "./src/text-generation-context.ts",
+    "./vault-tools": "./src/vault-tools.ts"
   },
   "scripts": {
     "test": "vitest run",

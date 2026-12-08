@@ -10,6 +10,7 @@ export type GenerationEvent =
       type: "complete";
       text: string;
       usage?: { promptTokens: number; completionTokens: number };
+      functionCalls?: Array<{ name: string; args?: Record<string, unknown> }>;
     }
   | { type: "error"; error: string };
 
@@ -64,6 +65,8 @@ export async function* sendViaOperationPipelineStream(params: {
   generationConfig: any;
   finalSysInst?: string;
   reasoningEffort?: string;
+  tools?: unknown[];
+  toolConfig?: Record<string, unknown>;
   signal?: AbortSignal;
 }): AsyncGenerator<GenerationEvent> {
   const body = { ...buildOperationPipelineBody(params), stream: true };

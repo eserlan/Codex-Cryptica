@@ -354,7 +354,11 @@ export async function searchVault(
   query: string,
   vault: VaultMinimal,
   searchService: AISearchService,
-  options: { limit?: number; includeDrafts?: boolean } = {},
+  options: {
+    limit?: number;
+    includeDrafts?: boolean;
+    signal?: AbortSignal;
+  } = {},
 ): Promise<RetrievalSearchResults> {
   return vault.isGuest
     ? guestSearch(query, vault, options.limit)

@@ -1,6 +1,9 @@
 import * as Comlink from "comlink";
 import { browser } from "$app/env";
-import type { TextGenerationService } from "schema";
+import type {
+  TextGenerationService,
+  TextGenerationToolTurnRequest,
+} from "schema";
 import type { CachedToken } from "@codex/ai-engine";
 import { lazyOracleAIServices } from "#lib/stores/oracle/lazy-ai-engine-services.js";
 import { registerWorkerSessionBridge } from "./worker-session-bridge.js";
@@ -26,6 +29,7 @@ export class OracleBridge {
     | ((forceRefresh: boolean) => Promise<CachedToken | null>)
     | null = null;
   private pendingToken: { value: CachedToken | null } | null = null;
+  private toolTurnSequence = 0;
 
   constructor(
     deps: {
@@ -103,6 +107,42 @@ export class OracleBridge {
     );
   }
 
+  private generateToolTurn(request: TextGenerationToolTurnRequest) {
+    const requestId = `oracle-tool-turn-${++this.toolTurnSequence}`;
+    const signal = request.signal;
+    if (signal?.aborted) {
+      const error = new Error("Oracle tool turn aborted");
+      error.name = "AbortError";
+      return Promise.reject(error);
+    }
+
+    return this.ensureApi()
+      .then(async (api) => {
+        if (signal?.aborted) {
+          const error = new Error("Oracle tool turn aborted");
+          error.name = "AbortError";
+          throw error;
+        }
+        const cancel = () => {
+          void api.cancelToolTurn(requestId);
+        };
+        const { signal: _signal, ...workerRequest } = request;
+        const pending = api.generateToolTurn(workerRequest, requestId);
+        signal?.addEventListener("abort", cancel, { once: true });
+        try {
+          if (signal?.aborted) cancel();
+          return await pending;
+        } finally {
+          signal?.removeEventListener("abort", cancel);
+        }
+      })
+      .catch((error) => {
+        const fallback = this.fallbackTextGeneration?.generateToolTurn;
+        if (this.available || typeof fallback !== "function") throw error;
+        return Reflect.apply(fallback, this.fallbackTextGeneration, [request]);
+      });
+  }
+
   public get isReady(): boolean {
     return this.available;
   }
@@ -139,9 +179,14 @@ export class OracleBridge {
    */
   public get textGeneration(): TextGenerationService {
     if (!this.available) throw new Error(NOT_INITIALIZED);
-    return this.lazyService(
-      this.fallbackTextGeneration,
-    ) as TextGenerationService;
+    const service = this.lazyService(this.fallbackTextGeneration);
+    return new Proxy(service, {
+      get: (target, property, receiver) =>
+        property === "generateToolTurn"
+          ? (request: TextGenerationToolTurnRequest) =>
+              this.generateToolTurn(request)
+          : Reflect.get(target, property, receiver),
+    }) as TextGenerationService;
   }
 
   /**

@@ -19,7 +19,11 @@ import type {
   OracleWorkerEvent,
   DiscoveryProposal,
 } from "../../../../../packages/oracle-engine/src/types";
-import type { LoreContextEntry, TextGenerationMetadata } from "schema";
+import type {
+  LoreContextEntry,
+  TextGenerationMetadata,
+  TextGenerationToolTurnRequest,
+} from "schema";
 
 /**
  * OracleWorker handles heavy-lifting AI and logic tasks off the main thread.
@@ -33,6 +37,7 @@ class OracleWorker {
   private adventureSummary: AdventureSummaryService;
   private adventureOoc: AdventureOocService;
   private adventureTurnControllers = new Map<string, AbortController>();
+  private toolTurnControllers = new Map<string, AbortController>();
 
   constructor() {
     this.textGeneration = new DefaultTextGenerationService(aiClientManager);
@@ -247,6 +252,31 @@ class OracleWorker {
     } finally {
       this.emit({ type: "ORACLE_THINKING_END", vaultId, requestId });
     }
+  }
+
+  async generateToolTurn(
+    request: Omit<TextGenerationToolTurnRequest, "signal">,
+    requestId: string,
+  ) {
+    const controller = new AbortController();
+    this.toolTurnControllers.set(requestId, controller);
+    try {
+      if (!this.textGeneration.generateToolTurn) {
+        throw new Error("Oracle vault tools are unavailable");
+      }
+      return await this.textGeneration.generateToolTurn({
+        ...request,
+        signal: controller.signal,
+      });
+    } finally {
+      if (this.toolTurnControllers.get(requestId) === controller) {
+        this.toolTurnControllers.delete(requestId);
+      }
+    }
+  }
+
+  cancelToolTurn(requestId: string): void {
+    this.toolTurnControllers.get(requestId)?.abort();
   }
 
   async generateRelatedEntity(

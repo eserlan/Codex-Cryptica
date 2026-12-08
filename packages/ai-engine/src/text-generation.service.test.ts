@@ -90,6 +90,90 @@ describe("DefaultTextGenerationService", () => {
     service = new DefaultTextGenerationService(mockAiClientManager);
   });
 
+  it("generates structured tool calls through the configured model and preserves function parts", async () => {
+    const controller = new AbortController();
+    mockModel.generateContent.mockResolvedValueOnce({
+      response: {
+        text: () => "",
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  functionCall: {
+                    name: "search_vault",
+                    args: { query: "Pagen" },
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    const tools = [{ functionDeclarations: [{ name: "search_vault" }] }];
+
+    const result = await service.generateToolTurn({
+      apiKey: "key",
+      modelName: "model",
+      messages: [
+        {
+          role: "assistant",
+          content: "",
+          parts: [{ functionCall: { name: "search_vault", args: {} } }],
+        },
+        {
+          role: "user",
+          content: "",
+          parts: [
+            {
+              functionResponse: {
+                name: "search_vault",
+                response: { results: [] },
+              },
+            },
+          ],
+        },
+      ],
+      tools,
+      signal: controller.signal,
+      categories: ["character"],
+      guestMode: true,
+    });
+
+    expect(result).toEqual({
+      functionCalls: [{ name: "search_vault", args: { query: "Pagen" } }],
+    });
+    expect(mockAiClientManager.getModel).toHaveBeenCalledWith(
+      "key",
+      "model",
+      "system:false:character",
+    );
+    expect(mockModel.generateContent).toHaveBeenCalledWith(
+      {
+        contents: [
+          {
+            role: "model",
+            parts: [{ functionCall: { name: "search_vault", args: {} } }],
+          },
+          {
+            role: "user",
+            parts: [
+              {
+                functionResponse: {
+                  name: "search_vault",
+                  response: { results: [] },
+                },
+              },
+            ],
+          },
+        ],
+        tools,
+      },
+      { signal: controller.signal },
+    );
+  });
+
   describe("expandQuery", () => {
     it("should call model to expand query when local resolution is insufficient", async () => {
       const result = await service.expandQuery("key", "him?", [

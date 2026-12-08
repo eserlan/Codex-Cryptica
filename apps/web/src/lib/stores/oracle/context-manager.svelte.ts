@@ -15,6 +15,10 @@ import {
   OracleDiagnosticBuffer,
   oracleDiagnosticJson,
 } from "#lib/services/oracle/oracle-diagnostic-snapshot.js";
+import {
+  VAULT_TOOL_DECLARATIONS,
+  executeVaultToolCall,
+} from "@codex/ai-engine/vault-tools";
 
 /** One adapter for the session; it reads the open vault on every call. */
 const randomSourceOracle = createRandomSourceOracleAdapter();
@@ -183,6 +187,53 @@ export class OracleContextManager {
         ),
       },
       textGeneration: {
+        vaultToolDeclarations: VAULT_TOOL_DECLARATIONS,
+        generateToolTurn: (request: any) => {
+          if (!s.textGeneration.generateToolTurn) {
+            throw new Error("Oracle vault tools are unavailable");
+          }
+          return s.textGeneration.generateToolTurn({
+            ...request,
+            messages: $state.snapshot(request.messages),
+            tools: request.tools ? $state.snapshot(request.tools) : undefined,
+          });
+        },
+        executeVaultTool: async (call: any, dependencies: any) =>
+          executeVaultToolCall(call, {
+            vault: {
+              activeVaultId: s.vault.activeVaultId,
+              selectedEntityId: s.vault.selectedEntityId,
+              entities: $state.snapshot(s.vault.entities),
+              allEntities: $state.snapshot(s.vault.allEntities),
+              inboundConnections: $state.snapshot(s.vault.inboundConnections),
+              defaultVisibility: s.vault.defaultVisibility,
+              isGuest: s.vault.isGuest,
+            },
+            searchService: s.searchService,
+            signal: dependencies?.signal,
+            getEntity: (id) => s.vault.entities?.[id],
+            loadEntityContent: async (id, signal) => {
+              if (signal?.aborted) {
+                const error = new Error("Vault tool execution aborted");
+                error.name = "AbortError";
+                throw error;
+              }
+              const vaultId = s.vault.activeVaultId;
+              const entitiesRef = s.vault.entities;
+              await s.vault.loadEntityContent?.(id);
+              if (signal?.aborted) return undefined;
+              if (
+                s.vault.activeVaultId !== vaultId ||
+                s.vault.entities !== entitiesRef
+              ) {
+                return undefined;
+              }
+              const entity = s.vault.entities?.[id];
+              return entity
+                ? { content: entity.content, lore: entity.lore }
+                : undefined;
+            },
+          }),
         expandQuery: (apiKey: string, query: string, history: any[]) =>
           s.textGeneration.expandQuery(
             apiKey,
@@ -393,6 +444,12 @@ export class OracleContextManager {
           );
         });
       })(),
+      onToolStatus: wrap((searching: boolean) => {
+        const chat = (s as { chat?: { isSearchingVault: boolean } }).chat;
+        if (chat) chat.isSearchingVault = searching;
+      }),
+      abortSignal: (s as { chat?: { activeTurnSignal?: AbortSignal } }).chat
+        ?.activeTurnSignal,
       draftingEngine: s.draftingEngine,
       eventBus: appEventBus,
       nodeMergeService: {
