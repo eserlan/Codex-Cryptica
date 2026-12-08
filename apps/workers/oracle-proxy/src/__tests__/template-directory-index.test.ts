@@ -3,9 +3,11 @@ import type { EntityTemplateListing } from "schema";
 import {
   ENTITY_INDEX_KEY,
   readEntityIndex,
+  mergeEntityIndexEntries,
   removeEntityIndexEntry,
   toIndexEntry,
   upsertEntityIndexEntry,
+  writeEntityIndex,
 } from "../template-directory-index";
 import { Bucket } from "./r2-memory-bucket";
 
@@ -47,6 +49,37 @@ describe("entity template summary index", () => {
     const { entries } = await readEntityIndex(e);
     expect(entries.map((x) => x.listingId)).toEqual(["a", "b"]);
     expect(entries[0].title).toBe("Renamed");
+  });
+
+  it("uses an injected clock for index update timestamps", async () => {
+    const bucket = new Bucket();
+    const indexEnv = env(bucket);
+    const clock = { now: () => 150_000 };
+    const expectedTimestamp = "1970-01-01T00:02:30.000Z";
+    const expectUpdatedAt = async () => {
+      const stored = await bucket.get(ENTITY_INDEX_KEY);
+      expect(JSON.parse(await stored!.text()).updatedAt).toBe(
+        expectedTimestamp,
+      );
+    };
+
+    await upsertEntityIndexEntry(
+      indexEnv,
+      listing("a", "2026-02-01T00:00:00.000Z"),
+      clock,
+    );
+    await expectUpdatedAt();
+
+    const current = await readEntityIndex(indexEnv);
+    await mergeEntityIndexEntries(indexEnv, current.entries, clock);
+    await expectUpdatedAt();
+
+    await removeEntityIndexEntry(indexEnv, "a", clock);
+    await expectUpdatedAt();
+    expect((await readEntityIndex(indexEnv)).entries).toEqual([]);
+
+    await writeEntityIndex(indexEnv, [], clock);
+    await expectUpdatedAt();
   });
 
   it("removes an entry and is idempotent", async () => {
