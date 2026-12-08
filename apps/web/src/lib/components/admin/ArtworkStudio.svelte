@@ -15,6 +15,7 @@
     nextFreeId,
     orientationFor,
     seedEntry,
+    suggestedAlt,
     type ArtworkCurationService,
     type ArtworkQuality,
     type PublishedVariant,
@@ -44,7 +45,7 @@
   // Seeded once from the proposal; the operator edits these freely.
   let prompt = $state(housePrompt(proposal));
   let id = $state(nextFreeId(proposal, new Set(catalogue.map((a) => a.id))));
-  let alt = $state("");
+  let alt = $state(suggestedAlt(proposal));
   let quality = $state<ArtworkQuality>("high");
 
   let generating = $state(false);

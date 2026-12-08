@@ -273,13 +273,18 @@ describe("artwork curation: studio", () => {
     const publish = (await studio.findByRole("button", {
       name: /Publish to R2/,
     })) as HTMLButtonElement;
+    // Alt text is pre-filled from the proposal so publish is ready; clearing it disables publish.
+    const altInput = studio.getByLabelText(/Alt text/) as HTMLInputElement;
+    expect(altInput.value).toMatch(/Portrait of fantasy.*official/i);
+    expect(publish.disabled).toBe(false);
+    await fireEvent.input(altInput, { target: { value: "" } });
     expect(publish.disabled).toBe(true);
     // The next number free in the bundled catalogue.
     const id = (studio.getByLabelText(/Catalogue id/) as HTMLInputElement)
       .value;
     expect(id).toMatch(/^npc-fantasy-official-\d{2}$/);
     expect(seedArtwork.some((asset) => asset.id === id)).toBe(false);
-    await fireEvent.input(studio.getByLabelText(/Alt text/), {
+    await fireEvent.input(altInput, {
       target: { value: "Stern city official in a dark coat." },
     });
     await fireEvent.click(publish);
@@ -290,7 +295,7 @@ describe("artwork curation: studio", () => {
       "preview",
     ]);
     expect(snippet.textContent).toContain(`id: "${id}"`);
-    expect(snippet.textContent).toContain('model: "gpt-image-1"');
+    expect(snippet.textContent).toContain('model: "gpt-image-2"');
     expect(
       studio
         .getAllByRole("link")

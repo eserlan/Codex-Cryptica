@@ -61,6 +61,17 @@ function proposalSubject(proposal: ArtProposal): string {
     : required.join(" ");
 }
 
+/** Concise default alt text seeded from the proposal; the operator can edit it freely. */
+export function suggestedAlt(proposal: ArtProposal): string {
+  const subject = proposalSubject(proposal).trim();
+  const genre = proposal.genre.replaceAll("-", " ").trim();
+  if (!subject) return "";
+  const prefix =
+    orientationFor(proposal.type) === "portrait" ? "Portrait of" : "Scene of";
+  const body = genre ? `${genre} ${subject}` : subject;
+  return `${prefix} ${body}.`;
+}
+
 /** The house prompt format from `.agent/skills/adventure-artwork/SKILL.md`. */
 export function housePrompt(proposal: ArtProposal): string {
   const palette = `cohesive ${proposal.genre.replaceAll("-", " ")} palette`;
