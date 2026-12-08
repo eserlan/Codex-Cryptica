@@ -37,21 +37,32 @@ describe("OracleDiagnosticsButton", () => {
     expect(screen.queryByTestId("copy-oracle-diagnostics")).toBeNull();
   });
 
-  it("is disabled when no turns have been captured", () => {
+  it("notifies the user without copying when clicked with no captured turns", async () => {
     const onGetSnapshot = vi.fn(() => '{"turns":[]}');
+    const copyToClipboard = vi.fn().mockResolvedValue(undefined);
     render(OracleDiagnosticsButton, {
       props: {
         isGuest: false,
         turnCount: 0,
         onGetSnapshot,
+        copyToClipboard,
       },
     });
 
     const btn = screen.getByTestId(
       "copy-oracle-diagnostics",
     ) as HTMLButtonElement;
-    expect(btn.disabled).toBe(true);
+    expect(btn.getAttribute("aria-disabled")).toBe("true");
     expect(btn.title).toContain("Send an Oracle message first");
+
+    await fireEvent.click(btn);
+
+    expect(notificationStore.notify).toHaveBeenCalledWith(
+      "Send an Oracle message first to capture session diagnostics",
+      "info",
+    );
+    expect(onGetSnapshot).not.toHaveBeenCalled();
+    expect(copyToClipboard).not.toHaveBeenCalled();
   });
 
   it("copies formatted JSON to the clipboard and shows Copied confirmation", async () => {

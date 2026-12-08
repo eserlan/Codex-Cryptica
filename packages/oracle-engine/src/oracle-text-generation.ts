@@ -1,4 +1,5 @@
 import { resolveAdventurePlayContext } from "./oracle-adventure-context";
+import { resolveReplyPrimaryEntityId } from "./conversation-focus";
 import { oracleConversationId } from "./conversation-id";
 import { entityContentHash, type LoreEntry } from "./lore-delta";
 import {
@@ -145,16 +146,49 @@ export async function generateChatResponse(
     usage: null,
   };
   let generationError: string | undefined;
+  let replyText = "";
+  let resolvedPrimaryEntityId = retrieved.primaryEntityId;
+
+  const handlePartial = (partial: string) => {
+    replyText = partial;
+    onPartial(partial);
+  };
 
   try {
     const genResult = await requestChatGeneration(
       apiKey,
       context,
-      onPartial,
+      handlePartial,
       options,
       { ...request, aiContext },
     );
     genMeta = parseGenerationMeta(genResult, defaultTransport);
+    if (!replyText.trim()) {
+      if (typeof genResult === "string") {
+        replyText = genResult;
+      } else if (
+        genResult &&
+        typeof genResult === "object" &&
+        "text" in genResult &&
+        typeof (genResult as { text?: unknown }).text === "string"
+      ) {
+        replyText = (genResult as { text: string }).text;
+      }
+    }
+    const candidateIds = Array.from(
+      new Set([
+        ...(retrieved.sourceIds ?? []),
+        ...(retrieved.diagnostics?.candidates?.map(
+          (c: { id: string }) => c.id,
+        ) ?? []),
+      ]),
+    );
+    resolvedPrimaryEntityId = resolveReplyPrimaryEntityId(
+      replyText,
+      candidateIds,
+      context.vault.entities || context.vault.allEntities,
+      retrieved.primaryEntityId,
+    );
   } catch (err) {
     generationError = err instanceof Error ? err.message : String(err);
     throw err;
@@ -166,7 +200,7 @@ export async function generateChatResponse(
         effectiveSearchQuery: retrieved.searchQuery ?? query,
         focusTitle: retrieved.focusTitle,
         queryExpanded: Boolean(retrieved.queryExpanded),
-        primaryEntityId: retrieved.primaryEntityId,
+        primaryEntityId: resolvedPrimaryEntityId,
         noRelevantMatch: retrieved.noRelevantMatch,
         sourceIds: retrieved.sourceIds,
         retrievalCandidates: retrieved.diagnostics?.candidates,
@@ -182,7 +216,7 @@ export async function generateChatResponse(
     );
   }
   return {
-    primaryEntityId: retrieved.primaryEntityId,
+    primaryEntityId: resolvedPrimaryEntityId,
     sourceIds: retrieved.sourceIds,
   };
 }

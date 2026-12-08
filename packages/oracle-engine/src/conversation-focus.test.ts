@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   resolveConversationFocus,
   resolveFocusQuery,
+  resolveReplyPrimaryEntityId,
 } from "./conversation-focus";
 
 const elara = {
@@ -328,5 +329,107 @@ describe("resolveConversationFocus (#5546)", () => {
         "summer-solstice-year-640",
       ),
     ).toBeNull();
+  });
+});
+
+describe("resolveReplyPrimaryEntityId (#5646)", () => {
+  const andras = {
+    id: "kiraly-andras",
+    title: "Király András the Wise",
+    categoryId: "character",
+  };
+  const kiralyTitle = {
+    id: "kiraly-title",
+    title: "Király",
+    categoryId: "note",
+  };
+  const tamas = {
+    id: "kiraly-tamas-vii",
+    title: "Király Tamas VII",
+    categoryId: "character",
+    aliases: ["Tamas the Seventh"],
+  };
+  const entities = {
+    [andras.id]: andras,
+    [kiralyTitle.id]: kiralyTitle,
+    [tamas.id]: tamas,
+  };
+
+  it("anchors on the specific candidate named in the reply instead of candidates[0] or a shorter prefix title", () => {
+    const candidateIds = [andras.id, kiralyTitle.id, tamas.id];
+    const reply =
+      "The current king of Pagen is Király Tamas VII, who rules from the citadel.";
+
+    const resolvedId = resolveReplyPrimaryEntityId(
+      reply,
+      candidateIds,
+      entities,
+      andras.id,
+    );
+    expect(resolvedId).toBe(tamas.id);
+
+    // Follow-up pronoun turn uses the reply-anchored entity id
+    const messages = [
+      {
+        id: "1",
+        role: "user" as const,
+        content: "Who is the current king of Pagen?",
+        entityId: resolvedId,
+      },
+      {
+        id: "2",
+        role: "assistant" as const,
+        content: reply,
+        entityId: resolvedId,
+        sources: candidateIds,
+      },
+    ];
+    const followUp = resolveConversationFocus(
+      "Tell me of him",
+      messages,
+      Object.values(entities),
+      resolvedId,
+    );
+    expect(followUp?.focusTitle).toBe("Király Tamas VII");
+    expect(followUp?.searchQuery).toBe(
+      "Tell me of him (about Király Tamas VII)",
+    );
+  });
+
+  it("matches diacritic-insensitive names and aliases in the reply", () => {
+    const candidateIds = [andras.id, kiralyTitle.id, tamas.id];
+    expect(
+      resolveReplyPrimaryEntityId(
+        "The ruler is Kiraly Tamas VII.",
+        candidateIds,
+        entities,
+        andras.id,
+      ),
+    ).toBe(tamas.id);
+
+    expect(
+      resolveReplyPrimaryEntityId(
+        "Many call him Tamas the Seventh.",
+        candidateIds,
+        entities,
+        andras.id,
+      ),
+    ).toBe(tamas.id);
+  });
+
+  it("falls back to primaryEntityId when no retrieved candidate is mentioned in the reply", () => {
+    const candidateIds = [andras.id, kiralyTitle.id, tamas.id];
+    expect(
+      resolveReplyPrimaryEntityId(
+        "The vault does not record who currently sits on the throne.",
+        candidateIds,
+        entities,
+        andras.id,
+      ),
+    ).toBe(andras.id);
+
+    expect(
+      resolveReplyPrimaryEntityId("", candidateIds, entities, andras.id),
+    ).toBe(andras.id);
   });
 });
