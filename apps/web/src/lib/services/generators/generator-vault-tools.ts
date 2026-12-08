@@ -32,21 +32,32 @@ export function createVaultToolDepsSnapshot(
   }
 
   const entitiesRef = vaultSource.entities;
+  const snapshotEntities = { ...entitiesRecord };
+  const snapshotAllEntities = [...allEntities];
+  const isSameVaultSnapshot = () =>
+    vaultSource.activeVaultId === vaultId &&
+    vaultSource.entities === entitiesRef;
 
   return {
     vault: {
       activeVaultId: vaultId,
       selectedEntityId: vaultSource.selectedEntityId,
-      entities: { ...entitiesRecord },
-      allEntities: [...allEntities],
+      entities: snapshotEntities,
+      allEntities: snapshotAllEntities,
       inboundConnections: vaultSource.inboundConnections,
       defaultVisibility: vaultSource.defaultVisibility,
       isGuest: vaultSource.isGuest,
     },
     searchService,
-    getEntity: (id: string): Entity | undefined =>
-      vaultSource.entities?.[id] ??
-      allEntities.find((entity) => entity.id === id),
+    getEntity: (id: string): Entity | undefined => {
+      if (isSameVaultSnapshot() && vaultSource.entities?.[id]) {
+        return vaultSource.entities[id];
+      }
+      return (
+        snapshotEntities[id] ??
+        snapshotAllEntities.find((entity) => entity.id === id)
+      );
+    },
     loadEntityContent: vaultSource.loadEntityContent
       ? async (id: string, signal?: AbortSignal) => {
           if (signal?.aborted) {
@@ -54,12 +65,11 @@ export function createVaultToolDepsSnapshot(
             error.name = "AbortError";
             throw error;
           }
+          if (!isSameVaultSnapshot()) {
+            return undefined;
+          }
           await vaultSource.loadEntityContent?.(id);
-          if (signal?.aborted) return undefined;
-          if (
-            vaultSource.activeVaultId !== vaultId ||
-            vaultSource.entities !== entitiesRef
-          ) {
+          if (signal?.aborted || !isSameVaultSnapshot()) {
             return undefined;
           }
           const entity = vaultSource.entities?.[id];

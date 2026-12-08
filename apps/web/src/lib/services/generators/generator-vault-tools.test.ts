@@ -52,6 +52,37 @@ describe("generator-vault-tools", () => {
       expect(deps?.vault.isGuest).toBe(true);
       expect(deps?.vault.entities?.["npc-1"]?.title).toBe("Captain Veyra");
     });
+
+    it("pins getEntity and loadEntityContent to the originating vault snapshot after a vault switch", async () => {
+      const vault1Npc = makeEntity({
+        id: "shared-id",
+        title: "Vault 1 Captain",
+      });
+      const vault2Npc = makeEntity({
+        id: "shared-id",
+        title: "Vault 2 Intruder",
+        content: "Secret from vault 2",
+      });
+      const loadEntityContent = vi.fn().mockResolvedValue(undefined);
+      const vaultSource = {
+        activeVaultId: "vault-1" as string | null,
+        entities: { "shared-id": vault1Npc } as Record<string, Entity>,
+        allEntities: [vault1Npc],
+        loadEntityContent,
+      };
+
+      const deps = createVaultToolDepsSnapshot(vaultSource);
+      expect(deps).not.toBeNull();
+
+      // Switch to another vault reusing the same entity ID
+      vaultSource.activeVaultId = "vault-2";
+      vaultSource.entities = { "shared-id": vault2Npc };
+      vaultSource.allEntities = [vault2Npc];
+
+      expect(deps?.getEntity?.("shared-id")?.title).toBe("Vault 1 Captain");
+      expect(await deps?.loadEntityContent?.("shared-id")).toBeUndefined();
+      expect(loadEntityContent).not.toHaveBeenCalled();
+    });
   });
 
   describe("runGeneratorVaultToolLoop", () => {
