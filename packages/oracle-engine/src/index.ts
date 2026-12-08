@@ -15,3 +15,4 @@ export * from "./lore-delta";
 export * from "./quick-oracle";
 export * from "./conversation-id";
 export * from "./oracle-tool-loop";
+export { MAX_GUEST_CHAT_TOOL_ROUNDS } from "./executors/guest-chat-tool-loop";
