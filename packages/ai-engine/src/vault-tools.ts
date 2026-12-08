@@ -140,6 +140,9 @@ export interface VaultToolDependencies {
   getEntity?: (id: string) => Entity | undefined;
   signal?: AbortSignal;
   excludeIds?: ReadonlySet<string>;
+  /** Optional limits for callers that need a smaller per-call work budget. */
+  maxEntityContentChars?: number;
+  maxConnectionsToExamine?: number;
 }
 
 export interface VaultToolExecutionResult {
@@ -300,15 +303,25 @@ async function runGetEntity(
   const isGuest = Boolean(deps.vault.isGuest);
   const MAX_ENTITY_CONTENT_CHARS = 8_000;
   const MAX_ENTITY_ALIASES = 16;
+  const maxContentChars = Math.min(
+    deps.maxEntityContentChars ?? MAX_ENTITY_CONTENT_CHARS,
+    MAX_ENTITY_CONTENT_CHARS,
+  );
   const boundedEntity = {
     ...entity,
-    lore: entity.lore?.slice(0, MAX_ENTITY_CONTENT_CHARS),
-    content: entity.content?.slice(0, MAX_ENTITY_CONTENT_CHARS),
+    lore:
+      typeof entity.lore === "string"
+        ? entity.lore.slice(0, maxContentChars)
+        : entity.lore,
+    content:
+      typeof entity.content === "string"
+        ? entity.content.slice(0, maxContentChars)
+        : entity.content,
   };
   const rawContent = getConsolidatedContext(boundedEntity, { isGuest });
   const content =
-    rawContent.length > MAX_ENTITY_CONTENT_CHARS
-      ? `${rawContent.slice(0, MAX_ENTITY_CONTENT_CHARS)}…`
+    rawContent.length > maxContentChars
+      ? `${rawContent.slice(0, maxContentChars)}…`
       : rawContent;
   const privateLore = !isGuest
     ? boundedEntity.lore?.trim() || undefined
@@ -370,34 +383,48 @@ function runGetConnections(
     type: string;
     label?: string;
   }> = [];
-  for (const conn of entity.connections ?? []) {
-    if (connections.length >= MAX_CONNECTIONS_RESULT) break;
-    const resolved = resolveVisibleConnectionTarget(
-      conn.target,
-      conn.hidden,
-      conn.label,
+  const maxToExamine = Math.max(0, deps.maxConnectionsToExamine ?? Infinity);
+  let examined = 0;
+  const outbound = entity.connections ?? [];
+  for (
+    let index = 0;
+    index < outbound.length &&
+    examined < maxToExamine &&
+    connections.length < MAX_CONNECTIONS_RESULT;
+    index++
+  ) {
+    examined++;
+    const connection = outbound[index];
+    const visible = resolveVisibleConnectionTarget(
+      connection.target,
+      connection.hidden,
+      connection.label,
       deps,
       seen,
     );
-    if (resolved) connections.push(resolved);
+    if (visible) connections.push(visible);
   }
 
-  const rawInbound = Array.isArray(deps.vault.inboundConnections?.[entity.id])
-    ? (deps.vault.inboundConnections[entity.id] as Array<{
-        sourceId?: string;
-        connection?: { hidden?: boolean; label?: string };
-      }>)
-    : [];
-  for (const item of rawInbound) {
-    if (connections.length >= MAX_CONNECTIONS_RESULT) break;
-    const resolved = resolveVisibleConnectionTarget(
-      item?.sourceId,
-      item?.connection?.hidden,
-      item?.connection?.label,
-      deps,
-      seen,
-    );
-    if (resolved) connections.push(resolved);
+  const rawInbound = deps.vault.inboundConnections?.[entity.id];
+  if (Array.isArray(rawInbound)) {
+    for (
+      let index = 0;
+      index < rawInbound.length &&
+      examined < maxToExamine &&
+      connections.length < MAX_CONNECTIONS_RESULT;
+      index++
+    ) {
+      examined++;
+      const item = rawInbound[index];
+      const connection = resolveVisibleConnectionTarget(
+        item?.sourceId,
+        item?.connection?.hidden,
+        item?.connection?.label,
+        deps,
+        seen,
+      );
+      if (connection) connections.push(connection);
+    }
   }
 
   return {
