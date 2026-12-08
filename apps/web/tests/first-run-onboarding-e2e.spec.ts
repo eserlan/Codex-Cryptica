@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { dismissFrontPage } from "./test-helpers";
 
 /**
  * Phase 3 of #1791. Regression net for the class of bug that #1788's manual
@@ -13,11 +14,16 @@ async function waitForVaultReady(page: Page) {
     () => {
       const v = (window as any).vault;
       return (
-        v?.isInitialized && v.status !== "loading" && v.status !== "saving"
+        v?.isInitialized &&
+        v.status !== "loading" &&
+        v.status !== "saving" &&
+        !!(window as any).onboardingStore
       );
     },
     { timeout: 60_000 },
   );
+  // Onboarding is offered after the empty-vault FrontPage is dismissed.
+  await dismissFrontPage(page);
 }
 
 async function waitForTourActive(page: Page) {

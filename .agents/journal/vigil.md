@@ -32,3 +32,8 @@
 
 **Learning:** On phones, Oracle opens from Prepare and Settings lives in Utilities; the desktop activity rail and legacy mobile drawer controls are unavailable.
 **Action:** Mobile E2E helpers should follow the phone activity bar into the current sheet before opening a tool.
+
+## 2026-12-08 - Dismiss the empty-vault page in onboarding E2Es
+
+**Learning:** The goal invitation is intentionally hidden while the empty-vault FrontPage is visible, so onboarding tests must clear that first-run prompt before looking for the invitation.
+**Action:** Wait for `onboardingStore`, then call `dismissFrontPage` before exercising the goal invitation or tour.
