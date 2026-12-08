@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { dismissFrontPage } from "./test-helpers";
 
 /**
  * Guided setup journeys (spec 175). Each test starts on an empty vault and
@@ -19,10 +20,17 @@ async function waitForVaultReady(page: Page) {
   await page.waitForFunction(
     () => {
       const v = (window as any).vault;
-      return v && v.isInitialized && v.status === "idle";
+      return (
+        v &&
+        v.isInitialized &&
+        v.status === "idle" &&
+        !!(window as any).onboardingStore
+      );
     },
     { timeout: 60_000 },
   );
+  // The FrontPage empty state now takes priority over the goal invitation.
+  await dismissFrontPage(page);
 }
 
 async function createEntry(page: Page, type: string, title: string) {
