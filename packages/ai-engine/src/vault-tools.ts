@@ -369,9 +369,14 @@ function runGetConnections(
   }> = [];
   const maxToExamine = Math.max(0, deps.maxConnectionsToExamine ?? Infinity);
   let examined = 0;
-  for (const connection of entity.connections ?? []) {
-    if (examined >= maxToExamine) break;
+  const outbound = entity.connections ?? [];
+  for (
+    let index = 0;
+    index < outbound.length && examined < maxToExamine;
+    index++
+  ) {
     examined++;
+    const connection = outbound[index];
     const visible = resolveVisibleConnectionTarget(
       connection.target,
       connection.hidden,
@@ -384,9 +389,13 @@ function runGetConnections(
 
   const rawInbound = deps.vault.inboundConnections?.[entity.id];
   if (Array.isArray(rawInbound)) {
-    for (const item of rawInbound) {
-      if (examined >= maxToExamine) break;
+    for (
+      let index = 0;
+      index < rawInbound.length && examined < maxToExamine;
+      index++
+    ) {
       examined++;
+      const item = rawInbound[index];
       const connection = resolveVisibleConnectionTarget(
         item?.sourceId,
         item?.connection?.hidden,
