@@ -95,7 +95,7 @@
       ? "Oracle diagnostics copied"
       : "Copy Oracle Diagnostics"}
     class="inline-flex items-center gap-1 rounded-full border bg-theme-surface px-2.5 py-1 text-xs transition-colors {isDisabled
-      ? 'cursor-not-allowed border-theme-border text-theme-text-muted'
+      ? 'cursor-not-allowed border-theme-primary text-theme-text'
       : 'border-theme-primary text-theme-text hover:border-theme-primary'}"
   >
     {#if copied}
