@@ -207,6 +207,91 @@ describe("vault-tools", () => {
     });
   });
 
+  it("includes visible inbound connections on get_connections and filters hidden ones in guest mode", async () => {
+    const hub = makeEntity({
+      id: "hub-city",
+      title: "Port Cinder",
+      type: "location",
+      connections: [],
+      visibility: "visible",
+    });
+    const visibleFaction = makeEntity({
+      id: "fac-pub",
+      title: "Lantern Guild",
+      type: "faction",
+      visibility: "visible",
+    });
+    const secretCult = makeEntity({
+      id: "fac-secret",
+      title: "Ashen Hand",
+      type: "faction",
+      visibility: "hidden",
+      labels: ["hidden"],
+    });
+    const hiddenLinkFaction = makeEntity({
+      id: "fac-hidden-link",
+      title: "Harbour Authority",
+      type: "faction",
+      visibility: "visible",
+    });
+
+    const vault = makeVault(
+      [hub, visibleFaction, secretCult, hiddenLinkFaction],
+      {
+        isGuest: true,
+      },
+    );
+    vault.inboundConnections = {
+      "hub-city": [
+        {
+          sourceId: "fac-pub",
+          connection: {
+            target: "hub-city",
+            type: "related",
+            label: "based in",
+          },
+        },
+        {
+          sourceId: "fac-secret",
+          connection: {
+            target: "hub-city",
+            type: "related",
+            label: "infiltrates",
+          },
+        },
+        {
+          sourceId: "fac-hidden-link",
+          connection: {
+            target: "hub-city",
+            type: "related",
+            label: "secretly funds",
+            hidden: true,
+          },
+        },
+      ],
+    };
+
+    const guestConnRes = await executeVaultToolCall(
+      { name: "get_connections", args: { id: "hub-city" } },
+      { vault },
+    );
+
+    expect(guestConnRes.ok).toBe(true);
+    expect(guestConnRes.entityIds).toEqual(["hub-city", "fac-pub"]);
+    expect(guestConnRes.response).toEqual({
+      id: "hub-city",
+      title: "Port Cinder",
+      connections: [
+        {
+          id: "fac-pub",
+          title: "Lantern Guild",
+          type: "faction",
+          label: "based in",
+        },
+      ],
+    });
+  });
+
   it("returns structured error for unknown tools and invalid arguments", async () => {
     const vault = makeVault([]);
 
