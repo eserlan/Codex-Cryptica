@@ -552,6 +552,23 @@ describe("createAdventureVaultToolExecutor", () => {
     expect(entityRes.response.content).toBe("Keeps the oil lamps lit.");
     expect(String(entityRes.response.content)).not.toContain("GM-SECRET");
 
+    const pollutedSearch = {
+      search: vi
+        .fn()
+        .mockResolvedValue([{ id: longId, score: 1, matchType: "content" }]),
+    };
+    const safeExecutor = createAdventureVaultToolExecutor(
+      "vault-a",
+      vaultSource,
+      pollutedSearch,
+    );
+    const loreProbe = await safeExecutor({
+      name: "search_vault",
+      args: { query: "Smuggler cave" },
+    });
+    expect(pollutedSearch.search).not.toHaveBeenCalled();
+    expect(loreProbe.response.results).toEqual([]);
+
     const hiddenRes = await executor({
       name: "get_entity",
       args: { id: "hid-cellar" },

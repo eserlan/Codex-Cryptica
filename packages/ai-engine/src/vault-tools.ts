@@ -341,37 +341,71 @@ function buildExcerptInfo(
   return { excerpt, fromLore };
 }
 
-function nonLoreKeywordFields(entity: Entity): string {
-  const parts: string[] = [
-    entity.title,
-    entity.type,
-    ...(entity.aliases ?? []),
-    ...(entity.labels ?? []),
-  ];
-  if (entity.metadata && typeof entity.metadata === "object") {
-    for (const val of Object.values(entity.metadata)) {
-      if (val != null) parts.push(String(val));
-    }
-  }
-  return parts.join(" ").toLowerCase();
+const NOOP_SEARCH_SERVICE: AISearchService = {
+  async search() {
+    return [];
+  },
+};
+
+function projectEntityForPlayerSearch(entity: Entity): Entity {
+  return {
+    id: entity.id,
+    title: entity.title,
+    type: entity.type,
+    labels: [],
+    aliases: entity.aliases ? [...entity.aliases] : [],
+    content: entity.content ?? "",
+    connections: [],
+    status: entity.status,
+  };
 }
 
-function isLoreOnlyKeywordMatch(
-  result: { id: string; matchType?: string },
+async function searchPlayerVisibleProjection(
   query: string,
+  limit: number,
   deps: VaultToolDependencies,
-): boolean {
-  if (result.matchType !== "keywords") return false;
-  const entity = findEntityById(deps.vault, result.id);
-  if (!entity?.lore?.trim()) return false;
-  const visibleText = nonLoreKeywordFields(entity);
-  const tokens = query
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((token) => token.length > 0);
-  return (
-    tokens.length > 0 && !tokens.some((token) => visibleText.includes(token))
-  );
+): Promise<string[]> {
+  const projectedEntities = getAllEntities(deps.vault)
+    .filter((entity) => {
+      assertNotAborted(deps.signal);
+      return isAllowedEntity(entity, deps);
+    })
+    .map(projectEntityForPlayerSearch);
+
+  if (projectedEntities.length === 0) return [];
+
+  const projectedVault: VaultMinimal = {
+    activeVaultId: deps.vault.activeVaultId,
+    selectedEntityId: deps.vault.selectedEntityId ?? null,
+    entities: {},
+    allEntities: projectedEntities,
+    inboundConnections: {},
+    defaultVisibility: deps.vault.defaultVisibility,
+    isGuest: true,
+  };
+  const ranked = await searchVault(query, projectedVault, NOOP_SEARCH_SERVICE, {
+    limit: Math.max(limit * 2, MAX_VAULT_SEARCH_LIMIT),
+    includeDrafts: true,
+    signal: deps.signal,
+  });
+  if (ranked.length > 0) return ranked.map((r) => r.id);
+
+  const needle = query.trim().toLowerCase();
+  if (!needle || needle.length >= 2) return [];
+  return projectedEntities
+    .filter((entity) => {
+      assertNotAborted(deps.signal);
+      const haystack = [
+        entity.title,
+        entity.type,
+        ...(entity.aliases ?? []),
+        entity.content ?? "",
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(needle);
+    })
+    .map((entity) => entity.id);
 }
 
 async function collectSearchCandidateIds(
@@ -380,28 +414,15 @@ async function collectSearchCandidateIds(
   omitLore: boolean,
   deps: VaultToolDependencies,
 ): Promise<string[]> {
-  if (deps.vault.isGuest && deps.searchService) {
-    const rawResults = await searchVault(
-      query,
-      deps.vault,
-      deps.searchService,
-      {
-        limit: Math.max(limit * 2, MAX_VAULT_SEARCH_LIMIT),
-        includeDrafts: true,
-        signal: deps.signal,
-      },
-    );
-    return rawResults.map((r) => r.id);
+  if (omitLore) {
+    return searchPlayerVisibleProjection(query, limit, deps);
   }
   if (deps.searchService) {
     const rawResults = await deps.searchService.search(query, {
       limit: Math.max(limit * 2, MAX_VAULT_SEARCH_LIMIT),
       signal: deps.signal,
     });
-    if (!omitLore) return rawResults.map((r) => r.id);
-    return rawResults
-      .filter((r) => !isLoreOnlyKeywordMatch(r, query, deps))
-      .map((r) => r.id);
+    return rawResults.map((r) => r.id);
   }
   const needle = query.toLowerCase();
   return getAllEntities(deps.vault)
@@ -412,13 +433,37 @@ async function collectSearchCandidateIds(
         e.title,
         ...(e.aliases ?? []),
         e.content ?? "",
-        ...(!omitLore && e.lore ? [e.lore] : []),
+        ...(e.lore ? [e.lore] : []),
       ]
         .join(" ")
         .toLowerCase();
       return haystack.includes(needle);
     })
     .map((e) => e.id);
+}
+
+function toSearchResultEntry(
+  entity: Entity,
+  omitLore: boolean,
+  deps: VaultToolDependencies,
+  gmOnlyTexts: string[],
+): { id: string; title: string; type: string; excerpt: string } {
+  const { excerpt, fromLore } = buildExcerptInfo(entity, omitLore);
+  const title = truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS);
+  if (!omitLore) {
+    if (isHiddenVaultEntity(entity, deps.vault)) {
+      pushUniqueText(gmOnlyTexts, title);
+      pushUniqueText(gmOnlyTexts, excerpt);
+    } else if (fromLore) {
+      pushUniqueText(gmOnlyTexts, excerpt);
+    }
+  }
+  return {
+    id: toToolId(entity.id, deps),
+    title,
+    type: truncateBounded(entity.type, MAX_TOOL_TYPE_CHARS),
+    excerpt,
+  };
 }
 
 async function runSearchVault(
@@ -451,22 +496,7 @@ async function runSearchVault(
     seen.add(id);
     const entity = findEntityById(deps.vault, id);
     if (!isAllowedEntity(entity, deps)) continue;
-    const { excerpt, fromLore } = buildExcerptInfo(entity, omitLore);
-    const title = truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS);
-    if (!omitLore) {
-      if (isHiddenVaultEntity(entity, deps.vault)) {
-        pushUniqueText(gmOnlyTexts, title);
-        pushUniqueText(gmOnlyTexts, excerpt);
-      } else if (fromLore) {
-        pushUniqueText(gmOnlyTexts, excerpt);
-      }
-    }
-    results.push({
-      id: toToolId(entity.id, deps),
-      title,
-      type: truncateBounded(entity.type, MAX_TOOL_TYPE_CHARS),
-      excerpt,
-    });
+    results.push(toSearchResultEntry(entity, omitLore, deps, gmOnlyTexts));
   }
 
   return {

@@ -7,7 +7,6 @@ import {
   type AdventureTurnGenerationService,
   type AdventureVaultToolExecutor,
 } from "@codex/ai-engine";
-import { searchService } from "@codex/search-orchestrator";
 import type { Entity } from "schema";
 import { oracleBridge } from "#lib/cloud-bridge/oracle-bridge.js";
 import { vault } from "#lib/stores/vault.svelte.js";
@@ -328,7 +327,7 @@ export function isAdventureVaultCurrent(vaultId: string): boolean {
 export function createAdventureVaultToolExecutor(
   expectedVaultId?: string,
   vaultSource: AdventureVaultToolSource = vault,
-  search: AISearchService | null = searchService,
+  _search: AISearchService | null = null,
   authorizedEntityIds?: ReadonlySet<string>,
 ): AdventureVaultToolExecutor {
   const boundVaultId =
@@ -344,14 +343,13 @@ export function createAdventureVaultToolExecutor(
         activeVaultId: boundVaultId,
         selectedEntityId: vaultSource.selectedEntityId ?? null,
         entities: vaultSource.entities ?? {},
-        ...(boundIsGuest || !search
+        ...(vaultSource.allEntities
           ? { allEntities: vaultSource.allEntities }
           : {}),
         inboundConnections: vaultSource.inboundConnections ?? {},
         defaultVisibility: vaultSource.defaultVisibility ?? "visible",
         isGuest: boundIsGuest,
       },
-      searchService: search ?? undefined,
       signal,
       secrecyPolicy: "player-visible",
       ...(authorizedEntityIds ? { authorizedEntityIds } : {}),

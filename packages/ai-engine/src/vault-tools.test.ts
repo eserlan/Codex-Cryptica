@@ -737,6 +737,51 @@ describe("vault-tools", () => {
     );
     expect(searchLore.response.results).toEqual([]);
 
+    // Host SearchService that indexes lore as matchType "content" must be bypassed in both host player-visible and guest mode.
+    const pollutedSearchService = {
+      search: vi.fn().mockResolvedValue([
+        { id: "vis-quay", score: 1, matchType: "content" },
+        { id: "hid-cellar", score: 0.9, matchType: "content" },
+      ]),
+    };
+    const hostLoreProbe = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "third bell" } },
+      {
+        vault,
+        searchService: pollutedSearchService,
+        secrecyPolicy: "player-visible",
+      },
+    );
+    expect(pollutedSearchService.search).not.toHaveBeenCalled();
+    expect(hostLoreProbe.response.results).toEqual([]);
+    expect(hostLoreProbe.entityIds).toEqual([]);
+
+    const guestVault = makeVault(
+      [visible, visibleTavern, hiddenCellar, gmOnlyEntity],
+      { isGuest: true },
+    );
+    const guestLoreProbe = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "third bell" } },
+      { vault: guestVault, searchService: pollutedSearchService },
+    );
+    expect(pollutedSearchService.search).not.toHaveBeenCalled();
+    expect(guestLoreProbe.response.results).toEqual([]);
+    expect(guestLoreProbe.entityIds).toEqual([]);
+
+    const hostVisibleSearch = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "stone pier" } },
+      {
+        vault,
+        searchService: pollutedSearchService,
+        secrecyPolicy: "player-visible",
+      },
+    );
+    expect(hostVisibleSearch.entityIds).toEqual(["vis-quay"]);
+    expect(
+      (hostVisibleSearch.response.results as Array<{ excerpt: string }>)[0]
+        ?.excerpt,
+    ).toBe("Lantern posts line the stone pier.");
+
     // Visible entity strips lore and privateLore / gmOnlyTexts
     const getVisible = await executeVaultToolCall(
       { name: "get_entity", args: { id: "vis-quay" } },
