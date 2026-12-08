@@ -205,7 +205,18 @@ export function defaultExecuteVaultTool(): AdventureVaultToolExecutor {
       signal,
       getEntity: (id) => {
         const entity = vault.entities?.[id];
-        return entity ? $state.snapshot(entity) : undefined;
+        if (!entity) return undefined;
+        return {
+          ...entity,
+          aliases: entity.aliases
+            ? $state.snapshot(entity.aliases).slice(0, 16)
+            : [],
+          content: entity.content?.slice(0, 8_000) ?? "",
+          lore: entity.lore?.slice(0, 8_000),
+          connections: entity.connections
+            ? $state.snapshot(entity.connections).slice(0, 24)
+            : [],
+        };
       },
       loadEntityContent: async (id, toolSignal) => {
         if (toolSignal?.aborted) {

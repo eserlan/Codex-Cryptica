@@ -558,11 +558,11 @@ function copyGenerationMetadata(
       ? {
           toolCalls: generation.toolCalls.slice(0, 16).map((call) => {
             const boundedEntityIds = call.entityIds
-              ?.map((entry) => entry.slice(0, 160))
+              ?.map((entry) => entry.trim().slice(0, 160))
               .filter((entry) => entry.length > 0)
               .slice(0, 16);
             return {
-              name: call.name.slice(0, 64),
+              name: call.name.trim().slice(0, 64) || "tool",
               ok: call.ok,
               durationMs: Math.min(
                 600_000,

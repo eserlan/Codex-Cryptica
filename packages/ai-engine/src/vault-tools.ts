@@ -296,14 +296,20 @@ async function runGetEntity(
   }
 
   const isGuest = Boolean(deps.vault.isGuest);
-  const rawContent = getConsolidatedContext(entity, { isGuest });
   const MAX_ENTITY_CONTENT_CHARS = 8_000;
+  const MAX_ENTITY_ALIASES = 16;
+  const boundedEntity = {
+    ...entity,
+    lore: entity.lore?.slice(0, MAX_ENTITY_CONTENT_CHARS),
+    content: entity.content?.slice(0, MAX_ENTITY_CONTENT_CHARS),
+  };
+  const rawContent = getConsolidatedContext(boundedEntity, { isGuest });
   const content =
     rawContent.length > MAX_ENTITY_CONTENT_CHARS
       ? `${rawContent.slice(0, MAX_ENTITY_CONTENT_CHARS)}…`
       : rawContent;
   const privateLore = !isGuest
-    ? entity.lore?.trim().slice(0, MAX_ENTITY_CONTENT_CHARS) || undefined
+    ? boundedEntity.lore?.trim() || undefined
     : undefined;
   return {
     ok: true,
@@ -314,7 +320,7 @@ async function runGetEntity(
       id: entity.id,
       title: entity.title,
       type: entity.type,
-      aliases: entity.aliases ?? [],
+      aliases: (entity.aliases ?? []).slice(0, MAX_ENTITY_ALIASES),
       content,
     },
   };
@@ -352,15 +358,19 @@ function runGetConnections(
     };
   }
 
+  const MAX_CONNECTIONS_RESULT = 24;
   const seen = new Set<string>();
-  const connections = (entity.connections ?? [])
-    .map((conn) => resolveVisibleConnection(conn, deps, seen))
-    .filter(
-      (
-        item,
-      ): item is { id: string; title: string; type: string; label?: string } =>
-        item !== null,
-    );
+  const connections: Array<{
+    id: string;
+    title: string;
+    type: string;
+    label?: string;
+  }> = [];
+  for (const conn of entity.connections ?? []) {
+    if (connections.length >= MAX_CONNECTIONS_RESULT) break;
+    const resolved = resolveVisibleConnection(conn, deps, seen);
+    if (resolved) connections.push(resolved);
+  }
 
   return {
     ok: true,

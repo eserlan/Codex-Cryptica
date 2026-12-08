@@ -34,17 +34,18 @@ const MAX_DIAGNOSTIC_TOOL_CALLS = 16;
 const MAX_DIAGNOSTIC_ENTITY_IDS = 16;
 const MAX_DIAGNOSTIC_ENTITY_ID_LENGTH = 160;
 const MAX_DIAGNOSTIC_DURATION_MS = 600_000;
+const MAX_ADVENTURE_TOOL_CALLS = 12;
 
 function boundToolCallDiagnostics(
   toolCalls: AdventureToolCallDiagnostic[],
 ): AdventureToolCallDiagnostic[] {
   return toolCalls.slice(0, MAX_DIAGNOSTIC_TOOL_CALLS).map((call) => {
     const boundedEntityIds = call.entityIds
-      ?.map((entry) => entry.slice(0, MAX_DIAGNOSTIC_ENTITY_ID_LENGTH))
+      ?.map((entry) => entry.trim().slice(0, MAX_DIAGNOSTIC_ENTITY_ID_LENGTH))
       .filter((entry) => entry.length > 0)
       .slice(0, MAX_DIAGNOSTIC_ENTITY_IDS);
     return {
-      name: call.name.slice(0, 64),
+      name: call.name.trim().slice(0, 64) || "tool",
       ok: call.ok,
       durationMs: Math.min(
         MAX_DIAGNOSTIC_DURATION_MS,
@@ -53,6 +54,17 @@ function boundToolCallDiagnostics(
       ...(boundedEntityIds?.length ? { entityIds: boundedEntityIds } : {}),
     };
   });
+}
+
+function collectToolStrings(value: unknown, out: string[]): void {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed) out.push(trimmed);
+  } else if (Array.isArray(value)) {
+    for (const item of value) collectToolStrings(item, out);
+  } else if (value && typeof value === "object") {
+    for (const item of Object.values(value)) collectToolStrings(item, out);
+  }
 }
 
 function collectPlayerFacingText(proposal: AdventureTurnProposal): string {
@@ -96,7 +108,7 @@ function assertNoRetrievedLoreLeakage(
     const segments = lore
       .split(/\n+/)
       .map((line) => line.trim())
-      .filter((line) => line.length >= 12);
+      .filter((line) => line.length >= 8);
     for (const segment of segments) {
       if (playerText.includes(segment.toLowerCase())) {
         throw new Error(
@@ -235,29 +247,29 @@ export class AdventureToolGeneration {
     };
 
     const retrievedPrivateLore: string[] = [];
+    let toolCallCount = 0;
     const executeTool = async (
       call: Parameters<
         NonNullable<AdventureTurnGenerationRequest["executeVaultTool"]>
       >[0],
       toolSignal?: AbortSignal,
     ) => {
+      if (toolCallCount >= MAX_ADVENTURE_TOOL_CALLS) {
+        return {
+          ok: false,
+          name: call.name,
+          entityIds: [],
+          response: { error: "Tool call budget exceeded for this turn." },
+        };
+      }
+      toolCallCount += 1;
       const result = await request.executeVaultTool!(call, toolSignal);
       const privateLore = (result as { privateLore?: string }).privateLore;
       if (typeof privateLore === "string" && privateLore.trim()) {
         retrievedPrivateLore.push(privateLore.trim());
       }
-      const response = result.response as
-        | { content?: unknown; results?: Array<{ excerpt?: unknown }> }
-        | undefined;
-      if (typeof response?.content === "string" && response.content.trim()) {
-        retrievedPrivateLore.push(response.content.trim());
-      }
-      if (Array.isArray(response?.results)) {
-        for (const item of response.results) {
-          if (typeof item?.excerpt === "string" && item.excerpt.trim()) {
-            retrievedPrivateLore.push(item.excerpt.trim());
-          }
-        }
+      if (result.ok) {
+        collectToolStrings(result.response, retrievedPrivateLore);
       }
       return result;
     };
