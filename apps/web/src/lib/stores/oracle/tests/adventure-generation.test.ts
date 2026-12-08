@@ -6,6 +6,7 @@ import {
 import { oracleBridge } from "#lib/cloud-bridge/oracle-bridge.js";
 import {
   abortReason,
+  createAdventureVaultToolExecutor,
   defaultGenerationService,
   defaultSummaryService,
   clearDefaultGenerationInteraction,
@@ -30,14 +31,18 @@ vi.mock("#lib/cloud-bridge/oracle-bridge.js", () => ({
     confirmAdventureInteraction: vi.fn(),
   },
 }));
-vi.mock("@codex/ai-engine", () => ({
-  adventureSummaryService: { summarize: vi.fn() },
-  adventureTurnGenerationService: {
-    generate: vi.fn(),
-    clearInteraction: vi.fn(),
-    confirmInteraction: vi.fn(),
-  },
-}));
+vi.mock("@codex/ai-engine", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@codex/ai-engine")>();
+  return {
+    ...actual,
+    adventureSummaryService: { summarize: vi.fn() },
+    adventureTurnGenerationService: {
+      generate: vi.fn(),
+      clearInteraction: vi.fn(),
+      confirmInteraction: vi.fn(),
+    },
+  };
+});
 vi.mock("#lib/services/ai/session-bootstrap.js", () => ({
   ensureAiSession: ensureAiSessionMock,
 }));
@@ -273,5 +278,120 @@ describe("story summary adapter", () => {
     expect(oracleBridge.cancelAdventureTurn).toHaveBeenCalledWith(
       vi.mocked(oracleBridge.summarizeAdventure).mock.calls[0]![1],
     );
+  });
+});
+
+describe("createAdventureVaultToolExecutor", () => {
+  it("rejects tool calls and mid-hydration reads when the active vault switches", async () => {
+    const vaultAEntity = {
+      id: "ent-a",
+      title: "Vault A Harbor",
+      type: "location",
+      content: "Safe dock.",
+      lore: "Vault A secret.",
+      contentLoaded: false,
+      connections: [],
+      visibility: "visible",
+      labels: [],
+      status: "active",
+    } as any;
+    const vaultBEntity = {
+      id: "ent-a",
+      title: "Vault B Citadel",
+      type: "location",
+      content: "Forbidden cross-vault content.",
+      lore: "Vault B private lore.",
+      connections: [],
+      visibility: "visible",
+      labels: [],
+      status: "active",
+    } as any;
+
+    const vaultSource: any = {
+      activeVaultId: "vault-a",
+      isInitialized: true,
+      selectedEntityId: null,
+      entities: { "ent-a": vaultAEntity },
+      allEntities: [vaultAEntity],
+      inboundConnections: {},
+      defaultVisibility: "visible",
+      isGuest: false,
+      loadEntityContent: vi.fn(async () => {
+        // Simulate switching to Vault B while lazy hydration is awaiting.
+        vaultSource.activeVaultId = "vault-b";
+        vaultSource.entities = { "ent-a": vaultBEntity };
+        vaultSource.allEntities = [vaultBEntity];
+      }),
+    };
+
+    const executor = createAdventureVaultToolExecutor(
+      "vault-a",
+      vaultSource,
+      undefined,
+    );
+
+    await expect(
+      executor({ name: "get_entity", args: { id: "ent-a" } }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+
+    // Subsequent calls after the switch are also rejected immediately.
+    await expect(
+      executor({ name: "search_vault", args: { query: "Citadel" } }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("bounds connection examination to 200 edges", async () => {
+    const targetIds = Array.from({ length: 220 }, (_, i) => `target-${i}`);
+    const hub = {
+      id: "hub",
+      title: "Hub",
+      type: "location",
+      content: "Central node.",
+      connections: targetIds.map((target) => ({
+        target,
+        type: "related",
+        strength: 1,
+      })),
+      visibility: "visible",
+      labels: [],
+      status: "active",
+    } as any;
+    const entities: Record<string, any> = { hub };
+    // Only the last 10 targets exist in vault; with a 200-edge cap they are never reached.
+    for (let i = 210; i < 220; i++) {
+      entities[`target-${i}`] = {
+        id: `target-${i}`,
+        title: `Target ${i}`,
+        type: "note",
+        content: "",
+        connections: [],
+        visibility: "visible",
+        labels: [],
+        status: "active",
+      };
+    }
+    const vaultSource = {
+      activeVaultId: "vault-a",
+      isInitialized: true,
+      selectedEntityId: null,
+      entities,
+      allEntities: Object.values(entities),
+      inboundConnections: {},
+      defaultVisibility: "visible" as const,
+      isGuest: false,
+    };
+
+    const executor = createAdventureVaultToolExecutor(
+      "vault-a",
+      vaultSource,
+      undefined,
+    );
+    const res = await executor({
+      name: "get_connections",
+      args: { id: "hub" },
+    });
+    expect(res.ok).toBe(true);
+    expect(res.response.connections).toEqual([]);
+    expect(res.response.truncated).toBe(true);
   });
 });

@@ -419,7 +419,7 @@ describe("AdventureTurnGenerationService vault tool calling", () => {
     expect(result.generationInfo?.toolCalls?.[0]?.entityIds).toHaveLength(16);
   });
 
-  it("truncates overlong vault entity IDs to 160 chars in toolCalls diagnostics and blocks verbatim content echo", async () => {
+  it("truncates overlong vault entity IDs, allows grounded visible facts, and blocks GM-only vault echoes", async () => {
     const longId = `entity-${"x".repeat(200)}`;
     const generateContent = vi
       .fn()
@@ -444,7 +444,10 @@ describe("AdventureTurnGenerationService vault tool calling", () => {
       })
       .mockResolvedValueOnce({
         response: {
-          text: () => validTurnJson("You step cautiously onto the stone pier."),
+          text: () =>
+            validTurnJson(
+              "The dockmaster points to the visible lantern post along the granite quay.",
+            ),
         },
       });
 
@@ -463,9 +466,11 @@ describe("AdventureTurnGenerationService vault tool calling", () => {
         ok: true,
         name: "get_entity",
         entityIds: [longId],
+        gmOnlyTexts: ["GM-ONLY: Hidden cipher inside the ledger margin."],
         response: {
           id: longId,
-          content: "Hidden dockside cipher written inside the ledger margin.",
+          title: "Granite Quay",
+          content: "Visible lantern post along the granite quay.",
         },
       }),
     });
@@ -473,6 +478,7 @@ describe("AdventureTurnGenerationService vault tool calling", () => {
     expect(result.generationInfo?.toolCalls?.[0]?.entityIds?.[0]).toHaveLength(
       160,
     );
+    expect(result.kind).toBe("complete");
 
     const leakGenerate = vi
       .fn()
@@ -518,11 +524,14 @@ describe("AdventureTurnGenerationService vault tool calling", () => {
           ok: true,
           name: "search_vault",
           entityIds: [longId],
+          gmOnlyTexts: [
+            "Hidden dockside cipher written inside the ledger margin.",
+          ],
           response: {
             results: [
               {
                 id: longId,
-                title: "Ledger",
+                title: "Hidden Ledger",
                 type: "Note",
                 excerpt:
                   "Hidden dockside cipher written inside the ledger margin.",

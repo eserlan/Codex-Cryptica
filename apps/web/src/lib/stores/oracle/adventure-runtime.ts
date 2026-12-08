@@ -167,11 +167,14 @@ export class AdventureRuntime {
     this.grounding = grounding;
     const groundedGeneration = grounding.wrap(deps.generation);
     deps.generation = {
-      generate: (request, options) =>
-        groundedGeneration.generate(
+      generate: (request, options) => {
+        const executeVaultTool =
+          request.executeVaultTool ??
+          deps.createVaultToolExecutor(request.session.vaultId);
+        return groundedGeneration.generate(
           {
             ...request,
-            executeVaultTool: request.executeVaultTool ?? deps.executeVaultTool,
+            executeVaultTool,
             onToolStatus:
               request.onToolStatus ??
               ((searching) => {
@@ -179,8 +182,12 @@ export class AdventureRuntime {
               }),
           },
           options,
-        ),
+        );
+      },
     };
+    deps.subscribeVaultSwitch((vaultId) => {
+      this.handleVaultSwitch(vaultId);
+    });
     this.background = new AdventureBackground(deps.idGenerator, grounding, () =>
       genreForTheme(themeStore.worldThemeId),
     );
@@ -271,11 +278,28 @@ export class AdventureRuntime {
     session: AdventureSession,
   ): Promise<void> {
     await this.verifySession(session);
+    if (!this.deps.isVaultCurrent(session.vaultId)) {
+      throw new Error("stale-adventure-context");
+    }
     if (!session.sourcePackage) return;
     const pin = await this.deps.packages.verifyPin(session);
     if (pin.status === "available") return;
     await this.enterPackageUnavailable(pin.otherVersionAvailable);
     throw new Error("adventure-package-unavailable");
+  }
+
+  private handleVaultSwitch(nextVaultId: string): void {
+    if (!this.state.session || this.state.session.vaultId === nextVaultId) {
+      return;
+    }
+    this.summarizer.cancel();
+    this.generationController?.abort();
+    this.generationController = null;
+    this.oocController?.abort();
+    this.oocController = null;
+    this.state.consultingVault = false;
+    this.state.streamedNarration = "";
+    this.state.oocGenerating = false;
   }
 
   narrationPreview(sessionId: string, signal?: AbortSignal) {
@@ -473,6 +497,8 @@ export class AdventureRuntime {
   endTurnGeneration(signal: AbortSignal): void {
     if (this.generationController?.signal === signal) {
       this.generationController = null;
+      this.state.consultingVault = false;
+    } else if (!this.generationController) {
       this.state.consultingVault = false;
     }
   }

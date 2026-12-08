@@ -1,4 +1,4 @@
-import type { Entity, VaultMinimal } from "schema";
+import { isEntityVisible, type Entity, type VaultMinimal } from "schema";
 import type { AISearchService } from "./config";
 import { isRetrievalEntityVisible } from "./context-retrieval-records";
 import { searchVault } from "./context-retrieval-search";
@@ -8,7 +8,11 @@ export { isRetrievalEntityVisible };
 
 export const MAX_VAULT_SEARCH_LIMIT = 10;
 export const DEFAULT_VAULT_SEARCH_LIMIT = 5;
+export const DEFAULT_MAX_CONNECTIONS_TO_EXAMINE = 200;
 const EXCERPT_MAX_CHARS = 240;
+const DEFAULT_MAX_ENTITY_CONTENT_CHARS = 32_000;
+const MAX_ENTITY_ALIASES = 16;
+const MAX_CONNECTIONS_RESULT = 24;
 
 export interface VaultToolDeclaration {
   name: "search_vault" | "get_entity" | "get_connections";
@@ -150,6 +154,8 @@ export interface VaultToolExecutionResult {
   name: string;
   entityIds: string[];
   privateLore?: string;
+  /** Structured GM-only text returned in `response` (plus `lore`), used by Adventure secrecy guards. */
+  gmOnlyTexts?: string[];
   response: Record<string, unknown>;
 }
 
@@ -174,6 +180,21 @@ function isAllowedEntity(
   return isRetrievalEntityVisible(entity, deps.vault);
 }
 
+function isHiddenVaultEntity(entity: Entity, vault: VaultMinimal): boolean {
+  if (vault.isGuest) return false;
+  if (entity.visibility === "hidden") return true;
+  return !isEntityVisible(entity, {
+    sharedMode: true,
+    defaultVisibility: vault.defaultVisibility ?? "visible",
+  });
+}
+
+function pushUniqueText(target: string[], value: string | undefined): void {
+  const trimmed = value?.trim();
+  if (!trimmed || target.includes(trimmed)) return;
+  target.push(trimmed);
+}
+
 function assertNotAborted(signal?: AbortSignal): void {
   if (!signal?.aborted) return;
   const error = new Error("Vault tool execution aborted");
@@ -181,11 +202,62 @@ function assertNotAborted(signal?: AbortSignal): void {
   throw error;
 }
 
-function buildExcerpt(entity: Entity, isGuest: boolean): string {
-  const source =
-    entity.content?.trim() || (!isGuest ? entity.lore?.trim() : "") || "";
-  if (source.length <= EXCERPT_MAX_CHARS) return source;
-  return `${source.slice(0, EXCERPT_MAX_CHARS - 1).trimEnd()}…`;
+function buildExcerptInfo(
+  entity: Entity,
+  isGuest: boolean,
+): { excerpt: string; fromLore: boolean } {
+  const visibleContent = entity.content?.trim();
+  const loreFallback = !isGuest ? entity.lore?.trim() : "";
+  const source = visibleContent || loreFallback || "";
+  const fromLore = !visibleContent && Boolean(loreFallback);
+  const excerpt =
+    source.length <= EXCERPT_MAX_CHARS
+      ? source
+      : `${source.slice(0, EXCERPT_MAX_CHARS - 1).trimEnd()}…`;
+  return { excerpt, fromLore };
+}
+
+async function collectSearchCandidateIds(
+  query: string,
+  limit: number,
+  isGuest: boolean,
+  deps: VaultToolDependencies,
+): Promise<string[]> {
+  if (deps.vault.isGuest && deps.searchService) {
+    const rawResults = await searchVault(
+      query,
+      deps.vault,
+      deps.searchService,
+      {
+        limit: Math.max(limit * 2, MAX_VAULT_SEARCH_LIMIT),
+        includeDrafts: true,
+        signal: deps.signal,
+      },
+    );
+    return rawResults.map((r) => r.id);
+  }
+  if (deps.searchService) {
+    const rawResults = await deps.searchService.search(query, {
+      limit: Math.max(limit * 2, MAX_VAULT_SEARCH_LIMIT),
+      signal: deps.signal,
+    });
+    return rawResults.map((r) => r.id);
+  }
+  const needle = query.toLowerCase();
+  return getAllEntities(deps.vault)
+    .filter((e) => {
+      assertNotAborted(deps.signal);
+      const haystack = [
+        e.title,
+        ...(e.aliases ?? []),
+        e.content ?? "",
+        ...(!isGuest && e.lore ? [e.lore] : []),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(needle);
+    })
+    .map((e) => e.id);
 }
 
 async function runSearchVault(
@@ -195,43 +267,12 @@ async function runSearchVault(
   assertNotAborted(deps.signal);
   const limit = args.limit ?? DEFAULT_VAULT_SEARCH_LIMIT;
   const isGuest = Boolean(deps.vault.isGuest);
-  let candidateIds: string[];
-
-  if (deps.vault.isGuest && deps.searchService) {
-    const rawResults = await searchVault(
-      args.query,
-      deps.vault,
-      deps.searchService,
-      {
-        limit: Math.max(limit * 2, MAX_VAULT_SEARCH_LIMIT),
-        includeDrafts: true,
-        signal: deps.signal,
-      },
-    );
-    candidateIds = rawResults.map((r) => r.id);
-  } else if (deps.searchService) {
-    const rawResults = await deps.searchService.search(args.query, {
-      limit: Math.max(limit * 2, MAX_VAULT_SEARCH_LIMIT),
-      signal: deps.signal,
-    });
-    candidateIds = rawResults.map((r) => r.id);
-  } else {
-    const needle = args.query.toLowerCase();
-    candidateIds = getAllEntities(deps.vault)
-      .filter((e) => {
-        const haystack = [
-          e.title,
-          ...(e.aliases ?? []),
-          e.content ?? "",
-          ...(!isGuest && e.lore ? [e.lore] : []),
-        ]
-          .join(" ")
-          .toLowerCase();
-        return haystack.includes(needle);
-      })
-      .map((e) => e.id);
-  }
-
+  const candidateIds = await collectSearchCandidateIds(
+    args.query,
+    limit,
+    isGuest,
+    deps,
+  );
   assertNotAborted(deps.signal);
 
   const results: Array<{
@@ -240,18 +281,27 @@ async function runSearchVault(
     type: string;
     excerpt: string;
   }> = [];
+  const gmOnlyTexts: string[] = [];
   const seen = new Set<string>();
 
   for (const id of candidateIds) {
+    assertNotAborted(deps.signal);
     if (seen.has(id) || results.length >= limit) continue;
     seen.add(id);
     const entity = findEntityById(deps.vault, id);
     if (!isAllowedEntity(entity, deps)) continue;
+    const { excerpt, fromLore } = buildExcerptInfo(entity, isGuest);
+    if (isHiddenVaultEntity(entity, deps.vault)) {
+      pushUniqueText(gmOnlyTexts, entity.title);
+      pushUniqueText(gmOnlyTexts, excerpt);
+    } else if (fromLore) {
+      pushUniqueText(gmOnlyTexts, excerpt);
+    }
     results.push({
       id: entity.id,
       title: entity.title,
       type: entity.type,
-      excerpt: buildExcerpt(entity, isGuest),
+      excerpt,
     });
   }
 
@@ -259,7 +309,99 @@ async function runSearchVault(
     ok: true,
     name: "search_vault",
     entityIds: results.map((r) => r.id),
+    ...(gmOnlyTexts.length > 0 ? { gmOnlyTexts } : {}),
     response: { results },
+  };
+}
+
+function resolveAllowedEntity(
+  id: string,
+  deps: VaultToolDependencies,
+): Entity | undefined {
+  const entity = deps.getEntity
+    ? deps.getEntity(id)
+    : findEntityById(deps.vault, id);
+  return isAllowedEntity(entity, deps) ? entity : undefined;
+}
+
+function sliceTextField<T extends string | undefined>(
+  value: T,
+  maxChars: number,
+): T {
+  return (typeof value === "string" ? value.slice(0, maxChars) : value) as T;
+}
+
+function formatBoundedContext(
+  entity: Entity,
+  isGuest: boolean,
+  maxContentChars: number,
+): string {
+  const rawContent = getConsolidatedContext(entity, { isGuest });
+  return rawContent.length > maxContentChars
+    ? `${rawContent.slice(0, Math.max(0, maxContentChars - 1))}…`
+    : rawContent;
+}
+
+function extractPrivateLore(
+  entity: Entity,
+  isGuest: boolean,
+): string | undefined {
+  if (isGuest) return undefined;
+  const trimmed = entity.lore?.trim();
+  return trimmed || undefined;
+}
+
+function collectGetEntityGmOnlyTexts(
+  entity: Entity,
+  vault: VaultMinimal,
+  privateLore: string | undefined,
+  aliases: readonly string[],
+): string[] {
+  const gmOnlyTexts: string[] = [];
+  pushUniqueText(gmOnlyTexts, privateLore);
+  if (!isHiddenVaultEntity(entity, vault)) return gmOnlyTexts;
+
+  pushUniqueText(gmOnlyTexts, entity.title);
+  for (const alias of aliases) pushUniqueText(gmOnlyTexts, alias);
+  pushUniqueText(gmOnlyTexts, entity.content);
+  return gmOnlyTexts;
+}
+
+function buildGetEntityResult(
+  entity: Entity,
+  deps: VaultToolDependencies,
+): VaultToolExecutionResult {
+  const isGuest = Boolean(deps.vault.isGuest);
+  const maxContentChars = Math.min(
+    deps.maxEntityContentChars ?? DEFAULT_MAX_ENTITY_CONTENT_CHARS,
+    DEFAULT_MAX_ENTITY_CONTENT_CHARS,
+  );
+  const boundedEntity: Entity = {
+    ...entity,
+    lore: sliceTextField(entity.lore, maxContentChars),
+    content: sliceTextField(entity.content, maxContentChars),
+  };
+  const aliases = (entity.aliases ?? []).slice(0, MAX_ENTITY_ALIASES);
+  const privateLore = extractPrivateLore(boundedEntity, isGuest);
+  const gmOnlyTexts = collectGetEntityGmOnlyTexts(
+    boundedEntity,
+    deps.vault,
+    privateLore,
+    aliases,
+  );
+  return {
+    ok: true,
+    name: "get_entity",
+    entityIds: [entity.id],
+    ...(privateLore ? { privateLore } : {}),
+    ...(gmOnlyTexts.length > 0 ? { gmOnlyTexts } : {}),
+    response: {
+      id: entity.id,
+      title: entity.title,
+      type: entity.type,
+      aliases,
+      content: formatBoundedContext(boundedEntity, isGuest, maxContentChars),
+    },
   };
 }
 
@@ -268,10 +410,8 @@ async function runGetEntity(
   deps: VaultToolDependencies,
 ): Promise<VaultToolExecutionResult> {
   assertNotAborted(deps.signal);
-  const initialEntity = deps.getEntity
-    ? deps.getEntity(args.id)
-    : findEntityById(deps.vault, args.id);
-  if (!isAllowedEntity(initialEntity, deps)) {
+  const initialEntity = resolveAllowedEntity(args.id, deps);
+  if (!initialEntity) {
     return {
       ok: false,
       name: "get_entity",
@@ -290,45 +430,7 @@ async function runGetEntity(
     };
   }
 
-  const isGuest = Boolean(deps.vault.isGuest);
-  const MAX_ENTITY_CONTENT_CHARS = 8_000;
-  const MAX_ENTITY_ALIASES = 16;
-  const maxContentChars = Math.min(
-    deps.maxEntityContentChars ?? MAX_ENTITY_CONTENT_CHARS,
-    MAX_ENTITY_CONTENT_CHARS,
-  );
-  const boundedEntity = {
-    ...entity,
-    lore:
-      typeof entity.lore === "string"
-        ? entity.lore.slice(0, maxContentChars)
-        : entity.lore,
-    content:
-      typeof entity.content === "string"
-        ? entity.content.slice(0, maxContentChars)
-        : entity.content,
-  };
-  const rawContent = getConsolidatedContext(boundedEntity, { isGuest });
-  const content =
-    rawContent.length > maxContentChars
-      ? `${rawContent.slice(0, maxContentChars)}…`
-      : rawContent;
-  const privateLore = !isGuest
-    ? boundedEntity.lore?.trim() || undefined
-    : undefined;
-  return {
-    ok: true,
-    name: "get_entity",
-    entityIds: [entity.id],
-    ...(privateLore ? { privateLore } : {}),
-    response: {
-      id: entity.id,
-      title: entity.title,
-      type: entity.type,
-      aliases: (entity.aliases ?? []).slice(0, MAX_ENTITY_ALIASES),
-      content,
-    },
-  };
+  return buildGetEntityResult(entity, deps);
 }
 
 async function hydrateEntityForTool(
@@ -336,20 +438,54 @@ async function hydrateEntityForTool(
   entity: Entity,
   deps: VaultToolDependencies,
 ): Promise<Entity | null> {
-  if (
-    (entity as Entity & { contentLoaded?: boolean }).contentLoaded !== false ||
-    !deps.loadEntityContent
-  ) {
+  const contentLoaded = (entity as Entity & { contentLoaded?: boolean })
+    .contentLoaded;
+  const loader = deps.loadEntityContent;
+  if (contentLoaded !== false || !loader) {
     return entity;
   }
 
-  const hydrated = await deps.loadEntityContent(entity.id, deps.signal);
+  const hydrated = await loader(entity.id, deps.signal);
   assertNotAborted(deps.signal);
-  const currentEntity = deps.getEntity
-    ? deps.getEntity(id)
-    : findEntityById(deps.vault, id);
-  if (!isAllowedEntity(currentEntity, deps) || !hydrated) return null;
+  const currentEntity = resolveAllowedEntity(id, deps);
+  if (!currentEntity || !hydrated) return null;
   return { ...currentEntity, ...hydrated };
+}
+
+interface VisibleConnectionEntry {
+  id: string;
+  title: string;
+  type: string;
+  label?: string;
+}
+
+interface ConnectionCandidate {
+  targetId?: string;
+  hidden?: boolean;
+  label?: string;
+}
+
+interface InboundConnectionRecord {
+  sourceId?: string;
+  connection?: {
+    hidden?: boolean;
+    label?: string;
+  };
+}
+
+function recordConnectionGmOnlyTexts(
+  target: Entity,
+  vault: VaultMinimal,
+  rootHidden: boolean,
+  hidden: boolean | undefined,
+  label: string | undefined,
+  gmOnlyTexts: string[],
+): void {
+  const targetHidden = isHiddenVaultEntity(target, vault);
+  if (targetHidden) pushUniqueText(gmOnlyTexts, target.title);
+  if (rootHidden || hidden || targetHidden) {
+    pushUniqueText(gmOnlyTexts, label);
+  }
 }
 
 function resolveVisibleConnectionTarget(
@@ -358,12 +494,23 @@ function resolveVisibleConnectionTarget(
   label: string | undefined,
   deps: VaultToolDependencies,
   seen: Set<string>,
-): { id: string; title: string; type: string; label?: string } | null {
-  if (deps.vault.isGuest && hidden) return null;
-  if (!targetId || seen.has(targetId)) return null;
+  rootHidden: boolean,
+  gmOnlyTexts: string[],
+): VisibleConnectionEntry | null {
+  if ((deps.vault.isGuest && hidden) || !targetId || seen.has(targetId)) {
+    return null;
+  }
   const target = findEntityById(deps.vault, targetId);
   if (!isAllowedEntity(target, deps)) return null;
   seen.add(targetId);
+  recordConnectionGmOnlyTexts(
+    target,
+    deps.vault,
+    rootHidden,
+    hidden,
+    label,
+    gmOnlyTexts,
+  );
   return {
     id: target.id,
     title: target.title,
@@ -372,10 +519,48 @@ function resolveVisibleConnectionTarget(
   };
 }
 
+function collectVisibleConnections<T>(
+  items: readonly T[] | undefined,
+  toCandidate: (item: T) => ConnectionCandidate,
+  deps: VaultToolDependencies,
+  seen: Set<string>,
+  connections: VisibleConnectionEntry[],
+  gmOnlyTexts: string[],
+  rootHidden: boolean,
+  budget: { remainingExamine: number; maxResults: number; truncated: boolean },
+): void {
+  if (!Array.isArray(items)) return;
+  let index = 0;
+  while (
+    index < items.length &&
+    budget.remainingExamine > 0 &&
+    connections.length < budget.maxResults
+  ) {
+    assertNotAborted(deps.signal);
+    budget.remainingExamine -= 1;
+    const candidate = toCandidate(items[index]);
+    index += 1;
+    const visible = resolveVisibleConnectionTarget(
+      candidate.targetId,
+      candidate.hidden,
+      candidate.label,
+      deps,
+      seen,
+      rootHidden,
+      gmOnlyTexts,
+    );
+    if (visible) connections.push(visible);
+  }
+  if (index < items.length) {
+    budget.truncated = true;
+  }
+}
+
 function runGetConnections(
   args: { id: string },
   deps: VaultToolDependencies,
 ): VaultToolExecutionResult {
+  assertNotAborted(deps.signal);
   const entity = findEntityById(deps.vault, args.id);
   if (!isAllowedEntity(entity, deps)) {
     return {
@@ -386,66 +571,66 @@ function runGetConnections(
     };
   }
 
-  const MAX_CONNECTIONS_RESULT = 24;
-  const seen = new Set<string>([entity.id]);
-  const connections: Array<{
-    id: string;
-    title: string;
-    type: string;
-    label?: string;
-  }> = [];
-  const maxToExamine = Math.max(0, deps.maxConnectionsToExamine ?? Infinity);
-  let examined = 0;
-  const outbound = entity.connections ?? [];
-  for (
-    let index = 0;
-    index < outbound.length &&
-    examined < maxToExamine &&
-    connections.length < MAX_CONNECTIONS_RESULT;
-    index++
-  ) {
-    examined++;
-    const connection = outbound[index];
-    const visible = resolveVisibleConnectionTarget(
-      connection.target,
-      connection.hidden,
-      connection.label,
-      deps,
-      seen,
-    );
-    if (visible) connections.push(visible);
-  }
+  const rootHidden = isHiddenVaultEntity(entity, deps.vault);
+  const gmOnlyTexts: string[] = [];
+  if (rootHidden) pushUniqueText(gmOnlyTexts, entity.title);
 
+  const seen = new Set<string>([entity.id]);
+  const connections: VisibleConnectionEntry[] = [];
+  const budget = {
+    remainingExamine: Math.max(
+      0,
+      deps.maxConnectionsToExamine ?? DEFAULT_MAX_CONNECTIONS_TO_EXAMINE,
+    ),
+    maxResults: MAX_CONNECTIONS_RESULT,
+    truncated: false,
+  };
+
+  collectVisibleConnections(
+    entity.connections,
+    (connection) => ({
+      targetId: connection.target,
+      hidden: connection.hidden,
+      label: connection.label,
+    }),
+    deps,
+    seen,
+    connections,
+    gmOnlyTexts,
+    rootHidden,
+    budget,
+  );
   const rawInbound = deps.vault.inboundConnections?.[entity.id];
-  if (Array.isArray(rawInbound)) {
-    for (
-      let index = 0;
-      index < rawInbound.length &&
-      examined < maxToExamine &&
-      connections.length < MAX_CONNECTIONS_RESULT;
-      index++
-    ) {
-      examined++;
-      const item = rawInbound[index];
-      const connection = resolveVisibleConnectionTarget(
-        item?.sourceId,
-        item?.connection?.hidden,
-        item?.connection?.label,
-        deps,
-        seen,
-      );
-      if (connection) connections.push(connection);
-    }
-  }
+  const inbound: readonly InboundConnectionRecord[] | undefined = Array.isArray(
+    rawInbound,
+  )
+    ? rawInbound
+    : undefined;
+  collectVisibleConnections(
+    inbound,
+    (item) => ({
+      targetId: item?.sourceId,
+      hidden: item?.connection?.hidden,
+      label: item?.connection?.label,
+    }),
+    deps,
+    seen,
+    connections,
+    gmOnlyTexts,
+    rootHidden,
+    budget,
+  );
 
   return {
     ok: true,
     name: "get_connections",
     entityIds: [entity.id, ...connections.map((c) => c.id)],
+    ...(gmOnlyTexts.length > 0 ? { gmOnlyTexts } : {}),
     response: {
       id: entity.id,
       title: entity.title,
       connections,
+      ...(budget.truncated ? { truncated: true } : {}),
     },
   };
 }

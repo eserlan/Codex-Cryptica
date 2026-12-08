@@ -308,6 +308,61 @@ describe("AdventureRuntime", () => {
       "external-or-concurrent",
     );
   });
+
+  it("aborts active generation synchronously on vault switch and rejects stale vault checks", async () => {
+    let triggerVaultSwitch!: (vaultId: string) => void;
+    let vaultCurrent = true;
+    const createVaultToolExecutor = vi.fn(() => async () => ({
+      ok: true,
+      name: "search_vault",
+      entityIds: [],
+      response: { results: [] },
+    }));
+    const { runtime, state, deps } = createAdventureRuntime({
+      createVaultToolExecutor,
+      subscribeVaultSwitch: (listener) => {
+        triggerVaultSwitch = listener;
+        return () => {};
+      },
+      isVaultCurrent: () => vaultCurrent,
+      generation: {
+        async generate(request) {
+          expect(request.executeVaultTool).toBeDefined();
+          return completeProposal;
+        },
+      },
+    });
+
+    await deps.generation.generate({
+      session: state.session!,
+      phase: "action",
+      playerAction: "Look around.",
+      anchors: [],
+      relevant: [],
+    });
+    expect(createVaultToolExecutor).toHaveBeenCalledWith(
+      state.session!.vaultId,
+    );
+
+    const signal = runtime.startTurnGeneration();
+    state.consultingVault = true;
+    state.streamedNarration = "Partial";
+    triggerVaultSwitch("vault-other");
+    expect(signal.aborted).toBe(true);
+    expect(state.consultingVault).toBe(false);
+    expect(state.streamedNarration).toBe("");
+
+    vaultCurrent = false;
+    await expect(
+      deps.generation.generate({
+        session: state.session!,
+        phase: "action",
+        playerAction: "Look around.",
+        anchors: [],
+        relevant: [],
+      }),
+    ).rejects.toThrow("stale-adventure-context");
+  });
 });
 
 describe("adventure reducer acceptance", () => {

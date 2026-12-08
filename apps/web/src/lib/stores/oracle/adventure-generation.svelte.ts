@@ -1,11 +1,13 @@
 import {
   executeVaultToolCall,
+  type AISearchService,
   type AdventureOocService,
   type AdventureSummaryService,
   type AdventureTurnGenerationService,
   type AdventureVaultToolExecutor,
 } from "@codex/ai-engine";
 import { searchService } from "@codex/search-orchestrator";
+import type { Entity } from "schema";
 import { oracleBridge } from "#lib/cloud-bridge/oracle-bridge.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 
@@ -189,54 +191,136 @@ export async function clearDefaultGenerationInteraction(sessionId: string) {
       );
 }
 
-export function defaultExecuteVaultTool(): AdventureVaultToolExecutor {
-  return (call, signal) =>
-    executeVaultToolCall(call, {
+const ADVENTURE_ENTITY_CONTENT_CHARS = 8_000;
+const ADVENTURE_CONNECTIONS_TO_EXAMINE = 200;
+
+export interface AdventureVaultToolSource {
+  activeVaultId?: string | null;
+  isInitialized?: boolean;
+  selectedEntityId?: string | null;
+  entities?: Record<string, Entity>;
+  allEntities?: Entity[];
+  inboundConnections?: Record<string, unknown>;
+  defaultVisibility?: "visible" | "hidden";
+  isGuest?: boolean;
+  loadEntityContent?: (id: string) => Promise<unknown>;
+}
+
+function createVaultAbortError(message: string): DOMException {
+  return new DOMException(message, "AbortError");
+}
+
+function snapshotVaultIdentity(source: AdventureVaultToolSource): unknown {
+  return source.isGuest
+    ? (source.allEntities ?? source.entities)
+    : (source.entities ?? source.allEntities);
+}
+
+function assertVaultCurrent(
+  boundVaultId: string | undefined,
+  boundEntitiesRef: unknown,
+  vaultSource: AdventureVaultToolSource,
+  signal?: AbortSignal,
+): void {
+  if (signal?.aborted) throw abortReason(signal);
+  if (vaultSource.isInitialized === false) {
+    throw createVaultAbortError(
+      "Active vault became unavailable during adventure generation",
+    );
+  }
+  if (
+    boundVaultId !== undefined &&
+    vaultSource.activeVaultId !== boundVaultId
+  ) {
+    throw createVaultAbortError(
+      "Active vault changed during adventure generation",
+    );
+  }
+  if (
+    boundEntitiesRef !== undefined &&
+    snapshotVaultIdentity(vaultSource) !== boundEntitiesRef
+  ) {
+    throw createVaultAbortError(
+      "Vault snapshot changed during adventure generation",
+    );
+  }
+}
+
+function projectBoundedEntity(entity: Entity | undefined): Entity | undefined {
+  if (!entity) return undefined;
+  return {
+    ...entity,
+    aliases: entity.aliases ? entity.aliases.slice(0, 16) : [],
+    content: entity.content?.slice(0, ADVENTURE_ENTITY_CONTENT_CHARS) ?? "",
+    lore: entity.lore?.slice(0, ADVENTURE_ENTITY_CONTENT_CHARS),
+  };
+}
+
+function createVaultContentLoader(
+  boundVaultId: string | undefined,
+  boundEntitiesRef: unknown,
+  vaultSource: AdventureVaultToolSource,
+) {
+  const load = vaultSource.loadEntityContent;
+  if (!load) return undefined;
+  return async (id: string, toolSignal?: AbortSignal) => {
+    assertVaultCurrent(boundVaultId, boundEntitiesRef, vaultSource, toolSignal);
+    await load(id);
+    assertVaultCurrent(boundVaultId, boundEntitiesRef, vaultSource, toolSignal);
+    const loaded = vaultSource.entities?.[id];
+    return loaded ? { content: loaded.content, lore: loaded.lore } : undefined;
+  };
+}
+
+export function isAdventureVaultCurrent(vaultId: string): boolean {
+  if (vault.activeVaultId == null && !vault.isInitialized) return true;
+  return vault.activeVaultId === vaultId && vault.isInitialized;
+}
+
+export function createAdventureVaultToolExecutor(
+  expectedVaultId?: string,
+  vaultSource: AdventureVaultToolSource = vault,
+  search: AISearchService | undefined = searchService,
+): AdventureVaultToolExecutor {
+  const boundVaultId =
+    expectedVaultId ?? vaultSource.activeVaultId ?? undefined;
+  const boundEntitiesRef = snapshotVaultIdentity(vaultSource);
+  const boundIsGuest = Boolean(vaultSource.isGuest);
+
+  return async (call, signal) => {
+    assertVaultCurrent(boundVaultId, boundEntitiesRef, vaultSource, signal);
+    const result = await executeVaultToolCall(call, {
       vault: {
-        activeVaultId: vault.activeVaultId ?? undefined,
-        selectedEntityId: vault.selectedEntityId,
-        entities: vault.entities,
-        allEntities: vault.allEntities,
-        inboundConnections: vault.inboundConnections,
-        defaultVisibility: vault.defaultVisibility,
-        isGuest: vault.isGuest,
+        activeVaultId: boundVaultId,
+        selectedEntityId: vaultSource.selectedEntityId ?? null,
+        entities: vaultSource.entities ?? {},
+        ...(boundIsGuest || !search
+          ? { allEntities: vaultSource.allEntities }
+          : {}),
+        inboundConnections: vaultSource.inboundConnections ?? {},
+        defaultVisibility: vaultSource.defaultVisibility ?? "visible",
+        isGuest: boundIsGuest,
       },
-      searchService,
+      searchService: search,
       signal,
-      getEntity: (id) => {
-        const entity = vault.entities?.[id];
-        if (!entity) return undefined;
-        return {
-          ...entity,
-          aliases: entity.aliases
-            ? $state.snapshot(entity.aliases).slice(0, 16)
-            : [],
-          content: entity.content?.slice(0, 8_000) ?? "",
-          lore: entity.lore?.slice(0, 8_000),
-          connections: entity.connections
-            ? $state.snapshot(entity.connections).slice(0, 24)
-            : [],
-        };
-      },
-      loadEntityContent: async (id, toolSignal) => {
-        if (toolSignal?.aborted) {
-          const error = new Error("Vault tool execution aborted");
-          error.name = "AbortError";
-          throw error;
-        }
-        const vaultId = vault.activeVaultId;
-        const entitiesRef = vault.entities;
-        await vault.loadEntityContent?.(id);
-        if (toolSignal?.aborted) return undefined;
-        if (vault.activeVaultId !== vaultId || vault.entities !== entitiesRef) {
-          return undefined;
-        }
-        const loaded = vault.entities?.[id];
-        return loaded
-          ? { content: loaded.content, lore: loaded.lore }
-          : undefined;
-      },
+      maxEntityContentChars: ADVENTURE_ENTITY_CONTENT_CHARS,
+      maxConnectionsToExamine: ADVENTURE_CONNECTIONS_TO_EXAMINE,
+      getEntity: (id) => projectBoundedEntity(vaultSource.entities?.[id]),
+      loadEntityContent: createVaultContentLoader(
+        boundVaultId,
+        boundEntitiesRef,
+        vaultSource,
+      ),
     });
+    assertVaultCurrent(boundVaultId, boundEntitiesRef, vaultSource, signal);
+    return result;
+  };
+}
+
+export function defaultExecuteVaultTool(
+  expectedVaultId?: string,
+): AdventureVaultToolExecutor {
+  return createAdventureVaultToolExecutor(expectedVaultId);
 }
 
 export function isAbort(cause: unknown, signal?: AbortSignal): boolean {

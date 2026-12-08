@@ -340,4 +340,178 @@ describe("vault-tools", () => {
       "Invalid arguments for get_entity",
     );
   });
+
+  it("caps get_entity and get_connections work budgets, exposes truncated, and aborts during connection scans", async () => {
+    const oversized = makeEntity({
+      id: "big-entity",
+      content: "A".repeat(200),
+      lore: "S".repeat(200),
+      aliases: Array.from({ length: 20 }, (_, i) => `Alias ${i}`),
+      connections: Array.from({ length: 10 }, (_, i) => ({
+        target: `out-${i}`,
+        type: "related",
+        strength: 1,
+      })),
+    });
+    const targets = Array.from({ length: 30 }, (_, i) =>
+      makeEntity({ id: `out-${i}`, title: `Target ${i}` }),
+    );
+    const inboundTargets = Array.from({ length: 25 }, (_, i) =>
+      makeEntity({ id: `in-${i}`, title: `Inbound ${i}` }),
+    );
+    const vault = makeVault([oversized, ...targets, ...inboundTargets]);
+    vault.inboundConnections = {
+      "big-entity": inboundTargets.map((t) => ({
+        sourceId: t.id,
+        connection: { target: "big-entity", type: "related", label: "linked" },
+      })),
+    };
+
+    const entityRes = await executeVaultToolCall(
+      { name: "get_entity", args: { id: "big-entity" } },
+      { vault, maxEntityContentChars: 50 },
+    );
+    expect(entityRes.ok).toBe(true);
+    expect((entityRes.response.aliases as string[]).length).toBe(16);
+    expect(String(entityRes.response.content).length).toBeLessThanOrEqual(50);
+    expect(entityRes.privateLore).toBe("S".repeat(50));
+
+    const cappedExamine = await executeVaultToolCall(
+      { name: "get_connections", args: { id: "big-entity" } },
+      { vault, maxConnectionsToExamine: 3 },
+    );
+    expect(cappedExamine.ok).toBe(true);
+    expect((cappedExamine.response.connections as unknown[]).length).toBe(3);
+    expect(cappedExamine.response.truncated).toBe(true);
+
+    const maxResultRes = await executeVaultToolCall(
+      { name: "get_connections", args: { id: "big-entity" } },
+      { vault },
+    );
+    expect(maxResultRes.ok).toBe(true);
+    expect((maxResultRes.response.connections as unknown[]).length).toBe(24);
+    expect(maxResultRes.response.truncated).toBe(true);
+
+    const aborted = new AbortController();
+    aborted.abort();
+    await expect(
+      executeVaultToolCall(
+        { name: "get_connections", args: { id: "big-entity" } },
+        { vault, signal: aborted.signal },
+      ),
+    ).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("projects structured gmOnlyTexts only for GM-only lore, hidden entities, and hidden connections", async () => {
+    const visibleNpc = makeEntity({
+      id: "vis-npc",
+      title: "Garrick the Blacksmith",
+      content: "Forges iron tools at the south gate.",
+      lore: "Secretly forged the rebel keys.",
+      connections: [
+        {
+          target: "vis-ally",
+          type: "related",
+          strength: 1,
+          label: "trades with",
+        },
+        {
+          target: "vis-ally-2",
+          type: "related",
+          strength: 1,
+          label: "secretly blackmails",
+          hidden: true,
+        },
+        {
+          target: "hid-npc",
+          type: "related",
+          strength: 1,
+          label: "reports to",
+        },
+      ],
+    });
+    const visibleLoreOnly = makeEntity({
+      id: "vis-lore-only",
+      title: "Old Watchtower",
+      content: "",
+      lore: "Contains a hidden trapdoor under the hearth.",
+    });
+    const visibleAlly = makeEntity({
+      id: "vis-ally",
+      title: "Master Miller",
+      content: "Runs the watermill.",
+      lore: undefined,
+    });
+    const visibleAllyTwo = makeEntity({
+      id: "vis-ally-2",
+      title: "Bailiff Corin",
+      content: "Oversees the market square.",
+      lore: undefined,
+    });
+    const hiddenNpc = makeEntity({
+      id: "hid-npc",
+      title: "The Velvet Broker",
+      content: "Meets contacts beneath the viaduct.",
+      lore: "Controls the smugglers.",
+      visibility: "hidden",
+      labels: ["hidden"],
+    });
+    const vault = makeVault([
+      visibleNpc,
+      visibleLoreOnly,
+      visibleAlly,
+      visibleAllyTwo,
+      hiddenNpc,
+    ]);
+
+    const searchVisible = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "Blacksmith" } },
+      { vault },
+    );
+    expect(searchVisible.gmOnlyTexts).toBeUndefined();
+
+    const searchFallback = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "Watchtower" } },
+      { vault },
+    );
+    expect(searchFallback.gmOnlyTexts).toEqual([
+      "Contains a hidden trapdoor under the hearth.",
+    ]);
+
+    const searchHidden = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "Velvet" } },
+      { vault },
+    );
+    expect(searchHidden.gmOnlyTexts).toEqual([
+      "The Velvet Broker",
+      "Meets contacts beneath the viaduct.",
+    ]);
+
+    const getVisible = await executeVaultToolCall(
+      { name: "get_entity", args: { id: "vis-npc" } },
+      { vault },
+    );
+    expect(getVisible.gmOnlyTexts).toEqual(["Secretly forged the rebel keys."]);
+
+    const getHidden = await executeVaultToolCall(
+      { name: "get_entity", args: { id: "hid-npc" } },
+      { vault },
+    );
+    expect(getHidden.gmOnlyTexts).toEqual([
+      "Controls the smugglers.",
+      "The Velvet Broker",
+      "King Tamas",
+      "Meets contacts beneath the viaduct.",
+    ]);
+
+    const getConns = await executeVaultToolCall(
+      { name: "get_connections", args: { id: "vis-npc" } },
+      { vault },
+    );
+    expect(getConns.gmOnlyTexts).toEqual([
+      "secretly blackmails",
+      "The Velvet Broker",
+      "reports to",
+    ]);
+  });
 });

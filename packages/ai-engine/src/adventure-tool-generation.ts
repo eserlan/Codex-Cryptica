@@ -56,14 +56,20 @@ function boundToolCallDiagnostics(
   });
 }
 
-function collectToolStrings(value: unknown, out: string[]): void {
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (trimmed) out.push(trimmed);
-  } else if (Array.isArray(value)) {
-    for (const item of value) collectToolStrings(item, out);
-  } else if (value && typeof value === "object") {
-    for (const item of Object.values(value)) collectToolStrings(item, out);
+function collectGmOnlyTexts(
+  result: { gmOnlyTexts?: unknown; privateLore?: unknown },
+  retrievedPrivateLore: string[],
+): void {
+  if (Array.isArray(result.gmOnlyTexts)) {
+    for (const entry of result.gmOnlyTexts) {
+      if (typeof entry === "string" && entry.trim()) {
+        retrievedPrivateLore.push(entry.trim());
+      }
+    }
+    return;
+  }
+  if (typeof result.privateLore === "string" && result.privateLore.trim()) {
+    retrievedPrivateLore.push(result.privateLore.trim());
   }
 }
 
@@ -264,13 +270,10 @@ export class AdventureToolGeneration {
       }
       toolCallCount += 1;
       const result = await request.executeVaultTool!(call, toolSignal);
-      const privateLore = (result as { privateLore?: string }).privateLore;
-      if (typeof privateLore === "string" && privateLore.trim()) {
-        retrievedPrivateLore.push(privateLore.trim());
-      }
-      if (result.ok) {
-        collectToolStrings(result.response, retrievedPrivateLore);
-      }
+      collectGmOnlyTexts(
+        result as { gmOnlyTexts?: unknown; privateLore?: unknown },
+        retrievedPrivateLore,
+      );
       return result;
     };
 
