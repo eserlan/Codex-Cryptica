@@ -115,20 +115,19 @@
 </script>
 
 {#if show}
-  <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     use:focusTrap
     role="dialog"
     aria-modal="true"
     aria-label="Image View"
     tabindex="-1"
-    class="fixed inset-0 bg-black/95 z-[200] flex items-center justify-center p-4 cursor-zoom-out w-full h-full outline-none"
-    onclick={() => (show = false)}
+    class="fixed inset-0 bg-black/95 z-[200] flex items-center justify-center p-4 w-full h-full outline-none pointer-events-none"
     onkeydown={handleKeydown}
     transition:fade={{ duration: 500 }}
   >
-    <div class="absolute top-4 right-4 flex items-center gap-2">
+    <div
+      class="pointer-events-auto absolute top-4 right-4 z-10 flex items-center gap-2"
+    >
       <!-- Pop out button -->
       <button
         class="text-white/70 hover:text-white p-2 rounded-full hover:bg-white/10 transition focus-visible:ring-2 focus-visible:ring-white outline-none disabled:opacity-40 disabled:cursor-not-allowed"
@@ -178,5 +177,13 @@
         >
       </div>
     {/if}
+
+    <button
+      type="button"
+      class="pointer-events-auto absolute inset-0 z-0 cursor-default bg-transparent focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
+      aria-label="Close image view backdrop"
+      onpointerdown={(event) => event.preventDefault()}
+      onclick={() => (show = false)}
+    ></button>
   </div>
 {/if}
