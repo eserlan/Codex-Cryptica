@@ -6,7 +6,9 @@ import type {
 } from "generator-engine";
 import { createIncrementalJsonScanner } from "generator-engine";
 import { extractJsonObject } from "@codex/runtime";
+import type { VaultToolDependencies } from "@codex/ai-engine/vault-tools";
 import { ensureAiSession } from "#lib/services/ai/session-bootstrap.js";
+import { runGeneratorVaultToolLoop } from "./generator-vault-tools";
 
 type DefaultAIClientManager =
   (typeof import("@codex/ai-engine/client-manager"))["aiClientManager"];
@@ -26,6 +28,7 @@ export class ProxyAIGeneratorGateway implements AIGeneratorGateway {
   constructor(
     private readonly clientManager?: DefaultAIClientManager,
     private readonly prepareProxySession: () => Promise<void> = ensureAiSession,
+    private readonly getVaultToolDeps?: () => VaultToolDependencies | null,
   ) {}
 
   private async loadClientManager(): Promise<DefaultAIClientManager> {
@@ -33,6 +36,54 @@ export class ProxyAIGeneratorGateway implements AIGeneratorGateway {
       this.clientManager ??
       (await import("@codex/ai-engine/client-manager")).aiClientManager
     );
+  }
+
+  private async completeStateless(
+    model: Awaited<ReturnType<DefaultAIClientManager["getModel"]>>,
+    prompt: string,
+    generationConfig: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const vaultToolDeps = this.getVaultToolDeps?.() ?? null;
+    if (vaultToolDeps) {
+      const text = await runGeneratorVaultToolLoop({
+        model,
+        prompt,
+        generationConfig,
+        vaultToolDeps,
+        signal,
+      });
+      return extractJsonObject(text);
+    }
+    const response = await model.generateContent(
+      {
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig,
+      },
+      signal ? { signal } : undefined,
+    );
+    return extractJsonObject(response.response.text());
+  }
+
+  private async *completeAsSingleEvent(
+    prompt: string,
+    systemInstruction: string,
+    options?: AIGeneratorCompleteOptions,
+  ): AsyncGenerator<GenerationEvent> {
+    yield { type: "started" };
+    try {
+      const result = await this.complete(prompt, systemInstruction, options);
+      const text = typeof result === "string" ? result : result.text;
+      const interactionId =
+        typeof result === "string" ? undefined : result.interactionId;
+      const replayed = typeof result === "string" ? undefined : result.replayed;
+      yield { type: "complete", text, interactionId, replayed };
+    } catch (err) {
+      yield {
+        type: "error",
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
   }
 
   async complete(
@@ -89,21 +140,12 @@ export class ProxyAIGeneratorGateway implements AIGeneratorGateway {
       GENERATOR_MODEL,
       systemInstruction,
     );
-    // Explicit decoding config: a generous token budget prevents long templated
-    // lore from truncating, modest temperature keeps output creative but
-    // coherent, and JSON mode reduces parse failures. (Passed as a full request
-    // object so generationConfig reaches both the proxy and direct-key paths.)
-    const response = await model.generateContent(
-      {
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig,
-      },
-      options?.signal ? { signal: options.signal } : undefined,
+    return this.completeStateless(
+      model,
+      prompt,
+      generationConfig,
+      options?.signal,
     );
-    // Salvage the JSON object even if the model appends trailing garbage (a
-    // known degenerate-repetition failure mode) — JSON mode isn't reliably
-    // enforced through the proxy.
-    return extractJsonObject(response.response.text());
   }
 
   /**
@@ -119,27 +161,8 @@ export class ProxyAIGeneratorGateway implements AIGeneratorGateway {
     systemInstruction: string,
     options?: AIGeneratorCompleteOptions,
   ): AsyncGenerator<GenerationEvent> {
-    if (options?.interaction) {
-      if (import.meta.env.DEV) {
-        console.debug(
-          "[Generator stream] interaction session selected; streaming falls back to one final response",
-        );
-      }
-      yield { type: "started" };
-      try {
-        const result = await this.complete(prompt, systemInstruction, options);
-        const text = typeof result === "string" ? result : result.text;
-        const interactionId =
-          typeof result === "string" ? undefined : result.interactionId;
-        const replayed =
-          typeof result === "string" ? undefined : result.replayed;
-        yield { type: "complete", text, interactionId, replayed };
-      } catch (err) {
-        yield {
-          type: "error",
-          error: err instanceof Error ? err.message : String(err),
-        };
-      }
+    if (options?.interaction || this.getVaultToolDeps?.()) {
+      yield* this.completeAsSingleEvent(prompt, systemInstruction, options);
       return;
     }
 

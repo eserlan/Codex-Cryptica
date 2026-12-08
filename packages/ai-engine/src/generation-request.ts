@@ -69,7 +69,11 @@ function isPlainText(contents: any[], generationConfig: any): boolean {
     modalities.length > 0 &&
     !(modalities.length === 1 && modalities[0] === "TEXT");
   const hasNonTextInput = contents.some((c) =>
-    (c.parts || []).some((p: any) => !p || typeof p.text !== "string"),
+    (c.parts || []).some(
+      (p: any) =>
+        !p ||
+        (typeof p.text !== "string" && !p.functionCall && !p.functionResponse),
+    ),
   );
   return !wantsNonTextOutput && !hasNonTextInput;
 }

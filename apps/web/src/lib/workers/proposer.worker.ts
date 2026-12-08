@@ -1,23 +1,26 @@
 /// <reference lib="webworker" />
-import { aiClientManager, RelayedSessionToken } from "@codex/ai-engine";
-import type { CachedToken } from "@codex/ai-engine";
-import type { Proposal } from "@codex/proposer";
+import {
+  DefaultTextGenerationService,
+  RelayedSessionToken,
+  aiClientManager,
+  type CachedToken,
+} from "@codex/ai-engine";
+import {
+  CONNECTIONS_RESPONSE_SCHEMA,
+  CONNECTION_PROPOSER_SYSTEM_INSTRUCTION,
+  buildConnectionProposerPrompt,
+  parseAndResolveProposals,
+  type Proposal,
+} from "@codex/proposer";
+import type {
+  TextGenerationService,
+  TextGenerationToolTurnRequest,
+} from "schema";
 import { systemClock } from "#lib/utils/runtime-deps.js";
 
-// This worker has its own isolated aiClientManager instance (Workers don't
-// share module state with the main thread) and no DOM, so it can't solve a
-// Turnstile challenge itself. The main thread's real session manager relays
-// its token here via a "SESSION_TOKEN" message — see session-bootstrap.ts
-// and ProposerBridge.setSessionToken().
 const sessionToken = new RelayedSessionToken();
 aiClientManager.setSessionManager(sessionToken);
 
-// Closes the race where this worker is created (or its relayed token
-// expires) before the next push-based "SESSION_TOKEN" message arrives: when
-// there's nothing valid cached, RelayedSessionToken.getToken() calls this to
-// ask the main thread for a fresh snapshot right now, over the same
-// postMessage channel, correlated by a request id — see ProposerBridge's
-// "REQUEST_SESSION_TOKEN" handler.
 const pendingTokenRequests = new Map<
   string,
   (token: CachedToken | null) => void
@@ -39,74 +42,6 @@ function requestTokenFromMainThread(
 
 sessionToken.setPuller(requestTokenFromMainThread);
 
-function normalizeTargetId(value: string): string {
-  return value
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
-}
-
-// The rules, JSON schema, and output contract never change between requests
-// — only the Source Entity content and target list do — so this is the
-// system instruction, not part of the per-request user message. This also
-// keeps the request payload's only per-request content the actual data to
-// analyze, not several paragraphs of restated instructions around it.
-const SYSTEM_INSTRUCTION = `You are a lore expert assisting a writer.
-Analyze the given "Source Entity" content and the list of "Available Target Entities".
-Identify any POTENTIAL HIDDEN CONNECTIONS between the Source Entity and any Target Entity based on the semantic context.
-
-Criteria for a connection:
-1. The Source Entity mentions the Target Entity by name or description.
-2. The Source Entity implies a relationship (e.g., location, faction member, rival, family) with the Target.
-3. Only suggest connections that are NOT explicitly stated as WikiLinks (assumed).
-4. Assign a confidence score (0.0 to 1.0). High confidence means explicit mention; Low means thematic link.
-5. IMPORTANT: Output a MAXIMUM of ONE connection per Target Entity. Only provide the single most relevant or strongest connection if multiple exist.
-6. CRITICAL: You MUST ONLY use "targetId" values that exactly match one of the IDs given in that request's "Available Target Entities" list. Never invent a target — this task only links entities that already exist, it never names anything new, so there is no name to avoid reusing.
-
-Output a JSON object with this schema:
-{
-  "connections": [
-    {
-      "targetId": "string (ID from list)",
-      "type": "string (e.g. 'related', 'ally', 'rival', 'located_in')",
-      "reason": "string (short explanation)",
-      "context": "string (snippet from source text)",
-      "confidence": number
-    }
-  ]
-}
-
-Only return the JSON. If no connections are found, return { "connections": [] }.`;
-
-// The response is a JSON object with a "connections" array, not a bare
-// top-level array — some providers' structured-output modes (OpenAI's
-// json_schema mode included) require the schema root to be an object, so a
-// bare-array schema/response gets rejected or refused. This is oracle-proxy's
-// own plain-JSON-Schema shape (schema-validation.ts), not the Google SDK's
-// `Schema`/`SchemaType` shape, hence the `any` below.
-const CONNECTIONS_RESPONSE_SCHEMA: any = {
-  type: "object",
-  required: ["connections"],
-  properties: {
-    connections: {
-      type: "array",
-      items: {
-        type: "object",
-        required: ["targetId", "type", "reason", "context", "confidence"],
-        properties: {
-          targetId: { type: "string" },
-          type: { type: "string" },
-          reason: { type: "string" },
-          context: { type: "string" },
-          confidence: { type: "number" },
-        },
-      },
-    },
-  },
-};
-
 async function analyzeEntityWithModel(
   apiKey: string,
   modelName: string,
@@ -114,125 +49,38 @@ async function analyzeEntityWithModel(
   entityId: string,
   content: string,
   availableTargets: { id: string; name: string }[],
+  clientManager = aiClientManager,
 ): Promise<Proposal[]> {
   if (!content.trim() || availableTargets.length === 0) {
     return [];
   }
 
-  const model = await aiClientManager.getModel(
+  const model = await clientManager.getModel(
     apiKey,
     modelName,
-    SYSTEM_INSTRUCTION,
+    CONNECTION_PROPOSER_SYSTEM_INSTRUCTION,
   );
-
-  // Truncate content to avoid exceeding token limits while keeping key context
-  const truncatedContent =
-    content.length > 4000 ? content.slice(0, 4000) + "..." : content;
-
-  const targetsList = availableTargets
-    .map((t) => `- ${t.name} (ID: ${t.id})`)
-    .join("\n");
-  const prompt = `Source Entity Content:
-"""
-${truncatedContent.replace(/"""/g, "''\"")}
-"""
-
-Available Target Entities:
-${targetsList}`;
+  const prompt = buildConnectionProposerPrompt({
+    entityId,
+    content,
+    availableTargets,
+  });
 
   const result = await model.generateContent({
     contents: [{ role: "user", parts: [{ text: prompt }] }],
     generationConfig: {
       responseMimeType: "application/json",
-      responseSchema: CONNECTIONS_RESPONSE_SCHEMA,
+      responseSchema: CONNECTIONS_RESPONSE_SCHEMA as any,
     },
   });
-  const text = result.response.text();
-
-  let rawProposals: any[];
-  try {
-    const cleanedText = text.replace(/```json|```/g, "").trim();
-    const parsed = JSON.parse(cleanedText);
-    rawProposals = Array.isArray(parsed) ? parsed : parsed?.connections;
-  } catch {
-    console.warn(
-      `ProposerWorker: Failed to parse JSON response for entity ${entityId}. Raw text: ${text.slice(0, 100)}...`,
-    );
-    return [];
-  }
-
-  if (!Array.isArray(rawProposals)) return [];
-
-  const proposals: Proposal[] = [];
-  const validTargetIds = new Set(availableTargets.map((t) => t.id));
-  const idToIdMap = new Map(
-    availableTargets.map((t) => [t.id.toLowerCase(), t.id]),
-  );
-  const nameToIdMap = new Map(
-    availableTargets.map((t) => [t.name.toLowerCase(), t.id]),
-  );
-  const slugToIdMap = new Map(
-    availableTargets.map((t) => [normalizeTargetId(t.name), t.id]),
-  );
-  const bestProposalsByTarget = new Map<string, any>();
-
-  for (let i = 0; i < rawProposals.length; i++) {
-    const p = rawProposals[i];
-    if (p.confidence < 0.6) continue;
-
-    let resolvedId = p.targetId;
-    if (!validTargetIds.has(resolvedId)) {
-      const normalized = String(resolvedId).trim().toLowerCase();
-      const slugified = normalizeTargetId(normalized);
-      const matchId =
-        idToIdMap.get(normalized) ||
-        nameToIdMap.get(normalized) ||
-        slugToIdMap.get(normalized) ||
-        slugToIdMap.get(slugified);
-
-      if (matchId) {
-        resolvedId = matchId;
-        p.targetId = resolvedId;
-      } else {
-        continue;
-      }
-    }
-
-    const existing = bestProposalsByTarget.get(resolvedId);
-    if (!existing || p.confidence > existing.confidence) {
-      bestProposalsByTarget.set(resolvedId, p);
-    }
-  }
-
-  for (const p of bestProposalsByTarget.values()) {
-    proposals.push({
-      id: `${vaultId}:${entityId}:${p.targetId}`,
-      vaultId,
-      sourceId: entityId,
-      targetId: p.targetId,
-      type: p.type || "related",
-      context: p.context || "",
-      reason: p.reason || "AI detected semantic link",
-      confidence: p.confidence,
-      status: "pending",
-      timestamp: systemClock.now(),
-    });
-  }
-
-  return proposals;
+  return parseAndResolveProposals(result.response.text(), {
+    vaultId,
+    sourceId: entityId,
+    availableTargets,
+    now: () => systemClock.now(),
+  });
 }
 
-/**
- * Handles the two session-token message types, both of which are exempt from
- * the id-required guard below (a push has no request to correlate a response
- * to; a pull response is keyed by an id this worker generated itself, not
- * one from a pending ANALYZE request). Split out of `self.onmessage` to keep
- * that handler's own branching — and complexity score — from growing with
- * every message type this worker learns to handle.
- *
- * Returns whether `type` was a session-token message, so the caller knows
- * whether to fall through to the rest of its handling.
- */
 function handleSessionTokenMessage(
   type: string,
   id: string | undefined,
@@ -255,41 +103,156 @@ function handleSessionTokenMessage(
   return false;
 }
 
-self.onmessage = async (e: MessageEvent) => {
-  const { type, payload, id } = e.data || {};
+export interface ProposerWorkerHandlerDependencies {
+  postMessage?: (message: unknown) => void;
+  close?: () => void;
+  textGeneration?: Pick<TextGenerationService, "generateToolTurn">;
+  clientManager?: typeof aiClientManager;
+}
 
-  if (handleSessionTokenMessage(type, id, payload)) return;
+function abortAllToolTurns(controllers: Map<string, AbortController>): void {
+  for (const controller of controllers.values()) {
+    controller.abort();
+  }
+  controllers.clear();
+}
 
-  if (!type || !id) {
-    console.warn("ProposerWorker: Received malformed message", e.data);
+async function handleToolTurnMessage(
+  id: string,
+  payload: unknown,
+  textGeneration: Pick<TextGenerationService, "generateToolTurn">,
+  toolTurnControllers: Map<string, AbortController>,
+  postMessage: (message: unknown) => void,
+): Promise<void> {
+  const controller = new AbortController();
+  toolTurnControllers.set(id, controller);
+  try {
+    if (!textGeneration.generateToolTurn) {
+      throw new Error("Proposer vault tools are unavailable");
+    }
+    const result = await textGeneration.generateToolTurn({
+      ...(payload as Omit<TextGenerationToolTurnRequest, "signal">),
+      signal: controller.signal,
+    });
+    if (controller.signal.aborted) {
+      const error = new Error("Aborted in worker");
+      error.name = "AbortError";
+      throw error;
+    }
+    postMessage({ type: "TOOL_TURN_RESULT", payload: result, id });
+  } finally {
+    if (toolTurnControllers.get(id) === controller) {
+      toolTurnControllers.delete(id);
+    }
+  }
+}
+
+async function dispatchWorkerRequest(
+  type: string,
+  id: string,
+  payload: any,
+  deps: {
+    clientManager: typeof aiClientManager;
+    textGeneration: Pick<TextGenerationService, "generateToolTurn">;
+    toolTurnControllers: Map<string, AbortController>;
+    postMessage: (message: unknown) => void;
+  },
+): Promise<void> {
+  if (type === "ANALYZE") {
+    const proposals = await analyzeEntityWithModel(
+      payload.apiKey,
+      payload.modelName,
+      payload.vaultId,
+      payload.entityId,
+      payload.content,
+      payload.availableTargets,
+      deps.clientManager,
+    );
+    deps.postMessage({ type: "ANALYZE_RESULT", payload: proposals, id });
     return;
   }
-
-  try {
-    if (type === "ANALYZE") {
-      const {
-        apiKey,
-        modelName,
-        vaultId,
-        entityId,
-        content,
-        availableTargets,
-      } = payload;
-      const proposals = await analyzeEntityWithModel(
-        apiKey,
-        modelName,
-        vaultId,
-        entityId,
-        content,
-        availableTargets,
-      );
-      self.postMessage({ type: "ANALYZE_RESULT", payload: proposals, id });
-    } else if (type === "SHUTDOWN") {
-      self.close();
-    }
-  } catch (err: any) {
-    self.postMessage({ type: "ERROR", payload: err.message, id });
+  if (type === "TOOL_TURN") {
+    await handleToolTurnMessage(
+      id,
+      payload,
+      deps.textGeneration,
+      deps.toolTurnControllers,
+      deps.postMessage,
+    );
+    return;
   }
-};
+  if (type === "CANCEL_TOOL_TURN") {
+    deps.toolTurnControllers.get(id)?.abort();
+  }
+}
+
+function buildWorkerErrorMessage(err: unknown, id: string) {
+  const message =
+    err && typeof err === "object" && "message" in err
+      ? String((err as { message?: unknown }).message ?? err)
+      : String(err);
+  const name =
+    err && typeof err === "object" && "name" in err
+      ? (err as { name?: unknown }).name
+      : undefined;
+  return {
+    type: "ERROR",
+    payload: message,
+    ...(typeof name === "string" && name.length > 0 ? { errorName: name } : {}),
+    id,
+  };
+}
+
+/** Builds the worker message handler with injectable transport and AI service for testing. */
+export function createProposerWorkerHandler(
+  deps: ProposerWorkerHandlerDependencies = {},
+): (event: MessageEvent) => Promise<void> {
+  const postMessage =
+    deps.postMessage ?? ((message: unknown) => self.postMessage(message));
+  const closeWorker = deps.close ?? (() => self.close());
+  const clientManager = deps.clientManager ?? aiClientManager;
+  const textGeneration =
+    deps.textGeneration ?? new DefaultTextGenerationService(clientManager);
+  const toolTurnControllers = new Map<string, AbortController>();
+
+  return async (e: MessageEvent) => {
+    const data = e.data;
+    if (!data || typeof data !== "object") {
+      console.warn("ProposerWorker: Received malformed message", data);
+      return;
+    }
+    const { type, payload, id } = data as {
+      type?: string;
+      payload?: unknown;
+      id?: string;
+    };
+
+    if (type && handleSessionTokenMessage(type, id, payload)) return;
+    if (type === "SHUTDOWN") {
+      abortAllToolTurns(toolTurnControllers);
+      closeWorker();
+      return;
+    }
+    if (!type || !id) {
+      console.warn("ProposerWorker: Received malformed message", data);
+      return;
+    }
+
+    try {
+      await dispatchWorkerRequest(type, id, payload, {
+        clientManager,
+        textGeneration,
+        toolTurnControllers,
+        postMessage,
+      });
+    } catch (err) {
+      postMessage(buildWorkerErrorMessage(err, id));
+    }
+  };
+}
+
+if (typeof self !== "undefined") {
+  self.onmessage = createProposerWorkerHandler();
+}
 
 export {};

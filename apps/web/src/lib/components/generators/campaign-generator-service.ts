@@ -5,15 +5,27 @@ import {
 import { adventureStatsLog } from "generator-engine/adventure-staged";
 import { heistStatsLog } from "generator-engine/heist-staged";
 import { tomeStatsLog } from "generator-engine/tome-staged";
+import { searchService } from "@codex/search-orchestrator";
 import { vault } from "#lib/stores/vault.svelte.js";
-import { aiGeneratorGateway } from "#lib/services/generators/ai-generator-gateway.js";
+import { ProxyAIGeneratorGateway } from "#lib/services/generators/ai-generator-gateway.js";
+import { createVaultToolDepsSnapshot } from "#lib/services/generators/generator-vault-tools.js";
 import { generatorSessionManager } from "#lib/services/generators/generator-session-manager.js";
 import { logDungeonStagedStats } from "#lib/services/generators/generator-staged-diagnostics.js";
+
+const inAppAiGeneratorGateway = new ProxyAIGeneratorGateway(
+  undefined,
+  undefined,
+  () => createVaultToolDepsSnapshot(vault, searchService),
+);
 
 /** Adapt app persistence, interaction tracking and diagnostics to the engine. */
 export function createCampaignGeneratorService(
   getAIPolicy: () => CampaignGeneratorServiceDeps["aiPolicy"],
-  deps = { vault, aiGeneratorGateway, generatorSessionManager },
+  deps = {
+    vault,
+    aiGeneratorGateway: inAppAiGeneratorGateway,
+    generatorSessionManager,
+  },
 ): CampaignGeneratorService {
   return new CampaignGeneratorService({
     vault: {

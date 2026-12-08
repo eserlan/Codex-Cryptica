@@ -7,13 +7,17 @@ const {
   mockOracle,
   mockDebugStore,
   mockAnalyzeEntity,
+  mockGenerateToolTurn,
   mockVaultEventBus,
+  mockNotify,
 } = vi.hoisted(() => ({
   mockVault: {
     activeVaultId: "test-vault" as string | null,
     entities: {} as Record<string, any>,
     inboundConnections: {} as Record<string, any>,
     allEntities: [] as any[],
+    defaultVisibility: "visible" as "visible" | "hidden",
+    isGuest: false,
     addConnection: vi.fn().mockResolvedValue(true),
     removeConnection: vi.fn().mockResolvedValue(true),
     selectedEntityId: null as string | null,
@@ -27,10 +31,12 @@ const {
     error: vi.fn(),
   },
   mockAnalyzeEntity: vi.fn(),
+  mockGenerateToolTurn: vi.fn(),
   mockVaultEventBus: {
     subscribe: vi.fn(),
     emit: vi.fn(),
   },
+  mockNotify: vi.fn(),
 }));
 
 vi.mock("./vault.svelte", () => ({ vault: mockVault }));
@@ -40,8 +46,17 @@ vi.mock("./oracle/hooks", () => ({
 }));
 vi.mock("./debug.svelte", () => ({ debugStore: mockDebugStore }));
 vi.mock("./vault/events.svelte", () => ({ vaultEventBus: mockVaultEventBus }));
+vi.mock("./ui/notification.svelte", () => ({
+  notificationStore: { notify: mockNotify },
+}));
+const mockProposerBridge: {
+  analyzeEntity: typeof mockAnalyzeEntity;
+  generateToolTurn?: typeof mockGenerateToolTurn;
+} = {
+  analyzeEntity: mockAnalyzeEntity,
+};
 vi.mock("../cloud-bridge/proposer-bridge", () => ({
-  proposerBridge: { analyzeEntity: mockAnalyzeEntity },
+  proposerBridge: mockProposerBridge,
 }));
 vi.mock("../utils/idb", () => ({
   getDB: vi.fn().mockResolvedValue({}),
@@ -74,13 +89,17 @@ const mockService = {
   }),
 };
 
-vi.mock("@codex/proposer", () => ({
-  ProposerService: class {
-    constructor() {
-      return mockService;
-    }
-  },
-}));
+vi.mock("@codex/proposer", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@codex/proposer")>();
+  return {
+    ...actual,
+    ProposerService: class {
+      constructor() {
+        return mockService;
+      }
+    },
+  };
+});
 
 const mockProposal = {
   id: "v:s:t",
@@ -105,10 +124,17 @@ describe("proposerStore", () => {
       t: { id: "t", title: "T", connections: [] },
     };
     mockVault.allEntities = Object.values(mockVault.entities);
+    mockVault.inboundConnections = {};
+    mockVault.defaultVisibility = "visible";
+    mockVault.isGuest = false;
     mockVault.activeVaultId = "test-vault";
     mockVault.selectedEntityId = "s";
     discoveryPolicyStore.aiDisabled = false;
     mockAnalyzeEntity.mockResolvedValue([]);
+    mockGenerateToolTurn.mockReset();
+    mockService.getProposals.mockResolvedValue([]);
+    mockService.getHistory.mockResolvedValue([]);
+    delete mockProposerBridge.generateToolTurn;
 
     const { proposerStore } = await import("./proposer.svelte");
     proposerStore.reset();
@@ -527,5 +553,205 @@ describe("proposerStore", () => {
       "connect A to B",
     );
     expect(intent?.sourceName).toBe("A");
+  });
+
+  describe("vault tool calling integration (#5657)", () => {
+    it("discovers 2-hop connections through ProposerStore when generateToolTurn is available", async () => {
+      const { VAULT_TOOL_DECLARATIONS } =
+        await import("@codex/ai-engine/vault-tools");
+      const { proposerStore } = await import("./proposer.svelte");
+      mockProposerBridge.generateToolTurn = mockGenerateToolTurn;
+
+      mockVault.entities = {
+        s: {
+          id: "s",
+          title: "Lord Kaelen",
+          content: "Commands the Silver Watch.",
+          connections: [{ target: "n1", type: "part_of", strength: 1 }],
+        },
+        n1: {
+          id: "n1",
+          title: "Silver Watch",
+          content: "Defends Iron Citadel.",
+          connections: [{ target: "c2", type: "located_in", strength: 1 }],
+        },
+        c2: {
+          id: "c2",
+          title: "Iron Citadel",
+          content: "Northern fortress.",
+          connections: [],
+        },
+      };
+      mockVault.allEntities = Object.values(mockVault.entities);
+
+      mockGenerateToolTurn
+        .mockResolvedValueOnce({
+          functionCalls: [{ name: "get_connections", args: { id: "n1" } }],
+        })
+        .mockResolvedValueOnce({
+          text: JSON.stringify({
+            connections: [
+              {
+                targetId: "c2",
+                type: "located_in",
+                label: "Stationed At",
+                reason: "Commands Silver Watch stationed at Iron Citadel",
+                context: "Silver Watch",
+                confidence: 0.9,
+              },
+              {
+                targetId: "n1",
+                type: "part_of",
+                reason: "Duplicate",
+                context: "Silver Watch",
+                confidence: 0.99,
+              },
+            ],
+          }),
+        });
+
+      await proposerStore.analyzeEntityById("s");
+
+      expect(mockGenerateToolTurn).toHaveBeenCalledTimes(2);
+      expect(mockGenerateToolTurn.mock.calls[0][0].tools).toEqual([
+        { functionDeclarations: VAULT_TOOL_DECLARATIONS },
+      ]);
+      expect(mockAnalyzeEntity).not.toHaveBeenCalled();
+      expect(proposerStore.proposals["s"]).toHaveLength(1);
+      expect(proposerStore.proposals["s"][0].targetId).toBe("c2");
+    });
+
+    it("drops proposals for connections added mid-flight before saving", async () => {
+      const { proposerStore } = await import("./proposer.svelte");
+      mockProposerBridge.generateToolTurn = mockGenerateToolTurn;
+      mockVault.entities.s.content = "Mentions T.";
+
+      mockGenerateToolTurn.mockImplementationOnce(async () => {
+        // User manually connects s -> t while analysis is awaiting model
+        mockVault.entities.s.connections.push({
+          target: "t",
+          type: "related_to",
+          strength: 1,
+        });
+        return {
+          text: JSON.stringify({
+            connections: [
+              {
+                targetId: "t",
+                type: "related_to",
+                reason: "Now duplicate",
+                context: "S",
+                confidence: 0.9,
+              },
+            ],
+          }),
+        };
+      });
+
+      await proposerStore.analyzeEntityById("s");
+
+      expect(mockGenerateToolTurn).toHaveBeenCalledOnce();
+      expect(mockService.saveProposals).not.toHaveBeenCalled();
+      expect(proposerStore.proposals["s"]).toEqual([]);
+    });
+
+    it("degrades gracefully on AbortSignal cancellation without error state or notifications", async () => {
+      const { proposerStore } = await import("./proposer.svelte");
+      mockProposerBridge.generateToolTurn = mockGenerateToolTurn;
+      mockVault.entities.s.content = "Some lore";
+
+      const abortSpy = vi.fn();
+      mockGenerateToolTurn.mockImplementationOnce(
+        (req: any) =>
+          new Promise((_resolve, reject) => {
+            req.signal?.addEventListener("abort", () => {
+              abortSpy();
+              const err = new Error("Aborted");
+              err.name = "AbortError";
+              reject(err);
+            });
+          }),
+      );
+
+      const controller = new AbortController();
+      const pending = proposerStore.analyzeEntityById(
+        "s",
+        false,
+        undefined,
+        true,
+        controller.signal,
+      );
+
+      await vi.waitFor(() =>
+        expect(mockGenerateToolTurn).toHaveBeenCalledOnce(),
+      );
+      controller.abort();
+      await pending;
+
+      expect(abortSpy).toHaveBeenCalledOnce();
+      expect(proposerStore.isEntityAnalyzing("s")).toBe(false);
+      expect(proposerStore.isAnalyzing).toBe(false);
+      expect(proposerStore.analysisError).toBeNull();
+      expect(mockNotify).not.toHaveBeenCalled();
+      expect(mockService.saveProposals).not.toHaveBeenCalled();
+    });
+
+    it("cancels in-flight analysis on cancelAnalysis and VAULT_SWITCHED, and surfaces real manual errors", async () => {
+      vi.resetModules();
+      const { proposerStore } = await import("./proposer.svelte");
+      const busListener = mockVaultEventBus.subscribe.mock.calls.find(
+        (call) => typeof call[0] === "function",
+      )?.[0];
+      if (!busListener) throw new Error("Bus listener not found");
+
+      mockProposerBridge.generateToolTurn = mockGenerateToolTurn;
+      mockVault.entities.s.content = "Some lore";
+
+      const abortSpy = vi.fn();
+      mockGenerateToolTurn.mockImplementation(
+        (req: any) =>
+          new Promise((_resolve, reject) => {
+            req.signal?.addEventListener("abort", () => {
+              abortSpy();
+              const err = new Error("Aborted");
+              err.name = "AbortError";
+              reject(err);
+            });
+          }),
+      );
+
+      const pendingDirect = proposerStore.analyzeEntityById("s");
+      await vi.waitFor(() =>
+        expect(mockGenerateToolTurn).toHaveBeenCalledTimes(1),
+      );
+      proposerStore.cancelAnalysis("s");
+      await pendingDirect;
+
+      expect(abortSpy).toHaveBeenCalledTimes(1);
+      expect(proposerStore.analysisError).toBeNull();
+      expect(mockNotify).not.toHaveBeenCalled();
+
+      // VAULT_SWITCHED event must abort in-flight analysis and avoid saving into new vault
+      const pendingSwitch = proposerStore.analyzeEntityById("s");
+      await vi.waitFor(() =>
+        expect(mockGenerateToolTurn).toHaveBeenCalledTimes(2),
+      );
+      mockVault.activeVaultId = "new-vault";
+      busListener({ type: "VAULT_SWITCHED", vaultId: "new-vault" });
+      await pendingSwitch;
+
+      expect(abortSpy).toHaveBeenCalledTimes(2);
+      expect(proposerStore.analysisError).toBeNull();
+      expect(mockNotify).not.toHaveBeenCalled();
+      expect(mockService.saveProposals).not.toHaveBeenCalled();
+
+      mockVault.activeVaultId = "test-vault";
+      // Genuine failure on manual analysis still records error and notifies
+      mockGenerateToolTurn.mockReset();
+      mockGenerateToolTurn.mockRejectedValueOnce(new Error("Proxy timeout"));
+      await proposerStore.analyzeEntityById("s", false, undefined, true);
+      expect(proposerStore.analysisError).toBe("Proxy timeout");
+      expect(mockNotify).toHaveBeenCalledWith("Proxy timeout", "error");
+    });
   });
 });

@@ -802,46 +802,32 @@ describe("FrontPage", () => {
     await waitFor(() => expect(mocks.load).toHaveBeenCalledWith("vault-1", 6));
     await fireEvent.click(screen.getByLabelText("Generate briefing"));
 
-    await waitFor(() =>
-      expect(mocks.generateBriefing).toHaveBeenCalledWith(
-        expect.stringContaining(
-          "Description: Cyberpunk, neon-noir, corporate control",
-        ),
-      ),
+    await waitFor(() => expect(mocks.generateBriefing).toHaveBeenCalled());
+    const [promptArg, optionsArg] = mocks.generateBriefing.mock.calls[0] as [
+      string,
+      { signal?: AbortSignal } | undefined,
+    ];
+    expect(promptArg).toContain(
+      "Description: Cyberpunk, neon-noir, corporate control",
     );
-    expect(mocks.generateBriefing).toHaveBeenCalledWith(
-      expect.stringContaining('Write a high-level briefing for "Moonfall".'),
+    expect(promptArg).toContain('Write a high-level briefing for "Moonfall".');
+    expect(promptArg).toContain("exactly three paragraphs of evocative prose");
+    expect(promptArg).toContain("Sky-market politics and drone wars.");
+    expect(promptArg).toContain("Moonlit Treaties");
+    expect(promptArg).toContain(
+      "The frontier councils meet by moonlight to settle debts and treaties.",
     );
-    expect(mocks.generateBriefing).toHaveBeenCalledWith(
-      expect.stringContaining("exactly three paragraphs of evocative prose"),
+    expect(promptArg).not.toContain(
+      "Hidden lore for Moonlit Treaties should not be sent.",
     );
-    expect(mocks.generateBriefing).toHaveBeenCalledWith(
-      expect.stringContaining("Sky-market politics and drone wars."),
+    expect(promptArg).toContain("The Front Hall Ledger");
+    expect(promptArg).toContain(
+      "Every decree, visitor, and whispered deal is entered here by the steward.",
     );
-    expect(mocks.generateBriefing).toHaveBeenCalledWith(
-      expect.stringContaining("Moonlit Treaties"),
+    expect(promptArg).not.toContain(
+      "Hidden lore for the ledger should not be sent.",
     );
-    expect(mocks.generateBriefing).toHaveBeenCalledWith(
-      expect.stringContaining(
-        "The frontier councils meet by moonlight to settle debts and treaties.",
-      ),
-    );
-    expect(mocks.generateBriefing).not.toHaveBeenCalledWith(
-      expect.stringContaining(
-        "Hidden lore for Moonlit Treaties should not be sent.",
-      ),
-    );
-    expect(mocks.generateBriefing).toHaveBeenCalledWith(
-      expect.stringContaining("The Front Hall Ledger"),
-    );
-    expect(mocks.generateBriefing).toHaveBeenCalledWith(
-      expect.stringContaining(
-        "Every decree, visitor, and whispered deal is entered here by the steward.",
-      ),
-    );
-    expect(mocks.generateBriefing).not.toHaveBeenCalledWith(
-      expect.stringContaining("Hidden lore for the ledger should not be sent."),
-    );
+    expect(optionsArg?.signal).toBeInstanceOf(AbortSignal);
     expect(mocks.retrieveContext).toHaveBeenCalledWith(
       expect.stringContaining(
         "Moonfall Neon Night setting world overview premise tone central conflict",
@@ -880,14 +866,10 @@ describe("FrontPage", () => {
     await waitFor(() => expect(mocks.load).toHaveBeenCalledWith("vault-1", 6));
     await fireEvent.click(screen.getByLabelText("Generate briefing"));
 
-    await waitFor(() =>
-      expect(mocks.generateBriefing).toHaveBeenCalledWith(
-        expect.stringContaining("Frontpage alpha"),
-      ),
-    );
-    expect(mocks.generateBriefing).toHaveBeenCalledWith(
-      expect.stringContaining("[truncated]"),
-    );
+    await waitFor(() => expect(mocks.generateBriefing).toHaveBeenCalled());
+    const [promptArg] = mocks.generateBriefing.mock.calls[0] as [string];
+    expect(promptArg).toContain("Frontpage alpha");
+    expect(promptArg).toContain("[truncated]");
   });
 
   it("falls back to empty context when frontpage entity loading fails during briefing generation", async () => {
@@ -900,9 +882,8 @@ describe("FrontPage", () => {
     await fireEvent.click(screen.getByLabelText("Generate briefing"));
 
     await waitFor(() => expect(mocks.generateBriefing).toHaveBeenCalled());
-    expect(mocks.generateBriefing).toHaveBeenCalledWith(
-      expect.stringContaining("No additional context was retrieved."),
-    );
+    const [promptArg] = mocks.generateBriefing.mock.calls[0] as [string];
+    expect(promptArg).toContain("No additional context was retrieved.");
   });
 
   it.skip("shows a generating indicator while briefing generation is in progress", async () => {
@@ -1282,6 +1263,32 @@ describe("FrontPage", () => {
     } finally {
       discoveryPolicyStore.aiDisabled = false;
     }
+  });
+
+  it("aborts an in-flight briefing generation AbortSignal when FrontPage unmounts", async () => {
+    (notificationStore.confirm as any).mockResolvedValueOnce(true);
+    let capturedSignal: AbortSignal | undefined;
+    let resolveGenerate: ((value: string) => void) | undefined;
+    mocks.generateBriefing.mockImplementationOnce(
+      (_prompt: string, options?: { signal?: AbortSignal }) => {
+        capturedSignal = options?.signal;
+        return new Promise<string>((resolve) => {
+          resolveGenerate = resolve;
+        });
+      },
+    );
+
+    const { unmount } = render(FrontPage);
+
+    await waitFor(() => expect(mocks.load).toHaveBeenCalledWith("vault-1", 6));
+    await fireEvent.click(screen.getByLabelText("Generate briefing"));
+
+    await waitFor(() => expect(capturedSignal).toBeInstanceOf(AbortSignal));
+    expect(capturedSignal?.aborted).toBe(false);
+
+    unmount();
+    expect(capturedSignal?.aborted).toBe(true);
+    resolveGenerate?.("");
   });
 
   it("shows edit-only compact briefing prompt when aiDisabled is true and no briefing exists", async () => {
