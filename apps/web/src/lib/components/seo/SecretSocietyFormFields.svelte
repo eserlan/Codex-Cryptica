@@ -117,8 +117,7 @@
     rows="3"
     maxlength="600"
     class="{inputClass} resize-y"
-    placeholder="A place, faction, rumour, or threat to weave in"
-  ></textarea>
+    placeholder="A place, faction, rumour, or threat to weave in"></textarea>
 </div>
 <button
   type="button"

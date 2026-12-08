@@ -143,8 +143,7 @@
           class="w-full resize-y rounded-xl border border-theme-border bg-theme-bg/50 p-3 text-sm text-theme-text outline-none focus:border-theme-primary focus:ring-2 focus:ring-theme-primary/30"
           placeholder="e.g. Make the motivation more conflicted and add a concrete story hook."
           aria-describedby="refinement-instructions-hint"
-          disabled={service.isRefining}
-        ></textarea>
+          disabled={service.isRefining}></textarea>
         <p
           id="refinement-instructions-hint"
           class="mt-2 text-xs text-theme-muted"

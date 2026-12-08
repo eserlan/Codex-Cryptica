@@ -20,6 +20,8 @@ export * from "./art-direction-stature";
 export * from "./art-direction-subject";
 export * from "./migrations";
 export * from "./publishing";
+export * from "./admin-moderation";
+export * from "./admin-artwork";
 export * from "./entity-template-listing";
 export * from "./entity-template-public";
 export * from "./generator-share";
@@ -36,3 +38,4 @@ export * from "./biome";
 export * from "./trait-package";
 
 export * from "./adventure-artwork";
+export * from "./entity-evidence";

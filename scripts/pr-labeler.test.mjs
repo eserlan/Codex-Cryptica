@@ -6,26 +6,35 @@ import test from "node:test";
 import { labelsForPullRequest, main } from "./pr-labeler.mjs";
 
 test("classifies feat prs as enhancement", () => {
-  assert.deepEqual(labelsForPullRequest({ title: "✨ feat(graph): open zen mode", files: [] }), [
-    "enhancement",
-  ]);
+  assert.deepEqual(
+    labelsForPullRequest({ title: "✨ feat(graph): open zen mode", files: [] }),
+    ["enhancement"],
+  );
 });
 
 test("classifies fix prs as bug", () => {
-  assert.deepEqual(labelsForPullRequest({ title: "🩹 fix(p2p): share theme and images", files: [] }), [
-    "bug",
-  ]);
+  assert.deepEqual(
+    labelsForPullRequest({
+      title: "🩹 fix(p2p): share theme and images",
+      files: [],
+    }),
+    ["bug"],
+  );
 });
 
 test("classifies docs prs as documentation", () => {
-  assert.deepEqual(labelsForPullRequest({ title: "📚 docs: update help article", files: [] }), [
-    "documentation",
-  ]);
+  assert.deepEqual(
+    labelsForPullRequest({ title: "📚 docs: update help article", files: [] }),
+    ["documentation"],
+  );
 });
 
 test("classifies polish and accessibility prs as improvement", () => {
   assert.deepEqual(
-    labelsForPullRequest({ title: "🎨 Palette: Add ARIA labels to main buttons", files: [] }),
+    labelsForPullRequest({
+      title: "🎨 Palette: Add ARIA labels to main buttons",
+      files: [],
+    }),
     ["improvement"],
   );
 });
@@ -96,21 +105,33 @@ test("skips label writes when GitHub denies integration write access", async () 
       const url = new URL(String(input));
       const method = (init.method ?? "GET").toUpperCase();
 
-      if (method === "GET" && url.pathname === "/repos/owner/repo/pulls/42/files") {
-        return new Response(JSON.stringify([{ filename: ".github/workflows/release.yml" }]), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
+      if (
+        method === "GET" &&
+        url.pathname === "/repos/owner/repo/pulls/42/files"
+      ) {
+        return new Response(
+          JSON.stringify([{ filename: ".github/workflows/release.yml" }]),
+          {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          },
+        );
       }
 
-      if (method === "GET" && url.pathname === "/repos/owner/repo/issues/42/labels") {
+      if (
+        method === "GET" &&
+        url.pathname === "/repos/owner/repo/issues/42/labels"
+      ) {
         return new Response(JSON.stringify([]), {
           status: 200,
           headers: { "content-type": "application/json" },
         });
       }
 
-      if (method === "POST" && url.pathname === "/repos/owner/repo/issues/42/labels") {
+      if (
+        method === "POST" &&
+        url.pathname === "/repos/owner/repo/issues/42/labels"
+      ) {
         return new Response(
           JSON.stringify({
             message: "Resource not accessible by integration",
@@ -123,7 +144,9 @@ test("skips label writes when GitHub denies integration write access", async () 
         );
       }
 
-      throw new Error(`Unexpected request: ${method} ${url.pathname}${url.search}`);
+      throw new Error(
+        `Unexpected request: ${method} ${url.pathname}${url.search}`,
+      );
     };
 
     await main();
@@ -173,13 +196,19 @@ test("retries transient 503 errors and succeeds on subsequent attempt", async ()
       const url = new URL(String(input));
       const method = (init.method ?? "GET").toUpperCase();
 
-      if (method === "GET" && url.pathname === "/repos/owner/repo/pulls/43/files") {
+      if (
+        method === "GET" &&
+        url.pathname === "/repos/owner/repo/pulls/43/files"
+      ) {
         attempts++;
         if (attempts === 1) {
-          return new Response(JSON.stringify({ message: "No server available" }), {
-            status: 503,
-            headers: { "content-type": "application/json" },
-          });
+          return new Response(
+            JSON.stringify({ message: "No server available" }),
+            {
+              status: 503,
+              headers: { "content-type": "application/json" },
+            },
+          );
         }
         return new Response(JSON.stringify([{ filename: "src/feature.ts" }]), {
           status: 200,
@@ -187,21 +216,29 @@ test("retries transient 503 errors and succeeds on subsequent attempt", async ()
         });
       }
 
-      if (method === "GET" && url.pathname === "/repos/owner/repo/issues/43/labels") {
+      if (
+        method === "GET" &&
+        url.pathname === "/repos/owner/repo/issues/43/labels"
+      ) {
         return new Response(JSON.stringify([]), {
           status: 200,
           headers: { "content-type": "application/json" },
         });
       }
 
-      if (method === "POST" && url.pathname === "/repos/owner/repo/issues/43/labels") {
+      if (
+        method === "POST" &&
+        url.pathname === "/repos/owner/repo/issues/43/labels"
+      ) {
         return new Response(JSON.stringify([{ name: "enhancement" }]), {
           status: 200,
           headers: { "content-type": "application/json" },
         });
       }
 
-      throw new Error(`Unexpected request: ${method} ${url.pathname}${url.search}`);
+      throw new Error(
+        `Unexpected request: ${method} ${url.pathname}${url.search}`,
+      );
     };
 
     await main();
@@ -246,20 +283,31 @@ test("retries transient 422 node resolution lag and succeeds on subsequent attem
       const url = new URL(String(input));
       const method = (init.method ?? "GET").toUpperCase();
 
-      if (method === "GET" && url.pathname === "/repos/owner/repo/pulls/44/files") {
+      if (
+        method === "GET" &&
+        url.pathname === "/repos/owner/repo/pulls/44/files"
+      ) {
         return new Response(JSON.stringify([{ filename: "src/fix.ts" }]), {
           status: 200,
           headers: { "content-type": "application/json" },
         });
       }
 
-      if (method === "GET" && url.pathname === "/repos/owner/repo/issues/44/labels") {
+      if (
+        method === "GET" &&
+        url.pathname === "/repos/owner/repo/issues/44/labels"
+      ) {
         labelAttempts++;
         if (labelAttempts === 1) {
           return new Response(
             JSON.stringify({
               message: "Validation Failed",
-              errors: [{ message: "Could not resolve to a node with the global id of 'PR_123'." }],
+              errors: [
+                {
+                  message:
+                    "Could not resolve to a node with the global id of 'PR_123'.",
+                },
+              ],
             }),
             {
               status: 422,
@@ -273,14 +321,19 @@ test("retries transient 422 node resolution lag and succeeds on subsequent attem
         });
       }
 
-      if (method === "POST" && url.pathname === "/repos/owner/repo/issues/44/labels") {
+      if (
+        method === "POST" &&
+        url.pathname === "/repos/owner/repo/issues/44/labels"
+      ) {
         return new Response(JSON.stringify([{ name: "bug" }]), {
           status: 200,
           headers: { "content-type": "application/json" },
         });
       }
 
-      throw new Error(`Unexpected request: ${method} ${url.pathname}${url.search}`);
+      throw new Error(
+        `Unexpected request: ${method} ${url.pathname}${url.search}`,
+      );
     };
 
     await main();

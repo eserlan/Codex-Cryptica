@@ -3,7 +3,9 @@ import type { StatBlockIR } from "../types";
 export function parseDnd5eJson(input: Record<string, unknown>): StatBlockIR {
   const name = String(input.name || "Unnamed Creature").trim();
   const category = (input.category === "character" ? "character" : "npc") as
-    "character" | "npc" | "creature";
+    | "character"
+    | "npc"
+    | "creature";
 
   const size = input.size ? String(input.size) : undefined;
   const ancestryOrType = input.type ? String(input.type) : undefined;

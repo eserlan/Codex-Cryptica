@@ -106,8 +106,7 @@
       maxlength={THREAD_LIMITS.note}
       bind:value={note}
       class="rounded-md border border-theme-border bg-theme-bg px-2 py-1 text-theme-text"
-      data-testid="solo-thread-note"
-    ></textarea>
+      data-testid="solo-thread-note"></textarea>
     <span class="text-xs text-theme-muted" data-testid="solo-thread-note-left"
       >{noteLeft} characters left</span
     >

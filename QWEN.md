@@ -141,8 +141,8 @@ Use `bunx gitmoji -c` for interactive commit with emoji selection.
 
 Husky + lint-staged automatically runs on commit:
 
-- `eslint --fix` on staged files
-- `prettier --write` on staged files
+- `oxlint --fix` on staged TS and JS files, `eslint --fix` on staged Svelte files
+- `oxfmt` on every staged file
 - Commit message validation (gitmoji required)
 
 Bypass with `--no-verify` (not recommended).
@@ -150,8 +150,8 @@ Bypass with `--no-verify` (not recommended).
 ### Code Style
 
 - **TypeScript**: Strict mode with comprehensive types
-- **Prettier**: 2-space tabs, double quotes, trailing commas, semicolons required
-- **Svelte**: Use `prettier-plugin-svelte`
+- **Formatting** (oxfmt): 2-space tabs, double quotes, trailing commas, semicolons required
+- **Svelte**: formatted by oxfmt, linted by ESLint
 - **Tailwind**: Follow Tailwind CSS 4.x syntax
 
 ### Testing Practices
@@ -206,7 +206,7 @@ When working with AI coding assistants:
 | --------------------------------- | ---------------------------------------- |
 | `turbo.json`                      | Turborepo pipeline configuration         |
 | `package.json`                    | Root workspace configuration             |
-| `.prettierrc`                     | Code formatting rules                    |
+| `.oxfmtrc.json`                   | Code formatting rules                    |
 | `.commitlintrc.json`              | Gitmoji commit validation                |
 | `eslint.config.js`                | ESLint configuration                     |
 | `.specify/memory/constitution.md` | Engineering principles (source of truth) |

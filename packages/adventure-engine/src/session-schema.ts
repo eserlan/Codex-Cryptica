@@ -1,5 +1,9 @@
 import { z } from "zod";
 import {
+  contextDiagnosticsSchema,
+  retrievalDiagnosticsSchema,
+} from "./context-diagnostics";
+import {
   id,
   text,
   narration,
@@ -63,6 +67,7 @@ export const emergentThreadSchema = z
   .object({
     id,
     title: z.string().trim().min(1).max(160),
+    userEditedTitle: z.boolean().optional(),
     goal: threadGoalSchema.optional(),
     status: z.enum(["open", "resolved", "abandoned", "cold"]),
     outcome: threadOutcomeSchema.optional(),
@@ -158,6 +163,9 @@ export const adventureSessionSchema = z
                 "secret-refusal",
               ])
               .optional(),
+            lifecycleIntent: z.enum(["finish-arc"]).optional(),
+            contextDiagnostics: contextDiagnosticsSchema.optional(),
+            retrievalFailure: retrievalDiagnosticsSchema.optional(),
             committedFactIds: z.array(id).max(16).optional(),
             conflictNotice: text.optional(),
             errorMessage: text.optional(),

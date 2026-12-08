@@ -151,10 +151,7 @@
     "frontmatter": {
       "region": "Europe",
       "status": "Contested/Desolate",
-      "notable_districts": [
-        "Southbank",
-        "The Strand"
-      ]
+      "notable_districts": ["Southbank", "The Strand"]
     },
     "imageUrl": "",
     "detectedLinks": [

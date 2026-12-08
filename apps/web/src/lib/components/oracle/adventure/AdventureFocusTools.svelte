@@ -111,7 +111,7 @@
     {/if}
     <AdventurePackageProgress {manager} />
     <AdventurePackageAudit {manager} />
-    <AdventureSituationSettings {manager} onAction={onClose} />
+    <AdventureSituationSettings {manager} {artwork} onAction={onClose} />
     <AdventureCorrectionForm {manager} />
     <AdventureRollHistory {manager} />
     <AdventureResourceCounters {manager} />

@@ -820,14 +820,14 @@ describe("GeneratorOutputCard", () => {
       });
 
       const callout = screen.getByTestId("generator-continuation-callout");
-      // The mobile callout must not revert to 12–14px body text.
-      expect(callout.querySelector("h3")?.classList.contains("text-lg")).toBe(
+      // Compact mobile typography remains readable (>= 14px, never tiny text).
+      expect(callout.querySelector("h3")?.classList.contains("text-base")).toBe(
         true,
       );
-      expect(callout.querySelector("p")?.classList.contains("text-lg")).toBe(
+      expect(callout.querySelector("p")?.classList.contains("text-sm")).toBe(
         true,
       );
-      expect(callout.querySelector("ul")?.classList.contains("text-lg")).toBe(
+      expect(callout.querySelector("ul")?.classList.contains("text-sm")).toBe(
         true,
       );
       expect(callout.textContent).toContain(

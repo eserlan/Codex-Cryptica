@@ -1,4 +1,5 @@
 <script lang="ts">
+  /* eslint-disable svelte/no-useless-mustaches -- Class expressions retain inline ui-check-ignore notes for preserved colours (#5525). */
   import type { Entity } from "schema";
   import type {
     ConnectionSummary,
@@ -244,22 +245,26 @@
     >
       <tr class="border-b border-theme-border">
         <th scope="col" class="px-3 py-2 w-10">
-          <input
-            type="checkbox"
-            bind:this={selectAllEl}
-            checked={allSelected}
-            onchange={() => onToggleAll?.()}
-            aria-label="Select all filtered entities"
-            data-testid="entity-table-select-all"
-            class="h-4 w-4 cursor-pointer accent-theme-primary"
-          />
+          <label
+            class="inline-flex min-h-6 min-w-6 cursor-pointer items-center justify-center"
+          >
+            <input
+              type="checkbox"
+              bind:this={selectAllEl}
+              checked={allSelected}
+              onchange={() => onToggleAll?.()}
+              aria-label="Select all filtered entities"
+              data-testid="entity-table-select-all"
+              class="h-4 w-4 cursor-pointer accent-theme-primary"
+            />
+          </label>
         </th>
         {#each columns as col (col.label)}
           {@const hasActiveFilter = isColumnFiltered(col.id)}
           <th
             scope="col"
             aria-sort={ariaSort(col.key)}
-            class="px-3 py-2 text-micro font-bold uppercase tracking-[0.15em] text-theme-muted {col.class ??
+            class="px-3 py-2 text-xs font-semibold text-theme-text {col.class ??
               ''}"
           >
             <div class="inline-flex items-center gap-1.5">
@@ -267,7 +272,8 @@
                 <button
                   type="button"
                   onclick={() => onSort(col.key as SortKey)}
-                  class="inline-flex items-center gap-1 hover:text-theme-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 rounded"
+                  class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+                  "inline-flex min-h-6 items-center gap-1 hover:text-theme-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 rounded"}
                   data-testid="entity-table-sort-{col.key}"
                 >
                   {col.label}
@@ -296,9 +302,12 @@
                   title="Filter by {col.label}"
                   aria-label="Filter by {col.label}"
                   data-testid="column-filter-btn-{col.id}"
-                  class="rounded p-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 {hasActiveFilter
-                    ? 'bg-theme-primary/20 text-theme-primary'
-                    : 'text-theme-muted/40 hover:text-theme-text'}"
+                  class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+                  `inline-flex min-h-6 min-w-6 items-center justify-center rounded p-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 ${
+                    hasActiveFilter
+                      ? /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "bg-theme-primary/20 text-theme-primary"
+                      : /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "text-theme-muted/40 hover:text-theme-text"
+                  }`}
                 >
                   <span
                     class="icon-[lucide--filter] h-3 w-3 {hasActiveFilter

@@ -49,7 +49,8 @@
   }}
 />
 <div class="space-y-2 text-sm text-theme-text">
-  <div class="flex flex-wrap gap-2" aria-label="Illustration controls">
+  <p class="text-helper text-theme-text">Location illustration controls</p>
+  <div class="flex flex-wrap gap-2" aria-label="Location illustration controls">
     <button
       type="button"
       class="min-h-10 rounded-md border border-theme-border px-3 focus-visible:outline-2 focus-visible:outline-theme-primary"

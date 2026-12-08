@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ArtworkDisplayStatus } from "@codex/adventure-artwork-engine";
   import type { ArtworkBlobHandle } from "#lib/services/adventure/artwork/ports.js";
   import { loadWhenVisible } from "./lazy-artwork-load.js";
   import { getAdventureLightbox } from "./adventure-artwork-lightbox.svelte.js";
@@ -9,15 +10,19 @@
     credit,
     title = "Scene illustration",
     aiIllustration = true,
+    compact = false,
     load,
     loadFull,
+    onDisplayStatus,
   }: {
     subjectKey: string;
     alt: string;
     credit?: string;
     title?: string;
     aiIllustration?: boolean;
+    compact?: boolean;
     load: (signal: AbortSignal) => Promise<ArtworkBlobHandle | null>;
+    onDisplayStatus?: (status: ArtworkDisplayStatus) => void;
     loadFull?: (signal: AbortSignal) => Promise<ArtworkBlobHandle | null>;
   } = $props();
 
@@ -52,25 +57,42 @@
     if (!element) return;
     handle = null;
     pending = true;
-    return loadWhenVisible(element, loader, (result) => {
-      handle = result;
-      pending = false;
-    });
+    const observe = onDisplayStatus;
+    return loadWhenVisible(
+      element,
+      (signal) => {
+        observe?.("pending");
+        return loader(signal);
+      },
+      (result) => {
+        handle = result;
+        pending = false;
+        if (!result) observe?.("failed");
+      },
+    );
   });
 
   function failed() {
     handle?.release();
     handle = null;
     pending = false;
+    onDisplayStatus?.("failed");
   }
 </script>
 
 <div bind:this={container}>
   {#if pending || handle}
     <figure
-      class="mx-auto w-full max-w-xl overflow-hidden rounded-lg border border-theme-border bg-theme-surface"
+      class={compact
+        ? "w-full max-w-[260px] overflow-hidden rounded-lg border border-theme-border bg-theme-surface sm:max-w-md"
+        : "mx-auto w-full max-w-xl overflow-hidden rounded-lg border border-theme-border bg-theme-surface"}
+      data-testid={compact ? "adventure-scene-artwork-compact" : undefined}
     >
-      <div class="aspect-video w-full overflow-hidden">
+      <div
+        class={compact
+          ? "aspect-video max-h-36 w-full overflow-hidden sm:max-h-48"
+          : "aspect-video w-full overflow-hidden"}
+      >
         {#if handle && lightboxItem}
           <button
             type="button"
@@ -84,6 +106,7 @@
               width="1280"
               height="720"
               class="h-full w-full object-cover"
+              onload={() => onDisplayStatus?.("loaded")}
               onerror={failed}
             />
           </button>

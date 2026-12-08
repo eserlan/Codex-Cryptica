@@ -194,4 +194,34 @@ describe("ActivityServiceImplementation", () => {
     expect(result[0].id).toBe("pinned1");
     expect(result[1].id).toBe("unpinned1");
   });
+
+  it("strips [[Target]], [[Target|Alias]], and leading markdown headings from excerpts", async () => {
+    const entityContent = {
+      get: vi.fn().mockResolvedValueOnce({
+        content:
+          "## Overview\n\nSmuggles goods north along [[The Salt Road]] for [[Captain Thorne|Thorne]].",
+      }),
+    };
+
+    const service = new ActivityServiceImplementation({
+      db: {
+        graphEntities: createGraphEntitiesMock({
+          recentRecords: [
+            {
+              id: "r1",
+              title: "Smuggler",
+              type: "npc",
+              lastModified: 10,
+            },
+          ],
+        }) as any,
+        entityContent,
+      },
+    });
+
+    const result = await service.getRecentActivity("vault-1", 5);
+    expect(result[0].excerpt).toBe(
+      "Overview Smuggles goods north along The Salt Road for Thorne.",
+    );
+  });
 });

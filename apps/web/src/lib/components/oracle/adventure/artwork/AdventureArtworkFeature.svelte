@@ -1,6 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
+  import type { ArtworkDisplayObservation } from "#lib/services/adventure/artwork/artwork-cue-assessment.js";
+  import type {
+    ArtworkDisplayStatus,
+    ArtworkAsset,
+  } from "@codex/adventure-artwork-engine";
   import type {
     ArtworkPlaceEntity,
     ArtworkPlaceSession,
@@ -28,6 +32,7 @@
     theme,
     mutate,
     portrait,
+    onLocationDisplay,
   }: {
     session: (ArtworkPlaceSession & { id: string; revision: number }) | null;
     entities: Readonly<Record<string, ArtworkPlaceEntity>>;
@@ -40,13 +45,20 @@
       command: ArtworkCommand,
       context: ArtworkControlContext,
     ) => Promise<ArtworkMutationResult>;
+    onLocationDisplay?: (
+      sessionId: string,
+      observation: ArtworkDisplayObservation,
+    ) => void;
     portrait?: {
       name: string;
+      subjectType?: "monster";
+      subjectKey?: string;
       src: string | null | undefined;
       alt: string;
       aiLabel?: string;
       credits?: string;
       description?: string;
+      onDisplayStatus?: (status: ArtworkDisplayStatus) => void;
       loadFull?: (
         signal: AbortSignal,
       ) => Promise<{ url: string; release: () => void } | null>;
@@ -82,16 +94,22 @@
   {catalogue}
   {display}
   {theme}
+  onDisplayStatus={onLocationDisplay}
 />
 {#if portrait?.src}
   <AdventureNpcPortrait
     name={portrait.name}
+    subjectType={portrait.subjectType}
+    subjectKey={portrait.subjectType === "monster"
+      ? portrait.subjectKey
+      : undefined}
     src={portrait.src}
     alt={portrait.alt}
     aiLabel={portrait.aiLabel}
     credits={portrait.credits}
     description={portrait.description}
     loadFull={portrait.loadFull}
+    onDisplayStatus={portrait.onDisplayStatus}
   />
 {/if}
 {#if session?.vaultId === activeVaultId}

@@ -23,7 +23,8 @@ export class OracleBridge {
   private readonly loadWorker: () => Promise<Worker>;
   private readonly fallbackTextGeneration?: TextGenerationService;
   private tokenProvider:
-    ((forceRefresh: boolean) => Promise<CachedToken | null>) | null = null;
+    | ((forceRefresh: boolean) => Promise<CachedToken | null>)
+    | null = null;
   private pendingToken: { value: CachedToken | null } | null = null;
 
   constructor(

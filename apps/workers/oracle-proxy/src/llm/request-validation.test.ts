@@ -46,4 +46,25 @@ describe("validateOperationRequestBody", () => {
     });
     expect(result.valid).toBe(false);
   });
+
+  it.each(["minimal", "low", "medium", "high", "xhigh"])(
+    "accepts valid reasoningEffort %j",
+    (reasoningEffort) => {
+      expect(
+        validateOperationRequestBody({ ...validBody, reasoningEffort }).valid,
+      ).toBe(true);
+    },
+  );
+
+  it.each(["ultra", "", 123, null, {}])(
+    "rejects invalid reasoningEffort %j",
+    (reasoningEffort) => {
+      const result = validateOperationRequestBody({
+        ...validBody,
+        reasoningEffort,
+      });
+      expect(result.valid).toBe(false);
+      expect(result.error?.code).toBe("LLM_INVALID_REQUEST");
+    },
+  );
 });

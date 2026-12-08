@@ -3,6 +3,8 @@ import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svel
 import type { VaultStore } from "#lib/stores/vault.svelte.js";
 import {
   adventureContextService,
+  isEntityHidden,
+  type AdventureSearchHydrationOutcome,
   type AdventureSourceResolver,
 } from "#lib/services/adventure/adventure-context-service.js";
 import { configureAdventureRepository } from "#lib/services/adventure/configure-adventure-repository.js";
@@ -51,7 +53,7 @@ function createSourceResolver(
       text: entity.content,
       lore: entity.lore || undefined,
       connections: entity.connections,
-      visibility: entity.visibility,
+      visibility: isEntityHidden(entity) ? "hidden" : entity.visibility,
       start_date: entity.start_date,
       end_date: entity.end_date,
       date: entity.date,
@@ -67,14 +69,48 @@ function createSourceResolver(
       requireVault(vaultId);
       return loadRecord(vaultId, recordId);
     },
-    async search(vaultId, query, limit) {
+    async search(vaultId, query, limit, onCandidates, options) {
       requireVault(vaultId);
       if (!query.trim()) return [];
       const services = await vault.serviceRegistry.ensureInitialized();
-      const matches = await services.search.search(query, { limit });
+      const includeHidden = options?.includeHidden !== false;
+      const rawMatches = await services.search.search(query, {
+        limit,
+      });
       requireVault(vaultId);
+      const matches = includeHidden
+        ? rawMatches
+        : rawMatches
+            .filter((match) => !isEntityHidden(vault.entities[match.id]))
+            .slice(0, limit);
       const records = await Promise.all(
         matches.map((match) => loadRecord(vaultId, match.id)),
+      );
+      const hydrationById = new Map(
+        records
+          .slice(0, 96)
+          .map((record, index) => ({
+            id: matches[index].id,
+            outcome: {
+              id: matches[index].id,
+              status: !record
+                ? "unavailable"
+                : record.text.trim()
+                  ? "loaded"
+                  : "filtered",
+            } satisfies AdventureSearchHydrationOutcome,
+          }))
+          .map(({ id, outcome }) => [id, outcome]),
+      );
+      const hydration: AdventureSearchHydrationOutcome[] = rawMatches
+        .slice(0, 96)
+        .map(
+          ({ id }) =>
+            hydrationById.get(id) ?? { id, status: "filtered" as const },
+        );
+      onCandidates?.(
+        rawMatches.map((match) => match.id),
+        hydration,
       );
       return records.filter((record): record is NonNullable<typeof record> =>
         Boolean(record?.text.trim()),

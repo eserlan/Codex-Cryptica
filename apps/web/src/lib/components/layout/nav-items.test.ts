@@ -2,7 +2,14 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { isToolActive, isViewActive, matchesPath, navItems } from "./nav-items";
+import {
+  NAV_ACTIVITIES,
+  isToolActive,
+  isViewActive,
+  matchesPath,
+  navItems,
+  splitByGroup,
+} from "./nav-items";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
@@ -14,6 +21,7 @@ import { sessionJournalStore } from "#lib/stores/session-journal.svelte.js";
 describe("nav items", () => {
   beforeEach(() => {
     sessionModeStore.isGuestMode = false;
+    sessionModeStore.guestUsername = null;
     discoveryPolicyStore.aiDisabled = false;
     vault.isInitialized = true;
     vaultRegistry.activeVaultId = "vault-1";
@@ -51,29 +59,13 @@ describe("nav items", () => {
     });
   });
 
-  describe("placement", () => {
-    it("demotes the items that lose least from a second tap", () => {
-      const overflow = navItems()
-        .filter((i) => i.placement === "overflow")
+  describe("which items exist", () => {
+    it("keeps the views in their order", () => {
+      const views = navItems()
+        .filter((i) => i.group === "view" && i.activity === "world")
         .map((i) => i.id);
 
-      expect(overflow).toEqual([
-        "adventure",
-        "random",
-        "generators",
-        "shelf",
-        "quicknote",
-        "session-journal",
-        "guest-chat",
-      ]);
-    });
-
-    it("keeps the primary views in the bar", () => {
-      const bar = navItems()
-        .filter((i) => i.group === "view" && i.placement === "bar")
-        .map((i) => i.id);
-
-      expect(bar).toEqual(["graph", "map", "canvas", "timeline", "table"]);
+      expect(views).toEqual(["graph", "map", "canvas", "timeline", "table"]);
     });
 
     it("drops the vault-only tools in guest mode", () => {
@@ -85,6 +77,13 @@ describe("nav items", () => {
       expect(ids).not.toContain("shelf");
       expect(ids).not.toContain("quicknote");
       expect(ids).not.toContain("session-journal");
+    });
+
+    it("keeps live-session players in the session", () => {
+      sessionModeStore.isGuestMode = true;
+      sessionModeStore.guestUsername = "Rin";
+
+      expect(navItems().map((item) => item.id)).not.toContain("explore");
     });
 
     it("drops generators when no vault is initialized", () => {
@@ -107,6 +106,48 @@ describe("nav items", () => {
       vaultRegistry.activeVaultId = null;
 
       expect(navItems().map((item) => item.id)).not.toContain("generators");
+    });
+  });
+
+  describe("activity (#5455)", () => {
+    const allModes = () => {
+      const seen = new Map<string, unknown>();
+      for (const guest of [false, true]) {
+        for (const aiDisabled of [false, true]) {
+          sessionModeStore.isGuestMode = guest;
+          discoveryPolicyStore.aiDisabled = aiDisabled;
+          for (const item of navItems()) seen.set(item.id, item.activity);
+        }
+      }
+      return seen;
+    };
+
+    it("gives every item, in every mode, one of the four activities", () => {
+      const seen = allModes();
+      expect(seen.size).toBeGreaterThan(0);
+      for (const [id, activity] of seen) {
+        expect(NAV_ACTIVITIES, `item ${id}`).toContain(activity);
+      }
+    });
+
+    it("assigns each item to its home in the agreed navigation map", () => {
+      expect(Object.fromEntries(allModes())).toEqual({
+        graph: "world",
+        map: "world",
+        canvas: "world",
+        timeline: "world",
+        table: "world",
+        explorer: "world",
+        oracle: "world",
+        adventure: "play",
+        "session-journal": "play",
+        "guest-chat": "utility",
+        random: "prepare",
+        generators: "prepare",
+        shelf: "utility",
+        quicknote: "utility",
+        explore: "utility",
+      });
     });
   });
 
@@ -258,5 +299,17 @@ describe("nav items", () => {
       gen.action?.();
       expect(modalUIStore.generatorWorkflow.open).toBe(false);
     });
+  });
+});
+
+describe("splitByGroup", () => {
+  it("separates views from tools and keeps their order", () => {
+    const { views, tools } = splitByGroup(navItems());
+
+    expect(views.every((i) => i.group === "view")).toBe(true);
+    expect(tools.every((i) => i.group === "tool")).toBe(true);
+    expect([...views, ...tools]).toEqual(
+      navItems().map((i) => expect.objectContaining({ id: i.id })),
+    );
   });
 });

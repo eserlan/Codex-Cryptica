@@ -1,13 +1,13 @@
+import metadata from "./metadata/how-do-you-prepare-a-sandbox-rpg-campaign";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoYouPrepareASandboxRpgCampaign: AnswerConfigInput = {
   slug: "how-do-you-prepare-a-sandbox-rpg-campaign",
-  category: "session-prep",
-  publishedAt: "2026-09-04",
-  question: "How do you prepare a sandbox RPG campaign?",
-  kind: "framework",
-  shortAnswer:
-    "A sandbox RPG campaign is prepared from the centre outward rather than the top down. Instead of drafting a continental atlas or extensive global lore, establish a compact starting region: one resilient settlement hub, three local factions in active friction, three immediate adventure sites within a day's travel, and a roster of six rumours that point towards distinct hazards and rewards. Worldbuilding beyond that perimeter is only developed when players declare their travel intentions at the end of a session.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -177,29 +177,10 @@ export const howDoYouPrepareASandboxRpgCampaign: AnswerConfigInput = {
     "stop-players-investigating-every-detail",
     "what-are-the-classic-must-play-tabletop-rpg-adventures",
   ],
-  discovery: {
-    id: "answer-sandbox-campaign-prep",
-    parentCluster: "sandbox-campaigns",
-    primaryIntent: "how to prepare a sandbox rpg campaign",
-    intentAliases: [
-      "how to prep a sandbox campaign",
-      "sandbox rpg prep framework",
-      "how to run an open world rpg",
-      "prepping a sandbox rpg",
-      "minimum viable sandbox prep",
-    ],
-    uniqueValue:
-      "A minimum-viable sandbox prep framework replacing premature world atlas generation with a starting hub, three local factions in active friction, three adventure sites within a day's travel, and six visible rumours.",
-    relatedIntents: [
-      "for-sandbox-campaigns",
-      "answer-session-prep",
-      "answer-point-crawl",
-    ],
-  },
+  discovery: metadata.discovery,
   seo: {
     title: "How do you prepare a sandbox RPG campaign? | Codex Cryptica",
-    description:
-      "Prep a rich, player-driven sandbox RPG campaign without burnout using the 1-3-3-6 framework: one hub, three factions, three sites, and six actionable rumours.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-to-prepare-a-sandbox-rpg-campaign.jpg",
     imageAlt:

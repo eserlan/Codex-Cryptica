@@ -83,7 +83,8 @@ function recordTurnActionAndDelivery(
 function recordTurnGeneration(
   tally: GenerationTally,
   generation:
-    NonNullable<AdventureSession["turns"][number]["generation"]> | undefined,
+    | NonNullable<AdventureSession["turns"][number]["generation"]>
+    | undefined,
 ): void {
   if (!generation) {
     tally.transportCounts.unknown += 1;

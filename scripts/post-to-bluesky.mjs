@@ -292,7 +292,7 @@ async function main() {
 
   if (imagePairs.length === 0) {
     console.error(
-      "Missing --image <path-or-url> --alt \"description\". Every post needs at least one image (video/animated GIF aren't supported here yet).",
+      'Missing --image <path-or-url> --alt "description". Every post needs at least one image (video/animated GIF aren\'t supported here yet).',
     );
     process.exit(1);
   }

@@ -277,6 +277,10 @@ export const HELP_ARTICLE_METADATA = [
     title: "Adventure Artwork",
   },
   {
+    id: "admin-artwork-curation",
+    title: "Admin Artwork Curation",
+  },
+  {
     id: "hex-crawl-mode",
     title: "Hex Crawl Mode",
   },

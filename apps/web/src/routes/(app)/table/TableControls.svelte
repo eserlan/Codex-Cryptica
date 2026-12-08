@@ -33,12 +33,18 @@
 
 <!-- Controls -->
 <div class="flex flex-col gap-2.5 md:gap-3">
-  <div class="flex items-center gap-2 md:gap-3">
-    <EntityTableSearch
-      bind:searchQuery={filters.searchQuery}
-      bind:labelFilters={filters.labelFilters}
-      onSearchChange={filters.setSearchQuery}
-    />
+  <div class="flex flex-wrap md:flex-nowrap items-center gap-2 md:gap-3">
+    <!-- On a narrow screen the buttons leave no room, so search has its own row. -->
+    <div
+      class="flex w-full md:w-auto md:flex-1 md:min-w-0 md:max-w-md"
+      data-testid="entity-table-search-row"
+    >
+      <EntityTableSearch
+        bind:searchQuery={filters.searchQuery}
+        bind:labelFilters={filters.labelFilters}
+        onSearchChange={filters.setSearchQuery}
+      />
+    </div>
 
     <!-- Mobile filters toggle button -->
     <button
@@ -47,17 +53,19 @@
       aria-expanded={filters.showMobileFilters}
       aria-controls={hasFilterPanel ? "entity-table-filter-panel" : undefined}
       data-testid="entity-table-mobile-filters-toggle"
-      class="inline-flex md:hidden items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 shrink-0 {filters.showMobileFilters ||
-      filters.activeFilterCount > 0
-        ? /* ui-check-ignore: Colours copied unchanged from the table route during decomposition. */ 'border-theme-primary bg-theme-primary/10 text-theme-primary'
-        : /* ui-check-ignore: Colours copied unchanged from the table route during decomposition. */ 'border-theme-border bg-theme-surface text-theme-muted hover:text-theme-text'}"
+      class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+      `inline-flex md:hidden min-h-11 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 shrink-0 ${
+        filters.showMobileFilters || filters.activeFilterCount > 0
+          ? /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "border-theme-primary bg-theme-primary/10 text-theme-primary"
+          : /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "border-theme-border bg-theme-surface text-theme-muted hover:text-theme-text"
+      }`}
     >
       <span class="icon-[lucide--filter] h-3.5 w-3.5" aria-hidden="true"></span>
       <span>Filters</span>
       {#if filters.activeFilterCount > 0}
         <span
           class={// ui-check-ignore: Colours copied unchanged from the table route during decomposition.
-          "rounded-full bg-theme-primary px-1.5 py-0.2 text-micro font-bold text-theme-bg"}
+          "rounded-full bg-theme-primary px-1.5 py-0.2 text-xs font-bold text-theme-bg"}
           data-testid="entity-table-active-filter-badge"
         >
           {filters.activeFilterCount}
@@ -73,9 +81,12 @@
       aria-expanded={filters.showAuditPanel}
       aria-controls={filters.showAuditPanel ? "vault-audit-panel" : undefined}
       data-testid="entity-table-mobile-audit-toggle"
-      class="inline-flex md:hidden items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 shrink-0 {filters.showAuditPanel
-        ? /* ui-check-ignore: Colours copied unchanged from the table route during decomposition. */ 'border-theme-primary bg-theme-primary/10 text-theme-primary'
-        : /* ui-check-ignore: Colours copied unchanged from the table route during decomposition. */ 'border-theme-border bg-theme-surface text-theme-muted hover:text-theme-text'}"
+      class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+      `inline-flex md:hidden min-h-11 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 shrink-0 ${
+        filters.showAuditPanel
+          ? /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "border-theme-primary bg-theme-primary/10 text-theme-primary"
+          : /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "border-theme-border bg-theme-surface text-theme-muted hover:text-theme-text"
+      }`}
     >
       <span
         class="icon-[lucide--clipboard-check] h-3.5 w-3.5"
@@ -98,7 +109,7 @@
       ></span>
       Incomplete only
       <span
-        class="rounded-full px-1.5 py-0.2 text-micro {filters.showIncompleteOnly
+        class="rounded-full px-1.5 py-0.2 text-xs {filters.showIncompleteOnly
           ? /* ui-check-ignore: Colours copied unchanged from the table route during decomposition. */ 'bg-amber-500/20 text-amber-600 dark:text-amber-400 font-bold'
           : /* ui-check-ignore: Colours copied unchanged from the table route during decomposition. */ 'bg-theme-border text-theme-muted'}"
       >
@@ -138,7 +149,7 @@
   {#if searchStatusMessage}
     <p
       class={// ui-check-ignore: Colours copied unchanged from the table route during decomposition.
-      "text-micro text-theme-muted"}
+      "text-xs text-theme-muted"}
       aria-live="polite"
     >
       {searchStatusMessage}

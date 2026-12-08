@@ -32,6 +32,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ONBOARDING_TOUR, COACH_MARKS } from "./help-content";
 
 import ActivityBar from "#lib/components/layout/ActivityBar.svelte";
+import PhoneActivityBar from "#lib/components/layout/PhoneActivityBar.svelte";
+import WorldSwitcher from "#lib/components/layout/WorldSwitcher.svelte";
 import AppHeader from "#lib/components/layout/AppHeader.svelte";
 import GraphToolbar from "#lib/components/graph/GraphToolbar.svelte";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
@@ -47,7 +49,7 @@ vi.mock("$app/state", () => ({ page: { url: { pathname: "/" } } }));
 vi.mock("$app/paths", () => ({
   base: "",
   asset: (p: string) => p,
-  resolve: (p: string) => p,
+  resolve: (p: string) => p.replace(/\/\([^)]+\)/g, "") || "/",
 }));
 vi.mock("#lib/stores/guest-chat.svelte.js", () => ({
   guestChatStore: { showChatModal: false },
@@ -129,6 +131,24 @@ describe("onboarding selector contract", () => {
     }
   });
 
+  it.each([
+    ["PhoneActivityBar", PhoneActivityBar, "phone-"],
+    ["WorldSwitcher", WorldSwitcher, "world-switcher-"],
+  ])(
+    "%s resolves its half of the phone targets",
+    (_name, Component, prefix) => {
+      const { container } = render(Component);
+
+      const targets = allTargetSelectors
+        .flatMap((s) => s.split(", "))
+        .filter((s) => s.includes(`data-testid="${prefix}`));
+      expect(targets.length).toBeGreaterThan(0);
+      for (const selector of targets) {
+        expect(container.querySelector(selector), selector).not.toBeNull();
+      }
+    },
+  );
+
   it("AppHeader targets all resolve on the real component", () => {
     const { container } = render(AppHeader, {
       props: { isMobileMenuOpen: false },
@@ -172,6 +192,7 @@ describe("onboarding selector contract", () => {
     const remaining = allTargetSelectors.filter(
       (s) =>
         !s.includes('data-testid="activity-bar') &&
+        !s.includes('data-testid="phone-activity-bar') &&
         !s.includes("mobile-search-button") &&
         !s.includes("graph-controls-fab"),
     );

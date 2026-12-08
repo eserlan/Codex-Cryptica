@@ -136,13 +136,49 @@ function baseTurnTelemetry(
   };
 }
 
+const KNOWN_GENERATION_ERRORS = new Set([
+  "offline",
+  "aborted",
+  "interaction-id-missing",
+  "interaction-client-unavailable",
+  "interaction-stream-unavailable",
+]);
+
+const STANDARD_ERROR_NAMES = new Set([
+  "AggregateError",
+  "EvalError",
+  "RangeError",
+  "ReferenceError",
+  "SyntaxError",
+  "TypeError",
+  "URIError",
+]);
+
+/** Classifies a generation error into a bounded, redacted telemetry token. */
+export function classifyBoundedGenerationError(error: unknown): string {
+  if (!(error instanceof Error)) return "generation-error";
+  if (error.message === "invalid-adventure-response") {
+    return "invalid-adventure-response";
+  }
+  if (KNOWN_GENERATION_ERRORS.has(error.message)) return error.message;
+  const statusMatch = /(?:^|\b)(?:status\s*:?\s*)?(4\d\d|5\d\d)\b/i.exec(
+    error.message,
+  );
+  if (statusMatch) return `http-${statusMatch[1]}`;
+  if (/timeout|timed out/i.test(error.message)) return "timeout";
+  if (/rate.?limit|quota/i.test(error.message)) return "rate-limited";
+  return STANDARD_ERROR_NAMES.has(error.name) ? error.name : "generation-error";
+}
+
 export function buildFailedTurnTelemetry(
   prepared: PreparedEvaluationStep,
   attemptsMade: number,
   options: AdventureEvaluationRunnerOptions,
+  generationError?: string,
 ): AdventureEvaluationTurnTelemetry {
   return {
     ...baseTurnTelemetry(prepared, attemptsMade, options),
+    ...(generationError ? { generationError } : {}),
     committed: false,
     expectedSignals: failedExpectedSignals(prepared.step),
     npcKnowledgeViolations: 0,

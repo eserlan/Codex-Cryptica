@@ -1,9 +1,9 @@
 import { error } from "@sveltejs/kit";
 import {
-  getAnswer,
   getAllAnswerSlugs,
-  getRelatedAnswers,
-} from "#lib/content/answers/registry.js";
+  getRelatedAnswerSummaries,
+} from "#lib/content/answers/metadata-registry.js";
+import { loadAnswer } from "#lib/content/answers/loader.js";
 import type { PageLoad, EntryGenerator } from "./$types";
 
 export const prerender = true;
@@ -11,12 +11,12 @@ export const prerender = true;
 export const entries: EntryGenerator = () =>
   getAllAnswerSlugs().map((slug) => ({ slug }));
 
-export const load: PageLoad = ({ params }) => {
-  const answer = getAnswer(params.slug);
+export const load: PageLoad = async ({ params }) => {
+  const answer = await loadAnswer(params.slug);
 
   if (!answer) {
     throw error(404, { message: "Answer not found" });
   }
 
-  return { answer, related: getRelatedAnswers(answer) };
+  return { answer, related: getRelatedAnswerSummaries(answer) };
 };

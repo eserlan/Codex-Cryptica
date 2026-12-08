@@ -80,6 +80,9 @@ describe("EdgeEditorModal Dismissal", () => {
       editingEdge: mockEditingEdge,
     });
 
+    expect(
+      screen.getByRole("dialog", { name: "Update Connection" }),
+    ).toBeTruthy();
     const modalContent = container.querySelector(".bg-theme-surface");
     expect(modalContent).toBeTruthy();
 
@@ -92,6 +95,9 @@ describe("EdgeEditorModal Dismissal", () => {
 
     render(EdgeEditorModal, { editingEdge });
 
+    expect(
+      screen.getByRole("dialog", { name: "Connection details" }),
+    ).toBeTruthy();
     expect(
       screen.getByRole("heading", { name: "Connection details" }),
     ).toBeTruthy();

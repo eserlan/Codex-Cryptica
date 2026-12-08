@@ -118,8 +118,7 @@
         onkeydown={handleKeyDown}
         placeholder="Type a message..."
         class="flex-1 bg-theme-bg/50 border border-theme-border rounded px-4 py-2.5 text-sm text-theme-text placeholder-theme-text/40 focus:outline-none focus:border-theme-primary focus:ring-1 focus:ring-theme-primary/20 transition-all font-body resize-none overflow-hidden no-scrollbar shadow-inner"
-        rows="1"
-      ></textarea>
+        rows="1"></textarea>
       <button
         type="button"
         class="w-10 h-10 flex items-center justify-center border border-theme-border bg-theme-bg/50 text-theme-muted rounded hover:border-theme-primary hover:text-theme-primary transition-all active:scale-95 shadow-inner shrink-0 self-end"

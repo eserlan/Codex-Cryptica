@@ -1,4 +1,7 @@
 import type { Core } from "cytoscape";
+import type { GraphViewDependencies } from "./graph-view-types";
+import type { GraphViewController } from "./graph-view-controller.svelte";
+import type { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 
 export interface GraphDeleteShortcutDependencies {
   cy?: Core;
@@ -14,13 +17,14 @@ export interface GraphDeleteShortcutDependencies {
   clearSelectedId: () => void;
 }
 
-export const isEditableTarget = (target: EventTarget | null) => {
+const isEditableTarget = (target: EventTarget | null) => {
   if (!(target instanceof HTMLElement)) return false;
   return (
     target.tagName === "INPUT" ||
     target.tagName === "TEXTAREA" ||
     target.tagName === "SELECT" ||
-    target.isContentEditable
+    target.isContentEditable ||
+    target.contentEditable === "true"
   );
 };
 
@@ -34,6 +38,8 @@ export interface GraphActionShortcutDependencies {
   toggleSelectionConnector: () => void;
   toggleLabels: () => void;
   toggleImages: () => void;
+  requestFit: () => void;
+  toggleCommunities: () => void;
 }
 
 export function handleGraphActionShortcut(
@@ -56,39 +62,33 @@ export function handleGraphActionShortcut(
   const key = event.key.toLowerCase();
   const isPlainKey = !event.ctrlKey && !event.metaKey && !event.altKey;
 
-  if (isPlainKey && key === "t") {
-    deps.toggleTimeline();
-    deps.applyTimelineLayout();
-    return true;
-  }
-
-  if (isPlainKey && key === "c") {
-    if (!deps.isGuest) {
-      if (deps.selectedCount === 2) {
-        deps.toggleSelectionConnector();
-      } else {
-        deps.toggleConnectMode();
-      }
-    }
-    return true;
-  }
-
-  if (isPlainKey && key === "l") {
-    deps.toggleLabels();
-    return true;
-  }
-
-  if (isPlainKey && key === "i") {
-    deps.toggleImages();
-    return true;
-  }
-
   if (event.key === "Escape" && deps.isConnecting) {
     deps.toggleConnectMode();
     return true;
   }
 
-  return false;
+  if (!isPlainKey) return false;
+
+  const plainActions: Record<string, () => void> = {
+    t: () => {
+      deps.toggleTimeline();
+      deps.applyTimelineLayout();
+    },
+    c: () => {
+      if (deps.isGuest) return;
+      if (deps.selectedCount === 2) deps.toggleSelectionConnector();
+      else deps.toggleConnectMode();
+    },
+    l: () => deps.toggleLabels(),
+    i: () => deps.toggleImages(),
+    f: () => deps.requestFit(),
+    g: () => deps.toggleCommunities(),
+  };
+
+  const action = plainActions[key];
+  if (!action) return false;
+  action();
+  return true;
 }
 
 export async function handleGraphDeleteShortcut(
@@ -152,4 +152,58 @@ export async function handleGraphDeleteShortcut(
   deps.clearSelectedId();
   deps.cy?.elements().unselect();
   return true;
+}
+
+/** Supplies live view state to the shared shortcut handlers for each key press. */
+export function createGraphKeyboardHandler(
+  controller: Pick<
+    GraphViewController,
+    "cy" | "selectedId" | "selectedCount" | "applyCurrentLayout"
+  >,
+  deps: Pick<
+    GraphViewDependencies,
+    "graph" | "vault" | "modalUIStore" | "connectionModeStore"
+  > & {
+    notificationStore: typeof notificationStore;
+  },
+) {
+  return async (e: KeyboardEvent) => {
+    if (!e.key) return;
+    if (deps.modalUIStore.isAnyModalOpen) return;
+
+    const handledDelete = await handleGraphDeleteShortcut(e, {
+      cy: controller.cy,
+      selectedId: controller.selectedId,
+      isGuest: deps.vault.isGuest,
+      confirm: (params) => deps.notificationStore.confirm(params),
+      deleteEntity: (id) => deps.vault.deleteEntity(id),
+      clearSelectedId: () => {
+        controller.selectedId = null;
+      },
+    });
+
+    if (handledDelete) return;
+
+    handleGraphActionShortcut(e, {
+      isGuest: deps.vault.isGuest,
+      selectedCount: controller.selectedCount,
+      isConnecting: deps.connectionModeStore.isConnecting,
+      toggleTimeline: () => deps.graph.toggleTimeline(),
+      applyTimelineLayout: () => {
+        controller.applyCurrentLayout({
+          reason: "Keyboard Shortcut (T)",
+          isForced: true,
+        });
+      },
+      toggleConnectMode: () => deps.connectionModeStore.toggleConnectMode(),
+      toggleSelectionConnector: () => {
+        deps.connectionModeStore.showSelectionConnector =
+          !deps.connectionModeStore.showSelectionConnector;
+      },
+      toggleLabels: () => deps.graph.toggleLabels(),
+      toggleImages: () => deps.graph.toggleImages(),
+      requestFit: () => deps.graph.requestFit(),
+      toggleCommunities: () => deps.graph.toggleCommunities(),
+    });
+  };
 }

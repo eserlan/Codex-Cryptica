@@ -66,7 +66,13 @@ During emergent adventure play, player-visible entities and world consequences (
     export interface ProvisionalFact {
       id: string;
       kind:
-        "person" | "place" | "faction" | "item" | "event" | "clue" | "other";
+        | "person"
+        | "place"
+        | "faction"
+        | "item"
+        | "event"
+        | "clue"
+        | "other";
       name: string;
       summary: string;
       introducedOnTurnId: string;

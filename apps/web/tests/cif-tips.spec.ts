@@ -21,9 +21,9 @@ const LATEST_RELEASE: string = JSON.parse(
 async function openAiSettings(page: Page) {
   const width = page.viewportSize()?.width ?? 1280;
   if (width < 768) {
-    // Phones reach Settings through the navigation drawer.
-    await page.getByRole("button", { name: "Toggle menu" }).click();
-    await page.getByRole("button", { name: /^Settings$/ }).click();
+    // Phones reach Settings through Utilities (#5458).
+    await page.getByTestId("activity-bar-utilities").click();
+    await page.getByTestId("utility-settings").click();
   } else {
     await page.getByTestId("settings-button").click();
   }
@@ -273,11 +273,14 @@ test.describe("Cif tip chip placement (spec 176, plan D7)", () => {
       // The graph's floating buttons (below the lg breakpoint) render late;
       // measure once they are up.
       if (size.width < 1024) {
-        await expect(page.getByTestId("graph-fab-create")).toBeVisible();
+        await expect(page.getByTestId("graph-controls-fab")).toBeVisible();
       }
       const chip = page.getByTestId("cif-tip-chip");
       await expect(chip).toBeVisible();
-      const button = page.getByTestId("help-assistant-button");
+      // On a phone Cif is reached through Utilities (#5459).
+      const button = page.getByTestId(
+        size.width >= 768 ? "help-assistant-button" : "activity-bar-utilities",
+      );
       await expect(button).toBeInViewport();
 
       const chipBox = (await chip.boundingBox())!;
@@ -305,11 +308,13 @@ test.describe("Cif tip chip placement (spec 176, plan D7)", () => {
     });
   }
 
-  test("uses the corner, clear of the footer, when the Cif button is cut off", async ({
+  test("uses the lower-right corner, clear of controls, when Cif is cut off", async ({
     page,
   }, testInfo) => {
-    // At 800px the bottom of the activity rail, with the Cif button, is clipped.
-    await page.setViewportSize({ width: 1280, height: 800 });
+    // The rail only scrolls on very short windows (#5460); at this height Cif,
+    // at its foot, starts out of view.
+    const viewport = { width: 1280, height: 560 };
+    await page.setViewportSize(viewport);
     await seedSetupEnded(page);
 
     const chip = page.getByTestId("cif-tip-chip");
@@ -319,9 +324,15 @@ test.describe("Cif tip chip placement (spec 176, plan D7)", () => {
     ).not.toBeInViewport();
 
     const chipBox = (await chip.boundingBox())!;
-    const footerBox = (await page.locator("footer").first().boundingBox())!;
-    expect(chipBox.y + chipBox.height).toBeLessThanOrEqual(footerBox.y);
-    expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(1280);
+    expect(chipBox.x).toBeGreaterThanOrEqual(0);
+    expect(chipBox.y).toBeGreaterThanOrEqual(0);
+    expect(chipBox.y + chipBox.height).toBeLessThanOrEqual(viewport.height);
+    const chipRight = chipBox.x + chipBox.width;
+    const chipBottom = chipBox.y + chipBox.height;
+    expect(chipRight).toBeGreaterThanOrEqual(viewport.width - 24);
+    expect(chipRight).toBeLessThanOrEqual(viewport.width);
+    expect(chipBottom).toBeGreaterThanOrEqual(viewport.height - 80);
+    expect(chipBottom).toBeLessThanOrEqual(viewport.height - 48);
     expect(await controlsUnderChip(page)).toEqual([]);
 
     await page.screenshot({

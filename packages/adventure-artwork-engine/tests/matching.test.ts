@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchArtwork } from "../src/matching";
+import { matchArtwork, matchArtworkWithEvidence } from "../src/matching";
 import type { ArtworkAsset } from "../src/catalogue";
 import { seedArtwork } from "../src/catalogue/seed";
 const asset = (
@@ -70,7 +70,7 @@ it("drops unknown and duplicate cues before applying the input limit", () => {
   ).toBe("forest");
 });
 
-it("prefers exact race and class combo over partial race or class match", () => {
+it("prefers exact race and class combo and rejects explicit ancestry and role conflicts", () => {
   const npc = (id: string, primaryCues: string[]): ArtworkAsset => ({
     ...asset(id),
     type: "npc",
@@ -93,8 +93,8 @@ it("prefers exact race and class combo over partial race or class match", () => 
       type: "npc",
       genre: "fantasy",
       primaryCues: ["dwarf", "wizard"],
-    })?.id,
-  ).toBe("npc-elf-wizard");
+    }),
+  ).toBeNull();
 });
 
 it("prefers generic worker over specialized race/class worker when only worker is requested", () => {
@@ -423,7 +423,7 @@ describe("seedArtwork NPC role matching and collision avoidance", () => {
     expect(informantInTavern?.id).toBe("npc-fantasy-informant-01");
   });
 
-  it("uses gender and age demographic cues as a soft tie-breaker without breaking sparse role fallback", () => {
+  it("rejects contradictory known demographics without penalizing unknown metadata", () => {
     const maleGuard = asset("npc-guard-male", {
       type: "npc",
       primaryCues: ["guard"],
@@ -462,16 +462,15 @@ describe("seedArtwork NPC role matching and collision avoidance", () => {
       })?.id,
     ).toBe("npc-guard-female");
 
-    // Sparse role fallback: young female wizard still matches the only wizard portrait
-    // rather than dropping to null or matching young female urchin.
+    // Explicitly conflicting age and gender are unsafe; abstain instead.
     expect(
       matchArtwork([agedWizard, youngUrchin], {
         type: "npc",
         genre: "fantasy",
         primaryCues: ["wizard"],
         demographicCues: ["female", "young"],
-      })?.id,
-    ).toBe("npc-wizard-aged");
+      }),
+    ).toBeNull();
 
     // Explicit excludes on demographic cues still act as a hard gate when set.
     const excludedGuard = asset("npc-guard-excluded", {
@@ -488,4 +487,293 @@ describe("seedArtwork NPC role matching and collision avoidance", () => {
       }),
     ).toBeNull();
   });
+});
+
+describe("typed compatibility on the real catalogue", () => {
+  it.each([
+    ["orc", "wizard"],
+    ["dwarf", "smith"],
+  ])("abstains rather than selecting incompatible %s %s", (ancestry, role) => {
+    expect(
+      matchArtwork(seedArtwork, {
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: [ancestry, role],
+        demographicCues: ["female"],
+      }),
+    ).toBeNull();
+  });
+
+  it("uses contextual weather and time to distinguish the real forest variants", () => {
+    expect(
+      matchArtwork(seedArtwork, {
+        type: "location",
+        genre: "fantasy",
+        primaryCues: ["forest", "fog", "dawn"],
+      })?.id,
+    ).toBe("loc-fantasy-forest-02");
+  });
+
+  it("does not use a town workshop for a civic hall", () => {
+    expect(
+      matchArtwork(seedArtwork, {
+        type: "location",
+        genre: "fantasy",
+        primaryCues: ["town", "town hall", "interior"],
+      }),
+    ).toBeNull();
+  });
+
+  it("permits reviewed neutral atmosphere for a fantasy world", () => {
+    expect(
+      matchArtwork(seedArtwork, {
+        type: "atmosphere",
+        genre: "fantasy",
+        primaryCues: ["fog", "dawn"],
+      })?.id,
+    ).toBe("atmo-neutral-fog-01");
+  });
+});
+
+describe("local match evidence", () => {
+  it("distinguishes a compatible generic portrait from fully covered identity", () => {
+    const generic = asset("generic", { type: "npc", primaryCues: ["wizard"] });
+    const exact = asset("exact", {
+      type: "npc",
+      primaryCues: ["orc", "wizard"],
+      demographicCues: ["female"],
+    });
+    const wrong = asset("wrong", {
+      type: "npc",
+      primaryCues: ["elf", "wizard"],
+      demographicCues: ["female"],
+    });
+    const query = {
+      type: "npc",
+      genre: "fantasy",
+      primaryCues: ["orcish", "wizards"],
+      demographicCues: ["female"],
+    } as const;
+    expect(matchArtworkWithEvidence([wrong, generic], query)).toMatchObject({
+      asset: { id: "generic" },
+      evidence: {
+        coverage: "partial",
+        missingPrimary: ["orc"],
+        missingDemographic: ["female"],
+        matchedPrimary: ["wizard"],
+      },
+    });
+    expect(
+      matchArtworkWithEvidence([generic, wrong, exact], query),
+    ).toMatchObject({
+      asset: { id: "exact" },
+      evidence: {
+        coverage: "complete",
+        missingPrimary: [],
+        missingDemographic: [],
+      },
+    });
+    expect(
+      matchArtworkWithEvidence([exact], {
+        ...query,
+        primaryCues: ["wizard"],
+        demographicCues: [],
+      }),
+    ).toMatchObject({
+      evidence: {
+        coverage: "partial",
+        additionalPrimary: ["orc"],
+        missingDemographic: [],
+      },
+    });
+  });
+
+  it("keeps evidence deterministic across asset and query order", () => {
+    const cues = {
+      type: "location",
+      genre: "fantasy",
+      primaryCues: ["forest", "dawn", "fog"],
+    } as const;
+    const result = matchArtworkWithEvidence(seedArtwork, cues);
+    expect(result).toEqual(
+      matchArtworkWithEvidence([...seedArtwork].reverse(), {
+        ...cues,
+        primaryCues: [...cues.primaryCues].reverse(),
+      }),
+    );
+    expect(result).toMatchObject({
+      asset: { id: "loc-fantasy-forest-02" },
+      evidence: {
+        matchedPrimary: ["forest"],
+        matchedTime: ["dawn", "fog"],
+        missingTime: [],
+      },
+    });
+  });
+
+  it("rejects contradictory ancestry and non-overlapping roles even with ancestry overlap", () => {
+    const fighter = asset("orc-fighter", {
+      type: "npc",
+      primaryCues: ["orc", "fighter"],
+    });
+    const elfWizard = asset("elf-wizard", {
+      type: "npc",
+      primaryCues: ["elf", "wizard"],
+    });
+    expect(
+      matchArtwork([fighter, elfWizard], {
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: ["orc", "wizard", "scholar"],
+      }),
+    ).toBeNull();
+    expect(
+      matchArtwork([elfWizard], {
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: ["half-elf", "wizard"],
+      }),
+    ).toBeNull();
+  });
+
+  it("honors exclusions even when they occur in secondary fields", () => {
+    const forest = asset("forest", { excludes: ["fog"] });
+    expect(
+      matchArtwork([forest], {
+        type: "location",
+        genre: "fantasy",
+        primaryCues: ["forest"],
+        timeCues: ["misty"],
+      }),
+    ).toBeNull();
+    expect(
+      matchArtwork([forest], {
+        type: "location",
+        genre: "fantasy",
+        primaryCues: [],
+        settingCues: ["forest"],
+        timeCues: ["day"],
+      }),
+    ).toBeNull();
+  });
+
+  it.each(["unknown", "unsupported"] as const)(
+    "refuses genre-specific art for %s styles",
+    (genre) => {
+      expect(
+        matchArtwork(seedArtwork, {
+          type: "location",
+          genre,
+          primaryCues: ["market"],
+        }),
+      ).toBeNull();
+      expect(
+        matchArtworkWithEvidence(seedArtwork, {
+          type: "atmosphere",
+          genre,
+          primaryCues: ["fog"],
+        }),
+      ).toMatchObject({
+        asset: { id: "atmo-neutral-fog-01" },
+        evidence: { genre: "neutral-fallback", coverage: "partial" },
+      });
+    },
+  );
+});
+
+describe("reviewed published portrait variants", () => {
+  it("chooses appropriate contemporary security, archive and medic portraits", () => {
+    const choose = (
+      role: string,
+      presentation: string,
+      context: string[] = [],
+    ) =>
+      matchArtwork(seedArtwork, {
+        type: "npc",
+        genre: "contemporary",
+        primaryCues: [role],
+        demographicCues: [presentation, "adult"],
+        settingCues: context,
+      })?.id;
+    expect(choose("guard", "female", ["forest", "rural"])).toBe(
+      "npc-contemporary-scholar-01",
+    );
+    expect(choose("scholar", "female", ["interior", "urban"])).toBe(
+      "npc-contemporary-guard-02",
+    );
+    expect(choose("healer", "female")).toBe("npc-contemporary-medic-01");
+    expect(choose("healer", "male")).toBe("npc-contemporary-medic-02");
+  });
+
+  it("distinguishes familiar fantasy role variants by apparent age and presentation", () => {
+    const choose = (role: string, demographics: string[]) =>
+      matchArtwork(seedArtwork, {
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: [role],
+        demographicCues: demographics,
+      })?.id;
+    expect(choose("traveller", ["male", "aged"])).toBe(
+      "npc-fantasy-traveller-03",
+    );
+    expect(choose("worker", ["young"])).toBe("npc-fantasy-worker-04");
+    expect(
+      seedArtwork.find((a) => a.id === choose("guard", ["female", "adult"]))
+        ?.demographicCues,
+    ).toContain("female");
+    expect(
+      matchArtwork(
+        seedArtwork.filter((a) => a.id.startsWith("npc-fantasy-guard-")),
+        {
+          type: "npc",
+          genre: "fantasy",
+          primaryCues: ["guard"],
+          demographicCues: ["male", "young"],
+        },
+      ),
+    ).toBeNull();
+  });
+
+  it("does not confuse a noble or minstrel with a merchant or guess a dragonborn's presentation", () => {
+    for (const id of [
+      "npc-fantasy-human-noble-01",
+      "npc-fantasy-halfling-bard-01",
+      "npc-contemporary-noble-01",
+      "npc-contemporary-merchant-02",
+    ]) {
+      const portrait = seedArtwork.find((a) => a.id === id)!;
+      expect(portrait.primaryCues).not.toContain("merchant");
+    }
+    const dragonborn = seedArtwork.find(
+      (a) => a.id === "npc-fantasy-dragonborn-paladin-01",
+    )!;
+    expect(dragonborn.demographicCues ?? []).toEqual([]);
+    expect(
+      matchArtwork([dragonborn], {
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: ["dragonborn", "paladin"],
+        demographicCues: ["androgynous"],
+      })?.id,
+    ).toBe(dragonborn.id);
+  });
+});
+
+it("abstains from ancestry-only NPC substitution when an explicit structured cue is unmapped", () => {
+  const sparse = {
+    type: "npc",
+    genre: "fantasy",
+    primaryCues: ["human"],
+  } as const;
+  expect(matchArtwork(seedArtwork, sparse)).not.toBeNull();
+  expect(
+    matchArtwork(seedArtwork, { ...sparse, hasUnmappedPersonCue: true }),
+  ).toBeNull();
+  expect(
+    matchArtwork(seedArtwork, {
+      ...sparse,
+      primaryCues: ["human", "smith"],
+      hasUnmappedPersonCue: true,
+    })?.id,
+  ).toBe("npc-fantasy-worker-01");
 });

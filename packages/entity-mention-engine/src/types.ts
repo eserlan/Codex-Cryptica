@@ -29,7 +29,10 @@ export interface MentionSuggestion {
 }
 
 export type ResolveStatus =
-  "resolved" | "ambiguous" | "unavailable" | "unmatched";
+  | "resolved"
+  | "ambiguous"
+  | "unavailable"
+  | "unmatched";
 
 export interface ResolvedMention {
   status: ResolveStatus;

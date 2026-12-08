@@ -97,7 +97,11 @@ describe("DetailTabs getNavigableDate", () => {
       ...baseProps,
       onDateClick,
     });
-    expect(screen.queryByTitle("Go to this date in the calendar")).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: /^Go to .* in the calendar$/,
+      }),
+    ).toBeNull();
   });
 
   it("does not render calendar-navigate button when onDateClick is not provided", () => {
@@ -105,7 +109,11 @@ describe("DetailTabs getNavigableDate", () => {
       entity: makeEntity({ date: { year: 2030, month: 6, day: 1 } }),
       ...baseProps,
     });
-    expect(screen.queryByTitle("Go to this date in the calendar")).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: /^Go to .* in the calendar$/,
+      }),
+    ).toBeNull();
   });
 
   it("renders navigate button for legacy date and calls onDateClick with correct year/month", async () => {
@@ -116,7 +124,10 @@ describe("DetailTabs getNavigableDate", () => {
       onDateClick,
     });
 
-    const btn = screen.getByTitle("Go to this date in the calendar");
+    const btn = screen.getByRole("button", {
+      name: /^Go to .* in the calendar$/,
+    });
+    expect(btn.getAttribute("aria-label")).toContain("2030");
     await fireEvent.click(btn);
     expect(onDateClick).toHaveBeenCalledWith(2030, 6);
   });
@@ -137,7 +148,9 @@ describe("DetailTabs getNavigableDate", () => {
       onDateClick,
     });
 
-    const btn = screen.getByTitle("Go to this date in the calendar");
+    const btn = screen.getByRole("button", {
+      name: /^Go to .* in the calendar$/,
+    });
     await fireEvent.click(btn);
     // "june" is index 5 → month 6
     expect(onDateClick).toHaveBeenCalledWith(2031, 6);
@@ -159,7 +172,9 @@ describe("DetailTabs getNavigableDate", () => {
       onDateClick,
     });
 
-    const btn = screen.getByTitle("Go to this date in the calendar");
+    const btn = screen.getByRole("button", {
+      name: /^Go to .* in the calendar$/,
+    });
     await fireEvent.click(btn);
     expect(onDateClick).toHaveBeenCalledWith(2032, 1);
   });
@@ -175,7 +190,10 @@ describe("DetailTabs getNavigableDate", () => {
       onDateClick,
     });
 
-    const btn = screen.getByTitle("Go to this date in the calendar");
+    const btn = screen.getByRole("button", {
+      name: /^Go to .* in the calendar$/,
+    });
+    expect(btn.getAttribute("aria-label")).toContain("March 2025");
     await fireEvent.click(btn);
     expect(onDateClick).toHaveBeenCalledWith(2025, 3);
   });

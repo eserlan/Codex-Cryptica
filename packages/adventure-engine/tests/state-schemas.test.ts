@@ -79,3 +79,48 @@ describe("state schemas", () => {
     ).toBe(false);
   });
 });
+
+describe("committed scene event", () => {
+  it("accepts bounded event identity and explicit clear only on situation patches", () => {
+    const situation = {
+      text: "A ritual begins.",
+      source: "provisional",
+      sceneEvent: "ritual",
+      cues: ["night"],
+    };
+    const patch = { ...emptyVisiblePatch(), situation };
+    expect(visiblePatchSchema.parse(patch).situation).toEqual(situation);
+    expect(
+      visiblePatchSchema.parse({
+        ...patch,
+        situation: { ...situation, sceneEvent: null },
+      }).situation?.sceneEvent,
+    ).toBeNull();
+    expect(
+      visiblePatchSchema.safeParse({
+        ...patch,
+        situation: { ...situation, sceneEvent: "x".repeat(1024) },
+      }).success,
+    ).toBe(false);
+    expect(
+      visiblePatchSchema.safeParse({
+        ...emptyVisiblePatch(),
+        location: situation,
+      }).success,
+    ).toBe(false);
+    const persisted = { ...situation, id: "s1" };
+    expect(
+      persistedVisiblePatchSchema.parse({ ...patch, situation: persisted })
+        .situation,
+    ).toEqual(persisted);
+    expect(
+      visibleStateSchema.parse({
+        objectives: [],
+        activeCharacters: [],
+        knownFacts: [],
+        relationships: [],
+        situation: persisted,
+      }).situation,
+    ).toEqual(persisted);
+  });
+});

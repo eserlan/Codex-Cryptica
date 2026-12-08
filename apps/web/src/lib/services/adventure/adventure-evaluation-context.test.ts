@@ -108,6 +108,14 @@ describe("adventure evaluation context", () => {
         anchors,
         relevant: [],
         sessionKnowledge: "{}",
+        retrievalDiagnostics: {
+          purpose: "opening" as const,
+          search: "not-run" as const,
+          candidates: [],
+          selected: [],
+          selectedSources: [],
+          candidateCount: 0,
+        },
       }));
       const counter = vi.fn().mockReturnValueOnce(4).mockReturnValueOnce(7);
       const prepared = await prepareEvaluationStep(

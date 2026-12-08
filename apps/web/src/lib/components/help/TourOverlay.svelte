@@ -3,15 +3,20 @@
   import { fade } from "svelte/transition";
   import { onMount } from "svelte";
   import GuideTooltip from "./GuideTooltip.svelte";
+  import { firstDisplayed } from "#lib/utils/first-displayed.js";
   import { computeSpotlightClipPath } from "#lib/utils/spotlight.js";
 
   let targetRect = $state<DOMRect | null>(null);
+
+  // A step may name a desktop and a phone target; take the one displayed.
+  const findTarget = (selector: string) =>
+    firstDisplayed(selector) ?? document.querySelector(selector);
 
   // Update the spotlight position whenever the active step changes
   $effect(() => {
     const step = helpStore.currentStep;
     if (step && step.targetSelector !== "body") {
-      const el = document.querySelector(step.targetSelector);
+      const el = findTarget(step.targetSelector);
       if (el) {
         targetRect = el.getBoundingClientRect();
         // Ensure the element is visible
@@ -27,7 +32,7 @@
   const handleResize = () => {
     const step = helpStore.currentStep;
     if (step && step.targetSelector !== "body") {
-      const el = document.querySelector(step.targetSelector);
+      const el = findTarget(step.targetSelector);
       if (el) {
         targetRect = el.getBoundingClientRect();
       }

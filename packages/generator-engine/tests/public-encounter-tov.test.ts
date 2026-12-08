@@ -3,6 +3,27 @@ import { getGenerator } from "../src/campaign-generator-registry";
 import type { GeneratorRunRequest } from "../src/campaign-generator-types";
 import { parseEncounterResponse } from "../src/public-encounter";
 
+/** Full encounter lore with every section the parser requires, in order. */
+function fullLore(situation: string): string {
+  return [
+    "### Situation & Stakes",
+    situation,
+    "### Participants",
+    "- **Pack leader**: wants the intruders gone.",
+    "### Environment",
+    "Crumbling pillars and patches of total darkness.",
+    "### Possible Approaches",
+    "- Hold the doorway.\n- Negotiate a retreat.\n- Slip past in the dark.",
+    "### Complication / Twist",
+    "A second group arrives mid-fight.",
+    "### Outcomes & Consequences",
+    "- **Success**: The way ahead is clear.",
+    "- **Failure**: The party is driven back.",
+    "- **Avoidance**: The threat remains for later.",
+    "- **Escalation**: Reinforcements arrive.",
+  ].join("\n\n");
+}
+
 describe("Tales of the Valiant Encounter Generation (US1 & US2)", () => {
   const encounterGen = getGenerator("encounter")!;
 
@@ -143,7 +164,7 @@ describe("Tales of the Valiant Encounter Generation (US1 & US2)", () => {
         immediateSituation: "Hounds encircle the entry passage.",
         stakes: "Survival and safe passage through the vault.",
       },
-      lore: "### Situation & Stakes\nThe pack has staked claim to this antechamber.",
+      lore: fullLore("The pack has staked claim to this antechamber."),
       mechanics: {
         systemId: "tales-of-the-valiant",
         kind: "tov-encounter",
@@ -221,7 +242,7 @@ describe("Tales of the Valiant Encounter Generation (US1 & US2)", () => {
         immediateSituation: "The machine raises its halberd.",
         stakes: "Access to the inner sanctum.",
       },
-      lore: "### Situation & Stakes\nGuarding the vault.",
+      lore: fullLore("Guarding the vault."),
       mechanics: {
         systemId: "tales-of-the-valiant",
         kind: "tov-encounter",
@@ -276,7 +297,7 @@ describe("Tales of the Valiant Encounter Generation (US1 & US2)", () => {
         immediateSituation: "The caller chants beside the brazier.",
         stakes: "Control of the sanctum.",
       },
-      lore: "### Situation & Stakes\nRitual in progress.",
+      lore: fullLore("Ritual in progress."),
       mechanics: {
         systemId: "tales-of-the-valiant",
         kind: "tov-encounter",
@@ -328,7 +349,7 @@ describe("Tales of the Valiant Encounter Generation (US1 & US2)", () => {
         immediateSituation: "Demanding coins.",
         stakes: "Your coin purse.",
       },
-      lore: "### Situation & Stakes\nRoadside holdup.",
+      lore: fullLore("Roadside holdup."),
       mechanics: {
         systemId: "tales-of-the-valiant",
         kind: "tov-encounter",

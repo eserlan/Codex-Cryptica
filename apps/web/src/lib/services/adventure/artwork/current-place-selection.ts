@@ -1,13 +1,17 @@
 import {
   ArtworkAssociationSchema,
   artworkDataUnchanged,
-  readAdventureArtworkState,
   type ArtworkAssociation,
 } from "schema";
 import {
-  matchArtwork,
+  currentVisualContextCues,
+  type VisibleEnvironment,
+  resolveSubjectArtwork,
+  type ArtworkDecision,
+  type ArtworkSubjectResolution,
   type ArtworkAsset,
 } from "@codex/adventure-artwork-engine";
+import { readSubjectArtworkAssociation } from "./subject-artwork-association";
 import { describeVisiblePlace } from "./artwork-resolver";
 
 type Place = {
@@ -15,12 +19,14 @@ type Place = {
   name: string;
   sourceRecordId?: string;
   cues?: string[];
+  aliases?: readonly string[];
 };
 export type ArtworkPlaceSession = {
   vaultId: string;
   currentPlaceId?: string;
   places?: readonly Place[];
   artwork?: unknown;
+  visibleState?: VisibleEnvironment;
 };
 export type ArtworkPlaceEntity = {
   id: string;
@@ -42,26 +48,6 @@ export type PlaceSelectionResult =
       alt: string;
     };
 
-function readRawAssociation(
-  session: ArtworkPlaceSession,
-  placeId: string,
-  entity: ArtworkPlaceEntity | undefined,
-): { ok: true; raw: unknown } | { ok: false } {
-  if (entity?.adventureArtwork !== undefined) {
-    return { ok: true, raw: entity.adventureArtwork };
-  }
-  const state = readAdventureArtworkState(session.artwork);
-  if (state.kind === "opaque") return { ok: false };
-  const raw =
-    state.kind === "known"
-      ? state.value.associations.find(
-          (entry) =>
-            entry.subject.kind === "place" && entry.subject.id === placeId,
-        )?.association
-      : undefined;
-  return { ok: true, raw };
-}
-
 function findEligibleLocationAsset(
   catalogue: readonly ArtworkAsset[],
   id: string,
@@ -80,9 +66,8 @@ function findEligibleLocationAsset(
 function findCurrentPlace(
   session: ArtworkPlaceSession | null,
   activeVaultId: string | null | undefined,
-  enabled: boolean,
 ): Place | null {
-  if (!enabled || !session || session.vaultId !== activeVaultId) return null;
+  if (!session || session.vaultId !== activeVaultId) return null;
   return (
     session.places?.find((item) => item.id === session.currentPlaceId) ?? null
   );
@@ -103,7 +88,12 @@ function parsePlaceAssociation(
   placeId: string,
   entity: ArtworkPlaceEntity | undefined,
 ): { ok: true; association: ArtworkAssociation | undefined } | { ok: false } {
-  const rawState = readRawAssociation(session, placeId, entity);
+  const rawState = readSubjectArtworkAssociation(
+    session.artwork,
+    "place",
+    placeId,
+    entity,
+  );
   if (!rawState.ok) return { ok: false };
   if (rawState.raw === undefined) return { ok: true, association: undefined };
   const parsed = ArtworkAssociationSchema.safeParse(rawState.raw);
@@ -154,82 +144,140 @@ function resolveImageResult(
   };
 }
 
-function resolveFallbackSelection(
+function resolveSavedCatalogue(
+  association: ArtworkAssociation,
+  catalogue: readonly ArtworkAsset[],
+  subjectKey: string,
+): ArtworkDecision<PlaceSelectionResult> {
+  const override = association.override;
+  const saved =
+    override?.kind === "catalogue" ? override : association.automatic;
+  const asset =
+    saved &&
+    findEligibleLocationAsset(
+      catalogue,
+      saved.assetId,
+      override?.kind === "catalogue" ? override.sha256 : undefined,
+    );
+  const selection = toCatalogueResult(asset, subjectKey);
+  return {
+    selection,
+    reason: !selection
+      ? "saved-asset-unavailable"
+      : override?.kind === "catalogue"
+        ? "saved-override"
+        : "saved-automatic",
+  };
+}
+
+function selectFallbackArtwork(
   association: ArtworkAssociation | undefined,
   entity: ArtworkPlaceEntity | undefined,
   place: Place,
+  candidate: ArtworkAsset | null,
   subjectKey: string,
   catalogue: readonly ArtworkAsset[],
-  theme: string | undefined,
-): PlaceSelectionResult | null {
+): ArtworkDecision<PlaceSelectionResult> {
   const direct = resolveImageResult(association, entity, place, subjectKey);
-  if (direct) return direct;
-  const asset = association?.automatic
-    ? findEligibleLocationAsset(catalogue, association.automatic.assetId)
-    : (() => {
-        const cues = describeVisiblePlace(place, theme);
-        return (cues ? matchArtwork(catalogue, cues) : undefined) ?? undefined;
-      })();
-  return toCatalogueResult(asset, subjectKey);
-}
-
-function resolveCatalogueOverride(
-  override: ArtworkAssociation["override"],
-  subjectKey: string,
-  catalogue: readonly ArtworkAsset[],
-): PlaceSelectionResult | null {
-  if (override?.kind !== "catalogue") return null;
-  return toCatalogueResult(
-    findEligibleLocationAsset(catalogue, override.assetId, override.sha256),
-    subjectKey,
-  );
-}
-
-function resolveActiveArtwork(
-  override: ArtworkAssociation["override"],
-  association: ArtworkAssociation | undefined,
-  entity: ArtworkPlaceEntity | undefined,
-  place: Place,
-  subjectKey: string,
-  catalogue: readonly ArtworkAsset[],
-  theme: string | undefined,
-): PlaceSelectionResult | null {
-  if (override?.kind === "catalogue") {
-    return resolveCatalogueOverride(override, subjectKey, catalogue);
-  }
-  return resolveFallbackSelection(
-    association,
-    entity,
-    place,
-    subjectKey,
-    catalogue,
-    theme,
-  );
+  if (direct)
+    return {
+      selection: direct,
+      reason: direct.kind === "snapshot" ? "snapshot" : "vault-image",
+    };
+  if (association?.automatic)
+    return resolveSavedCatalogue(association, catalogue, subjectKey);
+  const selection = toCatalogueResult(candidate ?? undefined, subjectKey);
+  return { selection, reason: selection ? "catalogue" : "no-match" };
 }
 
 function selectPlaceArtwork(
   association: ArtworkAssociation | undefined,
   entity: ArtworkPlaceEntity | undefined,
   place: Place,
+  candidate: ArtworkAsset | null,
+  subjectKey: string,
   catalogue: readonly ArtworkAsset[],
-  theme: string | undefined,
-): PlaceSelectionResult | null {
-  const override = association?.override;
-  if (override?.kind === "dismissed") return null;
-  const subjectKey = entity ? `entity:${entity.id}` : `place:${place.id}`;
-  return resolveActiveArtwork(
-    override,
+): ArtworkDecision<PlaceSelectionResult> {
+  if (association?.override?.kind === "dismissed")
+    return { selection: null, reason: "dismissed" };
+  if (association?.override?.kind === "catalogue")
+    return resolveSavedCatalogue(association, catalogue, subjectKey);
+  return selectFallbackArtwork(
     association,
     entity,
     place,
+    candidate,
     subjectKey,
     catalogue,
+  );
+}
+
+function resolvePlaceDecision(
+  session: ArtworkPlaceSession,
+  place: Place,
+  entities: Readonly<Record<string, ArtworkPlaceEntity>>,
+  enabled: boolean,
+  candidate: ArtworkAsset | null,
+  subjectKey: string,
+  catalogue: readonly ArtworkAsset[],
+): ArtworkDecision<PlaceSelectionResult> {
+  if (!enabled) return { selection: null, reason: "disabled" };
+  const entityState = resolvePlaceEntity(place, entities);
+  if (!entityState.ok)
+    return {
+      selection: null,
+      reason:
+        place.sourceRecordId && entities[place.sourceRecordId]
+          ? "invalid-source"
+          : "missing-source",
+    };
+  const assocState = parsePlaceAssociation(
+    session,
+    place.id,
+    entityState.entity,
+  );
+  if (!assocState.ok) return { selection: null, reason: "invalid-association" };
+  return selectPlaceArtwork(
+    assocState.association,
+    entityState.entity,
+    place,
+    candidate,
+    subjectKey,
+    catalogue,
+  );
+}
+
+/** Project the visible place and keep the candidate distinct from saved intent. */
+export function resolveCurrentPlaceArtwork(
+  session: ArtworkPlaceSession | null,
+  activeVaultId: string | null | undefined,
+  entities: Readonly<Record<string, ArtworkPlaceEntity>>,
+  enabled: boolean,
+  catalogue: readonly ArtworkAsset[] = [],
+  theme?: string,
+): ArtworkSubjectResolution<PlaceSelectionResult> | null {
+  const place = findCurrentPlace(session, activeVaultId);
+  if (!place || !session) return null;
+  const projection = describeVisiblePlace(
+    place,
     theme,
+    currentVisualContextCues(place.id, session.visibleState),
+  );
+  if (!projection) return null;
+  return resolveSubjectArtwork(projection, catalogue, (candidate, subjectKey) =>
+    resolvePlaceDecision(
+      session,
+      place,
+      entities,
+      enabled,
+      candidate,
+      subjectKey,
+      catalogue,
+    ),
   );
 }
 
 /** Resolve saved selections; unknown artwork data fails closed. */
-// fallow-ignore-next-line complexity -- Adventure artwork orchestration; branches are validation and fallback guards covered by feature tests.
 export function currentPlaceSelection(
   session: ArtworkPlaceSession | null,
   activeVaultId: string | null | undefined,
@@ -238,21 +286,15 @@ export function currentPlaceSelection(
   catalogue: readonly ArtworkAsset[] = [],
   theme?: string,
 ): PlaceSelectionResult | null {
-  const place = findCurrentPlace(session, activeVaultId, enabled);
-  if (!place || !session) return null;
-  const entityState = resolvePlaceEntity(place, entities);
-  if (!entityState.ok) return null;
-  const assocState = parsePlaceAssociation(
-    session,
-    place.id,
-    entityState.entity,
-  );
-  if (!assocState.ok) return null;
-  return selectPlaceArtwork(
-    assocState.association,
-    entityState.entity,
-    place,
-    catalogue,
-    theme,
+  if (!enabled) return null;
+  return (
+    resolveCurrentPlaceArtwork(
+      session,
+      activeVaultId,
+      entities,
+      enabled,
+      catalogue,
+      theme,
+    )?.selection ?? null
   );
 }

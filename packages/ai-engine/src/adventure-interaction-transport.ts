@@ -1,3 +1,4 @@
+import type { ContextMeasurement } from "./adventure-context-diagnostics";
 import type {
   AdventureAIClient,
   AdventureTurnGenerationRequest,
@@ -25,10 +26,12 @@ function supportsProviderOrderedSchema(params: InteractionParams): boolean {
   // progressive previews must stay buffered until provider-enforced ordering exists.
   if (!model.startsWith("gemini-")) return false;
   const config = params.generationConfig as
-    { responseMimeType?: unknown; responseSchema?: unknown } | undefined;
+    | { responseMimeType?: unknown; responseSchema?: unknown }
+    | undefined;
   if (config?.responseMimeType !== "application/json") return false;
   const schema = config.responseSchema as
-    { oneOf?: Array<{ propertyOrdering?: unknown }> } | undefined;
+    | { oneOf?: Array<{ propertyOrdering?: unknown }> }
+    | undefined;
   return Boolean(
     schema?.oneOf?.some(
       (variant) =>
@@ -59,10 +62,17 @@ export class AdventureInteractionTransport {
     request: AdventureTurnGenerationRequest,
     params: InteractionParams,
     preferStream = true,
+    measurement?: ContextMeasurement,
   ): Promise<{ id: string; text: string }> {
     if (preferStream && request.onNarration && this.sendStream) {
       try {
-        return await this.stream(request, params, this.sendStream);
+        const dispatch = () => this.stream(request, params, this.sendStream!);
+        return await measureDispatch(
+          measurement,
+          "interaction-stream",
+          params,
+          dispatch,
+        );
       } catch (error) {
         if (
           !(error instanceof Error) ||
@@ -79,7 +89,13 @@ export class AdventureInteractionTransport {
     }
     if (!this.sendInteraction)
       throw new Error("interaction-client-unavailable");
-    const result = await this.sendInteraction.call(this.aiClient, params);
+    const dispatch = () => this.sendInteraction!.call(this.aiClient, params);
+    const result = await measureDispatch(
+      measurement,
+      "interaction-buffered",
+      params,
+      dispatch,
+    );
     streamAborted(params.signal);
     return { id: result.id, text: result.text };
   }
@@ -114,4 +130,15 @@ export class AdventureInteractionTransport {
       throw new Error("interaction-stream-incomplete");
     return { id: finalId, text: buffer };
   }
+}
+
+function measureDispatch<T>(
+  measurement: ContextMeasurement | undefined,
+  transport: "interaction-stream" | "interaction-buffered",
+  params: InteractionParams,
+  dispatch: () => Promise<T>,
+): Promise<T> {
+  if (!measurement) return dispatch();
+  const { signal: _signal, ...envelope } = params;
+  return measurement.send(transport, { ...params, envelope }, dispatch);
 }

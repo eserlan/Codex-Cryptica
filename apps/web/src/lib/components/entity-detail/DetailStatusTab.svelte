@@ -204,7 +204,7 @@
         <button
           type="button"
           onclick={() => (isAddingConnection = true)}
-          class="touch-target text-xs font-bold text-theme-primary hover:text-theme-secondary flex items-center gap-1 transition"
+          class="touch-target flex min-h-[44px] md:min-h-6 items-center gap-1 px-1.5 py-1 text-xs font-bold text-theme-text hover:underline transition"
           aria-label="Add new connection"
           data-help-target="add-connection-button"
         >

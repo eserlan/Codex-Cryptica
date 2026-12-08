@@ -1,15 +1,14 @@
+import metadata from "./metadata/how-do-i-keep-players-engaged-during-other-players-turns-in-combat";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoIKeepPlayersEngagedDuringOtherPlayersTurnsInCombat: AnswerConfigInput =
   {
     slug: "how-do-i-keep-players-engaged-during-other-players-turns-in-combat",
-    category: "running-the-game",
-    publishedAt: "2026-10-04",
-    question:
-      "How do I keep players engaged during other players' turns in combat?",
-    kind: "framework",
-    shortAnswer:
-      "Measure how long players wait between meaningful decisions and reduce avoidable delays. Give players a reason to follow each turn: make the initiative order visible, announce who is acting and who is next, and let meaningful changes make other characters' choices matter. Invite planning without locking in a choice, and treat phones or side conversations as clues about waiting time and encounter design before treating them as a discipline problem.",
+    category: metadata.summary.category,
+    publishedAt: metadata.summary.publishedAt,
+    question: metadata.summary.question,
+    kind: metadata.summary.kind,
+    shortAnswer: metadata.summary.shortAnswer,
     sections: [
       {
         kind: "prose",
@@ -187,52 +186,11 @@ export const howDoIKeepPlayersEngagedDuringOtherPlayersTurnsInCombat: AnswerConf
       "how-do-i-combine-multiple-enemies-into-one-squad-in-an-rpg",
       "how-do-i-track-monsters-initiative-and-hit-points-in-dnd-combat",
     ],
-    discovery: {
-      id: "answer-player-engagement-combat-turns",
-      parentCluster: "session-prep",
-      primaryIntent:
-        "how to keep players engaged during other players turns in combat",
-      intentAliases: [
-        "how to keep players engaged between turns in combat",
-        "players disengage during combat turns",
-        "how to stop players checking phones during combat",
-        "how to keep players paying attention during initiative",
-      ],
-      uniqueValue:
-        "Starts by diagnosing the wait between meaningful combat decisions, then shows how initiative cues, meaningful changes, shared stakes, responsive preparation, and beginner support help players follow the fight without demanding constant visible attention.",
-      relatedIntents: [
-        "answer-session-engagement",
-        "answer-large-group-dnd",
-        "answer-encounter-balance",
-      ],
-      acknowledgedOverlap: [
-        {
-          with: "answer-party-cohesion",
-          reason:
-            "The party-cohesion answer addresses cooperation and shared stakes between characters; this answer focuses on attention and decision-making between combat turns, including when the party already works well together.",
-        },
-        {
-          with: "answer-session-engagement",
-          reason:
-            "The session-engagement answer covers scene purpose and spotlight across a whole session; this answer is specifically about giving players useful attention and choices between combat turns.",
-        },
-        {
-          with: "answer-large-group-dnd",
-          reason:
-            "The large-group answer covers the structural overhead of running many players; this answer applies to parties of any size and focuses on attention during the gaps between combat turns.",
-        },
-        {
-          with: "answer-encounter-balance",
-          reason:
-            "The encounter-balance answer helps set fair combat difficulty; this answer addresses player attention and shared decision-making while a fight is underway.",
-        },
-      ],
-    },
+    discovery: metadata.discovery,
     seo: {
       title:
         "How do I keep players engaged during combat turns? | Codex Cryptica",
-      description:
-        "Measure waiting time between meaningful combat decisions, shorten avoidable delays, then use clear changes and shared stakes to keep players engaged.",
+      description: metadata.summary.seo.description,
       image:
         "https://assets.codexcryptica.com/og/how-do-i-keep-players-engaged-during-other-players-turns-in-combat.jpg",
       imageAlt:

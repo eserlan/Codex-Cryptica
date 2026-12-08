@@ -1,3 +1,4 @@
+import { ContextMeasurement } from "./adventure-context-diagnostics";
 import { describe, expect, it, vi } from "vitest";
 import { buildAdventurePrompt } from "@codex/adventure-engine";
 import { AdventureContentGeneration } from "./adventure-content-generation";
@@ -74,6 +75,11 @@ describe("adventure stateless content generation", () => {
     const context = new AdventureInteractionContext();
     const retained = context.get(session.id);
     const previews: string[] = [];
+    const measurement = new ContextMeasurement(
+      prompt.serialized,
+      prompt.behavior,
+      [],
+    );
     const generator = new AdventureContentGeneration(
       {
         async getModel() {
@@ -87,7 +93,11 @@ describe("adventure stateless content generation", () => {
                   { role: "user", parts: [{ text: prompt.serialized }] },
                 ],
               });
-              yield { type: "complete" as const, text: completeResponse };
+              yield {
+                type: "complete" as const,
+                text: completeResponse,
+                usage: { promptTokens: 44, completionTokens: 7 },
+              };
             },
           };
         },
@@ -100,10 +110,15 @@ describe("adventure stateless content generation", () => {
         prompt,
         "instruction",
         {},
+        measurement,
       ),
     ).resolves.toMatchObject({ kind: "complete" });
     expect(previews).toEqual([]);
     expect(context.get(session.id)).not.toBe(retained);
+    expect(measurement.snapshot().attempts[0]?.usage).toEqual({
+      inputTokens: 44,
+      outputTokens: 7,
+    });
   });
 
   it.each(["invalid", "cancelled", "provider-failed"])(
@@ -174,6 +189,11 @@ describe("adventure stateless content generation", () => {
     });
     const cut = ordered.indexOf("in the mist.");
     const previews: string[] = [];
+    const measurement = new ContextMeasurement(
+      prompt.serialized,
+      prompt.behavior,
+      [],
+    );
     const generator = new AdventureContentGeneration(
       {
         async getModel() {
@@ -197,6 +217,7 @@ describe("adventure stateless content generation", () => {
         prompt,
         "instruction",
         {},
+        measurement,
       ),
     ).resolves.toMatchObject({
       kind: "complete",
@@ -206,5 +227,81 @@ describe("adventure stateless content generation", () => {
       "A lantern flickers ",
       "A lantern flickers in the mist.",
     ]);
+  });
+
+  it("forwards options.reasoningEffort on stateless buffered and stream calls when set", async () => {
+    const generateContent = vi.fn(
+      async (_input: unknown, _options?: unknown) => ({
+        response: { text: () => completeResponse },
+      }),
+    );
+    const generateContentStream = vi.fn(async function* (
+      _input: unknown,
+      _signal?: AbortSignal,
+    ) {
+      yield { type: "complete" as const, text: completeResponse };
+    });
+    const generator = new AdventureContentGeneration(
+      {
+        async getModel() {
+          return { generateContent, generateContentStream };
+        },
+      },
+      new AdventureInteractionContext(),
+    );
+
+    await generator.buffered(request, prompt, "instruction", {
+      reasoningEffort: "medium",
+    });
+    expect(generateContent).toHaveBeenCalledWith(
+      expect.objectContaining({ reasoningEffort: "medium" }),
+      { signal: undefined },
+    );
+
+    await generator.stream(request, prompt, "instruction", {
+      reasoningEffort: "medium",
+    });
+    expect(generateContentStream).toHaveBeenCalledWith(
+      expect.objectContaining({ reasoningEffort: "medium" }),
+      undefined,
+    );
+
+    await generator.buffered(request, prompt, "instruction", {});
+    expect(generateContent.mock.calls[1]?.[0]).not.toHaveProperty(
+      "reasoningEffort",
+    );
+  });
+
+  it("omits reasoningEffort from direct-key buffered and stream requests", async () => {
+    const generateContent = vi.fn(async () => ({
+      response: { text: () => completeResponse },
+    }));
+    const generateContentStream = vi.fn(async function* () {
+      yield { type: "complete" as const, text: completeResponse };
+    });
+    const generator = new AdventureContentGeneration(
+      {
+        async getModel() {
+          return { generateContent, generateContentStream };
+        },
+      },
+      new AdventureInteractionContext(),
+    );
+
+    await generator.buffered(request, prompt, "instruction", {
+      apiKey: "direct-key",
+      reasoningEffort: "medium",
+    });
+    expect(generateContent.mock.calls[0]?.[0]).not.toHaveProperty(
+      "reasoningEffort",
+    );
+
+    await generator.stream(request, prompt, "instruction", {
+      apiKey: "direct-key",
+      reasoningEffort: "medium",
+    });
+    expect(generateContentStream.mock.calls[0]?.[0]).not.toHaveProperty(
+      "reasoningEffort",
+    );
   });
 });

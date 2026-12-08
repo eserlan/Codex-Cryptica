@@ -25,7 +25,6 @@ import { mapRegistry } from "../map-registry.svelte";
 import { canvasRegistry } from "../canvas-registry.svelte";
 import { themeStore } from "../theme.svelte";
 import { sessionModeStore } from "../ui/session-mode.svelte";
-import { p2pGuestService } from "../../cloud-bridge/p2p/guest-service";
 import { browserPerformanceRecorder } from "../../services/performance/browser-performance-capture";
 
 type CompositionVault = Pick<
@@ -99,7 +98,10 @@ export function createVaultEntityStore(vault: CompositionVault): EntityStore {
     repository: vault.repository,
     activeVaultId: () => vault.activeVaultId,
     isGuest: () => vault.isGuest,
-    getGuestFile: (path) => p2pGuestService.getFile(path),
+    getGuestFile: async (path) =>
+      (
+        await import("../../cloud-bridge/p2p/guest-service")
+      ).p2pGuestService.getFile(path),
     getActiveVaultHandle: () => vault.getActiveVaultHandle(),
     getActiveFolderHandle: () => vault.getActiveFolderHandle(),
   });

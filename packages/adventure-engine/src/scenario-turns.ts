@@ -87,7 +87,8 @@ const ELABORATION_LADDER_ORDER: Record<ScenarioElaborationStage, number> = {
 };
 
 type ScenarioElaborationValidation =
-  { scenario: ScenarioItem } | { error: ReturnType<typeof error> };
+  | { scenario: ScenarioItem }
+  | { error: ReturnType<typeof error> };
 
 function validateScenarioAvailability(
   candidate: AdventureSession,

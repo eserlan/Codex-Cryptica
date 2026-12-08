@@ -1844,34 +1844,34 @@ describe("published answers", () => {
   it("cross-links the Mystery and investigation generator across mystery and investigation answers", () => {
     const noRailroading =
       answers["how-do-you-run-a-mystery-without-railroading"];
-    expect(noRailroading.relatedTools).toHaveLength(3);
-    expect(noRailroading.relatedTools[0]).toMatchObject({
-      title: "Mystery and investigation generator",
-      href: "/generators/mystery-investigation",
-    });
-    expect(noRailroading.relatedTools[0].description).toMatch(
-      /fixed-truth.*solution/i,
-    );
-    expect(noRailroading.relatedTools[0].description).toMatch(/suspects/i);
-    expect(noRailroading.relatedTools[0].description).toMatch(/clue paths/i);
-    expect(noRailroading.relatedTools[0].description).toMatch(
-      /ticking pressure/i,
-    );
-    expect(noRailroading.relatedTools[0].description).not.toMatch(/emergent/i);
     expect(noRailroading.relatedTools.map((tool) => tool.href)).toEqual([
+      "/generators/tome",
       "/generators/mystery-investigation",
       "/generators/quest",
       "/generators/npc",
     ]);
+    const mysteryTool = noRailroading.relatedTools.find(
+      (tool) => tool.href === "/generators/mystery-investigation",
+    );
+    expect(mysteryTool).toMatchObject({
+      title: "Mystery and investigation generator",
+    });
+    expect(mysteryTool?.description).toMatch(/fixed-truth.*solution/i);
+    expect(mysteryTool?.description).toMatch(/suspects/i);
+    expect(mysteryTool?.description).toMatch(/clue paths/i);
+    expect(mysteryTool?.description).toMatch(/ticking pressure/i);
+    expect(mysteryTool?.description).not.toMatch(/emergent/i);
 
     const wrongConclusion =
       answers[
         "how-do-you-handle-players-reaching-the-wrong-conclusion-in-an-rpg-mystery"
       ];
-    expect(wrongConclusion.relatedTools[0]).toMatchObject({
-      title: "Mystery and investigation generator",
-      href: "/generators/mystery-investigation",
-    });
+    expect(wrongConclusion.relatedTools).toContainEqual(
+      expect.objectContaining({
+        title: "Mystery and investigation generator",
+        href: "/generators/mystery-investigation",
+      }),
+    );
     expect(wrongConclusion.relatedTools).toContainEqual(
       expect.objectContaining({
         title: "NPC generator",

@@ -297,6 +297,20 @@
     {/if}
 
     <!-- Global Image Lightbox -->
+    {#if modalUIStore.showPrepare}
+      {#await loadModal(() => import("#lib/components/layout/PrepareHub.svelte"), "PrepareHub") then PrepareHub}
+        {#if PrepareHub}
+          <PrepareHub />
+        {/if}
+      {/await}
+    {/if}
+    {#if modalUIStore.showUtilities}
+      {#await loadModal(() => import("#lib/components/layout/UtilitiesList.svelte"), "UtilitiesList") then UtilitiesList}
+        {#if UtilitiesList}
+          <UtilitiesList />
+        {/if}
+      {/await}
+    {/if}
     {#if hasOpenedLightbox}
       {#await loadModal(() => import("#lib/components/zen/ZenImageLightbox.svelte"), "ZenImageLightbox") then ZenImageLightbox}
         {#if ZenImageLightbox}

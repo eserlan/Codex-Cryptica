@@ -7,7 +7,10 @@ export interface AdventureEntityDraft {
   initialData: { content: string };
 }
 
-const ENTITY_TYPE_BY_FACT_KIND: Record<ProvisionalFact["kind"], EntityType> = {
+export const ENTITY_TYPE_BY_FACT_KIND: Record<
+  ProvisionalFact["kind"],
+  EntityType
+> = {
   person: "character",
   place: "location",
   faction: "faction",

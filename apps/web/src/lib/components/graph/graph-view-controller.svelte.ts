@@ -6,6 +6,8 @@ import type { Core } from "cytoscape";
 import {
   initGraph,
   LayoutManager,
+  applyFit,
+  setFitBottomInset,
   GraphImageManager,
   type CommunityHullOverlay,
   type LayoutRequest,
@@ -38,6 +40,9 @@ export type { LoadPhase, GraphViewDependencies } from "./graph-view-types";
 export { FOCUS_ZOOM_STEP_FACTOR, resolveFocusDepth };
 
 export { resolveViewport } from "./graph-view-layout";
+
+/** Height the bottom toolbar takes from the graph canvas. */
+export const TOOLBAR_STRIP_PX = 56;
 
 export class GraphViewController {
   container = $state<HTMLElement | null>(null);
@@ -206,6 +211,8 @@ export class GraphViewController {
       }
 
       this.cy = instance;
+      // The bottom toolbar lies over the canvas, so fits stop above it.
+      setFitBottomInset(instance, TOOLBAR_STRIP_PX);
       this.layoutManager = new LayoutManager(instance);
       this.imageManager = new GraphImageManager(instance);
 
@@ -282,6 +289,11 @@ export class GraphViewController {
 
   applyCurrentLayout = (req: LayoutRequest) =>
     this.layout.applyCurrentLayout(req);
+
+  /** Fits everything at once, as the Fit to Screen button does over time. */
+  fitNow = (padding: number) => {
+    if (this.cy) applyFit(this.cy, padding, this.cy.elements());
+  };
 
   syncElements = () => this.elementSync.syncElements();
   syncRenderHints = () => this.appearance.syncRenderHints();

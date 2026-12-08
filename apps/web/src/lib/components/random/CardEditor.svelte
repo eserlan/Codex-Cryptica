@@ -280,8 +280,7 @@
               value={card.body}
               oninput={(e) =>
                 patchCard(card.id, { body: e.currentTarget.value })}
-              data-testid="card-body"
-            ></textarea>
+              data-testid="card-body"></textarea>
             <div class="flex items-center gap-2">
               <CardImage
                 path={card.imagePath}
@@ -323,8 +322,7 @@
                   patchCard(card.id, {
                     reversedMeaning: e.currentTarget.value,
                   })}
-                data-testid="card-reversed"
-              ></textarea>
+                data-testid="card-reversed"></textarea>
             {/if}
           </div>
         {/if}

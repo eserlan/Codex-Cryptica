@@ -60,5 +60,46 @@ describe("QA Director prompt treatment", () => {
     expect(prompt.behavior).toContain(
       "Return only the requested structured schema",
     );
+    expect(prompt.behavior).toContain(
+      "emit threadOutcomes on that exact evidence-bearing turn",
+    );
+    expect(prompt.state).toContain('"GM-ONLY open emergent thread targets"');
+  });
+
+  it("includes open emergent thread targets in base state when Director is off", () => {
+    const prompt = buildAdventurePrompt({
+      session: {
+        ...session(),
+        emergentThreads: [
+          {
+            id: "thread-open-1",
+            title: "Reopen the old canal",
+            goal: "Restore water to the east quarter",
+            status: "open",
+            provenance: "play",
+            topicTokens: [],
+            linkedPersonIds: [],
+            linkedPlaceIds: [],
+            linkedFactIds: [],
+            linkedCommitmentIds: [],
+            openQuestions: [],
+            knownConsequences: [],
+            gmOnlyDevelopments: [],
+            createdAtTurnId: "turn-1",
+            updatedAtTurnId: "turn-1",
+            turnCount: 1,
+          },
+        ],
+      },
+      phase: "action",
+      playerAction: "Inspect the canal gate.",
+      anchors: [],
+      relevant: [],
+      directorEnabled: false,
+    });
+
+    expect(prompt.state).toContain("thread-open-1");
+    expect(prompt.state).toContain("Restore water to the east quarter");
+    expect(prompt.state).toContain("GM-ONLY open emergent thread targets");
   });
 });

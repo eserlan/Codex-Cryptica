@@ -1,0 +1,215 @@
+import { CurationReviewsSchema } from "schema";
+import type { ArtworkAsset } from "./catalogue";
+import type { ReadyArtworkCatalogue } from "./demand-payload";
+import {
+  ARTWORK_MATCHER_VERSION,
+  type ArtworkDemandType,
+  type ArtworkDemandGenre,
+} from "./demand-telemetry";
+import { replayArtworkDemand } from "./demand-replay";
+import {
+  curationEvidence,
+  type CurationEvidence,
+  type CurationDisposition,
+} from "./curation-evidence";
+import {
+  artworkProposals,
+  groupBy,
+  mostRecent,
+  sumObservations,
+  type CurationReviewState,
+} from "./curation-proposals";
+
+export const CURATION_ACTIONS = [
+  "generate",
+  "vary",
+  "defer",
+  "review-metadata",
+  "review-vocabulary",
+  "investigate-detection",
+  "improve-resolver",
+  "historical-review",
+  "historical-candidate",
+  "resolved",
+  "invalid-evidence",
+] as const;
+export type CurationAction = (typeof CURATION_ACTIONS)[number];
+
+export interface ArtworkBacklogOptions {
+  minObservations?: number;
+  limit?: number;
+  offset?: number;
+  type?: ArtworkDemandType;
+  genre?: ArtworkDemandGenre;
+  reason?: CurationAction;
+  reviews?: Readonly<Record<string, CurationReviewState>>;
+}
+const MAX_ROWS = 10_000;
+export function parseCurationReviews(input: unknown) {
+  return CurationReviewsSchema.parse(input);
+}
+
+const reviewActions: Partial<Record<CurationDisposition, CurationAction>> = {
+  "metadata-review": "review-metadata",
+  "vocabulary-review": "review-vocabulary",
+  "detection-review": "investigate-detection",
+  "resolver-review": "improve-resolver",
+  "historical-review": "historical-review",
+  "historical-candidate": "historical-candidate",
+  resolved: "resolved",
+  "invalid-evidence": "invalid-evidence",
+};
+
+function dispositionCounts(rows: readonly CurationEvidence[]) {
+  return Object.fromEntries(
+    [...groupBy(rows, (row) => row.disposition)]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, group]) => [key, sumObservations(group)]),
+  ) as Partial<Record<CurationDisposition, number>>;
+}
+
+function summarize(rows: readonly CurationEvidence[]) {
+  const dispositions = dispositionCounts(rows);
+  const unmetObservations =
+    (dispositions["art-gap"] ?? 0) + (dispositions["metadata-review"] ?? 0);
+  const eligibleObservations =
+    unmetObservations +
+    (dispositions.covered ?? 0) +
+    (dispositions.resolved ?? 0);
+  return {
+    signatures: rows.length,
+    dispositions,
+    eligibleObservations,
+    unmetObservations,
+    unmetShare: eligibleObservations
+      ? unmetObservations / eligibleObservations
+      : null,
+  };
+}
+
+function byTypeGenre(rows: readonly CurationEvidence[]) {
+  return [
+    ...groupBy(rows, (row) => `${row.historical.type}:${row.historical.genre}`),
+  ]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, group]) => ({
+      type: group[0]!.historical.type,
+      genre: group[0]!.historical.genre,
+      ...summarize(group),
+    }));
+}
+
+const reviewKey = (row: CurationEvidence) =>
+  [
+    row.historical.type,
+    row.historical.genre,
+    row.disposition,
+    row.identity?.archetype ?? "unidentified",
+  ].join(":");
+function reviewFindings(rows: readonly CurationEvidence[]) {
+  const groups = groupBy(
+    rows.filter((row) => reviewActions[row.disposition]),
+    reviewKey,
+  );
+  return [...groups]
+    .map(([key, group]) => {
+      const first = group[0]!;
+      return {
+        key,
+        type: first.historical.type,
+        genre: first.historical.genre,
+        action: reviewActions[first.disposition]!,
+        archetype: first.identity?.archetype ?? "unidentified",
+        observations: sumObservations(group),
+        distinctSignatures: group.length,
+        lastSeenAt: mostRecent(group),
+        evidenceSignatures: group.map((row) => row.historical.signature),
+      };
+    })
+    .sort(
+      (a, b) => b.observations - a.observations || a.key.localeCompare(b.key),
+    );
+}
+
+function includesFilter(
+  item: {
+    type: ArtworkDemandType;
+    genre: ArtworkDemandGenre;
+    action: CurationAction;
+  },
+  options: ArtworkBacklogOptions,
+): boolean {
+  return (
+    (!options.type || item.type === options.type) &&
+    (!options.genre || item.genre === options.genre) &&
+    (!options.reason || item.action === options.reason)
+  );
+}
+
+function boundedOption(value: number, maximum: number): number {
+  if (!Number.isSafeInteger(value) || value < 1 || value > maximum)
+    throw new Error("Invalid backlog limits");
+  return value;
+}
+
+function boundedOffset(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error("Invalid backlog offset");
+  }
+  return value;
+}
+
+/** Read-only curation from anonymous, bounded observations. No new reports,
+ * historical count writes, image generation or guessed raw vocabulary. */
+export function buildArtworkBacklog(
+  inputs: readonly unknown[],
+  assets: readonly ArtworkAsset[],
+  catalogue: ReadyArtworkCatalogue,
+  options: ArtworkBacklogOptions = {},
+) {
+  if (inputs.length > MAX_ROWS)
+    throw new Error("Backlog input exceeds row limit");
+  const minimum = boundedOption(
+    options.minObservations ?? 5,
+    Number.MAX_SAFE_INTEGER,
+  );
+  const limit = boundedOption(options.limit ?? 10, 100);
+  const offset = boundedOffset(options.offset ?? 0);
+  const replay = replayArtworkDemand(inputs, assets, catalogue);
+  const publicAssets = assets
+    .filter((asset) => catalogue.publicAssetIds.has(asset.id))
+    .toSorted((a, b) => a.id.localeCompare(b.id));
+  const evidence = replay.rows.map((row) =>
+    curationEvidence(row, catalogue, publicAssets),
+  );
+  sumObservations(evidence); // Guard exact arithmetic before per-category totals.
+  const proposals = artworkProposals(
+    evidence,
+    assets,
+    minimum,
+    options.reviews ?? {},
+  ).filter((item) => includesFilter(item, options));
+  const reviews = reviewFindings(evidence).filter((item) =>
+    includesFilter(item, options),
+  );
+  return {
+    version: 1,
+    catalogueVersion: catalogue.catalogueVersion,
+    matcherVersion: ARTWORK_MATCHER_VERSION,
+    countUnit: "observations" as const,
+    scope: "supplied-export-sample" as const,
+    minObservations: minimum,
+    summary: {
+      acceptedSignatures: evidence.length,
+      rejectedRows: replay.rejected,
+      ...summarize(evidence),
+    },
+    byTypeGenre: byTypeGenre(evidence),
+    totalProposals: proposals.length,
+    proposals: proposals.slice(offset, offset + limit),
+    reviews,
+    evidence,
+  };
+}
+
+export type ArtworkBacklogReport = ReturnType<typeof buildArtworkBacklog>;

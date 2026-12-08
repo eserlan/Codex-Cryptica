@@ -8,6 +8,10 @@
  *
  * Runs on all prerendered pages. 404.html is skipped since it is a
  * post-build copy of the already-processed index.html.
+ *
+ * Set SKIP_CRITICAL_CSS=1 to skip it. CI does this for pull request
+ * builds, which are not promoted to production; preview deployments may be
+ * served without inlined critical CSS.
  */
 
 import { isMainThread, parentPort, workerData, Worker } from "worker_threads";
@@ -35,9 +39,10 @@ function makeHrefsAbsolute(html, fileDir) {
     (match, pre, href, post) => {
       if (href.startsWith("/") || href.startsWith("http")) return match;
       // Use forward slashes explicitly to handle Windows path separators.
-      const abs = "/" + relative(buildDir, resolve(fileDir, href)).replace(/\\/g, "/");
+      const abs =
+        "/" + relative(buildDir, resolve(fileDir, href)).replace(/\\/g, "/");
       return `${pre}${abs}${post}`;
-    }
+    },
   );
 }
 
@@ -49,7 +54,9 @@ async function processFiles(files) {
     preload: "media",
     pruneSource: false,
     fonts: false,
-    logLevel: "warn",
+    // "warn" printed ~24 harmless selector warnings (e.g. :-webkit-any) per
+    // page, about 30,000 log lines per build.
+    logLevel: "error",
   });
 
   let ok = 0;
@@ -65,7 +72,7 @@ async function processFiles(files) {
       ok++;
     } catch (err) {
       warnings.push(
-        `Warning: skipped ${relative(buildDir, file)}: ${err instanceof Error ? err.message : String(err)}`
+        `Warning: skipped ${relative(buildDir, file)}: ${err instanceof Error ? err.message : String(err)}`,
       );
       skipped++;
     }
@@ -78,6 +85,8 @@ if (!isMainThread) {
   const { files } = workerData;
   const result = await processFiles(files);
   parentPort.postMessage(result);
+} else if (process.env.SKIP_CRITICAL_CSS === "1") {
+  console.log("[critters] Skipped (SKIP_CRITICAL_CSS=1).");
 } else {
   function findHtmlFiles(dir, results = []) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -98,11 +107,14 @@ if (!isMainThread) {
   const htmlFiles = findHtmlFiles(buildDir);
   const numWorkers = Math.min(
     htmlFiles.length,
-    Math.max(1, os.availableParallelism ? os.availableParallelism() : os.cpus().length)
+    Math.max(
+      1,
+      os.availableParallelism ? os.availableParallelism() : os.cpus().length,
+    ),
   );
 
   console.log(
-    `[critters] Processing ${htmlFiles.length} prerendered pages across ${numWorkers} worker threads…`
+    `[critters] Processing ${htmlFiles.length} prerendered pages across ${numWorkers} worker threads…`,
   );
 
   let totalOk = 0;
@@ -143,6 +155,6 @@ if (!isMainThread) {
   }
 
   console.log(
-    `[critters] Done — ${totalOk} pages inlined${totalSkipped ? `, ${totalSkipped} skipped` : ""}.`
+    `[critters] Done — ${totalOk} pages inlined${totalSkipped ? `, ${totalSkipped} skipped` : ""}.`,
   );
 }

@@ -239,6 +239,12 @@ export class AdventureManager extends AdventureState {
     return this.scenarios.linkPlaceRecord(...args);
   }
 
+  linkPersonRecord(
+    ...args: Parameters<AdventureScenarios["linkPersonRecord"]>
+  ) {
+    return this.scenarios.linkPersonRecord(...args);
+  }
+
   dismissDiscoveries(
     ...args: Parameters<AdventureScenarios["dismissDiscoveries"]>
   ) {

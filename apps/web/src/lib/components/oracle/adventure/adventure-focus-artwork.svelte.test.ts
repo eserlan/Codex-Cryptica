@@ -1,5 +1,9 @@
 import { flushSync } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AdventureSession } from "@codex/adventure-engine";
+import { ArtworkDemandReporter } from "#lib/services/adventure/artwork/artwork-demand-reporter";
+import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
+import { assessArtworkSummary } from "#lib/services/adventure/artwork/artwork-cue-assessment";
 import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
 import type { ArtworkBlobHandle } from "#lib/services/adventure/artwork/ports.js";
 import type { ArtworkDisplayService } from "#lib/services/adventure/artwork/artwork-display-service.js";
@@ -14,6 +18,8 @@ function setup(
   overrides: NonNullable<
     ConstructorParameters<typeof AdventureFocusArtwork>[1]
   > = {},
+  readOnly: () => boolean = () => false,
+  session: AdventureSession | null = null,
 ) {
   const preferences = new ArtworkPreferences(null);
   const destroy = vi.fn();
@@ -27,6 +33,11 @@ function setup(
     preferences,
     createDisplay: vi.fn().mockReturnValue({ display: { load }, destroy }),
     getCatalogue,
+    versionCatalogue: async () => ({
+      status: "ready" as const,
+      catalogueVersion: "a".repeat(64),
+      publicAssetIds: new Set<string>(),
+    }),
     selectPortrait,
     resolveImage,
     isEnabled: () => true,
@@ -38,10 +49,11 @@ function setup(
   const dispose = $effect.root(() => {
     artwork = new AdventureFocusArtwork(
       () => ({
-        session: null,
+        session,
         activeVaultId: "vault-1",
         entities: {},
         theme: "fantasy",
+        readOnly: readOnly(),
       }),
       dependencies,
     );
@@ -176,7 +188,7 @@ describe("AdventureFocusArtwork", () => {
     expect(dependencies.getCatalogue).not.toHaveBeenCalled();
     expect(dependencies.createDisplay).not.toHaveBeenCalled();
     expect(dependencies.selectPortrait).not.toHaveBeenCalled();
-    expect(dependencies.report).toHaveBeenCalledWith(null, null);
+    expect(dependencies.report).not.toHaveBeenCalled();
   });
 
   it("updates matching when the device illustration preference changes", () => {
@@ -209,4 +221,159 @@ describe("AdventureFocusArtwork", () => {
     await Promise.resolve();
     expect(artwork.portrait).toBeNull();
   });
+});
+
+it("keeps artwork visible in read-only mode without reporting demand until writable", async () => {
+  let readOnly = $state(true);
+  const summary = { genre: "fantasy", place: null, npcs: [] };
+  const { artwork, dependencies } = setup(
+    {
+      selectPortrait: () => privatePortrait,
+      summarize: () => summary,
+      getCatalogue: async () => [],
+    },
+    () => readOnly,
+  );
+  await vi.waitFor(() => expect(artwork.portrait?.src).toBe("vault:portrait"));
+  expect(artwork.cueSummary).toMatchObject(summary);
+  expect(dependencies.report).not.toHaveBeenCalled();
+  readOnly = false;
+  flushSync();
+  expect(dependencies.report).toHaveBeenCalledWith(
+    expect.objectContaining(summary),
+    null,
+    expect.objectContaining({ status: "ready" }),
+  );
+});
+
+it("emits exactly one eligible matched observation after a deferred catalogue load", async () => {
+  let resolve!: (assets: readonly ArtworkAsset[]) => void;
+  const asset = seedArtwork.find(
+    (asset) => asset.id === "loc-fantasy-forest-01",
+  )!;
+  const fetchFn = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
+    async () => new Response(JSON.stringify({ ok: true, protocolVersion: 3 })),
+  );
+  const reporter = new ArtworkDemandReporter({
+    fetchFn,
+    isOnline: () => true,
+    isEnabled: () => true,
+    resolveProxyUrl: () => "https://test",
+  });
+  const { artwork, dispose } = setup(
+    {
+      getCatalogue: () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+      versionCatalogue: async () => ({
+        status: "ready",
+        catalogueVersion: "a".repeat(64),
+        publicAssetIds: new Set([asset.id]),
+        publicAssets: new Map([[asset.id, asset]]),
+      }),
+      summarize: (...args) =>
+        assessArtworkSummary(
+          {
+            genre: "fantasy",
+            place: {
+              name: "Private forest name",
+              cues: ["forest"],
+              match: args[5].length ? asset.id : null,
+            },
+            npcs: [],
+          },
+          "fantasy",
+          args[5],
+          true,
+        ),
+      report: (...args) => reporter.reportFromSummary(...args),
+    },
+    () => false,
+    { id: "private-session" } as AdventureSession,
+  );
+  expect(artwork.cueSummary?.catalogueStatus).toBe("loading");
+  expect(fetchFn).not.toHaveBeenCalled();
+  resolve([asset]);
+  await vi.waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1));
+  expect(artwork.cueSummary?.catalogueStatus).toBe("ready");
+  expect(JSON.parse(String(fetchFn.mock.calls[0]?.[1]?.body))).toMatchObject({
+    matchedAssetId: asset.id,
+    resolutionStatus: "catalogue-match",
+  });
+  expect(JSON.stringify(fetchFn.mock.calls)).not.toContain("private-session");
+  window.dispatchEvent(new Event("online"));
+  expect(fetchFn).toHaveBeenCalledTimes(1);
+  dispose();
+  window.dispatchEvent(new Event("online"));
+  expect(fetchFn).toHaveBeenCalledTimes(1);
+});
+
+it("reports neither a failed catalogue nor a failed version calculation; private previews remain available", async () => {
+  const summary = {
+    genre: "fantasy",
+    place: { name: "Forest", cues: ["forest"], match: null },
+    npcs: [],
+  };
+  for (const getCatalogue of [async () => null, async () => []]) {
+    const { artwork, dependencies, dispose } = setup({
+      getCatalogue,
+      versionCatalogue: async () => {
+        throw new Error("hash unavailable");
+      },
+      summarize: () => summary,
+      selectPortrait: () => privatePortrait,
+    });
+    await vi.waitFor(() => {
+      expect(artwork.cueSummary?.catalogueStatus).toBe("failed");
+      expect(artwork.portrait?.src).toBe("vault:portrait");
+    });
+    expect(dependencies.report).not.toHaveBeenCalled();
+    dispose();
+  }
+});
+
+it("records a failed current preview against the correct local selection without inventing a gap", async () => {
+  const summary = assessArtworkSummary(
+    {
+      genre: "fantasy",
+      place: null,
+      npcs: [
+        {
+          name: "Mira",
+          subjectKey: privatePortrait.subjectKey,
+          cues: ["scholar"],
+          match: "vault:custom",
+          reason: "vault-image",
+        },
+      ],
+    },
+    "fantasy",
+    [],
+    true,
+  );
+  const { artwork } = setup(
+    {
+      summarize: () => summary,
+      selectPortrait: () => privatePortrait,
+      resolveImage: vi.fn().mockRejectedValue(new Error("unavailable")),
+      getCatalogue: async () => [],
+    },
+    () => false,
+    { id: "current-session" } as AdventureSession,
+  );
+  await vi.waitFor(() =>
+    expect(artwork.cueSummary?.npcs[0]?.assessment).toMatchObject({
+      outcome: "private",
+      gap: "not-evaluable",
+      displayStatus: "failed",
+    }),
+  );
+  artwork.recordLocationDisplay("previous-session", {
+    subjectKey: privatePortrait.subjectKey,
+    match: "vault:custom",
+    status: "loaded",
+  });
+  flushSync();
+  expect(artwork.cueSummary?.npcs[0]?.assessment?.displayStatus).toBe("failed");
 });

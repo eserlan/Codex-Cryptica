@@ -8,7 +8,7 @@
   "scripts": {
     "test": "bun test",
     "test:coverage": "bun test --coverage --coverage-reporter=text --coverage-reporter=lcov",
-    "lint": "eslint \"src/**/*.ts\""
+    "lint": "oxlint src"
   },
   "dependencies": {
     "schema": "workspace:*",
@@ -21,6 +21,11 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./seed": "./src/catalogue/seed.ts"
+    "./seed": "./src/catalogue/seed.ts",
+    "./curation": "./src/curation.ts",
+    "./demand": "./src/demand-telemetry.ts",
+    "./cues": "./src/cues.ts",
+    "./silhouettes": "./src/silhouettes.ts",
+    "./entity-classification": "./src/entity-classification.ts"
   }
 }

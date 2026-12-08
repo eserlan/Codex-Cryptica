@@ -1,5 +1,6 @@
 import type { AdventureSession } from "@codex/adventure-engine";
 import {
+  currentVisualContextCues,
   matchArtwork,
   type ArtworkAsset,
 } from "@codex/adventure-artwork-engine";
@@ -41,7 +42,11 @@ export function assignCommittedPlaceArtwork(
     )
   )
     return next;
-  const cues = describeVisiblePlace(place, theme);
+  const cues = describeVisiblePlace(
+    place,
+    theme,
+    currentVisualContextCues(place.id, next.visibleState),
+  );
   const match = cues && matchArtwork(catalogue, cues);
   if (!match) return next;
   return {

@@ -28,13 +28,20 @@ describe("visible artwork subject", () => {
       subject: { kind: "place", id: "p2" },
       type: "location",
       genre: "fantasy",
-      primaryCues: ["city", "harbour"],
+      primaryCues: ["harbour"],
+      settingCues: ["city"],
     });
   });
   it("does not invent a subject or use unknown theme defaults", () => {
     expect(describeVisiblePlace(undefined, "fantasy")).toBeNull();
-    expect(artworkGenreForTheme("workspace")).toBeUndefined();
-    expect(artworkGenreForTheme("unknown")).toBeUndefined();
+    expect(artworkGenreForTheme("workspace")).toBe("neutral");
+    expect(artworkGenreForTheme("unknown")).toBe("unknown");
+    expect(artworkGenreForTheme(undefined)).toBe("unknown");
+    expect(artworkGenreForTheme("pirate_dark")).toBe("unsupported");
+    expect(artworkGenreForTheme("cyberpunk")).toBe("unsupported");
+    expect(artworkGenreForTheme("modern")).toBe("contemporary");
+    expect(artworkGenreForTheme("cosmic_horror")).toBe("horror");
+    expect(artworkGenreForTheme("starwars")).toBe("science-fiction");
     expect(artworkGenreForTheme("scifi_light")).toBe("science-fiction");
   });
 
@@ -63,7 +70,7 @@ describe("visible artwork subject", () => {
       subject: { kind: "entity", id: "ent-1" },
       type: "npc",
       genre: "fantasy",
-      primaryCues: ["elf", "traveller", "ranger", "wizard", "dwarf", "guard"],
+      primaryCues: ["ranger", "elf", "traveller"],
       settingCues: ["woodland"],
     });
   });
@@ -130,7 +137,7 @@ describe("visible artwork subject", () => {
         },
       ),
     ).toMatchObject({
-      primaryCues: ["innkeeper", "smith", "bard", "rogue", "healer"],
+      primaryCues: ["innkeeper"],
     });
   });
 
@@ -142,7 +149,7 @@ describe("visible artwork subject", () => {
         ],
       }),
     ).toMatchObject({
-      primaryCues: ["human", "scholar"],
+      primaryCues: [],
       demographicCues: ["female"],
     });
 
@@ -168,4 +175,154 @@ describe("visible artwork subject", () => {
       primaryCues: [],
     });
   });
+});
+
+describe("typed environment projection", () => {
+  it("normalizes morphologies and assigns context to the correct dimensions", () => {
+    expect(
+      describeVisiblePlace(
+        {
+          id: "p",
+          name: "Misty forests",
+          cues: ["dawn", "wilderness", "quiet", "exterior"],
+        },
+        "fantasy",
+      ),
+    ).toMatchObject({
+      primaryCues: ["forest"],
+      settingCues: ["wilderness", "exterior"],
+      moodCues: ["quiet"],
+      timeCues: ["dawn", "fog"],
+    });
+    expect(
+      describeVisiblePlace(
+        { id: "p", name: "Town hall", cues: ["town", "interior"] },
+        "fantasy",
+      ),
+    ).toMatchObject({
+      primaryCues: ["town-hall"],
+      settingCues: ["town", "interior"],
+    });
+    expect(
+      describeVisiblePerson(
+        { id: "n", name: "Dwarven blacksmith" },
+        "fantasy",
+        { facts: ["Female", "quiet", "night", "tavern"] },
+      ),
+    ).toMatchObject({
+      primaryCues: ["dwarf", "smith"],
+      demographicCues: ["female"],
+      moodCues: ["quiet"],
+      timeCues: ["night"],
+      settingCues: ["tavern"],
+    });
+  });
+});
+
+it("splits recognised compounds without treating affiliations as ancestry", () => {
+  expect(
+    describeVisiblePerson(
+      {
+        id: "n",
+        name: "Orc-wizard",
+        aliases: ["dwarf-friend", "half-elf-friend"],
+      },
+      "fantasy",
+    ),
+  ).toMatchObject({
+    primaryCues: ["orc", "wizard"],
+  });
+  expect(
+    describeVisiblePerson({ id: "n", name: "Half-elf wizard" }, "fantasy"),
+  ).toMatchObject({
+    primaryCues: ["half-elf", "wizard"],
+  });
+});
+
+it("does not crowd out visible ancestry and role with contextual vocabulary", () => {
+  const settings = [
+    "forest",
+    "woodland",
+    "mountain",
+    "hills",
+    "plains",
+    "desert",
+    "swamp",
+    "river",
+    "coast",
+    "ocean",
+    "island",
+    "tundra",
+    "snow",
+    "cave",
+    "ruins",
+    "village",
+    "town",
+    "city",
+    "harbour",
+    "road",
+    "castle",
+    "temple",
+    "tavern",
+    "market",
+    "farm",
+    "interior",
+  ];
+  const result = describeVisiblePerson({ id: "n", name: "Arel" }, "fantasy", {
+    facts: [...settings, "orc wizard"],
+  });
+  expect(result?.primaryCues).toEqual(["orc", "wizard"]);
+  expect(result?.settingCues).toHaveLength(24);
+});
+
+it("prefers structured subject facets over referenced or negated prose", () => {
+  expect(
+    describeVisiblePerson({ id: "n", name: "Tarin" }, "fantasy", {
+      structuredCues: ["elven", "ranger", "woman", "silver hair"],
+      entity: { labels: ["guard", "dwarf"] },
+      facts: ["Tarin is a male orc who killed a wizard."],
+    }),
+  ).toMatchObject({
+    primaryCues: ["elf", "ranger"],
+    demographicCues: ["female"],
+  });
+  expect(
+    describeVisiblePerson({ id: "n", name: "Tarin" }, "fantasy", {
+      facts: ["Tarin, a blacksmith who killed a wizard."],
+    }),
+  ).toMatchObject({ primaryCues: ["smith"] });
+  expect(
+    describeVisiblePerson({ id: "n", name: "Tarin" }, "fantasy", {
+      facts: ["Tarin, a guard, not an orc."],
+    }),
+  ).toMatchObject({ primaryCues: ["guard"] });
+});
+
+it("uses current weather in preference to legacy place cues and supports explicit clearing", () => {
+  const place = {
+    id: "p",
+    name: "Misty forest",
+    cues: ["forest", "night", "ominous"],
+  };
+  expect(describeVisiblePlace(place, "fantasy", ["day", "busy"])).toMatchObject(
+    {
+      primaryCues: ["forest"],
+      moodCues: ["busy"],
+      timeCues: ["day"],
+    },
+  );
+  expect(describeVisiblePlace(place, "fantasy", [])).toEqual({
+    subject: { kind: "place", id: "p" },
+    type: "location",
+    genre: "fantasy",
+    primaryCues: ["forest"],
+  });
+});
+
+it("recognises fully reviewed compound labels but does not infer identity from an unknown structured phrase", () => {
+  expect(
+    describeVisiblePerson({ id: "n", name: "Tarin" }, "fantasy", {
+      entity: { labels: ["Elven Rangers", "wizard's apprentice"] },
+    }),
+  ).toMatchObject({ primaryCues: ["elf", "ranger"] });
 });

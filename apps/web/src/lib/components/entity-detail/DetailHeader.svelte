@@ -5,6 +5,7 @@
   import { fade } from "svelte/transition";
   import LabelBadge from "#lib/components/labels/LabelBadge.svelte";
   import LabelInput from "#lib/components/labels/LabelInput.svelte";
+  import EntityLabelSuggestions from "#lib/components/labels/EntityLabelSuggestions.svelte";
   import AliasInput from "#lib/components/labels/AliasInput.svelte";
   import { themeStore } from "#lib/stores/theme.svelte.js";
   import { page } from "$app/state";
@@ -295,7 +296,7 @@
                 <button
                   type="button"
                   onclick={() => modalUIStore.openParentPicker(entity.id)}
-                  class="touch-target flex items-center gap-1.5 text-xs text-theme-text hover:text-theme-text hover:underline transition-colors focus:outline-none"
+                  class="touch-target flex min-h-[44px] md:min-h-6 items-center gap-1.5 py-1 text-xs text-theme-text hover:text-theme-text hover:underline transition-colors focus:outline-none"
                   title="Nest this under another entity"
                   data-testid="set-parent-button"
                 >
@@ -315,7 +316,7 @@
     </div>
 
     <div
-      class="ml-2 hidden min-w-0 items-center gap-1.5 md:ml-auto md:flex md:gap-2"
+      class="ml-2 hidden shrink-0 flex-nowrap items-center gap-1.5 md:ml-auto md:flex md:gap-2"
     >
       {@render headerActions()}
 
@@ -380,12 +381,13 @@
       </div>
       {#if !vault.isGuest}
         <div
-          class="w-32 shrink-0 transition-[width] duration-200 focus-within:w-56 max-w-full"
+          class="w-36 shrink-0 transition-[width] duration-200 focus-within:w-56 max-w-full"
         >
           <LabelInput entityId={entity.id} />
         </div>
       {/if}
     </div>
+    <EntityLabelSuggestions entityId={entity.id} enabled={!isEditing} />
   </div>
 
   {#if !vault.isGuest}

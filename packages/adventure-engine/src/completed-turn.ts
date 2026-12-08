@@ -1,5 +1,7 @@
 import { mergeProvisionalFacts } from "./provisional-facts";
 import { mergeCausalCommitments } from "./causal-commitments";
+import { detectItemCustodyContradiction } from "./item-custody";
+import { reconcileSessionScenarioPressures } from "./scenario-pressure";
 import { systemIdGenerator } from "@codex/runtime";
 import {
   classifyHiddenLeakageFinding,
@@ -16,9 +18,13 @@ import {
   validateDurableStateBudget,
 } from "./schemas";
 import { updateEmergentThreadsOnTurn } from "./emergent-threads";
-import { reconcileThreadOutcomes } from "./thread-outcomes";
+import {
+  reconcileThreadOutcomes,
+  validResolvedScenarioIdsForTurn,
+} from "./thread-outcomes";
 import { allocateId, existingIds, type IdFactory } from "./reducer-ids";
 import { error, updatedSession } from "./reducer-result";
+import { preserveSourceAdventureSchemaVersion } from "./session-reader";
 import {
   hasImmutableScenarioRewrite,
   applySecretReveals,
@@ -35,6 +41,7 @@ import {
   type PackageProgressIndex,
 } from "./package-progress";
 import { applyPlaces } from "./places";
+import { normalizePlaceName } from "./place-names";
 import { materializeTurnState, type MaterializedTurnState } from "./turn-state";
 import {
   classifyTurnProgress,
@@ -79,6 +86,17 @@ function completedTurnProposalError(
 ): ReturnType<typeof error> | null {
   if (hasImmutableScenarioRewrite(session, proposal)) {
     return error("conflicting-patch", "Scenario baseline truth is immutable.");
+  }
+  const custodyContradiction = detectItemCustodyContradiction(
+    session,
+    proposal,
+    meta.playerAction ?? "",
+  );
+  if (custodyContradiction) {
+    return error(
+      "conflicting-patch",
+      `Item custody contradiction: "${custodyContradiction.item}" is held by ${custodyContradiction.expectedCustodian}, not ${custodyContradiction.claimedCustodian}.`,
+    );
   }
   const leakage =
     detectPackageLeakage(proposal, meta, session)[0] ??
@@ -283,9 +301,11 @@ export function applyCompletedTurn(
     proposal,
     meta.turnId,
     createId,
+    meta,
   );
   if ("error" in materialized) return materialized.error;
   const candidate = structuredClone(session);
+  preserveSourceAdventureSchemaVersion(session, candidate);
   const revealError = applySecretReveals(
     candidate,
     materialized.hiddenState.secrets,
@@ -315,14 +335,6 @@ export function applyCompletedTurn(
     { playerAction: meta.playerAction ?? "", narration: proposal.narration },
   );
   if (!placeStep.ok) return error("conflicting-patch", placeStep.message);
-  const clockError = applyClockAndPressures(
-    candidate,
-    proposal,
-    clock,
-    meta.turnId,
-    now,
-  );
-  if (clockError) return clockError;
   candidate.provisionalFacts = mergeProvisionalFacts(
     candidate.provisionalFacts,
     materialized,
@@ -336,6 +348,21 @@ export function applyCompletedTurn(
     now,
     timeAdvance,
   );
+  const sameTurnResolvedScenarioIds = validResolvedScenarioIdsForTurn(
+    candidate,
+    turn,
+    proposal.threadOutcomes,
+    proposal.revealScenarioIds,
+  );
+  const clockError = applyClockAndPressures(
+    candidate,
+    proposal,
+    clock,
+    meta.turnId,
+    now,
+    sameTurnResolvedScenarioIds,
+  );
+  if (clockError) return clockError;
   candidate.turns = [...candidate.turns, turn];
   const newlyRevealedScenarioIds = new Set<string>();
   const scenarioError = markRevealedScenarios(
@@ -356,6 +383,7 @@ export function applyCompletedTurn(
     dropped,
   );
   if (elaborationError) return elaborationError;
+  reconcileSessionScenarioPressures(candidate);
   const nextEmergent = updateEmergentThreadsOnTurn(
     candidate,
     turn,
@@ -372,17 +400,7 @@ export function applyCompletedTurn(
   if (dropped.length > 0) {
     turn.dropped = boundDroppedReasons(dropped);
   }
-  if (turn.generation) {
-    const progress = classifyTurnProgress(turn, candidate, {
-      priorState: resolvePriorProgressionState(turn, session),
-    });
-    turn.generation.progressCategory = progress.kind;
-    turn.generation.actionResolution = classifyActionResolution(
-      turn,
-      progress,
-      { packageSceneMoved },
-    );
-  }
+  finalizeTurnDiagnostics(turn, candidate, session, packageSceneMoved);
   const result = updatedSession(candidate, now);
   candidate.lastPlayedAt = now;
   if (!validateDurableStateBudget(candidate)) {
@@ -394,12 +412,43 @@ export function applyCompletedTurn(
   return result;
 }
 
+function finalizeTurnDiagnostics(
+  turn: CommittedAdventureTurn,
+  candidate: AdventureSession,
+  session: AdventureSession,
+  packageSceneMoved: boolean,
+): void {
+  if (!turn.generation) return;
+  const progress = classifyTurnProgress(turn, candidate, {
+    priorState: resolvePriorProgressionState(turn, session),
+  });
+  const placeMoved = Boolean(
+    session.currentPlaceId &&
+    candidate.currentPlaceId &&
+    candidate.currentPlaceId !== session.currentPlaceId,
+  );
+  const previousLocationText = session.visibleState.location?.text;
+  const nextLocation = turn.visiblePatch.location;
+  const locationChanged =
+    nextLocation != null &&
+    (previousLocationText === undefined ||
+      normalizePlaceName(nextLocation.text) !==
+        normalizePlaceName(previousLocationText));
+  turn.generation.progressCategory = progress.kind;
+  turn.generation.actionResolution = classifyActionResolution(turn, progress, {
+    packageSceneMoved,
+    placeMoved,
+    locationChanged,
+  });
+}
+
 function applyClockAndPressures(
   candidate: AdventureSession,
   proposal: Extract<AdventureTurnProposal, { kind: "complete" }>,
   clock: ReturnType<typeof resolveClock>,
   turnId: string,
   now: string,
+  excludedScenarioIds?: ReadonlySet<string>,
 ) {
   if (!clock.time.value || !clock.applied) return null;
   const pressureResult = applyTurnWorldTimeAndPressures(
@@ -408,6 +457,7 @@ function applyClockAndPressures(
     clock.time.value,
     turnId,
     now,
+    excludedScenarioIds,
   );
   if (pressureResult.ok) return null;
   return error(
@@ -437,6 +487,7 @@ function applyTurnWorldTimeAndPressures(
   timeValue: WorldTimeState,
   turnId: string,
   now: string,
+  excludedScenarioIds?: ReadonlySet<string>,
 ): { ok: true } | { ok: false } {
   if (candidate.scenarioCollection && proposal.timeAdvance?.developments) {
     for (const dev of proposal.timeAdvance.developments) {
@@ -467,6 +518,7 @@ function applyTurnWorldTimeAndPressures(
     elapsedMinutes,
     turnId,
     now,
+    excludedScenarioIds,
   );
   if (!triggered.ok) return { ok: false };
   if (triggered.events.length > 0) {
@@ -493,6 +545,9 @@ function copyGenerationMetadata(
 ): GenerationMetadata {
   return {
     ...generation,
+    ...(generation.contextDiagnostics
+      ? { contextDiagnostics: structuredClone(generation.contextDiagnostics) }
+      : {}),
     ...(generation.sourceCounts
       ? { sourceCounts: { ...generation.sourceCounts } }
       : {}),

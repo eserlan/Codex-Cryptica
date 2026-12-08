@@ -122,4 +122,30 @@ describe("MarketingShell component", () => {
       expect(lightboxStore.state.show).toBe(false);
     });
   });
+
+  it("keeps the accessible backdrop in the dialog focus loop and closes on activation", async () => {
+    render(MarketingShell);
+    lightboxStore.open(
+      "https://assets.codexcryptica.com/example.webp",
+      "Example Visual",
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: "Image View" });
+    const backdrop = screen.getByRole("button", {
+      name: "Close image view backdrop",
+    });
+    expect(backdrop.closest('[role="dialog"]')).toBe(dialog);
+
+    backdrop.focus();
+    await fireEvent.keyDown(backdrop, { key: "Tab" });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Open image in standalone window" }),
+    );
+
+    backdrop.focus();
+    await fireEvent.click(backdrop);
+    await waitFor(() => {
+      expect(lightboxStore.state.show).toBe(false);
+    });
+  });
 });

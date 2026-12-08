@@ -39,3 +39,11 @@ export async function readSuspensionMarker(
     return null;
   }
 }
+
+export async function deleteSuspensionMarker(
+  env: { BUCKET?: any },
+  publishId: string,
+): Promise<void> {
+  if (!env.BUCKET) throw new Error("R2 bucket is unavailable");
+  await env.BUCKET.delete(getSuspensionMarkerKey(publishId));
+}

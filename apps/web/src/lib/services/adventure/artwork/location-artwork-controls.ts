@@ -1,4 +1,6 @@
 import {
+  currentVisualContextCues,
+  type VisibleArtworkContext,
   matchArtwork,
   type ArtworkAsset,
   type ArtworkCommand,
@@ -18,6 +20,7 @@ type Session = {
   currentPlaceId?: string;
   places?: readonly { id: string; name: string; sourceRecordId?: string }[];
   artwork?: unknown;
+  visibleState?: VisibleArtworkContext;
 };
 interface Dependencies {
   session(): Session | null;
@@ -81,7 +84,11 @@ export class LocationArtworkControls {
     return {
       session,
       place,
-      cues: describeVisiblePlace(place, this.deps.theme()),
+      cues: describeVisiblePlace(
+        place,
+        this.deps.theme(),
+        currentVisualContextCues(place.id, session.visibleState),
+      ),
     };
   }
   options(): readonly ArtworkAsset[] {

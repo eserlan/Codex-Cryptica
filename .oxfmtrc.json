@@ -1,0 +1,38 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "semi": true,
+  "singleQuote": false,
+  "trailingComma": "all",
+  "tabWidth": 2,
+  "useTabs": false,
+  "printWidth": 80,
+  "sortPackageJson": false,
+  "svelte": {},
+  "associations": [
+    {
+      "files": ["*.svelte"],
+      "language": "svelte"
+    }
+  ],
+  "ignorePatterns": [
+    "node_modules/",
+    "dist/",
+    "build/",
+    "coverage/",
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    ".svelte-kit/",
+    ".turbo/",
+    "*.generated.json",
+    ".worktrees/",
+    "factory/",
+    ".claude/agents/",
+    ".claude/skills/factory/",
+    "fixtures/adventures/reference-one-shot/variants/",
+    "fixtures/adventures/preflight/unparseable.json",
+    "**/*.toml",
+    "**/*.yml",
+    "**/*.yaml"
+  ]
+}

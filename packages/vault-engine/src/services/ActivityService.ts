@@ -1,5 +1,6 @@
 import Dexie from "dexie";
 import type { RecentActivity } from "./WorldService";
+import { getExcerpt } from "../utils/wikilink";
 
 interface GraphEntityRecord {
   id: string;
@@ -27,12 +28,6 @@ export interface ActivityServiceDependencies {
       get(key: [string, string]): Promise<{ content: string } | undefined>;
     };
   };
-}
-
-function getExcerpt(content: string, max = 150): string {
-  const trimmed = content.trim().replace(/\s+/g, " ");
-  if (trimmed.length <= max) return trimmed;
-  return `${trimmed.slice(0, max).trimEnd()}…`;
 }
 
 async function fetchFrontpageRecords(

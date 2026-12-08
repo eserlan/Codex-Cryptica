@@ -42,6 +42,8 @@ export class ModalUIStore {
   pendingCanvasEntities = $state<string[]>([]);
   isImporting = $state(false);
   showDiceModal = $state(false);
+  /** A tab Play Tools was asked to open on; the window clears it once shown. */
+  requestedDiceTab = $state<"dice" | "decks" | null>(null);
   activePresentationManagerSchema = $state<
     import("schema").StatSheetTemplate | null
   >(null);
@@ -348,6 +350,28 @@ export class ModalUIStore {
     };
   }
 
+  /** The Utilities list (#5459). */
+  showUtilities = $state(false);
+
+  openUtilities() {
+    this.showUtilities = true;
+  }
+
+  closeUtilities() {
+    this.showUtilities = false;
+  }
+
+  /** The Prepare hub (#5458). */
+  showPrepare = $state(false);
+
+  openPrepare() {
+    this.showPrepare = true;
+  }
+
+  closePrepare() {
+    this.showPrepare = false;
+  }
+
   // Guided Mode intent-first `+ Create` menu (#1909).
   showIntentCreateMenu = $state(false);
 
@@ -469,6 +493,11 @@ export class ModalUIStore {
     this.showSettings = false;
   }
 
+  openDiceModal(tab: "dice" | "decks") {
+    this.requestedDiceTab = tab;
+    this.showDiceModal = true;
+  }
+
   closeDiceWindow() {
     this.showDiceModal = false;
   }
@@ -548,6 +577,8 @@ export class ModalUIStore {
       this.generatorWorkflow.open,
       this.statBlockImport.open,
       this.showIntentCreateMenu,
+      this.showUtilities,
+      this.showPrepare,
       this.showQuickStartModal,
       this.silhouettePickerState.open,
     ].some(Boolean);
@@ -563,7 +594,7 @@ export class ModalUIStore {
 // cached instance that predates the current class definition — which would
 // cause new properties to be undefined and their reactive assignments to be
 // silently dropped.
-const KEY = "__codex_modal_ui_store__v14__";
+const KEY = "__codex_modal_ui_store__v17__";
 export const modalUIStore: ModalUIStore =
   (globalThis as any)[KEY] ??
   ((globalThis as any)[KEY] = new ModalUIStore(lightboxStore));

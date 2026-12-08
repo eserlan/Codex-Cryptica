@@ -450,9 +450,9 @@
                       >
                         <textarea
                           bind:value={messageEditContent}
+                          aria-label={`Edit message from ${msg.role === "user" ? (typeof transcript.guestName === "string" ? transcript.guestName.trim() || "Guest" : "Guest") : entity.title}`}
                           class="w-full text-xs bg-theme-bg border border-theme-border rounded p-1.5 text-theme-text focus:ring-1 focus:ring-theme-primary outline-none"
-                          rows="2"
-                        ></textarea>
+                          rows="2"></textarea>
                         <div class="flex justify-end gap-1.5">
                           <button
                             type="button"
@@ -653,9 +653,11 @@
                 >
                   <textarea
                     bind:value={messageEditContent}
+                    aria-label={msg.role === "user"
+                      ? "Edit your message"
+                      : `Edit message from ${entity.title}`}
                     class="w-full text-xs bg-theme-bg border border-theme-border rounded p-1.5 text-theme-text focus:ring-1 focus:ring-theme-primary outline-none"
-                    rows="2"
-                  ></textarea>
+                    rows="2"></textarea>
                   <div class="flex justify-end gap-1.5">
                     <button
                       type="button"
@@ -724,8 +726,7 @@
             aria-label="Message {entity.title}"
             disabled={guestChatStore.isGenerating}
             class="flex-1 resize-none rounded-xl border border-theme-border bg-theme-surface/50 px-3 py-2.5 text-base text-theme-text outline-none focus:border-theme-primary custom-scrollbar sm:text-xs"
-            rows="2"
-          ></textarea>
+            rows="2"></textarea>
           <button
             type="button"
             onclick={handleSendGuestMessage}

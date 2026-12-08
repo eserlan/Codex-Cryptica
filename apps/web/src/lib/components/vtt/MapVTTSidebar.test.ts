@@ -119,6 +119,24 @@ describe("MapVTTSidebar", () => {
     ).not.toBeNull();
   });
 
+  it.each([
+    [true, "justify-start", "justify-end"],
+    [false, "justify-end", "justify-start"],
+  ])(
+    "keeps Share Campaign clear of the Map Controls button (mobile %s, #5514)",
+    (isMobile, side, other) => {
+      layoutUIStoreMock.isMobile = isMobile;
+      renderSidebar();
+
+      const footer = screen.getByRole("button", {
+        name: "Share Campaign",
+      }).parentElement!;
+      expect(footer.classList).toContain(side);
+      expect(footer.classList).not.toContain(other);
+      layoutUIStoreMock.isMobile = false;
+    },
+  );
+
   it("renders the pinned contextual inspector when a token is selected", () => {
     renderSidebar({ hasSelectedToken: true });
 

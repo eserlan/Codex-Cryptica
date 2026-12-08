@@ -6,9 +6,12 @@ import {
   analyzeRouteEntryGraph,
   checkEntryGraph,
   collectStaticClosure,
+  findBudgetViolations,
   findViolations,
   GENERATOR_ROUTE_CHECKS,
+  MARKETING_ROUTE_CHECKS,
   normalizeSource,
+  ROUTE_GZIP_BUDGETS_KB,
 } from "./check-entry-graph.mjs";
 
 const NODES = "src/.svelte-kit/generated/build/client-optimized";
@@ -196,6 +199,11 @@ describe("analyzeEntryGraph / findViolations", () => {
       "layout.worker",
       "packages/gdrive-sync/src/",
       "cytoscape",
+      "src/lib/cloud-bridge/p2p/",
+      "packages/cloud-backup-sync/src/",
+      "packages/stat-sheet-engine/src/",
+      "src/lib/stores/vtt/",
+      "packages/help-engine/src/",
     ]);
   });
 
@@ -270,11 +278,140 @@ describe("generator route entry graphs", () => {
     });
     expect(findViolations(graph, ["packages/ai-engine/src/"])).toEqual([]);
   });
+  it("includes /for/[slug] and /answers/[slug] in MARKETING_ROUTE_CHECKS", () => {
+    expect(MARKETING_ROUTE_CHECKS.map(({ route }) => route)).toEqual([
+      "/(marketing)/for/[slug]",
+      "/(marketing)/answers/[slug]",
+      "/(marketing)/generators/[slug=generator_slug]",
+      "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]",
+      "/(marketing)/tools/session-prep-builder",
+      "/(marketing)/tools/idea-developer",
+    ]);
+  });
+
+  it("rejects forbidden eager imports on /for/[slug] while allowing dynamic imports", () => {
+    const routePath = "/(marketing)/for/[slug]";
+    const eager = fixture({
+      extraRoutes: [{ routePath, node: 12, imports: ["_a.js"] }],
+      extraFiles: {
+        "_app/immutable/chunks/a.js.map": JSON.stringify({
+          sources: ["../../../packages/graph-engine/src/index.ts"],
+        }),
+      },
+    });
+    const eagerGraph = analyzeRouteEntryGraph({
+      manifest: eager.manifest,
+      readText: eager.readText,
+      routePath,
+    });
+    const violations = findViolations(eagerGraph, [
+      "packages/graph-engine/src/",
+    ]);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toContain(routePath);
+    expect(violations[0]).toContain("packages/graph-engine/src/index.ts");
+
+    const lazy = fixture({
+      extraRoutes: [{ routePath, node: 12, imports: ["_a.js"] }],
+      extraFiles: {
+        "_app/immutable/chunks/b.js.map": JSON.stringify({
+          sources: ["../../../packages/graph-engine/src/index.ts"],
+        }),
+      },
+    });
+    lazy.manifest["_a.js"].dynamicImports = ["_b.js"];
+    const lazyGraph = analyzeRouteEntryGraph({
+      manifest: lazy.manifest,
+      readText: lazy.readText,
+      routePath,
+    });
+    expect(findViolations(lazyGraph, ["packages/graph-engine/src/"])).toEqual(
+      [],
+    );
+  });
+
+  it("fails clearly when a configured route cannot be resolved from app.js", () => {
+    const f = fixture();
+    expect(() =>
+      analyzeRouteEntryGraph({
+        manifest: f.manifest,
+        readText: f.readText,
+        routePath: "/(marketing)/does-not-exist",
+      }),
+    ).toThrow(
+      'Could not find the "/(marketing)/does-not-exist" route in the built app.js',
+    );
+  });
+});
+
+describe("gzip budget enforcement", () => {
+  it("defines calibrated budgets for / and every checked marketing route", () => {
+    expect(ROUTE_GZIP_BUDGETS_KB["/(app)"]).toBeGreaterThan(0);
+    for (const { route } of MARKETING_ROUTE_CHECKS) {
+      expect(ROUTE_GZIP_BUDGETS_KB[route]).toBeGreaterThan(0);
+    }
+  });
+
+  it("counts shared JS and CSS assets once per route and passes within budget", () => {
+    const routePath = "/(marketing)/answers/[slug]";
+    const f = fixture({
+      extraRoutes: [{ routePath, node: 13, imports: ["_a.js", "_b.js"] }],
+      extraFiles: {
+        "_app/immutable/assets/shared.css": "body { color: white; }",
+      },
+    });
+    f.manifest["_a.js"].css = ["_app/immutable/assets/shared.css"];
+    f.manifest["_b.js"].css = ["_app/immutable/assets/shared.css"];
+    f.manifest["_b.js"].imports = ["_a.js"];
+
+    const graph = analyzeRouteEntryGraph({
+      manifest: f.manifest,
+      readText: f.readText,
+      routePath,
+    });
+    expect(graph.cssFiles).toEqual(["_app/immutable/assets/shared.css"]);
+    expect(graph.jsGzipBytes).toBeGreaterThan(0);
+    expect(graph.cssGzipBytes).toBeGreaterThan(0);
+    expect(graph.totalGzipBytes).toBe(graph.jsGzipBytes + graph.cssGzipBytes);
+    expect(findBudgetViolations(graph, { [routePath]: 10 })).toEqual([]);
+  });
+
+  it("fails clearly when a route exceeds its gzip budget", () => {
+    const routePath = "/(marketing)/for/[slug]";
+    // Deterministic LCG payload so gzipped size reliably exceeds 1 KiB.
+    let state = 0x12345678;
+    const incompressible = Array.from({ length: 4096 }, () => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return String.fromCharCode(33 + (state % 90));
+    }).join("");
+    const f = fixture({
+      extraRoutes: [{ routePath, node: 14, imports: ["_a.js"] }],
+      extraFiles: {
+        "_app/immutable/chunks/a.js": `export const blob = ${JSON.stringify(incompressible)};`,
+      },
+    });
+
+    const { errors } = checkEntryGraph({
+      appDir: "/app",
+      generatorRouteChecks: [{ route: routePath, denylist: [] }],
+      routeBudgetsKb: { "/(app)": 100, [routePath]: 1 },
+      exists: () => true,
+      read: (path) =>
+        path.endsWith("manifest.json")
+          ? JSON.stringify(f.manifest)
+          : f.readText(path.replace("/app/build/", "")),
+    });
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain(routePath);
+    expect(errors[0]).toContain("budget 1.00 KB");
+    expect(errors[0]).toContain("ROUTE_GZIP_BUDGETS_KB");
+  });
 });
 
 describe("checkEntryGraph", () => {
   it("uses the default root and public-route denylist for editor and graph leaks", () => {
-    const publicRoutes = GENERATOR_ROUTE_CHECKS.map(({ route }, index) => ({
+    const publicRoutes = MARKETING_ROUTE_CHECKS.map(({ route }, index) => ({
       routePath: route,
       node: 20 + index,
       imports: ["_editor-graph.js"],

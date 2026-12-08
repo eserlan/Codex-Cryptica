@@ -21,6 +21,7 @@
     type PendingImportResult,
   } from "#lib/services/seo/import-handler.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
+  import { postImportContextStore } from "#lib/stores/ui/post-import-context.svelte.js";
   import PendingImportNotice from "#lib/components/PendingImportNotice.svelte";
   import VaultStartupRecovery from "#lib/components/vault/VaultStartupRecovery.svelte";
   import WelcomeGraphPreview from "#lib/components/welcome/WelcomeGraphPreview.svelte";
@@ -156,7 +157,11 @@
     if (!FrontPage) {
       import("../../lib/components/world/FrontPage.svelte")
         .then((m) => (FrontPage = m?.default))
-        .catch((err) => logChunkError("FrontPage", err));
+        .catch((err) => {
+          logChunkError("FrontPage", err);
+          // Release GoalInvitation if FrontPage fails to load (#5623).
+          onboardingStore.dismissedWorldPage = true;
+        });
     }
     if (!EntityDetailPanel) {
       import("../../lib/components/EntityDetailPanel.svelte")
@@ -239,6 +244,13 @@
     if (result.status === "imported") {
       onboardingStore.dismissLandingPage();
       onboardingStore.dismissWorldPage();
+      postImportContextStore.recordImport({
+        entityId: result.rootId,
+        vaultId: vault.activeVaultId ?? null,
+        sourceGeneratorType: result.sourceGeneratorType,
+        importedCount: result.count,
+        isFirstRunVault: result.isFirstRunVault,
+      });
       notificationStore.notify(
         result.count > 1
           ? `Added ${result.count} entries to ${result.vaultName}`
@@ -532,15 +544,15 @@
       transition:fade
     >
       <div
-        class="max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-24 md:py-20 flex flex-col min-h-full justify-start md:justify-center items-center"
+        class="max-w-7xl mx-auto px-4 sm:px-6 pt-6 pb-20 md:py-10 flex flex-col min-h-full justify-start items-center"
         style="padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 5rem)"
       >
-        <section class="mb-10 md:mb-16 w-full">
+        <section class="mb-10 md:mb-14 w-full">
           <div
             class="mx-auto flex w-full max-w-6xl flex-col items-center text-center"
           >
             <div
-              class="inline-flex items-center gap-2 px-3.5 py-1.5 mb-4 border border-theme-primary/40 bg-theme-primary/10 rounded-full text-micro sm:text-meta md:text-sm font-mono text-theme-primary uppercase tracking-[0.1em]"
+              class="inline-flex items-center gap-2 px-3.5 py-1.5 mb-3 border border-theme-primary/40 bg-theme-primary/10 rounded-full text-micro sm:text-meta md:text-sm font-mono text-theme-text uppercase tracking-[0.1em]"
             >
               <span
                 class="w-1.5 h-1.5 rounded-full bg-theme-primary/60 animate-pulse"
@@ -548,7 +560,7 @@
               No account needed • Works offline
             </div>
             <h1
-              class="text-3xl sm:text-4xl md:text-5xl lg:text-6xl xl:text-7xl font-bold text-theme-primary/90 font-header tracking-tight mb-3 md:mb-5 leading-tight"
+              class="text-3xl sm:text-4xl md:text-5xl lg:text-6xl xl:text-7xl font-bold text-theme-primary/90 font-header tracking-tight mb-3 md:mb-4 leading-tight"
             >
               Private RPG Lore Vault
             </h1>
@@ -564,6 +576,44 @@
             aria-labelledby="living-lore-graph"
             class="mx-auto flex w-full max-w-6xl flex-col items-center"
           >
+            <div
+              class="flex w-full max-w-5xl flex-col items-stretch justify-center gap-3 sm:flex-row sm:flex-wrap sm:items-center"
+            >
+              <button
+                type="button"
+                onclick={() => openQuickStartFromWelcome("quick_start")}
+                class="group w-full sm:w-auto px-12 py-4 md:py-4 bg-theme-primary text-theme-on-primary font-bold uppercase font-header tracking-[0.2em] text-sm rounded-lg hover:shadow-[0_0_30px_var(--color-accent-primary)] transition-all active:scale-95 flex items-center justify-center gap-2"
+                data-testid="welcome-quick-start-button"
+              >
+                <span class="icon-[lucide--sparkles] w-4 h-4" aria-hidden="true"
+                ></span>
+                Quick Start World
+              </button>
+              <button
+                type="button"
+                onclick={() => startDemoFromWelcome("fantasy", "demo")}
+                class="w-full sm:w-auto px-8 py-4 border border-theme-border text-theme-text hover:bg-theme-surface/60 hover:border-theme-primary/60 font-bold uppercase font-header tracking-[0.18em] text-xs rounded-lg transition-all active:scale-95"
+                data-testid="welcome-demo-button"
+              >
+                Explore Demo Vault
+              </button>
+              <button
+                type="button"
+                onclick={() => openVaultFromWelcome("open")}
+                class="w-full sm:w-auto px-8 py-4 border border-theme-border text-theme-text hover:bg-theme-surface/60 hover:border-theme-primary/60 font-bold uppercase font-header tracking-[0.18em] text-xs rounded-lg transition-all active:scale-95"
+                data-testid="welcome-open-button"
+              >
+                Open Existing Vault
+              </button>
+            </div>
+            <p
+              class="mt-3 mb-6 max-w-2xl px-4 text-sm text-theme-text font-body leading-relaxed text-balance text-center"
+            >
+              Quick Start generates a ready-to-explore world in seconds — pick a
+              theme, add an optional premise, done. Optional AI is available
+              when you want it; your vault works fully without it.
+            </p>
+
             <button
               type="button"
               onclick={() => openQuickStartFromWelcome("graph_preview")}
@@ -629,44 +679,6 @@
                 </div>
               </div>
             </button>
-
-            <div
-              class="flex w-full max-w-5xl flex-col items-stretch justify-center gap-3 sm:flex-row sm:flex-wrap sm:items-center"
-            >
-              <button
-                type="button"
-                onclick={() => openQuickStartFromWelcome("quick_start")}
-                class="group w-full sm:w-auto px-12 py-4 md:py-5 bg-theme-primary text-theme-bg font-bold uppercase font-header tracking-[0.2em] text-sm rounded-lg hover:bg-theme-primary/90 hover:shadow-[0_0_30px_var(--color-accent-primary)] transition-all active:scale-95 flex items-center justify-center gap-2"
-                data-testid="welcome-quick-start-button"
-              >
-                <span class="icon-[lucide--sparkles] w-4 h-4" aria-hidden="true"
-                ></span>
-                Quick Start World
-              </button>
-              <button
-                type="button"
-                onclick={() => startDemoFromWelcome("fantasy", "demo")}
-                class="w-full sm:w-auto px-8 py-4 border border-theme-border text-theme-muted hover:text-theme-primary hover:border-theme-primary/60 font-bold uppercase font-header tracking-[0.18em] text-xs rounded-lg transition-all active:scale-95"
-                data-testid="welcome-demo-button"
-              >
-                Explore Demo Vault
-              </button>
-              <button
-                type="button"
-                onclick={() => openVaultFromWelcome("open")}
-                class="w-full sm:w-auto px-8 py-4 border border-theme-border text-theme-muted hover:text-theme-primary hover:border-theme-primary/60 font-bold uppercase font-header tracking-[0.18em] text-xs rounded-lg transition-all active:scale-95"
-                data-testid="welcome-open-button"
-              >
-                Open Existing Vault
-              </button>
-            </div>
-            <p
-              class="mt-4 max-w-2xl px-4 text-sm text-theme-muted/80 font-body leading-relaxed text-balance text-center"
-            >
-              Quick Start generates a ready-to-explore world in seconds — pick a
-              theme, add an optional premise, done. Optional AI is available
-              when you want it; your vault works fully without it.
-            </p>
           </section>
         </section>
 

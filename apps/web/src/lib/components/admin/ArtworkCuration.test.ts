@@ -1,0 +1,389 @@
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { parseCatalogue } from "@codex/adventure-artwork-engine";
+import { readyArtworkCatalogue } from "@codex/adventure-artwork-engine/curation";
+import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
+import ArtworkCuration from "./ArtworkCuration.svelte";
+import { encodeVariants } from "#lib/services/admin/webp-variants.js";
+import { AdminConsoleError } from "#lib/services/admin/admin-console.js";
+import {
+  ArtworkCurationService,
+  type PublishedVariant,
+} from "#lib/services/admin/artwork-curation.js";
+
+vi.mock("#lib/services/admin/webp-variants.js", () => ({
+  encodeVariants: vi.fn(async () => ({
+    display: {
+      blob: new Blob(["d"], { type: "image/webp" }),
+      width: 768,
+      height: 1024,
+      bytes: 150_000,
+      quality: 0.86,
+    },
+    preview: {
+      blob: new Blob(["p"], { type: "image/webp" }),
+      width: 240,
+      height: 320,
+      bytes: 18_000,
+      quality: 0.86,
+    },
+  })),
+}));
+
+let catalogueVersion = "";
+beforeAll(async () => {
+  const ready = await readyArtworkCatalogue(parseCatalogue(seedArtwork));
+  if (ready.status !== "ready") throw new Error("catalogue");
+  catalogueVersion = ready.catalogueVersion;
+  URL.createObjectURL = vi.fn(() => "blob:test");
+  URL.revokeObjectURL = vi.fn();
+});
+
+const demandRow = () => ({
+  signature: "a".repeat(64),
+  type: "npc",
+  genre: "fantasy",
+  knownCues: ["human", "official"],
+  unmappedCues: [],
+  demographicCues: ["adult", "female"],
+  matchedAssetId: null,
+  observationCount: 17,
+  lastSeenAt: "2026-12-06T14:16:30.470Z",
+  catalogueVersion,
+  matcherVersion: 8,
+  resolutionStatus: "no-match",
+  outcome: "catalogue-gap",
+  gap: "catalogue-gap",
+  candidateQuality: "none",
+  selectionSource: "none",
+  selectedAssetType: null,
+  displayStatus: "not-observed",
+});
+
+const uploaded = (variant: string, width: number, height: number) =>
+  ({
+    key: `adventure-artwork/x-${variant}.webp`,
+    url: `https://assets.codexcryptica.com/adventure-artwork/npc-fantasy-official-01-${variant}-abcdef123456.webp`,
+    sha256: "abcdef123456".padEnd(64, "0"),
+    bytes: 1000,
+    width,
+    height,
+    existed: false,
+  }) satisfies PublishedVariant;
+
+function setup(reviews: Record<string, string> = {}) {
+  const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+  vi.spyOn(service, "demand").mockResolvedValue({
+    items: [
+      demandRow(),
+      {
+        ...demandRow(),
+        signature: "b".repeat(64),
+        type: "atmosphere",
+        knownCues: ["dawn", "quiet", "interior", "town"],
+        demographicCues: [],
+        observationCount: 6,
+      },
+    ],
+    truncated: false,
+  });
+  vi.spyOn(service, "reviews").mockResolvedValue({
+    reviews: reviews as never,
+  });
+  const saveReviews = vi
+    .spyOn(service, "saveReviews")
+    .mockImplementation(async (_token, next) => ({ reviews: next }));
+  render(ArtworkCuration, { props: { service, token: "admin" } });
+  return { service, saveReviews };
+}
+
+async function approveFirst() {
+  const card = (await screen.findAllByTestId("artwork-proposal"))[0];
+  await fireEvent.change(within(card).getByRole("combobox"), {
+    target: { value: "approved" },
+  });
+  return card;
+}
+
+describe("artwork curation: proposals", () => {
+  it("lists live proposals and opens the studio once approved", async () => {
+    const { saveReviews } = setup();
+    const card = (await screen.findAllByTestId("artwork-proposal"))[0];
+    expect(card.textContent).toContain("npc · fantasy · official");
+    expect(within(card).queryByRole("button", { name: /Studio/ })).toBeNull();
+
+    await approveFirst();
+    expect(saveReviews).toHaveBeenCalledTimes(1);
+    expect(Object.values(saveReviews.mock.calls[0][1])).toEqual(["approved"]);
+    await fireEvent.click(
+      await within(card).findByRole("button", { name: /Studio/ }),
+    );
+    expect(screen.getByTestId("artwork-studio")).toBeTruthy();
+  });
+
+  it("keeps the old decision when saving fails", async () => {
+    const { saveReviews } = setup();
+    saveReviews.mockRejectedValueOnce(new AdminConsoleError("Nope", 500));
+    const card = await approveFirst();
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      "Nope",
+    );
+    expect(
+      (within(card).getByRole("combobox") as HTMLSelectElement).value,
+    ).toBe("pending");
+  });
+
+  it("saves one decision at a time", async () => {
+    const { saveReviews } = setup();
+    let finish!: () => void;
+    saveReviews.mockImplementationOnce(
+      (_token, next) =>
+        new Promise((done) => (finish = () => done({ reviews: next }))),
+    );
+    const cards = await screen.findAllByTestId("artwork-proposal");
+    expect(cards).toHaveLength(2);
+    await fireEvent.change(within(cards[0]).getByRole("combobox"), {
+      target: { value: "approved" },
+    });
+    const other = within(cards[1]).getByRole("combobox") as HTMLSelectElement;
+    expect(other.disabled).toBe(true);
+    finish();
+    await vi.waitFor(() => expect(other.disabled).toBe(false));
+    expect(saveReviews).toHaveBeenCalledTimes(1);
+  });
+
+  it("recovers from an invalid minimum instead of failing", async () => {
+    setup();
+    await screen.findAllByTestId("artwork-proposal");
+    const minimum = screen.getByLabelText(
+      /Min. observations/,
+    ) as HTMLInputElement;
+    await fireEvent.input(minimum, { target: { value: "" } });
+    await fireEvent.change(minimum);
+    await vi.waitFor(() => expect(minimum.value).toBe("5"));
+    expect(screen.getAllByTestId("artwork-proposal")).toHaveLength(2);
+  });
+
+  it("says so when nothing needs artwork", async () => {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+    render(ArtworkCuration, { props: { service, token: "admin" } });
+    expect(await screen.findByText(/No proposals/)).toBeTruthy();
+  });
+});
+
+describe("artwork curation: studio", () => {
+  async function openStudio(service: ArtworkCurationService) {
+    const card = await approveFirst();
+    await fireEvent.click(
+      await within(card).findByRole("button", { name: /Studio/ }),
+    );
+    return within(service && screen.getByTestId("artwork-studio"));
+  }
+
+  it("revokes the previous generation URLs before replacing them", async () => {
+    const { service } = setup();
+    vi.mocked(URL.revokeObjectURL).mockClear();
+    vi.mocked(encodeVariants).mockClear();
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-1",
+    });
+    const studio = await openStudio(service);
+    const button = studio.getByRole("button", { name: /Generate/ });
+    await fireEvent.click(button);
+    await studio.findByAltText("preview variant");
+    await vi.waitFor(() =>
+      expect((button as HTMLButtonElement).disabled).toBe(false),
+    );
+    await fireEvent.click(button);
+    await vi.waitFor(() => expect(encodeVariants).toHaveBeenCalledTimes(2));
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not create variant URLs when encoding finishes after the studio closes", async () => {
+    const { service } = setup();
+    const create = vi.mocked(URL.createObjectURL);
+    const revoke = vi.mocked(URL.revokeObjectURL);
+    create.mockClear();
+    revoke.mockClear();
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-1",
+    });
+    let finishEncoding!: (
+      value: Awaited<ReturnType<typeof encodeVariants>>,
+    ) => void;
+    vi.mocked(encodeVariants).mockReturnValueOnce(
+      new Promise((resolve) => (finishEncoding = resolve)),
+    );
+    const studio = await openStudio(service);
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    await fireEvent.click(studio.getByRole("button", { name: /Close/ }));
+    finishEncoding({
+      display: {
+        blob: new Blob(["d"]),
+        width: 768,
+        height: 1024,
+        bytes: 1,
+        quality: 1,
+      },
+      preview: {
+        blob: new Blob(["p"]),
+        width: 240,
+        height: 320,
+        bytes: 1,
+        quality: 1,
+      },
+    });
+    await vi.waitFor(() => expect(revoke).toHaveBeenCalledWith("blob:test"));
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("generates once, publishes both variants and offers a valid seed entry", async () => {
+    const { service } = setup();
+    let resolve!: (value: { image: string; model: string }) => void;
+    const generate = vi
+      .spyOn(service, "generate")
+      .mockReturnValue(new Promise((done) => (resolve = done)));
+    const upload = vi
+      .spyOn(service, "upload")
+      .mockImplementation(async (_token, _id, variant) =>
+        variant === "display"
+          ? uploaded("display", 768, 1024)
+          : uploaded("preview", 240, 320),
+      );
+    const studio = await openStudio(service);
+    const button = studio.getByRole("button", { name: /Generate/ });
+    await fireEvent.click(button);
+    await fireEvent.click(button);
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(generate.mock.calls[0][1]).toMatchObject({
+      orientation: "portrait",
+      quality: "high",
+    });
+    resolve({ image: btoa("png"), model: "gpt-image-1" });
+
+    const publish = (await studio.findByRole("button", {
+      name: /Publish to R2/,
+    })) as HTMLButtonElement;
+    // Alt text is pre-filled from the proposal so publish is ready; clearing it disables publish.
+    const altInput = studio.getByLabelText(/Alt text/) as HTMLInputElement;
+    expect(altInput.value).toMatch(/Portrait of fantasy.*official/i);
+    expect(publish.disabled).toBe(false);
+    await fireEvent.input(altInput, { target: { value: "" } });
+    expect(publish.disabled).toBe(true);
+    // The next number free in the bundled catalogue.
+    const id = (studio.getByLabelText(/Catalogue id/) as HTMLInputElement)
+      .value;
+    expect(id).toMatch(/^npc-fantasy-official-\d{2}$/);
+    expect(seedArtwork.some((asset) => asset.id === id)).toBe(false);
+    await fireEvent.input(altInput, {
+      target: { value: "Stern city official in a dark coat." },
+    });
+    await fireEvent.click(publish);
+
+    const snippet = await studio.findByTestId("seed-snippet");
+    expect(upload.mock.calls.map((call) => call[2])).toEqual([
+      "display",
+      "preview",
+    ]);
+    expect(snippet.textContent).toContain(`id: "${id}"`);
+    expect(snippet.textContent).toContain('model: "gpt-image-2"');
+    expect(
+      studio
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href"))
+        .every((href) => href?.startsWith("https://assets.codexcryptica.com/")),
+    ).toBe(true);
+    expect(studio.queryByText(/would reject/)).toBeNull();
+    // Generating again would lose the links and entry before they are copied.
+    expect(
+      (studio.getByRole("button", { name: /Generate/ }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+  });
+
+  it("shows the worker's error and publishes nothing", async () => {
+    const { service } = setup();
+    vi.spyOn(service, "generate").mockRejectedValue(
+      new AdminConsoleError("Image generation is not configured.", 503),
+    );
+    const upload = vi.spyOn(service, "upload");
+    const studio = await openStudio(service);
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    expect((await studio.findByRole("alert")).textContent).toBe(
+      "Image generation is not configured.",
+    );
+    expect(studio.queryByRole("button", { name: /Publish/ })).toBeNull();
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it("refuses an id already in the catalogue", async () => {
+    const { service } = setup();
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-1",
+    });
+    const studio = await openStudio(service);
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    await studio.findByRole("button", { name: /Publish to R2/ });
+    await fireEvent.input(studio.getByLabelText(/Catalogue id/), {
+      target: { value: seedArtwork.find((a) => a.type === "npc")!.id },
+    });
+    await fireEvent.input(studio.getByLabelText(/Alt text/), {
+      target: { value: "Alt." },
+    });
+    expect(
+      studio.getByText("That id is already in the catalogue."),
+    ).toBeTruthy();
+    expect(
+      (
+        studio.getByRole("button", {
+          name: /Publish to R2/,
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+  });
+
+  it("keeps the prompt sent to generate in the seed snippet even if the prompt is edited afterwards", async () => {
+    const { service } = setup();
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-1",
+    });
+    vi.spyOn(service, "upload").mockImplementation(
+      async (_token, _id, variant) =>
+        variant === "display"
+          ? uploaded("display", 768, 1024)
+          : uploaded("preview", 240, 320),
+    );
+    const studio = await openStudio(service);
+    const promptInput = studio.getByLabelText(/Prompt/) as HTMLTextAreaElement;
+    await fireEvent.input(promptInput, {
+      target: { value: "Original generated prompt." },
+    });
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    await studio.findByAltText("preview variant");
+
+    // Edit the prompt after generation; the snippet must still record the prompt used.
+    await fireEvent.input(promptInput, {
+      target: { value: "Edited prompt never sent." },
+    });
+    await fireEvent.input(studio.getByLabelText(/Alt text/), {
+      target: { value: "A portrait." },
+    });
+    await fireEvent.click(
+      studio.getByRole("button", { name: /Publish to R2/ }),
+    );
+    const snippet = await studio.findByTestId("seed-snippet");
+    expect(snippet.textContent).toContain("Original generated prompt.");
+    expect(snippet.textContent).not.toContain("Edited prompt never sent.");
+  });
+});

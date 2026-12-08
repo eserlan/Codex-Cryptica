@@ -23,7 +23,18 @@ describe("workspace header", () => {
     expect(
       screen.getByTestId("source-mode-use").getAttribute("aria-pressed"),
     ).toBe("true");
-    expect(screen.getByTestId("workspace-saving")).toBeDefined();
+    expect(screen.getByTestId("workspace-saving").className).not.toMatch(
+      /text-theme-muted\/\d/,
+    );
+    expect(screen.getByTestId("workspace-saving").className).not.toContain(
+      "font-mono",
+    );
+    expect(screen.getByTestId("source-mode-use").className).not.toContain(
+      "uppercase",
+    );
+    expect(screen.getByTestId("source-mode-use").className).not.toContain(
+      "text-micro",
+    );
     await fireEvent.click(screen.getByTestId("source-mode-build"));
     expect(onMode).toHaveBeenCalledWith("build");
   });

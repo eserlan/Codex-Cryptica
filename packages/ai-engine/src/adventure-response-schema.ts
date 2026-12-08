@@ -1,7 +1,12 @@
 import {
   parseTurnProposal,
+  MAX_VISUAL_CUES,
+  MAX_FACT_VISUAL_CUE_CHARS,
+  MAX_PLACE_VISUAL_CUE_CHARS,
+  VISUAL_CHARACTER_SUBJECTS,
   type AdventureTurnProposal,
 } from "@codex/adventure-engine";
+import type { AdventureGenerationOptions } from "./adventure-generation.types";
 
 const idSchema = { type: "string", minLength: 1 } as const;
 const textSchema = { type: "string", minLength: 1, maxLength: 600 } as const;
@@ -35,25 +40,52 @@ const newStateFactSchema = {
   },
 } as const;
 
-const npcCuesSchema = {
+const factCuesSchema = {
   type: "array",
-  maxItems: 4,
-  items: { type: "string", maxLength: 40 },
+  maxItems: MAX_VISUAL_CUES,
+  items: { type: "string", minLength: 1, maxLength: MAX_FACT_VISUAL_CUE_CHARS },
+} as const;
+
+const visualSubjectSchema = {
+  type: "string",
+  enum: VISUAL_CHARACTER_SUBJECTS,
 } as const;
 
 const activeCharacterSchema = {
   ...stateFactSchema,
   properties: {
     ...stateFactSchema.properties,
-    cues: npcCuesSchema,
+    cues: factCuesSchema,
+    visualSubject: visualSubjectSchema,
+  },
+} as const;
+
+const newVisualFactSchema = {
+  ...newStateFactSchema,
+  properties: {
+    ...newStateFactSchema.properties,
+    cues: factCuesSchema,
+  },
+} as const;
+
+const newSituationSchema = {
+  ...newVisualFactSchema,
+  properties: {
+    ...newVisualFactSchema.properties,
+    sceneEvent: {
+      anyOf: [
+        { type: "string", minLength: 1, maxLength: MAX_FACT_VISUAL_CUE_CHARS },
+        { type: "null" },
+      ],
+    },
   },
 } as const;
 
 const newActiveCharacterSchema = {
-  ...newStateFactSchema,
+  ...newVisualFactSchema,
   properties: {
-    ...newStateFactSchema.properties,
-    cues: npcCuesSchema,
+    ...newVisualFactSchema.properties,
+    visualSubject: visualSubjectSchema,
   },
 } as const;
 
@@ -248,8 +280,12 @@ const bandSchema = {
 
 const placeCuesSchema = {
   type: "array",
-  maxItems: 8,
-  items: { type: "string", minLength: 1, maxLength: 32 },
+  maxItems: MAX_VISUAL_CUES,
+  items: {
+    type: "string",
+    minLength: 1,
+    maxLength: MAX_PLACE_VISUAL_CUE_CHARS,
+  },
 } as const;
 
 export const adventureTurnResponseSchema = {
@@ -384,8 +420,8 @@ export const adventureTurnResponseSchema = {
           type: "object",
           properties: {
             packageSceneId: idSchema,
-            location: { anyOf: [newStateFactSchema, { type: "null" }] },
-            situation: { anyOf: [newStateFactSchema, { type: "null" }] },
+            location: { anyOf: [newVisualFactSchema, { type: "null" }] },
+            situation: { anyOf: [newSituationSchema, { type: "null" }] },
             objectives: patchSchema(newStateFactSchema, stateFactSchema),
             activeCharacters: patchSchema(
               newActiveCharacterSchema,
@@ -472,6 +508,89 @@ export const adventureTurnResponseSchema = {
   ],
 } as const;
 
+export interface SchemaContractOptions {
+  phase?: "opening" | "action" | "roll-resolution";
+  hasPackage?: boolean;
+  directorEnabled?: boolean;
+  hasScenariosOrThreads?: boolean;
+}
+
+/** Compact TypeScript representation of `adventureTurnResponseSchema` for `systemInstruction`. */
+export function formatAdventureTurnResponseSchemaContract(
+  options: SchemaContractOptions = {},
+): string {
+  const {
+    phase,
+    hasPackage = true,
+    directorEnabled = true,
+    hasScenariosOrThreads = true,
+  } = options;
+  const includeRoll = phase !== "roll-resolution";
+  const lines = [
+    `type Id = string; // non-empty`,
+    `type Str = string; // 1..600 chars`,
+    `type Source = "canonical" | "provisional" | "revealed-secret";`,
+    `type NewFact = { text: Str; source: Source; sourceRecordId?: Id };`,
+    `type Fact = { id: Id; text: Str; source: Source; sourceRecordId?: Id };`,
+    `type Patch<A, U> = { add: A[]; update: U[]; removeIds: Id[] };`,
+    `type FactCues = string[]; // <=${MAX_VISUAL_CUES} items, each 1..${MAX_FACT_VISUAL_CUE_CHARS} chars`,
+    `type PlaceCues = string[]; // <=${MAX_VISUAL_CUES} items, each 1..${MAX_PLACE_VISUAL_CUE_CHARS} chars`,
+    `type CompleteTurn = {`,
+    `  kind: "complete";`,
+    `  narration: string; // 1..2000 chars`,
+    `  visiblePatch: {`,
+    ...(hasPackage ? [`    packageSceneId?: Id;`] : []),
+    `    location?: (NewFact & { cues?: FactCues }) | null;`,
+    `    situation?: (NewFact & { cues?: FactCues; sceneEvent?: string | null /* 1..${MAX_FACT_VISUAL_CUE_CHARS} chars */ }) | null;`,
+    `    objectives: Patch<NewFact, Fact>;`,
+    `    activeCharacters: Patch<NewFact & { cues?: FactCues; visualSubject?: "npc" | "monster" }, Fact & { cues?: FactCues; visualSubject?: "npc" | "monster" }>;`,
+    `    knownFacts: Patch<NewFact, Fact>;`,
+    `    relationships: Patch<NewFact & { subjectId: Id; disposition: Str }, Fact & { subjectId: Id; disposition: Str }>;`,
+    `  };`,
+    `  hiddenPatch: {`,
+    `    secrets: Patch<{ text: Str; status: "hidden" | "revealed"; revealCondition?: Str }, { id: Id; text: Str; status: "hidden" | "revealed"; revealCondition?: Str; revealedOnTurnId?: Id }>;`,
+    `    gmThreads: Patch<{ text: Str; status: "hidden" | "revealed"; revealCondition?: Str }, { id: Id; text: Str; status: "hidden" | "revealed"; revealCondition?: Str }>;`,
+    `  };`,
+    `  revealSecretIds: string[];`,
+    ...(hasScenariosOrThreads
+      ? [
+          `  revealScenarioIds?: Id[];`,
+          `  elaborateScenarios?: Array<{ scenarioId: Id; stage: "hearsay" | "actionable-clue" | "revelation-crisis"; discovery?: Str }>;`,
+          `  threadOutcomes?: Array<{ threadId?: Id; scenarioId?: Id; goal?: string /* <=240 */; result: "achieved" | "failed" | "abandoned" | "cold"; reason: Str; supportingFactIds?: Id[]; supportingCommitmentIds?: Id[]; unresolvedConsequences?: Str[] }>; // <=4`,
+        ]
+      : []),
+    ...(hasPackage
+      ? [
+          `  packageEvents?: Array<{ recordId: Id; kind: "scene" | "encounter" | "clue" | "secret"; to: "unvisited" | "available" | "active" | "resolved" | "altered" | "skipped"; certainty: "claimed" | "confirmed"; note: string /* <=240 */; supersedes?: Id }>; // <=8`,
+          `  actorEvents?: Array<{ actorId: Id; status?: "present" | "absent" | "dead"; disposition?: "hostile" | "wary" | "neutral" | "friendly" | "allied"; fact?: string /* <=160 */; certainty: "claimed" | "confirmed"; note: string /* <=240 */; supersedes?: Id }>; // <=8`,
+          `  sceneTransition?: { sceneId?: Id; title?: string /* <=120 */ };`,
+        ]
+      : []),
+    `  timeAdvance?: { minutes: number /* int 1..43200 */; cause: Str; developments: Array<{ threadId: Id; text: Str }> /* <=3 */ };`,
+    `  moveTo?: { placeId?: Id; name?: string /* <=120 */; relation?: Str; cues?: PlaceCues };`,
+    `  placeCues?: PlaceCues;`,
+    `  personRefs?: Id[]; // <=8`,
+    `  provisionalFacts: Array<{ kind: "person" | "place" | "faction" | "item" | "event" | "clue" | "other"; name: Str; summary: Str; visibility: "player-visible" | "gm-only"; scenarioId?: Id }>;`,
+    ...(directorEnabled
+      ? [
+          `  causalCommitments?: Array<{ kind: "motive" | "mechanism" | "identity" | "action" | "link"; commitmentClass: "supporting-explanation" | "belief-testimony" | "speculative-plan"; subject: Str; summary: Str; actorRef?: { tier: "source-record" | "provisional-fact" | "name"; value: Str }; scenarioId?: Id; contested?: boolean }>; // <=4`,
+        ]
+      : []),
+    `  sourceRecordIds: Id[];`,
+    `  suggestedActions?: [Str, Str, Str];`,
+    `};`,
+  ];
+  if (includeRoll) {
+    lines.push(
+      `type RollRequired = { kind: "roll-required"; setupNarration?: string /* <=2000 */; uncertainty: Str; stakes: Str; dice?: { expression: Str; outcomeBands: Array<{ id: Id; label: Str; minimum?: number; maximum?: number }> }; sourceRecordIds: Id[]; suggestedActions?: [Str, Str, Str] };`,
+      `type Response = CompleteTurn | RollRequired;`,
+    );
+  } else {
+    lines.push(`type Response = CompleteTurn;`);
+  }
+  return lines.join("\n");
+}
+
 export interface InvalidAdventureResponseError extends Error {
   validationHint?: string;
 }
@@ -506,9 +625,126 @@ function stripSingleJsonFence(text: string): string {
   return match ? match[1]!.trim() : trimmed;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function emptyCollectionPatch() {
+  return { add: [], update: [], removeIds: [] };
+}
+
+/**
+ * Fills omitted collection patch buckets (`undefined` only) so low-effort models
+ * that skip empty arrays still normalize while malformed non-object values
+ * continue failing Zod validation.
+ */
+function normalizeCollectionPatch(value: unknown): unknown {
+  if (value === undefined) return emptyCollectionPatch();
+  if (!isPlainObject(value)) return value;
+  return {
+    ...value,
+    add: value.add === undefined ? [] : value.add,
+    update: value.update === undefined ? [] : value.update,
+    removeIds: value.removeIds === undefined ? [] : value.removeIds,
+  };
+}
+
+const VISIBLE_PATCH_KEYS = [
+  "objectives",
+  "activeCharacters",
+  "knownFacts",
+  "relationships",
+] as const;
+
+const HIDDEN_PATCH_KEYS = ["secrets", "gmThreads"] as const;
+
+const COMPLETE_EMPTY_ARRAY_KEYS = [
+  "revealSecretIds",
+  "provisionalFacts",
+  "sourceRecordIds",
+] as const;
+
+function normalizePatchRecord(
+  patch: Record<string, unknown>,
+  keys: readonly string[],
+): Record<string, unknown> {
+  const normalized: Record<string, unknown> = { ...patch };
+  for (const key of keys) {
+    normalized[key] = normalizeCollectionPatch(patch[key]);
+  }
+  return normalized;
+}
+
+function defaultOmittedArrays(
+  target: Record<string, unknown>,
+  keys: readonly string[],
+) {
+  for (const key of keys) {
+    if (target[key] === undefined) {
+      target[key] = [];
+    }
+  }
+}
+
+function normalizeCompleteProposal(
+  raw: Record<string, unknown>,
+): Record<string, unknown> {
+  const normalized: Record<string, unknown> = { ...raw };
+  const hasCompleteCoreFields =
+    typeof raw.narration === "string" &&
+    raw.narration.trim().length > 0 &&
+    isPlainObject(raw.visiblePatch);
+
+  if (isPlainObject(raw.visiblePatch)) {
+    normalized.visiblePatch = normalizePatchRecord(
+      raw.visiblePatch,
+      VISIBLE_PATCH_KEYS,
+    );
+  }
+
+  if (isPlainObject(raw.hiddenPatch)) {
+    normalized.hiddenPatch = normalizePatchRecord(
+      raw.hiddenPatch,
+      HIDDEN_PATCH_KEYS,
+    );
+  } else if (raw.hiddenPatch === undefined && hasCompleteCoreFields) {
+    normalized.hiddenPatch = {
+      secrets: emptyCollectionPatch(),
+      gmThreads: emptyCollectionPatch(),
+    };
+  }
+
+  if (hasCompleteCoreFields) {
+    defaultOmittedArrays(normalized, COMPLETE_EMPTY_ARRAY_KEYS);
+  }
+
+  return normalized;
+}
+
+/**
+ * Supplies empty defaults for omitted patch buckets and empty metadata arrays
+ * when a model omits empty fields, without synthesizing missing core fields
+ * like `narration`, `visiblePatch`, `uncertainty`, or `stakes`.
+ */
+function normalizeParsedAdventureProposal(raw: unknown): unknown {
+  if (!isPlainObject(raw)) return raw;
+  if (raw.kind === "complete") return normalizeCompleteProposal(raw);
+  if (
+    raw.kind === "roll-required" &&
+    typeof raw.uncertainty === "string" &&
+    typeof raw.stakes === "string" &&
+    raw.sourceRecordIds === undefined
+  ) {
+    return { ...raw, sourceRecordIds: [] };
+  }
+  return raw;
+}
+
 export function parseAdventureResponse(text: string): AdventureTurnProposal {
   try {
-    return parseTurnProposal(JSON.parse(stripSingleJsonFence(text)));
+    return parseTurnProposal(
+      normalizeParsedAdventureProposal(JSON.parse(stripSingleJsonFence(text))),
+    );
   } catch (cause) {
     const error = new Error(
       "invalid-adventure-response",
@@ -518,13 +754,17 @@ export function parseAdventureResponse(text: string): AdventureTurnProposal {
   }
 }
 
-export function buildAdventureContentInput(serialized: string) {
+export function buildAdventureContentInput(
+  serialized: string,
+  reasoningEffort?: AdventureGenerationOptions["reasoningEffort"],
+) {
   return {
     contents: [{ role: "user", parts: [{ text: serialized }] }],
     generationConfig: {
       responseMimeType: "application/json",
       responseSchema: adventureTurnResponseSchema,
     },
+    ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
   };
 }
 

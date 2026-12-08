@@ -403,4 +403,195 @@ describe("package scene progress", () => {
       ]);
     }
   });
+
+  it("allows gm-only non-secret package sourceRecordId provenance on visiblePatch while blocking unrevealed secret sourceRecordIds and prose IDs", () => {
+    const allowed = proposal();
+    allowed.visiblePatch.activeCharacters.add = [
+      {
+        text: "A wolfhound growls beside Wick.",
+        source: "canonical",
+        sourceRecordId: "enc-wheel-room-wick",
+      },
+    ];
+    allowed.visiblePatch.knownFacts.add = [
+      {
+        text: "A lock was fitted to the sluice pin.",
+        source: "canonical",
+        sourceRecordId: "clue-sluice-sabotage",
+      },
+      {
+        text: "A rusted key sits inside the iron chest.",
+        source: "canonical",
+        sourceRecordId: "item-gm-chest-key",
+      },
+    ];
+    const okResult = applyCompletedTurn(packageSession(), allowed, {
+      ...meta,
+      packageRecordIds: [
+        "enc-wheel-room-wick",
+        "clue-sluice-sabotage",
+        "item-gm-chest-key",
+        "secret-unrevealed",
+      ],
+      packageNonSecretRecordIds: [
+        "enc-wheel-room-wick",
+        "clue-sluice-sabotage",
+        "item-gm-chest-key",
+      ],
+      packageRecordKinds: {
+        "enc-wheel-room-wick": "encounter",
+        "clue-sluice-sabotage": "clue",
+        "secret-unrevealed": "secret",
+      },
+      packageSecretTexts: {
+        "secret-unrevealed": "The bailiff forged the debt.",
+      },
+    });
+    expect(okResult.ok).toBe(true);
+    if (okResult.ok) {
+      expect(okResult.value.visibleState.activeCharacters[0]).toMatchObject({
+        source: "canonical",
+        sourceRecordId: "enc-wheel-room-wick",
+      });
+      expect(okResult.value.visibleState.knownFacts[0]).toMatchObject({
+        source: "canonical",
+        sourceRecordId: "clue-sluice-sabotage",
+      });
+      expect(okResult.value.visibleState.knownFacts[1]).toMatchObject({
+        source: "canonical",
+        sourceRecordId: "item-gm-chest-key",
+      });
+    }
+
+    const unknownKindRef = proposal();
+    unknownKindRef.visiblePatch.knownFacts.add = [
+      {
+        text: "A hidden package record without kind metadata.",
+        source: "provisional",
+        sourceRecordId: "hidden-unknown-kind",
+      },
+    ];
+    const unknownKindResult = applyCompletedTurn(
+      packageSession(),
+      unknownKindRef,
+      {
+        ...meta,
+        packageRecordIds: ["hidden-unknown-kind"],
+      },
+    );
+    expect(unknownKindResult).toMatchObject({
+      ok: false,
+      errors: [
+        {
+          code: "hidden-leakage",
+          diagnostic: {
+            guard: "package-id",
+            field: "root.visiblePatch.knownFacts.add[0].sourceRecordId",
+            sourceRef: "pinned-package-id",
+          },
+        },
+      ],
+    });
+
+    const sessionWithEvent = {
+      ...packageSession(),
+      packageProgress: {
+        version: 1 as const,
+        records: [],
+        events: [
+          {
+            id: "pkg-evt-1",
+            turnId: "t-0",
+            recordId: "clue-sluice-sabotage",
+            kind: "clue" as const,
+            status: "resolved" as const,
+            note: "Found lock note",
+            recordedAt: "2026-12-03T10:00:00Z",
+          },
+        ],
+        actors: [],
+        actorEvents: [],
+        revealedSecretIds: [],
+      },
+    };
+    const eventRef = proposal();
+    eventRef.visiblePatch.knownFacts.add = [
+      {
+        text: "A provisional note citing an internal progress event ID.",
+        source: "provisional",
+        sourceRecordId: "pkg-evt-1",
+      },
+    ];
+    const eventRefResult = applyCompletedTurn(sessionWithEvent, eventRef, {
+      ...meta,
+      packageRecordIds: ["pkg-evt-1"],
+    });
+    expect(eventRefResult).toMatchObject({
+      ok: false,
+      errors: [
+        {
+          code: "hidden-leakage",
+          diagnostic: {
+            guard: "package-id",
+            field: "root.visiblePatch.knownFacts.add[0].sourceRecordId",
+            sourceRef: "pinned-package-id",
+          },
+        },
+      ],
+    });
+
+    const secretRef = proposal();
+    secretRef.visiblePatch.knownFacts.add = [
+      {
+        text: "An old debt hangs over the mill.",
+        source: "canonical",
+        sourceRecordId: "secret-unrevealed",
+      },
+    ];
+    const secretResult = applyCompletedTurn(packageSession(), secretRef, {
+      ...meta,
+      packageRecordIds: ["secret-unrevealed"],
+      packageSecretTexts: {
+        "secret-unrevealed": "The bailiff forged the debt.",
+      },
+    });
+    expect(secretResult).toMatchObject({
+      ok: false,
+      errors: [
+        {
+          code: "hidden-leakage",
+          diagnostic: {
+            guard: "package-id",
+            field: "root.visiblePatch.knownFacts.add[0].sourceRecordId",
+            sourceRef: "pinned-package-id",
+          },
+        },
+      ],
+    });
+
+    const proseLeak = proposal();
+    proseLeak.visiblePatch.knownFacts.add = [
+      {
+        text: "See enc-wheel-room-wick for details.",
+        source: "provisional",
+      },
+    ];
+    const proseResult = applyCompletedTurn(packageSession(), proseLeak, {
+      ...meta,
+      packageRecordIds: ["enc-wheel-room-wick"],
+    });
+    expect(proseResult).toMatchObject({
+      ok: false,
+      errors: [
+        {
+          code: "hidden-leakage",
+          diagnostic: {
+            guard: "package-id",
+            field: "root.visiblePatch.knownFacts.add[0].text",
+            sourceRef: "pinned-package-id",
+          },
+        },
+      ],
+    });
+  });
 });

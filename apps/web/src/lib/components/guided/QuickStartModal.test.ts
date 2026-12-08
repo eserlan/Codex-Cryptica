@@ -79,10 +79,16 @@ vi.mock("#lib/stores/graph.svelte.js", () => ({
 
 import QuickStartModal from "./QuickStartModal.svelte";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
+import {
+  OnboardingStore,
+  onboardingStore,
+} from "#lib/stores/ui/onboarding.svelte.js";
 
 describe("QuickStartModal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
+    onboardingStore.goalInvitation = null;
     if (!Element.prototype.animate) {
       Element.prototype.animate = vi.fn(
         () =>
@@ -222,7 +228,8 @@ describe("QuickStartModal", () => {
     );
     expect(factionCall).toBeTruthy();
     const initialData = factionCall?.[2] as
-      { lore?: string; content?: string } | undefined;
+      | { lore?: string; content?: string }
+      | undefined;
     // Falls back to the raw generated draft as-is (AI disabled here) — never a
     // raw, unfilled template spliced into the entity.
     expect(initialData?.content?.length).toBeGreaterThan(0);
@@ -259,6 +266,37 @@ describe("QuickStartModal", () => {
       addConnectionMock.mock.invocationCallOrder.at(-1) ?? 0;
     expect(layoutOrder).toBeGreaterThan(lastCreateOrder);
     expect(layoutOrder).toBeGreaterThan(lastConnectOrder);
+  });
+
+  it("persists the goal invitation dismissal across store reconstruction after generation", async () => {
+    const { onClose } = renderModal();
+
+    await fireEvent.click(screen.getByTestId("quick-start-generate"));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+
+    expect(onboardingStore.goalInvitation).toBe("dismissed");
+    expect(new OnboardingStore().goalInvitation).toBe("dismissed");
+  });
+
+  it("preserves an existing goal invitation choice when generating", async () => {
+    onboardingStore.resolveGoalInvitation("goal");
+    const { onClose } = renderModal();
+
+    await fireEvent.click(screen.getByTestId("quick-start-generate"));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+
+    expect(onboardingStore.goalInvitation).toBe("goal");
+    expect(new OnboardingStore().goalInvitation).toBe("goal");
+  });
+
+  it("leaves the goal invitation unresolved when closed without generating", async () => {
+    const { onClose } = renderModal();
+
+    await fireEvent.click(screen.getByLabelText("Close"));
+
+    expect(onClose).toHaveBeenCalled();
+    expect(onboardingStore.goalInvitation).toBeNull();
+    expect(new OnboardingStore().goalInvitation).toBeNull();
   });
 });
 

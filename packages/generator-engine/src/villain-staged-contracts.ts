@@ -5,7 +5,11 @@ import type { JsonObject } from "./staged-runtime";
 import type { VillainAxes } from "./villain-diversity";
 
 export type VillainStageId =
-  "concept" | "organisation" | "plan" | "ending" | "coherence";
+  | "concept"
+  | "organisation"
+  | "plan"
+  | "ending"
+  | "coherence";
 
 export interface VillainStagedDeps {
   complete: (systemInstruction: string, userMessage: string) => Promise<string>;

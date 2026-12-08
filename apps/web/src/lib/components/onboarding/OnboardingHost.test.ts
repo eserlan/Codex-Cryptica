@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   vault: {
     isInitialized: true,
     activeVaultId: "v1" as string | null,
+    allEntities: [] as unknown[],
   },
   session: { isGuestMode: false, isDemoMode: false },
   modal: {
@@ -149,8 +150,11 @@ describe("OnboardingHost", () => {
     onboardingStore.lastSeenVersion = null;
     onboardingStore.showChangelog = false;
     onboardingStore.dismissedLandingPage = true;
+    onboardingStore.dismissedWorldPage = true;
+    onboardingStore.skipWelcomeScreen = true;
     onboardingStore.firstRunGuidanceActive = false;
     onboardingStore.publicImportHandoff = null;
+    h.vault.allEntities = [];
     reactiveImport.selectedEntityId = null;
     journeyStore.exit();
     journeyStore.done();
@@ -162,6 +166,33 @@ describe("OnboardingHost", () => {
     expect(screen.getByTestId("goal-invitation")).toBeTruthy();
     expect(h.helpStore.startTour).not.toHaveBeenCalled();
     expect(onboardingStore.firstRunGuidanceActive).toBe(true);
+  });
+
+  it("suppresses the goal invitation while FrontPage empty state is visible and shows it once dismissed", async () => {
+    onboardingStore.dismissedWorldPage = false;
+    onboardingStore.skipWelcomeScreen = true;
+    h.vault.allEntities = [];
+    render(OnboardingHost);
+    await tick();
+    expect(screen.queryByTestId("goal-invitation")).toBeNull();
+    expect(onboardingStore.goalInvitation).toBeNull();
+
+    onboardingStore.dismissedWorldPage = true;
+    await tick();
+    expect(screen.getByTestId("goal-invitation")).toBeTruthy();
+  });
+
+  it("shows the goal invitation on the direct-vault route once FrontPage empty state is dismissed", async () => {
+    reactiveImport.route.id = "/(app)/vault/[id]";
+    onboardingStore.dismissedWorldPage = false;
+    h.vault.allEntities = [];
+    render(OnboardingHost);
+    await tick();
+    expect(screen.queryByTestId("goal-invitation")).toBeNull();
+
+    onboardingStore.dismissedWorldPage = true;
+    await tick();
+    expect(screen.getByTestId("goal-invitation")).toBeTruthy();
   });
 
   it("defers the invitation while importing or viewing the imported root without recording a choice", async () => {

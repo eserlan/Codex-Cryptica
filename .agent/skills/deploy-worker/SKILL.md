@@ -22,11 +22,24 @@ The shell exports a stale `CF_API_TOKEN` that Cloudflare rejects ("Invalid acces
    bun install --frozen-lockfile
    bun run --cwd packages/help-engine bundle
    ```
-4. **Deploy**:
+4. **Check pending D1 migrations**:
    ```bash
-   cd apps/workers/oracle-proxy && env -u CF_API_TOKEN -u CLOUDFLARE_API_TOKEN bunx wrangler deploy
+   (cd apps/workers/oracle-proxy && env -u CF_API_TOKEN -u CLOUDFLARE_API_TOKEN bunx --bun wrangler d1 migrations list codex-answer-aggregates --remote)
    ```
-5. **Report**: staging commit (`git log -1 --format='%h %s'`), the `Current Version ID`, and the routes. Say plainly if you did not smoke-test the live endpoint.
+   If any migrations are pending, apply them before (or immediately with) deploying worker code that references new columns. If applying a migration would be destructive, confirm with the user first:
+   ```bash
+   (cd apps/workers/oracle-proxy && env -u CF_API_TOKEN -u CLOUDFLARE_API_TOKEN bunx --bun wrangler d1 migrations apply codex-answer-aggregates --remote)
+   ```
+5. **Deploy**:
+   ```bash
+   (cd apps/workers/oracle-proxy && env -u CF_API_TOKEN -u CLOUDFLARE_API_TOKEN bunx --bun wrangler deploy)
+   ```
+6. **Live smoke check** (from repo root):
+   ```bash
+   bun scripts/smoke-oracle-proxy.ts
+   ```
+   Verifies `/api/flags?env=staging` and the D1-backed `/api/artwork-demand/v3?limit=1` endpoint return HTTP `200` with expected JSON (`protocolVersion: 3`).
+7. **Report**: staging commit (`git log -1 --format='%h %s'`), the `Current Version ID`, the routes, D1 migration status, and the smoke-check result.
 
 ## Notes
 

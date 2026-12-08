@@ -1,4 +1,5 @@
 <script lang="ts">
+  /* eslint-disable svelte/no-useless-mustaches -- Class expressions retain inline ui-check-ignore notes for preserved colours (#5525). */
   import { resolve } from "$app/paths";
   import type { Entity } from "schema";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
@@ -127,14 +128,18 @@
 >
   <!-- Select -->
   <td class="hidden md:table-cell px-3 py-2 align-top" data-row-select>
-    <input
-      type="checkbox"
-      checked={selected}
-      onchange={() => onToggleSelect?.(entity.id)}
-      aria-label="Select {entity.title}"
-      data-testid="entity-table-row-select"
-      class="h-4 w-4 cursor-pointer accent-theme-primary"
-    />
+    <label
+      class="inline-flex min-h-6 min-w-6 cursor-pointer items-center justify-center"
+    >
+      <input
+        type="checkbox"
+        checked={selected}
+        onchange={() => onToggleSelect?.(entity.id)}
+        aria-label="Select {entity.title}"
+        data-testid="entity-table-row-select"
+        class="h-4 w-4 cursor-pointer accent-theme-primary"
+      />
+    </label>
   </td>
 
   <!-- Name -->
@@ -142,10 +147,13 @@
     <a
       {href}
       onclick={handleTitleClick}
-      class="font-header text-sm font-semibold text-theme-text hover:text-theme-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 rounded block truncate md:inline md:whitespace-normal md:overflow-visible"
+      class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+      "font-header text-sm font-semibold text-theme-text hover:text-theme-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 rounded flex min-h-11 items-center min-w-0 md:inline-flex md:min-h-6"}
       data-testid="entity-table-row-link"
     >
-      {entity.title}
+      <span class="truncate md:whitespace-normal md:overflow-visible">
+        {entity.title}
+      </span>
     </a>
   </td>
 
@@ -159,16 +167,28 @@
         onclick={() => onFilterType(entity.type)}
         title="Filter by {cat?.label ?? entity.type}"
         data-testid="entity-table-row-type-filter"
-        class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium cursor-pointer hover:bg-theme-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 {cat
-          ? ''
-          : 'border-theme-border text-theme-muted'}"
-        style={cat ? `border-color: ${cat.color}55; color: ${cat.color};` : ""}
+        class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+        "inline-flex min-h-11 md:min-h-6 items-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 rounded-full"}
       >
-        {#if cat}
-          <span class="{getIconClass(cat.icon)} h-3.5 w-3.5" aria-hidden="true"
-          ></span>
-        {/if}
-        {cat?.label ?? (entity.type || "note")}
+        <span
+          class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+          `inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium hover:bg-theme-surface ${
+            cat
+              ? ""
+              : /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "border-theme-border text-theme-muted"
+          }`}
+          style={cat
+            ? `border-color: ${cat.color}55; color: ${cat.color};`
+            : ""}
+        >
+          {#if cat}
+            <span
+              class="{getIconClass(cat.icon)} h-3.5 w-3.5"
+              aria-hidden="true"
+            ></span>
+          {/if}
+          {cat?.label ?? (entity.type || "note")}
+        </span>
       </button>
     {:else if cat}
       <span
@@ -196,7 +216,7 @@
       </span>
     {:else if showIncompleteOnly}
       <span
-        class="inline-block rounded bg-amber-500/10 px-1.5 py-0.5 text-micro font-semibold text-amber-600 dark:text-amber-400"
+        class="inline-block rounded bg-amber-500/10 px-1.5 py-0.5 text-xs font-semibold text-amber-600 dark:text-amber-400"
         >0 connections</span
       >
     {:else}
@@ -210,7 +230,7 @@
       <span class="line-clamp-2 text-xs text-theme-muted/90">{snippet}</span>
     {:else if showIncompleteOnly}
       <span
-        class="inline-block rounded bg-amber-500/10 px-1.5 py-0.5 text-micro font-semibold text-amber-600 dark:text-amber-400"
+        class="inline-block rounded bg-amber-500/10 px-1.5 py-0.5 text-xs font-semibold text-amber-600 dark:text-amber-400"
         aria-label="No summary">Missing summary</span
       >
     {:else}
@@ -231,36 +251,35 @@
               onclick={() => onFilterLabel(chip)}
               title="Filter by {chip}"
               data-testid="entity-table-row-label-filter"
-              class="text-nano px-2 py-0.5 rounded-md uppercase font-header font-bold tracking-wider transition-all border cursor-pointer {activeLabels?.has(
+              class="inline-flex min-h-6 items-center text-xs px-2 py-0.5 rounded-md font-semibold transition-all border cursor-pointer {activeLabels?.has(
                 chip,
               )
                 ? 'bg-theme-primary text-theme-bg border-theme-primary shadow-sm'
                 : chip.toLowerCase() === 'chatty'
                   ? 'bg-theme-secondary/20 text-theme-secondary border-theme-secondary/35 hover:border-theme-secondary/60 hover:bg-theme-secondary/30'
                   : 'bg-theme-primary/20 text-theme-primary border-theme-primary/35 hover:border-theme-primary/60 hover:bg-theme-primary/30'} focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-theme-accent/40"
-              >{chip.toUpperCase()}</button
+              >{chip}</button
             >
           {:else}
             <span
-              class="text-nano px-2 py-0.5 rounded-md uppercase font-header font-bold tracking-wider border {activeLabels?.has(
+              class="inline-flex min-h-6 items-center text-xs px-2 py-0.5 rounded-md font-semibold border {activeLabels?.has(
                 chip,
               )
                 ? 'bg-theme-primary text-theme-bg border-theme-primary shadow-sm'
                 : 'border-theme-primary/35 bg-theme-primary/20 text-theme-primary'}"
-              >{chip.toUpperCase()}</span
+              >{chip}</span
             >
           {/if}
         {/each}
         {#if extraChips > 0}
-          <span
-            class="text-nano text-theme-muted font-header font-bold flex items-center"
+          <span class="text-xs text-theme-text font-semibold flex items-center"
             >+{extraChips}</span
           >
         {/if}
       </span>
     {:else if showIncompleteOnly}
       <span
-        class="inline-block rounded bg-amber-500/10 px-1.5 py-0.5 text-micro font-semibold text-amber-600 dark:text-amber-400"
+        class="inline-block rounded bg-amber-500/10 px-1.5 py-0.5 text-xs font-semibold text-amber-600 dark:text-amber-400"
         aria-label="No labels">No labels</span
       >
     {:else}

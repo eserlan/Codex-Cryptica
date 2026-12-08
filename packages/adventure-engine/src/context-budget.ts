@@ -6,21 +6,32 @@ import {
   formatAdventureJsonExcerpts,
   type AdventureJsonExcerpt,
 } from "./adventure-json/retrieval";
-import type { DirectorRecoveryReason, ResolvedSourceExcerpt } from "./types";
+import type {
+  DirectorFocusSource,
+  DirectorRecoveryReason,
+  ResolvedSourceExcerpt,
+} from "./types";
 
 export interface PromptDirectorMeta {
   enabled: boolean;
   omittedByBudget: boolean;
   truncatedByBudget: boolean;
   focusedScenarioId?: string;
+  focusSource?: DirectorFocusSource;
   recoveryReason: DirectorRecoveryReason;
   requestedDevelopmentKind?: string;
 }
 
 /** The most the two rendered package blocks may take in the prompt. */
 export const MAX_ADVENTURE_PACKAGE_PROMPT_CHARS = 6_000;
-/** Upper bound for the system behavior prompt so combined worldEntry + scenarios never truncate. */
-export const MAX_BEHAVIOR_PROMPT_CHARS = 20_000;
+/**
+ * Upper bound for the system behavior prompt so combined worldEntry + scenarios
+ * never truncate. It is a safety trim, not a target: the worst case (8 heard
+ * scenarios, director on) is about 21,200 characters once NPC and creature
+ * visual-cue guidance is included, and gm-director-brief.test.ts asserts it
+ * stays below this cap so the closing schema instruction is never cut.
+ */
+export const MAX_BEHAVIOR_PROMPT_CHARS = 24_000;
 
 const PACKAGE_PLAYER_SAFE_KEY = "Adventure package (player-safe source)";
 const PACKAGE_GM_ONLY_KEY = "GM-ONLY adventure package";
@@ -58,6 +69,35 @@ function trimText(value: string, limit: number): string {
   return value.length <= limit
     ? value
     : `${value.slice(0, Math.max(0, limit - 1))}…`;
+}
+
+/** Drops oldest whole entries from a serialized JSON transcript array within `limit`. */
+function boundTranscriptJson(transcript: string, limit: number): string {
+  if (transcript.length <= limit) return transcript;
+  try {
+    const parsed = JSON.parse(transcript);
+    if (!Array.isArray(parsed)) return trimText(transcript, limit);
+    for (let start = 1; start <= parsed.length; start += 1) {
+      const candidate = JSON.stringify(parsed.slice(start));
+      if (candidate.length <= limit) return candidate;
+    }
+    return "[]";
+  } catch {
+    return trimText(transcript, limit);
+  }
+}
+
+const CLOSING_SCHEMA_MARKER = "For every newly created fact";
+
+/** Preserves the closing ID/schema instructions when bounding an oversized behavior prompt. */
+function boundBehaviorPrompt(behavior: string, limit: number): string {
+  if (behavior.length <= limit) return behavior;
+  const markerIndex = behavior.lastIndexOf(CLOSING_SCHEMA_MARKER);
+  if (markerIndex <= 0) return trimText(behavior, limit);
+  const closing = behavior.slice(markerIndex);
+  const headBudget = limit - closing.length - 1;
+  if (headBudget <= 1) return trimText(closing, limit);
+  return `${trimText(behavior.slice(0, markerIndex).trimEnd(), headBudget)} ${closing}`;
 }
 
 function parseJsonPayload(value: string): unknown {
@@ -187,11 +227,11 @@ export function allocatePromptBudget(
     throw new Error("state-budget-exceeded");
   }
   const result = {
-    behavior: trimText(input.behavior, MAX_BEHAVIOR_PROMPT_CHARS),
+    behavior: boundBehaviorPrompt(input.behavior, MAX_BEHAVIOR_PROMPT_CHARS),
     state: input.state,
     anchors: trimExcerpts(input.anchors, 24_000, 8_000),
     relevant: trimExcerpts(input.relevant, 12_000, 6_000),
-    transcript: trimText(input.transcript, 8_000),
+    transcript: boundTranscriptJson(input.transcript, 8_000),
   };
   const adventurePackage = input.adventurePackage
     ? renderPackage(

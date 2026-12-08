@@ -12,7 +12,9 @@
   import { canvasRegistry } from "#lib/stores/canvas-registry.svelte.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
+  import { searchStore } from "#lib/stores/search.svelte.js";
   import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
+  import EmptyState from "#lib/components/ui/EmptyState.svelte";
   import ConnectionLine from "./ConnectionLine.svelte";
   import CanvasHUD from "./CanvasHUD.svelte";
   import CanvasRotationToolbar from "./CanvasRotationToolbar.svelte";
@@ -145,6 +147,7 @@
     canGenerateCanvasReport(source.canvas, logic.nodes),
   );
   const canEdit = $derived(!vault.isGuest);
+  const isEmptyCanvas = $derived(logic.nodes.length === 0);
   const canFinalizeDossier = $derived(
     canEdit &&
       Boolean(source.sourceEntity) &&
@@ -290,6 +293,30 @@
         {/if}
       </SvelteFlow>
     </div>
+
+    {#if isEmptyCanvas}
+      <div
+        class="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-4"
+        data-testid="canvas-empty-state"
+      >
+        <div
+          class="pointer-events-auto max-w-sm rounded-2xl border border-theme-border bg-theme-surface/95 shadow-xl backdrop-blur-md"
+        >
+          <EmptyState
+            icon="icon-[lucide--layout-dashboard]"
+            headline="Your canvas is empty"
+            body="Place entities from your vault or jot down sticky notes to map scenes, factions, and clues."
+            cta={canEdit ? "+ Add entity from vault" : undefined}
+            onCta={canEdit ? () => searchStore.open() : undefined}
+            ctaTestId="canvas-empty-add-entity"
+            secondaryCta={canEdit ? "+ Add sticky note" : undefined}
+            onSecondaryCta={canEdit
+              ? () => nodeActions.handleAddTextNode()
+              : undefined}
+          />
+        </div>
+      </div>
+    {/if}
 
     <CanvasAutoPopulationStatus
       isPopulating={areaEnhancement.isAutoPopulating}

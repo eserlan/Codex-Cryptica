@@ -649,6 +649,32 @@ describe("OracleStore", () => {
       expect(typeof context.searchService.search).toBe("function");
     });
 
+    it("returns hydrated content and lore from context.vault.loadEntityContent (#5556)", async () => {
+      mockVault.entities = {
+        halrik: {
+          id: "halrik",
+          title: "King Halrik of Pagen",
+          content: "",
+        } as any,
+      };
+      mockVault.loadEntityContent = vi.fn().mockImplementation(async (id) => {
+        mockVault.entities[id] = {
+          ...mockVault.entities[id],
+          content: "Ruled Pagen in 640.",
+          lore: "GM note.",
+        };
+      });
+
+      const context = oracle.getExecutionContext();
+      const loaded = await context.vault.loadEntityContent?.("halrik");
+
+      expect(mockVault.loadEntityContent).toHaveBeenCalledWith("halrik");
+      expect(loaded).toEqual({
+        content: "Ruled Pagen in 640.",
+        lore: "GM note.",
+      });
+    });
+
     it("should start a wizard", async () => {
       await oracle.startWizard("connection");
       expect(mockChatHistory.startWizard).toHaveBeenCalledWith("connection");
@@ -987,6 +1013,41 @@ describe("OracleStore", () => {
       const mockEvent = { type: "UNKNOWN_EVENT" };
       // Should not throw or do anything
       expect(() => (oracle as any).handleWorkerEvent(mockEvent)).not.toThrow();
+    });
+
+    it("should discard loadEntityContent results if activeVaultId changes before or during load", async () => {
+      (mockVault as any).activeVaultId = "vault-a";
+      (mockVault as any).entities = {
+        e1: { id: "e1", title: "Secret", content: "", lore: "" },
+      };
+      (mockVault as any).loadEntityContent = vi.fn(async () => {
+        // Simulate vault switch while load is in-flight
+        (mockVault as any).activeVaultId = "vault-b";
+        (mockVault as any).entities = {
+          e1: {
+            id: "e1",
+            title: "Vault B Secret",
+            content: "Private vault B content",
+            lore: "Private vault B lore",
+          },
+        };
+      });
+
+      const ctx = (oracle as any).context.getExecutionContext();
+      const loadedDuringSwitch = await ctx.vault.loadEntityContent("e1");
+      expect(loadedDuringSwitch).toBeUndefined();
+
+      // Subsequent call after vault already switched should not even invoke loader
+      (mockVault as any).loadEntityContent.mockClear();
+      const loadedAfterSwitch = await ctx.vault.loadEntityContent("e1");
+      expect(loadedAfterSwitch).toBeUndefined();
+      expect((mockVault as any).loadEntityContent).not.toHaveBeenCalled();
+
+      // Even if activeVaultId returns to vault-a (A -> B -> A), replaced entities map invalidates the handle
+      (mockVault as any).activeVaultId = "vault-a";
+      const loadedAfterReturn = await ctx.vault.loadEntityContent("e1");
+      expect(loadedAfterReturn).toBeUndefined();
+      expect((mockVault as any).loadEntityContent).not.toHaveBeenCalled();
     });
   });
 });

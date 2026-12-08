@@ -113,4 +113,80 @@ describe("SearchEngine – resolution 6 recall", () => {
     const results = await engine.search("Entity Number 99");
     expect(results.map((r) => r.id)).toContain("e99");
   });
+
+  it("ranks exact title in a natural-language query ahead of stop-word noise under tight limits (#5530)", async () => {
+    for (let i = 0; i < 15; i++) {
+      await engine.add({
+        id: `noise-${i}`,
+        title: `The Curious Mishap of Tinker ${i} of Osealyamar`,
+        content: "A long unrelated chronicle of old travels.",
+        path: `noise-${i}.md`,
+        updatedAt: 0,
+      });
+    }
+    await engine.add({
+      id: "pagen",
+      title: "Pagen",
+      content: "A northern kingdom whose royal seat is Szentvar.",
+      path: "pagen.md",
+      updatedAt: 0,
+    });
+
+    const results = await engine.search(
+      "Capital of Pagen is? Old weigh-house",
+      { limit: 5 },
+    );
+    expect(results[0]?.id).toBe("pagen");
+    expect(results.length).toBeLessThanOrEqual(5);
+  });
+
+  it("falls back safely when a query contains only stop words (#5530)", async () => {
+    await engine.add({
+      id: "doc-1",
+      title: "The Old Bridge",
+      content: "Crossing of the river.",
+      path: "doc-1.md",
+      updatedAt: 0,
+    });
+    const results = await engine.search("the of");
+    expect(results.map((r) => r.id)).toContain("doc-1");
+  });
+
+  it("boosts exact aliases and ranks alias and keyword token coverage (#5530)", async () => {
+    await engine.addBatch([
+      {
+        id: "exact-alias",
+        title: "A Wizard",
+        aliases: "Silver Mage",
+        keywords: "sorcerer arcane",
+        content: "",
+        path: "exact-alias.md",
+        updatedAt: 0,
+      },
+      {
+        id: "partial-alias",
+        title: "An Adept",
+        aliases: "Silver",
+        keywords: "sorcerer",
+        content: "",
+        path: "partial-alias.md",
+        updatedAt: 0,
+      },
+    ]);
+
+    const aliasResults = await engine.search("find Silver Mage");
+    expect(aliasResults[0]?.id).toBe("exact-alias");
+    expect(aliasResults[0]?.score).toBeGreaterThan(2.7);
+    expect(aliasResults[0]?.score).toBeGreaterThan(aliasResults[1]?.score ?? 0);
+
+    const keywordResults = await engine.search("sorcerer arcane mage");
+    const keywordScores = new Map(
+      keywordResults.map((result) => [result.id, result.score]),
+    );
+    expect(keywordScores.has("exact-alias")).toBe(true);
+    expect(keywordScores.has("partial-alias")).toBe(true);
+    expect(keywordScores.get("exact-alias")!).toBeGreaterThan(
+      keywordScores.get("partial-alias")! + 0.02,
+    );
+  });
 });

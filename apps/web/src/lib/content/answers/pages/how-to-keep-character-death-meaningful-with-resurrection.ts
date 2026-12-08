@@ -1,15 +1,14 @@
+import metadata from "./metadata/how-to-keep-character-death-meaningful-with-resurrection";
 import type { AnswerConfigInput } from "../schema";
 
 export const howToKeepCharacterDeathMeaningfulWithResurrection: AnswerConfigInput =
   {
     slug: "how-to-keep-character-death-meaningful-with-resurrection",
-    category: "running-the-game",
-    publishedAt: "2026-10-27",
-    question:
-      "How do you keep character death meaningful when resurrection is possible?",
-    kind: "framework",
-    shortAnswer:
-      "When resurrection is available in an RPG, character death stays meaningful through what the death and the return change, not through whether the character stays dead. Agree in advance how revival works in your campaign, what it costs, and who can obtain it, then let missed time, spent resources, a witnessed sacrifice, and changed relationships carry the weight. A return that follows the agreed rules honours the players' abilities; a surprise penalty added afterwards to manufacture grief does not.",
+    category: metadata.summary.category,
+    publishedAt: metadata.summary.publishedAt,
+    question: metadata.summary.question,
+    kind: metadata.summary.kind,
+    shortAnswer: metadata.summary.shortAnswer,
     sections: [
       {
         kind: "prose",
@@ -207,38 +206,10 @@ export const howToKeepCharacterDeathMeaningfulWithResurrection: AnswerConfigInpu
       "how-do-you-create-a-magic-system",
       "how-do-you-create-a-believable-fictional-religion",
     ],
-    discovery: {
-      id: "answer-keep-death-meaningful-resurrection",
-      parentCluster: "campaign-style-guides",
-      primaryIntent:
-        "how to keep character death meaningful when resurrection is possible",
-      intentAliases: [
-        "does resurrection make death meaningless in an rpg",
-        "how to handle revivify without cheapening death",
-        "rpg resurrection house rules and campaign stakes",
-        "keeping death meaningful when raise dead exists",
-      ],
-      userJob: "adopt-workflow",
-      uniqueValue:
-        "A resurrection contract framework that moves stakes from permanent loss to time, cost, witnesses, and changed relationships, with a comparison of revival policies and the worldbuilding access questions each one raises.",
-      relatedIntents: [
-        "answer-handle-character-death",
-        "answer-session-zero",
-        "answer-create-magic-system",
-        "answer-fictional-religion",
-      ],
-      acknowledgedOverlap: [
-        {
-          with: "answer-handle-character-death",
-          reason:
-            "That answer covers handling a death at the table and its immediate aftermath; this answer covers reversible death, revival policy, and long-term campaign stakes.",
-        },
-      ],
-    },
+    discovery: metadata.discovery,
     seo: {
       title: "How to Keep Death Meaningful With Resurrection | Codex Cryptica",
-      description:
-        "Keep character death meaningful when resurrection is possible in your RPG: agree a revival contract, use story consequences, and compare your options.",
+      description: metadata.summary.seo.description,
       image:
         "https://assets.codexcryptica.com/og/how-to-keep-character-death-meaningful-with-resurrection.jpg",
       imageAlt:

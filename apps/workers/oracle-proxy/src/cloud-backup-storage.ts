@@ -396,8 +396,8 @@ export async function cleanupSuperseded(
 export async function eraseBackupObjects(
   env: CloudBackupEnv,
   backupId: string,
-): Promise<void> {
-  await deleteListedObjects(env, getBackupPrefix(backupId), new Set());
+): Promise<number> {
+  return deleteListedObjects(env, getBackupPrefix(backupId), new Set());
 }
 
 async function deleteListedObjects(
@@ -405,14 +405,17 @@ async function deleteListedObjects(
   prefix: string,
   keep: ReadonlySet<string>,
   canDelete?: (object: ListedObject) => Promise<boolean>,
-): Promise<void> {
+): Promise<number> {
+  let removed = 0;
   for await (const objects of listObjectPages(env, prefix, true)) {
     for (const object of objects) {
       if (keep.has(object.key)) continue;
       if (canDelete && !(await canDelete(object))) continue;
       await env.BUCKET.delete(object.key);
+      removed++;
     }
   }
+  return removed;
 }
 
 export interface ListedObject {

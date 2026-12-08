@@ -421,9 +421,11 @@ Someone viewing a published world can search, sort and filter the table, but it 
 
 ### FINDING YOUR WAY AROUND
 
-The **Activity Bar** is the strip of icon buttons that runs down the left side of the screen on a computer. On a phone it runs along the bottom. On a computer, hover over a button to see what it is called. This page lists every button by that name.
+The **Activity Bar** is the strip of icon buttons that runs down the left side of the screen on a computer. Hover over a button to see what it is called. This page lists every button by that name. A phone has a shorter bar along the bottom instead, described under [On a phone](#on-a-phone).
 
 The **top bar** across the top of the screen holds search, **Create**, your vault and Settings. It is described under [The top bar](#the-top-bar) below.
+
+The buttons are grouped by what you are doing, with a line between groups. From top to bottom: your world (Graph, Map, Canvas, Timeline, Table, Entities, Oracle), preparing (Rolls & Decks, Generators), playing (Play, Session Journal), and at the bottom Shelf, Notes, Chat and Cif. On a short window the buttons are smaller; on a very short one the bar scrolls.
 
 The Activity Bar has two kinds of button:
 
@@ -444,25 +446,25 @@ The Activity Bar has two kinds of button:
 
 ## Tools
 
-| Button                                    | What it does                                                                                                                                                | Read more                                               |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| **Entities**                              | Opens the Entity Explorer, a searchable list of your entries beside whatever screen you are on.                                                             | [Entity Explorer](/help#help/entity-explorer)           |
-| **Oracle**                                | Opens the Lore Oracle, the optional AI assistant for your world. You choose when to use it.                                                                 | [Lore Oracle](/help#help/oracle-guide)                  |
-| **Generators**                            | Opens the generators for characters, factions, locations and campaign lore.                                                                                 | [In-App Generators](/help#help/in-app-generators)       |
-| **Shelf**                                 | Opens the Shelf, where you carry entries from one vault into another.                                                                                       | [The Shelf](/help#help/entity-shelf)                    |
-| **Notes**                                 | Opens the QuickNote scratchpad for jotting things down. A badge counts your active notes.                                                                   | [QuickNote](/help#help/quicknote)                       |
-| **Start / Open / Resume Session Journal** | Opens the Session Journal, a running record of your session, in the QuickNote window. Clicking it again does not close it. Its name changes with its state. | [QuickNote](/help#help/quicknote)                       |
-| **Chat**                                  | Lets you speak with characters in-character, where the vault has Guest Chat available.                                                                      | [Guest Character Chat](/help#help/guest-character-chat) |
-| **Ask Cif** (bottom of the bar)           | Opens Cif, the in-app guide, so you can ask how to do something.                                                                                            | [Cif](/help#help/help-assistant)                        |
+| Button                                    | What it does                                                                                                                                                        | Read more                                               |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| **Entities**                              | Opens the Entity Explorer, a searchable list of your entries beside whatever screen you are on.                                                                     | [Entity Explorer](/help#help/entity-explorer)           |
+| **Oracle**                                | Opens the Lore Oracle, the optional AI assistant for your world. You choose when to use it.                                                                         | [Lore Oracle](/help#help/oracle-guide)                  |
+| **Generators**                            | Opens the generators for characters, factions, locations and campaign lore.                                                                                         | [In-App Generators](/help#help/in-app-generators)       |
+| **Shelf**                                 | Opens the Shelf, where you carry entries from one vault into another.                                                                                               | [The Shelf](/help#help/entity-shelf)                    |
+| **Notes**                                 | Opens the QuickNote scratchpad for jotting things down. A badge counts your active notes.                                                                           | [QuickNote](/help#help/quicknote)                       |
+| **Start / Open / Resume Session Journal** | Opens the Session Journal, a running record of your session, in the QuickNote window. Clicking it again does not close it. Its name changes with its state.         | [QuickNote](/help#help/quicknote)                       |
+| **Chat**                                  | Lets you speak with characters in-character, where the vault has Guest Chat available.                                                                              | [Guest Character Chat](/help#help/guest-character-chat) |
+| **Ask Cif** (bottom of the bar)           | Opens Cif, the in-app guide, so you can ask how to do something. With AI switched off it shows a crossed-out icon that says why. On a phone it is in **Utilities**. | [Cif](/help#help/help-assistant)                        |
 
 ## The top bar
 
 | What you see                                                     | What it does                                                                                                                                                                        | Read more                                                                                              |
 | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| **Go to front page** (the Codex Cryptica name, or CC on a phone) | Takes you to the front page. In a shared world it takes you to that world's page.                                                                                                   | [Getting Started](/help#help/intro)                                                                    |
-| **Open Die Roller** (dice icon)                                  | Opens the Die Roller. Hidden in Guided Mode.                                                                                                                                        | [Dice Roller](/help#help/dice-roller)                                                                  |
-| **Search**                                                       | Searches your entries. A search box on a wide screen, which shows Cmd+K as its shortcut, and a magnifying-glass icon on a smaller one.                                              | [Getting Started](/help#help/intro)                                                                    |
-| **Create**                                                       | Starts a new entry. Wide screens only, and not in a shared world.                                                                                                                   | [Creating and Editing Entities](/help#help/creating-and-editing-entities)                              |
+| **Go to front page** (the Codex Cryptica name, or CC on a phone) | Takes you to the front page. In a published world it takes you to that world's page. For a player in a live session it is only the name.                                            | [Getting Started](/help#help/intro)                                                                    |
+| **Open Die Roller** (dice icon)                                  | Guests only. Opens the Die Roller; otherwise roll from Play. Hidden from visitors in Guided Mode, but live players keep it.                                                         | [Dice Roller](/help#help/dice-roller)                                                                  |
+| **Search**                                                       | Searches your entries. A search box on a wide screen and a magnifying-glass icon on a smaller one. Use Ctrl+K or Cmd+K to open search.                                              | [Getting Started](/help#help/intro)                                                                    |
+| **Create**                                                       | Starts a new entry. Shown at every screen width, but not in a shared world.                                                                                                         | [Creating and Editing Entities](/help#help/creating-and-editing-entities)                              |
 | **Guided** / **Full Toolbox**                                    | A switch between Guided Mode, which shows fewer controls, and the full set of tools.                                                                                                | [Guided Mode](/help#help/guided-mode)                                                                  |
 | **Google Drive Sync Status** (cloud icon)                        | Shows whether your vault is mirrored to Google Drive. Click it to open the vault settings. Not shown in Guided Mode, demo mode or a shared world.                                   | —                                                                                                      |
 | **P2P Connection Status** (wifi icon)                            | Appears while you are hosting a live session. Hover it for connection details. Not shown in Guided Mode.                                                                            | [Multiplayer, Chat & Voice](/help#help/vtt-multiplayer)                                                |
@@ -481,22 +483,46 @@ Next to the vault name you may also see:
 
 ### In a shared world
 
-The top bar is smaller. It shows a **READ-ONLY GUEST** badge, **Voice** during a live session, **Explore Worlds**, **Exit Guest Mode**, and **Help and legal information** (the question-mark icon).
+The top bar is smaller. It shows a **READ-ONLY GUEST** badge, **Voice** during a live session, and **Help and legal information** (the question-mark icon). A visitor to a published world also has **Explore Worlds** and **Exit Guest Mode**.
+
+A player in a live session has **Leave session** (the door-and-arrow icon) in the top bar at every screen width, also in the menu drawer on a phone. When the table is live the map fills the screen, and **Search** and **Leave session** are icons near its top right corner. Leaving asks you to confirm, because coming back needs the host's link and a player name.
+
+**Leave session** is the way out of a live session, so for a live player the Codex Cryptica name does not go anywhere, and **Explore Worlds** and the **Generators** and **Explore** links at the bottom of the screen are not shown. **Help**, **Privacy**, **Terms** and Patreon stay, as they open on top of the session or in a new tab.
 
 ### On a phone
 
-The top bar only keeps the menu button, **Open Die Roller**, the **CC** name and **Search**. Everything else is in the **menu drawer**. Tap the three-line **Toggle menu** button to open it. It has these sections:
+The top bar only keeps the menu button, the **CC** name, **Search** and **Create**.
 
-- **Mode**: the Guided and Full Toolbox switch.
-- **Views** and **Tools**: every Activity Bar button, including the ones the bottom bar has no room for.
-- **Vault**: your vault's name, **Manage vault** and **Save**.
-- **Application**: **Settings**.
-- **Links**: Explore, Help, Privacy and Terms.
+The **bottom bar** has four icons:
+
+| Icon                   | Name          | What it does                                                                                  |
+| ---------------------- | ------------- | --------------------------------------------------------------------------------------------- |
+| Globe                  | **World**     | Goes to the Graph.                                                                            |
+| Pencil and ruler       | **Prepare**   | Opens a list: **Generators**, **Random tables and decks**, **Templates** and **Lore Oracle**. |
+| Crossed swords         | **Play**      | Goes to Play: solo sessions, dice, Open VTT, Threads, the Session Journal and the AI GM.      |
+| Three dots in a circle | **Utilities** | Opens a list of everything around your work.                                                  |
+
+On the Graph, Map, Canvas, Timeline and Table, a row under the top bar switches between those five screens in one tap. After the divider are **Entities** and **Oracle**, which open their panels. The screen you are on is highlighted. When AI is switched off, the Oracle button stays, but chat is unavailable.
+
+**Utilities** holds:
+
+- **Help**: **Cif**, **Help** and **Chat**.
+- **Tools**: **Notes** and **Shelf**.
+- **World**: **Switch vault**, **Import data** and **Share campaign**.
+- **App**: **Settings**, **Explore worlds**, **Front page**, **Changelog**, **Privacy** and **Terms**.
+
+When AI is switched off, **Cif** stays in the list and says why it is off; **Help** still works.
+
+The **menu drawer**, behind the three-line **Toggle menu** button, has the **Guided** and **Full Toolbox** switch, your vault's name with **Manage vault** and **Save**, and links to the **Front page**, Patreon, **Privacy** and **Terms**.
+
+The bottom bar and the row of views stay in Guided Mode. Both are hidden while a map fills the screen.
+
+In a shared world, a visitor to a published world has **World**, **Play** and **Utilities**. A player in a live session has **World** and **Utilities**, and rolls with the dice button in the top bar. Neither list offers anything that changes a vault, and live players do not see **Explore worlds** or **Front page**.
 
 ## Why a button might be missing
 
-- **On a phone**, the bottom bar only has room for the main buttons: Graph, Map, Canvas, Timeline, Table, Entities and Oracle. Play, Rolls & Decks, Generators, Shelf, Notes, Session Journal and Chat are only in the **menu drawer**. On a computer they are all in the bar.
-- **In Guided Mode**, the top bar hides the Die Roller, the status icons, **Manage vault**, **Save** and **Explore public worlds**.
+- **On a phone**, the bottom bar groups things by what you are doing. Generators and random tables are under **Prepare**; the Session Journal is on **Play**; Shelf, Notes and Chat are under **Utilities**.
+- **In Guided Mode**, the top bar hides the Die Roller from published-world visitors; live-session players keep it. The status icons, **Manage vault**, **Save** and **Explore public worlds** are also hidden.
 - **Generators** only appear once your vault is ready for them.
 - **Chat** is hidden when AI is switched off for the vault.
 - **In a shared, read-only world** you will not see Generators, Shelf, Notes or the Session Journal, because they change things in a vault you own. The Graph button opens the shared world.
@@ -531,7 +557,7 @@ A small card shows the current step. A step is ticked off only when you really d
 
 Once guided setup has finished or you have left it, Cif can offer one small tip about something that suits the goal you chose. Tips are off until you turn them on in **Settings → AI → Show tips from Cif**. When guided setup ends, you are also asked once whether you would like occasional tips; either answer means you are not asked again.
 
-- A tip shows as a small chip beside the Cif button. It shows at most once per visit.
+- A tip shows as a small chip beside the Cif button, or the **Utilities** button on a phone. It shows at most once per visit.
 - Nothing is sent until you tap the tip, and then Cif answers the question it names.
 - Tips never appear while you are typing, in a dialog, or while a tour or Cif is open.
 - Dismissing a tip removes it for good. Dismissing two tips on the same screen quiets that screen until you turn the setting off and on again.
@@ -632,7 +658,9 @@ Use the **Guided / Full Toolbox** switch in the app header (or the mobile menu) 
 
 Guided mode keeps the main workspace focused on your entities and common creation tasks. The **+ Create** action asks what you want to make: a character, place, faction, event, item, or a custom creation. If an entity is selected, the generated draft can use it as context. Choosing **Custom** opens the full generator setup so you can pick a generator yourself.
 
-Some advanced header controls are hidden while Guided mode is on, including the die roller, vault actions menu, sync and voice controls, and the public-world explorer. Switch to **Full Toolbox** to show those controls and the full tool selection. The mode changes which controls are visible; it does not delete, rewrite, or hide campaign entities.
+Some advanced header controls are hidden while Guided mode is on, including the header die roller (for visitors to a published world), vault actions menu, sync and voice controls, and the public-world explorer. Switch to **Full Toolbox** to show those controls and the full tool selection. The mode changes which controls are visible; it does not delete, rewrite, or hide campaign entities.
+
+On a computer, Guided mode also hides the side bar of buttons. On a phone, the bottom bar and the row of views stay, so you can always get around. That includes everything in **Utilities**, such as **Import data** and **Share campaign**.
 
 ## Contextual suggestions
 
@@ -1039,6 +1067,10 @@ From top to bottom:
 - **Share Campaign** (GM only): starts the live session your players join.
 
 The VTT chat sits in its own sidebar beside it. Collapse either sidebar to give the map more room.
+
+### Giving the map the whole screen
+
+The app header and navigation stay on screen during a session. To hide them, use the **Hide interface** button near the top right of the map. The same button, now **Show interface**, brings them back. The choice is not remembered: leaving the map or reloading shows everything again. Players in your session always see the map full screen.
 
 ### Map controls
 
@@ -1544,15 +1576,29 @@ The `/revise` chat command returns suggested Chronicle and Lore in the conversat
 
 See [Chat Commands](/help#help/chat-commands) for syntax, deterministic commands and merge behaviour. Some commands, such as direct connections and merges, write immediately; read their instructions before using them.
 
+### Adventure Play context
+
+When your Vault contains saved Adventure Play sessions, a selector pill appears above the Oracle chat input. It lets the Oracle read a bounded, read-only summary of your committed Adventure Play state without modifying your session:
+
+- **Auto** (default): includes the active or most recently updated Adventure in your Vault.
+- **Custom**: pick one or more specific Adventures (up to 3 are loaded per request).
+- **Off**: sends Vault canon only and excludes all Adventure Play state.
+
+Included Adventure context is treated as provisional — established Vault records always take precedence. Because the Oracle is a GM co-pilot, the summary may include GM-only Adventure fields such as hidden stakes, secrets, clues, threads, and GM notes. Adventure context is never loaded or sent in Guest or Demo mode.
+
 ### AI access and privacy
 
-Open **Settings → Intelligence** to see your connection mode and key controls. The system proxy and a personal key are different ways to reach an AI service; a personal key does not make AI run on your device. Questions and relevant lore used as context leave your browser when you request AI assistance.
+Open **Settings → Intelligence** to see your connection mode and key controls. The system proxy and a personal key are different ways to reach an AI service; a personal key does not make AI run on your device. Questions, relevant lore, and any selected Adventure Play context leave your browser when you request AI assistance.
 
-The Oracle sends only lore relevant to your question, not your full vault. For a custom NPC grounded in your notes, ask the Lore Oracle; generators use templates for structured drafts.
+The Oracle sends only lore relevant to your question (plus any Adventure context selected above), not your full vault. For a custom NPC grounded in your notes, ask the Lore Oracle; generators use templates for structured drafts.
 
-Turn on **AI Disabled** in Settings to stop AI assistance. Manual writing, connections, local roll tables and local generator templates remain available. AI revisions cannot run in a guest vault.
+Turn on **AI Disabled** in Settings to stop all AI assistance and prevent any Vault lore or Adventure Play context from being transmitted. Manual writing, connections, local roll tables and local generator templates remain available. AI revisions cannot run in a guest vault.
 
 **Cif**, the Codex guide, answers questions about using Codex Cryptica. It is separate from the Lore Oracle and cannot edit your vault.
+
+### Copy Oracle diagnostics
+
+In Oracle chat, choose **Diagnostics** (in production, add `?diagnostics=1` to the URL to reveal it) to copy a JSON snapshot of recent turns, including raw questions, Vault/conversation IDs, candidate entity IDs, and retrieval/generation metadata. It stays in memory for the session and clears on Vault switch, chat clear, or Oracle reset. Unavailable in Guest mode; review before sharing, as it can reveal GM-only details.
 
 ### Related Blog Posts
 
@@ -2298,9 +2344,13 @@ Tales of the Valiant mechanics generation requires the AI Lore Co-Author. When w
 
 ### DICE ROLLER
 
-The **Dice Roller** rolls dice on your own device, for any game system. Open it with the dice button in the header. It opens as a floating window you can move and resize.
+The **Dice Roller** rolls dice on your own device, for any game system.
 
-If you cannot see the dice button, you may be in Guided mode, which hides it. Switch to **Full Toolbox** to bring it back. See [Guided Mode](/help#help/guided-mode).
+- **Quick roll:** open **Play** and choose a die, d4 to d100, under **Dice and decks**. The result shows straight away.
+- **The full roller:** choose **More dice** on the same card, or **Draw from decks and tables**. It opens as a floating window you can move and resize.
+- **Visitors and players** in a shared world also have a dice button in the header, which opens the same window.
+
+Guided mode hides that button from visitors to a published world. Players in a live session keep it. See [Guided Mode](/help#help/guided-mode).
 
 The window has three tabs: **Dice**, **Decks** and **Tables**. This page is about Dice; Decks and Tables are in [Random Tables and Decks](/help#help/random-tables-decks). Use **Pop out into new window** to move the roller into a window of its own (the floating one closes), or press **Escape** to close the floating window.
 
@@ -2575,7 +2625,7 @@ Cif is Codex Cryptica's in-app guide. Cif answers questions about using Codex Cr
 
 ## Asking Cif a question
 
-Open **Ask Cif** from the Activity Bar, or choose **Ask about this** on an entity's Connections tab. Type your question and press **Ask**. When an answer has a related readable guide, its **Sources** buttons open that article. Answers can include formatted lists, bold controls and command examples.
+Open **Ask Cif** from the Activity Bar (on a phone, tap **Utilities**, then **Cif**), or choose **Ask about this** on an entity's Connections tab. Type your question and press **Ask**. When an answer has a related readable guide, its **Sources** buttons open that article. Answers can include formatted lists, bold controls and command examples.
 
 ## Questions you can tap
 
@@ -2589,7 +2639,7 @@ On the map, Cif can open Grid Settings, Encounter Snapshots, the VTT sidebar and
 
 ## Keeping Cif beside the map
 
-Click **Cif** in the map controls, or the Cif button in the activity bar, to open Cif on any screen. In the VTT you can also choose the **Open Cif in its own window** button at the top of Cif. Cif moves into a separate window you can drag to a second monitor and resize, so the map stays full size. It keeps the same conversation, and it still knows which screen you are on in the main window. Keep the main Codex Cryptica window open while Cif is in its own window. Closing the window does not lose the conversation; click Cif again to bring it back. Pop-out is not offered on phones, where Cif opens inside the app as usual.
+Click **Cif** in the map controls, or the Cif button in the activity bar (**Utilities**, then **Cif**, on a phone), to open Cif on any screen. In the VTT you can also choose the **Open Cif in its own window** button at the top of Cif. Cif moves into a separate window you can drag to a second monitor and resize, so the map stays full size. It keeps the same conversation, and it still knows which screen you are on in the main window. Keep the main Codex Cryptica window open while Cif is in its own window. Closing the window does not lose the conversation; click Cif again to bring it back. Pop-out is not offered on phones, where Cif opens inside the app as usual.
 
 ## What is sent
 
@@ -2601,7 +2651,7 @@ If the help does not cover your question, Cif says so and suggests the closest t
 
 ## Turning Cif off
 
-Turn on **AI Disabled** in Settings and Cif disappears. The help library is still there.
+Turn on **AI Disabled** in Settings and Cif is switched off. On a computer its button shows a crossed-out icon and opens the **Utilities** list, which says why; on a phone, Cif stays in Utilities with the same explanation. The help library is still there.
 
 ---
 
@@ -2717,6 +2767,15 @@ By default, campaign data is stored in the browser's **Origin Private File Syste
 
 Uploading only happens when you explicitly use a feature that needs it, such as an AI request, publishing, or an opted-in cloud destination.
 
+## What Works Offline — and What Does Not
+
+Two different things make Codex feel offline-capable, and they have different limits:
+
+- **Your vault data** lives in OPFS on your device (see below). Once a vault has been opened and saved on this device, you can keep viewing and editing it without a connection; changes stay on the device until a sync or backup feature runs.
+- **The app itself** is kept ready by a service worker that caches only the vault app's shell (its code and assets) after you have used a vault while online. Reloading a previously used vault offline therefore works. Public pages — the landing pages, `/tools`, `/generators`, `/blog` and similar discovery pages — are deliberately never stored in that cache, so they need a connection and always show the current published version rather than a stale copy.
+
+After an update is published, the next visit picks it up automatically; you do not need to clear your browser cache. This offline behaviour is tested in Chromium-based browsers. Other browsers may differ in how they retain the app shell, but your vault data in OPFS is unaffected by that.
+
 ## Saving & Loading with Local Folders
 
 You can mirror your internal vault to a folder on your computer. This is separate from Codex's app-managed **Cloud copy** setting.
@@ -2812,6 +2871,12 @@ Choose **Delete category** and confirm. Your entries are not deleted: entries th
 - **Delete** a label to remove it from every entry that has it. Before anything happens you are told how many entries will lose the label, and the entries themselves are never deleted.
 
 To add a label to particular entries instead, use the **Add label** box on an entry, or **Add / remove labels** and **Manage Labels** in the [Entity Table](/help#help/entity-table). To find entries by label, search with `#label` in the [Explorer](/help#help/entity-explorer) or the Entity Table.
+
+### Suggested labels
+
+When an entry has descriptive information, Codex Cryptica can suggest labels already used in your vault, as well as recognised character roles, ancestries and creature types. These use the same local identity classification as artwork and silhouettes. Look below **Add label** in the entity panel or Zen view. Select a suggested label to add it, or choose **Accept all**. Dismiss suggestions you do not want; dismissed labels stay hidden on this device until the entry's information changes.
+
+For additional semantic matches and new labels, expand **Suggest labels with AI** and choose **Analyse with AI**. This sends the entry's title, category and description and a limited set of visible vault label names to the configured AI provider. Hidden or draft entries are not eligible; extended notes and other entries' text are not sent. New labels are marked **New**, and nothing is added until you accept it. Local matching and manual labelling work without AI.
 
 ---
 
@@ -4036,7 +4101,7 @@ Read our latest dispatch: **The GM’s Guide to Data Sovereignty**.
 
 ### ADVENTURE ARTWORK
 
-Adventure Mode can display a compact scene illustration for your current location without delaying narration or changing your turn flow.
+Adventure Mode can display a compact landscape illustration of the current event, atmosphere or location without delaying narration or changing your turn flow.
 
 ## Where illustrations come from
 
@@ -4048,13 +4113,25 @@ Illustrations follow a fixed precedence order:
 4. **Curated catalogue match**: Otherwise, Adventure Mode checks the local curated catalogue using only player-visible cues (place type, visible tags, and world genre). Matching runs locally in your browser—it never sends private notes or narrative text to an AI service, and it works even when **AI Disabled** is turned on.
 5. **Text-only fallback**: If no image matches or the browser is offline without a cached copy, play continues normally in text-only mode.
 
+## Understand artwork matching
+
+Open **Artwork matching details** in the adventure tools to see the visible description used for each place, character, creature, scene and atmosphere. An **Exact match** covers all reviewed details; a **Partial match** covers the required subject but misses some optional details. A **Fallback image** is not a full match (for example, a location picture used instead of a scene illustration). A missing catalogue image, unrecognised description and insufficient visual detail are distinguished. Your own choices and disabled or dismissed artwork are not missing images.
+
+Matching is based on reviewed image descriptions, not an AI inspection of the picture. The panel distinguishes a suitable match from the image actually selected and loaded. A committed scene event (such as a ritual or ambush) has priority, then compatible atmosphere (weather, light, time or mood), then the location image. Merely visiting a temple does not imply a ritual. The current artwork panel shows one landscape on wider screens, with compact transcript callouts; on narrow screens the transcript shows the illustration when it changes. Ordinary repeated turns do not repeat the same picture. If the image fails to load, play continues normally.
+
+For troubleshooting, **Copy full JSON for AI** in the GM-only tools includes artwork matching context from the current state, including the theme and catalogue version. The copy may contain private adventure details and GM secrets; keep it local if replaying artwork matches. Repeated delta copies do not contain a standalone artwork snapshot.
+
+Creature illustrations use the visible creature’s linked Vault image first, if available. Otherwise the reviewed catalogue must match its species or family, genre and any explicitly stated size or form. An unsuitable humanoid portrait is never a substitute. Creature artwork appears in the current character artwork area and in transcript illustrations or compact callouts; repeated references to the same creature do not create duplicate callouts. The released catalogue currently has no reviewed stock creature images, so without a linked image play remains text-only. The same artwork preference, dismissal state and local preview/lightbox cache apply.
+
 ## AI provenance and credits
 
-Curated stock illustrations in the public catalogue are team-generated AI artwork that has been human-reviewed for public safety and quality. Every displayed illustration shows an **AI illustration** label and a **Credits** summary when available.
+Curated stock illustrations in the public catalogue are team-generated AI artwork that has been human-reviewed for public safety and quality. Open an illustration in the lightbox to see its **AI illustration** label and **Credits** summary when available.
 
 ## Controls
 
-- **Keep this picture**: Saves a private immutable snapshot of the current image in your Vault (`images/artwork_*`) or pins the exact catalogue asset digest so your choice survives edits or deletions to the original entity image.
+Location illustration controls apply to the underlying place, not temporary events or weather. A temporary scene never replaces your saved location choice.
+
+- **Keep this picture**: Saves a private immutable snapshot of the current location image in your Vault (`images/artwork_*`) or pins the exact catalogue asset digest so your choice survives edits or deletions to the original entity image.
 - **Choose another**: Opens the artwork chooser to pick a different eligible illustration from the curated catalogue.
 - **Dismiss**: Hides artwork for the current place while remembering your automatic history.
 - **Restore automatic**: Clears your explicit override or dismissal so Adventure Mode returns to your Vault image or automatic matching.
@@ -4069,6 +4146,10 @@ Curated stock illustrations in the public catalogue are team-generated AI artwor
 ---
 
 ### SOLO ADVENTURE MODE
+
+## Ask the GM
+
+Switch from **Play** to **Ask GM** in the composer to ask an out-of-character question about the adventure, such as a clarification about a contract or a scene. Answers do not advance time or change the story. Switch back to **Play** to take an action; questions that attempt an in-world action are redirected there. You can retry a failed or cancelled question from the transcript. If you explicitly confirm that the adventure is finished, an answered Ask GM exchange may offer **Finish adventure** or **Choose another story**; these controls require your click and do not change the story by themselves.
 
 Adventure Mode gives you a persistent, system-light solo session grounded in the
 records in your current vault. You control one character; Oracle presents the
@@ -4150,7 +4231,8 @@ a package, and the same file always gives the same result.
 2. Drop or choose an Adventure JSON v1 (`.json`) file up to 10 MiB. If you
    have a module in another form, follow the
    [Adventure JSON conversion guide](/adventure-import) to convert it
-   off-platform first.
+   off-platform first. A file whose whole content is a single ` ```json `
+   code block is also accepted; anything else around the JSON is rejected.
 3. Codex validates the file locally against the Adventure JSON schema. If
    validation fails, you get the exact errors and nothing is written.
 4. Review its locations, actors, factions, scenes, encounters, clues,
@@ -4251,6 +4333,14 @@ Before an opening, action, dice resolution or background rumour generation, Orac
 In **Enter Your World**, a few hidden situations are already unfolding around your character. They show up as small details, such as tracks, a closed shop, nervous locals, a posted notice or overheard talk, and you can ignore or follow any of them. If several turns pass quietly, Oracle adds one such detail to the scene. A detail never becomes a quest by itself; situations only develop through your actions or time passing in the story.
 
 If world information cannot be loaded, generation stops so you can retry. Your committed progress, action draft and any recorded dice result remain available. Restore a missing selected character, location or source record, or edit your selection, before retrying. If no opening has been committed, use **Retry opening**; this is also available after reopening the adventure. A successful lookup with no matches can continue with provisional details. Optional rumour generation can use a local fallback after its world lookup succeeds. AI generation needs an available, configured Oracle; inspecting existing play remains local.
+
+## Completing a story arc
+
+When you achieve or conclude a pursued adventure goal with committed world facts, Adventure Mode shows a one-time completion panel summarising what changed and any remaining open threads. Dismissing it never deletes your progress or closes the world:
+
+- **Continue exploring**: closes the panel and keeps your current adventure session active so you can follow remaining leads or explore freely.
+- **Find another adventure**: closes the current view and returns to the Adventure start and archive screen without archiving the session, so it stays active to resume later.
+- **Finish for now**: acknowledges the completion and archives the current session. You can still read or resume archived adventures from the Archive list.
 
 ---
 
@@ -5194,105 +5284,107 @@ The canonical, no-login-required tools that actually generate and let you save a
 
 - [Random RPG Idea Generator](https://codexcryptica.com/generators/random): Draws from every generator at once, for a reader who wants a prompt rather than a specific artefact.
 
-- [RPG NPC Generator](https://codexcryptica.com/generators/npc): Create NPCs across any genre with secrets, faction ties, and table-ready hooks. Works without login, then imports into your local Codex vault.
+- [RPG NPC Generator](https://codexcryptica.com/generators/npc): Need someone to bargain with, question or revisit? Choose a genre, ancestry, role and moral stance, then generate a quick Table Card or a Full Dossier for a recurring character. No account required.
 
 - [D&D NPC Generator](https://codexcryptica.com/generators/dnd-npc): Create a fantasy NPC with ancestry, role, personality traits, a hidden secret, and a table-ready GM hook. Works without login, then imports into your local vault.
 
-- [Personality Generator](https://codexcryptica.com/generators/personality): Create a personality you can actually portray at the table: what they want, how they act under pressure, how they speak, and the one contradiction that makes them feel human. Works without login, then imports into your local vault.
+- [Personality Generator](https://codexcryptica.com/generators/personality): Work out how a character speaks, what they protect and what makes them lose their composure. Tailor a personality with AI, or take a random non-AI profile as a starting point for the next conversation.
 
-- [Settlement Generator](https://codexcryptica.com/generators/settlement): Generate an inhabited place that answers three questions: why does it exist, who really controls it, and what is about to go wrong. Works for any genre — fantasy, cyberpunk, sci-fi, horror, post-apocalyptic, and more.
+- [Settlement Generator](https://codexcryptica.com/generators/settlement): Create a settlement the party can visit and return to. Choose its scale, environment, purpose, tone and dominant tension; then use its daily life, named places, contacts and factions to prepare the next scene.
 
-- [Tavern Generator](https://codexcryptica.com/generators/tavern): Create a campaign-ready tavern with atmosphere, owner, notable patrons, rumours, and a hidden problem. Works without login, then imports into your local vault.
+- [Tavern Generator](https://codexcryptica.com/generators/tavern): Create an inn, alehouse or gathering place with a recognisable atmosphere, an owner, regular patrons and rumours. Choose the crowd and kind of settlement, then use its hidden trouble to decide what happens when the party comes in for a drink.
 
-- [Business Generator](https://codexcryptica.com/generators/business): Create one specific business the party can visit, work for, compete with, investigate or own. Get its people, what it depends on, who it competes with, the pressure it is under and the hooks that bring the party in. Save it to your vault, with its people and its rivals linked on the graph.
+- [Business Generator](https://codexcryptica.com/generators/business): Create a business the party can depend on, compete with or own. Draft the people who keep it running, the suppliers it cannot do without, its competitors and a pressure that could interrupt trade. Bring the enterprise and its staff into your Codex, then connect the outside parties that matter to your campaign.
 
-- [Social Hub Generator](https://codexcryptica.com/generators/social-hub): Create a campaign-ready social venue for any genre. Pick your setting, venue type, and atmosphere — get a named location with regulars, rumours, and a hidden problem.
+- [Social Hub Generator](https://codexcryptica.com/generators/social-hub): Prepare a place where the party can meet contacts, trade information and return between jobs. Pick a genre, venue, atmosphere, wealth level and clientele. Draft the operator, regulars, rumours and hidden trouble, then save one Location with its GM notes in your local Codex vault.
 
-- [Kingdom Generator](https://codexcryptica.com/generators/kingdom): Create a campaign-ready fantasy realm with a ruler, major factions, internal tensions, and adventure hooks. Works without login, then imports into your local vault.
+- [Kingdom Generator](https://codexcryptica.com/generators/kingdom): Create a fantasy realm whose laws, resources and conflicts give your party reasons to deal with its ruler and factions. Choose the polity, government, geography, scale, conflict and magic, then decide what pressures reach the places the party visits.
 
-- [Nation Generator](https://codexcryptica.com/generators/nation): Create a campaign-ready political entity for any genre. Pick your setting and polity type — get a named state with power blocs, internal tensions, and adventure hooks.
+- [Nation Generator](https://codexcryptica.com/generators/nation): Build the state behind the party’s next border crossing, rebellion or political bargain. Select a polity, government, scale and level of conflict to draft a ruler, power blocs, centre of authority, tensions and a crisis to bring into play.
 
-- [RPG Faction Generator](https://codexcryptica.com/generators/faction): Forge campaign-ready organizations across any genre. Use it as a fantasy guild generator, cyberpunk megacorp creator, sci-fi empire builder, or gothic vampire clan generator with distinct agendas, conflicts, and NPCs.
+- [RPG Faction Generator](https://codexcryptica.com/generators/faction): Build an organisation the party can bargain with, oppose or depend on. Choose its genre, type, reach and morality to draft a power with an agenda, resources, named representatives, a rival and a reason to act now.
 
-- [Faction Roster Generator](https://codexcryptica.com/generators/faction-roster): Turn a faction from an organization on paper into the people the party can actually meet, recruit, threaten, or betray — each with a personal motive, a stance toward the faction, and a connection to another member on the roster.
+- [Faction Roster Generator](https://codexcryptica.com/generators/faction-roster): A faction's banner tells you who belongs. Its members tell you whom the party can approach when orders conflict. Paste a faction's details and build a cast with personal wants, duties, loyalties and connections to other members.
 
 - [Secret Society Generator](https://codexcryptica.com/generators/secret-society): Build a reusable society with a belief, ritual, public cover, secret truth, and immediate hooks for your campaign.
 
 - [Council Vote Generator](https://codexcryptica.com/generators/council-vote): Create a campaign-ready political vote — a council of named voters with different motives, alliances, secrets, and demands, plus a deadline and a voting threshold. Works without login, then imports into your local vault.
 
-- [Heist Generator](https://codexcryptica.com/generators/heist): Build a playable heist instead of a planning session. You get a concrete objective, a prize that is awkward to move, three layered security rings that each allow more than one approach, a five-state alarm track, and a getaway whose original route has already failed. Works without login, then imports into your local vault.
+- [Heist Generator](https://codexcryptica.com/generators/heist): Prepare a score the crew can approach in different ways. Draft a concrete objective with a practical catch, casing intel, layered security, an alarm track and exit options that change as defenders respond. Generate without an account and keep the score in your local vault.
 
-- [Holiday & Festival Generator](https://codexcryptica.com/generators/holiday): Create observances that feel like they grew from a society's history, climate, beliefs, and conflicts. Generate one memorable day or a coherent calendar, from celebratory festivals to contested memorials, without needing an account.
+- [Holiday & Festival Generator](https://codexcryptica.com/generators/holiday): Prepare a festival or memorial the party can encounter in play, from a town's closed market to a disputed national ceremony. Choose one day or a calendar of 6, 10 or 14 observances, with origins, timing, traditions and tensions.
 
-- [BBEG / Campaign Villain Generator](https://codexcryptica.com/generators/bbeg-generator): Create a campaign antagonist who functions as a campaign engine: a goal, motivation, methods, lieutenants, an escalating plan the party can discover and disrupt, and consequences whether they act or not. Works without login, then imports into your local vault.
+- [BBEG / Campaign Villain Generator](https://codexcryptica.com/generators/bbeg-generator): Give your campaign a villain who acts even when the party is elsewhere. Develop their public face, private goal, subordinates and escalating plan, then decide what the players can discover, interrupt or change.
 
 - [Comic Book Event Generator](https://codexcryptica.com/generators/comic-book-event-generator): Create a large, crossover-tier superhero crisis a campaign can build an arc around: a premise, a staged escalation the party can witness and intervene in, and concrete, campaign-persistent consequences — a location changed, an institution's trust broken, a hero unmasked — not just a premise that resets to normal. Works without login, then imports into your local vault.
 
-- [Superhero Origin Generator](https://codexcryptica.com/generators/origin-generator): Build a superhero origin that is more than a backstory paragraph: a concrete origin event, at least one campaign hook a GM can use tonight, and an ongoing consequence that stays unresolved. Works without login, then imports into your local vault.
+- [Superhero Origin Generator](https://codexcryptica.com/generators/origin-generator): Prepare an origin that creates ongoing play: what happened, what the public believes, a concrete request connected to the incident, and a cost that stays unresolved. Choose who knows the truth and decide how the hero can respond.
 
 - [Superhero Villain Scheme Generator](https://codexcryptica.com/generators/villain-scheme-generator): Create an ongoing villain plot for a Superhero / Comic Book campaign: an objective, why they want it, what they're doing right now, resources and minions, escalating scheme stages the heroes can discover and disrupt, complications, and consequences if nobody intervenes. Any villain -- existing or freshly imagined -- can be running it. Works without login, then imports into your local vault.
 
-- [Creature Generator](https://codexcryptica.com/generators/creature): Create table-ready monsters, beasts, alien fauna, undead, constructs, and mounts across any genre. Generates distinctive appearance, sensory signs, ecological roles, tactical combat behaviour, harvestable remains, and adventure hooks beyond just fighting them.
+- [Creature Generator](https://codexcryptica.com/generators/creature): Draft a beast, construct, undead creature or alien inhabitant with a place in its ecosystem, signs the party can notice and behaviour they can respond to. Choose how dangerous and intelligent it is, then use its known abilities, hidden traits and hooks to plan an encounter.
 
 - [Alien Race Generator](https://codexcryptica.com/generators/alien-race): Build an alien species that is genuinely non-human. Every biological and environmental trait changes something else — six limbs reach their tools and architecture, chemical speech changes what privacy means, a long life reshapes their politics.
 
 - [RPG Encounter Generator](https://codexcryptica.com/generators/encounter): Create playable encounters your players can actually interact with, not just a monster list. Set the encounter type, environment, and threat, then import into your local vault.
 
-- [RPG Quest Generator](https://codexcryptica.com/generators/quest): Create campaign-ready adventure seeds and quest hooks. Set the genre, tone, threat, and twist, then import into your local vault.
+- [RPG Quest Generator](https://codexcryptica.com/generators/quest): Need a job for tonight or a problem the party might return to? Draft a quest hook with a location, key NPC, threat, hidden complication, twist and reward. Set the scale and give players a reason to investigate.
 
-- [RPG Rumour Generator](https://codexcryptica.com/generators/rumour): Create a d6 table of six local rumours the party can overhear and choose to chase. Four are essentially true, one is exaggerated, and one is a dangerous misconception. Every rumour names a real lead; the truth stays hidden in GM notes until someone investigates.
+- [RPG Rumour Generator](https://codexcryptica.com/generators/rumour): Prepare a d6 table of local gossip the party can follow from a tavern, market or settlement. Each draft is designed for four essentially true claims, one exaggeration and one dangerous misconception, with a source, a lead and a separate GM reference. Save all six in a single Note and track what the party learns.
 
-- [RPG Puzzle Generator](https://codexcryptica.com/generators/puzzle): Build thematic encounter puzzles that give every player a way to contribute. Get layered clues, alternate solutions, and consequences that keep your adventure moving.
+- [RPG Puzzle Generator](https://codexcryptica.com/generators/puzzle): Build a playable obstacle with a purpose, clue ladder, alternative approaches and ways for the whole party to contribute. Decide what a failed attempt costs and what success changes in the next scene.
 
-- [Dungeon / Delve Idea Generator](https://codexcryptica.com/generators/dungeon-generator): Create rich, multi-layered dungeons, ancient ruins, abandoned facilities, or subterranean vaults for any RPG genre or world theme. Generates evocative premises, original histories, current operational states, signature landmarks, active conflicts, sectors, factions, hazards, secrets, treasures, and adventure hooks. Every generated delve can also become a fully explorable, room-by-room map — the interactive Dungeon Canvas is exclusive to Codex Cryptica, free to open once you're in the app.
+- [Dungeon / Delve Idea Generator](https://codexcryptica.com/generators/dungeon-generator): Prepare a delve with a visible landmark, connected sectors, rival occupants and an underlying secret. Decide how the party can enter, negotiate or bypass threats, then save the Location or build an editable Delve Canvas.
 
-- [Point Crawl Generator](https://codexcryptica.com/generators/point-crawl): Generate an interconnected network of 6–15 locations with explicit travel routes, signposts, loops, hidden shortcuts, and key-before-lock gates. Inspect and rearrange the live node-and-edge graph, then save all or selected points directly into your Codex Cryptica vault.
+- [Point Crawl Generator](https://codexcryptica.com/generators/point-crawl): Prepare a network of 6 to 15 locations for an expedition, a city investigation or a dungeon. Compare travel times and risks, inspect hidden shortcuts and check where the party learns how to open locked routes. Save the chosen points and an overview Note in your local Codex vault.
 
-- [Adventure Idea Generator](https://codexcryptica.com/generators/adventure-generator): Create rich, multi-layered adventure scenarios across any RPG genre or world theme. Generates initial situations, primary pressures, key locations, key actors, threats, discoveries, complications, stakes, and non-linear possible outcomes — a situation, not a plot.
+- [Adventure Idea Generator](https://codexcryptica.com/generators/adventure-generator): Prepare an adventure around a problem the party can approach in different ways. Choose the type, length and tone, add a seed or existing campaign context, and draft locations, opposition, clues, time pressure and possible outcomes. Save it as a private prep Note or open a separate Adventure Canvas.
 
 - [One-Shot Adventure Builder](https://codexcryptica.com/generators/one-shot-adventure-generator): Pick a genre, session length and style, and get a complete single-session adventure: a GM briefing, an opening scene, three to six scenes with minute budgets, NPCs, challenges, clues, a finale and a cheat sheet. Each scene is marked essential or optional, with a way to shorten or skip it and a running-late path. Regenerate one scene or NPC without changing the rest. Works without login.
 
-- [Mystery & Investigation Generator](https://codexcryptica.com/generators/mystery-investigation): Build a case the players can investigate: lock in what really happened, then create suspects, locations, evidence, independent leads and outcomes that agree with that truth. The first version uses a fixed solution and keeps GM-only details separate from player-facing material.
+- [Mystery & Investigation Generator](https://codexcryptica.com/generators/mystery-investigation): Create a case your players can approach from more than one direction. Choose the mystery type, how many suspects to investigate, and how much pressure they face. Review the fixed truth and timeline, then check the clues against them. Keep the truth in GM notes and use the evidence to prepare what the players can discover.
 
-- [Adventure Idea Generator](https://codexcryptica.com/generators/adventure-idea-generator): Create rich, multi-layered adventure scenarios across any RPG genre or world theme. Generates initial situations, primary pressures, key locations, key actors, threats, discoveries, complications, stakes, and non-linear possible outcomes — a situation, not a plot.
+- [Adventure Idea Generator](https://codexcryptica.com/generators/adventure-idea-generator): Prepare an adventure around a problem the party can approach in different ways. Choose the type, length and tone, add a seed or existing campaign context, and draft locations, opposition, clues, time pressure and possible outcomes. Save it as a private prep Note or open a separate Adventure Canvas.
 
-- [Plot Twist & Complication Generator](https://codexcryptica.com/generators/plot-twist-generator): Turn an established situation into a fair, playable reversal or complication. Keep the facts that matter, overturn an assumption, and give the players new choices.
+- [Plot Twist & Complication Generator](https://codexcryptica.com/generators/plot-twist-generator): Plan a reversal for an existing campaign problem. Start with what the players know, distinguish their assumptions from established facts, and prepare fair clues, consequences and choices instead of a scripted surprise.
 
-- [Magic Item Generator](https://codexcryptica.com/generators/magic-item): Create a campaign-ready magic item with lore, abilities, and quirks. Works without login.
+- [Magic Item Generator](https://codexcryptica.com/generators/magic-item): Create a magical weapon, ring, amulet or other lasting treasure with a distinctive appearance, property and history. Choose Item Type and Rarity, then decide how the effect works in your own rules and what the party can learn about it. Save one Item in your local Codex vault or copy the draft without an account.
 
-- [Minor Magic Item & Trinket Generator](https://codexcryptica.com/generators/minor-magic-item): Generate small-scale, consumable, and limited-use magic items, charms, alchemical draughts, and curiosities designed for creative problem-solving rather than numerical stat bloat. Works without login.
+- [Minor Magic Item & Trinket Generator](https://codexcryptica.com/generators/minor-magic-item): Create a limited-use charm, draught or disposable gadget that gives your players another way to solve a problem. Choose the item's form, usage limit, utility, activation and quirk, then decide when the party learns its effect. No account needed.
 
-- [RPG Artifact & Relic Generator](https://codexcryptica.com/generators/artifact-generator): Create legendary artifacts and ancient relics with deep lore, multi-tier powers (dormant, awakened, ascendant), consequential costs, pursuing factions, and adventure hooks. Works without login.
+- [RPG Artifact & Relic Generator](https://codexcryptica.com/generators/artifact-generator): Create a relic worth building an adventure around. Choose its form, origin, scope, current status and cost; then review its dormant, awakened and ascendant powers alongside the factions that want it. Use the requirements and cost to set choices the bearer must face. No account needed.
 
-- [RPG Item Generator](https://codexcryptica.com/generators/item): Design magic items, weaponry, or rare relics with customizable properties and history. Works without login.
+- [RPG Item Generator](https://codexcryptica.com/generators/item): Give the party something specific to find in a strongbox, at a market or on a defeated foe. Choose the item type and rarity to draft an enchanted weapon, piece of equipment or curio with a description, property and history.
 
-- [Tome & Forbidden Book Generator](https://codexcryptica.com/generators/tome): Create sinister grimoires, heretical treatises, and esoteric manuscripts with binding details, readable excerpts, investigation risks, and adventure hooks. Works without login, then saves directly to your local Codex vault.
+- [Tome & Forbidden Book Generator](https://codexcryptica.com/generators/tome): Create a grimoire, research log or forbidden archive that gives investigators evidence, not just lore. Work out who holds it, what it claims, what is wrong with that claim and the risks of reading it.
 
 - [RPG Ship Generator](https://codexcryptica.com/generators/ship-generator): Create a campaign-ready vessel for any RPG genre. Sci-fi starships, fantasy galleons, pirate sloops, steampunk airships — pick the role, scale, and condition and get a ship with a crew, a mission, a problem, and a secret.
 
 - [RPG Pantheon Generator](https://codexcryptica.com/generators/pantheon-generator): Create a campaign-ready pantheon with alliances, cosmic conflicts, and detailed member deities. Works without login, then imports into your local vault.
 
-- [RPG God & Deity Generator](https://codexcryptica.com/generators/god-generator): Design detailed single deities, ancestors, or abstract forces with portfolio, rituals, and myths. Works without login, then imports into your local vault.
+- [RPG God & Deity Generator](https://codexcryptica.com/generators/god-generator): Create a god, spirit, saint, ancestor or abstract power for your setting. Choose its type, domain, tone and worshippers, then use the portfolio, symbol, rituals and taboo to decide how mortals encounter the faith. Choose Pantheon under Generate target if you need a group of competing gods instead.
 
-- [RPG Name Generator](https://codexcryptica.com/generators/names): Generate names for characters, places, factions, and items in any genre. Pick a vibe and culture, steer with optional context, and copy your favourites.
+- [RPG Name Generator](https://codexcryptica.com/generators/names): Use Quick names to roll a shortlist of character, place, faction or item names. Tap to copy a name, pin favourites or copy the whole list. Pick a vibe and naming style, then choose Generate names with notes when you want more context. No account is needed.
 
-- [Fantasy Name Generator](https://codexcryptica.com/generators/fantasy-names): Name your characters, settlements, factions and items across ten cultural styles. Add your campaign context to guide the result, then copy names or save them to your local vault. No account required.
+- [Fantasy Name Generator](https://codexcryptica.com/generators/fantasy-names): Choose a fantasy naming style for your characters, settlements, factions or artefacts. Pin favourites from Quick names, refresh the rest and copy the shortlist. Generate names with notes when you need a more coherent culture or naming explanation.
 
-- [RPG Fictional Language Generator](https://codexcryptica.com/generators/language-generator): Create a campaign-ready language profile for your world, culture, or species. Choose fantasy, cyberpunk, gothic noir, space opera, modern conspiracy, post-apocalyptic, or pirate foundations, then customize the result.
+- [RPG Fictional Language Generator](https://codexcryptica.com/generators/language-generator): Draft a small language profile that supports names, greetings, signs and clues in play. Choose its genre, sounds, role and naming structure, then check that recurring words and sample phrases have consistent meanings. Save your evolving glossary as one Note in your local Codex vault.
 
 - [Sci-Fi World Generator](https://codexcryptica.com/generators/world): Create a detailed sci-fi world for your campaign. Choose its environment, habitability, civilisation, and defining feature, then generate a place with conflicts, locations, and playable hooks.
 
-- [Star System Generator](https://codexcryptica.com/generators/star-system): Create a coherent sci-fi star system for your campaign — not just an astronomical inventory. Choose its system type, genre, civilisation level, character, and scientific realism, then generate a star (or stars), major bodies, factions, resources, hazards, and a system-wide conflict or mystery worth building a campaign around.
+- [Star System Generator](https://codexcryptica.com/generators/star-system): Prepare a sci-fi system as a region the crew can explore and bargain in. Choose its stellar arrangement, civilisation and character, then connect named bodies, resources, hazards and faction interests to a conflict that gives the crew a reason to travel.
 
 - [Constellation Generator](https://codexcryptica.com/generators/constellation): Create a night-sky constellation with a story behind it, not just a random name. Choose its genre, visual impression, practical use, and cultural meaning, then generate a star pattern, the culture that reads meaning into it, an origin myth, when it's visible, what it's used for, and one adventure hook.
 
 - [News Sheet Generator](https://codexcryptica.com/generators/news-sheet-generator): Create an in-world news sheet as a printable player handout — a lead headline, short articles, street rumours, classifieds, and propaganda, shaped by who owns the press. Cyberpunk players know it as a screamsheet; it works just as well as a fantasy broadsheet or a station newsfeed. The GM version holds the truth behind the stories and the adventure hooks.
 
-- [Vampire Clan Generator](https://codexcryptica.com/generators/vampire-clan): Create undead factions with bloodlines, feeding habits, dark agendas, and table-ready hooks. Works without login, then imports into your local Codex vault.
+- [Vampire Clan Generator](https://codexcryptica.com/generators/vampire-clan): Create a vampire court, coven or brood whose feeding habits shape the people and places it touches. Choose its nature, bloodline, feeding pattern and weakness, then work out which mortal face the players meet first and what the clan wants from them. No account needed.
 
 - [Cyberpunk Nomad Clan Generator](https://codexcryptica.com/generators/nomad-clan): Create road-hardened nomad clans with convoy culture, territory routes, internal tensions, and campaign-ready hooks. Works without login, then imports into your local Codex vault.
 
-- [Dark Fantasy Faction Generator](https://codexcryptica.com/generators/dark-fantasy-faction): Create fallen orders, cursed noble houses, plague cults, witch-hunters, corpse guilds, and desperate powers with agendas, secrets, NPCs, and table-ready hooks. Works without login, then imports into your local Codex vault.
+- [Dark Fantasy Faction Generator](https://codexcryptica.com/generators/dark-fantasy-faction): Create a fallen order, plague cult, cursed house or other power that the people need despite what it does. Choose the crisis, faction type, territory and moral posture, then use its resources and internal conflict to decide what the party can bargain for, expose or change. No account needed.
+
+- [Urban Fantasy Faction Generator](https://codexcryptica.com/generators/urban-fantasy-faction): Build hidden-world groups, not cities, that depend on recognisable services or institutions. Choose its mode, faction type, operating scope and moral posture, then decide what its members want to protect and how the party encounters them. Save one Faction with its secret operation in GM notes.
 
 
 ## TTRPG System & Genre Campaign Management

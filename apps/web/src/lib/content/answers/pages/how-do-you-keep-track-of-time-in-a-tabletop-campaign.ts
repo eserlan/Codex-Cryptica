@@ -1,13 +1,13 @@
+import metadata from "./metadata/how-do-you-keep-track-of-time-in-a-tabletop-campaign";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoYouKeepTrackOfTimeInATabletopCampaign: AnswerConfigInput = {
   slug: "how-do-you-keep-track-of-time-in-a-tabletop-campaign",
-  category: "campaign-notes",
-  publishedAt: "2026-09-04",
-  question: "How do you keep track of time in a tabletop campaign?",
-  kind: "framework",
-  shortAnswer:
-    "Track it at three separate scales: ten-minute dungeon turns for tactical resource use, four-to-six-hour travel watches for overland journeys, and a campaign calendar with ticking faction clocks so the world keeps moving whether the party acts or rests.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -157,40 +157,11 @@ export const howDoYouKeepTrackOfTimeInATabletopCampaign: AnswerConfigInput = {
     "how-do-you-manage-a-campaign-timeline-in-an-rpg",
     "xp-leveling-vs-milestone-leveling",
   ],
-  discovery: {
-    id: "answer-track-time-in-campaign",
-    parentCluster: "campaign-management",
-    primaryIntent: "how to keep track of time in a tabletop campaign",
-    intentAliases: [
-      "tracking time in dnd",
-      "ttrpg time tracking guide",
-      "how to track time in an rpg campaign",
-      "dungeon turns and travel watches",
-      "campaign calendar management",
-      "pacing time in tabletop rpgs",
-    ],
-    userJob: "adopt-workflow",
-    uniqueValue:
-      "A three-tier tabletop time-tracking framework linking 10-minute dungeon turns, 4-hour travel watches, and ticking faction clocks into an engine of table urgency.",
-    relatedIntents: [
-      "answer-prep-weekly-session-quickly",
-      "answer-run-heist-in-tabletop-rpg",
-      "answer-worldbuilding-from-scratch",
-      "answer-manage-campaign-timeline",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-manage-campaign-timeline",
-        reason:
-          "This page covers in-fiction pacing during play: dungeon turns, travel watches, and downtime clocks. The other page covers recording the world's permanent chronology afterwards: dated events, their precision, and which entities they touch.",
-      },
-    ],
-  },
+  discovery: metadata.discovery,
   seo: {
     title:
       "How to Keep Track of Time in a Tabletop RPG Campaign | Codex Cryptica",
-    description:
-      "Master time tracking in your tabletop RPG. Learn how to manage 10-minute dungeon turns, overland travel watches, and ticking faction clocks to maintain table tension.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-do-you-keep-track-of-time-in-a-tabletop-campaign.jpg",
     imageAlt:

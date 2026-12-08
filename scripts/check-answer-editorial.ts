@@ -422,10 +422,8 @@ export function applyBaseline(
 const countFor = (counts: EditorialBaseline, finding: EditorialFinding) =>
   counts[finding.slug]?.[finding.rule] ?? 0;
 
-const allowedCount = (
-  baseline: EditorialBaseline,
-  finding: EditorialFinding,
-) => (isBaselinable(finding) ? countFor(baseline, finding) : 0);
+const allowedCount = (baseline: EditorialBaseline, finding: EditorialFinding) =>
+  isBaselinable(finding) ? countFor(baseline, finding) : 0;
 
 /**
  * Baseline entries for checked answers that now allow more than they have.

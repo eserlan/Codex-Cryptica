@@ -8,7 +8,7 @@ tags: [adventure, artwork, images, illustrations, cache, offline, backup]
 
 # Adventure Artwork
 
-Adventure Mode can display a compact scene illustration for your current location without delaying narration or changing your turn flow.
+Adventure Mode can display a compact landscape illustration of the current event, atmosphere or location without delaying narration or changing your turn flow.
 
 ## Where illustrations come from
 
@@ -20,13 +20,25 @@ Illustrations follow a fixed precedence order:
 4. **Curated catalogue match**: Otherwise, Adventure Mode checks the local curated catalogue using only player-visible cues (place type, visible tags, and world genre). Matching runs locally in your browser—it never sends private notes or narrative text to an AI service, and it works even when **AI Disabled** is turned on.
 5. **Text-only fallback**: If no image matches or the browser is offline without a cached copy, play continues normally in text-only mode.
 
+## Understand artwork matching
+
+Open **Artwork matching details** in the adventure tools to see the visible description used for each place, character, creature, scene and atmosphere. An **Exact match** covers all reviewed details; a **Partial match** covers the required subject but misses some optional details. A **Fallback image** is not a full match (for example, a location picture used instead of a scene illustration). A missing catalogue image, unrecognised description and insufficient visual detail are distinguished. Your own choices and disabled or dismissed artwork are not missing images.
+
+Matching is based on reviewed image descriptions, not an AI inspection of the picture. The panel distinguishes a suitable match from the image actually selected and loaded. A committed scene event (such as a ritual or ambush) has priority, then compatible atmosphere (weather, light, time or mood), then the location image. Merely visiting a temple does not imply a ritual. The current artwork panel shows one landscape on wider screens, with compact transcript callouts; on narrow screens the transcript shows the illustration when it changes. Ordinary repeated turns do not repeat the same picture. If the image fails to load, play continues normally.
+
+For troubleshooting, **Copy full JSON for AI** in the GM-only tools includes artwork matching context from the current state, including the theme and catalogue version. The copy may contain private adventure details and GM secrets; keep it local if replaying artwork matches. Repeated delta copies do not contain a standalone artwork snapshot.
+
+Creature illustrations use the visible creature’s linked Vault image first, if available. Otherwise the reviewed catalogue must match its species or family, genre and any explicitly stated size or form. An unsuitable humanoid portrait is never a substitute. Creature artwork appears in the current character artwork area and in transcript illustrations or compact callouts; repeated references to the same creature do not create duplicate callouts. The released catalogue currently has no reviewed stock creature images, so without a linked image play remains text-only. The same artwork preference, dismissal state and local preview/lightbox cache apply.
+
 ## AI provenance and credits
 
 Curated stock illustrations in the public catalogue are team-generated AI artwork that has been human-reviewed for public safety and quality. Open an illustration in the lightbox to see its **AI illustration** label and **Credits** summary when available.
 
 ## Controls
 
-- **Keep this picture**: Saves a private immutable snapshot of the current image in your Vault (`images/artwork_*`) or pins the exact catalogue asset digest so your choice survives edits or deletions to the original entity image.
+Location illustration controls apply to the underlying place, not temporary events or weather. A temporary scene never replaces your saved location choice.
+
+- **Keep this picture**: Saves a private immutable snapshot of the current location image in your Vault (`images/artwork_*`) or pins the exact catalogue asset digest so your choice survives edits or deletions to the original entity image.
 - **Choose another**: Opens the artwork chooser to pick a different eligible illustration from the curated catalogue.
 - **Dismiss**: Hides artwork for the current place while remembering your automatic history.
 - **Restore automatic**: Clears your explicit override or dismissal so Adventure Mode returns to your Vault image or automatic matching.

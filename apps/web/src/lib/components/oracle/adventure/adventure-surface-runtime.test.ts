@@ -115,6 +115,43 @@ describe("adventure surface runtime", () => {
     expect(await resolver.getById("vault-1", "missing")).toBeNull();
   });
 
+  it("keeps hidden-aware search bounded by the requested candidate window", async () => {
+    const { vault, resolver, search } = setup();
+    vault.allEntities = Array.from({ length: 10_000 }, (_, index) => ({
+      ...vault.allEntities[0],
+      id: `record-${index}`,
+    }));
+    const onCandidates = vi.fn();
+
+    await resolver.search("vault-1", "capital", 16, onCandidates, {
+      includeHidden: false,
+    });
+
+    expect(search).toHaveBeenCalledWith("capital", { limit: 16 });
+    expect(onCandidates).toHaveBeenCalledWith(
+      ["mill", "missing"],
+      [
+        { id: "mill", status: "filtered" },
+        { id: "missing", status: "unavailable" },
+      ],
+    );
+  });
+
+  it("treats entities with a hidden label as visibility hidden", async () => {
+    const { vault, entity, resolver } = setup();
+    entity.visibility = undefined;
+    entity.labels = ["Hidden"];
+    vault.entities.mill = entity;
+
+    const record = await resolver.getById("vault-1", "mill");
+    expect(record?.visibility).toBe("hidden");
+    expect(
+      await resolver.search("vault-1", "mill", 3, undefined, {
+        includeHidden: false,
+      }),
+    ).toEqual([]);
+  });
+
   it("skips blank searches and blank record bodies", async () => {
     const { vault, entity, resolver, search } = setup();
     expect(await resolver.search("vault-1", "  ", 3)).toEqual([]);
@@ -122,6 +159,38 @@ describe("adventure surface runtime", () => {
     entity.content = " \n ";
     expect(await resolver.search("vault-1", "mill", 3)).toEqual([]);
     expect(vault.loadEntityContent).toHaveBeenCalled();
+  });
+
+  it("reports blank-body filtering separately from records that cannot be loaded", async () => {
+    const { entity, resolver } = setup();
+    entity.content = " \n ";
+    const onCandidates = vi.fn();
+
+    expect(await resolver.search("vault-1", "mill", 3, onCandidates)).toEqual(
+      [],
+    );
+    expect(onCandidates).toHaveBeenCalledWith(
+      ["mill", "missing"],
+      [
+        { id: "mill", status: "filtered" },
+        { id: "missing", status: "unavailable" },
+      ],
+    );
+  });
+
+  it("treats entities with a hidden label as visibility hidden", async () => {
+    const { vault, entity, resolver } = setup();
+    entity.visibility = undefined;
+    entity.labels = ["Hidden"];
+    vault.entities.mill = entity;
+
+    const record = await resolver.getById("vault-1", "mill");
+    expect(record?.visibility).toBe("hidden");
+    expect(
+      await resolver.search("vault-1", "mill", 3, undefined, {
+        includeHidden: false,
+      }),
+    ).toEqual([]);
   });
 
   it("rejects lookup and search if the Vault changes while records load", async () => {

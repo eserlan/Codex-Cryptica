@@ -2,238 +2,254 @@ import { getCorsHeaders, isOriginAllowed } from "./cors";
 import { enforcePublishRateLimit } from "./rate-limiting";
 import type { D1DatabaseLike } from "./answer-aggregates";
 import type { Env } from "./env";
+// Public framework-free contract shared with the browser; do not duplicate the privacy allowlist.
+import {
+  ARTWORK_DEMAND_PROTOCOL,
+  effectiveResolutionStatus,
+  isCatalogueVersion,
+  isMatcherVersion,
+  isDemandType,
+  isDemandGenre,
+  publicDemandCues,
+  validPublicDemandSelection,
+  type ArtworkDemandType,
+  type VersionedArtworkDemand,
+} from "@codex/adventure-artwork-engine/demand";
+import {
+  CLASSIFIED_DEMAND_KEYS,
+  CLASSIFIED_DEMAND_PROTOCOL,
+  classifiedPublicCues,
+  validClassifiedDemand,
+  type ClassifiedArtworkDemand,
+} from "@codex/adventure-artwork-engine/demand";
+import {
+  jsonResponse,
+  parseMatch,
+  publicAssets,
+} from "./artwork-demand-public";
+import { handleArtworkDemandGet } from "./artwork-demand-query";
+export { handleArtworkDemandGet } from "./artwork-demand-query";
 
-export const ARTWORK_DEMAND_TYPES = [
-  "location",
-  "npc",
-  "scene",
-  "atmosphere",
-  "monster",
-] as const;
+type LegacyPayload = Omit<
+  VersionedArtworkDemand,
+  "catalogueVersion" | "matcherVersion" | "resolutionStatus"
+>;
+type ArtworkDemandPayload =
+  | LegacyPayload
+  | VersionedArtworkDemand
+  | ClassifiedArtworkDemand;
 
-export const ARTWORK_DEMAND_GENRES = [
-  "neutral",
-  "fantasy",
-  "contemporary",
-  "science-fiction",
-  "horror",
-] as const;
-
-export type ArtworkDemandType = (typeof ARTWORK_DEMAND_TYPES)[number];
-export type ArtworkDemandGenre = (typeof ARTWORK_DEMAND_GENRES)[number];
-
-const ALLOWED_TYPES = new Set<string>(ARTWORK_DEMAND_TYPES);
-const ALLOWED_GENRES = new Set<string>(ARTWORK_DEMAND_GENRES);
-const KEBAB_CUE_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const RAW_CUE_PATTERN = /^[a-z0-9]+(?:[ -][a-z0-9]+)*$/;
-const MAX_CUE_LENGTH = 32;
-const MAX_ARRAY_ITEMS = 16;
-const MAX_DEMOGRAPHIC_ITEMS = 8;
-const MAX_ASSET_ID_LENGTH = 100;
-const DEFAULT_LIMIT = 50;
-const MAX_LIMIT = 100;
-
-function isWithinCueArrayLimit(
-  raw: readonly unknown[],
-  maxItems: number,
-): boolean {
-  return raw.length <= maxItems;
-}
-
-function isValidCueValue(normalized: string, pattern: RegExp): boolean {
-  return (
-    normalized.length > 0 &&
-    normalized.length <= MAX_CUE_LENGTH &&
-    pattern.test(normalized)
-  );
-}
-
-export interface ArtworkDemandPayload {
-  type: ArtworkDemandType;
-  genre: ArtworkDemandGenre;
-  knownCues: string[];
-  unmappedCues: string[];
-  demographicCues: string[];
-  matchedAssetId: string | null;
-}
-
-export interface ArtworkDemandRow {
-  signature: string;
-  type: ArtworkDemandType;
-  genre: ArtworkDemandGenre;
-  known_cues: string;
-  unmapped_cues: string;
-  demographic_cues: string;
-  matched_asset_id: string | null;
-  hit_count: number;
-  last_seen_at: string;
-}
-
-export interface ArtworkDemandDeps {
+interface ArtworkDemandDeps {
   now?: () => string;
 }
 
-function jsonResponse(
-  request: Request,
-  env: Env,
-  body: unknown,
-  status = 200,
-): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      Vary: "Origin",
-      ...getCorsHeaders(request.headers, env),
-    },
-  });
-}
+const LEGACY_KEYS = [
+  "type",
+  "genre",
+  "knownCues",
+  "unmappedCues",
+  "demographicCues",
+  "matchedAssetId",
+];
+const VERSION_KEYS = [
+  ...LEGACY_KEYS,
+  "catalogueVersion",
+  "matcherVersion",
+  "resolutionStatus",
+];
 
+/** Even old writers may only submit reviewed cues; historical unknown text is never reclassified. */
 function sanitizeCueArray(
   raw: unknown,
-  pattern: RegExp,
-  maxItems: number,
+  demographic = false,
+  type?: ArtworkDemandType,
 ): string[] | null {
   if (raw === undefined) return [];
-  if (!Array.isArray(raw)) return null;
-  if (!isWithinCueArrayLimit(raw, maxItems)) return null;
-  const unique = new Set<string>();
-  for (const item of raw) {
-    if (typeof item !== "string") return null;
-    const normalized = item.trim().toLowerCase().replace(/\s+/g, " ");
-    if (!isValidCueValue(normalized, pattern)) return null;
-    unique.add(normalized);
-    if (unique.size > maxItems) return null;
-  }
-  return [...unique].sort();
+  if (!Array.isArray(raw) || raw.length > (demographic ? 8 : 16)) return null;
+  if (
+    !raw.every(
+      (item): item is string => typeof item === "string" && item.length <= 64,
+    )
+  )
+    return null;
+  const normalized = [...new Set(raw.map((item) => item.trim().toLowerCase()))];
+  const cues = publicDemandCues(normalized, demographic, type);
+  return cues.length === normalized.length ? cues : null;
+}
+
+function parsePublicCues(
+  record: Record<string, unknown>,
+  type: ArtworkDemandType,
+): Pick<
+  LegacyPayload,
+  "knownCues" | "unmappedCues" | "demographicCues"
+> | null {
+  const raw = record.unmappedCues;
+  // Free-form labels and arbitrary text cannot be made anonymous by a regex.
+  if (raw !== undefined && (!Array.isArray(raw) || raw.length)) return null;
+  const knownCues = sanitizeCueArray(record.knownCues, false, type);
+  const demographicCues = sanitizeCueArray(record.demographicCues, true, type);
+  if (!knownCues || !demographicCues) return null;
+  return { knownCues, unmappedCues: [], demographicCues };
+}
+
+function parseBase(
+  record: Record<string, unknown>,
+  classified = false,
+): LegacyPayload | null {
+  if (!isDemandType(record.type) || !isDemandGenre(record.genre)) return null;
+  const cues = parsePublicCues(record, record.type);
+  const matchedAssetId = parseMatch(record.matchedAssetId);
+  if (!cues || matchedAssetId === undefined) return null;
+  if (
+    !classified &&
+    !validPublicDemandSelection(
+      record.type,
+      cues.knownCues,
+      cues.demographicCues,
+      matchedAssetId,
+    )
+  )
+    return null;
+  return { type: record.type, genre: record.genre, ...cues, matchedAssetId };
+}
+
+function parseVersioned(
+  record: Record<string, unknown>,
+  base: LegacyPayload,
+): VersionedArtworkDemand | null {
+  if (!VERSION_KEYS.every((key) => Object.hasOwn(record, key))) return null;
+  if (
+    !isCatalogueVersion(record.catalogueVersion) ||
+    !isMatcherVersion(record.matcherVersion)
+  )
+    return null;
+  const resolutionStatus = effectiveResolutionStatus(base.matchedAssetId);
+  if (record.resolutionStatus !== resolutionStatus) return null;
+  // Undefined is not a valid explicit selection in v2.
+  if (record.matchedAssetId === undefined) return null;
+  return {
+    ...base,
+    catalogueVersion: record.catalogueVersion,
+    matcherVersion: record.matcherVersion,
+    resolutionStatus,
+  };
+}
+
+function parseClassified(
+  record: Record<string, unknown>,
+  base: VersionedArtworkDemand,
+): ClassifiedArtworkDemand | null {
+  if (!CLASSIFIED_DEMAND_KEYS.every((key) => Object.hasOwn(record, key)))
+    return null;
+  if (
+    base.matcherVersion < 5 ||
+    base.knownCues.length !==
+      classifiedPublicCues(base.type, base.knownCues).length ||
+    base.demographicCues.length !==
+      classifiedPublicCues(base.type, base.demographicCues, true).length
+  )
+    return null;
+  const payload = {
+    ...base,
+    outcome: record.outcome,
+    gap: record.gap,
+    candidateQuality: record.candidateQuality,
+    selectionSource: record.selectionSource,
+    selectedAssetType: record.selectedAssetType,
+    displayStatus: record.displayStatus,
+  } as ClassifiedArtworkDemand;
+  const asset = payload.matchedAssetId
+    ? publicAssets.get(payload.matchedAssetId)
+    : undefined;
+  return validClassifiedDemand(payload, asset) ? payload : null;
 }
 
 export function parseArtworkDemandPayload(
   raw: unknown,
+  versioned = false,
+  classified = false,
 ): ArtworkDemandPayload | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const record = raw as Record<string, unknown>;
-
-  if (typeof record.type !== "string" || !ALLOWED_TYPES.has(record.type)) {
-    return null;
-  }
-  if (typeof record.genre !== "string" || !ALLOWED_GENRES.has(record.genre)) {
-    return null;
-  }
-
-  const knownCues = sanitizeCueArray(
-    record.knownCues,
-    KEBAB_CUE_PATTERN,
-    MAX_ARRAY_ITEMS,
-  );
-  const unmappedCues = sanitizeCueArray(
-    record.unmappedCues,
-    RAW_CUE_PATTERN,
-    MAX_ARRAY_ITEMS,
-  );
-  const demographicCues = sanitizeCueArray(
-    record.demographicCues,
-    KEBAB_CUE_PATTERN,
-    MAX_DEMOGRAPHIC_ITEMS,
-  );
-  if (!knownCues || !unmappedCues || !demographicCues) return null;
-
-  if (
-    knownCues.length === 0 &&
-    unmappedCues.length === 0 &&
-    demographicCues.length === 0
-  ) {
-    return null;
-  }
-
-  let matchedAssetId: string | null = null;
-  if (record.matchedAssetId !== undefined && record.matchedAssetId !== null) {
-    if (
-      typeof record.matchedAssetId !== "string" ||
-      record.matchedAssetId.length === 0 ||
-      record.matchedAssetId.length > MAX_ASSET_ID_LENGTH ||
-      !KEBAB_CUE_PATTERN.test(record.matchedAssetId)
-    ) {
-      return null;
-    }
-    matchedAssetId = record.matchedAssetId;
-  }
-
-  return {
-    type: record.type as ArtworkDemandType,
-    genre: record.genre as ArtworkDemandGenre,
-    knownCues,
-    unmappedCues,
-    demographicCues,
-    matchedAssetId,
-  };
+  const keys = classified
+    ? [...VERSION_KEYS, ...CLASSIFIED_DEMAND_KEYS]
+    : versioned
+      ? VERSION_KEYS
+      : LEGACY_KEYS;
+  if (Object.keys(record).some((key) => !keys.includes(key))) return null;
+  const base = parseBase(record, classified);
+  if (!base) return null;
+  if (!versioned && !classified) return base;
+  const version = parseVersioned(record, base);
+  return version && classified ? parseClassified(record, version) : version;
 }
 
-export async function computeDemandSignature(
+/** Preserve the exact old signature format. New observations never join legacy rows. */
+async function computeDemandSignature(
   payload: ArtworkDemandPayload,
 ): Promise<string> {
-  const canonical = JSON.stringify([
+  const tuple = [
     payload.type,
     payload.genre,
     payload.matchedAssetId,
     payload.knownCues,
     payload.unmappedCues,
     payload.demographicCues,
-  ]);
+  ];
+  const canonical = JSON.stringify(
+    "catalogueVersion" in payload
+      ? [
+          ...tuple,
+          payload.catalogueVersion,
+          payload.matcherVersion,
+          payload.resolutionStatus,
+          ...("outcome" in payload
+            ? CLASSIFIED_DEMAND_KEYS.map((key) => payload[key])
+            : []),
+        ]
+      : tuple,
+  );
   const bytes = new Uint8Array(
     await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical)),
   );
-  let hex = "";
-  for (const byte of bytes) {
-    hex += byte.toString(16).padStart(2, "0");
-  }
-  return hex;
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(
+    "",
+  );
 }
 
-function getDb(env: Env): D1DatabaseLike | undefined {
-  return (env as unknown as { ANSWER_AGGREGATES?: D1DatabaseLike })
-    .ANSWER_AGGREGATES;
+function versionValues(payload: ArtworkDemandPayload) {
+  return "catalogueVersion" in payload
+    ? [
+        payload.catalogueVersion,
+        payload.matcherVersion,
+        payload.resolutionStatus,
+      ]
+    : [null, null, "legacy"];
 }
 
-export async function handleArtworkDemandPost(
-  request: Request,
-  env: Env,
-  deps: ArtworkDemandDeps = {},
-): Promise<Response> {
-  const db = getDb(env);
-  if (!db) {
-    return jsonResponse(request, env, { error: "Database unavailable" }, 500);
-  }
+function classifiedValues(payload: ArtworkDemandPayload) {
+  return "outcome" in payload
+    ? CLASSIFIED_DEMAND_KEYS.map((key) => payload[key])
+    : ["unclassified", null, null, null, null, null];
+}
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return jsonResponse(request, env, { error: "Invalid JSON body" }, 400);
-  }
-
-  const payload = parseArtworkDemandPayload(body);
-  if (!payload) {
-    return jsonResponse(
-      request,
-      env,
-      { error: "Invalid artwork demand payload" },
-      400,
-    );
-  }
-
-  const signature = await computeDemandSignature(payload);
-  const now = (deps.now ?? (() => new Date().toISOString()))();
-
-  await db
+async function writeDemand(
+  db: D1DatabaseLike,
+  payload: ArtworkDemandPayload,
+  signature: string,
+  now: string,
+): Promise<boolean> {
+  const result = await db
     .prepare(
       `INSERT INTO artwork_cue_demand (
-         signature, type, genre, known_cues, unmapped_cues, demographic_cues,
-         matched_asset_id, hit_count, last_seen_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
-       ON CONFLICT(signature) DO UPDATE SET
-         hit_count = hit_count + 1,
-         last_seen_at = excluded.last_seen_at`,
+      signature, type, genre, known_cues, unmapped_cues, demographic_cues,
+      matched_asset_id, hit_count, last_seen_at, catalogue_version, matcher_version, resolution_status,
+      outcome, gap, candidate_quality, selection_source, selected_asset_type, display_status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(signature) DO UPDATE SET
+      hit_count = hit_count + 1,
+      last_seen_at = excluded.last_seen_at`,
     )
     .bind(
       signature,
@@ -244,120 +260,88 @@ export async function handleArtworkDemandPost(
       JSON.stringify(payload.demographicCues),
       payload.matchedAssetId,
       now,
+      ...versionValues(payload),
+      ...classifiedValues(payload),
     )
     .run();
-
-  return jsonResponse(request, env, { ok: true, signature }, 200);
+  return (
+    !!result &&
+    typeof result === "object" &&
+    "success" in result &&
+    result.success === true
+  );
 }
 
-function parseLimit(raw: string | null): number {
-  if (!raw) return DEFAULT_LIMIT;
-  const parsed = Number.parseInt(raw, 10);
-  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_LIMIT;
-  return Math.min(parsed, MAX_LIMIT);
-}
-
-function parseJsonArray(raw: string): string[] {
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.filter((item): item is string => typeof item === "string")
-      : [];
-  } catch {
-    return [];
-  }
-}
-
-export async function handleArtworkDemandGet(
+function writeFailure(
   request: Request,
   env: Env,
-): Promise<Response> {
-  const db = getDb(env);
-  if (!db) {
-    return jsonResponse(request, env, { error: "Database unavailable" }, 500);
-  }
-
-  const url = new URL(request.url);
-  const typeParam = url.searchParams.get("type");
-  const genreParam = url.searchParams.get("genre");
-  const statusParam = url.searchParams.get("status") ?? "missing";
-  const limit = parseLimit(url.searchParams.get("limit"));
-
-  if (typeParam && !ALLOWED_TYPES.has(typeParam)) {
-    return jsonResponse(request, env, { error: "Invalid type filter" }, 400);
-  }
-  if (genreParam && !ALLOWED_GENRES.has(genreParam)) {
-    return jsonResponse(request, env, { error: "Invalid genre filter" }, 400);
-  }
-  if (!["missing", "matched", "all"].includes(statusParam)) {
-    return jsonResponse(request, env, { error: "Invalid status filter" }, 400);
-  }
-
-  const conditions: string[] = [];
-  const bindings: unknown[] = [];
-
-  if (statusParam === "missing") {
-    conditions.push("matched_asset_id IS NULL");
-  } else if (statusParam === "matched") {
-    conditions.push("matched_asset_id IS NOT NULL");
-  }
-  if (typeParam) {
-    conditions.push("type = ?");
-    bindings.push(typeParam);
-  }
-  if (genreParam) {
-    conditions.push("genre = ?");
-    bindings.push(genreParam);
-  }
-
-  const whereClause =
-    conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-  const sql = `SELECT signature, type, genre, known_cues, unmapped_cues, demographic_cues, matched_asset_id, hit_count, last_seen_at
-    FROM artwork_cue_demand
-    ${whereClause}
-    ORDER BY hit_count DESC, last_seen_at DESC
-    LIMIT ?`;
-
-  const { results } = await db
-    .prepare(sql)
-    .bind(...bindings, limit)
-    .all<ArtworkDemandRow>();
-
-  const unmappedCounts = new Map<string, number>();
-  const items = results.map((row) => {
-    const knownCues = parseJsonArray(row.known_cues);
-    const unmappedCues = parseJsonArray(row.unmapped_cues);
-    const demographicCues = parseJsonArray(row.demographic_cues);
-    for (const cue of unmappedCues) {
-      unmappedCounts.set(cue, (unmappedCounts.get(cue) ?? 0) + row.hit_count);
-    }
-    return {
-      signature: row.signature,
-      type: row.type,
-      genre: row.genre,
-      knownCues,
-      unmappedCues,
-      demographicCues,
-      matchedAssetId: row.matched_asset_id,
-      hitCount: row.hit_count,
-      lastSeenAt: row.last_seen_at,
-    };
-  });
-
-  const unmappedSummary = [...unmappedCounts.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .slice(0, 30)
-    .map(([cue, hitCount]) => ({ cue, hitCount }));
-
+  versioned: boolean,
+  prewrite: boolean,
+  classified = false,
+): Response {
   return jsonResponse(
     request,
     env,
     {
-      items,
-      unmappedSummary,
+      error: prewrite
+        ? "Database unavailable"
+        : "Artwork demand write unconfirmed",
+      ...(versioned
+        ? {
+            protocolVersion: classified
+              ? CLASSIFIED_DEMAND_PROTOCOL
+              : ARTWORK_DEMAND_PROTOCOL,
+            retryable: prewrite,
+          }
+        : {}),
     },
-    200,
+    versioned && prewrite ? 503 : 500,
   );
+}
+
+export async function handleArtworkDemandPost(
+  request: Request,
+  env: Env,
+  deps: ArtworkDemandDeps = {},
+  versioned = false,
+  classified = false,
+): Promise<Response> {
+  const db = env.ANSWER_AGGREGATES;
+  if (!db) return writeFailure(request, env, versioned, true, classified);
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse(request, env, { error: "Invalid JSON body" }, 400);
+  }
+  const payload = parseArtworkDemandPayload(body, versioned, classified);
+  if (!payload)
+    return jsonResponse(
+      request,
+      env,
+      { error: "Invalid artwork demand payload" },
+      400,
+    );
+  try {
+    const signature = await computeDemandSignature(payload);
+    const now = (deps.now ?? (() => new Date().toISOString()))();
+    if (await writeDemand(db, payload, signature, now)) {
+      return jsonResponse(request, env, {
+        ok: true,
+        signature,
+        ...(versioned
+          ? {
+              protocolVersion: classified
+                ? CLASSIFIED_DEMAND_PROTOCOL
+                : ARTWORK_DEMAND_PROTOCOL,
+            }
+          : {}),
+      });
+    }
+  } catch {
+    /* A failed write or lost acknowledgement may have committed; do not advertise a retry. */
+  }
+  return writeFailure(request, env, versioned, false, classified);
 }
 
 function checkOriginAllowed(request: Request, env: Env): Response | null {
@@ -375,25 +359,22 @@ export async function handleArtworkDemandRoute(
   pathname: string,
   deps: ArtworkDemandDeps = {},
 ): Promise<Response | undefined> {
-  if (pathname !== "/api/artwork-demand") return undefined;
-
+  const classified = pathname === "/api/artwork-demand/v3";
+  const versioned = classified || pathname === "/api/artwork-demand/v2";
+  if (!versioned && pathname !== "/api/artwork-demand") return undefined;
   const forbidden = checkOriginAllowed(request, env);
   if (forbidden) return forbidden;
-
-  if (request.method === "GET") {
-    return handleArtworkDemandGet(request, env);
-  }
-
+  if (request.method === "GET") return handleArtworkDemandGet(request, env);
   if (request.method === "POST") {
+    // Both protocol paths share one rate-limit bucket; a 429 occurs before any write.
     const rateLimitResponse = await enforcePublishRateLimit(
       request,
       env,
-      pathname,
+      "/api/artwork-demand",
     );
     if (rateLimitResponse) return rateLimitResponse;
-    return handleArtworkDemandPost(request, env, deps);
+    return handleArtworkDemandPost(request, env, deps, versioned, classified);
   }
-
   return new Response("Method not allowed", {
     status: 405,
     headers: getCorsHeaders(request.headers, env),

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { contextDiagnosticsSchema } from "./context-diagnostics";
 import type { AdventureTurnProposal } from "./types";
 import {
   id,
@@ -150,6 +151,7 @@ const directorDeliverySchema = z.object({
   ]),
   deliveredChars: z.number().int().nonnegative().max(100_000),
   focusedScenarioId: id.optional(),
+  focusSource: z.enum(["explicit", "implicit", "none"]).optional(),
   recoveryReason: z
     .enum(["none", "dialogue", "investigative", "both"])
     .optional(),
@@ -188,6 +190,7 @@ const actionResolutionSchema = z.object({
 });
 
 export const generationMetadataSchema = z.object({
+  contextDiagnostics: contextDiagnosticsSchema.optional(),
   modelKey: z.string().min(1).max(120).optional(),
   reasoningEffort: generationReasoningEffortSchema.optional(),
   transport: generationTransportSchema.optional(),

@@ -1,8 +1,5 @@
-import {
-  deriveEntityTypePalette,
-  loadSilhouetteImageUrl,
-  resolveEntitySilhouette,
-} from "schema";
+import { deriveEntityTypePalette, loadSilhouetteImageUrl } from "schema";
+import { resolveEntitySilhouette } from "@codex/adventure-artwork-engine/silhouettes";
 import type { GraphImageManager } from "graph-engine";
 import type { graph as graphStore } from "#lib/stores/graph.svelte.js";
 import type { vault as vaultStore } from "#lib/stores/vault.svelte.js";

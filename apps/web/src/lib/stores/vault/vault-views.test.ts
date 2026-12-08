@@ -108,6 +108,56 @@ describe("VaultViews", () => {
     expect(views.vaultName).toBe("Guest World");
   });
 
+  it("reuses the guest entity snapshot until one of its source collections changes", () => {
+    const { views, deps, guestHero, extra, host } = setup();
+    deps.mode.isGuestMode = true;
+
+    const firstSnapshot = views.allEntities;
+    expect(views.allEntities).toBe(firstSnapshot);
+
+    deps.guest.entities = [guestHero, entity("guest-extra")];
+    const updatedGuestSnapshot = views.allEntities;
+    expect(updatedGuestSnapshot).not.toBe(firstSnapshot);
+    expect(updatedGuestSnapshot).toEqual([
+      guestHero,
+      expect.objectContaining({ id: "guest-extra" }),
+      extra,
+    ]);
+
+    host.allEntities = [...host.allEntities, entity("host-extra")];
+    const updatedHostSnapshot = views.allEntities;
+    expect(updatedHostSnapshot).not.toBe(updatedGuestSnapshot);
+    expect(updatedHostSnapshot.map(({ id }) => id)).toEqual([
+      "hero",
+      "guest-extra",
+      "extra",
+      "host-extra",
+    ]);
+
+    // In-place append on the same host array must invalidate the cache.
+    host.allEntities.push(entity("host-pushed"));
+    const afterInPlacePush = views.allEntities;
+    expect(afterInPlacePush).not.toBe(updatedHostSnapshot);
+    expect(afterInPlacePush.map(({ id }) => id)).toEqual([
+      "hero",
+      "guest-extra",
+      "extra",
+      "host-extra",
+      "host-pushed",
+    ]);
+
+    // In-place member replacement on the same host array must invalidate the cache.
+    const pushedIdx = host.allEntities.findIndex((e) => e.id === "host-pushed");
+    host.allEntities[pushedIdx] = entity("host-pushed", {
+      title: "Updated Pushed",
+    });
+    const afterInPlaceReplace = views.allEntities;
+    expect(afterInPlaceReplace).not.toBe(afterInPlacePush);
+    expect(afterInPlaceReplace.find((e) => e.id === "host-pushed")?.title).toBe(
+      "Updated Pushed",
+    );
+  });
+
   it("indexes guest aliases, relationships and unique labels without host data leaking", () => {
     const { views, deps } = setup();
     deps.mode.isGuestMode = true;

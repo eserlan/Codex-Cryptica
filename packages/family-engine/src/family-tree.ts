@@ -2,7 +2,11 @@ import type { Entity, TemporalMetadata } from "schema";
 import { type FamilyConnectionType, inverseFamilyType } from "./family-types";
 
 export type FamilyRelation =
-  "focus" | "parent" | "child" | "partner" | "sibling";
+  | "focus"
+  | "parent"
+  | "child"
+  | "partner"
+  | "sibling";
 
 export interface FamilyMember {
   entityId: string;

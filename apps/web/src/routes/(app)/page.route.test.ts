@@ -145,6 +145,25 @@ describe("root +page.svelte — front page overlay keydown", () => {
         name: /private rpg lore vault/i,
       }),
     ).toBeTruthy();
+
+    // Primary entry CTAs must appear before the Living Lore Graph preview card
+    // so they sit above the 900px desktop fold (#5620).
+    const quickStartBtn = screen.getByTestId("welcome-quick-start-button");
+    const demoBtn = screen.getByTestId("welcome-demo-button");
+    const openBtn = screen.getByTestId("welcome-open-button");
+    const previewBtn = screen.getByTestId("welcome-preview-button");
+    expect(
+      quickStartBtn.compareDocumentPosition(previewBtn) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      demoBtn.compareDocumentPosition(previewBtn) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      openBtn.compareDocumentPosition(previewBtn) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     // The "Welcome to Codex Cryptica" eyebrow and the
     // "RPG Campaign Manager & Worldbuilding Tool" subheading were removed: the
     // header wordmark already names the product, and those keywords live in
@@ -201,6 +220,25 @@ describe("root +page.svelte — front page overlay keydown", () => {
         level: 1,
         name: /private rpg lore vault/i,
       }),
+    ).toBeTruthy();
+
+    // Primary entry CTAs must appear before the Living Lore Graph preview card
+    // so they sit above the 900px desktop fold (#5620).
+    const quickStartBtn = screen.getByTestId("welcome-quick-start-button");
+    const demoBtn = screen.getByTestId("welcome-demo-button");
+    const openBtn = screen.getByTestId("welcome-open-button");
+    const previewBtn = screen.getByTestId("welcome-preview-button");
+    expect(
+      quickStartBtn.compareDocumentPosition(previewBtn) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      demoBtn.compareDocumentPosition(previewBtn) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      openBtn.compareDocumentPosition(previewBtn) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 

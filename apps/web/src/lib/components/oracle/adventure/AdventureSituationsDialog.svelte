@@ -17,7 +17,7 @@
     onAction,
   }: {
     manager: AdventureManager;
-    variant?: "header" | "sheet";
+    variant?: "header" | "playbar" | "sheet";
     overlayHost?: HTMLElement;
     onAction?: () => void;
   } = $props();
@@ -123,7 +123,10 @@
   <button
     bind:this={triggerButton}
     type="button"
-    class="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-md border border-theme-text px-2.5 text-xs font-medium text-theme-text transition hover:border-theme-primary hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary sm:gap-2 sm:px-3 sm:text-sm"
+    data-testid="adventure-situations-trigger"
+    class={variant === "playbar"
+      ? "inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md border border-theme-text bg-theme-surface px-2 text-xs font-medium text-theme-text transition hover:border-theme-primary hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+      : "inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-md border border-theme-text px-2.5 text-xs font-medium text-theme-text transition hover:border-theme-primary hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary sm:gap-2 sm:px-3 sm:text-sm"}
     aria-label={activeScenarios.length > 0
       ? `Adventure situations (${activeScenarios.length} active)`
       : "Adventure situations"}
@@ -131,15 +134,16 @@
     aria-controls="adventure-situations-dialog"
     onclick={openDialog}
   >
-    <span class="icon-[lucide--compass] h-4 w-4" aria-hidden="true"></span>
+    <span class="icon-[lucide--compass] h-4 w-4 shrink-0" aria-hidden="true"
+    ></span>
+    <span class="truncate">Situations</span>
     {#if activeScenarios.length > 0}
       <span
-        class="rounded-full bg-theme-primary/10 px-1.5 py-0.5 tabular-nums font-semibold"
+        class="rounded-full bg-theme-primary px-1.5 py-0.5 text-xs font-semibold leading-none tabular-nums text-theme-on-primary"
       >
         {activeScenarios.length}
       </span>
     {/if}
-    <span class="hidden sm:inline">Situations</span>
   </button>
 {/if}
 

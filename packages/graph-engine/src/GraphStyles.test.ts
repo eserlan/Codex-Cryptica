@@ -49,6 +49,26 @@ describe("getGraphStyles", () => {
     expect(selectors).toContain(".category-filtered-out");
   });
 
+  it("should hide node and edge labels when showLabels is false", () => {
+    const styles = getGraphStyles(
+      mockTemplate,
+      mockCategories,
+      true,
+      false,
+      false,
+    );
+    const revealedEdgeIdx = styles.findIndex(
+      (s) => s.selector === "edge.neighborhood, edge:selected, edge.hovered",
+    );
+    const edgeBlankIdx = styles.findLastIndex(
+      (s) => s.selector === "edge" && s.style.label === "",
+    );
+    expect(
+      styles.some((s) => s.selector === "node" && s.style.label === ""),
+    ).toBe(true);
+    expect(edgeBlankIdx).toBeGreaterThan(revealedEdgeIdx);
+  });
+
   it("should hide labels in timeline mode", () => {
     const styles = getGraphStyles(
       mockTemplate,
@@ -133,12 +153,23 @@ describe("getGraphStyles", () => {
       expect(lod("node.lod-medium")).toBe("");
     });
 
-    it("still hides labels when the user turned them off (negative)", () => {
-      expect(blanksNodeLabels(build(false))).toBe(true);
+    it("still hides both node and edge labels when the user turned them off (negative)", () => {
+      const styles = build(false);
+      expect(blanksNodeLabels(styles)).toBe(true);
+      expect(
+        styles.some((s) => s.selector === "edge" && s.style.label === ""),
+      ).toBe(true);
+      expect(
+        styles.find((s) => s.selector === "node:selected, .neighborhood"),
+      ).toBeUndefined();
     });
 
-    it("still hides labels in timeline mode (negative)", () => {
-      expect(blanksNodeLabels(build(true, true))).toBe(true);
+    it("still hides both node and edge labels in timeline mode (negative)", () => {
+      const styles = build(true, true);
+      expect(blanksNodeLabels(styles)).toBe(true);
+      expect(
+        styles.some((s) => s.selector === "edge" && s.style.label === ""),
+      ).toBe(true);
     });
   });
 

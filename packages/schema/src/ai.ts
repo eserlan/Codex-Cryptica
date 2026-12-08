@@ -14,7 +14,9 @@ export interface VaultMinimal {
   defaultVisibility: "visible" | "hidden";
   isGuest: boolean;
   activeVaultId?: string;
-  loadEntityContent?: (id: string) => Promise<void>;
+  loadEntityContent?: (
+    id: string,
+  ) => Promise<void | { content?: string; lore?: string }>;
   titleAliasIndex?: Map<string, string>;
   allTitlesString?: string;
 }
@@ -22,6 +24,14 @@ export interface VaultMinimal {
 export interface ChatHistoryMessage {
   role: "user" | "assistant" | "system";
   content: string;
+}
+
+export interface TextGenerationMetadata {
+  usage?: {
+    promptTokens?: number | null;
+    candidatesTokens?: number | null;
+    totalTokens?: number | null;
+  } | null;
 }
 
 export interface PlotAnalysisEntity {
@@ -56,7 +66,7 @@ export interface ContextRetrievalService {
     vault: VaultMinimal,
     lastEntityId?: string,
     isImage?: boolean,
-    options?: { pinnedEntityIds?: string[] },
+    options?: { pinnedEntityIds?: string[]; focusEntityIds?: string[] },
   ): Promise<{
     content: string;
     primaryEntityId?: string;
@@ -125,7 +135,7 @@ export interface TextGenerationService {
       /** Guest snapshot view: read-only system prompt, no invention/retcon. */
       guestMode?: boolean;
     },
-  ): Promise<void>;
+  ): Promise<void | TextGenerationMetadata>;
   generateMergeProposal(
     apiKey: string,
     modelName: string,

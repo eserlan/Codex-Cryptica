@@ -1,13 +1,13 @@
+import metadata from "./metadata/how-do-you-make-npcs-memorable-without-lots-of-prep";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoYouMakeNpcsMemorableWithoutLotsOfPrep: AnswerConfigInput = {
   slug: "how-do-you-make-npcs-memorable-without-lots-of-prep",
-  category: "running-the-game",
-  publishedAt: "2026-09-04",
-  question: "How do you make NPCs memorable without lots of prep?",
-  kind: "framework",
-  shortAnswer:
-    "NPCs become memorable when defined by playable surface cues rather than hidden backstory. Instead of writing paragraphs of history that players never discover, give each non-player character five immediate elements: an urgent concrete want, an observable physical mannerism or vocal cadence, a sharp internal contradiction, an existing relationship hook, and one striking sensory detail.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -146,25 +146,12 @@ export const howDoYouMakeNpcsMemorableWithoutLotsOfPrep: AnswerConfigInput = {
     "how-do-i-roleplay-npcs-if-im-not-good-at-acting",
     "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
   ],
-  discovery: {
-    id: "answer-npcs-memorable",
-    parentCluster: "npc-creation",
-    primaryIntent: "how to make npcs memorable without lots of prep",
-    intentAliases: [
-      "how to make memorable npcs",
-      "quick npc creation framework",
-      "lightweight npc design rpg",
-    ],
-    uniqueValue:
-      "A five-element table-ready NPC anatomy replacing biographical prep with an immediate want, physical mannerism, contradiction, relationship hook, and sensory tag.",
-    relatedIntents: ["generator-npc", "answer-npc-relationships"],
-  },
+  discovery: metadata.discovery,
 
   seo: {
     title:
       "How do you make NPCs memorable without lots of prep? | Codex Cryptica",
-    description:
-      "Make tabletop RPG NPCs unforgettable in seconds using a 5-point framework: an immediate want, physical mannerism, contradiction, relationship hook, and sensory tag.",
+    description: metadata.summary.seo.description,
     image: "https://assets.codexcryptica.com/og/how-to-make-npcs-memorable.jpg",
     imageAlt:
       "Charismatic tavern merchant in embroidered velvet vest speaking intently over counter of curious keys and bottled inks",

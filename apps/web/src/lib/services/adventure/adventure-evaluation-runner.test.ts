@@ -608,6 +608,14 @@ describe("AdventureEvaluationRunner", () => {
             },
           ],
           sessionKnowledge: {} as any,
+          retrievalDiagnostics: {
+            purpose: "action" as const,
+            search: "not-run" as const,
+            candidates: [],
+            selected: [],
+            selectedSources: [],
+            candidateCount: 0,
+          },
         };
       }),
     };
@@ -755,6 +763,14 @@ describe("AdventureEvaluationRunner", () => {
           anchors: [],
           relevant: [],
           sessionKnowledge: {} as any,
+          retrievalDiagnostics: {
+            purpose: "action" as const,
+            search: "not-run" as const,
+            candidates: [],
+            selected: [],
+            selectedSources: [],
+            candidateCount: 0,
+          },
         };
       },
     };

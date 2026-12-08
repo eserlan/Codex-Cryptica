@@ -134,8 +134,7 @@
       spellcheck="false"
       placeholder="## Summary&#10;&#10;A short overview…&#10;&#10;## Goals"
       bind:value={markdown}
-      data-testid="entity-template-markdown"
-    ></textarea>
+      data-testid="entity-template-markdown"></textarea>
     <span class="block">
       This is the text a new note starts with. Leave it empty for a blank note.
     </span>

@@ -4,6 +4,7 @@
   import { helpHighlight } from "#lib/services/help-assistant/help-highlight.svelte.js";
   import { shouldStepAside } from "#lib/services/help-assistant/cif-step-aside.js";
   import { isHelpAssistantAvailable } from "#lib/services/help-assistant/help-availability.js";
+  import { visibleCifLauncher } from "#lib/services/help-assistant/cif-launchers.js";
   import { helpStore } from "#lib/stores/help.svelte.js";
   import {
     cifFlight,
@@ -22,15 +23,9 @@
   $effect(() => {
     const open = helpAssistant.isOpen;
     if (wasOpen && !open) {
-      // The activity bar button is hidden while the map is maximized, so
-      // fall back to the map's own button.
-      const buttons = document.querySelectorAll<HTMLButtonElement>(
-        '[data-testid="help-assistant-button"], [data-testid="map-cif-button"]',
-      );
-      const visible = Array.from(buttons).find(
-        (button) => button.offsetParent !== null,
-      );
-      (visible ?? buttons[0])?.focus();
+      // Which button is on screen depends on the width and on whether the map
+      // is maximized.
+      visibleCifLauncher()?.focus();
     }
     wasOpen = open;
   });

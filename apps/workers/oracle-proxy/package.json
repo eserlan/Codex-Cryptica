@@ -6,7 +6,7 @@
   "scripts": {
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "lint": "eslint \"src/**/*.ts\""
+    "lint": "oxlint src"
   },
   "devDependencies": {
     "@vitest/coverage-v8": "^5.1.1",
@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "feedback-engine": "workspace:*",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "@codex/adventure-artwork-engine": "workspace:*"
   }
 }

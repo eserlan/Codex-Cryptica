@@ -26,7 +26,9 @@ export interface SessionTokenPayload {
 }
 
 export type SessionTokenErrorCode =
-  "SESSION_TOKEN_MISSING" | "SESSION_TOKEN_INVALID" | "SESSION_TOKEN_EXPIRED";
+  | "SESSION_TOKEN_MISSING"
+  | "SESSION_TOKEN_INVALID"
+  | "SESSION_TOKEN_EXPIRED";
 
 export type SessionTokenResult =
   | { valid: true; payload: SessionTokenPayload }

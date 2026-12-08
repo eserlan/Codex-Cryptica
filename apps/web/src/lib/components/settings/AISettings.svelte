@@ -18,7 +18,7 @@
       await notificationStore.confirm({
         title: "Reset Settings",
         message:
-          "Are you sure you want to remove your API key? The Oracle will continue working via the system proxy.",
+          "Are you sure you want to remove your API key? The Oracle will continue using the free shared AI.",
         confirmLabel: "Remove Key",
         isDangerous: true,
       })
@@ -76,8 +76,8 @@
   </div>
 
   <p class="text-sm text-theme-text/80 mb-4 leading-relaxed">
-    The Oracle uses OpenAI/Luna for AI-powered lore assistance. Use the system
-    proxy for free access, or add your own API key for direct access.
+    The Oracle uses OpenAI/Luna for AI-powered lore assistance. Use the free
+    shared AI, or add your own API key for direct access.
   </p>
 
   <!-- Connection Mode Display -->
@@ -121,10 +121,10 @@
           <span
             class="text-base text-theme-text font-bold uppercase font-header tracking-wider"
           >
-            System Proxy
+            Free shared AI
           </span>
           <span class="text-xs text-theme-muted block mt-1">
-            Free access via the Codex Cryptica shared proxy.
+            Free access via Codex Cryptica's shared AI service.
           </span>
         </div>
         <span class="text-xs text-theme-accent font-bold">FREE</span>
@@ -290,8 +290,8 @@
           class="space-y-4 p-4 bg-theme-bg/50 border border-theme-border rounded"
         >
           <p class="text-xs text-theme-muted leading-relaxed">
-            Leave Account ID and API Token blank to use the free shared system
-            proxy (subject to daily limits).
+            Leave Account ID and API Token blank to use the free shared AI
+            service (subject to daily limits).
           </p>
           <div>
             <label

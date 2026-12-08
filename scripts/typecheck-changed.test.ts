@@ -30,7 +30,7 @@ describe("typecheck-changed", () => {
         args: [
           "svelte-check",
           "--tsconfig",
-          "./tsconfig.typecheck.json",
+          "./tsconfig.svelte-check.json",
           "--threshold",
           "error",
           "--diagnostic-sources",
@@ -50,7 +50,7 @@ describe("typecheck-changed", () => {
     expect(ciSteps[0]?.args).toEqual([
       "svelte-check",
       "--tsconfig",
-      "./tsconfig.json",
+      "./tsconfig.svelte-check.json",
       "--threshold",
       "error",
     ]);

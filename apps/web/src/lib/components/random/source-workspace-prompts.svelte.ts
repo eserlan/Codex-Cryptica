@@ -12,7 +12,8 @@ export class SourceWorkspacePrompts {
       source: RandomSource,
     ) => void = session.confirmDelete,
     private readonly viewport: () =>
-      { width: number; height: number } | undefined = () =>
+      | { width: number; height: number }
+      | undefined = () =>
       typeof window === "undefined"
         ? undefined
         : { width: window.innerWidth, height: window.innerHeight },

@@ -64,3 +64,47 @@ describe("adventure scene illustration", () => {
     expect(release).toHaveBeenCalledOnce();
   });
 });
+
+it("reports load outcomes only when the preview actually settles or the image loads", async () => {
+  const onDisplayStatus = vi.fn();
+  const view = render(AdventureSceneArtwork, {
+    props: {
+      subjectKey: "place:one",
+      alt: "Forest",
+      load: async () => ({ url: "blob:forest", release: vi.fn() }),
+      onDisplayStatus,
+    },
+  });
+  const image = await screen.findByAltText("Forest");
+  expect(onDisplayStatus.mock.calls).toEqual([["pending"]]);
+  await fireEvent.load(image);
+  expect(onDisplayStatus).toHaveBeenLastCalledWith("loaded");
+  await fireEvent.error(image);
+  expect(onDisplayStatus).toHaveBeenLastCalledWith("failed");
+  await view.rerender({
+    subjectKey: "place:two",
+    alt: "Ruins",
+    load: async () => null,
+    onDisplayStatus,
+  });
+  await waitFor(() =>
+    expect(onDisplayStatus).toHaveBeenLastCalledWith("failed"),
+  );
+});
+
+it("applies compact narrow-viewport bounds when compact is enabled", async () => {
+  render(AdventureSceneArtwork, {
+    props: {
+      subjectKey: "place:bridge",
+      alt: "A mossy bridge",
+      compact: true,
+      load: async () => ({ url: "blob:bridge", release: vi.fn() }),
+    },
+  });
+  await screen.findByAltText("A mossy bridge");
+  const figure = screen.getByTestId("adventure-scene-artwork-compact");
+  expect(figure.className).toContain("max-w-[260px]");
+  const frame = figure.firstElementChild;
+  expect(frame?.className).toContain("max-h-36");
+  expect(frame?.className).toContain("sm:max-h-48");
+});

@@ -55,7 +55,11 @@ export const FLOORPLAN_CATEGORIES: FloorplanCategory[] = [
 ];
 
 export type FloorplanComplexity =
-  "compact" | "moderate" | "large" | "sprawling" | "directory";
+  | "compact"
+  | "moderate"
+  | "large"
+  | "sprawling"
+  | "directory";
 
 export interface FloorplanResource {
   /** Stable slug for this entry, used as a DOM anchor. */

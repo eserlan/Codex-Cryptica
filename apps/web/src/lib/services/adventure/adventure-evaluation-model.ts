@@ -56,7 +56,11 @@ export interface AdventureEvaluationTelemetry {
 }
 
 export type AdventureEvaluationResetClassification =
-  GenerationResetReason | "none" | "scripted" | "reconstructed" | "unknown";
+  | GenerationResetReason
+  | "none"
+  | "scripted"
+  | "reconstructed"
+  | "unknown";
 
 export interface AdventureEvaluationTurnTelemetry {
   turn: number;
@@ -68,6 +72,7 @@ export interface AdventureEvaluationTurnTelemetry {
   threadMode: GenerationThreadMode | "unknown";
   resetClassification: AdventureEvaluationResetClassification;
   generationAttempts: number;
+  generationError?: string;
   committed: boolean;
   progressKind?: TurnProgressKind;
   directorDelivery?: DirectorDeliveryTrace;
@@ -206,6 +211,7 @@ export interface PreparedEvaluationStep {
 export interface GeneratedEvaluationProposal {
   proposal?: EvaluationProposal;
   attemptsMade: number;
+  errorReason?: string;
 }
 
 export function createCaseExecutionState(

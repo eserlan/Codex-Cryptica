@@ -38,6 +38,10 @@ vi.mock("$app/navigation", () => ({
   preloadCode: vi.fn().mockResolvedValue(undefined),
   beforeNavigate: vi.fn(),
 }));
+vi.mock("#lib/services/ai/session-bootstrap.js", () => ({
+  initAiSession: vi.fn().mockResolvedValue(undefined),
+  getAiSessionToken: vi.fn().mockResolvedValue(null),
+}));
 vi.mock("#lib/components/layout/AppHeader.svelte", () => ({
   default: function AppHeaderMock() {
     return { $$render: () => "<div data-testid='app-header'></div>" };
@@ -361,10 +365,11 @@ describe("+layout.svelte", () => {
     expect(screen.getByTestId("layout-children")).toBeTruthy();
   });
 
-  it("mounts the application footer in the standard application shell", () => {
+  it("does not mount an application footer in the standard application shell (#5527)", () => {
     render(LayoutTestHost);
 
-    expect(screen.getByTestId("app-footer")).toBeTruthy();
+    expect(screen.queryByTestId("app-footer")).toBeNull();
+    expect(document.querySelector("footer")).toBeNull();
   });
 
   it("keeps the dice pop-out free of the application shell and global overlays", () => {

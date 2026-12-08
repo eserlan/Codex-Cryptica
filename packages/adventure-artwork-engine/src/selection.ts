@@ -39,6 +39,15 @@ export function resolveArtwork(input: {
     : { kind: "none" };
 }
 
+/** One landscape slot: event illustration, compatible atmosphere, then place. */
+export function resolveEnvironmentSelection<T>(
+  scene: T | null | undefined,
+  atmosphere: T | null | undefined,
+  location: T | null | undefined,
+): T | null {
+  return scene ?? atmosphere ?? location ?? null;
+}
+
 /** Resolve scene artwork: scene selection -> atmosphere (if explicit scene) -> location fallback. */
 export function resolveSceneWithAtmosphere(input: {
   hasExplicitCommittedScene: boolean;
@@ -46,11 +55,13 @@ export function resolveSceneWithAtmosphere(input: {
   atmosphereMatch?: string | null;
   locationSelection: ArtworkSelection;
 }): ArtworkSelection {
-  if (input.sceneSelection.kind !== "none") {
-    return input.sceneSelection;
-  }
-  if (input.hasExplicitCommittedScene && input.atmosphereMatch) {
-    return { kind: "catalogue", assetId: input.atmosphereMatch };
-  }
-  return input.locationSelection;
+  return (
+    resolveEnvironmentSelection<ArtworkSelection>(
+      input.sceneSelection.kind !== "none" ? input.sceneSelection : null,
+      input.hasExplicitCommittedScene && input.atmosphereMatch
+        ? { kind: "catalogue", assetId: input.atmosphereMatch }
+        : null,
+      input.locationSelection,
+    ) ?? { kind: "none" }
+  );
 }

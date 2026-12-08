@@ -150,7 +150,10 @@ export function parseDelveClimaxResolution(
 }
 
 export type DelveStockingArrayField =
-  "encounters" | "hazards" | "treasure" | "secrets";
+  | "encounters"
+  | "hazards"
+  | "treasure"
+  | "secrets";
 
 const stockingArrayFields: readonly DelveStockingArrayField[] = [
   "encounters",

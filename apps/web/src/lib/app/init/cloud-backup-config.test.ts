@@ -12,7 +12,8 @@ const mocks = vi.hoisted(() => ({
     vaultName: "World",
     activeVaultId: "vault-1" as string | null,
     entities: { "entity-1": { id: "entity-1", image: "images/art.png" } } as
-      Record<string, unknown> | undefined,
+      | Record<string, unknown>
+      | undefined,
     isContentLoaded: vi.fn(),
     readFullEntity: vi.fn(),
     resolveImageUrl: vi.fn(),

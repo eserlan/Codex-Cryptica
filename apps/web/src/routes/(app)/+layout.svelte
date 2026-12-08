@@ -1,11 +1,10 @@
 <script lang="ts">
   import "../../app.css";
-  import { browser } from "$app/env";
+  import { browser, building } from "$app/env";
   import { match, resolve } from "$app/paths";
   import { basePath } from "#lib/utils/base-path.js";
   import { page } from "$app/state";
   import { onMount, onDestroy } from "svelte";
-  import { shelf } from "#lib/features/shelf/index.js";
   import { ensureRandomSourcesLoaded } from "#lib/features/random/index.js";
   import { preloadCode } from "$app/navigation";
 
@@ -30,19 +29,22 @@
 
   // Components & Providers
   import AppHeader from "#lib/components/layout/AppHeader.svelte";
-  import AppFooter from "#lib/components/layout/AppFooter.svelte";
   import NotificationToast from "#lib/components/layout/NotificationToast.svelte";
   import FatalErrorOverlay from "#lib/components/layout/FatalErrorOverlay.svelte";
-  import ActivityBar from "#lib/components/layout/ActivityBar.svelte";
+  import ShellNav from "#lib/components/layout/ShellNav.svelte";
+  import {
+    isColdWelcomeVisible,
+    isMapFullscreen,
+    shellNav,
+  } from "#lib/components/layout/shell-nav.js";
+  import WorldSwitcher from "#lib/components/layout/WorldSwitcher.svelte";
   import SoloSessionBar from "#lib/components/solo/SoloSessionBar.svelte";
-  import SidebarPanelHost from "#lib/components/layout/SidebarPanelHost.svelte";
   import MobileDemoBanner from "#lib/components/layout/MobileDemoBanner.svelte";
   import GlobalModalProvider from "#lib/components/modals/GlobalModalProvider.svelte";
-  import GuestSessionBootstrap from "#lib/components/vtt/GuestSessionBootstrap.svelte";
   import QuickNoteScratchpad from "#lib/components/quicknote/QuickNoteScratchpad.svelte";
   import EntityExplorerWorkspace from "#lib/components/layout/EntityExplorerWorkspace.svelte";
   import NavigationShortcuts from "#lib/components/layout/NavigationShortcuts.svelte";
-  import OnboardingHost from "#lib/components/onboarding/OnboardingHost.svelte";
+  import DeferredLayoutHosts from "#lib/components/layout/DeferredLayoutHosts.svelte";
 
   // Logic & Hooks
   import {
@@ -75,7 +77,6 @@
   import { debugStore } from "#lib/stores/debug.svelte.js";
   import { oracle } from "#lib/stores/oracle.svelte.js";
   import "#lib/stores/proposer.svelte.js";
-  import "#lib/cloud-bridge/p2p/guest-bootstrap.js";
   import { oracleBridge } from "#lib/cloud-bridge/oracle-bridge.js";
   import { writeOpfsFile, deleteOpfsEntry } from "#lib/utils/opfs.js";
 
@@ -136,16 +137,43 @@
     /\/vault\/[^/]+\/entity\/[^/]+$/.test(page.url.pathname),
   );
 
-  // The map goes full-bleed (no header, navigation or footer) while VTT is on,
-  // or when the user has maximized it.
-  const isMapFullscreen = $derived(
-    page.url.pathname.startsWith("/map") &&
-      (!!mapSession?.vttEnabled || mapControlsUIStore.maximized),
+  // The map goes full-bleed (no header, navigation or footer) when maximized,
+  // and for guests while VTT is on.
+  const mapFullscreen = $derived(
+    isMapFullscreen({
+      pathname: page.url.pathname,
+      vttEnabled: !!mapSession?.vttEnabled,
+      maximized: mapControlsUIStore.maximized,
+      isGuest: sessionModeStore.isGuestMode,
+    }),
+  );
+
+  const coldWelcome = $derived(
+    isColdWelcomeVisible({
+      pathname: page.url.pathname,
+      basePath: basePath(),
+      isLandingPageVisible: onboardingStore.isLandingPageVisible,
+      isGuestMode: sessionModeStore.isGuestMode,
+      isBuilding: building,
+      hasDemoParam: !building && page.url.searchParams.has("demo"),
+    }),
+  );
+
+  // The navigation around a view.
+  const nav = $derived(
+    shellNav({
+      isPopup,
+      isMapFullscreen: mapFullscreen,
+      isZenPopout,
+      isColdWelcome: coldWelcome,
+      isGuidedMode: guidedModeStore.isGuidedMode,
+      isMobile: layoutUIStore.isMobile,
+    }),
   );
 
   const isEntityExplorerWorkspace = $derived(
     !isPopup &&
-      !isMapFullscreen &&
+      !mapFullscreen &&
       !isZenPopout &&
       layoutUIStore.isEntityExplorerWorkspace,
   );
@@ -218,9 +246,22 @@
   // (156-entity-shelf, FR-020).
   onMount(() => {
     if (!browser) return;
-    shelf.start();
-    void shelf.recoverCrashedImports().then(() => shelf.refresh());
-    return () => shelf.stop();
+    let disposed = false;
+    let stopShelf: (() => void) | null = null;
+    void import("#lib/features/shelf/index.js")
+      .then(({ shelf }) => {
+        if (disposed) return;
+        shelf.start();
+        stopShelf = () => shelf.stop();
+        void shelf.recoverCrashedImports().then(() => shelf.refresh());
+      })
+      .catch((error) => {
+        console.warn("[Shelf] Failed to load shelf store", error);
+      });
+    return () => {
+      disposed = true;
+      stopShelf?.();
+    };
   });
 
   // `100dvh` (app.css's --app-viewport-height fallback) is supposed to track
@@ -498,7 +539,7 @@
   $effect(() => {
     if (!browser) return;
 
-    if (isMapFullscreen || !headerEl) {
+    if (mapFullscreen || !headerEl) {
       document.documentElement.style.setProperty("--header-height", "0px");
       return;
     }
@@ -707,28 +748,72 @@
     <NotificationToast />
 
     {#if !isPopup && !isZenPopout}
-      <OnboardingHost />
+      <DeferredLayoutHosts includeOnboarding={!isPopup} />
     {/if}
 
-    {#if !isPopup && !isMapFullscreen && !isZenPopout}
-      <AppHeader bind:isMobileMenuOpen bind:headerEl />
-      {#if sessionModeStore.isDemoMode}
-        <MobileDemoBanner />
+    {#if !isPopup && !mapFullscreen && !isZenPopout}
+      {#if coldWelcome}
+        <header
+          class="chrome-shield w-full border-b border-chrome-border bg-chrome-surface/80 backdrop-blur-md py-3 sticky top-0 z-50 shrink-0"
+          data-testid="cold-welcome-header"
+        >
+          <div
+            class="max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-4"
+          >
+            <a
+              href={resolve("")}
+              class="flex items-center gap-2 group min-w-0"
+              data-testid="cold-welcome-wordmark"
+            >
+              <span
+                aria-hidden="true"
+                class="icon-[lucide--castle] text-chrome-accent w-5 h-5 shrink-0 transition-transform group-hover:rotate-12"
+              ></span>
+              <span
+                class="font-header font-bold text-sm uppercase tracking-[0.2em] text-chrome-text group-hover:text-chrome-accent transition-colors whitespace-nowrap truncate"
+              >
+                Codex Cryptica
+              </span>
+            </a>
+            <nav
+              aria-label="Explore"
+              class="flex items-center gap-5 text-sm font-header text-chrome-text"
+            >
+              <a
+                href={resolve("/(marketing)/explore")}
+                class="hover:underline underline-offset-4 transition-colors"
+              >
+                Explore
+              </a>
+              <a
+                href={resolve("/(marketing)/generators")}
+                class="hover:underline underline-offset-4 transition-colors"
+              >
+                Generators
+              </a>
+            </nav>
+          </div>
+        </header>
+      {:else}
+        <AppHeader bind:isMobileMenuOpen bind:headerEl />
+        {#if sessionModeStore.isDemoMode}
+          <MobileDemoBanner />
+        {/if}
+        <SoloSessionBar />
       {/if}
-      <SoloSessionBar />
     {/if}
 
     <div
       class="flex-1 flex flex-col-reverse md:flex-row min-h-0 relative overflow-hidden"
     >
-      {#if !isPopup && !isMapFullscreen && !isZenPopout && !guidedModeStore.isGuidedMode}
-        <ActivityBar />
-        <SidebarPanelHost />
-      {/if}
+      <ShellNav {nav} />
 
       <main
         class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       >
+        {#if nav.phone}
+          <WorldSwitcher />
+        {/if}
         <!-- Tailwind provides this utility; Fallow cannot resolve generated v4 classes here. -->
         <!-- fallow-ignore-next-line css-broken-reference -->
         <div
@@ -756,10 +841,6 @@
         {/if}
       </main>
     </div>
-
-    {#if !isPopup && !isMapFullscreen && !isZenPopout}
-      <AppFooter />
-    {/if}
   </div>
 
   <!-- Modals rendered outside the inert wrapper -->
@@ -771,7 +852,6 @@
     <QuickNoteScratchpad />
   {/if}
 
-  <GuestSessionBootstrap />
   {#if sessionModeStore.isGuestMode && mapSession && VTTSharedImageLightbox}
     <VTTSharedImageLightbox
       imageState={mapSession.sharedTokenImage}

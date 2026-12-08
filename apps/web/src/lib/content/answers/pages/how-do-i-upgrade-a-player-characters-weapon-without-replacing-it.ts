@@ -1,15 +1,14 @@
+import metadata from "./metadata/how-do-i-upgrade-a-player-characters-weapon-without-replacing-it";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoIUpgradeAPlayerCharactersWeaponWithoutReplacingIt: AnswerConfigInput =
   {
     slug: "how-do-i-upgrade-a-player-characters-weapon-without-replacing-it",
-    category: "session-prep",
-    publishedAt: "2026-09-30",
-    question:
-      "How do I upgrade a player character's weapon without replacing it?",
-    kind: "framework",
-    shortAnswer:
-      "Let the weapon earn upgrades instead of swapping it: refine its physical qualities, add situational properties rather than flat damage, unlock abilities through training or story milestones, fit modular parts that can be swapped, and let its name and reputation grow with use. Reserve a flat damage increase for rare, story-earned moments and keep most upgrades about interesting choices, so the axe the fighter has carried since session one stays competitive without warping your numbers.",
+    category: metadata.summary.category,
+    publishedAt: metadata.summary.publishedAt,
+    question: metadata.summary.question,
+    kind: metadata.summary.kind,
+    shortAnswer: metadata.summary.shortAnswer,
     sections: [
       {
         kind: "prose",
@@ -248,35 +247,10 @@ export const howDoIUpgradeAPlayerCharactersWeaponWithoutReplacingIt: AnswerConfi
       "how-do-i-make-a-player-base-matter-in-an-rpg-campaign",
       "how-much-loot-and-how-many-magic-items-should-i-give-my-players",
     ],
-    discovery: {
-      id: "answer-upgrade-weapon-without-replacing",
-      parentCluster: "equipment-progression",
-      clusters: ["equipment-progression", "session-prep"],
-      primaryIntent:
-        "how to upgrade a player characters weapon without replacing it",
-      intentAliases: [
-        "upgrade weapons rpg",
-        "improve player weapons without magic items",
-        "weapon progression in tabletop rpgs",
-        "how to make weapons progress with characters",
-        "upgrade an existing weapon instead of replacing it",
-        "evolving weapons tabletop rpg",
-        "weapon upgrade system agnostic",
-      ],
-      uniqueValue:
-        "A system-agnostic framework for letting a favoured weapon grow through physical refinement, situational properties, earned abilities, swappable modules and narrative reputation, with balance guidance and a clear rule for when to let the weapon retire.",
-      userJob: "adopt-workflow",
-      relatedIntents: [
-        "answer-encounter-balance",
-        "answer-create-magic-system",
-        "answer-settlement-market-buy-sell",
-      ],
-      acknowledgedOverlap: [],
-    },
+    discovery: metadata.discovery,
     seo: {
       title: "How to Upgrade a Weapon Without Replacing It | Codex Cryptica",
-      description:
-        "A system-agnostic framework for evolving a favourite weapon through properties, abilities, modular parts and reputation without runaway damage.",
+      description: metadata.summary.seo.description,
       image:
         "https://assets.codexcryptica.com/og/how-do-i-upgrade-a-player-characters-weapon-without-replacing-it.jpg",
       imageAlt:

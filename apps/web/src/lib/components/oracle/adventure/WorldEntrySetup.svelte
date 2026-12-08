@@ -229,8 +229,7 @@
           oninput={(event) =>
             (setup = { ...setup, scenePrompt: event.currentTarget.value })}
           class="mt-1 min-h-24 w-full rounded-md border border-theme-border bg-theme-bg p-3 text-theme-text"
-          placeholder="I want to speak with the steward about…"
-        ></textarea>
+          placeholder="I want to speak with the steward about…"></textarea>
       </label>
     {/if}
   </fieldset>

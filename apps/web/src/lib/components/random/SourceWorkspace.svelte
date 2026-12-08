@@ -225,7 +225,7 @@
     onclick={() => (listOpen = !listOpen)}
     aria-expanded={listOpen}
     aria-controls="source-list"
-    class="flex shrink-0 items-center justify-between gap-2 border-b border-theme-border bg-theme-surface px-3 py-2 text-left md:hidden"
+    class="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-theme-border bg-theme-surface px-3 py-2 text-left md:hidden"
     data-testid="toggle-source-list"
   >
     <span
@@ -233,8 +233,8 @@
     >
       {session.draft ? session.draft.name : `All ${noun}s`}
       <span
-        class={// ui-check-ignore: Existing SourceWorkspace colours preserved during decomposition; contrast repair is separate work.
-        "font-mono text-theme-muted/60"}>({all.length})</span
+        class={// ui-check-ignore: Full-strength muted passes the baseline themes; faint muted in some other themes is a theme token issue.
+        "font-mono text-theme-muted"}>({all.length})</span
       >
     </span>
     <span
@@ -296,6 +296,7 @@
     <TableGenerateDialog
       open={generatingTable}
       mode="new"
+      entryCountInputId="source-workspace-entry-count"
       onAccept={handleCreateGeneratedTable}
       onClose={() => (generatingTable = false)}
     />

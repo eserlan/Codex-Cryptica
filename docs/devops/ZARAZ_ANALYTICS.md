@@ -238,9 +238,9 @@ they did once they were on a discovery page.
 `source_kind` and `target_kind` share one closed vocabulary:
 
 - `source_kind`: `answer | example | for | comparison | alternative |
-importer | blog | tools | topic | other`
+  importer | blog | tools | topic | other`
 - `target_kind`: `generator | app | answer | example | for | comparison |
-importer | topic | external`
+  importer | topic | external`
 
 `target_kind`/`target_id` for a free-form content link (e.g. an answer's
 `codexConnection.href`, or any link whose destination isn't already known

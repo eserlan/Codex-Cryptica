@@ -1,0 +1,73 @@
+name: Quality Measures
+
+# Measures targets, text, contrast and covered controls on the main surfaces and
+# fails when a count is worse than the committed baseline (#5522). It needs a
+# production build, so it runs daily; changes to the measurement and the final
+# #5424 rescore also run on their pull requests so the evidence is retained.
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/quality-measures.yml"
+      - "apps/web/playwright.screenshots.config.ts"
+      - "apps/web/scripts/screenshots/quality*"
+      - "apps/web/scripts/screenshots/matrix.ts"
+      - "apps/web/tests/screenshots/quality.spec.ts"
+      - "apps/web/tests/screenshots/helpers.ts"
+      - "apps/web/tests/test-helpers.ts"
+      - "apps/web/tests/performance/fixtures/large-vault.ts"
+      - "docs/ia/final-rescore-2026-12.md"
+
+concurrency:
+  group: "quality-measures-${{ github.ref }}"
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: Measure surfaces
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      HUSKY: 0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Bun cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('**/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      - name: Install Dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install Playwright Browsers
+        working-directory: apps/web
+        run: bunx playwright install --with-deps chromium
+
+      - name: Measure
+        working-directory: apps/web
+        env:
+          SHOT_OUT: screenshots-out
+        run: bunx playwright test --config=playwright.screenshots.config.ts reachability walkthrough quality
+
+      - name: Upload numbers
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: final-rescore-evidence
+          path: apps/web/screenshots-out/
+          retention-days: 90

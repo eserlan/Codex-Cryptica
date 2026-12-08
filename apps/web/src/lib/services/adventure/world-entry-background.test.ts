@@ -145,6 +145,75 @@ describe("world entry background situations", () => {
     ).toBe(false);
   });
 
+  it("does not seed selector-valid ambient colour with a no-op investigation", () => {
+    const generated = generateRumourLocal({});
+    const noOpAmbient = {
+      ...generated,
+      content: generated.content
+        .replace(
+          /(- \*\*Rumour\*\*: ).+/,
+          "$1Rain drips steadily from the market awnings today.",
+        )
+        .replace(/(- \*\*Lead\*\*: ).+/, "$1Rainy market morning"),
+      lore: generated.lore
+        .replace(
+          /(- \*\*What's Actually Happening\*\*: ).+/,
+          "$1It is ordinary rain.",
+        )
+        .replace(
+          /(- \*\*If Investigated\*\*: ).+$/m,
+          "$1Locals confirm it is ordinary rain; nothing else is learned.",
+        ),
+    };
+
+    const seeded = seedWorldEntryBackground(
+      session(),
+      () => crypto.randomUUID(),
+      noOpAmbient,
+    );
+
+    expect(seeded.scenarioCollection?.items).toHaveLength(2);
+    expect(
+      seeded.scenarioCollection?.items.some(
+        (item) => item.playerVisible.lead === "Rainy market morning",
+      ),
+    ).toBe(false);
+  });
+
+  it("keeps an ambient-sounding rumour when investigation reveals a separate hook", () => {
+    const generated = generateRumourLocal({});
+    const concreteHook = {
+      ...generated,
+      content: generated.content
+        .replace(
+          /(- \*\*Rumour\*\*: ).+/,
+          "$1Rain from the market awning hides a smugglers' tunnel beneath the fish stall.",
+        )
+        .replace(/(- \*\*Lead\*\*: ).+/, "$1Fish-stall tunnel entrance"),
+      lore: generated.lore
+        .replace(
+          /(- \*\*What's Actually Happening\*\*: ).+/,
+          "$1A concealed tunnel runs beneath the fish stall.",
+        )
+        .replace(
+          /(- \*\*If Investigated\*\*: ).+$/m,
+          "$1Nothing else is learned about the rainfall, but lifting the grate reveals the concealed tunnel entrance.",
+        ),
+    };
+
+    const seeded = seedWorldEntryBackground(
+      session(),
+      () => crypto.randomUUID(),
+      concreteHook,
+    );
+
+    expect(
+      seeded.scenarioCollection?.items.some(
+        (item) => item.playerVisible.lead === "Fish-stall tunnel entrance",
+      ),
+    ).toBe(true);
+  });
+
   it("seeds fresh candidates when moving to a new settlement and preserves heard rumours upon return", () => {
     let idCounter = 0;
     const allocate = () => `id-${++idCounter}`;
@@ -253,5 +322,44 @@ describe("world entry background situations", () => {
     const seeded = seedWorldEntryBackground(base, allocate);
     // Capacity was 8 - 6 = 2 slots, so exactly 2 items added, total = 8
     expect(seeded.scenarioCollection?.items).toHaveLength(8);
+  });
+
+  it("deduplicates overlapping nearby rumours and bounds unheard count across multiple location visits (#5437)", () => {
+    let n = 0;
+    const allocate = () => `id-${++n}`;
+    const batch = generateRumourLocal({ locationContext: "Quay Inn" });
+    const s1 = seedWorldEntryBackground(session(), allocate, batch, {
+      name: "Quay Inn",
+      recordId: "loc-inn",
+    });
+    expect(s1.scenarioCollection?.items).toHaveLength(3);
+
+    // Paraphrase the leads slightly (exact string match would miss them, semantic dedup catches them)
+    const paraphrasedBatch = {
+      ...batch,
+      content: batch.content.replace(
+        /^(\s*[-*]?\s*\*\*Lead\*\*:\s*)/gim,
+        "$1Nearby ",
+      ),
+    };
+    const s2 = seedWorldEntryBackground(s1, allocate, paraphrasedBatch, {
+      name: "Weigh-House",
+      recordId: "loc-weigh",
+    });
+    expect(s2.scenarioCollection?.items).toHaveLength(3);
+
+    // Visiting a third location with distinct rumours still bounds unheard count <= 5
+    const distinctBatch = generateRumourLocal({
+      locationContext: "Blackwood Forge",
+      genre: "grimdark",
+    });
+    const s3 = seedWorldEntryBackground(s2, allocate, distinctBatch, {
+      name: "Blackwood Forge",
+      recordId: "loc-forge",
+    });
+    const items = s3.scenarioCollection?.items ?? [];
+    expect(
+      items.filter((i) => i.knowledge === "unheard").length,
+    ).toBeLessThanOrEqual(5);
   });
 });

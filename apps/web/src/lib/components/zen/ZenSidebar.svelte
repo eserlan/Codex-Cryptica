@@ -4,6 +4,7 @@
   import { guestChatStore } from "#lib/stores/guest-chat.svelte.js";
   import LabelBadge from "#lib/components/labels/LabelBadge.svelte";
   import LabelInput from "#lib/components/labels/LabelInput.svelte";
+  import EntityLabelSuggestions from "#lib/components/labels/EntityLabelSuggestions.svelte";
   import ZenConnections from "./ZenConnections.svelte";
   import SilhouetteAvatar from "#lib/components/ui/SilhouetteAvatar.svelte";
   import { revisionService } from "#lib/services/RevisionService.svelte.js";
@@ -164,7 +165,7 @@
 
 <div
   style="background-image: var(--bg-texture-overlay)"
-  class="w-full md:w-80 lg:w-96 md:border-r border-theme-border p-4 md:p-5 md:overflow-y-auto custom-scrollbar bg-theme-surface shrink-0"
+  class="w-full border-t md:border-t-0 md:w-80 lg:w-96 md:border-r border-theme-border p-4 md:p-5 md:overflow-y-auto custom-scrollbar bg-theme-surface shrink-0"
   data-testid="zen-sidebar"
 >
   <!-- Guest Character Chat -->
@@ -213,6 +214,7 @@
                 entityId={entity?.id || ""}
                 ariaLabel="Quick add label"
               />
+              <EntityLabelSuggestions entityId={entity?.id || ""} />
             {/if}
           </div>
         {/if}
@@ -533,8 +535,8 @@
           type="button"
           onclick={() => modalUIStore.openRevisionDialog(entity.id)}
           class="touch-target bg-theme-surface/50 hover:bg-theme-surface border border-theme-primary/30 hover:border-theme-primary transition-all flex items-center justify-center gap-2 px-2 py-1 md:px-4 md:py-2 rounded shadow-sm group/btn relative overflow-hidden"
-          aria-label="Revise Chronicle and Lore"
-          title="Revise Chronicle and Lore"
+          aria-label="Regenerate: Revise Chronicle and Lore"
+          title="Regenerate: Revise Chronicle and Lore"
         >
           <span
             class="icon-[lucide--sparkles] w-3 h-3 md:w-4 md:h-4 text-theme-primary"

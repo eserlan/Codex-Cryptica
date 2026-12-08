@@ -335,13 +335,17 @@ export class P2PGuestService {
   }
 
   async leaveSession() {
-    if (this.transport.connected && this.guestDisplayName) {
-      this.transport.send({
-        type: "GUEST_LEAVE",
-        payload: { displayName: this.guestDisplayName },
-      });
+    try {
+      if (this.transport.connected && this.guestDisplayName) {
+        this.transport.send({
+          type: "GUEST_LEAVE",
+          payload: { displayName: this.guestDisplayName },
+        });
+      }
+    } finally {
+      // A goodbye that cannot be sent must not keep the connection open.
+      this.disconnect();
     }
-    this.disconnect();
   }
 
   async getFile(path: string): Promise<Blob> {

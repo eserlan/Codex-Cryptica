@@ -66,7 +66,8 @@ function assetReferences(metadata: Record<string, unknown>): AssetReference[] {
 
 function statSheetOf(metadata: Record<string, unknown>) {
   const sheet = metadata.statSheet as
-    { templateId?: unknown; presentationTemplateId?: unknown } | undefined;
+    | { templateId?: unknown; presentationTemplateId?: unknown }
+    | undefined;
   return {
     templateId: typeof sheet?.templateId === "string" ? sheet.templateId : null,
     presentationTemplateId:

@@ -95,6 +95,12 @@ export const getGraphStyles = (
               label: "",
             },
           },
+          {
+            selector: "edge",
+            style: {
+              label: "",
+            },
+          },
         ]
       : [];
 
@@ -169,15 +175,28 @@ export const getGraphStyles = (
             opacity: 0.22,
           },
         },
-        {
-          selector: "node:selected, .neighborhood",
-          style: {
-            label: "data(label)",
-            "text-opacity": 1,
-          },
-        },
+        ...(showLabels && !timelineMode
+          ? [
+              {
+                selector: "node:selected, .neighborhood",
+                style: {
+                  label: "data(label)",
+                  "text-opacity": 1,
+                },
+              },
+            ]
+          : []),
       ]
     : [];
+
+  const labelCullingStyles = [
+    {
+      selector: "node.label-culled",
+      style: {
+        label: "",
+      },
+    },
+  ];
 
   const transitionStyles = animateTransitions
     ? []
@@ -189,6 +208,7 @@ export const getGraphStyles = (
     ...filteringStyles,
     ...labelOverrides,
     ...lodStyles,
+    ...labelCullingStyles,
     ...performanceStyles,
     ...transitionStyles,
   ];

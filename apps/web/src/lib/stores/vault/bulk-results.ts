@@ -1,5 +1,8 @@
 export type BulkMutationItemStatus =
-  "success" | "failed" | "skipped" | "cancelled";
+  | "success"
+  | "failed"
+  | "skipped"
+  | "cancelled";
 
 export interface BulkMutationItemResult {
   id: string;

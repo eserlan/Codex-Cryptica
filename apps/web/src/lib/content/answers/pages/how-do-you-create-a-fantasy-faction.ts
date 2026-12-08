@@ -1,14 +1,14 @@
+import metadata from "./metadata/how-do-you-create-a-fantasy-faction";
 import type { AnswerConfigInput } from "../schema";
 
 export const howDoYouCreateAFantasyFaction: AnswerConfigInput = {
   slug: "how-do-you-create-a-fantasy-faction",
-  category: "worldbuilding",
-  labels: ["fantasy"],
-  publishedAt: "2026-08-30",
-  question: "How do you create a fantasy faction?",
-  kind: "framework",
-  shortAnswer:
-    'Start with what the faction wants and what is stopping it, then work outwards to membership, methods and territory. A faction is only worth having if it would act differently from every other group in the setting when the same thing happens, so define its goal specifically enough that you can predict its next move: "restore the drowned line to the throne" rather than "gain power".',
+  category: metadata.summary.category,
+  labels: metadata.summary.labels,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -200,27 +200,11 @@ export const howDoYouCreateAFantasyFaction: AnswerConfigInput = {
     "where-do-worldbuilding-ideas-come-from",
     "how-would-a-realistic-adventurers-guild-work",
   ],
-  discovery: {
-    id: "answer-fantasy-faction",
-    parentCluster: "faction-creation",
-    primaryIntent: "how do you create a fantasy faction",
-    intentAliases: ["how to make an rpg faction", "faction design framework"],
-    uniqueValue:
-      "Six ordered questions that make a faction predict its own next move, with a worked guild example and a usability test.",
-    relatedIntents: ["generator-faction", "answer-run-factions-sandbox"],
-    acknowledgedOverlap: [
-      {
-        with: "answer-run-factions-sandbox",
-        reason:
-          "This page covers designing a faction from scratch. The other page assumes a faction already exists and covers running it as ongoing pressure across a sandbox campaign.",
-      },
-    ],
-  },
+  discovery: metadata.discovery,
 
   seo: {
     title: "How do you create a fantasy faction? | Codex Cryptica",
-    description:
-      "Six questions that turn a faction into a decision-making machine (goal, obstacle, recruits, limits, assets, next move) with a worked example and a usability test.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/how-do-you-create-a-fantasy-faction.jpg",
     imageAlt:

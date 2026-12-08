@@ -13,7 +13,11 @@ import {
 } from "./family-tree";
 
 export type LineageMemberKind =
-  "focus" | "ancestor" | "descendant" | "partner" | "sibling-branch";
+  | "focus"
+  | "ancestor"
+  | "descendant"
+  | "partner"
+  | "sibling-branch";
 
 export interface LineageMember extends FamilyMember {
   kind: LineageMemberKind;

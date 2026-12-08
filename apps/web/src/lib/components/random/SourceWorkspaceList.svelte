@@ -90,7 +90,8 @@
     : 'hidden'}"
 >
   <input
-    class="rounded border border-theme-border bg-theme-surface px-3 py-2 text-xs text-theme-text focus:border-theme-primary focus:outline-none"
+    class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+    "min-h-11 md:min-h-9 rounded border border-theme-border bg-theme-surface px-3 py-2 text-xs text-theme-text focus:border-theme-primary focus:outline-none"}
     placeholder="Search {noun}s..."
     bind:value={query}
     data-testid="{noun}-search"
@@ -103,7 +104,7 @@
           type="button"
           onclick={() => toggleLabel(label)}
           aria-pressed={activeLabels.includes(label)}
-          class="rounded px-2 py-0.5 font-mono text-micro tracking-wider transition-colors {activeLabels.includes(
+          class="rounded px-2 py-0.5 text-xs transition-colors {activeLabels.includes(
             label,
           )
             ? /* ui-check-ignore: Existing SourceWorkspace colours preserved during decomposition; contrast repair is separate work. */ 'bg-theme-primary text-theme-bg'
@@ -119,7 +120,7 @@
     type="button"
     onclick={onCreate}
     class={// ui-check-ignore: Existing SourceWorkspace colours preserved during decomposition; contrast repair is separate work.
-    "flex items-center justify-center gap-2 rounded border border-theme-primary/30 bg-theme-primary/10 px-3 py-2 font-header text-micro font-bold uppercase tracking-widest text-theme-primary transition-all hover:bg-theme-primary hover:text-theme-bg"}
+    "flex min-h-11 md:min-h-9 items-center justify-center gap-2 rounded border border-theme-primary/30 bg-theme-primary/10 px-3 py-2 text-xs font-semibold text-theme-primary transition-all hover:bg-theme-primary hover:text-theme-bg"}
     data-testid="new-{noun}"
   >
     <span aria-hidden="true" class="icon-[lucide--plus] h-3.5 w-3.5"></span>
@@ -130,7 +131,7 @@
     <button
       type="button"
       onclick={onGenerate}
-      class="flex items-center justify-center gap-2 rounded border border-theme-border px-3 py-2 font-header text-micro font-bold uppercase tracking-widest text-theme-text transition-colors hover:border-theme-primary hover:text-theme-primary"
+      class="flex min-h-11 md:min-h-9 items-center justify-center gap-2 rounded border border-theme-text/70 px-3 py-2 text-xs font-semibold text-theme-text transition-colors hover:border-theme-primary hover:bg-theme-primary/10"
       data-testid="generate-table-btn"
     >
       <span
@@ -145,7 +146,7 @@
     <button
       type="button"
       onclick={onImport}
-      class="flex items-center justify-center gap-2 rounded border border-theme-border px-3 py-2 font-header text-micro font-bold uppercase tracking-widest text-theme-text transition-colors hover:border-theme-primary hover:text-theme-primary"
+      class="flex min-h-11 md:min-h-9 items-center justify-center gap-2 rounded border border-theme-text/70 px-3 py-2 text-xs font-semibold text-theme-text transition-colors hover:border-theme-primary hover:bg-theme-primary/10"
       data-testid="open-import"
     >
       <span
@@ -164,7 +165,8 @@
     onclick={onExport}
     disabled={!draft}
     title={draft ? `Export "${draft.name}"` : `Open a ${noun} to export it`}
-    class="flex items-center justify-center gap-2 rounded border border-theme-border px-3 py-2 font-header text-micro font-bold uppercase tracking-widest text-theme-text transition-colors hover:border-theme-primary hover:text-theme-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-theme-border disabled:hover:text-theme-text"
+    class={// ui-check-ignore: WCAG 1.4.3 exempts disabled controls; opacity provides a visible disabled cue on touch devices.
+    "flex min-h-11 md:min-h-9 items-center justify-center gap-2 rounded border border-theme-text/70 px-3 py-2 text-xs font-semibold text-theme-text transition-colors hover:border-theme-primary hover:bg-theme-primary/10 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-theme-text/70 disabled:hover:bg-transparent"}
     data-testid="open-export"
   >
     <span aria-hidden="true" class="icon-[lucide--download] h-3.5 w-3.5"></span>
@@ -195,8 +197,8 @@
         >
           <span class="truncate pr-1">{source.name}</span>
           <span
-            class={// ui-check-ignore: Existing SourceWorkspace colours preserved during decomposition; contrast repair is separate work.
-            "ml-1 font-mono text-nano text-theme-muted/60 shrink-0"}
+            class={// ui-check-ignore: Full-strength muted passes the baseline themes; faint muted in some other themes is a theme token issue.
+            "ml-1 text-xs text-theme-muted shrink-0"}
           >
             {countOf(kind, source)}
           </span>

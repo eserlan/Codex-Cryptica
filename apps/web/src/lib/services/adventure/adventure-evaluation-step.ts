@@ -15,6 +15,7 @@ import { commitEvaluationTurn } from "./adventure-evaluation-turn";
 import {
   buildFailedTurnTelemetry,
   buildGeneratedTurnTelemetry,
+  classifyBoundedGenerationError,
 } from "./adventure-evaluation-telemetry";
 
 export async function runEvaluationStep(
@@ -48,6 +49,7 @@ export async function runEvaluationStep(
         prepared,
         generated.attemptsMade,
         dependencies.options,
+        generated.errorReason,
       ),
     );
     return;
@@ -63,6 +65,8 @@ async function generateEvaluationProposal(
   const maxAttempts = prepared.step.retryOnGenerationFailure ? 2 : 1;
   let proposal: EvaluationProposal | undefined;
   let attemptsMade = 0;
+  let lastError: unknown;
+  let hasError = false;
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     if (attempt > 0) {
       state.retryAttempts += 1;
@@ -76,11 +80,19 @@ async function generateEvaluationProposal(
         prepared.generationOptions,
       );
       break;
-    } catch {
+    } catch (error) {
+      lastError = error;
+      hasError = true;
       prepared.clearInteraction();
     }
   }
-  return { proposal, attemptsMade };
+  return {
+    proposal,
+    attemptsMade,
+    ...(proposal || !hasError
+      ? {}
+      : { errorReason: classifyBoundedGenerationError(lastError) }),
+  };
 }
 
 function recordGeneratedEvaluation(

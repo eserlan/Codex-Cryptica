@@ -114,7 +114,12 @@ export class VaultFileLoader {
     // Bootstrap defers permission queries so they cannot block entity readiness.
     const permission = options.deferAuxiliary
       ? { localHandle: undefined, skipLocalSync: false }
-      : await this.folder.queryAutoSyncPermission(run.isDemo);
+      : await this.folder.queryAutoSyncPermission(
+          run.isDemo,
+          run.vaultId,
+          run.signal,
+        );
+    if (this.stopStale(run)) return;
     if (cachedMap.size > 0 && run.skipSyncIfWarm) {
       debugStore.log(
         "[SyncStore] Cache is warm. Painting from cache, reconciling after.",
@@ -141,6 +146,7 @@ export class VaultFileLoader {
     await this.parseFiles(run, vaultDir);
     if (this.stopStale(run)) return;
     await this.loadAuxiliary(run, vaultDir);
+    if (this.stopStale(run)) return;
     if (this.state.currentStatus === "loading") this.state.setStatus("idle");
     vaultEventBus.emit({ type: "SYNC_COMPLETE", vaultId: run.vaultId });
     run.measurement.complete();
@@ -251,12 +257,16 @@ export class VaultFileLoader {
         );
       }
     } else {
-      await this.auxiliary.loadAfterParse(vaultId, vaultDir);
+      await this.auxiliary.loadAfterParse(vaultId, vaultDir, signal);
     }
   }
 
   private handleLoadError(run: LoadRun, err: any) {
-    if (err?.name === "AbortError" || err?.message === "AbortError") {
+    if (
+      err?.name === "AbortError" ||
+      err?.message === "AbortError" ||
+      this.context.isStale(run.vaultId, run.signal)
+    ) {
       run.measurement.stale();
       return;
     }

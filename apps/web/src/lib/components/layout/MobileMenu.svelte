@@ -1,33 +1,13 @@
 <script lang="ts">
   import { fly, fade } from "svelte/transition";
   import { basePath } from "#lib/utils/base-path.js";
-  import { page } from "$app/state";
   import { PATREON_URL } from "#lib/config/index.js";
   import VaultControls from "#lib/components/VaultControls.svelte";
   import GuidedModeToggle from "#lib/components/guided/GuidedModeToggle.svelte";
-  import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
-  import { quickNoteStore } from "#lib/stores/quicknote.svelte.js";
-  import SessionJournalIndicator from "./SessionJournalIndicator.svelte";
-  import { isToolActive, isViewActive, navItems } from "./nav-items";
+  import { goToFrontPage } from "./app-header-actions";
+  import { isLiveSessionGuest } from "./live-session";
 
   let { isOpen = $bindable(false) } = $props();
-
-  /**
-   * The full index of the app's navigation, including the items the Activity
-   * Bar leaves out on a phone for want of width. Generated from the same list
-   * the bar uses — this section was four hardcoded links and had already
-   * drifted a feature and a half behind it.
-   */
-  const items = $derived(navItems());
-  const views = $derived(items.filter((i) => i.group === "view"));
-  const tools = $derived(items.filter((i) => i.group === "tool"));
-
-  const entryClass = (active: boolean) =>
-    `flex items-center gap-3 p-3 rounded border transition-all min-h-[44px] hover:border-theme-primary hover:bg-theme-primary/10 ${
-      active
-        ? "border-theme-primary bg-theme-primary/5 text-theme-primary"
-        : "border-theme-border text-theme-text"
-    }`;
 
   let closeButton = $state<HTMLButtonElement | null>(null);
   let lastFocusedElement = $state<HTMLElement | null>(null);
@@ -110,72 +90,6 @@
         <GuidedModeToggle />
       </div>
 
-      <!-- Main Navigation -->
-      <div class="flex flex-col gap-2">
-        <h3
-          class="text-xs font-bold text-theme-muted uppercase font-header tracking-widest mb-2"
-        >
-          Views
-        </h3>
-        <div class="grid grid-cols-1 gap-2">
-          {#each views as view}
-            <a
-              href={view.href}
-              class={entryClass(isViewActive(view, page.url))}
-              title={view.title ?? view.label}
-              data-testid="mobile-menu-{view.id}"
-              onclick={close}
-            >
-              <span class="{view.icon} w-5 h-5" aria-hidden="true"></span>
-              <span
-                class="font-mono text-sm font-bold uppercase font-header tracking-wider"
-                >{view.label}</span
-              >
-            </a>
-          {/each}
-        </div>
-      </div>
-
-      <!-- Sidecar Tools -->
-      <div class="flex flex-col gap-2">
-        <h3
-          class="text-xs font-bold text-theme-muted uppercase font-header tracking-widest mb-2"
-        >
-          Tools
-        </h3>
-        <div class="grid grid-cols-1 gap-2">
-          {#each tools as tool}
-            <button
-              type="button"
-              class={entryClass(isToolActive(tool))}
-              title={tool.title ?? tool.label}
-              data-testid="mobile-menu-{tool.id}"
-              onclick={() => {
-                tool.action?.();
-                close();
-              }}
-            >
-              <span class="{tool.icon} w-5 h-5" aria-hidden="true"></span>
-              <span
-                class="font-mono text-sm font-bold uppercase font-header tracking-wider"
-                >{tool.label}</span
-              >
-              {#if tool.id === "quicknote" && quickNoteStore.count > 0}
-                <span
-                  class="ml-auto rounded-full bg-theme-primary px-1.5 text-micro font-bold text-theme-bg"
-                >
-                  {quickNoteStore.count}
-                </span>
-              {/if}
-              <SessionJournalIndicator
-                toolId={tool.id}
-                class="ml-auto bg-theme-primary"
-              />
-            </button>
-          {/each}
-        </div>
-      </div>
-
       <!-- Main Controls -->
       <div class="flex flex-col gap-2">
         <h3
@@ -186,32 +100,6 @@
         <VaultControls orientation="vertical" />
       </div>
 
-      <!-- Application Settings -->
-      <div class="flex flex-col gap-2">
-        <h3
-          class="text-xs font-bold text-theme-muted uppercase font-header tracking-widest mb-2"
-        >
-          Application
-        </h3>
-        <button
-          type="button"
-          class="flex items-center gap-3 p-3 rounded border border-theme-border hover:border-theme-primary hover:bg-theme-primary/10 transition-all text-left group focus:outline-none focus:ring-2 focus:ring-theme-primary min-h-[44px]"
-          onclick={() => {
-            modalUIStore.toggleSettings("vault");
-            close();
-          }}
-        >
-          <span
-            class="icon-[lucide--settings] w-5 h-5 text-theme-muted group-hover:text-theme-primary"
-            aria-hidden="true"
-          ></span>
-          <span
-            class="font-mono text-sm font-bold text-theme-text group-hover:text-theme-primary"
-            >Settings</span
-          >
-        </button>
-      </div>
-
       <!-- Links -->
       <div class="flex flex-col gap-2 mt-auto">
         <h3
@@ -219,12 +107,27 @@
         >
           Links
         </h3>
+        {#if !isLiveSessionGuest()}
+          <button
+            type="button"
+            class="flex min-h-11 w-full items-center gap-3 p-2 text-left text-sm font-mono text-theme-text hover:underline focus:outline-none focus:ring-1 focus:ring-theme-primary rounded cursor-pointer"
+            onclick={() => {
+              close();
+              goToFrontPage();
+            }}
+            data-testid="mobile-menu-front-page"
+          >
+            <span class="icon-[lucide--book-open] w-4 h-4" aria-hidden="true"
+            ></span>
+            Front page
+          </button>
+        {/if}
         {#if PATREON_URL}
           <a
             href={PATREON_URL}
             target="_blank"
             rel="noopener noreferrer"
-            class="flex items-center gap-3 p-2 text-sm font-mono text-theme-secondary hover:text-theme-primary transition-colors focus:outline-none focus:ring-1 focus:ring-theme-primary rounded"
+            class="flex items-center gap-3 p-2 text-sm font-mono text-theme-text hover:underline focus:outline-none focus:ring-1 focus:ring-theme-primary rounded"
           >
             <span class="icon-[lucide--heart] w-4 h-4" aria-hidden="true"
             ></span>
@@ -232,31 +135,10 @@
           </a>
         {/if}
         <a
-          href="{basePath()}/explore"
-          class="flex items-center gap-3 p-2 text-sm font-mono text-theme-secondary hover:text-theme-primary transition-colors focus:outline-none focus:ring-1 focus:ring-theme-primary rounded"
-          onclick={close}
-        >
-          <span class="icon-[lucide--compass] w-4 h-4" aria-hidden="true"
-          ></span>
-          Explore
-        </a>
-        <button
-          type="button"
-          class="flex items-center gap-3 p-2 text-sm font-mono text-theme-secondary hover:text-theme-primary transition-colors focus:outline-none focus:ring-1 focus:ring-theme-primary rounded text-left w-full cursor-pointer"
-          onclick={() => {
-            modalUIStore.openSettings("help");
-            close();
-          }}
-        >
-          <span class="icon-[lucide--help-circle] w-4 h-4" aria-hidden="true"
-          ></span>
-          Help
-        </button>
-        <a
           href="{basePath()}/privacy"
           target="_blank"
           rel="noopener noreferrer"
-          class="flex items-center gap-3 p-2 text-sm font-mono text-theme-secondary hover:text-theme-primary transition-colors focus:outline-none focus:ring-1 focus:ring-theme-primary rounded"
+          class="flex items-center gap-3 p-2 text-sm font-mono text-theme-text hover:underline focus:outline-none focus:ring-1 focus:ring-theme-primary rounded"
         >
           <span class="icon-[lucide--shield] w-4 h-4" aria-hidden="true"></span>
           Privacy
@@ -265,7 +147,7 @@
           href="{basePath()}/terms"
           target="_blank"
           rel="noopener noreferrer"
-          class="flex items-center gap-3 p-2 text-sm font-mono text-theme-secondary hover:text-theme-primary transition-colors focus:outline-none focus:ring-1 focus:ring-theme-primary rounded"
+          class="flex items-center gap-3 p-2 text-sm font-mono text-theme-text hover:underline focus:outline-none focus:ring-1 focus:ring-theme-primary rounded"
         >
           <span class="icon-[lucide--file-text] w-4 h-4" aria-hidden="true"
           ></span>

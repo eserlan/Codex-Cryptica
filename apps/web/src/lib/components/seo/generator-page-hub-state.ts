@@ -141,14 +141,22 @@ export function createSettlementFields(genre: string) {
   return {
     genre: genre,
     size: sizes[2].name,
-    environment: (settlementConfig.environmentsByGenre[genre] ??
-      settlementConfig.environmentsByGenre["Fantasy"])[0],
-    primaryFunction: (settlementConfig.primaryFunctionsByGenre[genre] ??
-      settlementConfig.primaryFunctionsByGenre["Fantasy"])[0],
-    tone: (settlementConfig.tonesByGenre[genre] ??
-      settlementConfig.tonesByGenre["Fantasy"])[0],
-    mainTension: (settlementConfig.mainTensionsByGenre[genre] ??
-      settlementConfig.mainTensionsByGenre["Fantasy"])[0],
+    environment: (
+      settlementConfig.environmentsByGenre[genre] ??
+      settlementConfig.environmentsByGenre["Fantasy"]
+    )[0],
+    primaryFunction: (
+      settlementConfig.primaryFunctionsByGenre[genre] ??
+      settlementConfig.primaryFunctionsByGenre["Fantasy"]
+    )[0],
+    tone: (
+      settlementConfig.tonesByGenre[genre] ??
+      settlementConfig.tonesByGenre["Fantasy"]
+    )[0],
+    mainTension: (
+      settlementConfig.mainTensionsByGenre[genre] ??
+      settlementConfig.mainTensionsByGenre["Fantasy"]
+    )[0],
   };
 }
 
@@ -235,8 +243,9 @@ export function getHubMountPatch(opts: {
   if (slug === "ship-generator") {
     if (hubGenre) {
       const mapped = mapHubGenreToShipGenre(hubGenre);
-      const role = (shipConfig.rolesByGenre[mapped] ??
-        shipConfig.rolesByGenre["Sci-Fi"])[0];
+      const role = (
+        shipConfig.rolesByGenre[mapped] ?? shipConfig.rolesByGenre["Sci-Fi"]
+      )[0];
       const activeTheme =
         (hubGenre ? SOCIAL_HUB_GENRE_TO_THEME[hubGenre] : "") ||
         "Sci-Fi / Space Opera";
@@ -273,9 +282,10 @@ export function getHubMountPatch(opts: {
   }
   if (slug === "news-sheet-generator") {
     if (hubGenre && newsSheetConfig.genres.includes(hubGenre)) {
-      const publicationType = (newsSheetConfig.publicationTypesByGenre[
-        hubGenre
-      ] ?? newsSheetConfig.publicationTypesByGenre["Fantasy"])[0];
+      const publicationType = (
+        newsSheetConfig.publicationTypesByGenre[hubGenre] ??
+        newsSheetConfig.publicationTypesByGenre["Fantasy"]
+      )[0];
       const activeTheme =
         SOCIAL_HUB_GENRE_TO_THEME[hubGenre] ?? "Classic Fantasy";
       return {

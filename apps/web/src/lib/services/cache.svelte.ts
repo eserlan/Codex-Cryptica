@@ -1,7 +1,7 @@
 import { entityDb, type GraphEntityRecord } from "../utils/entity-db";
 import type { LocalEntity } from "../stores/vault/types";
 import { debugStore } from "../stores/debug.svelte";
-import { systemClock } from "#lib/utils/runtime-deps.js";
+import { type Clock, systemClock } from "#lib/utils/runtime-deps.js";
 
 const CONTENT_PREVIEW_VERSION = 1;
 const CONTENT_PREVIEW_LIMIT = 280;
@@ -48,6 +48,10 @@ function normalizePath(
 }
 
 export class CacheService {
+  constructor(
+    private readonly measureClock: Clock = { now: () => performance.now() },
+  ) {}
+
   /**
    * In-memory snapshot of the Dexie `graphEntities` table for the currently
    * active vault, keyed by `"<vaultId>:<filePath>"`.  Populated once per
@@ -86,7 +90,7 @@ export class CacheService {
     }
     try {
       debugStore.log(`[CacheService] Preloading vault: ${vaultId}`);
-      const start = performance.now();
+      const start = this.measureClock.now();
       const graphRecords = await entityDb.graphEntities
         .where("vaultId")
         .equals(vaultId)
@@ -120,7 +124,7 @@ export class CacheService {
       this.preloaded = map;
       this._preloadedVaultId = vaultId;
       debugStore.log(
-        `[CacheService] Preloaded ${map.size} graph entities in ${(performance.now() - start).toFixed(2)}ms`,
+        `[CacheService] Preloaded ${map.size} graph entities in ${(this.measureClock.now() - start).toFixed(2)}ms`,
       );
       // Existing rows may predate previews. Backfill in bounded, retryable
       // batches without delaying metadata availability.

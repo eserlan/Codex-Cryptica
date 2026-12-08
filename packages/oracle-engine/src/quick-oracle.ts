@@ -4,7 +4,11 @@
  */
 
 export type OracleOdds =
-  "very_likely" | "likely" | "even" | "unlikely" | "very_unlikely";
+  | "very_likely"
+  | "likely"
+  | "even"
+  | "unlikely"
+  | "very_unlikely";
 
 export type OracleTier =
   | "extreme_positive"

@@ -19,7 +19,7 @@ import type {
   OracleWorkerEvent,
   DiscoveryProposal,
 } from "../../../../../packages/oracle-engine/src/types";
-import type { LoreContextEntry } from "schema";
+import type { LoreContextEntry, TextGenerationMetadata } from "schema";
 
 /**
  * OracleWorker handles heavy-lifting AI and logic tasks off the main thread.
@@ -178,7 +178,7 @@ class OracleWorker {
       conversationId?: string;
       interactionsEnabled?: boolean;
     } = {},
-  ): Promise<void> {
+  ): Promise<void | TextGenerationMetadata> {
     const { vaultId, requestId, existingEntities = [] } = options;
     const discoveredTitles = new Set<string>();
     let proposalsEmitted = 0;
@@ -187,7 +187,7 @@ class OracleWorker {
     this.emit({ type: "ORACLE_THINKING_START", vaultId, requestId });
 
     try {
-      await this.textGeneration.generateResponse(
+      const generationMetadata = await this.textGeneration.generateResponse(
         apiKey,
         query,
         history,
@@ -235,6 +235,7 @@ class OracleWorker {
         categories,
         options,
       );
+      return generationMetadata;
     } catch (err: any) {
       this.emit({
         type: "ORACLE_ERROR",

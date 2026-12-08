@@ -82,7 +82,7 @@ test.describe("Orbit Layout", () => {
     });
 
     // 6. Verify Detail Panel is open for node-2 (case-insensitive match)
-    await expect(page.getByText(/archive detail mode/i)).toBeVisible();
+    await expect(page.getByText(/detail view/i)).toBeVisible();
     await expect(
       page.locator("h2").filter({ hasText: "Node 2" }),
     ).toBeVisible();

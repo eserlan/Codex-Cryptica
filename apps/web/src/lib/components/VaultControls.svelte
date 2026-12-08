@@ -4,7 +4,6 @@
   import { systemProfileStore } from "#lib/stores/system-profile.svelte.js";
   import { themeStore } from "#lib/stores/theme.svelte.js";
   import { demoService } from "#lib/services/demo.js";
-  import { p2pGuestService } from "#lib/cloud-bridge/p2p/guest-service.js";
   import { resolve } from "$app/paths";
   import { goto } from "$app/navigation";
   import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
@@ -18,6 +17,8 @@
   import { proposerStore } from "#lib/stores/proposer.svelte.js";
   import { tick } from "svelte";
   import { guidedModeStore } from "#lib/stores/ui/guided-mode.svelte.js";
+  import { isLiveSessionGuest } from "./layout/live-session";
+  import { leaveLiveSession } from "./layout/leave-session";
 
   let {
     orientation = "horizontal",
@@ -34,6 +35,23 @@
   let useTemplate = $state(true);
   let draftContent = $state("");
   let selectedTemplateId = $state<string | null>(null);
+
+  const guestExitLabel = $derived(
+    isLiveSessionGuest() ? "Leave session" : "Exit Guest Mode",
+  );
+  const entityCountLabel = $derived(
+    `${vault.allEntities.length} ${vault.allEntities.length === 1 ? "NOTE" : "NOTES"}`,
+  );
+
+  async function exitGuestMode() {
+    if (isLiveSessionGuest()) return leaveLiveSession();
+    const { p2pGuestService } =
+      await import("#lib/cloud-bridge/p2p/guest-service.js");
+    await p2pGuestService.leaveSession();
+    sessionModeStore.guestUsername = null;
+    sessionModeStore.isGuestMode = false;
+    await goto(resolve(""), { replaceState: true });
+  }
 
   const availableTemplates = $derived(
     entityTemplateStore.loaded ? entityTemplateStore.templatesFor(newType) : [],
@@ -85,11 +103,8 @@
 
   // Styling derived states
   const btnBase =
-    "rounded font-bold tracking-widest transition whitespace-nowrap flex items-center";
+    "rounded font-semibold transition whitespace-nowrap flex items-center";
 
-  const btnPrimary = $derived(
-    `${btnBase} bg-chrome-accent text-chrome-bg hover:bg-chrome-accent/90`,
-  );
   const btnAccent = $derived(
     `${btnBase} border border-chrome-border text-chrome-accent hover:text-chrome-accent/85 hover:border-chrome-accent`,
   );
@@ -202,8 +217,8 @@
       </div>
       <button
         class={isVertical
-          ? `${btnPrimary} py-3 text-sm justify-center gap-2`
-          : `${btnPrimary} px-3 md:px-4 py-1.5 text-micro md:text-xs gap-2`}
+          ? `${btnAccent} py-3 text-sm justify-center gap-2`
+          : `${btnAccent} px-3 md:px-4 py-1.5 text-micro md:text-xs gap-2`}
         onclick={async () => {
           try {
             await demoService.convertToWorld();
@@ -241,7 +256,7 @@
 
     {#if isOffline}
       <div
-        class="flex items-center gap-1.5 px-2 py-1 border border-amber-900/50 bg-amber-950/20 text-amber-500 rounded text-nano font-bold tracking-tighter cursor-help justify-center"
+        class="flex items-center gap-1.5 px-2 py-1 border border-chrome-border bg-theme-warning/15 text-chrome-text rounded text-nano font-bold tracking-tighter cursor-help justify-center"
         title="Sovereign data remains accessible. Cloud-backed features and Lore Oracle are suspended while offline."
       >
         <span class="icon-[lucide--wifi-off] w-3.5 h-3.5" aria-hidden="true"
@@ -250,7 +265,7 @@
       </div>
     {/if}
 
-    {#if vault.isInitialized}
+    {#if vault.isInitialized && !isLiveSessionGuest()}
       <button
         type="button"
         class="flex items-center gap-2 rounded transition-colors group {isVertical
@@ -280,7 +295,7 @@
     {/if}
 
     <div
-      class="text-micro md:text-xs text-chrome-muted tracking-wider uppercase {isVertical
+      class="text-xs text-chrome-muted {isVertical
         ? 'text-center'
         : 'hidden sm:block'}"
       role="status"
@@ -290,15 +305,17 @@
         {@const determinate =
           vault.loadPhase === "parsing" && vault.syncStats.total > 0}
         <div class="flex flex-col gap-1 items-center min-w-[100px] py-1">
-          <span class="animate-pulse text-chrome-accent font-bold font-sans">
+          <span
+            class="animate-pulse text-chrome-accent font-semibold font-sans"
+          >
             {#if determinate}
-              LOADING... {vault.syncStats.progress}%
+              Loading... {vault.syncStats.progress}%
             {:else if vault.loadPhase === "syncing"}
-              SYNCING...
+              Syncing...
             {:else if vault.loadPhase === "scanning"}
-              PREPARING...
+              Preparing...
             {:else}
-              LOADING...
+              Loading...
             {/if}
           </span>
           <div class="w-full h-1 bg-chrome-border rounded-full overflow-hidden">
@@ -317,30 +334,23 @@
       {:else if vault.status === "error" || vault.failedFiles.length > 0}
         <div class="flex items-center gap-1.5">
           <span
-            class="text-red-400 font-bold text-micro bg-red-900/20 px-2 py-1 rounded border border-red-900/50 cursor-help"
+            class="text-chrome-text font-semibold text-xs bg-chrome-danger/15 px-2 py-1 rounded border border-chrome-border cursor-help"
             title={vault.failedFiles.length > 0
               ? vault.failedFiles.map((f) => `${f.path}: ${f.error}`).join("\n")
-              : vault.errorMessage || "ERROR"}
+              : vault.errorMessage || "Error"}
           >
-            {vault.errorMessage || `${vault.failedFiles.length} FAILURES`}
+            {vault.errorMessage || `${vault.failedFiles.length} failures`}
           </span>
           {#if vault.failedFiles.length > 0}
             <button
-              class="text-nano text-chrome-muted hover:text-chrome-text underline font-sans"
-              onclick={() => (vault.failedFiles = [])}>CLEAR</button
+              class="text-xs text-chrome-muted hover:text-chrome-text underline font-sans"
+              onclick={() => (vault.failedFiles = [])}>Clear</button
             >
           {/if}
         </div>
-      {:else if vault.allEntities.length > 0}
+      {:else if vault.allEntities.length > 0 || vault.isInitialized}
         <span class="text-chrome-muted font-sans" data-testid="entity-count"
-          >{vault.allEntities.length}
-          {themeStore
-            .resolveJargon("entity", vault.allEntities.length)
-            .toUpperCase()}</span
-        >
-      {:else if vault.isInitialized}
-        <span class="text-chrome-muted font-sans" data-testid="entity-count"
-          >0 {themeStore.resolveJargon("entity", 0).toUpperCase()}</span
+          >{entityCountLabel}</span
         >
       {:else}
         <div class="relative inline-block normal-case">
@@ -403,18 +413,13 @@
           class={isVertical
             ? `${btnAccent} py-3 text-sm justify-center`
             : `${btnAccent} px-3 md:px-4 py-1.5 text-micro md:text-xs`}
-          onclick={async () => {
-            await p2pGuestService.leaveSession();
-            sessionModeStore.guestUsername = null;
-            sessionModeStore.isGuestMode = false;
-            await goto(resolve(""), { replaceState: true });
-          }}
+          onclick={exitGuestMode}
           data-testid="exit-guest-mode-button"
-          aria-label="Exit Guest Mode"
+          aria-label={guestExitLabel}
         >
           <span class="icon-[lucide--log-out] w-3 h-3" aria-hidden="true"
           ></span>
-          EXIT GUEST MODE
+          {guestExitLabel.toUpperCase()}
         </button>
       {:else if !guidedModeStore.isGuidedMode}
         <!-- Main Actions — Full Toolbox only. The old "NEW ENTITY" button
@@ -434,7 +439,7 @@
             <button
               class="{isVertical
                 ? 'py-3 text-sm justify-center gap-2'
-                : 'px-3 md:px-4 py-1.5 text-micro md:text-xs gap-2'} rounded font-bold tracking-widest transition whitespace-nowrap flex items-center border border-amber-500 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20"
+                : 'px-3 md:px-4 py-1.5 text-micro md:text-xs gap-2'} rounded font-bold tracking-widest transition whitespace-nowrap flex items-center border border-chrome-text/60 bg-theme-warning/15 text-chrome-text hover:bg-theme-warning/25"
               onclick={() => vault.saveToFolder()}
               title="Grant browser permission to access your linked local folder."
               aria-label="GRANT ACCESS"
@@ -448,7 +453,7 @@
             <button
               class="{isVertical
                 ? 'py-3 text-sm justify-center gap-2'
-                : 'px-3 md:px-4 py-1.5 text-micro md:text-xs gap-2'} rounded font-bold tracking-widest transition whitespace-nowrap flex items-center border border-green-500 bg-green-500/10 text-green-400 cursor-default"
+                : 'px-3 md:px-4 py-1.5 text-micro md:text-xs gap-2'} rounded font-bold tracking-widest transition whitespace-nowrap flex items-center border border-chrome-accent/60 bg-chrome-accent/10 text-chrome-text cursor-default"
               title="Changes successfully saved to folder."
               aria-label="SAVED"
               disabled
@@ -558,7 +563,7 @@
 
       {#if prefillStartDate}
         <div
-          class="flex items-center gap-1.5 rounded px-2 py-1 text-micro bg-chrome-accent/10 border border-chrome-accent/30 text-chrome-accent font-mono tracking-wide"
+          class="flex items-center gap-1.5 rounded px-2 py-1 text-xs bg-chrome-accent/10 border border-chrome-accent/30 text-chrome-accent"
         >
           <span class="icon-[lucide--calendar] h-3 w-3" aria-hidden="true"
           ></span>
@@ -569,7 +574,7 @@
       {/if}
 
       <label
-        class="flex items-center gap-2 cursor-pointer group select-none text-micro md:text-xs text-chrome-muted hover:text-chrome-text {isVertical
+        class="flex items-center gap-2 cursor-pointer group select-none text-xs text-chrome-muted hover:text-chrome-text {isVertical
           ? 'py-1'
           : 'px-1'}"
       >
@@ -591,7 +596,7 @@
       {#if systemProfileStore.isTalesOfTheValiant}
         <button
           type="button"
-          class="{btnPrimary} {isVertical
+          class="{btnAccent} {isVertical
             ? 'py-3 text-sm justify-center'
             : 'px-4 py-1.5 text-xs'}"
           onclick={() => {
@@ -605,7 +610,7 @@
       {/if}
       <button
         type="submit"
-        class="{btnPrimary} {isVertical
+        class="{btnAccent} {isVertical
           ? 'py-3 text-sm justify-center'
           : 'px-4 py-1.5 text-xs'} {!newTitle.trim() || isCreating
           ? 'opacity-50 cursor-not-allowed'
@@ -642,7 +647,7 @@
       {#if createError}
         <div
           id="create-error"
-          class="text-micro text-red-500 w-full text-center font-sans"
+          class="text-micro text-chrome-text w-full text-center font-sans"
           role="alert"
         >
           {createError}

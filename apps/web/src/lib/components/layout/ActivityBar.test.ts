@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ActivityBar from "./ActivityBar.svelte";
 import { page } from "$app/state";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
+import { guidedModeStore } from "#lib/stores/ui/guided-mode.svelte.js";
 import { guestChatStore } from "#lib/stores/guest-chat.svelte.js";
 import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
@@ -42,6 +43,7 @@ vi.mock("#lib/stores/guest-chat.svelte.js", () => ({
 describe("ActivityBar", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    guidedModeStore.setGuidedMode(false);
     modalUIStore.closeGeneratorWorkflow();
     discoveryPolicyStore.aiDisabled = false;
     discoveryPolicyStore.connectionDiscoveryMode = "suggest";
@@ -110,74 +112,13 @@ describe("ActivityBar", () => {
     });
   });
 
-  describe("phone overflow", () => {
-    const classOf = (id: string) =>
-      screen.getByTestId(`activity-bar-${id}`).className;
+  it("is the desktop rail only: phones have their own bar (#5458)", () => {
+    render(ActivityBar);
 
-    // The row does not wrap and every item costs viewport width, so the
-    // demoted ones are hidden below `md` and reached from the menu drawer.
-    it.each([
-      "adventure",
-      "random",
-      "generators",
-      "shelf",
-      "quicknote",
-      "session-journal",
-      "guest-chat",
-    ])("hides %s from the bar on a phone", (id) => {
-      render(ActivityBar);
-
-      expect(classOf(id)).toContain("hidden md:flex");
-    });
-
-    it.each(["graph", "map", "canvas", "timeline", "table", "explorer"])(
-      "keeps %s in the bar on a phone",
-      (id) => {
-        render(ActivityBar);
-
-        expect(classOf(id)).not.toContain("hidden");
-      },
-    );
-
-    it("leaves room by keeping the phone bar under eight items", () => {
-      render(ActivityBar);
-
-      const onPhone = screen
-        .getByTestId("activity-bar")
-        .querySelectorAll("[data-testid^='activity-bar-']:not(.hidden)");
-
-      expect(onPhone.length).toBeLessThanOrEqual(8);
-    });
-
-    // Belt and braces: even demoted, a narrow enough phone could still
-    // overflow, and clipping with no way to scroll is what started this.
-    it("lets the bar scroll rather than clip when it overflows", () => {
-      render(ActivityBar);
-
-      const bar = screen.getByTestId("activity-bar");
-      expect(bar.className).toContain("overflow-x-auto");
-      expect(bar.className).toContain("justify-center-safe");
-    });
-
-    // The 44px button is mostly padding around a 20px icon, so removing the
-    // gap costs no visual separation between glyphs but buys 42px of width —
-    // the difference between fitting a 320px phone and scrolling on one.
-    it("packs the phone row edge to edge, without gaps between buttons", () => {
-      render(ActivityBar);
-
-      const bar = screen.getByTestId("activity-bar");
-      expect(bar.className).toContain("gap-0 md:gap-4");
-    });
-
-    // Without this the row squashes below the 44px minimum tap target long
-    // before it overflows, so the scroll above never engages.
-    it("holds every item at its full size rather than letting it squash", () => {
-      render(ActivityBar);
-
-      for (const id of ["graph", "table", "explorer", "oracle"]) {
-        expect(classOf(id)).toContain("shrink-0");
-      }
-    });
+    const bar = screen.getByTestId("activity-bar");
+    expect(bar.className).toMatch(/(^|\s)hidden(\s|$)/);
+    expect(bar.className).toContain("md:flex");
+    expect(screen.queryByTestId("activity-bar-utilities")).toBeNull();
   });
 
   it("does not render the AI Assessment shortcut", () => {
@@ -208,35 +149,6 @@ describe("ActivityBar", () => {
     render(ActivityBar);
 
     expect(isActive("generators")).toBe(true);
-  });
-
-  it("absorbs the mobile bottom safe area into the activity bar", () => {
-    render(ActivityBar);
-
-    const activityBar = screen.getByRole("navigation", {
-      name: "Activity Bar",
-    });
-    expect(activityBar.className).toContain(
-      "pb-[env(safe-area-inset-bottom,0px)]",
-    );
-    expect(activityBar.className).toContain("pt-1");
-    expect(activityBar.className).not.toContain("py-1");
-  });
-
-  // 4px + 44px + 4px. The padding is what gives, not the buttons: the row is
-  // the last thing between a phone's content and the bottom of the screen, but
-  // a tap target under 44px is a different kind of cost.
-  it("stays 52px tall without shrinking its tap targets", () => {
-    render(ActivityBar);
-
-    const activityBar = screen.getByTestId("activity-bar");
-    expect(activityBar.className).toContain("min-h-13");
-    // min-h must not exceed the padding + button height, or it pads the bar
-    // back out to whatever it says.
-    expect(activityBar.className).not.toContain("min-h-14");
-    expect(screen.getByTestId("activity-bar-graph").className).toContain(
-      "h-11",
-    );
   });
 
   it("opens the Oracle sidebar when the Oracle shortcut is clicked", async () => {
@@ -334,14 +246,15 @@ describe("ActivityBar", () => {
       helpAssistant.close();
     });
 
-    it("renders the help button at the bottom of the rail when help assistant is available", () => {
+    it("renders the help button last in the Utilities group at the foot of the rail", () => {
       vi.stubEnv("VITE_HELP_ASSISTANT", "true");
       render(ActivityBar);
 
-      const bottom = screen.getByTestId("activity-bar-bottom");
-      expect(bottom.className).toContain("md:mt-auto");
-      const button = screen.getByTestId("help-assistant-button");
-      expect(button).toBeDefined();
+      const utilities = screen.getByTestId("rail-group-utility");
+      expect(utilities.parentElement!.className).toContain("mt-auto");
+      expect(utilities.lastElementChild).toBe(
+        screen.getByTestId("help-assistant-button"),
+      );
     });
 
     it("toggles the help assistant when clicked", async () => {
@@ -352,9 +265,11 @@ describe("ActivityBar", () => {
       expect(helpAssistant.isOpen).toBe(false);
 
       await fireEvent.click(button);
+      await vi.dynamicImportSettled();
       expect(helpAssistant.isOpen).toBe(true);
 
       await fireEvent.click(button);
+      await vi.dynamicImportSettled();
       expect(helpAssistant.isOpen).toBe(false);
     });
 
@@ -370,13 +285,19 @@ describe("ActivityBar", () => {
       expect(button.querySelector(".bg-chrome-accent")).not.toBeNull();
     });
 
-    it("does not render when AI is disabled (negative)", () => {
+    it("keeps Cif's place when AI is disabled, and opens the list that says why", async () => {
       vi.stubEnv("VITE_HELP_ASSISTANT", "true");
       discoveryPolicyStore.aiDisabled = true;
       render(ActivityBar);
 
-      expect(screen.queryByTestId("help-assistant-button")).toBeNull();
-      expect(screen.queryByTestId("activity-bar-bottom")).toBeNull();
+      const button = screen.getByRole("button", {
+        name: "Cif (off because AI is disabled)",
+      });
+      await fireEvent.click(button);
+
+      expect(modalUIStore.showUtilities).toBe(true);
+      expect(helpAssistant.isOpen).toBe(false);
+      modalUIStore.closeUtilities();
     });
 
     it("does not render when feature flag is off (negative)", () => {
@@ -384,7 +305,179 @@ describe("ActivityBar", () => {
       render(ActivityBar);
 
       expect(screen.queryByTestId("help-assistant-button")).toBeNull();
-      expect(screen.queryByTestId("activity-bar-bottom")).toBeNull();
+    });
+
+    it("has no Cif button with the flag off and AI disabled (negative)", () => {
+      vi.stubEnv("VITE_HELP_ASSISTANT", "");
+      discoveryPolicyStore.aiDisabled = true;
+      render(ActivityBar);
+
+      expect(screen.queryByTestId("help-assistant-button")).toBeNull();
+    });
+  });
+
+  describe("grouped by activity (#5460)", () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    const rail = () =>
+      screen.queryAllByRole("group").map((group) => ({
+        name: group.getAttribute("aria-label"),
+        ids: [...group.querySelectorAll("[data-testid^='activity-bar-']")].map(
+          (el) => el.getAttribute("data-testid")!.replace("activity-bar-", ""),
+        ),
+      }));
+
+    it("shows a GM the four groups in order", () => {
+      render(ActivityBar);
+
+      expect(rail()).toEqual([
+        {
+          name: "World",
+          ids: [
+            "graph",
+            "map",
+            "canvas",
+            "timeline",
+            "table",
+            "explorer",
+            "oracle",
+          ],
+        },
+        { name: "Prepare", ids: ["random", "generators"] },
+        { name: "Play", ids: ["adventure", "session-journal"] },
+        {
+          name: "Utilities",
+          ids: ["explore", "shelf", "quicknote", "guest-chat", "patreon"],
+        },
+      ]);
+    });
+
+    it("gives guests only what they have, with no empty group", () => {
+      vi.stubEnv("VITE_HELP_ASSISTANT", "");
+      sessionModeStore.isGuestMode = true;
+      discoveryPolicyStore.aiDisabled = true;
+      render(ActivityBar);
+
+      expect(rail().slice(1)).toEqual([
+        { name: "Prepare", ids: ["random"] },
+        { name: "Play", ids: ["adventure"] },
+        { name: "Utilities", ids: ["explore", "guest-chat", "patreon"] },
+      ]);
+    });
+
+    it("names every item for tooltips and assistive technology", () => {
+      render(ActivityBar);
+
+      const controls = screen
+        .getByTestId("activity-bar")
+        .querySelectorAll("a, button");
+      for (const control of controls) {
+        expect(control.getAttribute("aria-label")).toBeTruthy();
+        expect(control.getAttribute("title")).toBeTruthy();
+        expect(control.textContent?.trim()).toBe("");
+      }
+    });
+
+    it("marks the current view, and says whether a panel is open", () => {
+      (page.url as any).pathname = "/map";
+      layoutUIStore.activeSidebarTool = "oracle";
+      render(ActivityBar);
+
+      const get = (id: string) => screen.getByTestId(`activity-bar-${id}`);
+      expect(get("map").getAttribute("aria-current")).toBe("page");
+      expect(get("graph").hasAttribute("aria-current")).toBe(false);
+      expect(get("oracle").getAttribute("aria-pressed")).toBe("true");
+      expect(get("explorer").getAttribute("aria-pressed")).toBe("false");
+    });
+  });
+
+  describe("Guided Mode core rail (#5622)", () => {
+    beforeEach(() => {
+      guidedModeStore.setGuidedMode(true);
+    });
+
+    it("renders the 5 icon-only core tools in order plus More button with accessible labels and tooltips", () => {
+      render(ActivityBar);
+
+      const bar = screen.getByTestId("activity-bar");
+      expect(bar.getAttribute("data-guided")).toBe("true");
+      expect(bar.className).toContain("w-14");
+
+      const coreGroup = screen.getByTestId("rail-group-guided-core");
+      const items = [
+        ...coreGroup.querySelectorAll("[data-testid^='activity-bar-']"),
+      ];
+      expect(
+        items.map((el) => ({
+          id: el.getAttribute("data-testid")!.replace("activity-bar-", ""),
+          ariaLabel: el.getAttribute("aria-label"),
+          hasTitle: Boolean(el.getAttribute("title")),
+          text: el.textContent?.trim(),
+        })),
+      ).toEqual([
+        { id: "graph", ariaLabel: "Graph", hasTitle: true, text: "" },
+        { id: "table", ariaLabel: "Table", hasTitle: true, text: "" },
+        { id: "map", ariaLabel: "Map", hasTitle: true, text: "" },
+        { id: "adventure", ariaLabel: "Play", hasTitle: true, text: "" },
+        { id: "oracle", ariaLabel: "Oracle", hasTitle: true, text: "" },
+      ]);
+
+      const more = screen.getByTestId("activity-bar-more");
+      expect(more.textContent?.trim()).toBe("");
+      expect(more.getAttribute("aria-label")).toContain("Full Toolbox");
+      expect(more.getAttribute("title")).toContain("Full Toolbox");
+    });
+
+    it("hides non-core items while in Guided Mode (negative)", () => {
+      render(ActivityBar);
+
+      expect(screen.queryByTestId("activity-bar-canvas")).toBeNull();
+      expect(screen.queryByTestId("activity-bar-timeline")).toBeNull();
+      expect(screen.queryByTestId("activity-bar-explorer")).toBeNull();
+      expect(screen.queryByTestId("activity-bar-random")).toBeNull();
+      expect(screen.queryByTestId("activity-bar-generators")).toBeNull();
+      expect(screen.queryByTestId("activity-bar-shelf")).toBeNull();
+      expect(screen.queryByTestId("activity-bar-quicknote")).toBeNull();
+      expect(screen.queryByTestId("rail-group-world")).toBeNull();
+    });
+
+    it("opens the Oracle sidebar when Oracle is clicked in Guided Mode", async () => {
+      render(ActivityBar);
+
+      await fireEvent.click(screen.getByTestId("activity-bar-oracle"));
+
+      expect(layoutUIStore.toggleSidebarTool).toHaveBeenCalledWith("oracle");
+    });
+
+    it("exits Guided Mode and reveals the full rail when More is clicked", async () => {
+      render(ActivityBar);
+
+      await fireEvent.click(screen.getByTestId("activity-bar-more"));
+
+      expect(guidedModeStore.isGuidedMode).toBe(false);
+      expect(screen.queryByTestId("rail-group-guided-core")).toBeNull();
+      expect(screen.queryByTestId("activity-bar-more")).toBeNull();
+      expect(screen.getByTestId("rail-group-world")).toBeDefined();
+      expect(screen.getByTestId("activity-bar-canvas")).toBeDefined();
+      expect(screen.getByTestId("activity-bar-generators")).toBeDefined();
+    });
+
+    it("renders a one-click Patreon support link in both Guided Mode and Full Toolbox", async () => {
+      render(ActivityBar);
+
+      const guidedPatreon = screen.getByTestId("activity-bar-patreon");
+      expect(guidedPatreon.getAttribute("href")).toMatch(/patreon\.com/i);
+      expect(guidedPatreon.getAttribute("target")).toBe("_blank");
+      expect(guidedPatreon.getAttribute("rel")).toBe("noopener noreferrer");
+      expect(guidedPatreon.getAttribute("aria-label")).toBe(
+        "Support Codex Cryptica on Patreon",
+      );
+
+      await fireEvent.click(screen.getByTestId("activity-bar-more"));
+
+      const fullPatreon = screen.getByTestId("activity-bar-patreon");
+      expect(fullPatreon.getAttribute("href")).toMatch(/patreon\.com/i);
+      expect(fullPatreon.getAttribute("target")).toBe("_blank");
     });
   });
 });

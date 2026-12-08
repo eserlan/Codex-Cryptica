@@ -40,7 +40,12 @@ export interface StarterConstellationResult {
 }
 
 export type IntentCategory =
-  "character" | "place" | "faction" | "event" | "item" | "custom";
+  | "character"
+  | "place"
+  | "faction"
+  | "event"
+  | "item"
+  | "custom";
 
 export interface IntentCreateOptions {
   category: IntentCategory;

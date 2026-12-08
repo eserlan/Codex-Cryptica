@@ -139,4 +139,32 @@ describe("AdventureRollPrompt", () => {
       screen.getByRole("button", { name: "Retry resolution" }),
     ).toBeTruthy();
   });
+
+  it("uses text-theme-text for body copy contrast instead of text-theme-primary", () => {
+    render(AdventureRollPrompt, {
+      props: {
+        manager: manager({
+          session: {
+            pendingRoll: {
+              setupNarration: "The rope frays against the stone lip.",
+              uncertainty: "Can the bridge hold?",
+              stakes: "A fall means the crossing is lost.",
+              suppliedOutcome: undefined,
+            },
+          },
+        }),
+      },
+    });
+
+    const setup = screen.getByText("The rope frays against the stone lip.");
+    const uncertainty = screen.getByText("Can the bridge hold?");
+    const input = screen.getByLabelText("Your outcome");
+
+    expect(setup.className).toContain("text-theme-text");
+    expect(setup.className).not.toContain("text-theme-primary");
+    expect(uncertainty.className).toContain("text-theme-text");
+    expect(uncertainty.className).not.toContain("text-theme-primary");
+    expect(input.className).toContain("text-theme-text");
+    expect(input.className).not.toContain("text-theme-primary");
+  });
 });

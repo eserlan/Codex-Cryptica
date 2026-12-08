@@ -6,9 +6,12 @@ import {
 } from "generator-engine/rumour-play-selection";
 import {
   currentLocationContext,
+  isActionableRumourCandidate,
+  isSemanticallyDuplicateRumour,
   needsContextualRumours,
   pruneUnheardScenariosForNewBatch,
   MAX_SCENARIO_COLLECTION_ITEMS,
+  MAX_UNHEARD_SCENARIO_ITEMS,
   type AdventureSession,
   type LocationContext,
 } from "@codex/adventure-engine";
@@ -53,31 +56,50 @@ export function seedWorldEntryBackground(
 
   const batchId = allocateId();
   const existingItems = session.scenarioCollection?.items ?? [];
-  const existingLeads = new Set(
-    existingItems.map((item) => item.playerVisible.lead.trim().toLowerCase()),
-  );
 
-  // Filter out any candidates that duplicate existing leads in the session
-  const nonDuplicate = chosen.filter(
+  // Filter out trivial ambient colour and cross-location semantic duplicates
+  const eligible = chosen.filter(
     (selected) =>
-      !existingLeads.has(selected.playerVisible.lead.trim().toLowerCase()),
+      isActionableRumourCandidate({
+        playerVisible: selected.playerVisible,
+        gmOnly: {
+          truth: `${selected.gmOnly.reality}: ${selected.gmOnly.whatsActuallyHappening}`,
+          ifInvestigated: selected.gmOnly.ifInvestigated,
+        },
+        anchorRefs: location.recordId ? [location.recordId] : [],
+      }) &&
+      !isSemanticallyDuplicateRumour(
+        {
+          playerVisible: selected.playerVisible,
+          gmOnly: {
+            truth: `${selected.gmOnly.reality}: ${selected.gmOnly.whatsActuallyHappening}`,
+            ifInvestigated: selected.gmOnly.ifInvestigated,
+          },
+          anchorRefs: location.recordId ? [location.recordId] : [],
+        },
+        existingItems,
+      ),
   );
-  if (nonDuplicate.length === 0) return session;
+  if (eligible.length === 0) return session;
 
-  // Prune older unheard scenarios from other locations if adding these would exceed max 8
+  // Prune older unheard scenarios from other locations if adding these would exceed max 8 or max 4 unheard
   const prunedExisting = pruneUnheardScenariosForNewBatch(
     existingItems,
-    nonDuplicate.length,
+    eligible.length,
     location,
   );
 
-  const availableSlots = Math.max(
-    0,
-    MAX_SCENARIO_COLLECTION_ITEMS - prunedExisting.length,
+  const availableSlots = Math.min(
+    Math.max(0, MAX_SCENARIO_COLLECTION_ITEMS - prunedExisting.length),
+    Math.max(
+      0,
+      MAX_UNHEARD_SCENARIO_ITEMS -
+        prunedExisting.filter((item) => item.knowledge === "unheard").length,
+    ),
   );
   if (availableSlots === 0) return session;
 
-  const itemsToSeed = nonDuplicate.slice(0, availableSlots);
+  const itemsToSeed = eligible.slice(0, availableSlots);
 
   const items = itemsToSeed.map((selected) => {
     const itemId = allocateId();

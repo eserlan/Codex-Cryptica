@@ -13,7 +13,11 @@ import type {
 } from "./cloud-backup-types";
 
 export type TrashLoadState =
-  "idle" | "loading" | "ready" | "unsupported" | "failed";
+  | "idle"
+  | "loading"
+  | "ready"
+  | "unsupported"
+  | "failed";
 
 type Outcome = "restored" | "gone" | "failed";
 

@@ -1,3 +1,4 @@
+import { ContextMeasurement } from "./adventure-context-diagnostics";
 import { buildAdventurePrompt } from "@codex/adventure-engine";
 import { aiClientManager as defaultAiClientManager } from "./client-manager";
 import type {
@@ -18,7 +19,7 @@ import {
 import { AdventureContentGeneration } from "./adventure-content-generation";
 import { streamAborted } from "./adventure-narration-stream";
 import {
-  adventureTurnResponseSchema,
+  formatAdventureTurnResponseSchemaContract,
   isInvalidAdventureResponse,
 } from "./adventure-response-schema";
 
@@ -162,7 +163,9 @@ export class AdventureTurnGenerationService {
     prompt: AdventurePrompt,
     systemInstruction: string,
     options: AdventureGenerationOptions,
+    measurement: ContextMeasurement,
     forceStructuredOutput = false,
+    repair = false,
   ): Promise<AdventureTurnGenerationResult> {
     streamAborted(options.signal ?? request.signal);
     if (
@@ -177,6 +180,7 @@ export class AdventureTurnGenerationService {
           prompt,
           systemInstruction,
           options,
+          measurement,
         ),
         "interaction",
         options,
@@ -189,6 +193,8 @@ export class AdventureTurnGenerationService {
         prompt,
         systemInstruction,
         options,
+        measurement,
+        repair,
       ),
       "stateless",
       options,
@@ -206,11 +212,40 @@ export class AdventureTurnGenerationService {
     const signal = options.signal ?? request.signal;
     streamAborted(signal);
     const prompt = buildAdventurePrompt(request);
+    const hasScenariosOrThreads =
+      (request.session.scenarioCollection?.items?.length ?? 0) > 0 ||
+      (request.session.emergentThreads?.length ?? 0) > 0 ||
+      (request.session.hiddenState.gmThreads?.length ?? 0) > 0;
+    const schemaContract = formatAdventureTurnResponseSchemaContract({
+      phase: request.phase,
+      hasPackage: Boolean(request.adventurePackage),
+      directorEnabled: request.directorEnabled !== false,
+      hasScenariosOrThreads,
+    });
     const systemInstruction =
       prompt.behavior +
-      "\n\nReturn only valid JSON that matches this response schema:\n" +
-      JSON.stringify(adventureTurnResponseSchema);
-    return this.generateWithPrompt(request, prompt, systemInstruction, options);
+      "\n\nReturn only valid JSON matching `Response`:\n" +
+      schemaContract;
+    const measurement = new ContextMeasurement(
+      prompt.serialized,
+      prompt.behavior,
+      request.retrievalDiagnostics?.selected ??
+        [...request.anchors, ...request.relevant].map(
+          (source) => source.recordId,
+        ),
+      request.retrievalDiagnostics,
+      Boolean(request.correction),
+    );
+    const proposal = await this.generateWithPrompt(
+      request,
+      prompt,
+      systemInstruction,
+      options,
+      measurement,
+    );
+    if (proposal.generationInfo)
+      proposal.generationInfo.contextDiagnostics = measurement.snapshot();
+    return proposal;
   }
 
   private async generateWithPrompt(
@@ -218,12 +253,14 @@ export class AdventureTurnGenerationService {
     prompt: AdventurePrompt,
     systemInstruction: string,
     options: AdventureGenerationOptions,
+    measurement: ContextMeasurement,
   ): Promise<AdventureTurnGenerationResult> {
     const interaction = await this.tryInteraction(
       request,
       prompt,
       systemInstruction,
       options,
+      measurement,
     );
     if (interaction.result) return interaction.result;
     return this.generateStateless(
@@ -231,6 +268,7 @@ export class AdventureTurnGenerationService {
       prompt,
       systemInstruction,
       options,
+      measurement,
       interaction.fallbackToStateless,
     );
   }
@@ -240,6 +278,7 @@ export class AdventureTurnGenerationService {
     prompt: AdventurePrompt,
     systemInstruction: string,
     options: AdventureGenerationOptions,
+    measurement: ContextMeasurement,
   ): Promise<{
     result?: AdventureTurnGenerationResult;
     fallbackToStateless: boolean;
@@ -253,6 +292,7 @@ export class AdventureTurnGenerationService {
         prompt,
         systemInstruction,
         options,
+        measurement,
       );
       return {
         result: this.withGenerationInfo(
@@ -264,6 +304,16 @@ export class AdventureTurnGenerationService {
         fallbackToStateless: false,
       };
     } catch (error) {
+      const signal = options.signal ?? request.signal;
+      if (
+        isInvalidAdventureResponse(error) &&
+        Boolean(this.aiClient.getModel) &&
+        !signal?.aborted
+      ) {
+        this.clearInteraction(request.session.id);
+        request.onNarration?.("");
+        return { fallbackToStateless: true };
+      }
       if (!canUseStatelessFallback(error)) throw error;
       // Providers that cannot store conversations retain the original
       // stateless structured streaming path. No remote ID is persisted.
@@ -290,6 +340,7 @@ export class AdventureTurnGenerationService {
     prompt: AdventurePrompt,
     systemInstruction: string,
     options: AdventureGenerationOptions,
+    measurement: ContextMeasurement,
     fallbackToStateless: boolean,
   ): Promise<AdventureTurnGenerationResult> {
     const signal = options.signal ?? request.signal;
@@ -300,6 +351,7 @@ export class AdventureTurnGenerationService {
           prompt,
           systemInstruction,
           options,
+          measurement,
         );
         if (streamed) {
           return this.withGenerationInfo(
@@ -324,6 +376,8 @@ export class AdventureTurnGenerationService {
           systemInstruction +
             "\n\nThe preceding response was invalid. Regenerate the turn as one complete JSON object matching the supplied schema. Do not include markdown.",
           options,
+          measurement,
+          true,
           true,
         );
       }
@@ -334,6 +388,7 @@ export class AdventureTurnGenerationService {
       prompt,
       systemInstruction,
       options,
+      measurement,
       fallbackToStateless,
     );
   }

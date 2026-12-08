@@ -59,16 +59,15 @@
           oninput={() => markGm(clue)}
           disabled={locked}
           placeholder="The fact"
-          aria-label="The fact"
-          class="{prepFieldClass} flex-1 resize-none"
-        ></textarea>
+          aria-label="Fact {index + 1}"
+          class="{prepFieldClass} flex-1 resize-none"></textarea>
         <PrepAiTag source={clue.source} />
         <button
           type="button"
           onclick={() => (clues = clues.filter((_, i) => i !== index))}
           disabled={locked}
           class={prepRemoveClass}
-          aria-label="Remove fact"
+          aria-label="Remove fact {index + 1}"
           title="Remove"
         >
           <span class="icon-[lucide--trash-2] h-3.5 w-3.5" aria-hidden="true"
@@ -85,11 +84,15 @@
         {@attach autosize(() => clue.routes.join("\n"))}
         rows="2"
         placeholder="Ways to find it, one per line"
-        aria-label="Ways to find this fact, one per line"
-        class="{prepFieldClass} resize-none"
-      ></textarea>
+        aria-label="Ways to find fact {index + 1}, one per line"
+        class="{prepFieldClass} resize-none"></textarea>
       <label class="flex items-center gap-1.5 text-sm text-theme-muted">
-        <input type="checkbox" bind:checked={clue.critical} disabled={locked} />
+        <input
+          type="checkbox"
+          bind:checked={clue.critical}
+          disabled={locked}
+          aria-label="Progress depends on this, fact {index + 1}"
+        />
         Progress depends on this
       </label>
       {#if bottlenecks.has(clue.id)}

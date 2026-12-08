@@ -4,7 +4,7 @@ export const diceRoller: FeatureEntry = {
   id: "dice-roller",
   title: "Dice Roller",
   summary:
-    "Roll dice from a floating window opened with the dice button in the header, by clicking dice or typing a formula such as 2d20kh1 + 5. Results stay in Session History with a reroll button, and are shared with a VTT session's chat.",
+    "Quick roll d4 to d100 on Play, or choose More dice there for the floating roller and formulas such as 2d20kh1 + 5. Guests also have a header dice button. Rolls stay in Session History with a reroll button, and are shared with a VTT session's chat.",
   channel: "production",
   routes: ["/(app)/dice"],
   areas: ["other"],
@@ -15,7 +15,7 @@ export const diceRoller: FeatureEntry = {
       id: "roll-a-formula",
       title: "Roll dice",
       steps: [
-        "Choose the dice button in the header. If it is missing, switch from Guided mode to Full Toolbox.",
+        "Open Play and choose More dice. Guests can also use the dice button in the header.",
         "Click dice to build a formula, or type one such as 2d20kh1 + 5.",
         "Press ROLL. Use Reroll this formula in Session History to roll it again.",
       ],

@@ -32,6 +32,14 @@ export interface CanvasAddResult {
 
 interface CanvasLoadRequest {
   vaultId: string;
+  generation: number;
+  promise: Promise<void>;
+}
+
+interface PendingCanvasSave {
+  canvasId: string;
+  vaultId: string;
+  generation: number;
   promise: Promise<void>;
 }
 
@@ -64,6 +72,7 @@ export class CanvasRegistryStore {
   >([]);
   private saveQueue: KeyedTaskQueue | null = null;
   private loadRequest: CanvasLoadRequest | undefined;
+  private pendingSaves = new Map<string, PendingCanvasSave>();
   private registryGeneration = 0;
   private readonly clock: Clock;
   private idGenerator: IdGenerator;
@@ -113,22 +122,48 @@ export class CanvasRegistryStore {
     // the same registry concurrently. A second stale disk read must not
     // replace the imported canvas after the first reader marks it loaded.
     if (this.loadRequest?.vaultId === vaultId) return this.loadRequest.promise;
-    const request: CanvasLoadRequest = { vaultId, promise: Promise.resolve() };
+    const request: CanvasLoadRequest = {
+      vaultId,
+      generation: this.registryGeneration,
+      promise: Promise.resolve(),
+    };
     this.loadRequest = request;
     request.promise = this.readVaultCanvases(request);
     return request.promise;
   }
 
+  private async waitForPendingSaves(request: CanvasLoadRequest) {
+    while (this.loadRequest === request) {
+      const inFlight = Array.from(this.pendingSaves.values())
+        .filter((pending) => pending.vaultId === request.vaultId)
+        .map((pending) => pending.promise);
+      if (inFlight.length === 0) return;
+      await Promise.allSettled(inFlight);
+    }
+  }
+
   private async readVaultCanvases(request: CanvasLoadRequest) {
     this.status = "loading";
     try {
+      await this.waitForPendingSaves(request);
+      if (this.loadRequest !== request) return;
       const vaultDir = await getVaultDir(
         vaultRegistry.rootHandle!,
         request.vaultId,
       );
       const canvases = await loadCanvasesFromDisk(vaultDir);
       if (this.loadRequest !== request) return;
-      this.canvases = canvases;
+      const merged: Record<string, Canvas> = { ...canvases };
+      for (const [canvasId, pending] of this.pendingSaves) {
+        if (
+          pending.vaultId === request.vaultId &&
+          pending.generation === request.generation &&
+          this.canvases[canvasId]
+        ) {
+          merged[canvasId] = this.canvases[canvasId];
+        }
+      }
+      this.canvases = merged;
       this.status = "idle";
       this.isLoaded = true;
     } catch (e) {
@@ -266,8 +301,9 @@ export class CanvasRegistryStore {
     const data = this.canvases[id];
     if (!data) return;
 
+    const generation = this.registryGeneration;
     this.status = "saving";
-    return this.saveQueue.enqueue(`canvas-${id}`, async () => {
+    const promise = this.saveQueue.enqueue(`canvas-${id}`, async () => {
       try {
         const vaultDir = await getVaultDir(vaultRegistry.rootHandle!, vaultId);
         await saveCanvasToDisk(vaultDir, id, data);
@@ -287,6 +323,21 @@ export class CanvasRegistryStore {
         );
       }
     });
+
+    const pending: PendingCanvasSave = {
+      canvasId: id,
+      vaultId,
+      generation,
+      promise,
+    };
+    this.pendingSaves.set(id, pending);
+    try {
+      await promise;
+    } finally {
+      if (this.pendingSaves.get(id) === pending) {
+        this.pendingSaves.delete(id);
+      }
+    }
   }
 
   async addEntities(

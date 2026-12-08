@@ -43,6 +43,5 @@
     class="rounded border border-theme-border bg-theme-bg px-3 py-2 font-mono text-xs text-theme-text focus:border-theme-primary focus:outline-none"
     bind:value={pasted}
     placeholder={kind === "deck" ? cardPlaceholder : placeholder}
-    data-testid="import-paste"
-  ></textarea>
+    data-testid="import-paste"></textarea>
 </label>

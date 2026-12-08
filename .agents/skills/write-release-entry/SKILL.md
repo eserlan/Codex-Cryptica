@@ -45,7 +45,7 @@ one good entry here is the entire editorial job of a release.
    associated specs. Roadmap entries MAY be technical; releases.json MUST NOT.
 
 5. **Validate.** Run `bunx vitest run src/lib/components/modals/ChangelogModal.test.ts`
-   from `apps/web`. Prettier runs via the commit hooks.
+   from `apps/web`. oxfmt runs via the commit hooks.
 
 6. **Set up the release mechanics** (do NOT do the automation's job):
    - NEVER bump `apps/web/package.json`, the `VERSION` fallback in

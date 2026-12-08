@@ -22,6 +22,7 @@
 import { existsSync, readFileSync } from "fs";
 import { resolve, dirname, join } from "path";
 import { fileURLToPath } from "url";
+import { gzipSync } from "zlib";
 
 /**
  * Patterns (substrings) that must not appear in the entry graph of `/`, as a
@@ -43,6 +44,28 @@ export const ENTRY_GRAPH_DENYLIST = [
   "layout.worker",
   "packages/gdrive-sync/src/",
   "cytoscape",
+  "src/lib/cloud-bridge/p2p/",
+  "packages/cloud-backup-sync/src/",
+  "packages/stat-sheet-engine/src/",
+  "src/lib/stores/vtt/",
+  "packages/help-engine/src/",
+];
+
+/** Heavy runtime that must stay off the first-load graph of public marketing routes. */
+export const MARKETING_ROUTE_DENYLIST = [
+  "campaign-generator-registry",
+  // Keep pure error classification available to render local/offline forms.
+  // The model manager/client and generation services are action-only.
+  "packages/ai-engine/src/client-manager.ts",
+  "packages/ai-engine/src/direct-ai-client.ts",
+  "packages/ai-engine/src/text-generation-",
+  "packages/ai-engine/src/image-generation.service.ts",
+  "packages/ai-engine/src/context-retrieval.service.ts",
+  "packages/adventure-engine/src/",
+  "@tiptap/",
+  "prosemirror-",
+  "cytoscape",
+  "packages/graph-engine/src/",
 ];
 
 /** Heavy runtime that must stay off the first-load graph of public generators. */
@@ -53,22 +76,36 @@ export const GENERATOR_ROUTE_CHECKS = [
   "/(marketing)/tools/idea-developer",
 ].map((route) => ({
   route,
-  denylist: [
-    "campaign-generator-registry",
-    // Keep pure error classification available to render local/offline forms.
-    // The model manager/client and generation services are action-only.
-    "packages/ai-engine/src/client-manager.ts",
-    "packages/ai-engine/src/direct-ai-client.ts",
-    "packages/ai-engine/src/text-generation-",
-    "packages/ai-engine/src/image-generation.service.ts",
-    "packages/ai-engine/src/context-retrieval.service.ts",
-    "packages/adventure-engine/src/",
-    "@tiptap/",
-    "prosemirror-",
-    "cytoscape",
-    "packages/graph-engine/src/",
-  ],
+  denylist: MARKETING_ROUTE_DENYLIST,
 }));
+
+/** Representative marketing routes checked alongside `/` on every build. */
+export const MARKETING_ROUTE_CHECKS = [
+  "/(marketing)/for/[slug]",
+  "/(marketing)/answers/[slug]",
+]
+  .map((route) => ({
+    route,
+    denylist: MARKETING_ROUTE_DENYLIST,
+  }))
+  .concat(GENERATOR_ROUTE_CHECKS);
+
+/**
+ * Per-route compressed (gzip) static JS+CSS budgets in KiB (~17% headroom
+ * above measured production baselines). Shared chunks are counted once per
+ * route. To update a budget intentionally after a justified bundle change,
+ * run `cd apps/web && bun run build`, review the reported gzip totals, and
+ * adjust the route's entry here with a brief note in the PR description.
+ */
+export const ROUTE_GZIP_BUDGETS_KB = {
+  "/(app)": 750,
+  "/(marketing)/for/[slug]": 290,
+  "/(marketing)/answers/[slug]": 550,
+  "/(marketing)/generators/[slug=generator_slug]": 1600,
+  "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]": 1600,
+  "/(marketing)/tools/session-prep-builder": 620,
+  "/(marketing)/tools/idea-developer": 605,
+};
 
 const MANIFEST_PATH = ".svelte-kit/output/client/.vite/manifest.json";
 const WORKER_REF = /workers\/[\w.-]+-[\w-]+\.js/g;
@@ -148,7 +185,40 @@ export function analyzeEntryGraph({ manifest, readText }) {
   return analyzeRouteEntryGraph({ manifest, readText, routePath: "/(app)" });
 }
 
-/** Analyze one route's static module graph; dynamic imports are excluded. */
+function addChunkRef(map, name, chunk) {
+  map.set(name, [...(map.get(name) ?? []), chunk]);
+}
+
+function measureGzipBytes(text) {
+  return gzipSync(Buffer.from(text, "utf8")).length;
+}
+
+function inspectJsChunk(file, readText, modules, workers) {
+  const code = readText(file);
+  if (code === null) throw new Error(`Missing build file ${file}`);
+  // Rollup emits no map for some tiny helper chunks; they list no modules.
+  const map = readText(`${file}.map`);
+  const sources = map === null ? [] : (JSON.parse(map).sources ?? []);
+  for (const source of sources) {
+    addChunkRef(modules, normalizeSource(source), file);
+  }
+  for (const ref of new Set(code.match(WORKER_REF) ?? [])) {
+    addChunkRef(workers, ref, file);
+  }
+  return measureGzipBytes(code);
+}
+
+function measureCssFiles(seenCss, readText) {
+  let cssGzipBytes = 0;
+  for (const cssFile of seenCss) {
+    const css = readText(cssFile);
+    if (css === null) throw new Error(`Missing build file ${cssFile}`);
+    cssGzipBytes += measureGzipBytes(css);
+  }
+  return cssGzipBytes;
+}
+
+/** Analyze one route's static module graph and compressed JS+CSS totals; dynamic imports are excluded. */
 export function analyzeRouteEntryGraph({ manifest, readText, routePath }) {
   const appItem = findAppEntry(manifest);
   if (!appItem) throw new Error("Manifest has no app.js entry");
@@ -159,30 +229,64 @@ export function analyzeRouteEntryGraph({ manifest, readText, routePath }) {
     manifest,
     findRouteEntryKeys(manifest, appCode, routePath),
   );
-  const chunks = [];
+  const seenJs = new Set();
+  const seenCss = new Set();
   const modules = new Map(); // module -> chunk files
   const workers = new Map(); // worker file -> chunk files
-  const add = (map, name, chunk) => {
-    map.set(name, [...(map.get(name) ?? []), chunk]);
-  };
+  let jsGzipBytes = 0;
 
   for (const key of keys) {
-    const { file } = manifest[key];
-    if (!file.endsWith(".js")) continue;
-    chunks.push(file);
-    const code = readText(file);
-    if (code === null) throw new Error(`Missing build file ${file}`);
-    // Rollup emits no map for some tiny helper chunks; they list no modules.
-    const map = readText(`${file}.map`);
-    for (const source of map === null ? [] : (JSON.parse(map).sources ?? [])) {
-      add(modules, normalizeSource(source), file);
-    }
-    for (const ref of new Set(code.match(WORKER_REF) ?? [])) {
-      add(workers, ref, file);
+    const item = manifest[key];
+    for (const cssFile of item.css ?? []) seenCss.add(cssFile);
+    if (item.file.endsWith(".css")) {
+      seenCss.add(item.file);
+    } else if (item.file.endsWith(".js") && !seenJs.has(item.file)) {
+      seenJs.add(item.file);
+      jsGzipBytes += inspectJsChunk(item.file, readText, modules, workers);
     }
   }
-  chunks.sort();
-  return { routePath, chunks, modules, workers };
+
+  const cssGzipBytes = measureCssFiles(seenCss, readText);
+  return {
+    routePath,
+    chunks: [...seenJs].sort(),
+    cssFiles: [...seenCss].sort(),
+    jsGzipBytes,
+    cssGzipBytes,
+    totalGzipBytes: jsGzipBytes + cssGzipBytes,
+    modules,
+    workers,
+  };
+}
+
+/** Formats bytes as KiB with two decimal places. */
+export function formatKb(bytes) {
+  return (bytes / 1024).toFixed(2);
+}
+
+/** Returns a clear error message if a route exceeds its gzip JS+CSS budget. */
+export function findBudgetViolations(
+  graph,
+  routeBudgetsKb = ROUTE_GZIP_BUDGETS_KB,
+) {
+  const budgetKb = routeBudgetsKb?.[graph.routePath];
+  if (typeof budgetKb !== "number") return [];
+  const budgetBytes = budgetKb * 1024;
+  if (graph.totalGzipBytes <= budgetBytes) return [];
+  return [
+    `Gzip budget exceeded for ${graph.routePath}: measured ${formatKb(graph.totalGzipBytes)} KB (JS ${formatKb(graph.jsGzipBytes)} KB, CSS ${formatKb(graph.cssGzipBytes)} KB) > budget ${budgetKb.toFixed(2)} KB. Update ROUTE_GZIP_BUDGETS_KB in apps/web/scripts/check-entry-graph.mjs if this increase is intentional.`,
+  ];
+}
+
+/** Formats one route's static asset count and gzip size summary. */
+export function formatRouteBudgetSummary(
+  graph,
+  routeBudgetsKb = ROUTE_GZIP_BUDGETS_KB,
+) {
+  const budgetKb = routeBudgetsKb?.[graph.routePath];
+  const budgetNote =
+    typeof budgetKb === "number" ? ` [budget: ${budgetKb.toFixed(2)} KB]` : "";
+  return `Static assets on ${graph.routePath}: ${formatKb(graph.totalGzipBytes)} KB gzip (JS ${formatKb(graph.jsGzipBytes)} KB / ${graph.chunks.length} files, CSS ${formatKb(graph.cssGzipBytes)} KB / ${graph.cssFiles.length} files)${budgetNote}`;
 }
 
 /** One message per denylisted module or worker on the graph. */
@@ -223,7 +327,8 @@ export function formatReport(graph) {
 export function checkEntryGraph({
   appDir,
   denylist = ENTRY_GRAPH_DENYLIST,
-  generatorRouteChecks = GENERATOR_ROUTE_CHECKS,
+  generatorRouteChecks = MARKETING_ROUTE_CHECKS,
+  routeBudgetsKb = ROUTE_GZIP_BUDGETS_KB,
   exists = existsSync,
   read = (path) => readFileSync(path, "utf8"),
 }) {
@@ -239,32 +344,25 @@ export function checkEntryGraph({
     return { errors: [`Build output not found: ${buildDir}`], report: "" };
   }
   try {
-    const graph = analyzeEntryGraph({
-      manifest: JSON.parse(read(manifestPath)),
-      readText: (file) => {
-        const path = join(buildDir, file);
-        return exists(path) ? read(path) : null;
-      },
-    });
+    const manifest = JSON.parse(read(manifestPath));
+    const readText = (file) => {
+      const path = join(buildDir, file);
+      return exists(path) ? read(path) : null;
+    };
+    const graph = analyzeEntryGraph({ manifest, readText });
     const routeGraphs = generatorRouteChecks.map(({ route }) =>
-      analyzeRouteEntryGraph({
-        manifest: JSON.parse(read(manifestPath)),
-        readText: (file) => {
-          const path = join(buildDir, file);
-          return exists(path) ? read(path) : null;
-        },
-        routePath: route,
-      }),
+      analyzeRouteEntryGraph({ manifest, readText, routePath: route }),
     );
     const errors = [
       ...findViolations(graph, denylist),
-      ...routeGraphs.flatMap((routeGraph, index) =>
-        findViolations(routeGraph, generatorRouteChecks[index].denylist),
-      ),
+      ...findBudgetViolations(graph, routeBudgetsKb),
+      ...routeGraphs.flatMap((routeGraph, index) => [
+        ...findViolations(routeGraph, generatorRouteChecks[index].denylist),
+        ...findBudgetViolations(routeGraph, routeBudgetsKb),
+      ]),
     ];
-    const routeSummary = routeGraphs.map(
-      (routeGraph) =>
-        `Static chunks on ${routeGraph.routePath} (${routeGraph.chunks.length})`,
+    const routeSummary = [graph, ...routeGraphs].map((routeGraph) =>
+      formatRouteBudgetSummary(routeGraph, routeBudgetsKb),
     );
     return {
       errors,

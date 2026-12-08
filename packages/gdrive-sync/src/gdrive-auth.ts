@@ -18,20 +18,30 @@ async function waitUntil(
 
 const GIS_SCRIPT_URL = "https://accounts.google.com/gsi/client";
 let gisLoadPromise: Promise<boolean> | null = null;
+type GisDocument = Pick<Document, "head" | "createElement">;
+type GisDocumentProvider = () => GisDocument | null;
+
+function getBrowserDocument(): GisDocument | null {
+  return typeof document === "undefined" ? null : document;
+}
 
 function isGisReady(): boolean {
   return typeof google !== "undefined" && !!google.accounts?.oauth2;
 }
 
-async function ensureGisLoaded(timeoutMs = 5000): Promise<boolean> {
+async function ensureGisLoaded(
+  timeoutMs = 5000,
+  doc: GisDocument | null = getBrowserDocument(),
+): Promise<boolean> {
   if (isGisReady()) return true;
-  if (typeof document === "undefined" || !document.head) {
+  const head = doc?.head;
+  if (!head) {
     return waitUntil(isGisReady, { intervalMs: 100, timeoutMs });
   }
   if (gisLoadPromise) return gisLoadPromise;
 
   gisLoadPromise = new Promise<boolean>((resolve) => {
-    const existing = document.head.querySelector(
+    const existing = head.querySelector(
       `script[src="${GIS_SCRIPT_URL}"]`,
     ) as HTMLScriptElement | null;
     if (existing) {
@@ -39,7 +49,7 @@ async function ensureGisLoaded(timeoutMs = 5000): Promise<boolean> {
       return;
     }
 
-    const script = document.createElement("script");
+    const script = doc.createElement("script");
     script.src = GIS_SCRIPT_URL;
     script.async = true;
     script.defer = true;
@@ -69,7 +79,7 @@ async function ensureGisLoaded(timeoutMs = 5000): Promise<boolean> {
 
     script.addEventListener("load", onLoad);
     script.addEventListener("error", onError);
-    document.head.appendChild(script);
+    head.appendChild(script);
   }).finally(() => {
     gisLoadPromise = null;
   });
@@ -92,11 +102,16 @@ export class GDriveAuthService implements IGDriveAuthService {
     Promise<google.accounts.oauth2.TokenClient>
   >();
   private activeScope: string;
+  private readonly getDocument: GisDocumentProvider;
 
   private readonly SCOPES = "https://www.googleapis.com/auth/drive.file";
   private readonly CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 
-  constructor(private clock: Clock = systemClock) {
+  constructor(
+    private clock: Clock = systemClock,
+    deps: { getDocument?: GisDocumentProvider } = {},
+  ) {
+    this.getDocument = deps.getDocument ?? getBrowserDocument;
     this.activeScope = this.SCOPES;
 
     if (browser && !this.CLIENT_ID) {
@@ -126,7 +141,7 @@ export class GDriveAuthService implements IGDriveAuthService {
 
     const promise = (async () => {
       // Lazy-load Google Identity Services only when Drive auth is used (max 5s)
-      const loaded = await ensureGisLoaded(5000);
+      const loaded = await ensureGisLoaded(5000, this.getDocument());
 
       if (!loaded) {
         throw new Error(

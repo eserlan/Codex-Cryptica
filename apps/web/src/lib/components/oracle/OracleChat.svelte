@@ -20,6 +20,8 @@
   import { isChatNearBottom, scrollChatToBottom } from "./oracle-chat-scroll";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import EmptyState from "#lib/components/ui/EmptyState.svelte";
+  import AdventureContextSelector from "./AdventureContextSelector.svelte";
+  import OracleDiagnosticsButton from "./OracleDiagnosticsButton.svelte";
   import {
     ORACLE_CHAT_INPUT_EVENT,
     getOracleChatDraft,
@@ -41,7 +43,12 @@
         .then((results) => results.map((r) => r.id)),
   );
   $effect(() => {
-    mentionController.syncVault((oracle.vault as any)?.activeVaultId);
+    const vaultId = (oracle.vault as any)?.activeVaultId;
+    mentionController.syncVault(vaultId);
+    oracle.context.adventureContext.syncVault(
+      vaultId,
+      oracle.context.isAdventureContextBlocked(),
+    );
   });
   $effect(() => () => mentionController.destroy());
   let lastInput = "";
@@ -462,8 +469,8 @@
       >
         <EmptyState
           icon="icon-[heroicons--sparkles]"
-          headline="The Archives are Open"
-          body="Greetings, Seeker. Ask of any entity in your vault and I shall consult the echoes of your lore."
+          headline="Ask the Oracle"
+          body="Ask a question about any entity, connection, or note in your vault."
         />
       </div>
     {/if}
@@ -547,6 +554,17 @@
         onSendAsText={() => void handleSubmit(true)}
       />
     {/if}
+    <div class="mb-2 flex items-center justify-between gap-2">
+      <AdventureContextSelector
+        selectionHelper={oracle.context.adventureContext}
+        blocked={oracle.context.isAdventureContextBlocked()}
+      />
+      <OracleDiagnosticsButton
+        isGuest={oracle.context.isGuestSession()}
+        turnCount={oracle.context.diagnosticTurnCount}
+        onGetSnapshot={() => oracle.context.getDiagnosticSnapshotJson()}
+      />
+    </div>
     <form
       onsubmit={(e) => {
         e.preventDefault();
@@ -567,8 +585,7 @@
         placeholder="Ask the archives or type &quot;/&quot; for commands..."
         class="flex-1 bg-theme-bg/50 border border-theme-border rounded px-3 sm:px-4 py-2.5 text-base sm:text-sm text-theme-text placeholder-theme-text/40 focus:outline-none focus:border-theme-primary focus:ring-1 focus:ring-theme-primary/20 transition-all font-body resize-none overflow-hidden no-scrollbar shadow-inner"
         disabled={oracle.isLoading}
-        rows="1"
-      ></textarea>
+        rows="1"></textarea>
       <button
         type="submit"
         class="w-10 h-10 flex items-center justify-center bg-theme-primary hover:bg-theme-secondary text-theme-bg rounded transition shadow-lg shadow-theme-primary/20 disabled:opacity-30 disabled:grayscale transition-all active:scale-95 shrink-0 self-end"

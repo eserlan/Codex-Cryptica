@@ -1,13 +1,13 @@
+import metadata from "./metadata/what-kind-of-ship-should-a-sci-fi-rpg-party-start-with";
 import type { AnswerConfigInput } from "../schema";
 
 export const whatKindOfShipShouldASciFiRpgPartyStartWith: AnswerConfigInput = {
   slug: "what-kind-of-ship-should-a-sci-fi-rpg-party-start-with",
-  category: "getting-started",
-  publishedAt: "2026-09-10",
-  question: "What kind of ship should a sci-fi RPG party start with?",
-  kind: "framework",
-  shortAnswer:
-    "Start the party with a ship that creates play rather than one that solves it: capable enough to travel and survive, but limited enough to leave room for upgrades, debts, repairs, compromises, and difficult choices. A scrappy freighter, a scout ship, and a salvage tug all work; a fully armed cruiser with no weaknesses does not, because there is nothing left for the campaign to give the crew.",
+  category: metadata.summary.category,
+  publishedAt: metadata.summary.publishedAt,
+  question: metadata.summary.question,
+  kind: metadata.summary.kind,
+  shortAnswer: metadata.summary.shortAnswer,
   sections: [
     {
       kind: "prose",
@@ -200,45 +200,11 @@ export const whatKindOfShipShouldASciFiRpgPartyStartWith: AnswerConfigInput = {
     "how-do-i-run-common-character-roles-in-a-sci-fi-or-space-opera-rpg",
     "how-do-i-run-a-sci-fi-horror-rpg",
   ],
-  labels: ["sci-fi"],
-  discovery: {
-    id: "answer-starter-ship-sci-fi",
-    parentCluster: "ship-creation",
-    primaryIntent: "what kind of ship should a sci-fi rpg party start with",
-    intentAliases: [
-      "best starter ship for a sci-fi rpg",
-      "what spaceship should my rpg party have",
-      "how big should a player ship be",
-      "should the party own their ship at the start of a campaign",
-    ],
-    uniqueValue:
-      "Six starter-ship archetypes tied to campaign style, a five-part recipe for a memorable specific ship, and direct guidance on scale, ownership, combat capability, and upgrade potential, rather than a single 'best ship' recommendation.",
-    relatedIntents: [
-      "generator-ship-generator",
-      "generator-star-system",
-      "for-space-opera",
-      "for-traveller",
-      "answer-create-sci-fi-star-system",
-      "answer-session-zero",
-      "example-cinder-wren",
-    ],
-    acknowledgedOverlap: [
-      {
-        with: "answer-starter-ship-pirate",
-        reason:
-          "Both pages help a party choose a starting vessel, but this page addresses starships and spacefaring campaign pressures, while the pirate page addresses sailing-era hulls, crews, coastal sailing limits, and prize-taking.",
-      },
-      {
-        with: "answer-create-sci-fi-star-system",
-        reason:
-          "The star system answer builds the destinations, routes, and factions the crew travels between; this answer builds the vessel that does the travelling, with its own distinct design recipe.",
-      },
-    ],
-  },
+  labels: metadata.summary.labels,
+  discovery: metadata.discovery,
   seo: {
     title: "What Ship Should a Sci-Fi RPG Party Start With? | Codex Cryptica",
-    description:
-      "Six starter-ship archetypes tied to campaign style, a five-part recipe for a memorable ship, and guidance on scale, ownership, combat capability, and upgrades.",
+    description: metadata.summary.seo.description,
     image:
       "https://assets.codexcryptica.com/og/what-kind-of-ship-should-a-sci-fi-rpg-party-start-with.jpg",
     imageAlt:

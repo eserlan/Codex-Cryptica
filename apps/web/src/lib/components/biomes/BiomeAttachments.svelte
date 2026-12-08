@@ -40,8 +40,7 @@
     rows="4"
     value={prompt}
     class="w-full break-words rounded border border-theme-border bg-theme-surface px-2 py-1 text-sm text-theme-text"
-    onfocus={(e) => e.currentTarget.select()}
-  ></textarea>
+    onfocus={(e) => e.currentTarget.select()}></textarea>
   <div class="flex flex-wrap gap-2">
     <button
       type="button"

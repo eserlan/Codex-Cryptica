@@ -65,14 +65,14 @@ describe("syncHelpGenerators formatter", () => {
     }
 
     expect(readFileSync(fixture.logPath, "utf8").trim().split("\n")).toEqual([
-      "prettier",
+      "oxfmt",
       "--write",
       fixture.outputPath,
     ]);
     expect(readFileSync(fixture.cwdPath, "utf8")).toBe(fixture.root);
   });
 
-  test("invokes bunx with Prettier in the configured repository root", () => {
+  test("invokes bunx with oxfmt in the configured repository root", () => {
     const fixture = createFixture(0);
 
     const result = syncHelpGenerators({
@@ -81,7 +81,7 @@ describe("syncHelpGenerators formatter", () => {
     });
 
     expect(readFileSync(fixture.logPath, "utf8").trim().split("\n")).toEqual([
-      "prettier",
+      "oxfmt",
       "--write",
       fixture.outputPath,
     ]);

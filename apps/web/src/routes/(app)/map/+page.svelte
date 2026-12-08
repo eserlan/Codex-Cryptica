@@ -1,6 +1,9 @@
 <script lang="ts">
   import EntityDetailPanel from "#lib/components/EntityDetailPanel.svelte";
+  import EmptyState from "#lib/components/ui/EmptyState.svelte";
   import MapHUD from "#lib/components/map/MapHUD.svelte";
+  import LivePlayerControls from "#lib/components/map/LivePlayerControls.svelte";
+  import ShellToggle from "#lib/components/map/ShellToggle.svelte";
   import HelpVttMapSurface from "#lib/components/help-assistant/HelpVttMapSurface.svelte";
   import MapUploadOverlay from "#lib/components/map/MapUploadOverlay.svelte";
   import MapView from "#lib/components/map/MapView.svelte";
@@ -71,6 +74,21 @@
   class="w-full h-full min-h-0 flex-1 flex flex-col bg-theme-bg overflow-hidden relative"
 >
   <HelpVttMapSurface />
+  <LivePlayerControls />
+  <ShellToggle />
+  {#if !mapStore.activeMap}
+    <header
+      class="p-4 border-b border-theme-border bg-theme-surface flex items-center justify-between gap-4 shrink-0"
+    >
+      <div class="flex items-center gap-3">
+        <span
+          aria-hidden="true"
+          class="icon-[lucide--map] text-theme-primary w-6 h-6"
+        ></span>
+        <h1 class="font-header text-lg font-bold text-theme-text">Map</h1>
+      </div>
+    </header>
+  {/if}
   {#if mapStore.activeMap}
     <MapView
       {hexCrawl}
@@ -111,82 +129,39 @@
       />
     {/if}
   {:else if isPublishedVaultReader}
-    <div
-      class="flex-1 flex flex-col items-center justify-center p-8 text-center"
-    >
-      <div
-        class="w-24 h-24 mb-8 rounded-full bg-theme-primary/10 flex items-center justify-center"
-      >
-        <span
-          class="icon-[lucide--map] text-theme-primary w-12 h-12"
-          aria-hidden="true"
-        ></span>
-      </div>
-      <h2
-        class="text-3xl font-bold text-theme-text mb-4 font-header uppercase tracking-tight"
-      >
-        No maps published
-      </h2>
-      <p class="text-theme-muted max-w-md font-body font-light leading-relaxed">
-        This world hasn't published any maps yet.
-      </p>
+    <div class="flex-1 flex flex-col items-center justify-center p-8">
+      <EmptyState
+        icon="icon-[lucide--map]"
+        headline="No maps published"
+        body="This world hasn't published any maps yet."
+      />
     </div>
   {:else if sessionModeStore.isGuestMode}
-    <div
-      class="flex-1 flex flex-col items-center justify-center p-8 text-center"
-    >
-      <div
-        class="w-24 h-24 mb-8 rounded-full bg-theme-primary/10 flex items-center justify-center"
-      >
-        <span
-          aria-hidden="true"
-          class="icon-[lucide--map] text-theme-primary w-12 h-12"
-        ></span>
-      </div>
-      <h2
-        class="text-3xl font-bold text-theme-text mb-4 font-header uppercase tracking-tight"
-      >
-        Waiting for host
-      </h2>
-      <p class="text-theme-muted max-w-md font-body font-light leading-relaxed">
-        The host hasn't shared a map yet. Once they do, it will appear here.
-      </p>
+    <div class="flex-1 flex flex-col items-center justify-center p-8">
+      <EmptyState
+        icon="icon-[lucide--map]"
+        headline="Waiting for host"
+        body="The host hasn't shared a map yet. Once they do, it will appear here."
+      />
     </div>
   {:else}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
-      class="flex-1 flex flex-col items-center justify-center p-8 text-center transition-colors duration-200 {controller.isDragging
+      class="flex-1 flex flex-col items-center justify-center p-8 transition-colors duration-200 {controller.isDragging
         ? 'bg-theme-primary/10'
         : ''}"
       ondragover={(event) => controller.onDragOver(event)}
       ondragleave={(event) => controller.onDragLeave(event)}
       ondrop={(event) => controller.onDrop(event)}
     >
-      <div
-        class="w-24 h-24 mb-8 rounded-full bg-theme-primary/10 flex items-center justify-center"
-      >
-        <span
-          aria-hidden="true"
-          class="icon-[lucide--map] text-theme-primary w-12 h-12"
-        ></span>
-      </div>
-      <h2
-        class="text-3xl font-bold text-theme-text mb-4 font-header uppercase tracking-tight"
-      >
-        No active map
-      </h2>
-      <p
-        class="text-theme-muted max-w-md mb-12 font-body font-light leading-relaxed"
-      >
-        Drag and drop a world image or tactical layout here, or click to upload
-        and start mapping your lore spatially.
-      </p>
-      <button
-        class="px-12 py-4 bg-theme-primary text-theme-bg font-bold uppercase font-header tracking-[0.2em] text-sm rounded-lg hover:shadow-[0_0_30px_var(--color-accent-primary)] transition-all active:scale-95"
-        onclick={() => (controller.showUpload = true)}
-      >
-        Upload World Image
-      </button>
+      <EmptyState
+        icon="icon-[lucide--map]"
+        headline="No active map"
+        body="Drag and drop a world image or tactical layout here, or upload one to start mapping your world."
+        cta="Upload world image"
+        onCta={() => (controller.showUpload = true)}
+        ctaTestId="map-upload-cta"
+      />
     </div>
   {/if}
 

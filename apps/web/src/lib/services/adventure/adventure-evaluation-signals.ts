@@ -54,11 +54,15 @@ export function hasSubstantiveAnswer(
   );
 }
 
+const ACTIONABLE_ROUTE_RE =
+  /\b(?:check|read|inspect|visit|ask|show|return|follow|compare|search|seek|look|take|consult|examine|question|speak|talk|head|go)\b.{0,100}\b(?:ledger|log|register|archive|office|tower|pier|quay|harbou?r|annex|glasshouse|pane|tray|note|inventory|sheet|witness|clerk|keeper|porter|worker|record|entry|entries|rope|latch|door|lantern|lamp|market|bell|bench|cellar|room|path|clue|trail)\b/i;
+
+const NEGATIVE_FINDING_RE =
+  /\b(?:intact|undisturbed|empty|absent|unbroken|untouched|nothing\s+(?:in|inside|there|found)|(?:no(?!\s+(?:one|body)\b)|without)\s+(?:[\w-]+\s+){0,2}(?:signs?|traces?|marks?|evidence|entries|records?|clues?|breaks?|damage|distress\s+calls?|rescue\s+requests?|alarms?|emergenc(?:y|ies)|theft|foul\s+play|forced\s+entry|break-?ins?|tampering|intruders?|struggle)|nothing\s+(?:indicates?|suggests?)|(?:not\s+(?:a\s+|been\s+)?(?:theft|stolen|tampered(?:\s+with)?|forced)|never\s+(?:stolen|tampered(?:\s+with)?|opened|moved)))\b/i;
+
 export function hasActionableRoute(evaluation: EvaluationTurn): boolean {
   const suggestionText = (evaluation.proposal.suggestedActions ?? []).join(" ");
-  return /\b(?:check|read|inspect|visit|ask|show|return|follow|compare|search|seek|look|take)\b.{0,100}\b(?:ledger|archive|tower|witness|clerk|record|rope|latch|market|bell)\b/i.test(
-    `${evaluation.narration}\n${suggestionText}`,
-  );
+  return ACTIONABLE_ROUTE_RE.test(`${evaluation.narration}\n${suggestionText}`);
 }
 
 export function isActionableProgress(
@@ -94,9 +98,7 @@ export function hasUsefulNegativeFinding(
     ]),
     evaluation.narration,
   ].join(" ");
-  return /\b(?:intact|undisturbed|empty|absent|unbroken|untouched|nothing\s+(?:in|inside|there|found)|(?:no|without)\s+(?:(?:clear|fresh|obvious|visible)\s+)?(?:signs?|traces?|marks?|evidence|entries|records?|clues?|breaks?|damage)(?:\s+of\b)?|nothing\s+(?:indicates?|suggests?)\b)\b/i.test(
-    findingText,
-  );
+  return NEGATIVE_FINDING_RE.test(findingText);
 }
 
 export function isValidQuietOutcome(

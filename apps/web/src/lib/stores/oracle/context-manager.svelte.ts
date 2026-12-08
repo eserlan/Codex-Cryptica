@@ -1,4 +1,7 @@
-import type { OracleExecutionContext } from "@codex/oracle-engine";
+import type {
+  OracleExecutionContext,
+  OracleTurnDiagnostic,
+} from "@codex/oracle-engine";
 import { oracleBridge } from "../../cloud-bridge/oracle-bridge";
 import * as Comlink from "comlink";
 import { appEventBus } from "@codex/events";
@@ -7,12 +10,70 @@ import { getConnectionProposer } from "./hooks";
 import { withLoreTemplate } from "./lore-template";
 import type { OracleUiSnapshot, IOracleStore } from "./types";
 import { createRandomSourceOracleAdapter } from "#lib/features/random/oracle-adapter.svelte.js";
+import { OracleAdventureContextSelection } from "./adventure-context-selection.svelte";
+import {
+  OracleDiagnosticBuffer,
+  oracleDiagnosticJson,
+} from "#lib/services/oracle/oracle-diagnostic-snapshot.js";
 
 /** One adapter for the session; it reads the open vault on every call. */
 const randomSourceOracle = createRandomSourceOracleAdapter();
 
 export class OracleContextManager {
-  constructor(private store: IOracleStore) {}
+  diagnosticTurnCount = $state(0);
+  private diagnosticSessionGeneration = 0;
+
+  constructor(
+    private store: IOracleStore,
+    readonly adventureContext: OracleAdventureContextSelection = new OracleAdventureContextSelection(),
+    readonly diagnostics: OracleDiagnosticBuffer = new OracleDiagnosticBuffer(),
+  ) {}
+
+  isGuestSession(): boolean {
+    const s = this.store;
+    return Boolean(s.vault.isGuest || s.sessionModeStore.isGuestMode);
+  }
+
+  recordTurnDiagnostic(
+    diagnostic: OracleTurnDiagnostic,
+    expectedVaultId = this.store.vault.activeVaultId,
+    expectedGeneration = this.diagnosticSessionGeneration,
+  ): void {
+    if (this.isGuestSession()) return;
+    if (
+      expectedGeneration !== this.diagnosticSessionGeneration ||
+      expectedVaultId !== this.store.vault.activeVaultId ||
+      diagnostic.vaultId !== expectedVaultId
+    ) {
+      return;
+    }
+    this.diagnostics.record(diagnostic);
+    this.diagnosticTurnCount = this.diagnostics.count;
+  }
+
+  clearDiagnostics(): void {
+    this.diagnosticSessionGeneration += 1;
+    this.diagnostics.clear();
+    this.diagnosticTurnCount = 0;
+  }
+
+  // fallow-ignore-next-line unused-class-member
+  getDiagnosticSnapshotJson(): string | null {
+    if (this.isGuestSession()) return null;
+    return oracleDiagnosticJson(this.diagnostics.getTurns(), {
+      isGuest: false,
+      evictedTurns: this.diagnostics.evictedTurns,
+    });
+  }
+
+  isAdventureContextBlocked(): boolean {
+    const s = this.store;
+    return Boolean(
+      s.vault.isGuest ||
+      s.sessionModeStore.isGuestMode ||
+      s.sessionModeStore.isDemoMode,
+    );
+  }
 
   private createUiStoreSnapshot(): OracleUiSnapshot {
     const s = this.store;
@@ -29,6 +90,8 @@ export class OracleContextManager {
   getExecutionContext(): OracleExecutionContext {
     const s = this.store;
     const isWorker = oracleBridge.isReady;
+    const requestVaultId = s.vault.activeVaultId;
+    const requestEntitiesRef = s.vault.entities;
 
     /**
      * Helper to wrap a method with Comlink.proxy only if it exists.
@@ -54,7 +117,31 @@ export class OracleContextManager {
         addConnection: wrap(s.vault.addConnection?.bind(s.vault)),
         removeConnection: wrap(s.vault.removeConnection?.bind(s.vault)),
         saveImageToVault: wrap(s.vault.saveImageToVault?.bind(s.vault)),
-        loadEntityContent: wrap(s.vault.loadEntityContent?.bind(s.vault)),
+        loadEntityContent: wrap(
+          s.vault.loadEntityContent
+            ? async (id: string) => {
+                if (
+                  s.vault.activeVaultId !== requestVaultId ||
+                  s.vault.entities !== requestEntitiesRef
+                ) {
+                  return undefined;
+                }
+                await s.vault.loadEntityContent!(id);
+                if (
+                  s.vault.activeVaultId !== requestVaultId ||
+                  s.vault.entities !== requestEntitiesRef
+                ) {
+                  return undefined;
+                }
+                const loaded = s.vault.entities?.[id];
+                if (!loaded) return undefined;
+                return {
+                  content: loaded.content,
+                  lore: loaded.lore,
+                };
+              }
+            : undefined,
+        ),
       },
       uiStore: this.createUiStoreSnapshot(),
       chatHistory: {
@@ -245,6 +332,23 @@ export class OracleContextManager {
       customImageApiKey: s.settings?.customImageApiKey,
       customImageModel: s.settings?.customImageModel,
       isDemoMode: s.sessionModeStore.isDemoMode,
+      isGuestMode: Boolean(s.sessionModeStore.isGuestMode),
+      getAdventurePlayContext: wrap(async () => {
+        if (this.adventureContext.selection.mode === "off") {
+          return { mode: "off", blockedReason: "disabled" };
+        }
+        const isStillValid = () =>
+          Boolean(requestVaultId) &&
+          s.vault.activeVaultId === requestVaultId &&
+          !this.isAdventureContextBlocked();
+        if (!isStillValid()) return undefined;
+        const resolved = await this.adventureContext.resolveContextWithKey(
+          requestVaultId,
+          false,
+          { isStillValid },
+        );
+        return isStillValid() ? resolved : undefined;
+      }),
       // Guests can't accept proposals, and guest vault entities are $state
       // proxies that fail structured cloning across the worker boundary.
       automationPolicy: s.sessionModeStore.isGuestMode
@@ -277,6 +381,18 @@ export class OracleContextManager {
           entityId: event.entityId,
         }),
       ),
+      onTurnDiagnostic: (() => {
+        if (this.isGuestSession()) return undefined;
+        const diagnosticVaultId = requestVaultId;
+        const diagnosticGeneration = this.diagnosticSessionGeneration;
+        return wrap((diagnostic: OracleTurnDiagnostic) => {
+          this.recordTurnDiagnostic(
+            diagnostic,
+            diagnosticVaultId,
+            diagnosticGeneration,
+          );
+        });
+      })(),
       draftingEngine: s.draftingEngine,
       eventBus: appEventBus,
       nodeMergeService: {

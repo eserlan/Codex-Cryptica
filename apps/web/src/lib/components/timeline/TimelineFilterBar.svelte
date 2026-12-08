@@ -1,4 +1,5 @@
 <script lang="ts">
+  /* eslint-disable svelte/no-useless-mustaches -- Class expressions retain inline ui-check-ignore notes for preserved colours (#5525). */
   import { timelineStore } from "#lib/stores/timeline.svelte.js";
   import { categories } from "#lib/stores/categories.svelte.js";
   import { getIconClass } from "#lib/utils/icons.js";
@@ -56,7 +57,8 @@
     aria-controls="timeline-filter-bar-body"
     data-testid="filter-bar-toggle"
     onclick={() => timelineStore.toggleFilterBar()}
-    class="relative flex items-center gap-1.5 rounded-md border border-theme-border px-2 py-1 text-micro font-mono uppercase tracking-widest text-theme-muted transition-colors hover:border-theme-primary/40 hover:text-theme-text"
+    class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+    "relative flex min-h-11 items-center gap-1.5 rounded-md border border-theme-border px-3 py-1 text-xs font-medium text-theme-muted transition-colors hover:border-theme-primary/40 hover:text-theme-text"}
   >
     <span class="icon-[lucide--sliders-horizontal] h-3 w-3" aria-hidden="true"
     ></span>
@@ -120,7 +122,7 @@
           ></span>
           {#if count > 0 && !timelineStore.typeFilters.has(cat.id)}
             <span
-              class="absolute -top-2 -right-2 flex h-5 w-5 items-center justify-center rounded-full bg-theme-primary/10 text-nano font-bold leading-none text-theme-primary"
+              class="absolute -top-2 -right-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-theme-primary/10 px-1 text-xs font-bold leading-none text-theme-text"
             >
               {count > 9 ? "9+" : count}
             </span>
@@ -157,7 +159,7 @@
           onclick={() => toggleLabel(label)}
           aria-pressed={timelineStore.labelFilters.has(label)}
           class={[
-            "px-2 py-0.5 rounded-md border text-nano font-bold uppercase tracking-wider transition-colors",
+            "inline-flex min-h-6 items-center px-2 py-0.5 rounded-md border text-xs font-semibold transition-colors",
             timelineStore.labelFilters.has(label)
               ? "bg-theme-primary/10 border-theme-primary/20 text-theme-primary"
               : "border-theme-border/60 text-theme-muted hover:border-theme-primary/30 hover:text-theme-text",
@@ -173,7 +175,7 @@
     <button
       type="button"
       onclick={() => timelineStore.clearFilters()}
-      class="touch-target self-start text-nano font-bold uppercase tracking-wider text-theme-muted hover:text-theme-primary transition-colors"
+      class="touch-target self-start text-xs font-semibold text-theme-text hover:underline transition-colors"
     >
       Clear filters
     </button>

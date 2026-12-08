@@ -18,7 +18,8 @@ function props(
     readOnly: false,
     catalogue: false,
     trade: { open: false, onToggle: vi.fn() } as
-      { open: boolean; onToggle: () => void } | undefined,
+      | { open: boolean; onToggle: () => void }
+      | undefined,
     onPatch: vi.fn(),
     onNotice: vi.fn(),
     onOpenLinked: vi.fn(),

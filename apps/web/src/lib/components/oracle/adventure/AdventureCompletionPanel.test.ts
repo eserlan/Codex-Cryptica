@@ -144,4 +144,48 @@ describe("AdventureCompletionPanel (#5192)", () => {
       "cont:character:p-1:em-1",
     );
   });
+
+  it("renders a clear primary next step and explicit Return to workspace action (#5602)", async () => {
+    const onContinue = vi.fn();
+    const onReturnToWorkspace = vi.fn();
+
+    render(AdventureCompletionPanel, {
+      completion: sampleCompletion(),
+      onContinue,
+      onFindAnother: vi.fn(),
+      onFinish: vi.fn(),
+      onReturnToWorkspace,
+    });
+
+    const primary = screen.getByTestId("adventure-completion-primary-action");
+    expect(primary.textContent).toContain("Continue exploring");
+
+    const returnBtn = screen.getByTestId(
+      "adventure-completion-return-workspace",
+    );
+    expect(returnBtn.textContent).toContain("Return to workspace");
+    await fireEvent.click(returnBtn);
+    expect(onReturnToWorkspace).toHaveBeenCalledTimes(1);
+  });
+
+  it("omits Return to workspace when callback is not provided and disables actions while busy (#5602)", () => {
+    render(AdventureCompletionPanel, {
+      completion: sampleCompletion(),
+      busy: true,
+      onContinue: vi.fn(),
+      onFindAnother: vi.fn(),
+      onFinish: vi.fn(),
+    });
+
+    expect(
+      screen.queryByTestId("adventure-completion-return-workspace"),
+    ).toBeNull();
+    expect(
+      (
+        screen.getByTestId(
+          "adventure-completion-primary-action",
+        ) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+  });
 });

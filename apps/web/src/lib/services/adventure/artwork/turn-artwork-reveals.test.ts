@@ -153,6 +153,101 @@ describe("computeTurnArtworkReveals", () => {
     expect(reveals.get(2)?.location?.name).toBe("Old Mill");
   });
 
+  it("retains the world-entry place for the opening reveal when a later turn moved", () => {
+    const turns = [
+      makeTurn(0),
+      makeTurn(1, {
+        visiblePatch: {
+          ...emptyPatch(),
+          location: {
+            id: "loc-2",
+            text: "Old Mill, a stone watermill",
+            source: "provisional",
+            placeId: "place-2",
+          },
+        },
+      }),
+    ];
+    const session = makeSession(turns);
+    session.visibleState.location = {
+      id: "loc-2",
+      text: "Old Mill, a stone watermill",
+      source: "provisional",
+      placeId: "place-2",
+    };
+    session.worldEntry = {
+      version: 1,
+      location: { kind: "provisional", name: "Kettleford" },
+      intent: "explore",
+    };
+
+    const reveals = computeTurnArtworkReveals({
+      session,
+      activeVaultId: "vault-1",
+      entities: {},
+      enabled: true,
+      theme: "fantasy",
+      catalogue: seedArtwork,
+    });
+
+    expect(reveals.get(0)?.location?.name).toBe("Kettleford");
+    expect(reveals.get(1)?.location?.name).toBe("Old Mill");
+  });
+
+  it("retains the current place and situation after an unresolved location refresh", () => {
+    const turns = [
+      makeTurn(0),
+      makeTurn(1, {
+        visiblePatch: {
+          ...emptyPatch(),
+          location: {
+            id: "loc-refresh",
+            text: "Beside the altar within Temple",
+            source: "provisional",
+          },
+        },
+      }),
+      makeTurn(2, {
+        visiblePatch: {
+          ...emptyPatch(),
+          situation: {
+            id: "s2",
+            text: "Fog settles over the village.",
+            sceneEvent: null,
+            cues: ["fog", "night"],
+            source: "provisional",
+            placeId: "place-1",
+          },
+        },
+      }),
+    ];
+    const session = makeSession(turns);
+    session.visibleState.location = {
+      id: "loc-1",
+      text: "Kettleford, a busy river village",
+      source: "provisional",
+      placeId: "place-1",
+    };
+    const reveals = computeTurnArtworkReveals({
+      session,
+      activeVaultId: "vault-1",
+      entities: {},
+      enabled: true,
+      theme: "fantasy",
+      catalogue: seedArtwork,
+    });
+
+    expect(reveals.get(0)?.location?.selection).toMatchObject({
+      kind: "catalogue",
+      asset: { type: "location" },
+    });
+    expect(reveals.has(1)).toBe(false);
+    expect(reveals.get(2)?.location?.selection).toMatchObject({
+      kind: "catalogue",
+      asset: { type: "atmosphere" },
+    });
+  });
+
   it("reveals an NPC on entry, avoids spamming adjacent turns, and reintroduces after long presence", () => {
     const mara = {
       id: "npc-mara",
@@ -316,4 +411,200 @@ describe("computeTurnArtworkReveals", () => {
     expect(reveals.get(1)?.npcs).toHaveLength(1);
     expect(reveals.get(1)?.npcs[0]?.reason).toBe("entered");
   });
+});
+
+it("keeps separate pins for different explicitly linked people with the same visible name", () => {
+  const first = {
+    id: "first",
+    personId: "p1",
+    text: "Morgan, human worker",
+    source: "provisional" as const,
+    cues: ["human", "worker"],
+  };
+  const second = { ...first, id: "second", personId: "p2" };
+  const turns = [first, second].map((fact, i) =>
+    makeTurn(i, {
+      visiblePatch: {
+        ...emptyPatch(),
+        activeCharacters: { add: [fact], update: [], removeIds: [] },
+      },
+    }),
+  );
+  const session = makeSession(turns);
+  const reveals = computeTurnArtworkReveals({
+    session: {
+      ...session,
+      people: [
+        { id: "p1", name: "Morgan", aliases: [], linkedFactIds: ["first"] },
+        { id: "p2", name: "Morgan", aliases: [], linkedFactIds: ["second"] },
+      ],
+    },
+    activeVaultId: "vault-1",
+    entities: {},
+    enabled: true,
+    theme: "fantasy",
+    catalogue: seedArtwork,
+  });
+  const one = reveals.get(0)?.npcs[0]?.selection;
+  const two = reveals.get(1)?.npcs[0]?.selection;
+  expect(one?.kind).toBe("catalogue");
+  expect(two?.kind).toBe("catalogue");
+  if (one?.kind === "catalogue" && two?.kind === "catalogue") {
+    expect(one.subjectKey).toBe("person:p1");
+    expect(two.subjectKey).toBe("person:p2");
+    expect(one.asset.id).not.toBe(two.asset.id);
+  }
+});
+
+it("replays committed scene and atmosphere beats once without projecting the final situation backwards", () => {
+  const fact = (
+    id: string,
+    text: string,
+    sceneEvent: string | null,
+    cues: string[] = [],
+  ) => ({
+    id,
+    text,
+    sceneEvent,
+    cues,
+    source: "provisional" as const,
+    placeId: "place-1",
+  });
+  const turns = [
+    makeTurn(0),
+    makeTurn(1, {
+      visiblePatch: {
+        ...emptyPatch(),
+        situation: fact("s1", "An ambush erupts.", "ambush", ["dusk"]),
+      },
+    }),
+    makeTurn(2, {
+      visiblePatch: {
+        ...emptyPatch(),
+        situation: fact("s2", "The ambush continues.", "ambush", ["dusk"]),
+      },
+    }),
+    makeTurn(3, {
+      visiblePatch: {
+        ...emptyPatch(),
+        situation: fact("s3", "Fog settles.", null, ["fog", "night"]),
+      },
+    }),
+    makeTurn(4, {
+      narration: "A ritual begins in a rumour, not a committed event.",
+    }),
+    makeTurn(5, {
+      visiblePatch: {
+        ...emptyPatch(),
+        situation: fact("s4", "The fog clears.", null, []),
+      },
+    }),
+  ];
+  const session = makeSession(turns);
+  session.places = [
+    { id: "place-1", name: "Forest road", cues: ["forest", "road"] },
+  ];
+  session.visibleState.location = {
+    id: "loc-1",
+    text: "Forest road",
+    source: "provisional",
+    placeId: "place-1",
+  };
+  session.visibleState.situation = fact("s4", "The fog clears.", null, []);
+  const reveals = computeTurnArtworkReveals({
+    session,
+    activeVaultId: "vault-1",
+    entities: {},
+    enabled: true,
+    theme: "fantasy",
+    catalogue: seedArtwork,
+  });
+  expect(reveals.get(0)?.location?.selection).toMatchObject({
+    asset: { type: "location" },
+  });
+  expect(reveals.get(1)?.location?.selection).toMatchObject({
+    asset: { id: "scene-fantasy-ambush-01" },
+  });
+  expect(reveals.has(2)).toBe(false);
+  expect(reveals.get(3)?.location?.selection).toMatchObject({
+    asset: { id: "atmo-neutral-night-01" },
+  });
+  expect(reveals.has(4)).toBe(false);
+  expect(reveals.get(5)?.location?.selection).toMatchObject({
+    asset: { type: "location" },
+  });
+});
+
+it("reveals a creature once by stable identity, not from later or absent facts", () => {
+  const wolf = {
+    id: "wolf",
+    text: "Fang, a wolf",
+    source: "canonical" as const,
+    visualSubject: "monster" as const,
+    sourceRecordId: "creature",
+    placeId: "place-2",
+    cues: ["wolf"],
+  };
+  const enter = {
+    ...emptyPatch(),
+    location: {
+      id: "loc-2",
+      text: "Old Mill",
+      source: "provisional" as const,
+      placeId: "place-2",
+    },
+    activeCharacters: {
+      add: [wolf, { ...wolf, id: "wolf-duplicate" }],
+      update: [],
+      removeIds: [],
+    },
+  };
+  const session = makeSession([
+    makeTurn(0, {
+      narration: "A wolf",
+      visiblePatch: {
+        ...emptyPatch(),
+        location: {
+          id: "loc-1",
+          text: "Kettleford",
+          source: "provisional",
+          placeId: "place-1",
+        },
+      },
+    }),
+    makeTurn(1, { visiblePatch: enter }),
+    makeTurn(2, {
+      narration: "Fang snarls",
+      visiblePatch: {
+        ...emptyPatch(),
+        activeCharacters: {
+          add: [{ ...wolf, id: "wolf-again" }],
+          update: [],
+          removeIds: [],
+        },
+      },
+    }),
+  ]);
+  session.currentPlaceId = "place-2";
+  session.visibleState.location = enter.location;
+  session.visibleState.activeCharacters = [wolf];
+  const reveals = computeTurnArtworkReveals({
+    session,
+    activeVaultId: "vault-1",
+    entities: {
+      creature: { id: "creature", type: "creature", image: "images/wolf.webp" },
+    },
+    enabled: true,
+    theme: "fantasy",
+    catalogue: [],
+  });
+  expect(reveals.get(0)?.monsters).toBeUndefined();
+  expect(reveals.get(1)?.npcs).toEqual([]);
+  expect(reveals.get(1)?.monsters).toHaveLength(1);
+  expect(reveals.get(1)?.monsters?.[0]?.selection).toMatchObject({
+    kind: "vault",
+    subjectKey: "entity:creature",
+    subjectType: "monster",
+  });
+  expect(reveals.get(2)?.monsters).toBeUndefined();
 });

@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   candidateScenariosForLocation,
   currentLocationContext,
+  isActionableRumourCandidate,
+  isSemanticallyDuplicateRumour,
   matchesScenarioLocation,
   needsContextualRumours,
   pruneUnheardScenariosForNewBatch,
   MAX_SCENARIO_COLLECTION_ITEMS,
+  MAX_UNHEARD_SCENARIO_ITEMS,
 } from "../src/contextual-rumours";
 import type { AdventureSession, ScenarioItem } from "../src/types";
 
@@ -409,5 +412,138 @@ describe("contextual rumours domain pipeline", () => {
         recordId: "loc-oakhaven",
       }),
     ).toBe(true);
+  });
+
+  it("deduplicates paraphrased nearby rumours, filters ambient colour, and bounds unheard count (#5437)", () => {
+    const existing = {
+      ...mockScenario("s-inn", "unheard", "Quay Inn", "loc-inn"),
+      playerVisible: {
+        lead: "Brass-balance chain slack at the weigh-house",
+        rumour:
+          "Carters at the inn say the weigh-house brass balance chain slips on heavy loads.",
+      },
+      gmOnly: {
+        truth:
+          "exaggeration: A worn brass washer on the weigh-house balance slips under wet timber.",
+      },
+    };
+
+    // Paraphrased rumour at nearby weigh-house is detected as semantic duplicate
+    expect(
+      isSemanticallyDuplicateRumour(
+        {
+          playerVisible: {
+            lead: "Weigh-house brass balance washer wear",
+            rumour:
+              "Clerks whisper the brass balance chain at the weigh-house slips under heavy loads.",
+          },
+          gmOnly: {
+            truth:
+              "essentially true: A worn brass washer on the weigh-house balance slips under timber.",
+          },
+        },
+        [existing],
+      ),
+    ).toBe(true);
+
+    // Independent hook remains non-duplicate
+    expect(
+      isSemanticallyDuplicateRumour(
+        {
+          playerVisible: {
+            lead: "Missing ferry lantern oil",
+            rumour: "The night ferryman lost two crates of lantern oil.",
+          },
+          gmOnly: {
+            truth:
+              "essentially true: Smugglers traded the oil for river passage.",
+          },
+        },
+        [existing],
+      ),
+    ).toBe(false);
+
+    // Trivial ambient colour without investigable angle is rejected; false lead with concrete subject passes
+    expect(
+      isActionableRumourCandidate({
+        playerVisible: {
+          lead: "Rainy market morning",
+          rumour: "Rain drips steadily from the market awnings today.",
+        },
+        gmOnly: { truth: "Routine autumn drizzle." },
+      }),
+    ).toBe(false);
+    expect(
+      isActionableRumourCandidate({
+        playerVisible: {
+          lead: "Missing stable tack",
+          rumour: "The stable's spare tack has vanished before the night ride.",
+        },
+        gmOnly: {
+          truth: "A stable boy stole the tack.",
+          ifInvestigated:
+            "Nothing else is learned; the stable boy admits he stole it.",
+        },
+      }),
+    ).toBe(true);
+    expect(
+      isActionableRumourCandidate({
+        playerVisible: {
+          lead: "Rainy market morning",
+          rumour: "Rain drips steadily from the market awnings today.",
+        },
+        gmOnly: {
+          truth: "essentially true: It is ordinary rain.",
+          ifInvestigated:
+            "Locals confirm it is ordinary rain; nothing else is learned.",
+        },
+      }),
+    ).toBe(false);
+    expect(
+      isActionableRumourCandidate({
+        playerVisible: {
+          lead: "Fish-stall tunnel entrance",
+          rumour:
+            "Rain from the market awning hides a smugglers' tunnel beneath the fish stall.",
+        },
+        gmOnly: {
+          truth: "A concealed tunnel runs beneath the fish stall.",
+          ifInvestigated:
+            "Nothing else is learned about the rainfall, but lifting the grate reveals the concealed tunnel entrance.",
+        },
+      }),
+    ).toBe(true);
+    expect(
+      isActionableRumourCandidate({
+        playerVisible: {
+          lead: "Haunted millstone",
+          rumour: "Millers swear the old millstone groans at midnight.",
+        },
+        gmOnly: {
+          truth: "dangerous misconception: Loose iron bearings rattle in wind.",
+          ifInvestigated: "Inspect the millstone axle.",
+        },
+      }),
+    ).toBe(true);
+
+    // Pruning caps unheard items at MAX_UNHEARD_SCENARIO_ITEMS while preserving heard and manual items
+    const heard = mockScenario("h1", "heard", "Oakhaven", "loc-oakhaven");
+    const manual = {
+      ...mockScenario("m1", "unheard", "Oakhaven", "loc-oakhaven"),
+      origin: { kind: "manual" as const, manualId: "m1", index: 0 },
+    };
+    const otherUnheard = [1, 2, 3, 4, 5].map((i) =>
+      mockScenario(`u${i}`, "unheard", "Oakhaven", "loc-oakhaven"),
+    );
+    const pruned = pruneUnheardScenariosForNewBatch(
+      [heard, manual, ...otherUnheard],
+      2,
+      { name: "Ironport", recordId: "loc-ironport" },
+    );
+    expect(pruned.some((i) => i.id === "h1")).toBe(true);
+    expect(pruned.some((i) => i.id === "m1")).toBe(true);
+    expect(
+      pruned.filter((i) => i.knowledge === "unheard").length + 2,
+    ).toBeLessThanOrEqual(MAX_UNHEARD_SCENARIO_ITEMS);
   });
 });

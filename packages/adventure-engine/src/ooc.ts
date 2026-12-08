@@ -24,6 +24,7 @@ import type { AdventureWorldStyle } from "./prompt";
 import type { AdventureJsonExcerpt } from "./adventure-json/retrieval";
 import type {
   AdventureOocExchange,
+  AdventureOocLifecycleIntent,
   AdventureSession,
   CommitMetadata,
   NewOocDecision,
@@ -107,6 +108,7 @@ export interface AdventureOocPromptInput {
 }
 
 export interface AdventureOocRequest {
+  retrievalDiagnostics?: import("./context-diagnostics").RetrievalDiagnostics;
   kind: "ooc";
   question: string;
   serializedPrompt: string;
@@ -114,9 +116,11 @@ export interface AdventureOocRequest {
 }
 
 export interface AdventureOocResponse {
+  contextDiagnostics?: import("./context-diagnostics").ContextDiagnostics;
   kind: "ooc";
   answer: string;
   classification?: OocReplyClassification;
+  lifecycleIntent?: AdventureOocLifecycleIntent;
   decisions?: NewOocDecision[];
   conflictNotice?: string;
 }
@@ -124,6 +128,7 @@ export interface AdventureOocResponse {
 const oocModelReplySchema = z.object({
   answer: z.string().min(1),
   classification: oocReplyClassificationSchema.optional(),
+  lifecycleIntent: z.enum(["finish-arc"]).optional(),
   decisions: z.array(newOocDecisionSchema).max(8).optional(),
   conflictNotice: z.string().max(400).optional(),
 });
@@ -284,7 +289,7 @@ export function buildAdventureOocPrompt(
     "If the player asks about unrevealed secrets, hidden motives, unvisited rooms, or facts their character has not established yet, classify as secret-refusal and state simply that this is not yet known from what has been observed in play, without hinting at or confirming any hidden truth.",
     "For rules or mechanics questions, classify as meta-rules and give grounded guidance only when the selected system and accessible context support it; otherwise state that the current context does not specify that rule.",
     "For hypothetical or brainstorming questions (e.g. 'What if...?'), classify as hypothetical and keep alternatives out of decisions.",
-    'Return compact JSON only: {"answer": string, "classification": "established"|"hypothetical"|"meta-rules"|"canon-conflict"|"secret-refusal", "decisions": [{"kind": "person"|"place"|"faction"|"item"|"event"|"clue"|"other", "name": string, "summary": string, "aliases"?: string[], "supersedesName"?: string, "visibility": "player-visible"|"gm-only"}]}. Only include new or newly clarified world facts in decisions when classification is "established"; omit existing canonical records. Reuse knownPeople entries and aliases rather than creating duplicate NPCs when a title or surname is omitted, and set supersedesName when a player correction reconciles a prior provisional claim.',
+    'Return compact JSON only: {"answer": string, "classification": "established"|"hypothetical"|"meta-rules"|"canon-conflict"|"secret-refusal", "lifecycleIntent"?: "finish-arc", "decisions": [{"kind": "person"|"place"|"faction"|"item"|"event"|"clue"|"other", "name": string, "summary": string, "aliases"?: string[], "supersedesName"?: string, "visibility": "player-visible"|"gm-only"}]}. Only include "lifecycleIntent": "finish-arc" when the player explicitly states they are done with the current adventure/arc (never for progress questions or hypotheticals); never mutate canon or close the session from OOC. Only include new or newly clarified world facts in decisions when classification is "established"; omit existing canonical records. Reuse knownPeople entries and aliases rather than creating duplicate NPCs when a title or surname is omitted, and set supersedesName when a player correction reconciles a prior provisional claim.',
   ]
     .filter(Boolean)
     .join(" ");
@@ -333,6 +338,24 @@ function stripOocCodeFence(raw: string): string {
     .trim();
 }
 
+function buildStructuredOocResponse(
+  data: z.infer<typeof oocModelReplySchema>,
+  answer: string,
+): AdventureOocResponse {
+  return {
+    kind: "ooc",
+    answer,
+    ...(data.classification ? { classification: data.classification } : {}),
+    ...(data.lifecycleIntent ? { lifecycleIntent: data.lifecycleIntent } : {}),
+    ...(data.decisions?.length
+      ? { decisions: data.decisions.slice(0, MAX_OOC_DECISIONS_PER_REPLY) }
+      : {}),
+    ...(data.conflictNotice
+      ? { conflictNotice: data.conflictNotice.trim() }
+      : {}),
+  };
+}
+
 function parseStructuredOocJson(cleaned: string): AdventureOocResponse | null {
   if (!cleaned.startsWith("{")) return null;
   let parsedJson: unknown;
@@ -347,24 +370,7 @@ function parseStructuredOocJson(cleaned: string): AdventureOocResponse | null {
   if (answer.length > MAX_OOC_ANSWER_CHARS) {
     throw new Error("ooc-answer-too-long");
   }
-  return {
-    kind: "ooc",
-    answer,
-    ...(validated.data.classification
-      ? { classification: validated.data.classification }
-      : {}),
-    ...(validated.data.decisions?.length
-      ? {
-          decisions: validated.data.decisions.slice(
-            0,
-            MAX_OOC_DECISIONS_PER_REPLY,
-          ),
-        }
-      : {}),
-    ...(validated.data.conflictNotice
-      ? { conflictNotice: validated.data.conflictNotice.trim() }
-      : {}),
-  };
+  return buildStructuredOocResponse(validated.data, answer);
 }
 
 /**
@@ -399,6 +405,7 @@ export function guardAdventureOocReply(
 ): {
   answer: string;
   classification?: OocReplyClassification;
+  lifecycleIntent?: AdventureOocLifecycleIntent;
   decisions: NewOocDecision[];
   conflictNotice?: string;
   leaked: boolean;
@@ -451,11 +458,16 @@ export function guardAdventureOocReply(
     )
     .slice(0, MAX_OOC_DECISIONS_PER_REPLY);
 
+  const allowLifecycleIntent =
+    response.lifecycleIntent === "finish-arc" &&
+    response.classification === "established";
+
   return {
     answer: cleaned,
     ...(response.classification
       ? { classification: response.classification }
       : {}),
+    ...(allowLifecycleIntent ? { lifecycleIntent: "finish-arc" } : {}),
     decisions: safeDecisions,
     ...(response.conflictNotice
       ? { conflictNotice: response.conflictNotice }

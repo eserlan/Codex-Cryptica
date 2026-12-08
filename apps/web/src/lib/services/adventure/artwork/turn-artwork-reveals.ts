@@ -3,13 +3,19 @@ import type {
   CommittedAdventureTurn,
   StateFact,
 } from "@codex/adventure-engine";
-import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
 import {
-  currentPlaceSelection,
+  projectCreatureSubject,
+  type ArtworkAsset,
+} from "@codex/adventure-artwork-engine";
+import {
   type ArtworkPlaceEntity,
   type ArtworkPlaceSession,
-  type PlaceSelectionResult,
 } from "./current-place-selection.js";
+import {
+  computeTurnLandscapeReveals,
+  replayTurnPlaceIds,
+  type TurnLandscapeReveal,
+} from "./turn-environment-artwork";
 import { defaultArtworkCatalogue } from "./default-artwork-catalogue.js";
 import {
   selectPresentNpcPortrait,
@@ -18,7 +24,7 @@ import {
   type NpcPortraitSelection,
 } from "./npc-portrait-selection.js";
 
-export const DEFAULT_REINTRODUCE_NPC_AFTER_TURNS = 8;
+const DEFAULT_REINTRODUCE_NPC_AFTER_TURNS = 8;
 
 export interface TurnNpcReveal {
   id: string;
@@ -28,11 +34,10 @@ export interface TurnNpcReveal {
 }
 
 export interface TurnArtworkReveal {
-  location?: {
-    name: string;
-    selection: PlaceSelectionResult;
-  };
+  /** Single landscape slot (location, scene, or atmosphere). */
+  location?: TurnLandscapeReveal;
   npcs: TurnNpcReveal[];
+  monsters?: TurnNpcReveal[];
 }
 
 export interface ComputeTurnArtworkRevealsOptions {
@@ -53,7 +58,7 @@ function escapeRegExp(value: string): string {
 }
 
 function extractFactLabel(fact: Pick<StateFact, "text">): string {
-  const beforePunctuation = fact.text.split(/[,(—–-]/)[0]?.trim() ?? "";
+  const beforePunctuation = fact.text.split(/[,(—–]|\s+-\s+/)[0]?.trim() ?? "";
   return beforePunctuation || fact.text.trim();
 }
 
@@ -72,17 +77,6 @@ function isCharacterMentionedInTurn(
   );
 }
 
-function resolvePlaceIdForLocationName(
-  session: AdventureSession & ArtworkPlaceSession,
-  locationName: string,
-): string | undefined {
-  const normalized = locationName.trim().toLowerCase();
-  const match = session.places?.find(
-    (place) => place.name.trim().toLowerCase() === normalized,
-  );
-  return match?.id ?? session.currentPlaceId;
-}
-
 type ActiveCharEntry = {
   fact: StateFact;
   name: string;
@@ -96,6 +90,7 @@ interface TurnNpcResolutionContext {
   enabled: boolean;
   theme: string | undefined;
   catalogue: readonly ArtworkAsset[];
+  currentPlaceId?: string;
   assignedAssetByFactKey: Map<string, string>;
   usedAssetIds: Set<string>;
 }
@@ -120,55 +115,6 @@ function seedInitialActiveChars(
     });
   }
   return activeChars;
-}
-
-function resolveTurnLocationName(
-  turn: CommittedAdventureTurn,
-  isFirstTurn: boolean,
-  session: AdventureSession,
-): string | undefined {
-  const patchLoc = turn.visiblePatch?.location;
-  if (patchLoc) return extractFactLabel(patchLoc);
-  if (isFirstTurn && session.visibleState.location) {
-    return extractFactLabel(session.visibleState.location);
-  }
-  return undefined;
-}
-
-function selectLocationArtwork(
-  locName: string | undefined,
-  ctx: TurnNpcResolutionContext,
-): TurnArtworkReveal["location"] | undefined {
-  const targetPlaceId = locName
-    ? resolvePlaceIdForLocationName(ctx.session, locName)
-    : ctx.session.currentPlaceId;
-  const selection = currentPlaceSelection(
-    { ...ctx.session, currentPlaceId: targetPlaceId },
-    ctx.activeVaultId,
-    ctx.entities,
-    ctx.enabled,
-    ctx.catalogue,
-    ctx.theme,
-  );
-  return selection ? { name: locName ?? "Scene", selection } : undefined;
-}
-
-function resolveLocationRevealForTurn(
-  turn: CommittedAdventureTurn,
-  isFirstTurn: boolean,
-  lastLocationKey: string | null,
-  ctx: TurnNpcResolutionContext,
-): { reveal?: TurnArtworkReveal["location"]; nextLocationKey: string | null } {
-  const patchLoc = turn.visiblePatch?.location;
-  const locName = resolveTurnLocationName(turn, isFirstTurn, ctx.session);
-  const locKey = locName?.trim().toLowerCase() ?? null;
-  if (!isFirstTurn && (!patchLoc || !locKey || locKey === lastLocationKey)) {
-    return { nextLocationKey: lastLocationKey };
-  }
-  return {
-    reveal: selectLocationArtwork(locName, ctx),
-    nextLocationKey: locKey ?? lastLocationKey,
-  };
 }
 
 function findPinnedNpcSelection(
@@ -209,25 +155,30 @@ function pickDiverseNpcSelection(
     : overall;
 }
 
+function portraitPinKey(fact: StateFact, subjectKey: string): string {
+  if (fact.personId || subjectKey !== `person:${fact.id}`) return subjectKey;
+  return `label:${extractFactLabel(fact).trim().toLowerCase() || fact.id}`;
+}
+
 function resolveNpcForTurn(
   fact: StateFact,
   ctx: TurnNpcResolutionContext,
 ): NpcPortraitSelection | null {
+  const entity = fact.sourceRecordId
+    ? ctx.entities[fact.sourceRecordId]
+    : undefined;
+  const historicalCreature =
+    projectCreatureSubject([fact], entity).kind === "monster";
   const npcSession: ArtworkNpcSession = {
     ...ctx.session,
+    // A later person link must not turn an earlier unknown creature into a named Vault record.
+    ...(historicalCreature ? { people: [] } : {}),
+    currentPlaceId: ctx.currentPlaceId,
     visibleState: {
       ...ctx.session.visibleState,
       activeCharacters: [fact],
     },
   };
-  const factKey = extractFactLabel(fact).trim().toLowerCase() || fact.id;
-  const pinned = findPinnedNpcSelection(
-    npcSession,
-    ctx.assignedAssetByFactKey.get(factKey),
-    ctx,
-  );
-  if (pinned) return pinned;
-
   const overall = selectPresentNpcPortrait(
     npcSession,
     ctx.activeVaultId,
@@ -236,6 +187,27 @@ function resolveNpcForTurn(
     ctx.theme,
     ctx.catalogue,
   );
+  if (overall?.subjectType === "monster" && !historicalCreature) return null;
+  if (overall?.kind !== "catalogue" || overall.subjectType === "monster")
+    return overall;
+  return chooseTurnNpcArtwork(fact, ctx, npcSession, overall);
+}
+
+function chooseTurnNpcArtwork(
+  fact: StateFact,
+  ctx: TurnNpcResolutionContext,
+  npcSession: ArtworkNpcSession,
+  overall: Extract<NpcPortraitSelection, { kind: "catalogue" }>,
+): NpcPortraitSelection | null {
+  // Canonical and explicitly linked people keep their portraits even if their
+  // visible labels change. Preserve the legacy label key for unlinked facts.
+  const factKey = portraitPinKey(fact, overall.subjectKey);
+  const pinned = findPinnedNpcSelection(
+    npcSession,
+    ctx.assignedAssetByFactKey.get(factKey),
+    ctx,
+  );
+  if (pinned) return pinned;
   const unusedCatalogue = ctx.catalogue.filter(
     (asset) => !ctx.usedAssetIds.has(asset.id),
   );
@@ -385,6 +357,28 @@ function collectMentionedNpcReveals(
   }
 }
 
+function partitionCharacterReveals(
+  characters: TurnNpcReveal[],
+  sequence: number,
+  lastCreatureReveal: Map<string, number>,
+  reintroduceAfterTurns: number,
+): Pick<TurnArtworkReveal, "npcs" | "monsters"> {
+  const npcs: TurnNpcReveal[] = [];
+  const monsters: TurnNpcReveal[] = [];
+  for (const character of characters) {
+    if (character.selection.subjectType !== "monster") {
+      npcs.push(character);
+      continue;
+    }
+    const key = character.selection.subjectKey;
+    const last = lastCreatureReveal.get(key);
+    if (last !== undefined && sequence - last < reintroduceAfterTurns) continue;
+    lastCreatureReveal.set(key, sequence);
+    monsters.push(character);
+  }
+  return { npcs, ...(monsters.length ? { monsters } : {}) };
+}
+
 export function computeTurnArtworkReveals(
   options: ComputeTurnArtworkRevealsOptions,
 ): Map<number, TurnArtworkReveal> {
@@ -408,7 +402,6 @@ export function computeTurnArtworkReveals(
   );
   if (turns.length === 0) return reveals;
 
-  let lastLocationKey: string | null = null;
   const activeChars = seedInitialActiveChars(session, turns);
   const ctx: TurnNpcResolutionContext = {
     session,
@@ -421,15 +414,12 @@ export function computeTurnArtworkReveals(
     usedAssetIds: new Set<string>(),
   };
 
-  for (let i = 0; i < turns.length; i += 1) {
-    const turn = turns[i]!;
-    const loc = resolveLocationRevealForTurn(
-      turn,
-      i === 0,
-      lastLocationKey,
-      ctx,
-    );
-    lastLocationKey = loc.nextLocationKey;
+  const landscapes = computeTurnLandscapeReveals(ctx, turns);
+  const placeIds = replayTurnPlaceIds(session, turns);
+  const lastCreatureReveal = new Map<string, number>();
+  for (const turn of turns) {
+    const landscape = landscapes.get(turn.sequence);
+    ctx.currentPlaceId = placeIds.get(turn.sequence);
 
     const { npcs, addedIds, updatedIds } = applyTurnCharacterPatches(
       turn,
@@ -446,10 +436,16 @@ export function computeTurnArtworkReveals(
       npcs,
     );
 
-    if (loc.reveal || npcs.length > 0) {
+    const characters = partitionCharacterReveals(
+      npcs,
+      turn.sequence,
+      lastCreatureReveal,
+      reintroduceAfterTurns,
+    );
+    if (landscape || characters.npcs.length || characters.monsters?.length) {
       reveals.set(turn.sequence, {
-        ...(loc.reveal ? { location: loc.reveal } : {}),
-        npcs,
+        ...(landscape ? { location: landscape } : {}),
+        ...characters,
       });
     }
   }

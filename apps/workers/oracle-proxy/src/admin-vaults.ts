@@ -83,7 +83,7 @@ async function folderBytes(env: CloudBackupEnv, prefix: string) {
 }
 
 /** Safe fields from a published bundle's metadata; never the write token. */
-function publishedMetadata(meta: Record<string, string>) {
+export function publishedMetadata(meta: Record<string, string>) {
   const entityCount = Number.parseInt(meta.entityCount ?? "", 10);
   return {
     title: meta.vaultTitle || "Untitled World",

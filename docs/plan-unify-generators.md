@@ -24,7 +24,7 @@ generator type at a time, behind no user-visible behaviour change.
   `(marketing)/tools/*/+page.svelte` and `(marketing)/generators/*` via
   `$lib/services/seo/generator-engine.ts`.
 - **Bridge today:** `public-generator-adapters.ts` maps `GeneratedDraft →
-PublicGeneratorOutput` for **4** types only (npc, faction, settlement,
+  PublicGeneratorOutput` for **4** types only (npc, faction, settlement,
   magic-item), local-only (`useAI:false`), and sets `content: draft.summary`
   (lossy — drops the rich SEO body). **No page imports it yet.**
 

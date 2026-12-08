@@ -26,7 +26,8 @@ function findMatchingProvisionalFact(
 function updateMaterializedProvisionalFact(
   existing: ProvisionalFact,
   proposal:
-    typeof existing | Omit<ProvisionalFact, "id" | "introducedOnTurnId">,
+    | typeof existing
+    | Omit<ProvisionalFact, "id" | "introducedOnTurnId">,
   updates: ProvisionalFact[],
 ): void {
   const updated = mergeProvisionalFact(existing, proposal);
@@ -41,7 +42,8 @@ function updateMaterializedProvisionalFact(
 function updateDuplicateProposal(
   facts: ProvisionalFact[],
   proposal:
-    (typeof facts)[number] | Omit<ProvisionalFact, "id" | "introducedOnTurnId">,
+    | (typeof facts)[number]
+    | Omit<ProvisionalFact, "id" | "introducedOnTurnId">,
   normalizedName: string,
 ): boolean {
   const existing = findMatchingProvisionalFact(

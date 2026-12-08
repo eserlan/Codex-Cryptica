@@ -72,4 +72,5 @@ export interface ValidationIssue {
 }
 
 export type ImportResult =
-  { ok: true; template: DraftTemplate } | { ok: false; error: string };
+  | { ok: true; template: DraftTemplate }
+  | { ok: false; error: string };

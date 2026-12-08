@@ -74,6 +74,9 @@ function prepareOperation(
     temperature: body.temperature,
     maxOutputTokens: body.maxOutputTokens,
     modelKeyOverride: body.modelKeyOverride,
+    ...(body.reasoningEffort !== undefined
+      ? { reasoningEffort: body.reasoningEffort }
+      : {}),
   };
 
   // Context is hardcoded to "public" for every request in this slice

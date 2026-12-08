@@ -1,7 +1,6 @@
 import type { Entity } from "schema";
 import type { LocalEntity } from "./types";
 import type { VaultStore } from "../vault.svelte";
-import { statSheetTemplates } from "../stat-sheet-templates.svelte";
 import { sessionModeStore } from "../ui/session-mode.svelte";
 import {
   linksNewExternalImage,
@@ -17,7 +16,7 @@ type EditingVault = Pick<VaultStore, "entities"> & {
 export class VaultEntityEditing {
   private imageLocalization: Promise<unknown> = Promise.resolve();
   constructor(private vault: EditingVault) {}
-  createEntity(
+  async createEntity(
     type: Entity["type"],
     title: string,
     initialData: Partial<Entity> = {},
@@ -26,6 +25,8 @@ export class VaultEntityEditing {
     // category, unless the caller already supplied one (e.g. duplicating an
     // entity, or an import that carries its own statSheet).
     if (!initialData.statSheet) {
+      const { statSheetTemplates } =
+        await import("../stat-sheet-templates.svelte");
       const defaultFields =
         statSheetTemplates.getDefaultFieldsForCategory(type);
       if (defaultFields) {

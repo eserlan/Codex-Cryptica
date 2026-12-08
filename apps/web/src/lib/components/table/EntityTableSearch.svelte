@@ -5,7 +5,7 @@
   let {
     searchQuery = $bindable(""),
     labelFilters = $bindable<Set<string>>(new Set()),
-    placeholder = "Search by name, content, or #label…",
+    placeholder = "Search name, text, #label",
     onSearchChange,
     onLabelFilterChange,
   }: {
@@ -227,7 +227,7 @@
       : undefined}
     role="combobox"
     data-testid="entity-table-search"
-    class="w-full rounded-lg border border-theme-border bg-theme-surface py-1.5 md:py-2 pl-9 pr-9 text-sm text-theme-text placeholder:text-theme-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40"
+    class="w-full rounded-lg border border-theme-border bg-theme-surface min-h-11 md:min-h-0 py-1.5 md:py-2 pl-9 pr-9 text-sm text-theme-text placeholder:text-theme-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-primary"
   />
   {#if searchQuery}
     <button
@@ -264,7 +264,7 @@
             : ''}"
           ><span class="text-theme-primary/60 shrink-0"
             >{autocompletePrefix}</span
-          ><span class="truncate min-w-0 uppercase">{label}</span></button
+          ><span class="truncate min-w-0">{label}</span></button
         >
       {/each}
     </div>

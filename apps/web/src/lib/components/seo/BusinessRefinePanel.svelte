@@ -166,8 +166,7 @@
         rows="2"
         class="w-full bg-theme-bg/60 border border-theme-border/60 rounded-lg px-3 py-2 text-xs text-theme-text"
         bind:value={steer}
-        placeholder="For example: make it about the harbour"
-      ></textarea>
+        placeholder="For example: make it about the harbour"></textarea>
     </label>
   {/if}
 

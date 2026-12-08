@@ -65,6 +65,14 @@ describe("Adventure diagnostic summary", () => {
       unheardScenarios: 0,
       timeToFirstSign: null,
       timeToFirstActionableLead: null,
+      discoveryTelemetry: {
+        eligibility: "world-entry",
+        unit: "turns",
+        timeToFirstSign: null,
+        signStatus: "not-yet-observed",
+        timeToFirstActionableLead: null,
+        leadStatus: "not-yet-observed",
+      },
       ooc: {
         totalExchanges: 0,
         answeredCount: 0,

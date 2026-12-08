@@ -4,7 +4,8 @@ import { PRESENTATION_TEMPLATE_FORMAT_VERSION } from "schema";
 import type { StatSheetField } from "schema";
 
 export type VisualCell =
-  { kind: "field"; fieldId: string } | { kind: "value"; value: string };
+  | { kind: "field"; fieldId: string }
+  | { kind: "value"; value: string };
 
 export interface VisualCard {
   id: string;

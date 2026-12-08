@@ -89,6 +89,7 @@ vi.mock("./quicknote.svelte", () => ({
 import { SearchStore } from "./search.svelte";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { guestVault } from "./guest-vault.svelte";
+import { quickNoteStore } from "./quicknote.svelte";
 
 describe("SearchStore", () => {
   let store: SearchStore;
@@ -103,6 +104,9 @@ describe("SearchStore", () => {
 
     mockVault = vault;
     sessionModeStore.sharedMode = false;
+    sessionModeStore.isGuestMode = false;
+    sessionModeStore.guestUsername = null;
+    quickNoteStore.activeNotes = [];
     mockSearchService = searchService;
     mockVault.isGuest = false;
     vi.mocked(guestVault.search).mockReset();
@@ -125,6 +129,7 @@ describe("SearchStore", () => {
   });
 
   afterEach(() => {
+    quickNoteStore.activeNotes = [];
     store?.destroy();
   });
 
@@ -146,7 +151,6 @@ describe("SearchStore", () => {
 
     mockStorage.getItem.mockReturnValue(JSON.stringify(recents));
 
-    // Need to re-instantiate to trigger loadRecents in constructor
     store?.destroy();
     store = new SearchStore(
       mockVault,
@@ -172,6 +176,7 @@ describe("SearchStore", () => {
       mockSearchService,
       mockStorage,
     );
+    store.open();
 
     expect(store.recents).toEqual([]);
     expect(spy).toHaveBeenCalled();
@@ -187,6 +192,7 @@ describe("SearchStore", () => {
       mockSearchService,
       mockStorage,
     );
+    store.open();
     expect(store.recents).toEqual([]);
   });
 
@@ -250,6 +256,7 @@ describe("SearchStore", () => {
         mockSearchService,
         mockStorage,
       );
+      store.open();
       expect(store.recents).toHaveLength(1);
       expect(store.recents[0].id).toBe("valid");
     });
@@ -259,6 +266,26 @@ describe("SearchStore", () => {
     mockVault.activeVaultId = "vault-a";
     store.open();
     expect(mockStorage.getItem).toHaveBeenCalledWith("search_recents_vault-a");
+  });
+
+  it("defers recents storage access until open and skips it for a live player", () => {
+    mockStorage.getItem.mockClear();
+    store?.destroy();
+    store = new SearchStore(
+      mockVault,
+      sessionModeStore,
+      mockSearchService,
+      mockStorage,
+    );
+
+    expect(mockStorage.getItem).not.toHaveBeenCalled();
+
+    sessionModeStore.isGuestMode = true;
+    sessionModeStore.guestUsername = "Rin";
+    sessionModeStore.sharedMode = true;
+    store.open();
+
+    expect(mockStorage.getItem).not.toHaveBeenCalled();
   });
 
   it("uses 'default' storage key if activeVaultId is missing", () => {
@@ -348,6 +375,22 @@ describe("SearchStore", () => {
       expect(store.isLoading).toBe(false);
     });
 
+    it("does not show prior-vault recents or search the index before live sync", async () => {
+      mockStorage.getItem.mockReturnValue(
+        JSON.stringify([{ id: "local-private", path: "local-private.md" }]),
+      );
+      sessionModeStore.isGuestMode = true;
+      sessionModeStore.guestUsername = "Rin";
+      sessionModeStore.sharedMode = false;
+
+      store.open();
+      await store.setQuery("private");
+
+      expect(store.recents).toEqual([]);
+      expect(store.results).toEqual([]);
+      expect(mockSearchService.search).not.toHaveBeenCalled();
+    });
+
     it("filters search results based on visibility", async () => {
       const rawResults = [{ id: "visible-1" }, { id: "hidden-1" }] as any;
 
@@ -397,6 +440,161 @@ describe("SearchStore", () => {
           matchType: "title",
         },
       ]);
+    });
+
+    it("searches the index for a live-session player (#5461)", async () => {
+      mockVault.isGuest = true;
+      sessionModeStore.isGuestMode = true;
+      sessionModeStore.guestUsername = "Rin";
+      sessionModeStore.sharedMode = true;
+      mockSearchService.search.mockResolvedValue([
+        { id: "shared-1", path: "shared-1.md", score: 1, matchType: "title" },
+      ]);
+      mockVault.entities = {
+        "shared-1": { id: "shared-1", visibility: "public" },
+      };
+      const { isEntityVisible } = await import("schema");
+      vi.mocked(isEntityVisible).mockReturnValue(true);
+
+      await store.setQuery("shared");
+      sessionModeStore.guestUsername = null;
+
+      expect(guestVault.search).not.toHaveBeenCalled();
+      expect(store.results.map((r) => r.id)).toEqual(["shared-1"]);
+    });
+
+    it("excludes local QuickNotes from live-session search after sync", async () => {
+      mockVault.isGuest = true;
+      sessionModeStore.isGuestMode = true;
+      sessionModeStore.guestUsername = "Rin";
+      sessionModeStore.sharedMode = true;
+      quickNoteStore.activeNotes = [
+        { id: 1, content: "Local secret note" } as any,
+      ];
+      mockSearchService.search.mockResolvedValue([
+        {
+          id: "quicknote-1",
+          title: "Local secret note",
+          path: "quicknote-1",
+          type: "quicknote",
+          excerpt: "Local secret note",
+          score: 1,
+          matchType: "content",
+        },
+        { id: "shared-1", path: "shared-1.md", score: 1, matchType: "title" },
+      ]);
+      mockVault.entities = {
+        "shared-1": { id: "shared-1", visibility: "public" },
+      };
+      const { isEntityVisible } = await import("schema");
+      vi.mocked(isEntityVisible).mockReturnValue(true);
+
+      await store.setQuery("secret");
+
+      expect(store.results.map((result) => result.id)).toEqual(["shared-1"]);
+    });
+
+    describe("recent searches in a live session", () => {
+      const result = (id: string, title: string) => ({
+        id,
+        title,
+        path: `${id}.md`,
+        score: 1,
+        matchType: "title" as const,
+      });
+
+      beforeEach(async () => {
+        const { isEntityVisible } = await import("schema");
+        vi.mocked(isEntityVisible).mockImplementation(
+          (entity: any) => entity.visibility !== "private",
+        );
+        // What the player searched for in their own vault. The same ID also
+        // exists in the host's world.
+        mockStorage.getItem.mockReturnValue(
+          JSON.stringify([
+            result("shared-1", "My own secret"),
+            result("quicknote-1", "Local note"),
+          ]),
+        );
+        mockStorage.setItem.mockClear();
+        mockStorage.getItem.mockClear();
+        mockVault.isGuest = true;
+        mockVault.entities = {
+          "shared-1": { id: "shared-1", visibility: "public" },
+        };
+        sessionModeStore.isGuestMode = true;
+        sessionModeStore.guestUsername = "Rin";
+        sessionModeStore.sharedMode = true;
+      });
+
+      const pick = () => {
+        store.results = [result("shared-1", "Host entry")];
+        store.selectedIndex = 0;
+        store.selectCurrent();
+      };
+
+      it("never shows what is saved on the device", async () => {
+        store.open();
+        expect(store.results).toEqual([]);
+
+        await store.setQuery("  ");
+        expect(store.results).toEqual([]);
+        expect(mockStorage.getItem).not.toHaveBeenCalled();
+      });
+
+      it("keeps this session's picks in memory only", async () => {
+        store.open();
+        pick();
+        store.open();
+
+        expect(store.results.map((r) => r.title)).toEqual(["Host entry"]);
+        await store.setQuery("");
+        expect(store.results.map((r) => r.title)).toEqual(["Host entry"]);
+        expect(mockStorage.setItem).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ["hides", { "shared-1": { id: "shared-1", visibility: "private" } }],
+        ["removes", {}],
+      ])("drops a pick the host later %s", async (_what, entities) => {
+        pick();
+        mockVault.entities = entities;
+
+        store.open();
+        expect(store.results).toEqual([]);
+
+        mockVault.entities = {
+          "shared-1": { id: "shared-1", visibility: "public" },
+        };
+        store.open();
+        pick();
+        mockVault.entities = entities;
+        await store.setQuery("");
+        expect(store.results).toEqual([]);
+      });
+
+      it("forgets the picks when the vault is switched", () => {
+        pick();
+
+        store.reset();
+        store.open();
+
+        expect(store.results).toEqual([]);
+      });
+
+      it("leaves the player's own recents alone outside the session", () => {
+        pick();
+        sessionModeStore.isGuestMode = false;
+        sessionModeStore.guestUsername = null;
+        mockVault.isGuest = false;
+
+        store.open();
+
+        expect(store.results.map((r) => r.title)).toEqual([
+          "My own secret",
+          "Local note",
+        ]);
+      });
     });
 
     it("still filters guest fallback results by visibility", async () => {

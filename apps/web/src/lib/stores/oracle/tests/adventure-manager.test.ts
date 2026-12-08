@@ -765,6 +765,7 @@ describe("AdventureManager", () => {
     expect(deps.context.resolveActionRelevant).toHaveBeenLastCalledWith(
       expect.anything(),
       "Cross the bridge",
+      expect.objectContaining({ purpose: "roll-resolution" }),
     );
     expect(deps.context.resolveActionRelevant).toHaveBeenCalledTimes(2);
     expect(generate).toHaveBeenCalledWith(
@@ -1337,6 +1338,68 @@ describe("AdventureManager Phase 2 tools", () => {
     expect(archiveSpy).not.toHaveBeenCalled();
   });
 
+  it("end surfaces a cleanup failure after archiving, and leaving still works", async () => {
+    const deps: any = dependencies();
+    deps.coordinator.stop = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("lease release failed"))
+      .mockResolvedValue(undefined);
+    deps.authority.release = vi.fn(async () => undefined);
+    const manager = new AdventureManager(deps as any);
+    await manager.start({
+      vaultId: "vault-1",
+      title: "Road",
+      premise: "Find the road",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Mara",
+        description: "Guide",
+      },
+    });
+
+    await expect(manager.end()).rejects.toThrow("lease release failed");
+    expect(manager.session?.status).toBe("archived");
+    expect(manager.readOnly).toBe(true);
+    expect(manager.phase).toBe("ready");
+    expect(manager.lease).toBeNull();
+
+    // The recovery action the player is told to take must not retry the
+    // same failing release.
+    await expect(manager.close()).resolves.toBeUndefined();
+    expect(manager.session).toBeNull();
+    expect(manager.phase).toBe("idle");
+  });
+
+  it("close resets the view even when lease cleanup fails, then surfaces it", async () => {
+    const deps: any = dependencies();
+    deps.coordinator.stop = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("lease release failed"))
+      .mockResolvedValue(undefined);
+    deps.authority.release = vi.fn(async () => undefined);
+    const manager = new AdventureManager(deps as any);
+    await manager.start({
+      vaultId: "vault-1",
+      title: "Road",
+      premise: "Find the road",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Mara",
+        description: "Guide",
+      },
+    });
+    manager.draft = "an uncommitted action";
+
+    await expect(manager.close()).rejects.toThrow("lease release failed");
+    expect(manager.session).toBeNull();
+    expect(manager.phase).toBe("idle");
+    expect(manager.readOnly).toBe(false);
+    expect(manager.draft).toBe("");
+    expect(manager.lease).toBeNull();
+
+    await expect(manager.close()).resolves.toBeUndefined();
+  });
+
   describe("start safeguards", () => {
     const startInput = {
       vaultId: "vault-1",
@@ -1561,6 +1624,7 @@ it("preserves a recorded dice outcome through failed retrieval and retry", async
   expect(deps.context.resolveActionRelevant).toHaveBeenLastCalledWith(
     expect.anything(),
     "Cross the bridge",
+    expect.objectContaining({ purpose: "roll-resolution" }),
   );
   expect(manager.session?.pendingRoll).toBeNull();
   expect(
@@ -1714,5 +1778,75 @@ describe("AdventureManager.start proxy and package validation (#4983)", () => {
     expect(save).not.toHaveBeenCalled();
     expect(savePinned).not.toHaveBeenCalled();
     expect(manager.session).toBeNull();
+  });
+
+  it("ignores a stale end() completion if the player switched to another session while archiving", async () => {
+    const deps: any = dependencies();
+    const sessions = new Map<string, AdventureSession>();
+    deps.repository.save = vi.fn(
+      async (_revision: number | null, session: AdventureSession) => {
+        sessions.set(session.id, session);
+        return { ok: true, session };
+      },
+    );
+    deps.repository.load = vi.fn(
+      async (_vaultId: string, sessionId: string) => ({
+        condition: "normal" as const,
+        session: sessions.get(sessionId)!,
+      }),
+    );
+    let releaseArchive!: () => void;
+    const archiveGate = new Promise<void>((resolve) => {
+      releaseArchive = resolve;
+    });
+    deps.repository.archive = vi.fn(
+      async (_vaultId: string, sessionId: string) => {
+        await archiveGate;
+        const archived = {
+          ...sessions.get(sessionId)!,
+          status: "archived" as const,
+        };
+        sessions.set(sessionId, archived);
+        return { ok: true, session: archived };
+      },
+    );
+    const coordinatorStop = vi.spyOn(deps.coordinator, "stop");
+
+    const manager = new AdventureManager(deps);
+    const sessionA = await manager.start({
+      vaultId: "vault-1",
+      title: "Session A",
+      premise: "Open the first gate.",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Mara",
+        description: "Guide",
+      },
+    });
+    const sessionB = await manager.start({
+      vaultId: "vault-1",
+      title: "Session B",
+      premise: "Open the second gate.",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Tarin",
+        description: "Scout",
+      },
+    });
+    await manager.switchTo("vault-1", sessionA.id);
+    expect(manager.session?.id).toBe(sessionA.id);
+
+    const endPromise = manager.end();
+    await manager.switchTo("vault-1", sessionB.id);
+    expect(manager.session?.id).toBe(sessionB.id);
+
+    const stopCallsAfterSwitch = coordinatorStop.mock.calls.length;
+    releaseArchive();
+    await endPromise;
+
+    expect(manager.session?.id).toBe(sessionB.id);
+    expect(manager.session?.status).toBe("active");
+    expect(manager.readOnly).toBe(false);
+    expect(coordinatorStop).toHaveBeenCalledTimes(stopCallsAfterSwitch);
   });
 });

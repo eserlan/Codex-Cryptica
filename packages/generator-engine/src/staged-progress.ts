@@ -1,5 +1,9 @@
 export type StagedStepStatus =
-  "pending" | "active" | "done" | "fallback" | "skipped";
+  | "pending"
+  | "active"
+  | "done"
+  | "fallback"
+  | "skipped";
 
 /** Every step id a staged generator can report to the page. */
 export type StagedStepId =

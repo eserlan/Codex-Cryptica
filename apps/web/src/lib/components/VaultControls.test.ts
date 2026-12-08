@@ -10,6 +10,7 @@ vi.mock("#lib/stores/vault.svelte.js", () => ({
     allEntities: [{ id: "e1" }],
     vaultName: "My World",
     status: "idle",
+    errorMessage: "",
     failedFiles: [],
     hasFolderHandle: false,
     isDirty: false,
@@ -84,7 +85,11 @@ vi.mock("$app/paths", () => ({
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
 
 vi.mock("#lib/stores/ui/session-mode.svelte.js", () => ({
-  sessionModeStore: { isDemoMode: false, isGuestMode: false },
+  sessionModeStore: {
+    isDemoMode: false,
+    isGuestMode: false,
+    guestUsername: null as string | null,
+  },
 }));
 
 vi.mock("#lib/stores/ui/notification.svelte.js", () => ({
@@ -127,6 +132,8 @@ vi.mock("#lib/stores/proposer.svelte.js", () => ({
 }));
 
 import VaultControls from "./VaultControls.svelte";
+import { vault } from "#lib/stores/vault.svelte.js";
+import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { guidedModeStore } from "#lib/stores/ui/guided-mode.svelte.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 
@@ -134,6 +141,9 @@ describe("VaultControls", () => {
   beforeEach(() => {
     guidedModeStore.setGuidedMode(true);
     modalUIStore.pendingCreateEntity = false;
+    vault.status = "idle";
+    vault.errorMessage = "";
+    sessionModeStore.isDemoMode = false;
   });
 
   it("hides the vault-actions/save cluster in Guided Mode", () => {
@@ -151,6 +161,28 @@ describe("VaultControls", () => {
     render(VaultControls);
 
     expect(screen.getByTestId("vault-actions-menu-button")).toBeTruthy();
+  });
+
+  it("uses the appearance-owned danger surface for vault load errors", () => {
+    vault.status = "error";
+    vault.errorMessage = "Vault could not be loaded";
+    render(VaultControls);
+
+    const error = screen.getByText("Vault could not be loaded");
+    expect(error.className).toContain("bg-chrome-danger/15");
+    expect(error.className).not.toContain("bg-theme-danger");
+  });
+
+  it("keeps the Demo conversion action secondary in the header", () => {
+    sessionModeStore.isDemoMode = true;
+    render(VaultControls);
+
+    const makeThisMine = screen.getByRole("button", {
+      name: "Make this my Vault",
+    });
+    expect(makeThisMine.className).toContain("border");
+    expect(makeThisMine.className).toContain("text-chrome-accent");
+    expect(makeThisMine.className).not.toContain("bg-chrome-accent");
   });
 
   it("no longer exposes the redundant generator button in the header (superseded by sidebar and footer)", () => {
@@ -225,4 +257,54 @@ describe("VaultControls: stat block import entry point", () => {
     render(VaultControls);
     expect(screen.queryByTestId("new-entity-from-stat-block")).toBeNull();
   });
+
+  it("keeps inline create form actions secondary so header Create remains the sole filled primary button (#5526)", () => {
+    profile.isTalesOfTheValiant = true;
+    modalUIStore.pendingCreateEntity = true;
+    const { container } = render(VaultControls);
+    expect(container.querySelectorAll("button.bg-chrome-accent")).toHaveLength(
+      0,
+    );
+    expect(container.querySelectorAll("button.bg-theme-primary")).toHaveLength(
+      0,
+    );
+    expect(
+      screen.getByTestId("new-entity-from-stat-block").className.split(/\s+/),
+    ).toContain("text-chrome-accent");
+    expect(
+      screen.getByRole("button", { name: "ADD" }).className.split(/\s+/),
+    ).toContain("text-chrome-accent");
+  });
+
+  it.each([
+    ["a GM", false, false, null, true],
+    ["a published visitor", true, true, null, true],
+    ["a live player", true, true, "Rin", false],
+  ])(
+    "decides Switch Vault visibility for %s (#5519)",
+    async (_who, isGuestVault, guestMode, username, shown) => {
+      const { vault } = await import("#lib/stores/vault.svelte.js");
+      const { sessionModeStore } =
+        await import("#lib/stores/ui/session-mode.svelte.js");
+      const origGuest = vault.isGuest;
+      const origName = vault.vaultName;
+      (vault as any).isGuest = isGuestVault;
+      (vault as any).vaultName = isGuestVault ? "Guest Vault" : "My World";
+      sessionModeStore.isGuestMode = guestMode;
+      sessionModeStore.guestUsername = username;
+
+      try {
+        render(VaultControls, { props: { orientation: "vertical" } });
+        expect(screen.queryByTestId("open-vault-button") !== null).toBe(shown);
+        if (isGuestVault) {
+          expect(screen.getByTestId("exit-guest-mode-button")).toBeTruthy();
+        }
+      } finally {
+        (vault as any).isGuest = origGuest;
+        (vault as any).vaultName = origName;
+        sessionModeStore.isGuestMode = false;
+        sessionModeStore.guestUsername = null;
+      }
+    },
+  );
 });

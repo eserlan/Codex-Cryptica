@@ -1,3 +1,4 @@
+import { getBucketError } from "./publish-http";
 import {
   DirectoryPageSchema,
   DirectoryQuerySchema,
@@ -137,12 +138,8 @@ export async function handleGetPublicListing(
   publishId: string,
 ): Promise<Response> {
   const cors = getCorsHeaders(request.headers, env);
-  if (!env.BUCKET) {
-    return new Response("Internal Server Error", {
-      status: 500,
-      headers: cors,
-    });
-  }
+  const bucketError = getBucketError(env, cors);
+  if (bucketError) return bucketError;
 
   const suspension = await readSuspensionMarker(env, publishId);
   if (suspension) {
@@ -196,12 +193,8 @@ export async function handlePutPublicListing(
   publishId: string,
 ): Promise<Response> {
   const cors = getCorsHeaders(request.headers, env);
-  if (!env.BUCKET) {
-    return new Response("Internal Server Error", {
-      status: 500,
-      headers: cors,
-    });
-  }
+  const bucketError = getBucketError(env, cors);
+  if (bucketError) return bucketError;
 
   const authError = await authorizeListingMutation(request, env, publishId);
   if (authError) return authError;
@@ -321,12 +314,8 @@ export async function handleDeletePublicListing(
   publishId: string,
 ): Promise<Response> {
   const cors = getCorsHeaders(request.headers, env);
-  if (!env.BUCKET) {
-    return new Response("Internal Server Error", {
-      status: 500,
-      headers: cors,
-    });
-  }
+  const bucketError = getBucketError(env, cors);
+  if (bucketError) return bucketError;
 
   const authError = await authorizeListingMutation(request, env, publishId);
   if (authError) return authError;
@@ -343,12 +332,8 @@ export async function handleListPublicListings(
   env: DirectoryEnv,
 ): Promise<Response> {
   const cors = getCorsHeaders(request.headers, env);
-  if (!env.BUCKET) {
-    return new Response("Internal Server Error", {
-      status: 500,
-      headers: cors,
-    });
-  }
+  const bucketError = getBucketError(env, cors);
+  if (bucketError) return bucketError;
 
   let query: DirectoryQuery;
   try {
@@ -365,25 +350,27 @@ export async function handleListPublicListings(
 
   const listed = await env.BUCKET.list({ prefix: DIRECTORY_PREFIX });
 
-  const listingPromises = listed.objects.map(async (object) => {
-    const publishId = object.key
-      .slice(DIRECTORY_PREFIX.length)
-      .replace(/\.json$/, "");
-    const suspension = await readSuspensionMarker(env, publishId);
-    if (suspension) return null;
-    const listing = await loadListing(env, publishId);
-    if (!listing) return null;
+  const listingPromises = listed.objects.map(
+    async (object: { key: string }) => {
+      const publishId = object.key
+        .slice(DIRECTORY_PREFIX.length)
+        .replace(/\.json$/, "");
+      const suspension = await readSuspensionMarker(env, publishId);
+      if (suspension) return null;
+      const listing = await loadListing(env, publishId);
+      if (!listing) return null;
 
-    const bundleHead = await env.BUCKET.head(
-      `published/${publishId}/bundle.json`,
-    );
-    if (!bundleHead) {
-      await env.BUCKET.delete(getListingObjectKey(publishId));
-      return null;
-    }
+      const bundleHead = await env.BUCKET.head(
+        `published/${publishId}/bundle.json`,
+      );
+      if (!bundleHead) {
+        await env.BUCKET.delete(getListingObjectKey(publishId));
+        return null;
+      }
 
-    return listing;
-  });
+      return listing;
+    },
+  );
 
   const resolvedListings = await Promise.all(listingPromises);
   const listings = resolvedListings.filter(

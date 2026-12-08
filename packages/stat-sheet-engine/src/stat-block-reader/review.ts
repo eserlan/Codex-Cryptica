@@ -7,7 +7,12 @@ import type {
 } from "./types";
 
 export type FieldStateName =
-  "found" | "check" | "not-found" | "converted" | "from-cr" | "corrected";
+  | "found"
+  | "check"
+  | "not-found"
+  | "converted"
+  | "from-cr"
+  | "corrected";
 
 /** Values both sheet kinds share, so they carry across a kind switch (FR-008). */
 const SHARED_KEYS = ["cr", "ac", "hp", "hitDice", "speed", "abilityScores"];

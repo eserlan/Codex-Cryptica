@@ -1,4 +1,18 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
+
+async function expectSameOriginHrefToResolveTo(
+  page: Page,
+  link: Locator,
+  expectedPath: string,
+) {
+  const href = await link.getAttribute("href");
+  expect(href).toBeTruthy();
+
+  const currentUrl = new URL(page.url());
+  const destination = new URL(href!, currentUrl);
+  expect(destination.origin).toBe(currentUrl.origin);
+  expect(destination.pathname).toBe(expectedPath);
+}
 
 test.describe("SEO and Prerendering", () => {
   const routes = [
@@ -164,7 +178,9 @@ test.describe("SEO and Prerendering", () => {
       const html = await response.text();
       // Since tools redirects, html is generators/npc
       expect(html).toContain("RPG NPC Generator");
-      expect(html).toContain("Create NPCs across any genre");
+      expect(html).toContain(
+        "Need someone to bargain with, question or revisit?",
+      );
       expect(html).toContain("/solutions/ai-gm-assistant");
       expect(html).toContain("/free-rpg-campaign-manager");
       const jsonLdScripts = [
@@ -177,9 +193,9 @@ test.describe("SEO and Prerendering", () => {
       );
       expect(faqSchema).toBeTruthy();
       expect(faqSchema["@type"]).toBe("FAQPage");
-      expect(faqSchema.mainEntity).toHaveLength(4);
+      expect(faqSchema.mainEntity).toHaveLength(5);
       expect(faqSchema.mainEntity[0].name).toBe(
-        "Does the D&D NPC generator require an account?",
+        "Which prep style should I choose?",
       );
 
       // 1. Navigate to generator
@@ -188,9 +204,11 @@ test.describe("SEO and Prerendering", () => {
         "RPG NPC Generator",
       );
       await expect(page.getByLabel("Add campaign context")).toBeVisible();
-      await expect(
+      await expectSameOriginHrefToResolveTo(
+        page,
         page.getByRole("link", { name: /AI GM assistant/i }),
-      ).toHaveAttribute("href", "/solutions/ai-gm-assistant");
+        "/solutions/ai-gm-assistant",
+      );
 
       // 2. Select AI Mode checkbox to off (so it runs fallback instantly and deterministically offline-friendly in tests)
       const aiToggle = page.locator("#ai-toggle");
@@ -207,10 +225,10 @@ test.describe("SEO and Prerendering", () => {
       // 4. Wait for generated element to show up
       await expect(page.locator("#save-to-codex-btn")).toBeVisible();
       await expect(
-        page.getByRole("heading", { name: "Who they are" }),
+        page.getByRole("heading", { name: "The Six Elements" }),
       ).toBeVisible();
       await expect(
-        page.getByRole("heading", { name: "What they want" }),
+        page.getByRole("heading", { name: "Table Delivery" }),
       ).toBeVisible();
       const generatedTitle = page.locator("h2").first();
       await expect(generatedTitle).not.toContainText("No Draft Generated"); // Check that a title is populated
@@ -242,8 +260,10 @@ test.describe("SEO and Prerendering", () => {
       const html = await response.text();
       // Since tools redirects, html is generators/faction
       expect(html).toContain("RPG Faction Generator");
-      expect(html).toContain("Forge campaign-ready organizations");
-      expect(html).toContain("tools/dnd-npc-generator");
+      expect(html).toContain(
+        "Build an organisation the party can bargain with, oppose or depend on.",
+      );
+      expect(html).toContain("/generators/faction-roster");
       expect(html).toContain("/solutions/worldbuilding-tool");
       const jsonLdScripts = [
         ...html.matchAll(
@@ -256,7 +276,7 @@ test.describe("SEO and Prerendering", () => {
       expect(faqSchema).toBeTruthy();
       expect(faqSchema.mainEntity).toHaveLength(4);
       expect(faqSchema.mainEntity[0].name).toBe(
-        "What does the faction generator create?",
+        "How do I introduce a faction without a lore lecture?",
       );
 
       await page.goto("/tools/faction-generator");
@@ -267,9 +287,11 @@ test.describe("SEO and Prerendering", () => {
       await expect(page.getByLabel("Choose their scale")).toBeVisible();
       await expect(page.getByLabel("Choose their morality")).toBeVisible();
       await expect(page.getByLabel("Add campaign context")).toBeVisible();
-      await expect(
+      await expectSameOriginHrefToResolveTo(
+        page,
         page.getByRole("link", { name: /Worldbuilding tool/i }),
-      ).toHaveAttribute("href", "/solutions/worldbuilding-tool");
+        "/solutions/worldbuilding-tool",
+      );
 
       const aiToggle = page.locator("#ai-toggle");
       if (await aiToggle.isChecked()) {

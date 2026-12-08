@@ -45,7 +45,14 @@
     })),
   );
   const selected = $derived(
-    currentPlaceSelection(session, session?.vaultId, {}, true, catalogue),
+    currentPlaceSelection(
+      session,
+      session?.vaultId,
+      {},
+      true,
+      catalogue,
+      theme,
+    ),
   );
 </script>
 

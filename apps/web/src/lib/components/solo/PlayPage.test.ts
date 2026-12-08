@@ -38,6 +38,8 @@ import PlayPage from "./PlayPage.svelte";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
+import { quickNoteStore } from "#lib/stores/quicknote.svelte.js";
+import { sessionJournalStore } from "#lib/stores/session-journal.svelte.js";
 
 beforeEach(() => {
   instance.soloSessionStore.isActive = false;
@@ -67,11 +69,33 @@ describe("PlayPage", () => {
     expect(adventure.textContent).toMatch(/Let the Oracle run the game/);
   });
 
-  it("hides Adventure Mode when AI is turned off", () => {
+  it("keeps the AI GM card, off and saying why, when AI is turned off", () => {
     discoveryPolicyStore.aiDisabled = true;
     render(PlayPage);
-    expect(screen.queryByTestId("play-adventure-mode")).toBeNull();
+    const card = screen.getByTestId("play-adventure-mode");
+    expect(card.getAttribute("href")).toBeNull();
+    expect(card.textContent).toContain(
+      "Off because AI is disabled. Solo sessions still work.",
+    );
     expect(screen.getByTestId("play-start-solo")).toBeTruthy();
+  });
+
+  it.each([false, true])(
+    "offers dice and Open VTT (guest mode %s)",
+    (guest) => {
+      sessionModeStore.isGuestMode = guest;
+      render(PlayPage);
+      expect(screen.getByTestId("play-die-20")).toBeTruthy();
+      expect(screen.getByTestId("play-open-vtt").getAttribute("href")).toMatch(
+        /\/map$/,
+      );
+    },
+  );
+
+  it("offers guests no AI GM card", () => {
+    sessionModeStore.isGuestMode = true;
+    render(PlayPage);
+    expect(screen.queryByTestId("play-adventure-mode")).toBeNull();
   });
 
   it("shows Resume Solo Session in place of Start while a session is running", () => {
@@ -120,6 +144,27 @@ describe("PlayPage", () => {
     sessionModeStore.isGuestMode = true;
     render(PlayPage);
     expect(screen.queryByTestId("solo-threads-menu")).toBeNull();
+  });
+
+  it("offers a GM the Session Journal, without starting one (#5458)", async () => {
+    const open = vi
+      .spyOn(quickNoteStore, "openJournal")
+      .mockImplementation(() => {});
+    const start = vi.spyOn(sessionJournalStore, "start");
+    render(PlayPage);
+
+    const button = screen.getByTestId("play-session-journal");
+    expect(button.textContent).toContain("Start Session Journal");
+    await fireEvent.click(button);
+
+    expect(open).toHaveBeenCalledOnce();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("offers guests no Session Journal", () => {
+    sessionModeStore.isGuestMode = true;
+    render(PlayPage);
+    expect(screen.queryByTestId("play-session-journal")).toBeNull();
   });
 
   describe("with an Oracle adventure already in progress", () => {

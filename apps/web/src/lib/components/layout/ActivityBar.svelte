@@ -8,93 +8,93 @@
     navItems,
     type NavItem,
   } from "./nav-items";
-  import { isHelpAssistantAvailable } from "#lib/services/help-assistant/help-availability.js";
-  import {
-    cifPopout,
-    helpAssistant,
-    toggleCif,
-  } from "#lib/stores/help-assistant/help-runtime.js";
+  import { guidedCoreItems, railGroups, type RailGroup } from "./rail-groups";
+  import { isHelpAssistantEnabled } from "#lib/config/help-assistant.js";
+  import { PATREON_URL } from "#lib/config/index.js";
+  import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
+  import { guidedModeStore } from "#lib/stores/ui/guided-mode.svelte.js";
+  import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
+  import { helpUIState } from "#lib/stores/help-assistant/help-ui-state.svelte.js";
+  import { toggleCifLazy } from "#lib/stores/help-assistant/help-lazy-actions.js";
   import HelpAskButton from "#lib/components/help-assistant/HelpAskButton.svelte";
 
-  // fallow-ignore-next-line code-duplication
-  const items = $derived(navItems());
-  const views = $derived(items.filter((i) => i.group === "view"));
-  const tools = $derived(items.filter((i) => i.group === "tool"));
-  const helpAvailable = $derived(isHelpAssistantAvailable());
+  const cifEnabled = $derived(isHelpAssistantEnabled());
+  const cifOff = $derived(discoveryPolicyStore.aiDisabled);
+  const isGuided = $derived(guidedModeStore.isGuidedMode);
 
-  /**
-   * This row does not wrap and does not scroll on its own, so every item added
-   * to it comes out of a phone's viewport width. Items marked `overflow` are
-   * dropped here and reached from the menu drawer instead; the rail is
-   * vertical from `md:` up, where height is not the constraint.
-   */
-  // `shrink-0` is load-bearing: without it flex shrinks these below the 44px
-  // minimum tap target long before the row ever overflows, so the scroll
-  // never engages and the bar quietly squashes instead.
-  const shellClass = (item: NavItem) =>
-    `${item.placement === "overflow" ? "hidden md:flex" : "flex"} shrink-0 w-11 h-11 md:w-10 md:h-10 items-center justify-center rounded-md transition-all duration-200 group relative border`;
+  const allItems = $derived(navItems());
+  const coreItems = $derived(guidedCoreItems(allItems));
+
+  // Utilities sits at the foot of the rail and also holds Cif, so it is drawn
+  // apart from the others. A group with nothing in it is left out.
+  const groups = $derived(railGroups(allItems));
+  const mainGroups = $derived(
+    groups.filter((g) => g.activity !== "utility" && g.items.length > 0),
+  );
+  const utilities = $derived(
+    groups.filter(
+      (g) => g.activity === "utility" && (g.items.length > 0 || cifEnabled),
+    ),
+  );
+
+  // Buttons shrink on short windows so the whole rail stays on screen (#5460).
+  const shellClass =
+    "flex shrink-0 w-10 h-10 [@media(max-height:799px)]:w-9 [@media(max-height:799px)]:h-9 items-center justify-center rounded-md transition-all duration-200 group relative border";
 
   const stateClass = (active: boolean) =>
     active
       ? "bg-chrome-accent/10 text-chrome-accent border-chrome-accent/30 shadow-sm"
       : "border-transparent text-chrome-muted hover:text-chrome-text hover:bg-chrome-muted/10";
+
+  const groupClass =
+    "flex shrink-0 flex-col items-center gap-0.5 [@media(max-height:799px)]:gap-0 [@media(min-height:900px)]:gap-2";
 </script>
 
-<nav
-  class="bg-chrome-surface border-chrome-border flex shrink-0 z-[80]
-    flex-row md:flex-col items-center justify-center-safe md:justify-start pt-1 pb-[env(safe-area-inset-bottom,0px)] md:py-4 gap-0 md:gap-4
-    w-full md:w-14 min-h-13 h-auto md:h-full border-t md:border-t-0 md:border-r
-    overflow-x-auto md:overflow-x-visible"
-  aria-label="Activity Bar"
-  data-testid="activity-bar"
->
-  <!-- Main Views -->
-  {#each views as view}
-    {@const active = isViewActive(view, page.url)}
-    <a
-      href={view.href}
-      class="{shellClass(view)} {stateClass(active)}"
-      aria-label={view.label}
-      title={view.title ?? view.label}
-      data-testid={`activity-bar-${view.id}`}
-    >
-      <span
-        class="{view.icon} w-5 h-5 transition-transform duration-200 group-hover:scale-110"
-        aria-hidden="true"
-      ></span>
+{#snippet divider()}
+  <div class="w-8 h-px bg-chrome-muted my-1 shrink-0" aria-hidden="true"></div>
+{/snippet}
 
-      {#if active}
-        <div
-          class="absolute md:left-0 md:top-1/2 md:-translate-y-1/2 md:w-1 md:h-6
-                 bottom-0 left-1/2 -translate-x-1/2 w-6 h-1
-                 bg-chrome-accent rounded-t-full md:rounded-r-full md:rounded-t-none"
-        ></div>
-      {/if}
-    </a>
-  {/each}
+{#snippet icon(item: NavItem)}
+  <span
+    class="{item.icon} w-5 h-5 transition-transform duration-200 group-hover:scale-110"
+    aria-hidden="true"
+  ></span>
+{/snippet}
 
-  <!-- Separator -->
+{#snippet marker()}
   <div
-    class="w-px h-6 bg-chrome-border md:w-8 md:h-px my-1 md:my-2 mx-0.5 md:mx-0 opacity-50 shrink-0"
+    class="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-chrome-accent rounded-r-full"
   ></div>
+{/snippet}
 
-  <!-- Sidecar Tools -->
-  {#each tools as tool}
-    {@const active = isToolActive(tool)}
+{#snippet entry(item: NavItem)}
+  {#if item.group === "view"}
+    {@const active = isViewActive(item, page.url)}
+    <a
+      href={item.href}
+      class="{shellClass} {stateClass(active)}"
+      aria-label={item.label}
+      aria-current={active ? "page" : undefined}
+      title={item.title ?? item.label}
+      data-testid={`activity-bar-${item.id}`}
+    >
+      {@render icon(item)}
+      {#if active}{@render marker()}{/if}
+    </a>
+  {:else}
+    {@const active = isToolActive(item)}
     <button
       type="button"
-      onclick={tool.action}
-      class="{shellClass(tool)} {stateClass(active)}"
-      aria-label={tool.label}
-      title={tool.title ?? tool.label}
-      data-testid={`activity-bar-${tool.id}`}
+      onclick={item.action}
+      class="{shellClass} {stateClass(active)}"
+      aria-label={item.label}
+      aria-pressed={active}
+      title={item.title ?? item.label}
+      data-testid={`activity-bar-${item.id}`}
     >
-      <span
-        class="{tool.icon} w-5 h-5 transition-transform duration-200 group-hover:scale-110"
-        aria-hidden="true"
-      ></span>
+      {@render icon(item)}
 
-      {#if tool.id === "quicknote" && quickNoteStore.count > 0}
+      {#if item.id === "quicknote" && quickNoteStore.count > 0}
         <span
           class="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-nano font-bold text-chrome-bg bg-chrome-accent shadow-md"
         >
@@ -103,33 +103,116 @@
       {/if}
 
       <SessionJournalIndicator
-        toolId={tool.id}
+        toolId={item.id}
         class="absolute -top-0.5 -right-0.5 bg-chrome-accent shadow-md"
       />
 
-      {#if active}
-        <div
-          class="absolute md:left-0 md:top-1/2 md:-translate-y-1/2 md:w-1 md:h-6
-                 bottom-0 left-1/2 -translate-x-1/2 w-6 h-1
-                 bg-chrome-accent rounded-t-full md:rounded-r-full md:rounded-t-none"
-        ></div>
-      {/if}
+      {#if active}{@render marker()}{/if}
     </button>
-  {/each}
+  {/if}
+{/snippet}
 
-  <!-- Bottom Actions: Help & Guidance -->
-  {#if helpAvailable}
+{#snippet railGroup(group: RailGroup)}
+  <div
+    class={groupClass}
+    role="group"
+    aria-label={group.label}
+    data-testid={`rail-group-${group.activity}`}
+  >
+    {#each group.items as item (item.id)}
+      {@render entry(item)}
+    {/each}
+
+    {#if group.activity === "utility" && PATREON_URL}
+      {@render patreonLink()}
+    {/if}
+
+    {#if group.activity === "utility" && cifEnabled}
+      {#if cifOff}
+        <HelpAskButton
+          unavailable
+          open={modalUIStore.showUtilities}
+          onToggle={() => modalUIStore.openUtilities()}
+        />
+      {:else}
+        <HelpAskButton
+          open={helpUIState.isOpen || helpUIState.popoutConnected}
+          onToggle={() => void toggleCifLazy()}
+        />
+      {/if}
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet patreonLink()}
+  <a
+    href={PATREON_URL}
+    target="_blank"
+    rel="noopener noreferrer"
+    class="{shellClass} {stateClass(false)}"
+    aria-label="Support Codex Cryptica on Patreon"
+    title="Support on Patreon"
+    data-testid="activity-bar-patreon"
+  >
+    <span
+      class="icon-[mdi--patreon] w-5 h-5 transition-transform duration-200 group-hover:scale-110"
+      aria-hidden="true"
+    ></span>
+  </a>
+{/snippet}
+
+<!-- The desktop rail. Phones have `PhoneActivityBar` instead (#5458). -->
+<nav
+  class="bg-chrome-surface border-chrome-border hidden md:flex min-h-0 shrink-0 z-[80]
+    flex-col items-center justify-start py-2 [@media(max-height:799px)]:py-1 w-14 h-full overflow-y-auto border-r"
+  aria-label="Activity Bar"
+  data-testid="activity-bar"
+  data-guided={isGuided ? "true" : "false"}
+>
+  {#if isGuided}
     <div
-      class="md:mt-auto flex flex-row md:flex-col items-center shrink-0"
-      data-testid="activity-bar-bottom"
+      class={groupClass}
+      role="group"
+      aria-label="Core Tools"
+      data-testid="rail-group-guided-core"
     >
-      <div
-        class="w-px h-6 bg-chrome-border md:w-8 md:h-px my-1 md:my-2 mx-0.5 md:mx-0 opacity-50 shrink-0"
-      ></div>
-      <HelpAskButton
-        open={helpAssistant.isOpen || cifPopout.connected}
-        onToggle={toggleCif}
-      />
+      {#each coreItems as item (item.id)}
+        {@render entry(item)}
+      {/each}
     </div>
+
+    <div
+      class="mt-auto flex shrink-0 flex-col items-center gap-0.5 [@media(max-height:799px)]:gap-0 [@media(min-height:900px)]:gap-2"
+    >
+      {@render divider()}
+      <button
+        type="button"
+        onclick={() => guidedModeStore.setGuidedMode(false)}
+        class="{shellClass} {stateClass(false)}"
+        aria-label="Full Toolbox — show all tools"
+        title="Full Toolbox — show all workspace tools"
+        data-testid="activity-bar-more"
+      >
+        <span
+          class="icon-[lucide--layout-grid] w-5 h-5 transition-transform duration-200 group-hover:scale-110"
+          aria-hidden="true"
+        ></span>
+      </button>
+      {#if PATREON_URL}
+        {@render patreonLink()}
+      {/if}
+    </div>
+  {:else}
+    {#each mainGroups as group, index (group.activity)}
+      {#if index > 0}{@render divider()}{/if}
+      {@render railGroup(group)}
+    {/each}
+
+    {#each utilities as group (group.activity)}
+      <div class="mt-auto flex shrink-0 flex-col items-center">
+        {@render divider()}
+        {@render railGroup(group)}
+      </div>
+    {/each}
   {/if}
 </nav>

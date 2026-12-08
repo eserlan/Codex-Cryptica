@@ -1,4 +1,5 @@
 <script lang="ts">
+  /* eslint-disable svelte/no-useless-mustaches -- Class expressions retain inline ui-check-ignore notes for preserved colours (#5525). */
   import ConnectionCreator from "#lib/components/connections/ConnectionCreator.svelte";
   import { vault } from "#lib/stores/vault.svelte.js";
   import type { Entity } from "schema";
@@ -68,7 +69,8 @@
         <button
           type="button"
           onclick={() => (isAddingConnection = true)}
-          class="text-micro font-bold text-theme-primary hover:text-theme-secondary flex items-center gap-1 transition"
+          class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+          "touch-target text-micro font-bold text-theme-primary hover:text-theme-secondary flex items-center gap-1 transition"}
           aria-label="Add new connection"
         >
           <span aria-hidden="true" class="icon-[lucide--plus] w-3.5 h-3.5"

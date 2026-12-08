@@ -9,6 +9,7 @@ import {
   systemIdGenerator,
 } from "./runtime";
 import { verifyTurnstile } from "./turnstile";
+import { removeReportIndex, writeReportIndex } from "./report-index";
 
 interface ReportsEnv {
   BUCKET?: any; // R2Bucket
@@ -189,17 +190,15 @@ export async function handleCopyrightReport(
     );
   }
 
-  await env.BUCKET.put(
-    `moderation/reports/${reportId}.json`,
-    JSON.stringify(parsed.data),
-    {
-      customMetadata: {
-        reportId,
-        publishId: publishId || "unknown",
-        receivedAt,
-      },
-    },
-  );
+  // Index first: an entry whose report never landed is skipped when listed,
+  // but a stored report missing from the index would never reach the inbox.
+  await writeReportIndex(env, {
+    reportId,
+    publishId,
+    receivedAt,
+    status: "open",
+  });
+  await storeReport(env, reportId, publishId, receivedAt, parsed.data);
 
   return new Response(
     JSON.stringify({
@@ -208,4 +207,32 @@ export async function handleCopyrightReport(
     }),
     { status: 200, headers },
   );
+}
+
+async function storeReport(
+  env: ReportsEnv,
+  reportId: string,
+  publishId: string | undefined,
+  receivedAt: string,
+  report: CopyrightReport,
+): Promise<void> {
+  try {
+    await env.BUCKET.put(
+      `moderation/reports/${reportId}.json`,
+      JSON.stringify(report),
+      {
+        customMetadata: {
+          reportId,
+          publishId: publishId || "unknown",
+          receivedAt,
+        },
+      },
+    );
+  } catch (cause) {
+    // No report, no index entry: a world's report count stays truthful.
+    await removeReportIndex(env, { reportId, publishId, receivedAt }).catch(
+      () => undefined,
+    );
+    throw cause;
+  }
 }

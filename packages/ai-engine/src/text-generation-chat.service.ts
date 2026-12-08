@@ -9,6 +9,25 @@ import { classifyApiError } from "./api-error-classifier";
 import { u } from "./prompts/user-content";
 import { buildSystemInstruction } from "./prompts/system-instructions";
 import { safeSnapshot } from "./text-generation-context";
+import type { TextGenerationMetadata } from "schema";
+
+function normalizeInteractionUsage(usage?: {
+  inputTokens?: number;
+  outputTokens?: number;
+}): TextGenerationMetadata {
+  const promptTokens = usage?.inputTokens;
+  const candidatesTokens = usage?.outputTokens;
+  return {
+    usage: {
+      promptTokens: promptTokens ?? null,
+      candidatesTokens: candidatesTokens ?? null,
+      totalTokens:
+        promptTokens === undefined || candidatesTokens === undefined
+          ? null
+          : promptTokens + candidatesTokens,
+    },
+  };
+}
 
 /** Streams a conversational chat turn, either via the plain chat API or the Interactions API delta flow. */
 export class TextGenerationChatService {
@@ -33,7 +52,7 @@ export class TextGenerationChatService {
       interactionsEnabled?: boolean;
       guestMode?: boolean;
     },
-  ): Promise<void> {
+  ): Promise<void | TextGenerationMetadata> {
     const cleanHistory = history ? safeSnapshot(history) : history;
 
     const systemInstruction =
@@ -49,7 +68,7 @@ export class TextGenerationChatService {
       _options?.conversationId &&
       _options?.loreEntries
     ) {
-      await this.generateViaInteraction(
+      return this.generateViaInteraction(
         query,
         cleanHistory,
         systemInstruction,
@@ -57,7 +76,6 @@ export class TextGenerationChatService {
         _options.loreEntries,
         onUpdate,
       );
-      return;
     }
 
     const model = await this.aiClientManager.getModel(
@@ -166,7 +184,7 @@ export class TextGenerationChatService {
     conversationId: string,
     loreEntries: LoreEntry[],
     onUpdate: (partial: string) => void | Promise<void>,
-  ): Promise<void> {
+  ): Promise<TextGenerationMetadata> {
     const session = interactionSessions.getSession(conversationId);
 
     const send = async (input: string, previousId: string | null) => {
@@ -205,6 +223,8 @@ export class TextGenerationChatService {
       session.tracker.commit(loreEntries);
       await onUpdate(result.text);
 
+      const generationMetadata = normalizeInteractionUsage(result.usage);
+
       // Rollout metric (plan 6.2): how much lore the delta flow kept off the
       // wire. Uses the partition actually sent (post-replay if it occurred).
       if (import.meta.env.DEV) {
@@ -214,6 +234,7 @@ export class TextGenerationChatService {
           `[Interactions] lore records sent ${sent}/${total} (${partition.unchanged.length} retained server-side)`,
         );
       }
+      return generationMetadata;
     } catch (err: unknown) {
       console.error("Gemini Interactions Error:", err);
       const classified = classifyApiError(err);

@@ -17,3 +17,23 @@
 
 **Learning:** A mobile E2E scan based only on button bounds misses larger `::after` hit areas used to preserve compact layouts.
 **Action:** Include computed pseudo-element extents when checking touch targets; use `touch-target` on controls without an expanded hit area.
+
+## 2026-11-30 - Keep generator copy checks current
+
+**Learning:** Intentional generator revisions can change intro copy, structured FAQ content and seeded examples while leaving the conversion flow intact.
+**Action:** Update stale E2E expectations to the current canonical content and keep the route, generation and vault handoff checks.
+
+## 2026-12-03 - Match Canvas locators to generated node types
+
+**Learning:** A generator's Canvas node can use a shared renderer whose registry key differs from the emitted node type; Svelte Flow selectors follow the emitted type.
+**Action:** In Canvas E2Es, target the generated node type and verify its renderer mapping when a selector stops matching.
+
+## 2026-12-05 - Follow phone activity controls
+
+**Learning:** On phones, Oracle opens from Prepare and Settings lives in Utilities; the desktop activity rail and legacy mobile drawer controls are unavailable.
+**Action:** Mobile E2E helpers should follow the phone activity bar into the current sheet before opening a tool.
+
+## 2026-12-08 - Dismiss the empty-vault page in onboarding E2Es
+
+**Learning:** The goal invitation is intentionally hidden while the empty-vault FrontPage is visible, so onboarding tests must clear that first-run prompt before looking for the invitation.
+**Action:** Wait for `onboardingStore`, then call `dismissFrontPage` before exercising the goal invitation or tour.

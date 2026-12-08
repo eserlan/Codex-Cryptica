@@ -5,7 +5,10 @@ GraphView, and Minimap behavior consistent.
 
 ```ts
 export type GraphVisibilityReason =
-  "document-hidden" | "surface-covered" | "offscreen" | null;
+  | "document-hidden"
+  | "surface-covered"
+  | "offscreen"
+  | null;
 
 export interface GraphVisibilityInputs {
   documentVisible: boolean;

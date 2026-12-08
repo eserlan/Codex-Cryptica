@@ -26,7 +26,11 @@ export function getConnectionStance(
 }
 
 export type EntityStanceCategory =
-  "ally" | "friend" | "enemy" | "faction" | "neutral";
+  | "ally"
+  | "friend"
+  | "enemy"
+  | "faction"
+  | "neutral";
 
 export interface PrimaryStanceInfo {
   stance: EntityStanceCategory;

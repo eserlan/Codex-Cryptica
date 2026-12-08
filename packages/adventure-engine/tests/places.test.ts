@@ -469,6 +469,122 @@ describe("what the model and the player see", () => {
     );
   });
 
+  it("enriches durable place cues while updating transient context separately across turns", () => {
+    const entered = commit(
+      placedSession(),
+      turn({
+        moveTo: {
+          name: "Greenwood",
+          cues: ["forest", "fog", "dawn", "ambush"],
+        },
+      }),
+    );
+    const placeId = entered.currentPlaceId;
+    const originalLocation = entered.visibleState.location!;
+    expect(entered.places?.find((p) => p.id === placeId)?.cues).toEqual([
+      "forest",
+    ]);
+    expect(originalLocation.cues).toEqual(["fog", "dawn"]);
+    expect(entered.turns.at(-1)?.visiblePatch.location?.cues).toEqual([
+      "fog",
+      "dawn",
+    ]);
+
+    const update = applyCompletedTurn(
+      entered,
+      turn({
+        placeCues: ["forests", "wilderness", "night"],
+      }),
+      { ...meta, turnId: "turn-2", inputId: "input-2" },
+      meta.now,
+      nextId,
+    );
+    expect(update.ok).toBe(true);
+    if (!update.ok) return;
+    const saved = parseAdventureSession(
+      JSON.parse(JSON.stringify(update.value)),
+    );
+    expect(saved.currentPlaceId).toBe(placeId);
+    expect(saved.places?.find((p) => p.id === placeId)?.cues).toEqual([
+      "forest",
+      "wilderness",
+    ]);
+    expect(saved.visibleState.location).toMatchObject({
+      id: originalLocation.id,
+      cues: ["night"],
+    });
+    expect(saved.turns.at(-1)?.visiblePatch.location?.cues).toEqual(["night"]);
+    expect(entered.visibleState.location?.cues).toEqual(["fog", "dawn"]);
+    expect(projectVisibleState(saved)).toMatchObject({
+      currentPlace: { id: placeId, cues: ["forest", "wilderness"] },
+    });
+
+    const departed = applyCompletedTurn(
+      saved,
+      turn({ moveTo: { name: "The Docks", cues: ["harbour"] } }),
+      { ...meta, turnId: "turn-3", inputId: "input-3" },
+      meta.now,
+      nextId,
+    );
+    expect(departed.ok).toBe(true);
+    if (departed.ok)
+      expect(departed.value.visibleState.location?.cues).toBeUndefined();
+  });
+
+  it("keeps an explicit scene patch and clears context when requested", () => {
+    const p = turn({ moveTo: { name: "Greenwood", cues: ["forest", "fog"] } });
+    p.visiblePatch.situation = {
+      text: "A clearing at dawn where a camp begins.",
+      source: "provisional",
+      sceneEvent: "camp",
+      cues: ["day", "hopeful", "camp"],
+    };
+    const first = commit(placedSession(), p);
+    expect(first.visibleState.situation).toMatchObject({
+      cues: ["day", "hopeful", "camp"],
+      sceneEvent: "camp",
+    });
+    expect(first.turns.at(-1)).toMatchObject({
+      visiblePatch: { situation: { sceneEvent: "camp" } },
+    });
+    expect(first.visibleState.location?.cues).toBeUndefined();
+    const refresh = turn();
+    refresh.visiblePatch.situation = {
+      text: "The trail widens",
+      source: "provisional",
+    };
+    const second = applyCompletedTurn(
+      first,
+      refresh,
+      { ...meta, turnId: "turn-2", inputId: "input-2" },
+      meta.now,
+      nextId,
+    );
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+    expect(second.value.visibleState.situation).not.toHaveProperty(
+      "sceneEvent",
+    );
+    expect(second.value.visibleState.situation).toMatchObject({
+      cues: ["day", "hopeful"],
+    });
+    const clear = turn();
+    clear.visiblePatch.situation = {
+      text: "The trail widens",
+      source: "provisional",
+      cues: [],
+    };
+    const third = applyCompletedTurn(
+      second.value,
+      clear,
+      { ...meta, turnId: "turn-3", inputId: "input-3" },
+      meta.now,
+      nextId,
+    );
+    expect(third.ok).toBe(true);
+    if (third.ok) expect(third.value.visibleState.situation?.cues).toEqual([]);
+  });
+
   it("rejects invalid placeCues or moveTo.cues in turn proposals", () => {
     const base = JSON.parse(JSON.stringify(proposal()));
     expect(() => parseTurnProposal({ ...base, placeCues: ["   "] })).toThrow();

@@ -1,3 +1,4 @@
+import type { VisualCharacterSubject } from "@codex/adventure-artwork-engine/cues";
 import type { AdventurePerson } from "./people-types";
 import type { AdventureScene } from "./scene-types";
 import type { HistoricalAnchor } from "./historical-anchor-types";
@@ -20,7 +21,8 @@ export interface PlayerCharacterProvisional {
 }
 
 export type PlayerCharacter =
-  PlayerCharacterCanonical | PlayerCharacterProvisional;
+  | PlayerCharacterCanonical
+  | PlayerCharacterProvisional;
 
 export interface StateFact {
   id: string;
@@ -31,7 +33,11 @@ export interface StateFact {
   personId?: string;
   /** Where this fact belongs. Absent means it applies everywhere (legacy and unplaced facts). */
   placeId?: string;
-  /** Optional visual artwork cues emitted by the GM (used for activeCharacters). */
+  /** Explicit player-visible artwork subject; only active presence facts are classified. */
+  visualSubject?: VisualCharacterSubject;
+  /** Committed visible situation event; null explicitly clears the event. */
+  sceneEvent?: string | null;
+  /** Optional visual artwork cues emitted by the GM for people and environment. */
   cues?: string[];
 }
 
@@ -123,6 +129,7 @@ export interface ThreadOutcomeProposal {
 export interface EmergentThread {
   id: string;
   title: string;
+  userEditedTitle?: boolean;
   goal?: string;
   status: EmergentThreadStatus;
   outcome?: ThreadOutcome;
@@ -195,11 +202,17 @@ export interface NewOocDecision {
 }
 
 export type CausalCommitmentKind =
-  "motive" | "mechanism" | "identity" | "action" | "link";
+  | "motive"
+  | "mechanism"
+  | "identity"
+  | "action"
+  | "link";
 
 /** Epistemic class of an emergent GM commitment; source/seed truth and established facts live elsewhere. */
 export type CausalCommitmentClass =
-  "supporting-explanation" | "belief-testimony" | "speculative-plan";
+  | "supporting-explanation"
+  | "belief-testimony"
+  | "speculative-plan";
 
 /** Tiered actor handle: Vault record, then provisional fact, then plain name. */
 export interface CausalActorRef {
@@ -394,7 +407,11 @@ export type LocalSaveOperation =
   | "unknown";
 
 export type DirectorDeliveryStatus =
-  "included" | "truncated" | "omitted" | "retained" | "unknown";
+  | "included"
+  | "truncated"
+  | "omitted"
+  | "retained"
+  | "unknown";
 
 export type DirectorDeliveryReason =
   | "delivered"
@@ -405,13 +422,19 @@ export type DirectorDeliveryReason =
   | "unknown";
 
 export type DirectorRecoveryReason =
-  "none" | "dialogue" | "investigative" | "both";
+  | "none"
+  | "dialogue"
+  | "investigative"
+  | "both";
+
+export type DirectorFocusSource = "explicit" | "implicit" | "none";
 
 export interface DirectorDeliveryTrace {
   status: DirectorDeliveryStatus;
   reason: DirectorDeliveryReason;
   deliveredChars: number;
   focusedScenarioId?: string;
+  focusSource?: DirectorFocusSource;
   recoveryReason?: DirectorRecoveryReason;
   requestedDevelopmentKind?: string;
 }
@@ -425,7 +448,10 @@ export type ActionResolutionOutcome =
   | "unknown";
 
 export type ActionValidationDisposition =
-  "accepted" | "corrected" | "rejected" | "unknown";
+  | "accepted"
+  | "corrected"
+  | "rejected"
+  | "unknown";
 
 export type ActionEvidenceCategory =
   | "roll-resolved"
@@ -454,6 +480,8 @@ export interface ActionResolutionTrace {
 }
 
 export interface GenerationMetadata {
+  /** GM-only, measured at dispatch; absent on legacy turns. */
+  contextDiagnostics?: import("./context-diagnostics").ContextDiagnostics;
   /** Model registry key only; the string "unknown" when no mapping exists. */
   modelKey?: string;
   reasoningEffort?: GenerationReasoningEffort;
@@ -540,11 +568,22 @@ export interface KnownLeadRecap {
  */
 export interface ScenarioPressure {
   actor: string;
+  actorId?: string;
   goal: string;
   currentStance: string;
   trigger: string;
   progression: string;
   expectedConsequence: string;
+  /** Operational pressure status; resolved/abandoned scenarios or dead actors become inactive. */
+  status?: "active" | "inactive";
+  /** Preserved prior stance before reconciliation/deactivation. */
+  historicalStance?: string;
+  /** Preserved prior actor before reconciliation/deactivation. */
+  historicalActor?: string;
+  /** Why operational pressure was deactivated (e.g. outcome:achieved, actor-dead-or-inactive). */
+  deactivatedReason?: string;
+  /** Explicit supernatural/posthumous agency exception allowing a dead actor to remain active. */
+  supernaturalAgency?: boolean;
   /** Optional deterministic fictional elapsed minutes threshold for AI-off advancement. */
   triggerAfterMinutes?: number;
   /** Fictional minute when the expected consequence was triggered (at most once). */
@@ -572,7 +611,11 @@ export interface ScenarioSeed {
 export interface ScenarioEvent {
   id: string;
   kind:
-    "discovery" | "consequence" | "status-change" | "theory" | "stage-change";
+    | "discovery"
+    | "consequence"
+    | "status-change"
+    | "theory"
+    | "stage-change";
   visibility: "player" | "gm";
   text: string;
   at: string;
@@ -587,7 +630,9 @@ export interface ScenarioEvent {
 
 /** Progressive elaboration depth of a situation. */
 export type ScenarioElaborationStage =
-  "hearsay" | "actionable-clue" | "revelation-crisis";
+  | "hearsay"
+  | "actionable-clue"
+  | "revelation-crisis";
 
 export interface ScenarioState extends ScenarioSeed {
   version: 1;
@@ -644,18 +689,22 @@ export interface AdventureSourcePackageRef {
 }
 
 export type AdventureOocExchangeStatus = "pending" | "answered" | "failed";
+export type AdventureOocLifecycleIntent = "finish-arc";
 
 /**
  * Out-of-character (OOC) clarification exchange. Kept separate from committed
  * narrative turns so OOC questions never advance world time, triggers, or story state.
  */
 export interface AdventureOocExchange {
+  retrievalFailure?: import("./context-diagnostics").RetrievalDiagnostics;
+  contextDiagnostics?: import("./context-diagnostics").ContextDiagnostics;
   id: string;
   kind: "ooc";
   question: string;
   answer?: string;
   status: AdventureOocExchangeStatus;
   classification?: OocReplyClassification;
+  lifecycleIntent?: AdventureOocLifecycleIntent;
   committedFactIds?: string[];
   conflictNotice?: string;
   errorMessage?: string;
@@ -791,11 +840,17 @@ export interface RollRequiredProposal {
 }
 
 export type AdventureTurnProposal =
-  CompletedTurnProposal | RollRequiredProposal;
+  | CompletedTurnProposal
+  | RollRequiredProposal;
 
 export type PackageRecordKind = "scene" | "encounter" | "clue" | "secret";
 export type PackageProgressStatus =
-  "unvisited" | "available" | "active" | "resolved" | "altered" | "skipped";
+  | "unvisited"
+  | "available"
+  | "active"
+  | "resolved"
+  | "altered"
+  | "skipped";
 export interface PackageProgressRecord {
   id: string;
   kind: PackageRecordKind;
@@ -815,7 +870,11 @@ export interface PackageProgressEvent {
 export type ActorProposalStatus = "present" | "absent" | "dead";
 export type ActorProgressStatus = "unknown" | ActorProposalStatus;
 export type ActorDisposition =
-  "hostile" | "wary" | "neutral" | "friendly" | "allied";
+  | "hostile"
+  | "wary"
+  | "neutral"
+  | "friendly"
+  | "allied";
 export interface PackageActorState {
   actorId: string;
   status: ActorProgressStatus;
@@ -861,6 +920,10 @@ export interface CommitMetadata {
   packageActorIds?: readonly string[];
   /** Hidden package references and text used to reject accidental player leaks. */
   packageRecordIds?: readonly string[];
+  /** Player-visible package record IDs allowed for canonical source attribution. */
+  packageVisibleRecordIds?: readonly string[];
+  /** All non-secret package record IDs allowed for sourceRecordId provenance. */
+  packageNonSecretRecordIds?: readonly string[];
   packageGmOnlyText?: readonly string[];
   /** Map of package secret IDs to text so explicitly revealed secrets are exempted from package-text guards. */
   packageSecretTexts?: Readonly<Record<string, string>>;
@@ -873,7 +936,9 @@ export interface CommitMetadata {
 }
 
 export type HiddenLeakageGuard =
-  "scenario-secret" | "package-text" | "package-id";
+  | "scenario-secret"
+  | "package-text"
+  | "package-id";
 
 /** Leak-safe classification of a commit-time secrecy rejection (never contains secret text or raw hidden IDs). */
 export interface HiddenLeakageDiagnostic {

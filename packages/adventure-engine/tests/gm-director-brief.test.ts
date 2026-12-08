@@ -22,6 +22,7 @@ import {
 } from "../src";
 import { createLivingSettlementWorldEntrySession } from "./living-settlement-fixture";
 import { session as baseSession } from "./reducer-fixtures";
+import { latestResolvedGoal } from "../src/gm-director-action-matching";
 
 const now = "2026-11-10T12:00:00.000Z";
 
@@ -502,10 +503,10 @@ describe("GMDirectorBrief (#5109)", () => {
       session: s,
       phase: "action",
       playerAction: "Ask about Quay berth 1",
-      maxChars: 800,
+      maxChars: 850,
     })!;
     expect(mediumTight).toBeDefined();
-    expect(JSON.stringify(mediumTight).length).toBeLessThanOrEqual(800);
+    expect(JSON.stringify(mediumTight).length).toBeLessThanOrEqual(850);
     expect(mediumTight.mode).toBe("active-pursuit");
     expect(mediumTight.pursuedScenarios).toHaveLength(1);
     expect(mediumTight.suggestedActionKinds).toHaveLength(3);
@@ -1358,7 +1359,7 @@ describe("GMDirectorBrief (#5109)", () => {
     ]);
 
     // Tight maxChars sheds progression cleanly before dropping primary scenario.
-    const fullLength = JSON.stringify(brief).length;
+    const fullLength = JSON.stringify(crisisBrief).length;
     const shedBrief = buildGMDirectorBrief({
       session: s,
       phase: "action",
@@ -1370,6 +1371,7 @@ describe("GMDirectorBrief (#5109)", () => {
     expect(shedBrief.pursuedScenarios).toHaveLength(1);
 
     // Switching from a stalled scenario to calm open-world play omits progression and keeps "converse".
+    s.scenarioCollection!.focusedScenarioId = null;
     const calmSwitch = buildGMDirectorBrief({
       session: s,
       phase: "action",
@@ -1379,5 +1381,274 @@ describe("GMDirectorBrief (#5109)", () => {
     expect(calmSwitch.scenePosture).toBe("calm-conversation");
     expect(calmSwitch.progression).toBeUndefined();
     expect(calmSwitch.suggestedActionKinds).toContain("converse");
+  });
+
+  it("reassesses advisory focus after goal resolution and logistics/rest/travel pivots while retaining dormant evidence (#5435)", () => {
+    const t1: CommittedAdventureTurn = {
+      id: "t1",
+      inputId: "in-1",
+      sequence: 0,
+      playerAction: "Inspect the gate clay around the north arch",
+      narration: "Fresh clay smudges cling to the north arch.",
+      committedAt: "2026-11-20T10:00:00.000Z",
+      visiblePatch: {
+        objectives: { add: [], update: [], removeIds: [] },
+        activeCharacters: { add: [], update: [], removeIds: [] },
+        knownFacts: { add: [], update: [], removeIds: [] },
+        relationships: { add: [], update: [], removeIds: [] },
+      },
+      hiddenPatch: {
+        secrets: { add: [], update: [], removeIds: [] },
+        gmThreads: { add: [], update: [], removeIds: [] },
+      },
+      revealedSecretIds: [],
+      provisionalFactIds: [],
+      sourceRecordIds: [],
+    };
+    const t2: CommittedAdventureTurn = {
+      ...t1,
+      id: "t2",
+      inputId: "in-2",
+      sequence: 1,
+      committedAt: "2026-11-20T10:05:00.000Z",
+      playerAction: "Negotiate the civic water compact with the council",
+      narration: "The council ratifies the water compact.",
+    };
+    const t3: CommittedAdventureTurn = {
+      ...t1,
+      id: "t3",
+      inputId: "in-3",
+      sequence: 2,
+      committedAt: "2026-11-20T10:10:00.000Z",
+      playerAction:
+        "Prepare courier saddlebags and dispatch horses for the road",
+      narration: "You pack the saddlebags and check the dispatch harness.",
+    };
+
+    const gateClayScenario: ScenarioItem = {
+      id: "gate-clay",
+      origin: { kind: "procedural", batchTitle: "Rumours in Cistern Gate" },
+      knowledge: "heard",
+      status: "open",
+      stage: "actionable-clue",
+      playerVisible: {
+        lead: "North arch gate clay tampering",
+        rumour: "Someone smeared fresh clay on the north gate hinge.",
+        source: "Watchman",
+      },
+      secretBindings: {
+        truth: "sec-gate",
+        eventIds: {},
+      },
+      gmOnly: {
+        truth: "Smugglers marked the hinge for night courier delivery.",
+      },
+      revealedSecretIds: [],
+      anchorRefs: [],
+      events: [
+        {
+          id: "ev-gate-1",
+          kind: "actionable-clue",
+          visibility: "player",
+          text: "Fresh clay smudges cling to the north gate.",
+          turnId: "t1",
+          at: "2026-11-20T10:00:00.000Z",
+        },
+      ],
+    };
+    const civicCompactScenario: ScenarioItem = {
+      id: "civic-compact",
+      origin: { kind: "procedural", batchTitle: "Rumours in Cistern Gate" },
+      knowledge: "heard",
+      status: "resolved",
+      stage: "revelation-crisis",
+      goal: "Ratify the civic water compact",
+      playerVisible: {
+        lead: "Civic water compact",
+        rumour: "The council is deadlocked over the water compact.",
+      },
+      secretBindings: {
+        truth: "sec-compact",
+        eventIds: {},
+      },
+      gmOnly: {
+        truth: "Councilors agree once cistern access is shared.",
+      },
+      revealedSecretIds: ["sec-compact"],
+      anchorRefs: [],
+      events: [
+        {
+          id: "ev-compact-2",
+          kind: "outcome",
+          visibility: "player",
+          text: "The council ratified the civic water compact.",
+          turnId: "t2",
+          at: "2026-11-20T10:05:00.000Z",
+        },
+      ],
+      outcome: {
+        result: "achieved",
+        sequence: 1,
+        recordedAt: "2026-11-20T10:05:00.000Z",
+        sourceTurnId: "t2",
+        reason: "The civic water compact was ratified.",
+        supportingFactIds: [],
+        supportingCommitmentIds: [],
+        unresolvedConsequences: [],
+      },
+    };
+
+    const s: AdventureSession = {
+      ...baseSession(),
+      turns: [t1, t2, t3],
+      places: [{ id: "p-gate", name: "Cistern Gate" }],
+      currentPlaceId: "p-gate",
+      scenarioCollection: {
+        items: [gateClayScenario, civicCompactScenario],
+        focusedScenarioId: null,
+      },
+      emergentThreads: [
+        {
+          id: "witness-delivery",
+          title: "Witness delivery to the outer ward",
+          kind: "goal",
+          status: "open",
+          provenance: "play",
+          createdAtTurnId: "t1",
+          updatedAtTurnId: "t1",
+          turnCount: 1,
+          topicTokens: ["witness", "delivery", "outer", "ward", "gate"],
+          linkedFactIds: [],
+          linkedPersonIds: [],
+          linkedPlaceIds: ["p-gate"],
+          knownConsequences: ["Witness asked for escort beyond the gate."],
+          openQuestions: [],
+          gmOnlyDevelopments: [],
+        },
+      ],
+      focusedEmergentThreadId: null,
+    };
+    expect(latestResolvedGoal(s)?.sequence).toBe(1);
+    expect(
+      latestResolvedGoal({
+        ...s,
+        scenarioCollection: {
+          ...s.scenarioCollection!,
+          items: [
+            {
+              ...civicCompactScenario,
+              outcome: { ...civicCompactScenario.outcome!, sequence: 0 },
+            },
+          ],
+        },
+        emergentThreads: [],
+      })?.sequence,
+    ).toBe(0);
+
+    // 1. Courier preparation & rest/travel pivots must not push gate-clay investigation
+    const courierBrief = buildGMDirectorBrief({
+      session: s,
+      phase: "action",
+      playerAction:
+        "Prepare courier supplies at the gate stables and rest before travel",
+    })!;
+    expect(courierBrief.mode).toBe("open-world");
+    expect(courierBrief.pursuedScenarios).toHaveLength(0);
+    expect(courierBrief.pursuedEmergentThread).toBeUndefined();
+    expect(courierBrief.suggestedActionKinds).not.toContain("investigate");
+    expect(courierBrief.otherOpenHeardScenarioIds).toContain("gate-clay");
+
+    const courierPrompt = buildAdventurePrompt({
+      session: s,
+      phase: "action",
+      playerAction:
+        "Prepare courier supplies at the gate stables and rest before travel",
+      anchors: [],
+      relevant: [],
+    });
+    expect(courierPrompt.directorMeta.focusSource).toBe("none");
+
+    // 2. Reload/rehydration with null explicit focus after resolution stays open-world
+    const reloadBrief = buildGMDirectorBrief({
+      session: s,
+      phase: "opening",
+    })!;
+    expect(reloadBrief.mode).toBe("open-world");
+    expect(reloadBrief.pursuedScenarios).toHaveLength(0);
+    expect(reloadBrief.pursuedEmergentThread).toBeUndefined();
+
+    // 3. Returning to the gate-clay case restores its relevance (implicit)
+    const returnBrief = buildGMDirectorBrief({
+      session: s,
+      phase: "action",
+      playerAction: "Investigate the gate clay tampering at the north arch",
+    })!;
+    expect(returnBrief.mode).toBe("active-pursuit");
+    expect(returnBrief.pursuedScenarios[0]?.scenarioId).toBe("gate-clay");
+
+    const returnPrompt = buildAdventurePrompt({
+      session: s,
+      phase: "action",
+      playerAction: "Investigate the gate clay tampering at the north arch",
+      anchors: [],
+      relevant: [],
+    });
+    expect(returnPrompt.directorMeta.focusSource).toBe("implicit");
+
+    // 4. Explicit player focus survives post-resolution reload and reports explicit focusSource
+    const explicitSession: AdventureSession = {
+      ...s,
+      scenarioCollection: {
+        ...s.scenarioCollection!,
+        focusedScenarioId: "gate-clay",
+      },
+    };
+    const explicitPrompt = buildAdventurePrompt({
+      session: explicitSession,
+      phase: "opening",
+      anchors: [],
+      relevant: [],
+    });
+    expect(explicitPrompt.directorMeta.focusedScenarioId).toBe("gate-clay");
+    expect(explicitPrompt.directorMeta.focusSource).toBe("explicit");
+
+    // 5. A timestamp-only reopen after resolution makes the scenario relevant again.
+    const reopenedSession: AdventureSession = {
+      ...s,
+      scenarioCollection: {
+        ...s.scenarioCollection!,
+        items: [
+          {
+            ...gateClayScenario,
+            events: [
+              ...gateClayScenario.events,
+              {
+                id: "ev-gate-reopened",
+                kind: "status-change",
+                visibility: "player",
+                text: "The player reopened this situation.",
+                at: "2026-11-20T10:06:00.000Z",
+              },
+            ],
+          },
+          civicCompactScenario,
+        ],
+      },
+    };
+    const reopenedBrief = buildGMDirectorBrief({
+      session: reopenedSession,
+      phase: "opening",
+    })!;
+    expect(reopenedBrief.pursuedScenarios[0]?.scenarioId).toBe("gate-clay");
+
+    // 6. Weak incidental overlap cannot suppress an explicitly focused lead.
+    const focusedLogisticsBrief = buildGMDirectorBrief({
+      session: explicitSession,
+      phase: "action",
+      playerAction: "Rest beside the arch",
+    })!;
+    expect(focusedLogisticsBrief.pursuedScenarios[0]?.scenarioId).toBe(
+      "gate-clay",
+    );
   });
 });

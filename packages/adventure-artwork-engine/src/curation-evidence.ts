@@ -1,0 +1,221 @@
+import type { ArtworkAsset } from "./catalogue";
+import type { ReadyArtworkCatalogue } from "./demand-payload";
+import type { ArtworkDemandReplayRow } from "./demand-replay";
+import {
+  ARTWORK_MATCHER_VERSION,
+  isReportableArtworkOutcome,
+  isDemandStatus,
+  validClassifiedDemand,
+  type ClassifiedArtworkDemand,
+} from "./demand-telemetry";
+import { curationIdentity, type CurationIdentity } from "./curation-identity";
+import { isNpcAncestryCue } from "./cues";
+import { qualityOfEvidence } from "./artwork-outcomes";
+import { matchArtworkWithEvidence } from "./matching";
+
+const CURATION_DISPOSITIONS = [
+  "covered",
+  "resolved",
+  "art-gap",
+  "metadata-review",
+  "vocabulary-review",
+  "detection-review",
+  "resolver-review",
+  "historical-review",
+  "historical-candidate",
+  "private-or-override",
+  "delivery-only",
+  "invalid-evidence",
+] as const;
+export type CurationDisposition = (typeof CURATION_DISPOSITIONS)[number];
+
+type History = ArtworkDemandReplayRow["historical"];
+export interface CurationEvidence extends ArtworkDemandReplayRow {
+  disposition: CurationDisposition;
+  identity: CurationIdentity | null;
+  alternativeCandidateId: string | null;
+}
+
+function adequate(row: ArtworkDemandReplayRow): boolean {
+  return (
+    row.current.candidateQuality === "exact" ||
+    row.current.candidateQuality === "partial"
+  );
+}
+
+function isPrivate(row: History): boolean {
+  return (
+    row.selectionSource === "private" ||
+    row.selectionSource === "override" ||
+    row.matchedAssetId === "vault-custom"
+  );
+}
+
+function isHistoric(row: History): boolean {
+  return (
+    row.matcherVersion !== ARTWORK_MATCHER_VERSION ||
+    row.outcome === "unclassified"
+  );
+}
+
+function admissionPayload(row: History): ClassifiedArtworkDemand | null {
+  if (
+    !isReportableArtworkOutcome(row.outcome) ||
+    !isDemandStatus(row.resolutionStatus)
+  )
+    return null;
+  const required = [
+    row.catalogueVersion,
+    row.matcherVersion,
+    row.gap,
+    row.candidateQuality,
+    row.selectionSource,
+    row.displayStatus,
+  ];
+  if (required.some((value) => value === null)) return null;
+  // Replay validated all classification enum values and the version pair.
+  return { ...row, unmappedCues: [] } as ClassifiedArtworkDemand;
+}
+
+function validEvidence(
+  row: History,
+  catalogue: ReadyArtworkCatalogue,
+): boolean {
+  const payload = admissionPayload(row);
+  if (!payload) return false;
+  const asset = row.matchedAssetId
+    ? catalogue.publicAssets?.get(row.matchedAssetId)
+    : undefined;
+  return validClassifiedDemand(payload, asset);
+}
+
+function metadataMissing(
+  row: ArtworkDemandReplayRow,
+  identity: CurationIdentity,
+  candidate: ArtworkAsset | undefined,
+): boolean {
+  if (
+    row.historical.type !== "npc" ||
+    row.current.candidateQuality !== "fallback" ||
+    !candidate
+  )
+    return false;
+  return (
+    candidate.genres.includes(row.historical.genre) &&
+    candidate.primaryCues.includes(identity.archetype) &&
+    [
+      ...identity.requiredPrimary.filter(isNpcAncestryCue),
+      ...identity.requiredDemographic,
+    ].some(
+      (cue) =>
+        !candidate.primaryCues.includes(cue) &&
+        !(candidate.demographicCues ?? []).includes(cue),
+    )
+  );
+}
+
+function suitableDisposition(
+  row: ArtworkDemandReplayRow,
+  catalogue: ReadyArtworkCatalogue,
+): CurationDisposition {
+  if (row.historical.gap !== "catalogue-gap") return "covered";
+  // With an unchanged catalogue a suitable direct candidate that wasn't
+  // selected indicates a resolver/provenance discrepancy, not new art demand.
+  return row.historical.catalogueVersion === catalogue.catalogueVersion
+    ? "resolver-review"
+    : "resolved";
+}
+
+function assessCatalogue(
+  row: ArtworkDemandReplayRow,
+  identity: CurationIdentity | null,
+  catalogue: ReadyArtworkCatalogue,
+): CurationDisposition {
+  if (adequate(row)) return suitableDisposition(row, catalogue);
+  if (row.historical.gap !== "catalogue-gap") return "resolver-review";
+  if (!identity) return "detection-review";
+  const candidate = row.current.candidateId
+    ? catalogue.publicAssets?.get(row.current.candidateId)
+    : undefined;
+  return metadataMissing(row, identity, candidate)
+    ? "metadata-review"
+    : "art-gap";
+}
+
+function validDisposition(
+  row: ArtworkDemandReplayRow,
+  identity: CurationIdentity | null,
+  catalogue: ReadyArtworkCatalogue,
+): CurationDisposition {
+  const gap = row.historical.gap;
+  switch (gap) {
+    case "vocabulary-gap":
+      return "vocabulary-review";
+    case "detection-failure":
+      return "detection-review";
+    case "none":
+    case "catalogue-gap":
+      return assessCatalogue(row, identity, catalogue);
+    default:
+      return "invalid-evidence";
+  }
+}
+
+function assess(
+  row: ArtworkDemandReplayRow,
+  identity: CurationIdentity | null,
+  catalogue: ReadyArtworkCatalogue,
+): CurationDisposition {
+  const h = row.historical;
+  if (h.displayStatus === "loaded" || h.displayStatus === "failed")
+    return "delivery-only";
+  if (isPrivate(h)) return "private-or-override";
+  if (isHistoric(h))
+    return adequate(row) ? "historical-candidate" : "historical-review";
+  if (!validEvidence(h, catalogue))
+    return h.catalogueVersion === catalogue.catalogueVersion
+      ? "invalid-evidence"
+      : "historical-review";
+  return validDisposition(row, identity, catalogue);
+}
+
+/** The score winner can be a fallback even when another reviewed asset meets
+ * all mandatory cues. Scan the bounded public catalogue before proposing art. */
+function alternateSuitable(
+  row: ArtworkDemandReplayRow,
+  assets: readonly ArtworkAsset[],
+): string | null {
+  const { type, genre, knownCues, demographicCues } = row.historical;
+  const request = { type, genre, primaryCues: knownCues, demographicCues };
+  for (const asset of assets) {
+    if (asset.type !== type || !asset.genres.includes(genre)) continue;
+    const quality = qualityOfEvidence(
+      matchArtworkWithEvidence([asset], request)?.evidence,
+    );
+    if (quality === "exact" || quality === "partial") return asset.id;
+  }
+  return null;
+}
+
+function requiresArtReview(disposition: CurationDisposition): boolean {
+  return disposition === "art-gap" || disposition === "metadata-review";
+}
+
+export function curationEvidence(
+  row: ArtworkDemandReplayRow,
+  catalogue: ReadyArtworkCatalogue,
+  assets: readonly ArtworkAsset[],
+): CurationEvidence {
+  const h = row.historical;
+  const identity = curationIdentity(h.type, h.knownCues, h.demographicCues);
+  const initial = assess(row, identity, catalogue);
+  const alternativeCandidateId = requiresArtReview(initial)
+    ? alternateSuitable(row, assets)
+    : null;
+  return {
+    ...row,
+    identity,
+    alternativeCandidateId,
+    disposition: alternativeCandidateId ? "resolver-review" : initial,
+  };
+}

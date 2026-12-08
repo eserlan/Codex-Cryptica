@@ -175,7 +175,7 @@ the deployed storage, worker and support controls before enabling sharing.
   - Each stored entity carries sync metadata beside its content, never inside
     it: `rev` (the revision that last changed it), `editedBy`, `editedAt`.
   - A removed entity leaves a tombstone: `{ id, rev, deletedBy, deletedAt,
-title }`. The server keeps the entity's last content with the tombstone for
+    title }`. The server keeps the entity's last content with the tombstone for
     30 days, then purges both.
   - `manifest.sharing`: `{ editorTokenHash, linkVersion, enabledAt }`, absent
     when sharing is off.

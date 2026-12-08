@@ -9,7 +9,12 @@
  */
 
 export type SearchEngine =
-  "google" | "bing" | "duckduckgo" | "yahoo" | "ecosia" | "brave";
+  | "google"
+  | "bing"
+  | "duckduckgo"
+  | "yahoo"
+  | "ecosia"
+  | "brave";
 
 export interface SearchReferral {
   channel: "organic_search";

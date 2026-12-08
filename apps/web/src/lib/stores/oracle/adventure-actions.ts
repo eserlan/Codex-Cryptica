@@ -1,3 +1,4 @@
+import { AdventureGroundingError } from "#lib/services/adventure/adventure-grounding-service.js";
 import {
   commitAdventureOocExchange,
   guardAdventureOocReply,
@@ -293,10 +294,16 @@ export class AdventureActions {
       ...(guarded.classification
         ? { classification: guarded.classification }
         : {}),
+      ...(guarded.lifecycleIntent
+        ? { lifecycleIntent: guarded.lifecycleIntent }
+        : {}),
       ...(guarded.conflictNotice
         ? { conflictNotice: guarded.conflictNotice }
         : {}),
       updatedAt: answeredAt,
+      ...(guarded.contextDiagnostics
+        ? { contextDiagnostics: guarded.contextDiagnostics }
+        : {}),
     };
     await this.runtime.saveOocExchange(
       withPending,
@@ -317,7 +324,13 @@ export class AdventureActions {
     session: AdventureSession,
     question: string,
     signal: AbortSignal,
-  ): Promise<ReturnType<typeof guardAdventureOocReply>> {
+  ): Promise<
+    ReturnType<typeof guardAdventureOocReply> &
+      Pick<
+        import("@codex/adventure-engine").AdventureOocResponse,
+        "contextDiagnostics"
+      >
+  > {
     if (signal.aborted) throw abortReason(signal);
     if (isInWorldActionQuestion(question)) {
       return {
@@ -336,11 +349,14 @@ export class AdventureActions {
     if (signal.aborted) throw abortReason(signal);
     const response = await this.runtime.deps.ooc.ask(request, { signal });
     if (signal.aborted) throw abortReason(signal);
-    return guardAdventureOocReply(
-      response,
-      session,
-      this.runtime.packageMetadata(),
-    );
+    return {
+      ...guardAdventureOocReply(
+        response,
+        session,
+        this.runtime.packageMetadata(),
+      ),
+      contextDiagnostics: response.contextDiagnostics,
+    };
   }
 
   private async recordFailedOocExchange(
@@ -376,6 +392,9 @@ export class AdventureActions {
       question: params.question,
       status: "failed",
       errorMessage: message.slice(0, 600),
+      ...(cause instanceof AdventureGroundingError && cause.retrievalDiagnostics
+        ? { retrievalFailure: cause.retrievalDiagnostics }
+        : {}),
       afterTurnCount: params.afterTurnCount,
       createdAt: params.createdAt,
       updatedAt: failedAt,

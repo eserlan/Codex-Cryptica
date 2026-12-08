@@ -53,7 +53,8 @@
 
   // svelte-ignore state_referenced_locally
   const linePrice = row.stock?.price as
-    { units: number; currency: string; precision: number } | undefined;
+    | { units: number; currency: string; precision: number }
+    | undefined;
   const pendingUnitsPerItem = pendingTrade
     ? pendingTrade.total.units / pendingTrade.quantity
     : undefined;

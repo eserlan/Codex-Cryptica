@@ -21,8 +21,7 @@
       oninput={(e) =>
         controller.setSource((e.currentTarget as HTMLTextAreaElement).value)}
       disabled={controller.step === "reading"}
-      data-testid="stat-block-source-input"
-    ></textarea>
+      data-testid="stat-block-source-input"></textarea>
   </label>
   <p class="text-micro text-theme-muted" data-testid="stat-block-counter">
     {sourceLength} / {STAT_BLOCK_SOURCE_LIMIT} characters

@@ -104,4 +104,86 @@ describe("turn state materialisation", () => {
       expect(current).toEqual(session());
     },
   );
+
+  it("leaves canonical facts untouched when session has no canonical source records or package", () => {
+    const current = session();
+    const next = proposal();
+    next.visiblePatch.location = {
+      text: "Customs House",
+      source: "canonical",
+    };
+    next.visiblePatch.knownFacts.add = [
+      {
+        text: "A waxed tally chit was wedged under the plank.",
+        source: "canonical",
+      },
+    ];
+    let id = 0;
+    const result = materializeTurnState(
+      current,
+      next,
+      "turn-1",
+      () => `id-${++id}`,
+    );
+    expect("error" in result).toBe(false);
+    if ("error" in result) return;
+    expect(result.dropped).toEqual([]);
+    expect(result.visibleState.location?.source).toBe("canonical");
+    expect(result.visibleState.knownFacts[0]?.source).toBe("canonical");
+  });
+
+  it("respects package attribution metadata in canonical sanitization", () => {
+    const current = session();
+    current.sourcePackage = {
+      packageId: "pkg-1",
+      version: "1.0.0",
+      formatVersion: 1,
+      hash: "abc123",
+    };
+    const next = proposal();
+    next.visiblePatch.location = {
+      text: "Sunken Priory",
+      source: "canonical",
+      sourceRecordId: "pkg-scene-1",
+    };
+    next.visiblePatch.situation = {
+      text: "Floodwaters rise at dusk.",
+      source: "canonical",
+      sourceRecordId: "premise",
+    };
+    next.visiblePatch.knownFacts.add = [
+      {
+        text: "Unattributed tunnel claim",
+        source: "canonical",
+        sourceRecordId: "fabricated-id",
+      },
+    ];
+    let id = 0;
+    const result = materializeTurnState(
+      current,
+      next,
+      "turn-1",
+      () => `id-${++id}`,
+      {
+        packageSceneIds: ["pkg-scene-1"],
+        packageRecordIds: ["pkg-secret-1"],
+        packageActorIds: ["pkg-actor-1"],
+        packageRecordKinds: { "pkg-scene-1": "scene" },
+      },
+    );
+    expect("error" in result).toBe(false);
+    if ("error" in result) return;
+    expect(result.visibleState.location?.source).toBe("canonical");
+    expect(result.visibleState.location?.sourceRecordId).toBe("pkg-scene-1");
+    expect(result.visibleState.situation?.source).toBe("canonical");
+    expect(result.visibleState.situation?.sourceRecordId).toBe("premise");
+    expect(result.visibleState.knownFacts[0]).toMatchObject({
+      text: "Unattributed tunnel claim",
+      source: "provisional",
+    });
+    expect("sourceRecordId" in result.visibleState.knownFacts[0]!).toBe(false);
+    expect(result.dropped).toEqual([
+      "canonical: unattributed knownFacts downgraded to provisional",
+    ]);
+  });
 });

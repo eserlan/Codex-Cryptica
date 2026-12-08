@@ -31,6 +31,13 @@
     }
   });
 
+  $effect(() => {
+    const requested = modalUIStore.requestedDiceTab;
+    if (!requested) return;
+    activeTab = requested;
+    modalUIStore.requestedDiceTab = null;
+  });
+
   const headerInfo = $derived.by(() => {
     switch (activeTab) {
       case "decks":

@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ArtworkDisplayService } from "#lib/services/adventure/artwork/artwork-display-service.js";
 import type { TurnArtworkReveal } from "#lib/services/adventure/artwork/turn-artwork-reveals.js";
@@ -310,4 +316,80 @@ describe("compact callout lazy loading", () => {
     // intentionally left untouched at this wide container size.
     expect(resolve).toHaveBeenCalledWith("images/mira.webp");
   });
+});
+
+it("presents creature artwork in both responsive views with one lightbox identity", async () => {
+  const reveal = makeReveal();
+  const npc = reveal.npcs[0]!;
+  const selection = {
+    ...npc.selection,
+    name: "Fang",
+    alt: "Illustration of Fang",
+    subjectKey: "entity:fang",
+    subjectType: "monster" as const,
+  };
+  const get = setup({
+    npcs: [],
+    monsters: [{ ...npc, name: "Fang", selection }],
+  });
+  const callout = await screen.findByRole("button", {
+    name: "Show creature illustration of Fang, enters",
+  });
+  await screen.findByRole("button", {
+    name: "Enlarge creature illustration of Fang",
+  });
+  await fireEvent.click(callout);
+  expect(get().current?.alt).toBe("Illustration of Fang");
+  expect(get().items).toHaveLength(1);
+});
+
+it("keeps distinct creatures with the same catalogue description distinct in the lightbox", async () => {
+  const npc = makeReveal().npcs[0]!;
+  const creatures = ["Fang", "Claw"].map((name) => ({
+    ...npc,
+    id: name,
+    name,
+    selection: {
+      ...npc.selection,
+      name,
+      alt: "A wolf",
+      subjectType: "monster" as const,
+      subjectKey: `entity:${name}`,
+    },
+  }));
+  const get = setup({ npcs: [], monsters: creatures });
+  const second = await screen.findByRole("button", {
+    name: "Show creature illustration of Claw, enters",
+  });
+  await fireEvent.click(second);
+  expect(get().current?.title).toBe("Claw");
+  await waitFor(() => expect(get().items).toHaveLength(2));
+});
+
+it("constrains inline turn location artwork and NPC portraits for 390px viewports", async () => {
+  setup(makeReveal());
+  const full = screen.getByTestId("adventure-turn-artwork");
+  const compactScene = await screen.findByTestId(
+    "adventure-scene-artwork-compact",
+  );
+  expect(full.contains(compactScene)).toBe(true);
+  expect(compactScene.className).toContain("max-w-[260px]");
+
+  const portraitImg = (await within(full).findByRole("img", {
+    name: "Portrait of Mira",
+  })) as HTMLImageElement;
+  expect(portraitImg.className).toContain("h-16");
+  expect(portraitImg.className).toContain("w-14");
+});
+
+it("renders compact NPC and monster callouts as portrait-aspect cards", async () => {
+  setup(makeReveal());
+  const compact = screen.getByTestId("adventure-turn-artwork-compact");
+  const portraitImg = (await within(compact).findByRole("img", {
+    name: "Portrait of Mira",
+  })) as HTMLImageElement;
+  expect(portraitImg.getAttribute("width")).toBe("260");
+  expect(portraitImg.getAttribute("height")).toBe("347");
+  expect(portraitImg.className).toContain("object-cover");
+  expect(portraitImg.className).toContain("object-top");
 });

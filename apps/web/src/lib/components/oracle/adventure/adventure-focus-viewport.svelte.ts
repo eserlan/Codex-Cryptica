@@ -94,15 +94,17 @@ export class AdventureFocusViewport {
   }
 
   private focusPhoneSurface(): (() => void) | undefined {
-    if (!this.phone || !this.element) return;
+    if (!this.element) return;
     const surface = this.element;
     const previous = document.activeElement;
-    // Re-parenting through the body portal drops focus; wait for that move.
-    void tick().then(() => {
-      if (this.phone && !surface.contains(document.activeElement)) {
-        surface.querySelector<HTMLElement>("button")?.focus();
-      }
-    });
+    if (this.phone) {
+      // Re-parenting through the body portal drops focus; wait for that move.
+      void tick().then(() => {
+        if (this.phone && !surface.contains(document.activeElement)) {
+          surface.querySelector<HTMLElement>("button")?.focus();
+        }
+      });
+    }
     return () => {
       if (
         previous instanceof HTMLElement &&

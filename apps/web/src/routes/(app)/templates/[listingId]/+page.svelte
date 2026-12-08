@@ -235,8 +235,7 @@
               id="managed-template-description"
               bind:value={managedDescription}
               class="mt-1 min-h-20 w-full rounded border border-theme-border bg-theme-bg p-2 text-sm text-theme-text"
-              maxlength="500"
-            ></textarea></label
+              maxlength="500"></textarea></label
           >
           <div class="flex flex-wrap gap-2">
             <button
@@ -290,8 +289,7 @@
           class="min-h-20 w-full rounded border border-theme-border bg-theme-bg p-2 text-sm text-theme-text"
           bind:value={reportReason}
           maxlength="1000"
-          placeholder="Tell us what needs attention"
-        ></textarea>
+          placeholder="Tell us what needs attention"></textarea>
         <button
           type="button"
           class="rounded-lg border border-theme-border px-3 py-2 text-sm text-theme-text disabled:opacity-50"

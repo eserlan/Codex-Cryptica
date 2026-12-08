@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  MAX_VISUAL_CUES,
+  MAX_FACT_VISUAL_CUE_CHARS,
+  VISUAL_CHARACTER_SUBJECTS,
+} from "@codex/adventure-artwork-engine/cues";
 import { id, text } from "./schema-primitives";
 
 const stateFactSchema = z.object({
@@ -8,9 +13,23 @@ const stateFactSchema = z.object({
   sourceRecordId: id.optional(),
   personId: id.optional(),
   placeId: id.optional(),
-  cues: z.array(z.string().trim().min(1).max(40)).max(8).optional(),
+  visualSubject: z.enum(VISUAL_CHARACTER_SUBJECTS).optional(),
+  cues: z
+    .array(z.string().trim().min(1).max(MAX_FACT_VISUAL_CUE_CHARS))
+    .max(MAX_VISUAL_CUES)
+    .optional(),
 });
 const newStateFactSchema = stateFactSchema.omit({ id: true }).strict();
+const situationFactSchema = stateFactSchema.extend({
+  sceneEvent: z
+    .string()
+    .trim()
+    .min(1)
+    .max(MAX_FACT_VISUAL_CUE_CHARS)
+    .nullable()
+    .optional(),
+});
+const newSituationFactSchema = situationFactSchema.omit({ id: true }).strict();
 
 const relationshipSchema = stateFactSchema.extend({
   subjectId: id,
@@ -20,7 +39,7 @@ const newRelationshipSchema = relationshipSchema.omit({ id: true }).strict();
 
 export const visibleStateSchema = z.object({
   location: stateFactSchema.optional(),
-  situation: stateFactSchema.optional(),
+  situation: situationFactSchema.optional(),
   objectives: z.array(stateFactSchema).max(20),
   activeCharacters: z.array(stateFactSchema).max(30),
   knownFacts: z.array(stateFactSchema).max(60),
@@ -142,7 +161,7 @@ const collectionPatch = <TAdd extends z.ZodType, TUpdate extends z.ZodType>(
 export const visiblePatchSchema = z.object({
   packageSceneId: z.string().min(1).optional(),
   location: newStateFactSchema.nullable().optional(),
-  situation: newStateFactSchema.nullable().optional(),
+  situation: newSituationFactSchema.nullable().optional(),
   objectives: collectionPatch(newStateFactSchema, stateFactSchema),
   activeCharacters: collectionPatch(newStateFactSchema, stateFactSchema),
   knownFacts: collectionPatch(newStateFactSchema, stateFactSchema),
@@ -162,7 +181,7 @@ const persistedCollectionPatch = <T extends z.ZodType>(schema: T) =>
 
 export const persistedVisiblePatchSchema = z.object({
   location: stateFactSchema.nullable().optional(),
-  situation: stateFactSchema.nullable().optional(),
+  situation: situationFactSchema.nullable().optional(),
   objectives: persistedCollectionPatch(stateFactSchema),
   activeCharacters: persistedCollectionPatch(stateFactSchema),
   knownFacts: persistedCollectionPatch(stateFactSchema),

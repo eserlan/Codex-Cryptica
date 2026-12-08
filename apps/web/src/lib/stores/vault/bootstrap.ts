@@ -4,8 +4,6 @@ import { debugStore } from "../debug.svelte";
 import { getDB } from "../../utils/idb";
 import { migrateStructure } from "./migration";
 import { sessionModeStore } from "../ui/session-mode.svelte";
-import { statSheetTemplates } from "../stat-sheet-templates.svelte";
-import { presentationTemplates } from "../presentation-templates.svelte";
 import type { VaultStore } from "../vault.svelte";
 import type { VaultLifecycleManager } from "./lifecycle";
 import type { LoadFilesOptions } from "./sync-store.svelte";
@@ -181,6 +179,14 @@ export class VaultBootstrap {
     return attemptId !== this.currentAttemptId;
   }
 
+  private isAttemptActive(attemptId: number, vaultId?: string): boolean {
+    if (this.isSuperseded(attemptId)) return false;
+    if (vaultId !== undefined && this.vault.activeVaultId !== vaultId) {
+      return false;
+    }
+    return true;
+  }
+
   private loadPreferences(attemptId: number): void {
     this.runNonBlocking(
       async () => {
@@ -234,19 +240,29 @@ export class VaultBootstrap {
     this.runNonBlocking(
       () => themeStore.loadForVault(vaultId),
       () => {
+        if (!this.isAttemptActive(attemptId, vaultId)) return;
         this.diagnostics.recordStage("theme_ready", attemptId);
       },
       () => {
-        if (this.isSuperseded(attemptId)) return;
+        if (!this.isAttemptActive(attemptId, vaultId)) return;
         this.diagnostics.markDegraded("theme");
       },
     );
 
     const templateTasks = [
-      ["stat_sheet_templates", () => statSheetTemplates.loadForVault(vaultId)],
+      [
+        "stat_sheet_templates",
+        async () =>
+          (
+            await import("../stat-sheet-templates.svelte")
+          ).statSheetTemplates.loadForVault(vaultId),
+      ],
       [
         "presentation_templates",
-        () => presentationTemplates.loadForVault(vaultId),
+        async () =>
+          (
+            await import("../presentation-templates.svelte")
+          ).presentationTemplates.loadForVault(vaultId),
       ],
       ["entity_templates", () => this.lifecycle.loadEntityTemplates(vaultId)],
     ] as const;
@@ -254,13 +270,13 @@ export class VaultBootstrap {
     const settledPromises = templateTasks.map(([source, fn]) => {
       try {
         return Promise.resolve(fn()).catch(() => {
-          if (!this.isSuperseded(attemptId)) {
+          if (this.isAttemptActive(attemptId, vaultId)) {
             this.diagnostics.markDegraded(source);
           }
           return Promise.reject();
         });
       } catch {
-        if (!this.isSuperseded(attemptId)) {
+        if (this.isAttemptActive(attemptId, vaultId)) {
           this.diagnostics.markDegraded(source);
         }
         return Promise.reject();
@@ -268,6 +284,7 @@ export class VaultBootstrap {
     });
 
     void Promise.allSettled(settledPromises).then(() => {
+      if (!this.isAttemptActive(attemptId, vaultId)) return;
       this.diagnostics.recordStage("templates_ready", attemptId);
     });
   }
@@ -284,18 +301,18 @@ export class VaultBootstrap {
       deferAuxiliary: true,
       throwOnError: true,
       onCacheReady: ({ cacheState, count }) => {
-        if (this.isSuperseded(attemptId)) return;
+        if (!this.isAttemptActive(attemptId, vaultId)) return;
         this.diagnostics.setCacheState(cacheState);
         this.diagnostics.setCounts({ entityCount: count });
         this.diagnostics.recordStage("vault_cache_ready", attemptId);
       },
       onAuxiliaryDegraded: (source) => {
-        if (this.isSuperseded(attemptId)) return;
+        if (!this.isAttemptActive(attemptId, vaultId)) return;
         this.diagnostics.markDegraded(source);
       },
     });
 
-    if (this.isSuperseded(attemptId)) return;
+    if (!this.isAttemptActive(attemptId, vaultId)) return;
 
     const repoEntities = this.vault.repository?.entities;
     if (repoEntities) {
@@ -319,13 +336,13 @@ export class VaultBootstrap {
   private describeFailure(code: BootErrorCode): string {
     switch (code) {
       case "quota_exceeded":
-        return "Browser storage is full. Your local vault files were not changed.";
+        return "Browser storage is full. Retry does not clear your browser's stored vault data.";
       case "storage_denied":
-        return "Browser storage access was denied. Your local vault files were not changed.";
+        return "Browser storage access was denied. Retry does not clear your browser's stored vault data.";
       case "vault_handle_missing":
-        return "Could not open local vault storage. Your local vault files were not changed.";
+        return "Could not open local vault storage. Retry does not clear your browser's stored vault data.";
       default:
-        return "Could not finish opening your vault. Your local vault files were not changed.";
+        return "Could not finish opening your vault. Retry does not clear your browser's stored vault data.";
     }
   }
 }

@@ -30,6 +30,7 @@ const vaultMock = vi.hoisted(() => ({
 
 const sessionModeStoreMock = vi.hoisted(() => ({
   isGuestMode: false,
+  guestUsername: null as string | null,
 }));
 
 const guestVaultMock = vi.hoisted(() => ({
@@ -79,6 +80,7 @@ describe("MapHUD", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     sessionModeStoreMock.isGuestMode = false;
+    sessionModeStoreMock.guestUsername = null;
     guestVaultMock.publishId = null;
     layoutUIStore.isMobile = false;
     mapControlsUIStore.open = false;
@@ -132,6 +134,51 @@ describe("MapHUD", () => {
       await fireEvent.click(back);
       expect(mapStoreMock.goBack).toHaveBeenCalledTimes(1);
       mapStoreMock.canGoBack = false;
+    });
+  });
+
+  describe("room for the table's corner buttons (#5515)", () => {
+    const renderHud = () =>
+      render(MapHUD, {
+        props: { chatSidebarOffset: "3rem", onShowUpload: vi.fn() },
+      });
+    const setVtt = async (enabled: boolean) => {
+      const { mapSession } = await import("#lib/stores/map-session.svelte.js");
+      mapSession.setVttEnabled(enabled);
+    };
+
+    it("caps the selector short of the GM's one button in VTT", async () => {
+      await setVtt(true);
+      renderHud();
+
+      expect(
+        screen.getByLabelText("Select Map").parentElement!.className,
+      ).toContain("max-sm:max-w-[calc(100vw-11.25rem)]");
+      await setVtt(false);
+    });
+
+    it("leaves a live player more room, for Search and Leave", async () => {
+      await setVtt(true);
+      sessionModeStoreMock.isGuestMode = true;
+      sessionModeStoreMock.guestUsername = "Rin";
+      mapStoreMock.activeMap.name = "The Long Reachable Map Name";
+      renderHud();
+
+      const mapName = screen.getByText("The Long Reachable Map Name");
+      expect(mapName.getAttribute("title")).toBe("The Long Reachable Map Name");
+      expect(mapName.parentElement!.className).toContain(
+        "max-sm:max-w-[calc(100vw-14.5rem)]",
+      );
+      await setVtt(false);
+    });
+
+    it("sets no cap outside VTT, where there are no corner buttons", async () => {
+      await setVtt(false);
+      renderHud();
+
+      expect(
+        screen.getByLabelText("Select Map").parentElement!.className,
+      ).not.toContain("max-w");
     });
   });
 

@@ -62,8 +62,7 @@
     rows="3"
     maxlength="600"
     class="{inputClass} resize-y"
-    placeholder="A city, team, rival, or ongoing threat to weave in"
-  ></textarea>
+    placeholder="A city, team, rival, or ongoing threat to weave in"></textarea>
 </div>
 <button
   type="button"

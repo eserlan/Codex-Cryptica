@@ -65,7 +65,8 @@ export const MarkdownTablePasteExtension = Extension.create({
             // by the Markdown extension, same as MarkdownEditor.svelte's own
             // `(editor.storage as any).markdown.getMarkdown()` cast.
             const markdownStorage = (editor.storage as any).markdown as
-              { parser: { parse: (source: string) => string } } | undefined;
+              | { parser: { parse: (source: string) => string } }
+              | undefined;
             if (!markdownStorage) return false;
 
             const html = markdownStorage.parser.parse(text);

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import ShelfPanel from "#lib/components/shelf/ShelfPanel.svelte";
   import { onMount } from "svelte";
   import { debugStore } from "#lib/stores/debug.svelte.js";
   import { KeyboardInset } from "#lib/services/help-assistant/keyboard-inset.svelte.js";
@@ -12,6 +11,7 @@
 
   let OracleSidebarPanel = $state<any>(null);
   let EntityExplorer = $state<any>(null);
+  let ShelfPanel = $state<any>(null);
   let loadError = $state<string | null>(null);
 
   const isSpecialEnv =
@@ -52,6 +52,9 @@
     import("../explorer/EntityExplorer.svelte")
       .then((m) => (EntityExplorer = m?.default))
       .catch((err) => logError("EntityExplorer", err));
+    import("#lib/components/shelf/ShelfPanel.svelte")
+      .then((m) => (ShelfPanel = m?.default))
+      .catch((err) => logError("ShelfPanel", err));
   };
 
   // Eagerly preload all panel components on mount so they're ready before first use
@@ -84,7 +87,7 @@
       <OracleSidebarPanel />
     {:else if layoutUIStore.activeSidebarTool === "explorer" && EntityExplorer}
       <EntityExplorer />
-    {:else if layoutUIStore.activeSidebarTool === "shelf"}
+    {:else if layoutUIStore.activeSidebarTool === "shelf" && ShelfPanel}
       <div class="flex-1 overflow-y-auto p-4">
         <ShelfPanel />
       </div>

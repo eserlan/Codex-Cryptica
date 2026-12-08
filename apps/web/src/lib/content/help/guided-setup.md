@@ -28,7 +28,7 @@ A small card shows the current step. A step is ticked off only when you really d
 
 Once guided setup has finished or you have left it, Cif can offer one small tip about something that suits the goal you chose. Tips are off until you turn them on in **Settings → AI → Show tips from Cif**. When guided setup ends, you are also asked once whether you would like occasional tips; either answer means you are not asked again.
 
-- A tip shows as a small chip beside the Cif button. It shows at most once per visit.
+- A tip shows as a small chip beside the Cif button, or the **Utilities** button on a phone. It shows at most once per visit.
 - Nothing is sent until you tap the tip, and then Cif answers the question it names.
 - Tips never appear while you are typing, in a dialog, or while a tour or Cif is open.
 - Dismissing a tip removes it for good. Dismissing two tips on the same screen quiets that screen until you turn the setting off and on again.

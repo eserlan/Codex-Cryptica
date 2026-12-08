@@ -7,11 +7,19 @@
 import type { PublicGeneratorOutput } from "./public-generator-types";
 
 export type BusinessScale =
-  "tiny" | "small" | "established" | "regional" | "major";
+  | "tiny"
+  | "small"
+  | "established"
+  | "regional"
+  | "major";
 export type BusinessLegitimacy = "legitimate" | "grey" | "front" | "mixed";
 export type BusinessWealth = "struggling" | "modest" | "comfortable" | "rich";
 export type BusinessTone =
-  "grounded" | "gritty" | "whimsical" | "dark" | "heroic";
+  | "grounded"
+  | "gritty"
+  | "whimsical"
+  | "dark"
+  | "heroic";
 
 export const BUSINESS_SCALES: readonly BusinessScale[] = [
   "tiny",

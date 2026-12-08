@@ -452,8 +452,7 @@
                 updateFieldValue(
                   field.id,
                   (e.target as HTMLTextAreaElement).value,
-                )}
-            ></textarea>
+                )}></textarea>
           </div>
         {:else if field.type === "dice"}
           <div

@@ -1,5 +1,6 @@
 export type AdventureJsonFenceResult =
-  { ok: true; text: string } | { ok: false; message: string };
+  | { ok: true; text: string }
+  | { ok: false; message: string };
 
 export const ADVENTURE_JSON_FENCE_HINT =
   "Only plain JSON or a single fenced JSON block filling the whole file is accepted.";
@@ -29,7 +30,8 @@ function hasFenceLine(text: string, start: number, end: number): boolean {
 }
 
 type FenceOpening =
-  { ok: true; bodyStart: number } | { ok: false; message: string };
+  | { ok: true; bodyStart: number }
+  | { ok: false; message: string };
 
 function readFenceOpening(trimmed: string): FenceOpening {
   const firstNewline = trimmed.indexOf("\n");

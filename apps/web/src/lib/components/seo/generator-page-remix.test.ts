@@ -1,10 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
+import { GuestExporter } from "@codex/vault-engine";
+import type { Entity } from "schema";
 import {
   loadGeneratorRemixDraft,
   createGeneratorRemixLoader,
   type GeneratorRemixLoaderOptions,
 } from "./generator-page-remix";
-import { getGeneratorDocumentLayout } from "./generator-document-layout";
+import {
+  getGeneratorDocumentLayout,
+  getGeneratorHandoffLayout,
+} from "./generator-document-layout";
 import { buildGeneratorSavePayload } from "./generator-save";
 
 interface ShareFixture {
@@ -312,5 +317,117 @@ it("restores a faction share as one Faction without guessing its public/GM split
     type: "faction",
     content: "",
     lore: "*Secret summary*\n\n### Secrets & Hooks\nThe charter is forged.",
+  });
+});
+
+describe("canonical-route text-only remix GM secrecy (#5345, #5351)", () => {
+  it.each([
+    ["/generators/dnd-npc", "character", ["fantasy", "npc-generator"]],
+    ["/tools/dnd-npc-generator", "character", ["fantasy", "npc-generator"]],
+    ["/generators/puzzle", "note", ["puzzle", "puzzle-generator"]],
+    [
+      "/generators/mystery-investigation",
+      "note",
+      ["mystery", "mystery-investigation"],
+    ],
+    ["/generators/rumour", "note", ["rumour"]],
+    ["/generators/villain-scheme-generator", "note", ["villain-scheme"]],
+    ["/generators/plot-twist-generator", "note", ["plot-twist"]],
+    ["/generators/adventure-generator", "note", ["adventure"]],
+    ["/generators/one-shot-adventure-generator", "note", ["adventure"]],
+    ["/generators/encounter", "note", ["encounter"]],
+    ["/generators/dungeon-generator", "note", ["dungeon"]],
+    ["/generators/point-crawl", "note", ["point-crawl"]],
+    ["/generators/creature", "creature", ["creature-generator"]],
+    ["/generators/dark-fantasy-faction", "faction", ["dark-fantasy-faction"]],
+    ["/generators/god-generator", "character", ["god-generator"]],
+  ] as const)(
+    "retains combined text in GM notes for %s as %s and strips it on guest export",
+    async (targetPath, expectedType, labels) => {
+      const slug = targetPath.split("/").at(-1)!;
+      const secretMarker = `GM_ONLY_SECRET_${slug}`;
+      const share = makeShare({
+        title: `Shared ${slug}`,
+        content: `# Shared ${slug}\n*Public hook*\nLabels: ${labels.join(", ")}\n\n### Setup\nA locked bronze door.\n\n### GM-Only Solution\n${secretMarker}`,
+        metadata: {
+          generatorPath: targetPath,
+          labels: [...labels],
+        },
+      });
+
+      const result = await loadGeneratorRemixDraft(
+        options(vi.fn().mockResolvedValue(share), { targetPath }),
+      );
+      expect(result).not.toBeNull();
+      const draft = result!.draft;
+      expect(draft.type).toBe(expectedType);
+      expect(draft.content).toBe("");
+      expect(draft.summary).toBe("");
+      expect(draft.lore).toContain(secretMarker);
+
+      const preview = getGeneratorDocumentLayout(draft);
+      const handoff = getGeneratorHandoffLayout(draft, preview, slug);
+      expect(handoff.content).toBe("");
+      expect(handoff.lore).toContain(secretMarker);
+
+      const payload = buildGeneratorSavePayload(
+        draft,
+        preview,
+        undefined,
+        slug,
+      );
+      expect(payload.type).toBe(expectedType);
+      expect(payload.content).toBe("");
+      expect(payload.lore).toContain(secretMarker);
+
+      const bundle = GuestExporter.export({
+        entities: [
+          {
+            id: `remix-${slug}`,
+            type: payload.type,
+            title: payload.title,
+            content: payload.content,
+            lore: payload.lore,
+            labels: payload.labels,
+            status: "active",
+            aliases: [],
+            connections: [],
+          } satisfies Entity,
+        ],
+        defaultVisibility: "visible",
+        activeTheme: { primaryColor: "#000000" },
+        publishId: `remix-export-${slug}`,
+        vaultTitle: "Test Vault",
+        publisherVersion: "test",
+      });
+      const serialized = JSON.stringify(bundle);
+      expect(serialized).toContain(`Shared ${slug}`);
+      expect(serialized).not.toContain(secretMarker);
+    },
+  );
+
+  it("keeps normal puzzle generation unchanged with public setup and private solution", () => {
+    const normalPuzzle = {
+      type: "note" as const,
+      title: "The Sun Dial Vault",
+      summary: "Three rotating rings guard the chamber.",
+      content: "### Setup\nThree brass rings sit above the lintel.",
+      lore: "### GM-Only Solution\nAlign the solstice mark with the shadow.",
+      labels: ["puzzle", "puzzle-generator"],
+      status: "draft" as const,
+    };
+    const preview = getGeneratorDocumentLayout(normalPuzzle);
+    const payload = buildGeneratorSavePayload(
+      normalPuzzle,
+      preview,
+      undefined,
+      "puzzle",
+    );
+    expect(payload.type).toBe("note");
+    expect(payload.content).toContain(
+      "Three brass rings sit above the lintel.",
+    );
+    expect(payload.content).not.toContain("Align the solstice mark");
+    expect(payload.lore).toContain("Align the solstice mark");
   });
 });

@@ -30,6 +30,11 @@
     !layoutUIStore.isMobile || mapControlsUIStore.open,
   );
 
+  // In VTT mode, keep the bar clear of both collapsed side strips (w-12 each).
+  const barInsetClass = $derived(
+    mapSession.vttEnabled ? "inset-x-14" : "inset-x-2 sm:inset-x-4",
+  );
+
   // Never leave the app chrome hidden after the map screen is gone. This lives
   // here, not in the toggle: the toggle unmounts whenever the phone panel
   // closes, which must not undo maximizing.
@@ -66,7 +71,7 @@
 
 {#if !sessionModeStore.isGuestMode && mapSession.vttEnabled}
   <div
-    class="absolute bottom-4 left-4 z-20 pointer-events-auto sm:left-[var(--map-hud-left)] max-sm:bottom-auto max-sm:top-16"
+    class="absolute bottom-4 left-[min(var(--map-hud-left),4rem)] z-20 pointer-events-auto sm:left-[var(--map-hud-left)] max-sm:bottom-auto max-sm:top-16"
     style="--map-hud-left: calc({chatSidebarOffset} + 1rem);"
   >
     <button
@@ -116,7 +121,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 {#if !sessionModeStore.isGuestMode && barVisible}
   <div
-    class="pointer-events-none absolute inset-x-2 bottom-2 z-10 flex justify-center sm:inset-x-4 min-[769px]:bottom-4 max-[769px]:bottom-16"
+    class="pointer-events-none absolute bottom-2 z-10 flex justify-center min-[769px]:bottom-4 max-[769px]:bottom-16 {barInsetClass}"
     role="presentation"
     onmousedown={(e) => e.stopPropagation()}
   >

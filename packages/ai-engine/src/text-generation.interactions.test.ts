@@ -53,14 +53,18 @@ describe("generateResponse — Interactions API path", () => {
   it("sends full lore on the first turn, only the delta on the next", async () => {
     const send = vi
       .fn()
-      .mockResolvedValueOnce({ id: "v1_1", text: "First answer" })
+      .mockResolvedValueOnce({
+        id: "v1_1",
+        text: "First answer",
+        usage: { inputTokens: 30, outputTokens: 12 },
+      })
       .mockResolvedValueOnce({ id: "v1_2", text: "Second answer" });
     const svc = makeService(send);
 
     const aldric = entry("a", "Aldric", "A knight.");
     const onUpdate = vi.fn();
 
-    await svc.generateResponse(
+    const generationResult = await svc.generateResponse(
       "", // no api key -> proxy path
       "Who is Aldric?",
       [],
@@ -73,6 +77,9 @@ describe("generateResponse — Interactions API path", () => {
     );
 
     expect(onUpdate).toHaveBeenCalledWith("First answer");
+    expect(generationResult).toEqual({
+      usage: { promptTokens: 30, candidatesTokens: 12, totalTokens: 42 },
+    });
     expect(send.mock.calls[0][0].input).toContain("A knight.");
     expect(send.mock.calls[0][0].previousInteractionId).toBeNull();
     // The Interactions path is provider-neutral: it always threads the
@@ -80,7 +87,7 @@ describe("generateResponse — Interactions API path", () => {
     expect(send.mock.calls[0][0].model).toBe(INTERACTION_MODEL_KEY);
 
     // Second turn: same lore unchanged -> stripped; previous id threaded.
-    await svc.generateResponse(
+    const secondGenerationResult = await svc.generateResponse(
       "",
       "And his weapon?",
       [],
@@ -92,6 +99,9 @@ describe("generateResponse — Interactions API path", () => {
       opts([aldric]),
     );
 
+    expect(secondGenerationResult).toEqual({
+      usage: { promptTokens: null, candidatesTokens: null, totalTokens: null },
+    });
     expect(send.mock.calls[1][0].previousInteractionId).toBe("v1_1");
     expect(send.mock.calls[1][0].input).not.toContain("A knight.");
     expect(send.mock.calls[1][0].input).toContain(

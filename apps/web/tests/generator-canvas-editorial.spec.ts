@@ -11,7 +11,7 @@ for (const entry of [
     slug: "adventure-generator",
     action: "Open Adventure Canvas",
     type: "Note",
-    node: ".svelte-flow__node-adventureNode",
+    node: ".svelte-flow__node-situation",
   },
 ]) {
   test(`${entry.slug} opens the populated imported canvas without a refresh`, async ({

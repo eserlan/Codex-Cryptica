@@ -89,7 +89,7 @@ describe("ZenContent ordering", () => {
     renderZen();
     const text = screen.getByTestId("entity-main-text");
     const aiRevise = screen.getByRole("button", {
-      name: "Revise Chronicle and Lore with AI",
+      name: "AI Revise Chronicle and Lore",
     });
     expect(follows(text, aiRevise)).toBe(true);
     for (const heading of screen.queryAllByRole("heading")) {

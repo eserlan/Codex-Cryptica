@@ -9,14 +9,17 @@
     readDiagnosticBaseline,
     saveDiagnosticBaseline,
   } from "#lib/services/adventure/adventure-review-capture.js";
+  import type { AdventureFocusArtwork } from "./adventure-focus-artwork.svelte.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 
   let {
     manager,
     onAction,
+    artwork,
   }: {
     manager: AdventureManager;
     onAction?: () => void;
+    artwork?: Pick<AdventureFocusArtwork, "diagnosticContext">;
   } = $props();
   let busyId = $state<string | null>(null);
   let error = $state<string | null>(null);
@@ -119,6 +122,7 @@
         const result = copyDiagnosticSnapshot(session, diagnosticStorage(), {
           forceFull: format === "diagnostic-full",
           lastTurnRejection: manager.lastTurnRejection,
+          artworkContext: artwork?.diagnosticContext(session.id),
         });
         text = result.text;
         label = result.isDelta

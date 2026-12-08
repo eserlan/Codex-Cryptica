@@ -25,9 +25,15 @@ describe("AdventureOocService", () => {
 
     const response = await service.ask(sampleRequest);
 
-    expect(response).toEqual({
+    expect(response).toMatchObject({
       kind: "ooc",
       answer: "The contract pays 60kcr per survivor.",
+    });
+    expect(response.contextDiagnostics?.attempts[0]).toMatchObject({
+      inputChars: sampleRequest.serializedPrompt.length,
+      systemInstructionChars: sampleRequest.systemInstruction.length,
+      mode: "full",
+      transport: "stateless-buffered",
     });
     expect(getModel).toHaveBeenCalledWith(
       "",
@@ -89,7 +95,7 @@ describe("AdventureOocService", () => {
     });
 
     const response = await service.ask(sampleRequest);
-    expect(response).toEqual({
+    expect(response).toMatchObject({
       kind: "ooc",
       answer: "Envoy Ilona Marshall is the council's quest giver.",
       classification: "established",

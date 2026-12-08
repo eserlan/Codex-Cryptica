@@ -17,7 +17,10 @@ import {
 } from "./adventure-package-pin-lock.js";
 
 export type AdventureLoadCondition =
-  "normal" | "duplicate-active-conflict" | "migration-recovery" | "unreadable";
+  | "normal"
+  | "duplicate-active-conflict"
+  | "migration-recovery"
+  | "unreadable";
 
 export interface AdventureArchiveEntry {
   id: string;
@@ -30,6 +33,14 @@ export interface AdventureArchiveEntry {
   premise?: string;
   /** Pinned Adventure JSON package reference when launched from an imported module. */
   sourcePackage?: AdventureSourcePackageRef;
+  /** Player-visible last known location for resume summary display. */
+  lastLocation?: string;
+  /** Player-visible brief recap (last narration snippet, situation, or premise). */
+  recapSnippet?: string;
+  /** Top player-visible open threads or objectives for resume summary display. */
+  openThreads?: string[];
+  /** Total count of player-visible open threads and objectives. */
+  openThreadCount?: number;
 }
 
 export interface AdventureListResult {
@@ -48,9 +59,11 @@ export type AdventureLoadResult =
   | { condition: "unreadable"; entry: AdventureArchiveEntry; error: Error };
 
 export type AdventureSaveResult =
-  { ok: true; session: AdventureSession } | { ok: false; error: Error };
+  | { ok: true; session: AdventureSession }
+  | { ok: false; error: Error };
 type WritableSessionResult =
-  { ok: true; session: AdventureSession } | { ok: false; error: Error };
+  | { ok: true; session: AdventureSession }
+  | { ok: false; error: Error };
 
 export type AdventureDeleteResult = { ok: true } | { ok: false; error: Error };
 
@@ -64,6 +77,75 @@ export interface AdventureVaultRootResolver {
 
 function isSafeSessionId(value: string): boolean {
   return /^[a-zA-Z0-9_-]+$/.test(value) && value.length <= 160;
+}
+
+const MAX_RECAP_SNIPPET_CHARS = 140;
+const MAX_VISIBLE_OPEN_THREADS = 2;
+
+function trimRecapText(text: string): string {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (normalized.length <= MAX_RECAP_SNIPPET_CHARS) return normalized;
+  return `${normalized.slice(0, MAX_RECAP_SNIPPET_CHARS - 1).trimEnd()}…`;
+}
+
+function extractLastRecapSnippet(
+  session: AdventureSession,
+): string | undefined {
+  const turns = session.turns ?? [];
+  const lastTurn = turns.findLast((turn) => Boolean(turn.narration?.trim()));
+  const rawRecap =
+    lastTurn?.narration?.trim() ||
+    session.visibleState?.situation?.text?.trim() ||
+    session.premise?.trim() ||
+    "";
+  return rawRecap ? trimRecapText(rawRecap) : undefined;
+}
+
+function extractOpenThreadTitles(session: AdventureSession): string[] {
+  const candidates = [
+    ...(session.visibleState?.objectives ?? []).map((o) => o.text),
+    ...(session.emergentThreads ?? [])
+      .filter((t) => t.status === "open")
+      .map((t) => t.title),
+  ];
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const raw of candidates) {
+    const text = raw?.trim();
+    if (!text) continue;
+    const key = text.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(text);
+  }
+  return unique;
+}
+
+/**
+ * Extracts strictly player-visible resume summary metadata from a session.
+ * Never reads hiddenState, causalCommitments, or turn.hiddenPatch.
+ */
+function extractPlayerVisibleResumeSummary(
+  session: AdventureSession,
+): Pick<
+  AdventureArchiveEntry,
+  "lastLocation" | "recapSnippet" | "openThreads" | "openThreadCount"
+> {
+  const lastLocation =
+    session.visibleState?.location?.text?.trim() || undefined;
+  const recapSnippet = extractLastRecapSnippet(session);
+  const allThreads = extractOpenThreadTitles(session);
+
+  return {
+    ...(lastLocation ? { lastLocation } : {}),
+    ...(recapSnippet ? { recapSnippet } : {}),
+    ...(allThreads.length > 0
+      ? {
+          openThreads: allThreads.slice(0, MAX_VISIBLE_OPEN_THREADS),
+          openThreadCount: allThreads.length,
+        }
+      : {}),
+  };
 }
 
 export class AdventureSessionRepository {
@@ -303,6 +385,7 @@ export class AdventureSessionRepository {
         loadCondition:
           read.mode === "writable" ? "normal" : "migration-recovery",
         premise: session.premise,
+        ...extractPlayerVisibleResumeSummary(session),
         ...(session.sourcePackage
           ? { sourcePackage: session.sourcePackage }
           : {}),

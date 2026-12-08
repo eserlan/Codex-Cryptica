@@ -88,8 +88,7 @@
       ? "w-full flex-1 resize-none rounded border border-theme-border bg-theme-bg p-2 font-mono text-xs text-theme-text"
       : "hidden"}
     placeholder={`# Heading\n\n:::stat-group columns=2\n{{stat.hp display="current-max"}}\n:::`}
-    data-testid="presentation-editor-source"
-  ></textarea>
+    data-testid="presentation-editor-source"></textarea>
 
   {#if diagnostics.missing.length > 0 || diagnostics.unknown.length > 0 || diagnostics.mismatched.length > 0}
     <ul

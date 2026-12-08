@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/svelte";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import { describe, expect, it, vi } from "vitest";
 import AdventureNpcPortrait from "./AdventureNpcPortrait.svelte";
 
 describe("adventure NPC portrait", () => {
@@ -78,4 +78,21 @@ describe("adventure NPC portrait fallbacks", () => {
     });
     expect(container.querySelector("img")).toBeNull();
   });
+});
+
+it("hides a broken creature illustration and reports delivery failure", async () => {
+  const onDisplayStatus = vi.fn();
+  render(AdventureNpcPortrait, {
+    props: {
+      name: "Fang",
+      src: "blob:wolf",
+      alt: "A wolf",
+      subjectType: "monster",
+      subjectKey: "entity:fang",
+      onDisplayStatus,
+    },
+  });
+  await fireEvent.error(screen.getByRole("img", { name: "A wolf" }));
+  expect(onDisplayStatus).toHaveBeenCalledWith("failed");
+  expect(screen.queryByRole("img", { name: "A wolf" })).toBeNull();
 });

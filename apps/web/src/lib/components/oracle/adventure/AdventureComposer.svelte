@@ -208,8 +208,7 @@
       }
     }}
     {disabled}
-    placeholder={inputPlaceholder}
-  ></textarea>
+    placeholder={inputPlaceholder}></textarea>
 {/snippet}
 
 {#snippet freeActionSubmit()}

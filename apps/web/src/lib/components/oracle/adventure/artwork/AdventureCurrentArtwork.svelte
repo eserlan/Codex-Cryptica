@@ -1,11 +1,16 @@
 <script lang="ts">
   import {
-    currentPlaceSelection,
     type ArtworkPlaceEntity,
     type ArtworkPlaceSession,
+    type PlaceSelectionResult,
   } from "#lib/services/adventure/artwork/current-place-selection.js";
+  import { resolveEnvironmentArtwork } from "#lib/services/adventure/artwork/environment-artwork.js";
   import type { ArtworkPreferences } from "#lib/services/adventure/artwork/artwork-preferences.js";
-  import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
+  import type { ArtworkDisplayObservation } from "#lib/services/adventure/artwork/artwork-cue-assessment.js";
+  import type {
+    ArtworkDisplayStatus,
+    ArtworkAsset,
+  } from "@codex/adventure-artwork-engine";
   import type { ArtworkDisplayService } from "#lib/services/adventure/artwork/artwork-display-service.js";
   import AdventureSceneArtwork from "./AdventureSceneArtwork.svelte";
 
@@ -18,8 +23,9 @@
     catalogue = [],
     display,
     theme,
+    onDisplayStatus,
   }: {
-    session: ArtworkPlaceSession | null;
+    session: (ArtworkPlaceSession & { id?: string }) | null;
     entities: Readonly<Record<string, ArtworkPlaceEntity>>;
     activeVaultId: string | null | undefined;
     preferences: ArtworkPreferences;
@@ -27,6 +33,10 @@
     catalogue?: readonly ArtworkAsset[];
     display?: Pick<ArtworkDisplayService, "load">;
     theme?: string;
+    onDisplayStatus?: (
+      sessionId: string,
+      observation: ArtworkDisplayObservation,
+    ) => void;
   } = $props();
   let enabled = $state(false);
   $effect(() => {
@@ -36,15 +46,29 @@
     });
   });
   const selected = $derived(
-    currentPlaceSelection(
+    resolveEnvironmentArtwork(
       session,
       activeVaultId,
       entities,
       enabled,
       catalogue,
       theme,
-    ),
+    )?.selection,
   );
+
+  function observer(selection: PlaceSelectionResult) {
+    const sessionId = session?.id;
+    return (status: ArtworkDisplayStatus) =>
+      sessionId &&
+      onDisplayStatus?.(sessionId, {
+        subjectKey: selection.subjectKey,
+        match:
+          selection.kind === "catalogue"
+            ? selection.asset.id
+            : `${selection.kind}:custom`,
+        status,
+      });
+  }
 
   async function load(path: string, signal: AbortSignal) {
     const url = await resolve(path);
@@ -53,18 +77,25 @@
 </script>
 
 {#if selected?.kind === "catalogue" && display}
-  {#key `${session?.vaultId}:${selected.subjectKey}:${selected.asset.id}:${selected.asset.variants.display.sha256}`}
+  {#key `${session?.vaultId}:${session?.id}:${selected.subjectKey}:${selected.asset.id}:${selected.asset.variants.display.sha256}`}
     <AdventureSceneArtwork
+      onDisplayStatus={observer(selected)}
       subjectKey={selected.subjectKey}
       alt={selected.alt}
+      title={selected.asset.type === "atmosphere"
+        ? "Atmosphere illustration"
+        : selected.asset.type === "scene"
+          ? "Scene illustration"
+          : "Location illustration"}
       credit={selected.asset.provenance.attribution}
       load={(signal) => display.load(selected.asset, signal, "preview")}
       loadFull={(signal) => display.load(selected.asset, signal, "display")}
     />
   {/key}
 {:else if selected && selected.kind !== "catalogue"}
-  {#key `${session?.vaultId}:${selected.subjectKey}:${selected.image}`}
+  {#key `${session?.vaultId}:${session?.id}:${selected.subjectKey}:${selected.image}`}
     <AdventureSceneArtwork
+      onDisplayStatus={observer(selected)}
       subjectKey={selected.subjectKey}
       alt={selected.alt}
       credit=""

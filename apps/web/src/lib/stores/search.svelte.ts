@@ -41,6 +41,12 @@ export class SearchStore {
     error: null,
   });
 
+  /**
+   * A live player's picks. A live session has no vault ID of its own, so
+   * saving them would mix them with the player's local vault, both ways.
+   */
+  private liveRecents: SearchResult[] = [];
+
   // Dependencies
   private vault: typeof defaultVault;
   private sessionModeStore: typeof sessionModeStore;
@@ -60,7 +66,6 @@ export class SearchStore {
     this.sessionModeStore = sessionStore;
     this.searchService = searchService;
     this.storage = storage;
-    this.recents = this.loadRecents();
     if (this.searchService.subscribeIndexProgress) {
       this.unsubscribeIndexProgress = this.searchService.subscribeIndexProgress(
         (progress) => {
@@ -118,7 +123,8 @@ export class SearchStore {
     this.selectedIndex = 0;
     this.isLoading = false;
     this.isOpen = false;
-    this.recents = this.loadRecents();
+    this.liveRecents = [];
+    this.recents = this.currentRecents();
     this.indexProgress = {
       status: "idle",
       vaultId: this.vault.activeVaultId,
@@ -132,8 +138,43 @@ export class SearchStore {
     };
   }
 
+  /** Recent picks this viewer may see now. */
+  private currentRecents(): SearchResult[] {
+    if (!this.isLiveSessionPlayer()) return this.loadRecents();
+    if (this.isLiveSessionAwaitingSharedVault()) return [];
+    return this.visibleOnly(this.liveRecents);
+  }
+
+  /** Leaves out what this viewer must not see, or no longer exists. */
+  private visibleOnly(results: SearchResult[]): SearchResult[] {
+    const settings = {
+      sharedMode: this.sessionModeStore.sharedMode,
+      defaultVisibility: this.vault.defaultVisibility,
+    };
+
+    // ⚡ Bolt Optimization: Replace .filter() with an imperative loop
+    const visible: SearchResult[] = [];
+    const len = results.length;
+    for (let i = 0; i < len; i++) {
+      const result = results[i];
+      if (result.id && result.id.startsWith("quicknote-")) {
+        if (!this.isLiveSessionPlayer()) visible.push(result);
+        continue;
+      }
+      const entity = this.vault.entities[result.id];
+      if (!entity) {
+        debugStore.warn(
+          `[SearchStore] Result entity not found in vault: ${result.id}`,
+        );
+        continue;
+      }
+      if (isEntityVisible(entity, settings)) visible.push(result);
+    }
+    return visible;
+  }
+
   open() {
-    this.recents = this.loadRecents();
+    this.recents = this.currentRecents();
     this.isOpen = true;
     this.query = "";
     this.results = this.recents.length > 0 ? this.recents : [];
@@ -152,53 +193,51 @@ export class SearchStore {
     }
   }
 
+  /**
+   * Only a published world is read from the guest snapshot. A live-session
+   * player has a name, and what the host shares is in the search index.
+   */
+  private isLiveSessionAwaitingSharedVault(): boolean {
+    return this.isLiveSessionPlayer() && !this.sessionModeStore.sharedMode;
+  }
+
+  private isLiveSessionPlayer(): boolean {
+    return (
+      this.sessionModeStore.isGuestMode && !!this.sessionModeStore.guestUsername
+    );
+  }
+
+  private async findMatches(query: string) {
+    if (this.vault.isGuest && !this.sessionModeStore.guestUsername) {
+      return guestVault.search(query, 20);
+    }
+    return this.searchService.search(query, { limit: 20, includeDrafts: true });
+  }
+
   async setQuery(query: string) {
     this.query = query;
     this.isLoading = true;
     this.selectedIndex = 0;
 
+    if (this.isLiveSessionAwaitingSharedVault()) {
+      this.results = [];
+      this.isLoading = false;
+      return;
+    }
+
     try {
       if (!query.trim()) {
+        if (this.isLiveSessionPlayer()) this.recents = this.currentRecents();
         this.results = this.recents;
         this.isLoading = false;
         return;
       }
 
       debugStore.log(`[SearchStore] Searching for: "${query}"`);
-      const results = this.vault.isGuest
-        ? guestVault.search(query, 20)
-        : await this.searchService.search(query, {
-            limit: 20,
-            includeDrafts: true,
-          });
+      const results = await this.findMatches(query);
       debugStore.log(`[SearchStore] Found ${results.length} raw results.`);
 
-      // Filter results based on visibility settings
-      const settings = {
-        sharedMode: this.sessionModeStore.sharedMode,
-        defaultVisibility: this.vault.defaultVisibility,
-      };
-
-      // ⚡ Bolt Optimization: Replace .filter() with an imperative loop
-      const filteredResults: SearchResult[] = [];
-      const len = results.length;
-      for (let i = 0; i < len; i++) {
-        const result = results[i];
-        if (result.id && result.id.startsWith("quicknote-")) {
-          filteredResults.push(result);
-          continue;
-        }
-        const entity = this.vault.entities[result.id];
-        if (!entity) {
-          debugStore.warn(
-            `[SearchStore] Result entity not found in vault: ${result.id}`,
-          );
-          continue;
-        }
-        if (isEntityVisible(entity, settings)) {
-          filteredResults.push(result);
-        }
-      }
+      const filteredResults = this.visibleOnly(results);
 
       debugStore.log(
         `[SearchStore] ${filteredResults.length} results visible.`,
@@ -234,6 +273,15 @@ export class SearchStore {
     this.selectedIndex = newIndex;
   }
 
+  private saveRecents(recents: SearchResult[]) {
+    this.recents = recents;
+    if (this.isLiveSessionPlayer()) {
+      this.liveRecents = recents;
+      return;
+    }
+    this.storage.setItem(this.getStorageKey(), JSON.stringify(recents));
+  }
+
   selectCurrent(): SearchResult | null {
     if (this.results.length > 0 && this.results[this.selectedIndex]) {
       const selected = this.results[this.selectedIndex];
@@ -245,17 +293,18 @@ export class SearchStore {
       // Add to recents
       // ⚡ Bolt Optimization: Replace spread with .filter() and .slice() with a single imperative loop
       const nextRecents: SearchResult[] = [normalized];
-      const len = this.recents.length;
+      const previous = this.isLiveSessionPlayer()
+        ? this.liveRecents
+        : this.recents;
+      const len = previous.length;
       for (let i = 0; i < len; i++) {
-        const r = this.recents[i];
+        const r = previous[i];
         if (r.id !== normalized.id) {
           nextRecents.push(r);
           if (nextRecents.length === 5) break;
         }
       }
-      this.recents = nextRecents;
-
-      this.storage.setItem(this.getStorageKey(), JSON.stringify(this.recents));
+      this.saveRecents(nextRecents);
       return selected;
     }
     return null;

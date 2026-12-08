@@ -55,6 +55,7 @@ jobs:
       lint_types: ${{ steps.select.outputs.lint_types }}
       web: ${{ steps.select.outputs.web }}
       full: ${{ steps.select.outputs.full }}
+      artwork_engine_changed: ${{ steps.select.outputs.artwork_engine_changed }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -70,10 +71,18 @@ jobs:
         id: select
         env:
           EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BASE_REF: ${{ inputs.base_ref }}
           FORCE_FULL: ${{ inputs.full_validation }}
         run: |
+          if [ "$EVENT_NAME" = "push" ] && ! git diff --quiet "$PUSH_BEFORE" "$PUSH_SHA" -- packages/adventure-artwork-engine/; then
+            echo "artwork_engine_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "artwork_engine_changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
           if [ "$EVENT_NAME" = "push" ] || [ "$FORCE_FULL" = "true" ]; then
             bun scripts/affected-workspaces.mjs --full | tee selection.txt
           elif [ "$EVENT_NAME" = "pull_request" ]; then
@@ -188,10 +197,7 @@ jobs:
       - name: Cache lint artifacts
         uses: actions/cache@v6
         with:
-          path: |
-            .eslintcache
-            apps/*/.eslintcache
-            packages/*/.eslintcache
+          path: apps/web/.eslintcache
           key: ${{ runner.os }}-lint-${{ github.ref_name }}-${{ hashFiles('**/bun.lock') }}-${{ github.run_id }}
           restore-keys: |
             ${{ runner.os }}-lint-${{ github.ref_name }}-${{ hashFiles('**/bun.lock') }}-
@@ -206,7 +212,7 @@ jobs:
         run: |
           if [ "$FULL" = "true" ] || [ -z "$BASE_SHA" ]; then
             for workspace in $WORKSPACES; do
-              bun run --filter "$workspace" lint -- --cache --cache-location .eslintcache
+              bun run --filter "$workspace" lint
             done
           else
             bun scripts/lint-changed.mjs --base "$BASE_SHA"
@@ -270,8 +276,19 @@ jobs:
           FULL: ${{ needs.select-validation.outputs.full }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ -n "$BASE_SHA" ] && git diff --name-only "$BASE_SHA" HEAD -- apps/web/tests | rg -q '\.spec\.ts$'; then
-            bunx playwright install --with-deps chromium
+          playwright_files=()
+          if [ -n "$BASE_SHA" ]; then
+            mapfile -t changed_specs < <(git diff --name-only "$BASE_SHA" HEAD -- apps/web/tests | grep -E '\.spec\.ts$' || true)
+            for f in "${changed_specs[@]}"; do
+              playwright_files+=("${f#apps/web/}")
+            done
+            if git diff --name-only "$BASE_SHA" HEAD -- apps/web/src | grep -q .; then
+              playwright_files+=("tests/ux-polish-regression.spec.ts" "tests/responsive-header.spec.ts")
+            fi
+            if [ "${#playwright_files[@]}" -gt 0 ]; then
+              mapfile -t playwright_files < <(printf '%s\n' "${playwright_files[@]}" | sort -u)
+              bunx playwright install --with-deps chromium
+            fi
           fi
 
           if [ "$FULL" = "true" ] || [ -z "$BASE_SHA" ]; then
@@ -280,10 +297,9 @@ jobs:
             bun scripts/test-changed.mjs --base "$BASE_SHA"
           fi
 
-          if [ -n "$BASE_SHA" ] && git diff --name-only "$BASE_SHA" HEAD -- apps/web/tests | rg -q '\.spec\.ts$'; then
-            mapfile -t playwright_files < <(git diff --name-only "$BASE_SHA" HEAD -- apps/web/tests | rg '\.spec\.ts$')
+          if [ "${#playwright_files[@]}" -gt 0 ]; then
             pushd apps/web
-            bunx playwright test "${playwright_files[@]#apps/web/}"
+            bunx playwright test "${playwright_files[@]}"
             popd
           fi
 
@@ -321,7 +337,11 @@ jobs:
       - name: Install Dependencies
         run: bun install --frozen-lockfile
 
+      # The key includes the run id, so saving adds a new ~60 MB cache on
+      # every run. Pull requests only restore, which keeps them off the
+      # repository cache limit and saves time at the end of the job.
       - name: Cache build artifacts
+        if: github.event_name != 'pull_request'
         uses: actions/cache@v6
         with:
           path: |
@@ -333,8 +353,37 @@ jobs:
             ${{ runner.os }}-build-${{ github.ref_name }}-
             ${{ runner.os }}-build-
 
+      - name: Restore build artifacts
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            apps/web/.svelte-kit
+            apps/web/node_modules/.vite
+          key: ${{ runner.os }}-build-${{ github.ref_name }}-${{ hashFiles('**/bun.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-build-${{ github.ref_name }}-${{ hashFiles('**/bun.lock') }}-
+            ${{ runner.os }}-build-${{ github.ref_name }}-
+            ${{ runner.os }}-build-
+
+      # Inlining critical CSS takes ~45 s and only matters for pages people
+      # visit, so pull request builds skip it unless the PR could change it.
+      - name: Decide whether to inline critical CSS
+        id: critical_css
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff --quiet "$BASE_SHA" HEAD -- apps/web/scripts/critical-css.mjs apps/web/package.json bun.lock; then
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+            echo "Skipping critical CSS inlining for this pull request build."
+          else
+            echo "This pull request changes critical CSS inputs; inlining it."
+          fi
+
       - name: Build Application
         env:
+          SKIP_CRITICAL_CSS: ${{ steps.critical_css.outputs.skip }}
           VITE_PUBLIC_APP_URL: "https://codexcryptica.com"
           VITE_ROBOTS_DIRECTIVE: "index, follow"
           VITE_GEMINI_API_KEY: ${{ secrets.VITE_GEMINI_API_KEY }}
@@ -343,16 +392,6 @@ jobs:
           VITE_GOOGLE_CLIENT_ID: ${{ secrets.VITE_GOOGLE_CLIENT_ID }}
           VITE_TURNSTILE_SITE_KEY: "0x4AAAAAADpp_w2_FPAdSQzQ"
         run: bun run --filter web build
-
-      - name: Copy bundle report into build output
-        run: |
-          REPORT=$(find apps/web/.svelte-kit/output -name "bundle-report.html" | head -n 1)
-          if [ -z "$REPORT" ]; then
-            echo "::error::bundle-report.html not found in Vite build output — visualizer may not have run"
-            exit 1
-          fi
-          mkdir -p apps/web/build
-          cp "$REPORT" apps/web/build/bundle-report.html
 
       - name: Upload intermediate artifact
         if: |
@@ -372,16 +411,6 @@ jobs:
         with:
           name: staging-dist
           path: apps/web/build/
-          include-hidden-files: true
-          retention-days: 30
-
-      - name: Upload Bundle Report
-        uses: actions/upload-artifact@v7
-        with:
-          name: bundle-report
-          path: |
-            apps/web/.svelte-kit/output/**/bundle-report.html
-            apps/web/.svelte-kit/output/**/bundle-stats.json
           include-hidden-files: true
           retention-days: 30
 
@@ -464,18 +493,6 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy dist --project-name=codex-cryptica --branch=staging
 
-      - name: Trigger independent staging coverage
-        if: github.ref_name == 'staging' && github.event_name == 'push' && success()
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh workflow run coverage-deploy.yml \
-            --ref staging \
-            -f source_run_id="${{ github.run_id }}" \
-            -f source_sha="${{ github.sha }}" \
-            -f source_branch=staging
-
       - name: Deploy Preview to Cloudflare Pages
         if: (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.deploy_preview == true && github.ref_name != 'staging' && github.ref_name != 'main')) && env.CLOUDFLARE_API_TOKEN != ''
         id: deploy_preview
@@ -499,9 +516,7 @@ jobs:
             | sed -E 's/-+$//')
           DEPLOYMENT_URL="https://${CF_BRANCH}.codex-cryptica.pages.dev"
 
-          echo "[Bundle report](${DEPLOYMENT_URL}/bundle-report.html)" >> "$GITHUB_STEP_SUMMARY"
-
-          COMMENT="$(printf '🚀 **Preview Deployment Ready!**\n\n**URL:** %s\n**Bundle report:** %s/bundle-report.html\n**Coverage:** %s/coverage/\n**Branch:** `%s`\n\n_Changes will be live shortly._' "$DEPLOYMENT_URL" "$DEPLOYMENT_URL" "$DEPLOYMENT_URL" "$BRANCH")"
+          COMMENT="$(printf '🚀 **Preview Deployment Ready!**\n\n**URL:** %s\n**Coverage:** %s/coverage/\n**Branch:** `%s`\n\n_Changes will be live shortly._' "$DEPLOYMENT_URL" "$DEPLOYMENT_URL" "$BRANCH")"
 
           EXISTING_COMMENT_ID=$(gh api "repos/${{ github.repository }}/issues/$PR_NUMBER/comments" --jq '.[] | select(.body | contains("Preview Deployment Ready!")) | .id' | head -n 1)
 

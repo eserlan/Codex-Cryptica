@@ -277,3 +277,26 @@ Critical, codebase-specific lessons for the `palette` persona sweep. Merged from
 
 **Learning:** Found multiple modals (`ConfirmationModal`, `ChangelogModal`, `ImagePromptReviewModal`, `SettingsModal`, `SearchModal`, `ShareModal`) using `div` elements with `svelte-ignore` comments for backdrops. This anti-pattern prevents keyboard navigation and violates accessibility rules.
 **Action:** Replace the `div` backdrops with semantic `<button type="button">` elements. Ensure they have proper ARIA labels (e.g., `aria-label="Close dialog"`) and focus styling (`focus-visible:ring-2 focus:outline-none focus-visible:ring-inset`) to allow screen readers and keyboard users to correctly navigate and interact with the overlays. Add `onpointerdown={(e) => e.preventDefault()}` to prevent the backdrop from stealing focus when close is aborted. For modals where focus can move away from the trigger input (e.g. into result lists), add `onkeydown` and `tabindex="-1"` to the dialog container so Escape is always caught.
+
+## 2026-12-01 - Keep focus rings visible on dark modal backdrops
+
+**Learning:** A `theme-primary` focus ring can fall below 3:1 against the fixed `bg-black/80` layer in several world themes, even when the theme token is readable on its normal surface.
+**Action:** Calculate focus-ring contrast against the overlay’s worst composited background; use a high-contrast ring such as white on dark modal backdrops and cover the class in the component test.
+
+## 2026-12-04 - Name date navigation with its destination
+
+**Learning:** A button that displays a date can expose only that date as its accessible name, even when its `title` explains the action.
+
+**Action:** For clickable dates, include both the displayed date and navigation action in `aria-label`, keep the tooltip if useful, and hide the decorative calendar icon.
+
+## 2026-12-05 - Connect visible slider labels
+
+**Learning:** Text next to a range input does not name it unless the label is explicitly associated with the control.
+
+**Action:** Link visible range labels to their inputs with matching `for` and `id` attributes. Keep a separate value readout out of the label when the native slider already announces that value.
+
+## 2026-12-08 - Keep backdrop buttons inside the focus loop
+
+**Learning:** The shared `focusTrap` only cycles focusable controls inside its dialog root, so a sibling backdrop button outside the root can be skipped by keyboard navigation.
+
+**Action:** Put clickable backdrop buttons inside the dialog root as siblings of the foreground content, behind the controls, so they remain in the modal focus loop without wrapping the dialog in a button.

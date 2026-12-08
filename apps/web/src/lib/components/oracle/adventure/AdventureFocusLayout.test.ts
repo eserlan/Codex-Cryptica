@@ -32,7 +32,7 @@ function manager(overrides: Partial<AdventureManager> = {}): AdventureManager {
     lastRollResult: null,
     submitAction: vi.fn(),
     cancel: vi.fn(),
-    close: vi.fn(),
+    close: vi.fn().mockResolvedValue(undefined),
     dismissDiscoveries: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   } as unknown as AdventureManager;
@@ -260,7 +260,7 @@ describe("AdventureFocusControls", () => {
       manager: activeManager,
       existingTitles: [],
       onAddProvisionalFact: vi.fn(),
-      inToolsSheet: true,
+      playbar: true,
     };
   }
 

@@ -48,6 +48,7 @@
         loc.selection.kind === "catalogue"
           ? loc.selection.asset.provenance.attribution
           : undefined,
+      aiIllustration: isCat,
       load: makeLoader(loc.selection, "preview"),
       loadFull: isCat ? makeLoader(loc.selection, "display") : undefined,
     };
@@ -58,6 +59,8 @@
     const isCat = sel.kind === "catalogue";
     return {
       name: sel.name,
+      subjectType: sel.subjectType,
+      subjectKey: sel.subjectType === "monster" ? sel.subjectKey : undefined,
       alt: sel.alt,
       aiLabel: isCat ? sel.aiLabel : undefined,
       credits: isCat ? sel.credits : undefined,
@@ -67,8 +70,9 @@
     };
   }
 
+  const characters = $derived([...reveal.npcs, ...(reveal.monsters ?? [])]);
   const hasArtwork = $derived(
-    Boolean(reveal.location) || reveal.npcs.length > 0,
+    Boolean(reveal.location) || characters.length > 0,
   );
 </script>
 
@@ -78,9 +82,9 @@
     <p class="text-xs font-medium text-theme-text">
       {loc.name}
     </p>
-    <div class="max-w-md">
+    <div class="max-w-[260px] sm:max-w-md">
       {#key scene.subjectKey}
-        <AdventureSceneArtwork {...scene} />
+        <AdventureSceneArtwork {...scene} compact />
       {/key}
     </div>
   </div>
@@ -94,7 +98,9 @@
       name={loc.name}
       alt={scene.alt}
       title={scene.title}
-      subtitle={`AI illustration${scene.credit ? ` · ${scene.credit}` : ""}`}
+      subtitle={scene.aiIllustration
+        ? `AI illustration${scene.credit ? ` · ${scene.credit}` : ""}`
+        : undefined}
       preview={scene.load}
       loadFull={scene.loadFull}
     />
@@ -104,7 +110,8 @@
 {#snippet npcCallout(npc: TurnNpcReveal)}
   {@const props = npcProps(npc)}
   <AdventureTurnArtworkCallout
-    kind="npc"
+    kind={props.subjectType ?? "npc"}
+    subjectKey={props.subjectKey}
     name={props.name}
     alt={props.alt}
     title={props.name}
@@ -126,9 +133,9 @@
     {#if reveal.location}
       {@render locationCard(reveal.location)}
     {/if}
-    {#if reveal.npcs.length > 0}
+    {#if characters.length > 0}
       <div class="flex flex-wrap gap-2">
-        {#each reveal.npcs as npc (npc.id)}
+        {#each characters as npc (npc.id)}
           <AdventureInlineNpcPortrait {...npcProps(npc)} />
         {/each}
       </div>
@@ -141,7 +148,7 @@
     {#if reveal.location}
       {@render locationCallout(reveal.location)}
     {/if}
-    {#each reveal.npcs as npc (npc.id)}
+    {#each characters as npc (npc.id)}
       {@render npcCallout(npc)}
     {/each}
   </div>

@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
+import { applyCompletedTurn } from "../src/completed-turn";
 import {
   buildAdventurePrompt,
   worldEntryPacing,
+  worldEntryDiscoveryDiagnostics,
   worldEntryDiscoveryMetrics,
+  parseAdventureSession,
   WORLD_ENTRY_QUIET_TURN_LIMIT,
   type AdventureSession,
   type CommittedAdventureTurn,
   type ScenarioItem,
 } from "../src";
 import { applyScenarioElaborations } from "../src/scenario-turns";
+import { session as validSession } from "./reducer-fixtures";
+import { meta, now, proposal } from "./reducer-fixtures";
 
 const emptyPatch = () => ({ add: [], update: [], removeIds: [] });
 
@@ -589,5 +594,185 @@ describe("world entry pacing", () => {
       },
     });
     expect(worldEntryPacing(sPreLead)?.signDue).toBe(true);
+  });
+
+  it("distinguishes observed, not-yet-observed, not-applicable (authored/emergent), and legacy-unavailable in worldEntryDiscoveryDiagnostics (#5441)", () => {
+    // 1. World Entry: hidden seed -> visible sign (turn 2) -> actionable lead (turn 3)
+    const weScenario = scenarioItem("we-1", "heard", "Northbrook", "hearsay");
+    weScenario.events.push({
+      id: "ev-sign",
+      kind: "stage-change",
+      visibility: "player",
+      text: "Smoke rises from the old mill.",
+      at: "2026-11-03T10:00:00.000Z",
+      turnId: "turn-2",
+    });
+    const weSession = session([turn(1), turn(2), turn(3)], {
+      scenarioCollection: {
+        version: 1,
+        items: [weScenario],
+        focusedScenarioId: "we-1",
+      },
+      provisionalFacts: [
+        {
+          id: "clue-1",
+          kind: "clue",
+          name: "Coded ledger",
+          summary: "Points to the mill waterwheel.",
+          introducedOnTurnId: "turn-3",
+          visibility: "player-visible",
+          scenarioId: "we-1",
+        },
+      ],
+    });
+    expect(worldEntryDiscoveryDiagnostics(weSession)).toEqual({
+      eligibility: "world-entry",
+      unit: "turns",
+      timeToFirstSign: 2,
+      signStatus: "observed",
+      timeToFirstActionableLead: 3,
+      leadStatus: "observed",
+    });
+
+    // 2. World Entry with never-heard scenario -> not-yet-observed
+    const unheardOnly = session([turn(1), turn(2)], {
+      scenarioCollection: {
+        version: 1,
+        items: [scenarioItem("we-unheard", "unheard", "Northbrook")],
+        focusedScenarioId: null,
+      },
+    });
+    expect(worldEntryDiscoveryDiagnostics(unheardOnly)).toEqual({
+      eligibility: "world-entry",
+      unit: "turns",
+      timeToFirstSign: null,
+      signStatus: "not-yet-observed",
+      timeToFirstActionableLead: null,
+      leadStatus: "not-yet-observed",
+    });
+
+    // 3. Authored/manual session starting with a lead (no worldEntry) -> not-applicable
+    const manualScenario = scenarioItem(
+      "man-1",
+      "heard",
+      "Northbrook",
+      "actionable-clue",
+    );
+    manualScenario.origin = { kind: "manual", manualId: "manual-1" };
+    const manualSession = session([turn(1), turn(2)], {
+      worldEntry: undefined,
+      scenarioCollection: {
+        version: 1,
+        items: [manualScenario],
+        focusedScenarioId: "man-1",
+      },
+    });
+    expect(worldEntryDiscoveryDiagnostics(manualSession)).toEqual({
+      eligibility: "authored-manual",
+      unit: "turns",
+      timeToFirstSign: null,
+      signStatus: "not-applicable",
+      timeToFirstActionableLead: null,
+      leadStatus: "not-applicable",
+    });
+
+    // 4. Emergent pursuit without worldEntry -> not-applicable (emergent-only)
+    const emergentSession = session([turn(1)], {
+      worldEntry: undefined,
+      scenarioCollection: undefined,
+      emergentThreads: [
+        {
+          id: "thread-1",
+          title: "Missing caravan",
+          status: "open",
+          provenance: "play",
+          topicTokens: ["caravan"],
+          linkedPersonIds: [],
+          linkedPlaceIds: [],
+          linkedFactIds: [],
+          linkedCommitmentIds: [],
+          openQuestions: [],
+          knownConsequences: [],
+          gmOnlyDevelopments: [],
+          createdAtTurnId: "turn-1",
+          updatedAtTurnId: "turn-1",
+          turnCount: 1,
+        },
+      ],
+    });
+    expect(worldEntryDiscoveryDiagnostics(emergentSession)).toEqual({
+      eligibility: "emergent-only",
+      unit: "turns",
+      timeToFirstSign: null,
+      signStatus: "not-applicable",
+      timeToFirstActionableLead: null,
+      leadStatus: "not-applicable",
+    });
+
+    // 5. A stored v2 session is migrated before diagnostics, but remains identifiable as legacy.
+    const legacySession = parseAdventureSession({
+      ...validSession(),
+      schemaVersion: 2,
+    });
+    expect(worldEntryDiscoveryDiagnostics(legacySession)).toEqual({
+      eligibility: "legacy",
+      unit: "turns",
+      timeToFirstSign: null,
+      signStatus: "legacy-unavailable",
+      timeToFirstActionableLead: null,
+      leadStatus: "legacy-unavailable",
+    });
+
+    const legacyWorldEntrySession = parseAdventureSession({
+      ...validSession(),
+      worldEntry: {
+        version: 1,
+        location: { kind: "provisional", name: "Northbrook" },
+        intent: "explore",
+      },
+      schemaVersion: 2,
+    });
+    expect(legacyWorldEntrySession.schemaVersion).toBe(3);
+    legacyWorldEntrySession.turns = [turn(1)];
+    expect(worldEntryDiscoveryDiagnostics(legacyWorldEntrySession)).toEqual({
+      eligibility: "world-entry",
+      unit: "turns",
+      timeToFirstSign: null,
+      signStatus: "legacy-unavailable",
+      timeToFirstActionableLead: null,
+      leadStatus: "legacy-unavailable",
+    });
+  });
+
+  it("retains legacy discovery status after a quiet committed turn", () => {
+    const legacySession = parseAdventureSession({
+      ...validSession(),
+      turns: [],
+      worldEntry: {
+        version: 1,
+        location: { kind: "provisional", name: "Northbrook" },
+        intent: "explore",
+      },
+      schemaVersion: 2,
+    });
+
+    const committed = applyCompletedTurn(
+      legacySession,
+      proposal(),
+      { ...meta, turnId: "quiet-turn", inputId: "quiet-input" },
+      now,
+      () => "quiet-id",
+    );
+
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) throw new Error("Expected quiet turn to commit");
+    expect(committed.value.turns).toHaveLength(1);
+    expect(worldEntryDiscoveryDiagnostics(committed.value)).toMatchObject({
+      eligibility: "world-entry",
+      timeToFirstSign: null,
+      signStatus: "legacy-unavailable",
+      timeToFirstActionableLead: null,
+      leadStatus: "legacy-unavailable",
+    });
   });
 });

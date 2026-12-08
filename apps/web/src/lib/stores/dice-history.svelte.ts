@@ -144,7 +144,8 @@ export class DiceHistoryStore {
   /** Clears one context, several, or — with no argument — the whole history. */
   async clearHistory(
     context?:
-      ContextualRollResult["context"] | ContextualRollResult["context"][],
+      | ContextualRollResult["context"]
+      | ContextualRollResult["context"][],
   ) {
     const db = await getDB();
     if (!context) {

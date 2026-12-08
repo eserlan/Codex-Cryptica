@@ -137,11 +137,7 @@
 >
   <header class="flex items-start justify-between gap-3">
     <div class="flex flex-col gap-0.5 md:gap-1">
-      <h1
-        class="font-header text-base md:text-lg font-bold uppercase tracking-wider text-theme-text"
-      >
-        Entity Table
-      </h1>
+      <h1 class="font-header text-lg font-bold text-theme-text">Table</h1>
       <p class="text-xs text-theme-muted hidden sm:block">
         Browse, filter, and sort every entity in this vault.
       </p>
@@ -149,7 +145,7 @@
 
     <a
       href={graphHref}
-      class="flex h-8 flex-shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-theme-border bg-theme-surface/80 px-2 text-micro font-bold uppercase tracking-tighter text-theme-muted transition hover:border-theme-primary hover:text-theme-primary"
+      class="flex min-h-11 md:min-h-8 md:h-8 flex-shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-theme-border-interactive bg-theme-surface px-2.5 text-xs font-semibold text-theme-text transition hover:border-theme-primary hover:bg-theme-primary/10"
       data-testid="table-browse-as-graph"
       title="Browse the same entities as a knowledge graph"
     >

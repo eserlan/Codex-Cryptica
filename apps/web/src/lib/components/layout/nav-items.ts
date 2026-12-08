@@ -4,6 +4,7 @@ import { quickNoteStore } from "#lib/stores/quicknote.svelte.js";
 import { sessionJournalStore } from "#lib/stores/session-journal.svelte.js";
 import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
+import { isLiveSessionGuest } from "./live-session";
 import { guestVault } from "#lib/stores/guest-vault.svelte.js";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { guestChatStore } from "#lib/stores/guest-chat.svelte.js";
@@ -11,12 +12,11 @@ import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 import { isVaultReadyForGenerators } from "#lib/stores/vault/readiness.js";
 
 /**
- * The one list of application navigation, shared by the Activity Bar and the
- * mobile menu drawer (#2247).
+ * The one list of application navigation, shared by the desktop Activity Bar
+ * and the phone's bar, switcher and sheets (#2247, #5458).
  *
- * These were two hand-maintained copies and the drawer had already fallen
- * behind — it was missing Timeline entirely and carried a different Graph
- * icon. One source means a feature is added once and appears in both, and the
+ * Hand-maintained copies drifted apart before: one was missing Timeline
+ * entirely and carried a different Graph icon. One source means a feature is added once and appears in both, and the
  * active-state rule is written once rather than re-derived per link.
  */
 
@@ -24,11 +24,15 @@ import { isVaultReadyForGenerators } from "#lib/stores/vault/readiness.js";
 export type NavGroup = "view" | "tool";
 
 /**
- * Where an item appears on a phone. `overflow` items are left out of the
- * Activity Bar and reached through the menu drawer instead; the desktop rail
- * is vertical and full-height, so it shows everything regardless.
+ * What the user is doing when they reach for an item (#5455). This is
+ * separate from `group`, which says how an item behaves: World is the
+ * campaign's views, Prepare is getting content ready, Play is running a
+ * session, and Utility is everything around the work. The bar, drawer and
+ * rail group by it; the assignment follows the agreed navigation map in
+ * `docs/ia/navigation-baseline.md`.
  */
-export type NavPlacement = "bar" | "overflow";
+export const NAV_ACTIVITIES = ["world", "prepare", "play", "utility"] as const;
+export type NavActivity = (typeof NAV_ACTIVITIES)[number];
 
 export interface NavItem {
   id: string;
@@ -44,7 +48,7 @@ export interface NavItem {
   alsoActiveFor?: string[];
   action?: () => void;
   group: NavGroup;
-  placement: NavPlacement;
+  activity: NavActivity;
 }
 
 const JOURNAL_LABELS = {
@@ -110,6 +114,13 @@ export function isToolActive(item: NavItem): boolean {
   return layoutUIStore.activeSidebarTool === item.id;
 }
 
+export function splitByGroup(items: NavItem[]) {
+  return {
+    views: items.filter((i) => i.group === "view"),
+    tools: items.filter((i) => i.group === "tool"),
+  };
+}
+
 /**
  * Reads stores, so call it inside a `$derived` to keep the list reactive.
  */
@@ -127,7 +138,7 @@ export function navItems(): NavItem[] {
             })
           : resolve("/(app)"),
       group: "view",
-      placement: "bar",
+      activity: "world",
     },
     {
       id: "map",
@@ -136,7 +147,7 @@ export function navItems(): NavItem[] {
       title: "World Map",
       href: resolve("/(app)/map"),
       group: "view",
-      placement: "bar",
+      activity: "world",
     },
     {
       id: "canvas",
@@ -145,7 +156,7 @@ export function navItems(): NavItem[] {
       title: "Spatial Canvas",
       href: resolve("/(app)/canvas"),
       group: "view",
-      placement: "bar",
+      activity: "world",
     },
     {
       id: "timeline",
@@ -154,7 +165,7 @@ export function navItems(): NavItem[] {
       title: "World Chronology",
       href: resolve("/(app)/timeline"),
       group: "view",
-      placement: "bar",
+      activity: "world",
     },
     {
       id: "table",
@@ -163,7 +174,7 @@ export function navItems(): NavItem[] {
       title: "Entity Table — overview, filter, and sort all entities",
       href: resolve("/(app)/table"),
       group: "view",
-      placement: "bar",
+      activity: "world",
     },
     {
       id: "adventure",
@@ -173,10 +184,7 @@ export function navItems(): NavItem[] {
       href: resolve("/(app)/play"),
       alsoActiveFor: [resolve("/(app)/adventure")],
       group: "view",
-      // The desktop rail has room for a first-class Play workspace. On a
-      // phone it remains in the navigation drawer, where its label can stay
-      // clear without crowding the fixed-size bottom bar.
-      placement: "overflow",
+      activity: "play",
     },
     {
       // Tables and decks are two modes of one workspace, so they share one
@@ -191,7 +199,9 @@ export function navItems(): NavItem[] {
       href: resolve("/(app)/tables"),
       alsoActiveFor: [resolve("/(app)/decks")],
       group: "view",
-      placement: "overflow",
+      // One slot fronts both pages for now. Authoring tables is Prepare; drawing
+      // from decks moves to Play with the dice in #5456.
+      activity: "prepare",
     },
     {
       id: "explorer",
@@ -200,7 +210,7 @@ export function navItems(): NavItem[] {
       title: "Entity Explorer",
       action: () => layoutUIStore.toggleSidebarTool("explorer"),
       group: "tool",
-      placement: "bar",
+      activity: "world",
     },
     {
       id: "oracle",
@@ -211,9 +221,24 @@ export function navItems(): NavItem[] {
         : "Lore Oracle — optional AI assist. Ask for summaries, plot hooks, and connections when you choose. AI is an assistive layer, never required.",
       action: () => layoutUIStore.toggleSidebarTool("oracle"),
       group: "tool",
-      placement: "bar",
+      activity: "world",
     },
   ];
+
+  // Live-session players stay in the session and have no Utilities entry point.
+  if (!isLiveSessionGuest()) {
+    const exploreItem: NavItem = {
+      id: "explore",
+      icon: "icon-[lucide--compass]",
+      label: "Explore",
+      title: "Explore — public generators, tools, guides, and examples",
+      href: resolve("/(marketing)/explore"),
+      group: "view",
+      activity: "utility",
+    };
+    const explorerIndex = items.findIndex((item) => item.id === "explorer");
+    items.splice(explorerIndex, 0, exploreItem);
+  }
 
   if (!sessionModeStore.isGuestMode && isVaultReadyForGenerators(vault)) {
     items.push({
@@ -230,7 +255,7 @@ export function navItems(): NavItem[] {
         }
       },
       group: "tool",
-      placement: "overflow",
+      activity: "prepare",
     });
   }
 
@@ -243,7 +268,7 @@ export function navItems(): NavItem[] {
         "The Shelf — carry entities between your vaults. Held in this browser; not a backup.",
       action: () => layoutUIStore.toggleSidebarTool("shelf"),
       group: "tool",
-      placement: "overflow",
+      activity: "utility",
     });
 
     items.push({
@@ -253,7 +278,7 @@ export function navItems(): NavItem[] {
       title: "QuickNote Scratchpad",
       action: () => quickNoteStore.toggle(),
       group: "tool",
-      placement: "overflow",
+      activity: "utility",
     });
 
     // Slice 2 of the Session Journal (#3407): reachable from anywhere, not
@@ -274,7 +299,7 @@ export function navItems(): NavItem[] {
         quickNoteStore.openJournal();
       },
       group: "tool",
-      placement: "overflow",
+      activity: "play",
     });
   }
 
@@ -301,7 +326,7 @@ export function navItems(): NavItem[] {
         }
       },
       group: "tool",
-      placement: "overflow",
+      activity: "utility",
     });
   }
 

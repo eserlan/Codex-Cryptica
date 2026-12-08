@@ -179,9 +179,84 @@ export interface DiscoveryProposal {
 }
 
 /**
+ * Per-candidate retrieval metadata captured for in-memory Oracle diagnostics.
+ * Stores metadata only (never full entity lore bodies).
+ */
+export interface OracleRetrievedCandidateDiagnostic {
+  id: string;
+  matchType?: string;
+  score?: number;
+  status: "delivered" | "truncated" | "omitted";
+  reason?: string;
+}
+
+/**
+ * Adventure Play context inclusion metadata for one Oracle turn.
+ */
+export interface OracleAdventureContextDiagnostic {
+  included: boolean;
+  mode?: "auto" | "custom" | "off";
+  sessionIds: string[];
+  charCount: number;
+  blockedReason?: string;
+}
+
+/**
+ * Provider token usage reported for one Oracle turn (when available).
+ */
+export interface OracleGenerationUsageDiagnostic {
+  promptTokens?: number | null;
+  candidatesTokens?: number | null;
+  totalTokens?: number | null;
+}
+
+/**
+ * Generation and transport metadata for one Oracle turn.
+ */
+export interface OracleGenerationDiagnostic {
+  model: string;
+  transport: "interaction" | "stateless";
+  conversationId?: string;
+  inputChars: number;
+  latencyMs: number;
+  usage?: OracleGenerationUsageDiagnostic | null;
+  error?: string;
+}
+
+/**
+ * Session-scoped, in-memory diagnostic record for a single regular Oracle chat turn.
+ * Never persisted to IndexedDB/OPFS and never sent to the LLM.
+ */
+export interface OracleTurnDiagnostic {
+  timestamp: string;
+  vaultId?: string;
+  rawQuery: string;
+  effectiveSearchQuery: string;
+  focusTitle?: string;
+  queryExpanded: boolean;
+  primaryEntityId?: string;
+  noRelevantMatch?: boolean;
+  candidates: OracleRetrievedCandidateDiagnostic[];
+  adventureContext: OracleAdventureContextDiagnostic;
+  generation: OracleGenerationDiagnostic;
+}
+
+/**
  * Oracle execution context
  * Provides all services needed for Oracle operations
  */
+export interface AdventurePlayContextResult {
+  text?: string;
+  /** Stable identity of the selected/resolved Adventure context for session keying. */
+  contextKey?: string;
+  /** Selected Adventure Play context mode for diagnostic reporting. */
+  mode?: "auto" | "custom" | "off";
+  /** Adventure session IDs included in the projected context. */
+  sessionIds?: string[];
+  /** Reason Adventure Play context was omitted or blocked (when `text` is absent). */
+  blockedReason?: string;
+}
+
 export interface OracleExecutionContext {
   userId?: string;
   vaultId?: string;
@@ -199,6 +274,10 @@ export interface OracleExecutionContext {
   cloudflareApiToken?: string;
   cloudflareModel?: string;
   isDemoMode?: boolean;
+  isGuestMode?: boolean;
+  getAdventurePlayContext?: () => Promise<
+    string | AdventurePlayContextResult | undefined
+  >;
   vault: any;
   uiStore: any;
   chatHistory: any;
@@ -230,6 +309,11 @@ export interface OracleExecutionContext {
     entityType: string;
     entityId?: string;
   }) => void | Promise<void>;
+  /**
+   * Optional non-blocking callback for recording session-scoped, in-memory
+   * diagnostics for regular Oracle chat turns. Never called in Guest mode.
+   */
+  onTurnDiagnostic?: (diagnostic: OracleTurnDiagnostic) => void;
 }
 
 /**

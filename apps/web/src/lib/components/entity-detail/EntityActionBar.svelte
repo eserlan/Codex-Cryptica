@@ -16,11 +16,7 @@
   const menu = $derived(actions.filter((a) => !keepsOnBar(a)));
 </script>
 
-<div
-  class="flex min-w-0 items-center justify-end gap-1 {compact
-    ? ''
-    : 'flex-wrap'}"
->
+<div class="flex min-w-0 flex-nowrap items-center justify-end gap-1">
   {#each primary as action (action.id)}
     <button
       type="button"
@@ -31,7 +27,7 @@
       title={action.label}
       data-testid={action.testId}
       data-help-target={action.helpTarget}
-      class="touch-target flex items-center justify-center gap-1.5 rounded px-2 py-1 text-sm transition hover:bg-theme-primary/10 hover:text-theme-primary focus-visible:outline-2 focus-visible:outline-theme-primary disabled:opacity-50 text-theme-text"
+      class="touch-target flex items-center justify-center gap-1 rounded px-1.5 py-1 text-sm transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed text-theme-text"
     >
       <span aria-hidden="true" class="{action.icon} h-5 w-5 shrink-0"></span>
       <span
@@ -39,7 +35,7 @@
           ? "sr-only"
           : action.id === "edit"
             ? ""
-            : "@max-[300px]:hidden"}>{action.label}</span
+            : "@max-[440px]:hidden"}>{action.label}</span
       >
     </button>
   {/each}

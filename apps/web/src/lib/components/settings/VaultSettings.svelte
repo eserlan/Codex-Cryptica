@@ -20,6 +20,12 @@
     await vault.setDefaultVisibility(value);
   };
 
+  const archiveStatus = $derived.by(() => {
+    if (vault.isGuest) return "Guest view, not saved";
+    if (sessionModeStore.isDemoMode) return "Demo only, not saved";
+    return vault.isInitialized ? "Saved on this device" : "No vault open";
+  });
+
   // Chronology Logic
   const toggleGregorian = (e: Event) => {
     const checked = (e.target as HTMLInputElement).checked;
@@ -80,12 +86,12 @@
         <h3
           class="text-base font-bold text-theme-text uppercase font-header tracking-widest"
         >
-          Transmuting Exploration into Reality
+          Save Your Demo
         </h3>
-        <p class="text-meta text-theme-muted mt-1 leading-relaxed">
-          You are currently in **Demo Mode**. All changes are transient. <br />
-          Save this dataset as a new {themeStore.jargon.vault} to begin your permanent
-          chronicle.
+        <p class="text-xs text-theme-text mt-1 leading-relaxed">
+          You are currently in <strong>Demo Mode</strong>. Changes are temporary
+          and will not be saved. <br />
+          Save this demo as a new {themeStore.jargon.vault} to keep your work.
         </p>
       </div>
       <button
@@ -107,7 +113,7 @@
             );
           }
         }}
-        class="px-8 py-3 bg-theme-primary text-theme-bg font-bold uppercase font-header tracking-[0.2em] text-xs rounded hover:bg-theme-secondary transition-all active:scale-95 shadow-[0_0_20px_rgba(var(--color-accent-primary-rgb),0.2)]"
+        class="px-8 py-3 bg-theme-primary text-theme-on-primary font-semibold text-xs rounded transition-all active:scale-95 shadow-[0_0_20px_rgba(var(--color-accent-primary-rgb),0.2)]"
         title={`Save this demo exploration as your own persistent ${themeStore.jargon.vault}`}
       >
         Save as {themeStore.jargon.vault}
@@ -128,16 +134,14 @@
       <div class="flex flex-col gap-4">
         <div>
           <span
-            class="block text-micro font-bold text-theme-muted mb-1 uppercase font-header tracking-wider"
+            class="block text-xs font-semibold text-theme-text mb-1 uppercase tracking-wider"
             >Status</span
           >
-          <span class="text-sm font-mono text-theme-text"
-            >Connected to Local Archive (OPFS)</span
-          >
+          <span class="text-sm text-theme-text">{archiveStatus}</span>
         </div>
         <div>
           <span
-            class="block text-micro font-bold text-theme-muted mb-1 uppercase font-header tracking-wider"
+            class="block text-xs font-semibold text-theme-text mb-1 uppercase tracking-wider"
             >Entity Count</span
           >
           <span class="text-sm font-mono text-theme-text"
@@ -150,7 +154,7 @@
           >
             <div>
               <span
-                class="block text-micro font-bold text-amber-500 mb-1 uppercase font-header tracking-wider"
+                class="block text-micro font-bold text-chrome-text mb-1 uppercase font-header tracking-wider"
               >
                 Sync Conflicts Detected
               </span>
@@ -159,7 +163,7 @@
               </span>
             </div>
             <button
-              class="px-4 py-2 border border-amber-500/50 text-amber-500 hover:bg-amber-500/10 rounded transition-colors text-xs font-bold uppercase tracking-wider flex items-center gap-2"
+              class="px-4 py-2 border border-chrome-text/70 text-chrome-text hover:bg-chrome-accent/10 rounded transition-colors text-xs font-semibold flex items-center gap-2"
               onclick={async () => {
                 const confirmed = await notificationStore.confirm({
                   title: "Squash History",
@@ -249,13 +253,13 @@
         </h4>
         <ul class="space-y-2 text-meta font-mono">
           <li class="flex gap-2">
-            <span class="text-red-400 font-bold shrink-0">hidden:</span>
+            <span class="text-chrome-text font-bold shrink-0">hidden:</span>
             <span class="text-theme-muted"
               >Always hides the node in Shared Mode.</span
             >
           </li>
           <li class="flex gap-2">
-            <span class="text-green-400 font-bold shrink-0">revealed:</span>
+            <span class="text-chrome-text font-bold shrink-0">revealed:</span>
             <span class="text-theme-muted"
               >Shows the node even if world is Hidden by Default.</span
             >
@@ -280,15 +284,17 @@
         class="flex items-center justify-between border-b border-theme-border/20 pb-4"
       >
         <div>
-          <span
-            class="block text-sm font-bold text-theme-text uppercase font-header"
-            >Standard Gregorian</span
+          <label
+            for="gregorian-toggle"
+            class="block text-sm font-bold text-theme-text uppercase font-header cursor-pointer"
+            >Standard Gregorian</label
           >
           <p class="text-meta text-theme-muted">
             Use the 12-month Earth calendar logic.
           </p>
         </div>
         <input
+          id="gregorian-toggle"
           type="checkbox"
           data-testid="gregorian-toggle"
           checked={calendarStore.config.useGregorian}
@@ -390,7 +396,7 @@
                 <button
                   type="button"
                   onclick={() => removeMonth(month.id)}
-                  class="p-1 text-theme-muted hover:text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                  class="p-1 text-chrome-text opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
                   aria-label="Remove Month"
                 >
                   <span

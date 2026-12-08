@@ -32,6 +32,7 @@
     vaultId,
     onResume,
     onResumeArchived,
+    onOpenPromoteToVault,
   }: {
     manager: AdventureManager;
     existingTitles: string[];
@@ -41,6 +42,7 @@
     vaultId: string;
     onResume: (sessionId: string) => Promise<void>;
     onResumeArchived: (sessionId: string) => Promise<void>;
+    onOpenPromoteToVault?: () => void;
   } = $props();
 
   const viewport = new AdventureFocusViewport();
@@ -58,6 +60,7 @@
   const adventureTitle = $derived(manager.session?.title ?? "Adventure");
   const artwork = new AdventureFocusArtwork(() => ({
     session: manager.session,
+    readOnly: manager.readOnly,
     activeVaultId: vault.activeVaultId,
     entities: vault.entities,
     theme: themeStore.worldThemeId,
@@ -94,7 +97,17 @@
     {onAddAllProvisionalFacts}
     {inToolsSheet}
     {focusElement}
-    onAction={tools.close}
+  />
+{/snippet}
+
+{#snippet playBarControls()}
+  <AdventureFocusControls
+    {manager}
+    {existingTitles}
+    {onAddProvisionalFact}
+    {onAddAllProvisionalFacts}
+    playbar={true}
+    {focusElement}
   />
 {/snippet}
 
@@ -139,6 +152,7 @@
     bind:toolsButton={tools.button}
     onToggleTools={tools.toggle}
     controls={adventureControls}
+    {playBarControls}
     {fullscreenControl}
     {management}
   />
@@ -157,6 +171,7 @@
       {phone}
       {focusElement}
       keyboardOpen={viewport.keyboard.keyboardOpen}
+      onPromoteToVault={onOpenPromoteToVault}
     />
   </div>
 

@@ -1,5 +1,9 @@
 import type { Core, NodeSingular } from "cytoscape";
 import {
+  LABEL_CULLED_CLASS,
+  setupLabelCollisionCulling,
+} from "./label-culling";
+import {
   applyDetailLevel,
   detailLevelForZoom,
   type DetailLevel,
@@ -25,6 +29,8 @@ export function setupGraphEvents(cy: Core, handlers: GraphEventHandlers) {
 
   cy.on("mouseover", "node", (evt: any) => {
     const node = evt.target;
+    node?.addClass?.("hovered");
+    node?.removeClass?.(LABEL_CULLED_CLASS);
     clearTimeout(hoverTimeout);
     hoverTimeout = window.setTimeout(() => {
       const renderedPos = node.renderedPosition();
@@ -32,9 +38,18 @@ export function setupGraphEvents(cy: Core, handlers: GraphEventHandlers) {
     }, HOVER_DELAY);
   });
 
-  cy.on("mouseout", "node", (_evt: any) => {
+  cy.on("mouseout", "node", (evt: any) => {
+    evt?.target?.removeClass?.("hovered");
     clearTimeout(hoverTimeout);
     handlers.onNodeMouseOut?.();
+  });
+
+  cy.on("mouseover", "edge", (evt: any) => {
+    evt.target.addClass("hovered");
+  });
+
+  cy.on("mouseout", "edge", (evt: any) => {
+    evt.target.removeClass("hovered");
   });
 
   cy.on("position", "node", (evt: any) => {
@@ -104,8 +119,11 @@ export function setupGraphEvents(cy: Core, handlers: GraphEventHandlers) {
     }
   });
 
+  const cleanupLabelCulling = setupLabelCollisionCulling(cy);
+
   return () => {
     clearTimeout(hoverTimeout);
+    cleanupLabelCulling();
     cy.off("mouseover mouseout position pan zoom tap dblclick dbltap");
     // Only our own handler: the minimap listens to "add" as well.
     cy.off("add", tagAdded);

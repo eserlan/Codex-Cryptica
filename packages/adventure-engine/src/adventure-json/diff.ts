@@ -44,7 +44,11 @@ export interface AdventureJsonCollectionDiff {
 }
 
 export type AdventureJsonUnresolvedKind =
-  "removed" | "added" | "split" | "merge" | "invalid-mapping";
+  | "removed"
+  | "added"
+  | "split"
+  | "merge"
+  | "invalid-mapping";
 
 export interface AdventureJsonDiffUnresolved {
   kind: AdventureJsonUnresolvedKind;

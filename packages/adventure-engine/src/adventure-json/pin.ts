@@ -2,7 +2,8 @@ import type { AdventureSourcePackageRef } from "../types";
 import type { StoredAdventurePackage } from "./storage";
 
 export type AdventurePackagePinCheck =
-  { ok: true } | { ok: false; reason: "missing" | "mismatch" };
+  | { ok: true }
+  | { ok: false; reason: "missing" | "mismatch" };
 
 /** Compares a session's pinned package reference with what the Vault holds. */
 export function checkAdventurePackagePin(

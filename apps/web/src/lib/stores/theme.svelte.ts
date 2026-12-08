@@ -403,6 +403,12 @@ export const themeStore: ThemeStore =
     appearanceStore,
   ));
 
-if (typeof window !== "undefined" && import.meta.env.DEV) {
+if (
+  typeof window !== "undefined" &&
+  (import.meta.env.DEV ||
+    (globalThis as { __CODEX_PERFORMANCE_CAPTURE__?: boolean })
+      .__CODEX_PERFORMANCE_CAPTURE__ === true)
+) {
+  // Same test-only flag that exposes `window.vault` (see vault/singleton.ts).
   (window as any).themeStore = themeStore;
 }

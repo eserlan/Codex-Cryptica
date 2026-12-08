@@ -9,7 +9,10 @@ import {
   buildGeneratorSavePayload,
   buildHubSaveDrafts,
 } from "./generator-save";
-import { getGeneratorDocumentLayout } from "./generator-document-layout";
+import {
+  getGeneratorDocumentLayout,
+  getGeneratorHandoffLayout,
+} from "./generator-document-layout";
 import { slugDrafts } from "./generator-page-drafts";
 
 const baseOutput: GeneratorOutput = {
@@ -1300,4 +1303,152 @@ it("keeps nested and unrecognized faction headings in GM notes", async () => {
             : "TOP_LEVEL_SECRET_MARKER",
     );
   }
+});
+
+describe("dnd-npc GM secrecy handoff (#5345)", () => {
+  const dndDossier: GeneratorOutput = {
+    type: "character",
+    title: "Maren Vance",
+    summary: "A sharp-eyed quartermaster at the river docks.",
+    content:
+      "### Who they are\nMaren runs the customs ledger.\n\n### What they want\nClean books before winter.",
+    lore: [
+      "### At a Glance",
+      "- **Class / Archetype**: Rogue / Level 4",
+      "- **Table Rating**: CR 2",
+      "- **Secret**: A spy for a rival merchant guild",
+      "- **Immediate Hook**: Recognises a character from a prophecy",
+      "- **Faction Stance & Biases**: Distrusts the harbour watch",
+      "- **Leverage & Price**: Forged tariff receipts",
+    ].join("\n"),
+    labels: ["fantasy", "npc-generator"],
+    status: "draft",
+  };
+
+  const dndTableCard: GeneratorOutput = {
+    type: "character",
+    title: "Bramwell Voss",
+    summary: "A terse apothecary with stained sleeves.",
+    content: [
+      "### Table Card",
+      "- **Immediate Want**: Buy quiet passage upriver",
+      "- **Physical Mannerism**: Taps a brass vial",
+      "- **Knowledge & Secrets**: Smuggles nightshade for the Regent",
+    ].join("\n"),
+    lore: [
+      "### At a Glance",
+      "- **Class / Archetype**: Alchemist / Level 5",
+      "- **Table Rating**: CR 3",
+      "- **Secret**: Poisoned the previous guildmaster",
+    ].join("\n"),
+    labels: ["fantasy", "npc-generator", "table-card"],
+    status: "draft",
+  };
+
+  it("keeps Full Dossier secret, hook, and quick stats in GM notes while preserving reading layout", () => {
+    const preview = getGeneratorDocumentLayout(dndDossier);
+    // Reading layout continues to lift Secrets & Hooks for the public preview.
+    expect(preview.content).toContain("A spy for a rival merchant guild");
+
+    const handoff = getGeneratorHandoffLayout(dndDossier, preview, "dnd-npc");
+    expect(handoff.content).not.toContain("A spy for a rival merchant guild");
+    expect(handoff.content).not.toContain(
+      "Recognises a character from a prophecy",
+    );
+    expect(handoff.lore).toContain("Rogue / Level 4");
+    expect(handoff.lore).toContain("CR 2");
+    expect(handoff.lore).toContain("A spy for a rival merchant guild");
+    expect(handoff.lore).toContain("Recognises a character from a prophecy");
+
+    const payload = buildGeneratorSavePayload(
+      dndDossier,
+      preview,
+      undefined,
+      "dnd-npc",
+    );
+    expect(payload.type).toBe("character");
+    expect(payload.content).toContain("Maren runs the customs ledger.");
+    expect(payload.content).not.toContain("A spy for a rival merchant guild");
+    expect(payload.content).not.toContain(
+      "Recognises a character from a prophecy",
+    );
+    expect(payload.lore).toContain("Rogue / Level 4");
+    expect(payload.lore).toContain("CR 2");
+    expect(payload.lore).toContain("A spy for a rival merchant guild");
+    expect(payload.lore).toContain("Recognises a character from a prophecy");
+
+    const bundle = GuestExporter.export({
+      entities: [
+        {
+          id: "dnd-npc-dossier-1",
+          type: payload.type,
+          title: payload.title,
+          content: payload.content,
+          lore: payload.lore,
+          labels: payload.labels,
+          status: "active",
+          aliases: [],
+          connections: [],
+        } satisfies Entity,
+      ],
+      defaultVisibility: "visible",
+      activeTheme: { primaryColor: "#000000" },
+      publishId: "dnd-npc-dossier-export",
+      vaultTitle: "Test Vault",
+      publisherVersion: "test",
+    });
+    const serialized = JSON.stringify(bundle);
+    expect(serialized).toContain("Maren Vance");
+    expect(serialized).not.toContain("A spy for a rival merchant guild");
+    expect(serialized).not.toContain("Recognises a character from a prophecy");
+    expect(serialized).not.toContain("Rogue / Level 4");
+  });
+
+  it("keeps Table Card Knowledge & Secrets and quick stats private even with misleading labels", () => {
+    const misleading: GeneratorOutput = {
+      ...dndTableCard,
+      labels: ["adventure", "custom-tag"],
+    };
+    const preview = getGeneratorDocumentLayout(misleading);
+    const payload = buildGeneratorSavePayload(
+      misleading,
+      preview,
+      undefined,
+      "dnd-npc",
+    );
+
+    expect(payload.type).toBe("character");
+    expect(payload.content).toContain("Buy quiet passage upriver");
+    expect(payload.content).not.toContain("Smuggles nightshade for the Regent");
+    expect(payload.content).not.toContain("Poisoned the previous guildmaster");
+    expect(payload.lore).toContain("Smuggles nightshade for the Regent");
+    expect(payload.lore).toContain("Poisoned the previous guildmaster");
+    expect(payload.lore).toContain("Alchemist / Level 5");
+    expect(payload.lore).toContain("CR 3");
+
+    const bundle = GuestExporter.export({
+      entities: [
+        {
+          id: "dnd-npc-card-1",
+          type: payload.type,
+          title: payload.title,
+          content: payload.content,
+          lore: payload.lore,
+          labels: payload.labels,
+          status: "active",
+          aliases: [],
+          connections: [],
+        } satisfies Entity,
+      ],
+      defaultVisibility: "visible",
+      activeTheme: { primaryColor: "#000000" },
+      publishId: "dnd-npc-card-export",
+      vaultTitle: "Test Vault",
+      publisherVersion: "test",
+    });
+    const serialized = JSON.stringify(bundle);
+    expect(serialized).toContain("Bramwell Voss");
+    expect(serialized).not.toContain("Smuggles nightshade for the Regent");
+    expect(serialized).not.toContain("Poisoned the previous guildmaster");
+  });
 });

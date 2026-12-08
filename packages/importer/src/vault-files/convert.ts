@@ -19,7 +19,10 @@ export interface DroppedItem {
 }
 
 export type MissingImageResolution =
-  "unresolved" | "added-directly" | "resolved-from-folder" | "still-missing";
+  | "unresolved"
+  | "added-directly"
+  | "resolved-from-folder"
+  | "still-missing";
 
 export interface MissingImageReference {
   path: string;

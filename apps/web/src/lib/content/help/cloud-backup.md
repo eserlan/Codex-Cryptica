@@ -68,7 +68,7 @@ Keep the key somewhere safe. If you lose it, recovery may not be possible. Suppo
 
 ## What Codex Cryptica can see
 
-Codex Cryptica keeps a list of stored backups. For each one it shows the vault's title, size, number of entries and last backup time. We use this list to run the service (for example, to manage storage) and to help you recover a lost key. It never includes your vault's contents. The backup itself is not end-to-end encrypted, as the consent screen explains.
+Codex Cryptica keeps a list of stored backups. For each one it shows the vault's title, size, number of entries and last backup time. Support can view backup contents only if you provide the recovery key for a support request. The support viewer shows entity titles and types, restore points and deleted-item summaries, and can download the full backup as JSON. The key is sent to the backup's existing read routes, held only while the support panel is open, and cleared when the panel closes. Do not share the key unless you want support to access that backup. The backup itself is not end-to-end encrypted, as the consent screen explains.
 
 ## Restore a backup
 
