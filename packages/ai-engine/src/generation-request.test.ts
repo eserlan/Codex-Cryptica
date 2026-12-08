@@ -59,6 +59,39 @@ describe("generation request normalisation", () => {
     ).toBe(false);
   });
 
+  it("keeps tool-call and tool-response turns on the operation pipeline", () => {
+    const request = {
+      contents: [
+        { role: "user", parts: [{ text: "Write briefing" }] },
+        {
+          role: "model",
+          parts: [
+            { functionCall: { name: "search_vault", args: { query: "Port" } } },
+          ],
+        },
+        {
+          role: "user",
+          parts: [
+            {
+              functionResponse: {
+                name: "search_vault",
+                response: { results: [] },
+              },
+            },
+          ],
+        },
+      ],
+      tools: [{ functionDeclarations: [{ name: "search_vault" }] }],
+    };
+
+    const normalized = normalizeGenerateContentRequest(request, "sys");
+    expect(normalized.isPlainTextRequest).toBe(true);
+    expect(buildOperationPipelineBody(normalized)).toMatchObject({
+      operation: "freeform-generation",
+      tools: request.tools,
+    });
+  });
+
   it("preserves empty parts and stringifies simple non-string inputs", () => {
     expect(
       normalizeGenerateContentRequest({ contents: [{}] }, undefined).contents,

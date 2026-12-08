@@ -4,6 +4,8 @@ import { isRetrievalEntityVisible } from "./context-retrieval-records";
 import { searchVault } from "./context-retrieval-search";
 import { getConsolidatedContext } from "./text-generation-context";
 
+export { isRetrievalEntityVisible };
+
 export const MAX_VAULT_SEARCH_LIMIT = 10;
 export const DEFAULT_VAULT_SEARCH_LIMIT = 5;
 const EXCERPT_MAX_CHARS = 240;
@@ -324,21 +326,23 @@ async function runGetEntity(
   };
 }
 
-function resolveVisibleConnection(
-  conn: NonNullable<Entity["connections"]>[number],
+function resolveVisibleConnectionTarget(
+  targetId: string | undefined,
+  hidden: boolean | undefined,
+  label: string | undefined,
   deps: VaultToolDependencies,
   seen: Set<string>,
 ): { id: string; title: string; type: string; label?: string } | null {
-  if (deps.vault.isGuest && conn.hidden) return null;
-  if (!conn.target || seen.has(conn.target)) return null;
-  const target = findEntityById(deps.vault, conn.target);
+  if (deps.vault.isGuest && hidden) return null;
+  if (!targetId || seen.has(targetId)) return null;
+  const target = findEntityById(deps.vault, targetId);
   if (!isAllowedEntity(target, deps)) return null;
-  seen.add(conn.target);
+  seen.add(targetId);
   return {
     id: target.id,
     title: target.title,
     type: target.type,
-    ...(conn.label ? { label: conn.label } : {}),
+    ...(label ? { label } : {}),
   };
 }
 
@@ -356,18 +360,42 @@ function runGetConnections(
     };
   }
 
-  const seen = new Set<string>();
+  const seen = new Set<string>([entity.id]);
   const connections: Array<{
     id: string;
     title: string;
     type: string;
     label?: string;
   }> = [];
-  const maxToExamine = deps.maxConnectionsToExamine ?? Infinity;
-  const source = entity.connections ?? [];
-  for (let index = 0; index < source.length && index < maxToExamine; index++) {
-    const connection = resolveVisibleConnection(source[index], deps, seen);
-    if (connection) connections.push(connection);
+  const maxToExamine = Math.max(0, deps.maxConnectionsToExamine ?? Infinity);
+  let examined = 0;
+  for (const connection of entity.connections ?? []) {
+    if (examined >= maxToExamine) break;
+    examined++;
+    const visible = resolveVisibleConnectionTarget(
+      connection.target,
+      connection.hidden,
+      connection.label,
+      deps,
+      seen,
+    );
+    if (visible) connections.push(visible);
+  }
+
+  const rawInbound = deps.vault.inboundConnections?.[entity.id];
+  if (Array.isArray(rawInbound)) {
+    for (const item of rawInbound) {
+      if (examined >= maxToExamine) break;
+      examined++;
+      const connection = resolveVisibleConnectionTarget(
+        item?.sourceId,
+        item?.connection?.hidden,
+        item?.connection?.label,
+        deps,
+        seen,
+      );
+      if (connection) connections.push(connection);
+    }
   }
 
   return {

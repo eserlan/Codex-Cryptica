@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import { vault } from "#lib/stores/vault.svelte.js";
   import { worldStore } from "#lib/stores/world.svelte.js";
   import { themeStore } from "#lib/stores/theme.svelte.js";
@@ -111,6 +112,13 @@
   let isWorldReady = $state(false);
   let lastLoadedRecentLimit = DEFAULT_RECENT_LIMIT;
   let isRevisingBriefing = $state(false);
+  let briefingRunSequence = 0;
+
+  onDestroy(() => controller.cancelBriefing());
+
+  $effect(() => {
+    controller.cancelBriefingIfStale(activeVaultId, aiDisabled);
+  });
 
   $effect(() => {
     if (!activeVaultId || typeof window === "undefined") return;
@@ -189,52 +197,42 @@
     }
   };
 
+  const confirmBriefingReplace = async (): Promise<boolean> => {
+    if (!hasBriefing) return true;
+    const confirmed = await notificationStore.confirm({
+      title: "Revise Briefing",
+      message:
+        "This will replace your current world briefing with a new one generated from your notes. Continue?",
+      confirmLabel: "Revise",
+      cancelLabel: "Keep Existing",
+    });
+    return confirmed && !discoveryPolicyStore.aiDisabled;
+  };
+
   const handleGenerateBriefing = async () => {
     if (discoveryPolicyStore.aiDisabled) return;
+    if (!(await confirmBriefingReplace())) return;
 
-    // Check confirmation FIRST (before expensive context building)
-    if (hasBriefing) {
-      const confirmed = await notificationStore.confirm({
-        title: "Revise Briefing",
-        message:
-          "This will replace your current world briefing with a new one generated from your notes. Continue?",
-        confirmLabel: "Revise",
-        cancelLabel: "Keep Existing",
-      });
-      if (!confirmed || discoveryPolicyStore.aiDisabled) return;
-    }
-
-    // Build context and generate
+    const runId = ++briefingRunSequence;
+    const signal = controller.beginBriefingSignal(activeVaultId);
     isRevisingBriefing = true;
     try {
-      let contextResult: Awaited<
-        ReturnType<typeof controller.buildRetrievedWorldContext>
-      > = { content: "" };
-      try {
-        const frontpageContext =
-          await controller.buildFrontpageEntityContextAsync();
-        contextResult =
-          await controller.buildRetrievedWorldContext(frontpageContext);
-      } catch {
-        // Context retrieval is non-critical; proceed without it
-      }
-      if (contextResult.devWarning) {
-        console.warn(
-          "[FrontPage] Context retrieval warning:",
-          contextResult.devWarning,
-        );
-      }
+      const contextContent = await controller.buildBriefingContext();
+      if (signal.aborted || discoveryPolicyStore.aiDisabled) return;
 
-      if (discoveryPolicyStore.aiDisabled) return;
-
-      const result = await controller.generateBriefing(contextResult.content);
-      if (result.success) {
+      const result = await controller.generateBriefing(contextContent, {
+        signal,
+      });
+      if (!signal.aborted && result.success) {
         draftDescription = worldStore.metadata?.description ?? "";
         isDraftDirty = false;
         isEditingBriefing = false;
       }
     } finally {
-      isRevisingBriefing = false;
+      controller.clearBriefingSignal(signal);
+      if (runId === briefingRunSequence) {
+        isRevisingBriefing = false;
+      }
     }
   };
 
