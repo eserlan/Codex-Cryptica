@@ -147,8 +147,10 @@ function mentions(queryLower: string, name: string): boolean {
 
 interface ReplyCandidateMatch {
   id: string;
+  matchedName: string;
   matchLength: number;
   matchIndex: number;
+  candidateIndex: number;
 }
 
 function indexEntitiesById(
@@ -173,13 +175,71 @@ function indexEntitiesById(
   return byId;
 }
 
+function isNonWordBoundary(ch: string | undefined): boolean {
+  return Boolean(ch && /[\p{L}\p{N}]/u.test(ch));
+}
+
+function codePointBefore(text: string, index: number): string | undefined {
+  if (index <= 0) return undefined;
+  const prev = text.charCodeAt(index - 1);
+  if (prev >= 0xdc00 && prev <= 0xdfff && index >= 2) {
+    const high = text.charCodeAt(index - 2);
+    if (high >= 0xd800 && high <= 0xdbff) {
+      return text.slice(index - 2, index);
+    }
+  }
+  return text[index - 1];
+}
+
+function codePointAt(text: string, index: number): string | undefined {
+  if (index >= text.length) return undefined;
+  const cp = text.codePointAt(index);
+  return cp === undefined ? undefined : String.fromCodePoint(cp);
+}
+
+function containsWholeTokenPhrase(longer: string, shorter: string): boolean {
+  if (!shorter) return false;
+  let offset = 0;
+  while (offset <= longer.length - shorter.length) {
+    const index = longer.indexOf(shorter, offset);
+    if (index === -1) return false;
+    if (
+      !isNonWordBoundary(codePointBefore(longer, index)) &&
+      !isNonWordBoundary(codePointAt(longer, index + shorter.length))
+    ) {
+      return true;
+    }
+    offset = index + 1;
+  }
+  return false;
+}
+
+function isSubstringCollision(a: string, b: string): boolean {
+  if (a === b) return false;
+  return a.length > b.length
+    ? containsWholeTokenPhrase(a, b)
+    : containsWholeTokenPhrase(b, a);
+}
+
 function isBetterReplyMatch(
   candidate: ReplyCandidateMatch,
   current: ReplyCandidateMatch | null,
 ): boolean {
   if (!current) return true;
-  if (candidate.matchLength !== current.matchLength) {
-    return candidate.matchLength > current.matchLength;
+  if (
+    candidate.id === current.id ||
+    isSubstringCollision(candidate.matchedName, current.matchedName)
+  ) {
+    if (candidate.matchLength !== current.matchLength) {
+      return candidate.matchLength > current.matchLength;
+    }
+    if (candidate.candidateIndex !== current.candidateIndex) {
+      return candidate.candidateIndex < current.candidateIndex;
+    }
+    return candidate.matchIndex < current.matchIndex;
+  }
+  if (candidate.candidateIndex !== current.candidateIndex) {
+    return candidate.candidateIndex < current.candidateIndex;
   }
   return candidate.matchIndex < current.matchIndex;
 }
@@ -187,6 +247,7 @@ function isBetterReplyMatch(
 function findBestEntityMention(
   normalizedReply: string,
   entity: FocusEntityLike,
+  candidateIndex: number,
 ): ReplyCandidateMatch | null {
   let best: ReplyCandidateMatch | null = null;
   for (const rawName of namesOf(entity)) {
@@ -196,8 +257,10 @@ function findBestEntityMention(
     if (matchIndex === -1) continue;
     const match: ReplyCandidateMatch = {
       id: entity.id,
+      matchedName: normalizedName,
       matchLength: normalizedName.length,
       matchIndex,
+      candidateIndex,
     };
     if (isBetterReplyMatch(match, best)) best = match;
   }
@@ -206,9 +269,10 @@ function findBestEntityMention(
 
 /**
  * Picks the retrieved candidate whose title or alias is actually named in the
- * Oracle's reply (#5646). Prefers the most specific (longest) match, then the
- * earliest mention in the reply, then candidate order. Falls back to
- * `fallbackEntityId` when no retrieved candidate is mentioned.
+ * Oracle's reply (#5646, #5648). Title length only breaks substring/prefix
+ * collisions (e.g. "Király Tamas VII" over "Király"); for unrelated candidates,
+ * prefers higher retrieval rank (`candidateIndex`) then earliest mention in the
+ * reply. Falls back to `fallbackEntityId` when no retrieved candidate is mentioned.
  */
 export function resolveReplyPrimaryEntityId(
   replyText: string,
@@ -227,10 +291,10 @@ export function resolveReplyPrimaryEntityId(
   const normalizedReply = normalizeForMatch(replyText);
   let best: ReplyCandidateMatch | null = null;
 
-  for (const id of candidateIds) {
-    const entity = byId.get(id);
+  for (let i = 0; i < candidateIds.length; i++) {
+    const entity = byId.get(candidateIds[i]);
     if (!entity) continue;
-    const match = findBestEntityMention(normalizedReply, entity);
+    const match = findBestEntityMention(normalizedReply, entity, i);
     if (match && isBetterReplyMatch(match, best)) best = match;
   }
 
