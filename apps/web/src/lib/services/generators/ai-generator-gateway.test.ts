@@ -549,4 +549,163 @@ describe("ProxyAIGeneratorGateway", () => {
       expect(calls).toEqual([{ signal: controller.signal }]);
     });
   });
+
+  describe("local vault tool calling (#5654)", () => {
+    it("resolves vault tool calls during complete() when an active vault is provided", async () => {
+      let turn = 0;
+      const client = {
+        getModel: async () => ({
+          generateContent: async () => {
+            turn += 1;
+            if (turn === 1) {
+              return {
+                response: {
+                  text: () => "",
+                  candidates: [
+                    {
+                      content: {
+                        parts: [
+                          {
+                            functionCall: {
+                              name: "search_vault",
+                              args: { query: "Cinder" },
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              };
+            }
+            return {
+              response: {
+                text: () => '{"title":"Harbour Watch"}',
+              },
+            };
+          },
+        }),
+      };
+
+      const gateway = new ProxyAIGeneratorGateway(
+        client as never,
+        async () => {},
+        () => ({
+          vault: {
+            activeVaultId: "vault-1",
+            entities: {
+              "loc-1": {
+                id: "loc-1",
+                title: "Port Cinder",
+                type: "Location",
+                content: "Fog-bound port",
+              } as never,
+            },
+          },
+        }),
+      );
+
+      const result = await gateway.complete("Generate a faction", "system");
+      expect(result).toBe('{"title":"Harbour Watch"}');
+      expect(turn).toBe(2);
+    });
+
+    it("omits tools on no-vault / public generator calls", async () => {
+      const capturedRequests: unknown[] = [];
+      const client = {
+        getModel: async () => ({
+          generateContent: async (req: unknown) => {
+            capturedRequests.push(req);
+            return {
+              response: { text: () => '{"title":"Public NPC"}' },
+            };
+          },
+        }),
+      };
+
+      const gateway = new ProxyAIGeneratorGateway(
+        client as never,
+        async () => {},
+        () => null,
+      );
+
+      const result = await gateway.complete("Generate an NPC", "system");
+      expect(result).toBe('{"title":"Public NPC"}');
+      expect(
+        (capturedRequests[0] as { tools?: unknown[] }).tools,
+      ).toBeUndefined();
+    });
+
+    it("uses the bounded tool loop in completeStream() when a vault is active", async () => {
+      let turn = 0;
+      const client = {
+        getModel: async () => ({
+          generateContent: async () => {
+            turn += 1;
+            if (turn === 1) {
+              return {
+                response: {
+                  text: () => "",
+                  candidates: [
+                    {
+                      content: {
+                        parts: [
+                          {
+                            functionCall: {
+                              name: "get_entity",
+                              args: { id: "loc-1" },
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              };
+            }
+            return {
+              response: { text: () => '{"title":"Streamed via Tools"}' },
+            };
+          },
+        }),
+      };
+
+      const gateway = new ProxyAIGeneratorGateway(
+        client as never,
+        async () => {},
+        () => ({
+          vault: {
+            activeVaultId: "vault-1",
+            entities: {
+              "loc-1": {
+                id: "loc-1",
+                title: "Port Cinder",
+                type: "Location",
+                content: "Fog-bound port",
+              } as never,
+            },
+          },
+        }),
+      );
+
+      const events = [];
+      for await (const event of gateway.completeStream(
+        "Generate an NPC",
+        "system",
+      )) {
+        events.push(event);
+      }
+
+      expect(events).toEqual([
+        { type: "started" },
+        {
+          type: "complete",
+          text: '{"title":"Streamed via Tools"}',
+          interactionId: undefined,
+          replayed: undefined,
+        },
+      ]);
+      expect(turn).toBe(2);
+    });
+  });
 });
