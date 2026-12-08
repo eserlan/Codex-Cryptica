@@ -4,6 +4,7 @@ import {
   type EntityTemplateListing,
 } from "../../../../packages/schema/src/entity-template-listing";
 import { readJson } from "./template-directory-shared";
+import { systemClock, type Clock } from "./runtime";
 
 /**
  * One compact object holding a summary of every active entity listing, so a
@@ -88,13 +89,14 @@ export async function readEntityIndex(env: IndexEnv): Promise<EntityIndexRead> {
 async function mutate(
   env: IndexEnv,
   change: (entries: EntityIndexRead["entries"]) => EntityIndexRead["entries"],
+  clock: Clock,
 ): Promise<void> {
   if (!env.BUCKET) throw new Error("R2 bucket is not configured");
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const current = await readEntityIndex(env);
     const next: EntityTemplateIndex = {
       schemaVersion: 1,
-      updatedAt: new Date().toISOString(),
+      updatedAt: new Date(clock.now()).toISOString(),
       entries: change(current.entries).sort(newestFirst),
     };
     const written = await env.BUCKET.put(
@@ -117,31 +119,39 @@ async function mutate(
 export async function upsertEntityIndexEntry(
   env: IndexEnv,
   listing: EntityTemplateListing,
+  clock: Clock = systemClock,
 ): Promise<void> {
   const entry = toIndexEntry(listing);
-  await mutate(env, (entries) => {
-    const rest = entries.filter((e) => e.listingId !== listing.listingId);
-    return entry ? [...rest, entry] : rest;
-  });
+  await mutate(
+    env,
+    (entries) => {
+      const rest = entries.filter((e) => e.listingId !== listing.listingId);
+      return entry ? [...rest, entry] : rest;
+    },
+    clock,
+  );
 }
 
 /** Adds or replaces many entries at once (used by batched rebuilds). */
 export async function mergeEntityIndexEntries(
   env: IndexEnv,
   entries: EntityIndexRead["entries"],
+  clock: Clock = systemClock,
 ): Promise<void> {
   if (entries.length === 0) return;
   const ids = new Set(entries.map((e) => e.listingId));
-  await mutate(env, (current) => [
-    ...current.filter((e) => !ids.has(e.listingId)),
-    ...entries,
-  ]);
+  await mutate(
+    env,
+    (current) => [...current.filter((e) => !ids.has(e.listingId)), ...entries],
+    clock,
+  );
 }
 
 /** Removes a listing's entry. A no-op when it is not indexed. */
 export async function removeEntityIndexEntry(
   env: IndexEnv,
   listingId: string,
+  clock: Clock = systemClock,
 ): Promise<void> {
   const current = await readEntityIndex(env);
   if (
@@ -150,8 +160,10 @@ export async function removeEntityIndexEntry(
   ) {
     return;
   }
-  await mutate(env, (entries) =>
-    entries.filter((e) => e.listingId !== listingId),
+  await mutate(
+    env,
+    (entries) => entries.filter((e) => e.listingId !== listingId),
+    clock,
   );
 }
 
@@ -159,11 +171,12 @@ export async function removeEntityIndexEntry(
 export async function writeEntityIndex(
   env: IndexEnv,
   entries: EntityIndexRead["entries"],
+  clock: Clock = systemClock,
 ): Promise<void> {
   if (!env.BUCKET) throw new Error("R2 bucket is not configured");
   const next: EntityTemplateIndex = {
     schemaVersion: 1,
-    updatedAt: new Date().toISOString(),
+    updatedAt: new Date(clock.now()).toISOString(),
     entries: [...entries].sort(newestFirst),
   };
   await env.BUCKET.put(ENTITY_INDEX_KEY, JSON.stringify(next), {
