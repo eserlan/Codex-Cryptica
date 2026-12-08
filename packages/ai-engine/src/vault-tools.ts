@@ -268,10 +268,10 @@ async function runGetEntity(
   deps: VaultToolDependencies,
 ): Promise<VaultToolExecutionResult> {
   assertNotAborted(deps.signal);
-  let entity = deps.getEntity
+  const initialEntity = deps.getEntity
     ? deps.getEntity(args.id)
     : findEntityById(deps.vault, args.id);
-  if (!isAllowedEntity(entity, deps)) {
+  if (!isAllowedEntity(initialEntity, deps)) {
     return {
       ok: false,
       name: "get_entity",
@@ -280,24 +280,14 @@ async function runGetEntity(
     };
   }
 
-  if (
-    (entity as Entity & { contentLoaded?: boolean }).contentLoaded === false &&
-    deps.loadEntityContent
-  ) {
-    const hydrated = await deps.loadEntityContent(entity.id, deps.signal);
-    assertNotAborted(deps.signal);
-    entity = deps.getEntity
-      ? deps.getEntity(args.id)
-      : findEntityById(deps.vault, args.id);
-    if (!isAllowedEntity(entity, deps) || !hydrated) {
-      return {
-        ok: false,
-        name: "get_entity",
-        entityIds: [],
-        response: { error: "Not found" },
-      };
-    }
-    entity = { ...entity, ...hydrated };
+  const entity = await hydrateEntityForTool(args.id, initialEntity, deps);
+  if (!entity) {
+    return {
+      ok: false,
+      name: "get_entity",
+      entityIds: [],
+      response: { error: "Not found" },
+    };
   }
 
   const isGuest = Boolean(deps.vault.isGuest);
@@ -339,6 +329,27 @@ async function runGetEntity(
       content,
     },
   };
+}
+
+async function hydrateEntityForTool(
+  id: string,
+  entity: Entity,
+  deps: VaultToolDependencies,
+): Promise<Entity | null> {
+  if (
+    (entity as Entity & { contentLoaded?: boolean }).contentLoaded !== false ||
+    !deps.loadEntityContent
+  ) {
+    return entity;
+  }
+
+  const hydrated = await deps.loadEntityContent(entity.id, deps.signal);
+  assertNotAborted(deps.signal);
+  const currentEntity = deps.getEntity
+    ? deps.getEntity(id)
+    : findEntityById(deps.vault, id);
+  if (!isAllowedEntity(currentEntity, deps) || !hydrated) return null;
+  return { ...currentEntity, ...hydrated };
 }
 
 function resolveVisibleConnectionTarget(

@@ -99,15 +99,15 @@ export const turnProposalSchema = z.discriminatedUnion("kind", [
   rollProposalSchema,
 ]);
 
-export const generationReasoningEffortSchema = z.enum([
+const generationReasoningEffortSchema = z.enum([
   "low",
   "medium",
   "high",
   "xhigh",
 ]);
-export const generationTransportSchema = z.enum(["interaction", "stateless"]);
-export const generationThreadModeSchema = z.enum(["new", "continued", "reset"]);
-export const generationResetReasonSchema = z.enum([
+const generationTransportSchema = z.enum(["interaction", "stateless"]);
+const generationThreadModeSchema = z.enum(["new", "continued", "reset"]);
+const generationResetReasonSchema = z.enum([
   "turn-refresh",
   "provider-expiry",
   "model-change",

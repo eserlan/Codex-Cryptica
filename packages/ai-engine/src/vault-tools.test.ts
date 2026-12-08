@@ -136,6 +136,26 @@ describe("vault-tools", () => {
     expect(String(result.response.content)).toContain("A detailed lore field.");
   });
 
+  it("returns not found when a lazy entity cannot be hydrated", async () => {
+    const preview = makeEntity({
+      id: "unavailable-entity",
+      contentLoaded: false,
+    } as Partial<Entity>);
+    const vault = makeVault([preview]);
+
+    const result = await executeVaultToolCall(
+      { name: "get_entity", args: { id: "unavailable-entity" } },
+      { vault, loadEntityContent: vi.fn().mockResolvedValue(undefined) },
+    );
+
+    expect(result).toMatchObject({
+      ok: false,
+      name: "get_entity",
+      entityIds: [],
+      response: { error: "Not found" },
+    });
+  });
+
   it("filters out hidden entities in guest mode across search, get_entity, and get_connections", async () => {
     const publicEntity = makeEntity({
       id: "pub-1",
