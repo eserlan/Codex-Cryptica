@@ -237,10 +237,13 @@ export class RetrievalContextAssembly {
       if (this.isFull) break;
       const entity = this.options.vault.entities[result.id];
       if (!entity) continue;
-      this.addUntilFull(
-        (entity.connections || []).map((connection) => connection.target),
-        { enrichment: true, matchType: "connection" },
-      );
+      for (const connection of entity.connections || []) {
+        if (this.isFull) break;
+        this.addEntity(connection.target, {
+          enrichment: true,
+          matchType: "connection",
+        });
+      }
     }
   }
 

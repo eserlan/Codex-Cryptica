@@ -217,4 +217,34 @@ describe("retrieval context assembly", () => {
       { id: "small", status: "omitted", reason: "budget" },
     ]);
   });
+
+  it("stops reading search-result connections after the context budget is full", () => {
+    let targetsRead = 0;
+    const connections = Array.from({ length: 1000 }, (_, index) => ({
+      get target() {
+        targetsRead += 1;
+        return `neighbor-${index}`;
+      },
+      type: "knows",
+    }));
+    const results = [{ id: "large", score: 1 }];
+    const { assembly } = setup(
+      { large: { ...entity("large", "x".repeat(12000)), connections } },
+      { results },
+    );
+
+    assembly.addSources({
+      pinned: [],
+      activeId: null,
+      focusIds: [],
+      results,
+      rejectedSuggestedHits: false,
+      relatedIds: [],
+    });
+
+    expect(assembly.sourceIds).toEqual(["large"]);
+    // Connection formatting reads each target once; budgeted enrichment must not
+    // read all targets again to build an intermediate array.
+    expect(targetsRead).toBe(connections.length);
+  });
 });
