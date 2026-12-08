@@ -578,4 +578,85 @@ describe("createAdventureVaultToolExecutor", () => {
       response: { error: "Not found" },
     });
   });
+
+  it("withholds drafts, reports, and boundary-spanning dangling links across executor calls", async () => {
+    const draftEntity = {
+      id: "draft-1",
+      title: "Secret Ambush Plan",
+      type: "note",
+      content: "Ambush at dawn.",
+      connections: [],
+      visibility: "visible",
+      labels: [],
+      status: "draft",
+    } as any;
+    const reportEntity = {
+      id: "report-1",
+      title: "GM Campaign Report",
+      type: "note",
+      kind: "report",
+      content: "GM summary notes.",
+      connections: [],
+      visibility: "visible",
+      labels: [],
+      status: "active",
+    } as any;
+    const prefix = "W".repeat(7_988);
+    const crossingDoc = {
+      id: "doc-cross",
+      title: "Harbour Charter",
+      type: "note",
+      content: `${prefix}[Secret Ambush Plan](draft-1) trailing clause`,
+      connections: [],
+      visibility: "visible",
+      labels: [],
+      status: "active",
+    } as any;
+    const entities = {
+      "draft-1": draftEntity,
+      "report-1": reportEntity,
+      "doc-cross": crossingDoc,
+    };
+    const vaultSource = {
+      activeVaultId: "vault-a",
+      isInitialized: true,
+      selectedEntityId: null,
+      entities,
+      allEntities: Object.values(entities),
+      inboundConnections: {},
+      defaultVisibility: "visible" as const,
+      isGuest: false,
+    };
+
+    const executor = createAdventureVaultToolExecutor(
+      "vault-a",
+      vaultSource,
+      null,
+    );
+
+    const draftSearch = await executor({
+      name: "search_vault",
+      args: { query: "Ambush" },
+    });
+    expect(draftSearch.response.results).toEqual([]);
+
+    const reportGet = await executor({
+      name: "get_entity",
+      args: { id: "report-1" },
+    });
+    expect(reportGet).toMatchObject({
+      ok: false,
+      response: { error: "Not found" },
+    });
+
+    const docGet = await executor({
+      name: "get_entity",
+      args: { id: "doc-cross" },
+    });
+    expect(docGet.ok).toBe(true);
+    expect(String(docGet.response.content).length).toBeLessThanOrEqual(8_000);
+    expect(String(docGet.response.content)).toContain("[Redacted]");
+    expect(String(docGet.response.content)).not.toContain("draft-1");
+    expect(String(docGet.response.content)).not.toContain("Secret Ambush Plan");
+  });
 });

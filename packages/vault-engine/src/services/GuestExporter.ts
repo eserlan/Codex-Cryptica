@@ -1,6 +1,7 @@
 import {
-  isEntityVisible,
+  isPlayerSafeEntity,
   isPrivateArtworkSnapshotPath,
+  sanitizePlayerSafeEntity,
   type Entity,
   type GuestBundle,
   type GuestRelationship,
@@ -63,34 +64,13 @@ export class GuestExporter {
       : sheet;
   }
 
-  private static redactBiomeReferenceLinks(
-    content: string,
-    referenceLinks: readonly { url: string }[],
-  ): string {
-    const withoutSection = content.replace(
-      /(^|\r?\n)## Reference links\r?\n[\s\S]*?(?=\r?\n## |\s*$)/,
-      "$1",
-    );
-    // Labels are user-controlled and may contain headings that terminate the
-    // section matcher early. Remove each private URL independently as well.
-    return referenceLinks.reduce(
-      (result, link) => result.replaceAll(link.url, ""),
-      withoutSection,
-    );
-  }
-
   private static collectIncludedEntities(
     entities: readonly Entity[],
     defaultVisibility: "visible" | "hidden",
   ): globalThis.Map<string, Entity> {
-    const visibilitySettings = { sharedMode: true, defaultVisibility };
     const included = new globalThis.Map<string, Entity>();
     for (const entity of entities) {
-      if (
-        entity.status === "draft" ||
-        entity.kind === "report" ||
-        !isEntityVisible(entity, visibilitySettings)
-      ) {
+      if (!isPlayerSafeEntity(entity, defaultVisibility)) {
         continue;
       }
       included.set(entity.id, entity);
@@ -180,30 +160,6 @@ export class GuestExporter {
       .map((c) => GuestExporter.sanitizeCanvas(c, includedEntityIds));
   }
 
-  private static stripPrivateEntityFields(sanitized: Entity): void {
-    delete sanitized.lore;
-    delete sanitized.artDirection;
-    delete sanitized.adventureArtwork;
-    delete sanitized.adventureSource;
-    if (isPrivateArtworkSnapshotPath(sanitized.image)) delete sanitized.image;
-    if (isPrivateArtworkSnapshotPath(sanitized.thumbnail)) {
-      delete sanitized.thumbnail;
-    }
-    delete (sanitized as any)._path;
-  }
-
-  private static sanitizeEntityBiome(sanitized: Entity): void {
-    if (!sanitized.biome) return;
-    const referenceLinks = sanitized.biome.referenceLinks;
-    sanitized.biome = { ...sanitized.biome, referenceLinks: [] };
-    if (sanitized.content) {
-      sanitized.content = this.redactBiomeReferenceLinks(
-        sanitized.content,
-        referenceLinks,
-      );
-    }
-  }
-
   private static sanitizeEntity(
     entity: Entity,
     includedEntitiesMap: globalThis.Map<string, Entity>,
@@ -211,21 +167,16 @@ export class GuestExporter {
     allKnownEntityIds: Set<string>,
     sanitizeStatSheet?: GuestSheetSanitizer,
   ): Entity {
-    const sanitized = { ...entity };
-    GuestExporter.stripPrivateEntityFields(sanitized);
+    const sanitized = sanitizePlayerSafeEntity(
+      entity,
+      includedEntityIds,
+      allKnownEntityIds,
+    );
     if (sanitized.statSheet) {
       sanitized.statSheet = this.sanitizeSheet(
         sanitized.statSheet,
         includedEntitiesMap,
         sanitizeStatSheet,
-      );
-    }
-    GuestExporter.sanitizeEntityBiome(sanitized);
-    if (sanitized.content) {
-      sanitized.content = this.redactDanglingLinks(
-        sanitized.content,
-        includedEntityIds,
-        allKnownEntityIds,
       );
     }
     return sanitized;
@@ -303,53 +254,5 @@ export class GuestExporter {
         (item) => !isPrivateArtworkSnapshotPath(item.filename),
       ),
     };
-  }
-
-  /**
-   * Replaces any inline markdown links referencing private or excluded entities with a [Redacted] placeholder.
-   */
-  static redactDanglingLinks(
-    content: string,
-    includedEntityIds: Set<string>,
-    allKnownEntityIds: Set<string>,
-  ): string {
-    if (!content) return "";
-    return content.replace(
-      /(^|[^!])\[([^\]]*)\]\(([^)]+)\)/g,
-      (match, prefix, text, target) => {
-        const cleanTarget = target.split("#")[0].trim();
-        let resolvedId = cleanTarget;
-        if (resolvedId.startsWith("file:///")) {
-          resolvedId = resolvedId.substring(8);
-        }
-        if (resolvedId.endsWith(".md")) {
-          resolvedId = resolvedId.substring(0, resolvedId.length - 3);
-        } else if (resolvedId.endsWith(".markdown")) {
-          resolvedId = resolvedId.substring(0, resolvedId.length - 9);
-        }
-
-        const lastSegment = resolvedId.substring(
-          resolvedId.lastIndexOf("/") + 1,
-        );
-
-        // Check if target points to a known entity in the vault
-        const isTargetKnownEntity =
-          allKnownEntityIds.has(resolvedId) ||
-          allKnownEntityIds.has(lastSegment) ||
-          allKnownEntityIds.has(cleanTarget);
-
-        const isTargetIncluded =
-          includedEntityIds.has(resolvedId) ||
-          includedEntityIds.has(lastSegment) ||
-          includedEntityIds.has(cleanTarget);
-
-        if (isTargetKnownEntity) {
-          if (!isTargetIncluded) {
-            return `${prefix}[Redacted]`;
-          }
-        }
-        return match;
-      },
-    );
   }
 }

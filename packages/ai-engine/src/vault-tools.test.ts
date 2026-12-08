@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Entity, VaultMinimal } from "schema";
+import * as contextSearch from "./context-retrieval-search";
 import {
   VAULT_TOOL_DECLARATIONS,
   createVaultToolHandleRegistry,
@@ -851,5 +852,213 @@ describe("vault-tools", () => {
       "Where the black ledger is hidden.",
     );
     expect(String(authorizedRes.response.content)).not.toContain("cipher");
+  });
+});
+
+describe("vault-tools canonical player-safe projection & caching", () => {
+  it("excludes draft and report records from search, get_entity, and get_connections in player-visible mode", async () => {
+    const draftEntity = makeEntity({
+      id: "draft-ambush",
+      title: "Unfinished Harbour Ambush",
+      status: "draft",
+      visibility: "visible",
+      content: "Secret ambush plan with wyvern oil.",
+      lore: undefined,
+    });
+    const reportEntity = makeEntity({
+      id: "report-session",
+      title: "DM Session Report 12",
+      kind: "report",
+      status: "active",
+      visibility: "visible",
+      content: "Private behind-the-scenes pacing notes.",
+      lore: undefined,
+    });
+    const publicHub = makeEntity({
+      id: "pub-hub",
+      title: "Old Customs House",
+      visibility: "visible",
+      content: "Monitors harbour freight.",
+      lore: undefined,
+      connections: [
+        {
+          target: "draft-ambush",
+          type: "related",
+          strength: 1,
+          label: "stage",
+        },
+        {
+          target: "report-session",
+          type: "related",
+          strength: 1,
+          label: "notes",
+        },
+        { target: "pub-dock", type: "related", strength: 1, label: "borders" },
+      ],
+    });
+    const publicDock = makeEntity({
+      id: "pub-dock",
+      title: "East Pier",
+      visibility: "visible",
+      content: "Cargo cranes.",
+      lore: undefined,
+    });
+    const vault = makeVault([draftEntity, reportEntity, publicHub, publicDock]);
+
+    const draftSearch = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "wyvern oil" } },
+      { vault, secrecyPolicy: "player-visible" },
+    );
+    expect(draftSearch.response.results).toEqual([]);
+
+    const reportSearch = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "pacing notes" } },
+      { vault, secrecyPolicy: "player-visible" },
+    );
+    expect(reportSearch.response.results).toEqual([]);
+
+    for (const restrictedId of ["draft-ambush", "report-session"]) {
+      const entityRes = await executeVaultToolCall(
+        { name: "get_entity", args: { id: restrictedId } },
+        {
+          vault,
+          secrecyPolicy: "player-visible",
+          authorizedEntityIds: new Set([restrictedId]),
+        },
+      );
+      expect(entityRes).toMatchObject({
+        ok: false,
+        response: { error: "Not found" },
+      });
+    }
+
+    const connRes = await executeVaultToolCall(
+      { name: "get_connections", args: { id: "pub-hub" } },
+      { vault, secrecyPolicy: "player-visible" },
+    );
+    expect(connRes.response.connections).toEqual([
+      {
+        id: "pub-dock",
+        title: "East Pier",
+        type: "character",
+        label: "borders",
+      },
+    ]);
+  });
+
+  it("redacts dangling entity links and biome reference links in both search excerpts and get_entity content", async () => {
+    const privateUrl = "https://private-notes.example/secret-source";
+    const draft = makeEntity({
+      id: "draft-spy",
+      title: "Quartermaster Ghost",
+      status: "draft",
+      content: "Unpublished agent.",
+      lore: undefined,
+    });
+    const biome = makeEntity({
+      id: "pub-marsh",
+      title: "Salted Fen",
+      type: "location",
+      kind: "biome",
+      lore: undefined,
+      content: `Tides wash through reeds; watch [Quartermaster Ghost](draft-spy).\n\n## Reference links\n\n- [Prep doc](${privateUrl})`,
+      biome: {
+        own: { terrain: "Salt marsh" },
+        referenceLinks: [{ url: privateUrl, label: "Prep doc" }],
+      } as any,
+    });
+    const vault = makeVault([draft, biome]);
+
+    const redactedLinkProbe = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "Quartermaster" } },
+      { vault, secrecyPolicy: "player-visible" },
+    );
+    expect(redactedLinkProbe.response.results).toEqual([]);
+
+    const refUrlProbe = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "private-notes" } },
+      { vault, secrecyPolicy: "player-visible" },
+    );
+    expect(refUrlProbe.response.results).toEqual([]);
+
+    const searchVisible = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "reeds" } },
+      { vault, secrecyPolicy: "player-visible" },
+    );
+    const excerpt = (
+      searchVisible.response.results as Array<{ excerpt: string }>
+    )[0]?.excerpt;
+    expect(excerpt).toContain("[Redacted]");
+    expect(excerpt).not.toContain("draft-spy");
+    expect(excerpt).not.toContain("Quartermaster");
+    expect(excerpt).not.toContain(privateUrl);
+
+    const getRes = await executeVaultToolCall(
+      { name: "get_entity", args: { id: "pub-marsh" } },
+      { vault, secrecyPolicy: "player-visible" },
+    );
+    const body = String(getRes.response.content);
+    expect(body).toContain("Tides wash through reeds; watch [Redacted].");
+    expect(body).not.toContain("draft-spy");
+    expect(body).not.toContain("Quartermaster");
+    expect(body).not.toContain(privateUrl);
+    expect(body).not.toContain("## Reference links");
+  });
+
+  it("reuses the projected vault snapshot across repeated searches, bounds content before tokenization, and invalidates on updates", async () => {
+    const searchSpy = vi.spyOn(contextSearch, "searchVault");
+    try {
+      const padding = "stone masonry arches ".repeat(500);
+      const huge = makeEntity({
+        id: "huge-citadel",
+        title: "Vault Citadel",
+        content: `Visible courtyard. ${padding} tail-marker-beyond-cap`,
+        lore: undefined,
+      });
+      const vault = makeVault([huge]);
+
+      const first = await executeVaultToolCall(
+        { name: "search_vault", args: { query: "courtyard" } },
+        {
+          vault,
+          secrecyPolicy: "player-visible",
+          maxEntityContentChars: 8_000,
+        },
+      );
+      expect(first.entityIds).toEqual(["huge-citadel"]);
+
+      const beyondCap = await executeVaultToolCall(
+        { name: "search_vault", args: { query: "tail-marker-beyond-cap" } },
+        {
+          vault,
+          secrecyPolicy: "player-visible",
+          maxEntityContentChars: 8_000,
+        },
+      );
+      expect(beyondCap.entityIds).toEqual([]);
+
+      expect(searchSpy).toHaveBeenCalledTimes(2);
+      const projectedVault1 = searchSpy.mock.calls[0]![1];
+      const projectedVault2 = searchSpy.mock.calls[1]![1];
+      expect(projectedVault2).toBe(projectedVault1);
+      expect(
+        projectedVault1.allEntities?.[0]?.content?.length,
+      ).toBeLessThanOrEqual(8_000);
+
+      // Mutating the underlying entity invalidates the cached projection snapshot.
+      huge.content = "Updated courtyard plaza with crystal fountain.";
+      const refreshed = await executeVaultToolCall(
+        { name: "search_vault", args: { query: "crystal fountain" } },
+        {
+          vault,
+          secrecyPolicy: "player-visible",
+          maxEntityContentChars: 8_000,
+        },
+      );
+      expect(refreshed.entityIds).toEqual(["huge-citadel"]);
+      expect(searchSpy.mock.calls[2]![1]).not.toBe(projectedVault1);
+    } finally {
+      searchSpy.mockRestore();
+    }
   });
 });

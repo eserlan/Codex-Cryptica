@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { isEntityVisible, type VisibilitySettings } from "./visibility";
+import {
+  isEntityVisible,
+  isPlayerSafeEntity,
+  sanitizePlayerSafeEntity,
+  type VisibilitySettings,
+} from "./visibility";
 import type { Entity } from "./entity";
 
 describe("isEntityVisible", () => {
@@ -156,5 +161,76 @@ describe("isEntityVisible", () => {
         ),
       ).toBe(true);
     });
+  });
+});
+
+describe("isPlayerSafeEntity & sanitizePlayerSafeEntity", () => {
+  const base: Entity = {
+    id: "pub-1",
+    title: "Harbour Gate",
+    type: "location",
+    labels: [],
+    connections: [],
+    content: "Guards inspect wagons.",
+    status: "active",
+  };
+
+  it("excludes drafts, reports, hidden/gm-only, and default-hidden records", () => {
+    expect(isPlayerSafeEntity(base, "visible")).toBe(true);
+    expect(isPlayerSafeEntity({ ...base, status: "draft" }, "visible")).toBe(
+      false,
+    );
+    expect(isPlayerSafeEntity({ ...base, kind: "report" }, "visible")).toBe(
+      false,
+    );
+    expect(
+      isPlayerSafeEntity({ ...base, visibility: "gm-only" as any }, "visible"),
+    ).toBe(false);
+    expect(
+      isPlayerSafeEntity({ ...base, labels: [" hidden "] }, "visible"),
+    ).toBe(false);
+    expect(isPlayerSafeEntity(base, "hidden")).toBe(false);
+    expect(
+      isPlayerSafeEntity(
+        { ...base, id: "hid-1", visibility: "hidden", labels: ["hidden"] },
+        "hidden",
+        new Set(["hid-1"]),
+      ),
+    ).toBe(true);
+    expect(
+      isPlayerSafeEntity(
+        { ...base, id: "draft-1", status: "draft" },
+        "visible",
+        new Set(["draft-1"]),
+      ),
+    ).toBe(false);
+  });
+
+  it("strips private fields, biome links, and dangling entity links", () => {
+    const sanitized = sanitizePlayerSafeEntity(
+      {
+        ...base,
+        lore: "Secret lore",
+        image: "images/artwork_secret.png",
+        content:
+          "Public note [Secret Draft](draft-1) and [Public](pub-2).\n\n## Reference links\n- [Research](https://private.example/ref)\n",
+        biome: {
+          own: { terrain: "Coast" },
+          referenceLinks: [
+            { url: "https://private.example/ref", label: "Research" },
+          ],
+        } as any,
+      } as Entity,
+      new Set(["pub-1", "pub-2"]),
+      new Set(["pub-1", "pub-2", "draft-1"]),
+    );
+
+    expect(sanitized.lore).toBeUndefined();
+    expect(sanitized.image).toBeUndefined();
+    expect(sanitized.biome?.referenceLinks).toEqual([]);
+    expect(sanitized.content).toContain("[Redacted]");
+    expect(sanitized.content).toContain("[Public](pub-2)");
+    expect(sanitized.content).not.toContain("draft-1");
+    expect(sanitized.content).not.toContain("https://private.example/ref");
   });
 });

@@ -1,4 +1,9 @@
-import { isEntityVisible, type Entity, type VaultMinimal } from "schema";
+import {
+  isPlayerSafeEntity,
+  sanitizePlayerSafeEntity,
+  type Entity,
+  type VaultMinimal,
+} from "schema";
 import type { AISearchService } from "./config";
 import { isRetrievalEntityVisible } from "./context-retrieval-records";
 import { searchVault } from "./context-retrieval-search";
@@ -11,6 +16,9 @@ export const DEFAULT_VAULT_SEARCH_LIMIT = 5;
 export const DEFAULT_MAX_CONNECTIONS_TO_EXAMINE = 200;
 const EXCERPT_MAX_CHARS = 240;
 const DEFAULT_MAX_ENTITY_CONTENT_CHARS = 32_000;
+const MAX_PLAYER_SEARCH_CONTENT_CHARS = 8_000;
+const SANITIZE_BOUNDARY_SLACK_CHARS = 1_024;
+const MAX_PLAYER_PROJECTION_VARIANTS = 4;
 const MAX_ENTITY_ALIASES = 16;
 const MAX_CONNECTIONS_RESULT = 24;
 const MAX_TOOL_ID_CHARS = 256;
@@ -229,7 +237,10 @@ export interface VaultToolExecutionResult {
 
 function getAllEntities(vault: VaultMinimal): Entity[] {
   if (vault.entities) {
-    return Object.values(vault.entities);
+    const values = Object.values(vault.entities);
+    if (values.length > 0 || !vault.allEntities?.length) {
+      return values;
+    }
   }
   return vault.allEntities ?? [];
 }
@@ -267,21 +278,6 @@ function isPlayerVisibleMode(deps: VaultToolDependencies): boolean {
   return deps.secrecyPolicy === "player-visible" || Boolean(deps.vault.isGuest);
 }
 
-function isExplicitlyHiddenEntity(
-  entity: Partial<Pick<Entity, "visibility" | "labels">> | undefined | null,
-): boolean {
-  if (!entity) return false;
-  const visibility = (entity as { visibility?: string }).visibility;
-  if (visibility === "hidden" || visibility === "gm-only") return true;
-  if (entity.labels?.some((label) => label.trim().toLowerCase() === "hidden")) {
-    return true;
-  }
-  const legacyTags = (entity as { tags?: readonly string[] }).tags;
-  return Boolean(
-    legacyTags?.some((tag) => tag.trim().toLowerCase() === "hidden"),
-  );
-}
-
 function isAllowedEntity(
   entity: Entity | undefined | null,
   deps: VaultToolDependencies,
@@ -291,21 +287,16 @@ function isAllowedEntity(
   if (!isPlayerVisibleMode(deps)) {
     return isRetrievalEntityVisible(entity, deps.vault);
   }
-  if (deps.authorizedEntityIds?.has(entity.id)) return true;
-  if (isExplicitlyHiddenEntity(entity)) return false;
-  return isEntityVisible(entity, {
-    sharedMode: true,
-    defaultVisibility: deps.vault.defaultVisibility ?? "visible",
-  });
+  return isPlayerSafeEntity(
+    entity,
+    deps.vault.defaultVisibility ?? "visible",
+    deps.authorizedEntityIds,
+  );
 }
 
 function isHiddenVaultEntity(entity: Entity, vault: VaultMinimal): boolean {
   if (vault.isGuest) return false;
-  if (isExplicitlyHiddenEntity(entity)) return true;
-  return !isEntityVisible(entity, {
-    sharedMode: true,
-    defaultVisibility: vault.defaultVisibility ?? "visible",
-  });
+  return !isPlayerSafeEntity(entity, vault.defaultVisibility ?? "visible");
 }
 
 function pushUniqueText(target: string[], value: string | undefined): void {
@@ -347,54 +338,321 @@ const NOOP_SEARCH_SERVICE: AISearchService = {
   },
 };
 
-function projectEntityForPlayerSearch(entity: Entity): Entity {
+interface SourceEntityStamp {
+  entity: Entity;
+  id: string;
+  title: string;
+  type: string;
+  status: Entity["status"];
+  kind: Entity["kind"];
+  visibility: Entity["visibility"];
+  labelsKey: string;
+  aliasesKey: string;
+  biomeRefCount: number;
+  contentLen: number;
+  contentSig: number;
+  contentLoaded: unknown;
+  updatedAt: unknown;
+}
+
+interface CachedPlayerSafeProjection {
+  defaultVisibility: "visible" | "hidden";
+  maxSearchChars: number;
+  excludeKey: string;
+  authorizedKey: string;
+  sourceStamps: SourceEntityStamp[];
+  allKnownEntityIds: ReadonlySet<string>;
+  includedEntityIds: ReadonlySet<string>;
+  projectedById: ReadonlyMap<string, Entity>;
+  projectedVault: VaultMinimal;
+}
+
+const playerSafeProjectionCache = new WeakMap<
+  object,
+  CachedPlayerSafeProjection[]
+>();
+
+function computeContentSignature(content: string | undefined): number {
+  if (!content || content.length === 0) return 0;
+  const len = content.length;
+  return (
+    content.charCodeAt(0) ^
+    (content.charCodeAt(len >> 1) << 8) ^
+    (content.charCodeAt(len - 1) << 16)
+  );
+}
+
+function joinBoundedStrings(
+  values: readonly string[] | undefined,
+  limit?: number,
+): string {
+  if (!values || values.length === 0) return "";
+  const slice = limit !== undefined ? values.slice(0, limit) : values;
+  return slice.join("\0");
+}
+
+function serializeIdSet(ids: ReadonlySet<string> | undefined): string {
+  if (!ids || ids.size === 0) return "";
+  return [...ids].sort().join("\0");
+}
+
+function createSourceStamp(entity: Entity): SourceEntityStamp {
+  const rawRecord = entity as { contentLoaded?: unknown; updatedAt?: unknown };
+  const content = entity.content;
   return {
+    entity,
     id: entity.id,
     title: entity.title,
     type: entity.type,
+    status: entity.status,
+    kind: entity.kind,
+    visibility: entity.visibility,
+    labelsKey: joinBoundedStrings(entity.labels),
+    aliasesKey: joinBoundedStrings(entity.aliases, MAX_ENTITY_ALIASES),
+    biomeRefCount: entity.biome?.referenceLinks?.length ?? 0,
+    contentLen: content?.length ?? 0,
+    contentSig: computeContentSignature(content),
+    contentLoaded: rawRecord.contentLoaded,
+    updatedAt: rawRecord.updatedAt,
+  };
+}
+
+function isEntityMetaEqual(entity: Entity, stamp: SourceEntityStamp): boolean {
+  return (
+    stamp.entity === entity &&
+    stamp.id === entity.id &&
+    stamp.title === entity.title &&
+    stamp.type === entity.type &&
+    stamp.status === entity.status &&
+    stamp.kind === entity.kind &&
+    stamp.visibility === entity.visibility
+  );
+}
+
+function isEntityBodyStampEqual(
+  entity: Entity,
+  stamp: SourceEntityStamp,
+): boolean {
+  const content = entity.content;
+  const rawRecord = entity as { contentLoaded?: unknown; updatedAt?: unknown };
+  return (
+    stamp.contentLen === (content?.length ?? 0) &&
+    stamp.contentSig === computeContentSignature(content) &&
+    stamp.labelsKey === joinBoundedStrings(entity.labels) &&
+    stamp.aliasesKey ===
+      joinBoundedStrings(entity.aliases, MAX_ENTITY_ALIASES) &&
+    stamp.biomeRefCount === (entity.biome?.referenceLinks?.length ?? 0) &&
+    stamp.contentLoaded === rawRecord.contentLoaded &&
+    stamp.updatedAt === rawRecord.updatedAt
+  );
+}
+
+function doSourceStampsMatch(
+  rawEntities: readonly Entity[],
+  stamps: readonly SourceEntityStamp[],
+): boolean {
+  if (rawEntities.length !== stamps.length) return false;
+  for (let i = 0; i < rawEntities.length; i += 1) {
+    const entity = rawEntities[i];
+    const stamp = stamps[i];
+    if (
+      !isEntityMetaEqual(entity, stamp) ||
+      !isEntityBodyStampEqual(entity, stamp)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sliceBoundedRawContent(
+  content: string | undefined,
+  maxContentChars: number,
+): string {
+  if (typeof content !== "string" || content.length === 0) return "";
+  const limit = maxContentChars + SANITIZE_BOUNDARY_SLACK_CHARS;
+  return content.length > limit ? content.slice(0, limit) : content;
+}
+
+function projectPlayerSafeEntityCopy(
+  entity: Entity,
+  maxContentChars: number,
+  includedEntityIds: ReadonlySet<string>,
+  allKnownEntityIds: ReadonlySet<string>,
+): Entity {
+  const preSanitized: Entity = {
+    id: entity.id,
+    title: truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS),
+    type: truncateBounded(entity.type, MAX_TOOL_TYPE_CHARS),
     labels: [],
-    aliases: entity.aliases ? [...entity.aliases] : [],
-    content: entity.content ?? "",
+    aliases: (entity.aliases ?? [])
+      .slice(0, MAX_ENTITY_ALIASES)
+      .map((alias) => truncateBounded(alias, MAX_TOOL_ALIAS_CHARS)),
+    content: sliceBoundedRawContent(entity.content, maxContentChars),
     connections: [],
     status: entity.status,
+    ...(entity.biome !== undefined ? { biome: entity.biome } : {}),
   };
+  const sanitized = sanitizePlayerSafeEntity(
+    preSanitized,
+    includedEntityIds,
+    allKnownEntityIds,
+  );
+  delete sanitized.biome;
+  return sanitized;
+}
+
+function resolvePlayerSearchContentCap(deps: VaultToolDependencies): number {
+  const configured =
+    deps.maxEntityContentChars ?? MAX_PLAYER_SEARCH_CONTENT_CHARS;
+  return Math.max(0, Math.min(configured, MAX_PLAYER_SEARCH_CONTENT_CHARS));
+}
+
+function getVaultSnapshotCacheKey(deps: VaultToolDependencies): object {
+  const entityMap = deps.vault.entities;
+  if (entityMap && Object.keys(entityMap).length > 0) {
+    return entityMap;
+  }
+  if (deps.vault.allEntities && deps.vault.allEntities.length > 0) {
+    return deps.vault.allEntities;
+  }
+  return deps.idHandles ?? entityMap ?? deps.vault;
+}
+
+function buildPlayerSafeProjection(
+  rawEntities: readonly Entity[],
+  deps: VaultToolDependencies,
+  maxSearchChars: number,
+  defaultVisibility: "visible" | "hidden",
+  excludeKey: string,
+  authorizedKey: string,
+): CachedPlayerSafeProjection {
+  const allKnownEntityIds = new Set<string>();
+  const includedEntityIds = new Set<string>();
+  const includedRaw: Entity[] = [];
+  const sourceStamps: SourceEntityStamp[] = [];
+
+  for (const entity of rawEntities) {
+    assertNotAborted(deps.signal);
+    allKnownEntityIds.add(entity.id);
+    sourceStamps.push(createSourceStamp(entity));
+    if (isAllowedEntity(entity, deps)) {
+      includedEntityIds.add(entity.id);
+      includedRaw.push(entity);
+    }
+  }
+
+  const projectedEntities: Entity[] = [];
+  const projectedById = new Map<string, Entity>();
+  const projectedEntitiesMap: Record<string, Entity> = {};
+
+  for (const entity of includedRaw) {
+    assertNotAborted(deps.signal);
+    const projected = projectPlayerSafeEntityCopy(
+      entity,
+      maxSearchChars,
+      includedEntityIds,
+      allKnownEntityIds,
+    );
+    projected.content = sliceTextField(projected.content ?? "", maxSearchChars);
+    projectedEntities.push(projected);
+    projectedById.set(entity.id, projected);
+    projectedEntitiesMap[entity.id] = projected;
+  }
+
+  const projectedVault: VaultMinimal = {
+    activeVaultId: deps.vault.activeVaultId,
+    selectedEntityId: null,
+    entities: projectedEntitiesMap,
+    allEntities: projectedEntities,
+    inboundConnections: {},
+    defaultVisibility,
+    isGuest: true,
+  };
+
+  return {
+    defaultVisibility,
+    maxSearchChars,
+    excludeKey,
+    authorizedKey,
+    sourceStamps,
+    allKnownEntityIds,
+    includedEntityIds,
+    projectedById,
+    projectedVault,
+  };
+}
+
+function getPlayerSafeProjection(
+  deps: VaultToolDependencies,
+): CachedPlayerSafeProjection {
+  const rawEntities = getAllEntities(deps.vault);
+  const cacheKey = getVaultSnapshotCacheKey(deps);
+  const defaultVisibility = deps.vault.defaultVisibility ?? "visible";
+  const maxSearchChars = resolvePlayerSearchContentCap(deps);
+  const excludeKey = serializeIdSet(deps.excludeIds);
+  const authorizedKey = serializeIdSet(deps.authorizedEntityIds);
+
+  let variants = playerSafeProjectionCache.get(cacheKey);
+  if (
+    variants?.length &&
+    !doSourceStampsMatch(rawEntities, variants[0].sourceStamps)
+  ) {
+    variants = undefined;
+  }
+
+  const cached = variants?.find(
+    (entry) =>
+      entry.defaultVisibility === defaultVisibility &&
+      entry.maxSearchChars === maxSearchChars &&
+      entry.excludeKey === excludeKey &&
+      entry.authorizedKey === authorizedKey,
+  );
+  if (cached) return cached;
+
+  const built = buildPlayerSafeProjection(
+    rawEntities,
+    deps,
+    maxSearchChars,
+    defaultVisibility,
+    excludeKey,
+    authorizedKey,
+  );
+  const nextVariants = [
+    built,
+    ...(variants ?? []).slice(0, MAX_PLAYER_PROJECTION_VARIANTS - 1),
+  ];
+  playerSafeProjectionCache.set(cacheKey, nextVariants);
+  return built;
 }
 
 async function searchPlayerVisibleProjection(
   query: string,
   limit: number,
-  deps: VaultToolDependencies,
+  projection: CachedPlayerSafeProjection,
+  signal?: AbortSignal,
 ): Promise<string[]> {
-  const projectedEntities = getAllEntities(deps.vault)
-    .filter((entity) => {
-      assertNotAborted(deps.signal);
-      return isAllowedEntity(entity, deps);
-    })
-    .map(projectEntityForPlayerSearch);
-
+  assertNotAborted(signal);
+  const projectedEntities = projection.projectedVault.allEntities ?? [];
   if (projectedEntities.length === 0) return [];
 
-  const projectedVault: VaultMinimal = {
-    activeVaultId: deps.vault.activeVaultId,
-    selectedEntityId: deps.vault.selectedEntityId ?? null,
-    entities: {},
-    allEntities: projectedEntities,
-    inboundConnections: {},
-    defaultVisibility: deps.vault.defaultVisibility,
-    isGuest: true,
-  };
-  const ranked = await searchVault(query, projectedVault, NOOP_SEARCH_SERVICE, {
-    limit: Math.max(limit * 2, MAX_VAULT_SEARCH_LIMIT),
-    includeDrafts: true,
-    signal: deps.signal,
-  });
+  const ranked = await searchVault(
+    query,
+    projection.projectedVault,
+    NOOP_SEARCH_SERVICE,
+    {
+      limit: Math.max(limit * 2, MAX_VAULT_SEARCH_LIMIT),
+      includeDrafts: true,
+      signal,
+    },
+  );
   if (ranked.length > 0) return ranked.map((r) => r.id);
 
   const needle = query.trim().toLowerCase();
   if (!needle || needle.length >= 2) return [];
   return projectedEntities
     .filter((entity) => {
-      assertNotAborted(deps.signal);
+      assertNotAborted(signal);
       const haystack = [
         entity.title,
         entity.type,
@@ -411,12 +669,8 @@ async function searchPlayerVisibleProjection(
 async function collectSearchCandidateIds(
   query: string,
   limit: number,
-  omitLore: boolean,
   deps: VaultToolDependencies,
 ): Promise<string[]> {
-  if (omitLore) {
-    return searchPlayerVisibleProjection(query, limit, deps);
-  }
   if (deps.searchService) {
     const rawResults = await deps.searchService.search(query, {
       limit: Math.max(limit * 2, MAX_VAULT_SEARCH_LIMIT),
@@ -466,6 +720,14 @@ function toSearchResultEntry(
   };
 }
 
+function resolveGmSearchEntity(
+  id: string,
+  deps: VaultToolDependencies,
+): Entity | undefined {
+  const entity = findEntityById(deps.vault, id);
+  return isAllowedEntity(entity, deps) ? entity : undefined;
+}
+
 async function runSearchVault(
   args: { query: string; limit?: number },
   deps: VaultToolDependencies,
@@ -473,12 +735,15 @@ async function runSearchVault(
   assertNotAborted(deps.signal);
   const limit = args.limit ?? DEFAULT_VAULT_SEARCH_LIMIT;
   const omitLore = isPlayerVisibleMode(deps);
-  const candidateIds = await collectSearchCandidateIds(
-    args.query,
-    limit,
-    omitLore,
-    deps,
-  );
+  const projection = omitLore ? getPlayerSafeProjection(deps) : null;
+  const candidateIds = projection
+    ? await searchPlayerVisibleProjection(
+        args.query,
+        limit,
+        projection,
+        deps.signal,
+      )
+    : await collectSearchCandidateIds(args.query, limit, deps);
   assertNotAborted(deps.signal);
 
   const results: Array<{
@@ -494,8 +759,10 @@ async function runSearchVault(
     assertNotAborted(deps.signal);
     if (seen.has(id) || results.length >= limit) continue;
     seen.add(id);
-    const entity = findEntityById(deps.vault, id);
-    if (!isAllowedEntity(entity, deps)) continue;
+    const entity = projection
+      ? projection.projectedById.get(id)
+      : resolveGmSearchEntity(id, deps);
+    if (!entity) continue;
     results.push(toSearchResultEntry(entity, omitLore, deps, gmOnlyTexts));
   }
 
@@ -573,12 +840,23 @@ function buildGetEntityResult(
     DEFAULT_MAX_ENTITY_CONTENT_CHARS,
   );
   const boundedTitle = truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS);
-  const boundedEntity: Entity = {
-    ...entity,
-    title: boundedTitle,
-    lore: omitLore ? undefined : sliceTextField(entity.lore, maxContentChars),
-    content: sliceTextField(entity.content, maxContentChars),
-  };
+  let boundedEntity: Entity;
+  if (omitLore) {
+    const projection = getPlayerSafeProjection(deps);
+    boundedEntity = projectPlayerSafeEntityCopy(
+      entity,
+      maxContentChars,
+      projection.includedEntityIds,
+      projection.allKnownEntityIds,
+    );
+  } else {
+    boundedEntity = {
+      ...entity,
+      title: boundedTitle,
+      lore: sliceTextField(entity.lore, maxContentChars),
+      content: sliceTextField(entity.content, maxContentChars),
+    };
+  }
   const aliases = (entity.aliases ?? [])
     .slice(0, MAX_ENTITY_ALIASES)
     .map((alias) => truncateBounded(alias, MAX_TOOL_ALIAS_CHARS));

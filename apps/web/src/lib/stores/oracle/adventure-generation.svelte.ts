@@ -192,6 +192,7 @@ export async function clearDefaultGenerationInteraction(sessionId: string) {
 }
 
 const ADVENTURE_ENTITY_CONTENT_CHARS = 8_000;
+const ADVENTURE_SANITIZE_SLACK_CHARS = 1_024;
 const ADVENTURE_CONNECTIONS_TO_EXAMINE = 200;
 const ADVENTURE_ENTITY_TITLE_CHARS = 240;
 const ADVENTURE_ENTITY_TYPE_CHARS = 80;
@@ -261,7 +262,11 @@ function projectBoundedEntity(entity: Entity | undefined): Entity | undefined {
           .slice(0, 16)
           .map((alias) => alias.slice(0, ADVENTURE_ENTITY_ALIAS_CHARS))
       : [],
-    content: entity.content?.slice(0, ADVENTURE_ENTITY_CONTENT_CHARS) ?? "",
+    content:
+      entity.content?.slice(
+        0,
+        ADVENTURE_ENTITY_CONTENT_CHARS + ADVENTURE_SANITIZE_SLACK_CHARS,
+      ) ?? "",
     lore: undefined,
     connections: [],
   };
@@ -301,9 +306,11 @@ function createVaultContentLoader(
         return undefined;
       }
       const { content } = directResult as { content?: string };
+      const preSanitizeLimit =
+        ADVENTURE_ENTITY_CONTENT_CHARS + ADVENTURE_SANITIZE_SLACK_CHARS;
       return {
         ...(typeof content === "string"
-          ? { content: content.slice(0, ADVENTURE_ENTITY_CONTENT_CHARS) }
+          ? { content: content.slice(0, preSanitizeLimit) }
           : {}),
       };
     }
@@ -314,7 +321,10 @@ function createVaultContentLoader(
       return undefined;
     }
     return {
-      content: loaded.content?.slice(0, ADVENTURE_ENTITY_CONTENT_CHARS),
+      content: loaded.content?.slice(
+        0,
+        ADVENTURE_ENTITY_CONTENT_CHARS + ADVENTURE_SANITIZE_SLACK_CHARS,
+      ),
     };
   };
 }
