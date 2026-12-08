@@ -11,6 +11,7 @@ import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js"
 import type { OracleExecutionContext } from "@codex/oracle-engine";
 import { extractCueAndQuery } from "@codex/oracle-engine";
 import { oracleBridge } from "#lib/cloud-bridge/oracle-bridge.js";
+import { buildGuestChatToolDependencies } from "#lib/services/guest-chat-tools.js";
 import * as Comlink from "comlink";
 import {
   systemClock,
@@ -186,6 +187,12 @@ export class GuestChatStore {
     string,
     { characterId: string; assistantMsgId: string }
   >();
+  private activeAbortController: AbortController | null = null;
+
+  cancelGeneration() {
+    this.activeAbortController?.abort();
+    this.activeAbortController = null;
+  }
 
   async sendMessage(characterId: string, content: string, cue?: string) {
     if (!content.trim()) return;
@@ -389,6 +396,15 @@ export class GuestChatStore {
         }),
       };
 
+      const abortController = new AbortController();
+      this.cancelGeneration();
+      this.activeAbortController = abortController;
+
+      const toolDeps = buildGuestChatToolDependencies({
+        vault,
+        textGeneration: oracle.textGeneration,
+      });
+
       const context: OracleExecutionContext = {
         vault: {
           activeVaultId: vault.activeVaultId,
@@ -404,8 +420,10 @@ export class GuestChatStore {
         effectiveApiKey: oracle.effectiveApiKey,
         modelName: oracle.modelName || "gemini-3-flash-preview",
         isDemoMode: false,
+        abortSignal: abortController.signal,
         chatHistory: mockChatHistory,
         textGeneration: {
+          ...toolDeps,
           generateResponse: (
             apiKey: string,
             q: string,
@@ -466,6 +484,7 @@ export class GuestChatStore {
     } catch (err) {
       console.error("[GuestChatStore] Failed to generate chat response:", err);
     } finally {
+      this.activeAbortController = null;
       this.isGenerating = false;
       this.syncTranscript(transcript);
     }

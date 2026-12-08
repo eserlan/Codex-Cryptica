@@ -3,6 +3,7 @@ import type { P2PMessage } from "../p2p-protocol";
 import type { P2PConnection } from "../transport/transport-interface";
 import * as Comlink from "comlink";
 import { oracleBridge } from "../../oracle-bridge";
+import { buildGuestChatToolDependencies } from "../../../services/guest-chat-tools";
 
 function resolveGuestCharacterId(
   username: string | null | undefined,
@@ -99,7 +100,13 @@ export class HostCharChatHandler extends BaseHandler {
 
     // Shim that wraps the streaming callback before it crosses into the worker.
     // Mirrors the same pattern used in sendMessageLocally (guest-chat.svelte.ts).
+    const toolDeps = buildGuestChatToolDependencies({
+      vault: context.vault,
+      textGeneration: oracle.textGeneration,
+    });
+
     const textGeneration = {
+      ...toolDeps,
       generateResponse: (
         apiKey: string,
         q: string,

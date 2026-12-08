@@ -140,6 +140,9 @@ export interface VaultToolDependencies {
   getEntity?: (id: string) => Entity | undefined;
   signal?: AbortSignal;
   excludeIds?: ReadonlySet<string>;
+  /** Optional limits for callers that need a smaller per-call work budget. */
+  maxEntityContentChars?: number;
+  maxConnectionsToExamine?: number;
 }
 
 export interface VaultToolExecutionResult {
@@ -297,7 +300,18 @@ async function runGetEntity(
   }
 
   const isGuest = Boolean(deps.vault.isGuest);
-  const content = getConsolidatedContext(entity, { isGuest });
+  const maxContentChars = deps.maxEntityContentChars;
+  const boundedEntity =
+    maxContentChars === undefined
+      ? entity
+      : {
+          ...entity,
+          content:
+            typeof entity.content === "string"
+              ? entity.content.slice(0, maxContentChars)
+              : entity.content,
+        };
+  const content = getConsolidatedContext(boundedEntity, { isGuest });
   return {
     ok: true,
     name: "get_entity",
@@ -347,47 +361,51 @@ function runGetConnections(
   }
 
   const seen = new Set<string>([entity.id]);
-  const outbound = (entity.connections ?? [])
-    .map((conn) =>
-      resolveVisibleConnectionTarget(
-        conn.target,
-        conn.hidden,
-        conn.label,
-        deps,
-        seen,
-      ),
-    )
-    .filter(
-      (
-        item,
-      ): item is { id: string; title: string; type: string; label?: string } =>
-        item !== null,
+  const connections: Array<{
+    id: string;
+    title: string;
+    type: string;
+    label?: string;
+  }> = [];
+  const maxToExamine = Math.max(0, deps.maxConnectionsToExamine ?? Infinity);
+  let examined = 0;
+  const outbound = entity.connections ?? [];
+  for (
+    let index = 0;
+    index < outbound.length && examined < maxToExamine;
+    index++
+  ) {
+    examined++;
+    const connection = outbound[index];
+    const visible = resolveVisibleConnectionTarget(
+      connection.target,
+      connection.hidden,
+      connection.label,
+      deps,
+      seen,
     );
+    if (visible) connections.push(visible);
+  }
 
-  const rawInbound = Array.isArray(deps.vault.inboundConnections?.[entity.id])
-    ? (deps.vault.inboundConnections[entity.id] as Array<{
-        sourceId?: string;
-        connection?: { hidden?: boolean; label?: string };
-      }>)
-    : [];
-  const inbound = rawInbound
-    .map((item) =>
-      resolveVisibleConnectionTarget(
+  const rawInbound = deps.vault.inboundConnections?.[entity.id];
+  if (Array.isArray(rawInbound)) {
+    for (
+      let index = 0;
+      index < rawInbound.length && examined < maxToExamine;
+      index++
+    ) {
+      examined++;
+      const item = rawInbound[index];
+      const connection = resolveVisibleConnectionTarget(
         item?.sourceId,
         item?.connection?.hidden,
         item?.connection?.label,
         deps,
         seen,
-      ),
-    )
-    .filter(
-      (
-        item,
-      ): item is { id: string; title: string; type: string; label?: string } =>
-        item !== null,
-    );
-
-  const connections = [...outbound, ...inbound];
+      );
+      if (connection) connections.push(connection);
+    }
+  }
 
   return {
     ok: true,

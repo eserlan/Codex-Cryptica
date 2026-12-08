@@ -28,6 +28,8 @@ The Character must have a **Personality & Voice** section in its lore. If it is 
 
 You can also choose whether the host can review chat logs and whether the character remembers conversations between guest visits.
 
+During a reply, the character can look up other player-visible records in the active vault when needed. Hidden and GM-only records, hidden connections, and GM lore are excluded. Any retrieved public content is included in the conversation sent to the configured AI service. Keep public record content suitable for that service and for the guests who can access this chat.
+
 ## What players see
 
 Guests can only chat with Characters you have enabled and made visible to them. They can open the Character and choose **Chat with [Character]**, or use the Chats panel when it is available in their shared world.
