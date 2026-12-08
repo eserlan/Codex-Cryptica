@@ -154,7 +154,12 @@ async function runToolChatTurn(
         guestMode: context.vault.isGuest,
         categories: getCategoryIds(context),
         tools: includeTools
-          ? context.textGeneration.vaultToolDeclarations
+          ? [
+              {
+                functionDeclarations:
+                  context.textGeneration.vaultToolDeclarations,
+              },
+            ]
           : undefined,
         signal: context.abortSignal,
       }),

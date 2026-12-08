@@ -58,7 +58,7 @@ export class OracleChatManager {
    * against the Vault again here, and only plain chat questions carry them.
    */
   async sendMessage(content: string, mentions: MessageMention[] = []) {
-    if (!content.trim()) return;
+    if (!content.trim() || this.activeTurnController) return;
 
     const intent = OracleCommandParser.parse(
       content,
@@ -121,8 +121,8 @@ export class OracleChatManager {
       controller.abort();
       if (this.activeTurnController === controller) {
         this.activeTurnController = null;
+        this.isSearchingVault = false;
       }
-      this.isSearchingVault = false;
     }
   }
 

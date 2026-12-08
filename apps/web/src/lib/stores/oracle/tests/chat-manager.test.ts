@@ -56,6 +56,35 @@ describe("OracleChatManager", () => {
     expect(executionSignal?.aborted).toBe(true);
   });
 
+  it("keeps the active turn cancellable when another send is rejected", async () => {
+    const execution = Promise.withResolvers<void>();
+    let executionSignal: AbortSignal | undefined;
+    mockStore.getExecutionContext.mockImplementation(() => ({
+      abortSignal: manager.activeTurnSignal,
+    }));
+    mockStore.executor.execute.mockImplementation(async (_intent, context) => {
+      executionSignal = context.abortSignal;
+      manager.isSearchingVault = true;
+      await execution.promise;
+    });
+
+    const firstSend = manager.sendMessage("First question");
+    await Promise.resolve();
+    await manager.sendMessage("Overlapping question");
+
+    expect(mockStore.executor.execute).toHaveBeenCalledTimes(1);
+    expect(manager.activeTurnSignal).toBe(executionSignal);
+    expect(executionSignal?.aborted).toBe(false);
+    expect(manager.isSearchingVault).toBe(true);
+
+    await manager.switchVault("v2");
+    expect(executionSignal?.aborted).toBe(true);
+    expect(manager.isSearchingVault).toBe(false);
+
+    execution.resolve();
+    await firstSend;
+  });
+
   it("should clear messages with confirmation", async () => {
     await manager.clearMessages();
     expect(mockStore.notificationStore.confirm).toHaveBeenCalled();

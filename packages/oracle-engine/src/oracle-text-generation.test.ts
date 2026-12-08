@@ -101,6 +101,17 @@ describe("Oracle text generation", () => {
   });
 
   it("uses the tool turn and local executor when the production adapter exposes them", async () => {
+    const declarations = [
+      {
+        name: "get_entity",
+        description: "Retrieve an entity by ID.",
+        parameters: {
+          type: "OBJECT",
+          properties: { id: { type: "STRING" } },
+          required: ["id"],
+        },
+      },
+    ];
     const generateToolTurn = vi
       .fn()
       .mockResolvedValueOnce({
@@ -117,13 +128,19 @@ describe("Oracle text generation", () => {
       ...context.textGeneration,
       generateToolTurn,
       executeVaultTool,
-      vaultToolDeclarations: [{ name: "get_entity" }],
+      vaultToolDeclarations: declarations,
     } as any;
 
     const onPartial = vi.fn();
     const result = await generateChatResponse("Question", context, onPartial);
 
     expect(generateToolTurn).toHaveBeenCalledTimes(2);
+    expect(generateToolTurn.mock.calls[0][0].tools).toEqual([
+      { functionDeclarations: declarations },
+    ]);
+    expect(generateToolTurn.mock.calls[1][0].tools).toEqual([
+      { functionDeclarations: declarations },
+    ]);
     expect(executeVaultTool).toHaveBeenCalledWith(
       { name: "get_entity", args: { id: "one" } },
       expect.objectContaining({ vault: context.vault }),
