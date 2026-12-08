@@ -346,4 +346,39 @@ describe("artwork curation: studio", () => {
       ).disabled,
     ).toBe(true);
   });
+
+  it("keeps the prompt sent to generate in the seed snippet even if the prompt is edited afterwards", async () => {
+    const { service } = setup();
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-1",
+    });
+    vi.spyOn(service, "upload").mockImplementation(
+      async (_token, _id, variant) =>
+        variant === "display"
+          ? uploaded("display", 768, 1024)
+          : uploaded("preview", 240, 320),
+    );
+    const studio = await openStudio(service);
+    const promptInput = studio.getByLabelText(/Prompt/) as HTMLTextAreaElement;
+    await fireEvent.input(promptInput, {
+      target: { value: "Original generated prompt." },
+    });
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    await studio.findByAltText("preview variant");
+
+    // Edit the prompt after generation; the snippet must still record the prompt used.
+    await fireEvent.input(promptInput, {
+      target: { value: "Edited prompt never sent." },
+    });
+    await fireEvent.input(studio.getByLabelText(/Alt text/), {
+      target: { value: "A portrait." },
+    });
+    await fireEvent.click(
+      studio.getByRole("button", { name: /Publish to R2/ }),
+    );
+    const snippet = await studio.findByTestId("seed-snippet");
+    expect(snippet.textContent).toContain("Original generated prompt.");
+    expect(snippet.textContent).not.toContain("Edited prompt never sent.");
+  });
 });

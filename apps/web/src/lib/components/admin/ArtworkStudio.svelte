@@ -55,11 +55,13 @@
   let variants = $state<Record<"preview" | "display", EncodedVariant> | null>(
     null,
   );
+  let generatedPrompt = $state<string | null>(null);
   let variantUrls = $state<Record<"preview" | "display", string> | null>(null);
   let published = $state<Record<
     "preview" | "display",
     PublishedVariant
   > | null>(null);
+  let publishedId = $state<string | null>(null);
   let copied = $state(false);
   let controller: AbortController | null = null;
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -82,6 +84,7 @@
     sourceUrl = null;
     variantUrls = null;
     variants = null;
+    generatedPrompt = null;
   }
 
   $effect(() => {
@@ -100,10 +103,11 @@
       : fallback;
 
   async function generateAndEncode(signal: AbortSignal): Promise<void> {
+    const sentPrompt = prompt.trim();
     const result = await service.generate(
       token,
       {
-        prompt: prompt.trim(),
+        prompt: sentPrompt,
         orientation,
         quality,
         proposalKey: proposal.key,
@@ -118,6 +122,7 @@
     const encoded = await encodeVariants(source, orientation);
     if (disposed) return;
     variants = encoded;
+    generatedPrompt = sentPrompt;
     const previewUrl = track(encoded.preview.blob);
     const displayUrl = track(encoded.display.blob);
     if (previewUrl && displayUrl) {
@@ -162,24 +167,26 @@
 
   async function publish() {
     if (!canPublish || !variants) return;
+    const publishId = id;
     publishing = true;
     error = "";
     try {
       const display = await service.upload(
         token,
-        id,
+        publishId,
         "display",
         variants.display.blob,
       );
       const preview = await service.upload(
         token,
-        id,
+        publishId,
         "preview",
         variants.preview.blob,
       );
       if (display.auditFailed || preview.auditFailed) {
         warning = "Published, but the audit log could not record it.";
       }
+      publishedId = publishId;
       published = { display, preview };
     } catch (cause) {
       error = failure(cause, "Publishing failed.");
@@ -189,12 +196,12 @@
   }
 
   const entry = $derived(
-    published
+    published && generatedPrompt
       ? seedEntry({
           proposal,
-          id,
+          id: publishedId ?? id,
           alt,
-          prompt: prompt.trim(),
+          prompt: generatedPrompt,
           date: new Date().toISOString().slice(0, 10),
           preview: published.preview,
           display: published.display,
@@ -298,7 +305,7 @@
       Catalogue id
       <input
         bind:value={id}
-        disabled={!!published}
+        disabled={publishing || !!published}
         class="rounded border border-theme-text bg-theme-bg px-2 py-1 text-theme-text"
       />
       {#if idProblem}<span>{idProblem}</span>{/if}
@@ -308,7 +315,7 @@
       <input
         bind:value={alt}
         maxlength="240"
-        disabled={!!published}
+        disabled={publishing || !!published}
         placeholder="What the picture shows"
         class="rounded border border-theme-text bg-theme-bg px-2 py-1 text-theme-text placeholder-theme-muted"
       />
