@@ -129,7 +129,11 @@ describe("AdventureTurnGenerationService vault tool calling", () => {
       anchors: [],
       relevant: [],
       executeVaultTool: (call, signal) =>
-        executeVaultToolCall(call, { vault, signal }),
+        executeVaultToolCall(call, {
+          vault,
+          signal,
+          secrecyPolicy: "player-visible",
+        }),
       onToolStatus: (searching) => statusEvents.push(searching),
     });
 
@@ -200,7 +204,11 @@ describe("AdventureTurnGenerationService vault tool calling", () => {
       anchors: [],
       relevant: [],
       executeVaultTool: (call, signal) =>
-        executeVaultToolCall(call, { vault, signal }),
+        executeVaultToolCall(call, {
+          vault,
+          signal,
+          secrecyPolicy: "player-visible",
+        }),
     });
 
     expect(result.kind).toBe("complete");
@@ -257,7 +265,11 @@ describe("AdventureTurnGenerationService vault tool calling", () => {
       anchors: [],
       relevant: [],
       executeVaultTool: (call, signal) =>
-        executeVaultToolCall(call, { vault, signal }),
+        executeVaultToolCall(call, {
+          vault,
+          signal,
+          secrecyPolicy: "player-visible",
+        }),
     });
 
     expect(result.kind).toBe("complete");
@@ -317,7 +329,7 @@ describe("AdventureTurnGenerationService vault tool calling", () => {
     expect(statusEvents.at(-1)).toBe(false);
   });
 
-  it("rejects player-facing narration that echoes tool-retrieved GM-only vault lore", async () => {
+  it("withholds unprojected GM-only tool responses structurally before the model sees them", async () => {
     const vault = makeVault();
     const generateContent = vi
       .fn()
@@ -343,9 +355,7 @@ describe("AdventureTurnGenerationService vault tool calling", () => {
       .mockResolvedValueOnce({
         response: {
           text: () =>
-            validTurnJson(
-              "Maren whispers: GM-SECRET-SIGIL: Maren hid the smuggler ledger beneath the oil cistern.",
-            ),
+            validTurnJson("Maren keeps watch over the harbour beacon."),
         },
       });
 
@@ -354,17 +364,24 @@ describe("AdventureTurnGenerationService vault tool calling", () => {
     };
 
     const service = new AdventureTurnGenerationService(aiClient);
-    await expect(
-      service.generate({
-        session: makeSession(),
-        phase: "action",
-        playerAction: "Ask Maren about the ledger.",
-        anchors: [],
-        relevant: [],
-        executeVaultTool: (call, signal) =>
-          executeVaultToolCall(call, { vault, signal }),
-      }),
-    ).rejects.toThrow(/leaked GM-only vault lore/i);
+    // Intentionally omit secrecyPolicy so executeVaultToolCall returns unprojected privateLore / gmOnlyTexts.
+    const result = await service.generate({
+      session: makeSession(),
+      phase: "action",
+      playerAction: "Ask Maren about the ledger.",
+      anchors: [],
+      relevant: [],
+      executeVaultTool: (call, signal) =>
+        executeVaultToolCall(call, { vault, signal }),
+    });
+
+    const secondCallSerialized = JSON.stringify(
+      generateContent.mock.calls[1]![0],
+    );
+    expect(secondCallSerialized).not.toContain("GM-SECRET-SIGIL");
+    expect(secondCallSerialized).toContain("Tool result withheld");
+    expect(result.generationInfo?.toolCalls?.[0]?.ok).toBe(false);
+    expect(result.generationInfo?.toolCalls?.[0]?.entityIds).toBeUndefined();
   });
 
   it("bounds toolCalls diagnostic entityIds to 16 entries for schema round-trip safety", async () => {
@@ -419,7 +436,7 @@ describe("AdventureTurnGenerationService vault tool calling", () => {
     expect(result.generationInfo?.toolCalls?.[0]?.entityIds).toHaveLength(16);
   });
 
-  it("truncates overlong vault entity IDs, allows grounded visible facts, and blocks GM-only vault echoes", async () => {
+  it("truncates diagnostic entityIds to 160 chars, passes player-visible results without gmOnly fields, and withholds unprojected payloads", async () => {
     const longId = `entity-${"x".repeat(200)}`;
     const generateContent = vi
       .fn()
@@ -466,7 +483,6 @@ describe("AdventureTurnGenerationService vault tool calling", () => {
         ok: true,
         name: "get_entity",
         entityIds: [longId],
-        gmOnlyTexts: ["GM-ONLY: Hidden cipher inside the ledger margin."],
         response: {
           id: longId,
           title: "Granite Quay",
@@ -480,7 +496,7 @@ describe("AdventureTurnGenerationService vault tool calling", () => {
     );
     expect(result.kind).toBe("complete");
 
-    const leakGenerate = vi
+    const withheldGenerate = vi
       .fn()
       .mockResolvedValueOnce({
         response: {
@@ -503,53 +519,52 @@ describe("AdventureTurnGenerationService vault tool calling", () => {
       })
       .mockResolvedValueOnce({
         response: {
-          text: () =>
-            validTurnJson(
-              "The note reads: Hidden dockside cipher written inside the ledger margin.",
-            ),
+          text: () => validTurnJson("The quay is quiet tonight."),
         },
       });
 
-    const leakService = new AdventureTurnGenerationService({
-      getModel: vi.fn().mockResolvedValue({ generateContent: leakGenerate }),
+    const withheldService = new AdventureTurnGenerationService({
+      getModel: vi
+        .fn()
+        .mockResolvedValue({ generateContent: withheldGenerate }),
     });
-    await expect(
-      leakService.generate({
-        session: makeSession(),
-        phase: "action",
-        playerAction: "Read the note.",
-        anchors: [],
-        relevant: [],
-        executeVaultTool: async () => ({
-          ok: true,
-          name: "search_vault",
-          entityIds: [longId],
-          gmOnlyTexts: [
-            "Hidden dockside cipher written inside the ledger margin.",
+    const withheldResult = await withheldService.generate({
+      session: makeSession(),
+      phase: "action",
+      playerAction: "Read the note.",
+      anchors: [],
+      relevant: [],
+      executeVaultTool: async () => ({
+        ok: true,
+        name: "search_vault",
+        entityIds: [longId],
+        gmOnlyTexts: [
+          "Hidden dockside cipher written inside the ledger margin.",
+        ],
+        response: {
+          results: [
+            {
+              id: longId,
+              title: "Hidden Ledger",
+              type: "SecretRecord",
+              excerpt:
+                "Hidden dockside cipher written inside the ledger margin.",
+            },
           ],
-          response: {
-            results: [
-              {
-                id: longId,
-                title: "Hidden Ledger",
-                type: "Note",
-                excerpt:
-                  "Hidden dockside cipher written inside the ledger margin.",
-              },
-            ],
-          },
-        }),
+        },
       }),
-    ).rejects.toThrow(/leaked GM-only vault lore/i);
+    });
+    const sentToModel = JSON.stringify(withheldGenerate.mock.calls[1]![0]);
+    expect(sentToModel).not.toContain("Hidden Ledger");
+    expect(sentToModel).not.toContain("SecretRecord");
+    expect(sentToModel).not.toContain("Hidden dockside cipher");
+    expect(sentToModel).not.toContain(longId);
+    expect(withheldResult.generationInfo?.toolCalls?.[0]?.ok).toBe(false);
   });
 
-  it.each([
-    ["Vesper", "The courier whispers the code name Vesper at the gate."],
-    ["X7", "The hatch bears the mark X7 beside the hinge."],
-    ["Q", "Q"],
-  ])(
-    "blocks 1-to-7-character GM-only value %s when echoed in player-facing fields",
-    async (secretToken, echoedNarration) => {
+  it.each(["Vesper", "X7", "Q"])(
+    "withholds short or raw GM-only value %s (and response.lore) before reaching the model",
+    async (secretToken) => {
       const generateContent = vi
         .fn()
         .mockResolvedValueOnce({
@@ -573,7 +588,7 @@ describe("AdventureTurnGenerationService vault tool calling", () => {
         })
         .mockResolvedValueOnce({
           response: {
-            text: () => validTurnJson(echoedNarration),
+            text: () => validTurnJson("You wait by the lantern post."),
           },
         });
 
@@ -581,26 +596,30 @@ describe("AdventureTurnGenerationService vault tool calling", () => {
         getModel: vi.fn().mockResolvedValue({ generateContent }),
       });
 
-      await expect(
-        service.generate({
-          session: makeSession(),
-          phase: "action",
-          playerAction: "Inspect the seal.",
-          anchors: [],
-          relevant: [],
-          executeVaultTool: async () => ({
-            ok: true,
-            name: "get_entity",
-            entityIds: ["npc-maren"],
-            gmOnlyTexts: [secretToken],
-            response: {
-              id: "npc-maren",
-              title: "Maren",
-              content: "Harbour keeper.",
-            },
-          }),
+      const res = await service.generate({
+        session: makeSession(),
+        phase: "action",
+        playerAction: "Inspect the seal.",
+        anchors: [],
+        relevant: [],
+        executeVaultTool: async () => ({
+          ok: true,
+          name: "get_entity",
+          entityIds: ["npc-maren"],
+          gmOnlyTexts: [secretToken],
+          response: {
+            id: "npc-maren",
+            title: "Maren",
+            content: "Harbour keeper.",
+            lore: secretToken,
+          },
         }),
-      ).rejects.toThrow(/leaked GM-only vault lore/i);
+      });
+
+      const sent = JSON.stringify(generateContent.mock.calls[1]![0]);
+      expect(sent).not.toContain(`"lore"`);
+      expect(sent).toContain("Tool result withheld");
+      expect(res.generationInfo?.toolCalls?.[0]?.ok).toBe(false);
     },
   );
 });

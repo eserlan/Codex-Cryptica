@@ -1,4 +1,5 @@
 import {
+  createVaultToolHandleRegistry,
   executeVaultToolCall,
   type AISearchService,
   type AdventureOocService,
@@ -193,7 +194,6 @@ export async function clearDefaultGenerationInteraction(sessionId: string) {
 
 const ADVENTURE_ENTITY_CONTENT_CHARS = 8_000;
 const ADVENTURE_CONNECTIONS_TO_EXAMINE = 200;
-const ADVENTURE_ENTITY_ID_CHARS = 256;
 const ADVENTURE_ENTITY_TITLE_CHARS = 240;
 const ADVENTURE_ENTITY_TYPE_CHARS = 80;
 const ADVENTURE_ENTITY_ALIAS_CHARS = 120;
@@ -255,7 +255,6 @@ function projectBoundedEntity(entity: Entity | undefined): Entity | undefined {
   if (!entity) return undefined;
   return {
     ...entity,
-    id: entity.id.slice(0, ADVENTURE_ENTITY_ID_CHARS),
     title: entity.title.slice(0, ADVENTURE_ENTITY_TITLE_CHARS),
     type: entity.type.slice(0, ADVENTURE_ENTITY_TYPE_CHARS),
     aliases: entity.aliases
@@ -264,7 +263,7 @@ function projectBoundedEntity(entity: Entity | undefined): Entity | undefined {
           .map((alias) => alias.slice(0, ADVENTURE_ENTITY_ALIAS_CHARS))
       : [],
     content: entity.content?.slice(0, ADVENTURE_ENTITY_CONTENT_CHARS) ?? "",
-    lore: entity.lore?.slice(0, ADVENTURE_ENTITY_CONTENT_CHARS),
+    lore: undefined,
     connections: [],
   };
 }
@@ -296,7 +295,18 @@ function createVaultContentLoader(
       typeof directResult === "object" &&
       ("content" in directResult || "lore" in directResult)
     ) {
-      return directResult as { content?: string; lore?: string };
+      if (
+        "contentLoaded" in directResult &&
+        (directResult as { contentLoaded?: boolean }).contentLoaded === false
+      ) {
+        return undefined;
+      }
+      const { content } = directResult as { content?: string };
+      return {
+        ...(typeof content === "string"
+          ? { content: content.slice(0, ADVENTURE_ENTITY_CONTENT_CHARS) }
+          : {}),
+      };
     }
     const loaded = vaultSource.entities?.[id] as
       | (Entity & { contentLoaded?: boolean })
@@ -304,7 +314,9 @@ function createVaultContentLoader(
     if (!hasVerifiedEntityContent(vaultSource, id, loaded)) {
       return undefined;
     }
-    return { content: loaded.content, lore: loaded.lore };
+    return {
+      content: loaded.content?.slice(0, ADVENTURE_ENTITY_CONTENT_CHARS),
+    };
   };
 }
 
@@ -316,12 +328,14 @@ export function isAdventureVaultCurrent(vaultId: string): boolean {
 export function createAdventureVaultToolExecutor(
   expectedVaultId?: string,
   vaultSource: AdventureVaultToolSource = vault,
-  search: AISearchService | undefined = searchService,
+  search: AISearchService | null = searchService,
+  authorizedEntityIds?: ReadonlySet<string>,
 ): AdventureVaultToolExecutor {
   const boundVaultId =
     expectedVaultId ?? vaultSource.activeVaultId ?? undefined;
   const boundEntitiesRef = snapshotVaultIdentity(vaultSource);
   const boundIsGuest = Boolean(vaultSource.isGuest);
+  const idHandles = createVaultToolHandleRegistry();
 
   return async (call, signal) => {
     assertVaultCurrent(boundVaultId, boundEntitiesRef, vaultSource, signal);
@@ -337,8 +351,11 @@ export function createAdventureVaultToolExecutor(
         defaultVisibility: vaultSource.defaultVisibility ?? "visible",
         isGuest: boundIsGuest,
       },
-      searchService: search,
+      searchService: search ?? undefined,
       signal,
+      secrecyPolicy: "player-visible",
+      ...(authorizedEntityIds ? { authorizedEntityIds } : {}),
+      idHandles,
       maxEntityContentChars: ADVENTURE_ENTITY_CONTENT_CHARS,
       maxConnectionsToExamine: ADVENTURE_CONNECTIONS_TO_EXAMINE,
       getEntity: (id) => projectBoundedEntity(vaultSource.entities?.[id]),

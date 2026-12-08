@@ -549,63 +549,6 @@ export function detectHiddenTextLeakage(
   return findings;
 }
 
-const SHORT_PROSE_STOPWORDS = new Set([
-  "a",
-  "an",
-  "as",
-  "at",
-  "be",
-  "by",
-  "do",
-  "go",
-  "he",
-  "i",
-  "if",
-  "in",
-  "is",
-  "it",
-  "me",
-  "my",
-  "no",
-  "of",
-  "on",
-  "or",
-  "so",
-  "to",
-  "up",
-  "us",
-  "we",
-]);
-
-function buildSecretLineMatcher(secrets: readonly string[]) {
-  const shortSecrets = new Set<string>();
-  const boundaryTerms: string[] = [];
-  for (const raw of secrets) {
-    for (const line of raw.split(/\n+/)) {
-      const needle = normalize(line);
-      if (!needle) continue;
-      if (needle.length < 3) shortSecrets.add(needle);
-      if (!SHORT_PROSE_STOPWORDS.has(needle)) boundaryTerms.push(needle);
-    }
-  }
-  const matcher = createBoundaryMatcher(boundaryTerms);
-  return (text: string) => shortSecrets.has(text) || matcher(text);
-}
-
-/** Checks player-facing proposal fields against transient GM-only text (e.g. retrieved vault lore). */
-export function detectTextTermsLeakage(
-  proposal: AdventureTurnProposal,
-  secrets: readonly string[],
-): HiddenLeakageFinding[] {
-  if (secrets.length === 0) return [];
-  const matchesSecret = buildSecretLineMatcher(secrets);
-  return playerFacingStrings(proposal).flatMap(([field, value]) =>
-    matchesSecret(normalize(value))
-      ? [{ field, secretId: "retrieved-gm-text" }]
-      : [],
-  );
-}
-
 export function historicalAnchorSecretSources(
   session: AdventureSession,
 ): Array<{ id: string; text: string; revealed: boolean }> {

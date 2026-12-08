@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Entity, VaultMinimal } from "schema";
-import { VAULT_TOOL_DECLARATIONS, executeVaultToolCall } from "./vault-tools";
+import {
+  VAULT_TOOL_DECLARATIONS,
+  createVaultToolHandleRegistry,
+  executeVaultToolCall,
+} from "./vault-tools";
 
 function makeEntity(overrides: Partial<Entity>): Entity {
   return {
@@ -581,5 +585,226 @@ describe("vault-tools", () => {
     expect(edge.title.length).toBeLessThanOrEqual(240);
     expect(edge.type.length).toBeLessThanOrEqual(80);
     expect(edge.label.length).toBeLessThanOrEqual(160);
+  });
+
+  it("preserves lossless multi-hop lookups for >256-char entity IDs via bounded handles", async () => {
+    const longId = `ent-${"x".repeat(320)}`;
+    const longPeerId = `peer-${"y".repeat(320)}`;
+    const loadEntityContent = vi.fn(async () => ({
+      content: "Hydrated archive record.",
+      lore: "GM secret inside long ID archive.",
+    }));
+    const source = makeEntity({
+      id: longId,
+      title: "Long Vault Archive",
+      type: "location",
+      content: "Main archive wing.",
+      lore: undefined,
+      connections: [
+        {
+          target: longPeerId,
+          type: "related",
+          strength: 1,
+          label: "links to",
+        },
+      ],
+    });
+    const peer = {
+      ...makeEntity({
+        id: longPeerId,
+        title: "Distant Annex",
+        type: "location",
+        content: "Stub preview.",
+        lore: undefined,
+      }),
+      contentLoaded: false,
+    };
+    const vault = makeVault([source, peer]);
+    const idHandles = createVaultToolHandleRegistry();
+
+    const searchRes = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "Long Vault" } },
+      { vault, secrecyPolicy: "player-visible", idHandles },
+    );
+    expect(searchRes.ok).toBe(true);
+    const returnedId = (searchRes.response.results as Array<{ id: string }>)[0]!
+      .id;
+    expect(returnedId.length).toBeLessThanOrEqual(256);
+    expect(returnedId).not.toBe(longId);
+
+    const connRes = await executeVaultToolCall(
+      { name: "get_connections", args: { id: returnedId } },
+      { vault, secrecyPolicy: "player-visible", idHandles },
+    );
+    expect(connRes.ok).toBe(true);
+    const peerHandle = (
+      connRes.response.connections as Array<{ id: string }>
+    )[0]!.id;
+    expect(peerHandle.length).toBeLessThanOrEqual(256);
+    expect(peerHandle).not.toBe(longPeerId);
+
+    const peerRes = await executeVaultToolCall(
+      { name: "get_entity", args: { id: peerHandle } },
+      {
+        vault,
+        secrecyPolicy: "player-visible",
+        idHandles,
+        loadEntityContent,
+      },
+    );
+    expect(loadEntityContent).toHaveBeenCalledWith(longPeerId, undefined);
+    expect(peerRes.ok).toBe(true);
+    expect(peerRes.response.id).toBe(peerHandle);
+    expect(peerRes.response.title).toBe("Distant Annex");
+    expect(peerRes.response.content).toBe("Hydrated archive record.");
+    expect(peerRes.privateLore).toBeUndefined();
+    expect(peerRes.gmOnlyTexts).toBeUndefined();
+  });
+
+  it("enforces player-visible secrecy projection across all fields while allowing explicitly authorized reveals", async () => {
+    const visible = makeEntity({
+      id: "vis-quay",
+      title: "Granite Quay",
+      type: "location",
+      aliases: [],
+      content: "Lantern posts line the stone pier.",
+      lore: "GM-SECRET-QUAY: Smugglers offload crates at third bell.",
+      connections: [
+        {
+          target: "hid-cellar",
+          type: "related",
+          strength: 1,
+          hidden: true,
+          label: "secret tunnel",
+        },
+        {
+          target: "vis-tavern",
+          type: "related",
+          strength: 1,
+          label: "across from",
+        },
+      ],
+    });
+    const visibleTavern = makeEntity({
+      id: "vis-tavern",
+      title: "Harbour Tavern",
+      type: "location",
+      content: "Warm hearth and sour ale.",
+      lore: "GM-SECRET-TAVERN: Cellar key hangs behind the cask.",
+    });
+    const hiddenCellar = makeEntity({
+      id: "hid-cellar",
+      title: "Shadow Cellar",
+      type: "SecretBase" as any,
+      content: "Where the black ledger is hidden.",
+      lore: "Owner cipher: Q.",
+      visibility: "hidden",
+      labels: ["hidden"],
+    });
+    const gmOnlyEntity = makeEntity({
+      id: "gm-only-cult",
+      title: "Cipher Order",
+      type: "SecretFaction" as any,
+      content: "Cult meeting beneath the breakwater.",
+      lore: "Agent X7 leads them.",
+      visibility: "gm-only" as any,
+    });
+    const vault = makeVault([
+      visible,
+      visibleTavern,
+      hiddenCellar,
+      gmOnlyEntity,
+    ]);
+
+    // Hidden entities and lore never surface in search_vault
+    const searchHidden = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "Cellar" } },
+      { vault, secrecyPolicy: "player-visible" },
+    );
+    expect(searchHidden.ok).toBe(true);
+    expect(searchHidden.response.results).toEqual([]);
+    expect(searchHidden.entityIds).toEqual([]);
+
+    const searchGmOnly = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "Cipher" } },
+      { vault, secrecyPolicy: "player-visible" },
+    );
+    expect(searchGmOnly.response.results).toEqual([]);
+
+    const searchLore = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "third bell" } },
+      { vault, secrecyPolicy: "player-visible" },
+    );
+    expect(searchLore.response.results).toEqual([]);
+
+    // Visible entity strips lore and privateLore / gmOnlyTexts
+    const getVisible = await executeVaultToolCall(
+      { name: "get_entity", args: { id: "vis-quay" } },
+      { vault, secrecyPolicy: "player-visible" },
+    );
+    expect(getVisible.ok).toBe(true);
+    expect(getVisible.privateLore).toBeUndefined();
+    expect(getVisible.gmOnlyTexts).toBeUndefined();
+    expect(getVisible.response).toEqual({
+      id: "vis-quay",
+      title: "Granite Quay",
+      type: "location",
+      aliases: [],
+      content: "Lantern posts line the stone pier.",
+    });
+
+    // Hidden entities fail closed on get_entity and get_connections (never exposing ID or type)
+    const getHidden = await executeVaultToolCall(
+      { name: "get_entity", args: { id: "hid-cellar" } },
+      { vault, secrecyPolicy: "player-visible" },
+    );
+    expect(getHidden).toEqual({
+      ok: false,
+      name: "get_entity",
+      entityIds: [],
+      response: { error: "Not found" },
+    });
+
+    const getGmOnlyConn = await executeVaultToolCall(
+      { name: "get_connections", args: { id: "gm-only-cult" } },
+      { vault, secrecyPolicy: "player-visible" },
+    );
+    expect(getGmOnlyConn).toEqual({
+      ok: false,
+      name: "get_connections",
+      entityIds: [],
+      response: { error: "Not found" },
+    });
+
+    // Visible root connections omit hidden edges and hidden targets
+    const getVisibleConns = await executeVaultToolCall(
+      { name: "get_connections", args: { id: "vis-quay" } },
+      { vault, secrecyPolicy: "player-visible" },
+    );
+    expect(getVisibleConns.gmOnlyTexts).toBeUndefined();
+    expect(getVisibleConns.response.connections).toEqual([
+      {
+        id: "vis-tavern",
+        title: "Harbour Tavern",
+        type: "location",
+        label: "across from",
+      },
+    ]);
+
+    // Explicit authorizedEntityIds reveals only the authorized entity's non-lore fields
+    const authorizedRes = await executeVaultToolCall(
+      { name: "get_entity", args: { id: "hid-cellar" } },
+      {
+        vault,
+        secrecyPolicy: "player-visible",
+        authorizedEntityIds: new Set(["hid-cellar"]),
+      },
+    );
+    expect(authorizedRes.ok).toBe(true);
+    expect(authorizedRes.privateLore).toBeUndefined();
+    expect(authorizedRes.response.content).toBe(
+      "Where the black ledger is hidden.",
+    );
+    expect(String(authorizedRes.response.content)).not.toContain("cipher");
   });
 });

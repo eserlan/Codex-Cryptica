@@ -327,7 +327,7 @@ describe("createAdventureVaultToolExecutor", () => {
     const executor = createAdventureVaultToolExecutor(
       "vault-a",
       vaultSource,
-      undefined,
+      null,
     );
 
     await expect(
@@ -384,7 +384,7 @@ describe("createAdventureVaultToolExecutor", () => {
     const executor = createAdventureVaultToolExecutor(
       "vault-a",
       vaultSource,
-      undefined,
+      null,
     );
     const res = await executor({
       name: "get_connections",
@@ -427,7 +427,7 @@ describe("createAdventureVaultToolExecutor", () => {
     const executor = createAdventureVaultToolExecutor(
       "vault-a",
       vaultSource,
-      undefined,
+      null,
     );
     const res = await executor({
       name: "get_entity",
@@ -438,6 +438,126 @@ describe("createAdventureVaultToolExecutor", () => {
       ok: false,
       name: "get_entity",
       entityIds: [],
+      response: { error: "Not found" },
+    });
+  });
+
+  it("supports real multi-hop lookup for >256-char IDs and enforces player-visible projection", async () => {
+    const longId = `loc-${"a".repeat(310)}`;
+    const longPeerId = `npc-${"b".repeat(310)}`;
+    const anchorLoc = {
+      id: longId,
+      title: "North Breakwater",
+      type: "location",
+      content: "Stone seawall.",
+      lore: "GM-SECRET: Smuggler cave beneath pier.",
+      connections: [
+        {
+          target: longPeerId,
+          type: "related",
+          strength: 1,
+          label: "tended by",
+        },
+        {
+          target: "hid-cellar",
+          type: "related",
+          strength: 1,
+          hidden: true,
+          label: "secret trapdoor",
+        },
+      ],
+      visibility: "visible",
+      labels: [],
+      status: "active",
+    } as any;
+    const peerNpc = {
+      id: longPeerId,
+      title: "Lantern Warden",
+      type: "character",
+      content: "Stub preview.",
+      lore: "Stub lore.",
+      contentLoaded: false,
+      connections: [],
+      visibility: "visible",
+      labels: [],
+      status: "active",
+    } as any;
+    const hiddenCellar = {
+      id: "hid-cellar",
+      title: "Hidden Cellar",
+      type: "SecretBase",
+      content: "Vaulted tunnel.",
+      lore: "Q",
+      connections: [],
+      visibility: "hidden",
+      labels: ["hidden"],
+      status: "active",
+    } as any;
+    const entities: Record<string, any> = {
+      [longId]: anchorLoc,
+      [longPeerId]: peerNpc,
+      "hid-cellar": hiddenCellar,
+    };
+    const vaultSource = {
+      activeVaultId: "vault-a",
+      isInitialized: true,
+      selectedEntityId: null,
+      entities,
+      allEntities: Object.values(entities),
+      inboundConnections: {},
+      defaultVisibility: "visible" as const,
+      isGuest: false,
+      loadEntityContent: vi.fn(async (id: string) => {
+        if (id === longPeerId) {
+          peerNpc.content = "Keeps the oil lamps lit.";
+          peerNpc.lore = "GM-SECRET: Stole the harbour seal.";
+          peerNpc.contentLoaded = true;
+        }
+      }),
+      isContentLoaded: (id: string) => entities[id]?.contentLoaded !== false,
+    };
+
+    const executor = createAdventureVaultToolExecutor(
+      "vault-a",
+      vaultSource,
+      null,
+    );
+
+    const searchRes = await executor({
+      name: "search_vault",
+      args: { query: "Breakwater" },
+    });
+    const rootHandle = (searchRes.response.results as Array<{ id: string }>)[0]!
+      .id;
+    expect(rootHandle.length).toBeLessThanOrEqual(256);
+
+    const connRes = await executor({
+      name: "get_connections",
+      args: { id: rootHandle },
+    });
+    expect(connRes.response.connections).toHaveLength(1);
+    const peerHandle = (
+      connRes.response.connections as Array<{ id: string }>
+    )[0]!.id;
+    expect(peerHandle.length).toBeLessThanOrEqual(256);
+
+    const entityRes = await executor({
+      name: "get_entity",
+      args: { id: peerHandle },
+    });
+    expect(vaultSource.loadEntityContent).toHaveBeenCalledWith(longPeerId);
+    expect(entityRes.ok).toBe(true);
+    expect(entityRes.privateLore).toBeUndefined();
+    expect(entityRes.gmOnlyTexts).toBeUndefined();
+    expect(entityRes.response.content).toBe("Keeps the oil lamps lit.");
+    expect(String(entityRes.response.content)).not.toContain("GM-SECRET");
+
+    const hiddenRes = await executor({
+      name: "get_entity",
+      args: { id: "hid-cellar" },
+    });
+    expect(hiddenRes).toMatchObject({
+      ok: false,
       response: { error: "Not found" },
     });
   });

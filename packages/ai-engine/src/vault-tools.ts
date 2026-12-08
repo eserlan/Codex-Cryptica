@@ -139,6 +139,63 @@ export interface VaultToolCall {
   args?: Record<string, unknown>;
 }
 
+export type VaultToolSecrecyPolicy = "full" | "player-visible";
+
+export interface VaultToolHandleRegistry {
+  toHandle(fullId: string): string;
+  resolveId(handleOrId: string): string;
+}
+
+const MAX_HANDLE_REGISTRY_ENTRIES = 1024;
+
+function hashLongId(value: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+/** Creates a bounded bi-directional handle registry for entity IDs exceeding tool field caps. */
+export function createVaultToolHandleRegistry(
+  maxEntries = MAX_HANDLE_REGISTRY_ENTRIES,
+): VaultToolHandleRegistry {
+  const fullToHandle = new Map<string, string>();
+  const handleToFull = new Map<string, string>();
+  let seq = 0;
+
+  return {
+    toHandle(fullId: string): string {
+      if (fullId.length <= MAX_TOOL_ID_CHARS) return fullId;
+      const existing = fullToHandle.get(fullId);
+      if (existing) {
+        fullToHandle.delete(fullId);
+        fullToHandle.set(fullId, existing);
+        return existing;
+      }
+      if (fullToHandle.size >= maxEntries) {
+        const oldest = fullToHandle.keys().next();
+        if (!oldest.done) {
+          const removedHandle = fullToHandle.get(oldest.value);
+          fullToHandle.delete(oldest.value);
+          if (removedHandle) handleToFull.delete(removedHandle);
+        }
+      }
+      let handle = `vt-ref-${++seq}-${hashLongId(fullId)}`;
+      while (handleToFull.has(handle)) {
+        handle = `vt-ref-${++seq}-${hashLongId(fullId)}`;
+      }
+      fullToHandle.set(fullId, handle);
+      handleToFull.set(handle, fullId);
+      return handle;
+    },
+    resolveId(handleOrId: string): string {
+      return handleToFull.get(handleOrId) ?? handleOrId;
+    },
+  };
+}
+
 export interface VaultToolDependencies {
   vault: VaultMinimal;
   searchService?: AISearchService;
@@ -149,6 +206,12 @@ export interface VaultToolDependencies {
   getEntity?: (id: string) => Entity | undefined;
   signal?: AbortSignal;
   excludeIds?: ReadonlySet<string>;
+  /** Secrecy projection policy for tool results; Adventure AI GM enforces "player-visible". */
+  secrecyPolicy?: VaultToolSecrecyPolicy;
+  /** Application-authorized hidden entity IDs permitted through player-visible projection (still excludes lore). */
+  authorizedEntityIds?: ReadonlySet<string>;
+  /** Optional handle registry preserving exact multi-hop lookups for long IDs. */
+  idHandles?: VaultToolHandleRegistry;
   /** Optional limits for callers that need a smaller per-call work budget. */
   maxEntityContentChars?: number;
   maxConnectionsToExamine?: number;
@@ -176,18 +239,69 @@ function findEntityById(vault: VaultMinimal, id: string): Entity | undefined {
   return vault.allEntities?.find((e) => e.id === id);
 }
 
+const fallbackHandleRegistries = new WeakMap<object, VaultToolHandleRegistry>();
+
+function getHandleRegistry(
+  deps: VaultToolDependencies,
+): VaultToolHandleRegistry {
+  if (deps.idHandles) return deps.idHandles;
+  const key: object =
+    deps.vault.entities ?? deps.vault.allEntities ?? deps.vault;
+  let registry = fallbackHandleRegistries.get(key);
+  if (!registry) {
+    registry = createVaultToolHandleRegistry();
+    fallbackHandleRegistries.set(key, registry);
+  }
+  return registry;
+}
+
+function toToolId(fullId: string, deps: VaultToolDependencies): string {
+  return getHandleRegistry(deps).toHandle(fullId);
+}
+
+function resolveToolId(rawId: string, deps: VaultToolDependencies): string {
+  return getHandleRegistry(deps).resolveId(rawId);
+}
+
+function isPlayerVisibleMode(deps: VaultToolDependencies): boolean {
+  return deps.secrecyPolicy === "player-visible" || Boolean(deps.vault.isGuest);
+}
+
+function isExplicitlyHiddenEntity(
+  entity: Partial<Pick<Entity, "visibility" | "labels">> | undefined | null,
+): boolean {
+  if (!entity) return false;
+  const visibility = (entity as { visibility?: string }).visibility;
+  if (visibility === "hidden" || visibility === "gm-only") return true;
+  if (entity.labels?.some((label) => label.trim().toLowerCase() === "hidden")) {
+    return true;
+  }
+  const legacyTags = (entity as { tags?: readonly string[] }).tags;
+  return Boolean(
+    legacyTags?.some((tag) => tag.trim().toLowerCase() === "hidden"),
+  );
+}
+
 function isAllowedEntity(
   entity: Entity | undefined | null,
   deps: VaultToolDependencies,
 ): entity is Entity {
   if (!entity) return false;
   if (deps.excludeIds?.has(entity.id)) return false;
-  return isRetrievalEntityVisible(entity, deps.vault);
+  if (!isPlayerVisibleMode(deps)) {
+    return isRetrievalEntityVisible(entity, deps.vault);
+  }
+  if (deps.authorizedEntityIds?.has(entity.id)) return true;
+  if (isExplicitlyHiddenEntity(entity)) return false;
+  return isEntityVisible(entity, {
+    sharedMode: true,
+    defaultVisibility: deps.vault.defaultVisibility ?? "visible",
+  });
 }
 
 function isHiddenVaultEntity(entity: Entity, vault: VaultMinimal): boolean {
   if (vault.isGuest) return false;
-  if (entity.visibility === "hidden") return true;
+  if (isExplicitlyHiddenEntity(entity)) return true;
   return !isEntityVisible(entity, {
     sharedMode: true,
     defaultVisibility: vault.defaultVisibility ?? "visible",
@@ -205,10 +319,6 @@ function truncateBounded(value: string, maxChars: number): string {
   return `${value.slice(0, Math.max(0, maxChars - 1)).trimEnd()}…`;
 }
 
-function boundId(value: string): string {
-  return value.slice(0, MAX_TOOL_ID_CHARS);
-}
-
 function assertNotAborted(signal?: AbortSignal): void {
   if (!signal?.aborted) return;
   const error = new Error("Vault tool execution aborted");
@@ -218,10 +328,10 @@ function assertNotAborted(signal?: AbortSignal): void {
 
 function buildExcerptInfo(
   entity: Entity,
-  isGuest: boolean,
+  omitLore: boolean,
 ): { excerpt: string; fromLore: boolean } {
   const visibleContent = entity.content?.trim();
-  const loreFallback = !isGuest ? entity.lore?.trim() : "";
+  const loreFallback = !omitLore ? entity.lore?.trim() : "";
   const source = visibleContent || loreFallback || "";
   const fromLore = !visibleContent && Boolean(loreFallback);
   const excerpt =
@@ -231,10 +341,43 @@ function buildExcerptInfo(
   return { excerpt, fromLore };
 }
 
+function nonLoreKeywordFields(entity: Entity): string {
+  const parts: string[] = [
+    entity.title,
+    entity.type,
+    ...(entity.aliases ?? []),
+    ...(entity.labels ?? []),
+  ];
+  if (entity.metadata && typeof entity.metadata === "object") {
+    for (const val of Object.values(entity.metadata)) {
+      if (val != null) parts.push(String(val));
+    }
+  }
+  return parts.join(" ").toLowerCase();
+}
+
+function isLoreOnlyKeywordMatch(
+  result: { id: string; matchType?: string },
+  query: string,
+  deps: VaultToolDependencies,
+): boolean {
+  if (result.matchType !== "keywords") return false;
+  const entity = findEntityById(deps.vault, result.id);
+  if (!entity?.lore?.trim()) return false;
+  const visibleText = nonLoreKeywordFields(entity);
+  const tokens = query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((token) => token.length > 0);
+  return (
+    tokens.length > 0 && !tokens.some((token) => visibleText.includes(token))
+  );
+}
+
 async function collectSearchCandidateIds(
   query: string,
   limit: number,
-  isGuest: boolean,
+  omitLore: boolean,
   deps: VaultToolDependencies,
 ): Promise<string[]> {
   if (deps.vault.isGuest && deps.searchService) {
@@ -255,17 +398,21 @@ async function collectSearchCandidateIds(
       limit: Math.max(limit * 2, MAX_VAULT_SEARCH_LIMIT),
       signal: deps.signal,
     });
-    return rawResults.map((r) => r.id);
+    if (!omitLore) return rawResults.map((r) => r.id);
+    return rawResults
+      .filter((r) => !isLoreOnlyKeywordMatch(r, query, deps))
+      .map((r) => r.id);
   }
   const needle = query.toLowerCase();
   return getAllEntities(deps.vault)
     .filter((e) => {
       assertNotAborted(deps.signal);
+      if (!isAllowedEntity(e, deps)) return false;
       const haystack = [
         e.title,
         ...(e.aliases ?? []),
         e.content ?? "",
-        ...(!isGuest && e.lore ? [e.lore] : []),
+        ...(!omitLore && e.lore ? [e.lore] : []),
       ]
         .join(" ")
         .toLowerCase();
@@ -280,11 +427,11 @@ async function runSearchVault(
 ): Promise<VaultToolExecutionResult> {
   assertNotAborted(deps.signal);
   const limit = args.limit ?? DEFAULT_VAULT_SEARCH_LIMIT;
-  const isGuest = Boolean(deps.vault.isGuest);
+  const omitLore = isPlayerVisibleMode(deps);
   const candidateIds = await collectSearchCandidateIds(
     args.query,
     limit,
-    isGuest,
+    omitLore,
     deps,
   );
   assertNotAborted(deps.signal);
@@ -304,16 +451,18 @@ async function runSearchVault(
     seen.add(id);
     const entity = findEntityById(deps.vault, id);
     if (!isAllowedEntity(entity, deps)) continue;
-    const { excerpt, fromLore } = buildExcerptInfo(entity, isGuest);
+    const { excerpt, fromLore } = buildExcerptInfo(entity, omitLore);
     const title = truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS);
-    if (isHiddenVaultEntity(entity, deps.vault)) {
-      pushUniqueText(gmOnlyTexts, title);
-      pushUniqueText(gmOnlyTexts, excerpt);
-    } else if (fromLore) {
-      pushUniqueText(gmOnlyTexts, excerpt);
+    if (!omitLore) {
+      if (isHiddenVaultEntity(entity, deps.vault)) {
+        pushUniqueText(gmOnlyTexts, title);
+        pushUniqueText(gmOnlyTexts, excerpt);
+      } else if (fromLore) {
+        pushUniqueText(gmOnlyTexts, excerpt);
+      }
     }
     results.push({
-      id: boundId(entity.id),
+      id: toToolId(entity.id, deps),
       title,
       type: truncateBounded(entity.type, MAX_TOOL_TYPE_CHARS),
       excerpt,
@@ -348,10 +497,10 @@ function sliceTextField<T extends string | undefined>(
 
 function formatBoundedContext(
   entity: Entity,
-  isGuest: boolean,
+  omitLore: boolean,
   maxContentChars: number,
 ): string {
-  const rawContent = getConsolidatedContext(entity, { isGuest });
+  const rawContent = getConsolidatedContext(entity, { isGuest: omitLore });
   return rawContent.length > maxContentChars
     ? `${rawContent.slice(0, Math.max(0, maxContentChars - 1))}…`
     : rawContent;
@@ -359,9 +508,9 @@ function formatBoundedContext(
 
 function extractPrivateLore(
   entity: Entity,
-  isGuest: boolean,
+  omitLore: boolean,
 ): string | undefined {
-  if (isGuest) return undefined;
+  if (omitLore) return undefined;
   const trimmed = entity.lore?.trim();
   return trimmed || undefined;
 }
@@ -369,9 +518,11 @@ function extractPrivateLore(
 function collectGetEntityGmOnlyTexts(
   entity: Entity,
   vault: VaultMinimal,
+  omitLore: boolean,
   privateLore: string | undefined,
   aliases: readonly string[],
 ): string[] {
+  if (omitLore) return [];
   const gmOnlyTexts: string[] = [];
   pushUniqueText(gmOnlyTexts, privateLore);
   if (!isHiddenVaultEntity(entity, vault)) return gmOnlyTexts;
@@ -386,7 +537,7 @@ function buildGetEntityResult(
   entity: Entity,
   deps: VaultToolDependencies,
 ): VaultToolExecutionResult {
-  const isGuest = Boolean(deps.vault.isGuest);
+  const omitLore = isPlayerVisibleMode(deps);
   const maxContentChars = Math.min(
     deps.maxEntityContentChars ?? DEFAULT_MAX_ENTITY_CONTENT_CHARS,
     DEFAULT_MAX_ENTITY_CONTENT_CHARS,
@@ -395,32 +546,33 @@ function buildGetEntityResult(
   const boundedEntity: Entity = {
     ...entity,
     title: boundedTitle,
-    lore: sliceTextField(entity.lore, maxContentChars),
+    lore: omitLore ? undefined : sliceTextField(entity.lore, maxContentChars),
     content: sliceTextField(entity.content, maxContentChars),
   };
   const aliases = (entity.aliases ?? [])
     .slice(0, MAX_ENTITY_ALIASES)
     .map((alias) => truncateBounded(alias, MAX_TOOL_ALIAS_CHARS));
-  const privateLore = extractPrivateLore(boundedEntity, isGuest);
+  const privateLore = extractPrivateLore(boundedEntity, omitLore);
   const gmOnlyTexts = collectGetEntityGmOnlyTexts(
     boundedEntity,
     deps.vault,
+    omitLore,
     privateLore,
     aliases,
   );
-  const boundedId = boundId(entity.id);
+  const toolId = toToolId(entity.id, deps);
   return {
     ok: true,
     name: "get_entity",
-    entityIds: [boundedId],
+    entityIds: [toolId],
     ...(privateLore ? { privateLore } : {}),
     ...(gmOnlyTexts.length > 0 ? { gmOnlyTexts } : {}),
     response: {
-      id: boundedId,
+      id: toolId,
       title: boundedTitle,
       type: truncateBounded(entity.type, MAX_TOOL_TYPE_CHARS),
       aliases,
-      content: formatBoundedContext(boundedEntity, isGuest, maxContentChars),
+      content: formatBoundedContext(boundedEntity, omitLore, maxContentChars),
     },
   };
 }
@@ -430,7 +582,8 @@ async function runGetEntity(
   deps: VaultToolDependencies,
 ): Promise<VaultToolExecutionResult> {
   assertNotAborted(deps.signal);
-  const initialEntity = resolveAllowedEntity(args.id, deps);
+  const resolvedId = resolveToolId(args.id, deps);
+  const initialEntity = resolveAllowedEntity(resolvedId, deps);
   if (!initialEntity) {
     return {
       ok: false,
@@ -440,7 +593,7 @@ async function runGetEntity(
     };
   }
 
-  const entity = await hydrateEntityForTool(args.id, initialEntity, deps);
+  const entity = await hydrateEntityForTool(resolvedId, initialEntity, deps);
   if (!entity) {
     return {
       ok: false,
@@ -469,7 +622,8 @@ async function hydrateEntityForTool(
   assertNotAborted(deps.signal);
   const currentEntity = resolveAllowedEntity(id, deps);
   if (!currentEntity || !hydrated) return null;
-  return { ...currentEntity, ...hydrated };
+  const merged = { ...currentEntity, ...hydrated };
+  return isAllowedEntity(merged, deps) ? merged : null;
 }
 
 interface VisibleConnectionEntry {
@@ -495,13 +649,14 @@ interface InboundConnectionRecord {
 
 function recordConnectionGmOnlyTexts(
   target: Entity,
-  vault: VaultMinimal,
+  deps: VaultToolDependencies,
   rootHidden: boolean,
   hidden: boolean | undefined,
   label: string | undefined,
   gmOnlyTexts: string[],
 ): void {
-  const targetHidden = isHiddenVaultEntity(target, vault);
+  if (isPlayerVisibleMode(deps)) return;
+  const targetHidden = isHiddenVaultEntity(target, deps.vault);
   if (targetHidden) pushUniqueText(gmOnlyTexts, target.title);
   if (rootHidden || hidden || targetHidden) {
     pushUniqueText(gmOnlyTexts, label);
@@ -517,7 +672,8 @@ function resolveVisibleConnectionTarget(
   rootHidden: boolean,
   gmOnlyTexts: string[],
 ): VisibleConnectionEntry | null {
-  if ((deps.vault.isGuest && hidden) || !targetId || seen.has(targetId)) {
+  const omitHidden = isPlayerVisibleMode(deps);
+  if ((omitHidden && hidden) || !targetId || seen.has(targetId)) {
     return null;
   }
   const target = findEntityById(deps.vault, targetId);
@@ -529,14 +685,14 @@ function resolveVisibleConnectionTarget(
     : undefined;
   recordConnectionGmOnlyTexts(
     { ...target, title: boundedTitle },
-    deps.vault,
+    deps,
     rootHidden,
     hidden,
     boundedLabel,
     gmOnlyTexts,
   );
   return {
-    id: boundId(target.id),
+    id: toToolId(target.id, deps),
     title: boundedTitle,
     type: truncateBounded(target.type, MAX_TOOL_TYPE_CHARS),
     ...(boundedLabel ? { label: boundedLabel } : {}),
@@ -585,7 +741,8 @@ function runGetConnections(
   deps: VaultToolDependencies,
 ): VaultToolExecutionResult {
   assertNotAborted(deps.signal);
-  const entity = findEntityById(deps.vault, args.id);
+  const resolvedId = resolveToolId(args.id, deps);
+  const entity = findEntityById(deps.vault, resolvedId);
   if (!isAllowedEntity(entity, deps)) {
     return {
       ok: false,
@@ -596,8 +753,9 @@ function runGetConnections(
   }
 
   const rootTitle = truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS);
-  const rootId = boundId(entity.id);
-  const rootHidden = isHiddenVaultEntity(entity, deps.vault);
+  const rootId = toToolId(entity.id, deps);
+  const omitHidden = isPlayerVisibleMode(deps);
+  const rootHidden = !omitHidden && isHiddenVaultEntity(entity, deps.vault);
   const gmOnlyTexts: string[] = [];
   if (rootHidden) pushUniqueText(gmOnlyTexts, rootTitle);
 

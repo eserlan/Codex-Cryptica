@@ -70,12 +70,15 @@ export interface AdventureManagerDependencies {
   isVaultCurrent?: (vaultId: string) => boolean;
 }
 
+let vaultSwitchSubscriptionSeq = 0;
+
 function defaultSubscribeVaultSwitch(listener: (vaultId: string) => void) {
+  vaultSwitchSubscriptionSeq += 1;
   return vaultEventBus.subscribe((event) => {
     if (event.type === "VAULT_SWITCHED" || event.type === "VAULT_OPENING") {
       listener(event.vaultId);
     }
-  });
+  }, `adventure-runtime-vault-switch-${vaultSwitchSubscriptionSeq}`);
 }
 
 export function resolveAdventureDependencies(

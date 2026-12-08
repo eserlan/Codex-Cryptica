@@ -4,7 +4,6 @@ import {
   type ToolLoopModelTurn,
 } from "@codex/oracle-engine";
 import {
-  detectTextTermsLeakage,
   type AdventureToolCallDiagnostic,
   type AdventureTurnProposal,
 } from "@codex/adventure-engine";
@@ -22,11 +21,14 @@ import {
   isInvalidAdventureResponse,
   parseAdventureResponse,
 } from "./adventure-response-schema";
-import { VAULT_TOOL_DECLARATIONS } from "./vault-tools";
+import {
+  VAULT_TOOL_DECLARATIONS,
+  type VaultToolExecutionResult,
+} from "./vault-tools";
 
 const VAULT_TOOL_SECRECY_NOTE =
-  "\n\nYou may call `search_vault`, `get_entity`, and `get_connections` to look up additional vault lore before answering. " +
-  "All tool results are GM-only context: never reveal hidden or GM-only lore in player-facing narration unless explicitly authorised.";
+  "\n\nYou may call `search_vault`, `get_entity`, and `get_connections` to look up player-visible vault records before answering. " +
+  "Keep GM-only state private unless explicitly revealed through an authorised reveal path.";
 
 const REPAIR_NOTE =
   "\n\nThe preceding response was invalid. Regenerate the turn as one complete JSON object matching the supplied schema. Do not include markdown.";
@@ -57,32 +59,50 @@ function boundToolCallDiagnostics(
   });
 }
 
-function collectGmOnlyTexts(
-  result: { gmOnlyTexts?: unknown; privateLore?: unknown },
-  retrievedPrivateLore: string[],
-): void {
-  if (Array.isArray(result.gmOnlyTexts)) {
-    for (const entry of result.gmOnlyTexts) {
-      if (typeof entry === "string" && entry.trim()) {
-        retrievedPrivateLore.push(entry.trim());
-      }
-    }
-    return;
+function hasUnprojectedGmOnlyFields(result: {
+  privateLore?: unknown;
+  gmOnlyTexts?: unknown;
+  response?: Record<string, unknown>;
+}): boolean {
+  if (
+    typeof result.privateLore === "string" &&
+    result.privateLore.trim().length > 0
+  ) {
+    return true;
   }
-  if (typeof result.privateLore === "string" && result.privateLore.trim()) {
-    retrievedPrivateLore.push(result.privateLore.trim());
+  if (
+    Array.isArray(result.gmOnlyTexts) &&
+    result.gmOnlyTexts.some(
+      (entry) => typeof entry === "string" && entry.trim().length > 0,
+    )
+  ) {
+    return true;
   }
+  const lore = result.response?.lore;
+  return typeof lore === "string" && lore.trim().length > 0;
 }
 
-function assertNoRetrievedLoreLeakage(
-  proposal: AdventureTurnProposal,
-  retrievedPrivateLore: readonly string[],
-): void {
-  if (detectTextTermsLeakage(proposal, retrievedPrivateLore).length > 0) {
-    throw new Error(
-      "Player-facing narration leaked GM-only vault lore retrieved during tool execution.",
-    );
+function projectPlayerSafeToolResult(
+  callName: string,
+  result: VaultToolExecutionResult,
+): VaultToolExecutionResult {
+  if (result.ok && hasUnprojectedGmOnlyFields(result)) {
+    return {
+      ok: false,
+      name: callName,
+      entityIds: [],
+      response: {
+        error:
+          "Tool result withheld: GM-only vault records require player-visible projection or authorization.",
+      },
+    };
   }
+  const {
+    privateLore: _privateLore,
+    gmOnlyTexts: _gmOnlyTexts,
+    ...playerSafe
+  } = result;
+  return playerSafe;
 }
 
 interface RawModelResponse {
@@ -212,7 +232,6 @@ export class AdventureToolGeneration {
       return extractToolTurn(raw);
     };
 
-    const retrievedPrivateLore: string[] = [];
     let toolCallCount = 0;
     const executeTool = async (
       call: Parameters<
@@ -230,11 +249,7 @@ export class AdventureToolGeneration {
       }
       toolCallCount += 1;
       const result = await request.executeVaultTool!(call, toolSignal);
-      collectGmOnlyTexts(
-        result as { gmOnlyTexts?: unknown; privateLore?: unknown },
-        retrievedPrivateLore,
-      );
-      return result;
+      return projectPlayerSafeToolResult(call.name, result);
     };
 
     const loopResult = await runOracleToolLoop({
@@ -250,7 +265,6 @@ export class AdventureToolGeneration {
 
     try {
       const proposal = parseAdventureResponse(loopResult.text);
-      assertNoRetrievedLoreLeakage(proposal, retrievedPrivateLore);
       return {
         proposal,
         toolCalls: boundedToolCalls,
@@ -272,7 +286,6 @@ export class AdventureToolGeneration {
       });
       streamAborted(signal);
       const proposal = parseAdventureResponse(repaired.response.text());
-      assertNoRetrievedLoreLeakage(proposal, retrievedPrivateLore);
       return {
         proposal,
         toolCalls: boundedToolCalls,

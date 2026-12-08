@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { AdventureState } from "../adventure-state.svelte";
 import { resolveAdventureDependencies } from "../adventure-dependencies";
+import { AdventureManager } from "../adventure-manager.svelte";
+import { vaultEventBus } from "#lib/stores/vault/events.svelte.js";
 import { acceptedSession, proposedSession } from "../adventure-session";
 import { AdventureTurnRejectedError } from "../adventure-turn-retry";
 import {
@@ -362,6 +364,95 @@ describe("AdventureRuntime", () => {
         relevant: [],
       }),
     ).rejects.toThrow("stale-adventure-context");
+    await expect(
+      runtime.saveTurn(state.session!, {
+        ...state.session!,
+        revision: state.session!.revision + 1,
+      }),
+    ).rejects.toThrow("stale-adventure-context");
+  });
+
+  it("keeps default vault-switch subscription across bus reset, prevents stale saves, and unsubscribes on destroy", async () => {
+    let vaultCurrent = true;
+    const { subscribeVaultSwitch: _omit, ...baseDeps } =
+      createAdventureRuntime().deps;
+    const manager = new AdventureManager({
+      ...baseDeps,
+      isVaultCurrent: () => vaultCurrent,
+    });
+    const session = createAdventureRuntime().state.session!;
+    manager.session = session;
+    manager.lease = {
+      vaultId: session.vaultId,
+      sessionId: session.id,
+      ownerId: "owner",
+      fencingToken: 1,
+      expiresAt: Date.now() + 10_000,
+    };
+
+    const spy = vi.spyOn(baseDeps.repository, "save");
+    // Vault switches mid-flight right after generation finishes and before saveTurn writes.
+    const delayedSaveManager = new AdventureManager({
+      ...baseDeps,
+      isVaultCurrent: () => vaultCurrent,
+      generation: {
+        async generate() {
+          vaultCurrent = false;
+          return completeProposal;
+        },
+      },
+    });
+    delayedSaveManager.session = session;
+    delayedSaveManager.phase = "ready";
+    delayedSaveManager.lease = manager.lease;
+    await delayedSaveManager.submitAction("Check vault mismatch");
+    expect(spy).not.toHaveBeenCalled();
+    expect(delayedSaveManager.phase).toBe("error");
+    await delayedSaveManager.destroy();
+
+    // Named subscription survives vaultEventBus.reset() and aborts active turns.
+    vaultCurrent = true;
+    vaultEventBus.reset();
+    let resolveEntered!: () => void;
+    const generationEntered = new Promise<void>((resolve) => {
+      resolveEntered = resolve;
+    });
+    let releaseTurn!: () => void;
+    const turnStopped = new Promise<void>((resolve) => {
+      releaseTurn = resolve;
+    });
+    const activeTurn = new AdventureManager({
+      ...baseDeps,
+      isVaultCurrent: () => vaultCurrent,
+      generation: {
+        generate: (_req, opts) =>
+          new Promise((_resolve, reject) => {
+            resolveEntered();
+            opts?.signal?.addEventListener("abort", () => {
+              releaseTurn();
+              reject(opts.signal!.reason);
+            });
+          }),
+      },
+    });
+    activeTurn.session = session;
+    activeTurn.phase = "ready";
+    activeTurn.lease = manager.lease;
+    const pending = activeTurn.submitAction("Look around");
+    await generationEntered;
+    vaultEventBus.emit({ type: "VAULT_OPENING", vaultId: "vault-2" });
+    await turnStopped;
+    await pending;
+
+    const beforeDestroyCount = (
+      vaultEventBus as unknown as { namedListeners: Map<string, unknown> }
+    ).namedListeners.size;
+    await activeTurn.destroy();
+    await manager.destroy();
+    const afterDestroyCount = (
+      vaultEventBus as unknown as { namedListeners: Map<string, unknown> }
+    ).namedListeners.size;
+    expect(afterDestroyCount).toBe(beforeDestroyCount - 2);
   });
 });
 

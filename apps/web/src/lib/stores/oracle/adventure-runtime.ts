@@ -143,6 +143,7 @@ export class AdventureRuntime {
   activeRestoreRequest = 0;
   generationController: AbortController | null = null;
   oocController: AbortController | null = null;
+  private unsubscribeVaultSwitch: (() => void) | null = null;
   private lastLocalSave: {
     sessionId: string;
     revision: number;
@@ -185,7 +186,7 @@ export class AdventureRuntime {
         );
       },
     };
-    deps.subscribeVaultSwitch((vaultId) => {
+    this.unsubscribeVaultSwitch = deps.subscribeVaultSwitch((vaultId) => {
       this.handleVaultSwitch(vaultId);
     });
     this.background = new AdventureBackground(deps.idGenerator, grounding, () =>
@@ -247,6 +248,12 @@ export class AdventureRuntime {
       : "external-or-concurrent";
   }
 
+  dispose(): void {
+    this.unsubscribeVaultSwitch?.();
+    this.unsubscribeVaultSwitch = null;
+    this.state.consultingVault = false;
+  }
+
   async verifyControl(): Promise<void> {
     if (
       !this.state.lease ||
@@ -263,7 +270,8 @@ export class AdventureRuntime {
       !current ||
       current.id !== session.id ||
       current.vaultId !== session.vaultId ||
-      current.revision !== session.revision
+      current.revision !== session.revision ||
+      !this.deps.isVaultCurrent(session.vaultId)
     )
       throw new Error("stale-adventure-context");
   }
@@ -278,9 +286,6 @@ export class AdventureRuntime {
     session: AdventureSession,
   ): Promise<void> {
     await this.verifySession(session);
-    if (!this.deps.isVaultCurrent(session.vaultId)) {
-      throw new Error("stale-adventure-context");
-    }
     if (!session.sourcePackage) return;
     const pin = await this.deps.packages.verifyPin(session);
     if (pin.status === "available") return;
