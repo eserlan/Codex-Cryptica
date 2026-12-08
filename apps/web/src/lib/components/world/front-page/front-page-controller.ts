@@ -44,7 +44,10 @@ export interface FrontPageControllerDeps {
   worldStore: {
     load: (vaultId: string, limit: number) => Promise<void>;
     saveDescription: (description: string) => Promise<void>;
-    generateBriefing: (prompt: string) => Promise<string>;
+    generateBriefing: (
+      prompt: string,
+      options?: { signal?: AbortSignal },
+    ) => Promise<string>;
     generateCoverImage: (prompt: string) => Promise<string | void>;
     setCoverImage: (imagePath: string) => Promise<void>;
     metadata:
@@ -83,6 +86,9 @@ export interface FrontPageControllerDeps {
 // ---------------------------------------------------------------------------
 
 export class FrontPageController {
+  private briefingAbortController: AbortController | null = null;
+  private briefingVaultId: string | null = null;
+
   constructor(private deps: FrontPageControllerDeps) {}
 
   // -- World loading with stale-request guard --------------------------------
@@ -93,9 +99,60 @@ export class FrontPageController {
 
   // -- Briefing generation ---------------------------------------------------
 
+  beginBriefingSignal(vaultId: string | null): AbortSignal {
+    this.briefingAbortController?.abort();
+    const controller = new AbortController();
+    this.briefingAbortController = controller;
+    this.briefingVaultId = vaultId;
+    return controller.signal;
+  }
+
+  cancelBriefing(): void {
+    this.briefingAbortController?.abort();
+    this.briefingAbortController = null;
+    this.briefingVaultId = null;
+  }
+
+  cancelBriefingIfStale(vaultId: string | null, aiDisabled: boolean): void {
+    if (!this.briefingAbortController) return;
+    if (aiDisabled || vaultId !== this.briefingVaultId) {
+      this.cancelBriefing();
+    }
+  }
+
+  clearBriefingSignal(signal: AbortSignal): void {
+    if (this.briefingAbortController?.signal === signal) {
+      this.briefingAbortController = null;
+      this.briefingVaultId = null;
+    }
+  }
+
+  async buildBriefingContext(): Promise<string> {
+    try {
+      const frontpageContext = await this.buildFrontpageEntityContextAsync();
+      const contextResult =
+        await this.buildRetrievedWorldContext(frontpageContext);
+      if (contextResult.devWarning) {
+        console.warn(
+          "[FrontPage] Context retrieval warning:",
+          contextResult.devWarning,
+        );
+      }
+      return contextResult.content;
+    } catch {
+      // Context retrieval is non-critical; proceed without it
+      return "";
+    }
+  }
+
   async generateBriefing(
     retrievedWorldContext: string,
+    options?: { signal?: AbortSignal },
   ): Promise<{ success: boolean; warning?: string }> {
+    if (options?.signal?.aborted) {
+      return { success: false };
+    }
+
     const { worldStore, themeStore } = this.deps;
 
     const activeTheme = themeStore.activeTheme;
@@ -110,9 +167,11 @@ export class FrontPageController {
       retrievedWorldContext || "No additional context was retrieved.",
     );
 
-    const generated = await worldStore.generateBriefing(prompt);
+    const generated = options?.signal
+      ? await worldStore.generateBriefing(prompt, { signal: options.signal })
+      : await worldStore.generateBriefing(prompt);
 
-    if (worldStore.error) {
+    if (options?.signal?.aborted || worldStore.error) {
       return { success: false };
     }
 

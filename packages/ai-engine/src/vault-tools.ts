@@ -312,21 +312,23 @@ async function runGetEntity(
   };
 }
 
-function resolveVisibleConnection(
-  conn: NonNullable<Entity["connections"]>[number],
+function resolveVisibleConnectionTarget(
+  targetId: string | undefined,
+  hidden: boolean | undefined,
+  label: string | undefined,
   deps: VaultToolDependencies,
   seen: Set<string>,
 ): { id: string; title: string; type: string; label?: string } | null {
-  if (deps.vault.isGuest && conn.hidden) return null;
-  if (!conn.target || seen.has(conn.target)) return null;
-  const target = findEntityById(deps.vault, conn.target);
+  if (deps.vault.isGuest && hidden) return null;
+  if (!targetId || seen.has(targetId)) return null;
+  const target = findEntityById(deps.vault, targetId);
   if (!isAllowedEntity(target, deps)) return null;
-  seen.add(conn.target);
+  seen.add(targetId);
   return {
     id: target.id,
     title: target.title,
     type: target.type,
-    ...(conn.label ? { label: conn.label } : {}),
+    ...(label ? { label } : {}),
   };
 }
 
@@ -344,15 +346,48 @@ function runGetConnections(
     };
   }
 
-  const seen = new Set<string>();
-  const connections = (entity.connections ?? [])
-    .map((conn) => resolveVisibleConnection(conn, deps, seen))
+  const seen = new Set<string>([entity.id]);
+  const outbound = (entity.connections ?? [])
+    .map((conn) =>
+      resolveVisibleConnectionTarget(
+        conn.target,
+        conn.hidden,
+        conn.label,
+        deps,
+        seen,
+      ),
+    )
     .filter(
       (
         item,
       ): item is { id: string; title: string; type: string; label?: string } =>
         item !== null,
     );
+
+  const rawInbound = Array.isArray(deps.vault.inboundConnections?.[entity.id])
+    ? (deps.vault.inboundConnections[entity.id] as Array<{
+        sourceId?: string;
+        connection?: { hidden?: boolean; label?: string };
+      }>)
+    : [];
+  const inbound = rawInbound
+    .map((item) =>
+      resolveVisibleConnectionTarget(
+        item?.sourceId,
+        item?.connection?.hidden,
+        item?.connection?.label,
+        deps,
+        seen,
+      ),
+    )
+    .filter(
+      (
+        item,
+      ): item is { id: string; title: string; type: string; label?: string } =>
+        item !== null,
+    );
+
+  const connections = [...outbound, ...inbound];
 
   return {
     ok: true,
