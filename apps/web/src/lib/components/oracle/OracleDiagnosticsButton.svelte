@@ -41,7 +41,14 @@
   });
 
   async function handleCopy() {
-    if (!isVisible || isDisabled) return;
+    if (!isVisible) return;
+    if (isDisabled) {
+      notificationStore.notify(
+        "Send an Oracle message first to capture session diagnostics",
+        "info",
+      );
+      return;
+    }
 
     const json = onGetSnapshot();
     if (!json) return;
@@ -82,12 +89,14 @@
     type="button"
     data-testid="copy-oracle-diagnostics"
     onclick={() => void handleCopy()}
-    disabled={isDisabled}
+    aria-disabled={isDisabled}
     title={tooltip}
     aria-label={copied
       ? "Oracle diagnostics copied"
       : "Copy Oracle Diagnostics"}
-    class="inline-flex items-center gap-1 rounded-full border border-theme-primary bg-theme-surface px-2.5 py-1 text-xs text-theme-text transition-colors hover:border-theme-primary disabled:cursor-not-allowed"
+    class="inline-flex items-center gap-1 rounded-full border bg-theme-surface px-2.5 py-1 text-xs transition-colors {isDisabled
+      ? 'cursor-not-allowed border-theme-border text-theme-text-muted'
+      : 'border-theme-primary text-theme-text hover:border-theme-primary'}"
   >
     {#if copied}
       <span class="icon-[lucide--check] h-3.5 w-3.5" aria-hidden="true"></span>
