@@ -13,6 +13,11 @@ const EXCERPT_MAX_CHARS = 240;
 const DEFAULT_MAX_ENTITY_CONTENT_CHARS = 32_000;
 const MAX_ENTITY_ALIASES = 16;
 const MAX_CONNECTIONS_RESULT = 24;
+const MAX_TOOL_ID_CHARS = 256;
+const MAX_TOOL_TITLE_CHARS = 240;
+const MAX_TOOL_TYPE_CHARS = 80;
+const MAX_TOOL_ALIAS_CHARS = 120;
+const MAX_TOOL_LABEL_CHARS = 160;
 
 export interface VaultToolDeclaration {
   name: "search_vault" | "get_entity" | "get_connections";
@@ -195,6 +200,15 @@ function pushUniqueText(target: string[], value: string | undefined): void {
   target.push(trimmed);
 }
 
+function truncateBounded(value: string, maxChars: number): string {
+  if (value.length <= maxChars) return value;
+  return `${value.slice(0, Math.max(0, maxChars - 1)).trimEnd()}…`;
+}
+
+function boundId(value: string): string {
+  return value.slice(0, MAX_TOOL_ID_CHARS);
+}
+
 function assertNotAborted(signal?: AbortSignal): void {
   if (!signal?.aborted) return;
   const error = new Error("Vault tool execution aborted");
@@ -291,16 +305,17 @@ async function runSearchVault(
     const entity = findEntityById(deps.vault, id);
     if (!isAllowedEntity(entity, deps)) continue;
     const { excerpt, fromLore } = buildExcerptInfo(entity, isGuest);
+    const title = truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS);
     if (isHiddenVaultEntity(entity, deps.vault)) {
-      pushUniqueText(gmOnlyTexts, entity.title);
+      pushUniqueText(gmOnlyTexts, title);
       pushUniqueText(gmOnlyTexts, excerpt);
     } else if (fromLore) {
       pushUniqueText(gmOnlyTexts, excerpt);
     }
     results.push({
-      id: entity.id,
-      title: entity.title,
-      type: entity.type,
+      id: boundId(entity.id),
+      title,
+      type: truncateBounded(entity.type, MAX_TOOL_TYPE_CHARS),
       excerpt,
     });
   }
@@ -376,12 +391,16 @@ function buildGetEntityResult(
     deps.maxEntityContentChars ?? DEFAULT_MAX_ENTITY_CONTENT_CHARS,
     DEFAULT_MAX_ENTITY_CONTENT_CHARS,
   );
+  const boundedTitle = truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS);
   const boundedEntity: Entity = {
     ...entity,
+    title: boundedTitle,
     lore: sliceTextField(entity.lore, maxContentChars),
     content: sliceTextField(entity.content, maxContentChars),
   };
-  const aliases = (entity.aliases ?? []).slice(0, MAX_ENTITY_ALIASES);
+  const aliases = (entity.aliases ?? [])
+    .slice(0, MAX_ENTITY_ALIASES)
+    .map((alias) => truncateBounded(alias, MAX_TOOL_ALIAS_CHARS));
   const privateLore = extractPrivateLore(boundedEntity, isGuest);
   const gmOnlyTexts = collectGetEntityGmOnlyTexts(
     boundedEntity,
@@ -389,16 +408,17 @@ function buildGetEntityResult(
     privateLore,
     aliases,
   );
+  const boundedId = boundId(entity.id);
   return {
     ok: true,
     name: "get_entity",
-    entityIds: [entity.id],
+    entityIds: [boundedId],
     ...(privateLore ? { privateLore } : {}),
     ...(gmOnlyTexts.length > 0 ? { gmOnlyTexts } : {}),
     response: {
-      id: entity.id,
-      title: entity.title,
-      type: entity.type,
+      id: boundedId,
+      title: boundedTitle,
+      type: truncateBounded(entity.type, MAX_TOOL_TYPE_CHARS),
       aliases,
       content: formatBoundedContext(boundedEntity, isGuest, maxContentChars),
     },
@@ -503,19 +523,23 @@ function resolveVisibleConnectionTarget(
   const target = findEntityById(deps.vault, targetId);
   if (!isAllowedEntity(target, deps)) return null;
   seen.add(targetId);
+  const boundedTitle = truncateBounded(target.title, MAX_TOOL_TITLE_CHARS);
+  const boundedLabel = label
+    ? truncateBounded(label, MAX_TOOL_LABEL_CHARS)
+    : undefined;
   recordConnectionGmOnlyTexts(
-    target,
+    { ...target, title: boundedTitle },
     deps.vault,
     rootHidden,
     hidden,
-    label,
+    boundedLabel,
     gmOnlyTexts,
   );
   return {
-    id: target.id,
-    title: target.title,
-    type: target.type,
-    ...(label ? { label } : {}),
+    id: boundId(target.id),
+    title: boundedTitle,
+    type: truncateBounded(target.type, MAX_TOOL_TYPE_CHARS),
+    ...(boundedLabel ? { label: boundedLabel } : {}),
   };
 }
 
@@ -571,9 +595,11 @@ function runGetConnections(
     };
   }
 
+  const rootTitle = truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS);
+  const rootId = boundId(entity.id);
   const rootHidden = isHiddenVaultEntity(entity, deps.vault);
   const gmOnlyTexts: string[] = [];
-  if (rootHidden) pushUniqueText(gmOnlyTexts, entity.title);
+  if (rootHidden) pushUniqueText(gmOnlyTexts, rootTitle);
 
   const seen = new Set<string>([entity.id]);
   const connections: VisibleConnectionEntry[] = [];
@@ -624,11 +650,11 @@ function runGetConnections(
   return {
     ok: true,
     name: "get_connections",
-    entityIds: [entity.id, ...connections.map((c) => c.id)],
+    entityIds: [rootId, ...connections.map((c) => c.id)],
     ...(gmOnlyTexts.length > 0 ? { gmOnlyTexts } : {}),
     response: {
-      id: entity.id,
-      title: entity.title,
+      id: rootId,
+      title: rootTitle,
       connections,
       ...(budget.truncated ? { truncated: true } : {}),
     },

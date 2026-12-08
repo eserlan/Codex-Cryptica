@@ -542,4 +542,65 @@ describe("AdventureTurnGenerationService vault tool calling", () => {
       }),
     ).rejects.toThrow(/leaked GM-only vault lore/i);
   });
+
+  it.each([
+    ["Vesper", "The courier whispers the code name Vesper at the gate."],
+    ["X7", "The hatch bears the mark X7 beside the hinge."],
+    ["Q", "Q"],
+  ])(
+    "blocks 1-to-7-character GM-only value %s when echoed in player-facing fields",
+    async (secretToken, echoedNarration) => {
+      const generateContent = vi
+        .fn()
+        .mockResolvedValueOnce({
+          response: {
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      functionCall: {
+                        name: "get_entity",
+                        args: { id: "npc-maren" },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+            text: () => "",
+          },
+        })
+        .mockResolvedValueOnce({
+          response: {
+            text: () => validTurnJson(echoedNarration),
+          },
+        });
+
+      const service = new AdventureTurnGenerationService({
+        getModel: vi.fn().mockResolvedValue({ generateContent }),
+      });
+
+      await expect(
+        service.generate({
+          session: makeSession(),
+          phase: "action",
+          playerAction: "Inspect the seal.",
+          anchors: [],
+          relevant: [],
+          executeVaultTool: async () => ({
+            ok: true,
+            name: "get_entity",
+            entityIds: ["npc-maren"],
+            gmOnlyTexts: [secretToken],
+            response: {
+              id: "npc-maren",
+              title: "Maren",
+              content: "Harbour keeper.",
+            },
+          }),
+        }),
+      ).rejects.toThrow(/leaked GM-only vault lore/i);
+    },
+  );
 });

@@ -193,6 +193,10 @@ export async function clearDefaultGenerationInteraction(sessionId: string) {
 
 const ADVENTURE_ENTITY_CONTENT_CHARS = 8_000;
 const ADVENTURE_CONNECTIONS_TO_EXAMINE = 200;
+const ADVENTURE_ENTITY_ID_CHARS = 256;
+const ADVENTURE_ENTITY_TITLE_CHARS = 240;
+const ADVENTURE_ENTITY_TYPE_CHARS = 80;
+const ADVENTURE_ENTITY_ALIAS_CHARS = 120;
 
 export interface AdventureVaultToolSource {
   activeVaultId?: string | null;
@@ -204,6 +208,7 @@ export interface AdventureVaultToolSource {
   defaultVisibility?: "visible" | "hidden";
   isGuest?: boolean;
   loadEntityContent?: (id: string) => Promise<unknown>;
+  isContentLoaded?: (id: string) => boolean;
 }
 
 function createVaultAbortError(message: string): DOMException {
@@ -250,10 +255,30 @@ function projectBoundedEntity(entity: Entity | undefined): Entity | undefined {
   if (!entity) return undefined;
   return {
     ...entity,
-    aliases: entity.aliases ? entity.aliases.slice(0, 16) : [],
+    id: entity.id.slice(0, ADVENTURE_ENTITY_ID_CHARS),
+    title: entity.title.slice(0, ADVENTURE_ENTITY_TITLE_CHARS),
+    type: entity.type.slice(0, ADVENTURE_ENTITY_TYPE_CHARS),
+    aliases: entity.aliases
+      ? entity.aliases
+          .slice(0, 16)
+          .map((alias) => alias.slice(0, ADVENTURE_ENTITY_ALIAS_CHARS))
+      : [],
     content: entity.content?.slice(0, ADVENTURE_ENTITY_CONTENT_CHARS) ?? "",
     lore: entity.lore?.slice(0, ADVENTURE_ENTITY_CONTENT_CHARS),
+    connections: [],
   };
+}
+
+function hasVerifiedEntityContent(
+  vaultSource: AdventureVaultToolSource,
+  id: string,
+  loaded: (Entity & { contentLoaded?: boolean }) | undefined,
+): loaded is Entity & { contentLoaded?: boolean } {
+  if (!loaded || loaded.contentLoaded === false) return false;
+  if (vaultSource.isContentLoaded && !vaultSource.isContentLoaded(id)) {
+    return false;
+  }
+  return true;
 }
 
 function createVaultContentLoader(
@@ -261,14 +286,25 @@ function createVaultContentLoader(
   boundEntitiesRef: unknown,
   vaultSource: AdventureVaultToolSource,
 ) {
-  const load = vaultSource.loadEntityContent;
-  if (!load) return undefined;
+  if (!vaultSource.loadEntityContent) return undefined;
   return async (id: string, toolSignal?: AbortSignal) => {
     assertVaultCurrent(boundVaultId, boundEntitiesRef, vaultSource, toolSignal);
-    await load(id);
+    const directResult = await vaultSource.loadEntityContent!(id);
     assertVaultCurrent(boundVaultId, boundEntitiesRef, vaultSource, toolSignal);
-    const loaded = vaultSource.entities?.[id];
-    return loaded ? { content: loaded.content, lore: loaded.lore } : undefined;
+    if (
+      directResult &&
+      typeof directResult === "object" &&
+      ("content" in directResult || "lore" in directResult)
+    ) {
+      return directResult as { content?: string; lore?: string };
+    }
+    const loaded = vaultSource.entities?.[id] as
+      | (Entity & { contentLoaded?: boolean })
+      | undefined;
+    if (!hasVerifiedEntityContent(vaultSource, id, loaded)) {
+      return undefined;
+    }
+    return { content: loaded.content, lore: loaded.lore };
   };
 }
 

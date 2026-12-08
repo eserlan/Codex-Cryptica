@@ -514,4 +514,72 @@ describe("vault-tools", () => {
       "reports to",
     ]);
   });
+
+  it("bounds oversized ids, titles, types, aliases, and connection labels across all tools", async () => {
+    const hugeId = `ent-${"i".repeat(1_000)}`;
+    const hugeTargetId = `tgt-${"t".repeat(1_000)}`;
+    const hugeTitle = "T".repeat(1_000);
+    const hugeType = "Y".repeat(300);
+    const hugeAlias = "A".repeat(500);
+    const hugeLabel = "L".repeat(500);
+    const main = makeEntity({
+      id: hugeId,
+      title: hugeTitle,
+      type: hugeType as any,
+      aliases: [hugeAlias],
+      content: "Short visible body.",
+      lore: undefined,
+      connections: [
+        {
+          target: hugeTargetId,
+          type: "related",
+          strength: 1,
+          label: hugeLabel,
+        },
+      ],
+    });
+    const peer = makeEntity({
+      id: hugeTargetId,
+      title: hugeTitle,
+      type: hugeType as any,
+      lore: undefined,
+    });
+    const vault = makeVault([main, peer]);
+
+    const searchRes = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "Short" } },
+      { vault },
+    );
+    const searchItem = (
+      searchRes.response.results as Array<Record<string, string>>
+    )[0]!;
+    expect(searchItem.id.length).toBeLessThanOrEqual(256);
+    expect(searchItem.title.length).toBeLessThanOrEqual(240);
+    expect(searchItem.type.length).toBeLessThanOrEqual(80);
+
+    const entityRes = await executeVaultToolCall(
+      { name: "get_entity", args: { id: hugeId } },
+      { vault },
+    );
+    expect(String(entityRes.response.id).length).toBeLessThanOrEqual(256);
+    expect(String(entityRes.response.title).length).toBeLessThanOrEqual(240);
+    expect(String(entityRes.response.type).length).toBeLessThanOrEqual(80);
+    expect(
+      (entityRes.response.aliases as string[])[0]!.length,
+    ).toBeLessThanOrEqual(120);
+
+    const connRes = await executeVaultToolCall(
+      { name: "get_connections", args: { id: hugeId } },
+      { vault },
+    );
+    expect(String(connRes.response.id).length).toBeLessThanOrEqual(256);
+    expect(String(connRes.response.title).length).toBeLessThanOrEqual(240);
+    const edge = (
+      connRes.response.connections as Array<Record<string, string>>
+    )[0]!;
+    expect(edge.id.length).toBeLessThanOrEqual(256);
+    expect(edge.title.length).toBeLessThanOrEqual(240);
+    expect(edge.type.length).toBeLessThanOrEqual(80);
+    expect(edge.label.length).toBeLessThanOrEqual(160);
+  });
 });

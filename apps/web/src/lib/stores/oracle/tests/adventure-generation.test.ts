@@ -394,4 +394,51 @@ describe("createAdventureVaultToolExecutor", () => {
     expect(res.response.connections).toEqual([]);
     expect(res.response.truncated).toBe(true);
   });
+
+  it("returns not found instead of stale preview text when lazy hydration fails and leaves contentLoaded false", async () => {
+    const previewEntity = {
+      id: "ent-lazy",
+      title: "Sunken Archive",
+      type: "location",
+      content: "Stale cache preview.",
+      lore: "Stale preview lore.",
+      contentLoaded: false,
+      connections: [],
+      visibility: "visible",
+      labels: [],
+      status: "active",
+    } as any;
+
+    const vaultSource = {
+      activeVaultId: "vault-a",
+      isInitialized: true,
+      selectedEntityId: null,
+      entities: { "ent-lazy": previewEntity },
+      allEntities: [previewEntity],
+      inboundConnections: {},
+      defaultVisibility: "visible" as const,
+      isGuest: false,
+      loadEntityContent: vi.fn(async () => {
+        // Simulates EntityContentLoader catching an OPFS read error and leaving contentLoaded: false.
+      }),
+      isContentLoaded: vi.fn(() => false),
+    };
+
+    const executor = createAdventureVaultToolExecutor(
+      "vault-a",
+      vaultSource,
+      undefined,
+    );
+    const res = await executor({
+      name: "get_entity",
+      args: { id: "ent-lazy" },
+    });
+    expect(vaultSource.loadEntityContent).toHaveBeenCalledWith("ent-lazy");
+    expect(res).toMatchObject({
+      ok: false,
+      name: "get_entity",
+      entityIds: [],
+      response: { error: "Not found" },
+    });
+  });
 });

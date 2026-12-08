@@ -3,9 +3,10 @@ import {
   type ToolLoopMessage,
   type ToolLoopModelTurn,
 } from "@codex/oracle-engine";
-import type {
-  AdventureToolCallDiagnostic,
-  AdventureTurnProposal,
+import {
+  detectTextTermsLeakage,
+  type AdventureToolCallDiagnostic,
+  type AdventureTurnProposal,
 } from "@codex/adventure-engine";
 import type { ContextMeasurement } from "./adventure-context-diagnostics";
 import type {
@@ -73,55 +74,14 @@ function collectGmOnlyTexts(
   }
 }
 
-function collectPlayerFacingText(proposal: AdventureTurnProposal): string {
-  const parts: string[] = [];
-  const visit = (value: unknown) => {
-    if (typeof value === "string") {
-      parts.push(value);
-    } else if (Array.isArray(value)) {
-      for (const item of value) visit(item);
-    } else if (value && typeof value === "object") {
-      for (const item of Object.values(value)) visit(item);
-    }
-  };
-  if (proposal.kind === "complete") {
-    const {
-      hiddenPatch: _hidden,
-      revealSecretIds: _reveals,
-      packageEvents: _packageEvents,
-      actorEvents: _actorEvents,
-      causalCommitments: _commitments,
-      timeAdvance,
-      ...visible
-    } = proposal;
-    visit(visible);
-    if (timeAdvance) {
-      visit({ minutes: timeAdvance.minutes, cause: timeAdvance.cause });
-    }
-  } else {
-    visit(proposal);
-  }
-  return parts.join("\n").toLowerCase();
-}
-
 function assertNoRetrievedLoreLeakage(
   proposal: AdventureTurnProposal,
   retrievedPrivateLore: readonly string[],
 ): void {
-  if (retrievedPrivateLore.length === 0) return;
-  const playerText = collectPlayerFacingText(proposal);
-  for (const lore of retrievedPrivateLore) {
-    const segments = lore
-      .split(/\n+/)
-      .map((line) => line.trim())
-      .filter((line) => line.length >= 8);
-    for (const segment of segments) {
-      if (playerText.includes(segment.toLowerCase())) {
-        throw new Error(
-          "Player-facing narration leaked GM-only vault lore retrieved during tool execution.",
-        );
-      }
-    }
+  if (detectTextTermsLeakage(proposal, retrievedPrivateLore).length > 0) {
+    throw new Error(
+      "Player-facing narration leaked GM-only vault lore retrieved during tool execution.",
+    );
   }
 }
 

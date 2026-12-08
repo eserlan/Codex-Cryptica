@@ -181,4 +181,34 @@ describe("runOracleToolLoop", () => {
     ).rejects.toThrow("Oracle tool response budget exhausted");
     expect(invokeModel).toHaveBeenCalledOnce();
   });
+
+  it("enforces the response budget before calling JSON.stringify on oversized payloads", async () => {
+    const stringifySpy = vi.spyOn(JSON, "stringify");
+    const invokeModel = vi
+      .fn()
+      .mockResolvedValueOnce({
+        functionCalls: [{ name: "get_entity", args: { id: "giant" } }],
+      })
+      .mockResolvedValueOnce({ text: "Final answer." });
+    const executeTool = vi.fn().mockResolvedValue({
+      ok: true,
+      name: "get_entity",
+      entityIds: ["giant"],
+      response: { id: "giant", content: "X".repeat(5_000) },
+    });
+
+    const result = await runOracleToolLoop({
+      initialMessages: [{ role: "user", content: "Inspect giant" }],
+      invokeModel,
+      executeTool,
+      maxToolResponseChars: 500,
+    });
+
+    expect(result.text).toBe("Final answer.");
+    const stringifiedSizes = stringifySpy.mock.calls.map(
+      ([arg]) => typeof arg === "object" && arg !== null && "content" in arg,
+    );
+    expect(stringifiedSizes).not.toContain(true);
+    stringifySpy.mockRestore();
+  });
 });
