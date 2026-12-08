@@ -556,17 +556,23 @@ function copyGenerationMetadata(
       : {}),
     ...(generation.toolCalls
       ? {
-          toolCalls: generation.toolCalls.slice(0, 16).map((call) => ({
-            name: call.name.slice(0, 64),
-            ok: call.ok,
-            durationMs: Math.min(
-              600_000,
-              Math.max(0, Math.round(call.durationMs)),
-            ),
-            ...(call.entityIds?.length
-              ? { entityIds: call.entityIds.slice(0, 16) }
-              : {}),
-          })),
+          toolCalls: generation.toolCalls.slice(0, 16).map((call) => {
+            const boundedEntityIds = call.entityIds
+              ?.map((entry) => entry.slice(0, 160))
+              .filter((entry) => entry.length > 0)
+              .slice(0, 16);
+            return {
+              name: call.name.slice(0, 64),
+              ok: call.ok,
+              durationMs: Math.min(
+                600_000,
+                Math.max(0, Math.round(call.durationMs)),
+              ),
+              ...(boundedEntityIds?.length
+                ? { entityIds: boundedEntityIds }
+                : {}),
+            };
+          }),
         }
       : {}),
   };

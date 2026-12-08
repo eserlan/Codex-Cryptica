@@ -32,22 +32,27 @@ const REPAIR_NOTE =
 
 const MAX_DIAGNOSTIC_TOOL_CALLS = 16;
 const MAX_DIAGNOSTIC_ENTITY_IDS = 16;
+const MAX_DIAGNOSTIC_ENTITY_ID_LENGTH = 160;
 const MAX_DIAGNOSTIC_DURATION_MS = 600_000;
 
 function boundToolCallDiagnostics(
   toolCalls: AdventureToolCallDiagnostic[],
 ): AdventureToolCallDiagnostic[] {
-  return toolCalls.slice(0, MAX_DIAGNOSTIC_TOOL_CALLS).map((call) => ({
-    name: call.name.slice(0, 64),
-    ok: call.ok,
-    durationMs: Math.min(
-      MAX_DIAGNOSTIC_DURATION_MS,
-      Math.max(0, Math.round(call.durationMs)),
-    ),
-    ...(call.entityIds?.length
-      ? { entityIds: call.entityIds.slice(0, MAX_DIAGNOSTIC_ENTITY_IDS) }
-      : {}),
-  }));
+  return toolCalls.slice(0, MAX_DIAGNOSTIC_TOOL_CALLS).map((call) => {
+    const boundedEntityIds = call.entityIds
+      ?.map((entry) => entry.slice(0, MAX_DIAGNOSTIC_ENTITY_ID_LENGTH))
+      .filter((entry) => entry.length > 0)
+      .slice(0, MAX_DIAGNOSTIC_ENTITY_IDS);
+    return {
+      name: call.name.slice(0, 64),
+      ok: call.ok,
+      durationMs: Math.min(
+        MAX_DIAGNOSTIC_DURATION_MS,
+        Math.max(0, Math.round(call.durationMs)),
+      ),
+      ...(boundedEntityIds?.length ? { entityIds: boundedEntityIds } : {}),
+    };
+  });
 }
 
 function collectPlayerFacingText(proposal: AdventureTurnProposal): string {
@@ -240,6 +245,19 @@ export class AdventureToolGeneration {
       const privateLore = (result as { privateLore?: string }).privateLore;
       if (typeof privateLore === "string" && privateLore.trim()) {
         retrievedPrivateLore.push(privateLore.trim());
+      }
+      const response = result.response as
+        | { content?: unknown; results?: Array<{ excerpt?: unknown }> }
+        | undefined;
+      if (typeof response?.content === "string" && response.content.trim()) {
+        retrievedPrivateLore.push(response.content.trim());
+      }
+      if (Array.isArray(response?.results)) {
+        for (const item of response.results) {
+          if (typeof item?.excerpt === "string" && item.excerpt.trim()) {
+            retrievedPrivateLore.push(item.excerpt.trim());
+          }
+        }
       }
       return result;
     };

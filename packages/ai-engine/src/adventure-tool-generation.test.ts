@@ -418,4 +418,119 @@ describe("AdventureTurnGenerationService vault tool calling", () => {
 
     expect(result.generationInfo?.toolCalls?.[0]?.entityIds).toHaveLength(16);
   });
+
+  it("truncates overlong vault entity IDs to 160 chars in toolCalls diagnostics and blocks verbatim content echo", async () => {
+    const longId = `entity-${"x".repeat(200)}`;
+    const generateContent = vi
+      .fn()
+      .mockResolvedValueOnce({
+        response: {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    functionCall: {
+                      name: "get_entity",
+                      args: { id: longId },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+          text: () => "",
+        },
+      })
+      .mockResolvedValueOnce({
+        response: {
+          text: () => validTurnJson("You step cautiously onto the stone pier."),
+        },
+      });
+
+    const aiClient: AdventureAIClient = {
+      getModel: vi.fn().mockResolvedValue({ generateContent }),
+    };
+
+    const service = new AdventureTurnGenerationService(aiClient);
+    const result = await service.generate({
+      session: makeSession(),
+      phase: "action",
+      playerAction: "Inspect the pier.",
+      anchors: [],
+      relevant: [],
+      executeVaultTool: async () => ({
+        ok: true,
+        name: "get_entity",
+        entityIds: [longId],
+        response: {
+          id: longId,
+          content: "Hidden dockside cipher written inside the ledger margin.",
+        },
+      }),
+    });
+
+    expect(result.generationInfo?.toolCalls?.[0]?.entityIds?.[0]).toHaveLength(
+      160,
+    );
+
+    const leakGenerate = vi
+      .fn()
+      .mockResolvedValueOnce({
+        response: {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    functionCall: {
+                      name: "search_vault",
+                      args: { query: "cipher" },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+          text: () => "",
+        },
+      })
+      .mockResolvedValueOnce({
+        response: {
+          text: () =>
+            validTurnJson(
+              "The note reads: Hidden dockside cipher written inside the ledger margin.",
+            ),
+        },
+      });
+
+    const leakService = new AdventureTurnGenerationService({
+      getModel: vi.fn().mockResolvedValue({ generateContent: leakGenerate }),
+    });
+    await expect(
+      leakService.generate({
+        session: makeSession(),
+        phase: "action",
+        playerAction: "Read the note.",
+        anchors: [],
+        relevant: [],
+        executeVaultTool: async () => ({
+          ok: true,
+          name: "search_vault",
+          entityIds: [longId],
+          response: {
+            results: [
+              {
+                id: longId,
+                title: "Ledger",
+                type: "Note",
+                excerpt:
+                  "Hidden dockside cipher written inside the ledger margin.",
+              },
+            ],
+          },
+        }),
+      }),
+    ).rejects.toThrow(/leaked GM-only vault lore/i);
+  });
 });

@@ -164,7 +164,7 @@
       data-testid="adventure-vault-tool-status"
     >
       <span
-        class="icon-[lucide--search] h-3.5 w-3.5 animate-pulse"
+        class="icon-[lucide--search] h-3.5 w-3.5 motion-safe:animate-pulse"
         aria-hidden="true"
       ></span>
       <span>Consulting vault…</span>

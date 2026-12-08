@@ -296,8 +296,15 @@ async function runGetEntity(
   }
 
   const isGuest = Boolean(deps.vault.isGuest);
-  const content = getConsolidatedContext(entity, { isGuest });
-  const privateLore = !isGuest ? entity.lore?.trim() || undefined : undefined;
+  const rawContent = getConsolidatedContext(entity, { isGuest });
+  const MAX_ENTITY_CONTENT_CHARS = 8_000;
+  const content =
+    rawContent.length > MAX_ENTITY_CONTENT_CHARS
+      ? `${rawContent.slice(0, MAX_ENTITY_CONTENT_CHARS)}…`
+      : rawContent;
+  const privateLore = !isGuest
+    ? entity.lore?.trim().slice(0, MAX_ENTITY_CONTENT_CHARS) || undefined
+    : undefined;
   return {
     ok: true,
     name: "get_entity",
