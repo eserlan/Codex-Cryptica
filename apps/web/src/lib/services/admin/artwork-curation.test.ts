@@ -124,7 +124,7 @@ describe("seed entry", () => {
     expect(entry).toMatchObject({
       alt: "Broad-shouldered smith at a glowing anvil.",
       demographicCues: ["female"],
-      provenance: { model: "gpt-image-1", prompt: "the prompt" },
+      provenance: { model: "gpt-image-1.5", prompt: "the prompt" },
     });
   });
 

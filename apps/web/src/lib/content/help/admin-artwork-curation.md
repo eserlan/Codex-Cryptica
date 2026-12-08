@@ -13,7 +13,7 @@ The Artwork tab in **Admin → Vaults** helps an authorised operator turn anonym
 ## Before you start
 
 - Sign in to the admin console with an admin token.
-- Configure the worker's `OPENAI_API_KEY` secret for `gpt-image-1` generation. Demand review and saved decisions work without this key, but generation will not.
+- Configure the worker's `OPENAI_API_KEY` secret for `gpt-image-1.5` generation. Demand review and saved decisions work without this key, but generation will not.
 - Make sure the public artwork R2 bucket is available before publishing.
 
 ## Review and publish an image

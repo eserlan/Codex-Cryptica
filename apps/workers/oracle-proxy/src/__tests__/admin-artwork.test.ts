@@ -367,7 +367,7 @@ describe("admin artwork: generate", () => {
     proposalKey: "npc:fantasy:smith:human+smith:female",
   };
 
-  it("calls gpt-image-1 with the right size and returns the image", async () => {
+  it("calls gpt-image-1.5 with the right size and returns the image", async () => {
     const env = makeEnv();
     const fetchImpl = vi.fn(
       async () =>
@@ -387,7 +387,7 @@ describe("admin artwork: generate", () => {
       RequestInit,
     ];
     expect(JSON.parse(String(init.body))).toEqual({
-      model: "gpt-image-1",
+      model: "gpt-image-1.5",
       prompt: valid.prompt,
       size: "1024x1536",
       quality: "high",
