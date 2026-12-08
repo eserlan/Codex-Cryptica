@@ -598,48 +598,28 @@ describe("proposer-analysis", () => {
         if (sentPayloads.length === 2) {
           return new Response(
             JSON.stringify({
-              candidates: [
-                {
-                  content: {
-                    parts: [
-                      {
-                        functionCall: {
-                          name: "get_entity",
-                          args: { id: "watch" },
-                        },
-                      },
-                    ],
-                  },
-                },
-              ],
+              content: "",
+              modelKey: "gemini-flash-lite",
+              functionCalls: [{ name: "get_entity", args: { id: "watch" } }],
             }),
             { status: 200, headers: { "Content-Type": "application/json" } },
           );
         }
         return new Response(
           JSON.stringify({
-            candidates: [
-              {
-                content: {
-                  parts: [
-                    {
-                      text: JSON.stringify({
-                        connections: [
-                          {
-                            targetId: "citadel",
-                            type: "located_in",
-                            label: "Garrisons",
-                            reason: "2-hop link via Silver Watch",
-                            context: "Commander of the Silver Watch",
-                            confidence: 0.9,
-                          },
-                        ],
-                      }),
-                    },
-                  ],
+            content: JSON.stringify({
+              connections: [
+                {
+                  targetId: "citadel",
+                  type: "located_in",
+                  label: "Garrisons",
+                  reason: "2-hop link via Silver Watch",
+                  context: "Commander of the Silver Watch",
+                  confidence: 0.9,
                 },
-              },
-            ],
+              ],
+            }),
+            modelKey: "gemini-flash-lite",
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
@@ -677,7 +657,7 @@ describe("proposer-analysis", () => {
     });
 
     expect(sentPayloads).toHaveLength(3);
-    // Round 1 (operation pipeline) & Round 2 (legacy passthrough) must both send exact shape
+    // Round 1 & Round 2 (operation pipeline) must both send exact shape
     expect(sentPayloads[0].tools).toEqual([
       { functionDeclarations: VAULT_TOOL_DECLARATIONS },
     ]);
@@ -814,7 +794,7 @@ describe("proposer-analysis", () => {
     expect(liveSearch.search).toHaveBeenCalledTimes(1);
   });
 
-  it("filterPersistableProposals removes self links, live exclusions, and guest-hidden targets", () => {
+  it("filterPersistableProposals removes self links, live exclusions, deleted targets, and guest-hidden targets", () => {
     const liveEntity = makeEntity({
       id: "src",
       title: "Source",
@@ -854,6 +834,7 @@ describe("proposer-analysis", () => {
       proposals: [
         { ...base, id: "v1:src:src", targetId: "src" },
         { ...base, id: "v1:src:already", targetId: "already" },
+        { ...base, id: "v1:src:deleted-id", targetId: "deleted-id" },
         { ...base, id: "v1:src:hidden-id", targetId: "hidden-id" },
         { ...base, id: "v1:src:keep-id", targetId: "keep-id" },
       ],

@@ -227,10 +227,13 @@ export function filterPersistableProposals(params: {
     ) {
       return false;
     }
-    const targetEntity = params.liveEntities?.[proposal.targetId];
-    return (
-      !targetEntity ||
-      isRetrievalEntityVisible(targetEntity, params.vaultSnapshot)
+    if (!params.liveEntities) {
+      return true;
+    }
+    const targetEntity = params.liveEntities[proposal.targetId];
+    return Boolean(
+      targetEntity &&
+      isRetrievalEntityVisible(targetEntity, params.vaultSnapshot),
     );
   });
 }
