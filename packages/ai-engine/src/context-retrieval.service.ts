@@ -1,3 +1,5 @@
+import { RetrievalStyleCache } from "./context-retrieval-style";
+import { hydrateContextCandidates } from "./context-retrieval-hydration";
 import { isEntityVisible } from "schema";
 import { availableRecordTitles } from "./context-retrieval-records";
 import {
@@ -25,34 +27,19 @@ import {
 } from "./retrieval-evidence";
 
 export class DefaultContextRetrievalService implements ContextRetrievalService {
-  private styleCache: string | null = null;
-  private styleTitleCache: string | null = null;
-  private cachedVaultId: string | null = null;
+  private readonly styleCache: RetrievalStyleCache;
   private _searchService?: AISearchService;
 
   constructor(searchService?: AISearchService) {
     this._searchService = searchService;
+    this.styleCache = new RetrievalStyleCache(
+      (query, vault, options) => this.search(query, vault, options),
+      (entity, options) => this.getConsolidatedContext(entity, options),
+    );
   }
 
   private get searchService() {
     return this._searchService || getAISearchService();
-  }
-
-  private async hydrateEntityContent(
-    vault: VaultMinimal,
-    id: string,
-  ): Promise<void> {
-    if (!vault.loadEntityContent) return;
-    const loaded = await vault.loadEntityContent(id);
-    if (!loaded || typeof loaded !== "object") return;
-    const target = vault.entities?.[id];
-    if (!target) return;
-    if (typeof loaded.content === "string") {
-      target.content = loaded.content;
-    }
-    if (typeof loaded.lore === "string") {
-      target.lore = loaded.lore;
-    }
   }
 
   getConsolidatedContext(entity: any, options?: { isGuest?: boolean }): string {
@@ -85,65 +72,8 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
       candidates: OracleRetrievedCandidateDiagnostic[];
     };
   }> {
-    let styleContext = "";
-    let activeStyleTitle: string | undefined;
-
-    const currentVaultId = vault.activeVaultId || vault.id || "default";
-    if (this.cachedVaultId !== currentVaultId) {
-      this.clearStyleCache();
-      this.cachedVaultId = currentVaultId;
-    }
-
-    // 1. Retrieve Global Art Style (Influences tone/description)
-    if (this.styleCache !== null) {
-      styleContext = this.styleCache;
-      activeStyleTitle = this.styleTitleCache || undefined;
-    } else {
-      const styleResults = await this.search(
-        "art style direction visual aesthetic style guide",
-        vault,
-        { limit: 3, includeDrafts: true },
-      );
-      const styleKeywords = [
-        "art style",
-        "visual aesthetic",
-        "style guide",
-        "art direction",
-        "visual direction",
-      ];
-      let bestStyleId: string | undefined;
-
-      for (const res of styleResults) {
-        if (res.score > 0.4) {
-          const ent = vault.entities[res.id];
-          const title = ent?.title?.toLowerCase() || "";
-          if (styleKeywords.some((kw) => title.includes(kw))) {
-            bestStyleId = res.id;
-            break;
-          }
-        }
-      }
-
-      if (bestStyleId) {
-        const styleId = bestStyleId;
-        await this.hydrateEntityContent(vault, styleId);
-        const styleEntity = vault.entities[styleId];
-        const isVisible =
-          !vault.isGuest ||
-          (styleEntity &&
-            isEntityVisible(styleEntity, {
-              sharedMode: true,
-              defaultVisibility: vault.defaultVisibility,
-            }));
-
-        if (styleEntity && isVisible) {
-          styleContext = `--- GLOBAL ART STYLE ---\n${this.getConsolidatedContext(styleEntity, { isGuest: vault.isGuest })}\n\n`;
-          activeStyleTitle = styleEntity.title;
-          this.styleCache = styleContext;
-          this.styleTitleCache = activeStyleTitle || "";
-        }
-      }
-    }
+    const { context: styleContext, title: activeStyleTitle } =
+      await this.styleCache.retrieve(vault);
 
     // Ensure the style entity itself isn't treated as a subject in the prose.
     // We use a local set to avoid polluting the caller's excludeTitles,
@@ -191,39 +121,17 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
         ? collectRelatedEntityIds(recallAnchorIds, vault)
         : [];
 
-    // Pre-load content for entity IDs that will contribute to the oracle
-    // context.  This is needed because graph entities start with content = ""
-    // (lazy-loaded); the Dexie round-trip is batched here to keep the loop
-    // below synchronous.  Pinned IDs are capped to a budget-aligned window so
-    // a query with hundreds of @mentions cannot fan out unbounded OPFS reads.
-    const MAX_HYDRATED_PINNED = 20;
-    const pinnedToHydrate = pinned.slice(0, MAX_HYDRATED_PINNED);
-    const hydratedPinnedOverflow = new Set(pinned.slice(MAX_HYDRATED_PINNED));
-    if (vault.loadEntityContent) {
-      const candidateIds = new Set<string>();
-      for (const id of pinnedToHydrate) candidateIds.add(id);
-      if (activeId) candidateIds.add(activeId);
-      if (explicitSubject) candidateIds.add(explicitSubject);
-      if (primaryEntityId) candidateIds.add(primaryEntityId);
-      if (lastEntityId) candidateIds.add(lastEntityId);
-      for (const id of focusIds) candidateIds.add(id);
-      for (const id of relatedIds) candidateIds.add(id);
-      for (const res of results) candidateIds.add(res.id);
-      // Also pre-fetch connections of the top 3 results.
-      for (const res of results.slice(0, 3)) {
-        const e = vault.entities[res.id];
-        if (e?.connections) {
-          for (const c of e.connections) {
-            candidateIds.add(c.target);
-          }
-        }
-      }
-      await Promise.all(
-        Array.from(candidateIds).map((id) =>
-          this.hydrateEntityContent(vault, id),
-        ),
-      );
-    }
+    // Hydrate bodies before checking lexical evidence, including lore-only hits.
+    const hydratedPinnedOverflow = await hydrateContextCandidates(vault, {
+      pinned,
+      activeId,
+      explicitSubject,
+      primaryEntityId,
+      lastEntityId,
+      focusIds,
+      relatedIds,
+      results,
+    });
 
     // FlexSearch's suggested hits can carry a high field-weight score even
     // when none of the user's distinctive terms occurs in the retrieved lore.
@@ -588,9 +496,7 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
   }
 
   clearStyleCache() {
-    this.styleCache = null;
-    this.styleTitleCache = null;
-    this.cachedVaultId = null;
+    this.styleCache.clear();
   }
 }
 
