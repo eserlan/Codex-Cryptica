@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CONTINUATION_EXEMPT_GENERATOR_SLUGS,
+  getContinuationCtaAnalytics,
   getGeneratorContinuationConfig,
   shouldShowGeneratorContinuation,
 } from "./generator-continuation";
@@ -34,6 +35,25 @@ describe("generator-continuation", () => {
       headline: "Keep the system ready for the next jump",
       ctaLabel: "Add to my Codex",
       localFirstNotice: "No account needed; stored locally in this browser.",
+    });
+    expect(getContinuationCtaAnalytics(starSystem!)).toEqual({
+      placement: "result_actions",
+      variant: "near_result_compact",
+    });
+    expect(
+      getContinuationCtaAnalytics(getGeneratorContinuationConfig("world")!),
+    ).toEqual({
+      placement: "benefits_card",
+      variant: "benefits_card_compact",
+    });
+    expect(
+      getContinuationCtaAnalytics({
+        placement: "near-result",
+        ctaVariant: "inline_save",
+      }),
+    ).toEqual({
+      placement: "result_actions",
+      variant: "inline_save",
     });
 
     const npc = getGeneratorContinuationConfig("npc");
