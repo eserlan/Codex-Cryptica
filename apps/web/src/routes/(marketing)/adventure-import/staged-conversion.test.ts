@@ -905,7 +905,7 @@ describe("hierarchical inventory for very long sources (#5043)", () => {
       kind: "codex-cryptica.adventure-checkpoint",
       manifestVersion: 1,
       status: "partial",
-      metadata: bookMetadata,
+      metadata: structuredClone(bookMetadata),
       source: {
         fileName: "vault-of-storms.pdf",
         pageCount: 120,
@@ -985,7 +985,7 @@ describe("hierarchical inventory for very long sources (#5043)", () => {
       kind: "codex-cryptica.adventure-checkpoint",
       manifestVersion: 1,
       status: "partial",
-      metadata: bookMetadata,
+      metadata: structuredClone(bookMetadata),
       source: {
         fileName: "vault-of-storms.pdf",
         pageCount: 120,
@@ -1053,6 +1053,8 @@ describe("hierarchical inventory for very long sources (#5043)", () => {
       "Never invent sections, entries, page numbers or owners",
     );
     expect(STAGED_RECONCILE_INVENTORY_PROMPT).toContain("node reconcile.js");
+    expect(STAGED_RECONCILE_INVENTORY_PROMPT).toContain('"status": "partial"');
+    expect(STAGED_RECONCILE_INVENTORY_PROMPT).toContain('"expectedCounts"');
   });
 
   it("reconciles a 120-page 3-part inventory cleanly and passes Ajv schema validation", () => {
@@ -1067,6 +1069,7 @@ describe("hierarchical inventory for very long sources (#5043)", () => {
     expect(result.ok).toBe(true);
     expect(result.errors).toEqual([]);
     expect(result.manifest).not.toBeNull();
+    expect(result.manifest?.status).toBe("partial");
     expect(validateCheckpoint(result.manifest)).toBe(true);
     expect(result.manifest?.sections.map((s) => s.key)).toEqual([
       "s01",
@@ -1284,8 +1287,175 @@ describe("hierarchical inventory for very long sources (#5043)", () => {
     const badStatus = structuredClone(part1!) as Record<string, unknown>;
     badStatus.status = "draft";
     expect(reconcileManifests([badStatus]).errors[0]).toContain(
-      "invalid status",
+      'status must be "partial"',
     );
+
+    const completeParts = makePaginatedParts();
+    completeParts[1]!.status = "complete";
+    expect(reconcileManifests(completeParts).errors).toContain(
+      'part 2: status must be "partial" for Stage 1a part manifests (got "complete")',
+    );
+
+    const failedParts = makePaginatedParts();
+    failedParts[2]!.status = "failed";
+    expect(reconcileManifests(failedParts).errors).toContain(
+      'part 3: status must be "partial" for Stage 1a part manifests (got "failed")',
+    );
+  });
+
+  it("rejects unknown properties at every schema-constrained object boundary", () => {
+    const cases: Array<
+      [string, (parts: ReturnType<typeof makePaginatedParts>) => void, string]
+    > = [
+      [
+        "top-level manifest",
+        (parts) => {
+          (parts[0] as Record<string, unknown>).extraTop = true;
+        },
+        'unsupported field "extraTop"',
+      ],
+      [
+        "metadata",
+        (parts) => {
+          (parts[0]!.metadata as Record<string, unknown>).extraMeta = true;
+        },
+        'unsupported field "extraMeta"',
+      ],
+      [
+        "source",
+        (parts) => {
+          (parts[0]!.source as Record<string, unknown>).extraSource = true;
+        },
+        'unsupported field "extraSource"',
+      ],
+      [
+        "source.unreadable",
+        (parts) => {
+          (
+            parts[2]!.source.unreadable[0] as Record<string, unknown>
+          ).extraUnreadable = true;
+        },
+        'unsupported field "extraUnreadable"',
+      ],
+      [
+        "section",
+        (parts) => {
+          (parts[0]!.sections[0] as Record<string, unknown>).extraSection =
+            true;
+        },
+        'unsupported field "extraSection"',
+      ],
+      [
+        "section.pages",
+        (parts) => {
+          (parts[0]!.sections[0]!.pages as Record<string, unknown>).extraPages =
+            true;
+        },
+        'unsupported field "extraPages"',
+      ],
+      [
+        "section.owns[]",
+        (parts) => {
+          (
+            parts[0]!.sections[0]!.owns[0] as Record<string, unknown>
+          ).extraOwns = true;
+        },
+        'unsupported field "extraOwns"',
+      ],
+      [
+        "sharedIds[]",
+        (parts) => {
+          (parts[0]!.sharedIds[0] as Record<string, unknown>).extraShared =
+            true;
+        },
+        'unsupported field "extraShared"',
+      ],
+      [
+        "completed[]",
+        (parts) => {
+          parts[0]!.completed.push({
+            section: "s01",
+            file: "chunk-01.json",
+            counts: { locations: 1 },
+            extraCompleted: true,
+          } as never);
+        },
+        'unsupported field "extraCompleted"',
+      ],
+      [
+        "pending[]",
+        (parts) => {
+          parts[0]!.pending.push({
+            id: "citadel-loc-engine",
+            referencedBy: "harbour-actor-admiral",
+            expectedIn: "s04",
+            extraPending: true,
+          } as never);
+        },
+        'unsupported field "extraPending"',
+      ],
+      [
+        "gaps[]",
+        (parts) => {
+          (parts[2]!.gaps[0] as Record<string, unknown>).extraGap = true;
+        },
+        'unsupported field "extraGap"',
+      ],
+      [
+        "gaps[].pages",
+        (parts) => {
+          (parts[2]!.gaps[0]!.pages as Record<string, unknown>).extraGapPage =
+            true;
+        },
+        'unsupported field "extraGapPage"',
+      ],
+    ];
+
+    for (const [_name, mutate, expectedError] of cases) {
+      const parts = makePaginatedParts();
+      mutate(parts);
+      const res = reconcileManifests(parts);
+      expect(res.ok).toBe(false);
+      expect(res.errors.some((e) => e.includes(expectedError))).toBe(true);
+    }
+  });
+
+  it("rejects mismatched expectedCounts vs section owns counts", () => {
+    const mismatchCount = makePaginatedParts();
+    mismatchCount[0]!.sections[0]!.owns.push({
+      id: "harbour-actor-mate",
+      collection: "actors",
+      page: 14,
+    });
+    expect(
+      reconcileManifests(mismatchCount).errors.some((e) =>
+        e.includes(
+          "expectedCounts.actors is 1, but owns has 2 actors entry(s)",
+        ),
+      ),
+    ).toBe(true);
+
+    const omittedExpected = makePaginatedParts();
+    delete (
+      omittedExpected[0]!.sections[0]!.expectedCounts as Record<string, number>
+    ).locations;
+    expect(
+      reconcileManifests(omittedExpected).errors.some((e) =>
+        e.includes(
+          "expectedCounts.locations is 0, but owns has 1 locations entry(s)",
+        ),
+      ),
+    ).toBe(true);
+
+    const unownedExpected = makePaginatedParts();
+    (
+      unownedExpected[0]!.sections[0]!.expectedCounts as Record<string, number>
+    ).items = 1;
+    expect(
+      reconcileManifests(unownedExpected).errors.some((e) =>
+        e.includes("expectedCounts.items is 1, but owns has 0 items entry(s)"),
+      ),
+    ).toBe(true);
   });
 
   it("rejects metadata, fileName, and pageCount mismatches across parts", () => {
@@ -1419,6 +1589,35 @@ describe("hierarchical inventory for very long sources (#5043)", () => {
       expect.stringContaining("pages 46-50"),
       expect.stringContaining("pages 111-120"),
     ]);
+
+    const sectionVsUnreadable = makePaginatedParts();
+    sectionVsUnreadable[2]!.sections[0]!.pages = { from: 81, to: 115 };
+    expect(
+      reconcileManifests(sectionVsUnreadable).errors.some((e) =>
+        e.includes("overlapping page range"),
+      ),
+    ).toBe(true);
+
+    const interiorUnreadable = makePaginatedParts();
+    interiorUnreadable[0]!.source.unreadable = [
+      { from: 10, to: 12, note: "Blank insert." },
+    ];
+    expect(
+      reconcileManifests(interiorUnreadable).errors.some((e) =>
+        e.includes("overlapping page range"),
+      ),
+    ).toBe(true);
+
+    const overlappingUnreadable = makePaginatedParts();
+    overlappingUnreadable[1]!.source.unreadable = [
+      { from: 108, to: 115, note: "Water stain." },
+    ];
+    overlappingUnreadable[2]!.sections[0]!.pages = { from: 81, to: 107 };
+    expect(
+      reconcileManifests(overlappingUnreadable).errors.some((e) =>
+        e.includes("overlapping page range"),
+      ),
+    ).toBe(true);
   });
 
   it("handles huge page counts via ranges and escapes control characters in diagnostics", () => {

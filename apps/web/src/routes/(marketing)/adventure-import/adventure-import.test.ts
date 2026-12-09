@@ -104,7 +104,7 @@ describe("canonical prompt source authority", () => {
 });
 
 const copyMock = vi.fn<(...args: unknown[]) => Promise<boolean>>();
-const config = vi.hoisted(() => ({ isStaging: false }));
+const config = vi.hoisted(() => ({ isStaging: false, base: "" }));
 
 vi.mock("#lib/config/index.js", async () => {
   const actual = await vi.importActual<object>("#lib/config/index.js");
@@ -119,7 +119,7 @@ vi.mock("#lib/config/index.js", async () => {
 vi.mock("$app/paths", () => ({
   base: "",
   asset: (p: string) => p,
-  resolve: (p: string) => p,
+  resolve: (p: string) => (p === "" ? config.base : p),
 }));
 
 vi.mock("#lib/utils/share-link.js", async () => {
@@ -138,6 +138,7 @@ describe("Adventure JSON Conversion Guide (/adventure-import)", () => {
     document.head.innerHTML = "";
     copyMock.mockReset();
     config.isStaging = false;
+    config.base = "";
   });
 
   it("builds the prompt's absolute URLs from CANONICAL_ORIGIN", () => {
@@ -988,6 +989,23 @@ describe("Adventure JSON Conversion Guide (/adventure-import)", () => {
         STAGED_RECONCILE_INVENTORY_PROMPT,
         STAGED_RECONCILE_SCRIPT,
       ]);
+      expect(
+        details.querySelector(
+          'a[href="/schemas/adventure-checkpoint/v1.json"]',
+        ),
+      ).toBeTruthy();
+    });
+
+    it("resolves the multi-part checkpoint schema link with basePath when deployed under a subpath", () => {
+      config.base = "/codex/";
+      render(Page);
+
+      const details = screen.getByTestId("stage-inventory-parts");
+      expect(
+        details.querySelector(
+          'a[href="/codex/schemas/adventure-checkpoint/v1.json"]',
+        ),
+      ).toBeTruthy();
     });
 
     it("copies the right text per stage and the assemble script", async () => {

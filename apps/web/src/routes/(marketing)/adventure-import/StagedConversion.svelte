@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { basePath } from "#lib/utils/base-path.js";
   import { createCopier } from "./copy-feedback.svelte.js";
   import {
     STAGED_ANCHOR,
@@ -97,6 +98,7 @@
     },
   ];
 
+  const cleanBase = basePath();
   const scriptCopier = createCopier(STAGED_ASSEMBLE_SCRIPT);
   const manifestCopier = createCopier(STAGED_MANIFEST_EXAMPLE);
   const checkCopier = createCopier(STAGED_CHECK_SCRIPT);
@@ -177,7 +179,7 @@
           starting Stage 2. Every part manifest and the reconciled manifest
           follow the same
           <a
-            href="/schemas/adventure-checkpoint/v1.json"
+            href="{cleanBase}/schemas/adventure-checkpoint/v1.json"
             class="underline font-semibold">checkpoint schema</a
           >.
         </p>

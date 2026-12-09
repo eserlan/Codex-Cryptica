@@ -55,11 +55,11 @@ Below are my partial Stage 1a checkpoint manifests for one adventure. Merge and 
 [PASTE ALL PART MANIFEST JSONS HERE]
 
 Check and reconcile the parts using these rules:
-1. Verify that every part has identical "metadata", "source.fileName" and "source.pageCount". If any part disagrees, stop and report the mismatch instead of guessing which one is right. Combine and deduplicate "source.unreadable" entries.
-2. Order all "sections" in source order (by starting page for paginated sources, or original part order for unpaginated sources). Verify that section "key" values, "idPrefix" values and "chunkFile" names are unique and continuous without overlaps. Only renumber colliding keys or chunk files if parts overlapped in naming, updating matching "owner" references at the same time.
+1. Verify that every part has "status": "partial" and identical "metadata", "source.fileName" and "source.pageCount". If any part disagrees or has a different status, stop and report the problem instead of guessing which one is right. Combine and deduplicate "source.unreadable" entries.
+2. Order all "sections" in source order (by starting page for paginated sources, or original part order for unpaginated sources). Verify that section "key" values, "idPrefix" values and "chunkFile" names are unique and continuous without overlaps, and that every section's "expectedCounts" matches the collection counts in its "owns" array. Only renumber colliding keys or chunk files if parts overlapped in naming, updating matching "owner" references at the same time.
 3. Unify "sharedIds": ensure every recurring character, faction or place has one canonical "id" and one defining "owner" section. Keep that "id" in its "owner" section's "owns" (and "expectedCounts") only, and remove any duplicate ownership from other sections. Every entry in "sharedIds" must name an existing "owner" section key that owns that "id".
-4. Check coverage without inventing content: for paginated sources, verify that "sections" and "source.unreadable" cover 1..source.pageCount with no overlaps and no silent gaps. If any pages overlap or are missing, or if any part left cross-part questions in "gaps", report the conflict or record the unresolved gap in "gaps". Never invent sections, entries, page numbers or owners to fill a gap.
-5. Leave "completed" and "pending" as empty arrays unless carrying forward verified entries, and keep unresolved cross-part notes in "gaps".
+4. Check coverage without inventing content: for paginated sources, verify that "sections" and "source.unreadable" cover 1..source.pageCount with no overlaps (between sections or between sections and "source.unreadable") and no silent gaps. If any pages overlap or are missing, or if any part left cross-part questions in "gaps", report the conflict or record the unresolved gap in "gaps". Never invent sections, entries, page numbers or owners to fill a gap.
+5. Output "status": "partial", leave "completed" and "pending" as empty arrays unless carrying forward verified entries, and keep unresolved cross-part notes in "gaps".
 
 After fixing any conflicts, run the deterministic check and merge script on your part files: node reconcile.js part-01.json part-02.json ...`;
 
@@ -390,9 +390,19 @@ export const STAGED_RECONCILE_FUNCTION = `function stableJson(value) {
 
 function reconcileManifests(parts) {
   const collections = new Set(["locations", "actors", "factions", "scenes", "encounters", "clues", "rumours", "items", "secrets", "endings", "unresolved"]);
+  const allowedTopKeys = new Set(["kind", "manifestVersion", "status", "metadata", "source", "sections", "sharedIds", "completed", "pending", "gaps"]);
   const requiredMeta = ["formatVersion", "id", "title", "version", "premise", "source"];
   const allowedMeta = new Set(requiredMeta.concat(["description", "system", "extensions"]));
-  const statuses = new Set(["partial", "failed", "complete"]);
+  const allowedSourceKeys = new Set(["fileName", "pageCount", "unreadable"]);
+  const allowedSectionKeys = new Set(["key", "title", "pages", "anchor", "idPrefix", "chunkFile", "owns", "expectedCounts"]);
+  const allowedPageRangeKeys = new Set(["from", "to"]);
+  const allowedOwnsKeys = new Set(["id", "collection", "page", "anchor"]);
+  const allowedSharedKeys = new Set(["id", "collection", "owner"]);
+  const allowedUnreadableRangeKeys = new Set(["from", "to", "note"]);
+  const allowedUnreadableAnchorKeys = new Set(["anchor", "note"]);
+  const allowedCompletedKeys = new Set(["section", "file", "counts"]);
+  const allowedPendingKeys = new Set(["id", "referencedBy", "expectedIn"]);
+  const allowedGapKeys = new Set(["section", "pages", "anchor", "note"]);
   const arrayFields = ["sections", "sharedIds", "completed", "pending", "gaps"];
   const errors = [];
   const add = (message) => errors.push(message);
@@ -400,6 +410,11 @@ function reconcileManifests(parts) {
   const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
   const clone = (value) => JSON.parse(JSON.stringify(value));
   const formatRange = (from, to) => (to > from ? from + "-" + to : String(from));
+  const checkAllowedKeys = (obj, allowed, context) => {
+    for (const key of Object.keys(obj)) {
+      if (!allowed.has(key)) add(context + ": unsupported field " + quoted(key));
+    }
+  };
   const fail = () => ({ ok: false, manifest: null, errors });
 
   if (!Array.isArray(parts) || parts.length === 0) {
@@ -421,8 +436,9 @@ function reconcileManifests(parts) {
       coreShapeValid = false;
       continue;
     }
-    if (typeof part.status !== "string" || !statuses.has(part.status)) {
-      add(label + ": invalid status " + quoted(part.status) + '; expected "partial", "failed", or "complete"');
+    checkAllowedKeys(part, allowedTopKeys, label);
+    if (part.status !== "partial") {
+      add(label + ': status must be "partial" for Stage 1a part manifests (got ' + quoted(part.status) + ")");
     }
     if (!isObject(part.metadata)) {
       add(label + ": metadata must be an object");
@@ -431,9 +447,7 @@ function reconcileManifests(parts) {
       for (const key of requiredMeta) {
         if (part.metadata[key] === undefined) add(label + ": metadata is missing " + key);
       }
-      for (const key of Object.keys(part.metadata)) {
-        if (!allowedMeta.has(key)) add(label + ": metadata has unsupported field " + quoted(key));
-      }
+      checkAllowedKeys(part.metadata, allowedMeta, label + " metadata");
       if (part.metadata.formatVersion !== undefined && typeof part.metadata.formatVersion !== "string") {
         add(label + ": metadata.formatVersion must be a string");
       }
@@ -452,11 +466,18 @@ function reconcileManifests(parts) {
       if (part.metadata.source !== undefined && !isObject(part.metadata.source)) {
         add(label + ": metadata.source must be an object");
       }
+      if (part.metadata.description !== undefined && typeof part.metadata.description !== "string") {
+        add(label + ": metadata.description must be a string");
+      }
+      if (part.metadata.extensions !== undefined && !isObject(part.metadata.extensions)) {
+        add(label + ": metadata.extensions must be an object");
+      }
     }
     if (!isObject(part.source)) {
       add(label + ": source must be an object");
       coreShapeValid = false;
     } else {
+      checkAllowedKeys(part.source, allowedSourceKeys, label + " source");
       if (typeof part.source.fileName !== "string") add(label + ": source.fileName must be a string");
       if (part.source.pageCount !== null && (!Number.isInteger(part.source.pageCount) || part.source.pageCount < 1)) {
         add(label + ": source.pageCount must be a positive integer or null");
@@ -510,6 +531,7 @@ function reconcileManifests(parts) {
         continue;
       }
       const sLabel = typeof section.key === "string" && section.key.length > 0 ? quoted(section.key) : String(sIdx + 1);
+      checkAllowedKeys(section, allowedSectionKeys, label + " section " + sLabel);
       if (typeof section.key !== "string" || section.key.length === 0) {
         add(label + " section " + (sIdx + 1) + ": missing non-empty key");
       } else if (sectionKeys.has(section.key)) {
@@ -535,13 +557,19 @@ function reconcileManifests(parts) {
       } else if (isPaginated) {
         if (!hasPages) {
           add(label + " section " + sLabel + ": missing pages for a paginated source");
-        } else if (!isObject(section.pages) || !Number.isInteger(section.pages.from) || !Number.isInteger(section.pages.to)) {
+        } else if (!isObject(section.pages)) {
           add(label + " section " + sLabel + ": pages must have integer from and to");
+        } else {
+          checkAllowedKeys(section.pages, allowedPageRangeKeys, label + " section " + sLabel + " pages");
+          if (!Number.isInteger(section.pages.from) || !Number.isInteger(section.pages.to)) {
+            add(label + " section " + sLabel + ": pages must have integer from and to");
+          }
         }
       } else if (!hasAnchor || typeof section.anchor !== "string" || section.anchor.length === 0) {
         add(label + " section " + sLabel + ": unpaginated section requires a non-empty anchor");
       }
 
+      const actualCounts = {};
       if (!Array.isArray(section.owns)) {
         add(label + " section " + sLabel + ": owns must be an array");
       } else {
@@ -551,6 +579,8 @@ function reconcileManifests(parts) {
             add(label + " section " + sLabel + " owns[" + oIdx + "]: must be an object");
             continue;
           }
+          const entryLabel = label + " section " + sLabel + " owned id " + quoted(entry.id || oIdx);
+          checkAllowedKeys(entry, allowedOwnsKeys, entryLabel);
           if (typeof entry.id !== "string" || entry.id.length === 0) {
             add(label + " section " + sLabel + " owns[" + oIdx + "]: missing non-empty id");
           } else if (ownedIds.has(entry.id)) {
@@ -561,20 +591,22 @@ function reconcileManifests(parts) {
           }
 
           if (typeof entry.collection !== "string" || !collections.has(entry.collection)) {
-            add(label + " section " + sLabel + " owned id " + quoted(entry.id || oIdx) + ": invalid collection " + quoted(entry.collection));
+            add(entryLabel + ": invalid collection " + quoted(entry.collection));
+          } else {
+            actualCounts[entry.collection] = (actualCounts[entry.collection] || 0) + 1;
           }
 
           const hasPage = entry.page !== undefined;
           const hasEntryAnchor = entry.anchor !== undefined;
           if (hasPage && hasEntryAnchor) {
-            add(label + " section " + sLabel + " owned id " + quoted(entry.id || oIdx) + ": must have page or anchor, not both");
+            add(entryLabel + ": must have page or anchor, not both");
           } else if (isPaginated) {
             if (isObject(section.pages) && Number.isInteger(section.pages.from) && Number.isInteger(section.pages.to)) {
               if (!Number.isInteger(entry.page) || entry.page < section.pages.from || entry.page > section.pages.to) {
                 add("owned id " + quoted(entry.id) + " in section " + sLabel + " has page " + quoted(entry.page) + " outside section range " + section.pages.from + "-" + section.pages.to);
               }
             } else if (!Number.isInteger(entry.page) || entry.page < 1) {
-              add(label + " section " + sLabel + " owned id " + quoted(entry.id || oIdx) + ": page must be a positive integer");
+              add(entryLabel + ": page must be a positive integer");
             }
           } else if (!hasEntryAnchor || typeof entry.anchor !== "string" || entry.anchor.length === 0) {
             add("owned id " + quoted(entry.id || oIdx) + " in unpaginated section " + sLabel + " requires a non-empty anchor");
@@ -588,6 +620,15 @@ function reconcileManifests(parts) {
         for (const [col, count] of Object.entries(section.expectedCounts)) {
           if (!collections.has(col) || !Number.isInteger(count) || count < 0) {
             add(label + " section " + sLabel + ": invalid expectedCounts entry " + quoted(col));
+          }
+        }
+        if (Array.isArray(section.owns)) {
+          for (const col of collections) {
+            const actual = actualCounts[col] || 0;
+            const expected = section.expectedCounts[col] === undefined ? 0 : section.expectedCounts[col];
+            if (Number.isInteger(expected) && expected >= 0 && actual !== expected) {
+              add(label + " section " + sLabel + ": expectedCounts." + col + " is " + expected + ", but owns has " + actual + " " + col + " entry(s)");
+            }
           }
         }
       }
@@ -607,6 +648,7 @@ function reconcileManifests(parts) {
         add(label + " sharedIds[" + idx + "]: must be an object");
         continue;
       }
+      checkAllowedKeys(shared, allowedSharedKeys, label + " sharedIds[" + idx + "]");
       if (typeof shared.id !== "string" || shared.id.length === 0) {
         add(label + " sharedIds[" + idx + "]: missing non-empty id");
         continue;
@@ -644,7 +686,7 @@ function reconcileManifests(parts) {
     }
   }
 
-  const validSectionRanges = [];
+  const seenUnreadable = new Set();
   const validCoverageRanges = [];
   for (let i = 0; i < parts.length; i++) {
     const label = "part " + (i + 1);
@@ -655,20 +697,37 @@ function reconcileManifests(parts) {
         add(label + " unreadable[" + idx + "]: must be an object");
         continue;
       }
+      if (range.note !== undefined && typeof range.note !== "string") {
+        add(label + " unreadable[" + idx + "]: note must be a string");
+      }
       const hasRange = range.from !== undefined || range.to !== undefined;
       const hasAnchor = range.anchor !== undefined;
       if (hasRange && hasAnchor) {
         add(label + " unreadable[" + idx + "]: must have from/to or anchor, not both");
       } else if (hasRange) {
+        checkAllowedKeys(range, allowedUnreadableRangeKeys, label + " unreadable[" + idx + "]");
         if (!isPaginated) {
           add(label + " unreadable[" + idx + "]: page range is invalid on an unpaginated source");
         } else if (!Number.isInteger(range.from) || !Number.isInteger(range.to) || range.from < 1 || range.to < range.from || range.to > firstPageCount) {
           add(label + " unreadable range " + (idx + 1) + " (" + range.from + "-" + range.to + ") is outside 1.." + firstPageCount + " or reversed");
         } else {
-          validCoverageRanges.push({ from: range.from, to: range.to });
+          const rangeKey = stableJson(range);
+          if (!seenUnreadable.has(rangeKey)) {
+            seenUnreadable.add(rangeKey);
+            validCoverageRanges.push({
+              from: range.from,
+              to: range.to,
+              kind: "unreadable",
+              partIndex: i,
+              label: "unreadable range (part " + (i + 1) + ", pages " + formatRange(range.from, range.to) + ")",
+            });
+          }
         }
-      } else if (typeof range.anchor !== "string" || range.anchor.length === 0) {
-        add(label + " unreadable[" + idx + "]: must have from/to or a non-empty anchor");
+      } else {
+        checkAllowedKeys(range, allowedUnreadableAnchorKeys, label + " unreadable[" + idx + "]");
+        if (typeof range.anchor !== "string" || range.anchor.length === 0) {
+          add(label + " unreadable[" + idx + "]: must have from/to or a non-empty anchor");
+        }
       }
     }
   }
@@ -681,24 +740,28 @@ function reconcileManifests(parts) {
       if (from < 1 || to < from || to > pageCount) {
         add("section " + quoted(section.key) + " in part " + (partIndex + 1) + " has page range " + from + "-" + to + " outside 1.." + pageCount + " or reversed");
       } else {
-        validSectionRanges.push({ from, to, key: section.key, partIndex });
-        validCoverageRanges.push({ from, to });
+        validCoverageRanges.push({
+          from,
+          to,
+          kind: "section",
+          partIndex,
+          label: "section " + quoted(section.key) + " (part " + (partIndex + 1) + ", pages " + formatRange(from, to) + ")",
+        });
       }
     }
 
-    validSectionRanges.sort((a, b) => a.from - b.from || a.to - b.to || a.partIndex - b.partIndex);
-    if (validSectionRanges.length > 1) {
-      let maxPrev = validSectionRanges[0];
-      for (let i = 1; i < validSectionRanges.length; i++) {
-        const curr = validSectionRanges[i];
+    validCoverageRanges.sort((a, b) => a.from - b.from || a.to - b.to || (a.kind === b.kind ? a.partIndex - b.partIndex : a.kind === "section" ? -1 : 1));
+    if (validCoverageRanges.length > 1) {
+      let maxPrev = validCoverageRanges[0];
+      for (let i = 1; i < validCoverageRanges.length; i++) {
+        const curr = validCoverageRanges[i];
         if (curr.from <= maxPrev.to) {
-          add("overlapping page range: section " + quoted(maxPrev.key) + " (part " + (maxPrev.partIndex + 1) + ", pages " + formatRange(maxPrev.from, maxPrev.to) + ") overlaps section " + quoted(curr.key) + " (part " + (curr.partIndex + 1) + ", pages " + formatRange(curr.from, curr.to) + ")");
+          add("overlapping page range: " + maxPrev.label + " overlaps " + curr.label);
         }
         if (curr.to > maxPrev.to) maxPrev = curr;
       }
     }
 
-    validCoverageRanges.sort((a, b) => a.from - b.from || a.to - b.to);
     let nextPage = 1;
     for (const range of validCoverageRanges) {
       if (range.from > nextPage) {
@@ -718,18 +781,45 @@ function reconcileManifests(parts) {
       const item = part.completed[idx];
       if (!isObject(item) || typeof item.section !== "string" || item.section.length === 0 || typeof item.file !== "string" || item.file.length === 0 || !isObject(item.counts)) {
         add(label + " completed[" + idx + "]: must have section, file and counts");
+      } else {
+        checkAllowedKeys(item, allowedCompletedKeys, label + " completed[" + idx + "]");
+        for (const [col, count] of Object.entries(item.counts)) {
+          if (!collections.has(col) || !Number.isInteger(count) || count < 0) {
+            add(label + " completed[" + idx + "]: invalid counts entry " + quoted(col));
+          }
+        }
       }
     }
     for (let idx = 0; idx < part.pending.length; idx++) {
       const item = part.pending[idx];
       if (!isObject(item) || typeof item.id !== "string" || item.id.length === 0 || typeof item.referencedBy !== "string" || item.referencedBy.length === 0 || typeof item.expectedIn !== "string" || item.expectedIn.length === 0) {
         add(label + " pending[" + idx + "]: must have id, referencedBy and expectedIn");
+      } else {
+        checkAllowedKeys(item, allowedPendingKeys, label + " pending[" + idx + "]");
       }
     }
     for (let idx = 0; idx < part.gaps.length; idx++) {
       const item = part.gaps[idx];
       if (!isObject(item) || typeof item.note !== "string") {
         add(label + " gaps[" + idx + "]: must have a note string");
+      } else {
+        checkAllowedKeys(item, allowedGapKeys, label + " gaps[" + idx + "]");
+        if (item.section !== undefined && (typeof item.section !== "string" || item.section.length === 0)) {
+          add(label + " gaps[" + idx + "]: section must be a non-empty string");
+        }
+        if (item.anchor !== undefined && (typeof item.anchor !== "string" || item.anchor.length === 0)) {
+          add(label + " gaps[" + idx + "]: anchor must be a non-empty string");
+        }
+        if (item.pages !== undefined) {
+          if (!isObject(item.pages)) {
+            add(label + " gaps[" + idx + "]: pages must have integer from and to");
+          } else {
+            checkAllowedKeys(item.pages, allowedPageRangeKeys, label + " gaps[" + idx + "] pages");
+            if (!Number.isInteger(item.pages.from) || !Number.isInteger(item.pages.to) || item.pages.from < 1 || item.pages.to < item.pages.from || (isPaginated && item.pages.to > firstPageCount)) {
+              add(label + " gaps[" + idx + "]: invalid page range");
+            }
+          }
+        }
       }
     }
   }
@@ -762,18 +852,12 @@ function reconcileManifests(parts) {
     mergedUnreadable.sort((a, b) => (a.from ?? 0) - (b.from ?? 0) || (a.to ?? 0) - (b.to ?? 0));
   }
 
-  const status = parts.some((part) => part.status === "failed")
-    ? "failed"
-    : parts.every((part) => part.status === "complete")
-      ? "complete"
-      : "partial";
-
   return {
     ok: true,
     manifest: {
       kind: "codex-cryptica.adventure-checkpoint",
       manifestVersion: 1,
-      status,
+      status: "partial",
       metadata: clone(first.metadata),
       source: {
         fileName: firstFileName,
