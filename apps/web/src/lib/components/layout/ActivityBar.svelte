@@ -39,7 +39,7 @@
 
   // Buttons shrink on short windows so the whole rail stays on screen (#5460).
   const shellClass =
-    "flex shrink-0 w-10 h-10 [@media(max-height:799px)]:w-9 [@media(max-height:799px)]:h-9 items-center justify-center rounded-md transition-all duration-200 group relative border";
+    "flex shrink-0 w-10 h-10 [@media(max-height:899px)]:w-9 [@media(max-height:899px)]:h-9 items-center justify-center rounded-md transition-all duration-200 group relative border";
 
   const stateClass = (active: boolean) =>
     active
@@ -47,7 +47,7 @@
       : "border-transparent text-chrome-muted hover:text-chrome-text hover:bg-chrome-muted/10";
 
   const groupClass =
-    "flex shrink-0 flex-col items-center gap-0.5 [@media(max-height:799px)]:gap-0 [@media(min-height:900px)]:gap-2";
+    "flex shrink-0 flex-col items-center gap-0.5 [@media(max-height:899px)]:gap-0 [@media(min-height:900px)]:gap-2";
 </script>
 
 {#snippet divider()}
@@ -164,7 +164,7 @@
 <!-- The desktop rail. Phones have `PhoneActivityBar` instead (#5458). -->
 <nav
   class="bg-chrome-surface border-chrome-border hidden md:flex min-h-0 shrink-0 z-[80]
-    flex-col items-center justify-start py-2 [@media(max-height:799px)]:py-1 w-14 h-full overflow-y-auto border-r"
+    flex-col items-center justify-start py-2 [@media(max-height:899px)]:py-1 w-14 h-full overflow-y-auto border-r"
   aria-label="Activity Bar"
   data-testid="activity-bar"
   data-guided={isGuided ? "true" : "false"}
