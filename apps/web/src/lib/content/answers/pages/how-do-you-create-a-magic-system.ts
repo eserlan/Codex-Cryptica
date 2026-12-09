@@ -200,6 +200,7 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
     "how-does-magic-change-society-in-a-fantasy-world",
     "how-to-keep-character-death-meaningful-with-resurrection",
     "how-do-you-design-limitations-for-a-magic-system",
+    "how-do-you-find-loopholes-in-a-magic-system",
   ],
   discovery: metadata.discovery,
   seo: {

@@ -99,6 +99,7 @@ import { howDoYouCreateASecretSocietyForAnRpgCampaign } from "./how-do-you-creat
 import { howDoYouCreateQuestHooksWithoutRailroading } from "./how-do-you-create-quest-hooks-without-railroading";
 import { howDoYouDesignLimitationsForAMagicSystem } from "./how-do-you-design-limitations-for-a-magic-system";
 import { howDoYouDesignRpgPuzzlesThatDoNotStallTheGame } from "./how-do-you-design-rpg-puzzles-that-do-not-stall-the-game";
+import { howDoYouFindLoopholesInAMagicSystem } from "./how-do-you-find-loopholes-in-a-magic-system";
 import { howDoYouGenerateUsefulRpgRumours } from "./how-do-you-generate-useful-rpg-rumours";
 import { howDoYouGiveHintsForAnRpgPuzzleWithoutGivingAwayTheAnswer } from "./how-do-you-give-hints-for-an-rpg-puzzle-without-giving-away-the-answer";
 import { howDoYouHandleCharacterDeathInATabletopRpg } from "./how-do-you-handle-character-death-in-a-tabletop-rpg";
@@ -310,6 +311,7 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     howDoYouCreateQuestHooksWithoutRailroading,
     howDoYouDesignLimitationsForAMagicSystem,
     howDoYouDesignRpgPuzzlesThatDoNotStallTheGame,
+    howDoYouFindLoopholesInAMagicSystem,
     howDoYouGenerateUsefulRpgRumours,
     howDoYouGiveHintsForAnRpgPuzzleWithoutGivingAwayTheAnswer,
     howDoYouHandleCharacterDeathInATabletopRpg,
