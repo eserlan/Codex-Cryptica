@@ -180,6 +180,7 @@ export const howDoYouTrackFactionTurnsBetweenRpgSessions: AnswerConfigInput = {
     "how-do-i-organise-a-dnd-campaign",
     "how-do-you-run-an-open-world-urban-sandbox-campaign",
     "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
+    "how-do-you-create-memorable-criminal-factions-and-rival-gangs",
   ],
   discovery: metadata.discovery,
   seo: {
