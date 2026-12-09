@@ -165,4 +165,47 @@ describe("VaultRegistryStore.init — default vault", () => {
 
     expect(vaultRegistry.activeVaultId).toBe("newly-selected-vault");
   });
+
+  it("leaves activeVaultId empty without creating a Default Vault when multiple vaults exist and none is active", async () => {
+    const { createVaultDir } = await import("../utils/opfs");
+    vi.mocked(registry.listVaults).mockResolvedValue([
+      { id: "v1", name: "Fantasy" } as any,
+      { id: "v2", name: "Sci-Fi" } as any,
+    ]);
+
+    await vaultRegistry.init();
+
+    expect(vaultRegistry.activeVaultId).toBeNull();
+    expect(vaultRegistry.availableVaults).toHaveLength(2);
+    expect(createVaultDir).not.toHaveBeenCalled();
+    expect(db.put).not.toHaveBeenCalledWith("vaults", expect.anything());
+  });
+
+  it("auto-selects the single existing vault when none is active", async () => {
+    vi.mocked(registry.listVaults).mockResolvedValue([
+      { id: "v-only", name: "Sole Campaign" } as any,
+    ]);
+
+    await vaultRegistry.init();
+
+    expect(vaultRegistry.activeVaultId).toBe("v-only");
+    expect(vaultRegistry.vaultName).toBe("Sole Campaign");
+    expect(db.put).toHaveBeenCalledWith("settings", "v-only", "activeVaultId");
+  });
+
+  it("clears a dangling activeVaultId and leaves selection empty when multiple vaults remain", async () => {
+    db.get = vi.fn().mockResolvedValue("deleted-vault");
+    db.delete = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(registry.getVault).mockResolvedValue(undefined as any);
+    vi.mocked(registry.listVaults).mockResolvedValue([
+      { id: "v1", name: "Fantasy" } as any,
+      { id: "v2", name: "Sci-Fi" } as any,
+    ]);
+
+    await vaultRegistry.init();
+
+    expect(db.delete).toHaveBeenCalledWith("settings", "activeVaultId");
+    expect(vaultRegistry.activeVaultId).toBeNull();
+    expect(vaultRegistry.vaultName).toBe("Local Vault");
+  });
 });

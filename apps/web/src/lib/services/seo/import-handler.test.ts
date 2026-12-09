@@ -919,4 +919,328 @@ describe("SeoImportService", () => {
       expect(mockVaultStore.createEntity).toHaveBeenCalledTimes(2);
     });
   });
+
+  describe("Slice B resilience: storage errors, cross-tab claims, multi-vault selection", () => {
+    const PENDING = "__codex_pending_import";
+    const PROGRESS = "__codex_pending_import_progress";
+    const CLAIM = "__codex_pending_import_claim";
+
+    it("distinguishes QuotaExceededError from SecurityError when reading/writing/clearing pending import", async () => {
+      const draft = { type: "character", title: "Kael", content: "Rogue" };
+      localStorage.setItem(PENDING, JSON.stringify(draft));
+
+      const originalSetItem = localStorage.setItem;
+      localStorage.setItem = (key, val) => {
+        if (key === PROGRESS) {
+          throw new DOMException("Storage full", "QuotaExceededError");
+        }
+        originalSetItem(key, val);
+      };
+
+      const fullRes = await service.checkAndHandlePendingImport();
+      expect(fullRes).toMatchObject({
+        status: "failed",
+        failureKind: "quota_exceeded",
+      });
+      expect((fullRes as { message: string }).message).toContain("full");
+      expect(localStorage.getItem(PENDING)).not.toBeNull();
+      expect(localStorage.getItem(CLAIM)).toBeNull();
+
+      localStorage.setItem = (key, val) => {
+        if (key === PROGRESS) {
+          throw new DOMException("Blocked", "SecurityError");
+        }
+        originalSetItem(key, val);
+      };
+
+      const blockedRes = await service.checkAndHandlePendingImport();
+      expect(blockedRes).toMatchObject({
+        status: "failed",
+        failureKind: "storage_blocked",
+      });
+      expect((blockedRes as { message: string }).message).toContain("blocked");
+      expect(localStorage.getItem(CLAIM)).toBeNull();
+    });
+
+    it("surfaces storage_blocked on handoff query when getItem throws SecurityError, without falsely alerting cold visits", async () => {
+      localStorage.getItem = () => {
+        throw new DOMException("Blocked", "SecurityError");
+      };
+
+      const handoffService = new SeoImportService(
+        mockVaultStore,
+        mockRegistryStore,
+        undefined,
+        undefined,
+        {
+          location: {
+            pathname: "/",
+            search: "?utm_medium=save-to-vault",
+            hash: "",
+          },
+        },
+      );
+      const handoffRes = await handoffService.checkAndHandlePendingImport();
+      expect(handoffRes).toMatchObject({
+        status: "failed",
+        failureKind: "storage_blocked",
+      });
+
+      const coldVisitService = new SeoImportService(
+        mockVaultStore,
+        mockRegistryStore,
+        undefined,
+        undefined,
+        { location: { pathname: "/", search: "", hash: "" } },
+      );
+      expect(await coldVisitService.checkAndHandlePendingImport()).toEqual({
+        status: "none",
+      });
+    });
+
+    it.each([
+      { errorCode: "quota_exceeded", expectedKind: "quota_exceeded" },
+      { errorCode: "storage_denied", expectedKind: "storage_blocked" },
+    ])(
+      "surfaces boot failure $errorCode from vaultStore.init() as $expectedKind",
+      async ({ errorCode, expectedKind }) => {
+        localStorage.setItem(
+          PENDING,
+          JSON.stringify({ type: "note", title: "Boot Fail", content: "c" }),
+        );
+        mockVaultStore.isInitialized = false;
+        mockVaultStore.init = vi.fn().mockImplementation(async () => {
+          mockVaultStore.status = "error";
+          mockVaultStore.bootDiagnostics = { errorCode };
+        });
+
+        const res = await service.checkAndHandlePendingImport();
+        expect(res).toMatchObject({
+          status: "failed",
+          failureKind: expectedKind,
+        });
+        expect(localStorage.getItem(CLAIM)).toBeNull();
+      },
+    );
+
+    it("prevents a second tab from importing while a live claim is held and recovers after stale TTL", async () => {
+      let now = 1_000;
+      const draft = {
+        type: "character",
+        title: "Twin Guard",
+        content: "Only once",
+      };
+      localStorage.setItem(PENDING, JSON.stringify(draft));
+
+      const memStorage = {
+        getItem: (k: string) => localStorage.getItem(k),
+        setItem: (k: string, v: string) => localStorage.setItem(k, v),
+        removeItem: (k: string) => localStorage.removeItem(k),
+      };
+
+      let releaseCreate!: (id: string) => void;
+      const vaultA = {
+        ...mockVaultStore,
+        entities: {},
+        get allEntities() {
+          return Object.values(this.entities);
+        },
+        createEntity: vi.fn(
+          () =>
+            new Promise<string>((resolve) => {
+              releaseCreate = (id) => {
+                vaultA.entities[id] = { id, title: "Twin Guard", labels: [] };
+                resolve(id);
+              };
+            }),
+        ),
+      };
+      const vaultB = {
+        ...mockVaultStore,
+        entities: {},
+        get allEntities() {
+          return Object.values(this.entities);
+        },
+        createEntity: vi.fn().mockResolvedValue("b-1"),
+      };
+
+      const tabA = new SeoImportService(
+        vaultA,
+        mockRegistryStore,
+        memStorage,
+        undefined,
+        {},
+        undefined,
+        { clock: () => now, tabId: "tab-a", claimTtlMs: 30_000 },
+      );
+      const tabB = new SeoImportService(
+        vaultB,
+        mockRegistryStore,
+        memStorage,
+        undefined,
+        {},
+        undefined,
+        { clock: () => now, tabId: "tab-b", claimTtlMs: 30_000 },
+      );
+
+      const pA = tabA.checkAndHandlePendingImport();
+      await vi.waitFor(() =>
+        expect(vaultA.createEntity).toHaveBeenCalledTimes(1),
+      );
+
+      // Concurrent Tab B sees Tab A's active claim and does not double-import.
+      const resB = await tabB.checkAndHandlePendingImport();
+      expect(resB).toEqual({ status: "claimed" });
+      expect(vaultB.createEntity).not.toHaveBeenCalled();
+
+      // Finish Tab A cleanly.
+      releaseCreate("a-1");
+      const resA = await pA;
+      expect(resA).toMatchObject({ status: "imported", rootId: "a-1" });
+      expect(localStorage.getItem(PENDING)).toBeNull();
+      expect(localStorage.getItem(CLAIM)).toBeNull();
+
+      // Simulate a crashed Tab A leaving a stale claim in storage, then Tab B recovers after TTL.
+      const crashedDraft = {
+        type: "note",
+        title: "Recovered",
+        content: "post-crash",
+      };
+      const payload = JSON.stringify(crashedDraft);
+      localStorage.setItem(PENDING, payload);
+      const bytes = new TextEncoder().encode(payload);
+      const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+      const fp = Array.from(new Uint8Array(digest), (b) =>
+        b.toString(16).padStart(2, "0"),
+      ).join("");
+      localStorage.setItem(
+        CLAIM,
+        JSON.stringify({
+          fingerprint: fp,
+          tabId: "crashed-tab",
+          acquiredAt: now,
+          expiresAt: now + 30_000,
+        }),
+      );
+
+      expect(await tabB.checkAndHandlePendingImport()).toEqual({
+        status: "claimed",
+      });
+      expect(vaultB.createEntity).not.toHaveBeenCalled();
+
+      now += 30_001;
+      const recovered = await tabB.checkAndHandlePendingImport();
+      expect(recovered).toMatchObject({ status: "imported", rootId: "b-1" });
+      expect(vaultB.createEntity).toHaveBeenCalledTimes(1);
+    });
+
+    it("prompts for explicit vault selection when multiple vaults exist and none is active, then imports into chosen vault", async () => {
+      mockVaultStore.activeVaultId = null;
+      mockRegistryStore.availableVaults = [
+        { id: "v1", name: "Fantasy World", entityCount: 4, lastOpenedAt: 100 },
+        { id: "v2", name: "Sci-Fi Sector", entityCount: 2, lastOpenedAt: 200 },
+      ];
+      mockVaultStore.switchVault = vi.fn().mockImplementation(async (id) => {
+        mockVaultStore.activeVaultId = id;
+        const found = mockRegistryStore.availableVaults.find(
+          (v: any) => v.id === id,
+        );
+        mockRegistryStore.vaultName = found?.name ?? "Local Vault";
+      });
+      localStorage.setItem(
+        PENDING,
+        JSON.stringify({
+          type: "character",
+          title: "Captain Rhea",
+          content: "Pilot",
+        }),
+      );
+
+      const promptRes = await service.checkAndHandlePendingImport();
+      expect(promptRes).toEqual({
+        status: "needs_vault_selection",
+        vaults: [
+          {
+            id: "v1",
+            name: "Fantasy World",
+            entityCount: 4,
+            lastOpenedAt: 100,
+          },
+          {
+            id: "v2",
+            name: "Sci-Fi Sector",
+            entityCount: 2,
+            lastOpenedAt: 200,
+          },
+        ],
+        draftSummary: { count: 1, rootTitle: "Captain Rhea" },
+      });
+      expect(mockVaultStore.switchVault).not.toHaveBeenCalled();
+      expect(mockVaultStore.createEntity).not.toHaveBeenCalled();
+      expect(localStorage.getItem(PENDING)).not.toBeNull();
+      expect(localStorage.getItem(CLAIM)).toBeNull();
+
+      const importRes = await service.checkAndHandlePendingImport({
+        targetVaultId: "v2",
+        isRetry: true,
+      });
+      expect(mockVaultStore.switchVault).toHaveBeenCalledWith("v2");
+      expect(importRes).toMatchObject({
+        status: "imported",
+        vaultName: "Sci-Fi Sector",
+        rootTitle: "Captain Rhea",
+      });
+      expect(localStorage.getItem(PENDING)).toBeNull();
+    });
+
+    it("auto-imports with zero extra prompts when only 1 vault exists or an active vault is already selected", async () => {
+      mockVaultStore.activeVaultId = null;
+      mockRegistryStore.availableVaults = [{ id: "only", name: "Solo Vault" }];
+      mockVaultStore.switchVault = vi.fn().mockImplementation(async (id) => {
+        mockVaultStore.activeVaultId = id;
+        mockRegistryStore.vaultName = "Solo Vault";
+      });
+      localStorage.setItem(
+        PENDING,
+        JSON.stringify({ type: "note", title: "Auto Note", content: "body" }),
+      );
+
+      const singleVaultRes = await service.checkAndHandlePendingImport();
+      expect(singleVaultRes).toMatchObject({
+        status: "imported",
+        vaultName: "Solo Vault",
+      });
+      expect(mockVaultStore.switchVault).toHaveBeenCalledWith("only");
+
+      // Multiple vaults with an active vault already selected must also import seamlessly.
+      mockVaultStore.switchVault.mockClear();
+      mockVaultStore.activeVaultId = "v1";
+      mockRegistryStore.availableVaults = [
+        { id: "v1", name: "Primary Vault" },
+        { id: "v2", name: "Secondary Vault" },
+      ];
+      localStorage.setItem(
+        PENDING,
+        JSON.stringify({ type: "note", title: "Active Note", content: "body" }),
+      );
+      const activeVaultRes = await service.checkAndHandlePendingImport();
+      expect(activeVaultRes).toMatchObject({
+        status: "imported",
+        vaultName: "Primary Vault",
+        rootTitle: "Active Note",
+      });
+      expect(mockVaultStore.switchVault).not.toHaveBeenCalled();
+    });
+
+    it("returns failure details when discardPendingImport fails to remove the pending payload", () => {
+      localStorage.removeItem = () => {
+        throw new DOMException("Blocked", "SecurityError");
+      };
+      const res = service.discardPendingImport();
+      expect(res).toMatchObject({
+        ok: false,
+        failureKind: "storage_blocked",
+      });
+    });
+  });
 });

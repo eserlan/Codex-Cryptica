@@ -234,4 +234,49 @@ describe("useGeneratorSave", () => {
       "Storage access is blocked. Please copy drafts manually.",
     );
   });
+
+  it("distinguishes storage-full errors from storage-blocked errors on single and hub saves", async () => {
+    const quotaError = new DOMException("Quota exceeded", "QuotaExceededError");
+    saveOutput.mockRejectedValueOnce(quotaError);
+    const { save, setError } = setup();
+
+    await save.handleSaveToCodex();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(save.saveError).toBe(
+      "Browser storage is full. Clear some site storage or copy the Markdown below instead.",
+    );
+
+    const legacyQuota = { name: "DOMException", code: 1014 };
+    saveOutput.mockRejectedValueOnce(legacyQuota);
+    await save.handleSaveToCodex();
+    expect(save.saveError).toBe(
+      "Browser storage is full. Clear some site storage or copy the Markdown below instead.",
+    );
+
+    const securityError = new DOMException("Blocked", "SecurityError");
+    saveOutput.mockRejectedValueOnce(securityError);
+    await save.handleSaveToCodex();
+    expect(save.saveError).toBe(
+      "Storage access is blocked. Please copy the Markdown below instead.",
+    );
+
+    saveHub.mockImplementationOnce(() => {
+      throw new DOMException("Full", "NS_ERROR_DOM_QUOTA_REACHED");
+    });
+    save.handleSaveHubToCodex([{ id: "e1" } as never]);
+    expect(setError).toHaveBeenLastCalledWith(
+      "Browser storage is full. Clear some site storage or copy drafts manually.",
+    );
+  });
+
+  it("resets isSaving via clearSavingState after bfcache return navigation", async () => {
+    saveOutput.mockResolvedValue("?utm_medium=save-to-vault");
+    const { save } = setup();
+
+    await save.handleSaveToCodex();
+    expect(save.isSaving).toBe(true);
+
+    save.clearSavingState();
+    expect(save.isSaving).toBe(false);
+  });
 });

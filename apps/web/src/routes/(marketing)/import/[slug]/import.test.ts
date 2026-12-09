@@ -530,5 +530,42 @@ describe("Imports SvelteKit Route", () => {
       expect(container.querySelector("#logo-link")).toBeNull();
       expect(container.querySelector("#nav-cta-btn")).toBeNull();
     });
+
+    it("surfaces distinct storage-full and storage-blocked messages when staging import fails", async () => {
+      vi.spyOn(importParser, "parseJsonExport").mockResolvedValue([
+        { type: "character", title: "Aeloria", content: "Lore", labels: [] },
+      ]);
+      const setItemSpy = vi
+        .spyOn(Storage.prototype, "setItem")
+        .mockImplementationOnce(() => {
+          throw new DOMException("Quota exceeded", "QuotaExceededError");
+        })
+        .mockImplementationOnce(() => {
+          throw new DOMException("Blocked", "SecurityError");
+        });
+
+      const { container } = render(Page, {
+        props: { data: { importPage: importsConfig["legendkeeper-json"] } },
+      });
+      const input = container.querySelector<HTMLInputElement>("#file-upload")!;
+      Object.defineProperty(input, "files", {
+        value: [new File(["{}"], "lk.json", { type: "application/json" })],
+        configurable: true,
+      });
+      await fireEvent.change(input);
+
+      const importBtn = await screen.findByRole("button", {
+        name: /Import 1 Entries into Codex/i,
+      });
+
+      await fireEvent.click(importBtn);
+      expect(await screen.findByText(/Browser storage is full/i)).toBeTruthy();
+
+      await fireEvent.click(importBtn);
+      expect(
+        await screen.findByText(/Storage access is blocked/i),
+      ).toBeTruthy();
+      expect(setItemSpy).toHaveBeenCalledTimes(2);
+    });
   });
 });

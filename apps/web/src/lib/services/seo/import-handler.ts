@@ -1,12 +1,23 @@
 import { z } from "zod";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
-import { browserStorage, type StorageLike } from "#lib/utils/runtime-deps.js";
+import type { StorageLike } from "#lib/utils/runtime-deps.js";
 import { dataUrlToFile } from "#lib/utils/svg-export.js";
 import {
   entityMapLinkingService,
   type EntityMapLinkingService,
 } from "#lib/services/entity-map-linking.js";
+import {
+  classifyStorageError,
+  formatImportStorageError,
+  strictLocalStorage,
+  type BrowserStorageFailureKind,
+} from "./storage-errors.js";
+import {
+  PENDING_IMPORT_KEY,
+  PendingImportClaimCoordinator,
+  type PendingImportClaimOptions,
+} from "./pending-import-claim.js";
 
 export const ImportDraftSchema = z.object({
   type: z.enum([
@@ -63,8 +74,21 @@ export const ImportDraftSchema = z.object({
 
 export type ImportDraft = z.infer<typeof ImportDraftSchema>;
 
+export interface VaultPickerOption {
+  id: string;
+  name: string;
+  entityCount?: number;
+  lastOpenedAt?: number;
+}
+
 export type PendingImportResult =
   | { status: "none" }
+  | { status: "claimed" }
+  | {
+      status: "needs_vault_selection";
+      vaults: VaultPickerOption[];
+      draftSummary: { count: number; rootTitle: string };
+    }
   | {
       status: "imported";
       rootId: string;
@@ -75,10 +99,67 @@ export type PendingImportResult =
       isFirstRunVault: boolean;
     }
   | { status: "invalid" }
-  | { status: "failed"; message: string };
+  | {
+      status: "failed";
+      message: string;
+      failureKind?: BrowserStorageFailureKind;
+    };
 
-const PENDING_KEY = "__codex_pending_import";
-const PROGRESS_KEY = "__codex_pending_import_progress";
+export type DiscardPendingImportResult =
+  | { ok: true }
+  | { ok: false; failureKind: BrowserStorageFailureKind; message: string };
+
+export type SeoImportOptions = PendingImportClaimOptions;
+
+export interface CheckPendingImportOptions {
+  targetVaultId?: string;
+  isRetry?: boolean;
+}
+
+const PENDING_IMPORT_PROGRESS_KEY = "__codex_pending_import_progress";
+
+type EnsureVaultOutcome =
+  | { kind: "ready"; createdNewVault: boolean }
+  | { kind: "needs_selection"; vaults: VaultPickerOption[] }
+  | {
+      kind: "boot_failed";
+      failureKind: BrowserStorageFailureKind;
+      message: string;
+    };
+
+function toFailedResult(
+  failureKind: BrowserStorageFailureKind,
+  message: string,
+): PendingImportResult {
+  return {
+    status: "failed",
+    ...(failureKind !== "unknown" ? { failureKind } : {}),
+    message,
+  };
+}
+
+function bootFailureKind(
+  errorCode: string | null | undefined,
+): BrowserStorageFailureKind {
+  if (errorCode === "quota_exceeded") return "quota_exceeded";
+  if (errorCode === "storage_denied") return "storage_blocked";
+  return "unknown";
+}
+
+function buildVaultSelectionResult(
+  drafts: ImportDraft[],
+  vaults: VaultPickerOption[],
+): PendingImportResult {
+  const rootIndex = pickRootIndex(drafts);
+  return {
+    status: "needs_vault_selection",
+    vaults,
+    draftSummary: {
+      count: drafts.length,
+      rootTitle: drafts[rootIndex].title,
+    },
+  };
+}
 
 interface ImportProgress {
   fingerprint: string;
@@ -166,28 +247,59 @@ function collectConnections(
 
 export class SeoImportService {
   private inFlight: Promise<PendingImportResult> | null = null;
+  private readonly now: () => number;
+  private readonly claims: PendingImportClaimCoordinator;
 
   constructor(
     private vaultStore = vault,
     private registryStore = vaultRegistry,
-    private storage: StorageLike = browserStorage,
+    private storage: StorageLike = strictLocalStorage,
     private mapLinker: EntityMapLinkingService = entityMapLinkingService,
     private win: any = typeof window !== "undefined" ? window : undefined,
     private doc: any = typeof document !== "undefined" ? document : undefined,
-  ) {}
+    options: SeoImportOptions = {},
+  ) {
+    this.now = options.clock ?? (() => Date.now());
+    this.claims = new PendingImportClaimCoordinator(
+      () => this.storage,
+      options,
+    );
+  }
 
-  /** Removes the pending draft and its progress record. */
-  discardPendingImport(): void {
-    this.storage?.removeItem(PENDING_KEY);
-    this.storage?.removeItem(PROGRESS_KEY);
+  /** Removes the pending draft, its progress record, and any active claim. */
+  discardPendingImport(): DiscardPendingImportResult {
+    if (!this.storage) return { ok: true };
+    try {
+      this.storage.removeItem(PENDING_IMPORT_KEY);
+    } catch (err) {
+      const failureKind = classifyStorageError(err);
+      return {
+        ok: false,
+        failureKind,
+        message: formatImportStorageError(
+          failureKind,
+          err instanceof Error ? err.message : undefined,
+        ),
+      };
+    }
+    try {
+      this.storage.removeItem(PENDING_IMPORT_PROGRESS_KEY);
+      this.claims.clear();
+    } catch {
+      // Best-effort cleanup of auxiliary keys once the payload itself is gone.
+    }
+    this.claims.broadcastOutcome({ type: "discarded" });
+    return { ok: true };
   }
 
   /**
    * Imports the pending draft from storage, if any. A failure keeps the
    * draft so it can be retried; calls made while one runs share its promise.
    */
-  checkAndHandlePendingImport(): Promise<PendingImportResult> {
-    this.inFlight ??= this.run().finally(() => {
+  checkAndHandlePendingImport(
+    options: CheckPendingImportOptions = {},
+  ): Promise<PendingImportResult> {
+    this.inFlight ??= this.run(options).finally(() => {
       this.inFlight = null;
     });
     return this.inFlight;
@@ -195,53 +307,142 @@ export class SeoImportService {
 
   private readProgress(): ImportProgress | null {
     try {
-      const raw = this.storage.getItem(PROGRESS_KEY);
+      const raw = this.storage.getItem(PENDING_IMPORT_PROGRESS_KEY);
       return raw ? (JSON.parse(raw) as ImportProgress) : null;
     } catch {
       return null;
     }
   }
 
-  private async run(): Promise<PendingImportResult> {
+  private hasHandoffQuery(): boolean {
+    const search = this.win?.location?.search;
+    if (typeof search !== "string" || !search) return false;
+    const params = new URLSearchParams(search);
+    const medium = params.get("utm_medium");
+    const source = params.get("utm_source") ?? "";
+    return (
+      medium === "save-to-vault" ||
+      medium === "save-all" ||
+      source.startsWith("generator-") ||
+      source.startsWith("importer-")
+    );
+  }
+
+  private readPendingPayload(
+    options: CheckPendingImportOptions,
+    hadHandoffQuery: boolean,
+  ):
+    | { status: "ok"; payload: string }
+    | { status: "stop"; result: PendingImportResult } {
+    try {
+      const payload = this.storage.getItem(PENDING_IMPORT_KEY);
+      return payload
+        ? { status: "ok", payload }
+        : { status: "stop", result: { status: "none" } };
+    } catch (err) {
+      const failureKind = classifyStorageError(err);
+      const isColdVisitBlockedStorage =
+        !hadHandoffQuery &&
+        !options.isRetry &&
+        !options.targetVaultId &&
+        this.storage === strictLocalStorage &&
+        failureKind === "storage_blocked";
+      if (isColdVisitBlockedStorage) {
+        // Do not surface a false pending-draft alert on normal visits to `/`
+        // in browsers that block site storage globally.
+        return { status: "stop", result: { status: "none" } };
+      }
+      return {
+        status: "stop",
+        result: toFailedResult(
+          failureKind,
+          formatImportStorageError(
+            failureKind,
+            err instanceof Error ? err.message : undefined,
+          ),
+        ),
+      };
+    }
+  }
+
+  private async run(
+    options: CheckPendingImportOptions,
+  ): Promise<PendingImportResult> {
     if (!this.win || !this.storage) {
       return { status: "none" };
     }
 
+    const hadHandoffQuery = this.hasHandoffQuery();
     this.cleanAddressBar();
 
-    const payload = this.storage.getItem(PENDING_KEY);
-    if (!payload) {
-      return { status: "none" };
-    }
+    const pending = this.readPendingPayload(options, hadHandoffQuery);
+    if (pending.status === "stop") return pending.result;
 
-    const drafts = this.parseDrafts(payload);
+    const drafts = this.parseDrafts(pending.payload);
     if (!drafts) {
       this.discardPendingImport();
       return { status: "invalid" };
     }
 
+    const fingerprint = await fingerprintOf(pending.payload);
+    return this.runClaimedImport(drafts, fingerprint, options);
+  }
+
+  private async runClaimedImport(
+    drafts: ImportDraft[],
+    fingerprint: string,
+    options: CheckPendingImportOptions,
+  ): Promise<PendingImportResult> {
+    let claimed = false;
+
     try {
-      const createdNewVault = await this.ensureVault();
-      return await this.importDrafts(drafts, payload, createdNewVault);
+      claimed = this.claims.tryAcquire(fingerprint);
+      if (!claimed) {
+        return { status: "claimed" };
+      }
+
+      const vaultOutcome = await this.ensureVault(options.targetVaultId);
+      if (!this.claims.isOwned(fingerprint)) {
+        return { status: "claimed" };
+      }
+      if (vaultOutcome.kind === "boot_failed") {
+        return toFailedResult(vaultOutcome.failureKind, vaultOutcome.message);
+      }
+      if (vaultOutcome.kind === "needs_selection") {
+        return buildVaultSelectionResult(drafts, vaultOutcome.vaults);
+      }
+
+      return await this.importDrafts(
+        drafts,
+        fingerprint,
+        vaultOutcome.createdNewVault,
+      );
     } catch (err) {
       console.error("Failed to import pending SEO draft:", err);
-      return {
-        status: "failed",
-        message: err instanceof Error ? err.message : "Import failed",
-      };
+      const failureKind = classifyStorageError(err);
+      return toFailedResult(
+        failureKind,
+        formatImportStorageError(
+          failureKind,
+          err instanceof Error ? err.message : "Import failed",
+        ),
+      );
+    } finally {
+      if (claimed) {
+        this.claims.release(fingerprint);
+      }
     }
   }
 
   /** Removes UTM query parameters from the address bar if present. */
   private cleanAddressBar(): void {
-    if (this.win.history && this.win.location.search.includes("utm_source")) {
+    if (this.win.history && this.win.location?.search?.includes("utm_source")) {
       const cleanUrl = this.win.location.pathname + this.win.location.hash;
       this.win.history.replaceState({}, this.doc?.title || "", cleanUrl);
     }
   }
 
-  private async loadProgress(payload: string): Promise<ImportProgress> {
-    const fingerprint = await fingerprintOf(payload);
+  private loadProgress(fingerprint: string): ImportProgress {
     const vaultId = this.vaultStore.activeVaultId ?? "";
     const saved = this.readProgress();
     return saved?.fingerprint === fingerprint && saved.vaultId === vaultId
@@ -249,12 +450,82 @@ export class SeoImportService {
       : { fingerprint, vaultId, created: {} };
   }
 
+  private assertOrRenewClaim(
+    fingerprint: string,
+    lastRenewedAt: number,
+    renewIntervalMs: number,
+  ): number | null {
+    const now = this.now();
+    if (now - lastRenewedAt >= renewIntervalMs) {
+      return this.claims.renew(fingerprint) ? now : null;
+    }
+    return this.claims.isOwned(fingerprint) ? lastRenewedAt : null;
+  }
+
+  private async createDraftBatch(
+    drafts: ImportDraft[],
+    progress: ImportProgress,
+    titleToId: Map<string, string>,
+    titles: Set<string>,
+    entitiesByImportMarker: Map<string, VaultEntity>,
+  ): Promise<boolean> {
+    let lastRenewedAt = this.now();
+    const renewIntervalMs = Math.max(
+      1_000,
+      Math.floor(this.claims.claimTtlMs / 3),
+    );
+
+    for (const [index, draft] of drafts.entries()) {
+      const renewedAt = this.assertOrRenewClaim(
+        progress.fingerprint,
+        lastRenewedAt,
+        renewIntervalMs,
+      );
+      if (renewedAt === null) {
+        return false;
+      }
+      lastRenewedAt = renewedAt;
+
+      const created = await this.importDraft(
+        draft,
+        index,
+        progress,
+        titles,
+        entitiesByImportMarker,
+      );
+      titleToId.set(created.title.toLowerCase(), created.id);
+      // Also index by original draft title in case it was de-duped
+      titleToId.set(draft.title.toLowerCase(), created.id);
+    }
+    return true;
+  }
+
+  private resolveActiveVaultName(): string {
+    return (
+      this.registryStore.availableVaults.find(
+        (v: any) => v.id === this.vaultStore.activeVaultId,
+      )?.name ?? this.registryStore.vaultName
+    );
+  }
+
+  private async cleanupImportMarkersBestEffort(
+    progress: ImportProgress,
+  ): Promise<void> {
+    try {
+      await this.removeImportMarkers(progress);
+    } catch (err) {
+      // The import is complete. Marker cleanup is best-effort and must not
+      // make the consumed batch replayable.
+      console.error("Failed to clean up imported entity markers:", err);
+    }
+  }
+
   private async importDrafts(
     drafts: ImportDraft[],
-    payload: string,
+    fingerprint: string,
     createdNewVault: boolean,
   ): Promise<PendingImportResult> {
-    const progress = await this.loadProgress(payload);
+    const progress = this.loadProgress(fingerprint);
     // title → entityId map for wiring [[wiki links]] after creation
     const titleToId = new Map<string, string>();
     const allEntities = this.vaultStore.allEntities;
@@ -271,17 +542,15 @@ export class SeoImportService {
     // per-entry journal, so checkpoints never rewrite a growing progress blob.
     this.saveProgress(progress);
 
-    for (const [index, draft] of drafts.entries()) {
-      const created = await this.importDraft(
-        draft,
-        index,
-        progress,
-        titles,
-        entitiesByImportMarker,
-      );
-      titleToId.set(created.title.toLowerCase(), created.id);
-      // Also index by original draft title in case it was de-duped
-      titleToId.set(draft.title.toLowerCase(), created.id);
+    const batchCompleted = await this.createDraftBatch(
+      drafts,
+      progress,
+      titleToId,
+      titles,
+      entitiesByImportMarker,
+    );
+    if (!batchCompleted) {
+      return { status: "claimed" };
     }
 
     await this.wireDrafts(drafts, titleToId);
@@ -295,21 +564,19 @@ export class SeoImportService {
     // Consume the retry payload before removing its per-entity recovery
     // markers. A marker update can mutate memory and then fail to persist; if
     // the payload remained, a same-tab retry could no longer find that entry.
-    this.discardPendingImport();
-    try {
-      await this.removeImportMarkers(progress);
-    } catch (err) {
-      // The import is complete. Marker cleanup is best-effort and must not
-      // make the consumed batch replayable.
-      console.error("Failed to clean up imported entity markers:", err);
+    const discardResult = this.discardPendingImport();
+    if (!discardResult.ok) {
+      return toFailedResult(discardResult.failureKind, discardResult.message);
     }
+    this.claims.broadcastOutcome({ type: "imported", fingerprint });
+    await this.cleanupImportMarkersBestEffort(progress);
     this.vaultStore.selectedEntityId = root.id;
 
     return {
       status: "imported",
       rootId: root.id,
       count: drafts.length,
-      vaultName: this.registryStore.vaultName,
+      vaultName: this.resolveActiveVaultName(),
       rootTitle: root.title,
       sourceGeneratorType,
       isFirstRunVault,
@@ -367,22 +634,78 @@ export class SeoImportService {
     }
   }
 
-  private async ensureVault(): Promise<boolean> {
-    if (!this.vaultStore.isInitialized) {
-      await this.vaultStore.init();
+  private async ensureVaultInitialized(): Promise<EnsureVaultOutcome | null> {
+    if (this.vaultStore.isInitialized) return null;
+    await this.vaultStore.init();
+    const storeWithStatus = this.vaultStore as {
+      isInitialized: boolean;
+      status?: string;
+      errorMessage?: string | null;
+      bootDiagnostics?: { errorCode?: string | null };
+    };
+    if (!storeWithStatus.isInitialized && storeWithStatus.status === "error") {
+      const failureKind = bootFailureKind(
+        storeWithStatus.bootDiagnostics?.errorCode,
+      );
+      return {
+        kind: "boot_failed",
+        failureKind,
+        message: formatImportStorageError(
+          failureKind,
+          storeWithStatus.errorMessage || undefined,
+        ),
+      };
     }
-    if (this.vaultStore.activeVaultId) return false;
+    return null;
+  }
+
+  private async resolveVaultWhenNoneActive(): Promise<EnsureVaultOutcome> {
     await this.registryStore.init();
-    if (this.registryStore.availableVaults.length === 0) {
+    if (this.vaultStore.activeVaultId) {
+      return { kind: "ready", createdNewVault: false };
+    }
+
+    const available = this.registryStore.availableVaults;
+    if (available.length === 0) {
       const newVaultId = await this.registryStore.createVault("My Codex Vault");
       await this.vaultStore.switchVault(newVaultId);
-      return true;
-    } else {
-      await this.vaultStore.switchVault(
-        this.registryStore.availableVaults[0].id,
-      );
-      return false;
+      return { kind: "ready", createdNewVault: true };
     }
+
+    if (available.length === 1) {
+      await this.vaultStore.switchVault(available[0].id);
+      return { kind: "ready", createdNewVault: false };
+    }
+
+    return {
+      kind: "needs_selection",
+      vaults: available.map((v: any) => ({
+        id: v.id,
+        name: v.name,
+        entityCount: v.entityCount,
+        lastOpenedAt: v.lastOpenedAt,
+      })),
+    };
+  }
+
+  private async ensureVault(
+    targetVaultId?: string,
+  ): Promise<EnsureVaultOutcome> {
+    const bootFailure = await this.ensureVaultInitialized();
+    if (bootFailure) return bootFailure;
+
+    if (targetVaultId) {
+      if (this.vaultStore.activeVaultId !== targetVaultId) {
+        await this.vaultStore.switchVault(targetVaultId);
+      }
+      return { kind: "ready", createdNewVault: false };
+    }
+
+    if (this.vaultStore.activeVaultId) {
+      return { kind: "ready", createdNewVault: false };
+    }
+
+    return this.resolveVaultWhenNoneActive();
   }
 
   private saveProgress(progress: ImportProgress): void {
@@ -390,8 +713,8 @@ export class SeoImportService {
       fingerprint: progress.fingerprint,
       vaultId: progress.vaultId,
     });
-    this.storage.setItem(PROGRESS_KEY, serialized);
-    if (this.storage.getItem(PROGRESS_KEY) !== serialized) {
+    this.storage.setItem(PENDING_IMPORT_PROGRESS_KEY, serialized);
+    if (this.storage.getItem(PENDING_IMPORT_PROGRESS_KEY) !== serialized) {
       throw new Error("Import progress could not be saved. Please retry.");
     }
   }

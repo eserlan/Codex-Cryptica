@@ -1415,6 +1415,20 @@ describe("SEOGeneratorLayout Theming Sync", () => {
           expect(gotoMock).toHaveBeenCalledTimes(1);
         });
         expect(document.querySelector('[role="dialog"]')).toBeNull();
+        expect(
+          document
+            .querySelector("#save-to-codex-btn")
+            ?.hasAttribute("disabled"),
+        ).toBe(true);
+
+        const pageshowEvent = new Event("pageshow");
+        Object.defineProperty(pageshowEvent, "persisted", { value: true });
+        await fireEvent(window, pageshowEvent);
+        expect(
+          document
+            .querySelector("#save-to-codex-btn")
+            ?.hasAttribute("disabled"),
+        ).toBe(false);
 
         const stored = JSON.parse(
           localStorage.getItem("__codex_pending_import") ?? "null",

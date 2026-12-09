@@ -16,6 +16,11 @@ import {
   saveSessionHubEntities,
 } from "#lib/components/seo/generator-save-flow.js";
 import { InvalidGeneratorOutputError } from "#lib/components/seo/generator-save.js";
+import {
+  classifyStorageError,
+  formatStagingStorageError,
+  writePendingStorage,
+} from "#lib/services/seo/storage-errors.js";
 import type { getGeneratorDocumentLayout } from "#lib/components/seo/generator-document-layout.js";
 
 type DocumentLayout = ReturnType<typeof getGeneratorDocumentLayout>;
@@ -69,7 +74,7 @@ export function useGeneratorSave(deps: {
   let saveError = $state<string | null>(null);
 
   const storage = {
-    store: (key: string, value: string) => localStorage.setItem(key, value),
+    store: (key: string, value: string) => writePendingStorage(key, value),
     track: trackSaveToCodex,
     countRelatedEntities,
   };
@@ -114,9 +119,11 @@ export function useGeneratorSave(deps: {
         storage,
       );
       continueToCodex(redirectQuery);
-    } catch {
+    } catch (error) {
       isSaving = false;
-      const message = "Storage access is blocked. Please copy drafts manually.";
+      const message = formatStagingStorageError(classifyStorageError(error), {
+        isHubBatch: true,
+      });
       saveError = message;
       deps.setError(message);
     }
@@ -155,7 +162,7 @@ export function useGeneratorSave(deps: {
       const message =
         error instanceof InvalidGeneratorOutputError
           ? error.message
-          : "Storage access is blocked. Please copy the Markdown below instead.";
+          : formatStagingStorageError(classifyStorageError(error));
       saveError = message;
       deps.setError(message);
     }
@@ -167,6 +174,9 @@ export function useGeneratorSave(deps: {
     handleSaveToCodex,
     clearSaveError() {
       saveError = null;
+    },
+    clearSavingState() {
+      isSaving = false;
     },
     get saveError() {
       return saveError;

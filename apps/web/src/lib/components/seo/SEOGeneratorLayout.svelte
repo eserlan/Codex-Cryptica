@@ -448,6 +448,12 @@
   />
 {/snippet}
 
+<svelte:window
+  onpageshow={(e) => {
+    if (e.persisted) save.clearSavingState();
+  }}
+/>
+
 <svelte:head>
   {#if themeBootstrap}
     <!-- Apply the page genre before the body is parsed to avoid a first-paint flash. -->
