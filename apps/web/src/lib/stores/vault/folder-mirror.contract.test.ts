@@ -287,6 +287,7 @@ describe("Web folder mirror cross-layer contract", () => {
   async function runManualSync(
     vaultId: string,
     direction: "push" | "pull",
+    extraEntities: Record<string, any> = {},
   ): Promise<void> {
     const vaultOpfs = await opfsRoot.getDirectoryHandle("vaults", {
       create: true,
@@ -308,6 +309,7 @@ describe("Web folder mirror cross-layer contract", () => {
       direction,
       {
         hero: { id: "hero", title: "Hero", _path: ["hero.md"] } as any,
+        ...extraEntities,
       },
       async () => {},
       (s) => states.push(s),
@@ -514,5 +516,140 @@ describe("Web folder mirror cross-layer contract", () => {
       unsubPicker();
       pickerStore.destroy();
     }
+  });
+
+  it("preserves pending mirror rows on manual pull when skipped against a stale SYNCED registry entry", async () => {
+    await syncIOAdapter.setLocalHandle(
+      "v1",
+      folderA as unknown as FileSystemDirectoryHandle,
+    );
+    const v1Opfs = await (
+      await opfsRoot.getDirectoryHandle("vaults", { create: true })
+    ).getDirectoryHandle("v1", { create: true });
+
+    await writeOpfsFile(
+      ["hero.md"],
+      "v1",
+      v1Opfs as unknown as FileSystemDirectoryHandle,
+      "v1",
+    );
+    await runManualSync("v1", "push");
+    await store.hydrate("v1");
+    expect(await store.setAutoMirror("v1", true)).toBe(true);
+
+    // Revoke permission so a Codex edit stays queued as pending
+    folderA.permission = "prompt";
+    await store.hydrate("v1");
+    await writeOpfsFile(
+      ["hero.md"],
+      "v2-unsynced",
+      v1Opfs as unknown as FileSystemDirectoryHandle,
+      "v1",
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    expect(
+      await new SyncRegistry(activeTestDb).getMirrorPending("v1", "hero.md"),
+    ).toMatchObject({ status: "pending", op: "put" });
+
+    // Restore permission and run manual pull (which skips hero.md because only OPFS changed)
+    folderA.permission = "granted";
+    await runManualSync("v1", "pull");
+
+    // Pending edit must still be queued and disk still has v1 until drained
+    expect(
+      await new SyncRegistry(activeTestDb).getMirrorPending("v1", "hero.md"),
+    ).toMatchObject({ status: "pending", op: "put" });
+    expect(await folderA.readText("hero.md")).toBe("v1");
+    expect(store.pendingCount).toBe(1);
+    expect(store.state).toBe("pending");
+  });
+
+  it("resolves asymmetric delete conflicts via matching manual sync or dismissIssue", async () => {
+    await syncIOAdapter.setLocalHandle(
+      "v1",
+      folderA as unknown as FileSystemDirectoryHandle,
+    );
+    const v1Opfs = await (
+      await opfsRoot.getDirectoryHandle("vaults", { create: true })
+    ).getDirectoryHandle("v1", { create: true });
+
+    await writeOpfsFile(
+      ["a.md"],
+      "alpha",
+      v1Opfs as unknown as FileSystemDirectoryHandle,
+      "v1",
+    );
+    await writeOpfsFile(
+      ["b.md"],
+      "beta",
+      v1Opfs as unknown as FileSystemDirectoryHandle,
+      "v1",
+    );
+    await writeOpfsFile(
+      ["c.md"],
+      "gamma",
+      v1Opfs as unknown as FileSystemDirectoryHandle,
+      "v1",
+    );
+    const conflictEntities = {
+      a: { id: "a", title: "Alpha", _path: ["a.md"] },
+      b: { id: "b", title: "Beta", _path: ["b.md"] },
+      c: { id: "c", title: "Gamma", _path: ["c.md"] },
+    };
+    await runManualSync("v1", "push", conflictEntities);
+    await store.hydrate("v1");
+    expect(await store.setAutoMirror("v1", true)).toBe(true);
+
+    // Case A: external_delete on put -> Load from folder (pull) clears pause & stale CONFLICT
+    await folderA.removeEntry("a.md");
+    await writeOpfsFile(
+      ["a.md"],
+      "alpha-codex",
+      v1Opfs as unknown as FileSystemDirectoryHandle,
+      "v1",
+    );
+    await store.drainNow("v1");
+    expect(store.conflicts.map((c) => c.filePath)).toContain("a.md");
+
+    await runManualSync("v1", "pull", conflictEntities);
+    expect(store.conflicts.map((c) => c.filePath)).not.toContain("a.md");
+    expect(
+      await new SyncRegistry(activeTestDb).getEntry("v1", "a.md"),
+    ).toBeUndefined();
+
+    // Case B: external_edit on delete -> Save to folder (push) clears pause & stale CONFLICT
+    await folderA.writeDiskText("b.md", "beta-obsidian", 99999);
+    await deleteOpfsEntry(
+      v1Opfs as unknown as FileSystemDirectoryHandle,
+      ["b.md"],
+      "v1",
+    );
+    await store.drainNow("v1");
+    expect(store.conflicts.map((c) => c.filePath)).toContain("b.md");
+
+    await runManualSync("v1", "push", conflictEntities);
+    expect(store.conflicts.map((c) => c.filePath)).not.toContain("b.md");
+    expect(
+      await new SyncRegistry(activeTestDb).getEntry("v1", "b.md"),
+    ).toBeUndefined();
+    expect(store.state).toBe("up_to_date");
+
+    // Direct dismissIssue clears a conflict and its stale CONFLICT registry entry
+    await folderA.writeDiskText("c.md", "gamma-obsidian", 99999);
+    await writeOpfsFile(
+      ["c.md"],
+      "gamma-codex",
+      v1Opfs as unknown as FileSystemDirectoryHandle,
+      "v1",
+    );
+    await store.drainNow("v1");
+    expect(store.conflicts.map((c) => c.filePath)).toContain("c.md");
+
+    await store.dismissIssue("v1", "c.md");
+    expect(store.conflicts).toHaveLength(0);
+    expect(
+      await new SyncRegistry(activeTestDb).getEntry("v1", "c.md"),
+    ).toBeUndefined();
+    expect(store.state).toBe("up_to_date");
   });
 });

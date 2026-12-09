@@ -15,13 +15,11 @@
   const STATUS_META = {
     pending: {
       icon: "icon-[lucide--loader-2] animate-spin",
-      badgeClass:
-        "border-theme-primary/40 bg-theme-primary/10 text-theme-primary",
+      badgeClass: "border-theme-primary/40 bg-theme-primary/10 text-theme-text",
     },
     up_to_date: {
       icon: "icon-[lucide--folder-check]",
-      badgeClass:
-        "border-theme-primary/40 bg-theme-primary/10 text-theme-primary",
+      badgeClass: "border-theme-primary/40 bg-theme-primary/10 text-theme-text",
     },
     permission_required: {
       icon: "icon-[lucide--lock]",
@@ -29,11 +27,11 @@
     },
     conflict_or_error: {
       icon: "icon-[lucide--alert-triangle]",
-      badgeClass: "border-theme-danger/40 bg-theme-danger/10 text-theme-danger",
+      badgeClass: "border-theme-danger/40 bg-theme-danger/10 text-theme-text",
     },
     saved_in_browser: {
       icon: "icon-[lucide--folder-sync]",
-      badgeClass: "border-theme-border bg-theme-surface text-theme-muted",
+      badgeClass: "border-theme-border bg-theme-surface text-theme-text",
     },
   } as const;
 
@@ -304,6 +302,14 @@
         onLoadFromFolder={() => runAction(() => vault.loadFromFolder())}
         onSaveToFolder={() => runAction(() => vault.saveToFolder())}
         onRetryPending={handleDrainNow}
+        onDismiss={vaultId
+          ? (filePath) =>
+              runAction(
+                () =>
+                  vault.folderMirror?.dismissIssue(vaultId, filePath) ??
+                  Promise.resolve(),
+              )
+          : undefined}
       />
     {/if}
   </div>

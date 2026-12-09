@@ -20,6 +20,7 @@ export interface SyncCoordinatorHooks {
       created: any[];
       updated: any[];
       deleted: any[];
+      verified?: any[];
     },
     beforeSnapshot: unknown,
   ) => Promise<void>;

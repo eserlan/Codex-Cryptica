@@ -2815,8 +2815,8 @@ By default, your changes stay saved in your browser until you click **Save to Fo
 
 When automatic mirroring is enabled:
 
-- **One-way protection:** Only changes saved inside Codex Cryptica are written to your folder. If a file was modified, deleted, or created outside Codex, mirroring pauses for that file instead of overwriting it, and the top bar shows **MIRROR PAUSED** so you can jump straight to **Load from folder** or **Save to folder**.
-- **Permission prompts stay explicit:** If the browser drops folder access after a restart, the top bar shows **GRANT ACCESS** so you can re-authorize with one click.
+- **One-way protection:** Only changes saved inside Codex Cryptica are written to your folder. If a file was modified, deleted, or created outside Codex, mirroring pauses for that file instead of overwriting it. **Settings → Vault → Local Folder Mirror** (and **MIRROR PAUSED** in the top bar when using Full Toolbox mode) lets you jump straight to **Load from folder** or **Save to folder**.
+- **Permission prompts stay explicit:** If the browser drops folder access after a restart, **Settings → Vault → Local Folder Mirror** (and **GRANT ACCESS** in the top bar when using Full Toolbox mode) lets you re-authorize with one click.
 - **Pause before concurrent external editing:** Browser folder access cannot lock a file against another editor saving at the exact same instant, so turn automatic mirroring off (or close the tab) before editing the same notes in Obsidian or VS Code.
 
 ## Cloud copy vs a synced local folder
@@ -4904,6 +4904,10 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 ### [How do you run a conspiracy campaign?](https://codexcryptica.com/answers/how-do-you-run-a-conspiracy-campaign)
 
 **Direct answer:** Decide the truth in full before the first session, then design how it leaks. A conspiracy campaign works when you know exactly who did what and why, and the play consists of the party assembling that picture from partial, contradictory and deliberately planted evidence. If the truth is still undecided, the trail cannot be consistent, and players notice inconsistency in a mystery faster than in any other genre.
+
+### [How do you run a GTA-inspired tabletop RPG campaign?](https://codexcryptica.com/answers/how-do-you-run-a-gta-inspired-tabletop-rpg-campaign)
+
+**Direct answer:** Run a GTA-inspired tabletop RPG campaign as a crime sandbox in one original fictional city: agree the tone and limits in session zero, build five districts and a three-faction triangle, then repeat a job loop of offer, legwork, job, getaway, and downtime. Track police heat separately from underworld reputation, and let every job change a district, a debt, or a faction position so the city the crew returns to is not the city they left.
 
 ### [How do you run a heist in a tabletop RPG?](https://codexcryptica.com/answers/how-do-you-run-a-heist-in-a-tabletop-rpg)
 

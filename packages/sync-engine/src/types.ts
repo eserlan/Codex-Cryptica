@@ -14,6 +14,7 @@ export interface SyncResult {
   updated: string[];
   created: string[];
   deleted: string[];
+  verified?: string[];
   conflicts: string[];
   failed: Array<{ path: string; error: string }>;
   error?: string;

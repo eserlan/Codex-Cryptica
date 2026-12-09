@@ -57,8 +57,8 @@ By default, your changes stay saved in your browser until you click **Save to Fo
 
 When automatic mirroring is enabled:
 
-- **One-way protection:** Only changes saved inside Codex Cryptica are written to your folder. If a file was modified, deleted, or created outside Codex, mirroring pauses for that file instead of overwriting it, and the top bar shows **MIRROR PAUSED** so you can jump straight to **Load from folder** or **Save to folder**.
-- **Permission prompts stay explicit:** If the browser drops folder access after a restart, the top bar shows **GRANT ACCESS** so you can re-authorize with one click.
+- **One-way protection:** Only changes saved inside Codex Cryptica are written to your folder. If a file was modified, deleted, or created outside Codex, mirroring pauses for that file instead of overwriting it. **Settings → Vault → Local Folder Mirror** (and **MIRROR PAUSED** in the top bar when using Full Toolbox mode) lets you jump straight to **Load from folder** or **Save to folder**.
+- **Permission prompts stay explicit:** If the browser drops folder access after a restart, **Settings → Vault → Local Folder Mirror** (and **GRANT ACCESS** in the top bar when using Full Toolbox mode) lets you re-authorize with one click.
 - **Pause before concurrent external editing:** Browser folder access cannot lock a file against another editor saving at the exact same instant, so turn automatic mirroring off (or close the tab) before editing the same notes in Obsidian or VS Code.
 
 ## Cloud copy vs a synced local folder

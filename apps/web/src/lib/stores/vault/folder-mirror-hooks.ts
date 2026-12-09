@@ -189,6 +189,12 @@ export function createMirrorServiceInstance(deps: {
   return { registry, service };
 }
 
+interface PreSyncPendingSnapshot {
+  version: string;
+  status: MirrorPendingEntry["status"];
+  conflictReason?: MirrorPendingEntry["conflictReason"];
+}
+
 interface SyncResultSets {
   blocked: Set<string>;
   resolved: Set<string>;
@@ -202,6 +208,7 @@ function buildSyncResultSets(result: {
   created: any[];
   updated: any[];
   deleted: any[];
+  verified?: any[];
 }): SyncResultSets {
   return {
     blocked: new Set([
@@ -212,6 +219,7 @@ function buildSyncResultSets(result: {
       ...result.created.map(String),
       ...result.updated.map(String),
       ...result.deleted.map(String),
+      ...(result.verified ?? []).map(String),
     ]),
     hasTopError: Boolean(result.error),
   };
@@ -221,6 +229,7 @@ async function clearResolvedMirrorPending(
   db: IDBPDatabase<any>,
   registry: SyncRegistry,
   vaultId: string,
+  direction: SyncDirection,
   result: {
     error?: string;
     failed?: { path: string; error: string }[];
@@ -228,6 +237,7 @@ async function clearResolvedMirrorPending(
     created: any[];
     updated: any[];
     deleted: any[];
+    verified?: any[];
   },
   beforeSnapshot: unknown,
 ): Promise<void> {
@@ -235,16 +245,40 @@ async function clearResolvedMirrorPending(
   if (!db.objectStoreNames.contains("mirror_pending")) return;
 
   const sets = buildSyncResultSets(result);
-  for (const [filePath, expectedVersion] of beforeSnapshot.entries()) {
+  for (const [filePath, snap] of beforeSnapshot.entries() as Iterable<
+    [string, PreSyncPendingSnapshot]
+  >) {
     if (sets.blocked.has(filePath)) continue;
-    const regEntry = await registry.getEntry(vaultId, filePath);
-    const isSynced = !sets.hasTopError && regEntry?.status === "SYNCED";
-    if (sets.resolved.has(filePath) || isSynced) {
+
+    if (sets.resolved.has(filePath)) {
       await registry.deleteMirrorPendingIfVersion(
         vaultId,
         filePath,
-        expectedVersion,
+        snap.version,
       );
+      continue;
+    }
+
+    const isAsymmetricDeleteConflict =
+      !sets.hasTopError &&
+      snap.status === "conflict" &&
+      ((direction === "pull" && snap.conflictReason === "external_delete") ||
+        (direction === "push" &&
+          (snap.conflictReason === "external_edit" ||
+            snap.conflictReason === "external_create")));
+
+    if (isAsymmetricDeleteConflict) {
+      const deleted = await registry.deleteMirrorPendingIfVersion(
+        vaultId,
+        filePath,
+        snap.version,
+      );
+      if (deleted) {
+        const regEntry = await registry.getEntry(vaultId, filePath);
+        if (regEntry?.status === "CONFLICT") {
+          await registry.deleteEntry(vaultId, filePath);
+        }
+      }
     }
   }
 }
@@ -258,10 +292,19 @@ export function createFolderMirrorSyncHooks(deps: {
     onBeforeSync: async (vaultId: string) => {
       const db = await deps.getDb();
       if (!db.objectStoreNames.contains("mirror_pending")) {
-        return new Map<string, string>();
+        return new Map<string, PreSyncPendingSnapshot>();
       }
       const rows = await new SyncRegistry(db).getMirrorPendingByVault(vaultId);
-      return new Map(rows.map((r) => [r.filePath, r.version]));
+      return new Map(
+        rows.map((r) => [
+          r.filePath,
+          {
+            version: r.version,
+            status: r.status,
+            conflictReason: r.conflictReason,
+          },
+        ]),
+      );
     },
     onAfterSync: async (
       vaultId: string,
@@ -284,6 +327,7 @@ export function createFolderMirrorSyncHooks(deps: {
         db,
         registry,
         vaultId,
+        direction,
         result,
         beforeSnapshot,
       );

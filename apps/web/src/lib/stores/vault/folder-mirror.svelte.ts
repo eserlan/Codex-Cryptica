@@ -449,6 +449,21 @@ export class FolderMirrorStore {
     return summary;
   }
 
+  async dismissIssue(vaultId: string, filePath: string): Promise<void> {
+    await this.runWithLock(vaultId, async () => {
+      const { db, registry } = await this.ensureService();
+      if (db.objectStoreNames.contains("mirror_pending")) {
+        await registry.deleteMirrorPending(vaultId, filePath);
+      }
+      const regEntry = await registry.getEntry(vaultId, filePath);
+      if (regEntry?.status === "CONFLICT") {
+        await registry.deleteEntry(vaultId, filePath);
+      }
+    });
+    await this.hydrate(vaultId);
+    this.broadcast(vaultId);
+  }
+
   getSyncCoordinatorHooks(): SyncCoordinatorHooks {
     return createFolderMirrorSyncHooks({
       getDb: () => this.resolveDb(),

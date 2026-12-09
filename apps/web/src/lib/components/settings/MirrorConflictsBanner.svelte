@@ -8,6 +8,7 @@
     onLoadFromFolder,
     onSaveToFolder,
     onRetryPending,
+    onDismiss,
   }: {
     conflicts: MirrorPendingEntry[];
     errors: MirrorPendingEntry[];
@@ -15,6 +16,7 @@
     onLoadFromFolder: () => void;
     onSaveToFolder: () => void;
     onRetryPending?: () => void;
+    onDismiss?: (filePath: string) => void;
   } = $props();
 
   const items = $derived([...conflicts, ...errors]);
@@ -56,10 +58,22 @@
         <li
           class="flex flex-wrap items-center justify-between gap-2 rounded bg-theme-surface px-2.5 py-1.5 border border-theme-border/40"
         >
-          <span class="font-mono text-theme-text truncate"
+          <span class="font-mono text-theme-text truncate min-w-0 max-w-full"
             >{entry.filePath}</span
           >
-          <span class="text-theme-text">{describeReason(entry)}</span>
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="text-theme-text">{describeReason(entry)}</span>
+            {#if onDismiss}
+              <button
+                type="button"
+                disabled={isBusy}
+                onclick={() => onDismiss(entry.filePath)}
+                class="px-2 py-0.5 rounded border border-theme-text/60 bg-theme-surface text-xs font-medium text-theme-text hover:border-theme-primary disabled:cursor-not-allowed"
+              >
+                Dismiss
+              </button>
+            {/if}
+          </div>
         </li>
       {/each}
     </ul>

@@ -38,6 +38,7 @@ const mockMirror = vi.hoisted(() => ({
     errors: 0,
     remainingPending: 0,
   })),
+  dismissIssue: vi.fn(async () => {}),
 }));
 
 const mockVault = vi.hoisted(() => ({
@@ -184,5 +185,13 @@ describe("LocalFolderMirrorSettings", () => {
       screen.getByRole("button", { name: /Retry pending/i }),
     );
     expect(mockMirror.drainNow).toHaveBeenCalledWith("vault-1");
+
+    const dismissButtons = screen.getAllByRole("button", { name: /Dismiss/i });
+    expect(dismissButtons).toHaveLength(2);
+    await fireEvent.click(dismissButtons[0]);
+    expect(mockMirror.dismissIssue).toHaveBeenCalledWith(
+      "vault-1",
+      "characters/hero.md",
+    );
   });
 });
