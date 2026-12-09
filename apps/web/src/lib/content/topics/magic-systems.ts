@@ -142,6 +142,13 @@ export const MAGIC_SYSTEMS_TOPIC_CONFIG = {
             "Run a magical concept through five practical questions (curiosity, active pressure, competing goals, player verbs and discovery) to see if it creates play.",
         },
         {
+          title: "How Do You Balance a Magic System?",
+          href: "/answers/how-do-you-balance-a-magic-system",
+          badge: "Balance Checks",
+          description:
+            "Separate narrative balance from game balance, then test niche, opportunity cost, spotlight, counterplay and escalation, changing one lever at a time.",
+        },
+        {
           title:
             "How Do I Handle Divination Magic Without Letting One Character Solve Every Mystery?",
           href: "/answers/how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { matchGenerator_slug } from "../../../params";
-import { getAllAnswerSlugs } from "../answers/registry";
+import { getAllAnswerSlugs, getAnswer } from "../answers/registry";
 import { getAllExampleSlugs } from "../examples/registry";
 import { getAllLandingPageSlugs } from "../for/registry";
 import { topicEntries } from "../discovery/entries/topics";
@@ -110,6 +110,7 @@ describe("magic systems topic hub config (#5680)", () => {
       "how-much-loot-and-how-many-magic-items-should-i-give-my-players",
       "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
       "how-to-keep-character-death-meaningful-with-resurrection",
+      "how-do-you-balance-a-magic-system",
     ]) {
       expect(pathwayHrefs).toContain(`/answers/${slug}`);
     }
@@ -236,6 +237,56 @@ describe("magic systems topic hub config (#5680)", () => {
       indexable: true,
       status: "live",
     });
+  });
+
+  it("connects the balance answer to the evaluation pathway and its magic siblings (#5758)", () => {
+    const evaluation = CONFIG.pathways.find(
+      (pathway) => pathway.id === "evaluation-mechanics",
+    );
+    expect(evaluation?.links.map((link) => link.href)).toContain(
+      "/answers/how-do-you-balance-a-magic-system",
+    );
+    expect(
+      topicEntries.find((entry) => entry.id === "topic-magic-systems")
+        ?.relatedIntents,
+    ).toContain("answer-balance-magic-system");
+
+    const balance = getAnswer("how-do-you-balance-a-magic-system");
+    expect(balance?.relatedTopics.map((topic) => topic.href)).toContain(
+      CONFIG.canonicalPath,
+    );
+    expect(balance?.discovery?.relatedIntents).toContain("topic-magic-systems");
+
+    const siblings = {
+      "how-do-you-find-loopholes-in-a-magic-system":
+        "answer-find-loopholes-in-a-magic-system",
+      "how-do-you-design-limitations-for-a-magic-system":
+        "answer-magic-system-limitations",
+      "what-are-interesting-costs-of-using-magic":
+        "answer-interesting-costs-of-using-magic",
+    };
+    const overlapReasons = new Set<string>();
+    for (const [slug, id] of Object.entries(siblings)) {
+      expect(balance?.relatedAnswers).toContain(slug);
+      expect(getAnswer(slug)?.relatedAnswers).toContain(
+        "how-do-you-balance-a-magic-system",
+      );
+      const overlap = balance?.discovery?.acknowledgedOverlap?.find(
+        (entry) => entry.with === id,
+      );
+      expect(overlap?.reason).toBeTruthy();
+      overlapReasons.add(overlap!.reason);
+    }
+    expect(overlapReasons.size).toBe(3);
+  });
+
+  it("leaves the balance intent to the balance answer, not the loopholes answer", () => {
+    const loopholes = getAnswer("how-do-you-find-loopholes-in-a-magic-system");
+    const intents = [
+      loopholes?.discovery?.primaryIntent ?? "",
+      ...(loopholes?.discovery?.intentAliases ?? []),
+    ];
+    expect(intents.some((intent) => /\bbalance\b/.test(intent))).toBe(false);
   });
 });
 

@@ -13,7 +13,6 @@ const discovery = {
     "how to spot exploits in a magic system",
     "how to stress test magic rules for loopholes",
     "magic system loopholes and plot breaking exploits",
-    "how to balance a magic system without banning spells",
     "adversarial testing for fantasy magic rules",
   ],
   userJob: "adopt-workflow",
