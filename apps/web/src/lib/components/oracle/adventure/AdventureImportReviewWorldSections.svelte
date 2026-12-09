@@ -1,17 +1,18 @@
 <script lang="ts">
-  import type {
-    AdventureJsonActor,
-    AdventureJsonLocation,
-    AdventureJsonV1,
+  import {
+    isRecordFieldGmOnly,
+    type AdventureJsonActor,
+    type AdventureJsonLocation,
+    type AdventureJsonV1,
   } from "@codex/adventure-engine";
   import AdventureImportReviewCollectionSection, {
     type ReviewCollectionItem,
   } from "./AdventureImportReviewCollectionSection.svelte";
   import { countUnresolvedByEntityId } from "./adventure-review-collection-helpers.js";
-  import AdventureReviewUnresolvedMarker from "./AdventureReviewUnresolvedMarker.svelte";
-  import AdventureReviewSourceCitation from "./AdventureReviewSourceCitation.svelte";
-  import AdventureReviewEpistemicBadge from "./AdventureReviewEpistemicBadge.svelte";
   import AdventureReviewVisibilityControl from "./AdventureReviewVisibilityControl.svelte";
+  import AdventureReviewExtraGmFields from "./AdventureReviewExtraGmFields.svelte";
+  import AdventureReviewRecordBadges from "./AdventureReviewRecordBadges.svelte";
+  import AdventureReviewFieldRow from "./AdventureReviewFieldRow.svelte";
 
   let {
     draft,
@@ -48,7 +49,7 @@
       index,
       id: actor.id,
       title: actor.name,
-      subtitle: actor.role,
+      subtitle: isRecordFieldGmOnly(actor, "role") ? undefined : actor.role,
       searchText: `${actor.summary} ${actor.motivation ?? ""} ${actor.description ?? ""}`,
     })),
   );
@@ -62,24 +63,32 @@
 >
   {#snippet recordHeaderBadges(entry)}
     {@const loc = entry.item as AdventureJsonLocation}
-    <AdventureReviewSourceCitation sourceRef={loc.sourceRef} />
-    <AdventureReviewUnresolvedMarker
-      entityId={loc.id}
-      count={unresolvedByEntityId.get(loc.id) ?? 0}
+    <AdventureReviewRecordBadges
+      collection="locations"
+      index={entry.index}
+      record={loc}
+      unresolvedCount={unresolvedByEntityId.get(loc.id) ?? 0}
     />
-    <span
-      class="rounded-full border border-theme-border bg-theme-surface px-2 py-0.5 text-xs font-medium text-theme-text"
-    >
-      {loc.visibility === "gm-only" ? "GM-only" : "Player-visible"}
-    </span>
-    <AdventureReviewEpistemicBadge status={loc.epistemicStatus} />
   {/snippet}
   {#snippet recordBody(entry)}
     {@const loc = entry.item as AdventureJsonLocation}
-    <p class="text-sm text-theme-text">{loc.summary}</p>
+    <AdventureReviewFieldRow
+      record={loc}
+      field="summary"
+      text={loc.summary}
+      textClass="text-sm text-theme-text"
+    />
     {#if loc.description}
-      <p class="text-xs text-theme-text">{loc.description}</p>
+      <AdventureReviewFieldRow
+        record={loc}
+        field="description"
+        text={loc.description}
+      />
     {/if}
+    <AdventureReviewExtraGmFields
+      record={loc}
+      displayedFields={["summary", "description"]}
+    />
     <AdventureReviewVisibilityControl
       collection="locations"
       index={entry.index}
@@ -99,26 +108,62 @@
 >
   {#snippet recordHeaderBadges(entry)}
     {@const actor = entry.item as AdventureJsonActor}
-    <AdventureReviewSourceCitation sourceRef={actor.sourceRef} />
-    <AdventureReviewUnresolvedMarker
-      entityId={actor.id}
-      count={unresolvedByEntityId.get(actor.id) ?? 0}
+    <AdventureReviewRecordBadges
+      collection="actors"
+      index={entry.index}
+      record={actor}
+      unresolvedCount={unresolvedByEntityId.get(actor.id) ?? 0}
     />
-    <span
-      class="rounded-full border border-theme-border bg-theme-surface px-2 py-0.5 text-xs font-medium text-theme-text"
-    >
-      {actor.visibility === "gm-only" ? "GM-only" : "Player-visible"}
-    </span>
-    <AdventureReviewEpistemicBadge status={actor.epistemicStatus} />
   {/snippet}
   {#snippet recordBody(entry)}
     {@const actor = entry.item as AdventureJsonActor}
-    <p class="text-sm text-theme-text">{actor.summary}</p>
-    {#if actor.motivation}
-      <p class="text-xs text-theme-text">
-        Motivation: {actor.motivation}
-      </p>
+    <AdventureReviewFieldRow
+      record={actor}
+      field="summary"
+      text={actor.summary}
+      textClass="text-sm text-theme-text"
+    />
+    {#if actor.description}
+      <AdventureReviewFieldRow
+        record={actor}
+        field="description"
+        text={actor.description}
+      />
     {/if}
+    {#if actor.role}
+      <AdventureReviewFieldRow
+        record={actor}
+        field="role"
+        text={actor.role}
+        prefix="Role: "
+      />
+    {/if}
+    {#if actor.motivation}
+      <AdventureReviewFieldRow
+        record={actor}
+        field="motivation"
+        text={actor.motivation}
+        prefix="Motivation: "
+      />
+    {/if}
+    {#if actor.disposition}
+      <AdventureReviewFieldRow
+        record={actor}
+        field="disposition"
+        text={actor.disposition}
+        prefix="Disposition: "
+      />
+    {/if}
+    <AdventureReviewExtraGmFields
+      record={actor}
+      displayedFields={[
+        "summary",
+        "description",
+        "role",
+        "motivation",
+        "disposition",
+      ]}
+    />
     <AdventureReviewVisibilityControl
       collection="actors"
       index={entry.index}

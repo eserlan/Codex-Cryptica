@@ -6,11 +6,15 @@
   import AdventureImportReviewCollectionSection, {
     type ReviewCollectionItem,
   } from "./AdventureImportReviewCollectionSection.svelte";
-  import { countUnresolvedByEntityId } from "./adventure-review-collection-helpers.js";
-  import AdventureReviewUnresolvedMarker from "./AdventureReviewUnresolvedMarker.svelte";
-  import AdventureReviewSourceCitation from "./AdventureReviewSourceCitation.svelte";
-  import AdventureReviewEpistemicBadge from "./AdventureReviewEpistemicBadge.svelte";
+  import {
+    countUnresolvedByEntityId,
+    hasFieldGmBadge,
+  } from "./adventure-review-collection-helpers.js";
   import AdventureReviewVisibilityControl from "./AdventureReviewVisibilityControl.svelte";
+  import AdventureReviewFieldGmBadge from "./AdventureReviewFieldGmBadge.svelte";
+  import AdventureReviewExtraGmFields from "./AdventureReviewExtraGmFields.svelte";
+  import AdventureReviewRecordBadges from "./AdventureReviewRecordBadges.svelte";
+  import AdventureReviewFieldRow from "./AdventureReviewFieldRow.svelte";
 
   let {
     draft,
@@ -53,33 +57,48 @@
 >
   {#snippet recordHeaderBadges(entry)}
     {@const scene = entry.item as AdventureJsonScene}
-    <AdventureReviewSourceCitation sourceRef={scene.sourceRef} />
-    <AdventureReviewUnresolvedMarker
-      entityId={scene.id}
-      count={unresolvedByEntityId.get(scene.id) ?? 0}
+    <AdventureReviewRecordBadges
+      collection="scenes"
+      index={entry.index}
+      record={scene}
+      unresolvedCount={unresolvedByEntityId.get(scene.id) ?? 0}
     />
-    <span
-      class="rounded-full border border-theme-border bg-theme-surface px-2 py-0.5 text-xs font-medium text-theme-text"
-    >
-      {scene.visibility === "gm-only" ? "GM-only" : "Player-visible"}
-    </span>
-    <AdventureReviewEpistemicBadge status={scene.epistemicStatus} />
   {/snippet}
   {#snippet recordBody(entry)}
     {@const scene = entry.item as AdventureJsonScene}
-    <p class="text-sm text-theme-text">{scene.summary}</p>
+    <AdventureReviewFieldRow
+      record={scene}
+      field="summary"
+      text={scene.summary}
+      textClass="text-sm text-theme-text"
+    />
     {#each formatReadAloud(scene.readAloud) as excerpt}
-      <blockquote
-        class="border-l-2 border-theme-primary/50 pl-3 text-sm italic text-theme-text"
-      >
-        {excerpt}
-      </blockquote>
+      <div class="flex flex-wrap items-start gap-2">
+        <blockquote
+          class="border-l-2 border-theme-primary/50 pl-3 text-sm italic text-theme-text"
+        >
+          {excerpt}
+        </blockquote>
+        {#if hasFieldGmBadge(scene, "readAloud")}
+          <AdventureReviewFieldGmBadge />
+        {/if}
+      </div>
     {/each}
-    {#if scene.conditions && scene.conditions.length > 0}
-      <p class="text-xs text-theme-text">
-        Conditions: {scene.conditions.join("; ")}
-      </p>
+    {#if scene.body}
+      <AdventureReviewFieldRow record={scene} field="body" text={scene.body} />
     {/if}
+    {#if scene.conditions && scene.conditions.length > 0}
+      <AdventureReviewFieldRow
+        record={scene}
+        field="conditions"
+        text={scene.conditions.join("; ")}
+        prefix="Conditions: "
+      />
+    {/if}
+    <AdventureReviewExtraGmFields
+      record={scene}
+      displayedFields={["summary", "readAloud", "body", "conditions"]}
+    />
     <AdventureReviewVisibilityControl
       collection="scenes"
       index={entry.index}

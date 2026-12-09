@@ -58,7 +58,7 @@ describe("topic directory registry", () => {
     }
   });
 
-  it("lists the eight expected topics in order and never the index", () => {
+  it("lists the nine expected topics in order and never the index", () => {
     expect(listLiveTopics().map((t) => t.href)).toEqual([
       "/topics/heists",
       "/topics/puzzles",
@@ -68,6 +68,7 @@ describe("topic directory registry", () => {
       "/topics/new-gm",
       "/topics/dnd-beginners",
       "/topics/star-systems",
+      "/topics/magic-systems",
     ]);
   });
 });

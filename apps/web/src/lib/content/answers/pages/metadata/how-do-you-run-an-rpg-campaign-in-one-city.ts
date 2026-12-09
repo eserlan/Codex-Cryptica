@@ -32,6 +32,11 @@ const discovery = {
       reason:
         "That page covers what a single settlement needs for a session or two. This page covers structuring an entire multi-session campaign around one city: districts as recurring sites, a cast that persists, and secrets layered across sessions.",
     },
+    {
+      with: "answer-gta-inspired-tabletop-campaign",
+      reason:
+        "This answer gives a genre-neutral depth-over-breadth framework for any single-city campaign, whereas the GTA-inspired campaign answer specialises it for a modern crime sandbox with a repeatable job loop, police heat, and underworld standing.",
+    },
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 

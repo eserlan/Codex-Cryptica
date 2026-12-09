@@ -12,33 +12,64 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
   sections: [
     {
       kind: "prose",
-      heading: "Limitations create tension, not power levels",
+      heading: "Match your rules to what magic is meant to do",
       paragraphs: [
-        "A common trap when designing magic is compiling extensive lists of flashy elemental effects and destructive spells. In both fiction and tabletop roleplaying, magic becomes dramatic and engaging because of what it cannot accomplish and what it costs the practitioner, rather than what it effortlessly solves.",
-        "When magic has no defined friction or expense, it trivialises mystery, logistics, and mortal struggle. If a spellcaster can conjure clean water, cure plagues, and collapse castle battlements at no meaningful cost, your setting agriculture, medicine, and architecture should look radically unrecognisable. Grounding your system in strict boundaries preserves tension and keeps player decisions consequential.",
+        "A common trap when designing magic is compiling long lists of elemental effects and destructive spells before deciding what magic is for at your table or in your fiction. Without a clear dramatic role, individual spells become disconnected tricks.",
+        "Decide first whether your setting calls for hard, soft, or hybrid magic, and judge every rule against that purpose rather than a single checklist of costs and restrictions. In a tactical campaign or mystery where characters use magic directly to overcome obstacles, leaving powers unrestricted and easy to repeat flattens logistics, danger, and hard choices: if a caster can conjure water, cure plagues, and collapse battlements freely, ordinary struggle loses weight. Setting explicit friction, clear prohibitions, and risky failure solves that problem well when rule-driven problem-solving is the goal.",
+        "Soft magic achieves tension differently. When magic exists to evoke wonder, dread, omen, or moral pressure rather than serve as a repeatable player toolkit, keeping its exact limits and mechanics unexplained can strengthen the story. A soft system still needs internal tone and consistent narrative stakes; it simply restrains power through rarity, conditions, patron whims, or personal consequence instead of a resource ledger. Hybrid designs mix both, giving characters dependable everyday practices while leaving ancient relics, spirits, or deeper forces mysterious.",
+      ],
+    },
+    {
+      kind: "table",
+      heading: "Hard, soft, and hybrid designs at a glance",
+      headers: [
+        "Approach",
+        "Best fit",
+        "Rules and boundaries",
+        "How restraint works",
+      ],
+      rows: [
+        [
+          "Hard magic",
+          "Tactical TTRPG play, puzzle plots, and stories where characters use magic to solve obstacles by rule",
+          "Explicit mechanics, known prerequisites, repeatable effects, and clear prohibitions",
+          "Resource costs, casting time, counters, and difficult trade-offs",
+        ],
+        [
+          "Soft magic",
+          "Mythic fantasy, horror, and stories where magic drives wonder, omen, or atmosphere rather than problem-solving",
+          "Loose or hidden rules, rare alignments, and effects beyond routine mortal control",
+          "Unpredictability, moral stakes, patron demands, and social caution",
+        ],
+        [
+          "Hybrid magic",
+          "Campaigns and fiction needing reliable player or protagonist tools alongside wider mystery",
+          "Clear rules for common craft paired with uncodified spirits, relics, or deeper forces",
+          "Predictable boundaries for everyday use, with awe and risk kept at the edges",
+        ],
       ],
     },
     {
       kind: "list",
       heading: "The four structural pillars of a magic system",
       intro:
-        "Build your system around these four foundational questions before writing individual spells or abilities:",
+        "Build your system around these four foundational questions before writing individual spells or rituals:",
       items: [
         {
-          term: "The Source and Conduit",
-          text: "Where does magical energy reside, and how does a mortal channel it? Is it an ambient environmental field, divine favour, extracted mineral fuel, or ancestral bloodline resonance?",
+          term: "Origin and access",
+          text: "Where does magic come from, and who can reach it? It might be an ambient environmental field, divine or patron favour, extracted mineral fuel, ancestral lineage, or a property bound to sacred names, vows, and places.",
         },
         {
-          term: "The Inescapable Cost",
-          text: "What does working magic consume or risk? Costs can be material reagents, physical stamina, cognitive degradation, social stigma, or irreversible corruptive entropy.",
+          term: "Capabilities and boundaries",
+          text: "What can magic accomplish in your setting, and where does its reach stop? Hard systems benefit from strict rules and absolute prohibitions (such as being unable to reverse true death, create matter from nothing, or read unvocalised thoughts) so players and readers can reason fairly about outcomes. Soft and hybrid systems may rely instead on vague conditions, rare moments, or powers that remain outside mortal command.",
         },
         {
-          term: "The Hard Limitations",
-          text: "What can magic never do under any circumstance? Absolute rules, such as being unable to reverse true death, create matter from nothing, or read unvocalised thoughts, give the setting its distinct identity.",
+          term: "Friction, conditions, and optional costs",
+          text: "What keeps magic from solving every problem without weight? Rule-driven systems often extract a price in reagents, stamina, memory, or risk. Softer designs can preserve tension without a mechanical cost ledger through oaths, long preparation, uncertain side effects, patron expectations, or social stigma.",
         },
         {
-          term: "The Societal Ripples",
-          text: "How have ordinary people, laws, and commerce adapted? If fire magic exists, are wooden buildings illegal in city centres? Are truth-seeking mages required in courtrooms, or are their testimonies barred as corruptible hearsay?",
+          term: "Societal and narrative ripples",
+          text: "How have ordinary people, laws, and customs adapted? If reliable fire magic is common, wooden buildings may be outlawed in city centres; if truth-seeking magic exists, courts may require it or bar it as unreliable hearsay. Even rare or mysterious magic shapes folk taboos, shrines, and local precautions.",
         },
       ],
     },
@@ -46,31 +77,31 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
       kind: "list",
       heading: "Categories of magical friction and costs",
       intro:
-        "Select and combine different forms of friction to make spellcasting feel tactile and dangerous:",
+        "When your system benefits from explicit risk or resource pressure, especially in hard or gritty designs, choose and combine forms of friction that fit your setting. Soft or atmospheric systems can skip mechanical cost tracking altogether and rely on conditions, rarity, or uncertain outcomes instead:",
       items: [
         {
           term: "Physiological costs",
-          text: "Nosebleeds, temporary blindness, thermal exhaustion, or bone brittleness. Sorcerers carry visible physical marks and rely heavily on apothecary support.",
+          text: "Nosebleeds, temporary blindness, thermal exhaustion, or bone brittleness. Sorcerers may carry visible physical marks and rely heavily on apothecary support.",
         },
         {
           term: "Material consumption",
-          text: "Consumes refined metals, rare alchemical ash, or relics of ancient beasts. Magic is dominated by wealthy guilds, cartels, and imperial mining monopolies.",
+          text: "Working magic consumes refined metals, rare alchemical ash, or relics of ancient beasts. Access can easily become dominated by wealthy guilds, cartels, and mining monopolies.",
         },
         {
           term: "Cognitive degradation",
-          text: "The caster must sacrifice cherished personal memories or emotional empathy. Veteran practitioners become emotionally detached, erratic, or amnesiac hermits.",
+          text: "The caster sacrifices cherished personal memories or emotional empathy. Veteran practitioners often become emotionally detached, erratic, or isolated.",
         },
         {
           term: "Environmental entropy",
-          text: "Casting blights local soil, silences birdsong, or draws hungry planar parasites. Mages are quarantined outside municipal walls and treated with suspicion.",
+          text: "Casting blights local soil, silences birdsong, or draws hungry planar parasites. In settings where this occurs, mages may be quarantined outside municipal walls and treated with suspicion.",
         },
       ],
     },
     {
       kind: "example",
-      heading: "Worked scenario: Designing the Ash-Weaving System",
+      heading: "Worked scenario: Designing the Ash-Weaving System (hard magic)",
       paragraphs: [
-        "Observe how grounding magic in tangible costs reshapes an urban fantasy setting.",
+        "Observe how grounding a hard, tactical magic system in tangible costs reshapes an urban fantasy setting.",
       ],
       items: [
         {
@@ -88,24 +119,47 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
       ],
     },
     {
+      kind: "example",
+      heading:
+        "Worked scenario: Harbour Cords and the Deep Mist (hybrid magic)",
+      paragraphs: [
+        "Explicit material costs, strict prohibitions, and dangerous miscast tables are only one way to keep magic meaningful. Contrast Ash-Weaving with a coastal setting designed for moral pressure and steady travel tension rather than tactical spellcraft.",
+      ],
+      items: [
+        {
+          term: "The dependable folk layer",
+          text: "Sailors carry three-knot harbour cords tied by a shrine-keeper against a spoken vow, such as never withholding salvage or rounding the reef bell after dark. While the vow holds, the cord stays dry and unknots itself before a sudden squall, giving the crew reliable warning without stamina drain or a spell-failure roll. Breaking the vow leaves the cord stiff with salt, and no shrine will tie another until the offender makes public restitution in open court.",
+        },
+        {
+          term: "The soft, unruled layer",
+          text: "Beyond the outer skerries, the sea-mist answers grief, broken guest-right, and old debts with no spell list or predictable price. One night a drowned pilot's lantern guides a smuggling skiff cleanly into cove; the next, the mist swallows the reef bell when a town magistrate cheats a bereaved family. Nobody can measure, bottle, or command the mist, and removing the harbour cords entirely yields a purely soft system where all magic remains outside mortal control.",
+        },
+        {
+          term: "What changes at the table",
+          text: "In play, the crew can rely on harbour cords for navigation prep and face clear social fallout if anyone breaks a vow, while the unmapped sea-mist keeps voyages tense around grief, guest-right, and disputed salvage. Restraint comes from community trust and moral stakes rather than resource depletion or combat counters.",
+        },
+      ],
+    },
+    {
       kind: "checklist",
       heading: "Magic system consistency checklist",
-      intro: "Check your magical rules against these practical questions:",
+      intro:
+        "Test your magical rules against your intended story or campaign goals:",
       items: [
-        "Is the source of power distinct, memorable, and limited in availability?",
-        "Are there clear, absolute prohibitions on what magic cannot achieve?",
-        "Does casting require physical time, audible words, or tactile focus that enemies can interrupt?",
-        "Have you accounted for how common folk and non-magical guards protect themselves from hostile spells?",
-        "Does the existence of magic alter how armies fight, how merchants trade, and how rulers maintain authority?",
-        "Is the failure state of a spell interesting and dangerous rather than a boring binary miss?",
+        "Have you decided whether your system is hard, soft, or hybrid, so players or readers know when magic solves problems by rule and when it stays mysterious?",
+        "Is the origin of magic distinct and fitting for your setting, whether that is a scarce reagent, a learnable craft, a patron's favour, or an unmapped force?",
+        "Where your system needs restraint, do its boundaries match its style: explicit prohibitions and measurable costs for rule-driven play, or rarity, vows, and thematic limits for softer magic?",
+        "If characters use magic directly in tactical or high-stakes scenes, are casting time, interruption, and ordinary countermeasures clear enough for the table?",
+        "Does a failed or broken working produce an outcome that fits your tone, whether that means a dangerous backlash, a social or moral cost, or simple uncertainty?",
+        "Does visible, reliable magic leave believable traces on how communities trade, govern, worship, and protect themselves?",
       ],
     },
   ],
   codexConnection: {
     heading: "Structuring magic rules in Codex Cryptica",
     paragraphs: [
-      "Codex Cryptica allows you to organise magical traditions, arcane colleges, and rare spell components into an interconnected knowledge web. Link magical side effects directly to character sheets and faction records.",
-      "Use custom entity tags and bidirectional links to track which guilds control rare reagents and which noble houses outlaw specific schools of sorcery.",
+      "Record magical traditions, arcane colleges, vows, and rare reagents as linked entities in Codex Cryptica. Connect effects, side effects, and traditions directly to character and faction records so you can see how each rule touches play.",
+      "Use Labels and entity connections to track which guilds control rare reagents, which houses outlaw specific practices, and which settlements recognise particular traditions.",
     ],
     linkText: "Explore the worldbuilding tool",
     href: "/solutions/worldbuilding-tool",
@@ -146,6 +200,7 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
     "how-does-magic-change-society-in-a-fantasy-world",
     "how-to-keep-character-death-meaningful-with-resurrection",
     "how-do-you-balance-a-magic-system",
+    "how-do-you-design-limitations-for-a-magic-system",
   ],
   discovery: metadata.discovery,
   seo: {

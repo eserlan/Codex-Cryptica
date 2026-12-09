@@ -165,6 +165,7 @@ describe("/explore route", () => {
       "/topics/new-gm",
       "/topics/dnd-beginners",
       "/topics/star-systems",
+      "/topics/magic-systems",
     ]);
     const allTopics = campaignSection?.querySelector('a[href="/topics"]');
     expect(allTopics?.textContent).toContain("Browse by Topic");
@@ -177,6 +178,7 @@ describe("/explore route", () => {
       "/topics/new-gm",
       "/topics/dnd-beginners",
       "/topics/star-systems",
+      "/topics/magic-systems",
     ]) {
       expect(document.querySelectorAll(`a[href="${href}"]`)).toHaveLength(1);
     }
@@ -193,6 +195,7 @@ describe("/explore route", () => {
       "New Game Master",
       "D&D for Beginners",
       "Star Systems & Sci-Fi",
+      "Magic Systems",
     ]);
   });
 
