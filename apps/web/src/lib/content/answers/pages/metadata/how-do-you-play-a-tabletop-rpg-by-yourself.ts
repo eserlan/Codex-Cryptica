@@ -40,6 +40,7 @@ const relatedAnswers: string[] = [
   "how-do-you-keep-notes-for-a-solo-rpg-campaign",
   "what-is-a-solo-rpg-oracle",
   "how-can-i-practise-being-a-dungeon-master-without-a-group",
+  "how-do-you-run-a-solo-crime-sandbox-rpg",
 ];
 
 const summary: AnswerSummary = {

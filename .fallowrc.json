@@ -13,7 +13,6 @@
   ],
   "dynamicallyLoaded": [
     "factory/bin/muse_workflow.js",
-    "apps/web/src/lib/content/answers/discover-*.ts",
     "apps/web/src/lib/content/answers/pages/*.ts",
     "apps/web/src/lib/content/answers/pages/metadata/*.ts",
     "apps/web/src/lib/components/settings/*.svelte",

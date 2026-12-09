@@ -43,6 +43,7 @@ const relatedAnswers: string[] = [
   "how-do-you-run-an-rpg-campaign-in-one-city",
   "how-do-you-run-character-roles-in-a-cyberpunk-rpg",
   "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
+  "how-do-you-run-an-open-world-urban-sandbox-campaign",
 ];
 
 const summary: AnswerSummary = {

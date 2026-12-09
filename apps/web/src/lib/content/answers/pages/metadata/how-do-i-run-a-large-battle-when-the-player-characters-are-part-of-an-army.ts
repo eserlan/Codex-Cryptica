@@ -52,6 +52,7 @@ const relatedAnswers: string[] = [
   "how-do-i-run-ship-to-ship-combat-without-sidelining-the-party",
   "how-do-i-combine-multiple-enemies-into-one-squad-in-an-rpg",
   "which-tabletop-rpgs-have-squad-and-mass-battle-rules",
+  "how-does-magic-change-warfare",
 ];
 
 const summary: AnswerSummary = {

@@ -38,6 +38,7 @@ const relatedAnswers: string[] = [
   "how-do-you-generate-useful-rpg-rumours",
   "how-do-you-keep-a-solo-rpg-from-feeling-random",
   "how-can-i-practise-being-a-dungeon-master-without-a-group",
+  "how-do-you-run-a-solo-crime-sandbox-rpg",
 ];
 
 const summary: AnswerSummary = {

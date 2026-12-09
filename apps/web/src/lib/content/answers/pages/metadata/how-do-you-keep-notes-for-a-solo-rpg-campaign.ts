@@ -37,6 +37,7 @@ const relatedAnswers: string[] = [
   "how-do-you-track-unresolved-plot-hooks-in-an-rpg-campaign",
   "how-do-you-keep-track-of-npcs-in-a-long-campaign",
   "how-do-you-play-a-tabletop-rpg-by-yourself",
+  "how-do-you-run-a-solo-crime-sandbox-rpg",
 ];
 
 const summary: AnswerSummary = {

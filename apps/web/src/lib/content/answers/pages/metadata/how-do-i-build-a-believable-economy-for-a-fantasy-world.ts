@@ -60,6 +60,7 @@ const relatedAnswers: string[] = [
   "how-do-i-build-a-believable-post-scarcity-civilisation",
   "how-would-a-realistic-adventurers-guild-work",
   "how-much-loot-and-how-many-magic-items-should-i-give-my-players",
+  "how-does-magic-affect-a-fantasy-economy",
 ];
 
 const summary: AnswerSummary = {

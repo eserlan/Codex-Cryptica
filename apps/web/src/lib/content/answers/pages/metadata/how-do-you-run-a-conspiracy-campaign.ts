@@ -41,6 +41,7 @@ const relatedAnswers: string[] = [
   "how-do-i-handle-players-asking-an-npc-to-tell-us-everything-you-know",
   "how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",
   "how-do-i-make-a-campaign-threat-feel-urgent-without-railroading",
+  "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
 ];
 
 const summary: AnswerSummary = {

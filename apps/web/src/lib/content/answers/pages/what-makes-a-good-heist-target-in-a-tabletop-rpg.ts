@@ -134,7 +134,10 @@ export const whatMakesAGoodHeistTargetInATabletopRpg: AnswerConfigInput = {
       href: "/generators/npc",
     },
   ],
-  relatedAnswers: ["how-do-you-run-a-heist-in-a-tabletop-rpg"],
+  relatedAnswers: [
+    "how-do-you-run-a-heist-in-a-tabletop-rpg",
+    "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
+  ],
   discovery: metadata.discovery,
   seo: {
     title: "What Makes a Good Heist Target in a Tabletop RPG? | Codex Cryptica",

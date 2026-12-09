@@ -92,6 +92,7 @@ const relatedAnswers: string[] = [
   "how-do-i-run-a-stealth-mission-in-a-tabletop-rpg",
   "does-an-rpg-party-need-balanced-roles",
   "how-do-i-run-a-one-shot-rpg-session",
+  "how-do-you-balance-a-magic-system",
 ];
 
 const summary: AnswerSummary = {

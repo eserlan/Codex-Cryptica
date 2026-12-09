@@ -47,6 +47,7 @@ const discovery = {
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
 const relatedAnswers: string[] = [
+  "what-happens-when-magic-fails",
   "how-do-i-give-specialist-characters-spotlight",
   "how-do-i-run-an-investigator-without-sidelining-the-party",
   "how-do-you-run-a-mystery-without-railroading",
@@ -57,6 +58,7 @@ const relatedAnswers: string[] = [
   "how-do-i-handle-players-asking-an-npc-to-tell-us-everything-you-know",
   "how-do-i-make-interviewing-npcs-interesting-in-an-investigation",
   "how-do-you-handle-players-reaching-the-wrong-conclusion-in-an-rpg-mystery",
+  "how-do-you-balance-a-magic-system",
   "how-do-you-design-limitations-for-a-magic-system",
   "how-do-you-find-loopholes-in-a-magic-system",
 ];

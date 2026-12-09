@@ -36,6 +36,7 @@ const relatedAnswers: string[] = [
   "how-do-you-play-a-tabletop-rpg-by-yourself",
   "what-is-a-solo-rpg-oracle",
   "how-do-you-track-unresolved-plot-hooks-in-an-rpg-campaign",
+  "how-do-you-run-a-solo-crime-sandbox-rpg",
   "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
 ];
 

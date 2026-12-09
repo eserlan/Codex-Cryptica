@@ -28,7 +28,10 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
-const relatedAnswers: string[] = ["how-do-you-run-a-heist-in-a-tabletop-rpg"];
+const relatedAnswers: string[] = [
+  "how-do-you-run-a-heist-in-a-tabletop-rpg",
+  "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
+];
 
 const summary: AnswerSummary = {
   slug: "what-makes-a-good-heist-target-in-a-tabletop-rpg",

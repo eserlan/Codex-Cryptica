@@ -73,6 +73,7 @@ const relatedAnswers: string[] = [
   "how-do-i-run-character-roles-in-an-investigative-horror-rpg",
   "how-do-i-balance-rpg-combat-encounters-without-a-tpk",
   "how-do-i-run-a-successful-session-0",
+  "how-do-you-balance-a-magic-system",
 ];
 
 const summary: AnswerSummary = {

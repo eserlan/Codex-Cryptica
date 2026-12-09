@@ -41,6 +41,7 @@ const relatedAnswers: string[] = [
   "how-do-i-start-a-dnd-campaign",
   "how-do-i-make-roleplay-more-engaging",
   "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
+  "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
 ];
 
 const summary: AnswerSummary = {
