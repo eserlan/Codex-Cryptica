@@ -6,6 +6,7 @@ import {
   ADVENTURE_JSON_VALIDATION_ERROR_CODES,
   AdventureJsonV1Schema,
   ENTITY_COLLECTIONS,
+  NON_REDACTABLE_FIELD_VISIBILITY_KEYS,
   validateAdventureJson,
   type AdventureJsonV1,
 } from "../../src/adventure-json";
@@ -200,12 +201,13 @@ describe("Adventure JSON v1 semantic validator", () => {
     }
   });
 
-  it("exports 10 unique validation codes including the ones tested here", () => {
-    expect(ADVENTURE_JSON_VALIDATION_ERROR_CODES).toHaveLength(10);
-    expect(new Set(ADVENTURE_JSON_VALIDATION_ERROR_CODES).size).toBe(10);
+  it("exports 11 unique validation codes including the ones tested here", () => {
+    expect(ADVENTURE_JSON_VALIDATION_ERROR_CODES).toHaveLength(11);
+    expect(new Set(ADVENTURE_JSON_VALIDATION_ERROR_CODES).size).toBe(11);
     for (const code of [
       "INVALID_FORMAT_VERSION",
       "INVALID_VISIBILITY",
+      "INVALID_FIELD_VISIBILITY",
       "HIERARCHY_CYCLE",
       "DEAD_END_CYCLE",
       "UNRESOLVED_REFERENCE",
@@ -456,5 +458,262 @@ describe("Adventure JSON v1 semantic validator", () => {
         result.errors.some((error) => error.code === "DEAD_END_CYCLE"),
       ).toBe(true);
     }
+  });
+
+  describe("fieldVisibility semantic validation", () => {
+    it("accepts valid fieldVisibility on player-visible records and endings", () => {
+      const fixture = loadReferenceFixture();
+      const firstActor = fixture.actors[0]!;
+      fixture.actors[0] = {
+        ...firstActor,
+        visibility: "player-visible",
+        fieldVisibility: { motivation: "gm-only", summary: "player-visible" },
+      };
+      fixture.endings[0] = {
+        ...fixture.endings[0]!,
+        fieldVisibility: { description: "gm-only" },
+      };
+      fixture.clues[0] = {
+        ...fixture.clues[0]!,
+        fieldVisibility: { reveals: "gm-only" },
+      };
+      const result = validateAdventureJson(fixture);
+      expect(result.ok).toBe(true);
+    });
+
+    it("rejects unknown fields and all non-redactable structural fields with INVALID_FIELD_VISIBILITY", () => {
+      for (const badKey of [
+        "nonexistentField",
+        ...NON_REDACTABLE_FIELD_VISIBILITY_KEYS,
+      ]) {
+        const fixture = loadReferenceFixture();
+        const actor = fixture.actors[0]!;
+        const mutated = {
+          ...fixture,
+          actors: [
+            {
+              ...actor,
+              fieldVisibility: { [badKey]: "gm-only" },
+            },
+            ...fixture.actors.slice(1),
+          ],
+        };
+        const result = validateAdventureJson(mutated);
+        expect(result.ok).toBe(false);
+        if (!result.ok) {
+          expect(result.errors).toContainEqual(
+            expect.objectContaining({
+              code: "INVALID_FIELD_VISIBILITY",
+              path: `actors[0].fieldVisibility.${badKey}`,
+              entityId: actor.id,
+            }),
+          );
+        }
+      }
+    });
+
+    it("rejects fieldVisibility on secrets and unresolved records", () => {
+      const fixture = loadReferenceFixture();
+      const withSecretFv = {
+        ...fixture,
+        secrets: [
+          {
+            ...fixture.secrets[0]!,
+            fieldVisibility: { text: "gm-only" },
+          },
+        ],
+      };
+      const secretRes = validateAdventureJson(withSecretFv);
+      expect(secretRes.ok).toBe(false);
+      if (!secretRes.ok) {
+        expect(secretRes.errors).toContainEqual(
+          expect.objectContaining({
+            code: "INVALID_FIELD_VISIBILITY",
+            path: "secrets[0].fieldVisibility",
+            entityId: fixture.secrets[0]!.id,
+          }),
+        );
+      }
+
+      const withUnresolvedFv = {
+        ...fixture,
+        unresolved: [
+          {
+            id: "unres-1",
+            code: "MISSING",
+            message: "Missing detail",
+            epistemicStatus: "unresolved",
+            fieldVisibility: { message: "gm-only" },
+          },
+        ],
+      };
+      const unresRes = validateAdventureJson(withUnresolvedFv);
+      expect(unresRes.ok).toBe(false);
+      if (!unresRes.ok) {
+        expect(unresRes.errors).toContainEqual(
+          expect.objectContaining({
+            code: "INVALID_FIELD_VISIBILITY",
+            path: "unresolved[0].fieldVisibility",
+            entityId: "unres-1",
+          }),
+        );
+      }
+    });
+
+    it("rejects weakening a gm-only record via fieldVisibility player-visible", () => {
+      const fixture = loadReferenceFixture();
+      const hiddenScene = fixture.scenes.find(
+        (s) => s.visibility === "gm-only",
+      )!;
+      expect(hiddenScene).toBeDefined();
+      const sceneIndex = fixture.scenes.indexOf(hiddenScene);
+      fixture.scenes[sceneIndex] = {
+        ...hiddenScene,
+        fieldVisibility: { summary: "player-visible" },
+      };
+
+      const result = validateAdventureJson(fixture);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.errors).toContainEqual(
+          expect.objectContaining({
+            code: "INVALID_FIELD_VISIBILITY",
+            path: `scenes[${sceneIndex}].fieldVisibility.summary`,
+            entityId: hiddenScene.id,
+          }),
+        );
+      }
+    });
+
+    it("accepts redundant gm-only entries on a gm-only record without weakening", () => {
+      const fixture = loadReferenceFixture();
+      const hiddenScene = fixture.scenes.find(
+        (s) => s.visibility === "gm-only",
+      )!;
+      expect(hiddenScene).toBeDefined();
+      const sceneIndex = fixture.scenes.indexOf(hiddenScene);
+      fixture.scenes[sceneIndex] = {
+        ...hiddenScene,
+        fieldVisibility: { summary: "gm-only" },
+      };
+
+      expect(validateAdventureJson(fixture).ok).toBe(true);
+    });
+
+    it("rejects weakening inherently GM-only fields (clues[].reveals, rumours[].truth)", () => {
+      const fixture = loadReferenceFixture();
+      const clueBad = {
+        ...fixture,
+        clues: [
+          {
+            ...fixture.clues[0]!,
+            visibility: "player-visible",
+            fieldVisibility: { reveals: "player-visible" },
+          },
+        ],
+      };
+      const clueRes = validateAdventureJson(clueBad);
+      expect(clueRes.ok).toBe(false);
+      if (!clueRes.ok) {
+        expect(clueRes.errors).toContainEqual(
+          expect.objectContaining({
+            code: "INVALID_FIELD_VISIBILITY",
+            path: "clues[0].fieldVisibility.reveals",
+            entityId: fixture.clues[0]!.id,
+          }),
+        );
+      }
+
+      const rumourBad = {
+        ...fixture,
+        rumours: [
+          {
+            id: "rumour-1",
+            text: "A tale",
+            truth: "false",
+            visibility: "player-visible",
+            epistemicStatus: "explicit",
+            fieldVisibility: { truth: "player-visible" },
+          },
+        ],
+      };
+      const rumourRes = validateAdventureJson(rumourBad);
+      expect(rumourRes.ok).toBe(false);
+      if (!rumourRes.ok) {
+        expect(rumourRes.errors).toContainEqual(
+          expect.objectContaining({
+            code: "INVALID_FIELD_VISIBILITY",
+            path: "rumours[0].fieldVisibility.truth",
+            entityId: "rumour-1",
+          }),
+        );
+      }
+    });
+
+    it("rejects non-object fieldVisibility and unrecognized visibility literals with INVALID_FIELD_VISIBILITY", () => {
+      const base = loadReferenceFixture();
+      const nonObjectRes = validateAdventureJson({
+        ...base,
+        actors: [
+          {
+            ...base.actors[0]!,
+            fieldVisibility: "gm-only",
+          },
+          ...base.actors.slice(1),
+        ],
+      });
+      expect(nonObjectRes.ok).toBe(false);
+      if (!nonObjectRes.ok) {
+        expect(nonObjectRes.errors).toContainEqual(
+          expect.objectContaining({
+            code: "INVALID_FIELD_VISIBILITY",
+            path: "actors[0].fieldVisibility",
+            entityId: base.actors[0]!.id,
+          }),
+        );
+      }
+
+      const badValueRes = validateAdventureJson({
+        ...base,
+        actors: [
+          {
+            ...base.actors[0]!,
+            fieldVisibility: { summary: "secret" },
+          },
+          ...base.actors.slice(1),
+        ],
+      });
+      expect(badValueRes.ok).toBe(false);
+      if (!badValueRes.ok) {
+        expect(badValueRes.errors).toContainEqual(
+          expect.objectContaining({
+            code: "INVALID_FIELD_VISIBILITY",
+            path: "actors[0].fieldVisibility.summary",
+            entityId: base.actors[0]!.id,
+          }),
+        );
+      }
+
+      const badRevealsRes = validateAdventureJson({
+        ...base,
+        clues: [
+          {
+            ...base.clues[0]!,
+            fieldVisibility: { reveals: "public" },
+          },
+          ...base.clues.slice(1),
+        ],
+      });
+      expect(badRevealsRes.ok).toBe(false);
+      if (!badRevealsRes.ok) {
+        expect(badRevealsRes.errors).toContainEqual(
+          expect.objectContaining({
+            code: "INVALID_FIELD_VISIBILITY",
+            path: "clues[0].fieldVisibility.reveals",
+            entityId: base.clues[0]!.id,
+          }),
+        );
+      }
+    });
   });
 });

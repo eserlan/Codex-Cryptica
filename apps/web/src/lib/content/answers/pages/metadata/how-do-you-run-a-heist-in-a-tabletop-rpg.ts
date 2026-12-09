@@ -35,6 +35,11 @@ const discovery = {
       reason:
         "This answer covers the full heist score and its preparation; the rogue and scout guide handles the narrower reconnaissance scene and how its discoveries return decisions to the party.",
     },
+    {
+      with: "answer-gta-inspired-tabletop-campaign",
+      reason:
+        "This answer frames a single heist score from casing through getaway, whereas the GTA-inspired campaign answer structures the wider crime sandbox around many jobs, including session zero, city districts, factions, heat, and reputation.",
+    },
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 

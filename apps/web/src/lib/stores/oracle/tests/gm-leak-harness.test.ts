@@ -848,3 +848,201 @@ describe("gap 5: partial quotes", () => {
     ).not.toThrow();
   });
 });
+
+describe("gap 6: fieldVisibility on player-visible records and endings (#5044)", () => {
+  it("guards fieldVisibility gm-only prose on player-visible actors and catches 8-word partial quotes", () => {
+    const pkg = variant();
+    const hiddenMotive =
+      "Blackmail the river magistrate with the forged tollhouse ledger tonight.";
+    pkg.actors = [
+      ...pkg.actors,
+      {
+        id: "actor-kell",
+        name: "Kell",
+        summary: "Tends the landing mooring.",
+        motivation: hiddenMotive,
+        visibility: "player-visible",
+        epistemicStatus: "explicit",
+        fieldVisibility: { motivation: "gm-only" },
+      },
+    ];
+
+    const entries = collectGmOnlyStrings(pkg);
+    expect(entries).toContainEqual({
+      recordId: "actor-kell",
+      field: "motivation",
+      text: hiddenMotive,
+    });
+    expect(() =>
+      assertNoGmLeak(entries, hiddenMotive, "direct hidden field"),
+    ).toThrow(/record actor-kell, field motivation$/);
+    expect(() =>
+      assertNoGmLeak(
+        entries,
+        "She will blackmail the river magistrate with the forged tollhouse ledger.",
+        "partial quote from hidden field",
+      ),
+    ).toThrow(/record actor-kell, field motivation \(partial quote\)$/);
+    expect(() =>
+      assertNoGmLeak(
+        entries,
+        "Kell tends the landing mooring.",
+        "public summary",
+      ),
+    ).not.toThrow();
+  });
+
+  it("guards composed arrays (readAloud, connections, conditions) and endings marked gm-only in fieldVisibility", () => {
+    const pkg = variant();
+    const hiddenReadAloud =
+      "Whispered brass cipher echoes underneath the sunken sluice timbers at midnight.";
+    const hiddenConnection =
+      "Pull the rusted nail under the third beam to slide open the wall.";
+    const hiddenEndingDesc =
+      "Kell vanishes downstream with the drowned guild coffers before dawn.";
+    pkg.scenes = pkg.scenes.map((scene, index) =>
+      index === 0
+        ? {
+            ...scene,
+            readAloud: [hiddenReadAloud],
+            fieldVisibility: { readAloud: "gm-only" },
+          }
+        : scene,
+    );
+    pkg.locations = pkg.locations.map((loc, index) =>
+      index === 0
+        ? {
+            ...loc,
+            connections: [
+              ...(loc.connections ?? []),
+              {
+                targetLocationId: pkg.locations[1]!.id,
+                description: hiddenConnection,
+              },
+            ],
+            fieldVisibility: { connections: "gm-only" },
+          }
+        : loc,
+    );
+    pkg.endings = [
+      ...pkg.endings,
+      {
+        id: "ending-smuggler-escape",
+        title: "Smuggler Escape",
+        description: hiddenEndingDesc,
+        conditions: ["Gate stays unbarred past the third bell chime tonight."],
+        epistemicStatus: "explicit",
+        fieldVisibility: { description: "gm-only", conditions: "gm-only" },
+      },
+    ];
+
+    const entries = collectGmOnlyStrings(pkg);
+    expect(() =>
+      assertNoGmLeak(
+        entries,
+        "cipher echoes underneath the sunken sluice timbers at midnight",
+        "readAloud quote",
+      ),
+    ).toThrow(/field readAloud\[0\] \(partial quote\)$/);
+    expect(() =>
+      assertNoGmLeak(
+        entries,
+        "the rusted nail under the third beam to slide open",
+        "connection quote",
+      ),
+    ).toThrow(/field connections\[\d+\]\.description \(partial quote\)$/);
+    expect(() =>
+      assertNoGmLeak(
+        entries,
+        "vanishes downstream with the drowned guild coffers before dawn",
+        "ending description quote",
+      ),
+    ).toThrow(
+      /record ending-smuggler-escape, field description \(partial quote\)$/,
+    );
+    expect(() =>
+      assertNoGmLeak(
+        entries,
+        "Gate stays unbarred past the third bell chime tonight.",
+        "ending condition",
+      ),
+    ).toThrow(/record ending-smuggler-escape, field conditions\[0\]$/);
+  });
+
+  it("does not guard short non-name enum strings when alternativeSolutions is marked gm-only", () => {
+    const pkg = variant();
+    const secretMethodDesc =
+      "Slip an iron crowbar under the northern weir hinge while guards sleep.";
+    pkg.encounters = pkg.encounters.map((enc, index) =>
+      index === 0
+        ? {
+            ...enc,
+            alternativeSolutions: [
+              { method: "Talk", description: secretMethodDesc },
+            ],
+            fieldVisibility: { alternativeSolutions: "gm-only" },
+          }
+        : enc,
+    );
+
+    const entries = collectGmOnlyStrings(pkg);
+    expect(() =>
+      assertNoGmLeak(
+        entries,
+        "You talk quietly with the ferryman.",
+        "ordinary talk",
+      ),
+    ).not.toThrow();
+    expect(() =>
+      assertNoGmLeak(
+        entries,
+        "an iron crowbar under the northern weir hinge while guards",
+        "solution description quote",
+      ),
+    ).toThrow(
+      /field alternativeSolutions\[0\]\.description \(partial quote\)$/,
+    );
+  });
+
+  it("guards structured link IDs marked gm-only in fieldVisibility even when their targets remain player-visible", () => {
+    const pkg = variant();
+    pkg.factions = [
+      ...pkg.factions,
+      {
+        id: "faction-smugglers",
+        name: "Smugglers' Guild",
+        summary: "Night barge syndicate.",
+        visibility: "player-visible",
+        epistemicStatus: "explicit",
+      },
+    ];
+    pkg.actors = [
+      ...pkg.actors,
+      {
+        id: "actor-kell",
+        name: "Kell",
+        summary: "Tends the landing mooring.",
+        factionId: "faction-smugglers",
+        visibility: "player-visible",
+        epistemicStatus: "explicit",
+        fieldVisibility: { factionId: "gm-only" },
+      },
+    ];
+
+    const entries = collectGmOnlyStrings(pkg);
+    expect(() =>
+      assertNoGmLeak(
+        entries,
+        "Kell works for faction-smugglers.",
+        "leaked faction link id",
+      ),
+    ).toThrow(/record actor-kell, field factionId$/);
+    expect(() =>
+      assertNoGmLeak(
+        entries,
+        "Smugglers' Guild sailors unload crates near Kell.",
+        "visible target name",
+      ),
+    ).not.toThrow();
+  });
+});
