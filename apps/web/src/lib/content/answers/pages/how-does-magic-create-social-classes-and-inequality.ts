@@ -192,6 +192,7 @@ export const howDoesMagicCreateSocialClassesAndInequality: AnswerConfigInput = {
     "how-do-you-create-a-believable-fictional-religion",
     "how-common-should-magic-be-in-a-fantasy-world",
     "how-does-magic-change-society-in-a-fantasy-world",
+    "how-do-characters-learn-and-improve-their-magic",
   ],
   discovery: metadata.discovery,
   seo: {

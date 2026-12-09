@@ -5,6 +5,7 @@ import { doesAnRpgPartyNeedBalancedRoles } from "./does-an-rpg-party-need-balanc
 import { howCanIMakeFreeCustomMapsForOnlineTabletopRpgs } from "./how-can-i-make-free-custom-maps-for-online-tabletop-rpgs";
 import { howCanIPractiseBeingADungeonMasterWithoutAGroup } from "./how-can-i-practise-being-a-dungeon-master-without-a-group";
 import { howCommonShouldMagicBeInAFantasyWorld } from "./how-common-should-magic-be-in-a-fantasy-world";
+import { howDoCharactersLearnAndImproveTheirMagic } from "./how-do-characters-learn-and-improve-their-magic";
 import { howDoFantasyCitiesDefendAgainstFlyingCreaturesAndTeleportation } from "./how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation";
 import { howDoIBalanceOnePowerfulEnemyAgainstManyWeakerEnemies } from "./how-do-i-balance-one-powerful-enemy-against-many-weaker-enemies";
 import { howDoIBalanceRpgCombatEncountersWithoutATpk } from "./how-do-i-balance-rpg-combat-encounters-without-a-tpk";
@@ -212,6 +213,7 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     howCanIMakeFreeCustomMapsForOnlineTabletopRpgs,
     howCanIPractiseBeingADungeonMasterWithoutAGroup,
     howCommonShouldMagicBeInAFantasyWorld,
+    howDoCharactersLearnAndImproveTheirMagic,
     howDoFantasyCitiesDefendAgainstFlyingCreaturesAndTeleportation,
     howDoIBalanceOnePowerfulEnemyAgainstManyWeakerEnemies,
     howDoIBalanceRpgCombatEncountersWithoutATpk,
