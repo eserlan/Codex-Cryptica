@@ -103,6 +103,7 @@ import { howDoYouGiveHintsForAnRpgPuzzleWithoutGivingAwayTheAnswer } from "./how
 import { howDoYouHandleCharacterDeathInATabletopRpg } from "./how-do-you-handle-character-death-in-a-tabletop-rpg";
 import { howDoYouHandlePlayersGoingOffScriptAsAGm } from "./how-do-you-handle-players-going-off-script-as-a-gm";
 import { howDoYouHandlePlayersReachingTheWrongConclusionInAnRpgMystery } from "./how-do-you-handle-players-reaching-the-wrong-conclusion-in-an-rpg-mystery";
+import { howDoYouHandleWantedLevelsAndHeatInATabletopRpg } from "./how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg";
 import { howDoYouHelpPlayersRememberWhatHappenedInATtrpgCampaign } from "./how-do-you-help-players-remember-what-happened-in-a-ttrpg-campaign";
 import { howDoYouImproviseNpcsOnTheSpot } from "./how-do-you-improvise-npcs-on-the-spot";
 import { howDoYouKeepASoloRpgFromFeelingRandom } from "./how-do-you-keep-a-solo-rpg-from-feeling-random";
@@ -310,6 +311,7 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     howDoYouHandleCharacterDeathInATabletopRpg,
     howDoYouHandlePlayersGoingOffScriptAsAGm,
     howDoYouHandlePlayersReachingTheWrongConclusionInAnRpgMystery,
+    howDoYouHandleWantedLevelsAndHeatInATabletopRpg,
     howDoYouHelpPlayersRememberWhatHappenedInATtrpgCampaign,
     howDoYouImproviseNpcsOnTheSpot,
     howDoYouKeepASoloRpgFromFeelingRandom,

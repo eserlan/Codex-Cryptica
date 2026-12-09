@@ -170,6 +170,7 @@ export const howDoYouRunFactionsInASandboxCampaign: AnswerConfigInput = {
     "how-do-i-run-a-bard-or-face-without-sidelining-the-party",
     "how-would-a-realistic-adventurers-guild-work",
     "how-do-i-structure-a-dnd-campaign",
+    "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
   ],
   discovery: metadata.discovery,
   seo: {
