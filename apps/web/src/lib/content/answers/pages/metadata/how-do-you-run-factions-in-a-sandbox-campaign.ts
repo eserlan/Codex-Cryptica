@@ -41,6 +41,11 @@ const discovery = {
       reason:
         "This answer tracks factions as ongoing sandbox actors; the political roles page focuses on how PCs with different archetypes influence live political scenes and decisions.",
     },
+    {
+      with: "answer-gta-inspired-tabletop-campaign",
+      reason:
+        "This answer gives the general goal, resource, rival, and scheduled-move method for sandbox factions, whereas the GTA-inspired campaign answer uses a three-faction crime triangle where each job shifts turf, heat, and standing.",
+    },
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 

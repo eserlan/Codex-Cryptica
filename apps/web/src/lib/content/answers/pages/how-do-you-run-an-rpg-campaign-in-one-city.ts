@@ -151,6 +151,7 @@ export const howDoYouRunAnRpgCampaignInOneCity: AnswerConfigInput = {
     "how-do-i-run-exploration-in-a-huge-ruined-city",
     "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
     "how-do-you-run-an-open-world-urban-sandbox-campaign",
+    "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
   ],
   discovery: metadata.discovery,
   seo: {

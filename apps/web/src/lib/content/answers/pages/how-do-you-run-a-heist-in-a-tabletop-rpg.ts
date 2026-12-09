@@ -195,6 +195,7 @@ export const howDoYouRunAHeistInATabletopRpg: AnswerConfigInput = {
     "how-do-i-run-common-character-roles-in-a-fantasy-rpg",
     "how-do-i-run-a-stealth-mission-in-a-tabletop-rpg",
     "how-do-you-run-an-open-world-urban-sandbox-campaign",
+    "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
   ],
   discovery: metadata.discovery,
   seo: {
