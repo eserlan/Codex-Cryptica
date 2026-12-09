@@ -165,6 +165,14 @@ export const howDoIHandleDivinationMagicWithoutLettingOneCharacterSolveEveryMyst
       linkText: "Explore the campaign manager",
       href: "/solutions/campaign-manager",
     },
+    relatedTopics: [
+      {
+        title: "Magic Systems Topic Hub",
+        href: "/topics/magic-systems",
+        description:
+          "Follow guides, a worked example and generators across magic creation, table evaluation and world consequences.",
+      },
+    ],
     relatedTools: [
       {
         title: "Minor Magic Item & Trinket Generator",
@@ -200,6 +208,7 @@ export const howDoIHandleDivinationMagicWithoutLettingOneCharacterSolveEveryMyst
       },
     ],
     relatedAnswers: [
+      "what-happens-when-magic-fails",
       "how-do-i-give-specialist-characters-spotlight",
       "how-do-i-run-an-investigator-without-sidelining-the-party",
       "how-do-you-run-a-mystery-without-railroading",
@@ -210,6 +219,9 @@ export const howDoIHandleDivinationMagicWithoutLettingOneCharacterSolveEveryMyst
       "how-do-i-handle-players-asking-an-npc-to-tell-us-everything-you-know",
       "how-do-i-make-interviewing-npcs-interesting-in-an-investigation",
       "how-do-you-handle-players-reaching-the-wrong-conclusion-in-an-rpg-mystery",
+      "how-do-you-balance-a-magic-system",
+      "how-do-you-design-limitations-for-a-magic-system",
+      "how-do-you-find-loopholes-in-a-magic-system",
     ],
     discovery: metadata.discovery,
     seo: {

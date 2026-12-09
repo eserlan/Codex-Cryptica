@@ -25,6 +25,7 @@ import { DND_TOPIC_CONFIG } from "../topics/dnd";
 import { NEW_GM_TOPIC_CONFIG } from "../topics/new-gm";
 import { DND_BEGINNERS_TOPIC_CONFIG } from "../topics/dnd-beginners";
 import { STAR_SYSTEMS_TOPIC_CONFIG } from "../topics/star-systems";
+import { MAGIC_SYSTEMS_TOPIC_CONFIG } from "../topics/magic-systems";
 import { solutions } from "#lib/config/seo-pages.js";
 import { featuresConfig } from "#lib/config/seo-features.js";
 import { match as isGeneratorSlug } from "../../../params/generator_slug";
@@ -1150,11 +1151,25 @@ describe("published answers", () => {
         (topic) => topic.href === SOLO_RPG_TOPIC_CONFIG.canonicalPath,
       ),
     );
-    expect(soloAnswers).toHaveLength(5);
+    expect(soloAnswers).toHaveLength(6);
     expect(
       soloAnswers.every((answer) =>
         answer.relatedTools.every(
           (tool) => tool.href !== SOLO_RPG_TOPIC_CONFIG.canonicalPath,
+        ),
+      ),
+    ).toBe(true);
+
+    const magicAnswers = published.filter((answer) =>
+      answer.relatedTopics.some(
+        (topic) => topic.href === MAGIC_SYSTEMS_TOPIC_CONFIG.canonicalPath,
+      ),
+    );
+    expect(magicAnswers).toHaveLength(10);
+    expect(
+      magicAnswers.every((answer) =>
+        answer.relatedTools.every(
+          (tool) => tool.href !== MAGIC_SYSTEMS_TOPIC_CONFIG.canonicalPath,
         ),
       ),
     ).toBe(true);
@@ -1175,6 +1190,7 @@ describe("published answers", () => {
       DND_BEGINNERS_TOPIC_CONFIG.canonicalPath,
       STAR_SYSTEMS_TOPIC_CONFIG.canonicalPath,
       SOLO_RPG_TOPIC_CONFIG.canonicalPath,
+      MAGIC_SYSTEMS_TOPIC_CONFIG.canonicalPath,
     ]);
     const toolPages = new Set([
       "cyberpunk-nomad-clan-generator",
@@ -1893,6 +1909,60 @@ describe("published answers", () => {
         href: "/generators/mystery-investigation",
       }),
     );
+  });
+
+  it("aligns the magic-system creation answer with hard, soft, and hybrid designs", () => {
+    const magic = answers["how-do-you-create-a-magic-system"];
+
+    expect(magic.shortAnswer).toContain("hard rules");
+    expect(magic.shortAnswer).toContain("soft magic");
+    expect(magic.shortAnswer).toContain("hybrid");
+    expect(magic.shortAnswer).toContain(
+      "where rule-driven tension is the goal",
+    );
+    expect(magic.seo.description).toContain("hard, soft, or hybrid");
+    expect(magic.discovery?.uniqueValue).toContain("hard, soft, or hybrid");
+
+    const comparison = magic.sections.find(
+      (section) => section.kind === "table",
+    );
+    expect(comparison?.kind).toBe("table");
+    if (comparison?.kind === "table") {
+      expect(comparison.rows.map((row) => row[0])).toEqual([
+        "Hard magic",
+        "Soft magic",
+        "Hybrid magic",
+      ]);
+    }
+
+    const examples = magic.sections.filter(
+      (section) => section.kind === "example",
+    );
+    expect(examples).toHaveLength(2);
+    expect(examples.map((example) => example.heading)).toEqual([
+      "Worked scenario: Designing the Ash-Weaving System (hard magic)",
+      "Worked scenario: Harbour Cords and the Deep Mist (hybrid magic)",
+    ]);
+
+    const checklist = magic.sections.find(
+      (section) => section.kind === "checklist",
+    );
+    expect(checklist?.kind).toBe("checklist");
+    if (checklist?.kind === "checklist") {
+      expect(checklist.items[0]).toContain("hard, soft, or hybrid");
+      expect(checklist.items.join(" ")).not.toContain(
+        "Are there clear, absolute prohibitions",
+      );
+      expect(checklist.items.join(" ")).not.toContain(
+        "rather than a boring binary miss",
+      );
+    }
+
+    expect(magic.codexConnection?.paragraphs.join(" ")).toContain("Labels");
+    expect(magic.codexConnection?.paragraphs.join(" ")).not.toContain(
+      "custom entity tags",
+    );
+    expect(magic.relatedTopics).toEqual([]);
   });
 });
 

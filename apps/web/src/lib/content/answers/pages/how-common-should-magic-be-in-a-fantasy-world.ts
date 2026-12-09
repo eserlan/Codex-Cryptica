@@ -202,6 +202,14 @@ export const howCommonShouldMagicBeInAFantasyWorld: AnswerConfigInput = {
     linkText: "Try the settlement generator",
     href: "/generators/settlement",
   },
+  relatedTopics: [
+    {
+      title: "Magic Systems Topic Hub",
+      href: "/topics/magic-systems",
+      description:
+        "Follow guides, a worked example and generators across magic creation, table evaluation and world consequences.",
+    },
+  ],
   relatedTools: [
     {
       title: "Settlement generator",
@@ -238,7 +246,18 @@ export const howCommonShouldMagicBeInAFantasyWorld: AnswerConfigInput = {
     "how-do-i-build-a-believable-economy-for-a-fantasy-world",
     "how-do-you-create-a-fantasy-faction",
     "how-does-magic-change-society-in-a-fantasy-world",
+    "what-happens-when-magic-fails",
     "how-much-loot-and-how-many-magic-items-should-i-give-my-players",
+    "how-does-magic-affect-a-fantasy-economy",
+    "how-does-magic-change-warfare",
+    "how-do-characters-learn-and-improve-their-magic",
+    "how-do-you-balance-a-magic-system",
+    "how-do-you-create-an-original-magic-system",
+    "what-are-interesting-costs-of-using-magic",
+    "how-do-you-design-limitations-for-a-magic-system",
+    "how-do-you-find-loopholes-in-a-magic-system",
+    "what-are-the-different-types-of-magic-systems",
+    "how-do-you-make-a-magic-system-internally-consistent",
   ],
   discovery: metadata.discovery,
   seo: {

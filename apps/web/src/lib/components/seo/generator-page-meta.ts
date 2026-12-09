@@ -165,6 +165,7 @@ export const slugMeta: Record<ValidSlug, SlugMetaEntry> = {
         href: "/generators/artifact-generator",
         label: "Artifact & Relic Generator",
       },
+      { href: "/topics/magic-systems", label: "Magic Systems Topic Hub" },
     ],
   },
   "minor-magic-item": {
@@ -218,6 +219,7 @@ export const slugMeta: Record<ValidSlug, SlugMetaEntry> = {
         href: "/generators/artifact-generator",
         label: "Artifact & Relic Generator",
       },
+      { href: "/topics/magic-systems", label: "Magic Systems Topic Hub" },
       { href: "/generators/quest", label: "RPG Quest Generator" },
       {
         href: "/free-rpg-campaign-manager",
@@ -277,6 +279,7 @@ export const slugMeta: Record<ValidSlug, SlugMetaEntry> = {
         href: "/generators/minor-magic-item",
         label: "Minor Magic Item & Trinket Generator",
       },
+      { href: "/topics/magic-systems", label: "Magic Systems Topic Hub" },
       { href: "/generators/quest", label: "RPG Quest Generator" },
       {
         href: "/free-rpg-campaign-manager",
@@ -2446,6 +2449,7 @@ export const slugMeta: Record<ValidSlug, SlugMetaEntry> = {
         href: "/generators/artifact-generator",
         label: "Artifact & Relic Generator",
       },
+      { href: "/topics/magic-systems", label: "Magic Systems Topic Hub" },
       { href: "/generators/secret-society", label: "Secret Society Generator" },
       {
         href: "/for/call-of-cthulhu",

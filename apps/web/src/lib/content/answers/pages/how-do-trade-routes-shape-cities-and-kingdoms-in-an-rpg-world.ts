@@ -161,6 +161,7 @@ export const howDoTradeRoutesShapeCitiesAndKingdomsInAnRpgWorld: AnswerConfigInp
       "how-do-i-run-a-pirate-campaign-focused-on-exploration",
       "how-should-a-fantasy-adventuring-guild-handle-wages-dues-and-shared-expenses",
       "how-do-i-design-a-geographically-realistic-town-or-village",
+      "how-does-magic-affect-a-fantasy-economy",
     ],
     discovery: metadata.discovery,
     seo: {
