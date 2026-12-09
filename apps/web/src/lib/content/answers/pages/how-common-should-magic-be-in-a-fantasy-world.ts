@@ -249,6 +249,7 @@ export const howCommonShouldMagicBeInAFantasyWorld: AnswerConfigInput = {
     "how-much-loot-and-how-many-magic-items-should-i-give-my-players",
     "what-are-interesting-costs-of-using-magic",
     "how-do-you-design-limitations-for-a-magic-system",
+    "how-do-you-find-loopholes-in-a-magic-system",
   ],
   discovery: metadata.discovery,
   seo: {
