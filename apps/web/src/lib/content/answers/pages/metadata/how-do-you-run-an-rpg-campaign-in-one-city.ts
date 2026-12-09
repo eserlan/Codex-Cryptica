@@ -10,7 +10,6 @@ const discovery = {
   primaryIntent: "how to run an rpg campaign in one city",
   intentAliases: [
     "single city rpg campaign",
-    "urban sandbox campaign",
     "how to run a campaign confined to one city",
   ],
   uniqueValue:
