@@ -16,6 +16,10 @@ interface GeneratorShareEnv {
   BUCKET?: any;
 }
 
+interface GeneratorShareDependencies {
+  randomBytes?: (length: number) => Uint8Array;
+}
+
 const PREFIX = "generator-shares/";
 // Revocation must take effect for the next request. A public response cache
 // could otherwise continue serving a deleted snapshot after the R2 object is
@@ -64,17 +68,19 @@ function generateShareId(
   return [generatorSlug, titleSlug, randomSuffix].join("-");
 }
 
-function randomSuffix(): string {
-  const bytes = new Uint8Array(3);
-  crypto.getRandomValues(bytes);
+function systemRandomBytes(length: number): Uint8Array {
+  return crypto.getRandomValues(new Uint8Array(length));
+}
+
+function randomSuffix(randomBytes: (length: number) => Uint8Array): string {
+  const bytes = randomBytes(3);
   return Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }
 
-function randomToken(): string {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
+function randomToken(randomBytes: (length: number) => Uint8Array): string {
+  const bytes = randomBytes(32);
   return btoa(String.fromCharCode(...bytes))
     .replaceAll("+", "-")
     .replaceAll("/", "_")
@@ -110,6 +116,7 @@ function constantTimeEqual(left: string, right: string): boolean {
 export async function handleCreateGeneratorShare(
   request: Request,
   env: GeneratorShareEnv,
+  deps: GeneratorShareDependencies = {},
 ): Promise<Response> {
   if (!env.BUCKET) {
     return json(
@@ -120,13 +127,14 @@ export async function handleCreateGeneratorShare(
   }
 
   try {
+    const randomBytes = deps.randomBytes ?? systemRandomBytes;
     const payload = GeneratorShareCreateSchema.parse(await request.json());
     const shareId = generateShareId(
       payload.generatorId,
       payload.title,
-      randomSuffix(),
+      randomSuffix(randomBytes),
     );
-    const managementToken = randomToken();
+    const managementToken = randomToken(randomBytes);
     const share = GeneratorShareSchema.parse({
       shareId,
       ...payload,
