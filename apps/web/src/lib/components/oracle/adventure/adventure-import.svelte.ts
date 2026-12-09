@@ -21,6 +21,8 @@ import {
 } from "@codex/adventure-engine";
 import type { ImportValidationIssue } from "./AdventureEntryChoices.svelte";
 
+const MAX_REPAIR_PROMPT_FINDINGS = 100;
+
 interface ImportDependencies {
   getVaultId: () => string;
   canImport: () => boolean;
@@ -199,10 +201,15 @@ export class AdventureImportController {
   ): Promise<void> {
     const validation = validateAdventureJson(parsed);
     if (!validation.ok) {
-      this.error = validationError;
       this.validationErrors = validation.errors;
+      const tooManyErrors =
+        origin === null &&
+        validation.errors.length > MAX_REPAIR_PROMPT_FINDINGS;
+      this.error = tooManyErrors
+        ? "There are too many validation errors to create a repair prompt. Review the errors below and correct the file."
+        : validationError;
       this.setPreflightReport(
-        origin === null
+        origin === null && !tooManyErrors
           ? preflightReportFromValidationErrors(validation.errors)
           : null,
       );

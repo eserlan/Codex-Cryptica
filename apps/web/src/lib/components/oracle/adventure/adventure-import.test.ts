@@ -390,6 +390,20 @@ describe("adventure import controller", () => {
       expect(imports.repairPrompt).toBe(expectedIntegrityPrompt);
     });
 
+    it("skips repair-prompt construction for high-cardinality validation errors", async () => {
+      const { imports } = setup();
+      const raw = JSON.stringify({ ...sample, locations: Array(101).fill({}) });
+
+      await imports.importJson(jsonFile(raw));
+
+      expect(imports.validationErrors.length).toBeGreaterThan(100);
+      expect(imports.preflightReport).toBeNull();
+      expect(imports.repairPrompt).toBeNull();
+      expect(imports.error).toBe(
+        "There are too many validation errors to create a repair prompt. Review the errors below and correct the file.",
+      );
+    });
+
     it("keeps repairPrompt null for valid imports, duplicates, file errors, UTF-8 errors, and resets", async () => {
       const { imports, deps } = setup();
       await imports.importJson(jsonFile("{bad"));
