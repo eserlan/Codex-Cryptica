@@ -413,6 +413,7 @@
     isExampleDraft={session.isExampleDraft}
     {generatorType}
     {canFollowUp}
+    resultVersion={session.resultVersion}
     saveError={save.saveError}
     isSaving={save.isSaving}
     {generatedSingular}

@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import GeneratorOutputCard from "./GeneratorOutputCard.svelte";
 import {
@@ -1048,5 +1048,209 @@ describe("GeneratorOutputCard", () => {
     const button = idle.container.querySelector("#save-to-codex-btn")!;
     expect(button.hasAttribute("disabled")).toBe(false);
     expect(button.getAttribute("aria-busy")).toBe("false");
+  });
+
+  describe("CTA impression and placement tracking (#5046)", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    function installObservers() {
+      const observers: Array<{
+        disconnect: ReturnType<typeof vi.fn>;
+        trigger: (isIntersecting: boolean, ratio: number) => void;
+      }> = [];
+      vi.stubGlobal(
+        "IntersectionObserver",
+        class {
+          disconnect = vi.fn();
+          observe = vi.fn();
+          unobserve = vi.fn();
+          takeRecords = vi.fn(() => []);
+          root = null;
+          rootMargin = "";
+          thresholds = [];
+          constructor(cb: IntersectionObserverCallback) {
+            observers.push({
+              disconnect: this.disconnect,
+              trigger: (isIntersecting, intersectionRatio) =>
+                cb(
+                  [
+                    {
+                      isIntersecting,
+                      intersectionRatio,
+                    } as IntersectionObserverEntry,
+                  ],
+                  this as unknown as IntersectionObserver,
+                ),
+            });
+          }
+        },
+      );
+      return observers;
+    }
+
+    function cardProps(overrides: Partial<Record<string, unknown>> = {}) {
+      return {
+        generatedData: {
+          ...sampleData,
+          type: "location" as const,
+          title: "Kepler Reach",
+          labels: ["star-system"],
+        },
+        aiFallbackDismissed: false,
+        isBusy: false,
+        isGenerationInProgress: false,
+        isExampleDraft: false,
+        generatorType: "star-system",
+        canFollowUp: true,
+        generatedSingular: "Star System",
+        variant: "default" as const,
+        worldTheme: "Sci-Fi / Space Opera",
+        documentContent: sampleData.content,
+        documentSections: sampleSections,
+        copied: false,
+        copiedSectionId: null,
+        contextTrimmed: false,
+        onDismissAiFallback: vi.fn(),
+        onSaveToCodex: vi.fn(),
+        onCtaImpression: vi.fn(),
+        onCopyMarkdown: vi.fn(),
+        onCopySection: vi.fn(),
+        onContainerClick: vi.fn(),
+        onContainerKeydown: vi.fn(),
+        onSelectHubEntity: vi.fn(),
+        onSaveHubToCodex: vi.fn(),
+        ...overrides,
+      };
+    }
+
+    it("emits 1 impression per explicit result+placement when intersecting above threshold and resets on a new result", async () => {
+      const observers = installObservers();
+      const props = cardProps();
+
+      const { rerender, unmount } = render(GeneratorOutputCard, {
+        props: props as never,
+      });
+
+      expect(observers).toHaveLength(1);
+      // Below threshold / not intersecting -> 0 impressions
+      observers[0].trigger(false, 1);
+      observers[0].trigger(true, 0.3);
+      expect(props.onCtaImpression).not.toHaveBeenCalled();
+
+      // Intersecting >= 0.5 -> 1 impression
+      observers[0].trigger(true, 0.6);
+      expect(props.onCtaImpression).toHaveBeenCalledTimes(1);
+      expect(props.onCtaImpression).toHaveBeenCalledWith({
+        generatorType: "star-system",
+        placement: "result_actions",
+        variant: "near_result_compact",
+      });
+      expect(observers[0].disconnect).toHaveBeenCalledTimes(1);
+
+      // Re-rendering (e.g. copy / saving / error) or scrolling out & back in -> no duplicate
+      observers[0].trigger(false, 0);
+      observers[0].trigger(true, 0.9);
+      await rerender({
+        ...props,
+        copied: true,
+        saveError: "Storage access is blocked.",
+      } as never);
+      expect(props.onCtaImpression).toHaveBeenCalledTimes(1);
+
+      // Generating a new result resets and emits 1 fresh impression when visible
+      await rerender({
+        ...props,
+        generatedData: {
+          ...props.generatedData,
+          title: "Vega Drift",
+        },
+      } as never);
+      expect(observers).toHaveLength(2);
+      observers[1].trigger(true, 0.8);
+      expect(props.onCtaImpression).toHaveBeenCalledTimes(2);
+
+      // Unmount disconnects cleanly even if a fresh observer was pending
+      await rerender({
+        ...props,
+        generatedData: {
+          ...props.generatedData,
+          title: "Tau Ceti",
+        },
+      } as never);
+      expect(observers).toHaveLength(3);
+      expect(observers[2].disconnect).not.toHaveBeenCalled();
+      unmount();
+      expect(observers[2].disconnect).toHaveBeenCalledTimes(1);
+    });
+
+    it("never emits impressions for example drafts, non-explicit runs, busy states, or variant='names'", () => {
+      const observers = installObservers();
+      for (const overrides of [
+        { isExampleDraft: true, canFollowUp: false },
+        { isExampleDraft: false, canFollowUp: false },
+        { isBusy: true },
+        { isGenerationInProgress: true },
+        { variant: "names" as const },
+      ]) {
+        const props = cardProps(overrides);
+        const { unmount } = render(GeneratorOutputCard, {
+          props: props as never,
+        });
+        expect(observers).toHaveLength(0);
+        expect(props.onCtaImpression).not.toHaveBeenCalled();
+        unmount();
+      }
+    });
+
+    it("passes placement and variant for near-result, benefits_card, and inline draft_actions clicks without copy inflation", async () => {
+      installObservers();
+
+      const nearResult = cardProps({ generatorType: "star-system" });
+      const r1 = render(GeneratorOutputCard, { props: nearResult as never });
+      await fireEvent.click(screen.getByRole("button", { name: /^Copy$/ }));
+      expect(nearResult.onCopyMarkdown).toHaveBeenCalledTimes(1);
+      expect(nearResult.onSaveToCodex).not.toHaveBeenCalled();
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Add to my Codex" }),
+      );
+      expect(nearResult.onSaveToCodex).toHaveBeenCalledTimes(1);
+      expect(nearResult.onSaveToCodex).toHaveBeenCalledWith({
+        placement: "result_actions",
+        variant: "near_result_compact",
+      });
+      r1.unmount();
+
+      const benefitsCard = cardProps({
+        generatorType: "world",
+        generatedSingular: "World",
+      });
+      const r2 = render(GeneratorOutputCard, { props: benefitsCard as never });
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Add to my Codex" }),
+      );
+      expect(benefitsCard.onSaveToCodex).toHaveBeenCalledTimes(1);
+      expect(benefitsCard.onSaveToCodex).toHaveBeenCalledWith({
+        placement: "benefits_card",
+        variant: "benefits_card_compact",
+      });
+      r2.unmount();
+
+      const exampleCard = cardProps({
+        isExampleDraft: true,
+        canFollowUp: false,
+      });
+      render(GeneratorOutputCard, { props: exampleCard as never });
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Save to Codex" }),
+      );
+      expect(exampleCard.onSaveToCodex).toHaveBeenCalledWith({
+        placement: "draft_actions",
+        variant: "inline_save",
+      });
+    });
   });
 });

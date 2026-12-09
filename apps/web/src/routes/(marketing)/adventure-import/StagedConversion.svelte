@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { basePath } from "#lib/utils/base-path.js";
   import { createCopier } from "./copy-feedback.svelte.js";
   import {
     STAGED_ANCHOR,
@@ -10,6 +11,9 @@
     STAGED_INVENTORY_PROMPT,
     STAGED_MANIFEST_EXAMPLE,
     STAGED_NEW_CHAT_PROMPT,
+    STAGED_PART_INVENTORY_PROMPT,
+    STAGED_RECONCILE_INVENTORY_PROMPT,
+    STAGED_RECONCILE_SCRIPT,
     STAGED_SAME_CHAT_PROMPT,
   } from "./staged-conversion.js";
 
@@ -94,15 +98,20 @@
     },
   ];
 
+  const cleanBase = basePath();
   const scriptCopier = createCopier(STAGED_ASSEMBLE_SCRIPT);
   const manifestCopier = createCopier(STAGED_MANIFEST_EXAMPLE);
   const checkCopier = createCopier(STAGED_CHECK_SCRIPT);
+  const partInventoryCopier = createCopier(STAGED_PART_INVENTORY_PROMPT);
+  const reconcilePromptCopier = createCopier(STAGED_RECONCILE_INVENTORY_PROMPT);
+  const reconcileScriptCopier = createCopier(STAGED_RECONCILE_SCRIPT);
 </script>
 
 {#snippet copyBlock(
   copier: ReturnType<typeof createCopier>,
   button: string,
   text: string,
+  wrap = true,
 )}
   <button
     type="button"
@@ -118,7 +127,9 @@
     {copier.label(button, "Copied")}
   </button>
   <pre
-    class="overflow-x-auto rounded-xl border border-theme-border/60 bg-theme-bg/80 p-4 text-xs md:text-sm font-mono text-theme-text/90 whitespace-pre-wrap leading-relaxed">{text}</pre>
+    class="overflow-x-auto rounded-xl border border-theme-border/60 bg-theme-bg/80 p-4 text-xs md:text-sm font-mono text-theme-text leading-relaxed {wrap
+      ? 'whitespace-pre-wrap'
+      : ''}">{text}</pre>
 {/snippet}
 
 {#snippet sectionOption(option: SectionOption)}
@@ -145,6 +156,108 @@
     {/each}
   {:else if stage.copier && stage.button && stage.text}
     {@render copyBlock(stage.copier, stage.button, stage.text)}
+  {/if}
+  {#if stage.id === "inventory"}
+    <details
+      class="group rounded-xl border border-theme-border/60 bg-theme-bg/50"
+      data-testid="stage-inventory-parts"
+    >
+      <summary
+        class="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 text-sm font-semibold text-theme-text select-none hover:bg-theme-primary/10 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+      >
+        <span>Very long source? Inventory in parts</span>
+        <span
+          class="icon-[lucide--chevron-down] h-4 w-4 shrink-0 text-theme-text transition-transform duration-200 motion-reduce:transition-none group-open:rotate-180"
+          aria-hidden="true"
+        ></span>
+      </summary>
+      <div class="space-y-6 border-t border-theme-border/40 px-4 py-4">
+        <p class="text-sm text-theme-text leading-relaxed">
+          For 100–300 page books that are too large to inventory in one reply,
+          inventory the source in separate page or chapter ranges and merge the
+          parts into one <code class="font-mono">manifest.json</code> before
+          starting Stage 2. Every part manifest and the reconciled manifest
+          follow the same
+          <a
+            href="{cleanBase}/schemas/adventure-checkpoint/v1.json"
+            class="underline font-semibold">checkpoint schema</a
+          >.
+        </p>
+
+        <div class="space-y-3" data-testid="stage-inventory-part">
+          <p class="font-header font-bold text-base text-theme-text">
+            Stage 1a: Inventory one part
+          </p>
+          <p class="text-sm text-theme-text leading-relaxed">
+            Run this once per part (for example, pages 1–80, 81–160, 161–240).
+            Part 1 locks <code class="font-mono">metadata</code>; paste that
+            exact <code class="font-mono">metadata</code> object into Part 2 and
+            later parts, and continue with unused section keys (<code
+              class="font-mono">s09</code
+            >, …) and chunk files (<code class="font-mono">chunk-09.json</code>,
+            …). Save each reply as <code class="font-mono">part-01.json</code>,
+            <code class="font-mono">part-02.json</code>, and so on.
+          </p>
+          {@render copyBlock(
+            partInventoryCopier,
+            "Copy part inventory prompt",
+            STAGED_PART_INVENTORY_PROMPT,
+          )}
+        </div>
+
+        <div class="space-y-3" data-testid="stage-inventory-reconcile-prompt">
+          <p class="font-header font-bold text-base text-theme-text">
+            Stage 1b: Reconcile cross-part references
+          </p>
+          <p class="text-sm text-theme-text leading-relaxed">
+            If recurring characters, factions or places span multiple parts, or
+            any part recorded cross-part questions in <code class="font-mono"
+              >gaps</code
+            >, paste all part manifests into a chat with this prompt so every
+            shared entity has one canonical ID and one defining
+            <code class="font-mono">owner</code> section, with continuous keys and
+            no guessed gaps.
+          </p>
+          {@render copyBlock(
+            reconcilePromptCopier,
+            "Copy reconcile prompt",
+            STAGED_RECONCILE_INVENTORY_PROMPT,
+          )}
+        </div>
+
+        <div class="space-y-3" data-testid="stage-inventory-reconcile-script">
+          <p class="font-header font-bold text-base text-theme-text">
+            Verify and merge part manifests into manifest.json
+          </p>
+          <p class="text-sm text-theme-text leading-relaxed">
+            Save this script as <code class="font-mono">reconcile.js</code> and
+            run
+            <code class="font-mono"
+              >node reconcile.js part-01.json part-02.json part-03.json</code
+            >. It checks matching <code class="font-mono">metadata</code> and
+            <code class="font-mono">source</code>, unique section keys, chunk
+            files and owned IDs, consistent
+            <code class="font-mono">sharedIds</code>, no overlapping pages and
+            no uncovered page gaps across
+            <code class="font-mono">1..pageCount</code>. It writes
+            <code class="font-mono">manifest.json</code> only when every check passes,
+            leaving any existing file untouched on failure.
+          </p>
+          {@render copyBlock(
+            reconcileScriptCopier,
+            "Copy reconcile script",
+            STAGED_RECONCILE_SCRIPT,
+            false,
+          )}
+        </div>
+
+        <span role="status" class="sr-only">
+          {partInventoryCopier.label("Copy part inventory prompt", "Copied")}.
+          {reconcilePromptCopier.label("Copy reconcile prompt", "Copied")}.
+          {reconcileScriptCopier.label("Copy reconcile script", "Copied")}
+        </span>
+      </div>
+    </details>
   {/if}
   {#if stage.id === "coverage"}
     <button

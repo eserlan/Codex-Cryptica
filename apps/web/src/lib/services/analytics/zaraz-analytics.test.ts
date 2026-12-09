@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   trackEvent,
   trackPublicGeneratorAction,
+  trackPublicGeneratorCtaImpression,
   initCodexAnalyticsBridge,
   resetCodexAnalyticsBridge,
 } from "./zaraz-analytics";
@@ -212,6 +213,108 @@ describe("trackPublicGeneratorAction", () => {
       "public_generator_action_clicked",
       expect.objectContaining({ action: "copy" }),
     );
+  });
+
+  it("attaches low-cardinality placement and variant to save_to_codex clicks", () => {
+    const track = vi.fn();
+
+    trackPublicGeneratorAction(
+      "save_to_codex",
+      {
+        generator_type: "star-system",
+        placement: "result_actions",
+        variant: "near_result_compact",
+        is_hub_batch: false,
+        item_count: 1,
+      },
+      { zaraz: { track } },
+    );
+
+    expect(track).toHaveBeenCalledWith("public_generator_action_clicked", {
+      action: "save_to_codex",
+      generator_type: "star-system",
+      placement: "result_actions",
+      variant: "near_result_compact",
+      is_hub_batch: false,
+      item_count: 1,
+    });
+  });
+});
+
+describe("trackPublicGeneratorCtaImpression", () => {
+  beforeEach(() => {
+    attributionStore.reset();
+  });
+
+  it("emits public_generator_cta_impression with low-cardinality fields and attribution", () => {
+    attributionStore.captureIfAttributed(
+      new URL("https://codexcryptica.com/generators/star-system"),
+      "https://www.google.com/search?q=star+system+generator",
+    );
+    const track = vi.fn();
+
+    trackPublicGeneratorCtaImpression(
+      {
+        generatorType: "star-system",
+        placement: "result_actions",
+        variant: "near_result_compact",
+      },
+      { zaraz: { track } },
+    );
+
+    expect(track).toHaveBeenCalledTimes(1);
+    const [eventName, properties] = track.mock.calls[0];
+    expect(eventName).toBe("public_generator_cta_impression");
+    expect(properties).toEqual(
+      expect.objectContaining({
+        generator_type: "star-system",
+        placement: "result_actions",
+        variant: "near_result_compact",
+        acquisition_channel: "organic_search",
+        acquisition_search_engine: "google",
+        acquisition_landing_path: "/generators/star-system",
+      }),
+    );
+  });
+
+  it("strips any unexpected extra fields so result IDs or generated content cannot leak", () => {
+    const track = vi.fn();
+    const unsafeInput = {
+      generatorType: "star-system",
+      placement: "benefits_card",
+      variant: "benefits_card_compact",
+      resultId: "secret-result-id-123",
+      title: "Kepler-99",
+      content: "Generated lore text",
+    };
+
+    trackPublicGeneratorCtaImpression(unsafeInput as never, {
+      zaraz: { track },
+    });
+
+    const [, properties] = track.mock.calls[0];
+    expect(properties).toEqual({
+      generator_type: "star-system",
+      placement: "benefits_card",
+      variant: "benefits_card_compact",
+    });
+    const serialized = JSON.stringify(properties);
+    expect(serialized).not.toContain("secret-result-id-123");
+    expect(serialized).not.toContain("Kepler-99");
+    expect(serialized).not.toContain("Generated lore text");
+  });
+
+  it("no-ops silently when window.zaraz is unavailable", () => {
+    expect(() =>
+      trackPublicGeneratorCtaImpression(
+        {
+          generatorType: "star-system",
+          placement: "result_actions",
+          variant: "near_result_compact",
+        },
+        {},
+      ),
+    ).not.toThrow();
   });
 });
 
