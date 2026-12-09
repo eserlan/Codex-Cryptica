@@ -164,6 +164,7 @@ export const howDoYouCreateAFantasyCityThatFeelsAlive: AnswerConfigInput = {
     "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
     "how-do-i-design-a-geographically-realistic-town-or-village",
     "where-do-worldbuilding-ideas-come-from",
+    "how-do-you-run-an-open-world-urban-sandbox-campaign",
   ],
   labels: metadata.summary.labels,
   discovery: metadata.discovery,

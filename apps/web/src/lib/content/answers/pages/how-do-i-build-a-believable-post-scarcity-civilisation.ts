@@ -237,6 +237,7 @@ export const howDoIBuildABelievablePostScarcityCivilisation: AnswerConfigInput =
       "how-do-i-make-different-cultures-feel-distinct-without-relying-on-stereotypes",
       "how-does-magic-change-society-in-a-fantasy-world",
       "how-do-i-run-political-intrigue-and-faction-play",
+      "how-does-magic-affect-a-fantasy-economy",
     ],
     labels: metadata.summary.labels,
     discovery: metadata.discovery,

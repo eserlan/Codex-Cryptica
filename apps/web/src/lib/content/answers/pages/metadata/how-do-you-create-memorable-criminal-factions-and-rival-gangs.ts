@@ -1,0 +1,58 @@
+import type { AnswerConfigInput, AnswerSummary } from "../../schema";
+
+/**
+ * Shared listing and discovery metadata. Edit these fields here;
+ * the full article in ../how-do-you-create-memorable-criminal-factions-and-rival-gangs.ts reuses this summary.
+ */
+const discovery = {
+  id: "answer-memorable-criminal-factions-rival-gangs",
+  parentCluster: "faction-creation",
+  clusters: ["faction-creation", "heist"],
+  primaryIntent:
+    "how do you create memorable criminal factions and rival gangs",
+  intentAliases: [
+    "how to create a criminal faction for an rpg",
+    "rival gang design for tabletop rpg",
+    "memorable crime syndicate worldbuilding",
+    "designing rival gangs for a campaign",
+  ],
+  userJob: "create",
+  uniqueValue:
+    "Designs criminal factions around income, a rule they will not break, a leader with a personal want, an internal crack and a forced relationship, with three contrasted original gangs and player-visible hooks.",
+  relatedIntents: [
+    "generator-faction",
+    "answer-fantasy-faction",
+    "answer-run-factions-sandbox",
+    "topic-heists",
+  ],
+  acknowledgedOverlap: [
+    {
+      with: "answer-fantasy-faction",
+      reason:
+        "That page gives a general six-question framework for any fantasy faction. This page specialises in criminal groups: how they earn, what they refuse to do, how leaders and internal cracks work, and how rival gangs force choices.",
+    },
+    {
+      with: "answer-run-factions-sandbox",
+      reason:
+        "That page covers running factions that already exist as ongoing pressure in a sandbox. This page covers designing criminal factions and their rivalries before play, including leaders, tensions and hooks.",
+    },
+  ],
+} satisfies NonNullable<AnswerConfigInput["discovery"]>;
+
+const summary: AnswerSummary = {
+  slug: "how-do-you-create-memorable-criminal-factions-and-rival-gangs",
+  question: "How do you create memorable criminal factions and rival gangs?",
+  kind: "how-to",
+  shortAnswer:
+    "Give each criminal faction a distinct way of earning money, one rule it will not break even when breaking it would pay, a leader who wants something personal as well as profitable, a crack inside the group that an outsider can widen, and one relationship with a rival, patron or authority that forces it to choose. Players remember what a gang does differently, what it refuses to do, and what it does to them, far longer than they remember a name, colour or emblem.",
+  category: "worldbuilding",
+  publishedAt: "2026-12-09",
+  labels: ["modern"],
+  discovery: discovery,
+  seo: {
+    description:
+      "Create criminal factions and rival gangs from income, limits, leaders, internal cracks and rivalries, with three contrasted original examples and table-ready hooks.",
+  },
+};
+
+export default { summary, discovery };

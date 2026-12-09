@@ -189,6 +189,7 @@ export const whatRpgWorksForPoliticalIntrigueAndFactionPlay: AnswerConfigInput =
       "how-do-i-run-a-diplomat-noble-or-courtier-in-an-rpg",
       "how-do-i-run-character-roles-in-a-political-intrigue-rpg",
       "how-do-i-build-a-believable-constitutional-crisis-or-coup",
+      "what-rpg-systems-work-best-for-a-gta-style-campaign",
     ],
     discovery: metadata.discovery,
     seo: {

@@ -10,7 +10,6 @@ const discovery = {
   primaryIntent: "how to run an rpg campaign in one city",
   intentAliases: [
     "single city rpg campaign",
-    "urban sandbox campaign",
     "how to run a campaign confined to one city",
   ],
   uniqueValue:
@@ -31,6 +30,11 @@ const discovery = {
       with: "answer-settlement-contents",
       reason:
         "That page covers what a single settlement needs for a session or two. This page covers structuring an entire multi-session campaign around one city: districts as recurring sites, a cast that persists, and secrets layered across sessions.",
+    },
+    {
+      with: "answer-gta-inspired-tabletop-campaign",
+      reason:
+        "This answer gives a genre-neutral depth-over-breadth framework for any single-city campaign, whereas the GTA-inspired campaign answer specialises it for a modern crime sandbox with a repeatable job loop, police heat, and underworld standing.",
     },
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
