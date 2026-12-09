@@ -97,6 +97,7 @@ import { howDoYouCreateAMagicSystem } from "./how-do-you-create-a-magic-system";
 import { howDoYouCreateAPantheon } from "./how-do-you-create-a-pantheon";
 import { howDoYouCreateASecretSocietyForAnRpgCampaign } from "./how-do-you-create-a-secret-society-for-an-rpg-campaign";
 import { howDoYouCreateQuestHooksWithoutRailroading } from "./how-do-you-create-quest-hooks-without-railroading";
+import { howDoYouDesignLimitationsForAMagicSystem } from "./how-do-you-design-limitations-for-a-magic-system";
 import { howDoYouDesignRpgPuzzlesThatDoNotStallTheGame } from "./how-do-you-design-rpg-puzzles-that-do-not-stall-the-game";
 import { howDoYouGenerateUsefulRpgRumours } from "./how-do-you-generate-useful-rpg-rumours";
 import { howDoYouGiveHintsForAnRpgPuzzleWithoutGivingAwayTheAnswer } from "./how-do-you-give-hints-for-an-rpg-puzzle-without-giving-away-the-answer";
@@ -305,6 +306,7 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     howDoYouCreateAPantheon,
     howDoYouCreateASecretSocietyForAnRpgCampaign,
     howDoYouCreateQuestHooksWithoutRailroading,
+    howDoYouDesignLimitationsForAMagicSystem,
     howDoYouDesignRpgPuzzlesThatDoNotStallTheGame,
     howDoYouGenerateUsefulRpgRumours,
     howDoYouGiveHintsForAnRpgPuzzleWithoutGivingAwayTheAnswer,
