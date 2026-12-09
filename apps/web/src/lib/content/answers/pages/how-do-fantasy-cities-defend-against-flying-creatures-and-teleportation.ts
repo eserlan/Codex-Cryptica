@@ -264,6 +264,14 @@ export const howDoFantasyCitiesDefendAgainstFlyingCreaturesAndTeleportation: Ans
       linkText: "Try the settlement generator",
       href: "/generators/settlement",
     },
+    relatedTopics: [
+      {
+        title: "Magic Systems Topic Hub",
+        href: "/topics/magic-systems",
+        description:
+          "Follow guides, a worked example and generators across magic creation, table evaluation and world consequences.",
+      },
+    ],
     relatedTools: [
       {
         title: "Settlement generator",
@@ -303,6 +311,7 @@ export const howDoFantasyCitiesDefendAgainstFlyingCreaturesAndTeleportation: Ans
       "how-do-you-start-worldbuilding-from-scratch",
       "how-does-magic-affect-politics-and-government",
       "how-would-a-realistic-adventurers-guild-work",
+      "how-do-you-design-limitations-for-a-magic-system",
     ],
     discovery: metadata.discovery,
     seo: {

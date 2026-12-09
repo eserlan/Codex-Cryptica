@@ -85,6 +85,14 @@ export const TOPIC_LISTINGS: readonly TopicListing[] = [
     icon: "icon-[lucide--orbit]",
     order: 8,
   },
+  {
+    discoveryId: "topic-magic-systems",
+    title: "Magic Systems",
+    summary:
+      "Create, evaluate and integrate hard, soft and hybrid magic across rules, table mechanics, society and live generators.",
+    icon: "icon-[lucide--sparkles]",
+    order: 9,
+  },
 ];
 
 /** Joins listings to live, indexable discovery entries, sorted by `order`. */
