@@ -156,4 +156,22 @@ describe("conversion score document traversal", () => {
       [],
     );
   });
+
+  it("excludes player-visible record fields marked gm-only in fieldVisibility", () => {
+    const doc = {
+      actors: [
+        {
+          id: "actor-1",
+          visibility: "player-visible",
+          summary: "Public summary",
+          motivation: "Concealed motive",
+          fieldVisibility: { motivation: "gm-only", summary: "player-visible" },
+        },
+      ],
+    };
+    const strings = playerVisibleStrings(doc);
+    expect(strings.map((s) => s.value)).toContain("Public summary");
+    expect(strings.map((s) => s.value)).not.toContain("Concealed motive");
+    expect(strings.map((s) => s.value)).not.toContain("gm-only");
+  });
 });

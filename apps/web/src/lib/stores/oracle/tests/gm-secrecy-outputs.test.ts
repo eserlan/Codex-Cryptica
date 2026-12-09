@@ -353,4 +353,75 @@ describe("GM-only secrecy outputs: follow-ups", () => {
       play.stop();
     }
   });
+
+  it("blocks deliberate leaks of fieldVisibility gm-only canaries across retries, streaming previews, and the leak harness (#5044)", async () => {
+    const guarded = collectGmOnlyStrings(canaryReferencePackage);
+    const fvMotivation = canaryReferencePackage.actors.find(
+      (actor) => actor.id === "canary-fv-actor",
+    )!.motivation!;
+    const fvClueText = canaryReferencePackage.clues.find(
+      (clue) => clue.id === "canary-fv-clue",
+    )!.text;
+
+    expect(() =>
+      assertNoGmLeak(
+        guarded,
+        { narration: fvMotivation },
+        "deliberate fv leak",
+      ),
+    ).toThrow(/record canary-fv-actor, field motivation/);
+    expect(() =>
+      assertNoGmLeak(guarded, fvClueText, "deliberate fv clue leak"),
+    ).toThrow(/record canary-fv-clue, field text/);
+
+    const play = createPlay(canaryReferencePackage);
+    try {
+      play.queue.push(
+        turn("Piermaster Kell coils hemp line along the timber piling."),
+        // Model tries to echo the player-visible actor's gm-only motivation -> rejected & retried cleanly.
+        turn(`Kell confesses ${fvMotivation}.`),
+        turn("Kell merely nods toward the grey water."),
+      );
+      await play.start();
+      await play.checkPlayerOutputs("fv opening");
+
+      await play.manager.submitAction("Ask Kell what he knows");
+      expect(play.manager.errorMessage).toBeNull();
+      expect(play.session.turns.at(-1)?.narration).toBe(
+        "Kell merely nods toward the grey water.",
+      );
+      await play.checkPlayerOutputs("fv after retry");
+
+      // Verify streaming callback suppresses any chunk containing a fieldVisibility gm-only canary,
+      // and retry rejects clue text masked via fieldVisibility.
+      const baseGenerate = play.deps.generation.generate;
+      let leakedPreviewSeen = false;
+      play.deps.generation.generate = async (request: {
+        onNarration?: (text: string) => void;
+      }) => {
+        if (!leakedPreviewSeen) {
+          leakedPreviewSeen = true;
+          request.onNarration?.(`Kell quietly reveals ${fvMotivation}`);
+          expect(play.manager.streamedNarration).toBe("");
+          return turn(`He points toward ${fvClueText}.`);
+        }
+        return turn("Lanternlight trembles over the jetty.");
+      };
+      try {
+        await play.manager.submitAction("Watch Kell's hands");
+        expect(leakedPreviewSeen).toBe(true);
+        expect(play.manager.errorMessage).toBeNull();
+        expect(play.session.turns.at(-1)?.narration).toBe(
+          "Lanternlight trembles over the jetty.",
+        );
+        await play.checkPlayerOutputs(
+          "fv after streamed suppression & clue retry",
+        );
+      } finally {
+        play.deps.generation.generate = baseGenerate;
+      }
+    } finally {
+      play.stop();
+    }
+  });
 });

@@ -1,8 +1,10 @@
 import {
   adventureJsonHiddenRecordIds,
   createAdventureJsonHiddenIdMatcher,
+  isRecordFieldGmOnly,
   MAX_ADVENTURE_RETRIEVAL_CHARS,
   type AdventureJsonV1,
+  type Visibility,
 } from "@codex/adventure-engine";
 
 export interface GuardedString {
@@ -33,6 +35,7 @@ export const SHORT_NAME_ALLOWLIST: ReadonlySet<string> = new Set([
 const STRUCTURAL_KEYS = new Set([
   "id",
   "visibility",
+  "fieldVisibility",
   "epistemicStatus",
   "anchor",
   "truth",
@@ -41,7 +44,11 @@ const STRUCTURAL_KEYS = new Set([
 const isStructural = (key: string) =>
   STRUCTURAL_KEYS.has(key) || /(?:Id|Ids)$/.test(key);
 
-type Loose = { id: string; visibility?: string } & Record<string, unknown>;
+type Loose = {
+  id: string;
+  visibility?: Visibility;
+  fieldVisibility?: Partial<Record<string, Visibility>>;
+} & Record<string, unknown>;
 
 /** Every string leaf of a record, nested objects and arrays included, with its path. */
 function* stringLeaves(
@@ -75,6 +82,7 @@ const NOT_WORD_BEFORE = "(?<![\\p{L}\\p{N}])";
 const NOT_WORD_AFTER = "(?![\\p{L}\\p{N}])";
 
 const readableIdOf = (id: string) => id.replace(/[-_]+/g, " ").trim();
+const rootFieldOf = (field: string) => field.split(/[.[]/, 1)[0] ?? field;
 const leafName = (field: string) =>
   field
     .split(".")
@@ -82,6 +90,17 @@ const leafName = (field: string) =>
     ?.replace(/\[\d+\]$/, "");
 const anchorOf = (record: Loose) =>
   (record.sourceRef as { anchor?: string } | undefined)?.anchor;
+
+function guardRecordFieldValue(
+  out: Collector,
+  recordId: string,
+  field: string,
+  text: string,
+): void {
+  const leaf = leafName(field);
+  if (leaf === "name" || leaf === "title") out.addName(recordId, field, text);
+  else out.addAncillary(recordId, field, text);
+}
 
 /** Collects guarded strings, keeping each entry's match mode. */
 class Collector {
@@ -126,10 +145,7 @@ class Collector {
 
   addGmOnlyLeaves(record: Loose) {
     for (const [field, text] of stringLeaves(record, "")) {
-      const leaf = leafName(field);
-      if (leaf === "name" || leaf === "title")
-        this.addName(record.id, field, text);
-      else this.addAncillary(record.id, field, text);
+      guardRecordFieldValue(this, record.id, field, text);
     }
   }
 
@@ -224,13 +240,17 @@ function addStructuredReferences(
 function guardOrAllowLeaf(
   out: Collector,
   visibleRuns: Set<string>,
-  recordId: string,
+  record: Loose,
   field: string,
   text: string,
   namesHiddenId: (text: string) => boolean,
 ): void {
+  if (field !== "reveals" && isRecordFieldGmOnly(record, rootFieldOf(field))) {
+    guardRecordFieldValue(out, record.id, field, text);
+    return;
+  }
   if (namesHiddenId(text)) {
-    out.add(recordId, field, text);
+    out.add(record.id, field, text);
   } else if (field !== "reveals") {
     addVisibleRuns(visibleRuns, text);
   }
@@ -249,7 +269,7 @@ type CompanionGroup = {
 function guardOrAllowComponentGroup(
   out: Collector,
   visibleRuns: Set<string>,
-  recordId: string,
+  record: Loose,
   group: CompanionGroup,
   namesHiddenId: (text: string) => boolean,
 ): void {
@@ -260,7 +280,9 @@ function guardOrAllowComponentGroup(
   const matchableLine = lineText.slice(0, MAX_ADVENTURE_RETRIEVAL_CHARS + 2);
   const movedToCompanion = namesHiddenId(matchableLine);
   for (const [field, text] of group.fields) {
-    if (movedToCompanion) out.add(recordId, field, text);
+    if (movedToCompanion) out.add(record.id, field, text);
+    else if (isRecordFieldGmOnly(record, rootFieldOf(field)))
+      guardRecordFieldValue(out, record.id, field, text);
     else addVisibleRuns(visibleRuns, text);
   }
 }
@@ -286,14 +308,7 @@ function addCompanionLines(
       // Retrieval removes this provenance quote from player-visible excerpts.
       if (field === "sourceRef.textQuote") continue;
       if (!composedFields.has(field)) {
-        guardOrAllowLeaf(
-          out,
-          visibleRuns,
-          record.id,
-          field,
-          text,
-          namesHiddenId,
-        );
+        guardOrAllowLeaf(out, visibleRuns, record, field, text, namesHiddenId);
       }
     }
     addStructuredReferences(out, record, hiddenIds);
@@ -301,13 +316,22 @@ function addCompanionLines(
       guardOrAllowComponentGroup(
         out,
         visibleRuns,
-        record.id,
+        record,
         group,
         namesHiddenId,
       );
     }
   }
   return visibleRuns;
+}
+
+function addFieldOnlyGmLeaves(out: Collector, record: Loose): void {
+  for (const [field, text] of stringLeaves(record, "")) {
+    if (field === "sourceRef.textQuote") continue;
+    if (isRecordFieldGmOnly(record, rootFieldOf(field))) {
+      guardRecordFieldValue(out, record.id, field, text);
+    }
+  }
 }
 
 function addStringField(
@@ -450,6 +474,9 @@ export function collectGmOnlyStrings(pkg: AdventureJsonV1): GuardedString[] {
   }
   addPackageWideStrings(out, pkg);
   const visibleRuns = addCompanionLines(out, pkg, visible);
+  for (const ending of pkg.endings as unknown as Loose[]) {
+    addFieldOnlyGmLeaves(out, ending);
+  }
   addPackageVisibleRuns(visibleRuns, pkg);
   const unique = out.unique();
   for (const entry of unique)

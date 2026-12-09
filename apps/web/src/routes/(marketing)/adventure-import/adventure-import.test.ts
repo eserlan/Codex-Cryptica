@@ -861,12 +861,15 @@ describe("Adventure JSON Conversion Guide (/adventure-import)", () => {
       );
     });
 
-    it("states that v1 has no field-level or reveal-later visibility", () => {
+    it("documents fieldVisibility guardrails and no automatic reveal-later visibility", () => {
       expect(CANONICAL_CONVERSION_PROMPT).toContain(
-        'v1 has no field-level or "revealed later" visibility. A fact players only learn in play',
+        'Field-level overrides via optional "fieldVisibility": when a "player-visible" record',
       );
       expect(CANONICAL_CONVERSION_PROMPT).toContain(
-        'goes in a "gm-only" secret, clue, scene or encounter',
+        'v1 has no automatic "revealed later" visibility. A fact players only learn in play',
+      );
+      expect(CANONICAL_CONVERSION_PROMPT).toContain(
+        'goes in a "gm-only" secret, clue, scene, encounter, or "fieldVisibility": { "motivation": "gm-only" } override',
       );
     });
 
@@ -1118,13 +1121,14 @@ describe("Adventure JSON Conversion Guide (/adventure-import)", () => {
     );
   });
 
-  it("includes the offline collection contract and whole-record visibility in the displayed and copied prompt", () => {
+  it("includes the offline collection contract, whole-record default, and fieldVisibility guardrails in the displayed and copied prompt", () => {
     const { container } = render(Page);
     const prompt = container.querySelector("pre")?.textContent;
     expect(prompt).toBe(CANONICAL_CONVERSION_PROMPT);
 
     for (const rule of [
       'Every collection entry requires "id" (non-empty string) and "epistemicStatus"',
+      'Optional "fieldVisibility": object mapping redactable data field names of that record to "player-visible" | "gm-only"',
       "locations: required name, summary, visibility",
       "actors: required name, summary, visibility",
       'optional description: string, role: string, motivation: string, disposition: string, factionId: string, locationId: string, kind: "character" | "creature"',
@@ -1144,7 +1148,8 @@ describe("Adventure JSON Conversion Guide (/adventure-import)", () => {
       "Do not emit properties absent from the strict schema",
       "Do not add visibility to endings or unresolved",
       "Keep the title, hook, background, and optional description player-safe and limited to source-supported facts",
-      '"visibility" applies to the WHOLE record, never to individual fields',
+      'By default, "visibility" applies to the WHOLE record',
+      'Field-level overrides via optional "fieldVisibility"',
       'separate "secrets" entry that lists the record in "relatedEntityIds"',
       "A non-entry scene (scenes[1..]) is reachable when a breadth-first walk that starts at scenes[0]",
       'For each unreachable non-entry scene, add one "unresolved" entry with "code": "UNKNOWN_SCENE_PROGRESSION"',

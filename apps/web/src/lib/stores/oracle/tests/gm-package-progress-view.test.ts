@@ -15,6 +15,7 @@ const progress = buildLedger(
       { recordId: "canary-scene", to: "active", note: NOTE_TOKEN },
       { recordId: "canary-clue", to: "resolved", note: NOTE_TOKEN },
       { recordId: "canary-reveal-clue", to: "resolved", note: NOTE_TOKEN },
+      { recordId: "canary-fv-clue", to: "resolved", note: NOTE_TOKEN },
       { recordId: "canary-encounter", to: "resolved", note: NOTE_TOKEN },
       { recordId: "canary-secret", to: "resolved", note: NOTE_TOKEN },
     ],
@@ -36,6 +37,7 @@ describe("package progress view GM secrecy", () => {
     const output = JSON.stringify(view);
     assertNoGmLeak(guarded, output, "player projection");
     expect(output).toContain("A scratch marks the lintel.");
+    expect(output).not.toContain("canary-fv-clue");
     expect(output).not.toContain(NOTE_TOKEN);
   });
 
@@ -47,6 +49,7 @@ describe("package progress view GM secrecy", () => {
     const output = root.textContent ?? "";
     assertNoGmLeak(guarded, output, "rendered player view");
     expect(output).toContain("A scratch marks the lintel.");
+    expect(output).not.toContain("GMCANARY-FV-CLUE");
     expect(output).not.toContain(NOTE_TOKEN);
   });
 });

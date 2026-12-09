@@ -182,4 +182,104 @@ describe("retrieval privacy inventory", () => {
     expect(scoped).toContain("The altar hides a false bottom");
     expect(scoped).toContain("The steward fled through the cellar");
   });
+
+  it("collects gm-only fields from player-visible records and endings in adventureJsonGmOnlyText", () => {
+    const withFieldVis = makePackage({
+      locations: [
+        {
+          id: "loc-dock",
+          name: "Old Dock",
+          summary: "Public dock",
+          description: "Hidden smuggler trapdoor under plank 4",
+          connections: [
+            {
+              targetLocationId: "loc-dock",
+              description: "Hidden sea tunnel",
+              travelConditions: ["At low tide"],
+            },
+          ],
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          fieldVisibility: {
+            description: "gm-only",
+            connections: "gm-only",
+          },
+        },
+      ],
+      actors: [
+        {
+          id: "actor-maren",
+          name: "Maren",
+          summary: "Ferry keeper",
+          role: "Harbour informant",
+          motivation: "Blackmailed by the cult",
+          disposition: "Secretly desperate",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          fieldVisibility: {
+            role: "gm-only",
+            motivation: "gm-only",
+            disposition: "gm-only",
+          },
+        },
+      ],
+      factions: [
+        {
+          id: "fac-1",
+          name: "Lantern Guild",
+          summary: "Public guild",
+          goals: ["Capture the sluice"],
+          dispositionTowardsParty: "Suspicious",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          fieldVisibility: {
+            goals: "gm-only",
+            dispositionTowardsParty: "gm-only",
+          },
+        },
+      ],
+      scenes: [
+        {
+          id: "scene-1",
+          title: "Arrival",
+          summary: "Mist on the river",
+          readAloud: "The bell tolls once.",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          fieldVisibility: { readAloud: "gm-only" },
+        },
+      ],
+      endings: [
+        {
+          id: "end-1",
+          description: "The dam bursts at dawn",
+          conditions: ["Sluice lever unpinned"],
+          epistemicStatus: "explicit",
+          fieldVisibility: { description: "gm-only", conditions: "gm-only" },
+        },
+      ],
+    });
+
+    const scope = authorisedPackageRevelationScope({ sceneId: "scene-1" });
+    const protectedText = adventureJsonGmOnlyText(withFieldVis, scope);
+    expect(protectedText).toEqual(
+      expect.arrayContaining([
+        "Hidden smuggler trapdoor under plank 4",
+        "Hidden sea tunnel",
+        "At low tide",
+        "Harbour informant",
+        "Blackmailed by the cult",
+        "Secretly desperate",
+        "Capture the sluice",
+        "Suspicious",
+        "The bell tolls once.",
+        "The dam bursts at dawn",
+        "Sluice lever unpinned",
+      ]),
+    );
+    expect(protectedText).not.toContain("Old Dock");
+    expect(protectedText).not.toContain("Public dock");
+    expect(protectedText).not.toContain("Maren");
+    expect(protectedText).not.toContain("Ferry keeper");
+  });
 });

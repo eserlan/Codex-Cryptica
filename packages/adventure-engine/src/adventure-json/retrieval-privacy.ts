@@ -102,6 +102,68 @@ function appendAlternativeSolutionText(out: Set<string>, value: unknown): void {
   }
 }
 
+function appendConnectionText(out: Set<string>, value: unknown): void {
+  if (!Array.isArray(value)) return;
+  for (const connection of value) {
+    if (!connection || typeof connection !== "object") continue;
+    const { description, travelConditions } = connection as Record<
+      string,
+      unknown
+    >;
+    appendTextValues(out, description);
+    appendTextValues(out, travelConditions);
+  }
+}
+
+function appendBranchText(out: Set<string>, value: unknown): void {
+  if (!Array.isArray(value)) return;
+  for (const branch of value) {
+    if (!branch || typeof branch !== "object") continue;
+    const { description, condition } = branch as Record<string, unknown>;
+    appendTextValues(out, description);
+    appendTextValues(out, condition);
+  }
+}
+
+const GM_FIELD_TEXT_KEYS = new Set<string>([
+  ...GM_ONLY_TEXT_KEYS,
+  "role",
+  "motivation",
+  "disposition",
+  "dispositionTowardsParty",
+  "goals",
+  "aliases",
+  "labels",
+]);
+
+const STRUCTURED_FIELD_EXTRACTORS: ReadonlyMap<
+  string,
+  (out: Set<string>, value: unknown) => void
+> = new Map([
+  ["alternativeSolutions", appendAlternativeSolutionText],
+  ["connections", appendConnectionText],
+  ["branches", appendBranchText],
+]);
+
+function collectFieldVisibilityText(
+  out: Set<string>,
+  record: Record<string, unknown>,
+  allowReadAloud: boolean,
+): void {
+  const fv = record.fieldVisibility;
+  if (!fv || typeof fv !== "object") return;
+  for (const [field, visibility] of Object.entries(
+    fv as Record<string, unknown>,
+  )) {
+    if (visibility !== "gm-only") continue;
+    if (field === "readAloud" && allowReadAloud) continue;
+    const extract = STRUCTURED_FIELD_EXTRACTORS.get(field);
+    if (extract) extract(out, record[field]);
+    else if (GM_FIELD_TEXT_KEYS.has(field))
+      appendTextValues(out, record[field]);
+  }
+}
+
 function collectGmRecordText(
   out: Set<string>,
   record: ReturnType<typeof adventureJsonRecords>[number],
@@ -113,6 +175,7 @@ function collectGmRecordText(
     appendTextValues(out, fields[key]);
   }
   appendAlternativeSolutionText(out, fields.alternativeSolutions);
+  collectFieldVisibilityText(out, fields, allowReadAloud);
   appendTextValues(out, record.sourceRef?.textQuote);
 }
 
@@ -127,10 +190,21 @@ export function adventureJsonGmOnlyText(
   for (const secret of pkg.secrets) appendTextValues(out, secret.text);
   for (const clue of pkg.clues) appendTextValues(out, clue.reveals);
   for (const record of adventureJsonRecords(pkg)) {
-    if (record.visibility === "player-visible") continue;
+    const fields = record as Record<string, unknown>;
+    const fv = fields.fieldVisibility as Record<string, unknown> | undefined;
+    const readAloudLockedByField = fv?.readAloud === "gm-only";
     const allowReadAloud =
-      sceneIds.has(record.id) && Boolean(revealedSceneIds?.has(record.id));
+      !readAloudLockedByField &&
+      sceneIds.has(record.id) &&
+      Boolean(revealedSceneIds?.has(record.id));
+    if (record.visibility === "player-visible") {
+      collectFieldVisibilityText(out, fields, allowReadAloud);
+      continue;
+    }
     collectGmRecordText(out, record, allowReadAloud);
+  }
+  for (const ending of pkg.endings) {
+    collectFieldVisibilityText(out, ending as Record<string, unknown>, false);
   }
   return [...out];
 }
