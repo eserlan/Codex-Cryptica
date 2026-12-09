@@ -12,6 +12,7 @@
   import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
   import { onlineStatus } from "#lib/stores/online.svelte.js";
   import VaultActionsMenu from "./layout/VaultActionsMenu.svelte";
+  import VaultFolderStatusControl from "./layout/VaultFolderStatusControl.svelte";
   import { entityTemplateService } from "#lib/services/EntityTemplateService.svelte.js";
   import { entityTemplateStore } from "#lib/stores/entity-templates/entity-template-store.svelte.js";
   import { proposerStore } from "#lib/stores/proposer.svelte.js";
@@ -435,74 +436,7 @@
             ? 'flex-col gap-3'
             : 'gap-1.5 md:gap-3 items-center'}"
         >
-          {#if (vault.status as string) === "needs-permission"}
-            <button
-              class="{isVertical
-                ? 'py-3 text-sm justify-center gap-2'
-                : 'px-3 md:px-4 py-1.5 text-micro md:text-xs gap-2'} rounded font-bold tracking-widest transition whitespace-nowrap flex items-center border border-chrome-text/60 bg-theme-warning/15 text-chrome-text hover:bg-theme-warning/25"
-              onclick={() => vault.saveToFolder()}
-              title="Grant browser permission to access your linked local folder."
-              aria-label="GRANT ACCESS"
-              data-testid="grant-access-button"
-            >
-              <span class="icon-[lucide--lock] w-3.5 h-3.5" aria-hidden="true"
-              ></span>
-              GRANT ACCESS
-            </button>
-          {:else if (vault.status as string) === "saved"}
-            <button
-              class="{isVertical
-                ? 'py-3 text-sm justify-center gap-2'
-                : 'px-3 md:px-4 py-1.5 text-micro md:text-xs gap-2'} rounded font-bold tracking-widest transition whitespace-nowrap flex items-center border border-chrome-accent/60 bg-chrome-accent/10 text-chrome-text cursor-default"
-              title="Changes successfully saved to folder."
-              aria-label="SAVED"
-              disabled
-              data-testid="saved-indicator-button"
-            >
-              <span
-                class="icon-[lucide--check-circle] w-3.5 h-3.5"
-                aria-hidden="true"
-              ></span>
-              SAVED
-            </button>
-          {:else}
-            <button
-              class="{btnAccent} {isVertical
-                ? 'py-3 text-sm justify-center gap-2'
-                : 'px-3 md:px-4 py-1.5 text-micro md:text-xs gap-2'} {vault.status ===
-              'saving'
-                ? 'opacity-75 cursor-wait'
-                : ''} {vault.hasFolderHandle && !vault.isDirty
-                ? 'opacity-50'
-                : ''}"
-              onclick={() => vault.saveToFolder()}
-              title={!vault.hasFolderHandle
-                ? "No folder linked — select a local folder to enable saving."
-                : vault.isDirty
-                  ? "Save to folder — writes all changes from the internal archive to your linked folder."
-                  : "Up to date with local folder."}
-              aria-label="SAVE TO FOLDER"
-              aria-busy={vault.status === "saving"}
-              disabled={vault.status === "saving" ||
-                (vault.hasFolderHandle && !vault.isDirty)}
-            >
-              {#if vault.status === "saving"}
-                <span
-                  class="icon-[lucide--loader-2] w-3.5 h-3.5 animate-spin"
-                  aria-hidden="true"
-                ></span>
-                SAVING...
-              {:else}
-                <span
-                  class={vault.isDirty || !vault.hasFolderHandle
-                    ? "icon-[lucide--upload-cloud] w-3.5 h-3.5"
-                    : "icon-[lucide--cloud-check] w-3.5 h-3.5"}
-                  aria-hidden="true"
-                ></span>
-                {#if isVertical}SAVE TO FOLDER{:else}SAVE{/if}
-              {/if}
-            </button>
-          {/if}
+          <VaultFolderStatusControl {isVertical} {btnAccent} />
         </div>
       {/if}
     {/if}

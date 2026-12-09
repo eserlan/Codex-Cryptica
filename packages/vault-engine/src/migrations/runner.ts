@@ -1,10 +1,16 @@
 import { MigrationStore } from "./store";
+import { emitOpfsMutation, type OpfsMutationEvent } from "@codex/events";
 import {
   type Clock,
   type IdGenerator,
   systemClock,
   systemIdGenerator,
 } from "../runtime";
+
+export interface RunMigrationOptions {
+  vaultId?: string;
+  onOpfsMutation?: (event: OpfsMutationEvent) => void;
+}
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -55,6 +61,11 @@ function createSnapshotName(
   return `v${targetVersion - 1}_before_v${targetVersion}_${timestamp}_${nonce}`;
 }
 
+/**
+ * Creates a pre-migration rollback snapshot exclusively under `snapshots/<snapshotName>/...`.
+ * Snapshot paths are always excluded from local folder write-through mirroring
+ * (`isMirrorExcludedPath`), so no OPFS mutation events are emitted here.
+ */
 async function createMigrationSnapshot(
   opfsRoot: FileSystemDirectoryHandle,
   targetVersion: number,
@@ -78,10 +89,16 @@ export async function runMigration(
   opfsRoot: FileSystemDirectoryHandle,
   store: MigrationStore,
   targetVersion: number,
-  migrationTask: () => Promise<void>,
+  migrationTask: (context?: {
+    emitMutation?: (event: OpfsMutationEvent) => void;
+  }) => Promise<void>,
   clock: Clock = systemClock,
   idGenerator: IdGenerator = systemIdGenerator,
+  options?: RunMigrationOptions,
 ): Promise<void> {
+  const emitMutation = options?.vaultId
+    ? (options.onOpfsMutation ?? emitOpfsMutation)
+    : undefined;
   let rollbackSnapshotId: string;
   try {
     rollbackSnapshotId = await createMigrationSnapshot(
@@ -107,7 +124,7 @@ export async function runMigration(
   }
 
   try {
-    await migrationTask();
+    await migrationTask(emitMutation ? { emitMutation } : undefined);
 
     await store.addEntry({
       version: targetVersion,

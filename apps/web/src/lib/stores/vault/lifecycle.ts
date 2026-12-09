@@ -1,5 +1,4 @@
 import { loadOracleForVault } from "../oracle/hooks";
-import { getDB } from "../../utils/idb";
 import type { LocalEntity } from "./types";
 import { buildSearchKeywords } from "@codex/search-orchestrator";
 import { cacheService } from "../../services/cache.svelte";
@@ -8,6 +7,7 @@ import type { AssetStore } from "./asset-store.svelte";
 import { vaultEventBus } from "./events.svelte";
 import { entityTemplateStore } from "../entity-templates/entity-template-store.svelte";
 import { sessionModeStore } from "../ui/session-mode.svelte";
+import { syncIOAdapter } from "./adapters.svelte";
 
 export interface VaultLifecycleDependencies {
   syncStore: SyncStore;
@@ -32,6 +32,8 @@ export interface VaultLifecycleDependencies {
   themeStore: any;
   mapRegistry: any;
   canvasRegistry: any;
+  /** Best-effort background flush of pending folder mirror writes on vault switch. */
+  flushMirrorQueue?: () => Promise<void>;
   ensureAssetPersisted: (
     path: string,
     handle: FileSystemDirectoryHandle,
@@ -51,9 +53,8 @@ export class VaultLifecycleManager {
         await this.deps.vaultRegistry.init({ createDefault: false });
       }
 
-      const db = await getDB();
       const vaultId = await this.deps.vaultRegistry.createVault(handle.name);
-      await db.put("settings", handle, `folderHandle_${vaultId}`);
+      await syncIOAdapter.setLocalHandle(vaultId, handle);
       await this.deps.vaultRegistry.setActiveVault(vaultId);
       this.deps.clearStorageCache();
 
@@ -137,6 +138,7 @@ export class VaultLifecycleManager {
     }
 
     await this.deps.vaultRegistry.deleteVault(id);
+    await syncIOAdapter.deleteLocalHandle(id);
     await cacheService.clearVault(id);
     vaultEventBus.emit({ type: "VAULT_DELETED", vaultId: id });
   }
@@ -145,8 +147,7 @@ export class VaultLifecycleManager {
     const activeId = this.deps.activeVaultId();
     if (!activeId) return;
     try {
-      const db = await getDB();
-      await db.put("settings", handle, `folderHandle_${activeId}`);
+      await syncIOAdapter.setLocalHandle(activeId, handle);
     } catch {
       console.warn("[VaultStore] Could not persist folder handle");
     }
@@ -206,6 +207,9 @@ export class VaultLifecycleManager {
         } catch (err: any) {
           console.warn(`[VaultStore] ${err.message || err}`);
         }
+
+        // Flush any queued write-through mirror timers for the outgoing vault without blocking switch.
+        void this.deps.flushMirrorQueue?.().catch(() => {});
 
         // HARD CLEAR: Wipe all traces of the previous vault
         this.deps.repository.clear();
