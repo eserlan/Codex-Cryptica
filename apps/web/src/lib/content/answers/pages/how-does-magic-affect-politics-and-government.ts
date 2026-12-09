@@ -159,6 +159,14 @@ export const howDoesMagicAffectPoliticsAndGovernment: AnswerConfigInput = {
     linkText: "Try the faction generator",
     href: "/generators/faction",
   },
+  relatedTopics: [
+    {
+      title: "Magic Systems Topic Hub",
+      href: "/topics/magic-systems",
+      description:
+        "Follow guides, a worked example and generators across magic creation, table evaluation and world consequences.",
+    },
+  ],
   relatedTools: [
     {
       title: "Faction generator",
