@@ -145,6 +145,7 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
     "how-common-should-magic-be-in-a-fantasy-world",
     "how-does-magic-change-society-in-a-fantasy-world",
     "how-to-keep-character-death-meaningful-with-resurrection",
+    "how-do-you-make-a-magic-system-internally-consistent",
   ],
   discovery: metadata.discovery,
   seo: {
