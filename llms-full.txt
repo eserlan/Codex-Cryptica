@@ -4779,7 +4779,7 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 
 ### [How do you create a magic system?](https://codexcryptica.com/answers/how-do-you-create-a-magic-system)
 
-**Direct answer:** A magic system gets interesting from its limitations, costs, and societal consequences, not from a list of spectacular spells. Define where the energy originates, what physical or psychological price it extracts from the caster, what problems it can't solve, and how mundane institutions like law, commerce, and warfare have adapted to its existence.
+**Direct answer:** Create a magic system by first deciding what role magic plays in your story or campaign: hard rules players or characters use to solve problems predictably, soft magic that preserves mystery and atmosphere, or a hybrid where dependable everyday craft sits beside deeper unknowns. From that choice, define where magic originates, what it can accomplish, what boundaries, conditions or costs keep it from flattening your conflicts, and how communities and institutions respond to it. Strict prohibitions, defined friction and dangerous failure belong where rule-driven tension is the goal; softer systems rely on rarity, narrative conditions, moral weight and uncertainty instead.
 
 ### [How do you create a pantheon?](https://codexcryptica.com/answers/how-do-you-create-a-pantheon)
 

@@ -213,6 +213,7 @@ export const howToKeepCharacterDeathMeaningfulWithResurrection: AnswerConfigInpu
       "how-do-i-run-a-successful-session-0",
       "how-do-you-create-a-magic-system",
       "how-do-you-create-a-believable-fictional-religion",
+      "how-do-you-design-limitations-for-a-magic-system",
     ],
     discovery: metadata.discovery,
     seo: {

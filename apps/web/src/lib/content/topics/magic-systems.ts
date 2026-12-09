@@ -150,6 +150,13 @@ export const MAGIC_SYSTEMS_TOPIC_CONFIG = {
             "Honour exactly what Commune, Speak with Dead, Zone of Truth and scrying guarantee while leaving proof, timing, rescue and choice in the group's hands.",
         },
         {
+          title: "What Happens When Magic Fails?",
+          href: "/answers/what-happens-when-magic-fails",
+          badge: "Failure Modes",
+          description:
+            "Design partial success, backlash, misdirection, delay and uncertain outcomes, keep the expected cost of casting separate from failure, and tie mishaps to visible triggers instead of a random table.",
+        },
+        {
           title: "How to Keep Character Death Meaningful With Resurrection",
           href: "/answers/how-to-keep-character-death-meaningful-with-resurrection",
           badge: "Death & Revival",
