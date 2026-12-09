@@ -1,6 +1,7 @@
 import {
   adventureJsonHiddenRecordIds,
   createAdventureJsonHiddenIdMatcher,
+  isFreeTextMatchableId,
   isRecordFieldGmOnly,
   MAX_ADVENTURE_RETRIEVAL_CHARS,
   type AdventureJsonV1,
@@ -228,9 +229,6 @@ function* structuredReferenceArray(
     if (typeof id === "string") yield [`${path}[${index}]`, id];
 }
 
-const isStructuredReferenceId = (id: string) =>
-  id.length > 0 && !/^\p{L}+$/u.test(id);
-
 function addStructuredReferences(
   out: Collector,
   record: Loose,
@@ -241,7 +239,7 @@ function addStructuredReferences(
       out.add(record.id, field, id);
     } else if (
       record.fieldVisibility?.[rootFieldOf(field)] === "gm-only" &&
-      isStructuredReferenceId(id)
+      isFreeTextMatchableId(id)
     ) {
       out.add(record.id, field, id, "id");
     }

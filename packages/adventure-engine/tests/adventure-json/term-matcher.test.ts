@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { createBoundaryMatcher } from "../../src/adventure-json/term-matcher";
+import {
+  createBoundaryMatcher,
+  isFreeTextMatchableId,
+} from "../../src/adventure-json/term-matcher";
 
 describe("createBoundaryMatcher", () => {
   it("matches overlapping suffix terms only at word boundaries", () => {
@@ -19,5 +22,14 @@ describe("createBoundaryMatcher", () => {
     expect(matcher("mentions other-id here")).toBe(true);
     expect(matcher(`mentions ${hugeId} here`)).toBe(true);
     expect(matcher(`mentions x${hugeId} here`)).toBe(false);
+  });
+
+  it("excludes short and allowlisted common plain words from free-text matching while matching uncommon alphabetic IDs", () => {
+    for (const id of ["", "a", "id", "hall", "Gate", "road", "the"]) {
+      expect(isFreeTextMatchableId(id)).toBe(false);
+    }
+    for (const id of ["s2", "42", "hidden-actor", "vornak", "Xylarion"]) {
+      expect(isFreeTextMatchableId(id)).toBe(true);
+    }
   });
 });

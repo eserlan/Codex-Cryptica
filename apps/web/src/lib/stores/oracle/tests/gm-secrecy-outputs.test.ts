@@ -591,4 +591,109 @@ describe("GM-only secrecy outputs: follow-ups", () => {
       play.stop();
     }
   });
+
+  it("blocks uncommon alphabetic GM-only link IDs in prose across previews, turns, and the leak harness while allowing allowlisted plain words in prose", async () => {
+    const pkg = structuredClone(canaryReferencePackage);
+    const uncommonId = "vornak";
+    const uncommonName = "Ashwind Keep";
+    const allowlistedId = "hall";
+
+    pkg.locations.push(
+      {
+        id: uncommonId,
+        name: uncommonName,
+        summary: "Wind-scoured river keep.",
+        visibility: "player-visible",
+        epistemicStatus: "explicit",
+      },
+      {
+        id: allowlistedId,
+        name: "Timber Hall",
+        summary: "Public meeting hall.",
+        parentLocationId: uncommonId,
+        visibility: "player-visible",
+        epistemicStatus: "explicit",
+        fieldVisibility: { parentLocationId: "gm-only" },
+      },
+    );
+    pkg.actors = pkg.actors.map((actor) =>
+      actor.id === "canary-fv-actor"
+        ? {
+            ...actor,
+            locationId: allowlistedId,
+            fieldVisibility: {
+              ...actor.fieldVisibility,
+              locationId: "gm-only",
+            },
+          }
+        : actor,
+    );
+
+    const guarded = collectGmOnlyStrings(pkg);
+    expect(() =>
+      assertNoGmLeak(
+        guarded,
+        "The ledger points to vornak.",
+        "uncommon alphabetic link id in prose",
+      ),
+    ).toThrow(/GM-only leak/);
+    expect(() =>
+      assertNoGmLeak(
+        guarded,
+        `Rain falls over the hall near ${uncommonName}.`,
+        "allowlisted common word and target name in prose",
+      ),
+    ).not.toThrow();
+
+    const play = createPlay(pkg);
+    try {
+      await play.start();
+      const baseGenerate = play.deps.generation.generate;
+      let attempt = 0;
+      play.deps.generation.generate = async (request: {
+        onNarration?: (text: string) => void;
+      }) => {
+        attempt += 1;
+        if (attempt === 1) {
+          // Streamed chunk leaks uncommon alphabetic ID -> suppressed cleanly.
+          request.onNarration?.("The ledger points to vornak.");
+          expect(play.manager.streamedNarration).toBe("");
+          // Final narration leaks uncommon alphabetic ID -> rejected & retried cleanly.
+          return turn("The ledger points to vornak.");
+        }
+        return turn(`Boots echo in the hall below ${uncommonName}.`);
+      };
+      try {
+        await play.manager.submitAction("Open the cellar ledger");
+        expect(attempt).toBe(2);
+        expect(play.manager.errorMessage).toBeNull();
+        expect(play.session.turns.at(-1)?.narration).toBe(
+          `Boots echo in the hall below ${uncommonName}.`,
+        );
+        await play.checkPlayerOutputs("after uncommon alphabetic link retry");
+      } finally {
+        play.deps.generation.generate = baseGenerate;
+      }
+
+      // Bare allowlisted plain-word ID still triggers both streaming suppression and final turn rejection.
+      let bareAttempt = 0;
+      play.deps.generation.generate = async (request: {
+        onNarration?: (text: string) => void;
+      }) => {
+        bareAttempt += 1;
+        request.onNarration?.(allowlistedId);
+        expect(play.manager.streamedNarration).toBe("");
+        return turn(allowlistedId);
+      };
+      try {
+        await play.manager.submitAction("Whisper the code word");
+        expect(bareAttempt).toBe(2);
+        expect(play.manager.phase).toBe("error");
+      } finally {
+        play.deps.generation.generate = baseGenerate;
+      }
+    } finally {
+      play.stop();
+    }
+  });
 });

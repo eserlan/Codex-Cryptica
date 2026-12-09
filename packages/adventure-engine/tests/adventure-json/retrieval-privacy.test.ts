@@ -85,14 +85,20 @@ describe("retrieval privacy inventory", () => {
     expect(adventureJsonGmOnlyText(makePackage())).toEqual([]);
   });
 
-  it("matches hidden IDs at boundaries while excluding ordinary short words", () => {
+  it("matches hidden IDs and uncommon alphabetic IDs at boundaries while excluding ordinary short/common words", () => {
     const matches = createAdventureJsonHiddenIdMatcher([
       "hidden-actor",
       "a",
+      "hall",
       "s2",
+      "vornak",
     ]);
     expect(matches("See (hidden-actor) and s2.")).toBe(true);
-    expect(matches("A hidden-actorish statue by a gate.")).toBe(false);
+    expect(matches("The ledger points to Vornak.")).toBe(true);
+    expect(matches("A hidden-actorish statue in the hall by a gate.")).toBe(
+      false,
+    );
+    expect(matches("The vornakian seal is unbroken.")).toBe(false);
     expect(createAdventureJsonHiddenIdMatcher([])("anything")).toBe(false);
   });
 

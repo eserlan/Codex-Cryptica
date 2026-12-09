@@ -781,4 +781,152 @@ describe("package scene progress", () => {
     ];
     expect(applyCompletedTurn(baseSession, safeTurn, guardMeta).ok).toBe(true);
   });
+
+  it("boundary-matches uncommon alphabetic GM-only link IDs in prose while keeping allowlisted plain words exact-only", () => {
+    const pkg = AdventureJsonV1Schema.parse({
+      formatVersion: "adventure-json/v1",
+      id: "alphabetic-link-guard",
+      title: "Alphabetic Link Guard",
+      version: "1.0.0",
+      premise: { background: "Harbour", hook: "Follow the ledger" },
+      source: { title: "Alphabetic Link Guard" },
+      locations: [
+        {
+          id: "vornak",
+          name: "Ashwind Keep",
+          summary: "Old river keep.",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+        {
+          id: "hall",
+          name: "Guild Hall",
+          summary: "Stone hall.",
+          parentLocationId: "vornak",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          fieldVisibility: { parentLocationId: "gm-only" },
+        },
+      ],
+      actors: [
+        {
+          id: "xylarion",
+          name: "Harbour Clerk",
+          summary: "Sits beside the ledger.",
+          locationId: "hall",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          fieldVisibility: { locationId: "gm-only" },
+        },
+      ],
+      factions: [],
+      scenes: [
+        {
+          id: "s1",
+          title: "Quay",
+          summary: "Start.",
+          locationId: "hall",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+      ],
+      encounters: [],
+      clues: [],
+      rumours: [],
+      items: [],
+      secrets: [],
+      endings: [],
+      unresolved: [],
+    });
+
+    const guardMeta = {
+      ...meta,
+      packageSceneIds: ["s1"],
+      packageRecordIds: [
+        ...new Set([
+          ...adventureJsonHiddenRecordIds(pkg),
+          ...adventureJsonGmOnlyReferenceIds(pkg),
+        ]),
+      ],
+      packageVisibleRecordIds: adventureJsonPlayerVisibleRecordIds(pkg),
+      packageNonSecretRecordIds: adventureJsonNonSecretRecordIds(pkg),
+      packageGmOnlyText: adventureJsonGmOnlyText(pkg),
+    };
+    const baseSession = {
+      ...packageSession(),
+      packageProgress: { sceneId: "s1" },
+    };
+
+    // Uncommon alphabetic-only ID ("vornak") masked via fieldVisibility is caught inside prose
+    // across streamed preview, OOC reply, and completed turn narration (case-insensitively).
+    expect(
+      detectPackageTextLeakage("The ledger points to vornak.", guardMeta),
+    ).toMatchObject([{ field: "root", secretId: "pinned-package-id" }]);
+    expect(
+      detectPackageTextLeakage(
+        "The ledger points to Vornak's seal.",
+        guardMeta,
+      ),
+    ).toMatchObject([{ field: "root", secretId: "pinned-package-id" }]);
+    expect(
+      guardAdventureOocReply(
+        { kind: "ooc", answer: "The ledger points to vornak." },
+        baseSession,
+        guardMeta,
+      ).leaked,
+    ).toBe(true);
+
+    const leakedTurn = proposal();
+    leakedTurn.narration = "The ledger points to vornak.";
+    expect(
+      applyCompletedTurn(baseSession, leakedTurn, guardMeta),
+    ).toMatchObject({
+      ok: false,
+      errors: [
+        {
+          code: "hidden-leakage",
+          diagnostic: {
+            guard: "package-id",
+            field: "root.narration",
+            sourceRef: "pinned-package-id",
+          },
+        },
+      ],
+    });
+
+    // Respects word boundaries and visible target names without false positives.
+    expect(
+      detectPackageTextLeakage(
+        "The clerk at Ashwind Keep studies vornakian runes in the hall.",
+        guardMeta,
+      ),
+    ).toEqual([]);
+
+    // Allowlisted plain word ("hall") does not false-positive in prose, but bare "hall" still matches.
+    const proseHallTurn = proposal();
+    proseHallTurn.narration = "Lanterns glow in the hall at Ashwind Keep.";
+    expect(applyCompletedTurn(baseSession, proseHallTurn, guardMeta).ok).toBe(
+      true,
+    );
+    expect(detectPackageTextLeakage("hall", guardMeta)).toMatchObject([
+      { field: "root", secretId: "pinned-package-id" },
+    ]);
+    const bareHallTurn = proposal();
+    bareHallTurn.narration = "hall";
+    expect(
+      applyCompletedTurn(baseSession, bareHallTurn, guardMeta),
+    ).toMatchObject({
+      ok: false,
+      errors: [
+        {
+          code: "hidden-leakage",
+          diagnostic: {
+            guard: "package-id",
+            field: "root.narration",
+            sourceRef: "pinned-package-id",
+          },
+        },
+      ],
+    });
+  });
 });
