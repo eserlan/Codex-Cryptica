@@ -212,10 +212,10 @@ export const howDoYouRunAGtaInspiredTabletopRpgCampaign: AnswerConfigInput = {
       href: "https://magpiegames.com/collections/urban-shadows",
     },
     {
-      system: "Leverage: The Roleplaying Game",
+      system: "Cortex Prime",
       rationale:
-        "Built around a caper crew, it lets players establish preparations through flashbacks during the job and uses complications to create reversals rather than dead ends.",
-      href: "https://www.evilhat.com/home/leverage/",
+        "Its Plot Point economy, Complications, and Assets (including flashback-style scene preparation) let a caper crew establish gear or contacts mid-job and turn bad rolls into reversals rather than dead ends.",
+      href: "https://www.cortexrpg.com/",
     },
   ],
   codexConnection: {
