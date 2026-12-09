@@ -1,14 +1,28 @@
 <script lang="ts">
+  import AdventureRepairPromptButton from "./AdventureRepairPromptButton.svelte";
+
   interface ImportValidationIssue {
     code: string;
     message: string;
     path?: string;
     entityId?: string;
   }
-  let { errors }: { errors: ImportValidationIssue[] } = $props();
+
+  let {
+    errors,
+    repairPrompt = null,
+    copyToClipboard = undefined,
+  }: {
+    errors: ImportValidationIssue[];
+    repairPrompt?: string | null;
+    copyToClipboard?: ((text: string) => Promise<boolean>) | undefined;
+  } = $props();
 </script>
 
 {#if errors.length > 0}
+  {#if repairPrompt}
+    <AdventureRepairPromptButton {repairPrompt} {copyToClipboard} />
+  {/if}
   <ul class="space-y-1.5 pl-1" data-testid="adventure-import-error-list">
     {#each errors as err, index (`${err.code}-${index}`)}
       <li

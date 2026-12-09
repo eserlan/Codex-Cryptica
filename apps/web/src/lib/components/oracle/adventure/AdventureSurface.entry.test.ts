@@ -176,7 +176,11 @@ vi.mock("#lib/services/adventure/adventure-pdf-import.js", () => ({
   importAdventurePdfFile: env.importAdventurePdfFile,
 }));
 
-import { computeAdventureJsonHash } from "@codex/adventure-engine";
+import {
+  buildAdventureRepairPrompt,
+  computeAdventureJsonHash,
+  preflightAdventureJson,
+} from "@codex/adventure-engine";
 import AdventureSurface from "./AdventureSurface.svelte";
 
 function entrySampleJson(overrides: any = {}) {
@@ -635,6 +639,203 @@ describe("AdventureSurface entry", () => {
     expect(invalidAlert.textContent).toContain("dup-id");
     expect(screen.queryByTestId("adventure-import-review")).toBeNull();
     expect(env.saveApprovedPackage).not.toHaveBeenCalled();
+  });
+
+  it("renders Copy repair prompt for malformed and invalid Adventure JSON and copies exact preflight output", async () => {
+    const previousClipboard = Object.getOwnPropertyDescriptor(
+      navigator,
+      "clipboard",
+    );
+    const writeText = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    try {
+      render(AdventureSurface);
+      await screen.findByTestId("adventure-entry-choices");
+      const fileInput = screen.getByTestId(
+        "adventure-file-input",
+      ) as HTMLInputElement;
+
+      const rawMalformed = "{bad json";
+      await fireEvent.change(fileInput, {
+        target: {
+          files: [
+            new File([rawMalformed], "broken.json", {
+              type: "application/json",
+            }),
+          ],
+        },
+      });
+      await screen.findByTestId("adventure-import-error");
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Copy repair prompt" }),
+      );
+      expect(writeText).toHaveBeenLastCalledWith(
+        buildAdventureRepairPrompt(preflightAdventureJson(rawMalformed)),
+      );
+
+      const rawInvalid = JSON.stringify(
+        entrySampleJson({
+          scenes: [
+            {
+              id: "dup-id",
+              title: "Scene 1",
+              summary: "Summary",
+              locationId: "missing-loc",
+              visibility: "player-visible",
+              epistemicStatus: "explicit",
+            },
+          ],
+          secrets: [
+            {
+              id: "dup-id",
+              text: "Secret",
+              visibility: "player-visible",
+              epistemicStatus: "explicit",
+            },
+          ],
+        }),
+      );
+      await fireEvent.change(fileInput, {
+        target: {
+          files: [
+            new File([rawInvalid], "invalid.json", {
+              type: "application/json",
+            }),
+          ],
+        },
+      });
+      await screen.findByTestId("adventure-import-error");
+      expect(
+        screen
+          .getByTestId("adventure-repair-prompt-status")
+          .textContent?.trim(),
+      ).toBe("");
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Copy repair prompt" }),
+      );
+      expect(writeText).toHaveBeenLastCalledWith(
+        buildAdventureRepairPrompt(preflightAdventureJson(rawInvalid)),
+      );
+      await waitFor(() => {
+        expect(
+          screen.getByTestId("adventure-repair-prompt-status").textContent,
+        ).toContain("Repair prompt copied to clipboard.");
+      });
+    } finally {
+      if (previousClipboard) {
+        Object.defineProperty(navigator, "clipboard", previousClipboard);
+      } else {
+        Reflect.deleteProperty(navigator, "clipboard");
+      }
+    }
+  });
+
+  it("surfaces clipboard permission failures without throwing when copying the repair prompt", async () => {
+    const previousClipboard = Object.getOwnPropertyDescriptor(
+      navigator,
+      "clipboard",
+    );
+    const writeText = vi.fn(async () => {
+      throw new Error("Clipboard permission denied");
+    });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    try {
+      render(AdventureSurface);
+      await screen.findByTestId("adventure-entry-choices");
+      const fileInput = screen.getByTestId(
+        "adventure-file-input",
+      ) as HTMLInputElement;
+      await fireEvent.change(fileInput, {
+        target: {
+          files: [
+            new File(["{bad json"], "broken.json", {
+              type: "application/json",
+            }),
+          ],
+        },
+      });
+      await screen.findByTestId("adventure-import-error");
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Copy repair prompt" }),
+      );
+      await waitFor(() => {
+        expect(
+          screen.getByTestId("adventure-repair-prompt-status").textContent,
+        ).toContain("Could not copy repair prompt");
+      });
+    } finally {
+      if (previousClipboard) {
+        Object.defineProperty(navigator, "clipboard", previousClipboard);
+      } else {
+        Reflect.deleteProperty(navigator, "clipboard");
+      }
+    }
+  });
+
+  it("omits Copy repair prompt for non-JSON rejections and failed experimental PDF validation", async () => {
+    render(AdventureSurface);
+    await screen.findByTestId("adventure-entry-choices");
+
+    const fileInput = screen.getByTestId(
+      "adventure-file-input",
+    ) as HTMLInputElement;
+    await fireEvent.change(fileInput, {
+      target: {
+        files: [
+          new File(["# Not json"], "notes.md", { type: "text/markdown" }),
+        ],
+      },
+    });
+    await screen.findByTestId("adventure-import-error");
+    expect(screen.queryByTestId("adventure-copy-repair-prompt")).toBeNull();
+
+    env.importAdventurePdfFile.mockResolvedValueOnce({
+      ok: true,
+      package: {
+        schemaVersion: 1,
+        status: "draft",
+        documentHash: "c".repeat(64),
+        sourceIdentity: { fileName: "broken.pdf", title: "Broken PDF" },
+        importMethod: "pdf",
+        importVersion: "1.0.0",
+        sections: [],
+        scenes: [
+          {
+            sourceId: "scene-empty-title",
+            title: "",
+            conditions: [],
+            provenance: "suggested",
+          },
+        ],
+        npcs: [],
+        clues: [],
+        encounters: [],
+        secrets: [],
+        endings: [],
+        ambiguities: [],
+      },
+    });
+    const expInput = screen.getByTestId(
+      "adventure-experimental-file-input",
+    ) as HTMLInputElement;
+    await fireEvent.change(expInput, {
+      target: {
+        files: [
+          new File(["%PDF-1.4"], "broken.pdf", { type: "application/pdf" }),
+        ],
+      },
+    });
+    const pdfAlert = await screen.findByTestId("adventure-import-error");
+    expect(pdfAlert.textContent).toContain("SCHEMA_VALIDATION_ERROR");
+    expect(screen.queryByTestId("adventure-copy-repair-prompt")).toBeNull();
   });
 
   it("rejects non-JSON files on the primary JSON import path", async () => {

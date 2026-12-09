@@ -63,6 +63,7 @@
     {canImport}
     importError={imports.error}
     importValidationErrors={imports.validationErrors}
+    repairPrompt={imports.repairPrompt}
     importing={imports.inFlight}
     {onDiscover}
     {onSurpriseMe}
