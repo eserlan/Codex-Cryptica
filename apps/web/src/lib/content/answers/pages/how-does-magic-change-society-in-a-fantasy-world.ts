@@ -194,6 +194,14 @@ export const howDoesMagicChangeSocietyInAFantasyWorld: AnswerConfigInput = {
     linkText: "Try the settlement generator",
     href: "/generators/settlement",
   },
+  relatedTopics: [
+    {
+      title: "Magic Systems Topic Hub",
+      href: "/topics/magic-systems",
+      description:
+        "Follow guides, a worked example and generators across magic creation, table evaluation and world consequences.",
+    },
+  ],
   relatedTools: [
     {
       title: "Settlement generator",
@@ -239,6 +247,7 @@ export const howDoesMagicChangeSocietyInAFantasyWorld: AnswerConfigInput = {
     "how-do-i-build-a-believable-economy-for-a-fantasy-world",
     "how-do-i-build-a-believable-post-scarcity-civilisation",
     "how-do-you-create-an-original-magic-system",
+    "how-do-you-design-limitations-for-a-magic-system",
   ],
   discovery: metadata.discovery,
   seo: {

@@ -37,6 +37,8 @@ export const ADVENTURE_PREFLIGHT_HINTS: Record<AdventurePreflightCode, string> =
     INVALID_FORMAT_VERSION: 'Set formatVersion to "adventure-json/v1".',
     INVALID_VISIBILITY:
       "Use a visibility value the schema allows; secrets must be gm-only.",
+    INVALID_FIELD_VISIBILITY:
+      'Use fieldVisibility only with content fields allowed on that record (never on secrets or unresolved, and never id, visibility, epistemicStatus, sourceRef, or fieldVisibility), and never set "player-visible" on a "gm-only" record or an inherently GM-only field (such as clues[].reveals or rumours[].truth).',
     DUPLICATE_ID: "Give each record in the package a unique id.",
     UNRESOLVED_REFERENCE:
       "Point this field at the id of an existing record of the expected kind.",
@@ -54,6 +56,7 @@ const SCHEMA_CODES: ReadonlySet<AdventurePreflightCode> = new Set([
   "SCHEMA_VALIDATION_ERROR",
   "INVALID_FORMAT_VERSION",
   "INVALID_VISIBILITY",
+  "INVALID_FIELD_VISIBILITY",
 ]);
 
 function categoryOf(code: AdventurePreflightCode): AdventurePreflightCategory {
