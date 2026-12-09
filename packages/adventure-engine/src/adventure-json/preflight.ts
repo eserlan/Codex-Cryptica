@@ -1,5 +1,6 @@
 import {
   validateAdventureJson,
+  type AdventureJsonValidationError,
   type AdventureJsonValidationErrorCode,
 } from "./validator";
 
@@ -91,6 +92,34 @@ function escapeControlCharacters(value: string): string {
   });
 }
 
+/** Builds a preflight report for a single UTF-8/JSON parse or framing failure. */
+export function preflightParseErrorReport(
+  message: string,
+): AdventurePreflightReport {
+  return parseFinding(message);
+}
+
+/** Builds a preflight report from existing validator errors without re-parsing. */
+export function preflightReportFromValidationErrors(
+  errors: readonly AdventureJsonValidationError[],
+): AdventurePreflightReport {
+  if (errors.length === 0) {
+    return { status: "valid", sourceFidelity: "not-checked", findings: [] };
+  }
+  return {
+    status: "invalid",
+    sourceFidelity: "not-checked",
+    findings: errors.map((error) => ({
+      category: categoryOf(error.code),
+      code: error.code,
+      message: error.message,
+      ...(error.path === undefined ? {} : { path: error.path }),
+      ...(error.entityId === undefined ? {} : { entityId: error.entityId }),
+      hint: ADVENTURE_PREFLIGHT_HINTS[error.code],
+    })),
+  };
+}
+
 export function preflightAdventureJson(
   input: string | Uint8Array,
 ): AdventurePreflightReport {
@@ -117,18 +146,7 @@ export function preflightAdventureJson(
   if (result.ok) {
     return { status: "valid", sourceFidelity: "not-checked", findings: [] };
   }
-  return {
-    status: "invalid",
-    sourceFidelity: "not-checked",
-    findings: result.errors.map((error) => ({
-      category: categoryOf(error.code),
-      code: error.code,
-      message: error.message,
-      ...(error.path === undefined ? {} : { path: error.path }),
-      ...(error.entityId === undefined ? {} : { entityId: error.entityId }),
-      hint: ADVENTURE_PREFLIGHT_HINTS[error.code],
-    })),
-  };
+  return preflightReportFromValidationErrors(result.errors);
 }
 
 export function formatAdventurePreflightText(

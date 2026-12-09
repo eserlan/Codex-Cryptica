@@ -12,10 +12,14 @@
     importing,
     importError,
     importValidationErrors,
+    repairPrompt = null,
+    copyToClipboard = undefined,
   }: {
     importing: boolean;
     importError: string | null;
     importValidationErrors: ImportValidationIssue[];
+    repairPrompt?: string | null;
+    copyToClipboard?: ((text: string) => Promise<boolean>) | undefined;
   } = $props();
 </script>
 
@@ -38,6 +42,10 @@
     {#if importError}
       <p class="font-medium">{importError}</p>
     {/if}
-    <AdventureImportValidationErrors errors={importValidationErrors} />
+    <AdventureImportValidationErrors
+      errors={importValidationErrors}
+      {repairPrompt}
+      {copyToClipboard}
+    />
   </div>
 {/if}
