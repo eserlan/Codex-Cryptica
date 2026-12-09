@@ -178,6 +178,7 @@ export const howDoYouTrackFactionTurnsBetweenRpgSessions: AnswerConfigInput = {
     "how-do-i-make-rival-captains-navies-and-pirate-factions-matter",
     "how-do-i-make-a-campaign-threat-feel-urgent-without-railroading",
     "how-do-i-organise-a-dnd-campaign",
+    "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
   ],
   discovery: metadata.discovery,
   seo: {

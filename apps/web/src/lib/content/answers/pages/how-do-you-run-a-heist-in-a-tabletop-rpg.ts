@@ -194,6 +194,7 @@ export const howDoYouRunAHeistInATabletopRpg: AnswerConfigInput = {
     "how-do-i-run-a-rogue-or-scout-without-splitting-the-party",
     "how-do-i-run-common-character-roles-in-a-fantasy-rpg",
     "how-do-i-run-a-stealth-mission-in-a-tabletop-rpg",
+    "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
   ],
   discovery: metadata.discovery,
   seo: {
