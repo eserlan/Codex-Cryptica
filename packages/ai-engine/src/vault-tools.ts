@@ -5,7 +5,6 @@ import {
   type Entity,
   type VaultMinimal,
 } from "schema";
-import type { AISearchService } from "./config";
 import { isRetrievalEntityVisible } from "./context-retrieval-records";
 import {
   buildTermFrequencies,
@@ -15,11 +14,39 @@ import {
 } from "./context-retrieval-search";
 import { getConsolidatedContext } from "./text-generation-context";
 
+import { parseIdOnlyArgs, parseSearchVaultArgs } from "./vault-tool-arguments";
+import {
+  DEFAULT_MAX_CONNECTIONS_TO_EXAMINE,
+  DEFAULT_VAULT_SEARCH_LIMIT,
+  MAX_VAULT_SEARCH_LIMIT,
+  type VaultToolCall,
+  type VaultToolDependencies,
+  type VaultToolExecutionResult,
+  type VaultToolTemporalApplicability,
+} from "./vault-tool-contract";
+import { resolveToolId, toToolId } from "./vault-tool-handles";
+
+export {
+  DEFAULT_MAX_CONNECTIONS_TO_EXAMINE,
+  DEFAULT_VAULT_SEARCH_LIMIT,
+  MAX_VAULT_SEARCH_LIMIT,
+  VAULT_TOOL_DECLARATIONS,
+} from "./vault-tool-contract";
+export type {
+  VaultToolCall,
+  VaultToolDeclaration,
+  VaultToolDependencies,
+  VaultToolExecutionResult,
+  VaultToolHandleRegistry,
+  VaultToolMutationDelta,
+  VaultToolSecrecyPolicy,
+  VaultToolTemporalApplicability,
+  VaultToolTemporalPolicy,
+} from "./vault-tool-contract";
+export { createVaultToolHandleRegistry } from "./vault-tool-handles";
+
 export { isRetrievalEntityVisible };
 
-export const MAX_VAULT_SEARCH_LIMIT = 10;
-export const DEFAULT_VAULT_SEARCH_LIMIT = 5;
-export const DEFAULT_MAX_CONNECTIONS_TO_EXAMINE = 200;
 const EXCERPT_MAX_CHARS = 240;
 const DEFAULT_MAX_ENTITY_CONTENT_CHARS = 32_000;
 const PRE_SANITIZE_CONTENT_CHARS = 64_000;
@@ -32,255 +59,11 @@ const MAX_PARTIAL_CANDIDATE_SLOTS_PER_TOKEN = 256;
 const MAX_PLAYER_PROJECTION_VARIANTS = 4;
 const MAX_ENTITY_ALIASES = 16;
 const MAX_CONNECTIONS_RESULT = 24;
-const MAX_TOOL_ID_CHARS = 256;
 const MAX_TOOL_TITLE_CHARS = 240;
 const MAX_TOOL_TYPE_CHARS = 80;
 const MAX_TOOL_ALIAS_CHARS = 120;
 const MAX_TOOL_LABEL_CHARS = 160;
 const EMPTY_ID_SET: ReadonlySet<string> = new Set();
-
-export interface VaultToolDeclaration {
-  name: "search_vault" | "get_entity" | "get_connections";
-  description: string;
-  parameters: {
-    type: "OBJECT";
-    properties: Record<string, Record<string, unknown>>;
-    required: string[];
-  };
-}
-
-export const VAULT_TOOL_DECLARATIONS: readonly VaultToolDeclaration[] = [
-  {
-    name: "search_vault",
-    description:
-      "Search the user's local Codex vault for entities matching a query. Returns matching entity IDs, titles, types, and short excerpts.",
-    parameters: {
-      type: "OBJECT",
-      properties: {
-        query: {
-          type: "STRING",
-          description: "Search keywords, entity name, title, or topic.",
-        },
-        limit: {
-          type: "INTEGER",
-          description: `Maximum number of results to return (1-${MAX_VAULT_SEARCH_LIMIT}, default ${DEFAULT_VAULT_SEARCH_LIMIT}).`,
-        },
-      },
-      required: ["query"],
-    },
-  },
-  {
-    name: "get_entity",
-    description:
-      "Retrieve the full visible lore record for a single entity by its exact ID.",
-    parameters: {
-      type: "OBJECT",
-      properties: {
-        id: {
-          type: "STRING",
-          description: "The exact entity ID to fetch.",
-        },
-      },
-      required: ["id"],
-    },
-  },
-  {
-    name: "get_connections",
-    description:
-      "List visible entities connected to a given entity ID, including relationship labels.",
-    parameters: {
-      type: "OBJECT",
-      properties: {
-        id: {
-          type: "STRING",
-          description:
-            "The exact entity ID whose connections should be listed.",
-        },
-      },
-      required: ["id"],
-    },
-  },
-] as const;
-
-type ParseResult<T> = { ok: true; data: T } | { ok: false; error: string };
-
-function isValidSearchLimit(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isInteger(value) &&
-    value >= 1 &&
-    value <= MAX_VAULT_SEARCH_LIMIT
-  );
-}
-
-function parseSearchVaultArgs(
-  raw: Record<string, unknown>,
-): ParseResult<{ query: string; limit?: number }> {
-  const unexpected = Object.keys(raw).find(
-    (key) => key !== "query" && key !== "limit",
-  );
-  if (unexpected) {
-    return { ok: false, error: `Unrecognized key: ${unexpected}` };
-  }
-  if (typeof raw.query !== "string" || raw.query.trim().length === 0) {
-    return { ok: false, error: "query must be a non-empty string" };
-  }
-  if (raw.limit !== undefined && !isValidSearchLimit(raw.limit)) {
-    return {
-      ok: false,
-      error: `limit must be an integer between 1 and ${MAX_VAULT_SEARCH_LIMIT}`,
-    };
-  }
-  return {
-    ok: true,
-    data: {
-      query: raw.query.trim(),
-      ...(raw.limit !== undefined ? { limit: raw.limit } : {}),
-    },
-  };
-}
-
-function parseIdOnlyArgs(
-  raw: Record<string, unknown>,
-): ParseResult<{ id: string }> {
-  for (const key of Object.keys(raw)) {
-    if (key !== "id") {
-      return { ok: false, error: `Unrecognized key: ${key}` };
-    }
-  }
-  if (typeof raw.id !== "string" || raw.id.trim().length === 0) {
-    return { ok: false, error: "id must be a non-empty string" };
-  }
-  return { ok: true, data: { id: raw.id.trim() } };
-}
-
-export interface VaultToolCall {
-  name: string;
-  args?: Record<string, unknown>;
-}
-
-export type VaultToolSecrecyPolicy = "full" | "player-visible";
-
-export interface VaultToolHandleRegistry {
-  toHandle(fullId: string): string;
-  resolveId(handleOrId: string): string;
-}
-
-const MAX_HANDLE_REGISTRY_ENTRIES = 1024;
-
-function hashLongId(value: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < value.length; i += 1) {
-    hash ^= value.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, "0");
-}
-
-/** Creates a bounded bi-directional handle registry for entity IDs exceeding tool field caps. */
-export function createVaultToolHandleRegistry(
-  maxEntries = MAX_HANDLE_REGISTRY_ENTRIES,
-): VaultToolHandleRegistry {
-  const fullToHandle = new Map<string, string>();
-  const handleToFull = new Map<string, string>();
-  let seq = 0;
-
-  return {
-    toHandle(fullId: string): string {
-      if (fullId.length <= MAX_TOOL_ID_CHARS) return fullId;
-      const existing = fullToHandle.get(fullId);
-      if (existing) {
-        fullToHandle.delete(fullId);
-        fullToHandle.set(fullId, existing);
-        return existing;
-      }
-      if (fullToHandle.size >= maxEntries) {
-        const oldest = fullToHandle.keys().next();
-        if (!oldest.done) {
-          const removedHandle = fullToHandle.get(oldest.value);
-          fullToHandle.delete(oldest.value);
-          if (removedHandle) handleToFull.delete(removedHandle);
-        }
-      }
-      let handle = `vt-ref-${++seq}-${hashLongId(fullId)}`;
-      while (handleToFull.has(handle)) {
-        handle = `vt-ref-${++seq}-${hashLongId(fullId)}`;
-      }
-      fullToHandle.set(fullId, handle);
-      handleToFull.set(handle, fullId);
-      return handle;
-    },
-    resolveId(handleOrId: string): string {
-      return handleToFull.get(handleOrId) ?? handleOrId;
-    },
-  };
-}
-
-export type VaultToolTemporalApplicability =
-  | "established"
-  | "historical"
-  | "future"
-  | "uncertain"
-  | "contradictory";
-
-export interface VaultToolTemporalPolicy {
-  cacheKey: string;
-  classifyEntity(entity: Entity): VaultToolTemporalApplicability | null;
-  formatEntityDate?(
-    entity: Entity,
-    applicability: VaultToolTemporalApplicability,
-  ): string | undefined;
-}
-
-export interface VaultToolMutationDelta {
-  revision: number | string;
-  unchanged?: boolean;
-  dirtyIds?: ReadonlySet<string>;
-  reset?: boolean;
-}
-
-export interface VaultToolDependencies {
-  vault: VaultMinimal;
-  searchService?: AISearchService;
-  loadEntityContent?: (
-    id: string,
-    signal?: AbortSignal,
-  ) => Promise<{ content?: string; lore?: string } | undefined>;
-  getEntity?: (id: string) => Entity | undefined;
-  signal?: AbortSignal;
-  excludeIds?: ReadonlySet<string>;
-  /** Secrecy projection policy for tool results; Adventure AI GM enforces "player-visible". */
-  secrecyPolicy?: VaultToolSecrecyPolicy;
-  /** Application-authorized hidden entity IDs permitted through player-visible projection (still excludes lore). */
-  authorizedEntityIds?: ReadonlySet<string>;
-  /** Session world-date policy binding search, lookup, connections, and links to period canon. */
-  temporalPolicy?: VaultToolTemporalPolicy;
-  /** Optional incremental mutation tracker avoiding repeated whole-vault stamp scans. */
-  resolveDirtyEntities?: (
-    sinceRevision?: number | string,
-  ) => VaultToolMutationDelta | undefined;
-  /** Optional stable owner object keying incremental search state across array rebuilds. */
-  vaultCacheKey?: object;
-  /** Optional handle registry preserving exact multi-hop lookups for long IDs. */
-  idHandles?: VaultToolHandleRegistry;
-  /** Optional limits for callers that need a smaller per-call work budget. */
-  maxEntityContentChars?: number;
-  maxConnectionsToExamine?: number;
-  maxSearchEntitiesToExamine?: number;
-  maxSearchEntitiesToTokenize?: number;
-  maxSearchCharsToIndex?: number;
-  yieldBatch?: () => Promise<void>;
-}
-
-export interface VaultToolExecutionResult {
-  ok: boolean;
-  name: string;
-  entityIds: string[];
-  privateLore?: string;
-  /** Structured GM-only text returned in `response` (plus `lore`), used by Adventure secrecy guards. */
-  gmOnlyTexts?: string[];
-  response: Record<string, unknown>;
-}
 
 function hasAnyKey(record: Record<string, unknown> | undefined): boolean {
   if (!record) return false;
@@ -338,30 +121,6 @@ function resolveLiveEntity(entity: Entity, vault: VaultMinimal): Entity {
     return vault.entities[entity.id] ?? entity;
   }
   return entity;
-}
-
-const fallbackHandleRegistries = new WeakMap<object, VaultToolHandleRegistry>();
-
-function getHandleRegistry(
-  deps: VaultToolDependencies,
-): VaultToolHandleRegistry {
-  if (deps.idHandles) return deps.idHandles;
-  const key: object =
-    deps.vault.entities ?? deps.vault.allEntities ?? deps.vault;
-  let registry = fallbackHandleRegistries.get(key);
-  if (!registry) {
-    registry = createVaultToolHandleRegistry();
-    fallbackHandleRegistries.set(key, registry);
-  }
-  return registry;
-}
-
-function toToolId(fullId: string, deps: VaultToolDependencies): string {
-  return getHandleRegistry(deps).toHandle(fullId);
-}
-
-function resolveToolId(rawId: string, deps: VaultToolDependencies): string {
-  return getHandleRegistry(deps).resolveId(rawId);
 }
 
 function isPlayerVisibleMode(deps: VaultToolDependencies): boolean {
