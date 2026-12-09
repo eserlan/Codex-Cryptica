@@ -1024,4 +1024,155 @@ describe("package scene progress", () => {
     expect(idElementReads).toBe(rawIds.length);
     expect(textElementReads).toBe(rawTexts.length);
   });
+
+  it("caches filtered GM-only text and stored progress guards when packageProgress holds revealed secrets and progress events", () => {
+    const revealedSecretText =
+      "The harbourmaster unlocked the river sluice before dusk";
+    const unrevealedSecretText =
+      "The bailiff bribed three dockhands behind the shed";
+    const rawTexts = [
+      revealedSecretText,
+      unrevealedSecretText,
+      ...Array.from({ length: 1_000 }, (_, i) => `hidden archive entry ${i}`),
+    ];
+    let textElementReads = 0;
+    const trackedTexts = new Proxy(rawTexts, {
+      get(target, prop, receiver) {
+        if (typeof prop === "string" && /^\d+$/.test(prop)) {
+          textElementReads += 1;
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+
+    const rawEvents = [
+      {
+        id: "pkg-evt-cached-1",
+        turnId: "t-1",
+        recordId: "clue-sluice-sabotage",
+        kind: "clue" as const,
+        status: "resolved" as const,
+        note: "Tobiah filed the sluice pin secretly",
+        recordedAt: "2026-12-03T10:00:00Z",
+      },
+      ...Array.from({ length: 50 }, (_, i) => ({
+        id: `pkg-evt-extra-${i}`,
+        turnId: "t-1",
+        recordId: "clue-sluice-sabotage",
+        kind: "clue" as const,
+        status: "resolved" as const,
+        note: `Internal ledger entry note ${i}`,
+        recordedAt: "2026-12-03T10:00:00Z",
+      })),
+    ];
+    let eventReads = 0;
+    const trackedEvents = new Proxy(rawEvents, {
+      get(target, prop, receiver) {
+        if (typeof prop === "string" && /^\d+$/.test(prop)) {
+          eventReads += 1;
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+
+    const sessionWithProgress: AdventureSession = {
+      ...packageSession(),
+      packageProgress: {
+        version: 1,
+        sceneId: "ros-scene-1-landing",
+        records: [],
+        events: trackedEvents,
+        actors: [
+          {
+            actorId: "actor-maren-holt",
+            status: "present",
+            disposition: "wary",
+            facts: ["Carries a forged bailiff writ in her boot"],
+          },
+        ],
+        actorEvents: [
+          {
+            id: "actor-evt-cached-1",
+            turnId: "t-1",
+            actorId: "actor-maren-holt",
+            status: "present",
+            certainty: "confirmed",
+            fact: "Stashed copper lantern behind the reeds",
+            note: "Watched the ferryman unload crates",
+          },
+        ],
+        revealedSecretIds: ["secret-revealed"],
+      },
+    };
+
+    const guardMeta = {
+      packageGmOnlyText: trackedTexts,
+      packageSecretTexts: {
+        "secret-revealed": revealedSecretText,
+        "secret-unrevealed": unrevealedSecretText,
+      },
+    };
+
+    // Repeated streamed deltas mentioning the REVEALED secret must succeed without recompiling guards.
+    for (let i = 0; i < 200; i += 1) {
+      expect(
+        detectPackageTextLeakage(
+          `Delta ${i}: ${revealedSecretText}.`,
+          guardMeta,
+          sessionWithProgress,
+        ),
+      ).toEqual([]);
+    }
+    expect(textElementReads).toBe(rawTexts.length);
+    // Fingerprint reads `.at(-1)` once per delta (200) plus the single initial compile pass (51).
+    expect(eventReads).toBe(rawEvents.length + 200);
+
+    // Unrevealed package text and stored progress secrets/IDs are still caught without re-reading rawTexts.
+    expect(
+      detectPackageTextLeakage(
+        `Someone admits ${unrevealedSecretText}.`,
+        guardMeta,
+        sessionWithProgress,
+      ),
+    ).toMatchObject([{ field: "root", secretId: "pinned-package-text" }]);
+    expect(
+      detectPackageTextLeakage(
+        "They whisper Tobiah filed the sluice pin secretly.",
+        guardMeta,
+        sessionWithProgress,
+      ),
+    ).toMatchObject([{ field: "root", secretId: "pinned-package-text" }]);
+    expect(
+      detectPackageTextLeakage(
+        "She carries a forged bailiff writ in her boot.",
+        guardMeta,
+        sessionWithProgress,
+      ),
+    ).toMatchObject([{ field: "root", secretId: "pinned-package-text" }]);
+    expect(
+      detectPackageTextLeakage(
+        "Evidence cites pkg-evt-cached-1 and actor-evt-cached-1.",
+        guardMeta,
+        sessionWithProgress,
+      ),
+    ).toMatchObject([{ field: "root", secretId: "pinned-package-id" }]);
+    expect(textElementReads).toBe(rawTexts.length);
+
+    // Revealing a second secret cleanly invalidates the revealedKey cache once and exempts the new secret.
+    const nextSession: AdventureSession = {
+      ...sessionWithProgress,
+      packageProgress: {
+        ...sessionWithProgress.packageProgress!,
+        revealedSecretIds: ["secret-revealed", "secret-unrevealed"],
+      },
+    };
+    expect(
+      detectPackageTextLeakage(
+        `Both truths emerge: ${unrevealedSecretText}.`,
+        guardMeta,
+        nextSession,
+      ),
+    ).toEqual([]);
+    expect(textElementReads).toBe(rawTexts.length * 2);
+  });
 });

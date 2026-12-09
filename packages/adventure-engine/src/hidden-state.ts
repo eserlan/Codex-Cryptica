@@ -341,17 +341,6 @@ function proposedPackageSecretTexts(
   ];
 }
 
-function storedPackageSecretTexts(
-  progress?: AdventureSession["packageProgress"],
-): string[] {
-  if (!progress) return [];
-  return [
-    ...(progress.events ?? []).map((event) => event.note),
-    ...actorEventSecretTexts(progress.actorEvents),
-    ...(progress.actors ?? []).flatMap((actor) => actor.facts),
-  ];
-}
-
 function collectRevealedSecretTexts(
   revealedIds: Set<string>,
   session?: AdventureSession,
@@ -471,51 +460,166 @@ function matchesPackageIdGuard(
   );
 }
 
-function packageTextGuards(
+const scopedPackageTextGuards = new WeakMap<
+  readonly string[],
+  { readonly revealedKey: string; readonly guard: CompiledPackageTextGuard }
+>();
+
+interface ProgressSnapshot {
+  readonly eventCount: number;
+  readonly lastEventId: string | undefined;
+  readonly actorEventCount: number;
+  readonly lastActorEventId: string | undefined;
+  readonly actorFactCount: number;
+}
+
+interface CachedProgressGuards extends ProgressSnapshot {
+  readonly textGuard: CompiledPackageTextGuard;
+  readonly idGuard: CompiledPackageIdGuard;
+}
+
+const EMPTY_PROGRESS_GUARDS: {
+  readonly textGuard: CompiledPackageTextGuard;
+  readonly idGuard: CompiledPackageIdGuard;
+} = {
+  textGuard: EMPTY_TEXT_GUARD,
+  idGuard: EMPTY_ID_GUARD,
+};
+
+const cachedProgressGuards = new WeakMap<
+  NonNullable<AdventureSession["packageProgress"]>,
+  CachedProgressGuards
+>();
+
+function compiledScopedPackageTextGuard(
   meta: Pick<CommitMetadata, "packageGmOnlyText" | "packageSecretTexts">,
   session?: AdventureSession,
   proposal?: AdventureTurnProposal,
-): [CompiledPackageTextGuard, CompiledPackageTextGuard] {
+): CompiledPackageTextGuard {
   const rawPackageGmOnlyText = meta.packageGmOnlyText;
-  let baseText = rawPackageGmOnlyText;
-  if (rawPackageGmOnlyText && rawPackageGmOnlyText.length > 0) {
-    const revealedIds = authorisedRevealedSecretIds(
-      session,
-      proposal,
-      meta.packageSecretTexts,
-    );
-    const revealedTexts = collectRevealedSecretTexts(
-      revealedIds,
-      session,
-      meta.packageSecretTexts,
-    );
-    if (revealedTexts.size > 0) {
-      baseText = rawPackageGmOnlyText.filter(
-        (text) => !revealedTexts.has(normalize(text)),
-      );
-    }
+  if (!rawPackageGmOnlyText || rawPackageGmOnlyText.length === 0) {
+    return EMPTY_TEXT_GUARD;
   }
-  const extraText = [
-    ...proposedPackageSecretTexts(proposal),
-    ...storedPackageSecretTexts(session?.packageProgress),
-  ];
-  return [
-    compilePackageTextGuard(baseText),
-    compilePackageTextGuard(extraText),
-  ];
+  const revealedIds = authorisedRevealedSecretIds(
+    session,
+    proposal,
+    meta.packageSecretTexts,
+  );
+  const revealedTexts = collectRevealedSecretTexts(
+    revealedIds,
+    session,
+    meta.packageSecretTexts,
+  );
+  if (revealedTexts.size === 0) {
+    return compilePackageTextGuard(rawPackageGmOnlyText);
+  }
+  const revealedKey = JSON.stringify([...revealedTexts].sort());
+  const cached = scopedPackageTextGuards.get(rawPackageGmOnlyText);
+  if (cached && cached.revealedKey === revealedKey) {
+    return cached.guard;
+  }
+  const filtered = rawPackageGmOnlyText.filter(
+    (text) => !revealedTexts.has(normalize(text)),
+  );
+  const guard = compilePackageTextGuard(filtered);
+  scopedPackageTextGuards.set(rawPackageGmOnlyText, { revealedKey, guard });
+  return guard;
 }
 
-function storedProgressEventIds(
-  progress?: AdventureSession["packageProgress"],
-): string[] {
-  if (!progress) return [];
+function collectStoredProgressInputs(
+  progress: NonNullable<AdventureSession["packageProgress"]>,
+): { readonly texts: string[]; readonly ids: string[] } {
+  const texts: string[] = [];
+  const ids: string[] = [];
+  for (const event of progress.events ?? []) {
+    ids.push(event.id);
+    texts.push(event.note);
+  }
+  for (const event of progress.actorEvents ?? []) {
+    ids.push(event.id);
+    texts.push(event.note);
+    if (event.fact) texts.push(event.fact);
+  }
+  for (const actor of progress.actors ?? []) {
+    texts.push(...actor.facts);
+  }
+  return { texts, ids };
+}
+
+function countActorFacts(
+  actors: NonNullable<AdventureSession["packageProgress"]>["actors"],
+): number {
+  let total = 0;
+  for (const actor of actors ?? []) total += actor.facts.length;
+  return total;
+}
+
+function progressSnapshot(
+  progress: NonNullable<AdventureSession["packageProgress"]>,
+): ProgressSnapshot | null {
   const events = progress.events ?? [];
   const actorEvents = progress.actorEvents ?? [];
-  if (events.length === 0 && actorEvents.length === 0) return [];
-  return [
-    ...events.map((event) => event.id),
-    ...actorEvents.map((event) => event.id),
-  ];
+  const actorFactCount = countActorFacts(progress.actors);
+  if (events.length === 0 && actorEvents.length === 0 && actorFactCount === 0) {
+    return null;
+  }
+  return {
+    eventCount: events.length,
+    lastEventId: events.at(-1)?.id,
+    actorEventCount: actorEvents.length,
+    lastActorEventId: actorEvents.at(-1)?.id,
+    actorFactCount,
+  };
+}
+
+function sameProgressSnapshot(
+  cached: ProgressSnapshot | undefined,
+  next: ProgressSnapshot,
+): boolean {
+  return Boolean(
+    cached &&
+    cached.eventCount === next.eventCount &&
+    cached.lastEventId === next.lastEventId &&
+    cached.actorEventCount === next.actorEventCount &&
+    cached.lastActorEventId === next.lastActorEventId &&
+    cached.actorFactCount === next.actorFactCount,
+  );
+}
+
+function progressGuardsFor(progress?: AdventureSession["packageProgress"]): {
+  readonly textGuard: CompiledPackageTextGuard;
+  readonly idGuard: CompiledPackageIdGuard;
+} {
+  if (!progress) return EMPTY_PROGRESS_GUARDS;
+  const snapshot = progressSnapshot(progress);
+  if (!snapshot) return EMPTY_PROGRESS_GUARDS;
+  const cached = cachedProgressGuards.get(progress);
+  if (sameProgressSnapshot(cached, snapshot)) return cached!;
+  const { texts, ids } = collectStoredProgressInputs(progress);
+  const entry: CachedProgressGuards = {
+    ...snapshot,
+    textGuard: compilePackageTextGuard(texts),
+    idGuard: compilePackageIdGuard(ids),
+  };
+  cachedProgressGuards.set(progress, entry);
+  return entry;
+}
+
+function packageTextGuards(
+  meta: Pick<CommitMetadata, "packageGmOnlyText" | "packageSecretTexts">,
+  progressTextGuard: CompiledPackageTextGuard,
+  session?: AdventureSession,
+  proposal?: AdventureTurnProposal,
+): readonly CompiledPackageTextGuard[] {
+  const baseGuard = compiledScopedPackageTextGuard(meta, session, proposal);
+  const proposedTexts = proposedPackageSecretTexts(proposal);
+  const proposedGuard =
+    proposedTexts.length > 0
+      ? compilePackageTextGuard(proposedTexts)
+      : EMPTY_TEXT_GUARD;
+  return [baseGuard, progressTextGuard, proposedGuard].filter(
+    (guard) => guard !== EMPTY_TEXT_GUARD,
+  );
 }
 
 function detectPackageFieldsLeakage(
@@ -527,27 +631,24 @@ function detectPackageFieldsLeakage(
   session?: AdventureSession,
   proposal?: AdventureTurnProposal,
 ): HiddenLeakageFinding[] {
+  const progress = progressGuardsFor(session?.packageProgress);
   return [
     ...packageTextLeakage(
       fields,
-      ...packageTextGuards(meta, session, proposal),
+      packageTextGuards(meta, progress.textGuard, session, proposal),
     ),
-    ...packageIdLeakage(fields, meta, session),
+    ...packageIdLeakage(fields, meta.packageRecordIds, progress.idGuard),
   ];
 }
 
 function packageTextLeakage(
   fields: Array<[string, string]>,
-  baseGuard: CompiledPackageTextGuard,
-  extraGuard: CompiledPackageTextGuard,
+  guards: readonly CompiledPackageTextGuard[],
 ): HiddenLeakageFinding[] {
-  if (baseGuard === EMPTY_TEXT_GUARD && extraGuard === EMPTY_TEXT_GUARD) {
-    return [];
-  }
+  if (guards.length === 0) return [];
   return fields.flatMap(([field, value]) => {
     const text = normalize(value);
-    return matchesPackageTextGuard(baseGuard, text) ||
-      matchesPackageTextGuard(extraGuard, text)
+    return guards.some((guard) => matchesPackageTextGuard(guard, text))
       ? [{ field, secretId: "pinned-package-text" }]
       : [];
   });
@@ -555,13 +656,10 @@ function packageTextLeakage(
 
 function packageIdLeakage(
   fields: Array<[string, string]>,
-  meta: Pick<CommitMetadata, "packageRecordIds">,
-  session?: AdventureSession,
+  packageRecordIds: CommitMetadata["packageRecordIds"],
+  progressGuard: CompiledPackageIdGuard,
 ): HiddenLeakageFinding[] {
-  const packageGuard = compilePackageIdGuard(meta.packageRecordIds);
-  const progressGuard = compilePackageIdGuard(
-    storedProgressEventIds(session?.packageProgress),
-  );
+  const packageGuard = compilePackageIdGuard(packageRecordIds);
   if (packageGuard === EMPTY_ID_GUARD && progressGuard === EMPTY_ID_GUARD) {
     return [];
   }
