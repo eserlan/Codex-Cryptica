@@ -114,6 +114,9 @@ export class AdventureManager extends AdventureState {
   destroy(
     ...args: Parameters<AdventureLifecycle["destroy"]>
   ): ReturnType<AdventureLifecycle["destroy"]> {
+    if (!args[0]) {
+      this.runtime.dispose();
+    }
     return this.lifecycle.destroy(...args);
   }
 

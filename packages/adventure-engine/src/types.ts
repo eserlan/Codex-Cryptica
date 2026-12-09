@@ -479,6 +479,13 @@ export interface ActionResolutionTrace {
   resolvedRoll?: boolean;
 }
 
+export interface AdventureToolCallDiagnostic {
+  name: string;
+  ok: boolean;
+  durationMs: number;
+  entityIds?: string[];
+}
+
 export interface GenerationMetadata {
   /** GM-only, measured at dispatch; absent on legacy turns. */
   contextDiagnostics?: import("./context-diagnostics").ContextDiagnostics;
@@ -499,6 +506,8 @@ export interface GenerationMetadata {
   sourceCounts?: Record<string, number>;
   /** Selected scenario IDs. GM-only. */
   scenarioIds?: string[];
+  /** Bounded GM-only local vault tool-call diagnostics (names/IDs/latency only, no raw lore). */
+  toolCalls?: AdventureToolCallDiagnostic[];
   /** #5110 TurnProgressKind, classified at commit. */
   progressCategory?: string;
 }

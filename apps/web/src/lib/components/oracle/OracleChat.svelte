@@ -479,7 +479,26 @@
       <ChatMessage bind:message={oracle.messages[i]} />
     {/each}
 
-    {#if oracle.isLoading || oracle.isThinking}
+    {#if oracle.chat?.isSearchingVault}
+      <div
+        class="flex justify-start"
+        transition:fade
+        role="status"
+        aria-live="polite"
+        aria-hidden={!oracle.chat?.isSearchingVault}
+        data-testid="oracle-searching-vault-status"
+      >
+        <div
+          class="bg-theme-surface border border-theme-border px-3 py-1.5 rounded text-xs text-theme-text flex items-center gap-2"
+        >
+          <span
+            class="icon-[lucide--search] h-3.5 w-3.5 animate-pulse"
+            aria-hidden="true"
+          ></span>
+          <span>Searching vault…</span>
+        </div>
+      </div>
+    {:else if oracle.isLoading || oracle.isThinking}
       <div
         class="flex justify-start"
         transition:fade

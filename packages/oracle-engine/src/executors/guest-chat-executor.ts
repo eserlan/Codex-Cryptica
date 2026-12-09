@@ -7,6 +7,7 @@ import type {
 import { BaseExecutor } from "./base-executor";
 import { ORACLE_EVENTS } from "../events";
 import { extractCueAndQuery } from "../oracle-parser";
+import { executeGuestChatReply } from "./guest-chat-tool-loop";
 
 function extractMarkdownSection(markdown: string | undefined, title: string) {
   if (!markdown?.trim()) return "";
@@ -473,21 +474,28 @@ RULES:
 `.trim();
 
         const apiKey = context.effectiveApiKey || "";
-        await context.textGeneration.generateResponse(
+        const { aborted } = await executeGuestChatReply({
           apiKey,
           query,
-          context.chatHistory.messages.slice(0, -1), // exclude the placeholder assistantMsg
-          "", // no expanded search/rag context needed
-          context.modelName,
-          handlePartialResponse,
-          context.isDemoMode,
-          [],
-          {
-            requestId: assistantMsg.id,
-            vaultId: context.vaultId,
-            systemInstructionOverride: systemInstruction,
-          },
-        );
+          systemInstruction,
+          assistantMsgId: assistantMsg.id,
+          context,
+          onPartial: handlePartialResponse,
+          clock: this.clock,
+        });
+        if (aborted) {
+          const currentMsgs = (await context.chatHistory.getMessages?.()) ?? [
+            ...context.chatHistory.messages,
+          ];
+          await context.chatHistory.setMessages(
+            currentMsgs.filter((m: any) => m.id !== assistantMsg.id),
+          );
+          await this.emit(context, {
+            type: ORACLE_EVENTS.COMMAND_COMPLETED,
+            payload: { intent },
+          });
+          return;
+        }
 
         // Final persistence update
         const finalMsgs = (await context.chatHistory.getMessages?.()) ?? [

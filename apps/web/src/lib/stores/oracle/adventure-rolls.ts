@@ -120,7 +120,9 @@ export class AdventureRolls {
       resetProviderContext: () =>
         this.runtime.deps.clearGenerationInteraction(session.id),
     });
-    this.state.session = await this.runtime.saveTurn(session, next);
+    const saved = await this.runtime.saveTurn(session, next);
+    if (!this.runtime.isGenerationWriteCurrent(session, signal)) return;
+    this.state.session = saved;
     this.state.streamedNarration = "";
     this.state.phase = "ready";
   }

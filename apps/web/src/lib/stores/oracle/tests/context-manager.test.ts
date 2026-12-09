@@ -25,7 +25,10 @@ describe("OracleContextManager", () => {
       chatHistoryService: { messages: [] },
       contextRetrieval: { retrieveContext: vi.fn() },
       imageGeneration: { distillVisualSubject: vi.fn() },
-      textGeneration: { expandQuery: vi.fn() },
+      textGeneration: {
+        expandQuery: vi.fn(),
+        generateToolTurn: vi.fn().mockResolvedValue({ text: "tool answer" }),
+      },
       searchService: { search: vi.fn() },
       diceParser: { parse: vi.fn() },
       diceEngine: { execute: vi.fn() },
@@ -47,6 +50,42 @@ describe("OracleContextManager", () => {
     const context = manager.getExecutionContext();
     expect(context.vaultId).toBe("v1");
     expect(context.tier).toBe("advanced");
+  });
+
+  it("exposes tool generation and local active-vault execution to Oracle chat", async () => {
+    const controller = new AbortController();
+    mockStore.chat = { activeTurnSignal: controller.signal };
+    mockStore.vault.isGuest = true;
+    mockStore.vault.defaultVisibility = "visible";
+    mockStore.vault.entities = {
+      guestRecord: {
+        id: "guestRecord",
+        title: "Pagen Archive",
+        type: "note",
+        content: "Records of Pagen.",
+        visibility: "visible",
+        labels: [],
+        connections: [],
+      },
+    };
+    const context = manager.getExecutionContext();
+
+    expect(context.textGeneration.vaultToolDeclarations).toHaveLength(3);
+    expect(context.abortSignal).toBe(controller.signal);
+    await expect(
+      context.textGeneration.generateToolTurn({
+        apiKey: "key",
+        messages: [{ role: "user", content: "Find Pagen" }],
+        modelName: "model",
+      }),
+    ).resolves.toEqual({ text: "tool answer" });
+    const result = await context.textGeneration.executeVaultTool({
+      name: "search_vault",
+      args: { query: "Pagen" },
+    });
+
+    expect(result.entityIds).toEqual(["guestRecord"]);
+    expect(mockStore.searchService.search).not.toHaveBeenCalled();
   });
 
   it("should expose active theme id for art direction resolution", () => {

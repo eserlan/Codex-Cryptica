@@ -1,7 +1,9 @@
+import type { AdventureSession } from "@codex/adventure-engine";
 import type {
   AdventureOocService,
   AdventureSummaryService,
   AdventureTurnGenerationService,
+  AdventureVaultToolExecutor,
 } from "@codex/ai-engine";
 import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
 import { defaultArtworkCatalogue } from "#lib/services/adventure/artwork/default-artwork-catalogue.js";
@@ -27,10 +29,13 @@ import {
 } from "#lib/services/adventure/adventure-package-context.js";
 import { diceEngine as defaultDiceEngine } from "dice-engine";
 import { systemIdGenerator } from "#lib/utils/runtime-deps.js";
+import { vaultEventBus } from "#lib/stores/vault/events.svelte.js";
 import {
+  defaultExecuteVaultTool,
   defaultGenerationService,
   defaultOocService,
   defaultSummaryService,
+  isAdventureVaultCurrent,
   clearDefaultGenerationInteraction,
   confirmDefaultGenerationInteraction,
 } from "./adventure-generation.svelte";
@@ -56,24 +61,56 @@ export interface AdventureManagerDependencies {
   idGenerator?: () => string;
   /** Already-loaded public metadata; turn commits never wait for a catalogue fetch. */
   artworkCatalogue?: () => readonly ArtworkAsset[];
+  /** Optional read-only local vault tool executor for AI GM turns. */
+  executeVaultTool?: AdventureVaultToolExecutor;
+  /** Creates a vault-bound tool executor scoped to the active turn session's vault and period. */
+  createVaultToolExecutor?: (
+    vaultId: string,
+    session?: AdventureSession,
+  ) => AdventureVaultToolExecutor;
+  /** Subscribes to vault switch events so active generations abort synchronously. */
+  subscribeVaultSwitch?: (listener: (vaultId: string) => void) => () => void;
+  /** Checks that the live active vault still matches the turn session's vault. */
+  isVaultCurrent?: (vaultId: string) => boolean;
 }
 
-export function resolveAdventureDependencies({
-  repository = adventureSessionRepository,
-  generation = defaultGenerationService(),
-  summary = defaultSummaryService(),
-  ooc = defaultOocService(),
-  clearGenerationInteraction = clearDefaultGenerationInteraction,
-  confirmGenerationInteraction = confirmDefaultGenerationInteraction,
-  context = adventureContextService,
-  packages = adventurePackageContextCache,
-  authority = adventureControlAuthority,
-  coordinator = adventureControlCoordinator,
-  now = () => new Date().toISOString(),
-  dice = defaultDiceEngine,
-  idGenerator = systemIdGenerator.uuid,
-  artworkCatalogue = () => defaultArtworkCatalogue.peek() ?? [],
-}: AdventureManagerDependencies = {}): Required<AdventureManagerDependencies> {
+let vaultSwitchSubscriptionSeq = 0;
+
+function defaultSubscribeVaultSwitch(listener: (vaultId: string) => void) {
+  vaultSwitchSubscriptionSeq += 1;
+  return vaultEventBus.subscribe((event) => {
+    if (event.type === "VAULT_SWITCHED" || event.type === "VAULT_OPENING") {
+      listener(event.vaultId);
+    }
+  }, `adventure-runtime-vault-switch-${vaultSwitchSubscriptionSeq}`);
+}
+
+export function resolveAdventureDependencies(
+  dependencies: AdventureManagerDependencies = {},
+): Required<AdventureManagerDependencies> {
+  const {
+    repository = adventureSessionRepository,
+    generation = defaultGenerationService(),
+    summary = defaultSummaryService(),
+    ooc = defaultOocService(),
+    clearGenerationInteraction = clearDefaultGenerationInteraction,
+    confirmGenerationInteraction = confirmDefaultGenerationInteraction,
+    context = adventureContextService,
+    packages = adventurePackageContextCache,
+    authority = adventureControlAuthority,
+    coordinator = adventureControlCoordinator,
+    now = () => new Date().toISOString(),
+    dice = defaultDiceEngine,
+    idGenerator = systemIdGenerator.uuid,
+    artworkCatalogue = () => defaultArtworkCatalogue.peek() ?? [],
+    executeVaultTool = defaultExecuteVaultTool(),
+    createVaultToolExecutor = dependencies.executeVaultTool
+      ? () => dependencies.executeVaultTool!
+      : (vaultId: string, session?: AdventureSession) =>
+          defaultExecuteVaultTool(vaultId, session),
+    subscribeVaultSwitch = defaultSubscribeVaultSwitch,
+    isVaultCurrent = isAdventureVaultCurrent,
+  } = dependencies;
   return {
     repository,
     generation,
@@ -89,5 +126,9 @@ export function resolveAdventureDependencies({
     dice,
     idGenerator,
     artworkCatalogue,
+    executeVaultTool,
+    createVaultToolExecutor,
+    subscribeVaultSwitch,
+    isVaultCurrent,
   };
 }

@@ -156,7 +156,12 @@ export class AdventureLifecycle {
    */
   async tryTakeControl(): Promise<boolean> {
     const session = this.state.session;
-    if (!session || !this.state.readOnly || session.status !== "active") {
+    if (
+      !session ||
+      !this.state.readOnly ||
+      session.status !== "active" ||
+      !this.runtime.deps.isVaultCurrent(session.vaultId)
+    ) {
       return false;
     }
     const request = ++this.runtime.activeRestoreRequest;

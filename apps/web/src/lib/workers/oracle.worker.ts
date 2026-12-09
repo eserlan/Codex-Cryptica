@@ -19,7 +19,11 @@ import type {
   OracleWorkerEvent,
   DiscoveryProposal,
 } from "../../../../../packages/oracle-engine/src/types";
-import type { LoreContextEntry, TextGenerationMetadata } from "schema";
+import type {
+  LoreContextEntry,
+  TextGenerationMetadata,
+  TextGenerationToolTurnRequest,
+} from "schema";
 
 /**
  * OracleWorker handles heavy-lifting AI and logic tasks off the main thread.
@@ -33,6 +37,7 @@ class OracleWorker {
   private adventureSummary: AdventureSummaryService;
   private adventureOoc: AdventureOocService;
   private adventureTurnControllers = new Map<string, AbortController>();
+  private toolTurnControllers = new Map<string, AbortController>();
 
   constructor() {
     this.textGeneration = new DefaultTextGenerationService(aiClientManager);
@@ -249,6 +254,31 @@ class OracleWorker {
     }
   }
 
+  async generateToolTurn(
+    request: Omit<TextGenerationToolTurnRequest, "signal">,
+    requestId: string,
+  ) {
+    const controller = new AbortController();
+    this.toolTurnControllers.set(requestId, controller);
+    try {
+      if (!this.textGeneration.generateToolTurn) {
+        throw new Error("Oracle vault tools are unavailable");
+      }
+      return await this.textGeneration.generateToolTurn({
+        ...request,
+        signal: controller.signal,
+      });
+    } finally {
+      if (this.toolTurnControllers.get(requestId) === controller) {
+        this.toolTurnControllers.delete(requestId);
+      }
+    }
+  }
+
+  cancelToolTurn(requestId: string): void {
+    this.toolTurnControllers.get(requestId)?.abort();
+  }
+
   async generateRelatedEntity(
     apiKey: string,
     modelName: string,
@@ -310,12 +340,17 @@ class OracleWorker {
   }
 
   async generateAdventureTurn(
-    request: Omit<AdventureTurnGenerationRequest, "onNarration" | "signal">,
+    request: Omit<
+      AdventureTurnGenerationRequest,
+      "onNarration" | "executeVaultTool" | "onToolStatus" | "signal"
+    >,
     requestId: string,
     options?: { apiKey?: string; modelName?: string },
     onNarration?: (text: string) => void,
+    executeVaultTool?: AdventureTurnGenerationRequest["executeVaultTool"],
+    onToolStatus?: (searching: boolean) => void,
   ): Promise<any> {
-    // Reassemble the callback only inside the worker. The wire request
+    // Reassemble callbacks only inside the worker. The wire request
     // contains structured-cloneable data and no functions.
     const controller = new AbortController();
     this.adventureTurnControllers.set(requestId, controller);
@@ -324,6 +359,10 @@ class OracleWorker {
         {
           ...request,
           ...(onNarration ? { onNarration } : {}),
+          ...(executeVaultTool
+            ? { executeVaultTool: (call) => executeVaultTool(call) }
+            : {}),
+          ...(onToolStatus ? { onToolStatus } : {}),
           signal: controller.signal,
         },
         { ...options, signal: controller.signal },

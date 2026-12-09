@@ -1,6 +1,9 @@
 import Dexie from "dexie";
 import { getExcerpt } from "../utils/wikilink";
-import type { TextGenerationMetadata } from "schema";
+import type {
+  TextGenerationMetadata,
+  TextGenerationToolTurnRequest,
+} from "schema";
 import { type Clock, systemClock } from "../runtime";
 
 interface GraphEntityRecord {
@@ -57,6 +60,22 @@ export interface FrontPageEntity {
   thumbnail?: string;
 }
 
+export interface WorldBriefingGenerationOptions {
+  signal?: AbortSignal;
+}
+
+export interface WorldBriefingToolRunParams {
+  apiKey: string;
+  modelName: string;
+  promptBase: string;
+  vaultId: string;
+  generateToolTurn: (request: TextGenerationToolTurnRequest) => Promise<{
+    text?: string;
+    functionCalls?: Array<{ name: string; args?: Record<string, unknown> }>;
+  }>;
+  signal?: AbortSignal;
+}
+
 export interface WorldServiceDependencies {
   db?: {
     vaultMetadata: {
@@ -105,7 +124,14 @@ export interface WorldServiceDependencies {
       demoMode?: boolean,
       categories?: string[],
     ): Promise<void | TextGenerationMetadata>;
+    generateToolTurn?: (request: TextGenerationToolTurnRequest) => Promise<{
+      text?: string;
+      functionCalls?: Array<{ name: string; args?: Record<string, unknown> }>;
+    }>;
   } | null;
+  generateWorldBriefingWithTools?: (
+    params: WorldBriefingToolRunParams,
+  ) => Promise<string | null>;
   clock?: Clock;
 }
 
@@ -331,10 +357,45 @@ export class WorldServiceImplementation {
     return saved.image;
   }
 
+  private assertNotAborted(signal?: AbortSignal): void {
+    if (!signal?.aborted) return;
+    const err = new Error("World briefing generation aborted");
+    err.name = "AbortError";
+    throw err;
+  }
+
+  private async runBriefingFallback(
+    generator: NonNullable<
+      ReturnType<NonNullable<WorldServiceDependencies["getSummaryGenerator"]>>
+    >,
+    apiKey: string,
+    promptBase: string,
+    modelName: string,
+  ): Promise<string> {
+    let result = "";
+    await generator.generateResponse(
+      apiKey,
+      promptBase,
+      [],
+      "",
+      modelName,
+      (partial) => {
+        result = partial;
+      },
+      false,
+      undefined,
+    );
+    return result;
+  }
+
   async generateWorldBriefing(
     vaultId: string,
     promptBase: string,
+    options?: WorldBriefingGenerationOptions,
   ): Promise<string> {
+    const signal = options?.signal;
+    this.assertNotAborted(signal);
+
     const generator = this.deps.getSummaryGenerator?.();
     if (!generator) {
       throw new Error(
@@ -342,19 +403,34 @@ export class WorldServiceImplementation {
       );
     }
 
-    let result = "";
-    await generator.generateResponse(
-      this.deps.getApiKey?.() ?? "",
-      promptBase,
-      [],
-      "",
-      this.deps.getSummaryModel?.() || "gemini-2.0-flash",
-      (partial) => {
-        result = partial;
-      },
-      false,
-      undefined,
-    );
+    const apiKey = this.deps.getApiKey?.() ?? "";
+    const modelName = this.deps.getSummaryModel?.() || "gemini-2.0-flash";
+    let result: string | null = null;
+
+    if (
+      this.deps.generateWorldBriefingWithTools &&
+      typeof generator.generateToolTurn === "function"
+    ) {
+      result = await this.deps.generateWorldBriefingWithTools({
+        apiKey,
+        modelName,
+        promptBase,
+        vaultId,
+        generateToolTurn: (request) => generator.generateToolTurn!(request),
+        signal,
+      });
+      this.assertNotAborted(signal);
+    }
+
+    if (result === null) {
+      result = await this.runBriefingFallback(
+        generator,
+        apiKey,
+        promptBase,
+        modelName,
+      );
+      this.assertNotAborted(signal);
+    }
 
     const description = result.trim();
     if (description) {

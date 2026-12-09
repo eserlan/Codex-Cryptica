@@ -17,6 +17,7 @@ import {
   DEFAULT_ADVENTURE_REASONING_EFFORT,
 } from "./adventure-interaction-generation";
 import { AdventureContentGeneration } from "./adventure-content-generation";
+import { AdventureToolGeneration } from "./adventure-tool-generation";
 import { streamAborted } from "./adventure-narration-stream";
 import {
   formatAdventureTurnResponseSchemaContract,
@@ -29,6 +30,7 @@ export type {
   AdventureTurnGenerationRequest,
   AdventureTurnGenerationResult,
   AdventureGenerationOptions,
+  AdventureVaultToolExecutor,
 } from "./adventure-generation.types";
 export { extractAdventureNarrationPrefix } from "./adventure-narration-stream";
 
@@ -120,6 +122,7 @@ export class AdventureTurnGenerationService {
   private readonly interactionContext = new AdventureInteractionContext();
   private readonly interactionGeneration: AdventureInteractionGeneration;
   private readonly contentGeneration: AdventureContentGeneration;
+  private readonly toolGeneration: AdventureToolGeneration;
 
   constructor(
     private readonly aiClient: AdventureAIClient = defaultAiClientManager,
@@ -129,6 +132,10 @@ export class AdventureTurnGenerationService {
       this.interactionContext,
     );
     this.contentGeneration = new AdventureContentGeneration(
+      aiClient,
+      this.interactionContext,
+    );
+    this.toolGeneration = new AdventureToolGeneration(
       aiClient,
       this.interactionContext,
     );
@@ -255,6 +262,28 @@ export class AdventureTurnGenerationService {
     options: AdventureGenerationOptions,
     measurement: ContextMeasurement,
   ): Promise<AdventureTurnGenerationResult> {
+    if (
+      request.executeVaultTool &&
+      typeof this.aiClient.getModel === "function"
+    ) {
+      const { proposal, toolCalls } = await this.toolGeneration.generate(
+        request,
+        prompt,
+        systemInstruction,
+        options,
+        measurement,
+      );
+      const result = this.withGenerationInfo(
+        proposal,
+        "stateless",
+        options,
+        prompt,
+      );
+      if (toolCalls.length > 0 && result.generationInfo) {
+        result.generationInfo.toolCalls = toolCalls;
+      }
+      return result;
+    }
     const interaction = await this.tryInteraction(
       request,
       prompt,

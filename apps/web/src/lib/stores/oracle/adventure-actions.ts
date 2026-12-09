@@ -119,6 +119,7 @@ export class AdventureActions {
         this.runtime.deps.clearGenerationInteraction(session.id),
     });
     const saved = await this.runtime.saveTurn(session, next);
+    if (!this.runtime.isGenerationWriteCurrent(session, signal)) return;
     this.state.session = saved;
     this.state.streamedNarration = "";
     this.state.draft = "";

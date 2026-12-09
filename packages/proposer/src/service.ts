@@ -1,44 +1,10 @@
 import type { IProposerService, Proposal, ProposerConfig } from "./types";
 import { openDB, type IDBPDatabase } from "idb";
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import { parseAndResolveProposals, truncateSourceContent } from "./analysis";
 
 const DB_NAME = "CodexCryptica";
 const PROPOSAL_STORE = "proposals";
-
-function normalizeTargetId(value: string): string {
-  return value
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
-}
-
-function readableConnectionType(value: unknown): string {
-  const raw = typeof value === "string" ? value.trim() : "";
-  if (!raw) return "Related";
-
-  return raw
-    .replace(/[_-]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/\b\w/g, (char) => char.toUpperCase());
-}
-
-function sanitizeConnectionLabel(
-  value: unknown,
-  fallbackType: unknown,
-): string {
-  const raw = typeof value === "string" ? value : "";
-  const cleaned = raw
-    .replace(/["'\n\r]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  const fallback = readableConnectionType(fallbackType);
-
-  if (!cleaned) return fallback;
-  return cleaned.slice(0, 40).trim() || fallback;
-}
 
 export class ProposerService implements IProposerService {
   private dbPromise: Promise<IDBPDatabase<any>> | undefined;
@@ -139,14 +105,7 @@ export class ProposerService implements IProposerService {
       });
 
       // Truncate content intelligently (max 15000 chars, try to break at sentence)
-      let truncatedContent = content.slice(0, 15000);
-      if (content.length > 15000) {
-        const lastPeriod = truncatedContent.lastIndexOf(".");
-        if (lastPeriod > 10000) {
-          // Ensure we keep a significant chunk
-          truncatedContent = truncatedContent.slice(0, lastPeriod + 1);
-        }
-      }
+      const truncatedContent = truncateSourceContent(content, 15000);
 
       const targetsList = availableTargets
         .map((t) => `- ${t.name} (ID: ${t.id})`)
@@ -190,81 +149,13 @@ Only return the JSON. If no connections are found, return empty array [].`;
       const result = await model.generateContent(prompt);
       const text = result.response.text();
 
-      let rawProposals: any[] = [];
-      try {
-        const cleanedText = text.replace(/```json|```/g, "").trim();
-        rawProposals = JSON.parse(cleanedText);
-      } catch {
-        console.warn(
-          `Proposer: Failed to parse JSON response for entity ${entityId}. Raw text: ${text.slice(0, 100)}...`,
-        );
-        return [];
-      }
-
-      if (!Array.isArray(rawProposals)) return [];
-
-      const proposals: Proposal[] = [];
-      const validTargetIds = new Set(availableTargets.map((t) => t.id));
-      const idToIdMap = new Map(
-        availableTargets.map((t) => [t.id.toLowerCase(), t.id]),
-      );
-      const nameToIdMap = new Map(
-        availableTargets.map((t) => [t.name.toLowerCase(), t.id]),
-      );
-      const slugToIdMap = new Map(
-        availableTargets.map((t) => [normalizeTargetId(t.name), t.id]),
-      );
-
-      // Deduplicate proposals to only suggest one connection per target entity (highest confidence)
-      const bestProposalsByTarget = new Map<string, any>();
-
-      for (let i = 0; i < rawProposals.length; i++) {
-        const p = rawProposals[i];
-        if (p.confidence < this.config.minConfidence) continue;
-
-        // Robust ID Matching: AI sometimes hallucinates the 'name' as the ID or slugs it.
-        let resolvedId = p.targetId;
-        if (!validTargetIds.has(resolvedId)) {
-          const normalized = String(resolvedId).trim().toLowerCase();
-          const slugified = normalizeTargetId(normalized);
-          const matchId =
-            idToIdMap.get(normalized) ||
-            nameToIdMap.get(normalized) ||
-            slugToIdMap.get(normalized) ||
-            slugToIdMap.get(slugified);
-
-          if (matchId) {
-            resolvedId = matchId;
-            p.targetId = resolvedId; // Fix the payload for the UI
-          } else {
-            continue; // Unresolvable hallucination
-          }
-        }
-
-        const existing = bestProposalsByTarget.get(resolvedId);
-        if (!existing || p.confidence > existing.confidence) {
-          bestProposalsByTarget.set(resolvedId, p);
-        }
-      }
-
-      for (const p of bestProposalsByTarget.values()) {
-        const proposal: Proposal = {
-          id: `${vaultId}:${entityId}:${p.targetId}`,
-          vaultId,
-          sourceId: entityId,
-          targetId: p.targetId,
-          type: p.type || "related_to",
-          label: sanitizeConnectionLabel(p.label, p.type || "related_to"),
-          context: p.context || "",
-          reason: p.reason || "AI detected semantic link",
-          confidence: p.confidence,
-          status: "pending",
-          timestamp: this.now(),
-        };
-        proposals.push(proposal);
-      }
-
-      return proposals;
+      return parseAndResolveProposals(text, {
+        vaultId,
+        sourceId: entityId,
+        availableTargets,
+        minConfidence: this.config.minConfidence,
+        now: this.now,
+      });
     } catch (err) {
       console.error("Proposer AI Error:", err);
       return [];

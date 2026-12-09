@@ -14,8 +14,10 @@ import {
   type GeneratedTableOutput,
   type RandomTableGenerationContext,
 } from "generator-engine";
-import { aiGeneratorGateway } from "./generators/ai-generator-gateway";
+import { ProxyAIGeneratorGateway } from "./generators/ai-generator-gateway";
+import { createVaultToolDepsSnapshot } from "./generators/generator-vault-tools";
 import { searchService as defaultSearchService } from "@codex/search-orchestrator";
+import { vault } from "#lib/stores/vault.svelte.js";
 import { randomSources as defaultRandomSources } from "#lib/features/random/index.js";
 import {
   systemIdGenerator,
@@ -67,7 +69,11 @@ export class TableGenerationService {
 
   constructor(deps: TableGenerationServiceDeps = {}) {
     this.searchService = deps.searchService ?? defaultSearchService;
-    this.aiGateway = deps.aiGateway ?? aiGeneratorGateway;
+    this.aiGateway =
+      deps.aiGateway ??
+      new ProxyAIGeneratorGateway(undefined, undefined, () =>
+        createVaultToolDepsSnapshot(vault, this.searchService),
+      );
     this.sourcesStore = deps.sourcesStore ?? (defaultRandomSources as any);
     this.aiPolicy = deps.aiPolicy;
     this.idGenerator = deps.idGenerator ?? systemIdGenerator;

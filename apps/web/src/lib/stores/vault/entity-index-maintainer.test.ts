@@ -297,4 +297,30 @@ describe("EntityIndexMaintainer rebuild threshold for large batches", () => {
       index.titleAndAliasIndex.some((t) => doomed.includes(t.entityId)),
     ).toBe(false);
   });
+
+  it("tracks monotonic revision and dirty entity IDs across edits, content updates, and deletes", () => {
+    const { entities, index } = build(5);
+    const baseline = index.getMutationDeltaSince();
+    expect(baseline.reset).toBe(true);
+    expect(index.getMutationDeltaSince(baseline.revision)).toEqual({
+      revision: baseline.revision,
+      unchanged: true,
+    });
+
+    const edited = edit(entities, ["e1"], () => ({ content: "new body" }));
+    index.handleEntitiesUpdate(entities, edited);
+    const afterProse = index.getMutationDeltaSince(baseline.revision);
+    expect(afterProse.reset).toBeUndefined();
+    expect(afterProse.dirtyIds).toEqual(new Set(["e1"]));
+
+    index.recordContentMutation("e3");
+    const afterLazyLoad = index.getMutationDeltaSince(afterProse.revision);
+    expect(afterLazyLoad.dirtyIds).toEqual(new Set(["e3"]));
+
+    const remaining = { ...edited };
+    delete remaining.e2;
+    index.handleEntitiesUpdate(edited, remaining);
+    const afterDelete = index.getMutationDeltaSince(afterLazyLoad.revision);
+    expect(afterDelete.reset).toBe(true);
+  });
 });

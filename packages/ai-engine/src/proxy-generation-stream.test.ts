@@ -11,6 +11,30 @@ const request = {
 afterEach(() => vi.restoreAllMocks());
 
 describe("operation pipeline streaming", () => {
+  it("preserves structured function calls from streamed completion events", async () => {
+    const completion = {
+      type: "complete",
+      text: "",
+      functionCalls: [{ name: "search_vault", args: { query: "Pagen" } }],
+    };
+    const tools = [{ functionDeclarations: [{ name: "search_vault" }] }];
+    const doFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        new Response(`data: ${JSON.stringify(completion)}\n\n`),
+      );
+
+    expect(
+      await Array.fromAsync(
+        sendViaOperationPipelineStream({ ...request, tools, doFetch }),
+      ),
+    ).toEqual([completion]);
+    expect(JSON.parse(doFetch.mock.calls[0][1]!.body as string)).toMatchObject({
+      tools,
+      stream: true,
+    });
+  });
+
   it("forwards the shared request body and signal while tolerating malformed SSE", async () => {
     const events = [
       { type: "started" },

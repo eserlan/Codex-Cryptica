@@ -70,15 +70,26 @@ export interface OperationDefaults {
   reasoningEffort?: ReasoningEffort;
 }
 
+export interface LlmFunctionCall {
+  name: string;
+  args?: Record<string, unknown>;
+}
+
 export interface LlmMessage {
   role: "system" | "user" | "assistant";
   content: string;
+  /** Optional raw provider-compatible parts (e.g. functionCall / functionResponse). */
+  parts?: unknown[];
 }
 
 export interface LlmRequest {
   operation: LlmOperation;
   messages: LlmMessage[];
   schema?: Record<string, unknown>;
+  /** Optional tool declarations (e.g. Gemini `[{ functionDeclarations: [...] }]`). */
+  tools?: unknown[];
+  /** Optional tool configuration forwarded to the provider. */
+  toolConfig?: Record<string, unknown>;
   temperature?: number;
   topP?: number;
   maxOutputTokens?: number;
@@ -98,6 +109,8 @@ export interface LlmResponse {
   modelKey: string;
   usage?: LlmUsage;
   structuredOutputValid?: boolean;
+  /** Structured tool/function calls returned by the model when tools were supplied. */
+  functionCalls?: LlmFunctionCall[];
 }
 
 /**
@@ -128,7 +141,12 @@ export type LlmAdaptorFn = (
 export type GenerationEvent =
   | { type: "started" }
   | { type: "delta"; text: string }
-  | { type: "complete"; text: string; usage?: LlmUsage }
+  | {
+      type: "complete";
+      text: string;
+      usage?: LlmUsage;
+      functionCalls?: LlmFunctionCall[];
+    }
   | { type: "error"; error: string };
 
 export type LlmStreamingAdaptorFn = (

@@ -44,7 +44,26 @@ async function sendViaOperationPipeline(params: ProxyGenerationRequest) {
   }
   const text = operationText(data.content);
   // Preserve the SDK candidates API as well as response.text().
-  return sdkGenerationResult(data, text, [{ content: { parts: [{ text }] } }]);
+  const parts = [
+    ...(!text ||
+    !Array.isArray(data.functionCalls) ||
+    data.functionCalls.length === 0
+      ? [{ text }]
+      : text
+        ? [{ text }]
+        : []),
+    ...(Array.isArray(data.functionCalls)
+      ? data.functionCalls.map((functionCall: unknown) => ({ functionCall }))
+      : []),
+  ];
+  return sdkGenerationResult(data, text, [
+    {
+      content: { parts },
+      ...(parts.some((part) => "functionCall" in part)
+        ? { finishReason: "STOP" }
+        : {}),
+    },
+  ]);
 }
 
 function legacyText(candidates: any[]): string {
@@ -63,6 +82,8 @@ async function sendViaLegacyPassthrough(params: ProxyGenerationRequest) {
     contents,
     finalSysInst,
     generationConfig,
+    tools,
+    toolConfig,
     signal,
   } = params;
   const body = {
@@ -72,6 +93,8 @@ async function sendViaLegacyPassthrough(params: ProxyGenerationRequest) {
       ? { parts: [{ text: finalSysInst }] }
       : undefined,
     generationConfig,
+    ...(tools ? { tools } : {}),
+    ...(toolConfig ? { toolConfig } : {}),
   };
   console.log(
     `[OracleProxy] Fetching from: ${proxyUrl} (legacy passthrough, model: ${modelName})`,

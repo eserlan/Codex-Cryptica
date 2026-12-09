@@ -149,4 +149,119 @@ describe("WorldStore", () => {
     expect(store.recentActivity).toHaveLength(1);
     expect(store.isLoading).toBe(false);
   });
+
+  it("generates a briefing with AbortSignal support and refreshes metadata", async () => {
+    const generateWorldBriefing = vi
+      .fn()
+      .mockResolvedValue("A grounded three-paragraph briefing.");
+    const getMetadata = vi
+      .fn()
+      .mockResolvedValueOnce({ id: "vault-1", name: "Moonfall" })
+      .mockResolvedValueOnce({
+        id: "vault-1",
+        name: "Moonfall",
+        description: "A grounded three-paragraph briefing.",
+      });
+    const store = new WorldStore(
+      {
+        getMetadata,
+        getFrontPageEntity: vi.fn().mockResolvedValue(null),
+        getRecentActivity: vi.fn().mockResolvedValue([]),
+        updateMetadata: vi.fn(),
+        generateWorldBriefing,
+        generateCoverImage: vi.fn(),
+      } as any,
+      { getRecentActivity: vi.fn().mockResolvedValue([]) } as any,
+    );
+
+    await store.load("vault-1", 6);
+    const controller = new AbortController();
+    const generated = await store.generateBriefing("Prompt", {
+      signal: controller.signal,
+    });
+
+    expect(generated).toBe("A grounded three-paragraph briefing.");
+    expect(store.error).toBeNull();
+    expect(store.isSaving).toBe(false);
+    expect(generateWorldBriefing).toHaveBeenCalledWith(
+      "vault-1",
+      "Prompt",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
+  it("handles AbortError gracefully without setting store.error and aborts on vault switch", async () => {
+    let capturedSignal: AbortSignal | undefined;
+    const pendingBriefing = deferred<string>();
+    const generateWorldBriefing = vi.fn(
+      (
+        _vaultId: string,
+        _prompt: string,
+        options?: { signal?: AbortSignal },
+      ) => {
+        capturedSignal = options?.signal;
+        return pendingBriefing.promise;
+      },
+    );
+
+    const store = new WorldStore(
+      {
+        getMetadata: vi.fn().mockImplementation(async (vaultId: string) => ({
+          id: vaultId,
+          name: vaultId,
+        })),
+        getFrontPageEntity: vi.fn().mockResolvedValue(null),
+        getRecentActivity: vi.fn().mockResolvedValue([]),
+        updateMetadata: vi.fn(),
+        generateWorldBriefing,
+        generateCoverImage: vi.fn(),
+      } as any,
+      { getRecentActivity: vi.fn().mockResolvedValue([]) } as any,
+    );
+
+    await store.load("vault-1", 6);
+    const externalController = new AbortController();
+    const inFlight = store.generateBriefing("Prompt", {
+      signal: externalController.signal,
+    });
+
+    await vi.waitFor(() => expect(capturedSignal).toBeDefined());
+    expect(store.isSaving).toBe(true);
+
+    // Switching vaults aborts the in-flight briefing generation cleanly.
+    const switchLoad = store.load("vault-2", 6);
+    expect(capturedSignal?.aborted).toBe(true);
+
+    const abortErr = new Error("Aborted");
+    abortErr.name = "AbortError";
+    pendingBriefing.reject(abortErr);
+
+    await expect(inFlight).resolves.toBe("");
+    await switchLoad;
+    expect(store.error).toBeNull();
+    expect(store.isSaving).toBe(false);
+  });
+
+  it("sets store.error when generation returns empty without aborting", async () => {
+    const store = new WorldStore(
+      {
+        getMetadata: vi
+          .fn()
+          .mockResolvedValue({ id: "vault-1", name: "Moonfall" }),
+        getFrontPageEntity: vi.fn().mockResolvedValue(null),
+        getRecentActivity: vi.fn().mockResolvedValue([]),
+        updateMetadata: vi.fn(),
+        generateWorldBriefing: vi.fn().mockResolvedValue(""),
+        generateCoverImage: vi.fn(),
+      } as any,
+      { getRecentActivity: vi.fn().mockResolvedValue([]) } as any,
+    );
+
+    await store.load("vault-1", 6);
+    const result = await store.generateBriefing("Prompt");
+
+    expect(result).toBe("");
+    expect(store.error).toBe("AI returned an empty world briefing.");
+    expect(store.isSaving).toBe(false);
+  });
 });

@@ -514,6 +514,30 @@ export function classifyEntityAt(
 }
 
 /**
+ * Formats an entity's non-future period date (`start_date`/`date`, or `end_date`
+ * only once `historical`) using the active world calendar, returning undefined if invalid.
+ */
+export function formatEntityPeriodDate(
+  entity: Entity,
+  calendar: WorldCalendar,
+  applicability: TemporalApplicability,
+): string | undefined {
+  const bounds = temporalBounds(entity);
+  const sourceDate =
+    applicability === "historical"
+      ? (bounds.start ?? bounds.end)
+      : bounds.start;
+  if (
+    !sourceDate ||
+    needsCalendarRepair(sourceDate, calendar) ||
+    !calendarEngine.isValid(sourceDate, calendar)
+  ) {
+    return undefined;
+  }
+  return calendarEngine.format(sourceDate, calendar);
+}
+
+/**
  * Oracle excerpt for a dated session. Dated events that have happened are
  * canonical content. Any other record contributes only a labelled summary as
  * content; its undated prose goes to GM-only lore so Oracle may use it for

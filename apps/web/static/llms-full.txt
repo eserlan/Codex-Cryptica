@@ -660,7 +660,7 @@ Guided mode keeps the main workspace focused on your entities and common creatio
 
 Some advanced header controls are hidden while Guided mode is on, including the header die roller (for visitors to a published world), vault actions menu, sync and voice controls, and the public-world explorer. Switch to **Full Toolbox** to show those controls and the full tool selection. The mode changes which controls are visible; it does not delete, rewrite, or hide campaign entities.
 
-On a computer, Guided mode also hides the side bar of buttons. On a phone, the bottom bar and the row of views stay, so you can always get around. That includes everything in **Utilities**, such as **Import data** and **Share campaign**.
+On a computer, Guided mode simplifies the side bar to five core tools — Graph, Table, Maps, Adventure, and Oracle — plus a **Full Toolbox** button to reveal the rest of the workspace. On a phone, the bottom bar and the row of views stay, so you can always get around. That includes everything in **Utilities**, such as **Import data** and **Share campaign**.
 
 ## Contextual suggestions
 
@@ -1732,21 +1732,21 @@ See [The Lore Oracle](/help#help/oracle-guide) for the wider chat workflow.
 
 ### ORACLE AI ACCESS AND PERSONAL KEYS
 
-Open **Settings → Intelligence**. **Connection Mode** shows whether you are using the **System Proxy** or **Direct Connection: Custom Key**.
+Open **Settings → Intelligence**. **Connection Mode** shows whether you are using **Free shared AI** or **Direct Connection: Custom Key**.
 
-- **System Proxy** uses the shared service, subject to its usage limits. You do not need a personal key for this mode.
+- **Free shared AI** uses the shared service (system proxy), subject to its usage limits. You do not need a personal key for this mode.
 - **Personal key** connects directly to the provider. The current personal-key text connection uses Google Gemini, even where the key field is labelled “OpenAI/Luna”. Keys from different providers are not interchangeable.
 
-### What the System Proxy remembers
+### What Free shared AI remembers
 
-The Oracle remembers your chat and the notes it has already seen, so each new question only sends what changed, and replies come back quicker and use less of your quota. To do this on the free System Proxy, your conversation and the notes it references are briefly stored on the AI provider's servers (up to 55 days) and then expire. Your vault always stays on your computer; only the chat does this. Using your own API key bypasses the System Proxy, but your prompts and the notes sent as context still leave your browser for processing by Google.
+The Oracle remembers your chat and the notes it has already seen, so each new question only sends what changed, and replies come back quicker and use less of your quota. To do this on **Free shared AI**, your conversation and the notes it references are briefly stored on the AI provider's servers (up to 55 days) and then expire. Your vault always stays on your computer; only the chat does this. Using your own API key bypasses the shared service, but your prompts and the notes sent as context still leave your browser for processing by Google.
 
 ### Add or remove a personal key
 
 1. Open **Settings → Intelligence**.
 2. Use **Get free key from Google AI Studio** beside the key field to reach the provider’s key page.
 3. Paste your Gemini key into the key field and click **Activate Oracle**.
-4. To return to the system proxy, click **Remove Key** and confirm.
+4. To return to **Free shared AI**, click **Remove Key** and confirm.
 
 The key is saved in this browser. Provider access and usage limits depend on your provider account; adding a key does not guarantee a free allowance or faster replies.
 
@@ -2027,6 +2027,17 @@ On supported public name generators, the **Quick Names** panel rolls names on yo
 ### Contextual Generation
 
 When the generator is opened from an entity's detail panel, it automatically includes that entity's name and a summary of its immediate neighbors as generation context. This grounds the new entity in your existing lore without sending your full vault to any server.
+
+### Continuing After a Public Generator Import
+
+When you save a result from a public generator into your vault, the imported entry opens with a **Continue building** card suggesting next steps tailored to what you imported:
+
+- **NPCs & characters**: link the character to a faction or place via the Connections tab, create a new linked entry, or open Solo Adventure setup (when **AI Disabled** is turned on, **View on the graph** replaces the adventure option).
+- **Point crawls**: explore the imported locations on the graph, add a connected location, or open the entries in the Table view.
+- **Star systems**: add a planet or station, connect a faction, or explore the system on the graph.
+- **Other generators**: add a connection, view the entry on the graph, or run **Generate related** (replaced by **Create another entry** when **AI Disabled** is turned on).
+
+You can dismiss the card at any time without affecting your imported entries; all of these actions remain available from the entity detail panel and main navigation.
 
 ### Privacy
 
@@ -2941,7 +2952,7 @@ Keep the key somewhere safe. If you lose it, recovery may not be possible. Suppo
 
 ## What Codex Cryptica can see
 
-Codex Cryptica keeps a list of stored backups. For each one it shows the vault's title, size, number of entries and last backup time. We use this list to run the service (for example, to manage storage) and to help you recover a lost key. It never includes your vault's contents. The backup itself is not end-to-end encrypted, as the consent screen explains.
+Codex Cryptica keeps a list of stored backups. For each one it shows the vault's title, size, number of entries and last backup time. Support can view backup contents only if you provide the recovery key for a support request. The support viewer shows entity titles and types, restore points and deleted-item summaries, and can download the full backup as JSON. The key is sent to the backup's existing read routes, held only while the support panel is open, and cleared when the panel closes. Do not share the key unless you want support to access that backup. The backup itself is not end-to-end encrypted, as the consent screen explains.
 
 ## Restore a backup
 
@@ -3699,6 +3710,8 @@ The Character must have a **Personality & Voice** section in its lore. If it is 
 
 You can also choose whether the host can review chat logs and whether the character remembers conversations between guest visits.
 
+During a reply, the character can look up other player-visible records in the active vault when needed. Hidden and GM-only records, hidden connections, and GM lore are excluded. Any retrieved public content is included in the conversation sent to the configured AI service. Keep public record content suitable for that service and for the guests who can access this chat.
+
 ## What players see
 
 Guests can only chat with Characters you have enabled and made visible to them. They can open the Character and choose **Chat with [Character]**, or use the Chats panel when it is available in their shared world.
@@ -4096,6 +4109,28 @@ Here you will find deep dives into:
 You can access the blog at any time by visiting [/blog](/blog).
 
 Read our latest dispatch: **The GM’s Guide to Data Sovereignty**.
+
+---
+
+### ADMIN ARTWORK CURATION
+
+The Artwork tab in **Admin → Vaults** helps an authorised operator turn anonymous artwork demand into reviewed catalogue entries. It does not add entries to the shipped catalogue automatically.
+
+## Before you start
+
+- Sign in to the admin console with an admin token.
+- Configure the worker's `OPENAI_API_KEY` secret for `gpt-image-2` generation. Demand review and saved decisions work without this key, but generation will not.
+- Make sure the public artwork R2 bucket is available before publishing.
+
+## Review and publish an image
+
+1. Open **Admin → Vaults → Artwork**. Proposals are ranked from the available demand rows and the bundled catalogue. Use the type and genre filters, minimum observation count, and page controls to find a proposal.
+2. Review its evidence and choose **Approved**, **Deferred**, or **Rejected**. Decisions are saved to the worker and shared across authorised operator sessions. Approving a proposal does not generate or publish an image.
+3. Open **Studio** on an approved `generate` or `vary` proposal. Edit the prompt and choose image quality, then generate. Closing the studio cancels an in-flight generation and discards unpublished images.
+4. Review the source and encoded preview/display variants. Publishing uploads the two WebP files to the public asset bucket. The worker checks the variant dimensions, size and file framing before writing.
+5. Copy the generated seed entry and public links. Review the entry as a code change, add it to the artwork catalogue seed, and run the catalogue validation before releasing it. The console does not edit, commit, or release catalogue source files.
+
+The demand endpoint includes at most the 5,000 most observed rows; the tab reports when that sample is truncated. Proposal pages are limited to 100 at a time. Published images are public and immutable, so verify the image, prompt provenance, alt text, and generated entry before publishing. The console cannot delete or replace a published asset.
 
 ---
 

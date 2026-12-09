@@ -100,6 +100,56 @@ describe("Oracle text generation", () => {
     );
   });
 
+  it("uses the tool turn and local executor when the production adapter exposes them", async () => {
+    const declarations = [
+      {
+        name: "get_entity",
+        description: "Retrieve an entity by ID.",
+        parameters: {
+          type: "OBJECT",
+          properties: { id: { type: "STRING" } },
+          required: ["id"],
+        },
+      },
+    ];
+    const generateToolTurn = vi
+      .fn()
+      .mockResolvedValueOnce({
+        functionCalls: [{ name: "get_entity", args: { id: "one" } }],
+      })
+      .mockResolvedValueOnce({ text: "Grounded tool answer." });
+    const executeVaultTool = vi.fn().mockResolvedValue({
+      ok: true,
+      name: "get_entity",
+      entityIds: ["one"],
+      response: { id: "one", content: "Vault lore" },
+    });
+    context.textGeneration = {
+      ...context.textGeneration,
+      generateToolTurn,
+      executeVaultTool,
+      vaultToolDeclarations: declarations,
+    } as any;
+
+    const onPartial = vi.fn();
+    const result = await generateChatResponse("Question", context, onPartial);
+
+    expect(generateToolTurn).toHaveBeenCalledTimes(2);
+    expect(generateToolTurn.mock.calls[0][0].tools).toEqual([
+      { functionDeclarations: declarations },
+    ]);
+    expect(generateToolTurn.mock.calls[1][0].tools).toEqual([
+      { functionDeclarations: declarations },
+    ]);
+    expect(executeVaultTool).toHaveBeenCalledWith(
+      { name: "get_entity", args: { id: "one" } },
+      expect.objectContaining({ vault: context.vault }),
+    );
+    expect(onPartial).toHaveBeenCalledWith("Grounded tool answer.");
+    expect(result.sourceIds).toContain("one");
+    expect(context.textGeneration.generateResponse).not.toHaveBeenCalled();
+  });
+
   it.each([
     [undefined, "Scene"],
     ["", "Scene"],

@@ -224,6 +224,17 @@ export interface OracleGenerationDiagnostic {
 }
 
 /**
+ * Metadata for a single local vault tool call executed during an Oracle turn.
+ * Contains only tool names, entity IDs, status, and latency — never raw lore.
+ */
+export interface OracleToolCallDiagnostic {
+  name: string;
+  ok: boolean;
+  durationMs: number;
+  entityIds?: string[];
+}
+
+/**
  * Session-scoped, in-memory diagnostic record for a single regular Oracle chat turn.
  * Never persisted to IndexedDB/OPFS and never sent to the LLM.
  */
@@ -239,6 +250,7 @@ export interface OracleTurnDiagnostic {
   candidates: OracleRetrievedCandidateDiagnostic[];
   adventureContext: OracleAdventureContextDiagnostic;
   generation: OracleGenerationDiagnostic;
+  toolCalls?: OracleToolCallDiagnostic[];
 }
 
 /**
@@ -314,6 +326,10 @@ export interface OracleExecutionContext {
    * diagnostics for regular Oracle chat turns. Never called in Guest mode.
    */
   onTurnDiagnostic?: (diagnostic: OracleTurnDiagnostic) => void;
+  /** Optional callback toggled while local vault tool calls are executing. */
+  onToolStatus?: (searching: boolean) => void;
+  /** Optional abort signal to cancel an in-flight tool-calling turn. */
+  abortSignal?: AbortSignal;
 }
 
 /**

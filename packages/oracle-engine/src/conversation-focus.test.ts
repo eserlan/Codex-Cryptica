@@ -432,4 +432,83 @@ describe("resolveReplyPrimaryEntityId (#5646)", () => {
       resolveReplyPrimaryEntityId("", candidateIds, entities, andras.id),
     ).toBe(andras.id);
   });
+
+  it("keeps higher-ranked Kingdom of Rosintas over longer unrelated The Emberleaf Circle (#5648)", () => {
+    const rosintas = {
+      id: "kingdom-of-rosintas",
+      title: "Kingdom of Rosintas",
+      categoryId: "location",
+    };
+    const emberleaf = {
+      id: "emberleaf-circle",
+      title: "The Emberleaf Circle",
+      categoryId: "faction",
+    };
+    const world = {
+      [rosintas.id]: rosintas,
+      [emberleaf.id]: emberleaf,
+    };
+    const reply =
+      "Kingdom of Rosintas is a coastal realm with ties to The Emberleaf Circle.";
+
+    expect(
+      resolveReplyPrimaryEntityId(
+        reply,
+        [rosintas.id, emberleaf.id],
+        world,
+        rosintas.id,
+      ),
+    ).toBe(rosintas.id);
+
+    // Even when the longer unrelated entity is mentioned earlier in the reply,
+    // higher retrieval rank (candidateIndex) wins.
+    const reversedReply =
+      "The Emberleaf Circle maintains embassies in the Kingdom of Rosintas.";
+    expect(
+      resolveReplyPrimaryEntityId(
+        reversedReply,
+        [rosintas.id, emberleaf.id],
+        world,
+        rosintas.id,
+      ),
+    ).toBe(rosintas.id);
+  });
+
+  it("does not treat non-boundary substrings like Art vs Martial Arts as collisions", () => {
+    const art = { id: "art", title: "Art", categoryId: "concept" };
+    const martialArts = {
+      id: "martial-arts",
+      title: "Martial Arts",
+      categoryId: "concept",
+    };
+    const world = { [art.id]: art, [martialArts.id]: martialArts };
+    const reply =
+      "Art flourishes across the capital, alongside schools of Martial Arts.";
+
+    expect(
+      resolveReplyPrimaryEntityId(
+        reply,
+        [art.id, martialArts.id],
+        world,
+        art.id,
+      ),
+    ).toBe(art.id);
+
+    // Supplementary-plane letter before "sun" must not trigger a word-boundary collision
+    const sun = { id: "sun", title: "Sun", categoryId: "concept" };
+    const deseretSun = {
+      id: "deseret-sun",
+      title: "𐐨sun",
+      categoryId: "concept",
+    };
+    const unicodeWorld = { [sun.id]: sun, [deseretSun.id]: deseretSun };
+    expect(
+      resolveReplyPrimaryEntityId(
+        "The Sun shines over 𐐨sun.",
+        [sun.id, deseretSun.id],
+        unicodeWorld,
+        sun.id,
+      ),
+    ).toBe(sun.id);
+  });
 });

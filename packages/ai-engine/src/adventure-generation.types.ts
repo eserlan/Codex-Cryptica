@@ -5,6 +5,7 @@ import type {
   ContextUsage,
   RetrievalDiagnostics,
   AdventureSession,
+  AdventureToolCallDiagnostic,
   AdventureTurnProposal,
   AdventureWorldStyle,
   DirectorDeliveryTrace,
@@ -14,6 +15,12 @@ import type {
   ResolvedSourceExcerpt,
   SuppliedRollOutcome,
 } from "@codex/adventure-engine";
+import type { VaultToolCall, VaultToolExecutionResult } from "./vault-tools";
+
+export type AdventureVaultToolExecutor = (
+  call: VaultToolCall,
+  signal?: AbortSignal,
+) => Promise<VaultToolExecutionResult>;
 
 export interface AdventureTurnGenerationRequest {
   session: AdventureSession;
@@ -37,6 +44,10 @@ export interface AdventureTurnGenerationRequest {
   signal?: AbortSignal;
   /** Ephemeral player-facing preview; never a committed or trusted turn. */
   onNarration?: (text: string) => void;
+  /** Optional read-only local vault tool executor (runs on main thread). */
+  executeVaultTool?: AdventureVaultToolExecutor;
+  /** Ephemeral UI status callback while local vault tools are executing. */
+  onToolStatus?: (searching: boolean) => void;
 }
 
 export interface AdventureAIClient {
@@ -105,6 +116,8 @@ export interface AdventureGenerationInfo {
   resetReason?: GenerationResetReason;
   /** Bounded trace of Director guidance actually delivered on the outgoing request (#5195). */
   directorDelivery?: DirectorDeliveryTrace;
+  /** Bounded GM-only local vault tool-call diagnostics (names/IDs/latency only, no raw lore). */
+  toolCalls?: AdventureToolCallDiagnostic[];
 }
 
 export type AdventurePrompt = ReturnType<typeof buildAdventurePrompt>;
