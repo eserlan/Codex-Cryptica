@@ -225,6 +225,65 @@ function buildSyncResultSets(result: {
   };
 }
 
+const ASYMMETRIC_CONFLICT_REASONS: Partial<
+  Record<SyncDirection, ReadonlySet<MirrorPendingEntry["conflictReason"]>>
+> = {
+  pull: new Set(["external_delete"]),
+  push: new Set(["external_edit", "external_create"]),
+};
+
+function isAsymmetricDeleteConflict(
+  direction: SyncDirection,
+  snap: PreSyncPendingSnapshot,
+  hasTopError: boolean,
+): boolean {
+  if (hasTopError || snap.status !== "conflict") return false;
+  const reasons = ASYMMETRIC_CONFLICT_REASONS[direction];
+  return reasons ? reasons.has(snap.conflictReason) : false;
+}
+
+async function clearConflictRegistryEntry(
+  registry: SyncRegistry,
+  vaultId: string,
+  filePath: string,
+  version: string,
+): Promise<void> {
+  const deleted = await registry.deleteMirrorPendingIfVersion(
+    vaultId,
+    filePath,
+    version,
+  );
+  if (!deleted) return;
+  const regEntry = await registry.getEntry(vaultId, filePath);
+  if (regEntry?.status === "CONFLICT") {
+    await registry.deleteEntry(vaultId, filePath);
+  }
+}
+
+async function reconcilePendingSnapshot(
+  registry: SyncRegistry,
+  vaultId: string,
+  direction: SyncDirection,
+  sets: SyncResultSets,
+  filePath: string,
+  snap: PreSyncPendingSnapshot,
+): Promise<void> {
+  if (sets.blocked.has(filePath)) return;
+
+  if (sets.resolved.has(filePath)) {
+    await registry.deleteMirrorPendingIfVersion(
+      vaultId,
+      filePath,
+      snap.version,
+    );
+    return;
+  }
+
+  if (!isAsymmetricDeleteConflict(direction, snap, sets.hasTopError)) return;
+
+  await clearConflictRegistryEntry(registry, vaultId, filePath, snap.version);
+}
+
 async function clearResolvedMirrorPending(
   db: IDBPDatabase<any>,
   registry: SyncRegistry,
@@ -248,38 +307,14 @@ async function clearResolvedMirrorPending(
   for (const [filePath, snap] of beforeSnapshot.entries() as Iterable<
     [string, PreSyncPendingSnapshot]
   >) {
-    if (sets.blocked.has(filePath)) continue;
-
-    if (sets.resolved.has(filePath)) {
-      await registry.deleteMirrorPendingIfVersion(
-        vaultId,
-        filePath,
-        snap.version,
-      );
-      continue;
-    }
-
-    const isAsymmetricDeleteConflict =
-      !sets.hasTopError &&
-      snap.status === "conflict" &&
-      ((direction === "pull" && snap.conflictReason === "external_delete") ||
-        (direction === "push" &&
-          (snap.conflictReason === "external_edit" ||
-            snap.conflictReason === "external_create")));
-
-    if (isAsymmetricDeleteConflict) {
-      const deleted = await registry.deleteMirrorPendingIfVersion(
-        vaultId,
-        filePath,
-        snap.version,
-      );
-      if (deleted) {
-        const regEntry = await registry.getEntry(vaultId, filePath);
-        if (regEntry?.status === "CONFLICT") {
-          await registry.deleteEntry(vaultId, filePath);
-        }
-      }
-    }
+    await reconcilePendingSnapshot(
+      registry,
+      vaultId,
+      direction,
+      sets,
+      filePath,
+      snap,
+    );
   }
 }
 
