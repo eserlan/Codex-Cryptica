@@ -150,6 +150,7 @@ export const howDoYouRunAnRpgCampaignInOneCity: AnswerConfigInput = {
     "how-many-npcs-does-an-rpg-town-need",
     "how-do-i-run-exploration-in-a-huge-ruined-city",
     "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
+    "how-do-you-create-memorable-criminal-factions-and-rival-gangs",
   ],
   discovery: metadata.discovery,
   seo: {
