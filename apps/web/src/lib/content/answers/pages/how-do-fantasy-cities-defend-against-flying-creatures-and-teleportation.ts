@@ -311,6 +311,7 @@ export const howDoFantasyCitiesDefendAgainstFlyingCreaturesAndTeleportation: Ans
       "how-do-you-start-worldbuilding-from-scratch",
       "how-does-magic-affect-politics-and-government",
       "how-would-a-realistic-adventurers-guild-work",
+      "how-does-magic-change-warfare",
     ],
     discovery: metadata.discovery,
     seo: {

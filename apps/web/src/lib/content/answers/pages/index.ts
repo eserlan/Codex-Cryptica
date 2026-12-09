@@ -139,6 +139,7 @@ import { howDoYouUsePlayerBackstoriesInAnRpgCampaignWorld } from "./how-do-you-u
 import { howDoYouWriteAOneShotAdventure } from "./how-do-you-write-a-one-shot-adventure";
 import { howDoesMagicAffectPoliticsAndGovernment } from "./how-does-magic-affect-politics-and-government";
 import { howDoesMagicChangeSocietyInAFantasyWorld } from "./how-does-magic-change-society-in-a-fantasy-world";
+import { howDoesMagicChangeWarfare } from "./how-does-magic-change-warfare";
 import { howDoesMagicCreateSocialClassesAndInequality } from "./how-does-magic-create-social-classes-and-inequality";
 import { howLongShouldATtrpgSessionBe } from "./how-long-should-a-ttrpg-session-be";
 import { howManyNpcsDoesAnRpgTownNeed } from "./how-many-npcs-does-an-rpg-town-need";
@@ -346,6 +347,7 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     howDoYouWriteAOneShotAdventure,
     howDoesMagicAffectPoliticsAndGovernment,
     howDoesMagicChangeSocietyInAFantasyWorld,
+    howDoesMagicChangeWarfare,
     howDoesMagicCreateSocialClassesAndInequality,
     howLongShouldATtrpgSessionBe,
     howManyNpcsDoesAnRpgTownNeed,
