@@ -199,6 +199,17 @@ describe("MapNavigation", () => {
     expect(state.activeMapId).toBe("world");
   });
 
+  it("auto-loads the world map over earlier maps when no page selection is pending", () => {
+    const { navigation, state, vault } = setup(true);
+    vault.maps.first = makeMap("first");
+    vault.maps.world = { ...makeMap("world"), isWorldMap: true };
+    state.worldMap = vault.maps.world;
+    navigation.restorePageState();
+    navigation.start();
+    flushSync();
+    expect(state.activeMapId).toBe("world");
+  });
+
   it("restores each vault's page state and clears the history on vault switch", () => {
     const { navigation, state, vault, timers } = setup();
     navigation.selectMap("first");

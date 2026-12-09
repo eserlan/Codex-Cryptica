@@ -33,6 +33,7 @@ class MapRegistryStore {
   });
   status = $state<"idle" | "loading" | "saving" | "error">("idle");
   private saveQueue: KeyedTaskQueue | null = null;
+  private pendingSaveCount = 0;
 
   init(saveQueue: KeyedTaskQueue) {
     this.saveQueue = saveQueue;
@@ -60,12 +61,25 @@ class MapRegistryStore {
       return false;
     const vaultId = vaultRegistry.activeVaultId;
 
+    this.pendingSaveCount++;
     this.status = "saving";
     return this.saveQueue.enqueue("maps-metadata", async () => {
-      let vaultDir: FileSystemDirectoryHandle;
+      let saved = false;
       try {
-        vaultDir = await getVaultDir(vaultRegistry.rootHandle!, vaultId);
+        const vaultDir = await getVaultDir(vaultRegistry.rootHandle!, vaultId);
         await saveMapsToDisk(vaultDir, this.maps);
+        saved = true;
+
+        try {
+          await updateLastInternalChange(vaultId, { kind: "maps" });
+        } catch (err) {
+          console.warn(
+            "[MapRegistryStore] Could not update map sync metadata",
+            err,
+          );
+        }
+
+        return true;
       } catch (err) {
         console.error("[MapRegistryStore] Failed to save maps", err);
         this.status = "error";
@@ -74,19 +88,12 @@ class MapRegistryStore {
           "error",
         );
         return false;
+      } finally {
+        this.pendingSaveCount = Math.max(0, this.pendingSaveCount - 1);
+        if (saved && this.pendingSaveCount === 0) {
+          this.status = "idle";
+        }
       }
-
-      try {
-        await updateLastInternalChange(vaultId, { kind: "maps" });
-      } catch (err) {
-        console.warn(
-          "[MapRegistryStore] Could not update map sync metadata",
-          err,
-        );
-      }
-
-      this.status = "idle";
-      return true;
     });
   }
 

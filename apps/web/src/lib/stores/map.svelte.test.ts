@@ -9,6 +9,7 @@ const vaultMock = vi.hoisted(() => ({
   activeVaultId: "vault-a",
   maps: {},
   saveMaps: vi.fn(),
+  saveMapsWithResult: vi.fn(),
   getActiveVaultHandle: vi.fn(),
 }));
 
@@ -560,6 +561,80 @@ describe("MapStore settings persistence", () => {
     expect(mask).toBeTruthy();
     expect(fetch).toHaveBeenCalledWith("blob:mask-url");
     expect(drawImage).toHaveBeenCalled();
+  });
+});
+
+describe("MapStore world map save status", () => {
+  beforeEach(() => {
+    vaultMock.maps = { "map-a": makeMap("map-a") };
+    vaultMock.saveMapsWithResult.mockReset();
+  });
+
+  it("keeps the pending status active until persistence settles", async () => {
+    let resolveSave!: (saved: boolean) => void;
+    vaultMock.saveMapsWithResult.mockImplementation(
+      () => new Promise<boolean>((resolve) => (resolveSave = resolve)),
+    );
+    const store = new MapStore();
+
+    const pending = store.setAsWorldMap("map-a");
+    await Promise.resolve();
+
+    expect(store.worldMapSavePending).toBe(true);
+    resolveSave(true);
+    await expect(pending).resolves.toBe(true);
+    expect(store.worldMapSavePending).toBe(false);
+  });
+
+  it("clears the pending status when persistence fails", async () => {
+    vaultMock.saveMapsWithResult.mockResolvedValue(false);
+    const store = new MapStore();
+
+    await expect(store.setAsWorldMap("map-a")).resolves.toBe(false);
+
+    expect(store.worldMapSavePending).toBe(false);
+  });
+
+  it("keeps pending status active between queued world map saves", async () => {
+    vaultMock.maps = {
+      "map-a": makeMap("map-a"),
+      "map-b": makeMap("map-b"),
+    };
+    let resolveFirstSave!: (saved: boolean) => void;
+    let resolveSecondSave!: (saved: boolean) => void;
+    vaultMock.saveMapsWithResult
+      .mockImplementationOnce(
+        () => new Promise<boolean>((resolve) => (resolveFirstSave = resolve)),
+      )
+      .mockImplementationOnce(
+        () => new Promise<boolean>((resolve) => (resolveSecondSave = resolve)),
+      );
+    const store = new MapStore();
+
+    const first = store.setAsWorldMap("map-a");
+    const second = store.setAsWorldMap("map-b");
+    await Promise.resolve();
+    expect(store.worldMapSavePending).toBe(true);
+
+    resolveFirstSave(true);
+    await expect(first).resolves.toBe(true);
+    await vi.waitFor(() =>
+      expect(vaultMock.saveMapsWithResult).toHaveBeenCalledTimes(2),
+    );
+    expect(store.worldMapSavePending).toBe(true);
+
+    resolveSecondSave(true);
+    await expect(second).resolves.toBe(true);
+    expect(store.worldMapSavePending).toBe(false);
+  });
+
+  it("clears the pending status when persistence throws", async () => {
+    vaultMock.saveMapsWithResult.mockRejectedValue(new Error("save failed"));
+    const store = new MapStore();
+
+    await expect(store.setAsWorldMap("map-a")).rejects.toThrow("save failed");
+
+    expect(store.worldMapSavePending).toBe(false);
   });
 });
 

@@ -104,6 +104,37 @@ describe("MapRegistryStore", () => {
       );
       consoleSpy.mockRestore();
     });
+
+    it("should keep status as saving until overlapping queued saves complete", async () => {
+      vi.mocked(getVaultDir).mockResolvedValue({} as any);
+      let resolveFirst!: () => void;
+      let resolveSecond!: () => void;
+      vi.mocked(saveMapsToDisk)
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              resolveFirst = resolve;
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              resolveSecond = resolve;
+            }),
+        );
+
+      const firstSave = mapRegistry.saveMaps();
+      const secondSave = mapRegistry.saveMaps();
+      await vi.waitFor(() => expect(saveMapsToDisk).toHaveBeenCalledTimes(2));
+
+      resolveFirst();
+      await expect(firstSave).resolves.toBe(true);
+      expect(mapRegistry.status).toBe("saving");
+
+      resolveSecond();
+      await expect(secondSave).resolves.toBe(true);
+      expect(mapRegistry.status).toBe("idle");
+    });
   });
 
   describe("deleteMap", () => {
