@@ -176,6 +176,7 @@ export const howDoYouPrepareASandboxRpgCampaign: AnswerConfigInput = {
     "how-do-i-plan-story-arcs-for-an-rpg-campaign",
     "stop-players-investigating-every-detail",
     "what-are-the-classic-must-play-tabletop-rpg-adventures",
+    "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
   ],
   discovery: metadata.discovery,
   seo: {
