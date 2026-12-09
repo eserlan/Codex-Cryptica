@@ -245,6 +245,37 @@ describe("SourceWorkspace Organization and Actions", () => {
     expect(screen.queryByTestId("modal-rename-confirm")).toBeNull();
   });
 
+  it("returns focus to the header rename button after Escape from the input", async () => {
+    render(SourceWorkspace, {
+      props: {
+        kind: "table",
+        heading: "Random Tables",
+        icon: "icon-[lucide--list-tree]",
+        emptyBody: "No table open",
+        editor: vi.fn(),
+        player: vi.fn(),
+      } as never,
+    });
+
+    const sourceButton = screen
+      .getByText("Wilderness Encounters")
+      .closest("button");
+    expect(sourceButton).not.toBeNull();
+    await fireEvent.click(sourceButton!);
+    const renameButton = screen.getByTestId("header-rename-table");
+    renameButton.focus();
+    await fireEvent.click(renameButton);
+
+    const input = screen.getByTestId("modal-rename-input");
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    await fireEvent.keyDown(input, { key: "Escape" });
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("modal-rename-confirm")).toBeNull(),
+    );
+    await waitFor(() => expect(document.activeElement).toBe(renameButton));
+  });
+
   it("opens rename modal and executes rename with unique name", async () => {
     render(SourceWorkspace, {
       props: {
