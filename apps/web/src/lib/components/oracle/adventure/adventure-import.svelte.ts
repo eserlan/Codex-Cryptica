@@ -4,17 +4,24 @@ import {
 } from "./adventure-json-fence.js";
 import {
   adventureSourcePackageToAdventureJson,
+  buildAdventureRepairPrompt,
   computeAdventureJsonHash,
   parseAdventureMarkdown,
+  preflightAdventureJson,
+  preflightParseErrorReport,
+  preflightReportFromValidationErrors,
   selectAdventureJsonPredecessor,
   validateAdventureJson,
   MAX_ADVENTURE_JSON_BYTES,
   MAX_ADVENTURE_MARKDOWN_BYTES,
   MAX_ADVENTURE_PDF_BYTES,
   type AdventureJsonV1,
+  type AdventurePreflightReport,
   type StoredAdventurePackage,
 } from "@codex/adventure-engine";
 import type { ImportValidationIssue } from "./AdventureEntryChoices.svelte";
+
+const MAX_REPAIR_PROMPT_FINDINGS = 100;
 
 interface ImportDependencies {
   getVaultId: () => string;
@@ -84,6 +91,8 @@ export class AdventureImportController {
   experimentalOrigin = $state<"markdown" | "pdf" | null>(null);
   error = $state<string | null>(null);
   validationErrors = $state<ImportValidationIssue[]>([]);
+  preflightReport = $state<AdventurePreflightReport | null>(null);
+  repairPrompt = $state<string | null>(null);
   inFlight = $state(false);
   approving = $state(false);
   approveError = $state<string | null>(null);
@@ -115,6 +124,11 @@ export class AdventureImportController {
     );
   }
 
+  private setPreflightReport(report: AdventurePreflightReport | null): void {
+    this.preflightReport = report;
+    this.repairPrompt = report ? buildAdventureRepairPrompt(report) : null;
+  }
+
   private beginRequest(): ImportRequest | null {
     this.abort();
     const abortController = new AbortController();
@@ -123,6 +137,7 @@ export class AdventureImportController {
     const sourceVaultId = this.deps.getVaultId();
     this.error = null;
     this.validationErrors = [];
+    this.setPreflightReport(null);
     this.approveError = null;
     this.duplicate = null;
     if (!this.deps.canImport() || this.deps.isGuest()) {
@@ -186,8 +201,18 @@ export class AdventureImportController {
   ): Promise<void> {
     const validation = validateAdventureJson(parsed);
     if (!validation.ok) {
-      this.error = validationError;
       this.validationErrors = validation.errors;
+      const tooManyErrors =
+        origin === null &&
+        validation.errors.length > MAX_REPAIR_PROMPT_FINDINGS;
+      this.error = tooManyErrors
+        ? "There are too many validation errors to create a repair prompt. Review the errors below and correct the file."
+        : validationError;
+      this.setPreflightReport(
+        origin === null && !tooManyErrors
+          ? preflightReportFromValidationErrors(validation.errors)
+          : null,
+      );
       return;
     }
     let stored: StoredAdventurePackage[] = [];
@@ -241,16 +266,26 @@ export class AdventureImportController {
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Malformed JSON document.";
+      const hasFenceHint =
+        unwrapped.ok && unwrapped.text === text && text.includes("```");
+      const displayMessage = hasFenceHint
+        ? `${message} ${ADVENTURE_JSON_FENCE_HINT}`
+        : message;
       this.error = "Adventure JSON could not be parsed.";
       this.validationErrors = [
         {
           code: "INVALID_JSON",
-          message:
-            unwrapped.ok && unwrapped.text === text && text.includes("```")
-              ? `${message} ${ADVENTURE_JSON_FENCE_HINT}`
-              : message,
+          message: displayMessage,
         },
       ];
+      const report = !unwrapped.ok
+        ? preflightParseErrorReport(unwrapped.message)
+        : hasFenceHint
+          ? preflightParseErrorReport(
+              `File is not valid JSON: ${displayMessage}`,
+            )
+          : preflightAdventureJson(unwrapped.text);
+      this.setPreflightReport(report);
       return;
     }
     await this.reviewValidated(
@@ -383,6 +418,7 @@ export class AdventureImportController {
     this.draftVaultId = null;
     this.error = null;
     this.validationErrors = [];
+    this.setPreflightReport(null);
     this.inFlight = false;
     this.approveError = null;
     this.deps.onCancel();

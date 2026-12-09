@@ -4270,6 +4270,10 @@ a package, and the same file always gives the same result.
    code block is also accepted; anything else around the JSON is rejected.
 3. Codex validates the file locally against the Adventure JSON schema. If
    validation fails, you get the exact errors and nothing is written.
+   For a repairable JSON error, choose **Copy repair prompt** to copy a prompt
+   with the validation errors. Paste it into a model you choose and provide the
+   original JSON file yourself. Copying makes no provider request and does not
+   send your file or prompt anywhere.
 4. Review its locations, actors, factions, scenes, encounters, clues,
    rumours, items, endings, and unresolved items. Secrets stay locked to
    `gm-only`; you can adjust visibility only for non-secret content.
