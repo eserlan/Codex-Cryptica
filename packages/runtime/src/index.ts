@@ -40,3 +40,51 @@ export const systemIdGenerator: IdGenerator = {
     });
   },
 };
+
+export const VAULT_MIRROR_LOCK_PREFIX = "codex-folder-mirror:";
+
+export type VaultLockFn = <T>(
+  vaultId: string,
+  operation: () => Promise<T>,
+) => Promise<T>;
+
+export function vaultMirrorLockName(vaultId: string): string {
+  return `${VAULT_MIRROR_LOCK_PREFIX}${vaultId}`;
+}
+
+const fallbackVaultLocks = new Map<string, Promise<void>>();
+
+/**
+ * Serialize per-vault local folder mirror and sync operations.
+ * Uses navigator.locks when available for cross-tab mutual exclusion,
+ * falling back to a per-vault promise queue in test/non-Web-Locks runtimes.
+ */
+export async function withVaultMirrorLock<T>(
+  vaultId: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  const locks =
+    typeof globalThis.navigator !== "undefined"
+      ? globalThis.navigator.locks
+      : undefined;
+  if (locks && typeof locks.request === "function") {
+    return locks.request(vaultMirrorLockName(vaultId), () => operation());
+  }
+
+  const previous = fallbackVaultLocks.get(vaultId) ?? Promise.resolve();
+  const execution = previous.then(() => operation());
+  const tail = execution.then(
+    () => {
+      if (fallbackVaultLocks.get(vaultId) === tail) {
+        fallbackVaultLocks.delete(vaultId);
+      }
+    },
+    () => {
+      if (fallbackVaultLocks.get(vaultId) === tail) {
+        fallbackVaultLocks.delete(vaultId);
+      }
+    },
+  );
+  fallbackVaultLocks.set(vaultId, tail);
+  return execution;
+}

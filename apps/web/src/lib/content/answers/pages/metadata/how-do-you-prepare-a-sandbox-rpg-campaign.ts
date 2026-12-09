@@ -40,10 +40,7 @@ const summary: AnswerSummary = {
   category: "session-prep",
   publishedAt: "2026-09-04",
   labels: [],
-  discovery: {
-    ...{ clusters: [], userJob: "understand", acknowledgedOverlap: [] },
-    ...discovery,
-  },
+  discovery: { ...{ clusters: [], userJob: "understand" }, ...discovery },
   seo: {
     description:
       "Prep a rich, player-driven sandbox RPG campaign without burnout using the 1-3-3-6 framework: one hub, three factions, three sites, and six actionable rumours.",

@@ -7,6 +7,7 @@ const MAX_REGISTRY_SIZE = 10;
 
 export { type Clock, systemClock } from "@codex/runtime";
 import { type Clock, systemClock } from "@codex/runtime";
+import { emitOpfsMutation, type OpfsMutationEvent } from "@codex/events";
 
 async function getDB(): Promise<IDBPDatabase<any>> {
   return openDB(DB_NAME, 1, {
@@ -167,17 +168,29 @@ export async function saveAssetToOpfs(asset: {
   id: string;
   blob: Blob;
   originalName: string;
+  vaultId?: string;
+  vaultDir?: FileSystemDirectoryHandle;
+  onOpfsMutation?: (event: OpfsMutationEvent) => void;
 }): Promise<string> {
-  // Mock OPFS persistence for MVP or use browser API
-  // In a real app, this would use the Origin Private File System API
-  // For this library, we might just return the logic or delegate.
-  // We'll implement a basic interface placeholder.
-  const root = await navigator.storage.getDirectory();
+  const root = asset.vaultDir ?? (await navigator.storage.getDirectory());
   const fileHandle = await root.getFileHandle(asset.originalName, {
     create: true,
   });
   const writable = await fileHandle.createWritable();
   await writable.write(asset.blob);
   await writable.close();
+
+  const vaultId = asset.vaultId?.trim();
+  if (vaultId) {
+    try {
+      (asset.onOpfsMutation ?? emitOpfsMutation)({
+        type: "put",
+        vaultId,
+        filePath: asset.originalName,
+      });
+    } catch (err) {
+      console.warn("[Importer] Failed to emit OPFS mutation", err);
+    }
+  }
   return asset.originalName;
 }

@@ -19,6 +19,7 @@ import {
   withAdventurePackagePinLock,
   type AdventurePackagePinLock,
 } from "./adventure-package-pin-lock.js";
+import { emitOpfsMutation } from "#lib/utils/opfs.js";
 
 function splitPackagePath(path: string): { dirs: string[]; fileName: string } {
   const parts = path.split("/").filter((part) => part.length > 0);
@@ -136,6 +137,7 @@ export class AdventurePackageRepository {
         } finally {
           await writable.close();
         }
+        emitOpfsMutation({ type: "put", vaultId, filePath: path });
       },
       list: async (dirPath: string): Promise<string[]> => {
         const root = await this.requireRoot(vaultId);
@@ -183,6 +185,7 @@ export class AdventurePackageRepository {
         if (!dir) return;
         try {
           await dir.removeEntry(fileName);
+          emitOpfsMutation({ type: "delete", vaultId, filePath: path });
         } catch (error) {
           if (!isNotFoundError(error)) throw error;
         }

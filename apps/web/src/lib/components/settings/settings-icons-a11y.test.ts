@@ -7,6 +7,8 @@ const components = [
   "CloudDestinationSettings.svelte",
   "DriveSettings.svelte",
   "ImportSettings.svelte",
+  "LocalFolderMirrorSettings.svelte",
+  "MirrorConflictsBanner.svelte",
   "ThemeSelector.svelte",
   "VaultSettings.svelte",
   "WorldThemePicker.svelte",
@@ -17,7 +19,7 @@ describe("settings decorative icons", () => {
     for (const component of components) {
       const source = readFileSync(join(settingsDirectory, component), "utf8");
       const iconSpans = (source.match(/<span\b[^>]*>/g) ?? []).filter(
-        (tag) => tag.includes("icon-[") || tag.includes("{option.icon}"),
+        (tag) => tag.includes("icon-[") || tag.includes(".icon}"),
       );
 
       expect(iconSpans, component).not.toHaveLength(0);

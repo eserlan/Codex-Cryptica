@@ -1165,7 +1165,8 @@ describe("published answers", () => {
         (topic) => topic.href === MAGIC_SYSTEMS_TOPIC_CONFIG.canonicalPath,
       ),
     );
-    expect(magicAnswers).toHaveLength(10);
+    // The topic keeps gaining answers, so only require the launch set.
+    expect(magicAnswers.length).toBeGreaterThanOrEqual(10);
     expect(
       magicAnswers.every((answer) =>
         answer.relatedTools.every(
