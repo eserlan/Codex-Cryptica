@@ -144,7 +144,9 @@ export const howToPlayRpg: AnswerConfigInput = {
         "utf-8",
       );
 
-      expect(() => syncAnswers(tempDir)).toThrow(/Could not parse answer export/);
+      expect(() => syncAnswers(tempDir)).toThrow(
+        /Could not parse answer export/,
+      );
     });
 
     it("throws on duplicate slugs across two answer files", () => {

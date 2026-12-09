@@ -53,9 +53,9 @@ describe("answer metadata generation", () => {
       count: 2,
     });
     expect(fs.existsSync(metadataPath)).toBe(false);
-    expect(
-      fs.existsSync(path.join(directory, "metadata/categories")),
-    ).toBe(false);
+    expect(fs.existsSync(path.join(directory, "metadata/categories"))).toBe(
+      false,
+    );
 
     const alphaMeta = (
       await import(path.join(directory, "metadata/alpha-answer.ts"))

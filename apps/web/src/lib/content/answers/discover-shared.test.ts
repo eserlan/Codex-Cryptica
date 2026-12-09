@@ -107,9 +107,7 @@ describe("discover-shared", () => {
     ).toThrow(/must match file name "wrong\.ts"/);
 
     expect(() =>
-      extractValidatedAnswerMetadata([
-        { fileName: "broken.ts", module: {} },
-      ]),
+      extractValidatedAnswerMetadata([{ fileName: "broken.ts", module: {} }]),
     ).toThrow(/Expected default export with summary\.slug/);
   });
 });

@@ -199,9 +199,9 @@ describe("runCli", () => {
       },
     };
 
-    expect(() =>
-      runCli({ registry: brokenRegistry, args: [], exit }),
-    ).toThrow("exit:1");
+    expect(() => runCli({ registry: brokenRegistry, args: [], exit })).toThrow(
+      "exit:1",
+    );
     expect(exitCodes).toEqual([1]);
   });
 });
