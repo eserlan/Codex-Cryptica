@@ -183,6 +183,7 @@ describe("magic systems topic hub config (#5680)", () => {
         [
           "/answers/how-to-evaluate-a-magic-system",
           "/tools/magic-system-evaluator",
+          "/generators/no-such-magic-generator",
           "/generators/magic-system",
         ],
         deps,
@@ -190,7 +191,7 @@ describe("magic systems topic hub config (#5680)", () => {
     ).toEqual([
       "/answers/how-to-evaluate-a-magic-system",
       "/tools/magic-system-evaluator",
-      "/generators/magic-system",
+      "/generators/no-such-magic-generator",
     ]);
   });
 
