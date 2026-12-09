@@ -97,12 +97,14 @@ import { howDoYouCreateAMagicSystem } from "./how-do-you-create-a-magic-system";
 import { howDoYouCreateAPantheon } from "./how-do-you-create-a-pantheon";
 import { howDoYouCreateASecretSocietyForAnRpgCampaign } from "./how-do-you-create-a-secret-society-for-an-rpg-campaign";
 import { howDoYouCreateQuestHooksWithoutRailroading } from "./how-do-you-create-quest-hooks-without-railroading";
+import { howDoYouDesignLimitationsForAMagicSystem } from "./how-do-you-design-limitations-for-a-magic-system";
 import { howDoYouDesignRpgPuzzlesThatDoNotStallTheGame } from "./how-do-you-design-rpg-puzzles-that-do-not-stall-the-game";
 import { howDoYouGenerateUsefulRpgRumours } from "./how-do-you-generate-useful-rpg-rumours";
 import { howDoYouGiveHintsForAnRpgPuzzleWithoutGivingAwayTheAnswer } from "./how-do-you-give-hints-for-an-rpg-puzzle-without-giving-away-the-answer";
 import { howDoYouHandleCharacterDeathInATabletopRpg } from "./how-do-you-handle-character-death-in-a-tabletop-rpg";
 import { howDoYouHandlePlayersGoingOffScriptAsAGm } from "./how-do-you-handle-players-going-off-script-as-a-gm";
 import { howDoYouHandlePlayersReachingTheWrongConclusionInAnRpgMystery } from "./how-do-you-handle-players-reaching-the-wrong-conclusion-in-an-rpg-mystery";
+import { howDoYouHandleWantedLevelsAndHeatInATabletopRpg } from "./how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg";
 import { howDoYouHelpPlayersRememberWhatHappenedInATtrpgCampaign } from "./how-do-you-help-players-remember-what-happened-in-a-ttrpg-campaign";
 import { howDoYouImproviseNpcsOnTheSpot } from "./how-do-you-improvise-npcs-on-the-spot";
 import { howDoYouKeepASoloRpgFromFeelingRandom } from "./how-do-you-keep-a-solo-rpg-from-feeling-random";
@@ -185,6 +187,7 @@ import { whatRpgShouldIPlayForInvestigativeHorror } from "./what-rpg-should-i-pl
 import { whatRpgShouldIUseForTacticalCombat } from "./what-rpg-should-i-use-for-tactical-combat";
 import { whatRpgSystemIsGoodForSoloPlay } from "./what-rpg-system-is-good-for-solo-play";
 import { whatRpgSystemShouldWeTryInsteadOfDnd } from "./what-rpg-system-should-we-try-instead-of-dnd";
+import { whatRpgSystemsWorkBestForAGtaStyleCampaign } from "./what-rpg-systems-work-best-for-a-gta-style-campaign";
 import { whatRpgWorksForPoliticalIntrigueAndFactionPlay } from "./what-rpg-works-for-political-intrigue-and-faction-play";
 import { whatShouldANewDndPlayerKnowBeforeTheirFirstGame } from "./what-should-a-new-dnd-player-know-before-their-first-game";
 import { whatShouldANewDndPlayerLearnFirst } from "./what-should-a-new-dnd-player-learn-first";
@@ -306,12 +309,14 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     howDoYouCreateAPantheon,
     howDoYouCreateASecretSocietyForAnRpgCampaign,
     howDoYouCreateQuestHooksWithoutRailroading,
+    howDoYouDesignLimitationsForAMagicSystem,
     howDoYouDesignRpgPuzzlesThatDoNotStallTheGame,
     howDoYouGenerateUsefulRpgRumours,
     howDoYouGiveHintsForAnRpgPuzzleWithoutGivingAwayTheAnswer,
     howDoYouHandleCharacterDeathInATabletopRpg,
     howDoYouHandlePlayersGoingOffScriptAsAGm,
     howDoYouHandlePlayersReachingTheWrongConclusionInAnRpgMystery,
+    howDoYouHandleWantedLevelsAndHeatInATabletopRpg,
     howDoYouHelpPlayersRememberWhatHappenedInATtrpgCampaign,
     howDoYouImproviseNpcsOnTheSpot,
     howDoYouKeepASoloRpgFromFeelingRandom,
@@ -394,6 +399,7 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     whatRpgShouldIUseForTacticalCombat,
     whatRpgSystemIsGoodForSoloPlay,
     whatRpgSystemShouldWeTryInsteadOfDnd,
+    whatRpgSystemsWorkBestForAGtaStyleCampaign,
     whatRpgWorksForPoliticalIntrigueAndFactionPlay,
     whatShouldANewDndPlayerKnowBeforeTheirFirstGame,
     whatShouldANewDndPlayerLearnFirst,
