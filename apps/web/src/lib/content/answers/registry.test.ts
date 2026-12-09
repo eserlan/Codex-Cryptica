@@ -1165,7 +1165,7 @@ describe("published answers", () => {
         (topic) => topic.href === MAGIC_SYSTEMS_TOPIC_CONFIG.canonicalPath,
       ),
     );
-    expect(magicAnswers).toHaveLength(9);
+    expect(magicAnswers).toHaveLength(10);
     expect(
       magicAnswers.every((answer) =>
         answer.relatedTools.every(
