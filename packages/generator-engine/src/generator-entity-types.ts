@@ -14,6 +14,7 @@ export const GENERATOR_ENTITY_TYPE: Record<GeneratorId, string> = {
   "faction-roster": "note",
   settlement: "location",
   "magic-item": "item",
+  "magic-system": "note",
   "minor-magic-item": "item",
   artifact: "item",
   event: "event",

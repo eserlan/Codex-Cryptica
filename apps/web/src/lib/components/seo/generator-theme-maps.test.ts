@@ -41,6 +41,7 @@ describe("shouldSyncGeneratorTheme", () => {
     expect(shouldSyncGeneratorTheme("secret-society")).toBe(true);
     expect(shouldSyncGeneratorTheme("plot-twist-generator")).toBe(true);
     expect(shouldSyncGeneratorTheme("mystery-investigation")).toBe(true);
+    expect(shouldSyncGeneratorTheme("magic-system")).toBe(true);
   });
 
   it("is false for an unrecognized slug", () => {

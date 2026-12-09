@@ -253,6 +253,17 @@ const LAYOUT_RULES: LayoutRule[] = [
     // genuine quick-lookup summary stays in the rail.
     railSections: new Set(["At a Glance"]),
   },
+  {
+    label: "magic-system",
+    unrecognizedLoreToRail: true,
+    railSections: new Set([
+      "At a Glance",
+      "Author Intent & Adjudication Guide",
+      "Hidden Truths, Loopholes & Escalation",
+      "Connected Entities",
+      "Adventure Hooks",
+    ]),
+  },
 ];
 
 /** A venue's trouble can be repeated in the body as well as the GM rail. */

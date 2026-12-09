@@ -1,9 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { GuestExporter } from "@codex/vault-engine";
+import type { Entity } from "schema";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
 import {
   businessGeneratorOutput as businessGeneratorOutputFor,
   generateBusinessLocal,
+  generateMagicSystemLocal,
 } from "generator-engine";
+import { SeoImportService } from "#lib/services/seo/import-handler.js";
 import type { SessionEntity } from "generator-engine";
 import {
   saveGeneratorOutput,
@@ -132,6 +136,20 @@ const paths: Array<{
       ),
   },
   {
+    name: "magic system",
+    expected: { generatorType: "magic-system", isHubBatch: true },
+    run: (deps) =>
+      saveGeneratorOutput(
+        generateMagicSystemLocal({
+          genre: "Classic Fantasy",
+          designApproach: "Hard (Explicit Rules & Limits)",
+        }) as unknown as GeneratorOutput,
+        { content: "", lore: "" },
+        "magic-system",
+        deps,
+      ),
+  },
+  {
     name: "session hub",
     expected: { generatorType: "hub", isHubBatch: true },
     run: (deps) =>
@@ -188,7 +206,7 @@ describe.each(paths)("handoff failure signal: $name", (path) => {
 });
 
 describe("offline generator save adapter readiness", () => {
-  it.each(["business", "point-crawl"] as const)(
+  it.each(["business", "point-crawl", "magic-system"] as const)(
     "saves a %s result offline after route setup preloads its adapter",
     async (slug) => {
       await preloadLocalGenerator(slug);
@@ -200,7 +218,13 @@ describe("offline generator save adapter readiness", () => {
       try {
         const deps = dependencies();
         const result = await saveGeneratorOutput(
-          slug === "business" ? businessOutput() : pointCrawlFailureOutput,
+          slug === "business"
+            ? businessOutput()
+            : slug === "magic-system"
+              ? (generateMagicSystemLocal({
+                  genre: "Classic Fantasy",
+                }) as unknown as GeneratorOutput)
+              : pointCrawlFailureOutput,
           { content: "", lore: "" },
           slug,
           deps,
@@ -499,5 +523,134 @@ describe("generator save flows", () => {
       itemCount: 3,
       relatedEntityCount: 6,
     });
+  });
+
+  it("imports a magic-system batch into SeoImportService with linked entities and GM secrecy enforced on GuestExporter", async () => {
+    const generated = generateMagicSystemLocal({
+      genre: "Classic Fantasy",
+      designApproach: "Hybrid (Structured Craft, Uncanny Edges)",
+    }) as unknown as GeneratorOutput;
+
+    const memStorage = new Map<string, string>();
+    const storageApi = {
+      getItem: (k: string) => memStorage.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        memStorage.set(k, v);
+      },
+      removeItem: (k: string) => {
+        memStorage.delete(k);
+      },
+    };
+    const deps = {
+      store: (key: string, val: string) => storageApi.setItem(key, val),
+      track: vi.fn(),
+      countRelatedEntities: vi.fn().mockReturnValue(2),
+      trackFailure: vi.fn(),
+    };
+
+    const query = await saveGeneratorOutput(
+      generated,
+      { content: "", lore: "" },
+      "magic-system",
+      deps,
+    );
+    expect(query).toContain("utm_source=generator-magic-system");
+
+    const entities: Record<string, Entity & { connections: any[] }> = {};
+    let seq = 0;
+    const vaultStore = {
+      isInitialized: true,
+      activeVaultId: "v-magic",
+      entities,
+      get allEntities() {
+        return Object.values(entities);
+      },
+      selectedEntityId: null as string | null,
+      init: vi.fn().mockResolvedValue(undefined),
+      switchVault: vi.fn().mockResolvedValue(undefined),
+      createEntity: vi.fn(
+        async (type: Entity["type"], title: string, data: any) => {
+          const id = `ms-${++seq}`;
+          entities[id] = {
+            id,
+            type,
+            kind: data.kind,
+            title,
+            content: data.content ?? "",
+            lore: data.lore ?? "",
+            labels: data.labels ?? [],
+            status: data.status ?? "active",
+            aliases: [],
+            connections: [],
+          } as Entity & { connections: any[] };
+          return id;
+        },
+      ),
+      updateEntity: vi.fn(async (id: string, patch: any) => {
+        Object.assign(entities[id], patch);
+      }),
+      addConnection: vi.fn(
+        async (src: string, target: string, type: string, label?: string) => {
+          entities[src].connections.push({
+            target,
+            type,
+            ...(label ? { label } : {}),
+          });
+        },
+      ),
+    };
+    const registryStore = {
+      vaultName: "Magic Vault",
+      availableVaults: [{ id: "v-magic", name: "Magic Vault" }],
+      init: vi.fn().mockResolvedValue(undefined),
+      createVault: vi.fn(),
+      setActiveVault: vi.fn(),
+    };
+    const importService = new SeoImportService(
+      vaultStore as never,
+      registryStore as never,
+      storageApi,
+      undefined,
+      { location: { search: query }, history: { replaceState: vi.fn() } },
+    );
+
+    const imported = await importService.checkAndHandlePendingImport();
+    expect(imported).toMatchObject({
+      status: "imported",
+      count: 3,
+      rootTitle: generated.title,
+      sourceGeneratorType: "magic-system",
+    });
+
+    const systemEntity = Object.values(entities).find(
+      (e) => e.kind === "magic-system",
+    );
+    const institutionEntity = Object.values(entities).find(
+      (e) => e.type === "faction",
+    );
+    const resourceEntity = Object.values(entities).find(
+      (e) => e.id !== systemEntity?.id && e.id !== institutionEntity?.id,
+    );
+    expect(systemEntity).toBeDefined();
+    expect(institutionEntity).toBeDefined();
+    expect(resourceEntity).toBeDefined();
+    expect(systemEntity!.connections.length).toBeGreaterThanOrEqual(2);
+
+    const guestBundle = GuestExporter.export({
+      entities: Object.values(entities),
+      defaultVisibility: "visible",
+      activeTheme: { primaryColor: "#000000" },
+      publishId: "magic-system-publish-check",
+      vaultTitle: "Magic Vault",
+      publisherVersion: "test",
+    });
+    const serializedGuest = JSON.stringify(guestBundle);
+    expect(serializedGuest).toContain(generated.title);
+    expect(serializedGuest).not.toContain(
+      generated.magicSystem!.institution.secret,
+    );
+    expect(serializedGuest).not.toContain(
+      generated.magicSystem!.resource.gmSecret,
+    );
   });
 });

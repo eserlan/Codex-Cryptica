@@ -17,6 +17,7 @@ import { getGenerator } from "./campaign-generator-registry";
 import { generateBusinessWithAI } from "./campaign-business-generation";
 import { generateCouncilVoteWithAI } from "./campaign-council-vote-generation";
 import { generateCampaignMysteryWithAI } from "./campaign-mystery-generation";
+import { generateCampaignMagicSystemWithAI } from "./campaign-magic-system-generation";
 import { getThemeDefaults } from "./campaign-generator-theme";
 import type {
   CampaignGeneratorDefinition,
@@ -34,6 +35,17 @@ type AIRoute = (
 
 /** Generators with their own route; anything else uses the generic one. */
 const AI_ROUTES = new Map<string, AIRoute>([
+  [
+    "magic-system",
+    (ctx, generator, request, bannedNames, signal) =>
+      generateCampaignMagicSystemWithAI(
+        ctx.gateway,
+        generator,
+        request,
+        bannedNames,
+        signal,
+      ),
+  ],
   [
     "mystery-investigation",
     (ctx, generator, request, bannedNames, signal) =>
