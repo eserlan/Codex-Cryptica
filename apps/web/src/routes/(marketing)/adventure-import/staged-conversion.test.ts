@@ -8,12 +8,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import Ajv2020 from "ajv/dist/2020";
 import { describe, expect, it } from "vitest";
 import {
   type AdventureJsonV1,
   validateAdventureJson,
 } from "@codex/adventure-engine";
 import {
+  reconcileManifests,
   STAGED_ASSEMBLE_FUNCTION,
   STAGED_ASSEMBLE_SCRIPT,
   STAGED_CHECK_FUNCTION,
@@ -25,6 +27,10 @@ import {
   STAGED_INVENTORY_PROMPT,
   STAGED_MANIFEST_EXAMPLE,
   STAGED_NEW_CHAT_PROMPT,
+  STAGED_PART_INVENTORY_PROMPT,
+  STAGED_RECONCILE_FUNCTION,
+  STAGED_RECONCILE_INVENTORY_PROMPT,
+  STAGED_RECONCILE_SCRIPT,
   STAGED_SAME_CHAT_PROMPT,
 } from "./staged-conversion.js";
 
@@ -440,6 +446,8 @@ describe("staged conversion: prompts and failure modes (#4896)", () => {
   it("keeps every prompt provider-neutral", () => {
     for (const text of [
       STAGED_INVENTORY_PROMPT,
+      STAGED_PART_INVENTORY_PROMPT,
+      STAGED_RECONCILE_INVENTORY_PROMPT,
       STAGED_CHUNK_PROMPT,
       STAGED_COVERAGE_PROMPT,
     ]) {
@@ -856,4 +864,617 @@ describe("Stage 3 coverage inputs", () => {
       expect(/not proof|does not prove/.test(text)).toBe(true);
     });
   }
+});
+
+describe("hierarchical inventory for very long sources (#5043)", () => {
+  const checkpointSchema = JSON.parse(
+    readFileSync(
+      resolve(
+        import.meta.dirname,
+        "../../../../static/schemas/adventure-checkpoint/v1.json",
+      ),
+      "utf8",
+    ),
+  );
+  const validateCheckpoint = new Ajv2020({
+    strict: false,
+    allErrors: true,
+  }).compile(checkpointSchema);
+
+  const compileFunctionReconcile = new Function(
+    `${STAGED_RECONCILE_FUNCTION}; return reconcileManifests;`,
+  )() as typeof reconcileManifests;
+
+  const bookMetadata = {
+    formatVersion: "adventure-json/v1",
+    id: "vault-of-storms",
+    title: "The Vault of Storms",
+    version: "1.0.0",
+    premise: {
+      background: "Three coastal baronies share a sunken citadel.",
+      hook: "Stop the tide engine before the autumn equinox.",
+    },
+    source: {
+      title: "The Vault of Storms",
+      license: "CC0-1.0",
+    },
+  };
+
+  const makePaginatedParts = () => {
+    const part1 = {
+      kind: "codex-cryptica.adventure-checkpoint",
+      manifestVersion: 1,
+      status: "partial",
+      metadata: bookMetadata,
+      source: {
+        fileName: "vault-of-storms.pdf",
+        pageCount: 120,
+        unreadable: [],
+      },
+      sections: [
+        {
+          key: "s01",
+          title: "Harbour Ward",
+          pages: { from: 1, to: 25 },
+          idPrefix: "harbour-",
+          chunkFile: "chunk-01.json",
+          owns: [
+            { id: "harbour-loc-dock", collection: "locations", page: 4 },
+            { id: "harbour-actor-admiral", collection: "actors", page: 12 },
+          ],
+          expectedCounts: { locations: 1, actors: 1 },
+        },
+        {
+          key: "s02",
+          title: "Salt Marsh",
+          pages: { from: 26, to: 45 },
+          idPrefix: "marsh-",
+          chunkFile: "chunk-02.json",
+          owns: [{ id: "marsh-clue-chart", collection: "clues", page: 33 }],
+          expectedCounts: { clues: 1 },
+        },
+      ],
+      sharedIds: [
+        { id: "harbour-actor-admiral", collection: "actors", owner: "s01" },
+      ],
+      completed: [],
+      pending: [],
+      gaps: [],
+    };
+
+    const part2 = {
+      kind: "codex-cryptica.adventure-checkpoint",
+      manifestVersion: 1,
+      status: "partial",
+      metadata: {
+        ...bookMetadata,
+        premise: {
+          hook: bookMetadata.premise.hook,
+          background: bookMetadata.premise.background,
+        },
+      },
+      source: {
+        fileName: "vault-of-storms.pdf",
+        pageCount: 120,
+        unreadable: [],
+      },
+      sections: [
+        {
+          key: "s03",
+          title: "Cliff Causeway",
+          pages: { from: 46, to: 80 },
+          idPrefix: "cliff-",
+          chunkFile: "chunk-03.json",
+          owns: [
+            { id: "cliff-faction-pilots", collection: "factions", page: 52 },
+            { id: "cliff-scene-beacon", collection: "scenes", page: 70 },
+          ],
+          expectedCounts: { factions: 1, scenes: 1 },
+        },
+      ],
+      sharedIds: [
+        { id: "harbour-actor-admiral", collection: "actors", owner: "s01" },
+        { id: "citadel-loc-engine", collection: "locations", owner: "s04" },
+      ],
+      completed: [],
+      pending: [],
+      gaps: [],
+    };
+
+    const part3 = {
+      kind: "codex-cryptica.adventure-checkpoint",
+      manifestVersion: 1,
+      status: "partial",
+      metadata: bookMetadata,
+      source: {
+        fileName: "vault-of-storms.pdf",
+        pageCount: 120,
+        unreadable: [
+          { from: 111, to: 120, note: "Scanned appendix, unreadable." },
+        ],
+      },
+      sections: [
+        {
+          key: "s04",
+          title: "Sunken Citadel",
+          pages: { from: 81, to: 110 },
+          idPrefix: "citadel-",
+          chunkFile: "chunk-04.json",
+          owns: [
+            { id: "citadel-loc-engine", collection: "locations", page: 84 },
+            { id: "citadel-ending-calm", collection: "endings", page: 108 },
+          ],
+          expectedCounts: { locations: 1, endings: 1 },
+        },
+      ],
+      sharedIds: [
+        { id: "citadel-loc-engine", collection: "locations", owner: "s04" },
+      ],
+      completed: [],
+      pending: [],
+      gaps: [{ pages: { from: 111, to: 120 }, note: "Scanned appendix." }],
+    };
+
+    return [part1, part2, part3];
+  };
+
+  it("provides self-contained Stage 1a and Stage 1b prompts aligned with the checkpoint schema", () => {
+    expect(STAGED_PART_INVENTORY_PROMPT).toContain("Stage 1a");
+    expect(STAGED_PART_INVENTORY_PROMPT).toContain("Inventory mode");
+    expect(STAGED_PART_INVENTORY_PROMPT).toContain(
+      "adventure-checkpoint/v1.json",
+    );
+    expect(STAGED_PART_INVENTORY_PROMPT).toContain('"status" to "partial"');
+    expect(STAGED_PART_INVENTORY_PROMPT).toContain(
+      "Part 1 locks this metadata",
+    );
+    expect(STAGED_PART_INVENTORY_PROMPT).toContain(
+      'copy Part 1\'s "metadata" object unchanged',
+    );
+    expect(STAGED_PART_INVENTORY_PROMPT).toContain(
+      "Sections must never overlap",
+    );
+    expect(STAGED_PART_INVENTORY_PROMPT).toContain('"sharedIds"');
+    expect(STAGED_PART_INVENTORY_PROMPT).toContain(
+      "do not write any Adventure JSON",
+    );
+
+    expect(STAGED_RECONCILE_INVENTORY_PROMPT).toContain("Stage 1b");
+    expect(STAGED_RECONCILE_INVENTORY_PROMPT).toContain("Inventory mode");
+    expect(STAGED_RECONCILE_INVENTORY_PROMPT).toContain(
+      "adventure-checkpoint/v1.json",
+    );
+    expect(STAGED_RECONCILE_INVENTORY_PROMPT).toContain('Unify "sharedIds"');
+    expect(STAGED_RECONCILE_INVENTORY_PROMPT).toContain('one defining "owner"');
+    expect(STAGED_RECONCILE_INVENTORY_PROMPT).toContain(
+      "unique and continuous",
+    );
+    expect(STAGED_RECONCILE_INVENTORY_PROMPT).toContain(
+      "Never invent sections, entries, page numbers or owners",
+    );
+    expect(STAGED_RECONCILE_INVENTORY_PROMPT).toContain("node reconcile.js");
+  });
+
+  it("reconciles a 120-page 3-part inventory cleanly and passes Ajv schema validation", () => {
+    const parts = makePaginatedParts();
+    for (const part of parts) {
+      expect(validateCheckpoint(part)).toBe(true);
+    }
+
+    // Pass parts out of page order to verify sorting and cross-part sharedIds resolution.
+    const result = reconcileManifests([parts[2], parts[0], parts[1]]);
+
+    expect(result.ok).toBe(true);
+    expect(result.errors).toEqual([]);
+    expect(result.manifest).not.toBeNull();
+    expect(validateCheckpoint(result.manifest)).toBe(true);
+    expect(result.manifest?.sections.map((s) => s.key)).toEqual([
+      "s01",
+      "s02",
+      "s03",
+      "s04",
+    ]);
+    expect(result.manifest?.sharedIds).toEqual([
+      { id: "citadel-loc-engine", collection: "locations", owner: "s04" },
+      { id: "harbour-actor-admiral", collection: "actors", owner: "s01" },
+    ]);
+    expect(result.manifest?.source.unreadable).toEqual([
+      { from: 111, to: 120, note: "Scanned appendix, unreadable." },
+    ]);
+    expect(result.manifest?.gaps).toEqual([
+      { pages: { from: 111, to: 120 }, note: "Scanned appendix." },
+    ]);
+  });
+
+  it("deduplicates identical unreadable, completed, pending, and gaps entries", () => {
+    const parts = makePaginatedParts();
+    const sharedGap = {
+      pages: { from: 111, to: 120 },
+      note: "Scanned appendix.",
+    };
+    const sharedCompleted = {
+      section: "s01",
+      file: "chunk-01.json",
+      counts: { locations: 1, actors: 1 },
+    };
+    const sharedPending = {
+      id: "citadel-loc-engine",
+      referencedBy: "cliff-scene-beacon",
+      expectedIn: "s04",
+    };
+    parts[0]!.source.unreadable.push({
+      from: 111,
+      to: 120,
+      note: "Scanned appendix, unreadable.",
+    });
+    parts[0]!.gaps.push(sharedGap);
+    parts[0]!.completed.push(sharedCompleted);
+    parts[1]!.completed.push(structuredClone(sharedCompleted));
+    parts[1]!.pending.push(sharedPending);
+    parts[2]!.pending.push(structuredClone(sharedPending));
+
+    const result = reconcileManifests(parts);
+    expect(result.ok).toBe(true);
+    expect(validateCheckpoint(result.manifest)).toBe(true);
+    expect(result.manifest?.source.unreadable).toHaveLength(1);
+    expect(result.manifest?.gaps).toEqual([sharedGap]);
+    expect(result.manifest?.completed).toEqual([sharedCompleted]);
+    expect(result.manifest?.pending).toEqual([sharedPending]);
+  });
+
+  it("merges unpaginated anchor-based parts in part order and passes Ajv validation", () => {
+    const base = {
+      kind: "codex-cryptica.adventure-checkpoint",
+      manifestVersion: 1,
+      status: "partial",
+      metadata: bookMetadata,
+      source: {
+        fileName: "vault-of-storms.md",
+        pageCount: null,
+        unreadable: [],
+      },
+      completed: [],
+      pending: [],
+      gaps: [],
+    };
+    const part1 = {
+      ...base,
+      sections: [
+        {
+          key: "s01",
+          title: "Overview",
+          anchor: "#overview",
+          idPrefix: "ov-",
+          chunkFile: "chunk-01.json",
+          owns: [
+            { id: "ov-actor-pilot", collection: "actors", anchor: "#overview" },
+          ],
+          expectedCounts: { actors: 1 },
+        },
+      ],
+      sharedIds: [{ id: "ov-actor-pilot", collection: "actors", owner: "s01" }],
+    };
+    const part2 = {
+      ...base,
+      source: {
+        fileName: "vault-of-storms.md",
+        pageCount: null,
+        unreadable: [{ anchor: "#appendix-map", note: "Image-only map." }],
+      },
+      sections: [
+        {
+          key: "s02",
+          title: "The Engine Room",
+          anchor: "#engine-room",
+          idPrefix: "eng-",
+          chunkFile: "chunk-02.json",
+          owns: [
+            {
+              id: "eng-loc-turbine",
+              collection: "locations",
+              anchor: "#engine-room",
+            },
+          ],
+          expectedCounts: { locations: 1 },
+        },
+      ],
+      sharedIds: [{ id: "ov-actor-pilot", collection: "actors", owner: "s01" }],
+    };
+
+    const result = reconcileManifests([part1, part2]);
+    expect(result.ok).toBe(true);
+    expect(validateCheckpoint(result.manifest)).toBe(true);
+    expect(result.manifest?.sections.map((s) => s.key)).toEqual(["s01", "s02"]);
+    expect(result.manifest?.source.pageCount).toBeNull();
+    expect(result.manifest?.source.unreadable).toEqual([
+      { anchor: "#appendix-map", note: "Image-only map." },
+    ]);
+  });
+
+  it("matches the copyable STAGED_RECONCILE_FUNCTION and STAGED_RECONCILE_SCRIPT behavior", () => {
+    expect(STAGED_RECONCILE_SCRIPT).toContain(STAGED_RECONCILE_FUNCTION);
+    expect(STAGED_RECONCILE_SCRIPT).toContain("process.exit(1)");
+    expect(STAGED_RECONCILE_SCRIPT).toContain(
+      "fs.renameSync(temporary, output)",
+    );
+    expect(STAGED_RECONCILE_SCRIPT).toContain('flag: "wx"');
+
+    const parts = makePaginatedParts();
+    const fromWrapper = reconcileManifests(parts);
+    const fromFunction = compileFunctionReconcile(parts);
+    expect(fromFunction).toEqual(fromWrapper);
+
+    const dir = mkdtempSync(join(tmpdir(), "reconcile-"));
+    try {
+      writeFileSync(join(dir, "reconcile.js"), STAGED_RECONCILE_SCRIPT);
+      writeFileSync(join(dir, "part-01.json"), JSON.stringify(parts[0]));
+      writeFileSync(join(dir, "part-02.json"), JSON.stringify(parts[1]));
+      writeFileSync(join(dir, "part-03.json"), JSON.stringify(parts[2]));
+
+      const okRun = spawnSync(
+        process.execPath,
+        ["reconcile.js", "part-01.json", "part-02.json", "part-03.json"],
+        { cwd: dir, encoding: "utf8" },
+      );
+      expect(okRun.status).toBe(0);
+      expect(okRun.stdout).toContain("Wrote");
+      const written = JSON.parse(
+        readFileSync(join(dir, "manifest.json"), "utf8"),
+      );
+      expect(written).toEqual(fromWrapper.manifest);
+      expect(validateCheckpoint(written)).toBe(true);
+
+      // Failure path leaves an existing manifest.json untouched and leaves no .tmp files.
+      writeFileSync(join(dir, "manifest.json"), "KEEP-EXISTING");
+      const conflicting = structuredClone(parts[1]!);
+      conflicting.metadata.title = "Different Book";
+      writeFileSync(join(dir, "part-bad.json"), JSON.stringify(conflicting));
+
+      const failRun = spawnSync(
+        process.execPath,
+        ["reconcile.js", "part-01.json", "part-bad.json", "part-03.json"],
+        { cwd: dir, encoding: "utf8" },
+      );
+      expect(failRun.status).not.toBe(0);
+      expect(failRun.stderr).toContain("part 2: metadata differs from part 1");
+      expect(readFileSync(join(dir, "manifest.json"), "utf8")).toBe(
+        "KEEP-EXISTING",
+      );
+      expect(readdirSync(dir).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+
+      // Usage error when called with no arguments.
+      const emptyRun = spawnSync(process.execPath, ["reconcile.js"], {
+        cwd: dir,
+        encoding: "utf8",
+      });
+      expect(emptyRun.status).not.toBe(0);
+      expect(emptyRun.stderr).toContain("Usage: node reconcile.js");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects empty and structurally invalid part manifests", () => {
+    expect(reconcileManifests([])).toEqual({
+      ok: false,
+      manifest: null,
+      errors: [expect.stringContaining("no part manifests supplied")],
+    });
+    expect(reconcileManifests(null as unknown as unknown[])).toEqual({
+      ok: false,
+      manifest: null,
+      errors: [expect.stringContaining("no part manifests supplied")],
+    });
+
+    const [part1] = makePaginatedParts();
+    expect(reconcileManifests(["not-an-object"]).ok).toBe(false);
+    expect(
+      reconcileManifests([{ ...part1, kind: "wrong-kind" }]).errors[0],
+    ).toContain("invalid manifest");
+    expect(
+      reconcileManifests([{ ...part1, manifestVersion: 2 }]).errors[0],
+    ).toContain("invalid manifest");
+
+    const badArrays = structuredClone(part1!) as Record<string, unknown>;
+    badArrays.sharedIds = null;
+    expect(reconcileManifests([badArrays]).errors).toContain(
+      "part 1: sharedIds must be an array",
+    );
+
+    const badStatus = structuredClone(part1!) as Record<string, unknown>;
+    badStatus.status = "draft";
+    expect(reconcileManifests([badStatus]).errors[0]).toContain(
+      "invalid status",
+    );
+  });
+
+  it("rejects metadata, fileName, and pageCount mismatches across parts", () => {
+    const parts = makePaginatedParts();
+    const metaMismatch = structuredClone(parts);
+    metaMismatch[1]!.metadata.id = "different-adventure";
+    expect(reconcileManifests(metaMismatch).errors).toContain(
+      "part 2: metadata differs from part 1",
+    );
+
+    const fileMismatch = structuredClone(parts);
+    fileMismatch[2]!.source.fileName = "other-book.pdf";
+    expect(
+      reconcileManifests(fileMismatch).errors.some((e) =>
+        e.includes("source.fileName"),
+      ),
+    ).toBe(true);
+
+    const pageCountMismatch = structuredClone(parts);
+    pageCountMismatch[1]!.source.pageCount = 140;
+    expect(
+      reconcileManifests(pageCountMismatch).errors.some((e) =>
+        e.includes("source.pageCount"),
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects duplicate section keys, duplicate chunkFiles, and duplicate owned ids", () => {
+    const dupKey = makePaginatedParts();
+    dupKey[1]!.sections[0]!.key = "s01";
+    expect(
+      reconcileManifests(dupKey).errors.some((e) =>
+        e.includes('duplicate section key "s01"'),
+      ),
+    ).toBe(true);
+
+    const dupChunk = makePaginatedParts();
+    dupChunk[2]!.sections[0]!.chunkFile = "chunk-02.json";
+    expect(
+      reconcileManifests(dupChunk).errors.some((e) =>
+        e.includes('duplicate chunkFile "chunk-02.json"'),
+      ),
+    ).toBe(true);
+
+    const dupId = makePaginatedParts();
+    dupId[2]!.sections[0]!.owns.push({
+      id: "harbour-actor-admiral",
+      collection: "actors",
+      page: 90,
+    });
+    expect(
+      reconcileManifests(dupId).errors.some((e) =>
+        e.includes('duplicate owned id "harbour-actor-admiral"'),
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects conflicting, unowned, and unknown-owner sharedIds", () => {
+    const ownerConflict = makePaginatedParts();
+    ownerConflict[1]!.sharedIds[0]!.owner = "s03";
+    expect(
+      reconcileManifests(ownerConflict).errors.some((e) =>
+        e.includes("conflicting sharedIds entry"),
+      ),
+    ).toBe(true);
+
+    const collectionConflict = makePaginatedParts();
+    collectionConflict[1]!.sharedIds[0]!.collection = "factions";
+    expect(
+      reconcileManifests(collectionConflict).errors.some((e) =>
+        e.includes("conflicting sharedIds entry"),
+      ),
+    ).toBe(true);
+
+    const unknownOwner = makePaginatedParts();
+    unknownOwner[0]!.sharedIds.push({
+      id: "ghost-npc",
+      collection: "actors",
+      owner: "s99",
+    });
+    expect(
+      reconcileManifests(unknownOwner).errors.some((e) =>
+        e.includes('unknown owner section "s99"'),
+      ),
+    ).toBe(true);
+
+    const notOwned = makePaginatedParts();
+    notOwned[0]!.sharedIds.push({
+      id: "harbour-not-here",
+      collection: "actors",
+      owner: "s02",
+    });
+    expect(
+      reconcileManifests(notOwned).errors.some((e) =>
+        e.includes("which does not own it"),
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects overlapping section page ranges and uncovered page gaps", () => {
+    const overlap = makePaginatedParts();
+    overlap[1]!.sections[0]!.pages = { from: 45, to: 80 };
+    expect(
+      reconcileManifests(overlap).errors.some((e) =>
+        e.includes("overlapping page range"),
+      ),
+    ).toBe(true);
+
+    // Nested overlap: s01 (1-50), s02 (10-20), s03 (21-80) -> s03 still overlaps s01.
+    const nested = makePaginatedParts();
+    nested[0]!.sections[0]!.pages = { from: 1, to: 50 };
+    nested[0]!.sections[1]!.pages = { from: 10, to: 20 };
+    nested[0]!.sections[1]!.owns = [
+      { id: "marsh-clue-chart", collection: "clues", page: 15 },
+    ];
+    nested[1]!.sections[0]!.pages = { from: 21, to: 80 };
+    expect(
+      reconcileManifests(nested).errors.filter((e) =>
+        e.includes("overlapping page range"),
+      ),
+    ).toHaveLength(2);
+
+    const gap = makePaginatedParts();
+    gap[1]!.sections[0]!.pages = { from: 51, to: 80 };
+    gap[2]!.source.unreadable = [];
+    expect(
+      reconcileManifests(gap).errors.filter((e) =>
+        e.includes("uncovered page gap"),
+      ),
+    ).toEqual([
+      expect.stringContaining("pages 46-50"),
+      expect.stringContaining("pages 111-120"),
+    ]);
+  });
+
+  it("handles huge page counts via ranges and escapes control characters in diagnostics", () => {
+    const parts = makePaginatedParts();
+    parts[0]!.source.pageCount = 100_000_000;
+    parts[1]!.source.pageCount = 100_000_000;
+    parts[2]!.source.pageCount = 100_000_000;
+    parts[2]!.source.unreadable = [{ from: 111, to: 100_000_000 }];
+    expect(reconcileManifests(parts).ok).toBe(true);
+
+    const controlParts = makePaginatedParts();
+    const evilId = "bad-\u001b[2J-id";
+    controlParts[0]!.sharedIds.push({
+      id: evilId,
+      collection: "actors",
+      owner: "s99",
+    });
+    const res = reconcileManifests(controlParts);
+    expect(res.ok).toBe(false);
+    expect(res.errors.join("\n")).toContain(JSON.stringify(evilId));
+    expect(res.errors.join("\n")).not.toContain("\u001b");
+  });
+
+  it("reconciles split fixture parts back into a manifest that passes checkStagedChunks and assemble", () => {
+    const { manifest: fullFixture, chunks } = fresh();
+    const partA = {
+      ...structuredClone(fullFixture),
+      status: "partial",
+      source: {
+        ...fullFixture.source,
+        unreadable: [],
+      },
+      sections: [fullFixture.sections[0], fullFixture.sections[1]],
+      sharedIds: [],
+      completed: [],
+      pending: [],
+      gaps: [],
+    };
+    const partB = {
+      ...structuredClone(fullFixture),
+      status: "partial",
+      sections: [fullFixture.sections[2]],
+      completed: [],
+      pending: [],
+      gaps: [],
+    };
+
+    const reconciled = reconcileManifests([partA, partB]);
+    expect(reconciled.ok).toBe(true);
+    expect(validateCheckpoint(reconciled.manifest)).toBe(true);
+    expect(check(reconciled.manifest, chunks)).toEqual({
+      ok: true,
+      problems: [],
+    });
+    const assembled = assemble(chunks.map((c) => c.json));
+    expect(assembled.errors).toEqual([]);
+    expect(validateAdventureJson(assembled.adventure).ok).toBe(true);
+  });
 });
