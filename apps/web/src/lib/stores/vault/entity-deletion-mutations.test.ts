@@ -92,7 +92,8 @@ describe("EntityDeletionMutations", () => {
       deleted: true,
     });
     expect(deps.updateEntityCount).toHaveBeenCalledWith("vault", 1);
-    expect(removeEntry).toHaveBeenCalledWith("hero.md", { recursive: true });
+    expect(removeEntry).not.toHaveBeenCalled();
+    expect(local.getDirectoryHandle).not.toHaveBeenCalled();
     expect(cacheService.remove).toHaveBeenCalledWith("vault:notes/hero.md");
     expect(vaultEventBus.emit).toHaveBeenCalledWith({
       type: "ENTITY_DELETED",

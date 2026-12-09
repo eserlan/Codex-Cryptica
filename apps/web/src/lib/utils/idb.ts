@@ -1,7 +1,11 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import type { LocalEntity } from "../stores/vault/types";
 import type { SessionJournal } from "session-journal-engine";
-import type { SyncEntry, OpfsStateEntry } from "@codex/sync-engine";
+import type {
+  SyncEntry,
+  OpfsStateEntry,
+  MirrorPendingEntry,
+} from "@codex/sync-engine";
 import type {
   GuestChatTranscript,
   PublishRegistry,
@@ -187,6 +191,13 @@ interface CodexDB extends DBSchema {
       "by-vault": string;
     };
   };
+  mirror_pending: {
+    key: [string, string]; // [vaultId, filePath]
+    value: MirrorPendingEntry;
+    indexes: {
+      "by-vault": string;
+    };
+  };
 }
 
 /** One entity's content as last pushed to Cloud Backup. */
@@ -219,7 +230,8 @@ export const DB_NAME = "CodexCryptica";
 // Bumped to 24 to add a by-speaker index on guest_chat_transcripts, so a
 // character's chat history can be queried both as the AI-voiced participant
 // and as the human's speaker character (#2302).
-export const DB_VERSION = 27;
+// Bumped to 28 to add mirror_pending store (#5710).
+export const DB_VERSION = 28;
 
 // Cached on `globalThis` (not a plain module-level `let`) so that a Vite HMR
 // update to this file can't leave two separate connection-promise slots
@@ -410,6 +422,13 @@ export function getDB(): Promise<IDBPDatabase<CodexDB>> {
           if (!db.objectStoreNames.contains("cloud_backup_base")) {
             const store = db.createObjectStore("cloud_backup_base", {
               keyPath: ["vaultId", "id"],
+            });
+            store.createIndex("by-vault", "vaultId");
+          }
+
+          if (!db.objectStoreNames.contains("mirror_pending")) {
+            const store = db.createObjectStore("mirror_pending", {
+              keyPath: ["vaultId", "filePath"],
             });
             store.createIndex("by-vault", "vaultId");
           }

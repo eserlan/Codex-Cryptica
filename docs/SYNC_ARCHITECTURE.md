@@ -132,19 +132,31 @@ These checks are hardcoded guardrails, not a complete policy engine.
 
 ## Non-Goals and Limitations
 
-The current design does not attempt to solve:
+The current manual sync design does not attempt to solve:
 
 - Rename tracking as a first-class operation
 - Cross-file or whole-sync atomicity
 - Automatic conflict merging
 - Guaranteed content hashing for every local-folder file during scan
-- Real-time background synchronization
 
-Those constraints are acceptable for the current design because sync is explicit, user-initiated, and centered on preserving OPFS as the working source of truth while still allowing export and external edits.
+## Opt-In Write-Through Folder Mirroring (#5710)
+
+In addition to manual **Save to Folder** / **Load from Folder** transfers, each vault supports an **opt-in**, one-way write-through mirror (`OPFS -> linked FSA folder`) managed by `WriteThroughMirrorService` and `FsaMirrorTarget` (`@codex/sync-engine`):
+
+1. **Gating & Verified Baseline:** `autoMirrorToFolder_<vaultId>` defaults to `false` and cannot be enabled until the vault has both a linked folder handle (`folderHandle_<vaultId>`) and a verified baseline (`folderBaseline_<vaultId>`) recorded by a clean explicit push or pull. Unlinking or relinking to a different folder (`isSameEntry === false`) resets the baseline, disables auto-mirroring, and clears `mirror_pending` and `sync_registry`.
+2. **Post-Commit Mutation Queue:** Committed OPFS mutations (`writeOpfsFile`, `deleteOpfsEntry`, and direct-OPFS writers such as adventure storage and transcripts) emit path-level events on `@codex/events`'s OPFS mutation channel. `OpfsBackend` (used by inbound manual pulls) stays unhooked so **Load from Folder** never echoes back to disk. Enqueueing coalesces per `[vaultId, filePath]` in IndexedDB (`mirror_pending`, `DB_VERSION = 28`) with unique `version` stamps and never blocks or fails the OPFS write.
+3. **Single-Path Baseline Verification (No Unattended Last-Modified-Wins):** Before overwriting or deleting any target on disk, `WriteThroughMirrorService` checks `queryPermission({ mode: "readwrite" })` without prompting and verifies the disk file against `SyncRegistry` (`(size, mtime ±1000ms)` fast path with SHA-256 fallback against `lastSyncedOpfsHash`). External edits, external deletions, and untracked disk files suspend that path as `status: "conflict"` without overwriting or resurrecting. Post-disk-write crashes recover cleanly by adopting matching disk bytes (`fsHash === opfsHash`) into `SyncRegistry`.
+4. **Exclusions & Protected Paths:** `.conflict-` files, `snapshots/`, and `.cache/` writes are excluded from unattended write-through; `images/` and `.cache/` are never deleted by write-through mirroring.
+5. **Per-Vault Mutual Exclusion:** Background drains, `SyncCoordinator.syncWithLocalFolder`, `SyncCoordinator.cleanupConflictFiles`, and relink/unlink operations serialize per vault using `withVaultMirrorLock` (`navigator.locks` `"codex-folder-mirror:<vaultId>"`, with an in-process promise-queue fallback). Startup/deferred pulls drain pending mirror work first and skip pulling if unresolved `pending`, `conflict`, or `error` rows remain.
+
+### Residual TOCTOU Risk
+
+The browser File System Access API does not provide atomic compare-and-swap preconditions (`If-Match` / generation checks) or OS-level advisory file locks (`flock`) against external applications such as Obsidian, VS Code, or desktop cloud sync clients. Although Chromium writes via `.crswap` temporary files and renames on `writable.close()` (preventing torn or partial files), a ~5–30ms Time-Of-Check-to-Time-Of-Use (TOCTOU) window exists between `statFile()` (`getFile()`) and `writable.close()` / `removeEntry()`. An external save landing inside that millisecond window cannot be detected by the browser API and will be overwritten. Users actively editing the same files in external tools should pause automatic mirroring or use explicit manual **Load from Folder** / **Save to Folder**.
 
 ## Implementation References
 
 - **Engine Logic:** `packages/sync-engine/src/SyncService.ts`
 - **Decision Logic:** `packages/sync-engine/src/DiffAlgorithm.ts`
+- **Write-Through Mirror:** `packages/sync-engine/src/WriteThroughMirrorService.ts`, `packages/sync-engine/src/FsaMirrorTarget.ts`
 - **Registry Store:** `packages/sync-engine/src/SyncRegistry.ts`
 - **Fingerprint Cache:** `packages/sync-engine/src/OpfsBackend.ts`

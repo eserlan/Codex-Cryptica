@@ -34,6 +34,11 @@ const discovery = {
   ],
   acknowledgedOverlap: [
     {
+      with: "answer-how-should-a-fantasy-adventuring-guild-handle-wages-dues-and-shared-expenses",
+      reason:
+        "The guild finance answer sets dues, wages and a common fund inside one organisation; this answer follows how a magical capability changes prices, jobs and trade across an economy.",
+    },
+    {
       with: "answer-believable-fantasy-economy",
       reason:
         "The economy answer builds a whole regional economy from resources, production, exchange, control, pressure and consequences; this answer starts from one magical capability and follows how it reprices that chain.",

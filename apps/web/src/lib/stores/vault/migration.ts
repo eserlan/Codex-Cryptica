@@ -49,22 +49,24 @@ export async function migrateStructure(opfsRoot: FileSystemDirectoryHandle) {
 
     for (const file of rootFiles) {
       const content = await file.handle.getFile().then((f) => f.text());
-      await writeOpfsFile([file.name], content, defaultVaultDir);
+      await writeOpfsFile([file.name], content, defaultVaultDir, "default");
       await opfsRoot.removeEntry(file.name);
     }
 
     if (hasImages) {
       try {
         const rootImagesDir = await opfsRoot.getDirectoryHandle("images");
-        const targetImagesDir = await defaultVaultDir.getDirectoryHandle(
-          "images",
-          { create: true },
-        );
+        await defaultVaultDir.getDirectoryHandle("images", { create: true });
 
         const imageFiles = await walkOpfsDirectory(rootImagesDir);
         for (const img of imageFiles) {
           const blob = await img.handle.getFile();
-          await writeOpfsFile(img.path, blob, targetImagesDir);
+          await writeOpfsFile(
+            ["images", ...img.path],
+            blob,
+            defaultVaultDir,
+            "default",
+          );
         }
         await opfsRoot.removeEntry("images", { recursive: true });
       } catch (err: any) {

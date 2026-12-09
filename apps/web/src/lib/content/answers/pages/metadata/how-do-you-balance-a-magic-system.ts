@@ -28,6 +28,11 @@ const discovery = {
   ],
   acknowledgedOverlap: [
     {
+      with: "answer-types-of-magic-systems",
+      reason:
+        "The types answer classifies a magic system along five axes; this answer tests whether a drafted system preserves tension, choices and spotlight, and says which limit to adjust.",
+    },
+    {
       with: "answer-create-magic-system",
       reason:
         "The creation answer designs a system's source, costs and hard limits from scratch; this answer assumes a draft system exists and tests whether it preserves tension in fiction or choices and spotlight at the table.",
