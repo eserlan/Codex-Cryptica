@@ -136,6 +136,7 @@ import { howDoYouRunAGtaInspiredTabletopRpgCampaign } from "./how-do-you-run-a-g
 import { howDoYouRunAHeistInATabletopRpg } from "./how-do-you-run-a-heist-in-a-tabletop-rpg";
 import { howDoYouRunAMysteryWithoutRailroading } from "./how-do-you-run-a-mystery-without-railroading";
 import { howDoYouRunASceneWithMultipleNpcs } from "./how-do-you-run-a-scene-with-multiple-npcs";
+import { howDoYouRunAnOpenWorldUrbanSandboxCampaign } from "./how-do-you-run-an-open-world-urban-sandbox-campaign";
 import { howDoYouRunAnRpgCampaignInOneCity } from "./how-do-you-run-an-rpg-campaign-in-one-city";
 import { howDoYouRunCharacterRolesInACyberpunkRpg } from "./how-do-you-run-character-roles-in-a-cyberpunk-rpg";
 import { howDoYouRunDndForALargeGroupOfPlayers } from "./how-do-you-run-dnd-for-a-large-group-of-players";
@@ -354,6 +355,7 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     howDoYouRunAHeistInATabletopRpg,
     howDoYouRunAMysteryWithoutRailroading,
     howDoYouRunASceneWithMultipleNpcs,
+    howDoYouRunAnOpenWorldUrbanSandboxCampaign,
     howDoYouRunAnRpgCampaignInOneCity,
     howDoYouRunCharacterRolesInACyberpunkRpg,
     howDoYouRunDndForALargeGroupOfPlayers,

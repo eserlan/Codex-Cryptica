@@ -171,6 +171,7 @@ export const howDoYouRunFactionsInASandboxCampaign: AnswerConfigInput = {
     "how-would-a-realistic-adventurers-guild-work",
     "how-do-i-structure-a-dnd-campaign",
     "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
+    "how-do-you-run-an-open-world-urban-sandbox-campaign",
     "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
   ],
   discovery: metadata.discovery,
