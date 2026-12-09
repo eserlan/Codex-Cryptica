@@ -142,18 +142,20 @@ describe("MapRecords", () => {
     expect(vault.maps.new.isWorldMap).toBeUndefined();
   });
 
-  it("preserves concurrent edits on rollback and ignores stale failures", async () => {
+  it("serializes world-map changes until each save and rollback finishes", async () => {
     const { records, vault } = setup();
     await records.createBlankMap("First");
     vault.maps.second = { ...vault.maps.new, id: "second" };
 
     let resolveFirstSave!: (saved: boolean) => void;
     let resolveSecondSave!: (saved: boolean) => void;
+    const persistedSnapshots: Array<Record<string, Map>> = [];
     vault.saveMapsWithResult
       .mockImplementationOnce(
         () =>
           new Promise<boolean>((resolve) => {
             resolveFirstSave = resolve;
+            persistedSnapshots.push(structuredClone(vault.maps));
           }),
       )
       .mockImplementationOnce(
@@ -164,17 +166,27 @@ describe("MapRecords", () => {
       );
 
     const firstAttempt = records.setAsWorldMap("new");
-    vault.maps.new = { ...vault.maps.new, name: "Renamed in flight" };
     const secondAttempt = records.setAsWorldMap("second");
+    await Promise.resolve();
 
-    resolveSecondSave(true);
-    await expect(secondAttempt).resolves.toBe(true);
+    expect(vault.saveMapsWithResult).toHaveBeenCalledOnce();
+    expect(vault.maps.new.isWorldMap).toBe(true);
+    expect(vault.maps.second.isWorldMap).toBeUndefined();
 
-    resolveFirstSave(false);
-    await expect(firstAttempt).resolves.toBe(false);
+    resolveFirstSave(true);
+    await expect(firstAttempt).resolves.toBe(true);
+    await vi.waitFor(() =>
+      expect(vault.saveMapsWithResult).toHaveBeenCalledTimes(2),
+    );
 
-    expect(vault.maps.new.name).toBe("Renamed in flight");
     expect(vault.maps.new.isWorldMap).toBe(false);
     expect(vault.maps.second.isWorldMap).toBe(true);
+    resolveSecondSave(false);
+    await expect(secondAttempt).resolves.toBe(false);
+
+    expect(persistedSnapshots[0].new.isWorldMap).toBe(true);
+    expect(persistedSnapshots[0].second.isWorldMap).toBeUndefined();
+    expect(vault.maps.new.isWorldMap).toBe(true);
+    expect(vault.maps.second.isWorldMap).toBeUndefined();
   });
 });

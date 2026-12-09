@@ -21,7 +21,7 @@ type MapRecordVault = Pick<
 
 /** Map creation, image replacement and map-record queries. */
 export class MapRecords {
-  private worldMapWriteSeq = 0;
+  private worldMapWriteQueue: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly selectMap: (id: string) => void,
@@ -29,13 +29,20 @@ export class MapRecords {
     private readonly vault: MapRecordVault = defaultVault,
   ) {}
 
-  async setAsWorldMap(id: string): Promise<boolean> {
+  setAsWorldMap(id: string): Promise<boolean> {
+    const operation = this.worldMapWriteQueue.then(() =>
+      this.persistWorldMapDesignation(id),
+    );
+    this.worldMapWriteQueue = operation.catch(() => undefined);
+    return operation;
+  }
+
+  private async persistWorldMapDesignation(id: string): Promise<boolean> {
     const maps = this.vault.maps;
     if (!maps?.[id]) {
       return false;
     }
 
-    const seq = ++this.worldMapWriteSeq;
     const previousFlags = new Map<string, boolean | undefined>();
 
     // 1. Clear existing world map flag
@@ -54,12 +61,12 @@ export class MapRecords {
     try {
       saved = await this.vault.saveMapsWithResult();
     } catch (err) {
-      this.rollbackWorldMapFlags(seq, previousFlags);
+      this.rollbackWorldMapFlags(previousFlags);
       throw err;
     }
 
     if (!saved) {
-      this.rollbackWorldMapFlags(seq, previousFlags);
+      this.rollbackWorldMapFlags(previousFlags);
       return false;
     }
 
@@ -67,13 +74,8 @@ export class MapRecords {
   }
 
   private rollbackWorldMapFlags(
-    seq: number,
     previousFlags: globalThis.Map<string, boolean | undefined>,
   ): void {
-    if (this.worldMapWriteSeq !== seq) {
-      return;
-    }
-
     const maps = this.vault.maps;
     if (!maps) {
       return;

@@ -85,6 +85,7 @@ describe("MapHUD", () => {
     layoutUIStore.isMobile = false;
     mapControlsUIStore.open = false;
     vaultMock.allMaps = [{ id: "map-1", name: "World", isWorldMap: false }];
+    mapStoreMock.activeMapId = "map-1";
     mapStoreMock.activeMap = {
       id: "map-1",
       name: "World",
@@ -305,14 +306,28 @@ describe("MapHUD", () => {
       });
 
       const button = screen.getByRole("button", { name: "SET WORLD" });
-      await fireEvent.click(button);
+      const click = fireEvent.click(button);
+      mapStoreMock.activeMapId = "map-2";
+      mapStoreMock.activeMap = {
+        id: "map-2",
+        name: "Dungeon",
+        isWorldMap: false,
+      };
+      await click;
 
       expect(mapStoreMock.setAsWorldMap).toHaveBeenCalledWith("map-1");
       expect(screen.queryByText("WORLD MAP")).toBeNull();
       const savingButton = screen.getByRole("button", { name: "SAVING..." });
       expect((savingButton as HTMLButtonElement).disabled).toBe(true);
       expect(savingButton.getAttribute("aria-busy")).toBe("true");
+      expect(savingButton.classList.contains("text-xs")).toBe(true);
 
+      mapStoreMock.activeMapId = "map-1";
+      mapStoreMock.activeMap = {
+        id: "map-1",
+        name: "World",
+        isWorldMap: true,
+      };
       resolveSave(true);
 
       await waitFor(() => {
