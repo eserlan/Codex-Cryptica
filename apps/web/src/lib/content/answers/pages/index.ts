@@ -185,6 +185,7 @@ import { whatCanIDoOnMyTurnInDndCombat } from "./what-can-i-do-on-my-turn-in-dnd
 import { whatCanPlayersActuallyBuyAndSellInAFantasySettlement } from "./what-can-players-actually-buy-and-sell-in-a-fantasy-settlement";
 import { whatDoINeedToBringToMyFirstDndGame } from "./what-do-i-need-to-bring-to-my-first-dnd-game";
 import { whatDoYouDoWithMurderHobosInAnRpgCampaign } from "./what-do-you-do-with-murder-hobos-in-an-rpg-campaign";
+import { whatHappensWhenMagicFails } from "./what-happens-when-magic-fails";
 import { whatIsAPointCrawl } from "./what-is-a-point-crawl";
 import { whatIsASoloRpgOracle } from "./what-is-a-solo-rpg-oracle";
 import { whatIsTheDifferenceBetweenGodsAndDemonLordsInAFantasyWorld } from "./what-is-the-difference-between-gods-and-demon-lords-in-a-fantasy-world";
@@ -409,6 +410,7 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     whatCanPlayersActuallyBuyAndSellInAFantasySettlement,
     whatDoINeedToBringToMyFirstDndGame,
     whatDoYouDoWithMurderHobosInAnRpgCampaign,
+    whatHappensWhenMagicFails,
     whatIsAPointCrawl,
     whatIsASoloRpgOracle,
     whatIsTheDifferenceBetweenGodsAndDemonLordsInAFantasyWorld,

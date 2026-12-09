@@ -198,6 +198,7 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
     "how-does-magic-create-social-classes-and-inequality",
     "how-common-should-magic-be-in-a-fantasy-world",
     "how-does-magic-change-society-in-a-fantasy-world",
+    "what-happens-when-magic-fails",
     "how-to-keep-character-death-meaningful-with-resurrection",
     "how-does-magic-change-warfare",
     "how-do-characters-learn-and-improve-their-magic",
