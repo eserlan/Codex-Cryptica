@@ -276,6 +276,7 @@ describe("SourceWorkspace Organization and Actions", () => {
         "Wilderness Encounters v2",
       ),
     );
+    await waitFor(() => expect(document.activeElement).toBe(actionBtn));
   });
 
   it("duplicates a table with a unique copy name", async () => {

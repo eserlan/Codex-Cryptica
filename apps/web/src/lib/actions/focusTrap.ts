@@ -5,9 +5,15 @@ const FOCUSABLE =
  * Svelte action: traps Tab/Shift-Tab focus within `node`, auto-focuses the
  * first focusable child on mount, and restores focus to the triggering element
  * on destroy. Apply to the dialog/modal root element.
+ * @param returnFocusTarget Optional stable element to restore when the opener
+ * is removed as the dialog opens.
  */
-export function focusTrap(node: HTMLElement) {
-  const triggerEl = document.activeElement as HTMLElement | null;
+export function focusTrap(
+  node: HTMLElement,
+  returnFocusTarget?: HTMLElement | null,
+) {
+  const triggerEl =
+    returnFocusTarget ?? (document.activeElement as HTMLElement | null);
   let destroyed = false;
 
   // Walks the ancestor chain checking computed display/visibility rather than

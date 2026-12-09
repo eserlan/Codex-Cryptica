@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { focusTrap } from "#lib/actions/focusTrap.js";
   import type { RandomSource } from "random-source-engine";
 
   let {
     noun,
     target,
+    returnFocusTarget = null,
     draft = $bindable(),
     error,
     impact,
@@ -12,6 +14,7 @@
   }: {
     noun: string;
     target: RandomSource;
+    returnFocusTarget?: HTMLElement | null;
     draft: string;
     error: string;
     impact: RandomSource[];
@@ -20,19 +23,19 @@
   } = $props();
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<!-- svelte-ignore a11y_click_events_have_key_events -->
 <div
   class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-150"
-  onclick={onClose}
+  role="dialog"
+  aria-modal="true"
+  tabindex="-1"
+  aria-labelledby="rename-modal-title"
+  use:focusTrap={returnFocusTarget}
+  onkeydown={(event) => {
+    if (event.key === "Escape") onClose();
+  }}
 >
   <div
-    class="w-full max-w-md rounded-xl border border-theme-border bg-theme-surface p-5 shadow-2xl animate-in zoom-in-95 duration-150"
-    onclick={(e) => e.stopPropagation()}
-    role="dialog"
-    aria-modal="true"
-    tabindex="-1"
-    aria-labelledby="rename-modal-title"
+    class="relative z-10 w-full max-w-md rounded-xl border border-theme-border bg-theme-surface p-5 shadow-2xl animate-in zoom-in-95 duration-150"
   >
     <form
       onsubmit={(e) => {
@@ -129,4 +132,11 @@
       </div>
     </form>
   </div>
+  <button
+    type="button"
+    class="absolute inset-0 z-0 cursor-default focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-inset focus-visible:outline-none"
+    aria-label={`Close rename ${noun} dialog`}
+    onpointerdown={(event) => event.preventDefault()}
+    onclick={onClose}
+  ></button>
 </div>
