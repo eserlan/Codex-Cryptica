@@ -659,4 +659,102 @@ describe("createAdventureVaultToolExecutor", () => {
     expect(String(docGet.response.content)).not.toContain("draft-1");
     expect(String(docGet.response.content)).not.toContain("Secret Ambush Plan");
   });
+
+  it("enforces the session world period across vault tools and preserves long (>1024 char) boundary redaction", async () => {
+    const { DEFAULT_CALENDAR } = await import("chronology-engine");
+    const longDraftTitle = `Secret Coup ${"z".repeat(1_500)}`;
+    const draftCoup = {
+      id: "draft-coup",
+      title: "Draft Coup",
+      type: "note",
+      content: "Secret.",
+      connections: [],
+      visibility: "visible",
+      labels: [],
+      status: "draft",
+    } as any;
+    const pastEvent = {
+      id: "evt-600",
+      title: "Pier Charter",
+      type: "event",
+      date: { year: 600 },
+      content: `${"p".repeat(7_990)}[${longDraftTitle}](draft-coup) and [Future Siege](evt-650)`,
+      connections: [],
+      visibility: "visible",
+      labels: [],
+      status: "active",
+    } as any;
+    const futureEvent = {
+      id: "evt-650",
+      title: "Future Siege",
+      type: "event",
+      date: { year: 650 },
+      content: "In 650 the black fleet burns the harbour.",
+      connections: [],
+      visibility: "visible",
+      labels: [],
+      status: "active",
+    } as any;
+    const entities = {
+      "draft-coup": draftCoup,
+      "evt-600": pastEvent,
+      "evt-650": futureEvent,
+    };
+    const vaultSource = {
+      activeVaultId: "vault-a",
+      isInitialized: true,
+      selectedEntityId: null,
+      entities,
+      allEntities: Object.values(entities),
+      inboundConnections: {},
+      defaultVisibility: "visible" as const,
+      isGuest: false,
+    };
+    const datedSession = {
+      id: "sess-1",
+      vaultId: "vault-a",
+      worldEntry: {
+        at: { year: 618 },
+        location: { kind: "provisional", name: "Port" },
+      },
+      worldTime: { elapsedMinutes: 0 },
+    } as any;
+
+    const executor = createAdventureVaultToolExecutor(
+      "vault-a",
+      vaultSource,
+      null,
+      undefined,
+      datedSession,
+      () => DEFAULT_CALENDAR,
+    );
+
+    const futureSearch = await executor({
+      name: "search_vault",
+      args: { query: "black fleet" },
+    });
+    expect(futureSearch.response.results).toEqual([]);
+
+    const futureGet = await executor({
+      name: "get_entity",
+      args: { id: "evt-650" },
+    });
+    expect(futureGet).toMatchObject({
+      ok: false,
+      response: { error: "Not found" },
+    });
+
+    const pastGet = await executor({
+      name: "get_entity",
+      args: { id: "evt-600" },
+    });
+    expect(pastGet.ok).toBe(true);
+    const body = String(pastGet.response.content);
+    expect(body).toContain("[Period applicability: historical]");
+    expect(body.length).toBeLessThanOrEqual(8_000);
+    expect(body).not.toContain("Secret Coup");
+    expect(body).not.toContain("draft-coup");
+    expect(body).not.toContain("Future Siege");
+    expect(body).not.toContain("evt-650");
+  });
 });

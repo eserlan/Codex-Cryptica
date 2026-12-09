@@ -171,7 +171,10 @@ export class AdventureRuntime {
       generate: (request, options) => {
         const executeVaultTool =
           request.executeVaultTool ??
-          deps.createVaultToolExecutor(request.session.vaultId);
+          deps.createVaultToolExecutor(
+            request.session.vaultId,
+            request.session,
+          );
         return groundedGeneration.generate(
           {
             ...request,

@@ -1,12 +1,18 @@
 import {
   isPlayerSafeEntity,
   sanitizePlayerSafeEntity,
+  truncatePlayerSafeText,
   type Entity,
   type VaultMinimal,
 } from "schema";
 import type { AISearchService } from "./config";
 import { isRetrievalEntityVisible } from "./context-retrieval-records";
-import { searchVault } from "./context-retrieval-search";
+import {
+  buildTermFrequencies,
+  extractGuestQueryTokens,
+  scoreGuestFieldBm25,
+  tokenizeGuestText,
+} from "./context-retrieval-search";
 import { getConsolidatedContext } from "./text-generation-context";
 
 export { isRetrievalEntityVisible };
@@ -16,8 +22,13 @@ export const DEFAULT_VAULT_SEARCH_LIMIT = 5;
 export const DEFAULT_MAX_CONNECTIONS_TO_EXAMINE = 200;
 const EXCERPT_MAX_CHARS = 240;
 const DEFAULT_MAX_ENTITY_CONTENT_CHARS = 32_000;
-const MAX_PLAYER_SEARCH_CONTENT_CHARS = 8_000;
-const SANITIZE_BOUNDARY_SLACK_CHARS = 1_024;
+const PRE_SANITIZE_CONTENT_CHARS = 64_000;
+const MAX_PLAYER_SEARCH_INDEX_ENTITY_CHARS = 4_000;
+const DEFAULT_MAX_SEARCH_ENTITIES_TO_EXAMINE = 2_000;
+const DEFAULT_MAX_SEARCH_ENTITIES_TO_TOKENIZE = 512;
+const DEFAULT_MAX_SEARCH_CHARS_TO_INDEX = 512_000;
+const SEARCH_INDEX_YIELD_BATCH_SIZE = 64;
+const MAX_PARTIAL_CANDIDATE_SLOTS_PER_TOKEN = 256;
 const MAX_PLAYER_PROJECTION_VARIANTS = 4;
 const MAX_ENTITY_ALIASES = 16;
 const MAX_CONNECTIONS_RESULT = 24;
@@ -26,6 +37,7 @@ const MAX_TOOL_TITLE_CHARS = 240;
 const MAX_TOOL_TYPE_CHARS = 80;
 const MAX_TOOL_ALIAS_CHARS = 120;
 const MAX_TOOL_LABEL_CHARS = 160;
+const EMPTY_ID_SET: ReadonlySet<string> = new Set();
 
 export interface VaultToolDeclaration {
   name: "search_vault" | "get_entity" | "get_connections";
@@ -204,6 +216,18 @@ export function createVaultToolHandleRegistry(
   };
 }
 
+export type VaultToolTemporalApplicability =
+  | "established"
+  | "historical"
+  | "future"
+  | "uncertain"
+  | "contradictory";
+
+export interface VaultToolTemporalPolicy {
+  cacheKey: string;
+  classifyEntity(entity: Entity): VaultToolTemporalApplicability | null;
+}
+
 export interface VaultToolDependencies {
   vault: VaultMinimal;
   searchService?: AISearchService;
@@ -218,11 +242,17 @@ export interface VaultToolDependencies {
   secrecyPolicy?: VaultToolSecrecyPolicy;
   /** Application-authorized hidden entity IDs permitted through player-visible projection (still excludes lore). */
   authorizedEntityIds?: ReadonlySet<string>;
+  /** Session world-date policy binding search, lookup, connections, and links to period canon. */
+  temporalPolicy?: VaultToolTemporalPolicy;
   /** Optional handle registry preserving exact multi-hop lookups for long IDs. */
   idHandles?: VaultToolHandleRegistry;
   /** Optional limits for callers that need a smaller per-call work budget. */
   maxEntityContentChars?: number;
   maxConnectionsToExamine?: number;
+  maxSearchEntitiesToExamine?: number;
+  maxSearchEntitiesToTokenize?: number;
+  maxSearchCharsToIndex?: number;
+  yieldBatch?: () => Promise<void>;
 }
 
 export interface VaultToolExecutionResult {
@@ -245,9 +275,28 @@ function getAllEntities(vault: VaultMinimal): Entity[] {
   return vault.allEntities ?? [];
 }
 
+const allEntitiesIdMapCache = new WeakMap<
+  readonly Entity[],
+  { len: number; map: ReadonlyMap<string, Entity> }
+>();
+
+function getAllEntitiesIdMap(
+  entities: readonly Entity[],
+): ReadonlyMap<string, Entity> {
+  const cached = allEntitiesIdMapCache.get(entities);
+  if (cached && cached.len === entities.length) return cached.map;
+  const map = new Map<string, Entity>();
+  for (const entity of entities) {
+    map.set(entity.id, entity);
+  }
+  allEntitiesIdMapCache.set(entities, { len: entities.length, map });
+  return map;
+}
+
 function findEntityById(vault: VaultMinimal, id: string): Entity | undefined {
   if (vault.entities?.[id]) return vault.entities[id];
-  return vault.allEntities?.find((e) => e.id === id);
+  if (!vault.allEntities?.length) return undefined;
+  return getAllEntitiesIdMap(vault.allEntities).get(id);
 }
 
 const fallbackHandleRegistries = new WeakMap<object, VaultToolHandleRegistry>();
@@ -278,6 +327,15 @@ function isPlayerVisibleMode(deps: VaultToolDependencies): boolean {
   return deps.secrecyPolicy === "player-visible" || Boolean(deps.vault.isGuest);
 }
 
+function isTemporalAllowed(
+  entity: Entity,
+  deps: VaultToolDependencies,
+): boolean {
+  if (!deps.temporalPolicy) return true;
+  const applicability = deps.temporalPolicy.classifyEntity(entity);
+  return applicability === "established" || applicability === "historical";
+}
+
 function isAllowedEntity(
   entity: Entity | undefined | null,
   deps: VaultToolDependencies,
@@ -287,11 +345,16 @@ function isAllowedEntity(
   if (!isPlayerVisibleMode(deps)) {
     return isRetrievalEntityVisible(entity, deps.vault);
   }
-  return isPlayerSafeEntity(
-    entity,
-    deps.vault.defaultVisibility ?? "visible",
-    deps.authorizedEntityIds,
-  );
+  if (
+    !isPlayerSafeEntity(
+      entity,
+      deps.vault.defaultVisibility ?? "visible",
+      deps.authorizedEntityIds,
+    )
+  ) {
+    return false;
+  }
+  return isTemporalAllowed(entity, deps);
 }
 
 function isHiddenVaultEntity(entity: Entity, vault: VaultMinimal): boolean {
@@ -332,12 +395,6 @@ function buildExcerptInfo(
   return { excerpt, fromLore };
 }
 
-const NOOP_SEARCH_SERVICE: AISearchService = {
-  async search() {
-    return [];
-  },
-};
-
 interface SourceEntityStamp {
   entity: Entity;
   id: string;
@@ -355,21 +412,40 @@ interface SourceEntityStamp {
   updatedAt: unknown;
 }
 
-interface CachedPlayerSafeProjection {
-  defaultVisibility: "visible" | "hidden";
-  maxSearchChars: number;
-  excludeKey: string;
-  authorizedKey: string;
-  sourceStamps: SourceEntityStamp[];
-  allKnownEntityIds: ReadonlySet<string>;
-  includedEntityIds: ReadonlySet<string>;
-  projectedById: ReadonlyMap<string, Entity>;
-  projectedVault: VaultMinimal;
+interface IndexedPlayerDoc {
+  slot: number;
+  id: string;
+  entity: Entity;
+  stamp: SourceEntityStamp;
+  allowed: boolean;
+  titleTokens: string[];
+  titleTf: Map<string, number>;
+  aliasTokens: string[];
+  aliasTf: Map<string, number>;
+  contentTokens: string[];
+  contentTf: Map<string, number>;
+  uniqueTokens: Set<string>;
 }
 
-const playerSafeProjectionCache = new WeakMap<
+interface IncrementalPlayerSearchState {
+  defaultVisibility: "visible" | "hidden";
+  maxIndexChars: number;
+  excludeKey: string;
+  authorizedKey: string;
+  temporalKey: string;
+  rawCount: number;
+  indexedCursor: number;
+  includedCount: number;
+  totalContentTokens: number;
+  docs: Array<IndexedPlayerDoc | undefined>;
+  postings: Map<string, Set<number>>;
+  titleAliasVocab: Set<string>;
+  df: Map<string, number>;
+}
+
+const incrementalSearchCache = new WeakMap<
   object,
-  CachedPlayerSafeProjection[]
+  IncrementalPlayerSearchState[]
 >();
 
 function computeContentSignature(content: string | undefined): number {
@@ -429,10 +505,8 @@ function isEntityMetaEqual(entity: Entity, stamp: SourceEntityStamp): boolean {
   );
 }
 
-function isEntityBodyStampEqual(
-  entity: Entity,
-  stamp: SourceEntityStamp,
-): boolean {
+function isEntityStampEqual(entity: Entity, stamp: SourceEntityStamp): boolean {
+  if (!isEntityMetaEqual(entity, stamp)) return false;
   const content = entity.content;
   const rawRecord = entity as { contentLoaded?: unknown; updatedAt?: unknown };
   return (
@@ -447,65 +521,92 @@ function isEntityBodyStampEqual(
   );
 }
 
-function doSourceStampsMatch(
-  rawEntities: readonly Entity[],
-  stamps: readonly SourceEntityStamp[],
-): boolean {
-  if (rawEntities.length !== stamps.length) return false;
-  for (let i = 0; i < rawEntities.length; i += 1) {
-    const entity = rawEntities[i];
-    const stamp = stamps[i];
-    if (
-      !isEntityMetaEqual(entity, stamp) ||
-      !isEntityBodyStampEqual(entity, stamp)
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function sliceBoundedRawContent(
-  content: string | undefined,
-  maxContentChars: number,
-): string {
-  if (typeof content !== "string" || content.length === 0) return "";
-  const limit = maxContentChars + SANITIZE_BOUNDARY_SLACK_CHARS;
-  return content.length > limit ? content.slice(0, limit) : content;
-}
-
-function projectPlayerSafeEntityCopy(
+function sanitizeBoundedBody(
   entity: Entity,
-  maxContentChars: number,
-  includedEntityIds: ReadonlySet<string>,
-  allKnownEntityIds: ReadonlySet<string>,
-): Entity {
+  deps: VaultToolDependencies,
+  preSanitizeLimit: number,
+): string {
+  const rawContent = entity.content ?? "";
+  const needsFullRefScan =
+    rawContent.length > preSanitizeLimit &&
+    rawContent.length <= PRE_SANITIZE_CONTENT_CHARS &&
+    rawContent.includes("]:");
+  const effectiveLimit = needsFullRefScan
+    ? PRE_SANITIZE_CONTENT_CHARS
+    : preSanitizeLimit;
+  const wasTruncated = rawContent.length > effectiveLimit;
+  const preBounded = wasTruncated
+    ? rawContent.slice(0, effectiveLimit)
+    : rawContent;
   const preSanitized: Entity = {
     id: entity.id,
-    title: truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS),
-    type: truncateBounded(entity.type, MAX_TOOL_TYPE_CHARS),
+    title: entity.title,
+    type: entity.type,
     labels: [],
-    aliases: (entity.aliases ?? [])
-      .slice(0, MAX_ENTITY_ALIASES)
-      .map((alias) => truncateBounded(alias, MAX_TOOL_ALIAS_CHARS)),
-    content: sliceBoundedRawContent(entity.content, maxContentChars),
+    aliases: [],
     connections: [],
     status: entity.status,
+    content: preBounded,
     ...(entity.biome !== undefined ? { biome: entity.biome } : {}),
   };
   const sanitized = sanitizePlayerSafeEntity(
     preSanitized,
-    includedEntityIds,
-    allKnownEntityIds,
+    EMPTY_ID_SET,
+    EMPTY_ID_SET,
+    {
+      redactTrailingIncomplete: wasTruncated,
+      isExcludedTarget: (candidateId) => {
+        const target = findEntityById(deps.vault, candidateId);
+        return Boolean(target && !isAllowedEntity(target, deps));
+      },
+    },
   );
-  delete sanitized.biome;
-  return sanitized;
+  return (sanitized.content ?? "").trim();
 }
 
-function resolvePlayerSearchContentCap(deps: VaultToolDependencies): number {
+function projectPlayerSafeContent(
+  entity: Entity,
+  deps: VaultToolDependencies,
+  maxOutputChars: number,
+  options?: { ellipsis?: boolean; preSanitizeLimit?: number },
+): string {
+  const applicability = deps.temporalPolicy?.classifyEntity(entity) ?? null;
+  let body: string;
+  if (applicability) {
+    const label = `[Period applicability: ${applicability}] `;
+    if (entity.type === "event") {
+      const clean = sanitizeBoundedBody(
+        entity,
+        deps,
+        options?.preSanitizeLimit ?? PRE_SANITIZE_CONTENT_CHARS,
+      );
+      body = clean
+        ? `${label}${clean}`
+        : `${label}${entity.title} (${entity.type}).`;
+    } else {
+      const safeTitle = truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS);
+      const safeType = truncateBounded(entity.type, MAX_TOOL_TYPE_CHARS);
+      body = `${label}${safeTitle} (${safeType}).`;
+    }
+  } else {
+    body = sanitizeBoundedBody(
+      entity,
+      deps,
+      options?.preSanitizeLimit ?? PRE_SANITIZE_CONTENT_CHARS,
+    );
+  }
+  return truncatePlayerSafeText(body, maxOutputChars, {
+    ellipsis: options?.ellipsis ?? true,
+  });
+}
+
+function resolvePlayerSearchIndexCap(deps: VaultToolDependencies): number {
   const configured =
-    deps.maxEntityContentChars ?? MAX_PLAYER_SEARCH_CONTENT_CHARS;
-  return Math.max(0, Math.min(configured, MAX_PLAYER_SEARCH_CONTENT_CHARS));
+    deps.maxEntityContentChars ?? MAX_PLAYER_SEARCH_INDEX_ENTITY_CHARS;
+  return Math.max(
+    0,
+    Math.min(configured, MAX_PLAYER_SEARCH_INDEX_ENTITY_CHARS),
+  );
 }
 
 function getVaultSnapshotCacheKey(deps: VaultToolDependencies): object {
@@ -519,154 +620,523 @@ function getVaultSnapshotCacheKey(deps: VaultToolDependencies): object {
   return deps.idHandles ?? entityMap ?? deps.vault;
 }
 
-function buildPlayerSafeProjection(
-  rawEntities: readonly Entity[],
+async function yieldBatchToEventLoop(
   deps: VaultToolDependencies,
-  maxSearchChars: number,
-  defaultVisibility: "visible" | "hidden",
-  excludeKey: string,
-  authorizedKey: string,
-): CachedPlayerSafeProjection {
-  const allKnownEntityIds = new Set<string>();
-  const includedEntityIds = new Set<string>();
-  const includedRaw: Entity[] = [];
-  const sourceStamps: SourceEntityStamp[] = [];
+): Promise<void> {
+  if (deps.yieldBatch) {
+    await deps.yieldBatch();
+    return;
+  }
+  if (typeof MessageChannel === "function") {
+    await new Promise<void>((resolve) => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => {
+        channel.port1.close();
+        channel.port2.close();
+        resolve();
+      };
+      channel.port2.postMessage(null);
+    });
+    return;
+  }
+  await Promise.resolve();
+}
 
-  for (const entity of rawEntities) {
-    assertNotAborted(deps.signal);
-    allKnownEntityIds.add(entity.id);
-    sourceStamps.push(createSourceStamp(entity));
-    if (isAllowedEntity(entity, deps)) {
-      includedEntityIds.add(entity.id);
-      includedRaw.push(entity);
+function removeDocFromIndex(
+  state: IncrementalPlayerSearchState,
+  doc: IndexedPlayerDoc,
+): void {
+  if (doc.allowed) {
+    state.includedCount = Math.max(0, state.includedCount - 1);
+    state.totalContentTokens = Math.max(
+      0,
+      state.totalContentTokens - doc.contentTokens.length,
+    );
+  }
+  for (const token of doc.uniqueTokens) {
+    const posting = state.postings.get(token);
+    if (posting) {
+      posting.delete(doc.slot);
+      if (posting.size === 0) state.postings.delete(token);
+    }
+    const nextDf = (state.df.get(token) ?? 0) - 1;
+    if (nextDf <= 0) {
+      state.df.delete(token);
+      state.titleAliasVocab.delete(token);
+    } else {
+      state.df.set(token, nextDf);
     }
   }
+}
 
-  const projectedEntities: Entity[] = [];
-  const projectedById = new Map<string, Entity>();
-  const projectedEntitiesMap: Record<string, Entity> = {};
-
-  for (const entity of includedRaw) {
-    assertNotAborted(deps.signal);
-    const projected = projectPlayerSafeEntityCopy(
-      entity,
-      maxSearchChars,
-      includedEntityIds,
-      allKnownEntityIds,
-    );
-    projected.content = sliceTextField(projected.content ?? "", maxSearchChars);
-    projectedEntities.push(projected);
-    projectedById.set(entity.id, projected);
-    projectedEntitiesMap[entity.id] = projected;
+function indexSingleDoc(
+  state: IncrementalPlayerSearchState,
+  slot: number,
+  entity: Entity,
+  deps: VaultToolDependencies,
+): { tokenizedChars: number } {
+  const stamp = createSourceStamp(entity);
+  if (!isAllowedEntity(entity, deps)) {
+    state.docs[slot] = {
+      slot,
+      id: stamp.id,
+      entity: stamp.entity,
+      stamp,
+      allowed: false,
+      titleTokens: [],
+      titleTf: new Map(),
+      aliasTokens: [],
+      aliasTf: new Map(),
+      contentTokens: [],
+      contentTf: new Map(),
+      uniqueTokens: new Set(),
+    };
+    return { tokenizedChars: 0 };
   }
 
-  const projectedVault: VaultMinimal = {
-    activeVaultId: deps.vault.activeVaultId,
-    selectedEntityId: null,
-    entities: projectedEntitiesMap,
-    allEntities: projectedEntities,
-    inboundConnections: {},
-    defaultVisibility,
-    isGuest: true,
+  const title = truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS);
+  const type = truncateBounded(entity.type, MAX_TOOL_TYPE_CHARS);
+  const aliases = (entity.aliases ?? [])
+    .slice(0, MAX_ENTITY_ALIASES)
+    .map((a) => truncateBounded(a, MAX_TOOL_ALIAS_CHARS));
+  const boundedContent = projectPlayerSafeContent(
+    entity,
+    deps,
+    state.maxIndexChars,
+    { ellipsis: false, preSanitizeLimit: state.maxIndexChars },
+  );
+
+  const titleTokens = tokenizeGuestText(`${title} ${type}`);
+  const aliasTokens = tokenizeGuestText(aliases.join(" "));
+  const contentTokens = tokenizeGuestText(boundedContent);
+  const uniqueTokens = new Set([
+    ...titleTokens,
+    ...aliasTokens,
+    ...contentTokens,
+  ]);
+
+  const doc: IndexedPlayerDoc = {
+    slot,
+    id: entity.id,
+    entity,
+    stamp,
+    allowed: true,
+    titleTokens,
+    titleTf: buildTermFrequencies(titleTokens),
+    aliasTokens,
+    aliasTf: buildTermFrequencies(aliasTokens),
+    contentTokens,
+    contentTf: buildTermFrequencies(contentTokens),
+    uniqueTokens,
   };
+  state.docs[slot] = doc;
+  state.includedCount += 1;
+  state.totalContentTokens += contentTokens.length;
+
+  for (const token of titleTokens) state.titleAliasVocab.add(token);
+  for (const token of aliasTokens) state.titleAliasVocab.add(token);
+  for (const token of uniqueTokens) {
+    let posting = state.postings.get(token);
+    if (!posting) {
+      posting = new Set();
+      state.postings.set(token, posting);
+    }
+    posting.add(slot);
+    state.df.set(token, (state.df.get(token) ?? 0) + 1);
+  }
 
   return {
-    defaultVisibility,
-    maxSearchChars,
-    excludeKey,
-    authorizedKey,
-    sourceStamps,
-    allKnownEntityIds,
-    includedEntityIds,
-    projectedById,
-    projectedVault,
+    tokenizedChars:
+      title.length +
+      type.length +
+      aliases.join(" ").length +
+      boundedContent.length,
   };
 }
 
-function getPlayerSafeProjection(
-  deps: VaultToolDependencies,
-): CachedPlayerSafeProjection {
-  const rawEntities = getAllEntities(deps.vault);
-  const cacheKey = getVaultSnapshotCacheKey(deps);
-  const defaultVisibility = deps.vault.defaultVisibility ?? "visible";
-  const maxSearchChars = resolvePlayerSearchContentCap(deps);
-  const excludeKey = serializeIdSet(deps.excludeIds);
-  const authorizedKey = serializeIdSet(deps.authorizedEntityIds);
-
-  let variants = playerSafeProjectionCache.get(cacheKey);
-  if (
-    variants?.length &&
-    !doSourceStampsMatch(rawEntities, variants[0].sourceStamps)
-  ) {
-    variants = undefined;
-  }
-
-  const cached = variants?.find(
-    (entry) =>
-      entry.defaultVisibility === defaultVisibility &&
-      entry.maxSearchChars === maxSearchChars &&
-      entry.excludeKey === excludeKey &&
-      entry.authorizedKey === authorizedKey,
-  );
-  if (cached) return cached;
-
-  const built = buildPlayerSafeProjection(
-    rawEntities,
-    deps,
-    maxSearchChars,
+function createIncrementalState(
+  rawCount: number,
+  defaultVisibility: "visible" | "hidden",
+  maxIndexChars: number,
+  excludeKey: string,
+  authorizedKey: string,
+  temporalKey: string,
+): IncrementalPlayerSearchState {
+  return {
     defaultVisibility,
+    maxIndexChars,
     excludeKey,
     authorizedKey,
-  );
-  const nextVariants = [
-    built,
-    ...(variants ?? []).slice(0, MAX_PLAYER_PROJECTION_VARIANTS - 1),
-  ];
-  playerSafeProjectionCache.set(cacheKey, nextVariants);
-  return built;
+    temporalKey,
+    rawCount,
+    indexedCursor: 0,
+    includedCount: 0,
+    totalContentTokens: 0,
+    docs: [],
+    postings: new Map(),
+    titleAliasVocab: new Set(),
+    df: new Map(),
+  };
 }
 
-async function searchPlayerVisibleProjection(
+function getOrCreateIncrementalState(
+  rawEntities: readonly Entity[],
+  deps: VaultToolDependencies,
+): IncrementalPlayerSearchState {
+  const cacheKey = getVaultSnapshotCacheKey(deps);
+  const defaultVisibility = deps.vault.defaultVisibility ?? "visible";
+  const maxIndexChars = resolvePlayerSearchIndexCap(deps);
+  const excludeKey = serializeIdSet(deps.excludeIds);
+  const authorizedKey = serializeIdSet(deps.authorizedEntityIds);
+  const temporalKey = deps.temporalPolicy?.cacheKey ?? "";
+
+  let variants = incrementalSearchCache.get(cacheKey);
+  if (!variants) {
+    variants = [];
+    incrementalSearchCache.set(cacheKey, variants);
+  }
+
+  let state = variants.find(
+    (entry) =>
+      entry.defaultVisibility === defaultVisibility &&
+      entry.maxIndexChars === maxIndexChars &&
+      entry.excludeKey === excludeKey &&
+      entry.authorizedKey === authorizedKey &&
+      entry.temporalKey === temporalKey,
+  );
+
+  if (!state || state.rawCount !== rawEntities.length) {
+    const fresh = createIncrementalState(
+      rawEntities.length,
+      defaultVisibility,
+      maxIndexChars,
+      excludeKey,
+      authorizedKey,
+      temporalKey,
+    );
+    const filtered = state
+      ? variants.filter((entry) => entry !== state)
+      : variants;
+    filtered.unshift(fresh);
+    if (filtered.length > MAX_PLAYER_PROJECTION_VARIANTS) {
+      filtered.length = MAX_PLAYER_PROJECTION_VARIANTS;
+    }
+    incrementalSearchCache.set(cacheKey, filtered);
+    state = fresh;
+  }
+
+  return state;
+}
+
+interface SearchMaintainBudget {
+  examined: number;
+  tokenizedEntities: number;
+  tokenizedChars: number;
+  maxExamine: number;
+  maxTokenizeEntities: number;
+  maxTokenizeChars: number;
+}
+
+function isBudgetExhausted(budget: SearchMaintainBudget): boolean {
+  return (
+    budget.examined >= budget.maxExamine ||
+    budget.tokenizedEntities >= budget.maxTokenizeEntities ||
+    budget.tokenizedChars >= budget.maxTokenizeChars
+  );
+}
+
+function recordIndexedWork(
+  budget: SearchMaintainBudget,
+  tokenizedChars: number,
+): void {
+  budget.examined += 1;
+  if (tokenizedChars <= 0) return;
+  budget.tokenizedEntities += 1;
+  budget.tokenizedChars += tokenizedChars;
+}
+
+async function refreshDirtyIndexedSlots(
+  state: IncrementalPlayerSearchState,
+  rawEntities: readonly Entity[],
+  budget: SearchMaintainBudget,
+  deps: VaultToolDependencies,
+  maybeYield: () => Promise<void>,
+): Promise<boolean> {
+  const limitRefresh = Math.min(state.indexedCursor, rawEntities.length);
+  for (let slot = 0; slot < limitRefresh; slot += 1) {
+    assertNotAborted(deps.signal);
+    const existing = state.docs[slot];
+    const current = rawEntities[slot];
+    if (!existing || !isEntityStampEqual(current, existing.stamp)) {
+      if (existing) removeDocFromIndex(state, existing);
+      const { tokenizedChars } = indexSingleDoc(state, slot, current, deps);
+      recordIndexedWork(budget, tokenizedChars);
+      if (isBudgetExhausted(budget)) return false;
+    }
+    await maybeYield();
+  }
+  return true;
+}
+
+async function advanceIncrementalCursor(
+  state: IncrementalPlayerSearchState,
+  rawEntities: readonly Entity[],
+  budget: SearchMaintainBudget,
+  deps: VaultToolDependencies,
+  maybeYield: () => Promise<void>,
+): Promise<void> {
+  while (
+    state.indexedCursor < rawEntities.length &&
+    !isBudgetExhausted(budget)
+  ) {
+    assertNotAborted(deps.signal);
+    const slot = state.indexedCursor;
+    const { tokenizedChars } = indexSingleDoc(
+      state,
+      slot,
+      rawEntities[slot],
+      deps,
+    );
+    state.indexedCursor += 1;
+    recordIndexedWork(budget, tokenizedChars);
+    await maybeYield();
+  }
+}
+
+async function maintainIncrementalIndex(
+  state: IncrementalPlayerSearchState,
+  rawEntities: readonly Entity[],
+  deps: VaultToolDependencies,
+): Promise<boolean> {
+  const budget: SearchMaintainBudget = {
+    examined: 0,
+    tokenizedEntities: 0,
+    tokenizedChars: 0,
+    maxExamine: Math.max(
+      1,
+      deps.maxSearchEntitiesToExamine ?? DEFAULT_MAX_SEARCH_ENTITIES_TO_EXAMINE,
+    ),
+    maxTokenizeEntities: Math.max(
+      1,
+      deps.maxSearchEntitiesToTokenize ??
+        DEFAULT_MAX_SEARCH_ENTITIES_TO_TOKENIZE,
+    ),
+    maxTokenizeChars: Math.max(
+      1,
+      deps.maxSearchCharsToIndex ?? DEFAULT_MAX_SEARCH_CHARS_TO_INDEX,
+    ),
+  };
+
+  let batchOps = 0;
+  const maybeYield = async () => {
+    batchOps += 1;
+    if (batchOps < SEARCH_INDEX_YIELD_BATCH_SIZE) return;
+    batchOps = 0;
+    await yieldBatchToEventLoop(deps);
+    assertNotAborted(deps.signal);
+  };
+
+  const canAdvance = await refreshDirtyIndexedSlots(
+    state,
+    rawEntities,
+    budget,
+    deps,
+    maybeYield,
+  );
+  if (canAdvance) {
+    await advanceIncrementalCursor(
+      state,
+      rawEntities,
+      budget,
+      deps,
+      maybeYield,
+    );
+  }
+  return state.indexedCursor < rawEntities.length;
+}
+
+function addPartialVocabCandidates(
+  state: IncrementalPlayerSearchState,
+  qToken: string,
+  candidates: Set<number>,
+): void {
+  if (qToken.length < 3) return;
+  let added = 0;
+  for (const [vocabToken, posting] of state.postings) {
+    if (vocabToken === qToken) continue;
+    const isMatch =
+      vocabToken.startsWith(qToken) ||
+      (state.titleAliasVocab.has(vocabToken) && vocabToken.includes(qToken));
+    if (!isMatch) continue;
+    for (const slot of posting) {
+      candidates.add(slot);
+      added += 1;
+      if (added >= MAX_PARTIAL_CANDIDATE_SLOTS_PER_TOKEN) return;
+    }
+  }
+}
+
+function collectCandidateDocSlots(
+  state: IncrementalPlayerSearchState,
+  queryTokens: readonly string[],
+): Set<number> {
+  const candidates = new Set<number>();
+  for (const qToken of queryTokens) {
+    const exact = state.postings.get(qToken);
+    if (exact) {
+      for (const slot of exact) candidates.add(slot);
+    }
+    addPartialVocabCandidates(state, qToken, candidates);
+  }
+  return candidates;
+}
+
+function scoreIndexedDoc(
+  doc: IndexedPlayerDoc,
+  queryTokens: readonly string[],
+  state: IncrementalPlayerSearchState,
+): number {
+  const avgContentLen = Math.max(
+    state.totalContentTokens / Math.max(state.includedCount, 1),
+    1,
+  );
+  const titleRes = scoreGuestFieldBm25(
+    doc.titleTokens,
+    doc.titleTf,
+    queryTokens,
+    state.df,
+    state.includedCount,
+    4,
+    3.0,
+    true,
+  );
+  const aliasRes = scoreGuestFieldBm25(
+    doc.aliasTokens,
+    doc.aliasTf,
+    queryTokens,
+    state.df,
+    state.includedCount,
+    4,
+    2.5,
+    true,
+  );
+  const contentRes = scoreGuestFieldBm25(
+    doc.contentTokens,
+    doc.contentTf,
+    queryTokens,
+    state.df,
+    state.includedCount,
+    avgContentLen,
+    1.0,
+    false,
+  );
+  const totalWhole =
+    titleRes.wholeScore + aliasRes.wholeScore + contentRes.wholeScore;
+  const totalPartial =
+    titleRes.partialScore + aliasRes.partialScore + contentRes.partialScore;
+  if (queryTokens.length >= 2 && totalWhole === 0) {
+    const matched = new Set([
+      ...titleRes.prefixMatches,
+      ...aliasRes.prefixMatches,
+      ...contentRes.prefixMatches,
+    ]);
+    if (!queryTokens.every((t) => matched.has(t))) return 0;
+  }
+  return totalWhole + totalPartial;
+}
+
+function scoreQueryCandidates(
+  state: IncrementalPlayerSearchState,
+  queryTokens: readonly string[],
+  limit: number,
+  signal?: AbortSignal,
+): Entity[] {
+  const candidateSlots = collectCandidateDocSlots(state, queryTokens);
+  const scored: Array<{ entity: Entity; score: number }> = [];
+  for (const slot of candidateSlots) {
+    assertNotAborted(signal);
+    const doc = state.docs[slot];
+    if (!doc?.allowed) continue;
+    const score = scoreIndexedDoc(doc, queryTokens, state);
+    if (score > 0) scored.push({ entity: doc.entity, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, limit).map((item) => item.entity);
+}
+
+function scanSingleCharMatches(
+  state: IncrementalPlayerSearchState,
+  needle: string,
+  limit: number,
+  deps: VaultToolDependencies,
+): Entity[] {
+  const matches: Entity[] = [];
+  for (let i = 0; i < state.indexedCursor && matches.length < limit; i += 1) {
+    assertNotAborted(deps.signal);
+    const doc = state.docs[i];
+    if (!doc?.allowed) continue;
+    const excerpt = projectPlayerSafeContent(
+      doc.entity,
+      deps,
+      EXCERPT_MAX_CHARS,
+      { ellipsis: false, preSanitizeLimit: state.maxIndexChars },
+    );
+    const haystack = [
+      doc.entity.title,
+      doc.entity.type,
+      ...(doc.entity.aliases ?? []),
+      excerpt,
+    ]
+      .join(" ")
+      .toLowerCase();
+    if (haystack.includes(needle)) matches.push(doc.entity);
+  }
+  return matches;
+}
+
+async function searchPlayerVisibleIncremental(
   query: string,
   limit: number,
-  projection: CachedPlayerSafeProjection,
-  signal?: AbortSignal,
-): Promise<string[]> {
-  assertNotAborted(signal);
-  const projectedEntities = projection.projectedVault.allEntities ?? [];
-  if (projectedEntities.length === 0) return [];
+  deps: VaultToolDependencies,
+): Promise<{
+  candidateEntities: Entity[];
+  truncated: boolean;
+  indexedCount: number;
+  totalCount: number;
+}> {
+  const rawEntities = getAllEntities(deps.vault);
+  const state = getOrCreateIncrementalState(rawEntities, deps);
+  const truncated = await maintainIncrementalIndex(state, rawEntities, deps);
+  assertNotAborted(deps.signal);
 
-  const ranked = await searchVault(
-    query,
-    projection.projectedVault,
-    NOOP_SEARCH_SERVICE,
-    {
-      limit: Math.max(limit * 2, MAX_VAULT_SEARCH_LIMIT),
-      includeDrafts: true,
-      signal,
-    },
-  );
-  if (ranked.length > 0) return ranked.map((r) => r.id);
+  const meta = {
+    truncated,
+    indexedCount: state.indexedCursor,
+    totalCount: rawEntities.length,
+  };
+  if (state.includedCount === 0) return { candidateEntities: [], ...meta };
 
+  const queryTokens = extractGuestQueryTokens(query);
+  if (queryTokens.length > 0) {
+    return {
+      candidateEntities: scoreQueryCandidates(
+        state,
+        queryTokens,
+        limit,
+        deps.signal,
+      ),
+      ...meta,
+    };
+  }
   const needle = query.trim().toLowerCase();
-  if (!needle || needle.length >= 2) return [];
-  return projectedEntities
-    .filter((entity) => {
-      assertNotAborted(signal);
-      const haystack = [
-        entity.title,
-        entity.type,
-        ...(entity.aliases ?? []),
-        entity.content ?? "",
-      ]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(needle);
-    })
-    .map((entity) => entity.id);
+  if (!needle || needle.length >= 2) return { candidateEntities: [], ...meta };
+  return {
+    candidateEntities: scanSingleCharMatches(state, needle, limit, deps),
+    ...meta,
+  };
 }
 
-async function collectSearchCandidateIds(
+async function collectGmSearchCandidateIds(
   query: string,
   limit: number,
   deps: VaultToolDependencies,
@@ -696,21 +1166,32 @@ async function collectSearchCandidateIds(
     .map((e) => e.id);
 }
 
-function toSearchResultEntry(
+function toPlayerSearchResultEntry(
   entity: Entity,
-  omitLore: boolean,
+  deps: VaultToolDependencies,
+): { id: string; title: string; type: string; excerpt: string } {
+  return {
+    id: toToolId(entity.id, deps),
+    title: truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS),
+    type: truncateBounded(entity.type, MAX_TOOL_TYPE_CHARS),
+    excerpt: projectPlayerSafeContent(entity, deps, EXCERPT_MAX_CHARS, {
+      ellipsis: true,
+    }),
+  };
+}
+
+function toGmSearchResultEntry(
+  entity: Entity,
   deps: VaultToolDependencies,
   gmOnlyTexts: string[],
 ): { id: string; title: string; type: string; excerpt: string } {
-  const { excerpt, fromLore } = buildExcerptInfo(entity, omitLore);
+  const { excerpt, fromLore } = buildExcerptInfo(entity, false);
   const title = truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS);
-  if (!omitLore) {
-    if (isHiddenVaultEntity(entity, deps.vault)) {
-      pushUniqueText(gmOnlyTexts, title);
-      pushUniqueText(gmOnlyTexts, excerpt);
-    } else if (fromLore) {
-      pushUniqueText(gmOnlyTexts, excerpt);
-    }
+  if (isHiddenVaultEntity(entity, deps.vault)) {
+    pushUniqueText(gmOnlyTexts, title);
+    pushUniqueText(gmOnlyTexts, excerpt);
+  } else if (fromLore) {
+    pushUniqueText(gmOnlyTexts, excerpt);
   }
   return {
     id: toToolId(entity.id, deps),
@@ -728,24 +1209,50 @@ function resolveGmSearchEntity(
   return isAllowedEntity(entity, deps) ? entity : undefined;
 }
 
-async function runSearchVault(
-  args: { query: string; limit?: number },
+async function runPlayerSearchVault(
+  query: string,
+  limit: number,
   deps: VaultToolDependencies,
 ): Promise<VaultToolExecutionResult> {
-  assertNotAborted(deps.signal);
-  const limit = args.limit ?? DEFAULT_VAULT_SEARCH_LIMIT;
-  const omitLore = isPlayerVisibleMode(deps);
-  const projection = omitLore ? getPlayerSafeProjection(deps) : null;
-  const candidateIds = projection
-    ? await searchPlayerVisibleProjection(
-        args.query,
-        limit,
-        projection,
-        deps.signal,
-      )
-    : await collectSearchCandidateIds(args.query, limit, deps);
-  assertNotAborted(deps.signal);
+  const searchOut = await searchPlayerVisibleIncremental(query, limit, deps);
+  const seen = new Set<string>();
+  const results: Array<{
+    id: string;
+    title: string;
+    type: string;
+    excerpt: string;
+  }> = [];
+  for (const entity of searchOut.candidateEntities) {
+    assertNotAborted(deps.signal);
+    if (seen.has(entity.id) || results.length >= limit) continue;
+    seen.add(entity.id);
+    if (!isAllowedEntity(entity, deps)) continue;
+    results.push(toPlayerSearchResultEntry(entity, deps));
+  }
+  return {
+    ok: true,
+    name: "search_vault",
+    entityIds: results.map((r) => r.id),
+    response: {
+      results,
+      ...(searchOut.truncated
+        ? {
+            truncated: true,
+            indexedCount: searchOut.indexedCount,
+            totalCount: searchOut.totalCount,
+          }
+        : {}),
+    },
+  };
+}
 
+async function runGmSearchVault(
+  query: string,
+  limit: number,
+  deps: VaultToolDependencies,
+): Promise<VaultToolExecutionResult> {
+  const candidateIds = await collectGmSearchCandidateIds(query, limit, deps);
+  assertNotAborted(deps.signal);
   const results: Array<{
     id: string;
     title: string;
@@ -759,11 +1266,9 @@ async function runSearchVault(
     assertNotAborted(deps.signal);
     if (seen.has(id) || results.length >= limit) continue;
     seen.add(id);
-    const entity = projection
-      ? projection.projectedById.get(id)
-      : resolveGmSearchEntity(id, deps);
+    const entity = resolveGmSearchEntity(id, deps);
     if (!entity) continue;
-    results.push(toSearchResultEntry(entity, omitLore, deps, gmOnlyTexts));
+    results.push(toGmSearchResultEntry(entity, deps, gmOnlyTexts));
   }
 
   return {
@@ -773,6 +1278,17 @@ async function runSearchVault(
     ...(gmOnlyTexts.length > 0 ? { gmOnlyTexts } : {}),
     response: { results },
   };
+}
+
+async function runSearchVault(
+  args: { query: string; limit?: number },
+  deps: VaultToolDependencies,
+): Promise<VaultToolExecutionResult> {
+  assertNotAborted(deps.signal);
+  const limit = args.limit ?? DEFAULT_VAULT_SEARCH_LIMIT;
+  return isPlayerVisibleMode(deps)
+    ? runPlayerSearchVault(args.query, limit, deps)
+    : runGmSearchVault(args.query, limit, deps);
 }
 
 function resolveAllowedEntity(
@@ -840,35 +1356,43 @@ function buildGetEntityResult(
     DEFAULT_MAX_ENTITY_CONTENT_CHARS,
   );
   const boundedTitle = truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS);
-  let boundedEntity: Entity;
-  if (omitLore) {
-    const projection = getPlayerSafeProjection(deps);
-    boundedEntity = projectPlayerSafeEntityCopy(
-      entity,
-      maxContentChars,
-      projection.includedEntityIds,
-      projection.allKnownEntityIds,
-    );
-  } else {
-    boundedEntity = {
-      ...entity,
-      title: boundedTitle,
-      lore: sliceTextField(entity.lore, maxContentChars),
-      content: sliceTextField(entity.content, maxContentChars),
-    };
-  }
   const aliases = (entity.aliases ?? [])
     .slice(0, MAX_ENTITY_ALIASES)
     .map((alias) => truncateBounded(alias, MAX_TOOL_ALIAS_CHARS));
-  const privateLore = extractPrivateLore(boundedEntity, omitLore);
+  const toolId = toToolId(entity.id, deps);
+
+  if (omitLore) {
+    return {
+      ok: true,
+      name: "get_entity",
+      entityIds: [toolId],
+      response: {
+        id: toolId,
+        title: boundedTitle,
+        type: truncateBounded(entity.type, MAX_TOOL_TYPE_CHARS),
+        aliases,
+        content: projectPlayerSafeContent(entity, deps, maxContentChars, {
+          ellipsis: true,
+          preSanitizeLimit: PRE_SANITIZE_CONTENT_CHARS,
+        }),
+      },
+    };
+  }
+
+  const boundedEntity: Entity = {
+    ...entity,
+    title: boundedTitle,
+    lore: sliceTextField(entity.lore, maxContentChars),
+    content: sliceTextField(entity.content, maxContentChars),
+  };
+  const privateLore = extractPrivateLore(boundedEntity, false);
   const gmOnlyTexts = collectGetEntityGmOnlyTexts(
     boundedEntity,
     deps.vault,
-    omitLore,
+    false,
     privateLore,
     aliases,
   );
-  const toolId = toToolId(entity.id, deps);
   return {
     ok: true,
     name: "get_entity",
@@ -880,7 +1404,7 @@ function buildGetEntityResult(
       title: boundedTitle,
       type: truncateBounded(entity.type, MAX_TOOL_TYPE_CHARS),
       aliases,
-      content: formatBoundedContext(boundedEntity, omitLore, maxContentChars),
+      content: formatBoundedContext(boundedEntity, false, maxContentChars),
     },
   };
 }

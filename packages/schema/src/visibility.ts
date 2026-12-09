@@ -109,46 +109,392 @@ function redactBiomeReferenceLinks(
   );
 }
 
+const ENTITY_LINK_HREF_PREFIX = "#codex-entity-";
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
+
+export interface PlayerSafeSanitizeOptions {
+  /** Predicate returning true when a candidate target ID refers to a known excluded entity. */
+  isExcludedTarget?: (candidateId: string) => boolean;
+  /** Redact trailing incomplete Markdown link/reference openings if input was truncated beforehand. */
+  redactTrailingIncomplete?: boolean;
+}
+
+function tryDecodeUri(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function extractLinkDestination(rawInner: string): string {
+  const trimmed = rawInner.trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("<")) {
+    const closeAngle = trimmed.indexOf(">");
+    if (closeAngle > 0) return trimmed.slice(1, closeAngle).trim();
+  }
+  const spaceIdx = trimmed.search(/\s/);
+  return spaceIdx === -1 ? trimmed : trimmed.slice(0, spaceIdx);
+}
+
+function isExcludedEntityTarget(
+  rawTarget: string,
+  isTargetExcluded: (candidateId: string) => boolean,
+): boolean {
+  const dest = extractLinkDestination(rawTarget);
+  if (!dest) return false;
+
+  if (dest.startsWith(ENTITY_LINK_HREF_PREFIX)) {
+    const decoded = tryDecodeUri(dest.slice(ENTITY_LINK_HREF_PREFIX.length));
+    return Boolean(decoded && isTargetExcluded(decoded));
+  }
+
+  const withoutHashOrQuery = dest.split("#")[0].split("?")[0].trim();
+  if (!withoutHashOrQuery) return false;
+
+  let resolved = withoutHashOrQuery;
+  if (resolved.startsWith("file:///")) resolved = resolved.slice(8);
+  while (resolved.startsWith("./")) resolved = resolved.slice(2);
+  resolved = resolved.replace(/^\/+/, "");
+  if (resolved.endsWith(".md")) {
+    resolved = resolved.slice(0, -3);
+  } else if (resolved.endsWith(".markdown")) {
+    resolved = resolved.slice(0, -9);
+  }
+  const lastSegment = resolved.slice(resolved.lastIndexOf("/") + 1);
+  const decodedLast = tryDecodeUri(lastSegment);
+  const decodedResolved = tryDecodeUri(resolved);
+
+  return (
+    isTargetExcluded(withoutHashOrQuery) ||
+    isTargetExcluded(resolved) ||
+    isTargetExcluded(lastSegment) ||
+    isTargetExcluded(decodedResolved) ||
+    isTargetExcluded(decodedLast)
+  );
+}
+
+function normalizeRefLabel(label: string): string {
+  return label.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function findNextUnescapedChar(
+  text: string,
+  start: number,
+  target: string,
+): number {
+  for (let i = start; i < text.length; i += 1) {
+    if (text[i] === "\\") {
+      i += 1;
+      continue;
+    }
+    if (text[i] === target) return i;
+  }
+  return -1;
+}
+
+function findMatchingBracket(text: string, openIdx: number): number {
+  let depth = 0;
+  for (let i = openIdx; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === "\\") {
+      i += 1;
+      continue;
+    }
+    if (ch === "[") depth += 1;
+    else if (ch === "]") {
+      depth -= 1;
+      if (depth === 0) return i;
+    } else if (ch === "\n" && text[i + 1] === "\n") {
+      return -1;
+    }
+  }
+  return -1;
+}
+
+function findMatchingParen(text: string, openIdx: number): number {
+  let depth = 0;
+  let inAngles = false;
+  for (let i = openIdx; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === "\\") {
+      i += 1;
+      continue;
+    }
+    if (ch === "\n" && text[i + 1] === "\n") return -1;
+    if (ch === "<") {
+      inAngles = true;
+    } else if (ch === ">") {
+      inAngles = false;
+    } else if (!inAngles && ch === "(") {
+      depth += 1;
+    } else if (!inAngles && ch === ")" && --depth === 0) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function collectAndRedactRefDefinitions(
+  content: string,
+  isTargetExcluded: (candidateId: string) => boolean,
+): { text: string; excludedRefs: Set<string> } {
+  const excludedRefs = new Set<string>();
+  if (!content.includes("]:")) return { text: content, excludedRefs };
+
+  const lines = content.split(/\r?\n/);
+  let changed = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = /^[ \t]{0,3}\[([^\]]+)\]:[ \t]*(.+)$/.exec(lines[i]);
+    if (!match) continue;
+    if (!isExcludedEntityTarget(match[2], isTargetExcluded)) continue;
+    excludedRefs.add(normalizeRefLabel(match[1]));
+    lines[i] = "[Redacted]";
+    changed = true;
+    // Strip an optional multiline CommonMark link title on the next line.
+    if (i + 1 < lines.length && /^[ \t]*["'(]/.test(lines[i + 1])) {
+      lines[i + 1] = "";
+    }
+  }
+  return { text: changed ? lines.join("\n") : content, excludedRefs };
+}
+
+function tryMatchWikilink(
+  text: string,
+  start: number,
+  isTargetExcluded: (candidateId: string) => boolean,
+  redactTrailingIncomplete: boolean,
+): { replacement: string; nextIndex: number } | null {
+  const isEmbed = text.startsWith("![[", start);
+  if (!isEmbed && !text.startsWith("[[", start)) return null;
+  const bodyStart = start + (isEmbed ? 3 : 2);
+  const closeIdx = text.indexOf("]]", bodyStart);
+  if (closeIdx === -1) {
+    if (!redactTrailingIncomplete) return null;
+    const paragraphBreak = text.indexOf("\n\n", bodyStart);
+    if (paragraphBreak === -1) {
+      return { replacement: "[Redacted]", nextIndex: text.length };
+    }
+    return null;
+  }
+  const inner = text.slice(bodyStart, closeIdx);
+  const pipeIdx = inner.indexOf("|");
+  const rawTarget = pipeIdx === -1 ? inner : inner.slice(0, pipeIdx);
+  if (isExcludedEntityTarget(rawTarget, isTargetExcluded)) {
+    return { replacement: "[Redacted]", nextIndex: closeIdx + 2 };
+  }
+  return null;
+}
+
+type LinkMatch = { replacement: string; nextIndex: number };
+
+function incompleteBoundaryMatch(
+  textLength: number,
+  redactTrailingIncomplete: boolean,
+): LinkMatch | null {
+  return redactTrailingIncomplete
+    ? { replacement: "[Redacted]", nextIndex: textLength }
+    : null;
+}
+
+function tryMatchInlineLink(
+  text: string,
+  closeBracket: number,
+  isTargetExcluded: (candidateId: string) => boolean,
+  redactTrailingIncomplete: boolean,
+): LinkMatch | null {
+  const closeParen = findMatchingParen(text, closeBracket + 1);
+  if (closeParen === -1) {
+    return incompleteBoundaryMatch(text.length, redactTrailingIncomplete);
+  }
+  const rawDest = text.slice(closeBracket + 2, closeParen);
+  return isExcludedEntityTarget(rawDest, isTargetExcluded)
+    ? { replacement: "[Redacted]", nextIndex: closeParen + 1 }
+    : null;
+}
+
+function tryMatchReferenceLink(
+  text: string,
+  openIdx: number,
+  closeBracket: number,
+  isTargetExcluded: (candidateId: string) => boolean,
+  excludedRefs: ReadonlySet<string>,
+  redactTrailingIncomplete: boolean,
+): LinkMatch | null {
+  const refClose = findMatchingBracket(text, closeBracket + 1);
+  if (refClose === -1) {
+    return incompleteBoundaryMatch(text.length, redactTrailingIncomplete);
+  }
+  const rawRef = text.slice(closeBracket + 2, refClose);
+  const labelText = text.slice(openIdx + 1, closeBracket);
+  const linkLabel = rawRef.length > 0 ? rawRef : labelText;
+  const isCollapsedExcluded =
+    rawRef.length === 0 && isExcludedEntityTarget(labelText, isTargetExcluded);
+  if (isCollapsedExcluded || excludedRefs.has(normalizeRefLabel(linkLabel))) {
+    return { replacement: "[Redacted]", nextIndex: refClose + 1 };
+  }
+  return null;
+}
+
+function tryMatchStandardLink(
+  text: string,
+  start: number,
+  isTargetExcluded: (candidateId: string) => boolean,
+  excludedRefs: ReadonlySet<string>,
+  redactTrailingIncomplete: boolean,
+): LinkMatch | null {
+  const isImage = text[start] === "!" && text[start + 1] === "[";
+  const openIdx = isImage ? start + 1 : start;
+  if (text[openIdx] !== "[") return null;
+
+  const closeBracket = findMatchingBracket(text, openIdx);
+  if (closeBracket === -1) {
+    return incompleteBoundaryMatch(text.length, redactTrailingIncomplete);
+  }
+
+  const nextChar = text[closeBracket + 1];
+  if (nextChar === "(") {
+    return tryMatchInlineLink(
+      text,
+      closeBracket,
+      isTargetExcluded,
+      redactTrailingIncomplete,
+    );
+  }
+  if (nextChar === "[") {
+    return tryMatchReferenceLink(
+      text,
+      openIdx,
+      closeBracket,
+      isTargetExcluded,
+      excludedRefs,
+      redactTrailingIncomplete,
+    );
+  }
+  const shortcutLabel = text.slice(openIdx + 1, closeBracket);
+  return nextChar !== ":" && excludedRefs.has(normalizeRefLabel(shortcutLabel))
+    ? { replacement: "[Redacted]", nextIndex: closeBracket + 1 }
+    : null;
+}
+
+function findNextLinkCandidateStart(text: string, from: number): number {
+  const ch = text[from];
+  if (ch === "[") return from;
+  if (ch === "!" && text[from + 1] === "[") return from;
+  const nextBracket = findNextUnescapedChar(text, from + 1, "[");
+  if (nextBracket === -1) return -1;
+  return nextBracket > from && text[nextBracket - 1] === "!"
+    ? nextBracket - 1
+    : nextBracket;
+}
+
+function tryMatchLinkAt(
+  text: string,
+  index: number,
+  isTargetExcluded: (candidateId: string) => boolean,
+  excludedRefs: ReadonlySet<string>,
+  redactTrailingIncomplete: boolean,
+): LinkMatch | null {
+  return (
+    tryMatchWikilink(text, index, isTargetExcluded, redactTrailingIncomplete) ??
+    tryMatchStandardLink(
+      text,
+      index,
+      isTargetExcluded,
+      excludedRefs,
+      redactTrailingIncomplete,
+    )
+  );
+}
+
+function scanAndRedactMarkdownLinks(
+  text: string,
+  isTargetExcluded: (candidateId: string) => boolean,
+  excludedRefs: ReadonlySet<string>,
+  redactTrailingIncomplete: boolean,
+): string {
+  const chunks: string[] = [];
+  let plainStart = 0;
+  let i = 0;
+
+  while (i < text.length) {
+    if (text[i] === "\\") {
+      i += 2;
+      continue;
+    }
+    const candidateStart = findNextLinkCandidateStart(text, i);
+    if (candidateStart === -1) break;
+    i = candidateStart;
+
+    const match = tryMatchLinkAt(
+      text,
+      i,
+      isTargetExcluded,
+      excludedRefs,
+      redactTrailingIncomplete,
+    );
+    if (match) {
+      chunks.push(text.slice(plainStart, i), match.replacement);
+      i = match.nextIndex;
+      plainStart = i;
+      continue;
+    }
+    i += text[i] === "!" ? 2 : 1;
+  }
+
+  if (plainStart === 0) return text;
+  if (plainStart < text.length) chunks.push(text.slice(plainStart));
+  return chunks.join("");
+}
+
 /**
- * Replaces any inline markdown links referencing private or excluded entities with a [Redacted] placeholder.
+ * Replaces inline links, image links, wikilinks, reference-style links/defs,
+ * and (when truncated) trailing incomplete link syntax targeting excluded entities.
  */
 function redactDanglingEntityLinks(
   content: string,
-  includedEntityIds: ReadonlySet<string>,
-  allKnownEntityIds: ReadonlySet<string>,
+  isTargetExcluded: (candidateId: string) => boolean,
+  redactTrailingIncomplete = false,
 ): string {
   if (!content) return "";
-  return content.replace(
-    /(^|[^!])\[([^\]]*)\]\(([^)]+)\)/g,
-    (match, prefix, _text, target) => {
-      const cleanTarget = target.split("#")[0].trim();
-      let resolvedId = cleanTarget;
-      if (resolvedId.startsWith("file:///")) {
-        resolvedId = resolvedId.substring(8);
-      }
-      if (resolvedId.endsWith(".md")) {
-        resolvedId = resolvedId.substring(0, resolvedId.length - 3);
-      } else if (resolvedId.endsWith(".markdown")) {
-        resolvedId = resolvedId.substring(0, resolvedId.length - 9);
-      }
-
-      const lastSegment = resolvedId.substring(resolvedId.lastIndexOf("/") + 1);
-
-      const isTargetKnownEntity =
-        allKnownEntityIds.has(resolvedId) ||
-        allKnownEntityIds.has(lastSegment) ||
-        allKnownEntityIds.has(cleanTarget);
-
-      if (!isTargetKnownEntity) return match;
-
-      const isTargetIncluded =
-        includedEntityIds.has(resolvedId) ||
-        includedEntityIds.has(lastSegment) ||
-        includedEntityIds.has(cleanTarget);
-
-      return isTargetIncluded ? match : `${prefix}[Redacted]`;
-    },
+  const { text, excludedRefs } = collectAndRedactRefDefinitions(
+    content,
+    isTargetExcluded,
   );
+  return scanAndRedactMarkdownLinks(
+    text,
+    isTargetExcluded,
+    excludedRefs,
+    redactTrailingIncomplete,
+  );
+}
+
+/**
+ * Truncates sanitized text to `maxChars` without leaving an incomplete trailing
+ * Markdown link/reference fragment across the output cut boundary.
+ */
+export function truncatePlayerSafeText(
+  text: string,
+  maxChars: number,
+  options?: { ellipsis?: boolean },
+): string {
+  if (maxChars <= 0) return "";
+  if (text.length <= maxChars) return text;
+  const useEllipsis = options?.ellipsis ?? true;
+  const budget = useEllipsis ? Math.max(0, maxChars - 1) : maxChars;
+  let cut = text.slice(0, budget);
+  const redactedCut = scanAndRedactMarkdownLinks(
+    cut,
+    () => false,
+    EMPTY_STRING_SET,
+    true,
+  );
+  if (redactedCut !== cut) {
+    cut = redactedCut.slice(0, maxChars);
+    return cut;
+  }
+  return useEllipsis ? `${cut.trimEnd()}…` : cut;
 }
 
 /**
@@ -161,6 +507,7 @@ export function sanitizePlayerSafeEntity(
   entity: Entity,
   includedEntityIds: ReadonlySet<string>,
   allKnownEntityIds: ReadonlySet<string>,
+  options?: PlayerSafeSanitizeOptions,
 ): Entity {
   const sanitized: Entity = { ...entity };
   delete sanitized.lore;
@@ -184,10 +531,14 @@ export function sanitizePlayerSafeEntity(
     }
   }
   if (sanitized.content) {
+    const isTargetExcluded =
+      options?.isExcludedTarget ??
+      ((candidate: string) =>
+        allKnownEntityIds.has(candidate) && !includedEntityIds.has(candidate));
     sanitized.content = redactDanglingEntityLinks(
       sanitized.content,
-      includedEntityIds,
-      allKnownEntityIds,
+      isTargetExcluded,
+      Boolean(options?.redactTrailingIncomplete),
     );
   }
   return sanitized;

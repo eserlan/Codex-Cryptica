@@ -344,6 +344,7 @@ describe("AdventureRuntime", () => {
     });
     expect(createVaultToolExecutor).toHaveBeenCalledWith(
       state.session!.vaultId,
+      state.session!,
     );
 
     const signal = runtime.startTurnGeneration();
@@ -453,6 +454,34 @@ describe("AdventureRuntime", () => {
       vaultEventBus as unknown as { namedListeners: Map<string, unknown> }
     ).namedListeners.size;
     expect(afterDestroyCount).toBe(beforeDestroyCount - 2);
+  });
+
+  it("forwards the turn session to createVaultToolExecutor", async () => {
+    const createVaultToolExecutor = vi.fn(() => vi.fn());
+    const { state, runtime } = createAdventureRuntime({
+      createVaultToolExecutor,
+    });
+    const session = {
+      ...state.session!,
+      worldEntry: {
+        at: { year: 618 },
+        location: { kind: "provisional", name: "Harbour" },
+      },
+      worldTime: { elapsedMinutes: 30 },
+    } as any;
+
+    await runtime.deps.generation.generate({
+      session,
+      phase: "action",
+      playerAction: "Look around",
+      anchors: [],
+      relevant: [],
+    });
+
+    expect(createVaultToolExecutor).toHaveBeenCalledWith(
+      session.vaultId,
+      session,
+    );
   });
 });
 

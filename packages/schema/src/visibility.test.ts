@@ -3,6 +3,7 @@ import {
   isEntityVisible,
   isPlayerSafeEntity,
   sanitizePlayerSafeEntity,
+  truncatePlayerSafeText,
   type VisibilitySettings,
 } from "./visibility";
 import type { Entity } from "./entity";
@@ -232,5 +233,47 @@ describe("isPlayerSafeEntity & sanitizePlayerSafeEntity", () => {
     expect(sanitized.content).toContain("[Public](pub-2)");
     expect(sanitized.content).not.toContain("draft-1");
     expect(sanitized.content).not.toContain("https://private.example/ref");
+  });
+
+  it("redacts image links, wikilinks, reference links/defs, and trailing incomplete boundary links", () => {
+    const entity = {
+      ...base,
+      content: [
+        "Inline ![Hidden Map](draft-1) and outer [Safe ![Leak](draft-1)](pub-2).",
+        "Wiki [[draft-1|Shadow Ally]] and [[banner.png]].",
+        "Refs [Masked Agent][r1], [Collapsed Secret][], [Draft Ref], and ![RefImg][r1].",
+        '[r1]: ./draft-1.md "GM Villain Note"',
+        "[Collapsed Secret]: draft-1",
+        "[Draft Ref]: draft-1",
+      ].join("\n"),
+    } as Entity;
+
+    const sanitized = sanitizePlayerSafeEntity(
+      entity,
+      new Set(["pub-1", "pub-2"]),
+      new Set(["pub-1", "pub-2", "draft-1"]),
+    );
+
+    expect(sanitized.content).not.toContain("Hidden Map");
+    expect(sanitized.content).not.toContain("Leak");
+    expect(sanitized.content).not.toContain("Shadow Ally");
+    expect(sanitized.content).not.toContain("Masked Agent");
+    expect(sanitized.content).not.toContain("Collapsed Secret");
+    expect(sanitized.content).not.toContain("Draft Ref");
+    expect(sanitized.content).not.toContain("GM Villain Note");
+    expect(sanitized.content).not.toContain("draft-1");
+    expect(sanitized.content).toContain("[[banner.png]]");
+
+    const cutAtBoundary = sanitizePlayerSafeEntity(
+      { ...base, content: "Safe intro [Long Secret Name](draft-1" },
+      new Set(["pub-1"]),
+      new Set(["pub-1", "draft-1"]),
+      { redactTrailingIncomplete: true },
+    );
+    expect(cutAtBoundary.content).toBe("Safe intro [Redacted]");
+
+    const safeCut = truncatePlayerSafeText("Intro [Long Secret Label", 16);
+    expect(safeCut.length).toBeLessThanOrEqual(16);
+    expect(safeCut).not.toContain("Long Secret");
   });
 });

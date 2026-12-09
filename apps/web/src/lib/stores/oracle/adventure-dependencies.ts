@@ -1,3 +1,4 @@
+import type { AdventureSession } from "@codex/adventure-engine";
 import type {
   AdventureOocService,
   AdventureSummaryService,
@@ -62,8 +63,11 @@ export interface AdventureManagerDependencies {
   artworkCatalogue?: () => readonly ArtworkAsset[];
   /** Optional read-only local vault tool executor for AI GM turns. */
   executeVaultTool?: AdventureVaultToolExecutor;
-  /** Creates a vault-bound tool executor scoped to the active turn session's vault. */
-  createVaultToolExecutor?: (vaultId: string) => AdventureVaultToolExecutor;
+  /** Creates a vault-bound tool executor scoped to the active turn session's vault and period. */
+  createVaultToolExecutor?: (
+    vaultId: string,
+    session?: AdventureSession,
+  ) => AdventureVaultToolExecutor;
   /** Subscribes to vault switch events so active generations abort synchronously. */
   subscribeVaultSwitch?: (listener: (vaultId: string) => void) => () => void;
   /** Checks that the live active vault still matches the turn session's vault. */
@@ -102,7 +106,8 @@ export function resolveAdventureDependencies(
     executeVaultTool = defaultExecuteVaultTool(),
     createVaultToolExecutor = dependencies.executeVaultTool
       ? () => dependencies.executeVaultTool!
-      : (vaultId: string) => defaultExecuteVaultTool(vaultId),
+      : (vaultId: string, session?: AdventureSession) =>
+          defaultExecuteVaultTool(vaultId, session),
     subscribeVaultSwitch = defaultSubscribeVaultSwitch,
     isVaultCurrent = isAdventureVaultCurrent,
   } = dependencies;

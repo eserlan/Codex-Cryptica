@@ -6,9 +6,14 @@ import {
   type AdventureSummaryService,
   type AdventureTurnGenerationService,
   type AdventureVaultToolExecutor,
+  type VaultToolTemporalPolicy,
 } from "@codex/ai-engine";
+import type { AdventureSession } from "@codex/adventure-engine";
+import type { WorldCalendar } from "chronology-engine";
 import type { Entity } from "schema";
 import { oracleBridge } from "#lib/cloud-bridge/oracle-bridge.js";
+import { classifyEntityAt } from "#lib/services/adventure/temporal-world-context.js";
+import { calendarStore } from "#lib/stores/calendar.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 
 let nextAdventureTurnRequestId = 0;
@@ -192,7 +197,8 @@ export async function clearDefaultGenerationInteraction(sessionId: string) {
 }
 
 const ADVENTURE_ENTITY_CONTENT_CHARS = 8_000;
-const ADVENTURE_SANITIZE_SLACK_CHARS = 1_024;
+// Keep one character past the sanitize boundary so vault-tools detects pre-sanitization truncation.
+const ADVENTURE_ENTITY_PRE_SANITIZE_CHARS = 64_001;
 const ADVENTURE_CONNECTIONS_TO_EXAMINE = 200;
 const ADVENTURE_ENTITY_TITLE_CHARS = 240;
 const ADVENTURE_ENTITY_TYPE_CHARS = 80;
@@ -263,10 +269,7 @@ function projectBoundedEntity(entity: Entity | undefined): Entity | undefined {
           .map((alias) => alias.slice(0, ADVENTURE_ENTITY_ALIAS_CHARS))
       : [],
     content:
-      entity.content?.slice(
-        0,
-        ADVENTURE_ENTITY_CONTENT_CHARS + ADVENTURE_SANITIZE_SLACK_CHARS,
-      ) ?? "",
+      entity.content?.slice(0, ADVENTURE_ENTITY_PRE_SANITIZE_CHARS) ?? "",
     lore: undefined,
     connections: [],
   };
@@ -306,11 +309,9 @@ function createVaultContentLoader(
         return undefined;
       }
       const { content } = directResult as { content?: string };
-      const preSanitizeLimit =
-        ADVENTURE_ENTITY_CONTENT_CHARS + ADVENTURE_SANITIZE_SLACK_CHARS;
       return {
         ...(typeof content === "string"
-          ? { content: content.slice(0, preSanitizeLimit) }
+          ? { content: content.slice(0, ADVENTURE_ENTITY_PRE_SANITIZE_CHARS) }
           : {}),
       };
     }
@@ -321,11 +322,24 @@ function createVaultContentLoader(
       return undefined;
     }
     return {
-      content: loaded.content?.slice(
-        0,
-        ADVENTURE_ENTITY_CONTENT_CHARS + ADVENTURE_SANITIZE_SLACK_CHARS,
-      ),
+      content: loaded.content?.slice(0, ADVENTURE_ENTITY_PRE_SANITIZE_CHARS),
     };
+  };
+}
+
+function buildTemporalPolicy(
+  session: AdventureSession | undefined,
+  getCalendar: () => WorldCalendar,
+): VaultToolTemporalPolicy | undefined {
+  const periodDate =
+    session?.worldEntry?.at ?? session?.historicalAnchor?.startDate;
+  if (!periodDate) return undefined;
+  const elapsedMinutes = session?.worldTime?.elapsedMinutes ?? 0;
+  const calendar = getCalendar();
+  return {
+    cacheKey: `${JSON.stringify(periodDate)}|${elapsedMinutes}|${calendar.revision ?? 1}|${calendar.presentYear ?? ""}`,
+    classifyEntity: (entity) =>
+      classifyEntityAt(entity, periodDate, calendar, elapsedMinutes),
   };
 }
 
@@ -339,12 +353,15 @@ export function createAdventureVaultToolExecutor(
   vaultSource: AdventureVaultToolSource = vault,
   _search: AISearchService | null = null,
   authorizedEntityIds?: ReadonlySet<string>,
+  session?: AdventureSession,
+  getCalendar: () => WorldCalendar = () => calendarStore.getSnapshot().config,
 ): AdventureVaultToolExecutor {
   const boundVaultId =
     expectedVaultId ?? vaultSource.activeVaultId ?? undefined;
   const boundEntitiesRef = snapshotVaultIdentity(vaultSource);
   const boundIsGuest = Boolean(vaultSource.isGuest);
   const idHandles = createVaultToolHandleRegistry();
+  const temporalPolicy = buildTemporalPolicy(session, getCalendar);
 
   return async (call, signal) => {
     assertVaultCurrent(boundVaultId, boundEntitiesRef, vaultSource, signal);
@@ -363,6 +380,7 @@ export function createAdventureVaultToolExecutor(
       signal,
       secrecyPolicy: "player-visible",
       ...(authorizedEntityIds ? { authorizedEntityIds } : {}),
+      ...(temporalPolicy ? { temporalPolicy } : {}),
       idHandles,
       maxEntityContentChars: ADVENTURE_ENTITY_CONTENT_CHARS,
       maxConnectionsToExamine: ADVENTURE_CONNECTIONS_TO_EXAMINE,
@@ -380,8 +398,15 @@ export function createAdventureVaultToolExecutor(
 
 export function defaultExecuteVaultTool(
   expectedVaultId?: string,
+  session?: AdventureSession,
 ): AdventureVaultToolExecutor {
-  return createAdventureVaultToolExecutor(expectedVaultId);
+  return createAdventureVaultToolExecutor(
+    expectedVaultId,
+    vault,
+    null,
+    undefined,
+    session,
+  );
 }
 
 export function isAbort(cause: unknown, signal?: AbortSignal): boolean {

@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Entity, VaultMinimal } from "schema";
-import * as contextSearch from "./context-retrieval-search";
 import {
   VAULT_TOOL_DECLARATIONS,
   createVaultToolHandleRegistry,
@@ -1005,60 +1004,269 @@ describe("vault-tools canonical player-safe projection & caching", () => {
     expect(body).not.toContain("## Reference links");
   });
 
-  it("reuses the projected vault snapshot across repeated searches, bounds content before tokenization, and invalidates on updates", async () => {
-    const searchSpy = vi.spyOn(contextSearch, "searchVault");
-    try {
-      const padding = "stone masonry arches ".repeat(500);
-      const huge = makeEntity({
-        id: "huge-citadel",
-        title: "Vault Citadel",
-        content: `Visible courtyard. ${padding} tail-marker-beyond-cap`,
+  it("incrementally indexes, yields between batches, resumes truncated searches, and avoids whole-vault work on get_entity", async () => {
+    const yieldBatch = vi.fn(async () => {});
+    const rawEntities: Entity[] = Array.from({ length: 150 }, (_, idx) =>
+      makeEntity({
+        id: `doc-${idx}`,
+        title: `Archive Wing ${idx}`,
+        content:
+          idx === 140
+            ? "Contains the hidden crystal key."
+            : `Standard ledger entry ${idx}. ${"padding ".repeat(600)} tail-beyond-${idx}`,
         lore: undefined,
-      });
-      const vault = makeVault([huge]);
+      }),
+    );
+    const vault = makeVault(rawEntities);
 
-      const first = await executeVaultToolCall(
-        { name: "search_vault", args: { query: "courtyard" } },
+    const call1 = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "crystal key" } },
+      {
+        vault,
+        secrecyPolicy: "player-visible",
+        maxSearchEntitiesToExamine: 65,
+        maxSearchEntitiesToTokenize: 65,
+        yieldBatch,
+      },
+    );
+    expect(call1.ok).toBe(true);
+    expect(yieldBatch).toHaveBeenCalledTimes(1);
+    expect(call1.response.truncated).toBe(true);
+    expect(call1.response.indexedCount).toBe(65);
+    expect(call1.response.totalCount).toBe(150);
+    expect(call1.response.results).toEqual([]);
+
+    // Second call continues incrementally from cursor=65 -> 130
+    const call2 = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "crystal key" } },
+      {
+        vault,
+        secrecyPolicy: "player-visible",
+        maxSearchEntitiesToExamine: 65,
+        maxSearchEntitiesToTokenize: 65,
+        yieldBatch,
+      },
+    );
+    expect(call2.response.truncated).toBe(true);
+    expect(call2.response.indexedCount).toBe(130);
+
+    // Third call finishes indexing 130..150 and matches slot 140
+    const call3 = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "crystal key" } },
+      {
+        vault,
+        secrecyPolicy: "player-visible",
+        maxSearchEntitiesToExamine: 65,
+        maxSearchEntitiesToTokenize: 65,
+        yieldBatch,
+      },
+    );
+    expect(call3.response.truncated).toBeUndefined();
+    expect(call3.entityIds).toEqual(["doc-140"]);
+
+    // Content past per-entity index bound (4,000 chars) never enters the index
+    const beyondCap = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "tail-beyond-1" } },
+      { vault, secrecyPolicy: "player-visible" },
+    );
+    expect(beyondCap.entityIds).toEqual([]);
+
+    // In-place update incrementally refreshes the modified slot without re-indexing unrelated docs
+    const untouchedContent = rawEntities[1]!.content;
+    const untouchedSpy = vi
+      .spyOn(rawEntities[1]!, "content", "get")
+      .mockReturnValue(untouchedContent);
+    rawEntities[140]!.content = "Updated chamber holds a bronze astrolabe.";
+    const refreshed = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "bronze astrolabe" } },
+      { vault, secrecyPolicy: "player-visible" },
+    );
+    expect(refreshed.entityIds).toEqual(["doc-140"]);
+    // Only the O(1) stamp check read doc-1's content once (not re-sanitized or re-tokenized).
+    expect(untouchedSpy).toHaveBeenCalledTimes(1);
+    untouchedSpy.mockRestore();
+
+    // Direct get_entity lookup inspects ONLY the requested entity, never touching unrelated vault records
+    const toxicVault = makeVault([
+      makeEntity({
+        id: "target-only",
+        content: "Safe direct record.",
+        lore: undefined,
+      }),
+      Object.defineProperty(
+        makeEntity({ id: "untouched-doc", lore: undefined }),
+        "content",
         {
-          vault,
-          secrecyPolicy: "player-visible",
-          maxEntityContentChars: 8_000,
+          get() {
+            throw new Error("get_entity must not scan unrelated vault records");
+          },
         },
-      );
-      expect(first.entityIds).toEqual(["huge-citadel"]);
+      ),
+    ]);
+    const single = await executeVaultToolCall(
+      { name: "get_entity", args: { id: "target-only" } },
+      { vault: toxicVault, secrecyPolicy: "player-visible" },
+    );
+    expect(single.ok).toBe(true);
+    expect(single.response.content).toBe("Safe direct record.");
+  });
 
-      const beyondCap = await executeVaultToolCall(
-        { name: "search_vault", args: { query: "tail-marker-beyond-cap" } },
+  it("redacts long links (>1024 chars), image links, and reference-style links in get_entity and search excerpts", async () => {
+    const longLabel = `Secret Conspirator ${"q".repeat(1_600)}`;
+    const draft = makeEntity({
+      id: "draft-agent",
+      title: "Draft Agent",
+      status: "draft",
+      content: "Private note.",
+      lore: undefined,
+    });
+    const hub = makeEntity({
+      id: "pub-hub",
+      title: "Exchange Hall",
+      lore: undefined,
+      content: [
+        "Visible hall.",
+        "Image: ![Hidden Sketch](draft-agent).",
+        `Long inline: [${longLabel}](draft-agent).`,
+        "Reference usage: [Code Name][secretRef].",
+        "x".repeat(3_500),
+        "[secretRef]: draft-agent",
+      ].join("\n"),
+    });
+    const vault = makeVault([draft, hub]);
+
+    const refSearch = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "Code Name" } },
+      { vault, secrecyPolicy: "player-visible" },
+    );
+    expect(refSearch.response.results).toEqual([]);
+
+    const longSearch = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "Conspirator" } },
+      { vault, secrecyPolicy: "player-visible" },
+    );
+    expect(longSearch.response.results).toEqual([]);
+
+    const getRes = await executeVaultToolCall(
+      { name: "get_entity", args: { id: "pub-hub" } },
+      { vault, secrecyPolicy: "player-visible", maxEntityContentChars: 8_000 },
+    );
+    const body = String(getRes.response.content);
+    expect(body).not.toContain("draft-agent");
+    expect(body).not.toContain("Hidden Sketch");
+    expect(body).not.toContain("Secret Conspirator");
+    expect(body).not.toContain("Code Name");
+    expect(body).toContain("[Redacted]");
+  });
+
+  it("enforces temporalPolicy across search, get_entity, connections, and dangling links", async () => {
+    const pastEvent = makeEntity({
+      id: "evt-600",
+      title: "Harbour Founding",
+      type: "event",
+      content: "Settled in 600; watch [Future War](evt-650).",
+      lore: undefined,
+    });
+    const futureEvent = makeEntity({
+      id: "evt-650",
+      title: "Great Siege of 650",
+      type: "event",
+      content: "In 650 the southern wall falls.",
+      lore: undefined,
+    });
+    const establishedNpc = makeEntity({
+      id: "npc-610",
+      title: "Captain Thorne",
+      type: "character",
+      content: "Harbour master. Later dies in the 650 siege.",
+      lore: undefined,
+      connections: [
+        { target: "evt-600", type: "related", strength: 1, label: "witnessed" },
+        { target: "evt-650", type: "related", strength: 1, label: "doomed in" },
         {
-          vault,
-          secrecyPolicy: "player-visible",
-          maxEntityContentChars: 8_000,
+          target: "note-uncertain",
+          type: "related",
+          strength: 1,
+          label: "keeps",
         },
-      );
-      expect(beyondCap.entityIds).toEqual([]);
+      ],
+    });
+    const uncertainNote = makeEntity({
+      id: "note-uncertain",
+      title: "Undated Ledger",
+      type: "note",
+      content: "Unverified ledger text.",
+      lore: undefined,
+    });
+    const vault = makeVault([
+      pastEvent,
+      futureEvent,
+      establishedNpc,
+      uncertainNote,
+    ]);
 
-      expect(searchSpy).toHaveBeenCalledTimes(2);
-      const projectedVault1 = searchSpy.mock.calls[0]![1];
-      const projectedVault2 = searchSpy.mock.calls[1]![1];
-      expect(projectedVault2).toBe(projectedVault1);
-      expect(
-        projectedVault1.allEntities?.[0]?.content?.length,
-      ).toBeLessThanOrEqual(8_000);
+    const periods: Record<
+      string,
+      "historical" | "established" | "future" | "uncertain"
+    > = {
+      "evt-600": "historical",
+      "evt-650": "future",
+      "npc-610": "established",
+      "note-uncertain": "uncertain",
+    };
+    const temporalPolicy = {
+      cacheKey: "year-618",
+      classifyEntity: (e: Entity) => periods[e.id] ?? "uncertain",
+    };
 
-      // Mutating the underlying entity invalidates the cached projection snapshot.
-      huge.content = "Updated courtyard plaza with crystal fountain.";
-      const refreshed = await executeVaultToolCall(
-        { name: "search_vault", args: { query: "crystal fountain" } },
-        {
-          vault,
-          secrecyPolicy: "player-visible",
-          maxEntityContentChars: 8_000,
-        },
-      );
-      expect(refreshed.entityIds).toEqual(["huge-citadel"]);
-      expect(searchSpy.mock.calls[2]![1]).not.toBe(projectedVault1);
-    } finally {
-      searchSpy.mockRestore();
-    }
+    const futureSearch = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "southern wall" } },
+      { vault, secrecyPolicy: "player-visible", temporalPolicy },
+    );
+    expect(futureSearch.response.results).toEqual([]);
+
+    const futureGet = await executeVaultToolCall(
+      { name: "get_entity", args: { id: "evt-650" } },
+      { vault, secrecyPolicy: "player-visible", temporalPolicy },
+    );
+    expect(futureGet).toMatchObject({
+      ok: false,
+      response: { error: "Not found" },
+    });
+
+    const pastGet = await executeVaultToolCall(
+      { name: "get_entity", args: { id: "evt-600" } },
+      { vault, secrecyPolicy: "player-visible", temporalPolicy },
+    );
+    expect(String(pastGet.response.content)).toBe(
+      "[Period applicability: historical] Settled in 600; watch [Redacted].",
+    );
+
+    const bioSearch = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "siege" } },
+      { vault, secrecyPolicy: "player-visible", temporalPolicy },
+    );
+    expect(bioSearch.response.results).toEqual([]);
+
+    const npcGet = await executeVaultToolCall(
+      { name: "get_entity", args: { id: "npc-610" } },
+      { vault, secrecyPolicy: "player-visible", temporalPolicy },
+    );
+    expect(String(npcGet.response.content)).toBe(
+      "[Period applicability: established] Captain Thorne (character).",
+    );
+
+    const npcConns = await executeVaultToolCall(
+      { name: "get_connections", args: { id: "npc-610" } },
+      { vault, secrecyPolicy: "player-visible", temporalPolicy },
+    );
+    expect(npcConns.response.connections).toEqual([
+      {
+        id: "evt-600",
+        title: "Harbour Founding",
+        type: "event",
+        label: "witnessed",
+      },
+    ]);
   });
 });
