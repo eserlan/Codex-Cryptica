@@ -1165,7 +1165,7 @@ describe("published answers", () => {
         (topic) => topic.href === MAGIC_SYSTEMS_TOPIC_CONFIG.canonicalPath,
       ),
     );
-    expect(magicAnswers).toHaveLength(9);
+    expect(magicAnswers).toHaveLength(10);
     expect(
       magicAnswers.every((answer) =>
         answer.relatedTools.every(
@@ -1962,7 +1962,17 @@ describe("published answers", () => {
     expect(magic.codexConnection?.paragraphs.join(" ")).not.toContain(
       "custom entity tags",
     );
-    expect(magic.relatedTopics).toEqual([]);
+    expect(magic.relatedTopics.map((topic) => topic.href)).toContain(
+      MAGIC_SYSTEMS_TOPIC_CONFIG.canonicalPath,
+    );
+    expect(magic.relatedAnswers.slice(0, 6)).toEqual([
+      "how-do-you-design-limitations-for-a-magic-system",
+      "how-common-should-magic-be-in-a-fantasy-world",
+      "how-should-magic-have-been-discovered-in-my-world",
+      "how-does-magic-change-society-in-a-fantasy-world",
+      "how-does-magic-affect-politics-and-government",
+      "how-does-magic-create-social-classes-and-inequality",
+    ]);
   });
 });
 
