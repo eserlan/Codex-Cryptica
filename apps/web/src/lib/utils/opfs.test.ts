@@ -11,6 +11,8 @@ import {
   deleteOpfsEntry,
   getVaultDir,
   createVaultDir,
+  onOpfsMutation,
+  type OpfsMutationEvent,
 } from "./opfs";
 
 // Mock idb
@@ -213,6 +215,48 @@ describe("opfs - utility functions", () => {
       expect(mockWritable.write).toHaveBeenCalledWith("data");
       expect(mockWritable.close).toHaveBeenCalled();
     });
+
+    it("emits normalized put mutations and does not fail if a listener throws", async () => {
+      const events: OpfsMutationEvent[] = [];
+      const unsub = onOpfsMutation((e) => events.push(e));
+      const unsubThrow = onOpfsMutation(() => {
+        throw new Error("boom");
+      });
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      const mockWritable = {
+        write: vi.fn().mockResolvedValue(undefined),
+        close: vi.fn().mockResolvedValue(undefined),
+      };
+      const mockFileHandle = {
+        createWritable: vi.fn().mockResolvedValue(mockWritable),
+        getFile: vi.fn().mockResolvedValue({ size: 4, lastModified: 100 }),
+      };
+      const subDir = {
+        getFileHandle: vi.fn().mockResolvedValue(mockFileHandle),
+        getDirectoryHandle: vi.fn(),
+      };
+      subDir.getDirectoryHandle.mockResolvedValue(subDir);
+      const mockRoot = {
+        getDirectoryHandle: vi.fn().mockResolvedValue(subDir),
+      };
+
+      try {
+        await writeOpfsFile(
+          ["vaults", "v1", "characters", "hero.md"],
+          "data",
+          mockRoot as any,
+          "v1",
+        );
+        expect(events).toEqual([
+          { type: "put", vaultId: "v1", filePath: "characters/hero.md" },
+        ]);
+      } finally {
+        unsub();
+        unsubThrow();
+        warnSpy.mockRestore();
+      }
+    });
   });
 
   describe("deleteOpfsEntry", () => {
@@ -225,6 +269,33 @@ describe("opfs - utility functions", () => {
       expect(mockSub.removeEntry).toHaveBeenCalledWith("f.md", {
         recursive: true,
       });
+    });
+
+    it("emits delete mutation on success and skips emission on NotFoundError", async () => {
+      const events: OpfsMutationEvent[] = [];
+      const unsub = onOpfsMutation((e) => events.push(e));
+      const mockSub: any = {
+        removeEntry: vi.fn().mockResolvedValue(undefined),
+      };
+      mockSub.getDirectoryHandle = vi.fn().mockResolvedValue(mockSub);
+      const mockRoot = {
+        getDirectoryHandle: vi.fn().mockResolvedValue(mockSub),
+      };
+
+      try {
+        await deleteOpfsEntry(
+          mockRoot as any,
+          ["vaults", "v1", "sub", "f.md"],
+          "v1",
+        );
+        mockSub.removeEntry.mockRejectedValueOnce({ name: "NotFoundError" });
+        await deleteOpfsEntry(mockRoot as any, ["sub", "missing.md"], "v1");
+        expect(events).toEqual([
+          { type: "delete", vaultId: "v1", filePath: "sub/f.md" },
+        ]);
+      } finally {
+        unsub();
+      }
     });
 
     it("should return early if parent dir not found", async () => {
