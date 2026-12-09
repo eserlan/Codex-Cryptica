@@ -15,7 +15,7 @@ export const howDoYouMakeAMagicSystemInternallyConsistent: AnswerConfigInput = {
       heading: "Consistency means the same behaviour, not the same spectacle",
       paragraphs: [
         "A system is internally consistent when the same conditions produce the same kind of result in chapter three, in chapter twenty and at the gaming table. The effect can vary in scale, in success or in side effects. It cannot quietly gain a new capability because the plot needs an exit, or lose a limit because a limit would make the next scene harder to write.",
-        "That is a narrower job than two neighbouring ones. Searching for loopholes assumes the rules are fixed and pushes combinations of them until something breaks; that tests what a clever character could do with the rules as written. Evaluating a system judges whether it suits the story, the themes and the kind of play you want. Consistency work comes before both. It asks only whether the behaviour you have shown matches the behaviour you have claimed.",
+        "That is a narrower job than two neighbouring ones. [Searching for loopholes](/answers/how-do-you-find-loopholes-in-a-magic-system) assumes the rules are fixed and pushes combinations of them until something breaks; that tests what a clever character could do with the rules as written. Evaluating a system judges whether it suits the story, the themes and the kind of play you want. Consistency work comes before both. It asks only whether the behaviour you have shown matches the behaviour you have claimed.",
         "Hard and soft systems both need this check, but they keep different promises. A hard system promises conditions a reader can reason from: if sight is required, a blindfold matters. A soft system promises a pattern of cost, mood and consequence rather than a mechanism: magic may stay unexplained, yet it should not be terrifying in one scene, free and convenient in the next, and forgotten in the third without a reason the reader can feel. Record the promise you are actually making, then hold scenes to it.",
       ],
     },
@@ -57,7 +57,7 @@ export const howDoYouMakeAMagicSystemInternallyConsistent: AnswerConfigInput = {
       paragraphs: [
         "Most contradictions do not come from the headline effect. They come from a dependency nobody carried forward. If a healing spell closes wounds but cannot replace lost blood, then a character healed after heavy bleeding still needs rest, food and time, and a field hospital still needs supplies. If it later restores a character from near exsanguination to full strength in a breath, the dependency has been broken, not the healing rule alone.",
         "Work through each new effect with three questions. What must already be true for this to work? What does it change that other rules, people or places will react to? What does it leave behind that the next scene inherits? Write the answers in the Depends on column. In play, this is also what players can observe and plan around: a blindfold, a covered well or a silenced room only matters as a countermeasure if the requirement behind it stays stable.",
-        "Follow one step of consequence further than feels necessary, then stop. If callers move harbour water to fight a fire, the salt and silt go somewhere, the harbour level drops, and someone notices by morning. You do not need to simulate the whole economy. You need the consequences your own scenes will later touch.",
+        "Follow one step of consequence further than feels necessary, then stop. If callers move harbour water to fight a fire, the salt and silt go somewhere, and someone notices by morning. You do not need to simulate the whole economy. You need the consequences your own scenes will later touch.",
       ],
     },
     {
@@ -89,12 +89,12 @@ export const howDoYouMakeAMagicSystemInternallyConsistent: AnswerConfigInput = {
       heading: "Worked example: the tide-callers and the hidden cistern",
       paragraphs: [
         "A coastal setting uses tide-calling. Its ledger, first version, holds four rows. A caller can move water only when she can see its open surface. Moved water keeps its volume, salt and silt; it goes somewhere rather than vanishing. Moving water draws heat from the caller's body, so a large working needs rest and food afterwards. Tide-calling cannot move water inside a living body.",
-        "An early scene honours the ledger. During a harbour fire, a caller stands on the quay, watches the harbour, and pulls a sheet of water over a burning warehouse. The harbour level drops, silt fouls a neighbouring slipway, and the caller spends the evening shaking with cold beside a brazier while she eats. The reader learns the requirements, the conservation and the cost from one scene.",
+        "An early scene honours the ledger. During a harbour fire, a caller stands on the quay, watches the harbour, and pulls a sheet of water over a burning warehouse. Salt ruins the stock the fire spared, silt fouls a neighbouring slipway, and the caller spends the evening shaking with cold beside a brazier while she eats. The reader learns the requirements, the conservation and the cost from one scene.",
       ],
       items: [
         {
           term: "The contradiction",
-          text: "Six chapters later, besieged characters hide in an underground cistern. The caller, who has never seen the cistern or the aquifer feeding it, diverts that hidden water through solid rock to flood the attackers' tunnel. No shaft is opened, no extra cost is paid, and nobody remarks on the feat. This breaks the sight requirement, sidesteps conservation by treating rock as empty space, and ignores the heat cost at the moment the party most needs her alert.",
+          text: "Six chapters later, besieged characters shelter beside the town's sealed cistern. The caller, who has never seen the cistern or the aquifer feeding it, diverts that hidden water through solid rock to flood the attackers' tunnel. No shaft is opened, no extra cost is paid, and nobody remarks on the feat. This breaks the sight requirement, sidesteps conservation by treating rock as empty space, and ignores the heat cost at the moment the party most needs her alert.",
         },
         {
           term: "The diagnosis",
@@ -102,11 +102,11 @@ export const howDoYouMakeAMagicSystemInternallyConsistent: AnswerConfigInput = {
         },
         {
           term: "The revision",
-          text: "Keep the flood and repair the behaviour. The besieged party first cracks the cistern's inspection shaft, so the caller sees a narrow strip of open water and can work only what that sightline governs. The diverted volume is the cistern's own, so the drinking supply drops and the choice costs the defenders their reserve. She takes the full heat cost and must be carried from the chamber. One small earlier addition, a harbour urchin guiding a caller by a felt current through bare feet, is not needed in this version; if you prefer the felt-current route, plant that hint early, let it give direction only, and charge more for working without sight.",
+          text: "Keep the flood and repair the behaviour. The party first cracks the cistern's inspection shaft, so the caller sees a strip of open water and works only what that sightline governs. The attackers' sap has breached the cistern wall above the waterline, in view of the shaft, so she lifts the cistern's own water through it into the tunnel, a route she can see. The defenders lose their drinking reserve. She takes the full heat cost and must be carried from the chamber. If you would rather she work blind, plant a felt-current hint earlier, let it give direction only, and charge more than sight.",
         },
         {
           term: "What to log afterwards",
-          text: "Add one ledger row: working through an inspection shaft counts as sight of the water visible in it, and of nothing beyond. Note the spent cistern as a consequence the next chapter inherits. The premise, that sight gives control and that water and heat are conserved, survives intact.",
+          text: "Add one ledger row: working through an inspection shaft counts as sight of the water visible in it, and of nothing beyond; moved water needs a visible route. Note the spent cistern as a consequence the next chapter inherits. The premise, that sight gives control and that water and heat are conserved, survives intact.",
         },
       ],
     },
@@ -116,7 +116,7 @@ export const howDoYouMakeAMagicSystemInternallyConsistent: AnswerConfigInput = {
       paragraphs: [
         "Use the ledger twice. Before drafting or running a scene, name the effect you want and read its row across: requirement, cost, limit, dependencies. If the scene needs something the row forbids, decide now whether you are revising the scene or revising the rule. After the scene, spend a minute logging what changed: a new exception, a spent resource, an injury, a witness who now knows what magic can do. Continuity failures usually enter through that second step being skipped, so the next scene starts from the system as designed rather than the system as last used.",
         "When you do revise a rule, revise it everywhere. Change the ledger row, then search earlier scenes for moments that relied on the old wording and later plans that assumed it. In a campaign, tell the players what changed and why before it affects a decision they have already made; agree whether the change applies from now on or rewrites what happened. In fiction, the same discipline applies silently: a revised rule that only appears when convenient reads as convenience, however elegant the new rule is.",
-        "Keep the ledger short enough to use. Ten checked rows protect a novel or campaign better than sixty rows nobody opens. Retire rules the story never tests, merge rows that always move together, and promote a repeated exception into a stated rule with its own cost once it has happened twice.",
+        "Keep the ledger short enough to use. Ten checked rows protect a novel or campaign better than sixty rows nobody opens. Retire rules the story never tests, merge rows that always move together, and promote a repeated exception into a stated rule with its own cost once readers or players expect it.",
       ],
     },
     {
@@ -132,12 +132,21 @@ export const howDoYouMakeAMagicSystemInternallyConsistent: AnswerConfigInput = {
       ],
     },
   ],
+  relatedTopics: [
+    {
+      title: "Magic Systems topic hub",
+      description:
+        "Creation, mechanics checks and societal consequences for fantasy magic, gathered in three pathways.",
+      href: "/topics/magic-systems",
+    },
+  ],
   relatedAnswers: [
     "how-do-you-create-a-magic-system",
     "how-common-should-magic-be-in-a-fantasy-world",
     "how-does-magic-change-society-in-a-fantasy-world",
-    "how-does-magic-affect-politics-and-government",
-    "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
+    "how-do-you-find-loopholes-in-a-magic-system",
+    "how-do-you-design-limitations-for-a-magic-system",
+    "how-do-you-balance-a-magic-system",
   ],
   discovery: metadata.discovery,
   seo: {
