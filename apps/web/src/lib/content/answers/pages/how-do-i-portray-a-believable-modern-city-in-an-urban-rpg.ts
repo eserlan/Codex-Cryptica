@@ -254,6 +254,7 @@ export const howDoIPortrayABelievableModernCityInAnUrbanRpg: AnswerConfigInput =
       "how-do-you-make-npcs-memorable-without-lots-of-prep",
       "how-do-i-run-political-intrigue-and-faction-play",
       "how-do-you-create-memorable-criminal-factions-and-rival-gangs",
+      "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
     ],
     labels: metadata.summary.labels,
     discovery: metadata.discovery,
