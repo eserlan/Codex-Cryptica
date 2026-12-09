@@ -1,23 +1,50 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import type { GeneratorContinuationConfig } from "./generator-continuation";
+  import {
+    observeCtaImpression,
+    type CtaImpressionGuard,
+  } from "#lib/actions/observeCtaImpression.js";
+  import {
+    trackPublicGeneratorCtaImpression,
+    type PublicGeneratorCtaImpressionInput,
+    type PublicGeneratorCtaMetadata,
+  } from "#lib/services/analytics/zaraz-analytics.js";
+  import {
+    getContinuationCtaAnalytics,
+    type GeneratorContinuationConfig,
+  } from "./generator-continuation";
 
   let {
     config,
+    generatorType = undefined,
+    ctaImpressionEnabled = Boolean(generatorType),
+    resultIdentity = null,
+    impressionGuard = undefined,
+    onImpression = trackPublicGeneratorCtaImpression,
     disabled = false,
     isSaving = false,
     saveError = null,
     onSaveToCodex,
   }: {
     config: GeneratorContinuationConfig;
+    generatorType?: string;
+    ctaImpressionEnabled?: boolean;
+    resultIdentity?: object | number | string | null;
+    impressionGuard?: CtaImpressionGuard;
+    onImpression?: (input: PublicGeneratorCtaImpressionInput) => void;
     disabled?: boolean;
     isSaving?: boolean;
     saveError?: string | null;
-    onSaveToCodex: () => void;
+    onSaveToCodex: (cta?: PublicGeneratorCtaMetadata) => void;
   } = $props();
 
+  const fallbackResultIdentity = {};
   let detailsOpen = $state(false);
   let isNearResult = $derived(config.placement === "near-result");
+  let ctaAnalytics = $derived(getContinuationCtaAnalytics(config));
+  let effectiveResultIdentity = $derived(
+    resultIdentity ?? fallbackResultIdentity,
+  );
   let primaryCapabilities = $derived(config.capabilities.slice(0, 2));
   let extraCapabilities = $derived(config.capabilities.slice(2));
 
@@ -35,7 +62,16 @@
     <button
       type="button"
       id="save-to-codex-btn"
-      onclick={onSaveToCodex}
+      onclick={() => onSaveToCodex(ctaAnalytics)}
+      use:observeCtaImpression={{
+        enabled: ctaImpressionEnabled && !disabled && Boolean(generatorType),
+        resultIdentity: effectiveResultIdentity,
+        generatorType: generatorType ?? "",
+        placement: ctaAnalytics.placement,
+        variant: ctaAnalytics.variant,
+        impressionGuard,
+        onImpression,
+      }}
       disabled={disabled || isSaving}
       aria-busy={isSaving}
       class="inline-flex min-h-[44px] w-full min-w-0 max-w-full shrink-0 items-center justify-center gap-2 whitespace-normal rounded-xl bg-theme-primary px-5 py-2.5 font-header text-sm font-bold uppercase tracking-wider text-theme-on-primary shadow-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:ring-offset-2 focus-visible:ring-offset-theme-bg disabled:cursor-not-allowed disabled:opacity-100 sm:w-auto"

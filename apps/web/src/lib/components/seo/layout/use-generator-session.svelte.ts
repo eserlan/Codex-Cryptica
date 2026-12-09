@@ -61,6 +61,7 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
   // each new generation so a later failure shows it again.
   let aiFallbackDismissed = $state(false);
   let currentEntityId = $state<string | null>(null);
+  let resultVersion = $state(0);
 
   let currentPagePath = $state<string | undefined>(undefined);
   let restoredUseAIPath: string | undefined;
@@ -70,6 +71,29 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
 
   const isBusy = $derived(isGenerating || isAutoDrafting);
   const showOutputLoading = $derived(isBusy && !hasStreamedPreview);
+
+  function applyInitialDraftState(
+    draft: GeneratorOutput | null,
+    isUserGenerated: boolean,
+  ) {
+    generatedData = draft;
+    userGenerated = isUserGenerated;
+    userGenerationSucceeded = isUserGenerated;
+    isExampleDraft = !isUserGenerated;
+    appliedInitialDraft = draft;
+  }
+
+  function restoreUseAIForPath(canonicalPath: string | undefined) {
+    const restoredUseAI = inputs.getInitialUseAI?.();
+    if (
+      restoredUseAI !== undefined &&
+      canonicalPath !== undefined &&
+      restoredUseAIPath !== canonicalPath
+    ) {
+      useAI = restoredUseAI;
+      restoredUseAIPath = canonicalPath;
+    }
+  }
 
   $effect(() => {
     const canonicalPath = inputs.getCanonicalPath();
@@ -81,30 +105,16 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
       hasStreamedPreview = false;
       errorMessage = null;
       currentPagePath = canonicalPath;
-      userGenerated = initialIsUserGenerated;
-      const restoredUseAI = inputs.getInitialUseAI?.();
-      if (
-        restoredUseAI !== undefined &&
-        canonicalPath !== undefined &&
-        restoredUseAIPath !== canonicalPath
-      ) {
-        useAI = restoredUseAI;
-        restoredUseAIPath = canonicalPath;
-      }
-      userGenerationSucceeded = initialIsUserGenerated;
-      generatedData = initialDraft;
-      isExampleDraft = !initialIsUserGenerated;
-      appliedInitialDraft = initialDraft;
+      restoreUseAIForPath(canonicalPath);
+      applyInitialDraftState(initialDraft, initialIsUserGenerated);
+      resultVersion += 1;
     } else if (
       initialDraft !== appliedInitialDraft &&
       initialDraft &&
       !userGenerated
     ) {
-      generatedData = initialDraft;
-      userGenerated = initialIsUserGenerated;
-      userGenerationSucceeded = initialIsUserGenerated;
-      isExampleDraft = !initialIsUserGenerated;
-      appliedInitialDraft = initialDraft;
+      applyInitialDraftState(initialDraft, initialIsUserGenerated);
+      if (initialIsUserGenerated) resultVersion += 1;
     }
   });
 
@@ -263,6 +273,7 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
       generatedData = result;
       userGenerationSucceeded = true;
       isExampleDraft = false;
+      resultVersion += 1;
       // #1796: only on the success path — a caught error below means the
       // generation did not complete, so it must not count as one.
       trackEvent("generator_completed", { generator_type: generatorType });
@@ -286,6 +297,7 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
     userGenerated = true;
     userGenerationSucceeded = true;
     currentEntityId = entityId;
+    resultVersion += 1;
   }
 
   /** Swaps in an edited version of the current result (e.g. one scene redone). */
@@ -312,6 +324,9 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
     },
     get currentEntityId() {
       return currentEntityId;
+    },
+    get resultVersion() {
+      return resultVersion;
     },
     get isBusy() {
       return isBusy;

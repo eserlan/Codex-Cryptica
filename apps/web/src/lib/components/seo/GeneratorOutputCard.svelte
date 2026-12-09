@@ -26,6 +26,12 @@
     getGeneratorContinuationConfig,
     shouldShowGeneratorContinuation,
   } from "./generator-continuation";
+  import { createCtaImpressionGuard } from "#lib/actions/observeCtaImpression.js";
+  import {
+    trackPublicGeneratorCtaImpression,
+    type PublicGeneratorCtaImpressionInput,
+    type PublicGeneratorCtaMetadata,
+  } from "#lib/services/analytics/zaraz-analytics.js";
 
   const HIDDEN_TAGS = new Set([
     "imported-draft",
@@ -52,6 +58,7 @@
     isExampleDraft,
     generatorType = undefined,
     canFollowUp = false,
+    resultVersion = undefined,
     saveError = null,
     isSaving = false,
     generatedSingular,
@@ -66,6 +73,7 @@
     onRetryAi,
     progressSteps = null,
     onSaveToCodex,
+    onCtaImpression = trackPublicGeneratorCtaImpression,
     onRefine,
     onCopyMarkdown,
     onCopySection,
@@ -92,6 +100,7 @@
     isExampleDraft: boolean;
     generatorType?: string;
     canFollowUp?: boolean;
+    resultVersion?: number;
     saveError?: string | null;
     isSaving?: boolean;
     generatedSingular: string;
@@ -107,7 +116,8 @@
     onRetryAi?: () => void;
     /** Live steps for a staged generation, shown while busy. */
     progressSteps?: OneShotProgressStep[] | null;
-    onSaveToCodex: () => void;
+    onSaveToCodex: (cta?: PublicGeneratorCtaMetadata) => void;
+    onCtaImpression?: (input: PublicGeneratorCtaImpressionInput) => void;
     onRefine?: (data: GeneratorOutput) => void;
     onCopyMarkdown: () => void;
     onCopySection: (sectionId: string, markdown: string) => void;
@@ -138,6 +148,7 @@
 
   import { getThemeLoadingMessages } from "generator-engine/loading-messages";
 
+  const ctaImpressionGuard = createCtaImpressionGuard();
   let loadingIndex = $state(0);
   let activeMessages = $derived(getThemeLoadingMessages(worldTheme));
   let isMysteryDraft = $derived(
@@ -155,6 +166,7 @@
       variant,
     }),
   );
+  let impressionResultIdentity = $derived(resultVersion ?? generatedData);
 
   $effect(() => {
     if (!isBusy) {
@@ -262,7 +274,11 @@
               {#if variant !== "names" && !showContinuationCallout}
                 <button
                   type="button"
-                  onclick={onSaveToCodex}
+                  onclick={() =>
+                    onSaveToCodex({
+                      placement: "draft_actions",
+                      variant: "inline_save",
+                    })}
                   disabled={isGenerationInProgress || isSaving}
                   aria-busy={isSaving}
                   class="px-4 py-2 bg-theme-primary text-theme-on-primary font-bold uppercase font-header tracking-wider text-micro hover:brightness-110 transition-all"
@@ -430,6 +446,11 @@
         {#if continuationConfig}
           <GeneratorContinuationCallout
             config={continuationConfig}
+            {generatorType}
+            ctaImpressionEnabled={showContinuationCallout}
+            resultIdentity={impressionResultIdentity}
+            impressionGuard={ctaImpressionGuard}
+            onImpression={onCtaImpression}
             disabled={isGenerationInProgress}
             {isSaving}
             {saveError}

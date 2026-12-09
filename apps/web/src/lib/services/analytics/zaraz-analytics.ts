@@ -31,6 +31,27 @@ export type PublicGeneratorAction =
   | "open_codex"
   | "reroll";
 
+export type PublicGeneratorCtaPlacement =
+  | "result_actions"
+  | "benefits_card"
+  | "draft_actions"
+  | "session_hub";
+
+export type PublicGeneratorCtaVariant =
+  | "near_result_compact"
+  | "benefits_card_compact"
+  | "inline_save"
+  | "hub_batch";
+
+export interface PublicGeneratorCtaMetadata {
+  placement: PublicGeneratorCtaPlacement;
+  variant: PublicGeneratorCtaVariant;
+}
+
+export interface PublicGeneratorCtaImpressionInput extends PublicGeneratorCtaMetadata {
+  generatorType: string;
+}
+
 function flatAcquisitionProperties(
   attribution: ReturnType<typeof attributionStore.getLatestTouch>,
 ): Record<string, string> {
@@ -70,6 +91,26 @@ export function trackPublicGeneratorAction(
   win: any = typeof window !== "undefined" ? window : undefined,
 ): void {
   trackEvent("public_generator_action_clicked", { ...properties, action }, win);
+}
+
+/**
+ * Tracks a viewport impression for an eligible explicit-success public
+ * generator CTA. Content-free by contract: emits only low-cardinality
+ * generator_type, placement, and variant.
+ */
+export function trackPublicGeneratorCtaImpression(
+  input: PublicGeneratorCtaImpressionInput,
+  win: any = typeof window !== "undefined" ? window : undefined,
+): void {
+  trackEvent(
+    "public_generator_cta_impression",
+    {
+      generator_type: input.generatorType,
+      placement: input.placement,
+      variant: input.variant,
+    },
+    win,
+  );
 }
 
 function getZaraz(win: any): ZarazLike | undefined {

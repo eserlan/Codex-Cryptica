@@ -69,6 +69,60 @@ describe("useGeneratorSave", () => {
     });
   });
 
+  it("attaches low-cardinality placement and variant to save_to_codex for result_actions, benefits_card, fallback, and session_hub", async () => {
+    saveOutput.mockResolvedValue("?utm_medium=save-to-vault");
+    saveHub.mockReturnValue("?hub");
+
+    const { save: r1 } = setup();
+    await r1.handleSaveToCodex({
+      placement: "result_actions",
+      variant: "near_result_compact",
+    });
+    expect(track).toHaveBeenCalledWith("save_to_codex", {
+      generator_type: "npc",
+      placement: "result_actions",
+      variant: "near_result_compact",
+      is_hub_batch: false,
+      item_count: 1,
+    });
+
+    track.mockClear();
+    const { save: r2 } = setup();
+    await r2.handleSaveToCodex({
+      placement: "benefits_card",
+      variant: "benefits_card_compact",
+    });
+    expect(track).toHaveBeenCalledWith("save_to_codex", {
+      generator_type: "npc",
+      placement: "benefits_card",
+      variant: "benefits_card_compact",
+      is_hub_batch: false,
+      item_count: 1,
+    });
+
+    track.mockClear();
+    const { save: r3 } = setup();
+    await r3.handleSaveToCodex();
+    expect(track).toHaveBeenCalledWith("save_to_codex", {
+      generator_type: "npc",
+      placement: "draft_actions",
+      variant: "inline_save",
+      is_hub_batch: false,
+      item_count: 1,
+    });
+
+    track.mockClear();
+    const { save: r4 } = setup();
+    r4.handleSaveHubToCodex([{ id: "e1" } as never, { id: "e2" } as never]);
+    expect(track).toHaveBeenCalledWith("save_to_codex", {
+      generator_type: "npc",
+      placement: "session_hub",
+      variant: "hub_batch",
+      is_hub_batch: true,
+      item_count: 2,
+    });
+  });
+
   it("reports blocked storage and does not navigate", async () => {
     saveOutput.mockRejectedValue(new Error("blocked"));
     const { save, setError } = setup();

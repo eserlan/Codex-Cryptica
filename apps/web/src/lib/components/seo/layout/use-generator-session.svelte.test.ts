@@ -386,6 +386,36 @@ describe("useGeneratorSession", () => {
     expect(ctx.session.currentEntityId).toBe("e9");
   });
 
+  it("increments resultVersion on explicit generation and refinement, not on failure or in-place edits", async () => {
+    const generate = vi
+      .fn()
+      .mockResolvedValueOnce({ ...output, title: "First" })
+      .mockRejectedValueOnce(new Error("AI timeout"))
+      .mockResolvedValueOnce({ ...output, title: "Second" });
+    const ctx = setup({ generate });
+    cleanup = ctx.cleanup;
+    const initialVersion = ctx.session.resultVersion;
+
+    await ctx.session.handleGenerate();
+    expect(ctx.session.resultVersion).toBe(initialVersion + 1);
+
+    // Failed run does not increment resultVersion
+    await ctx.session.handleGenerate();
+    expect(ctx.session.resultVersion).toBe(initialVersion + 1);
+
+    // In-place edit (replaceOutput) preserves resultVersion
+    ctx.session.replaceOutput({ ...output, title: "In-place edit" });
+    expect(ctx.session.resultVersion).toBe(initialVersion + 1);
+
+    // Second successful generation increments resultVersion
+    await ctx.session.handleGenerate();
+    expect(ctx.session.resultVersion).toBe(initialVersion + 2);
+
+    // Accepted refinement increments resultVersion
+    ctx.session.applyRefinedOutput({ ...output, title: "Refined" }, "e2");
+    expect(ctx.session.resultVersion).toBe(initialVersion + 3);
+  });
+
   it("scrolls stacked viewports to the output card immediately when generation starts, before generate resolves", async () => {
     const scrollIntoView = vi.fn();
     const outputCard = { scrollIntoView } as unknown as HTMLElement;
