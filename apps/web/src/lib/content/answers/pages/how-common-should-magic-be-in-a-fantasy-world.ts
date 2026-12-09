@@ -239,6 +239,7 @@ export const howCommonShouldMagicBeInAFantasyWorld: AnswerConfigInput = {
     "how-do-you-create-a-fantasy-faction",
     "how-does-magic-change-society-in-a-fantasy-world",
     "how-much-loot-and-how-many-magic-items-should-i-give-my-players",
+    "what-are-interesting-costs-of-using-magic",
   ],
   discovery: metadata.discovery,
   seo: {
