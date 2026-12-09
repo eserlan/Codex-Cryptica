@@ -199,6 +199,7 @@ export const howDoesMagicAffectPoliticsAndGovernment: AnswerConfigInput = {
     "how-does-magic-create-social-classes-and-inequality",
     "how-common-should-magic-be-in-a-fantasy-world",
     "how-does-magic-change-society-in-a-fantasy-world",
+    "how-do-you-find-loopholes-in-a-magic-system",
   ],
   discovery: metadata.discovery,
   seo: {
