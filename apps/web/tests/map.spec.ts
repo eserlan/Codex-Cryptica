@@ -3,6 +3,9 @@ import path from "path";
 
 test.describe("Map Mode", () => {
   test.beforeEach(async ({ page }) => {
+    // Demo initialization + /map route compilation can exceed 30s on a cold dev server.
+    test.slow();
+
     page.on("console", (msg) => {
       console.log(`BROWSER [${msg.type()}]: ${msg.text()}`);
     });
@@ -28,7 +31,7 @@ test.describe("Map Mode", () => {
             (vault.allEntities?.length ?? 0) > 0)
         );
       },
-      { timeout: 30000 },
+      { timeout: 60000 },
     );
 
     // Enter Map Mode directly after the demo has populated the local vault.
@@ -116,9 +119,14 @@ test.describe("Map Mode", () => {
     // 2. Mark as world map
     await page.click('button:has-text("SET WORLD")');
 
-    // 3. Verify UI change
+    // 3. Verify UI change and wait for queued OPFS metadata writes to flush
     await expect(page.getByText("WORLD MAP")).toBeVisible();
     await expect(page.locator("select")).toContainText("★ Fallback Map");
+    await page.waitForFunction(
+      () => (window as any).vault?.saveQueue?.totalPendingCount === 0,
+      undefined,
+      { timeout: 10000 },
+    );
 
     // 4. Reload the map route directly; the front-page overlay does not
     // render the activity bar while the demo is booting.
@@ -128,6 +136,7 @@ test.describe("Map Mode", () => {
     // 5. Verify it auto-loaded the tagged map
     await expect(page.locator("canvas")).toBeVisible({ timeout: 15000 });
     await expect(page.getByText("WORLD MAP")).toBeVisible();
+    await expect(page.locator("select")).toContainText("★ Fallback Map");
   });
 
   test("should toggle Fog of War and GM Mode when a map is active", async ({

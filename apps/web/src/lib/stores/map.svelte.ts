@@ -118,7 +118,7 @@ export class MapStore {
     return formatHexLabel(hex, this.hexLabelConfig, orientation);
   }
 
-  async setAsWorldMap(id: string) {
+  async setAsWorldMap(id: string): Promise<boolean> {
     return this.records.setAsWorldMap(id);
   }
 

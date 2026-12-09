@@ -98,10 +98,83 @@ describe("MapRecords", () => {
     await records.createBlankMap("Old");
     vault.maps.old = { ...vault.maps.new, id: "old", isWorldMap: true };
     vault.maps.new.parentEntityId = "entity";
-    await records.setAsWorldMap("new");
+    await expect(records.setAsWorldMap("new")).resolves.toBe(true);
+    expect(vault.saveMapsWithResult).toHaveBeenCalledOnce();
     expect(vault.maps.old.isWorldMap).toBe(false);
     expect(vault.maps.new.isWorldMap).toBe(true);
     expect(records.getEntitySubMap("entity")).toBe(vault.maps.new);
     expect(records.getEntitySubMap("missing")).toBeUndefined();
+  });
+
+  it("leaves existing maps untouched when setting a missing world map", async () => {
+    const { records, vault } = setup();
+    await records.createBlankMap("Existing");
+    vault.maps.new.isWorldMap = true;
+
+    await expect(records.setAsWorldMap("missing")).resolves.toBe(false);
+
+    expect(vault.maps.new.isWorldMap).toBe(true);
+    expect(vault.saveMapsWithResult).not.toHaveBeenCalled();
+  });
+
+  it("rolls back world map flags when saving fails", async () => {
+    const { records, vault } = setup();
+    await records.createBlankMap("Candidate");
+    vault.maps.old = { ...vault.maps.new, id: "old", isWorldMap: true };
+    vault.saveMapsWithResult.mockResolvedValueOnce(false);
+
+    await expect(records.setAsWorldMap("new")).resolves.toBe(false);
+
+    expect(vault.maps.old.isWorldMap).toBe(true);
+    expect(vault.maps.new.isWorldMap).toBeUndefined();
+    expect("isWorldMap" in vault.maps.new).toBe(false);
+  });
+
+  it("rolls back world map flags when saving throws", async () => {
+    const { records, vault } = setup();
+    await records.createBlankMap("Candidate");
+    vault.maps.old = { ...vault.maps.new, id: "old", isWorldMap: true };
+    vault.saveMapsWithResult.mockRejectedValueOnce(new Error("OPFS aborted"));
+
+    await expect(records.setAsWorldMap("new")).rejects.toThrow("OPFS aborted");
+
+    expect(vault.maps.old.isWorldMap).toBe(true);
+    expect(vault.maps.new.isWorldMap).toBeUndefined();
+  });
+
+  it("preserves concurrent edits on rollback and ignores stale failures", async () => {
+    const { records, vault } = setup();
+    await records.createBlankMap("First");
+    vault.maps.second = { ...vault.maps.new, id: "second" };
+
+    let resolveFirstSave!: (saved: boolean) => void;
+    let resolveSecondSave!: (saved: boolean) => void;
+    vault.saveMapsWithResult
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveFirstSave = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveSecondSave = resolve;
+          }),
+      );
+
+    const firstAttempt = records.setAsWorldMap("new");
+    vault.maps.new = { ...vault.maps.new, name: "Renamed in flight" };
+    const secondAttempt = records.setAsWorldMap("second");
+
+    resolveSecondSave(true);
+    await expect(secondAttempt).resolves.toBe(true);
+
+    resolveFirstSave(false);
+    await expect(firstAttempt).resolves.toBe(false);
+
+    expect(vault.maps.new.name).toBe("Renamed in flight");
+    expect(vault.maps.new.isWorldMap).toBe(false);
+    expect(vault.maps.second.isWorldMap).toBe(true);
   });
 });

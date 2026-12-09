@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mapStoreMock = vi.hoisted(() => ({
@@ -284,5 +284,64 @@ describe("MapHUD", () => {
 
     await fireEvent.change(select, { target: { value: "map-2" } });
     expect(mapStoreMock.selectMap).toHaveBeenCalledWith("map-2");
+  });
+
+  describe("world map toggle", () => {
+    it("waits for persistence to finish before showing WORLD MAP", async () => {
+      let resolveSave!: (saved: boolean) => void;
+      mapStoreMock.setAsWorldMap.mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            mapStoreMock.activeMap = {
+              ...mapStoreMock.activeMap,
+              isWorldMap: true,
+            };
+            resolveSave = resolve;
+          }),
+      );
+
+      render(MapHUD, {
+        props: { chatSidebarOffset: "20rem", onShowUpload: vi.fn() },
+      });
+
+      const button = screen.getByRole("button", { name: "SET WORLD" });
+      await fireEvent.click(button);
+
+      expect(mapStoreMock.setAsWorldMap).toHaveBeenCalledWith("map-1");
+      expect(screen.queryByText("WORLD MAP")).toBeNull();
+      const savingButton = screen.getByRole("button", { name: "SAVING..." });
+      expect((savingButton as HTMLButtonElement).disabled).toBe(true);
+      expect(savingButton.getAttribute("aria-busy")).toBe("true");
+
+      resolveSave(true);
+
+      await waitFor(() => {
+        expect(screen.getByText("WORLD MAP")).not.toBeNull();
+      });
+    });
+
+    it("restores the SET WORLD button when saving fails", async () => {
+      mapStoreMock.setAsWorldMap.mockImplementationOnce(async () => {
+        mapStoreMock.activeMap = {
+          ...mapStoreMock.activeMap,
+          isWorldMap: false,
+        };
+        return false;
+      });
+
+      render(MapHUD, {
+        props: { chatSidebarOffset: "20rem", onShowUpload: vi.fn() },
+      });
+
+      await fireEvent.click(screen.getByRole("button", { name: "SET WORLD" }));
+
+      await waitFor(() => {
+        const button = screen.getByRole("button", {
+          name: "SET WORLD",
+        }) as HTMLButtonElement;
+        expect(button.disabled).toBe(false);
+      });
+      expect(screen.queryByText("WORLD MAP")).toBeNull();
+    });
   });
 });
