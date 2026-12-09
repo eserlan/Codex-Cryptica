@@ -247,7 +247,9 @@ export const howDoesMagicChangeSocietyInAFantasyWorld: AnswerConfigInput = {
     "how-do-i-build-a-believable-economy-for-a-fantasy-world",
     "how-do-i-build-a-believable-post-scarcity-civilisation",
     "how-do-you-create-an-original-magic-system",
+    "what-are-interesting-costs-of-using-magic",
     "how-do-you-design-limitations-for-a-magic-system",
+    "how-do-you-find-loopholes-in-a-magic-system",
   ],
   discovery: metadata.discovery,
   seo: {

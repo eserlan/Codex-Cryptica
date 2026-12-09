@@ -208,6 +208,8 @@ export const howDoesMagicAffectPoliticsAndGovernment: AnswerConfigInput = {
     "how-common-should-magic-be-in-a-fantasy-world",
     "how-does-magic-change-society-in-a-fantasy-world",
     "how-do-you-create-an-original-magic-system",
+    "how-do-you-find-loopholes-in-a-magic-system",
+    "what-are-interesting-costs-of-using-magic",
   ],
   discovery: metadata.discovery,
   seo: {

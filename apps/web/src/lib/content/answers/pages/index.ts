@@ -100,6 +100,7 @@ import { howDoYouCreateAnOriginalMagicSystem } from "./how-do-you-create-an-orig
 import { howDoYouCreateQuestHooksWithoutRailroading } from "./how-do-you-create-quest-hooks-without-railroading";
 import { howDoYouDesignLimitationsForAMagicSystem } from "./how-do-you-design-limitations-for-a-magic-system";
 import { howDoYouDesignRpgPuzzlesThatDoNotStallTheGame } from "./how-do-you-design-rpg-puzzles-that-do-not-stall-the-game";
+import { howDoYouFindLoopholesInAMagicSystem } from "./how-do-you-find-loopholes-in-a-magic-system";
 import { howDoYouGenerateUsefulRpgRumours } from "./how-do-you-generate-useful-rpg-rumours";
 import { howDoYouGiveHintsForAnRpgPuzzleWithoutGivingAwayTheAnswer } from "./how-do-you-give-hints-for-an-rpg-puzzle-without-giving-away-the-answer";
 import { howDoYouHandleCharacterDeathInATabletopRpg } from "./how-do-you-handle-character-death-in-a-tabletop-rpg";
@@ -166,6 +167,7 @@ import { pointCrawlVsHexCrawl } from "./point-crawl-vs-hex-crawl";
 import { shouldIDevelopMyCharactersOrMyWorldFirst } from "./should-i-develop-my-characters-or-my-world-first";
 import { shouldIShareWorldbuildingNotesWithMyPlayers } from "./should-i-share-worldbuilding-notes-with-my-players";
 import { stopPlayersInvestigatingEveryDetail } from "./stop-players-investigating-every-detail";
+import { whatAreInterestingCostsOfUsingMagic } from "./what-are-interesting-costs-of-using-magic";
 import { whatAreTheBestClasslessFantasyRpgsWithSkillBasedProgression } from "./what-are-the-best-classless-fantasy-rpgs-with-skill-based-progression";
 import { whatAreTheClassicMustPlayTabletopRpgAdventures } from "./what-are-the-classic-must-play-tabletop-rpg-adventures";
 import { whatAreTheProsAndConsOfBecomingADungeonMaster } from "./what-are-the-pros-and-cons-of-becoming-a-dungeon-master";
@@ -312,6 +314,7 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     howDoYouCreateQuestHooksWithoutRailroading,
     howDoYouDesignLimitationsForAMagicSystem,
     howDoYouDesignRpgPuzzlesThatDoNotStallTheGame,
+    howDoYouFindLoopholesInAMagicSystem,
     howDoYouGenerateUsefulRpgRumours,
     howDoYouGiveHintsForAnRpgPuzzleWithoutGivingAwayTheAnswer,
     howDoYouHandleCharacterDeathInATabletopRpg,
@@ -378,6 +381,7 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     shouldIDevelopMyCharactersOrMyWorldFirst,
     shouldIShareWorldbuildingNotesWithMyPlayers,
     stopPlayersInvestigatingEveryDetail,
+    whatAreInterestingCostsOfUsingMagic,
     whatAreTheBestClasslessFantasyRpgsWithSkillBasedProgression,
     whatAreTheClassicMustPlayTabletopRpgAdventures,
     whatAreTheProsAndConsOfBecomingADungeonMaster,
