@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   buildCastleFloorplansJsonLd,
   buildCastleFloorplansBreadcrumbJsonLd,
+  buildMagicWorksheetJsonLd,
+  buildMagicWorksheetBreadcrumbJsonLd,
 } from "./json-ld";
 import type { FloorplanResource } from "./castle-floorplans";
+import { MAGIC_EVALUATION_DIMENSIONS } from "./magic-system-evaluation-worksheet";
 
 const RESOURCES: FloorplanResource[] = [
   {
@@ -94,5 +97,71 @@ describe("buildCastleFloorplansBreadcrumbJsonLd", () => {
       (crumb: { item: string }) => crumb.item,
     );
     expect(new Set(urls).size).toBe(urls.length);
+  });
+});
+
+describe("buildMagicWorksheetJsonLd", () => {
+  it("builds a free WebPage wrapping the ten evaluation dimensions", () => {
+    const parsed = JSON.parse(
+      buildMagicWorksheetJsonLd(MAGIC_EVALUATION_DIMENSIONS),
+    );
+
+    expect(parsed["@type"]).toBe("WebPage");
+    expect(parsed.isAccessibleForFree).toBe(true);
+    expect(parsed.inLanguage).toBe("en-GB");
+    expect(parsed.url).toBe(
+      "https://codexcryptica.com/resources/magic-system-evaluation-worksheet",
+    );
+    expect(parsed.mainEntity["@type"]).toBe("ItemList");
+    expect(parsed.mainEntity.itemListElement).toHaveLength(10);
+    expect(parsed.mainEntity.itemListElement[0]).toMatchObject({
+      "@type": "ListItem",
+      position: 1,
+      name: "Identity",
+    });
+    expect(parsed.mainEntity.itemListElement[9]).toMatchObject({
+      "@type": "ListItem",
+      position: 10,
+      name: "Clarity",
+    });
+  });
+
+  it("escapes '<' inside embedded dimension copy", () => {
+    const json = buildMagicWorksheetJsonLd([
+      {
+        ...MAGIC_EVALUATION_DIMENSIONS[0],
+        coreQuestion: "Avoid </script> breaks",
+      },
+    ]);
+    expect(json).not.toContain("</script>");
+    expect(json).toContain("\\u003c/script>");
+  });
+});
+
+describe("buildMagicWorksheetBreadcrumbJsonLd", () => {
+  it("builds a three-item breadcrumb from Home to Explore to the worksheet", () => {
+    const parsed = JSON.parse(buildMagicWorksheetBreadcrumbJsonLd());
+
+    expect(parsed["@type"]).toBe("BreadcrumbList");
+    expect(parsed.itemListElement).toEqual([
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "Home",
+        item: "https://codexcryptica.com/",
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: "Explore",
+        item: "https://codexcryptica.com/explore",
+      },
+      {
+        "@type": "ListItem",
+        position: 3,
+        name: "Magic System Evaluation Worksheet",
+        item: "https://codexcryptica.com/resources/magic-system-evaluation-worksheet",
+      },
+    ]);
   });
 });
