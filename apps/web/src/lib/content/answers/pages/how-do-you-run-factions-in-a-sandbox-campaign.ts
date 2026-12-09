@@ -175,6 +175,7 @@ export const howDoYouRunFactionsInASandboxCampaign: AnswerConfigInput = {
     "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
     "how-do-you-run-an-open-world-urban-sandbox-campaign",
     "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
+    "how-do-you-run-a-solo-crime-sandbox-rpg",
   ],
   discovery: metadata.discovery,
   seo: {

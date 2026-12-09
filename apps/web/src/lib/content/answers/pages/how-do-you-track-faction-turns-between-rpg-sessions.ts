@@ -181,6 +181,7 @@ export const howDoYouTrackFactionTurnsBetweenRpgSessions: AnswerConfigInput = {
     "how-do-you-run-an-open-world-urban-sandbox-campaign",
     "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
     "how-do-you-create-memorable-criminal-factions-and-rival-gangs",
+    "how-do-you-run-a-solo-crime-sandbox-rpg",
   ],
   discovery: metadata.discovery,
   seo: {
