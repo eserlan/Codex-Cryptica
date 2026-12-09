@@ -170,6 +170,7 @@ import { stopPlayersInvestigatingEveryDetail } from "./stop-players-investigatin
 import { whatAreInterestingCostsOfUsingMagic } from "./what-are-interesting-costs-of-using-magic";
 import { whatAreTheBestClasslessFantasyRpgsWithSkillBasedProgression } from "./what-are-the-best-classless-fantasy-rpgs-with-skill-based-progression";
 import { whatAreTheClassicMustPlayTabletopRpgAdventures } from "./what-are-the-classic-must-play-tabletop-rpg-adventures";
+import { whatAreTheDifferentTypesOfMagicSystems } from "./what-are-the-different-types-of-magic-systems";
 import { whatAreTheProsAndConsOfBecomingADungeonMaster } from "./what-are-the-pros-and-cons-of-becoming-a-dungeon-master";
 import { whatCanIDoOnMyTurnInDndCombat } from "./what-can-i-do-on-my-turn-in-dnd-combat";
 import { whatCanPlayersActuallyBuyAndSellInAFantasySettlement } from "./what-can-players-actually-buy-and-sell-in-a-fantasy-settlement";
@@ -384,6 +385,7 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     whatAreInterestingCostsOfUsingMagic,
     whatAreTheBestClasslessFantasyRpgsWithSkillBasedProgression,
     whatAreTheClassicMustPlayTabletopRpgAdventures,
+    whatAreTheDifferentTypesOfMagicSystems,
     whatAreTheProsAndConsOfBecomingADungeonMaster,
     whatCanIDoOnMyTurnInDndCombat,
     whatCanPlayersActuallyBuyAndSellInAFantasySettlement,

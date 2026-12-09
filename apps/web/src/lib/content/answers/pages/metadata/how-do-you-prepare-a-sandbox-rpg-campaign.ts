@@ -22,13 +22,6 @@ const discovery = {
     "answer-session-prep",
     "answer-point-crawl",
   ],
-  acknowledgedOverlap: [
-    {
-      with: "answer-gta-inspired-tabletop-campaign",
-      reason:
-        "This answer prepares a general regional sandbox with a hub, factions, sites, and rumours, whereas the GTA-inspired campaign answer adapts sandbox prep for an urban crime campaign with a job loop, downtime, and shifting city consequences.",
-    },
-  ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
 const summary: AnswerSummary = {

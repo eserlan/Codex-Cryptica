@@ -250,6 +250,7 @@ export const howDoesMagicChangeSocietyInAFantasyWorld: AnswerConfigInput = {
     "what-are-interesting-costs-of-using-magic",
     "how-do-you-design-limitations-for-a-magic-system",
     "how-do-you-find-loopholes-in-a-magic-system",
+    "what-are-the-different-types-of-magic-systems",
   ],
   discovery: metadata.discovery,
   seo: {

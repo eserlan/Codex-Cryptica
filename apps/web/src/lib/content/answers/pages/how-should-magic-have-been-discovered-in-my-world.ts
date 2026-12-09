@@ -222,6 +222,7 @@ export const howShouldMagicHaveBeenDiscoveredInMyWorld: AnswerConfigInput = {
     "how-do-you-create-an-original-magic-system",
     "what-are-interesting-costs-of-using-magic",
     "how-do-you-design-limitations-for-a-magic-system",
+    "what-are-the-different-types-of-magic-systems",
   ],
   discovery: metadata.discovery,
   seo: {
