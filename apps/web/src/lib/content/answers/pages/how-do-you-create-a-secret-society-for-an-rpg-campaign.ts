@@ -162,6 +162,7 @@ export const howDoYouCreateASecretSocietyForAnRpgCampaign: AnswerConfigInput = {
     "how-do-i-build-a-believable-constitutional-crisis-or-coup",
     "how-do-i-run-character-roles-in-an-investigative-horror-rpg",
     "how-does-magic-affect-politics-and-government",
+    "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
   ],
   discovery: metadata.discovery,
 
