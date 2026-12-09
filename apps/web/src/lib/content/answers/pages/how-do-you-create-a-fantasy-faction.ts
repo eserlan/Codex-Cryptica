@@ -199,6 +199,7 @@ export const howDoYouCreateAFantasyFaction: AnswerConfigInput = {
     "how-should-a-fantasy-adventuring-guild-handle-wages-dues-and-shared-expenses",
     "where-do-worldbuilding-ideas-come-from",
     "how-would-a-realistic-adventurers-guild-work",
+    "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
     "how-do-you-create-memorable-criminal-factions-and-rival-gangs",
   ],
   discovery: metadata.discovery,
