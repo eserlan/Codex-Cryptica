@@ -125,6 +125,7 @@ import { howDoYouRecapATtrpgSession } from "./how-do-you-recap-a-ttrpg-session";
 import { howDoYouRunACampaignWhenYouOnlyPlayOnceAMonth } from "./how-do-you-run-a-campaign-when-you-only-play-once-a-month";
 import { howDoYouRunAChaseInATabletopRpg } from "./how-do-you-run-a-chase-in-a-tabletop-rpg";
 import { howDoYouRunAConspiracyCampaign } from "./how-do-you-run-a-conspiracy-campaign";
+import { howDoYouRunAGtaInspiredTabletopRpgCampaign } from "./how-do-you-run-a-gta-inspired-tabletop-rpg-campaign";
 import { howDoYouRunAHeistInATabletopRpg } from "./how-do-you-run-a-heist-in-a-tabletop-rpg";
 import { howDoYouRunAMysteryWithoutRailroading } from "./how-do-you-run-a-mystery-without-railroading";
 import { howDoYouRunASceneWithMultipleNpcs } from "./how-do-you-run-a-scene-with-multiple-npcs";
@@ -332,6 +333,7 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     howDoYouRunACampaignWhenYouOnlyPlayOnceAMonth,
     howDoYouRunAChaseInATabletopRpg,
     howDoYouRunAConspiracyCampaign,
+    howDoYouRunAGtaInspiredTabletopRpgCampaign,
     howDoYouRunAHeistInATabletopRpg,
     howDoYouRunAMysteryWithoutRailroading,
     howDoYouRunASceneWithMultipleNpcs,

@@ -42,6 +42,11 @@ export const STATIC_SITEMAP_ROUTES: SitemapRoute[] = [
     changefreq: "monthly",
     priority: "0.6",
   },
+  {
+    path: "/resources/magic-system-evaluation-worksheet",
+    changefreq: "monthly",
+    priority: "0.7",
+  },
   { path: "/topics", changefreq: "weekly", priority: "0.8" },
   { path: "/topics/heists", changefreq: "weekly", priority: "0.8" },
   { path: "/topics/puzzles", changefreq: "weekly", priority: "0.8" },
@@ -51,6 +56,7 @@ export const STATIC_SITEMAP_ROUTES: SitemapRoute[] = [
   { path: "/topics/new-gm", changefreq: "weekly", priority: "0.8" },
   { path: "/topics/dnd-beginners", changefreq: "weekly", priority: "0.8" },
   { path: "/topics/star-systems", changefreq: "weekly", priority: "0.8" },
+  { path: "/topics/magic-systems", changefreq: "weekly", priority: "0.8" },
   // /tools/dnd-npc-generator and /tools/faction-generator are 301 stubs to
   // /generators/npc and /generators/faction. Static hosting prerenders them as
   // empty meta-refresh pages, so listing them handed discovery crawlers two

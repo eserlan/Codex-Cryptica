@@ -25,6 +25,7 @@ import { DND_TOPIC_CONFIG } from "../topics/dnd";
 import { NEW_GM_TOPIC_CONFIG } from "../topics/new-gm";
 import { DND_BEGINNERS_TOPIC_CONFIG } from "../topics/dnd-beginners";
 import { STAR_SYSTEMS_TOPIC_CONFIG } from "../topics/star-systems";
+import { MAGIC_SYSTEMS_TOPIC_CONFIG } from "../topics/magic-systems";
 import { solutions } from "#lib/config/seo-pages.js";
 import { featuresConfig } from "#lib/config/seo-features.js";
 import { match as isGeneratorSlug } from "../../../params/generator_slug";
@@ -1158,6 +1159,20 @@ describe("published answers", () => {
         ),
       ),
     ).toBe(true);
+
+    const magicAnswers = published.filter((answer) =>
+      answer.relatedTopics.some(
+        (topic) => topic.href === MAGIC_SYSTEMS_TOPIC_CONFIG.canonicalPath,
+      ),
+    );
+    expect(magicAnswers).toHaveLength(9);
+    expect(
+      magicAnswers.every((answer) =>
+        answer.relatedTools.every(
+          (tool) => tool.href !== MAGIC_SYSTEMS_TOPIC_CONFIG.canonicalPath,
+        ),
+      ),
+    ).toBe(true);
   });
 
   it("only links to routes the site actually publishes", () => {
@@ -1175,6 +1190,7 @@ describe("published answers", () => {
       DND_BEGINNERS_TOPIC_CONFIG.canonicalPath,
       STAR_SYSTEMS_TOPIC_CONFIG.canonicalPath,
       SOLO_RPG_TOPIC_CONFIG.canonicalPath,
+      MAGIC_SYSTEMS_TOPIC_CONFIG.canonicalPath,
     ]);
     const toolPages = new Set([
       "cyberpunk-nomad-clan-generator",

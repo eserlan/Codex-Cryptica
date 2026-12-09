@@ -61,6 +61,7 @@ const STANDALONE_PATHS = [
   "/silhouettes",
   "/biomes",
   "/resources/castle-floorplans",
+  "/resources/magic-system-evaluation-worksheet",
 ] as const;
 
 /**
@@ -88,6 +89,7 @@ const TOPIC_PATHS = [
   "/topics/new-gm",
   "/topics/dnd-beginners",
   "/topics/star-systems",
+  "/topics/magic-systems",
 ] as const;
 
 export function listGovernedPaths(): string[] {
