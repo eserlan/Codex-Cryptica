@@ -50,7 +50,7 @@ export function classifyHiddenLeakageFinding(
 }
 
 function normalize(value: string): string {
-  return value.toLocaleLowerCase().replace(/\s+/g, " ").trim();
+  return value.toLowerCase().replace(/\s+/g, " ").trim();
 }
 
 function strings(value: unknown, path = "root"): Array<[string, string]> {
@@ -367,44 +367,154 @@ function collectRevealedSecretTexts(
   return revealedTexts;
 }
 
-function collectPackageSecretTexts(
+interface CompiledPackageTextGuard {
+  readonly shortSecrets: ReadonlySet<string>;
+  readonly matchesShortNumeric: (text: string) => boolean;
+  readonly matchesLong: (text: string) => boolean;
+}
+
+const EMPTY_TEXT_GUARD: CompiledPackageTextGuard = {
+  shortSecrets: new Set(),
+  matchesShortNumeric: () => false,
+  matchesLong: () => false,
+};
+
+const compiledPackageTextGuards = new WeakMap<
+  readonly string[],
+  CompiledPackageTextGuard
+>();
+
+function compilePackageTextGuard(
+  secrets: readonly string[] | undefined,
+): CompiledPackageTextGuard {
+  if (!secrets || secrets.length === 0) return EMPTY_TEXT_GUARD;
+  const cached = compiledPackageTextGuards.get(secrets);
+  if (cached) return cached;
+
+  const longSecrets: string[] = [];
+  const shortSecrets = new Set<string>();
+  const shortNumericSecrets: string[] = [];
+  for (const secret of secrets) {
+    const needle = normalize(secret);
+    if (!needle) continue;
+    if (needle.length < 3) {
+      shortSecrets.add(needle);
+      if (needle.length >= 2 && /^\d+$/.test(needle))
+        shortNumericSecrets.push(needle);
+    } else longSecrets.push(needle);
+  }
+  const compiled: CompiledPackageTextGuard = {
+    shortSecrets,
+    matchesShortNumeric: createBoundaryMatcher(shortNumericSecrets),
+    matchesLong: createBoundaryMatcher(longSecrets),
+  };
+  compiledPackageTextGuards.set(secrets, compiled);
+  return compiled;
+}
+
+function matchesPackageTextGuard(
+  guard: CompiledPackageTextGuard,
+  normalizedText: string,
+): boolean {
+  return (
+    guard.shortSecrets.has(normalizedText) ||
+    guard.matchesShortNumeric(normalizedText) ||
+    guard.matchesLong(normalizedText)
+  );
+}
+
+interface CompiledPackageIdGuard {
+  readonly plainWordIds: ReadonlySet<string>;
+  readonly matchesFreeTextId: (text: string) => boolean;
+}
+
+const EMPTY_ID_GUARD: CompiledPackageIdGuard = {
+  plainWordIds: new Set(),
+  matchesFreeTextId: () => false,
+};
+
+const compiledPackageIdGuards = new WeakMap<
+  readonly string[],
+  CompiledPackageIdGuard
+>();
+
+function compilePackageIdGuard(
+  ids: readonly string[] | undefined,
+): CompiledPackageIdGuard {
+  if (!ids || ids.length === 0) return EMPTY_ID_GUARD;
+  const cached = compiledPackageIdGuards.get(ids);
+  if (cached) return cached;
+
+  const plainWordIds = new Set<string>();
+  const freeTextIds: string[] = [];
+  for (const id of ids) {
+    if (isFreeTextMatchableId(id)) freeTextIds.push(id);
+    else {
+      const normalized = normalize(id);
+      if (normalized) plainWordIds.add(normalized);
+    }
+  }
+  const compiled: CompiledPackageIdGuard = {
+    plainWordIds,
+    matchesFreeTextId: createBoundaryMatcher(freeTextIds),
+  };
+  compiledPackageIdGuards.set(ids, compiled);
+  return compiled;
+}
+
+function matchesPackageIdGuard(
+  guard: CompiledPackageIdGuard,
+  value: string,
+): boolean {
+  return (
+    guard.plainWordIds.has(normalize(value)) || guard.matchesFreeTextId(value)
+  );
+}
+
+function packageTextGuards(
   meta: Pick<CommitMetadata, "packageGmOnlyText" | "packageSecretTexts">,
   session?: AdventureSession,
   proposal?: AdventureTurnProposal,
-): string[] {
-  const revealedIds = authorisedRevealedSecretIds(
-    session,
-    proposal,
-    meta.packageSecretTexts,
-  );
-  const revealedTexts = collectRevealedSecretTexts(
-    revealedIds,
-    session,
-    meta.packageSecretTexts,
-  );
-  const rawPackageGmOnlyText = meta.packageGmOnlyText ?? [];
-  const packageGmOnlyText =
-    revealedTexts.size > 0
-      ? rawPackageGmOnlyText.filter(
-          (text) => !revealedTexts.has(normalize(text)),
-        )
-      : rawPackageGmOnlyText;
-  return [
-    ...packageGmOnlyText,
+): [CompiledPackageTextGuard, CompiledPackageTextGuard] {
+  const rawPackageGmOnlyText = meta.packageGmOnlyText;
+  let baseText = rawPackageGmOnlyText;
+  if (rawPackageGmOnlyText && rawPackageGmOnlyText.length > 0) {
+    const revealedIds = authorisedRevealedSecretIds(
+      session,
+      proposal,
+      meta.packageSecretTexts,
+    );
+    const revealedTexts = collectRevealedSecretTexts(
+      revealedIds,
+      session,
+      meta.packageSecretTexts,
+    );
+    if (revealedTexts.size > 0) {
+      baseText = rawPackageGmOnlyText.filter(
+        (text) => !revealedTexts.has(normalize(text)),
+      );
+    }
+  }
+  const extraText = [
     ...proposedPackageSecretTexts(proposal),
     ...storedPackageSecretTexts(session?.packageProgress),
   ];
+  return [
+    compilePackageTextGuard(baseText),
+    compilePackageTextGuard(extraText),
+  ];
 }
 
-function collectPackageSecretIds(
-  meta: Pick<CommitMetadata, "packageRecordIds">,
-  session?: AdventureSession,
+function storedProgressEventIds(
+  progress?: AdventureSession["packageProgress"],
 ): string[] {
-  const stored = session?.packageProgress;
+  if (!progress) return [];
+  const events = progress.events ?? [];
+  const actorEvents = progress.actorEvents ?? [];
+  if (events.length === 0 && actorEvents.length === 0) return [];
   return [
-    ...(meta.packageRecordIds ?? []),
-    ...(stored?.events ?? []).map((event) => event.id),
-    ...(stored?.actorEvents ?? []).map((event) => event.id),
+    ...events.map((event) => event.id),
+    ...actorEvents.map((event) => event.id),
   ];
 }
 
@@ -420,34 +530,24 @@ function detectPackageFieldsLeakage(
   return [
     ...packageTextLeakage(
       fields,
-      collectPackageSecretTexts(meta, session, proposal),
+      ...packageTextGuards(meta, session, proposal),
     ),
-    ...packageIdLeakage(fields, collectPackageSecretIds(meta, session)),
+    ...packageIdLeakage(fields, meta, session),
   ];
 }
 
 function packageTextLeakage(
   fields: Array<[string, string]>,
-  secrets: readonly string[],
+  baseGuard: CompiledPackageTextGuard,
+  extraGuard: CompiledPackageTextGuard,
 ): HiddenLeakageFinding[] {
-  const longSecrets: string[] = [];
-  const shortSecrets = new Set<string>();
-  const shortNumericSecrets: string[] = [];
-  for (const secret of secrets) {
-    const needle = normalize(secret);
-    if (!needle) continue;
-    if (needle.length < 3) {
-      shortSecrets.add(needle);
-      if (needle.length >= 2 && /^\d+$/.test(needle))
-        shortNumericSecrets.push(needle);
-    } else longSecrets.push(needle);
+  if (baseGuard === EMPTY_TEXT_GUARD && extraGuard === EMPTY_TEXT_GUARD) {
+    return [];
   }
-  const longMatcher = createBoundaryMatcher(longSecrets);
-  const shortNumericMatcher = createBoundaryMatcher(shortNumericSecrets);
   return fields.flatMap(([field, value]) => {
     const text = normalize(value);
-    const exactShortNote = shortSecrets.has(text);
-    return exactShortNote || shortNumericMatcher(text) || longMatcher(text)
+    return matchesPackageTextGuard(baseGuard, text) ||
+      matchesPackageTextGuard(extraGuard, text)
       ? [{ field, secretId: "pinned-package-text" }]
       : [];
   });
@@ -455,14 +555,19 @@ function packageTextLeakage(
 
 function packageIdLeakage(
   fields: Array<[string, string]>,
-  ids: readonly string[],
+  meta: Pick<CommitMetadata, "packageRecordIds">,
+  session?: AdventureSession,
 ): HiddenLeakageFinding[] {
-  const normalizedPlainWordIds = new Set(
-    ids.filter((id) => !isFreeTextMatchableId(id)).map(normalize),
+  const packageGuard = compilePackageIdGuard(meta.packageRecordIds);
+  const progressGuard = compilePackageIdGuard(
+    storedProgressEventIds(session?.packageProgress),
   );
-  const matcher = createBoundaryMatcher(ids.filter(isFreeTextMatchableId));
+  if (packageGuard === EMPTY_ID_GUARD && progressGuard === EMPTY_ID_GUARD) {
+    return [];
+  }
   return fields.flatMap(([field, value]) =>
-    normalizedPlainWordIds.has(normalize(value)) || matcher(value)
+    matchesPackageIdGuard(packageGuard, value) ||
+    matchesPackageIdGuard(progressGuard, value)
       ? [{ field, secretId: "pinned-package-id" }]
       : [],
   );

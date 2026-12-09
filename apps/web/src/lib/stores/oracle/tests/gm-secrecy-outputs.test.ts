@@ -696,4 +696,80 @@ describe("GM-only secrecy outputs: follow-ups", () => {
       play.stop();
     }
   });
+
+  it("reuses cached packageMetadata across large multi-delta streamed previews without losing leak detection", async () => {
+    const pkg = structuredClone(canaryReferencePackage);
+    for (let i = 0; i < 1_200; i += 1) {
+      pkg.locations.push({
+        id: `loc-cache-${i}`,
+        name: `Landing ${i}`,
+        summary: `Stone pier ${i}.`,
+        visibility: "player-visible",
+        epistemicStatus: "explicit",
+      });
+    }
+    for (let i = 0; i < 1_200; i += 1) {
+      pkg.actors.push({
+        id: `actor-cache-${i}`,
+        name: `Watcher ${i}`,
+        summary: `Public dockhand ${i}.`,
+        locationId: `loc-cache-${i}`,
+        visibility: "player-visible",
+        epistemicStatus: "explicit",
+        fieldVisibility: { locationId: "gm-only" },
+      });
+    }
+
+    const play = createPlay(pkg);
+    try {
+      await play.start();
+      const runtime = (
+        play.manager as unknown as {
+          runtime: {
+            packageMetadata: () => { packageRecordIds?: readonly string[] };
+          };
+        }
+      ).runtime;
+      const cachedMetaBefore = runtime.packageMetadata();
+      const cachedIds = cachedMetaBefore.packageRecordIds;
+      expect(cachedIds?.length).toBeGreaterThanOrEqual(1_200);
+      expect(runtime.packageMetadata()).toBe(cachedMetaBefore);
+      expect(runtime.packageMetadata().packageRecordIds).toBe(cachedIds);
+
+      const baseGenerate = play.deps.generation.generate;
+      let deltaObservedLeakFree = 0;
+      play.deps.generation.generate = async (request: {
+        onNarration?: (text: string) => void;
+      }) => {
+        for (let delta = 0; delta < 250; delta += 1) {
+          request.onNarration?.(
+            `Mist curls past timber piling ${delta} beneath cold stars.`,
+          );
+          if (play.manager.streamedNarration.length > 0) {
+            deltaObservedLeakFree += 1;
+          }
+        }
+        // Final leaked delta discloses the 1200th GM-only link target ID -> must immediately suppress!
+        request.onNarration?.(
+          "Mist parts around loc-cache-1199 near the jetty.",
+        );
+        expect(play.manager.streamedNarration).toBe("");
+        return turn("Lanternlight steadies across the harbour.");
+      };
+      try {
+        await play.manager.submitAction("Listen along the large harbour");
+        expect(deltaObservedLeakFree).toBe(250);
+        expect(runtime.packageMetadata()).toBe(cachedMetaBefore);
+        expect(runtime.packageMetadata().packageRecordIds).toBe(cachedIds);
+        expect(play.manager.errorMessage).toBeNull();
+        expect(play.session.turns.at(-1)?.narration).toBe(
+          "Lanternlight steadies across the harbour.",
+        );
+      } finally {
+        play.deps.generation.generate = baseGenerate;
+      }
+    } finally {
+      play.stop();
+    }
+  });
 });

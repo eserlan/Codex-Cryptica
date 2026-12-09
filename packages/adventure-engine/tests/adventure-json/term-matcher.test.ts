@@ -32,4 +32,23 @@ describe("createBoundaryMatcher", () => {
       expect(isFreeTextMatchableId(id)).toBe(true);
     }
   });
+
+  it("uses locale-independent casing even when default locale lowercasing applies Turkish dotted-I rules", () => {
+    const original = String.prototype.toLocaleLowerCase;
+    String.prototype.toLocaleLowerCase = function (this: string) {
+      return original.call(this, "tr-TR");
+    };
+    try {
+      expect(isFreeTextMatchableId("CITY")).toBe(false);
+      expect(isFreeTextMatchableId("Izmir")).toBe(true);
+
+      const matchUpperTerm = createBoundaryMatcher(["Izmir"]);
+      expect(matchUpperTerm("The road to izmir is closed.")).toBe(true);
+
+      const matchLowerTerm = createBoundaryMatcher(["izmir"]);
+      expect(matchLowerTerm("Shadows over Izmir deepen.")).toBe(true);
+    } finally {
+      String.prototype.toLocaleLowerCase = original;
+    }
+  });
 });

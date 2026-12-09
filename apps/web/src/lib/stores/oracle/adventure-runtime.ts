@@ -17,6 +17,7 @@ import {
   authorisedPackageRevelationScope,
   detectHiddenTextLeakage,
   detectPackageTextLeakage,
+  type AdventureJsonV1,
   type AdventureSession,
   type AdventureTurnProposal,
   type CommitMetadata,
@@ -149,6 +150,36 @@ export class AdventureRuntime {
     sessionId: string;
     revision: number;
     op: LocalSaveOperation;
+  } | null = null;
+  private cachedStaticPackageMetadata: {
+    pkg: AdventureJsonV1;
+    hash: string;
+    base: Pick<
+      CommitMetadata,
+      | "packageSceneIds"
+      | "packageRecordIds"
+      | "packageVisibleRecordIds"
+      | "packageNonSecretRecordIds"
+      | "packageSecretTexts"
+      | "packageRecordKinds"
+      | "packageSceneBranches"
+      | "packageActorIds"
+    >;
+  } | null = null;
+  private cachedScopedPackageMetadata: {
+    base: Pick<
+      CommitMetadata,
+      | "packageSceneIds"
+      | "packageRecordIds"
+      | "packageVisibleRecordIds"
+      | "packageNonSecretRecordIds"
+      | "packageSecretTexts"
+      | "packageRecordKinds"
+      | "packageSceneBranches"
+      | "packageActorIds"
+    >;
+    scopeKey: string;
+    metadata: ReturnType<AdventureRuntime["packageMetadata"]>;
   } | null = null;
   readonly grounding: AdventureGroundingService;
   readonly background: AdventureBackground;
@@ -390,6 +421,30 @@ export class AdventureRuntime {
     };
   }
 
+  private staticPackageMetadataFor(pkg: AdventureJsonV1, hash: string) {
+    const cached = this.cachedStaticPackageMetadata;
+    if (cached && cached.pkg === pkg && cached.hash === hash) {
+      return cached.base;
+    }
+    const hiddenRecordIds = adventureJsonHiddenRecordIds(pkg);
+    const gmOnlyReferenceIds = adventureJsonGmOnlyReferenceIds(pkg);
+    const base = {
+      ...packageProgressIndex(pkg),
+      packageSceneIds: pkg.scenes.map((scene) => scene.id),
+      packageRecordIds:
+        gmOnlyReferenceIds.length === 0
+          ? hiddenRecordIds
+          : [...new Set([...hiddenRecordIds, ...gmOnlyReferenceIds])],
+      packageVisibleRecordIds: adventureJsonPlayerVisibleRecordIds(pkg),
+      packageNonSecretRecordIds: adventureJsonNonSecretRecordIds(pkg),
+      packageSecretTexts: Object.fromEntries(
+        pkg.secrets.map((secret) => [secret.id, secret.text]),
+      ),
+    };
+    this.cachedStaticPackageMetadata = { pkg, hash, base };
+    return base;
+  }
+
   /** Package guards, scene IDs and progress-ledger indexes for the cached package. */
   packageMetadata(): Pick<
     CommitMetadata,
@@ -406,23 +461,29 @@ export class AdventureRuntime {
     const session = this.state.session;
     const pkg = session && this.deps.packages.peek(session);
     if (!pkg) return {};
+    const base = this.staticPackageMetadataFor(
+      pkg,
+      session.sourcePackage?.hash ?? "",
+    );
     const scope = authorisedPackageRevelationScope(session.packageProgress);
-    const hiddenRecordIds = adventureJsonHiddenRecordIds(pkg);
-    const gmOnlyReferenceIds = adventureJsonGmOnlyReferenceIds(pkg);
-    return {
-      ...packageProgressIndex(pkg),
-      packageSceneIds: pkg.scenes.map((scene) => scene.id),
-      packageRecordIds:
-        gmOnlyReferenceIds.length === 0
-          ? hiddenRecordIds
-          : [...new Set([...hiddenRecordIds, ...gmOnlyReferenceIds])],
-      packageVisibleRecordIds: adventureJsonPlayerVisibleRecordIds(pkg),
-      packageNonSecretRecordIds: adventureJsonNonSecretRecordIds(pkg),
+    const scopeKey = scope.revealedReadAloudSceneIds
+      ? [...scope.revealedReadAloudSceneIds].sort().join("\0")
+      : "";
+    const scopedCache = this.cachedScopedPackageMetadata;
+    if (
+      scopedCache &&
+      scopedCache.base === base &&
+      scopedCache.scopeKey === scopeKey
+    ) {
+      return scopedCache.metadata;
+    }
+
+    const metadata = {
+      ...base,
       packageGmOnlyText: adventureJsonGmOnlyText(pkg, scope),
-      packageSecretTexts: Object.fromEntries(
-        pkg.secrets.map((secret) => [secret.id, secret.text]),
-      ),
     };
+    this.cachedScopedPackageMetadata = { base, scopeKey, metadata };
+    return metadata;
   }
 
   /**

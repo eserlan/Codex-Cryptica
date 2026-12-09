@@ -929,4 +929,99 @@ describe("package scene progress", () => {
       ],
     });
   });
+
+  it("matches IDs and GM-only text case-insensitively under Turkish locale casing", () => {
+    const original = String.prototype.toLocaleLowerCase;
+    String.prototype.toLocaleLowerCase = function (this: string) {
+      return original.call(this, "tr-TR");
+    };
+    try {
+      expect(
+        detectPackageTextLeakage("The ledger points to Izmir.", {
+          packageRecordIds: ["izmir"],
+        }),
+      ).toMatchObject([{ field: "root", secretId: "pinned-package-id" }]);
+
+      expect(
+        detectPackageTextLeakage("The ledger points to izmir.", {
+          packageRecordIds: ["Izmir"],
+        }),
+      ).toMatchObject([{ field: "root", secretId: "pinned-package-id" }]);
+
+      expect(
+        detectPackageTextLeakage("Walk quietly down the CITY street.", {
+          packageRecordIds: ["city"],
+        }),
+      ).toEqual([]);
+      expect(
+        detectPackageTextLeakage("CITY", { packageRecordIds: ["city"] }),
+      ).toMatchObject([{ field: "root", secretId: "pinned-package-id" }]);
+
+      expect(
+        detectPackageTextLeakage("Rumours whisper of Izmir Vault.", {
+          packageGmOnlyText: ["izmir vault"],
+        }),
+      ).toMatchObject([{ field: "root", secretId: "pinned-package-text" }]);
+    } finally {
+      String.prototype.toLocaleLowerCase = original;
+    }
+  });
+
+  it("compiles and reuses cached ID and text matchers once per immutable guard array across many streamed previews", () => {
+    const rawIds = Array.from({ length: 5_000 }, (_, i) => `record-${i}`);
+    let idElementReads = 0;
+    const trackedIds = new Proxy(rawIds, {
+      get(target, prop, receiver) {
+        if (typeof prop === "string" && /^\d+$/.test(prop)) {
+          idElementReads += 1;
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+
+    const rawTexts = Array.from(
+      { length: 1_000 },
+      (_, i) => `secret phrase number ${i}`,
+    );
+    let textElementReads = 0;
+    const trackedTexts = new Proxy(rawTexts, {
+      get(target, prop, receiver) {
+        if (typeof prop === "string" && /^\d+$/.test(prop)) {
+          textElementReads += 1;
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+
+    const guardMeta = {
+      packageRecordIds: trackedIds,
+      packageGmOnlyText: trackedTexts,
+    };
+
+    for (let i = 0; i < 200; i += 1) {
+      expect(
+        detectPackageTextLeakage(
+          `Safe streamed delta ${i} along the misty river jetty.`,
+          guardMeta,
+        ),
+      ).toEqual([]);
+    }
+    expect(idElementReads).toBe(rawIds.length);
+    expect(textElementReads).toBe(rawTexts.length);
+
+    expect(
+      detectPackageTextLeakage(
+        "The ferryman mentions record-4999 in passing.",
+        guardMeta,
+      ),
+    ).toMatchObject([{ field: "root", secretId: "pinned-package-id" }]);
+    expect(
+      detectPackageTextLeakage(
+        "You hear secret phrase number 999 nearby.",
+        guardMeta,
+      ),
+    ).toMatchObject([{ field: "root", secretId: "pinned-package-text" }]);
+    expect(idElementReads).toBe(rawIds.length);
+    expect(textElementReads).toBe(rawTexts.length);
+  });
 });

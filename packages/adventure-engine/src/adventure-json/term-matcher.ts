@@ -196,8 +196,7 @@ export function isFreeTextMatchableId(id: string): boolean {
   if (id.length === 0) return false;
   if (!/^\p{L}+$/u.test(id)) return true;
   return (
-    id.length >= 3 &&
-    !COMMON_PLAIN_WORD_ID_ALLOWLIST.has(id.toLocaleLowerCase())
+    id.length >= 3 && !COMMON_PLAIN_WORD_ID_ALLOWLIST.has(id.toLowerCase())
   );
 }
 
@@ -243,7 +242,7 @@ export function createBoundaryMatcher(
   const root = createNode(null);
   const longTerms: string[] = [];
   for (const rawTerm of terms) {
-    const term = rawTerm.toLocaleLowerCase();
+    const term = rawTerm.toLowerCase();
     if (!term) continue;
     if (term.length > MAX_TRIE_TERM_LENGTH) {
       longTerms.push(term);
@@ -253,7 +252,7 @@ export function createBoundaryMatcher(
   }
   assignFailureLinks(root);
   return (rawText) => {
-    const text = rawText.toLocaleLowerCase();
+    const text = rawText.toLowerCase();
     if (hasBoundaryMatch(root, text)) return true;
     for (const term of longTerms) {
       if (hasSingleTermBoundaryMatch(text, term)) return true;
