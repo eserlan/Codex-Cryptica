@@ -246,6 +246,7 @@ export const howDoesMagicChangeSocietyInAFantasyWorld: AnswerConfigInput = {
     "how-do-you-create-a-fantasy-faction",
     "how-do-i-build-a-believable-economy-for-a-fantasy-world",
     "how-do-i-build-a-believable-post-scarcity-civilisation",
+    "how-does-magic-affect-a-fantasy-economy",
     "how-does-magic-change-warfare",
     "how-do-characters-learn-and-improve-their-magic",
     "how-do-you-balance-a-magic-system",
