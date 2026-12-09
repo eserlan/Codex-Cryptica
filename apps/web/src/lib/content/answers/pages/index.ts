@@ -96,6 +96,7 @@ import { howDoYouCreateAFictionalLanguageForAnRpg } from "./how-do-you-create-a-
 import { howDoYouCreateAMagicSystem } from "./how-do-you-create-a-magic-system";
 import { howDoYouCreateAPantheon } from "./how-do-you-create-a-pantheon";
 import { howDoYouCreateASecretSocietyForAnRpgCampaign } from "./how-do-you-create-a-secret-society-for-an-rpg-campaign";
+import { howDoYouCreateAnOriginalMagicSystem } from "./how-do-you-create-an-original-magic-system";
 import { howDoYouCreateQuestHooksWithoutRailroading } from "./how-do-you-create-quest-hooks-without-railroading";
 import { howDoYouDesignRpgPuzzlesThatDoNotStallTheGame } from "./how-do-you-design-rpg-puzzles-that-do-not-stall-the-game";
 import { howDoYouGenerateUsefulRpgRumours } from "./how-do-you-generate-useful-rpg-rumours";
@@ -303,6 +304,7 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     howDoYouCreateAMagicSystem,
     howDoYouCreateAPantheon,
     howDoYouCreateASecretSocietyForAnRpgCampaign,
+    howDoYouCreateAnOriginalMagicSystem,
     howDoYouCreateQuestHooksWithoutRailroading,
     howDoYouDesignRpgPuzzlesThatDoNotStallTheGame,
     howDoYouGenerateUsefulRpgRumours,
