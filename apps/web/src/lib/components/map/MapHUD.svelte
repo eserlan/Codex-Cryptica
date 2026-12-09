@@ -34,21 +34,15 @@
     onShowUpload: () => void;
   } = $props();
 
-  let savingWorldMapId = $state<string | null>(null);
-  const isSavingWorldMap = $derived(savingWorldMapId !== null);
+  const isSavingWorldMap = $derived(mapStore.worldMapSavePending);
 
   async function handleSetWorldMap() {
     const mapId = mapStore.activeMapId;
-    if (!mapId || savingWorldMapId !== null) return;
-    savingWorldMapId = mapId;
+    if (!mapId || mapStore.worldMapSavePending) return;
     try {
       await mapStore.setAsWorldMap(mapId);
     } catch (err) {
       console.error("[MapHUD] Failed to set world map", err);
-    } finally {
-      if (savingWorldMapId === mapId) {
-        savingWorldMapId = null;
-      }
     }
   }
 </script>
@@ -72,7 +66,7 @@
             type="button"
             class="touch-target px-3 py-1.5 bg-theme-surface border border-theme-text text-theme-text text-xs font-bold rounded-lg hover:text-theme-link hover:border-theme-primary transition-colors flex items-center gap-2 focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none disabled:bg-theme-bg disabled:cursor-wait"
             onclick={handleSetWorldMap}
-            disabled={savingWorldMapId !== null}
+            disabled={isSavingWorldMap}
             aria-busy={isSavingWorldMap}
             title="Set as World Map"
           >

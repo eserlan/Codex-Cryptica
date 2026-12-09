@@ -10,6 +10,7 @@ const mapStoreMock = vi.hoisted(() => ({
     name: "World",
     isWorldMap: false,
   },
+  worldMapSavePending: false,
   canGoBack: false,
   goBack: vi.fn(),
   selectMap: vi.fn(),
@@ -91,6 +92,7 @@ describe("MapHUD", () => {
       name: "World",
       isWorldMap: false,
     };
+    mapStoreMock.worldMapSavePending = false;
   });
 
   it("renders host map actions and opens upload flow", async () => {
@@ -293,15 +295,19 @@ describe("MapHUD", () => {
       mapStoreMock.setAsWorldMap.mockImplementationOnce(
         () =>
           new Promise<boolean>((resolve) => {
+            mapStoreMock.worldMapSavePending = true;
             mapStoreMock.activeMap = {
               ...mapStoreMock.activeMap,
               isWorldMap: true,
             };
-            resolveSave = resolve;
+            resolveSave = (saved) => {
+              mapStoreMock.worldMapSavePending = false;
+              resolve(saved);
+            };
           }),
       );
 
-      render(MapHUD, {
+      let hud = render(MapHUD, {
         props: { chatSidebarOffset: "20rem", onShowUpload: vi.fn() },
       });
 
@@ -314,6 +320,10 @@ describe("MapHUD", () => {
         isWorldMap: false,
       };
       await click;
+      hud.unmount();
+      hud = render(MapHUD, {
+        props: { chatSidebarOffset: "20rem", onShowUpload: vi.fn() },
+      });
 
       expect(mapStoreMock.setAsWorldMap).toHaveBeenCalledWith("map-1");
       expect(screen.queryByText("WORLD MAP")).toBeNull();
@@ -329,10 +339,37 @@ describe("MapHUD", () => {
         isWorldMap: true,
       };
       resolveSave(true);
+      hud.unmount();
+      render(MapHUD, {
+        props: { chatSidebarOffset: "20rem", onShowUpload: vi.fn() },
+      });
 
       await waitFor(() => {
         expect(screen.getByText("WORLD MAP")).not.toBeNull();
       });
+    });
+
+    it("keeps saving feedback when the HUD remounts during persistence", () => {
+      mapStoreMock.worldMapSavePending = true;
+      mapStoreMock.activeMap = {
+        id: "map-1",
+        name: "World",
+        isWorldMap: true,
+      };
+
+      const firstMount = render(MapHUD, {
+        props: { chatSidebarOffset: "20rem", onShowUpload: vi.fn() },
+      });
+      firstMount.unmount();
+
+      render(MapHUD, {
+        props: { chatSidebarOffset: "20rem", onShowUpload: vi.fn() },
+      });
+
+      const savingButton = screen.getByRole("button", { name: "SAVING..." });
+      expect(savingButton.getAttribute("aria-busy")).toBe("true");
+      expect((savingButton as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.queryByText("WORLD MAP")).toBeNull();
     });
 
     it("restores the SET WORLD button when saving fails", async () => {
