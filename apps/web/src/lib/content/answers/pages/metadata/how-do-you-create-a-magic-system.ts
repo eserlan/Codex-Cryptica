@@ -12,7 +12,6 @@ const discovery = {
     "how to design a magic system",
     "worldbuilding magic system guide",
     "creating magic rules for ttrpg",
-    "hard vs soft magic system design",
     "tabletop rpg magic system creation",
   ],
   userJob: "adopt-workflow",
