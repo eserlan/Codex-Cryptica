@@ -255,6 +255,7 @@ export const howDoIPortrayABelievableModernCityInAnUrbanRpg: AnswerConfigInput =
       "how-do-i-run-political-intrigue-and-faction-play",
       "how-do-you-run-an-open-world-urban-sandbox-campaign",
       "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
+      "what-rpg-systems-work-best-for-a-gta-style-campaign",
     ],
     labels: metadata.summary.labels,
     discovery: metadata.discovery,

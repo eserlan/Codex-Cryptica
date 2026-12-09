@@ -1,47 +1,55 @@
 import type { AnswerSummary } from "../../../schema";
 import answer0 from "../can-multiple-gods-share-a-domain";
 import answer1 from "../how-common-should-magic-be-in-a-fantasy-world";
-import answer2 from "../how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation";
-import answer3 from "../how-do-i-build-a-believable-constitutional-crisis-or-coup";
-import answer4 from "../how-do-i-build-a-believable-economy-for-a-fantasy-world";
-import answer5 from "../how-do-i-build-a-believable-post-scarcity-civilisation";
-import answer6 from "../how-do-i-create-interesting-islands-and-ports-for-a-pirate-campaign";
-import answer7 from "../how-do-i-decide-what-a-settlement-produces-imports-and-exports";
-import answer8 from "../how-do-i-design-a-geographically-realistic-town-or-village";
-import answer9 from "../how-do-i-give-different-civilisations-distinct-strengths-and-weaknesses";
-import answer10 from "../how-do-i-make-different-cultures-feel-distinct-without-relying-on-stereotypes";
-import answer11 from "../how-do-i-make-rival-captains-navies-and-pirate-factions-matter";
-import answer12 from "../how-do-i-portray-a-believable-modern-city-in-an-urban-rpg";
-import answer13 from "../how-do-i-start-worldbuilding-for-a-novel-or-short-story";
-import answer14 from "../how-do-scarcity-and-shortages-affect-prices-and-conflict-in-an-rpg-world";
-import answer15 from "../how-do-trade-routes-shape-cities-and-kingdoms-in-an-rpg-world";
-import answer16 from "../how-do-you-build-a-point-crawl-for-an-rpg";
-import answer17 from "../how-do-you-create-a-believable-fictional-religion";
-import answer18 from "../how-do-you-create-a-fantasy-city-that-feels-alive";
-import answer19 from "../how-do-you-create-a-fantasy-faction";
-import answer20 from "../how-do-you-create-a-fictional-language-for-an-rpg";
-import answer21 from "../how-do-you-create-a-magic-system";
-import answer22 from "../how-do-you-create-a-pantheon";
-import answer23 from "../how-do-you-create-a-secret-society-for-an-rpg-campaign";
-import answer24 from "../how-do-you-make-an-alien-species-feel-believable";
-import answer25 from "../how-do-you-start-worldbuilding-from-scratch";
-import answer26 from "../how-does-magic-affect-politics-and-government";
-import answer27 from "../how-does-magic-change-society-in-a-fantasy-world";
-import answer28 from "../how-does-magic-create-social-classes-and-inequality";
-import answer29 from "../how-should-a-fantasy-adventuring-guild-handle-wages-dues-and-shared-expenses";
-import answer30 from "../how-should-magic-have-been-discovered-in-my-world";
-import answer31 from "../how-to-create-a-cyberpunk-city-district";
-import answer32 from "../how-to-create-a-sci-fi-star-system-for-an-rpg";
-import answer33 from "../how-to-create-rumours-for-a-fantasy-town";
-import answer34 from "../how-would-a-realistic-adventurers-guild-work";
-import answer35 from "../point-crawl-vs-hex-crawl";
-import answer36 from "../should-i-develop-my-characters-or-my-world-first";
-import answer37 from "../should-i-share-worldbuilding-notes-with-my-players";
-import answer38 from "../what-is-a-point-crawl";
-import answer39 from "../what-is-the-difference-between-gods-and-demon-lords-in-a-fantasy-world";
-import answer40 from "../what-rpg-map-making-tool-should-i-use";
-import answer41 from "../what-should-an-rpg-settlement-contain";
-import answer42 from "../where-do-worldbuilding-ideas-come-from";
+import answer2 from "../how-do-characters-learn-and-improve-their-magic";
+import answer3 from "../how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation";
+import answer4 from "../how-do-i-build-a-believable-constitutional-crisis-or-coup";
+import answer5 from "../how-do-i-build-a-believable-economy-for-a-fantasy-world";
+import answer6 from "../how-do-i-build-a-believable-post-scarcity-civilisation";
+import answer7 from "../how-do-i-create-interesting-islands-and-ports-for-a-pirate-campaign";
+import answer8 from "../how-do-i-decide-what-a-settlement-produces-imports-and-exports";
+import answer9 from "../how-do-i-design-a-geographically-realistic-town-or-village";
+import answer10 from "../how-do-i-give-different-civilisations-distinct-strengths-and-weaknesses";
+import answer11 from "../how-do-i-make-different-cultures-feel-distinct-without-relying-on-stereotypes";
+import answer12 from "../how-do-i-make-rival-captains-navies-and-pirate-factions-matter";
+import answer13 from "../how-do-i-portray-a-believable-modern-city-in-an-urban-rpg";
+import answer14 from "../how-do-i-start-worldbuilding-for-a-novel-or-short-story";
+import answer15 from "../how-do-scarcity-and-shortages-affect-prices-and-conflict-in-an-rpg-world";
+import answer16 from "../how-do-trade-routes-shape-cities-and-kingdoms-in-an-rpg-world";
+import answer17 from "../how-do-you-balance-a-magic-system";
+import answer18 from "../how-do-you-build-a-point-crawl-for-an-rpg";
+import answer19 from "../how-do-you-create-a-believable-fictional-religion";
+import answer20 from "../how-do-you-create-a-fantasy-city-that-feels-alive";
+import answer21 from "../how-do-you-create-a-fantasy-faction";
+import answer22 from "../how-do-you-create-a-fictional-language-for-an-rpg";
+import answer23 from "../how-do-you-create-a-magic-system";
+import answer24 from "../how-do-you-create-a-pantheon";
+import answer25 from "../how-do-you-create-a-secret-society-for-an-rpg-campaign";
+import answer26 from "../how-do-you-create-an-original-magic-system";
+import answer27 from "../how-do-you-design-limitations-for-a-magic-system";
+import answer28 from "../how-do-you-find-loopholes-in-a-magic-system";
+import answer29 from "../how-do-you-make-a-magic-system-internally-consistent";
+import answer30 from "../how-do-you-make-an-alien-species-feel-believable";
+import answer31 from "../how-do-you-start-worldbuilding-from-scratch";
+import answer32 from "../how-does-magic-affect-politics-and-government";
+import answer33 from "../how-does-magic-change-society-in-a-fantasy-world";
+import answer34 from "../how-does-magic-create-social-classes-and-inequality";
+import answer35 from "../how-should-a-fantasy-adventuring-guild-handle-wages-dues-and-shared-expenses";
+import answer36 from "../how-should-magic-have-been-discovered-in-my-world";
+import answer37 from "../how-to-create-a-cyberpunk-city-district";
+import answer38 from "../how-to-create-a-sci-fi-star-system-for-an-rpg";
+import answer39 from "../how-to-create-rumours-for-a-fantasy-town";
+import answer40 from "../how-would-a-realistic-adventurers-guild-work";
+import answer41 from "../point-crawl-vs-hex-crawl";
+import answer42 from "../should-i-develop-my-characters-or-my-world-first";
+import answer43 from "../should-i-share-worldbuilding-notes-with-my-players";
+import answer44 from "../what-are-interesting-costs-of-using-magic";
+import answer45 from "../what-are-the-different-types-of-magic-systems";
+import answer46 from "../what-is-a-point-crawl";
+import answer47 from "../what-is-the-difference-between-gods-and-demon-lords-in-a-fantasy-world";
+import answer48 from "../what-rpg-map-making-tool-should-i-use";
+import answer49 from "../what-should-an-rpg-settlement-contain";
+import answer50 from "../where-do-worldbuilding-ideas-come-from";
 
 // Auto-generated by scripts/sync-answers.ts. Do not edit directly.
 const summaries: AnswerSummary[] = [
@@ -88,6 +96,14 @@ const summaries: AnswerSummary[] = [
   answer40.summary,
   answer41.summary,
   answer42.summary,
+  answer43.summary,
+  answer44.summary,
+  answer45.summary,
+  answer46.summary,
+  answer47.summary,
+  answer48.summary,
+  answer49.summary,
+  answer50.summary,
 ];
 
 export default summaries;

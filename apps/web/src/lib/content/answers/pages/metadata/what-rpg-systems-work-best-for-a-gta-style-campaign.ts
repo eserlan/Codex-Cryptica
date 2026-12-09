@@ -1,0 +1,82 @@
+import type { AnswerConfigInput, AnswerSummary } from "../../schema";
+
+/**
+ * Shared listing and discovery metadata. Edit these fields here;
+ * the full article in ../what-rpg-systems-work-best-for-a-gta-style-campaign.ts reuses this summary.
+ */
+const discovery = {
+  id: "answer-gta-style-campaign-system-selection",
+  parentCluster: "rpg-system-selection",
+  clusters: ["rpg-system-selection"],
+  primaryIntent: "choose a tabletop rpg system for a gta-style crime campaign",
+  intentAliases: [
+    "best rpg for a gta style campaign",
+    "grand theft auto style tabletop rpg",
+    "modern crime rpg systems",
+    "tabletop rpg like gta",
+    "crime sandbox rpg system",
+    "open world crime campaign rpg",
+  ],
+  uniqueValue:
+    "Compares published modern crime, cinematic action, crew and sandbox systems for a GTA-style campaign by direct fit versus adaptation, heat and turf mechanics, campaign length and solo suitability, and states that no official GTA tabletop RPG exists.",
+  userJob: "evaluate",
+  relatedIntents: [
+    "answer-investigative-horror-system-selection",
+    "answer-political-intrigue-system-selection",
+    "answer-run-heist-in-tabletop-rpg",
+    "answer-solo-rpg-system-selection",
+    "answer-believable-modern-city-urban-rpg",
+    "answer-run-chase-in-tabletop-rpg",
+    "answer-cyberpunk-party-roles",
+  ],
+  acknowledgedOverlap: [
+    {
+      with: "answer-political-intrigue-system-selection",
+      reason:
+        "Sibling system chooser for political intrigue and faction play; this page owns modern crime and GTA-style campaign system choice and links across rather than repeating the pattern.",
+    },
+    {
+      with: "answer-investigative-horror-system-selection",
+      reason:
+        "Sibling system chooser for investigative horror; this page owns modern crime, cinematic action and urban sandbox system choice.",
+    },
+    {
+      with: "answer-run-heist-in-tabletop-rpg",
+      reason:
+        "That page teaches GMs to run a single heist score inside a chosen system; this one helps groups choose a system for a whole modern crime campaign.",
+    },
+    {
+      with: "answer-space-opera-system-selection",
+      reason:
+        "Sibling system chooser for space opera; this page owns modern crime and GTA-style campaign system choice.",
+    },
+    {
+      with: "answer-dungeon-crawl-system-selection",
+      reason:
+        "Sibling system chooser for fantasy dungeon crawls; this page owns modern crime and GTA-style campaign system choice.",
+    },
+    {
+      with: "answer-solo-rpg-system-selection",
+      reason:
+        "That page compares dedicated solo engines across genres; this one covers modern crime systems and explains which of them need an external emulator for solo play.",
+    },
+  ],
+} satisfies NonNullable<AnswerConfigInput["discovery"]>;
+
+const summary: AnswerSummary = {
+  slug: "what-rpg-systems-work-best-for-a-gta-style-campaign",
+  question: "What tabletop RPG systems work best for a GTA-style campaign?",
+  kind: "comparison",
+  shortAnswer:
+    "No official Grand Theft Auto tabletop RPG has been published, so choose by the campaign loop you want. For a present-day criminal crew that gains turf and attracts police attention, Copperhead County adapts the crew, heat and downtime rules of Blades in the Dark to modern crime, and Blades itself works if you reskin its haunted industrial city. For familiar classes, firearms and vehicle rules in a modern city, Everyday Heroes is the direct fit. For cinematic one-shots, Outgunned or Fiasco fit better than a long campaign. Cyberpunk RED and Cities Without Number give you a rich urban sandbox only if the group accepts a near-future setting instead of the present day.",
+  category: "getting-started",
+  publishedAt: "2026-12-09",
+  labels: ["modern", "heist"],
+  discovery: discovery,
+  seo: {
+    description:
+      "Compare Copperhead County, Blades in the Dark, Everyday Heroes, Outgunned, Cyberpunk RED, Cities Without Number and Fiasco for a modern crime campaign.",
+  },
+};
+
+export default { summary, discovery };
