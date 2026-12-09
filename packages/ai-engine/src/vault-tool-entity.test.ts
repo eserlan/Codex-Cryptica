@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { Entity } from "schema";
 import { runGetEntity } from "./vault-tool-entity";
 import { makeEntity, makeVault } from "./vault-tools.test-fixtures";
 
@@ -26,9 +27,7 @@ describe("vault entity tool", () => {
   });
 
   it("re-reads an injected record after lazy loading and rejects a newly hidden record", async () => {
-    const entity = makeEntity({ contentLoaded: false } as Partial<
-      ReturnType<typeof makeEntity>
-    >);
+    const entity = makeEntity({ contentLoaded: false } as Partial<Entity>);
     let current = entity;
     const getEntity = vi.fn(() => current);
     const loadEntityContent = vi.fn(async () => {
@@ -54,9 +53,7 @@ describe("vault entity tool", () => {
   });
 
   it("merges hydrated content with live metadata and omits private lore in player-visible results", async () => {
-    const entity = makeEntity({ contentLoaded: false } as Partial<
-      ReturnType<typeof makeEntity>
-    >);
+    const entity = makeEntity({ contentLoaded: false } as Partial<Entity>);
     const vault = makeVault([entity]);
     const loadEntityContent = vi.fn(async () => {
       vault.entities[entity.id] = { ...entity, title: "Updated title" };
@@ -76,9 +73,7 @@ describe("vault entity tool", () => {
   });
 
   it("reports a missing record before loading and propagates cancellation after loading", async () => {
-    const entity = makeEntity({ contentLoaded: false } as Partial<
-      ReturnType<typeof makeEntity>
-    >);
+    const entity = makeEntity({ contentLoaded: false } as Partial<Entity>);
     const vault = makeVault([entity]);
     const controller = new AbortController();
     const loadEntityContent = vi.fn(async () => {

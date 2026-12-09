@@ -6,6 +6,7 @@ import type {
   VaultToolExecutionResult,
 } from "./vault-tool-contract";
 import { runGetEntity } from "./vault-tool-entity";
+import { createToolError } from "./vault-tool-errors";
 import { runSearchVault } from "./vault-tool-search";
 
 export {
@@ -44,51 +45,34 @@ export async function executeVaultToolCall(
     case "search_vault": {
       const parsed = parseSearchVaultArgs(rawArgs);
       if (!parsed.ok) {
-        return {
-          ok: false,
-          name: call.name,
-          entityIds: [],
-          response: {
-            error: `Invalid arguments for search_vault: ${parsed.error}`,
-          },
-        };
+        return createToolError(
+          call.name,
+          `Invalid arguments for search_vault: ${parsed.error}`,
+        );
       }
       return runSearchVault(parsed.data, deps);
     }
     case "get_entity": {
       const parsed = parseIdOnlyArgs(rawArgs);
       if (!parsed.ok) {
-        return {
-          ok: false,
-          name: call.name,
-          entityIds: [],
-          response: {
-            error: `Invalid arguments for get_entity: ${parsed.error}`,
-          },
-        };
+        return createToolError(
+          call.name,
+          `Invalid arguments for get_entity: ${parsed.error}`,
+        );
       }
       return runGetEntity(parsed.data, deps);
     }
     case "get_connections": {
       const parsed = parseIdOnlyArgs(rawArgs);
       if (!parsed.ok) {
-        return {
-          ok: false,
-          name: call.name,
-          entityIds: [],
-          response: {
-            error: `Invalid arguments for get_connections: ${parsed.error}`,
-          },
-        };
+        return createToolError(
+          call.name,
+          `Invalid arguments for get_connections: ${parsed.error}`,
+        );
       }
       return runGetConnections(parsed.data, deps);
     }
     default:
-      return {
-        ok: false,
-        name: call.name,
-        entityIds: [],
-        response: { error: `Unknown tool: ${call.name}` },
-      };
+      return createToolError(call.name, `Unknown tool: ${call.name}`);
   }
 }

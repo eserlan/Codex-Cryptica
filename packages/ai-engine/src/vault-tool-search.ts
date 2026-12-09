@@ -12,14 +12,11 @@ import {
   resolveLiveEntity,
 } from "./vault-tool-entities";
 import { assertNotAborted } from "./vault-tool-errors";
-import { toToolId } from "./vault-tool-handles";
 import {
   buildExcerptInfo,
   EXCERPT_MAX_CHARS,
-  MAX_TOOL_TITLE_CHARS,
-  MAX_TOOL_TYPE_CHARS,
   pushUniqueText,
-  truncateBounded,
+  toToolEntitySummary,
 } from "./vault-tool-output";
 import {
   isAllowedEntity,
@@ -111,9 +108,7 @@ function toPlayerSearchResultEntry(
   deps: VaultToolDependencies,
 ): { id: string; title: string; type: string; excerpt: string } {
   return {
-    id: toToolId(entity.id, deps),
-    title: truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS),
-    type: truncateBounded(entity.type, MAX_TOOL_TYPE_CHARS),
+    ...toToolEntitySummary(entity, deps),
     excerpt: projectPlayerSafeContent(entity, deps, EXCERPT_MAX_CHARS, {
       ellipsis: true,
     }),
@@ -126,17 +121,15 @@ function toGmSearchResultEntry(
   gmOnlyTexts: string[],
 ): { id: string; title: string; type: string; excerpt: string } {
   const { excerpt, fromLore } = buildExcerptInfo(entity, false);
-  const title = truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS);
+  const summary = toToolEntitySummary(entity, deps);
   if (isHiddenVaultEntity(entity, deps.vault)) {
-    pushUniqueText(gmOnlyTexts, title);
+    pushUniqueText(gmOnlyTexts, summary.title);
     pushUniqueText(gmOnlyTexts, excerpt);
   } else if (fromLore) {
     pushUniqueText(gmOnlyTexts, excerpt);
   }
   return {
-    id: toToolId(entity.id, deps),
-    title,
-    type: truncateBounded(entity.type, MAX_TOOL_TYPE_CHARS),
+    ...summary,
     excerpt,
   };
 }

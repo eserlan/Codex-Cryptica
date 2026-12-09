@@ -45,6 +45,11 @@ interface SearchMaintainBudget {
   maxTokenizeChars: number;
 }
 
+interface MutationRefreshPlan {
+  skipCursorSweep: boolean;
+  targetRevision: number | string | undefined;
+}
+
 function isBudgetExhausted(budget: SearchMaintainBudget): boolean {
   return (
     budget.examined >= budget.maxExamine ||
@@ -66,10 +71,7 @@ function recordExaminedSlot(
 function planMutationRefresh(
   state: IncrementalPlayerSearchState,
   deps: VaultToolDependencies,
-): {
-  skipCursorSweep: boolean;
-  targetRevision: number | string | undefined;
-} {
+): MutationRefreshPlan {
   const delta = deps.resolveDirtyEntities?.(state.lastRevision);
   if (!delta) {
     return { skipCursorSweep: false, targetRevision: undefined };
@@ -171,12 +173,10 @@ async function sweepRefreshCursor(
   return checked >= totalIndexed;
 }
 
-export async function maintainIncrementalIndex(
-  state: IncrementalPlayerSearchState,
-  rawEntities: readonly Entity[],
+function createSearchMaintainBudget(
   deps: VaultToolDependencies,
-): Promise<boolean> {
-  const budget: SearchMaintainBudget = {
+): SearchMaintainBudget {
+  return {
     examined: 0,
     tokenizedEntities: 0,
     tokenizedChars: 0,
@@ -194,16 +194,42 @@ export async function maintainIncrementalIndex(
       deps.maxSearchCharsToIndex ?? DEFAULT_MAX_SEARCH_CHARS_TO_INDEX,
     ),
   };
+}
 
+function createBatchYielder(deps: VaultToolDependencies): () => Promise<void> {
   let batchOps = 0;
-  const maybeYield = async () => {
+  return async function maybeYield() {
     batchOps += 1;
     if (batchOps < SEARCH_INDEX_YIELD_BATCH_SIZE) return;
     batchOps = 0;
     await yieldBatchToEventLoop(deps);
     assertNotAborted(deps.signal);
   };
+}
 
+function commitRefreshRevision(
+  state: IncrementalPlayerSearchState,
+  plan: MutationRefreshPlan,
+  backfillComplete: boolean,
+  sweepComplete: boolean,
+): void {
+  if (
+    plan.targetRevision !== undefined &&
+    backfillComplete &&
+    state.dirtySlots.size === 0 &&
+    sweepComplete
+  ) {
+    state.lastRevision = plan.targetRevision;
+  }
+}
+
+export async function maintainIncrementalIndex(
+  state: IncrementalPlayerSearchState,
+  rawEntities: readonly Entity[],
+  deps: VaultToolDependencies,
+): Promise<boolean> {
+  const budget = createSearchMaintainBudget(deps);
+  const maybeYield = createBatchYielder(deps);
   const plan = planMutationRefresh(state, deps);
   await drainDirtySlots(state, rawEntities, budget, deps, maybeYield);
   await advanceIncrementalCursor(state, rawEntities, budget, deps, maybeYield);
@@ -219,13 +245,6 @@ export async function maintainIncrementalIndex(
       maybeYield,
     );
   }
-  if (
-    plan.targetRevision !== undefined &&
-    backfillComplete &&
-    state.dirtySlots.size === 0 &&
-    sweepComplete
-  ) {
-    state.lastRevision = plan.targetRevision;
-  }
+  commitRefreshRevision(state, plan, backfillComplete, sweepComplete);
   return !backfillComplete;
 }

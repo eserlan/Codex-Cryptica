@@ -5,12 +5,12 @@ import {
   type VaultToolExecutionResult,
 } from "./vault-tool-contract";
 import { findEntityById } from "./vault-tool-entities";
-import { assertNotAborted } from "./vault-tool-errors";
+import { assertNotAborted, createToolError } from "./vault-tool-errors";
 import { resolveToolId, toToolId } from "./vault-tool-handles";
 import {
   MAX_TOOL_TITLE_CHARS,
-  MAX_TOOL_TYPE_CHARS,
   pushUniqueText,
+  toToolEntitySummary,
   truncateBounded,
 } from "./vault-tool-output";
 import {
@@ -75,12 +75,12 @@ function resolveVisibleConnectionTarget(
   const target = findEntityById(deps.vault, targetId);
   if (!isAllowedEntity(target, deps)) return null;
   seen.add(targetId);
-  const boundedTitle = truncateBounded(target.title, MAX_TOOL_TITLE_CHARS);
+  const summary = toToolEntitySummary(target, deps);
   const boundedLabel = label
     ? truncateBounded(label, MAX_TOOL_LABEL_CHARS)
     : undefined;
   recordConnectionGmOnlyTexts(
-    { ...target, title: boundedTitle },
+    { ...target, title: summary.title },
     deps,
     rootHidden,
     hidden,
@@ -88,9 +88,7 @@ function resolveVisibleConnectionTarget(
     gmOnlyTexts,
   );
   return {
-    id: toToolId(target.id, deps),
-    title: boundedTitle,
-    type: truncateBounded(target.type, MAX_TOOL_TYPE_CHARS),
+    ...summary,
     ...(boundedLabel ? { label: boundedLabel } : {}),
   };
 }
@@ -140,12 +138,7 @@ export function runGetConnections(
   const resolvedId = resolveToolId(args.id, deps);
   const entity = findEntityById(deps.vault, resolvedId);
   if (!isAllowedEntity(entity, deps)) {
-    return {
-      ok: false,
-      name: "get_connections",
-      entityIds: [],
-      response: { error: "Not found" },
-    };
+    return createToolError("get_connections", "Not found");
   }
 
   const rootTitle = truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS);

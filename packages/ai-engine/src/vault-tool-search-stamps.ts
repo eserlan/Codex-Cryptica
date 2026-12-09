@@ -70,21 +70,48 @@ function isEntityMetaEqual(entity: Entity, stamp: SourceEntityStamp): boolean {
   );
 }
 
+function isEntityContentEqual(
+  entity: Entity,
+  stamp: SourceEntityStamp,
+): boolean {
+  const content = entity.content;
+  return (
+    stamp.contentLen === (content?.length ?? 0) &&
+    stamp.contentSig === computeContentSignature(content)
+  );
+}
+
+function isEntityCollectionsEqual(
+  entity: Entity,
+  stamp: SourceEntityStamp,
+): boolean {
+  return (
+    stamp.labelsKey === joinBoundedStrings(entity.labels) &&
+    stamp.aliasesKey ===
+      joinBoundedStrings(entity.aliases, MAX_ENTITY_ALIASES) &&
+    stamp.biomeRefCount === (entity.biome?.referenceLinks?.length ?? 0)
+  );
+}
+
+function isEntityLoadStateEqual(
+  entity: Entity,
+  stamp: SourceEntityStamp,
+): boolean {
+  const rawRecord = entity as { contentLoaded?: unknown; updatedAt?: unknown };
+  return (
+    stamp.contentLoaded === rawRecord.contentLoaded &&
+    stamp.updatedAt === rawRecord.updatedAt
+  );
+}
+
 export function isEntityStampEqual(
   entity: Entity,
   stamp: SourceEntityStamp,
 ): boolean {
-  if (!isEntityMetaEqual(entity, stamp)) return false;
-  const content = entity.content;
-  const rawRecord = entity as { contentLoaded?: unknown; updatedAt?: unknown };
   return (
-    stamp.contentLen === (content?.length ?? 0) &&
-    stamp.contentSig === computeContentSignature(content) &&
-    stamp.labelsKey === joinBoundedStrings(entity.labels) &&
-    stamp.aliasesKey ===
-      joinBoundedStrings(entity.aliases, MAX_ENTITY_ALIASES) &&
-    stamp.biomeRefCount === (entity.biome?.referenceLinks?.length ?? 0) &&
-    stamp.contentLoaded === rawRecord.contentLoaded &&
-    stamp.updatedAt === rawRecord.updatedAt
+    isEntityMetaEqual(entity, stamp) &&
+    isEntityContentEqual(entity, stamp) &&
+    isEntityCollectionsEqual(entity, stamp) &&
+    isEntityLoadStateEqual(entity, stamp)
   );
 }

@@ -5,15 +5,12 @@ import type {
   VaultToolExecutionResult,
 } from "./vault-tool-contract";
 import { findEntityById } from "./vault-tool-entities";
-import { assertNotAborted } from "./vault-tool-errors";
-import { resolveToolId, toToolId } from "./vault-tool-handles";
+import { assertNotAborted, createToolError } from "./vault-tool-errors";
+import { resolveToolId } from "./vault-tool-handles";
 import {
-  MAX_ENTITY_ALIASES,
-  MAX_TOOL_ALIAS_CHARS,
-  MAX_TOOL_TITLE_CHARS,
-  MAX_TOOL_TYPE_CHARS,
+  boundEntityAliases,
   pushUniqueText,
-  truncateBounded,
+  toToolEntitySummary,
 } from "./vault-tool-output";
 import {
   isAllowedEntity,
@@ -89,21 +86,16 @@ function buildGetEntityResult(
     deps.maxEntityContentChars ?? DEFAULT_MAX_ENTITY_CONTENT_CHARS,
     DEFAULT_MAX_ENTITY_CONTENT_CHARS,
   );
-  const boundedTitle = truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS);
-  const aliases = (entity.aliases ?? [])
-    .slice(0, MAX_ENTITY_ALIASES)
-    .map((alias) => truncateBounded(alias, MAX_TOOL_ALIAS_CHARS));
-  const toolId = toToolId(entity.id, deps);
+  const aliases = boundEntityAliases(entity);
+  const summary = toToolEntitySummary(entity, deps);
 
   if (omitLore) {
     return {
       ok: true,
       name: "get_entity",
-      entityIds: [toolId],
+      entityIds: [summary.id],
       response: {
-        id: toolId,
-        title: boundedTitle,
-        type: truncateBounded(entity.type, MAX_TOOL_TYPE_CHARS),
+        ...summary,
         aliases,
         content: projectPlayerSafeContent(entity, deps, maxContentChars, {
           ellipsis: true,
@@ -115,7 +107,7 @@ function buildGetEntityResult(
 
   const boundedEntity: Entity = {
     ...entity,
-    title: boundedTitle,
+    title: summary.title,
     lore: sliceTextField(entity.lore, maxContentChars),
     content: sliceTextField(entity.content, maxContentChars),
   };
@@ -130,13 +122,11 @@ function buildGetEntityResult(
   return {
     ok: true,
     name: "get_entity",
-    entityIds: [toolId],
+    entityIds: [summary.id],
     ...(privateLore ? { privateLore } : {}),
     ...(gmOnlyTexts.length > 0 ? { gmOnlyTexts } : {}),
     response: {
-      id: toolId,
-      title: boundedTitle,
-      type: truncateBounded(entity.type, MAX_TOOL_TYPE_CHARS),
+      ...summary,
       aliases,
       content: formatBoundedContext(boundedEntity, false, maxContentChars),
     },
@@ -151,22 +141,12 @@ export async function runGetEntity(
   const resolvedId = resolveToolId(args.id, deps);
   const initialEntity = resolveAllowedEntity(resolvedId, deps);
   if (!initialEntity) {
-    return {
-      ok: false,
-      name: "get_entity",
-      entityIds: [],
-      response: { error: "Not found" },
-    };
+    return createToolError("get_entity", "Not found");
   }
 
   const entity = await hydrateEntityForTool(resolvedId, initialEntity, deps);
   if (!entity) {
-    return {
-      ok: false,
-      name: "get_entity",
-      entityIds: [],
-      response: { error: "Not found" },
-    };
+    return createToolError("get_entity", "Not found");
   }
 
   return buildGetEntityResult(entity, deps);

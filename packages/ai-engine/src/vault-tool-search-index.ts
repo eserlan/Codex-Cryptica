@@ -5,8 +5,7 @@ import {
 } from "./context-retrieval-search";
 import type { VaultToolDependencies } from "./vault-tool-contract";
 import {
-  MAX_ENTITY_ALIASES,
-  MAX_TOOL_ALIAS_CHARS,
+  boundEntityAliases,
   MAX_TOOL_TITLE_CHARS,
   MAX_TOOL_TYPE_CHARS,
   truncateBounded,
@@ -114,9 +113,7 @@ export function indexSingleDoc(
 
   const title = truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS);
   const type = truncateBounded(entity.type, MAX_TOOL_TYPE_CHARS);
-  const aliases = (entity.aliases ?? [])
-    .slice(0, MAX_ENTITY_ALIASES)
-    .map((a) => truncateBounded(a, MAX_TOOL_ALIAS_CHARS));
+  const aliases = boundEntityAliases(entity);
   const boundedContent = projectPlayerSafeContent(
     entity,
     deps,

@@ -9,6 +9,15 @@ import * as publicTools from "./vault-tools";
 
 describe("vault tool contract", () => {
   it("preserves the public declarations and defaults through the original entry point", () => {
+    expect(Object.keys(publicTools).sort()).toEqual([
+      "DEFAULT_MAX_CONNECTIONS_TO_EXAMINE",
+      "DEFAULT_VAULT_SEARCH_LIMIT",
+      "MAX_VAULT_SEARCH_LIMIT",
+      "VAULT_TOOL_DECLARATIONS",
+      "createVaultToolHandleRegistry",
+      "executeVaultToolCall",
+      "isRetrievalEntityVisible",
+    ]);
     expect(publicTools.VAULT_TOOL_DECLARATIONS).toBe(VAULT_TOOL_DECLARATIONS);
     expect(publicTools.MAX_VAULT_SEARCH_LIMIT).toBe(MAX_VAULT_SEARCH_LIMIT);
     expect(publicTools.DEFAULT_VAULT_SEARCH_LIMIT).toBe(

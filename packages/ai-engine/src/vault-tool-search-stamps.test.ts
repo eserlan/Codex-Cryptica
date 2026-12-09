@@ -7,6 +7,33 @@ import {
 import { makeEntity } from "./vault-tools.test-fixtures";
 
 describe("vault search source stamps", () => {
+  it("tracks biome reference counts without treating lore as indexed content", () => {
+    const entity = makeEntity({
+      biome: {
+        version: 1,
+        reference: null,
+        own: {
+          climate: {},
+          terrain: "",
+          vegetation: "",
+          water: "",
+          pressures: "",
+          notes: "",
+        },
+        alterations: [],
+        referenceLinks: [],
+      },
+    });
+    const stamp = createSourceStamp(entity);
+    entity.lore = "Different private lore";
+    expect(isEntityStampEqual(entity, stamp)).toBe(true);
+    entity.biome!.referenceLinks!.push({
+      url: "https://example.com",
+      label: "Reference",
+    });
+    expect(isEntityStampEqual(entity, stamp)).toBe(false);
+  });
+
   it("recognises an unchanged source and rejects a replacement object", () => {
     const entity = makeEntity({});
     const stamp = createSourceStamp(entity);
