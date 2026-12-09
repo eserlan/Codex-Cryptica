@@ -220,6 +220,7 @@ export const howDoIHandleDivinationMagicWithoutLettingOneCharacterSolveEveryMyst
       "how-do-you-handle-players-reaching-the-wrong-conclusion-in-an-rpg-mystery",
       "how-do-you-balance-a-magic-system",
       "how-do-you-design-limitations-for-a-magic-system",
+      "how-do-you-find-loopholes-in-a-magic-system",
     ],
     discovery: metadata.discovery,
     seo: {
