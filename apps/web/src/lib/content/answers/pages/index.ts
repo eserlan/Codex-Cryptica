@@ -98,6 +98,7 @@ import { howDoYouCreateAPantheon } from "./how-do-you-create-a-pantheon";
 import { howDoYouCreateASecretSocietyForAnRpgCampaign } from "./how-do-you-create-a-secret-society-for-an-rpg-campaign";
 import { howDoYouCreateQuestHooksWithoutRailroading } from "./how-do-you-create-quest-hooks-without-railroading";
 import { howDoYouDesignRpgPuzzlesThatDoNotStallTheGame } from "./how-do-you-design-rpg-puzzles-that-do-not-stall-the-game";
+import { howDoYouEvaluateAMagicSystem } from "./how-do-you-evaluate-a-magic-system";
 import { howDoYouGenerateUsefulRpgRumours } from "./how-do-you-generate-useful-rpg-rumours";
 import { howDoYouGiveHintsForAnRpgPuzzleWithoutGivingAwayTheAnswer } from "./how-do-you-give-hints-for-an-rpg-puzzle-without-giving-away-the-answer";
 import { howDoYouHandleCharacterDeathInATabletopRpg } from "./how-do-you-handle-character-death-in-a-tabletop-rpg";
@@ -305,6 +306,7 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     howDoYouCreateASecretSocietyForAnRpgCampaign,
     howDoYouCreateQuestHooksWithoutRailroading,
     howDoYouDesignRpgPuzzlesThatDoNotStallTheGame,
+    howDoYouEvaluateAMagicSystem,
     howDoYouGenerateUsefulRpgRumours,
     howDoYouGiveHintsForAnRpgPuzzleWithoutGivingAwayTheAnswer,
     howDoYouHandleCharacterDeathInATabletopRpg,
