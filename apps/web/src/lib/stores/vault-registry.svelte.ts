@@ -53,6 +53,44 @@ class VaultRegistryStore {
     await db.put("settings", "default", "activeVaultId");
   }
 
+  private async resolveStoredActiveVault(
+    db: Awaited<ReturnType<typeof getDB>>,
+  ): Promise<VaultRecord | null> {
+    const storedActiveVaultId =
+      (await db.get("settings", "activeVaultId")) || null;
+    if (!storedActiveVaultId) return null;
+
+    const record = (await registry.getVault(storedActiveVaultId)) ?? null;
+    if (!this.activeVaultId) {
+      if (record) {
+        this.activeVaultId = storedActiveVaultId;
+      } else {
+        await db.delete?.("settings", "activeVaultId");
+      }
+    }
+    return record;
+  }
+
+  private async resolveInitialActiveVault(
+    db: Awaited<ReturnType<typeof getDB>>,
+    createDefault: boolean,
+  ): Promise<void> {
+    if (this.activeVaultId || !createDefault) return;
+    if (this.availableVaults.length === 0) {
+      await this.ensureDefaultVault(db);
+      await this.listVaults();
+      return;
+    }
+    if (this.availableVaults.length === 1) {
+      const onlyVault = this.availableVaults[0];
+      this.activeVaultId = onlyVault.id;
+      await db.put("settings", onlyVault.id, "activeVaultId");
+    }
+    // When multiple vaults exist and none is active, leave activeVaultId
+    // empty so importers or the workspace can ask the user which vault
+    // to open rather than silently guessing or creating a Default Vault.
+  }
+
   /**
    * Load the registry. With no active vault, a "Default Vault" is created and
    * opened, unless `createDefault` is false: a caller about to create and open
@@ -69,18 +107,14 @@ class VaultRegistryStore {
         this.#opfsRoot = await getOpfsRoot();
         const db = await getDB();
 
-        const storedActiveVaultId =
-          (await db.get("settings", "activeVaultId")) || null;
-        if (!this.activeVaultId) {
-          this.activeVaultId = storedActiveVaultId;
-        }
-
-        if (!this.activeVaultId && createDefault) {
-          await this.ensureDefaultVault(db);
-        }
+        const resolvedActiveRecord = await this.resolveStoredActiveVault(db);
+        await this.listVaults();
+        await this.resolveInitialActiveVault(db, createDefault);
 
         const vaultRecord = this.activeVaultId
-          ? await registry.getVault(this.activeVaultId)
+          ? (resolvedActiveRecord ??
+            this.availableVaults.find((v) => v.id === this.activeVaultId) ??
+            (await registry.getVault(this.activeVaultId)))
           : null;
         this.vaultName = vaultRecord?.name || "Local Vault";
 
@@ -93,8 +127,6 @@ class VaultRegistryStore {
         if (this.activeVaultId) {
           await registry.updateLastOpened(this.activeVaultId);
         }
-
-        await this.listVaults();
         this.isInitialized = true;
       } catch (err) {
         console.error("[VaultRegistry] Init failed", err);
