@@ -1973,6 +1973,42 @@ describe("published answers", () => {
       "how-does-magic-affect-politics-and-government",
       "how-does-magic-create-social-classes-and-inequality",
     ]);
+    expect(magic.discovery?.relatedIntents).toEqual(
+      expect.arrayContaining([
+        "topic-magic-systems",
+        "answer-magic-system-limitations",
+      ]),
+    );
+    expect(magic.discovery?.relatedIntents).not.toContain(
+      "answer-npcs-memorable",
+    );
+
+    const pillars = magic.sections.find(
+      (section) =>
+        section.heading === "The four structural pillars of a magic system",
+    );
+    expect(pillars?.kind).toBe("list");
+    if (pillars?.kind === "list") {
+      const byTerm = new Map(
+        pillars.items.map((item) => [item.term, item.text]),
+      );
+      expect(byTerm.get("Capabilities and boundaries")).toContain(
+        "](/answers/how-do-you-design-limitations-for-a-magic-system)",
+      );
+      expect(byTerm.has("Friction, conditions, and optional costs")).toBe(
+        false,
+      );
+      expect(byTerm.get("Costs, commitments, and risks")).toContain(
+        "sworn vows, patron obligations",
+      );
+    }
+
+    const body = magic.sections
+      .map((section) => JSON.stringify(section))
+      .join(" ");
+    expect(body).not.toContain("patron whims");
+    expect(body).not.toContain("only one way to keep magic meaningful");
+    expect(body).not.toContain("Soft or atmospheric systems can skip");
   });
 });
 
