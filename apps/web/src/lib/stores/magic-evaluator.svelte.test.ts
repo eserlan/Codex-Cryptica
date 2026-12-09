@@ -2,6 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  MAGIC_LIMITS,
   createEmptyMagicEvaluation,
   type MagicSystemAiCritique,
 } from "generator-engine/magic-evaluator";
@@ -386,5 +387,25 @@ describe("MagicEvaluatorStore", () => {
       "Can boiled bog water substitute in an emergency?",
     );
     expect(store.evaluation.dimensions.cost.openQuestions).toBe(beforeDedupe);
+  });
+
+  it("refuses adoptAiQuestion when appending would exceed MAGIC_LIMITS.dimensionField and preserves the draft across reload", () => {
+    const { store, storage } = makeStore();
+    const nearCap = "a".repeat(MAGIC_LIMITS.dimensionField - 150);
+    store.updateDimension("cost", { openQuestions: nearCap });
+
+    const longQuestion = "q".repeat(250);
+    store.adoptAiQuestion("cost", longQuestion);
+
+    expect(store.evaluation.dimensions.cost.openQuestions).toBe(nearCap);
+    expect(store.statusMessage).toContain("limit");
+
+    // Reloading from storage must preserve the draft intact rather than wiping it.
+    const { store: reloaded } = makeStore({ storage });
+    reloaded.loadDraft();
+    expect(reloaded.storageWarning).toBeNull();
+    expect(reloaded.evaluation.dimensions.cost.openQuestions).toBe(nearCap);
+    reloaded.destroy();
+    store.destroy();
   });
 });

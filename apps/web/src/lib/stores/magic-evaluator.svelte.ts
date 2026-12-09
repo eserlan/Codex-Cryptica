@@ -1,6 +1,7 @@
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import {
+  MAGIC_LIMITS,
   WORKED_EXAMPLE_MAGIC_EVALUATION,
   buildMagicEvaluationExportPayload,
   buildMagicEvaluationSaveDrafts,
@@ -585,6 +586,10 @@ export class MagicEvaluatorStore {
       return;
     }
     const next = existing ? `${existing}\n- ${trimmed}` : `- ${trimmed}`;
+    if (next.length > MAGIC_LIMITS.dimensionField) {
+      this.statusMessage = `${getMagicDimension(dimensionId).title} open questions is at its ${MAGIC_LIMITS.dimensionField.toLocaleString("en-GB")}-character limit. Trim existing notes before adding this suggestion.`;
+      return;
+    }
     this.updateDimension(dimensionId, { openQuestions: next });
     this.statusMessage = "Added AI suggestion to open questions.";
   }
