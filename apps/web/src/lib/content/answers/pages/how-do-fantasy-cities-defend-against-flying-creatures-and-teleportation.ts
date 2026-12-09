@@ -313,6 +313,7 @@ export const howDoFantasyCitiesDefendAgainstFlyingCreaturesAndTeleportation: Ans
       "how-would-a-realistic-adventurers-guild-work",
       "how-do-you-design-limitations-for-a-magic-system",
       "how-do-you-find-loopholes-in-a-magic-system",
+      "how-do-you-make-a-magic-system-internally-consistent",
     ],
     discovery: metadata.discovery,
     seo: {

@@ -211,6 +211,7 @@ export const howDoesMagicAffectPoliticsAndGovernment: AnswerConfigInput = {
     "how-do-you-find-loopholes-in-a-magic-system",
     "what-are-interesting-costs-of-using-magic",
     "what-are-the-different-types-of-magic-systems",
+    "how-do-you-make-a-magic-system-internally-consistent",
   ],
   discovery: metadata.discovery,
   seo: {

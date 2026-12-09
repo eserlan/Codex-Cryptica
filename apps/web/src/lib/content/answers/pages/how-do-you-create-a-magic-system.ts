@@ -205,6 +205,7 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
     "how-do-you-design-limitations-for-a-magic-system",
     "how-do-you-find-loopholes-in-a-magic-system",
     "what-are-the-different-types-of-magic-systems",
+    "how-do-you-make-a-magic-system-internally-consistent",
   ],
   discovery: metadata.discovery,
   seo: {
