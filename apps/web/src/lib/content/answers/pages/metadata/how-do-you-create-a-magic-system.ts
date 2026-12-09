@@ -52,7 +52,7 @@ const summary: AnswerSummary = {
   question: "How do you create a magic system?",
   kind: "framework",
   shortAnswer:
-    "A magic system gets interesting from its limitations, costs, and societal consequences, not from a list of spectacular spells. Define where the energy originates, what physical or psychological price it extracts from the caster, what problems it can't solve, and how mundane institutions like law, commerce, and warfare have adapted to its existence.",
+    "A magic system usually gets interesting from its limitations, costs, and societal consequences rather than a list of spectacular spells. How firmly you state them is a choice: hard systems publish their rules, soft systems keep them mysterious, and hybrids mix both. Define where the energy originates, what physical or psychological price it extracts from the caster, what problems it can't solve, and how mundane institutions like law, commerce, and warfare have adapted to its existence.",
   category: "worldbuilding",
   publishedAt: "2026-09-04",
   labels: ["fantasy"],

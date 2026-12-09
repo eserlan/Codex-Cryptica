@@ -14,8 +14,9 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
       kind: "prose",
       heading: "Limitations create tension, not power levels",
       paragraphs: [
-        "A common trap when designing magic is compiling extensive lists of flashy elemental effects and destructive spells. In both fiction and tabletop roleplaying, magic becomes dramatic and engaging because of what it cannot accomplish and what it costs the practitioner, rather than what it effortlessly solves.",
-        "When magic has no defined friction or expense, it trivialises mystery, logistics, and mortal struggle. If a spellcaster can conjure clean water, cure plagues, and collapse castle battlements at no meaningful cost, your setting agriculture, medicine, and architecture should look radically unrecognisable. Grounding your system in strict boundaries preserves tension and keeps player decisions consequential.",
+        "A common trap when designing magic is compiling extensive lists of flashy elemental effects and destructive spells. In many games and stories, magic becomes dramatic and engaging because of what it cannot accomplish and what it costs the practitioner, rather than what it effortlessly solves.",
+        "When magic has no defined friction or expense, it can trivialise mystery, logistics, and mortal struggle. If a spellcaster can conjure clean water, cure plagues, and collapse castle battlements at no meaningful cost, your setting's agriculture, medicine, and architecture should look radically unrecognisable. Firm boundaries preserve tension and keep player decisions consequential.",
+        "How firm those boundaries should be is a design choice, not a rule. A hard system states its rules openly so players can plan around them. A soft system keeps its workings mysterious to preserve wonder, and relies on tone and consequence rather than published limits. Many tables use a hybrid. The framework below suits the hard and hybrid end best, so treat each pillar as a question to answer for your goals, not a requirement.",
       ],
     },
     {
@@ -29,12 +30,12 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
           text: "Where does magical energy reside, and how does a mortal channel it? Is it an ambient environmental field, divine favour, extracted mineral fuel, or ancestral bloodline resonance?",
         },
         {
-          term: "The Inescapable Cost",
-          text: "What does working magic consume or risk? Costs can be material reagents, physical stamina, cognitive degradation, social stigma, or irreversible corruptive entropy.",
+          term: "The Cost",
+          text: "What does working magic consume or risk, if anything? Costs can be material reagents, physical stamina, cognitive degradation, social stigma, or irreversible corruptive entropy.",
         },
         {
-          term: "The Hard Limitations",
-          text: "What can magic never do under any circumstance? Absolute rules, such as being unable to reverse true death, create matter from nothing, or read unvocalised thoughts, give the setting its distinct identity.",
+          term: "The Limitations",
+          text: "What can magic not do, and how firmly is that stated? Absolute rules suit hard systems: for example being unable to reverse true death, create matter from nothing, or read unvocalised thoughts, give the setting a distinct identity. A soft system can leave limits implied and let the story decide.",
         },
         {
           term: "The Societal Ripples",
@@ -88,16 +89,38 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
       ],
     },
     {
+      kind: "example",
+      heading: "Worked scenario: a soft or hybrid alternative",
+      paragraphs: [
+        "Not every table wants Ash-Weaving's published costs. Here is the same city with looser rules.",
+      ],
+      items: [
+        {
+          term: "The soft core",
+          text: "Magic is called the Hush. Nobody agrees where it comes from, and the rules are never written down. Players describe what they attempt, and the GM answers with consequences rather than numbers: a working might succeed, succeed with an unsettling omen, or draw attention.",
+        },
+        {
+          term: "The hard edge",
+          text: "Keep one or two firm rules so players can still make informed choices. For example, the Hush can never restore the dead, and every working leaves a trace that sensitive people can smell as cold ash.",
+        },
+        {
+          term: "Why it works",
+          text: "The mystery keeps magic wondrous, while the few firm rules let players plan. If your group enjoys puzzle-solving with magic, move towards the hard end; if it enjoys atmosphere and improvisation, stay soft.",
+        },
+      ],
+    },
+    {
       kind: "checklist",
       heading: "Magic system consistency checklist",
-      intro: "Check your magical rules against these practical questions:",
+      intro:
+        "Check your magical rules against these practical questions. Some apply mainly to hard or hybrid systems; skip those that do not fit your design.",
       items: [
         "Is the source of power distinct, memorable, and limited in availability?",
-        "Are there clear, absolute prohibitions on what magic cannot achieve?",
+        "If your system is hard or hybrid, are there clear prohibitions on what magic cannot achieve?",
         "Does casting require physical time, audible words, or tactile focus that enemies can interrupt?",
         "Have you accounted for how common folk and non-magical guards protect themselves from hostile spells?",
         "Does the existence of magic alter how armies fight, how merchants trade, and how rulers maintain authority?",
-        "Is the failure state of a spell interesting and dangerous rather than a boring binary miss?",
+        "Is the failure state of a spell interesting rather than a boring binary miss? It need not be dangerous in every system.",
       ],
     },
   ],
