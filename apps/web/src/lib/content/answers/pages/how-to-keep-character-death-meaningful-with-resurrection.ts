@@ -200,6 +200,14 @@ export const howToKeepCharacterDeathMeaningfulWithResurrection: AnswerConfigInpu
         href: "https://bfrd.net/spells/revivify",
       },
     ],
+    relatedTopics: [
+      {
+        title: "Magic Systems Topic Hub",
+        href: "/topics/magic-systems",
+        description:
+          "Follow guides, a worked example and generators across magic creation, table evaluation and world consequences.",
+      },
+    ],
     relatedAnswers: [
       "how-do-you-handle-character-death-in-a-tabletop-rpg",
       "how-do-i-run-a-successful-session-0",

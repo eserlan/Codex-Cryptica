@@ -165,6 +165,14 @@ export const howDoIHandleDivinationMagicWithoutLettingOneCharacterSolveEveryMyst
       linkText: "Explore the campaign manager",
       href: "/solutions/campaign-manager",
     },
+    relatedTopics: [
+      {
+        title: "Magic Systems Topic Hub",
+        href: "/topics/magic-systems",
+        description:
+          "Follow guides, a worked example and generators across magic creation, table evaluation and world consequences.",
+      },
+    ],
     relatedTools: [
       {
         title: "Minor Magic Item & Trinket Generator",

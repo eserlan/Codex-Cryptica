@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { browser } from "$app/env";
   import { basePath } from "#lib/utils/base-path.js";
   import SeoHead from "#lib/components/seo/SeoHead.svelte";
   import TopicHubShell from "./TopicHubShell.svelte";
@@ -15,28 +14,13 @@
     buildBeginnerHubBreadcrumbJsonLd,
   } from "#lib/content/topics/beginner-hub-json-ld.js";
 
-  import {
-    trackDiscoveryPageViewed,
-    classifyDiscoveryTarget,
-    createDiscoveryViewGuard,
-  } from "#lib/services/analytics/discovery-tracking.js";
+  import { classifyDiscoveryTarget } from "#lib/services/analytics/discovery-tracking.js";
   import { trackDiscoveryClick } from "#lib/actions/trackDiscoveryClick.js";
 
   let { config }: { config: TopicBeginnerHubConfig } = $props();
 
   const cleanBase = basePath();
   const canonical = $derived(buildAbsoluteUrl(config.canonicalPath));
-
-  const seenTopic = createDiscoveryViewGuard();
-  $effect(() => {
-    if (!browser) return;
-    if (!seenTopic(config.slug)) return;
-    trackDiscoveryPageViewed({
-      sourceKind: "topic",
-      sourceId: config.slug,
-      path: config.canonicalPath,
-    });
-  });
 
   const guideLinkClass =
     "font-header text-lg font-bold text-theme-text underline decoration-theme-primary/40 underline-offset-4 transition-colors hover:text-theme-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-accent";
@@ -166,7 +150,7 @@
   ]}
 />
 
-<TopicHubShell>
+<TopicHubShell slug={config.slug} canonicalPath={config.canonicalPath}>
   <TopicHubHeader
     title={config.title}
     label={config.label}
