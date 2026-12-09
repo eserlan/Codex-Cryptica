@@ -525,6 +525,35 @@ describe("generator save flows", () => {
     });
   });
 
+  it("saves an accepted magic-system refinement, not the original document", async () => {
+    const generated = generateMagicSystemLocal({
+      genre: "Classic Fantasy",
+    }) as unknown as GeneratorOutput;
+    const store = vi.fn();
+
+    await saveGeneratorOutput(
+      {
+        ...generated,
+        title: "Refined Craft",
+        summary: "Refined summary",
+        content: "Refined player text",
+        lore: "Refined GM notes",
+      },
+      { content: "", lore: "" },
+      "magic-system",
+      { store, track: vi.fn(), countRelatedEntities: () => 0 },
+    );
+
+    const staged = store.mock.calls.map(([, value]) => value).join("\n");
+    expect(staged).toContain("Refined Craft");
+    expect(staged).toContain("Refined summary");
+    expect(staged).toContain("Refined player text");
+    expect(staged).toContain("Refined GM notes");
+    expect(staged).toContain("[[Refined Craft]]");
+    expect(staged).not.toContain(`[[${generated.title}]]`);
+    expect(staged).not.toContain("## Overview & Sensory Signature");
+  });
+
   it("imports a magic-system batch into SeoImportService with linked entities and GM secrecy enforced on GuestExporter", async () => {
     const generated = generateMagicSystemLocal({
       genre: "Classic Fantasy",

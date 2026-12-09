@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { CampaignGeneratorService } from "./campaign-generator-service";
+import { getDefaultInstruction } from "./campaign-generator-registry";
 import type { AIGeneratorGateway } from "./campaign-generator-types";
 
 function makeService(gateway?: AIGeneratorGateway) {
@@ -97,5 +98,40 @@ describe("campaign-magic-system-generation", () => {
       },
     });
     expect(nonBannedDraft.title).not.toBe("Alden Tradition");
+  });
+
+  it("keeps the default brief out of the draft but keeps typed instructions", async () => {
+    const generate = (instructions: string) =>
+      makeService().generateDraft({
+        generatorId: "magic-system",
+        options: {},
+        instructions,
+        useAI: false,
+        themeId: "fantasy",
+      });
+
+    const untouched = await generate(getDefaultInstruction("magic-system"));
+    expect(untouched.content).not.toContain("Campaign Integration Note");
+
+    const typed = await generate("The salt harbours are burning");
+    expect(typed.content).toContain("The salt harbours are burning");
+  });
+
+  it("does not send the default brief to the model as campaign context", async () => {
+    const complete = vi.fn().mockResolvedValue("{ invalid json");
+
+    await makeService({ complete }).generateDraft({
+      generatorId: "magic-system",
+      options: {},
+      instructions: getDefaultInstruction("magic-system"),
+      useAI: true,
+      themeId: "fantasy",
+    });
+
+    // Once, as the instruction every generator sends; not again as context.
+    expect(complete).toHaveBeenCalled();
+    expect(
+      complete.mock.calls[0][0].split(getDefaultInstruction("magic-system")),
+    ).toHaveLength(2);
   });
 });

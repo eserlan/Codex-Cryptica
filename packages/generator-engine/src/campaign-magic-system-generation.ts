@@ -4,7 +4,11 @@ import type {
   GeneratedDraft,
   GeneratorRunRequest,
 } from "./campaign-generator-types";
-import { contextChain, isTitleBanned } from "./campaign-generator-registry";
+import {
+  contextChain,
+  isTitleBanned,
+  magicSystemCampaignContext,
+} from "./campaign-generator-registry";
 import { completeText } from "./campaign-generator-service-core";
 import {
   buildMagicSystemPrompt,
@@ -26,7 +30,7 @@ export async function generateCampaignMagicSystemWithAI(
         request.vaultContext?.themeName ??
         "Classic Fantasy",
     ),
-    campaignContext: request.instructions,
+    campaignContext: magicSystemCampaignContext(request),
     avoidNames: [...bannedNames],
   };
   const prompt = buildMagicSystemPrompt(options, contextChain(request));

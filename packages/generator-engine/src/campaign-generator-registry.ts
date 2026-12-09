@@ -2228,12 +2228,26 @@ function magicSystemOptions(
       "worldImpact",
       magicSystemConfig.worldImpacts[0],
     ),
-    campaignContext: request.instructions,
+    campaignContext: magicSystemCampaignContext(request),
     avoidNames: [
       ...(request.vaultContext?.bannedNames ?? []),
       ...(request.vaultContext?.existingTitles ?? []),
     ],
   };
+}
+
+/**
+ * The user's own instructions, if any. An empty box arrives filled with the
+ * default brief, which is not setting context and must not reach the draft.
+ */
+export function magicSystemCampaignContext(
+  request: GeneratorRunRequest,
+): string | undefined {
+  const instructions = request.instructions?.trim();
+  if (!instructions || instructions === getDefaultInstruction("magic-system")) {
+    return undefined;
+  }
+  return instructions;
 }
 
 function generateMagicSystemCampaign(

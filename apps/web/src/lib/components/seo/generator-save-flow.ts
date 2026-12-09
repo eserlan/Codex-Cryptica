@@ -140,8 +140,17 @@ export async function saveGeneratorOutput(
   if (data.magicSystem) {
     const { buildMagicSystemImportDrafts } =
       await import("generator-engine/public-magic-system");
+    // An accepted refinement changes the output but not the structured
+    // document inside it, so save what the page is showing.
     return commitBatchSave(
-      buildMagicSystemImportDrafts(data.magicSystem),
+      buildMagicSystemImportDrafts({
+        ...data.magicSystem,
+        title: data.title,
+        summary: data.summary ?? data.magicSystem.summary,
+        content: data.content,
+        lore: data.lore ?? data.magicSystem.lore,
+        labels: data.labels ?? data.magicSystem.labels,
+      }),
       "generator-magic-system",
       generatorType,
       dependencies,
