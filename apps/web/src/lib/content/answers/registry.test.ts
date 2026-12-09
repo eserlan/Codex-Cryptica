@@ -1151,7 +1151,7 @@ describe("published answers", () => {
         (topic) => topic.href === SOLO_RPG_TOPIC_CONFIG.canonicalPath,
       ),
     );
-    expect(soloAnswers).toHaveLength(5);
+    expect(soloAnswers).toHaveLength(6);
     expect(
       soloAnswers.every((answer) =>
         answer.relatedTools.every(
