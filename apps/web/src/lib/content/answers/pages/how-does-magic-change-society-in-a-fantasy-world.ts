@@ -242,6 +242,7 @@ export const howDoesMagicChangeSocietyInAFantasyWorld: AnswerConfigInput = {
     "how-should-magic-have-been-discovered-in-my-world",
     "how-does-magic-affect-politics-and-government",
     "how-do-you-create-a-magic-system",
+    "what-happens-when-magic-fails",
     "how-do-you-create-a-believable-fictional-religion",
     "how-do-you-create-a-fantasy-faction",
     "how-do-i-build-a-believable-economy-for-a-fantasy-world",

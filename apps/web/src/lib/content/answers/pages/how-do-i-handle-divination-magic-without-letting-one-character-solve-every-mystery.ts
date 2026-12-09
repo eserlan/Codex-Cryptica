@@ -208,6 +208,7 @@ export const howDoIHandleDivinationMagicWithoutLettingOneCharacterSolveEveryMyst
       },
     ],
     relatedAnswers: [
+      "what-happens-when-magic-fails",
       "how-do-i-give-specialist-characters-spotlight",
       "how-do-i-run-an-investigator-without-sidelining-the-party",
       "how-do-you-run-a-mystery-without-railroading",
