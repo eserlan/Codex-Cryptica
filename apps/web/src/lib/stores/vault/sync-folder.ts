@@ -178,21 +178,26 @@ export class VaultFolderSync {
     return revisions;
   }
 
+  private isAnyEntityModifiedSince(
+    baselineRevisions: Map<string, { revision: number; entity: LocalEntity }>,
+  ): boolean {
+    for (const [id, entity] of Object.entries(this.deps.repository.entities)) {
+      const prev = baselineRevisions.get(id);
+      if (prev === undefined) return true;
+      if ((entity?.updatedAt ?? 0) > prev.revision) return true;
+    }
+    return false;
+  }
+
   private hasConcurrentLocalEdits(
     baselineRevisions: Map<string, { revision: number; entity: LocalEntity }>,
     baselineLastInternalChange: number,
   ): boolean {
     if (this.deps.repository.pendingSaveCount > 0) return true;
-    const currentLastInternalChange =
+    const lastInternalChange =
       this.deps.activeVaultRecord()?.lastInternalChange ?? 0;
-    if (currentLastInternalChange > baselineLastInternalChange) return true;
-    for (const [id, entity] of Object.entries(this.deps.repository.entities)) {
-      const prev = baselineRevisions.get(id);
-      if (prev === undefined || (entity?.updatedAt ?? 0) > prev.revision) {
-        return true;
-      }
-    }
-    return false;
+    if (lastInternalChange > baselineLastInternalChange) return true;
+    return this.isAnyEntityModifiedSince(baselineRevisions);
   }
 
   private async replayModifiedEntities(
@@ -257,6 +262,67 @@ export class VaultFolderSync {
     );
   }
 
+  private async isBlockedByPendingWork(
+    vaultIdAtStart: string,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    if (this.state.isDirty || this.deps.repository.pendingSaveCount > 0) {
+      debugStore.log(
+        "[SyncStore] Skipping deferred local folder pull: local edits or pending saves present.",
+      );
+      return true;
+    }
+
+    await this.deps.drainMirrorBeforeSync?.(vaultIdAtStart, signal);
+    if (this.context.isStale(vaultIdAtStart, signal)) return true;
+    return Boolean(await this.deps.hasUnresolvedMirrorWork?.(vaultIdAtStart));
+  }
+
+  private async finalizeDeferredPull(
+    vaultIdAtStart: string,
+    vaultDir: FileSystemDirectoryHandle,
+    signal: AbortSignal,
+    baselineRevisions: Map<string, { revision: number; entity: LocalEntity }>,
+    baselineLastInternalChange: number,
+  ): Promise<void> {
+    if (
+      this.hasConcurrentLocalEdits(
+        baselineRevisions,
+        baselineLastInternalChange,
+      )
+    ) {
+      debugStore.log(
+        "[SyncStore] Preserving local edits made during deferred folder pull; replaying to OPFS and skipping reload.",
+      );
+      await this.persistConcurrentLocalEdits(
+        baselineRevisions,
+        vaultIdAtStart,
+        vaultDir,
+        signal,
+      );
+      return;
+    }
+
+    this.emitLocalComplete("pull", vaultIdAtStart);
+    await cacheService.clearVault(vaultIdAtStart);
+    if (this.context.isStale(vaultIdAtStart, signal)) return;
+    if (
+      this.hasConcurrentLocalEdits(
+        baselineRevisions,
+        baselineLastInternalChange,
+      )
+    ) {
+      await this.persistConcurrentLocalEdits(
+        baselineRevisions,
+        vaultIdAtStart,
+        vaultDir,
+        signal,
+      );
+      return;
+    }
+    await this.reload(false, { deferAuxiliary: true });
+  }
+
   async runDeferred(
     vaultIdAtStart: string,
     vaultDir: FileSystemDirectoryHandle,
@@ -273,12 +339,7 @@ export class VaultFolderSync {
 
       // Never pull an older local folder snapshot over unsaved local edits or
       // pending saves made after early UI readiness (#5123).
-      if (this.state.isDirty || this.deps.repository.pendingSaveCount > 0) {
-        debugStore.log(
-          "[SyncStore] Skipping deferred local folder pull: local edits or pending saves present.",
-        );
-        return;
-      }
+      if (await this.isBlockedByPendingWork(vaultIdAtStart, signal)) return;
 
       const baselineRevisions = this.snapshotEntityRevisions();
       const baselineLastInternalChange =
@@ -303,42 +364,13 @@ export class VaultFolderSync {
       if (localSyncFailed || this.context.isStale(vaultIdAtStart, signal))
         return;
 
-      if (
-        this.hasConcurrentLocalEdits(
-          baselineRevisions,
-          baselineLastInternalChange,
-        )
-      ) {
-        debugStore.log(
-          "[SyncStore] Preserving local edits made during deferred folder pull; replaying to OPFS and skipping reload.",
-        );
-        await this.persistConcurrentLocalEdits(
-          baselineRevisions,
-          vaultIdAtStart,
-          vaultDir,
-          signal,
-        );
-        return;
-      }
-
-      this.emitLocalComplete("pull", vaultIdAtStart);
-      await cacheService.clearVault(vaultIdAtStart);
-      if (this.context.isStale(vaultIdAtStart, signal)) return;
-      if (
-        this.hasConcurrentLocalEdits(
-          baselineRevisions,
-          baselineLastInternalChange,
-        )
-      ) {
-        await this.persistConcurrentLocalEdits(
-          baselineRevisions,
-          vaultIdAtStart,
-          vaultDir,
-          signal,
-        );
-        return;
-      }
-      await this.reload(false, { deferAuxiliary: true });
+      await this.finalizeDeferredPull(
+        vaultIdAtStart,
+        vaultDir,
+        signal,
+        baselineRevisions,
+        baselineLastInternalChange,
+      );
     } catch {
       if (!this.context.isStale(vaultIdAtStart, signal)) {
         onDegraded?.("local_sync");
@@ -358,6 +390,9 @@ export class VaultFolderSync {
     await this.deps.ensureServicesInitialized();
     const coordinator = await this.deps.getSyncCoordinator();
     if (!coordinator) return true;
+    await this.deps.drainMirrorBeforeSync?.(vaultId, signal);
+    if (signal.aborted) return false;
+    if (await this.deps.hasUnresolvedMirrorWork?.(vaultId)) return true;
     try {
       await this.executePull(
         coordinator,

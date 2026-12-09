@@ -47,6 +47,7 @@ import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { guestVault } from "./guest-vault.svelte";
 import { onboardingFunnel } from "#lib/app/onboarding/onboarding-funnel.js";
 import type { DeadExternalImagePruner } from "./vault/dead-external-image-pruner";
+import { folderMirrorStore } from "./vault/folder-mirror.svelte";
 
 export class VaultStore {
   // Reactive State
@@ -145,6 +146,9 @@ export class VaultStore {
   }
   get hasFolderHandle() {
     return this.syncStore.hasFolderHandle;
+  }
+  get folderMirror() {
+    return folderMirrorStore;
   }
   get failedFiles() {
     return this.syncStore.failedFiles;

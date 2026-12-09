@@ -145,7 +145,9 @@ describe("IndexNow Cluster Resolution (#3164)", () => {
       expect(routes).toContain(hub);
     }
 
-    expect(routes).toHaveLength(8 + CATALOGUE_HUBS.length);
+    // The cluster grows as content is added; it must not repeat routes.
+    expect(routes.length).toBeGreaterThanOrEqual(8 + CATALOGUE_HUBS.length);
+    expect(new Set(routes).size).toBe(routes.length);
   });
 });
 

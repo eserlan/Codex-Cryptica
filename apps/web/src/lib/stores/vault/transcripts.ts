@@ -4,6 +4,7 @@ import {
   saveTranscriptToDisk,
   loadTranscriptsForCharacterFromDisk,
 } from "./io";
+import { emitOpfsMutation } from "../../utils/opfs";
 
 type TranscriptVault = Pick<
   VaultStore,
@@ -44,6 +45,14 @@ export class VaultTranscripts {
         create: true,
       });
       await transcriptsDir.removeEntry(`${guestId}_${characterId}.json`);
+      const vaultId = this.vault.activeVaultId ?? vaultHandle.name;
+      if (vaultId) {
+        emitOpfsMutation({
+          type: "delete",
+          vaultId,
+          filePath: `.codex/transcripts/${guestId}_${characterId}.json`,
+        });
+      }
     } catch (err) {
       console.warn("[VaultStore] Failed to delete transcript file:", err);
     }
