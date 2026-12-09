@@ -42,6 +42,11 @@ export const STATIC_SITEMAP_ROUTES: SitemapRoute[] = [
     changefreq: "monthly",
     priority: "0.6",
   },
+  {
+    path: "/resources/magic-system-evaluation-worksheet",
+    changefreq: "monthly",
+    priority: "0.7",
+  },
   { path: "/topics", changefreq: "weekly", priority: "0.8" },
   { path: "/topics/heists", changefreq: "weekly", priority: "0.8" },
   { path: "/topics/puzzles", changefreq: "weekly", priority: "0.8" },
