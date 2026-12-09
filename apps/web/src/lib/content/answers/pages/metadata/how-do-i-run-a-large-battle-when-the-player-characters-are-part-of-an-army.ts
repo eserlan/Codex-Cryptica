@@ -40,6 +40,20 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-rpg-should-i-use-for-tactical-combat",
+  "how-do-i-balance-rpg-combat-encounters-without-a-tpk",
+  "how-do-you-make-a-boss-fight-memorable-in-a-tabletop-rpg",
+  "what-makes-a-good-random-encounter",
+  "how-do-you-handle-character-death-in-a-tabletop-rpg",
+  "how-do-i-run-political-intrigue-and-faction-play",
+  "how-do-you-run-dnd-for-a-large-group-of-players",
+  "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
+  "how-do-i-run-ship-to-ship-combat-without-sidelining-the-party",
+  "how-do-i-combine-multiple-enemies-into-one-squad-in-an-rpg",
+  "which-tabletop-rpgs-have-squad-and-mass-battle-rules",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-run-a-large-battle-when-the-player-characters-are-part-of-an-army",
   question:
@@ -57,4 +71,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

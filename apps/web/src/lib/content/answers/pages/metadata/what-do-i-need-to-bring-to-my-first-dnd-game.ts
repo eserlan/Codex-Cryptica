@@ -40,6 +40,15 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-should-a-new-dnd-player-know-before-their-first-game",
+  "how-do-i-read-a-dnd-character-sheet-as-a-beginner",
+  "what-should-a-new-dnd-player-learn-first",
+  "where-do-i-start-if-i-have-never-played-a-tabletop-rpg",
+  "how-do-i-run-a-successful-session-0",
+  "how-do-i-find-a-tabletop-rpg-group-to-play-with",
+];
+
 const summary: AnswerSummary = {
   slug: "what-do-i-need-to-bring-to-my-first-dnd-game",
   question: "What do I need to bring to my first D&D game?",
@@ -56,4 +65,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

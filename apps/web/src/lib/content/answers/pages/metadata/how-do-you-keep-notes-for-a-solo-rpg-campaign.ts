@@ -32,6 +32,13 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-organise-rpg-campaign-notes",
+  "how-do-you-track-unresolved-plot-hooks-in-an-rpg-campaign",
+  "how-do-you-keep-track-of-npcs-in-a-long-campaign",
+  "how-do-you-play-a-tabletop-rpg-by-yourself",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-keep-notes-for-a-solo-rpg-campaign",
   question: "How do you keep notes for a solo RPG campaign?",
@@ -48,4 +55,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -51,6 +51,17 @@ describe("answer metadata-registry", () => {
     expect(related.map((item) => item.slug)).toEqual([firstSlug, secondSlug]);
   });
 
+  it("applies symmetric related slugs when answer carries a slug", () => {
+    const [firstSlug, secondSlug] = getAllAnswerSlugs();
+    const related = getRelatedAnswerSummaries(
+      { slug: firstSlug, relatedAnswers: [] },
+      answerSummaries,
+      { [firstSlug]: [secondSlug], [secondSlug]: [firstSlug] },
+    );
+
+    expect(related.map((item) => item.slug)).toEqual([secondSlug]);
+  });
+
   it("computes canonical answerPath with fallback to /answers/<slug>", () => {
     expect(
       answerPath({

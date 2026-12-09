@@ -56,6 +56,20 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-kind-of-ship-should-a-pirate-crew-start-with",
+  "how-do-you-make-travel-interesting-in-a-tabletop-rpg",
+  "how-do-i-create-interesting-islands-and-ports-for-a-pirate-campaign",
+  "how-do-i-make-rival-captains-navies-and-pirate-factions-matter",
+  "how-do-i-run-a-large-battle-when-the-player-characters-are-part-of-an-army",
+  "how-do-you-run-a-chase-in-a-tabletop-rpg",
+  "what-should-an-rpg-settlement-contain",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-do-i-make-sea-travel-interesting-in-a-ttrpg",
+  "how-do-i-run-a-pirate-campaign-focused-on-exploration",
+  "what-ttrpg-should-i-play-for-a-pirate-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-run-ship-to-ship-combat-without-sidelining-the-party",
   question:
@@ -73,4 +87,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

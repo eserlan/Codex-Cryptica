@@ -39,6 +39,25 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-build-a-believable-economy-for-a-fantasy-world",
+  "how-do-i-decide-what-a-settlement-produces-imports-and-exports",
+  "how-do-you-create-a-fantasy-city-that-feels-alive",
+  "what-should-an-rpg-settlement-contain",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-scarcity-and-shortages-affect-prices-and-conflict-in-an-rpg-world",
+  "how-do-i-turn-economic-pressures-into-rpg-adventure-hooks",
+  "what-can-players-actually-buy-and-sell-in-a-fantasy-settlement",
+  "how-do-i-give-different-civilisations-distinct-strengths-and-weaknesses",
+  "how-do-i-make-different-cultures-feel-distinct-without-relying-on-stereotypes",
+  "how-do-i-make-rival-captains-navies-and-pirate-factions-matter",
+  "how-do-i-create-interesting-islands-and-ports-for-a-pirate-campaign",
+  "how-do-i-make-sea-travel-interesting-in-a-ttrpg",
+  "how-do-i-run-a-pirate-campaign-focused-on-exploration",
+  "how-should-a-fantasy-adventuring-guild-handle-wages-dues-and-shared-expenses",
+  "how-do-i-design-a-geographically-realistic-town-or-village",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-trade-routes-shape-cities-and-kingdoms-in-an-rpg-world",
   question: "How do trade routes shape cities and kingdoms in an RPG world?",
@@ -55,4 +74,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

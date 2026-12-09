@@ -37,6 +37,19 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-does-magic-affect-politics-and-government",
+  "how-do-you-create-a-magic-system",
+  "how-should-magic-have-been-discovered-in-my-world",
+  "how-do-i-build-a-believable-economy-for-a-fantasy-world",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-create-a-believable-fictional-religion",
+  "how-common-should-magic-be-in-a-fantasy-world",
+  "how-does-magic-change-society-in-a-fantasy-world",
+  "what-are-interesting-costs-of-using-magic",
+  "how-do-you-design-limitations-for-a-magic-system",
+];
+
 const summary: AnswerSummary = {
   slug: "how-does-magic-create-social-classes-and-inequality",
   question: "How does magic create social classes and inequality?",
@@ -53,4 +66,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -32,6 +32,27 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-makes-a-good-random-encounter",
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "how-do-you-handle-character-death-in-a-tabletop-rpg",
+  "how-much-rule-of-cool-should-a-dm-allow",
+  "how-do-you-make-a-boss-fight-memorable-in-a-tabletop-rpg",
+  "how-do-you-run-dnd-for-a-large-group-of-players",
+  "how-do-i-make-combat-faster-without-making-it-less-exciting",
+  "what-rpg-should-i-use-for-tactical-combat",
+  "how-do-i-run-a-large-battle-when-the-player-characters-are-part-of-an-army",
+  "how-do-i-upgrade-a-player-characters-weapon-without-replacing-it",
+  "how-do-i-keep-players-engaged-during-other-players-turns-in-combat",
+  "how-do-i-prepare-a-dnd-session",
+  "how-do-i-combine-multiple-enemies-into-one-squad-in-an-rpg",
+  "which-tabletop-rpgs-have-squad-and-mass-battle-rules",
+  "how-do-i-track-monsters-initiative-and-hit-points-in-dnd-combat",
+  "does-an-rpg-party-need-balanced-roles",
+  "how-do-i-balance-one-powerful-enemy-against-many-weaker-enemies",
+  "how-do-i-save-my-party-from-an-overpowered-encounter",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-balance-rpg-combat-encounters-without-a-tpk",
   question: "How do I balance RPG combat encounters without causing a TPK?",
@@ -48,4 +69,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

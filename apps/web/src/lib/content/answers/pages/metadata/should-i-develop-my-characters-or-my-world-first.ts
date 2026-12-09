@@ -42,6 +42,12 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-start-worldbuilding-from-scratch",
+  "how-do-i-start-worldbuilding-for-a-novel-or-short-story",
+  "where-do-worldbuilding-ideas-come-from",
+];
+
 const summary: AnswerSummary = {
   slug: "should-i-develop-my-characters-or-my-world-first",
   question: "Should I develop my characters or my world first?",
@@ -58,4 +64,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

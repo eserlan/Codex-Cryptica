@@ -51,6 +51,16 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-make-an-alien-species-feel-believable",
+  "how-do-i-give-different-civilisations-distinct-strengths-and-weaknesses",
+  "how-do-scarcity-and-shortages-affect-prices-and-conflict-in-an-rpg-world",
+  "how-do-i-build-a-believable-economy-for-a-fantasy-world",
+  "how-do-i-make-different-cultures-feel-distinct-without-relying-on-stereotypes",
+  "how-does-magic-change-society-in-a-fantasy-world",
+  "how-do-i-run-political-intrigue-and-faction-play",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-build-a-believable-post-scarcity-civilisation",
   question: "How do I build a believable post-scarcity civilisation?",
@@ -67,4 +77,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

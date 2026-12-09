@@ -39,6 +39,20 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "where-do-i-start-if-i-have-never-played-a-tabletop-rpg",
+  "how-do-i-run-a-successful-session-0",
+  "how-do-i-find-a-tabletop-rpg-group-to-play-with",
+  "what-rpg-system-should-we-try-instead-of-dnd",
+  "which-dice-do-i-roll-in-dnd-and-when",
+  "what-do-i-need-to-bring-to-my-first-dnd-game",
+  "what-can-i-do-on-my-turn-in-dnd-combat",
+  "what-should-a-new-dnd-player-know-before-their-first-game",
+  "how-do-i-read-a-dnd-character-sheet-as-a-beginner",
+  "how-do-i-get-my-friends-interested-in-playing-dnd",
+  "how-do-i-introduce-children-to-dnd-without-overwhelming-them",
+];
+
 const summary: AnswerSummary = {
   slug: "what-should-a-new-dnd-player-learn-first",
   question: "What should a new D&D player learn first?",
@@ -55,4 +69,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

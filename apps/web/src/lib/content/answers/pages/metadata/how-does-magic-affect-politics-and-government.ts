@@ -54,6 +54,23 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-create-a-magic-system",
+  "how-do-i-run-political-intrigue-and-faction-play",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-i-build-a-believable-constitutional-crisis-or-coup",
+  "how-do-you-create-a-believable-fictional-religion",
+  "how-do-you-create-a-secret-society-for-an-rpg-campaign",
+  "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
+  "how-do-you-create-a-pantheon",
+  "how-does-magic-create-social-classes-and-inequality",
+  "how-common-should-magic-be-in-a-fantasy-world",
+  "how-does-magic-change-society-in-a-fantasy-world",
+  "how-do-you-create-an-original-magic-system",
+  "how-do-you-find-loopholes-in-a-magic-system",
+  "what-are-interesting-costs-of-using-magic",
+];
+
 const summary: AnswerSummary = {
   slug: "how-does-magic-affect-politics-and-government",
   question: "How does magic affect politics and government?",
@@ -70,4 +87,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

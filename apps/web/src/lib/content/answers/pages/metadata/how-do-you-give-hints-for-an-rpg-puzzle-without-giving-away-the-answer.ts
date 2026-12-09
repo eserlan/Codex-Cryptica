@@ -32,6 +32,12 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-design-rpg-puzzles-that-do-not-stall-the-game",
+  "how-do-you-prep-a-weekly-rpg-session-quickly",
+  "how-do-i-run-secret-doors-in-dnd",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-give-hints-for-an-rpg-puzzle-without-giving-away-the-answer",
   question:
@@ -49,4 +55,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -38,6 +38,20 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-ttrpg-should-i-use-for-a-fantasy-dungeon-crawl",
+  "what-rpg-system-should-we-try-instead-of-dnd",
+  "what-rpg-feels-like-dnd-but-is-simpler",
+  "how-do-i-balance-rpg-combat-encounters-without-a-tpk",
+  "how-do-you-make-a-boss-fight-memorable-in-a-tabletop-rpg",
+  "what-rpg-should-i-play-for-investigative-horror",
+  "what-rpg-works-for-political-intrigue-and-faction-play",
+  "how-do-i-run-a-large-battle-when-the-player-characters-are-part-of-an-army",
+  "how-do-i-combine-multiple-enemies-into-one-squad-in-an-rpg",
+  "which-tabletop-rpgs-have-squad-and-mass-battle-rules",
+  "what-are-the-best-classless-fantasy-rpgs-with-skill-based-progression",
+];
+
 const summary: AnswerSummary = {
   slug: "what-rpg-should-i-use-for-tactical-combat",
   question: "What RPG should I use for tactical combat?",
@@ -54,4 +68,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

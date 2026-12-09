@@ -37,6 +37,43 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-should-a-new-dnd-player-learn-first",
+  "how-do-you-organise-rpg-campaign-notes",
+  "how-do-you-organise-npc-relationships",
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "how-do-i-find-a-tabletop-rpg-group-to-play-with",
+  "how-do-i-get-players-to-engage-with-my-campaign-world",
+  "what-rpg-system-should-we-try-instead-of-dnd",
+  "where-do-i-start-if-i-have-never-played-a-tabletop-rpg",
+  "how-do-you-handle-character-death-in-a-tabletop-rpg",
+  "how-do-you-use-player-backstories-in-an-rpg-campaign-world",
+  "how-much-rule-of-cool-should-a-dm-allow",
+  "what-kind-of-ship-should-a-sci-fi-rpg-party-start-with",
+  "how-do-i-start-gming-for-the-first-time",
+  "how-do-you-make-a-tabletop-rpg-session-more-engaging",
+  "how-do-you-recap-a-ttrpg-session",
+  "how-do-you-run-dnd-for-a-large-group-of-players",
+  "can-you-play-a-tabletop-rpg-in-30-minute-sessions",
+  "how-do-i-get-my-rpg-party-to-work-together",
+  "what-do-you-do-with-murder-hobos-in-an-rpg-campaign",
+  "how-do-i-start-a-dnd-campaign",
+  "which-dice-do-i-roll-in-dnd-and-when",
+  "what-do-i-need-to-bring-to-my-first-dnd-game",
+  "what-should-a-new-dnd-player-know-before-their-first-game",
+  "how-do-i-read-a-dnd-character-sheet-as-a-beginner",
+  "what-are-the-pros-and-cons-of-becoming-a-dungeon-master",
+  "how-do-i-get-my-friends-interested-in-playing-dnd",
+  "should-i-share-worldbuilding-notes-with-my-players",
+  "how-do-i-give-players-immersive-handouts-in-an-online-rpg",
+  "how-do-i-run-my-first-online-tabletop-rpg-session",
+  "does-an-rpg-party-need-balanced-roles",
+  "how-to-keep-character-death-meaningful-with-resurrection",
+  "how-do-i-plan-a-one-shot-rpg-session",
+  "how-do-i-enjoy-tabletop-rpgs-again",
+  "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-run-a-successful-session-0",
   question: "How do I run a successful Session 0?",
@@ -53,4 +90,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

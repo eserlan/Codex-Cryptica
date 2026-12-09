@@ -33,6 +33,19 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-run-a-heist-in-a-tabletop-rpg",
+  "can-you-play-a-tabletop-rpg-in-30-minute-sessions",
+  "how-do-you-make-travel-interesting-in-a-tabletop-rpg",
+  "how-do-i-run-ship-to-ship-combat-without-sidelining-the-party",
+  "how-do-i-make-sea-travel-interesting-in-a-ttrpg",
+  "how-do-i-run-a-pirate-campaign-focused-on-exploration",
+  "how-do-i-run-a-stealth-mission-in-a-tabletop-rpg",
+  "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
+  "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
+  "what-rpg-systems-work-best-for-a-gta-style-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-run-a-chase-in-a-tabletop-rpg",
   question: "How do you run a chase in a tabletop RPG?",
@@ -49,4 +62,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -44,6 +44,20 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "how-do-you-prep-a-weekly-rpg-session-quickly",
+  "how-do-you-organise-rpg-campaign-notes",
+  "what-should-i-look-for-in-an-rpg-campaign-manager",
+  "how-do-you-keep-track-of-npcs-in-a-long-campaign",
+  "how-do-you-recap-a-ttrpg-session",
+  "how-do-i-start-gming-for-the-first-time",
+  "how-do-i-prepare-an-rpg-session-step-by-step",
+  "how-do-i-take-useful-rpg-notes-during-play",
+  "how-do-i-organise-a-dnd-campaign",
+  "how-do-i-prepare-a-dnd-session",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-organise-gm-notes-for-in-person-play",
   question:
@@ -61,4 +75,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

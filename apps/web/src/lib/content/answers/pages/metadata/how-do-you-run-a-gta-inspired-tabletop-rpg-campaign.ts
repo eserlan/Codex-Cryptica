@@ -50,6 +50,16 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-run-a-heist-in-a-tabletop-rpg",
+  "how-do-you-run-an-rpg-campaign-in-one-city",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
+  "how-do-i-run-a-successful-session-0",
+  "how-do-you-run-a-chase-in-a-tabletop-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
   question: "How do you run a GTA-inspired tabletop RPG campaign?",
@@ -66,4 +76,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

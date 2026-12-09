@@ -70,6 +70,22 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-give-specialist-characters-spotlight",
+  "how-do-you-run-a-mystery-without-railroading",
+  "what-rpg-should-i-play-for-investigative-horror",
+  "how-do-i-run-spies-and-infiltrators-in-an-rpg",
+  "how-do-you-run-a-conspiracy-campaign",
+  "how-do-i-run-a-rogue-or-scout-without-splitting-the-party",
+  "how-do-i-write-a-good-call-of-cthulhu-one-shot",
+  "how-do-i-run-character-roles-in-an-investigative-horror-rpg",
+  "how-do-i-run-common-character-roles-in-a-fantasy-rpg",
+  "how-do-i-make-interviewing-npcs-interesting-in-an-investigation",
+  "how-do-i-handle-players-asking-an-npc-to-tell-us-everything-you-know",
+  "how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",
+  "how-do-you-handle-players-reaching-the-wrong-conclusion-in-an-rpg-mystery",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-run-an-investigator-without-sidelining-the-party",
   question:
@@ -87,4 +103,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

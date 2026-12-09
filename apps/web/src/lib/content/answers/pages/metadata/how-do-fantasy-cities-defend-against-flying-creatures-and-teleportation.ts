@@ -37,6 +37,21 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-create-a-magic-system",
+  "how-do-you-create-a-fantasy-city-that-feels-alive",
+  "what-should-an-rpg-settlement-contain",
+  "how-do-i-run-a-large-battle-when-the-player-characters-are-part-of-an-army",
+  "how-do-i-give-different-civilisations-distinct-strengths-and-weaknesses",
+  "how-do-i-make-different-cultures-feel-distinct-without-relying-on-stereotypes",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-start-worldbuilding-from-scratch",
+  "how-does-magic-affect-politics-and-government",
+  "how-would-a-realistic-adventurers-guild-work",
+  "how-do-you-design-limitations-for-a-magic-system",
+  "how-do-you-find-loopholes-in-a-magic-system",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
   question:
@@ -54,4 +69,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -43,6 +43,25 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-makes-a-good-heist-target-in-a-tabletop-rpg",
+  "how-do-you-run-a-mystery-without-railroading",
+  "how-do-you-design-rpg-puzzles-that-do-not-stall-the-game",
+  "how-do-you-prep-a-weekly-rpg-session-quickly",
+  "what-makes-a-good-random-encounter",
+  "how-do-you-keep-track-of-time-in-a-tabletop-campaign",
+  "how-do-you-write-a-one-shot-adventure",
+  "how-do-you-run-a-chase-in-a-tabletop-rpg",
+  "how-do-you-run-character-roles-in-a-cyberpunk-rpg",
+  "how-do-i-run-spies-and-infiltrators-in-an-rpg",
+  "how-do-i-run-a-rogue-or-scout-without-splitting-the-party",
+  "how-do-i-run-common-character-roles-in-a-fantasy-rpg",
+  "how-do-i-run-a-stealth-mission-in-a-tabletop-rpg",
+  "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
+  "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
+  "what-rpg-systems-work-best-for-a-gta-style-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-run-a-heist-in-a-tabletop-rpg",
   question: "How do you run a heist in a tabletop RPG?",
@@ -59,4 +78,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

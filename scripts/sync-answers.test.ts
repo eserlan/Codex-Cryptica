@@ -3,8 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import {
+  findAnswerFiles,
   parseAnswerExport,
-  generateIndexSource,
   syncAnswers,
   validateAnswerEntries,
   type AnswerExportInfo,
@@ -41,32 +41,29 @@ export const howToPlayRpg: AnswerConfigInput = {
     });
   });
 
-  describe("generateIndexSource", () => {
-    it("generates deterministic, sorted TypeScript index source", () => {
-      const entries: AnswerExportInfo[] = [
-        {
-          fileName: "zeta-answer.ts",
-          exportName: "zetaAnswer",
-          slug: "zeta-answer",
-        },
-        {
-          fileName: "alpha-answer.ts",
-          exportName: "alphaAnswer",
-          slug: "alpha-answer",
-        },
-      ];
+  describe("findAnswerFiles", () => {
+    let tempDir: string;
 
-      const source = generateIndexSource(entries);
+    beforeEach(() => {
+      tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "find-answers-test-"));
+    });
 
-      expect(source).toContain('import { alphaAnswer } from "./alpha-answer";');
-      expect(source).toContain('import { zetaAnswer } from "./zeta-answer";');
-      // Alpha must come before Zeta
-      const alphaIdx = source.indexOf("alphaAnswer");
-      const zetaIdx = source.indexOf("zetaAnswer");
-      expect(alphaIdx).toBeLessThan(zetaIdx);
-      expect(source).toContain(
-        "export const answers: Record<string, AnswerConfig>",
-      );
+    afterEach(() => {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    });
+
+    it("excludes index, metadata, related, tests, specs, and subdirectories", () => {
+      fs.writeFileSync(path.join(tempDir, "index.ts"), "");
+      fs.writeFileSync(path.join(tempDir, "metadata.ts"), "");
+      fs.writeFileSync(path.join(tempDir, "related.ts"), "");
+      fs.writeFileSync(path.join(tempDir, "alpha.test.ts"), "");
+      fs.writeFileSync(path.join(tempDir, "alpha.spec.ts"), "");
+      fs.mkdirSync(path.join(tempDir, "metadata"));
+      fs.writeFileSync(path.join(tempDir, "metadata", "alpha.ts"), "");
+      fs.writeFileSync(path.join(tempDir, "zeta.ts"), "");
+      fs.writeFileSync(path.join(tempDir, "alpha.ts"), "");
+
+      expect(findAnswerFiles(tempDir)).toEqual(["alpha.ts", "zeta.ts"]);
     });
   });
 
@@ -113,7 +110,7 @@ export const howToPlayRpg: AnswerConfigInput = {
     });
   });
 
-  describe("syncAnswers file synchronization", () => {
+  describe("syncAnswers validation", () => {
     let tempDir: string;
 
     beforeEach(() => {
@@ -124,7 +121,7 @@ export const howToPlayRpg: AnswerConfigInput = {
       fs.rmSync(tempDir, { recursive: true, force: true });
     });
 
-    it("creates index.ts when missing and detects idempotence on second run", () => {
+    it("validates answer pages without writing index.ts", () => {
       const sampleFile = path.join(tempDir, "first-answer.ts");
       fs.writeFileSync(
         sampleFile,
@@ -134,19 +131,10 @@ export const howToPlayRpg: AnswerConfigInput = {
 
       const indexPath = path.join(tempDir, "index.ts");
 
-      // First run: should create index.ts
-      const res1 = syncAnswers(tempDir, indexPath);
-      expect(res1.changed).toBe(true);
-      expect(res1.count).toBe(1);
-      expect(fs.existsSync(indexPath)).toBe(true);
-
-      const indexContent = fs.readFileSync(indexPath, "utf-8");
-      expect(indexContent).toContain("firstAnswer");
-
-      // Second run: should detect no change
-      const res2 = syncAnswers(tempDir, indexPath);
-      expect(res2.changed).toBe(false);
-      expect(res2.count).toBe(1);
+      const res = syncAnswers(tempDir, indexPath);
+      expect(res.changed).toBe(false);
+      expect(res.count).toBe(1);
+      expect(fs.existsSync(indexPath)).toBe(false);
     });
 
     it("throws instead of silently skipping an unparsable answer file", () => {
@@ -155,12 +143,8 @@ export const howToPlayRpg: AnswerConfigInput = {
         `const notAnExport = { slug: "broken-answer" };`,
         "utf-8",
       );
-      const indexPath = path.join(tempDir, "index.ts");
 
-      expect(() => syncAnswers(tempDir, indexPath)).toThrow(
-        /Could not parse answer export/,
-      );
-      expect(fs.existsSync(indexPath)).toBe(false);
+      expect(() => syncAnswers(tempDir)).toThrow(/Could not parse answer export/);
     });
 
     it("throws on duplicate slugs across two answer files", () => {
@@ -174,12 +158,8 @@ export const howToPlayRpg: AnswerConfigInput = {
         `export const answerTwo: AnswerConfigInput = { slug: "answer-one" };`,
         "utf-8",
       );
-      const indexPath = path.join(tempDir, "index.ts");
 
-      expect(() => syncAnswers(tempDir, indexPath)).toThrow(
-        /Duplicate slug "answer-one"/,
-      );
-      expect(fs.existsSync(indexPath)).toBe(false);
+      expect(() => syncAnswers(tempDir)).toThrow(/Duplicate slug "answer-one"/);
     });
 
     it("throws when a file name does not match its declared slug", () => {
@@ -188,12 +168,10 @@ export const howToPlayRpg: AnswerConfigInput = {
         `export const someAnswer: AnswerConfigInput = { slug: "different-slug" };`,
         "utf-8",
       );
-      const indexPath = path.join(tempDir, "index.ts");
 
-      expect(() => syncAnswers(tempDir, indexPath)).toThrow(
+      expect(() => syncAnswers(tempDir)).toThrow(
         /file name must be "different-slug\.ts"/,
       );
-      expect(fs.existsSync(indexPath)).toBe(false);
     });
   });
 });

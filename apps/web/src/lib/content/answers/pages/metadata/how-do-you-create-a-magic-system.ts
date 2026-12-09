@@ -47,6 +47,27 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-start-worldbuilding-for-a-novel-or-short-story",
+  "what-is-the-difference-between-gods-and-demon-lords-in-a-fantasy-world",
+  "how-do-you-start-worldbuilding-from-scratch",
+  "how-do-you-handle-character-death-in-a-tabletop-rpg",
+  "how-do-you-make-npcs-memorable-without-lots-of-prep",
+  "how-do-i-run-common-character-roles-in-a-fantasy-rpg",
+  "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
+  "how-do-i-upgrade-a-player-characters-weapon-without-replacing-it",
+  "how-does-magic-affect-politics-and-government",
+  "how-should-magic-have-been-discovered-in-my-world",
+  "how-does-magic-create-social-classes-and-inequality",
+  "how-common-should-magic-be-in-a-fantasy-world",
+  "how-does-magic-change-society-in-a-fantasy-world",
+  "how-to-keep-character-death-meaningful-with-resurrection",
+  "how-do-you-create-an-original-magic-system",
+  "what-are-interesting-costs-of-using-magic",
+  "how-do-you-design-limitations-for-a-magic-system",
+  "how-do-you-find-loopholes-in-a-magic-system",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-create-a-magic-system",
   question: "How do you create a magic system?",
@@ -63,4 +84,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

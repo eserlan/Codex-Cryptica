@@ -44,6 +44,16 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-start-worldbuilding-from-scratch",
+  "how-do-you-create-a-magic-system",
+  "how-do-you-create-a-fantasy-city-that-feels-alive",
+  "how-do-you-create-a-believable-fictional-religion",
+  "how-do-you-create-a-fantasy-faction",
+  "where-do-worldbuilding-ideas-come-from",
+  "should-i-develop-my-characters-or-my-world-first",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-start-worldbuilding-for-a-novel-or-short-story",
   question: "How do I start worldbuilding for a novel or short story?",
@@ -60,4 +70,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { getClusterRoutes } from "../content/discovery/registry";
 import {
   CATALOGUE_HUBS,
   DEFAULT_INDEXNOW_ENDPOINT,
@@ -107,10 +108,15 @@ describe("IndexNow Route Mapping (#3164)", () => {
     expect(importsResult.candidateRoutes).toContain("/import/obsidian-vault");
   });
 
-  it("ignores non-content code files", () => {
+  it("ignores non-content code files and answer helper barrels", () => {
     const result = mapChangedFilesToRoutes([
       "apps/web/src/lib/components/Modal.svelte",
       "apps/web/src/lib/stores/theme.svelte.ts",
+      "apps/web/src/lib/content/answers/pages/index.ts",
+      "apps/web/src/lib/content/answers/pages/metadata.ts",
+      "apps/web/src/lib/content/answers/pages/related.ts",
+      "apps/web/src/lib/content/answers/pages/sample.test.ts",
+      "apps/web/src/lib/content/answers/pages/sample.spec.ts",
     ]);
 
     expect(result.candidateRoutes).toEqual([]);
@@ -145,7 +151,10 @@ describe("IndexNow Cluster Resolution (#3164)", () => {
       expect(routes).toContain(hub);
     }
 
-    expect(routes).toHaveLength(8 + CATALOGUE_HUBS.length);
+    // Must match the current heist cluster routes plus catalogue hubs
+    expect(routes).toHaveLength(
+      getClusterRoutes("heist").length + CATALOGUE_HUBS.length,
+    );
   });
 });
 

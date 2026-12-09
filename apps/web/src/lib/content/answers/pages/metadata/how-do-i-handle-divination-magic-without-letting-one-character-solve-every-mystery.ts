@@ -46,6 +46,21 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-give-specialist-characters-spotlight",
+  "how-do-i-run-an-investigator-without-sidelining-the-party",
+  "how-do-you-run-a-mystery-without-railroading",
+  "how-do-i-run-character-roles-in-an-investigative-horror-rpg",
+  "how-do-you-run-a-conspiracy-campaign",
+  "how-do-i-run-common-character-roles-in-a-fantasy-rpg",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-i-handle-players-asking-an-npc-to-tell-us-everything-you-know",
+  "how-do-i-make-interviewing-npcs-interesting-in-an-investigation",
+  "how-do-you-handle-players-reaching-the-wrong-conclusion-in-an-rpg-mystery",
+  "how-do-you-design-limitations-for-a-magic-system",
+  "how-do-you-find-loopholes-in-a-magic-system",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",
   question:
@@ -63,4 +78,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

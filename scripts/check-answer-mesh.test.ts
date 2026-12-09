@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   analyzeAnswerMesh,
   fixMissingReciprocalLinks,
+  runCli,
   type MeshFinding,
 } from "./check-answer-mesh";
 import type { AnswerConfigInput } from "../apps/web/src/lib/content/answers/schema";
@@ -150,5 +151,57 @@ export const pageC: AnswerConfigInput = {
     } finally {
       fs.rmSync(tempDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("runCli", () => {
+  test("does not fail on one-way links while still failing on broken links", () => {
+    const exitCodes: number[] = [];
+    const exit = ((code: number) => {
+      exitCodes.push(code);
+      throw new Error(`exit:${code}`);
+    }) as (code: number) => never;
+
+    const oneWayRegistry: Record<string, AnswerConfigInput> = {
+      "page-a": {
+        slug: "page-a",
+        category: "session-prep",
+        publishedAt: "2026-10-01",
+        question: "What is A?",
+        kind: "definition",
+        shortAnswer: "A is a valid testing page with sufficient content.",
+        sections: [{ kind: "prose", paragraphs: ["Sample content"] }],
+        relatedAnswers: ["page-b"],
+        seo: { title: "Page A", description: "Desc A" },
+      },
+      "page-b": {
+        slug: "page-b",
+        category: "session-prep",
+        publishedAt: "2026-10-01",
+        question: "What is B?",
+        kind: "definition",
+        shortAnswer: "B is a valid testing page with sufficient content.",
+        sections: [{ kind: "prose", paragraphs: ["Sample content"] }],
+        relatedAnswers: [],
+        seo: { title: "Page B", description: "Desc B" },
+      },
+    };
+
+    expect(() =>
+      runCli({ registry: oneWayRegistry, args: [], exit }),
+    ).not.toThrow();
+    expect(exitCodes).toEqual([]);
+
+    const brokenRegistry: Record<string, AnswerConfigInput> = {
+      "page-a": {
+        ...oneWayRegistry["page-a"],
+        relatedAnswers: ["missing-slug"],
+      },
+    };
+
+    expect(() =>
+      runCli({ registry: brokenRegistry, args: [], exit }),
+    ).toThrow("exit:1");
+    expect(exitCodes).toEqual([1]);
   });
 });

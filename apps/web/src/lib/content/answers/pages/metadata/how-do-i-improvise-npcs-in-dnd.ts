@@ -36,6 +36,18 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-handle-players-asking-an-npc-to-tell-us-everything-you-know",
+  "how-do-i-make-interviewing-npcs-interesting-in-an-investigation",
+  "how-do-i-give-specialist-characters-spotlight",
+  "how-do-i-make-a-campaign-threat-feel-urgent-without-railroading",
+  "how-do-i-get-players-to-engage-with-my-campaign-world",
+  "which-dice-do-i-roll-in-dnd-and-when",
+  "how-do-i-roleplay-npcs-if-im-not-good-at-acting",
+  "how-do-i-run-a-stealth-mission-in-a-tabletop-rpg",
+  "how-do-i-handle-players-who-keep-trying-to-recruit-defeated-enemies",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-improvise-npcs-in-dnd",
   question: "How do I improvise NPCs in D&D?",
@@ -52,4 +64,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

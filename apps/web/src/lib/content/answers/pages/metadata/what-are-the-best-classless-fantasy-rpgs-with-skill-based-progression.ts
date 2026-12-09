@@ -56,6 +56,15 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-rpg-system-should-we-try-instead-of-dnd",
+  "what-rpg-feels-like-dnd-but-is-simpler",
+  "what-ttrpg-should-i-use-for-a-fantasy-dungeon-crawl",
+  "what-rpg-should-i-use-for-tactical-combat",
+  "how-do-you-handle-character-death-in-a-tabletop-rpg",
+  "what-rpg-system-is-good-for-solo-play",
+];
+
 const summary: AnswerSummary = {
   slug: "what-are-the-best-classless-fantasy-rpgs-with-skill-based-progression",
   question:
@@ -73,4 +82,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

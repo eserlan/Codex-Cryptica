@@ -45,6 +45,15 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-create-a-magic-system",
+  "how-does-magic-change-society-in-a-fantasy-world",
+  "how-common-should-magic-be-in-a-fantasy-world",
+  "how-does-magic-affect-politics-and-government",
+  "how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",
+  "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-find-loopholes-in-a-magic-system",
   question: "How do you find loopholes in a magic system?",
@@ -61,4 +70,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -51,6 +51,18 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-plan-story-arcs-for-an-rpg-campaign",
+  "how-much-of-the-plot-should-a-dm-prepare",
+  "how-do-i-start-a-dnd-campaign",
+  "how-do-i-organise-a-dnd-campaign",
+  "xp-leveling-vs-milestone-leveling",
+  "how-do-i-encourage-party-bonding-during-downtime",
+  "how-do-you-keep-track-of-npcs-in-a-long-campaign",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-i-make-a-campaign-threat-feel-urgent-without-railroading",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-structure-a-dnd-campaign",
   question: "How do I structure a D&D campaign from levels 1 to 20?",
@@ -67,4 +79,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

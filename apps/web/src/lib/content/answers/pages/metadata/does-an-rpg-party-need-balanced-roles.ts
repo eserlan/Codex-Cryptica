@@ -65,6 +65,16 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-get-my-rpg-party-to-work-together",
+  "how-do-i-give-specialist-characters-spotlight",
+  "how-do-i-run-common-character-roles-in-a-fantasy-rpg",
+  "how-do-i-run-common-character-roles-in-a-sci-fi-or-space-opera-rpg",
+  "how-do-i-run-character-roles-in-an-investigative-horror-rpg",
+  "how-do-i-balance-rpg-combat-encounters-without-a-tpk",
+  "how-do-i-run-a-successful-session-0",
+];
+
 const summary: AnswerSummary = {
   slug: "does-an-rpg-party-need-balanced-roles",
   question: "Does an RPG party need balanced roles?",
@@ -81,4 +91,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -27,6 +27,16 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "where-do-i-start-if-i-have-never-played-a-tabletop-rpg",
+  "what-ttrpg-should-i-use-for-a-fantasy-dungeon-crawl",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-do-you-write-a-one-shot-adventure",
+  "how-do-i-pace-an-rpg-one-shot",
+  "how-do-you-run-a-mystery-without-railroading",
+  "how-do-i-turn-an-rpg-idea-into-an-adventure",
+];
+
 const summary: AnswerSummary = {
   slug: "what-are-the-classic-must-play-tabletop-rpg-adventures",
   question: "What are the classic must-play tabletop RPG adventures?",
@@ -43,4 +53,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

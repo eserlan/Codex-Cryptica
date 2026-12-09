@@ -176,13 +176,15 @@ export const howDoYouHandleWantedLevelsAndHeatInATabletopRpg: AnswerConfigInput 
         href: "https://www.evilhat.com/home/scum-villainy/",
       },
     ],
-    relatedTools: [
+    relatedTopics: [
       {
         title: "Heist topic hub",
         description:
           "Frameworks, target design, and worked scores for the jobs that raise Heat in the first place.",
         href: "/topics/heists",
       },
+    ],
+    relatedTools: [
       {
         title: "Faction generator",
         description:

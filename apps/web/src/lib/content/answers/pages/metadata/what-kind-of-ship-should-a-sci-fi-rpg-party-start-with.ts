@@ -39,6 +39,18 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-to-create-a-sci-fi-star-system-for-an-rpg",
+  "how-do-you-make-travel-interesting-in-a-tabletop-rpg",
+  "how-do-i-run-a-successful-session-0",
+  "what-kind-of-ship-should-a-pirate-crew-start-with",
+  "what-rpg-should-i-play-for-an-over-the-top-space-opera",
+  "how-do-i-make-a-player-base-matter-in-an-rpg-campaign",
+  "what-should-players-be-able-to-upgrade-in-an-rpg-base",
+  "how-do-i-run-common-character-roles-in-a-sci-fi-or-space-opera-rpg",
+  "how-do-i-run-a-sci-fi-horror-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "what-kind-of-ship-should-a-sci-fi-rpg-party-start-with",
   question: "What kind of ship should a sci-fi RPG party start with?",
@@ -55,4 +67,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

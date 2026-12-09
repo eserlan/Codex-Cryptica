@@ -44,6 +44,15 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-create-a-magic-system",
+  "how-does-magic-change-society-in-a-fantasy-world",
+  "how-common-should-magic-be-in-a-fantasy-world",
+  "how-does-magic-create-social-classes-and-inequality",
+  "how-does-magic-affect-politics-and-government",
+  "how-should-magic-have-been-discovered-in-my-world",
+];
+
 const summary: AnswerSummary = {
   slug: "what-are-interesting-costs-of-using-magic",
   question: "What are interesting costs of using magic?",
@@ -60,4 +69,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

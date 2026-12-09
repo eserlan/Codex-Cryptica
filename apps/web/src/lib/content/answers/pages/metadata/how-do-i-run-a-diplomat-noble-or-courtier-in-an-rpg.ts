@@ -77,6 +77,22 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-run-political-intrigue-and-faction-play",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-i-give-specialist-characters-spotlight",
+  "what-rpg-works-for-political-intrigue-and-faction-play",
+  "how-do-you-run-character-roles-in-a-cyberpunk-rpg",
+  "how-do-i-run-a-journalist-or-media-character-in-an-rpg",
+  "how-do-i-run-spies-and-infiltrators-in-an-rpg",
+  "how-do-i-run-character-roles-in-a-political-intrigue-rpg",
+  "how-do-i-run-character-roles-in-an-investigative-horror-rpg",
+  "how-do-i-run-common-character-roles-in-a-sci-fi-or-space-opera-rpg",
+  "how-do-i-run-common-character-roles-in-a-fantasy-rpg",
+  "how-do-i-run-a-bard-or-face-without-sidelining-the-party",
+  "how-do-i-make-roleplay-more-engaging",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-run-a-diplomat-noble-or-courtier-in-an-rpg",
   question:
@@ -94,4 +110,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

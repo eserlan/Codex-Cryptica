@@ -46,6 +46,17 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-run-an-rpg-campaign-in-one-city",
+  "how-do-you-create-a-fantasy-city-that-feels-alive",
+  "how-to-create-a-cyberpunk-city-district",
+  "how-do-you-organise-npc-relationships",
+  "how-do-you-make-npcs-memorable-without-lots-of-prep",
+  "how-do-i-run-political-intrigue-and-faction-play",
+  "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
+  "what-rpg-systems-work-best-for-a-gta-style-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
   question: "How do I portray a believable modern city in an urban RPG?",
@@ -62,4 +73,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

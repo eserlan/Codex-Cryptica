@@ -37,6 +37,33 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-write-a-one-shot-adventure",
+  "how-do-you-run-a-heist-in-a-tabletop-rpg",
+  "how-do-you-run-a-conspiracy-campaign",
+  "how-do-you-design-rpg-puzzles-that-do-not-stall-the-game",
+  "how-do-you-track-unresolved-plot-hooks-in-an-rpg-campaign",
+  "how-do-you-create-quest-hooks-without-railroading",
+  "how-do-you-create-a-secret-society-for-an-rpg-campaign",
+  "how-do-you-handle-players-going-off-script-as-a-gm",
+  "what-rpg-should-i-play-for-investigative-horror",
+  "how-do-i-run-an-investigator-without-sidelining-the-party",
+  "how-do-i-prepare-an-rpg-session-step-by-step",
+  "how-do-i-write-a-good-call-of-cthulhu-one-shot",
+  "how-do-i-pace-an-rpg-one-shot",
+  "how-do-i-run-character-roles-in-an-investigative-horror-rpg",
+  "how-do-i-make-interviewing-npcs-interesting-in-an-investigation",
+  "how-do-i-handle-players-asking-an-npc-to-tell-us-everything-you-know",
+  "how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",
+  "how-do-i-prepare-a-dnd-session",
+  "how-do-i-run-secret-doors-in-dnd",
+  "how-do-you-handle-players-reaching-the-wrong-conclusion-in-an-rpg-mystery",
+  "stop-players-investigating-every-detail",
+  "what-are-the-classic-must-play-tabletop-rpg-adventures",
+  "how-do-i-get-a-stalled-rpg-investigation-moving-again",
+  "how-do-i-run-a-sci-fi-horror-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-run-a-mystery-without-railroading",
   question: "How do you run a mystery without railroading?",
@@ -53,4 +80,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

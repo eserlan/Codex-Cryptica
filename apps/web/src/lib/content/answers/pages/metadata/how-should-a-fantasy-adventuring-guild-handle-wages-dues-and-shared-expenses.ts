@@ -34,6 +34,18 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-build-a-believable-economy-for-a-fantasy-world",
+  "how-do-scarcity-and-shortages-affect-prices-and-conflict-in-an-rpg-world",
+  "how-do-trade-routes-shape-cities-and-kingdoms-in-an-rpg-world",
+  "how-do-i-decide-what-a-settlement-produces-imports-and-exports",
+  "what-can-players-actually-buy-and-sell-in-a-fantasy-settlement",
+  "how-do-i-turn-economic-pressures-into-rpg-adventure-hooks",
+  "how-do-i-run-a-campaign-where-the-players-own-a-business",
+  "how-do-you-create-a-fantasy-faction",
+  "how-would-a-realistic-adventurers-guild-work",
+];
+
 const summary: AnswerSummary = {
   slug: "how-should-a-fantasy-adventuring-guild-handle-wages-dues-and-shared-expenses",
   question:
@@ -51,4 +63,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

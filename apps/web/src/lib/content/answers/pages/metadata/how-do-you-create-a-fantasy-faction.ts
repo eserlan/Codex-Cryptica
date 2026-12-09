@@ -21,6 +21,47 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-start-worldbuilding-for-a-novel-or-short-story",
+  "how-do-you-organise-npc-relationships",
+  "how-do-you-create-a-believable-fictional-religion",
+  "how-do-you-run-a-conspiracy-campaign",
+  "how-do-i-get-players-to-engage-with-my-campaign-world",
+  "how-do-you-create-a-pantheon",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "what-should-an-rpg-settlement-contain",
+  "how-to-write-an-in-world-newspaper-for-an-rpg",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-you-track-faction-turns-between-rpg-sessions",
+  "how-do-you-create-a-secret-society-for-an-rpg-campaign",
+  "how-do-you-use-player-backstories-in-an-rpg-campaign-world",
+  "how-do-you-run-a-scene-with-multiple-npcs",
+  "how-do-i-expand-a-simple-rpg-campaign-idea",
+  "what-rpg-works-for-political-intrigue-and-faction-play",
+  "how-do-i-run-political-intrigue-and-faction-play",
+  "how-do-i-build-a-believable-constitutional-crisis-or-coup",
+  "how-do-i-build-a-believable-economy-for-a-fantasy-world",
+  "how-do-i-decide-what-a-settlement-produces-imports-and-exports",
+  "how-do-trade-routes-shape-cities-and-kingdoms-in-an-rpg-world",
+  "how-do-scarcity-and-shortages-affect-prices-and-conflict-in-an-rpg-world",
+  "how-do-i-run-exploration-in-a-huge-ruined-city",
+  "how-do-i-give-different-civilisations-distinct-strengths-and-weaknesses",
+  "how-do-i-make-different-cultures-feel-distinct-without-relying-on-stereotypes",
+  "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
+  "how-do-i-run-a-campaign-where-the-players-own-a-business",
+  "how-do-i-make-rival-captains-navies-and-pirate-factions-matter",
+  "how-does-magic-affect-politics-and-government",
+  "how-should-magic-have-been-discovered-in-my-world",
+  "how-does-magic-create-social-classes-and-inequality",
+  "how-common-should-magic-be-in-a-fantasy-world",
+  "how-does-magic-change-society-in-a-fantasy-world",
+  "can-multiple-gods-share-a-domain",
+  "how-do-i-make-a-campaign-threat-feel-urgent-without-railroading",
+  "how-should-a-fantasy-adventuring-guild-handle-wages-dues-and-shared-expenses",
+  "where-do-worldbuilding-ideas-come-from",
+  "how-would-a-realistic-adventurers-guild-work",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-create-a-fantasy-faction",
   question: "How do you create a fantasy faction?",
@@ -37,4 +78,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

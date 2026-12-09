@@ -49,6 +49,40 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-do-you-organise-npc-relationships",
+  "how-do-you-run-a-conspiracy-campaign",
+  "how-do-you-track-unresolved-plot-hooks-in-an-rpg-campaign",
+  "how-do-you-track-faction-turns-between-rpg-sessions",
+  "how-do-you-run-an-rpg-campaign-in-one-city",
+  "how-do-you-handle-players-going-off-script-as-a-gm",
+  "how-do-you-run-a-scene-with-multiple-npcs",
+  "how-do-i-turn-an-rpg-idea-into-an-adventure",
+  "is-my-rpg-campaign-idea-good",
+  "what-rpg-works-for-political-intrigue-and-faction-play",
+  "how-do-i-run-political-intrigue-and-faction-play",
+  "how-do-i-run-spies-and-infiltrators-in-an-rpg",
+  "how-do-i-run-a-diplomat-noble-or-courtier-in-an-rpg",
+  "how-do-i-run-character-roles-in-a-political-intrigue-rpg",
+  "how-do-i-make-a-player-base-matter-in-an-rpg-campaign",
+  "how-do-i-run-common-character-roles-in-a-fantasy-rpg",
+  "how-do-i-run-exploration-in-a-huge-ruined-city",
+  "how-do-i-make-rival-captains-navies-and-pirate-factions-matter",
+  "how-do-i-create-interesting-islands-and-ports-for-a-pirate-campaign",
+  "how-do-i-make-sea-travel-interesting-in-a-ttrpg",
+  "how-do-i-run-a-pirate-campaign-focused-on-exploration",
+  "how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",
+  "how-do-i-make-a-campaign-threat-feel-urgent-without-railroading",
+  "how-do-i-organise-a-dnd-campaign",
+  "how-do-i-run-a-bard-or-face-without-sidelining-the-party",
+  "how-would-a-realistic-adventurers-guild-work",
+  "how-do-i-structure-a-dnd-campaign",
+  "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
+  "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-run-factions-in-a-sandbox-campaign",
   question: "How do you run factions in a sandbox campaign?",
@@ -65,4 +99,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

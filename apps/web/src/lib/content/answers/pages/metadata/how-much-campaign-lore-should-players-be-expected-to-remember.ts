@@ -34,6 +34,17 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-help-players-remember-what-happened-in-a-ttrpg-campaign",
+  "how-do-you-recap-a-ttrpg-session",
+  "how-do-you-keep-track-of-npcs-in-a-long-campaign",
+  "how-do-you-organise-rpg-campaign-notes",
+  "how-do-you-make-npcs-memorable-without-lots-of-prep",
+  "how-do-you-run-a-campaign-when-you-only-play-once-a-month",
+  "how-do-i-take-useful-rpg-notes-during-play",
+  "should-i-share-worldbuilding-notes-with-my-players",
+];
+
 const summary: AnswerSummary = {
   slug: "how-much-campaign-lore-should-players-be-expected-to-remember",
   question: "How much campaign lore should players be expected to remember?",
@@ -50,4 +61,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

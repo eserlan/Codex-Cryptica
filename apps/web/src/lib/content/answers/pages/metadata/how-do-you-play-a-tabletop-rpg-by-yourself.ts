@@ -32,6 +32,16 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-rpg-system-is-good-for-solo-play",
+  "where-do-i-start-if-i-have-never-played-a-tabletop-rpg",
+  "how-do-you-organise-rpg-campaign-notes",
+  "how-do-you-keep-a-solo-rpg-from-feeling-random",
+  "how-do-you-keep-notes-for-a-solo-rpg-campaign",
+  "what-is-a-solo-rpg-oracle",
+  "how-can-i-practise-being-a-dungeon-master-without-a-group",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-play-a-tabletop-rpg-by-yourself",
   question: "How do you play a tabletop RPG by yourself?",
@@ -48,4 +58,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

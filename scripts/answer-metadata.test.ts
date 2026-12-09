@@ -5,7 +5,6 @@ import path from "node:path";
 import {
   AnswerConfigSchema,
   type AnswerConfig,
-  type AnswerSummary,
 } from "../apps/web/src/lib/content/answers/schema";
 import { writeAnswerMetadata } from "./answer-metadata";
 import { syncAnswerMetadata } from "./sync-answers";
@@ -37,9 +36,12 @@ describe("answer metadata generation", () => {
     fs.rmSync(directory, { recursive: true, force: true });
   });
 
-  it("composes shared summaries by category in the original slug order", async () => {
+  it("writes only per-slug metadata modules with authored relatedAnswers", async () => {
     const answers = {
-      "zeta-answer": answer({ slug: "zeta-answer" }),
+      "zeta-answer": answer({
+        slug: "zeta-answer",
+        relatedAnswers: ["alpha-answer"],
+      }),
       "alpha-answer": answer({
         slug: "alpha-answer",
         category: "worldbuilding",
@@ -50,27 +52,28 @@ describe("answer metadata generation", () => {
       changed: true,
       count: 2,
     });
-    const { answerSummaries } = (await import(metadataPath)) as {
-      answerSummaries: Record<string, AnswerSummary>;
-    };
-    expect(Object.keys(answerSummaries)).toEqual([
-      "alpha-answer",
-      "zeta-answer",
-    ]);
-    expect(answerSummaries["alpha-answer"].category).toBe("worldbuilding");
-    const { default: summaries } = await import(
-      path.join(directory, "metadata/categories/getting-started.ts")
-    );
-    expect(summaries.map((entry: AnswerSummary) => entry.slug)).toEqual([
-      "zeta-answer",
-    ]);
-    expect(fs.readFileSync(metadataPath, "utf8")).not.toContain(
-      "Full article body.",
-    );
+    expect(fs.existsSync(metadataPath)).toBe(false);
+    expect(
+      fs.existsSync(path.join(directory, "metadata/categories")),
+    ).toBe(false);
+
+    const alphaMeta = (
+      await import(path.join(directory, "metadata/alpha-answer.ts"))
+    ).default;
+    const zetaMeta = (
+      await import(path.join(directory, "metadata/zeta-answer.ts"))
+    ).default;
+
+    expect(alphaMeta.summary.category).toBe("worldbuilding");
+    expect(alphaMeta.relatedAnswers).toEqual([]);
+    expect(zetaMeta.relatedAnswers).toEqual(["alpha-answer"]);
+    expect(zetaMeta.summary).not.toHaveProperty("relatedAnswers");
+    expect(zetaMeta.summary).not.toHaveProperty("sections");
   });
 
   it("keeps optional discovery and canonical data without full article SEO", async () => {
     const entry = answer({
+      relatedAnswers: ["other-answer"],
       discovery: {
         parentCluster: "getting-started",
         primaryIntent: "prepare a first scene",
@@ -86,7 +89,7 @@ describe("answer metadata generation", () => {
     });
     await writeAnswerMetadata({ [entry.slug]: entry }, metadataPath);
     const {
-      default: { summary },
+      default: { summary, relatedAnswers },
     } = await import(path.join(directory, "metadata/first-answer.ts"));
 
     expect(summary.discovery).toEqual(entry.discovery);
@@ -95,7 +98,9 @@ describe("answer metadata generation", () => {
       description: entry.seo.description,
       canonical: entry.seo.canonical,
     });
+    expect(relatedAnswers).toEqual(["other-answer"]);
     expect(summary).not.toHaveProperty("sections");
+    expect(summary).not.toHaveProperty("relatedAnswers");
     expect(summary.seo).not.toHaveProperty("title");
     expect(summary.seo).not.toHaveProperty("image");
   });
@@ -106,12 +111,13 @@ describe("answer metadata generation", () => {
     await writeAnswerMetadata(entries, metadataPath);
     const summaryPath = path.join(directory, "metadata/first-answer.ts");
     const {
-      default: { summary },
+      default: { summary, relatedAnswers },
     } = await import(summaryPath);
     const originalMtime = fs.statSync(summaryPath).mtimeMs;
 
     expect(summary).not.toHaveProperty("discovery");
     expect(summary.seo).not.toHaveProperty("canonical");
+    expect(relatedAnswers).toEqual([]);
     expect(await writeAnswerMetadata(entries, metadataPath)).toEqual({
       changed: false,
       count: 1,
@@ -127,16 +133,14 @@ describe("answer metadata generation", () => {
   });
 
   it("supports an empty library", async () => {
-    await writeAnswerMetadata({}, metadataPath);
-    const { answerSummaries } = await import(metadataPath);
-    expect(answerSummaries).toEqual({});
     expect(await writeAnswerMetadata({}, metadataPath)).toEqual({
       changed: false,
       count: 0,
     });
+    expect(fs.existsSync(metadataPath)).toBe(false);
   });
 
-  it("removes metadata for deleted answers while preserving unowned files", async () => {
+  it("removes stale metadata and legacy categories while preserving unowned files", async () => {
     const first = answer();
     const second = answer({ slug: "second-answer", category: "worldbuilding" });
     await writeAnswerMetadata(
@@ -145,10 +149,17 @@ describe("answer metadata generation", () => {
     );
     const notesPath = path.join(directory, "metadata/notes.ts");
     const testPath = path.join(directory, "metadata/catalogue.test.ts");
+    const legacyCategoryDir = path.join(directory, "metadata/categories");
+    const legacyCategoryPath = path.join(legacyCategoryDir, "worldbuilding.ts");
+    fs.mkdirSync(legacyCategoryDir, { recursive: true });
     fs.writeFileSync(notesPath, "// Handwritten notes\n");
     fs.writeFileSync(
       testPath,
       "// Shared listing and discovery metadata test\n",
+    );
+    fs.writeFileSync(
+      legacyCategoryPath,
+      "// Auto-generated by scripts/sync-answers.ts. Do not edit directly.\n",
     );
 
     expect(
@@ -160,11 +171,8 @@ describe("answer metadata generation", () => {
     expect(
       fs.existsSync(path.join(directory, "metadata/second-answer.ts")),
     ).toBe(false);
-    expect(
-      fs.existsSync(
-        path.join(directory, "metadata/categories/worldbuilding.ts"),
-      ),
-    ).toBe(false);
+    expect(fs.existsSync(legacyCategoryPath)).toBe(false);
+    expect(fs.existsSync(legacyCategoryDir)).toBe(false);
     expect(fs.readFileSync(notesPath, "utf8")).toBe("// Handwritten notes\n");
     expect(fs.existsSync(testPath)).toBe(true);
 
@@ -172,28 +180,27 @@ describe("answer metadata generation", () => {
     expect(
       fs.existsSync(path.join(directory, "metadata/first-answer.ts")),
     ).toBe(false);
-    expect(
-      fs.existsSync(
-        path.join(directory, "metadata/categories/getting-started.ts"),
-      ),
-    ).toBe(false);
     expect(await writeAnswerMetadata({}, metadataPath)).toEqual({
       changed: false,
       count: 0,
     });
   });
 
-  it("keeps syncAnswerMetadata's custom index and destination API", async () => {
+  it("keeps syncAnswerMetadata's custom index and authored relatedAnswers", async () => {
     metadataPath = path.join(directory, "listing.ts");
     const input = {
       ...answer(),
       discovery: { parentCluster: "getting-started" },
+      relatedAnswers: [],
     };
-    const entry = AnswerConfigSchema.parse(input);
+    const symmetrizedEntry = AnswerConfigSchema.parse({
+      ...input,
+      relatedAnswers: ["second-answer"],
+    });
     const indexPath = path.join(directory, "index.ts");
     fs.writeFileSync(
       indexPath,
-      `export const answers = ${JSON.stringify({ [entry.slug]: entry })};`,
+      `export const answers = ${JSON.stringify({ [symmetrizedEntry.slug]: symmetrizedEntry })};`,
     );
     fs.writeFileSync(
       path.join(directory, "first-answer.ts"),
@@ -208,11 +215,12 @@ describe("answer metadata generation", () => {
       count: 1,
     });
     const {
-      default: { summary, discovery },
+      default: { summary, discovery, relatedAnswers },
     } = await import(path.join(directory, "listing/first-answer.ts"));
     expect(discovery).toEqual(input.discovery);
     expect(discovery).not.toHaveProperty("userJob");
-    expect(summary.discovery).toEqual(entry.discovery);
+    expect(summary.discovery).toEqual(symmetrizedEntry.discovery);
+    expect(relatedAnswers).toEqual([]);
     expect(await syncAnswerMetadata(indexPath, metadataPath)).toEqual({
       changed: false,
       count: 1,
