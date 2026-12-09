@@ -127,6 +127,32 @@ export interface CloudSyncMetadata {
   lastSyncTime: number;
 }
 
+export type MirrorPendingOp = "put" | "delete";
+export type MirrorPendingStatus = "pending" | "conflict" | "error";
+export type MirrorConflictReason =
+  | "external_edit"
+  | "external_delete"
+  | "external_create";
+
+export interface MirrorPendingEntry {
+  vaultId: string;
+  filePath: string;
+  op: MirrorPendingOp;
+  status: MirrorPendingStatus;
+  /** Unique token per enqueue; prevents clearing an entry overwritten mid-flight. */
+  version: string;
+  enqueuedAt: number;
+  updatedAt: number;
+  attempts: number;
+  conflictReason?: MirrorConflictReason;
+  lastError?: string;
+}
+
+export interface FolderBaselineRecord {
+  verifiedAt: number;
+  direction: SyncDirection;
+}
+
 export interface SyncDB extends DBSchema {
   sync_registry: {
     key: [string, string];
@@ -143,6 +169,13 @@ export interface SyncDB extends DBSchema {
   opfs_file_state: {
     key: [string, string];
     value: OpfsStateEntry;
+    indexes: {
+      "by-vault": string;
+    };
+  };
+  mirror_pending: {
+    key: [string, string]; // [vaultId, filePath]
+    value: MirrorPendingEntry;
     indexes: {
       "by-vault": string;
     };

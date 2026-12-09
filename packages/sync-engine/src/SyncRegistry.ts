@@ -3,6 +3,7 @@ import {
   type SyncEntry,
   type CloudSyncMetadata,
   type OpfsStateEntry,
+  type MirrorPendingEntry,
 } from "./types";
 
 export class SyncRegistry {
@@ -94,5 +95,53 @@ export class SyncRegistry {
 
   async deleteCloudMetadata(vaultId: string): Promise<void> {
     await this.db.delete("cloud_sync_metadata", vaultId);
+  }
+
+  async getMirrorPending(
+    vaultId: string,
+    filePath: string,
+  ): Promise<MirrorPendingEntry | undefined> {
+    return this.db.get("mirror_pending", [vaultId, filePath]);
+  }
+
+  async putMirrorPending(entry: MirrorPendingEntry): Promise<void> {
+    await this.db.put("mirror_pending", entry);
+  }
+
+  async deleteMirrorPending(vaultId: string, filePath: string): Promise<void> {
+    await this.db.delete("mirror_pending", [vaultId, filePath]);
+  }
+
+  async deleteMirrorPendingIfVersion(
+    vaultId: string,
+    filePath: string,
+    expectedVersion: string,
+  ): Promise<boolean> {
+    const tx = this.db.transaction("mirror_pending", "readwrite");
+    const current = await tx.store.get([vaultId, filePath]);
+    if (!current || current.version !== expectedVersion) {
+      await tx.done;
+      return false;
+    }
+    await tx.store.delete([vaultId, filePath]);
+    await tx.done;
+    return true;
+  }
+
+  async getMirrorPendingByVault(
+    vaultId: string,
+  ): Promise<MirrorPendingEntry[]> {
+    return this.db.getAllFromIndex("mirror_pending", "by-vault", vaultId);
+  }
+
+  async clearMirrorPendingByVault(vaultId: string): Promise<void> {
+    const entries = await this.getMirrorPendingByVault(vaultId);
+    if (entries.length === 0) return;
+
+    const tx = this.db.transaction("mirror_pending", "readwrite");
+    for (const entry of entries) {
+      await tx.store.delete([entry.vaultId, entry.filePath]);
+    }
+    await tx.done;
   }
 }

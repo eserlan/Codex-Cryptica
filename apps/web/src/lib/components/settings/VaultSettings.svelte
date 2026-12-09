@@ -7,6 +7,7 @@
   import { page } from "$app/state";
   import { themeStore } from "#lib/stores/theme.svelte.js";
   import CloudDestinationSettings from "./CloudDestinationSettings.svelte";
+  import LocalFolderMirrorSettings from "./LocalFolderMirrorSettings.svelte";
   import VaultBackupSettings from "./VaultBackupSettings.svelte";
   import CalendarEraSettings from "./CalendarEraSettings.svelte";
   import GameSystemSettings from "./GameSystemSettings.svelte";
@@ -18,6 +19,39 @@
   const handleVisibilityChange = async (e: Event) => {
     const value = (e.target as HTMLSelectElement).value as "visible" | "hidden";
     await vault.setDefaultVisibility(value);
+  };
+
+  const handleConvertDemoToWorld = async () => {
+    try {
+      await demoService.convertToWorld();
+      const url = new URL(page.url.href);
+      url.searchParams.delete("demo");
+      goto(url.toString(), { replaceState: true });
+      modalUIStore.closeSettings();
+    } catch (error) {
+      console.error(
+        `Failed to convert demo to ${themeStore.jargon.vault}:`,
+        error,
+      );
+      notificationStore.notify(
+        `Failed to save ${themeStore.jargon.vault}. Please try again.`,
+        "error",
+      );
+    }
+  };
+
+  const handleSquashHistory = async () => {
+    const confirmed = await notificationStore.confirm({
+      title: "Squash History",
+      message:
+        "This will scan for .conflict files, keep only the newest version of each file, and remove the rest. Continue?",
+      confirmLabel: "Squash",
+      cancelLabel: "Cancel",
+      isDangerous: true,
+    });
+    if (confirmed) {
+      await vault.cleanupConflictFiles();
+    }
   };
 
   const archiveStatus = $derived.by(() => {
@@ -95,24 +129,7 @@
         </p>
       </div>
       <button
-        onclick={async () => {
-          try {
-            await demoService.convertToWorld();
-            const url = new URL(page.url.href);
-            url.searchParams.delete("demo");
-            goto(url.toString(), { replaceState: true });
-            modalUIStore.closeSettings();
-          } catch (error) {
-            console.error(
-              `Failed to convert demo to ${themeStore.jargon.vault}:`,
-              error,
-            );
-            notificationStore.notify(
-              `Failed to save ${themeStore.jargon.vault}. Please try again.`,
-              "error",
-            );
-          }
-        }}
+        onclick={handleConvertDemoToWorld}
         class="px-8 py-3 bg-theme-primary text-theme-on-primary font-semibold text-xs rounded transition-all active:scale-95 shadow-[0_0_20px_rgba(var(--color-accent-primary-rgb),0.2)]"
         title={`Save this demo exploration as your own persistent ${themeStore.jargon.vault}`}
       >
@@ -164,19 +181,7 @@
             </div>
             <button
               class="px-4 py-2 border border-chrome-text/70 text-chrome-text hover:bg-chrome-accent/10 rounded transition-colors text-xs font-semibold flex items-center gap-2"
-              onclick={async () => {
-                const confirmed = await notificationStore.confirm({
-                  title: "Squash History",
-                  message:
-                    "This will scan for .conflict files, keep only the newest version of each file, and remove the rest. Continue?",
-                  confirmLabel: "Squash",
-                  cancelLabel: "Cancel",
-                  isDangerous: true,
-                });
-                if (confirmed) {
-                  await vault.cleanupConflictFiles();
-                }
-              }}
+              onclick={handleSquashHistory}
             >
               <span class="icon-[lucide--trash-2] w-4 h-4" aria-hidden="true"
               ></span>
@@ -188,8 +193,12 @@
     </div>
   </div>
 
-  <!-- Cloud Mirroring: one destination, chosen explicitly -->
   {#if !sessionModeStore.isDemoMode}
+    <!-- Local Folder Mirror + Cloud Mirroring -->
+    {#if !vault.isGuest}
+      <LocalFolderMirrorSettings />
+    {/if}
+
     <div>
       <CloudDestinationSettings />
     </div>
@@ -198,10 +207,8 @@
     <div>
       <VaultBackupSettings />
     </div>
-  {/if}
 
-  <!-- Game System: vault-wide rules profile (#3943). Demo vaults are transient. -->
-  {#if !sessionModeStore.isDemoMode}
+    <!-- Game System: vault-wide rules profile (#3943). Demo vaults are transient. -->
     <div>
       <h3
         class="text-base font-bold text-theme-primary uppercase font-header tracking-widest mb-4"

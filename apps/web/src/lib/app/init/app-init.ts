@@ -33,10 +33,11 @@ export function initializeGlobalListeners(_calendarStore?: any) {
     flushPendingSaves: () => vault.flushPendingSaves(),
   });
 
-  // Defer cloud-backup-sync off the initial `/` static entry graph.
+  // Defer cloud-backup-sync and folder-mirror off the initial `/` static entry graph.
   let disposed = false;
   let cleanupCloudBackup: (() => void) | null = null;
   let cleanupCloudBackupChanges: (() => void) | null = null;
+  let cleanupFolderMirror: (() => void) | null = null;
   void import("./cloud-backup-lifecycle")
     .then(({ initializeCloudBackup, registerCloudBackupChanges }) => {
       if (disposed) return;
@@ -49,12 +50,24 @@ export function initializeGlobalListeners(_calendarStore?: any) {
         error,
       );
     });
+  void import("./folder-mirror-lifecycle")
+    .then(({ initializeFolderMirror }) => {
+      if (disposed) return;
+      cleanupFolderMirror = initializeFolderMirror();
+    })
+    .catch((error) => {
+      console.warn(
+        "[FolderMirror] Failed to load folder mirror lifecycle",
+        error,
+      );
+    });
 
   return () => {
     disposed = true;
     unsubOracle();
     unsubJournalCapture();
     unsubFlushSaves();
+    cleanupFolderMirror?.();
     cleanupCloudBackupChanges?.();
     cleanupCloudBackup?.();
     cleanupErrors();

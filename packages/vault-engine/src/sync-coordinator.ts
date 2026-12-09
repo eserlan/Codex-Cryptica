@@ -1,7 +1,29 @@
 import type { LocalEntity } from "./types";
 import type { IAssetIOAdapter } from "./asset-manager";
+import { type VaultLockFn, withVaultMirrorLock } from "./runtime";
+import { squashConflictDirectory } from "./conflict-cleanup";
 
 export type SyncDirection = "push" | "pull";
+
+export interface SyncCoordinatorHooks {
+  onBeforeSync?: (
+    vaultId: string,
+    direction: SyncDirection,
+  ) => Promise<unknown>;
+  onAfterSync?: (
+    vaultId: string,
+    direction: SyncDirection,
+    result: {
+      error?: string;
+      failed?: { path: string; error: string }[];
+      conflicts?: string[];
+      created: any[];
+      updated: any[];
+      deleted: any[];
+    },
+    beforeSnapshot: unknown,
+  ) => Promise<void>;
+}
 
 export interface ISyncIOAdapter extends IAssetIOAdapter {
   walkDirectory(dir: FileSystemDirectoryHandle): Promise<any[]>;
@@ -37,6 +59,7 @@ export interface ISyncEngine {
   ): Promise<{
     error?: string;
     failed?: { path: string; error: string }[];
+    conflicts?: string[];
     created: any[];
     updated: any[];
     deleted: any[];
@@ -48,6 +71,8 @@ export class SyncCoordinator {
     private ioAdapter: ISyncIOAdapter,
     private syncEngine: ISyncEngine,
     private notifier: ISyncNotifier,
+    private readonly withVaultLock: VaultLockFn = withVaultMirrorLock,
+    private readonly hooks?: SyncCoordinatorHooks,
   ) {}
 
   async cleanupConflictFiles(
@@ -60,132 +85,43 @@ export class SyncCoordinator {
     if (!activeVaultId || !opfsHandle) return;
     if (signal?.aborted) return;
 
-    const localHandle = await this.ioAdapter.getLocalHandle(activeVaultId);
-
     onStatusChange("saving");
     try {
-      const squash = async (root: FileSystemDirectoryHandle) => {
-        const allFiles = await this.ioAdapter.walkDirectory(root);
-        const groups = new Map<
-          string,
-          { originalPath: string[]; variants: any[] }
-        >();
+      const { opfsResults, fsResults } = await this.withVaultLock(
+        activeVaultId,
+        async () => {
+          const localHandle =
+            await this.ioAdapter.getLocalHandle(activeVaultId);
+          const opfsRes = await squashConflictDirectory(
+            this.ioAdapter,
+            opfsHandle,
+            activeVaultId,
+          );
+          let fsRes = { deleted: 0, promoted: 0 };
 
-        for (const file of allFiles) {
-          const filename = file.path[file.path.length - 1];
-          const conflictIndex = filename.indexOf(".conflict-");
-
-          let logicalName = filename;
-          if (conflictIndex !== -1) {
-            const extIndex = filename.lastIndexOf(".");
-            logicalName =
-              filename.substring(0, conflictIndex) +
-              (extIndex !== -1 ? filename.substring(extIndex) : "");
-          }
-
-          const logicalPathArray = [...file.path.slice(0, -1), logicalName];
-          const logicalPath = logicalPathArray.join("/");
-
-          if (!groups.has(logicalPath)) {
-            groups.set(logicalPath, {
-              originalPath: logicalPathArray,
-              variants: [],
-            });
-          }
-
-          const f = await file.handle.getFile();
-          groups.get(logicalPath)!.variants.push({
-            ...file,
-            lastModified: f.lastModified,
-            isConflict: conflictIndex !== -1,
-          });
-        }
-
-        let deleted = 0;
-        let promoted = 0;
-
-        for (const group of groups.values()) {
-          if (group.variants.length === 1) {
-            const onlyVariant = group.variants[0];
-            if (onlyVariant.isConflict) {
-              try {
-                const blob = await onlyVariant.handle.getFile();
-                await this.ioAdapter.writeOpfsFile(
-                  group.originalPath,
-                  blob,
-                  root,
-                  activeVaultId,
-                );
-                await this.ioAdapter.deleteOpfsEntry(
-                  root,
-                  onlyVariant.path,
-                  activeVaultId,
-                );
-                promoted++;
-              } catch (err) {
-                console.error(
-                  `Failed to promote orphaned conflict ${onlyVariant.path.join("/")}`,
-                  err,
+          if (localHandle) {
+            try {
+              if (
+                (await localHandle.queryPermission({ mode: "readwrite" })) ===
+                "granted"
+              ) {
+                // Local folder cleanup must not emit OPFS mutation events.
+                fsRes = await squashConflictDirectory(
+                  this.ioAdapter,
+                  localHandle,
+                  undefined,
                 );
               }
-            }
-            continue;
-          }
-
-          group.variants.sort((a, b) => b.lastModified - a.lastModified);
-          const winner = group.variants[0];
-          const losers = group.variants.slice(1);
-
-          for (const loser of losers) {
-            await this.ioAdapter.deleteOpfsEntry(
-              root,
-              loser.path,
-              activeVaultId,
-            );
-            deleted++;
-          }
-
-          if (winner.isConflict) {
-            try {
-              const blob = await winner.handle.getFile();
-              await this.ioAdapter.writeOpfsFile(
-                group.originalPath,
-                blob,
-                root,
-                activeVaultId,
+            } catch (_err) {
+              console.warn(
+                "[SyncCoordinator] Could not clean up local folder:",
+                _err,
               );
-              await this.ioAdapter.deleteOpfsEntry(
-                root,
-                winner.path,
-                activeVaultId,
-              );
-              promoted++;
-            } catch (err) {
-              console.error(`Failed to promote ${winner.path.join("/")}`, err);
             }
           }
-        }
-        return { deleted, promoted };
-      };
-
-      const opfsResults = await squash(opfsHandle);
-      let fsResults = { deleted: 0, promoted: 0 };
-
-      if (localHandle) {
-        try {
-          if (
-            (await localHandle.queryPermission({ mode: "readwrite" })) ===
-            "granted"
-          ) {
-            fsResults = await squash(localHandle);
-          }
-        } catch (_err) {
-          console.warn(
-            "[SyncCoordinator] Could not clean up local folder:",
-            _err,
-          );
-        }
-      }
+          return { opfsResults: opfsRes, fsResults: fsRes };
+        },
+      );
 
       await reloadFiles();
 
@@ -262,6 +198,71 @@ export class SyncCoordinator {
       checkForConflicts,
       options,
     );
+  }
+
+  private buildPathToEntityMap(
+    currentEntities: Record<string, LocalEntity>,
+  ): Map<string, LocalEntity> {
+    const pathToEntity = new Map<string, LocalEntity>();
+    for (const key in currentEntities) {
+      if (!Object.prototype.hasOwnProperty.call(currentEntities, key)) continue;
+      const e = currentEntities[key];
+      if (e._path) {
+        pathToEntity.set(e._path.join("/"), e);
+      }
+    }
+    return pathToEntity;
+  }
+
+  private async runLockedSync(
+    activeVaultId: string,
+    localHandle: FileSystemDirectoryHandle,
+    opfsHandle: FileSystemDirectoryHandle,
+    direction: SyncDirection,
+    pathToEntity: Map<string, LocalEntity>,
+    onProgress?: (stats: any) => void,
+    signal?: AbortSignal,
+  ) {
+    return this.withVaultLock(activeVaultId, async () => {
+      const beforeSnapshot = await this.hooks?.onBeforeSync?.(
+        activeVaultId,
+        direction,
+      );
+      const syncResult = await this.syncEngine.sync(
+        activeVaultId,
+        localHandle,
+        opfsHandle,
+        direction,
+        async (path, _meta) => {
+          if (path.includes(".conflict-")) return false;
+          if (!path.endsWith(".md") && !path.endsWith(".markdown")) return true;
+          if (pathToEntity.has(path) || _meta.size > 1024 * 1024) return true;
+          try {
+            if (!(_meta.handle instanceof FileSystemFileHandle)) return true;
+            const file = await _meta.handle.getFile();
+            const { metadata } = this.ioAdapter.parseMarkdown(
+              await file.text(),
+            );
+            return !!(metadata.id || metadata.title);
+          } catch (err) {
+            console.error(
+              `[SyncCoordinator] Failed to parse markdown for validation: ${path}`,
+              err,
+            );
+            return false;
+          }
+        },
+        onProgress,
+        signal,
+      );
+      await this.hooks?.onAfterSync?.(
+        activeVaultId,
+        direction,
+        syncResult,
+        beforeSnapshot,
+      );
+      return syncResult;
+    });
   }
 
   async syncWithLocalFolder(
@@ -375,44 +376,13 @@ export class SyncCoordinator {
         syncType: "local",
       });
 
-      const pathToEntity = new Map<string, LocalEntity>();
-      // ⚡ Bolt Optimization: Replace Object.values() with an imperative loop over keys to avoid large array allocation (e.g. saves ~4MB of GC per 10k items)
-      for (const key in currentEntities) {
-        if (!Object.prototype.hasOwnProperty.call(currentEntities, key))
-          continue;
-        const e = currentEntities[key];
-        if (e._path) {
-          pathToEntity.set(e._path.join("/"), e);
-        }
-      }
-
-      const result = await this.syncEngine.sync(
+      const pathToEntity = this.buildPathToEntityMap(currentEntities);
+      const result = await this.runLockedSync(
         activeVaultId,
-        localHandle,
+        localHandle!,
         opfsHandle,
         direction,
-        async (path, _meta) => {
-          if (path.includes(".conflict-")) return false;
-          if (!path.endsWith(".md") && !path.endsWith(".markdown")) return true;
-
-          const existing = pathToEntity.get(path);
-          if (existing) return true;
-          if (_meta.size > 1024 * 1024) return true;
-
-          try {
-            if (!(_meta.handle instanceof FileSystemFileHandle)) return true;
-            const file = await _meta.handle.getFile();
-            const text = await file.text();
-            const { metadata } = this.ioAdapter.parseMarkdown(text);
-            return !!(metadata.id || metadata.title);
-          } catch (err) {
-            console.error(
-              `[SyncCoordinator] Failed to parse markdown for validation: ${path}`,
-              err,
-            );
-            return false;
-          }
-        },
+        pathToEntity,
         onProgress,
         signal,
       );

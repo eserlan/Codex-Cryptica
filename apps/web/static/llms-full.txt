@@ -2802,8 +2802,22 @@ You can mirror your internal vault to a folder on your computer. This is separat
 A linked folder supports several workflows:
 
 1. **External backups:** keep a filesystem copy you control.
-2. **External editing:** edit Markdown files with tools such as Obsidian or VS Code while Codex is closed.
+2. **External editing:** edit Markdown files with tools such as Obsidian or VS Code while Codex is closed, or when automatic mirroring is paused.
 3. **OS-managed cloud mirroring:** choose a folder already managed by Google Drive for Desktop, Dropbox, iCloud, or another desktop sync client. Your operating system/provider then handles that cloud transfer.
+
+### Optional Automatic Folder Mirroring
+
+By default, your changes stay saved in your browser until you click **Save to Folder**. If you want edits saved in Codex Cryptica to write through to your linked folder automatically:
+
+1. Open **Settings → Vault → Local Folder Mirror**.
+2. Link a local folder and run **Save to folder** or **Load from folder** once so Codex Cryptica has a verified copy to compare against.
+3. Turn on **Mirror edits to linked folder automatically**.
+
+When automatic mirroring is enabled:
+
+- **One-way protection:** Only changes saved inside Codex Cryptica are written to your folder. If a file was modified, deleted, or created outside Codex, mirroring pauses for that file instead of overwriting it, and the top bar shows **MIRROR PAUSED** so you can jump straight to **Load from folder** or **Save to folder**.
+- **Permission prompts stay explicit:** If the browser drops folder access after a restart, the top bar shows **GRANT ACCESS** so you can re-authorize with one click.
+- **Pause before concurrent external editing:** Browser folder access cannot lock a file against another editor saving at the exact same instant, so turn automatic mirroring off (or close the tab) before editing the same notes in Obsidian or VS Code.
 
 ## Cloud copy vs a synced local folder
 
