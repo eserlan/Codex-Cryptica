@@ -92,6 +92,7 @@ import { howDoTradeRoutesShapeCitiesAndKingdomsInAnRpgWorld } from "./how-do-tra
 import { howDoYouBalanceAMagicSystem } from "./how-do-you-balance-a-magic-system";
 import { howDoYouBuildAPointCrawlForAnRpg } from "./how-do-you-build-a-point-crawl-for-an-rpg";
 import { howDoYouCreateABelievableFictionalReligion } from "./how-do-you-create-a-believable-fictional-religion";
+import { howDoYouCreateACriminalUnderworldForATabletopRpg } from "./how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg";
 import { howDoYouCreateAFantasyCityThatFeelsAlive } from "./how-do-you-create-a-fantasy-city-that-feels-alive";
 import { howDoYouCreateAFantasyFaction } from "./how-do-you-create-a-fantasy-faction";
 import { howDoYouCreateAFictionalLanguageForAnRpg } from "./how-do-you-create-a-fictional-language-for-an-rpg";
@@ -311,6 +312,7 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     howDoYouBalanceAMagicSystem,
     howDoYouBuildAPointCrawlForAnRpg,
     howDoYouCreateABelievableFictionalReligion,
+    howDoYouCreateACriminalUnderworldForATabletopRpg,
     howDoYouCreateAFantasyCityThatFeelsAlive,
     howDoYouCreateAFantasyFaction,
     howDoYouCreateAFictionalLanguageForAnRpg,
