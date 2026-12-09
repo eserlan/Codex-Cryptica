@@ -140,6 +140,7 @@ export const howDoYouRunAChaseInATabletopRpg: AnswerConfigInput = {
     "how-do-i-make-sea-travel-interesting-in-a-ttrpg",
     "how-do-i-run-a-pirate-campaign-focused-on-exploration",
     "how-do-i-run-a-stealth-mission-in-a-tabletop-rpg",
+    "what-rpg-systems-work-best-for-a-gta-style-campaign",
   ],
   discovery: metadata.discovery,
   seo: {

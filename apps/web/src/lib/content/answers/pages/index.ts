@@ -183,6 +183,7 @@ import { whatRpgShouldIPlayForInvestigativeHorror } from "./what-rpg-should-i-pl
 import { whatRpgShouldIUseForTacticalCombat } from "./what-rpg-should-i-use-for-tactical-combat";
 import { whatRpgSystemIsGoodForSoloPlay } from "./what-rpg-system-is-good-for-solo-play";
 import { whatRpgSystemShouldWeTryInsteadOfDnd } from "./what-rpg-system-should-we-try-instead-of-dnd";
+import { whatRpgSystemsWorkBestForAGtaStyleCampaign } from "./what-rpg-systems-work-best-for-a-gta-style-campaign";
 import { whatRpgWorksForPoliticalIntrigueAndFactionPlay } from "./what-rpg-works-for-political-intrigue-and-faction-play";
 import { whatShouldANewDndPlayerKnowBeforeTheirFirstGame } from "./what-should-a-new-dnd-player-know-before-their-first-game";
 import { whatShouldANewDndPlayerLearnFirst } from "./what-should-a-new-dnd-player-learn-first";
@@ -390,6 +391,7 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     whatRpgShouldIUseForTacticalCombat,
     whatRpgSystemIsGoodForSoloPlay,
     whatRpgSystemShouldWeTryInsteadOfDnd,
+    whatRpgSystemsWorkBestForAGtaStyleCampaign,
     whatRpgWorksForPoliticalIntrigueAndFactionPlay,
     whatShouldANewDndPlayerKnowBeforeTheirFirstGame,
     whatShouldANewDndPlayerLearnFirst,

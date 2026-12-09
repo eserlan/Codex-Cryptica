@@ -196,6 +196,7 @@ export const whatRpgShouldIPlayForInvestigativeHorror: AnswerConfigInput = {
     "how-do-i-make-interviewing-npcs-interesting-in-an-investigation",
     "how-do-you-handle-players-reaching-the-wrong-conclusion-in-an-rpg-mystery",
     "how-do-i-run-a-sci-fi-horror-rpg",
+    "what-rpg-systems-work-best-for-a-gta-style-campaign",
   ],
   discovery: metadata.discovery,
   seo: {
