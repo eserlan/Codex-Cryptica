@@ -35,6 +35,7 @@ Codex Cryptica is local-first: vault data is stored locally by default and does 
 - [Designing and Running RPG Puzzles](https://codexcryptica.com/topics/puzzles): RPG puzzle design, hint ladders, worked examples with alternate solutions, and a table-ready puzzle generator.
 - [Solo RPGs: Tools, Oracles, Generators & Guides for Playing Alone](https://codexcryptica.com/topics/solo-rpg): How to play a tabletop RPG alone: starting out, oracles and question-asking, avoiding random-feeling play, keeping a campaign log, and the generators that feed the solo loop.
 - [Star Systems & Sci-Fi Campaign Building](https://codexcryptica.com/topics/star-systems): Learning path for designing and running a playable sci-fi star system: destinations, routes, resource flows, competing factions, a flashpoint, and the generators that fill in the detail.
+- [Magic Systems: Create, Evaluate and Develop Magic](https://codexcryptica.com/topics/magic-systems): Curated pathways for designing magic rules, distinguishing hard, soft and hybrid systems by author intent, checking table mechanics, tracing societal consequences, and using magic generators.
 
 ## Solution Pages
 

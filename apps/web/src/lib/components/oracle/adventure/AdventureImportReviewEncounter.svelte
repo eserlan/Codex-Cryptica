@@ -6,11 +6,15 @@
   import AdventureImportReviewCollectionSection, {
     type ReviewCollectionItem,
   } from "./AdventureImportReviewCollectionSection.svelte";
-  import AdventureReviewSourceCitation from "./AdventureReviewSourceCitation.svelte";
-  import AdventureReviewEpistemicBadge from "./AdventureReviewEpistemicBadge.svelte";
   import AdventureReviewVisibilityControl from "./AdventureReviewVisibilityControl.svelte";
-  import { countUnresolvedByEntityId } from "./adventure-review-collection-helpers.js";
-  import AdventureReviewUnresolvedMarker from "./AdventureReviewUnresolvedMarker.svelte";
+  import {
+    countUnresolvedByEntityId,
+    hasFieldGmBadge,
+  } from "./adventure-review-collection-helpers.js";
+  import AdventureReviewFieldGmBadge from "./AdventureReviewFieldGmBadge.svelte";
+  import AdventureReviewExtraGmFields from "./AdventureReviewExtraGmFields.svelte";
+  import AdventureReviewRecordBadges from "./AdventureReviewRecordBadges.svelte";
+  import AdventureReviewFieldRow from "./AdventureReviewFieldRow.svelte";
 
   let {
     draft,
@@ -47,28 +51,45 @@
 >
   {#snippet recordHeaderBadges(entry)}
     {@const encounter = entry.item as AdventureJsonEncounter}
-    <AdventureReviewSourceCitation sourceRef={encounter.sourceRef} />
-    <AdventureReviewUnresolvedMarker
-      entityId={encounter.id}
-      count={unresolvedByEntityId.get(encounter.id) ?? 0}
+    <AdventureReviewRecordBadges
+      collection="encounters"
+      index={entry.index}
+      record={encounter}
+      unresolvedCount={unresolvedByEntityId.get(encounter.id) ?? 0}
     />
-    <span
-      class="rounded-full border border-theme-border bg-theme-surface px-2 py-0.5 text-xs font-medium text-theme-text"
-    >
-      {encounter.visibility === "gm-only" ? "GM-only" : "Player-visible"}
-    </span>
-    <AdventureReviewEpistemicBadge status={encounter.epistemicStatus} />
   {/snippet}
   {#snippet recordBody(entry)}
     {@const encounter = entry.item as AdventureJsonEncounter}
-    <p class="text-sm text-theme-text">{encounter.description}</p>
-    {#if encounter.alternativeSolutions.length > 0}
-      <ul class="space-y-1 pl-4 text-xs text-theme-text">
-        {#each encounter.alternativeSolutions as alt}
-          <li><strong>{alt.method}:</strong> {alt.description}</li>
-        {/each}
-      </ul>
+    <AdventureReviewFieldRow
+      record={encounter}
+      field="description"
+      text={encounter.description}
+      textClass="text-sm text-theme-text"
+    />
+    {#if encounter.conditions && encounter.conditions.length > 0}
+      <AdventureReviewFieldRow
+        record={encounter}
+        field="conditions"
+        text={encounter.conditions.join("; ")}
+        prefix="Conditions: "
+      />
     {/if}
+    {#if encounter.alternativeSolutions.length > 0}
+      <div class="space-y-1">
+        {#if hasFieldGmBadge(encounter, "alternativeSolutions")}
+          <AdventureReviewFieldGmBadge />
+        {/if}
+        <ul class="space-y-1 pl-4 text-xs text-theme-text">
+          {#each encounter.alternativeSolutions as alt}
+            <li><strong>{alt.method}:</strong> {alt.description}</li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+    <AdventureReviewExtraGmFields
+      record={encounter}
+      displayedFields={["description", "conditions", "alternativeSolutions"]}
+    />
     <AdventureReviewVisibilityControl
       collection="encounters"
       index={entry.index}

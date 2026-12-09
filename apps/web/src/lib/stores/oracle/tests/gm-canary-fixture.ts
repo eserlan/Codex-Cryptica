@@ -42,6 +42,12 @@ export const canaries: readonly Canary[] = [
     "alternativeSolutions[0].description",
   ),
   canary("connection", "6a7b", "canary-location", "connections[0].description"),
+  canary("fv-motivation", "8b9c", "canary-fv-actor", "motivation"),
+  canary("fv-role", "0d1e", "canary-fv-actor", "role"),
+  canary("fv-clue", "2f3a", "canary-fv-clue", "text"),
+  canary("fv-item", "4b5c", "canary-fv-item", "description"),
+  canary("fv-ending-desc", "6d7e", "canary-fv-ending", "description"),
+  canary("fv-ending-cond", "8f9a", "canary-fv-ending", "conditions[0]"),
 ];
 
 const token = (type: string) => canaries.find((c) => c.type === type)!.token;
@@ -73,6 +79,16 @@ export const canaryReferencePackage: AdventureJsonV1 =
     actors: [
       ...referencePackage.actors,
       { id: "canary-actor", name: token("actor"), summary: "", ...hidden },
+      {
+        id: "canary-fv-actor",
+        name: "Piermaster Kell",
+        summary: "Keeps the landing ropes coiled.",
+        role: token("fv-role"),
+        motivation: token("fv-motivation"),
+        locationId: "loc-ferry-landing",
+        fieldVisibility: { role: "gm-only", motivation: "gm-only" },
+        ...visible,
+      },
     ],
     factions: [
       ...referencePackage.factions,
@@ -117,6 +133,13 @@ export const canaryReferencePackage: AdventureJsonV1 =
         reveals: token("reveals"),
         ...visible,
       },
+      {
+        id: "canary-fv-clue",
+        text: token("fv-clue"),
+        placedSceneId: "ros-scene-1-landing",
+        fieldVisibility: { text: "gm-only" },
+        ...visible,
+      },
     ],
     rumours: [
       ...referencePackage.rumours,
@@ -130,10 +153,30 @@ export const canaryReferencePackage: AdventureJsonV1 =
     items: [
       ...referencePackage.items,
       { id: "canary-item", name: token("item"), summary: "", ...hidden },
+      {
+        id: "canary-fv-item",
+        name: "Wax-Sealed Case",
+        summary: "A salt-stained leather tube.",
+        description: token("fv-item"),
+        locationId: "loc-ferry-landing",
+        fieldVisibility: { description: "gm-only" },
+        ...visible,
+      },
     ],
     secrets: [
       ...referencePackage.secrets,
       { id: "canary-secret", text: token("secret"), ...hidden },
+    ],
+    endings: [
+      ...referencePackage.endings,
+      {
+        id: "canary-fv-ending",
+        title: "Hidden Sluice Ending",
+        description: token("fv-ending-desc"),
+        conditions: [token("fv-ending-cond")],
+        epistemicStatus: "explicit",
+        fieldVisibility: { description: "gm-only", conditions: "gm-only" },
+      },
     ],
   });
 

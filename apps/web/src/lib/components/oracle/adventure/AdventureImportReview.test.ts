@@ -1,9 +1,16 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import {
   ADVENTURE_JSON_V1_FORMAT_VERSION,
+  REDACTABLE_FIELDS_BY_COLLECTION,
   computeAdventureJsonHash,
   saveApprovedAdventureJson,
   validateAdventureJson,
@@ -12,6 +19,7 @@ import {
 } from "@codex/adventure-engine";
 import AdventureEntryChoices from "./AdventureEntryChoices.svelte";
 import AdventureImportReview from "./AdventureImportReview.svelte";
+import { formatFieldVisibilityLabel } from "./adventure-review-collection-helpers.js";
 
 function createTestAdventureJson(): AdventureJsonV1 {
   return {
@@ -1098,5 +1106,268 @@ describe("AdventureImportReview (AdventureJsonV1)", () => {
     expect(screen.getByTestId("adventure-approve-error").textContent).toContain(
       "missing-loc-for-footer-test",
     );
+  });
+
+  it("displays field-level GM-only badges, masks clue/rumour text in headers, and strips player-visible overrides on toggle (#5044)", async () => {
+    const draft = createTestAdventureJson();
+    draft.locations = [
+      {
+        ...draft.locations[0]!,
+        connections: [{ targetLocationId: "loc-wheel" }],
+        fieldVisibility: {
+          connections: "gm-only",
+        },
+      },
+      draft.locations[1]!,
+    ];
+    draft.actors = [
+      {
+        ...draft.actors[0]!,
+        role: "Night Watch",
+        fieldVisibility: {
+          summary: "player-visible",
+          motivation: "gm-only",
+          role: "gm-only",
+        },
+      },
+    ];
+    draft.clues = [
+      {
+        ...draft.clues[0]!,
+        reveals: "Someone tampered with the sluice.",
+        fieldVisibility: {
+          text: "gm-only",
+        },
+      },
+    ];
+    draft.rumours = [
+      {
+        id: "rumour-hidden-text",
+        text: "The bailiff bribed the watch.",
+        truth: "partially-true",
+        visibility: "player-visible",
+        epistemicStatus: "explicit",
+        fieldVisibility: { text: "gm-only" },
+      },
+    ];
+    draft.endings = [
+      {
+        id: "ending-hidden-cond",
+        title: "Hidden Truce",
+        description: "The guild and millers settle quietly.",
+        conditions: ["Both keys are returned undamaged."],
+        epistemicStatus: "inferred",
+        fieldVisibility: { conditions: "gm-only" },
+      },
+    ];
+
+    const onApprove = vi.fn();
+    render(AdventureImportReview, {
+      props: { draft, onApprove, onCancel: vi.fn() },
+    });
+
+    // Locations header & body badges including non-body ExtraGmFields
+    await fireEvent.click(screen.getByTestId("review-locations-summary"));
+    expect(
+      screen
+        .getByTestId("review-locations-field-visibility-badge-0")
+        .textContent?.trim(),
+    ).toBe("1 field GM-only");
+    await fireEvent.click(
+      screen.getByTestId("review-locations-record-summary-0"),
+    );
+    expect(
+      screen.getByTestId("review-locations-record-body-0").textContent,
+    ).toContain("GM-only fields: Connections");
+
+    // Actors header badge, inline field GM-only badge, and toggle-to-gm-only stripping player-visible overrides
+    await fireEvent.click(screen.getByTestId("review-actors-summary"));
+    expect(
+      screen
+        .getByTestId("review-actors-field-visibility-badge-0")
+        .textContent?.trim(),
+    ).toBe("2 fields GM-only");
+    await fireEvent.click(screen.getByTestId("review-actors-record-summary-0"));
+    const actorBody = screen.getByTestId("review-actors-record-body-0");
+    expect(
+      within(actorBody).getAllByText("GM-only").length,
+    ).toBeGreaterThanOrEqual(2);
+
+    // Clues & rumours hide GM-only text from collapsed summary titles
+    await fireEvent.click(screen.getByTestId("review-clues-summary"));
+    const clueSummary = screen.getByTestId("review-clues-record-summary-0");
+    expect(clueSummary.textContent).toContain("Clue (GM-only text)");
+    expect(clueSummary.textContent).not.toContain("Muddy bootprints");
+    expect(
+      screen
+        .getByTestId("review-clues-field-visibility-badge-0")
+        .textContent?.trim(),
+    ).toBe("1 field GM-only");
+
+    await fireEvent.click(screen.getByTestId("review-rumours-summary"));
+    const rumourSummary = screen.getByTestId("review-rumours-record-summary-0");
+    expect(rumourSummary.textContent).toContain("Rumour (GM-only text)");
+    expect(rumourSummary.textContent).not.toContain(
+      "The bailiff bribed the watch.",
+    );
+
+    // Endings show field-level GM-only badge
+    await fireEvent.click(screen.getByTestId("review-endings-summary"));
+    expect(
+      screen
+        .getByTestId("review-endings-field-visibility-badge-0")
+        .textContent?.trim(),
+    ).toBe("1 field GM-only");
+    await fireEvent.click(
+      screen.getByTestId("review-endings-record-summary-0"),
+    );
+    expect(
+      within(screen.getByTestId("review-endings-record-body-0")).getByText(
+        "GM-only",
+      ),
+    ).toBeTruthy();
+
+    // Toggling actor to gm-only strips `"player-visible"` fieldVisibility overrides while keeping `"gm-only"` ones
+    await fireEvent.click(screen.getByTestId("actors-visibility-toggle-0"));
+    await fireEvent.click(screen.getByTestId("adventure-approve-button"));
+    await waitFor(() => {
+      expect(onApprove).toHaveBeenCalledTimes(1);
+    });
+    const approved = onApprove.mock.calls[0]![0] as AdventureJsonV1;
+    expect(approved.actors[0]?.visibility).toBe("gm-only");
+    expect(approved.actors[0]?.fieldVisibility).toEqual({
+      motivation: "gm-only",
+      role: "gm-only",
+    });
+  });
+
+  it("renders plain user-facing labels instead of raw camelCase fieldVisibility keys across collections", async () => {
+    const draft = createTestAdventureJson();
+    draft.locations = [
+      {
+        ...draft.locations[0]!,
+        parentLocationId: "loc-wheel",
+        connections: [{ targetLocationId: "loc-wheel" }],
+        fieldVisibility: {
+          parentLocationId: "gm-only",
+          connections: "gm-only",
+        },
+      },
+      draft.locations[1]!,
+    ];
+    draft.actors = [
+      {
+        ...draft.actors[0]!,
+        factionId: "fac-millers",
+        locationId: "loc-gate",
+        fieldVisibility: {
+          factionId: "gm-only",
+          locationId: "gm-only",
+        },
+      },
+    ];
+    draft.scenes = [
+      {
+        ...draft.scenes[0]!,
+        branches: [{ targetSceneId: "scene-1", description: "Secret loft" }],
+        fieldVisibility: {
+          locationId: "gm-only",
+          branches: "gm-only",
+        },
+      },
+    ];
+    draft.encounters = [
+      {
+        ...draft.encounters[0]!,
+        sceneId: "scene-1",
+        locationId: "loc-gate",
+        actorIds: ["actor-maren"],
+        fieldVisibility: {
+          sceneId: "gm-only",
+          locationId: "gm-only",
+          actorIds: "gm-only",
+        },
+      },
+    ];
+    draft.rumours = [
+      {
+        id: "rumour-src-actor",
+        text: "Whispered beside the mill wheel.",
+        truth: "false",
+        sourceActorId: "actor-maren",
+        sourceLocationId: "loc-gate",
+        targetEntityId: "loc-wheel",
+        visibility: "player-visible",
+        epistemicStatus: "explicit",
+        fieldVisibility: {
+          sourceActorId: "gm-only",
+          sourceLocationId: "gm-only",
+          targetEntityId: "gm-only",
+        },
+      },
+    ];
+
+    render(AdventureImportReview, {
+      props: { draft, onApprove: vi.fn(), onCancel: vi.fn() },
+    });
+
+    await fireEvent.click(screen.getByTestId("review-locations-summary"));
+    await fireEvent.click(
+      screen.getByTestId("review-locations-record-summary-0"),
+    );
+    const locationText =
+      screen.getByTestId("review-locations-record-body-0").textContent ?? "";
+    expect(locationText).toContain(
+      "GM-only fields: Parent location, Connections",
+    );
+    expect(locationText).not.toContain("parentLocationId");
+
+    await fireEvent.click(screen.getByTestId("review-actors-summary"));
+    await fireEvent.click(screen.getByTestId("review-actors-record-summary-0"));
+    const actorText =
+      screen.getByTestId("review-actors-record-body-0").textContent ?? "";
+    expect(actorText).toContain("GM-only fields: Faction, Location");
+    expect(actorText).not.toContain("factionId");
+    expect(actorText).not.toContain("locationId");
+
+    await fireEvent.click(screen.getByTestId("review-scenes-summary"));
+    await fireEvent.click(screen.getByTestId("review-scenes-record-summary-0"));
+    const sceneText =
+      screen.getByTestId("review-scenes-record-body-0").textContent ?? "";
+    expect(sceneText).toContain("GM-only fields: Location, Branches");
+    expect(sceneText).not.toContain("locationId");
+
+    await fireEvent.click(screen.getByTestId("review-encounters-summary"));
+    await fireEvent.click(
+      screen.getByTestId("review-encounters-record-summary-0"),
+    );
+    const encounterText =
+      screen.getByTestId("review-encounters-record-body-0").textContent ?? "";
+    expect(encounterText).toContain("GM-only fields: Scene, Location, Actors");
+    expect(encounterText).not.toContain("sceneId");
+    expect(encounterText).not.toContain("actorIds");
+
+    await fireEvent.click(screen.getByTestId("review-rumours-summary"));
+    await fireEvent.click(
+      screen.getByTestId("review-rumours-record-summary-0"),
+    );
+    const rumourText =
+      screen.getByTestId("review-rumours-record-body-0").textContent ?? "";
+    expect(rumourText).toContain(
+      "GM-only fields: Source actor, Source location, Target entity",
+    );
+    expect(rumourText).not.toContain("sourceActorId");
+    expect(rumourText).not.toContain("sourceLocationId");
+    expect(rumourText).not.toContain("targetEntityId");
+
+    // Exhaustive coverage check across every supported collection key
+    for (const fields of Object.values(REDACTABLE_FIELDS_BY_COLLECTION)) {
+      for (const field of fields) {
+        const label = formatFieldVisibilityLabel(field);
+        expect(label.length).toBeGreaterThan(0);
+        expect(label).not.toMatch(/(?:Id|Ids)$/);
+        expect(label).not.toMatch(/[a-z][A-Z]/);
+      }
+    }
   });
 });

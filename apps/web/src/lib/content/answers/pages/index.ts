@@ -88,6 +88,7 @@ import { howDoIUpgradeAPlayerCharactersWeaponWithoutReplacingIt } from "./how-do
 import { howDoIWriteAGoodCallOfCthulhuOneShot } from "./how-do-i-write-a-good-call-of-cthulhu-one-shot";
 import { howDoScarcityAndShortagesAffectPricesAndConflictInAnRpgWorld } from "./how-do-scarcity-and-shortages-affect-prices-and-conflict-in-an-rpg-world";
 import { howDoTradeRoutesShapeCitiesAndKingdomsInAnRpgWorld } from "./how-do-trade-routes-shape-cities-and-kingdoms-in-an-rpg-world";
+import { howDoYouBalanceAMagicSystem } from "./how-do-you-balance-a-magic-system";
 import { howDoYouBuildAPointCrawlForAnRpg } from "./how-do-you-build-a-point-crawl-for-an-rpg";
 import { howDoYouCreateABelievableFictionalReligion } from "./how-do-you-create-a-believable-fictional-religion";
 import { howDoYouCreateAFantasyCityThatFeelsAlive } from "./how-do-you-create-a-fantasy-city-that-feels-alive";
@@ -96,13 +97,17 @@ import { howDoYouCreateAFictionalLanguageForAnRpg } from "./how-do-you-create-a-
 import { howDoYouCreateAMagicSystem } from "./how-do-you-create-a-magic-system";
 import { howDoYouCreateAPantheon } from "./how-do-you-create-a-pantheon";
 import { howDoYouCreateASecretSocietyForAnRpgCampaign } from "./how-do-you-create-a-secret-society-for-an-rpg-campaign";
+import { howDoYouCreateAnOriginalMagicSystem } from "./how-do-you-create-an-original-magic-system";
 import { howDoYouCreateQuestHooksWithoutRailroading } from "./how-do-you-create-quest-hooks-without-railroading";
+import { howDoYouDesignLimitationsForAMagicSystem } from "./how-do-you-design-limitations-for-a-magic-system";
 import { howDoYouDesignRpgPuzzlesThatDoNotStallTheGame } from "./how-do-you-design-rpg-puzzles-that-do-not-stall-the-game";
+import { howDoYouFindLoopholesInAMagicSystem } from "./how-do-you-find-loopholes-in-a-magic-system";
 import { howDoYouGenerateUsefulRpgRumours } from "./how-do-you-generate-useful-rpg-rumours";
 import { howDoYouGiveHintsForAnRpgPuzzleWithoutGivingAwayTheAnswer } from "./how-do-you-give-hints-for-an-rpg-puzzle-without-giving-away-the-answer";
 import { howDoYouHandleCharacterDeathInATabletopRpg } from "./how-do-you-handle-character-death-in-a-tabletop-rpg";
 import { howDoYouHandlePlayersGoingOffScriptAsAGm } from "./how-do-you-handle-players-going-off-script-as-a-gm";
 import { howDoYouHandlePlayersReachingTheWrongConclusionInAnRpgMystery } from "./how-do-you-handle-players-reaching-the-wrong-conclusion-in-an-rpg-mystery";
+import { howDoYouHandleWantedLevelsAndHeatInATabletopRpg } from "./how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg";
 import { howDoYouHelpPlayersRememberWhatHappenedInATtrpgCampaign } from "./how-do-you-help-players-remember-what-happened-in-a-ttrpg-campaign";
 import { howDoYouImproviseNpcsOnTheSpot } from "./how-do-you-improvise-npcs-on-the-spot";
 import { howDoYouKeepASoloRpgFromFeelingRandom } from "./how-do-you-keep-a-solo-rpg-from-feeling-random";
@@ -126,6 +131,7 @@ import { howDoYouRecapATtrpgSession } from "./how-do-you-recap-a-ttrpg-session";
 import { howDoYouRunACampaignWhenYouOnlyPlayOnceAMonth } from "./how-do-you-run-a-campaign-when-you-only-play-once-a-month";
 import { howDoYouRunAChaseInATabletopRpg } from "./how-do-you-run-a-chase-in-a-tabletop-rpg";
 import { howDoYouRunAConspiracyCampaign } from "./how-do-you-run-a-conspiracy-campaign";
+import { howDoYouRunAGtaInspiredTabletopRpgCampaign } from "./how-do-you-run-a-gta-inspired-tabletop-rpg-campaign";
 import { howDoYouRunAHeistInATabletopRpg } from "./how-do-you-run-a-heist-in-a-tabletop-rpg";
 import { howDoYouRunAMysteryWithoutRailroading } from "./how-do-you-run-a-mystery-without-railroading";
 import { howDoYouRunASceneWithMultipleNpcs } from "./how-do-you-run-a-scene-with-multiple-npcs";
@@ -163,8 +169,10 @@ import { pointCrawlVsHexCrawl } from "./point-crawl-vs-hex-crawl";
 import { shouldIDevelopMyCharactersOrMyWorldFirst } from "./should-i-develop-my-characters-or-my-world-first";
 import { shouldIShareWorldbuildingNotesWithMyPlayers } from "./should-i-share-worldbuilding-notes-with-my-players";
 import { stopPlayersInvestigatingEveryDetail } from "./stop-players-investigating-every-detail";
+import { whatAreInterestingCostsOfUsingMagic } from "./what-are-interesting-costs-of-using-magic";
 import { whatAreTheBestClasslessFantasyRpgsWithSkillBasedProgression } from "./what-are-the-best-classless-fantasy-rpgs-with-skill-based-progression";
 import { whatAreTheClassicMustPlayTabletopRpgAdventures } from "./what-are-the-classic-must-play-tabletop-rpg-adventures";
+import { whatAreTheDifferentTypesOfMagicSystems } from "./what-are-the-different-types-of-magic-systems";
 import { whatAreTheProsAndConsOfBecomingADungeonMaster } from "./what-are-the-pros-and-cons-of-becoming-a-dungeon-master";
 import { whatCanIDoOnMyTurnInDndCombat } from "./what-can-i-do-on-my-turn-in-dnd-combat";
 import { whatCanPlayersActuallyBuyAndSellInAFantasySettlement } from "./what-can-players-actually-buy-and-sell-in-a-fantasy-settlement";
@@ -184,6 +192,7 @@ import { whatRpgShouldIPlayForInvestigativeHorror } from "./what-rpg-should-i-pl
 import { whatRpgShouldIUseForTacticalCombat } from "./what-rpg-should-i-use-for-tactical-combat";
 import { whatRpgSystemIsGoodForSoloPlay } from "./what-rpg-system-is-good-for-solo-play";
 import { whatRpgSystemShouldWeTryInsteadOfDnd } from "./what-rpg-system-should-we-try-instead-of-dnd";
+import { whatRpgSystemsWorkBestForAGtaStyleCampaign } from "./what-rpg-systems-work-best-for-a-gta-style-campaign";
 import { whatRpgWorksForPoliticalIntrigueAndFactionPlay } from "./what-rpg-works-for-political-intrigue-and-faction-play";
 import { whatShouldANewDndPlayerKnowBeforeTheirFirstGame } from "./what-should-a-new-dnd-player-know-before-their-first-game";
 import { whatShouldANewDndPlayerLearnFirst } from "./what-should-a-new-dnd-player-learn-first";
@@ -296,6 +305,7 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     howDoIWriteAGoodCallOfCthulhuOneShot,
     howDoScarcityAndShortagesAffectPricesAndConflictInAnRpgWorld,
     howDoTradeRoutesShapeCitiesAndKingdomsInAnRpgWorld,
+    howDoYouBalanceAMagicSystem,
     howDoYouBuildAPointCrawlForAnRpg,
     howDoYouCreateABelievableFictionalReligion,
     howDoYouCreateAFantasyCityThatFeelsAlive,
@@ -304,13 +314,17 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     howDoYouCreateAMagicSystem,
     howDoYouCreateAPantheon,
     howDoYouCreateASecretSocietyForAnRpgCampaign,
+    howDoYouCreateAnOriginalMagicSystem,
     howDoYouCreateQuestHooksWithoutRailroading,
+    howDoYouDesignLimitationsForAMagicSystem,
     howDoYouDesignRpgPuzzlesThatDoNotStallTheGame,
+    howDoYouFindLoopholesInAMagicSystem,
     howDoYouGenerateUsefulRpgRumours,
     howDoYouGiveHintsForAnRpgPuzzleWithoutGivingAwayTheAnswer,
     howDoYouHandleCharacterDeathInATabletopRpg,
     howDoYouHandlePlayersGoingOffScriptAsAGm,
     howDoYouHandlePlayersReachingTheWrongConclusionInAnRpgMystery,
+    howDoYouHandleWantedLevelsAndHeatInATabletopRpg,
     howDoYouHelpPlayersRememberWhatHappenedInATtrpgCampaign,
     howDoYouImproviseNpcsOnTheSpot,
     howDoYouKeepASoloRpgFromFeelingRandom,
@@ -334,6 +348,7 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     howDoYouRunACampaignWhenYouOnlyPlayOnceAMonth,
     howDoYouRunAChaseInATabletopRpg,
     howDoYouRunAConspiracyCampaign,
+    howDoYouRunAGtaInspiredTabletopRpgCampaign,
     howDoYouRunAHeistInATabletopRpg,
     howDoYouRunAMysteryWithoutRailroading,
     howDoYouRunASceneWithMultipleNpcs,
@@ -371,8 +386,10 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     shouldIDevelopMyCharactersOrMyWorldFirst,
     shouldIShareWorldbuildingNotesWithMyPlayers,
     stopPlayersInvestigatingEveryDetail,
+    whatAreInterestingCostsOfUsingMagic,
     whatAreTheBestClasslessFantasyRpgsWithSkillBasedProgression,
     whatAreTheClassicMustPlayTabletopRpgAdventures,
+    whatAreTheDifferentTypesOfMagicSystems,
     whatAreTheProsAndConsOfBecomingADungeonMaster,
     whatCanIDoOnMyTurnInDndCombat,
     whatCanPlayersActuallyBuyAndSellInAFantasySettlement,
@@ -392,6 +409,7 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     whatRpgShouldIUseForTacticalCombat,
     whatRpgSystemIsGoodForSoloPlay,
     whatRpgSystemShouldWeTryInsteadOfDnd,
+    whatRpgSystemsWorkBestForAGtaStyleCampaign,
     whatRpgWorksForPoliticalIntrigueAndFactionPlay,
     whatShouldANewDndPlayerKnowBeforeTheirFirstGame,
     whatShouldANewDndPlayerLearnFirst,

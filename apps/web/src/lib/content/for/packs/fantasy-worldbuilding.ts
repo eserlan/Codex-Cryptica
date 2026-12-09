@@ -86,6 +86,13 @@ export const fantasyWorldbuilding: LandingPageConfig = {
   },
   recommendedTools: [
     {
+      title: "Magic Systems Topic Hub",
+      description:
+        "Design magic rules, distinguish hard, soft and hybrid intent, check table mechanics and trace societal consequences.",
+      href: "/topics/magic-systems",
+      badge: "Topic Hub",
+    },
+    {
       title: "Fantasy Name Generator",
       description:
         "Generate culturally consistent names for noble houses, ruins, provincial settlements, and historical figures.",
