@@ -100,6 +100,13 @@ export const SOLO_RPG_TOPIC_CONFIG = {
       focus: "Choosing a System",
     },
     {
+      title: "How Do You Run a Solo Crime Sandbox RPG?",
+      href: "/answers/how-do-you-run-a-solo-crime-sandbox-rpg",
+      description:
+        "A job board, heat and faction clocks, oracle or AI GM adjudication and a six-point aftermath record for a fictional crime city that moves between sessions.",
+      focus: "Crime Sandbox",
+    },
+    {
       title: "How Do You Generate Useful RPG Rumours?",
       href: "/answers/how-do-you-generate-useful-rpg-rumours",
       description:

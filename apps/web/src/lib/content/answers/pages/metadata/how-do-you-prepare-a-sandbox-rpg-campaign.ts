@@ -22,6 +22,13 @@ const discovery = {
     "answer-session-prep",
     "answer-point-crawl",
   ],
+  acknowledgedOverlap: [
+    {
+      with: "answer-gta-inspired-tabletop-campaign",
+      reason:
+        "This answer prepares a general regional sandbox with a hub, factions, sites, and rumours, whereas the GTA-inspired campaign answer adapts sandbox prep for an urban crime campaign with a job loop, downtime, and shifting city consequences.",
+    },
+  ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
 const summary: AnswerSummary = {
@@ -33,10 +40,7 @@ const summary: AnswerSummary = {
   category: "session-prep",
   publishedAt: "2026-09-04",
   labels: [],
-  discovery: {
-    ...{ clusters: [], userJob: "understand", acknowledgedOverlap: [] },
-    ...discovery,
-  },
+  discovery: { ...{ clusters: [], userJob: "understand" }, ...discovery },
   seo: {
     description:
       "Prep a rich, player-driven sandbox RPG campaign without burnout using the 1-3-3-6 framework: one hub, three factions, three sites, and six actionable rumours.",
