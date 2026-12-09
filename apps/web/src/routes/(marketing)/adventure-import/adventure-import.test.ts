@@ -21,6 +21,9 @@ import {
   STAGED_COVERAGE_PROMPT,
   STAGED_INVENTORY_PROMPT,
   STAGED_NEW_CHAT_PROMPT,
+  STAGED_PART_INVENTORY_PROMPT,
+  STAGED_RECONCILE_INVENTORY_PROMPT,
+  STAGED_RECONCILE_SCRIPT,
   STAGED_SAME_CHAT_PROMPT,
   STAGED_MANIFEST_EXAMPLE,
 } from "./staged-conversion.js";
@@ -101,7 +104,7 @@ describe("canonical prompt source authority", () => {
 });
 
 const copyMock = vi.fn<(...args: unknown[]) => Promise<boolean>>();
-const config = vi.hoisted(() => ({ isStaging: false }));
+const config = vi.hoisted(() => ({ isStaging: false, base: "" }));
 
 vi.mock("#lib/config/index.js", async () => {
   const actual = await vi.importActual<object>("#lib/config/index.js");
@@ -116,7 +119,7 @@ vi.mock("#lib/config/index.js", async () => {
 vi.mock("$app/paths", () => ({
   base: "",
   asset: (p: string) => p,
-  resolve: (p: string) => p,
+  resolve: (p: string) => (p === "" ? config.base : p),
 }));
 
 vi.mock("#lib/utils/share-link.js", async () => {
@@ -135,6 +138,7 @@ describe("Adventure JSON Conversion Guide (/adventure-import)", () => {
     document.head.innerHTML = "";
     copyMock.mockReset();
     config.isStaging = false;
+    config.base = "";
   });
 
   it("builds the prompt's absolute URLs from CANONICAL_ORIGIN", () => {
@@ -936,7 +940,7 @@ describe("Adventure JSON Conversion Guide (/adventure-import)", () => {
       expect(text).toContain("preserving an existing file if a check fails");
 
       const stageButtons = [...section.querySelectorAll("button")];
-      expect(stageButtons).toHaveLength(7);
+      expect(stageButtons).toHaveLength(10);
       for (const button of stageButtons) {
         expect(button.classList.contains("border-theme-text")).toBe(true);
       }
@@ -945,6 +949,63 @@ describe("Adventure JSON Conversion Guide (/adventure-import)", () => {
       })) {
         expect(button.classList.contains("border-theme-text")).toBe(true);
       }
+    });
+
+    it("renders the collapsible multi-part inventory section under Stage 1 and copies its prompts and script", async () => {
+      copyMock.mockResolvedValue(true);
+      render(Page);
+
+      const stage1 = screen.getByTestId("stage-inventory");
+      const details = within(stage1).getByTestId(
+        "stage-inventory-parts",
+      ) as HTMLDetailsElement;
+      expect(details.tagName).toBe("DETAILS");
+      expect(details.open).toBe(false);
+      expect(details.querySelector("summary")?.textContent?.trim()).toBe(
+        "Very long source? Inventory in parts",
+      );
+      expect(details.querySelectorAll("h3, h4")).toHaveLength(0);
+
+      details.open = true;
+
+      await fireEvent.click(
+        within(details).getByRole("button", {
+          name: /Copy part inventory prompt/i,
+        }),
+      );
+      await fireEvent.click(
+        within(details).getByRole("button", {
+          name: /Copy reconcile prompt/i,
+        }),
+      );
+      await fireEvent.click(
+        within(details).getByRole("button", {
+          name: /Copy reconcile script/i,
+        }),
+      );
+
+      expect(copyMock.mock.calls.map((c) => c[0])).toEqual([
+        STAGED_PART_INVENTORY_PROMPT,
+        STAGED_RECONCILE_INVENTORY_PROMPT,
+        STAGED_RECONCILE_SCRIPT,
+      ]);
+      expect(
+        details.querySelector(
+          'a[href="/schemas/adventure-checkpoint/v1.json"]',
+        ),
+      ).toBeTruthy();
+    });
+
+    it("resolves the multi-part checkpoint schema link with basePath when deployed under a subpath", () => {
+      config.base = "/codex/";
+      render(Page);
+
+      const details = screen.getByTestId("stage-inventory-parts");
+      expect(
+        details.querySelector(
+          'a[href="/codex/schemas/adventure-checkpoint/v1.json"]',
+        ),
+      ).toBeTruthy();
     });
 
     it("copies the right text per stage and the assemble script", async () => {
