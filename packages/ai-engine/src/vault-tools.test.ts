@@ -1159,12 +1159,13 @@ describe("vault-tools canonical player-safe projection & caching", () => {
     expect(body).toContain("[Redacted]");
   });
 
-  it("enforces temporalPolicy across search, get_entity, connections, and dangling links", async () => {
+  it("enforces temporalPolicy across search, get_entity, connections, and withhold free-form event prose", async () => {
     const pastEvent = makeEntity({
       id: "evt-600",
       title: "Harbour Founding",
       type: "event",
-      content: "Settled in 600; watch [Future War](evt-650).",
+      content:
+        "Settled in 600; in 650 King Malgor burns the western pier. Watch [Future War](evt-650).",
       lore: undefined,
     });
     const futureEvent = makeEntity({
@@ -1217,6 +1218,8 @@ describe("vault-tools canonical player-safe projection & caching", () => {
     const temporalPolicy = {
       cacheKey: "year-618",
       classifyEntity: (e: Entity) => periods[e.id] ?? "uncertain",
+      formatEntityDate: (e: Entity) =>
+        e.id === "evt-600" ? "Year 600" : undefined,
     };
 
     const futureSearch = await executeVaultToolCall(
@@ -1224,6 +1227,19 @@ describe("vault-tools canonical player-safe projection & caching", () => {
       { vault, secrecyPolicy: "player-visible", temporalPolicy },
     );
     expect(futureSearch.response.results).toEqual([]);
+
+    // Future facts written inside an earlier event's unstructured body must not leak.
+    const eventProseSpoilerSearch = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "Malgor" } },
+      { vault, secrecyPolicy: "player-visible", temporalPolicy },
+    );
+    expect(eventProseSpoilerSearch.response.results).toEqual([]);
+
+    const historicalDateSearch = await executeVaultToolCall(
+      { name: "search_vault", args: { query: "Year 600" } },
+      { vault, secrecyPolicy: "player-visible", temporalPolicy },
+    );
+    expect(historicalDateSearch.entityIds).toEqual(["evt-600"]);
 
     const futureGet = await executeVaultToolCall(
       { name: "get_entity", args: { id: "evt-650" } },
@@ -1239,8 +1255,9 @@ describe("vault-tools canonical player-safe projection & caching", () => {
       { vault, secrecyPolicy: "player-visible", temporalPolicy },
     );
     expect(String(pastGet.response.content)).toBe(
-      "[Period applicability: historical] Settled in 600; watch [Redacted].",
+      "[Period applicability: historical] Harbour Founding (event, Year 600).",
     );
+    expect(String(pastGet.response.content)).not.toContain("Malgor");
 
     const bioSearch = await executeVaultToolCall(
       { name: "search_vault", args: { query: "siege" } },
@@ -1268,5 +1285,148 @@ describe("vault-tools canonical player-safe projection & caching", () => {
         label: "witnessed",
       },
     ]);
+  });
+
+  it("strictly bounds per-call unchanged slot checks, rotates refresh cursor, and supports O(1) mutation deltas without Object.values copies", async () => {
+    const spies: Array<ReturnType<typeof vi.spyOn>> = [];
+    const entities = Array.from({ length: 120 }, (_, idx) => {
+      const entity = makeEntity({
+        id: `ent-${idx}`,
+        title: `Entry ${idx}`,
+        content: `Static chronicle ${idx}.`,
+        lore: undefined,
+      });
+      spies.push(
+        vi
+          .spyOn(entity, "content", "get")
+          .mockImplementation(() => `Static chronicle ${idx}.`),
+      );
+      return entity;
+    });
+    // Use entities-proxy without extra enumerations when allEntities is present.
+    const entitiesMap: Record<string, Entity> = {};
+    for (const entity of entities) entitiesMap[entity.id] = entity;
+    const valuesSpy = vi.spyOn(Object, "values");
+    const vault = {
+      entities: entitiesMap,
+      allEntities: entities,
+      isGuest: false,
+      defaultVisibility: "visible" as const,
+      selectedEntityId: null,
+      inboundConnections: {},
+    } as VaultMinimal;
+
+    try {
+      // Complete initial indexing over 2 calls with examine budget 60.
+      await executeVaultToolCall(
+        { name: "search_vault", args: { query: "Static" } },
+        {
+          vault,
+          secrecyPolicy: "player-visible",
+          maxSearchEntitiesToExamine: 60,
+          maxSearchEntitiesToTokenize: 60,
+        },
+      );
+      await executeVaultToolCall(
+        { name: "search_vault", args: { query: "Static" } },
+        {
+          vault,
+          secrecyPolicy: "player-visible",
+          maxSearchEntitiesToExamine: 60,
+          maxSearchEntitiesToTokenize: 60,
+        },
+      );
+      expect(valuesSpy).not.toHaveBeenCalled();
+
+      // Clear getter spies; on completed index with budget=30, a single untracked search
+      // must check AT MOST 30 slots total (never all 120), rotating cursor across calls.
+      for (const s of spies) s.mockClear();
+      await executeVaultToolCall(
+        { name: "search_vault", args: { query: "Entry" } },
+        {
+          vault,
+          secrecyPolicy: "player-visible",
+          maxSearchEntitiesToExamine: 30,
+        },
+      );
+      const readsPerCall = spies.reduce(
+        (sum, s) => sum + (s.mock.calls.length > 0 ? 1 : 0),
+        0,
+      );
+      expect(readsPerCall).toBeLessThanOrEqual(30);
+
+      // Next call checks the next rotated window (reaching slots beyond 30).
+      for (const s of spies) s.mockClear();
+      await executeVaultToolCall(
+        { name: "search_vault", args: { query: "Entry" } },
+        {
+          vault,
+          secrecyPolicy: "player-visible",
+          maxSearchEntitiesToExamine: 30,
+        },
+      );
+      const lateReads = spies
+        .slice(30, 90)
+        .filter((s) => s.mock.calls.length > 0).length;
+      expect(lateReads).toBeGreaterThan(0);
+
+      // With mutation delta tracking: unchanged revision performs ZERO slot checks;
+      // single dirty ID checks ONLY that slot.
+      let rev = 1;
+      const dirty = new Set<string>();
+      const resolveDirtyEntities = (sinceRevision?: string | number) => {
+        if (sinceRevision === undefined) return { revision: rev, reset: true };
+        if (sinceRevision === rev) return { revision: rev, unchanged: true };
+        return { revision: rev, dirtyIds: new Set(dirty) };
+      };
+      // First establish revision baseline (1 bounded sync pass sets lastRevision = 1).
+      await executeVaultToolCall(
+        { name: "search_vault", args: { query: "Entry" } },
+        { vault, secrecyPolicy: "player-visible", resolveDirtyEntities },
+      );
+      for (const s of spies) s.mockClear();
+
+      // Repeated search with same revision -> 0 reads across all 120 entities!
+      await executeVaultToolCall(
+        { name: "search_vault", args: { query: "NoSuchTokenAnywhere" } },
+        { vault, secrecyPolicy: "player-visible", resolveDirtyEntities },
+      );
+      expect(spies.some((s) => s.mock.calls.length > 0)).toBe(false);
+
+      // Even a matching search reads only the bounded returned result excerpts (<= 5), never scanning all 120!
+      await executeVaultToolCall(
+        { name: "search_vault", args: { query: "Entry" } },
+        { vault, secrecyPolicy: "player-visible", resolveDirtyEntities },
+      );
+      expect(
+        spies.filter((s) => s.mock.calls.length > 0).length,
+      ).toBeLessThanOrEqual(5);
+      for (const s of spies) s.mockClear();
+
+      // Single-entity mutation at slot 115 -> only slot 115 is read!
+      spies[115]!.mockImplementation(() => "Updated platinum astrolabe note.");
+      rev = 2;
+      dirty.add("ent-115");
+      const updated = await executeVaultToolCall(
+        { name: "search_vault", args: { query: "platinum astrolabe" } },
+        { vault, secrecyPolicy: "player-visible", resolveDirtyEntities },
+      );
+      expect(updated.entityIds).toEqual(["ent-115"]);
+      expect(spies[115]!.mock.calls.length).toBeGreaterThan(0);
+      expect(spies[1]!.mock.calls.length).toBe(0);
+
+      // Prototype key lookup fails cleanly without returning Object.prototype methods.
+      const protoRes = await executeVaultToolCall(
+        { name: "get_entity", args: { id: "toString" } },
+        { vault, secrecyPolicy: "player-visible" },
+      );
+      expect(protoRes).toMatchObject({
+        ok: false,
+        response: { error: "Not found" },
+      });
+    } finally {
+      valuesSpy.mockRestore();
+      for (const s of spies) s.mockRestore();
+    }
   });
 });

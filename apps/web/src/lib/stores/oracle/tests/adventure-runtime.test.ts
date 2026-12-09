@@ -441,9 +441,19 @@ describe("AdventureRuntime", () => {
     activeTurn.lease = manager.lease;
     const pending = activeTurn.submitAction("Look around");
     await generationEntered;
+    vaultCurrent = false;
     vaultEventBus.emit({ type: "VAULT_OPENING", vaultId: "vault-2" });
+    expect(activeTurn.phase).toBe("ready");
+    expect(activeTurn.readOnly).toBe(true);
+    expect(activeTurn.lease).toBeNull();
+    expect(activeTurn.errorMessage).toBe(
+      "Turn cancelled because the active vault changed.",
+    );
+    expect(await activeTurn.tryTakeControl()).toBe(false);
     await turnStopped;
     await pending;
+    expect(activeTurn.phase).toBe("ready");
+    expect(activeTurn.readOnly).toBe(true);
 
     const beforeDestroyCount = (
       vaultEventBus as unknown as { namedListeners: Map<string, unknown> }
@@ -454,6 +464,65 @@ describe("AdventureRuntime", () => {
       vaultEventBus as unknown as { namedListeners: Map<string, unknown> }
     ).namedListeners.size;
     expect(afterDestroyCount).toBe(beforeDestroyCount - 2);
+  });
+
+  it("prevents a late-settling aborted generation from overwriting a new vault session or phase", async () => {
+    let vaultCurrent = true;
+    let triggerVaultSwitch!: (vaultId: string) => void;
+    let resolveLateGeneration!: (value: typeof completeProposal) => void;
+    let enteredResolve!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      enteredResolve = resolve;
+    });
+    const { state, runtime, deps } = createAdventureRuntime({
+      subscribeVaultSwitch: (listener) => {
+        triggerVaultSwitch = listener;
+        return () => {};
+      },
+      isVaultCurrent: (vaultId) =>
+        vaultId === (vaultCurrent ? "vault-1" : "vault-2"),
+      generation: {
+        generate: () =>
+          new Promise((resolve) => {
+            enteredResolve();
+            resolveLateGeneration = resolve;
+          }),
+      },
+    });
+    const { AdventureActions } = await import("../adventure-actions");
+    const actions = new AdventureActions(runtime);
+    const oldSession = state.session!;
+    state.phase = "ready";
+
+    const pending = actions.submitAction("Open the iron gate");
+    await entered;
+
+    vaultCurrent = false;
+    triggerVaultSwitch("vault-2");
+    expect(state.phase).toBe("ready");
+    expect(state.readOnly).toBe(true);
+
+    // Replace with a brand-new session in vault-2 while the old request resolves late.
+    const nextSession = {
+      ...oldSession,
+      id: "adv-vault-2",
+      vaultId: "vault-2",
+      revision: 3,
+    };
+    state.session = nextSession;
+    state.readOnly = false;
+    state.errorMessage = null;
+    state.phase = "awaiting-roll";
+    const saveSpy = vi.spyOn(deps.repository, "save");
+
+    resolveLateGeneration(completeProposal);
+    await pending;
+
+    expect(saveSpy).not.toHaveBeenCalled();
+    expect(state.session).toBe(nextSession);
+    expect(state.phase).toBe("awaiting-roll");
+    expect(state.errorMessage).toBeNull();
+    expect(state.draft).toBe("Open the iron gate");
   });
 
   it("forwards the turn session to createVaultToolExecutor", async () => {

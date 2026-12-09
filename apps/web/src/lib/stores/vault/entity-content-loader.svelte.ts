@@ -97,6 +97,7 @@ export class EntityContentLoader {
     oldEntity: LocalEntity,
     newEntity: LocalEntity,
   ) => void;
+  private _onContentUpdated?: (id: string) => void;
 
   constructor(private deps: ContentLoaderDependencies) {
     this._unsubscribe = vaultEventBus.subscribe((event) => {
@@ -131,8 +132,10 @@ export class EntityContentLoader {
       oldEntity: LocalEntity,
       newEntity: LocalEntity,
     ) => void;
+    onContentUpdated?: (id: string) => void;
   }) {
     this._onMetadataRestored = callbacks.onMetadataRestored;
+    this._onContentUpdated = callbacks.onContentUpdated;
   }
 
   get entities(): Record<string, LocalEntity> {
@@ -154,6 +157,12 @@ export class EntityContentLoader {
   markContentLoaded(id: string) {
     this._contentLoadedIds.add(id);
     this._contentVerifiedIds.add(id);
+    this._onContentUpdated?.(id);
+  }
+
+  private markContentCacheHit(id: string) {
+    this._contentLoadedIds.add(id);
+    this._onContentUpdated?.(id);
   }
 
   async loadEntityContent(id: string): Promise<void> {
@@ -230,7 +239,7 @@ export class EntityContentLoader {
               content: cached.content,
               lore: cached.lore,
             };
-            this._contentLoadedIds.add(id);
+            this.markContentCacheHit(id);
             debugStore.log(
               `[EntityContentLoader] Priority 1 hit: Loaded chronicle/lore from cache for ${id}`,
             );

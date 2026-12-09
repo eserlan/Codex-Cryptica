@@ -6,13 +6,17 @@ import {
   type AdventureSummaryService,
   type AdventureTurnGenerationService,
   type AdventureVaultToolExecutor,
+  type VaultToolMutationDelta,
   type VaultToolTemporalPolicy,
 } from "@codex/ai-engine";
 import type { AdventureSession } from "@codex/adventure-engine";
 import type { WorldCalendar } from "chronology-engine";
 import type { Entity } from "schema";
 import { oracleBridge } from "#lib/cloud-bridge/oracle-bridge.js";
-import { classifyEntityAt } from "#lib/services/adventure/temporal-world-context.js";
+import {
+  classifyEntityAt,
+  formatEntityPeriodDate,
+} from "#lib/services/adventure/temporal-world-context.js";
 import { calendarStore } from "#lib/stores/calendar.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 
@@ -215,6 +219,9 @@ export interface AdventureVaultToolSource {
   isGuest?: boolean;
   loadEntityContent?: (id: string) => Promise<unknown>;
   isContentLoaded?: (id: string) => boolean;
+  getMutationDeltaSince?: (
+    sinceRevision?: string | number,
+  ) => VaultToolMutationDelta | undefined;
 }
 
 function createVaultAbortError(message: string): DOMException {
@@ -340,12 +347,35 @@ function buildTemporalPolicy(
     cacheKey: `${JSON.stringify(periodDate)}|${elapsedMinutes}|${calendar.revision ?? 1}|${calendar.presentYear ?? ""}`,
     classifyEntity: (entity) =>
       classifyEntityAt(entity, periodDate, calendar, elapsedMinutes),
+    formatEntityDate: (entity, applicability) =>
+      formatEntityPeriodDate(entity, calendar, applicability),
   };
 }
 
 export function isAdventureVaultCurrent(vaultId: string): boolean {
   if (vault.activeVaultId == null && !vault.isInitialized) return true;
   return vault.activeVaultId === vaultId && vault.isInitialized;
+}
+
+function createTurnDeltaResolver(
+  vaultSource: AdventureVaultToolSource,
+  turnScopeId: number,
+  loadedIdsDuringTurn: Set<string>,
+): (sinceRevision?: string | number) => VaultToolMutationDelta | undefined {
+  if (vaultSource.getMutationDeltaSince) {
+    return (sinceRevision) => vaultSource.getMutationDeltaSince!(sinceRevision);
+  }
+  const prefix = `turn-${turnScopeId}:`;
+  return (sinceRevision) => {
+    const revision = `${prefix}${loadedIdsDuringTurn.size}`;
+    if (sinceRevision === revision) {
+      return { revision, unchanged: true };
+    }
+    if (typeof sinceRevision === "string" && sinceRevision.startsWith(prefix)) {
+      return { revision, dirtyIds: new Set(loadedIdsDuringTurn) };
+    }
+    return { revision, reset: true };
+  };
 }
 
 export function createAdventureVaultToolExecutor(
@@ -362,17 +392,33 @@ export function createAdventureVaultToolExecutor(
   const boundIsGuest = Boolean(vaultSource.isGuest);
   const idHandles = createVaultToolHandleRegistry();
   const temporalPolicy = buildTemporalPolicy(session, getCalendar);
+  const loadedIdsDuringTurn = new Set<string>();
+  const resolveDirtyEntities = createTurnDeltaResolver(
+    vaultSource,
+    ++nextAdventureTurnRequestId,
+    loadedIdsDuringTurn,
+  );
+  const baseLoader = createVaultContentLoader(
+    boundVaultId,
+    boundEntitiesRef,
+    vaultSource,
+  );
+  const loadEntityContent = baseLoader
+    ? async (id: string, toolSignal?: AbortSignal) => {
+        loadedIdsDuringTurn.add(id);
+        return baseLoader(id, toolSignal);
+      }
+    : undefined;
 
   return async (call, signal) => {
     assertVaultCurrent(boundVaultId, boundEntitiesRef, vaultSource, signal);
+    const allEntities = vaultSource.allEntities;
     const result = await executeVaultToolCall(call, {
       vault: {
         activeVaultId: boundVaultId,
         selectedEntityId: vaultSource.selectedEntityId ?? null,
         entities: vaultSource.entities ?? {},
-        ...(vaultSource.allEntities
-          ? { allEntities: vaultSource.allEntities }
-          : {}),
+        ...(allEntities ? { allEntities } : {}),
         inboundConnections: vaultSource.inboundConnections ?? {},
         defaultVisibility: vaultSource.defaultVisibility ?? "visible",
         isGuest: boundIsGuest,
@@ -381,15 +427,15 @@ export function createAdventureVaultToolExecutor(
       secrecyPolicy: "player-visible",
       ...(authorizedEntityIds ? { authorizedEntityIds } : {}),
       ...(temporalPolicy ? { temporalPolicy } : {}),
+      ...(vaultSource.getMutationDeltaSince
+        ? { vaultCacheKey: vaultSource }
+        : {}),
+      resolveDirtyEntities,
       idHandles,
       maxEntityContentChars: ADVENTURE_ENTITY_CONTENT_CHARS,
       maxConnectionsToExamine: ADVENTURE_CONNECTIONS_TO_EXAMINE,
       getEntity: (id) => projectBoundedEntity(vaultSource.entities?.[id]),
-      loadEntityContent: createVaultContentLoader(
-        boundVaultId,
-        boundEntitiesRef,
-        vaultSource,
-      ),
+      loadEntityContent,
     });
     assertVaultCurrent(boundVaultId, boundEntitiesRef, vaultSource, signal);
     return result;

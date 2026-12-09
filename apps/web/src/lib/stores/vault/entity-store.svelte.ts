@@ -265,6 +265,9 @@ export class EntityStore {
           { [newEntity.id]: newEntity },
         );
       },
+      onContentUpdated: (id) => {
+        this.index.recordContentMutation(id);
+      },
     });
 
     if (this._eventBusUnsubscribe) {
@@ -293,6 +296,10 @@ export class EntityStore {
     newMap: Record<string, LocalEntity>,
   ) {
     this.index.handleEntitiesUpdate(oldMap, newMap);
+  }
+
+  getMutationDeltaSince(sinceRevision?: string | number) {
+    return this.index.getMutationDeltaSince(sinceRevision);
   }
 
   // --- Persistence Delegation ---

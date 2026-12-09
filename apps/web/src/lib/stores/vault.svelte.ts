@@ -94,6 +94,15 @@ export class VaultStore {
   get graphStructureVersion() {
     return this.views.graphStructureVersion;
   }
+  getMutationDeltaSince(sinceRevision?: string | number) {
+    if (
+      this.isGuest ||
+      typeof this.entityStore?.getMutationDeltaSince !== "function"
+    ) {
+      return undefined;
+    }
+    return this.entityStore.getMutationDeltaSince(sinceRevision);
+  }
   get titleAndAliasIndex() {
     return this.views.titleAndAliasIndex;
   }

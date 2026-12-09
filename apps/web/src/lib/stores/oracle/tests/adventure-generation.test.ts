@@ -660,7 +660,7 @@ describe("createAdventureVaultToolExecutor", () => {
     expect(String(docGet.response.content)).not.toContain("Secret Ambush Plan");
   });
 
-  it("enforces the session world period across vault tools and preserves long (>1024 char) boundary redaction", async () => {
+  it("enforces the session world period without exposing event prose and preserves long (>1024 char) boundary redaction", async () => {
     const { DEFAULT_CALENDAR } = await import("chronology-engine");
     const longDraftTitle = `Secret Coup ${"z".repeat(1_500)}`;
     const draftCoup = {
@@ -673,12 +673,23 @@ describe("createAdventureVaultToolExecutor", () => {
       labels: [],
       status: "draft",
     } as any;
+    const undatedDock = {
+      id: "loc-dock",
+      title: "Timber Pier",
+      type: "location",
+      content: `${"p".repeat(7_990)}[${longDraftTitle}](draft-coup)`,
+      connections: [],
+      visibility: "visible",
+      labels: [],
+      status: "active",
+    } as any;
     const pastEvent = {
       id: "evt-600",
       title: "Pier Charter",
       type: "event",
       date: { year: 600 },
-      content: `${"p".repeat(7_990)}[${longDraftTitle}](draft-coup) and [Future Siege](evt-650)`,
+      content:
+        "Chartered in 600; in 650 King Malgor burns the western pier and [Future Siege](evt-650) begins.",
       connections: [],
       visibility: "visible",
       labels: [],
@@ -697,6 +708,7 @@ describe("createAdventureVaultToolExecutor", () => {
     } as any;
     const entities = {
       "draft-coup": draftCoup,
+      "loc-dock": undatedDock,
       "evt-600": pastEvent,
       "evt-650": futureEvent,
     };
@@ -710,6 +722,22 @@ describe("createAdventureVaultToolExecutor", () => {
       defaultVisibility: "visible" as const,
       isGuest: false,
     };
+
+    // Undated executor still sanitizes and redacts >1024-char dangling links at the output cut.
+    const undatedExecutor = createAdventureVaultToolExecutor(
+      "vault-a",
+      vaultSource,
+    );
+    const dockGet = await undatedExecutor({
+      name: "get_entity",
+      args: { id: "loc-dock" },
+    });
+    expect(dockGet.ok).toBe(true);
+    const dockBody = String(dockGet.response.content);
+    expect(dockBody.length).toBeLessThanOrEqual(8_000);
+    expect(dockBody).not.toContain("Secret Coup");
+    expect(dockBody).not.toContain("draft-coup");
+
     const datedSession = {
       id: "sess-1",
       vaultId: "vault-a",
@@ -720,7 +748,7 @@ describe("createAdventureVaultToolExecutor", () => {
       worldTime: { elapsedMinutes: 0 },
     } as any;
 
-    const executor = createAdventureVaultToolExecutor(
+    const datedExecutor = createAdventureVaultToolExecutor(
       "vault-a",
       vaultSource,
       null,
@@ -729,13 +757,19 @@ describe("createAdventureVaultToolExecutor", () => {
       () => DEFAULT_CALENDAR,
     );
 
-    const futureSearch = await executor({
+    const futureSearch = await datedExecutor({
       name: "search_vault",
       args: { query: "black fleet" },
     });
     expect(futureSearch.response.results).toEqual([]);
 
-    const futureGet = await executor({
+    const spoilerProseSearch = await datedExecutor({
+      name: "search_vault",
+      args: { query: "Malgor" },
+    });
+    expect(spoilerProseSearch.response.results).toEqual([]);
+
+    const futureGet = await datedExecutor({
       name: "get_entity",
       args: { id: "evt-650" },
     });
@@ -744,16 +778,15 @@ describe("createAdventureVaultToolExecutor", () => {
       response: { error: "Not found" },
     });
 
-    const pastGet = await executor({
+    const pastGet = await datedExecutor({
       name: "get_entity",
       args: { id: "evt-600" },
     });
     expect(pastGet.ok).toBe(true);
     const body = String(pastGet.response.content);
     expect(body).toContain("[Period applicability: historical]");
-    expect(body.length).toBeLessThanOrEqual(8_000);
-    expect(body).not.toContain("Secret Coup");
-    expect(body).not.toContain("draft-coup");
+    expect(body).toContain("Pier Charter (event");
+    expect(body).not.toContain("Malgor");
     expect(body).not.toContain("Future Siege");
     expect(body).not.toContain("evt-650");
   });

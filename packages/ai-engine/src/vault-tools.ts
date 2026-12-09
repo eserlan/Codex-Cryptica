@@ -226,6 +226,17 @@ export type VaultToolTemporalApplicability =
 export interface VaultToolTemporalPolicy {
   cacheKey: string;
   classifyEntity(entity: Entity): VaultToolTemporalApplicability | null;
+  formatEntityDate?(
+    entity: Entity,
+    applicability: VaultToolTemporalApplicability,
+  ): string | undefined;
+}
+
+export interface VaultToolMutationDelta {
+  revision: number | string;
+  unchanged?: boolean;
+  dirtyIds?: ReadonlySet<string>;
+  reset?: boolean;
 }
 
 export interface VaultToolDependencies {
@@ -244,6 +255,12 @@ export interface VaultToolDependencies {
   authorizedEntityIds?: ReadonlySet<string>;
   /** Session world-date policy binding search, lookup, connections, and links to period canon. */
   temporalPolicy?: VaultToolTemporalPolicy;
+  /** Optional incremental mutation tracker avoiding repeated whole-vault stamp scans. */
+  resolveDirtyEntities?: (
+    sinceRevision?: number | string,
+  ) => VaultToolMutationDelta | undefined;
+  /** Optional stable owner object keying incremental search state across array rebuilds. */
+  vaultCacheKey?: object;
   /** Optional handle registry preserving exact multi-hop lookups for long IDs. */
   idHandles?: VaultToolHandleRegistry;
   /** Optional limits for callers that need a smaller per-call work budget. */
@@ -265,14 +282,22 @@ export interface VaultToolExecutionResult {
   response: Record<string, unknown>;
 }
 
-function getAllEntities(vault: VaultMinimal): Entity[] {
-  if (vault.entities) {
-    const values = Object.values(vault.entities);
-    if (values.length > 0 || !vault.allEntities?.length) {
-      return values;
-    }
+function hasAnyKey(record: Record<string, unknown> | undefined): boolean {
+  if (!record) return false;
+  for (const key in record) {
+    if (Object.prototype.hasOwnProperty.call(record, key)) return true;
   }
-  return vault.allEntities ?? [];
+  return false;
+}
+
+function getAllEntities(vault: VaultMinimal): Entity[] {
+  if (
+    vault.allEntities &&
+    (vault.allEntities.length > 0 || !hasAnyKey(vault.entities))
+  ) {
+    return vault.allEntities;
+  }
+  return vault.entities ? Object.values(vault.entities) : [];
 }
 
 const allEntitiesIdMapCache = new WeakMap<
@@ -294,9 +319,25 @@ function getAllEntitiesIdMap(
 }
 
 function findEntityById(vault: VaultMinimal, id: string): Entity | undefined {
-  if (vault.entities?.[id]) return vault.entities[id];
+  if (vault.entities) {
+    const direct = Object.prototype.hasOwnProperty.call(vault.entities, id)
+      ? vault.entities[id]
+      : undefined;
+    if (direct) return direct;
+    if (hasAnyKey(vault.entities) && !vault.isGuest) return undefined;
+  }
   if (!vault.allEntities?.length) return undefined;
   return getAllEntitiesIdMap(vault.allEntities).get(id);
+}
+
+function resolveLiveEntity(entity: Entity, vault: VaultMinimal): Entity {
+  if (
+    vault.entities &&
+    Object.prototype.hasOwnProperty.call(vault.entities, entity.id)
+  ) {
+    return vault.entities[entity.id] ?? entity;
+  }
+  return entity;
 }
 
 const fallbackHandleRegistries = new WeakMap<object, VaultToolHandleRegistry>();
@@ -428,6 +469,7 @@ interface IndexedPlayerDoc {
 }
 
 interface IncrementalPlayerSearchState {
+  vaultId: string;
   defaultVisibility: "visible" | "hidden";
   maxIndexChars: number;
   excludeKey: string;
@@ -435,6 +477,10 @@ interface IncrementalPlayerSearchState {
   temporalKey: string;
   rawCount: number;
   indexedCursor: number;
+  refreshCursor: number;
+  lastRevision: number | string | undefined;
+  dirtySlots: Set<number>;
+  idToSlot: Map<string, number>;
   includedCount: number;
   totalContentTokens: number;
   docs: Array<IndexedPlayerDoc | undefined>;
@@ -564,6 +610,23 @@ function sanitizeBoundedBody(
   return (sanitized.content ?? "").trim();
 }
 
+function formatTemporalSummary(
+  entity: Entity,
+  applicability: VaultToolTemporalApplicability,
+  deps: VaultToolDependencies,
+): string {
+  const safeTitle = truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS);
+  const safeType = truncateBounded(entity.type, MAX_TOOL_TYPE_CHARS);
+  const rawDate = deps.temporalPolicy?.formatEntityDate?.(
+    entity,
+    applicability,
+  );
+  const datePart = rawDate?.trim()
+    ? `, ${truncateBounded(rawDate.trim(), MAX_TOOL_TYPE_CHARS)}`
+    : "";
+  return `[Period applicability: ${applicability}] ${safeTitle} (${safeType}${datePart}).`;
+}
+
 function projectPlayerSafeContent(
   entity: Entity,
   deps: VaultToolDependencies,
@@ -571,30 +634,13 @@ function projectPlayerSafeContent(
   options?: { ellipsis?: boolean; preSanitizeLimit?: number },
 ): string {
   const applicability = deps.temporalPolicy?.classifyEntity(entity) ?? null;
-  let body: string;
-  if (applicability) {
-    const label = `[Period applicability: ${applicability}] `;
-    if (entity.type === "event") {
-      const clean = sanitizeBoundedBody(
+  const body = applicability
+    ? formatTemporalSummary(entity, applicability, deps)
+    : sanitizeBoundedBody(
         entity,
         deps,
         options?.preSanitizeLimit ?? PRE_SANITIZE_CONTENT_CHARS,
       );
-      body = clean
-        ? `${label}${clean}`
-        : `${label}${entity.title} (${entity.type}).`;
-    } else {
-      const safeTitle = truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS);
-      const safeType = truncateBounded(entity.type, MAX_TOOL_TYPE_CHARS);
-      body = `${label}${safeTitle} (${safeType}).`;
-    }
-  } else {
-    body = sanitizeBoundedBody(
-      entity,
-      deps,
-      options?.preSanitizeLimit ?? PRE_SANITIZE_CONTENT_CHARS,
-    );
-  }
   return truncatePlayerSafeText(body, maxOutputChars, {
     ellipsis: options?.ellipsis ?? true,
   });
@@ -610,14 +656,21 @@ function resolvePlayerSearchIndexCap(deps: VaultToolDependencies): number {
 }
 
 function getVaultSnapshotCacheKey(deps: VaultToolDependencies): object {
-  const entityMap = deps.vault.entities;
-  if (entityMap && Object.keys(entityMap).length > 0) {
-    return entityMap;
+  if (deps.vaultCacheKey) {
+    return deps.vaultCacheKey;
   }
   if (deps.vault.allEntities && deps.vault.allEntities.length > 0) {
     return deps.vault.allEntities;
   }
-  return deps.idHandles ?? entityMap ?? deps.vault;
+  if (hasAnyKey(deps.vault.entities)) {
+    return deps.vault.entities;
+  }
+  return (
+    deps.idHandles ??
+    deps.vault.allEntities ??
+    deps.vault.entities ??
+    deps.vault
+  );
 }
 
 async function yieldBatchToEventLoop(
@@ -646,6 +699,9 @@ function removeDocFromIndex(
   state: IncrementalPlayerSearchState,
   doc: IndexedPlayerDoc,
 ): void {
+  if (state.idToSlot.get(doc.id) === doc.slot) {
+    state.idToSlot.delete(doc.id);
+  }
   if (doc.allowed) {
     state.includedCount = Math.max(0, state.includedCount - 1);
     state.totalContentTokens = Math.max(
@@ -676,6 +732,7 @@ function indexSingleDoc(
   deps: VaultToolDependencies,
 ): { tokenizedChars: number } {
   const stamp = createSourceStamp(entity);
+  state.idToSlot.set(stamp.id, slot);
   if (!isAllowedEntity(entity, deps)) {
     state.docs[slot] = {
       slot,
@@ -755,6 +812,7 @@ function indexSingleDoc(
 }
 
 function createIncrementalState(
+  vaultId: string,
   rawCount: number,
   defaultVisibility: "visible" | "hidden",
   maxIndexChars: number,
@@ -763,6 +821,7 @@ function createIncrementalState(
   temporalKey: string,
 ): IncrementalPlayerSearchState {
   return {
+    vaultId,
     defaultVisibility,
     maxIndexChars,
     excludeKey,
@@ -770,6 +829,10 @@ function createIncrementalState(
     temporalKey,
     rawCount,
     indexedCursor: 0,
+    refreshCursor: 0,
+    lastRevision: undefined,
+    dirtySlots: new Set(),
+    idToSlot: new Map(),
     includedCount: 0,
     totalContentTokens: 0,
     docs: [],
@@ -779,11 +842,34 @@ function createIncrementalState(
   };
 }
 
+function syncIncrementalArrayLength(
+  state: IncrementalPlayerSearchState,
+  nextCount: number,
+): void {
+  if (state.rawCount === nextCount) return;
+  if (nextCount < state.rawCount) {
+    for (let slot = nextCount; slot < state.docs.length; slot += 1) {
+      const removed = state.docs[slot];
+      if (removed) removeDocFromIndex(state, removed);
+    }
+    state.docs.length = nextCount;
+    state.indexedCursor = Math.min(state.indexedCursor, nextCount);
+    state.refreshCursor =
+      state.indexedCursor > 0 ? state.refreshCursor % state.indexedCursor : 0;
+    for (const dirty of state.dirtySlots) {
+      if (dirty >= nextCount) state.dirtySlots.delete(dirty);
+    }
+  }
+  state.rawCount = nextCount;
+  state.lastRevision = undefined;
+}
+
 function getOrCreateIncrementalState(
   rawEntities: readonly Entity[],
   deps: VaultToolDependencies,
 ): IncrementalPlayerSearchState {
   const cacheKey = getVaultSnapshotCacheKey(deps);
+  const vaultId = deps.vault.activeVaultId ?? "";
   const defaultVisibility = deps.vault.defaultVisibility ?? "visible";
   const maxIndexChars = resolvePlayerSearchIndexCap(deps);
   const excludeKey = serializeIdSet(deps.excludeIds);
@@ -798,6 +884,7 @@ function getOrCreateIncrementalState(
 
   let state = variants.find(
     (entry) =>
+      entry.vaultId === vaultId &&
       entry.defaultVisibility === defaultVisibility &&
       entry.maxIndexChars === maxIndexChars &&
       entry.excludeKey === excludeKey &&
@@ -805,8 +892,9 @@ function getOrCreateIncrementalState(
       entry.temporalKey === temporalKey,
   );
 
-  if (!state || state.rawCount !== rawEntities.length) {
-    const fresh = createIncrementalState(
+  if (!state) {
+    state = createIncrementalState(
+      vaultId,
       rawEntities.length,
       defaultVisibility,
       maxIndexChars,
@@ -814,15 +902,13 @@ function getOrCreateIncrementalState(
       authorizedKey,
       temporalKey,
     );
-    const filtered = state
-      ? variants.filter((entry) => entry !== state)
-      : variants;
-    filtered.unshift(fresh);
-    if (filtered.length > MAX_PLAYER_PROJECTION_VARIANTS) {
-      filtered.length = MAX_PLAYER_PROJECTION_VARIANTS;
+    variants.unshift(state);
+    if (variants.length > MAX_PLAYER_PROJECTION_VARIANTS) {
+      variants.length = MAX_PLAYER_PROJECTION_VARIANTS;
     }
-    incrementalSearchCache.set(cacheKey, filtered);
-    state = fresh;
+    incrementalSearchCache.set(cacheKey, variants);
+  } else {
+    syncIncrementalArrayLength(state, rawEntities.length);
   }
 
   return state;
@@ -845,7 +931,7 @@ function isBudgetExhausted(budget: SearchMaintainBudget): boolean {
   );
 }
 
-function recordIndexedWork(
+function recordExaminedSlot(
   budget: SearchMaintainBudget,
   tokenizedChars: number,
 ): void {
@@ -855,27 +941,67 @@ function recordIndexedWork(
   budget.tokenizedChars += tokenizedChars;
 }
 
-async function refreshDirtyIndexedSlots(
+function planMutationRefresh(
+  state: IncrementalPlayerSearchState,
+  deps: VaultToolDependencies,
+): {
+  skipCursorSweep: boolean;
+  targetRevision: number | string | undefined;
+} {
+  const delta = deps.resolveDirtyEntities?.(state.lastRevision);
+  if (!delta) {
+    return { skipCursorSweep: false, targetRevision: undefined };
+  }
+  if (delta.reset) {
+    state.dirtySlots.clear();
+    return { skipCursorSweep: false, targetRevision: delta.revision };
+  }
+  if (delta.dirtyIds) {
+    for (const id of delta.dirtyIds) {
+      const slot = state.idToSlot.get(id);
+      if (slot !== undefined && slot < state.indexedCursor) {
+        state.dirtySlots.add(slot);
+      }
+    }
+  }
+  return { skipCursorSweep: true, targetRevision: delta.revision };
+}
+
+function refreshSingleSlot(
+  state: IncrementalPlayerSearchState,
+  slot: number,
+  current: Entity,
+  budget: SearchMaintainBudget,
+  deps: VaultToolDependencies,
+): void {
+  const existing = state.docs[slot];
+  if (existing && isEntityStampEqual(current, existing.stamp)) {
+    recordExaminedSlot(budget, 0);
+    return;
+  }
+  if (existing) removeDocFromIndex(state, existing);
+  const { tokenizedChars } = indexSingleDoc(state, slot, current, deps);
+  recordExaminedSlot(budget, tokenizedChars);
+}
+
+async function drainDirtySlots(
   state: IncrementalPlayerSearchState,
   rawEntities: readonly Entity[],
   budget: SearchMaintainBudget,
   deps: VaultToolDependencies,
   maybeYield: () => Promise<void>,
-): Promise<boolean> {
-  const limitRefresh = Math.min(state.indexedCursor, rawEntities.length);
-  for (let slot = 0; slot < limitRefresh; slot += 1) {
+): Promise<void> {
+  for (const slot of state.dirtySlots) {
+    if (isBudgetExhausted(budget)) break;
     assertNotAborted(deps.signal);
-    const existing = state.docs[slot];
-    const current = rawEntities[slot];
-    if (!existing || !isEntityStampEqual(current, existing.stamp)) {
-      if (existing) removeDocFromIndex(state, existing);
-      const { tokenizedChars } = indexSingleDoc(state, slot, current, deps);
-      recordIndexedWork(budget, tokenizedChars);
-      if (isBudgetExhausted(budget)) return false;
+    state.dirtySlots.delete(slot);
+    if (slot < 0 || slot >= state.indexedCursor || slot >= rawEntities.length) {
+      continue;
     }
+    const current = resolveLiveEntity(rawEntities[slot], deps.vault);
+    refreshSingleSlot(state, slot, current, budget, deps);
     await maybeYield();
   }
-  return true;
 }
 
 async function advanceIncrementalCursor(
@@ -891,16 +1017,36 @@ async function advanceIncrementalCursor(
   ) {
     assertNotAborted(deps.signal);
     const slot = state.indexedCursor;
-    const { tokenizedChars } = indexSingleDoc(
-      state,
-      slot,
-      rawEntities[slot],
-      deps,
-    );
+    const current = resolveLiveEntity(rawEntities[slot], deps.vault);
+    const { tokenizedChars } = indexSingleDoc(state, slot, current, deps);
     state.indexedCursor += 1;
-    recordIndexedWork(budget, tokenizedChars);
+    recordExaminedSlot(budget, tokenizedChars);
     await maybeYield();
   }
+}
+
+async function sweepRefreshCursor(
+  state: IncrementalPlayerSearchState,
+  rawEntities: readonly Entity[],
+  budget: SearchMaintainBudget,
+  deps: VaultToolDependencies,
+  maybeYield: () => Promise<void>,
+): Promise<boolean> {
+  const totalIndexed = Math.min(state.indexedCursor, rawEntities.length);
+  if (totalIndexed === 0 || isBudgetExhausted(budget)) {
+    return totalIndexed === 0;
+  }
+  let checked = 0;
+  while (checked < totalIndexed && !isBudgetExhausted(budget)) {
+    assertNotAborted(deps.signal);
+    const slot = state.refreshCursor % totalIndexed;
+    state.refreshCursor = (slot + 1) % totalIndexed;
+    checked += 1;
+    const current = resolveLiveEntity(rawEntities[slot], deps.vault);
+    refreshSingleSlot(state, slot, current, budget, deps);
+    await maybeYield();
+  }
+  return checked >= totalIndexed;
 }
 
 async function maintainIncrementalIndex(
@@ -936,15 +1082,14 @@ async function maintainIncrementalIndex(
     assertNotAborted(deps.signal);
   };
 
-  const canAdvance = await refreshDirtyIndexedSlots(
-    state,
-    rawEntities,
-    budget,
-    deps,
-    maybeYield,
-  );
-  if (canAdvance) {
-    await advanceIncrementalCursor(
+  const plan = planMutationRefresh(state, deps);
+  await drainDirtySlots(state, rawEntities, budget, deps, maybeYield);
+  await advanceIncrementalCursor(state, rawEntities, budget, deps, maybeYield);
+
+  const backfillComplete = state.indexedCursor >= rawEntities.length;
+  let sweepComplete = plan.skipCursorSweep;
+  if (backfillComplete && !plan.skipCursorSweep) {
+    sweepComplete = await sweepRefreshCursor(
       state,
       rawEntities,
       budget,
@@ -952,7 +1097,15 @@ async function maintainIncrementalIndex(
       maybeYield,
     );
   }
-  return state.indexedCursor < rawEntities.length;
+  if (
+    plan.targetRevision !== undefined &&
+    backfillComplete &&
+    state.dirtySlots.size === 0 &&
+    sweepComplete
+  ) {
+    state.lastRevision = plan.targetRevision;
+  }
+  return !backfillComplete;
 }
 
 function addPartialVocabCandidates(
@@ -1071,25 +1224,26 @@ function scanSingleCharMatches(
   deps: VaultToolDependencies,
 ): Entity[] {
   const matches: Entity[] = [];
-  for (let i = 0; i < state.indexedCursor && matches.length < limit; i += 1) {
+  const scanLimit = Math.min(
+    state.indexedCursor,
+    Math.max(
+      1,
+      deps.maxSearchEntitiesToExamine ?? DEFAULT_MAX_SEARCH_ENTITIES_TO_EXAMINE,
+    ),
+  );
+  for (let i = 0; i < scanLimit && matches.length < limit; i += 1) {
     assertNotAborted(deps.signal);
     const doc = state.docs[i];
     if (!doc?.allowed) continue;
-    const excerpt = projectPlayerSafeContent(
-      doc.entity,
-      deps,
-      EXCERPT_MAX_CHARS,
-      { ellipsis: false, preSanitizeLimit: state.maxIndexChars },
-    );
-    const haystack = [
-      doc.entity.title,
-      doc.entity.type,
-      ...(doc.entity.aliases ?? []),
-      excerpt,
-    ]
+    const live = resolveLiveEntity(doc.entity, deps.vault);
+    const excerpt = projectPlayerSafeContent(live, deps, EXCERPT_MAX_CHARS, {
+      ellipsis: false,
+      preSanitizeLimit: state.maxIndexChars,
+    });
+    const haystack = [live.title, live.type, ...(live.aliases ?? []), excerpt]
       .join(" ")
       .toLowerCase();
-    if (haystack.includes(needle)) matches.push(doc.entity);
+    if (haystack.includes(needle)) matches.push(live);
   }
   return matches;
 }
@@ -1222,8 +1376,9 @@ async function runPlayerSearchVault(
     type: string;
     excerpt: string;
   }> = [];
-  for (const entity of searchOut.candidateEntities) {
+  for (const rawCandidate of searchOut.candidateEntities) {
     assertNotAborted(deps.signal);
+    const entity = resolveLiveEntity(rawCandidate, deps.vault);
     if (seen.has(entity.id) || results.length >= limit) continue;
     seen.add(entity.id);
     if (!isAllowedEntity(entity, deps)) continue;
