@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  adventureJsonGmOnlyReferenceIds,
   adventureJsonGmOnlyText,
   adventureJsonHiddenRecordIds,
   adventureJsonPlayerVisibleRecordIds,
@@ -281,5 +282,190 @@ describe("retrieval privacy inventory", () => {
     expect(protectedText).not.toContain("Public dock");
     expect(protectedText).not.toContain("Maren");
     expect(protectedText).not.toContain("Ferry keeper");
+  });
+
+  it("collects all schema-approved GM-only reference IDs from fieldVisibility without polluting hidden record IDs", () => {
+    const withLinkVisibility = makePackage({
+      locations: [
+        {
+          id: "loc-hub",
+          name: "Harbour Hub",
+          summary: "Central quay.",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+        {
+          id: "loc-pier",
+          name: "Timber Pier",
+          summary: "Public pier.",
+          parentLocationId: "loc-hub",
+          connections: [
+            {
+              targetLocationId: "loc-cove",
+              description: "Low-tide culvert",
+            },
+          ],
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          fieldVisibility: {
+            parentLocationId: "gm-only",
+            connections: "gm-only",
+          },
+        },
+        {
+          id: "loc-cove",
+          name: "Smuggler Cove",
+          summary: "Visible cove location.",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+      ],
+      factions: [
+        {
+          id: "fac-smugglers",
+          name: "Smugglers' Guild",
+          summary: "River syndicate.",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+      ],
+      actors: [
+        {
+          id: "actor-kell",
+          name: "Piermaster Kell",
+          summary: "Dock hand.",
+          factionId: "fac-smugglers",
+          locationId: "loc-pier",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          fieldVisibility: {
+            factionId: "gm-only",
+            locationId: "gm-only",
+          },
+        },
+        {
+          id: "actor-gm-only",
+          name: "Hidden Watch",
+          summary: "GM-only watcher without fieldVisibility override.",
+          locationId: "loc-hub",
+          visibility: "gm-only",
+          epistemicStatus: "explicit",
+        },
+      ],
+      scenes: [
+        {
+          id: "scene-1",
+          title: "Dockside",
+          summary: "Arrival.",
+          locationId: "loc-hub",
+          branches: [
+            {
+              targetSceneId: "scene-2",
+              description: "Through the culvert",
+            },
+          ],
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          fieldVisibility: {
+            locationId: "gm-only",
+            branches: "gm-only",
+          },
+        },
+        {
+          id: "scene-2",
+          title: "Cove Landing",
+          summary: "Visible cave scene.",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+      ],
+      encounters: [
+        {
+          id: "enc-1",
+          title: "Ambuscade",
+          description: "Skiff approaches.",
+          sceneId: "scene-1",
+          locationId: "loc-cove",
+          actorIds: ["actor-kell"],
+          alternativeSolutions: [],
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          fieldVisibility: {
+            sceneId: "gm-only",
+            locationId: "gm-only",
+            actorIds: "gm-only",
+          },
+        },
+      ],
+      clues: [
+        {
+          id: "clue-1",
+          text: "Chalk tally mark.",
+          leadTargetId: "fac-smugglers",
+          placedLocationId: "loc-pier",
+          placedActorId: "actor-kell",
+          placedSceneId: "scene-1",
+          alternativeSourceId: "loc-cove",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          fieldVisibility: {
+            leadTargetId: "gm-only",
+            placedLocationId: "gm-only",
+            placedActorId: "gm-only",
+            placedSceneId: "gm-only",
+            alternativeSourceId: "gm-only",
+          },
+        },
+      ],
+      rumours: [
+        {
+          id: "rumour-1",
+          text: "Word at the pier.",
+          truth: "true",
+          sourceActorId: "actor-kell",
+          sourceLocationId: "loc-pier",
+          targetEntityId: "fac-smugglers",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          fieldVisibility: {
+            sourceActorId: "gm-only",
+            sourceLocationId: "gm-only",
+            targetEntityId: "gm-only",
+          },
+        },
+      ],
+      items: [
+        {
+          id: "item-1",
+          name: "Signal Horn",
+          summary: "Brass horn.",
+          locationId: "loc-cove",
+          actorId: "actor-kell",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          fieldVisibility: {
+            locationId: "gm-only",
+            actorId: "gm-only",
+          },
+        },
+      ],
+    });
+
+    expect(adventureJsonHiddenRecordIds(withLinkVisibility)).toEqual([
+      "actor-gm-only",
+    ]);
+    expect(
+      new Set(adventureJsonGmOnlyReferenceIds(withLinkVisibility)),
+    ).toEqual(
+      new Set([
+        "loc-hub",
+        "loc-cove",
+        "fac-smugglers",
+        "loc-pier",
+        "scene-2",
+        "scene-1",
+        "actor-kell",
+      ]),
+    );
   });
 });

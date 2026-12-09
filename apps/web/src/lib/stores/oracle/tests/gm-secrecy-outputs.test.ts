@@ -424,4 +424,171 @@ describe("GM-only secrecy outputs: follow-ups", () => {
       play.stop();
     }
   });
+
+  it("blocks GM-only link IDs pointing to player-visible targets across previews, turns, and the leak harness while allowing target names", async () => {
+    const pkg = structuredClone(canaryReferencePackage);
+    const factionId = "faction-smugglers";
+    const factionName = "Smugglers' Guild";
+    const branchTargetId = "ros-branch-shrine";
+    const connectionTargetId = "loc-mill-yard";
+    const parentTargetId = "loc-greywater-bend";
+
+    pkg.factions.push({
+      id: factionId,
+      name: factionName,
+      summary: "Syndicate running night barges on the river.",
+      visibility: "player-visible",
+      epistemicStatus: "explicit",
+    });
+    pkg.locations = pkg.locations.map((loc) =>
+      loc.id === "loc-ferry-landing"
+        ? {
+            ...loc,
+            fieldVisibility: {
+              ...loc.fieldVisibility,
+              parentLocationId: "gm-only",
+              connections: "gm-only",
+            },
+          }
+        : loc,
+    );
+    pkg.actors = pkg.actors.map((actor) =>
+      actor.id === "canary-fv-actor"
+        ? {
+            ...actor,
+            factionId,
+            fieldVisibility: {
+              ...actor.fieldVisibility,
+              factionId: "gm-only",
+            },
+          }
+        : actor,
+    );
+    pkg.scenes = pkg.scenes.map((scene) =>
+      scene.id === "ros-scene-1-landing"
+        ? {
+            ...scene,
+            fieldVisibility: {
+              ...scene.fieldVisibility,
+              branches: "gm-only",
+            },
+          }
+        : scene,
+    );
+
+    const guarded = collectGmOnlyStrings(pkg);
+    for (const leakedLinkId of [
+      factionId,
+      parentTargetId,
+      connectionTargetId,
+      branchTargetId,
+    ]) {
+      expect(() =>
+        assertNoGmLeak(guarded, `Leaked link: ${leakedLinkId}`, "link leak"),
+      ).toThrow(/GM-only leak/);
+    }
+    expect(() =>
+      assertNoGmLeak(
+        guarded,
+        `Reports mention the ${factionName} at Greywater Bend and The Mill Yard.`,
+        "visible target names",
+      ),
+    ).not.toThrow();
+
+    const play = createPlay(pkg);
+    try {
+      await play.start();
+      const baseGenerate = play.deps.generation.generate;
+      let attempt = 0;
+      play.deps.generation.generate = async (request: {
+        onNarration?: (text: string) => void;
+      }) => {
+        attempt += 1;
+        if (attempt === 1) {
+          // Streamed chunk leaks GM-only factionId whose target faction is player-visible -> suppressed.
+          request.onNarration?.(`Piermaster Kell reports to ${factionId}.`);
+          expect(play.manager.streamedNarration).toBe("");
+          // Final narration leaks GM-only branch targetSceneId -> rejected & retried.
+          return turn(`A narrow path leads straight toward ${branchTargetId}.`);
+        }
+        return turn(
+          `Sailors from the ${factionName} unload silent barrels along The Ferry Landing.`,
+        );
+      };
+      try {
+        await play.manager.submitAction("Watch who meets Kell at the pier");
+        expect(attempt).toBe(2);
+        expect(play.manager.errorMessage).toBeNull();
+        expect(play.session.turns.at(-1)?.narration).toBe(
+          `Sailors from the ${factionName} unload silent barrels along The Ferry Landing.`,
+        );
+        await play.checkPlayerOutputs("after visible target name turn");
+      } finally {
+        play.deps.generation.generate = baseGenerate;
+      }
+
+      // Also verify a GM-only connection target ID leak in streamed preview + final turn fails cleanly.
+      let connectionLeaked = false;
+      play.deps.generation.generate = async (request: {
+        onNarration?: (text: string) => void;
+      }) => {
+        if (!connectionLeaked) {
+          connectionLeaked = true;
+          request.onNarration?.(`The reed path joins ${connectionTargetId}.`);
+          expect(play.manager.streamedNarration).toBe("");
+          return turn(`Tracks lead directly to ${connectionTargetId}.`);
+        }
+        return turn("Wet flagstones gleam beside the sluice.");
+      };
+      try {
+        await play.manager.submitAction("Inspect the muddy path");
+        expect(connectionLeaked).toBe(true);
+        expect(play.manager.errorMessage).toBeNull();
+        expect(play.session.turns.at(-1)?.narration).toBe(
+          "Wet flagstones gleam beside the sluice.",
+        );
+        await play.checkPlayerOutputs("after connection target retry");
+      } finally {
+        play.deps.generation.generate = baseGenerate;
+      }
+
+      // Valid canonical provenance pointing to the player-visible target record still commits cleanly.
+      const cleanTurn = turn(
+        `The ${factionName} maintains a toll chest nearby.`,
+      );
+      cleanTurn.visiblePatch.knownFacts.add = [
+        {
+          text: `${factionName} toll barges dock after dusk.`,
+          source: "canonical" as const,
+          sourceRecordId: factionId,
+        },
+      ] as any;
+      play.queue.push(cleanTurn);
+      await play.manager.submitAction("Ask about the toll chest");
+      expect(play.manager.errorMessage).toBeNull();
+      expect(
+        play.session.visibleState.knownFacts.some(
+          (fact) => fact.sourceRecordId === factionId,
+        ),
+      ).toBe(true);
+      assertNoGmLeak(
+        guarded,
+        play.manager.transcript,
+        "transcript after provenance",
+      );
+
+      // Roll-required setupNarration leaking a GM-only parentLocationId is rejected on both attempts.
+      const leakedRoll = {
+        ...rollProposal,
+        setupNarration: `Shadows lengthen across ${parentTargetId}.`,
+      };
+      play.queue.push(leakedRoll, leakedRoll);
+      await play.manager.submitAction("Trace the boundary markers");
+      expect(play.manager.phase).toBe("error");
+      expect(play.manager.errorMessage).toBeTruthy();
+      expect(play.session.pendingRoll).toBeNull();
+    } finally {
+      play.stop();
+    }
+  });
 });

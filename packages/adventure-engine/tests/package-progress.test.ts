@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { applyCompletedTurn, parseAdventureSession } from "../src";
+import {
+  AdventureJsonV1Schema,
+  adventureJsonGmOnlyReferenceIds,
+  adventureJsonGmOnlyText,
+  adventureJsonHiddenRecordIds,
+  adventureJsonNonSecretRecordIds,
+  adventureJsonPlayerVisibleRecordIds,
+  applyCompletedTurn,
+  detectPackageTextLeakage,
+  guardAdventureOocReply,
+  parseAdventureSession,
+} from "../src";
 import type { AdventureSession } from "../src";
 import { meta, proposal, session } from "./reducer-fixtures";
 
@@ -593,5 +604,181 @@ describe("package scene progress", () => {
         },
       ],
     });
+  });
+
+  it("blocks GM-only link IDs pointing to player-visible records across preview, turn, and OOC without blocking target names or plain-word prose", () => {
+    const pkg = AdventureJsonV1Schema.parse({
+      formatVersion: "adventure-json/v1",
+      id: "link-guard-test",
+      title: "Link Guard",
+      version: "1.0.0",
+      premise: { background: "Dockside", hook: "Investigate" },
+      source: { title: "Link Guard" },
+      locations: [
+        {
+          id: "loc-harbour",
+          name: "Harbour District",
+          summary: "Busy quay.",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+        {
+          id: "hall",
+          name: "Guild Hall",
+          summary: "Stone hall.",
+          parentLocationId: "loc-harbour",
+          connections: [{ targetLocationId: "loc-cove", description: "Steps" }],
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          fieldVisibility: {
+            parentLocationId: "gm-only",
+            connections: "gm-only",
+          },
+        },
+        {
+          id: "loc-cove",
+          name: "Low Cove",
+          summary: "Muddy shore.",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+      ],
+      actors: [
+        {
+          id: "actor-kell",
+          name: "Piermaster Kell",
+          summary: "Runs the jetty.",
+          factionId: "faction-smugglers",
+          locationId: "hall",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          fieldVisibility: { factionId: "gm-only", locationId: "gm-only" },
+        },
+      ],
+      factions: [
+        {
+          id: "faction-smugglers",
+          name: "Smugglers' Guild",
+          summary: "Syndicate on the water.",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+      ],
+      scenes: [
+        {
+          id: "s1",
+          title: "Landing",
+          summary: "Start.",
+          locationId: "loc-harbour",
+          branches: [{ targetSceneId: "s2", description: "Slip below" }],
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          fieldVisibility: { branches: "gm-only" },
+        },
+        {
+          id: "s2",
+          title: "Timber Vault",
+          summary: "Lower storeroom.",
+          locationId: "loc-cove",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+      ],
+      encounters: [],
+      clues: [],
+      rumours: [],
+      items: [],
+      secrets: [],
+      endings: [],
+      unresolved: [],
+    });
+
+    const guardMeta = {
+      ...meta,
+      packageSceneIds: ["s1", "s2"],
+      packageRecordIds: [
+        ...new Set([
+          ...adventureJsonHiddenRecordIds(pkg),
+          ...adventureJsonGmOnlyReferenceIds(pkg),
+        ]),
+      ],
+      packageVisibleRecordIds: adventureJsonPlayerVisibleRecordIds(pkg),
+      packageNonSecretRecordIds: adventureJsonNonSecretRecordIds(pkg),
+      packageGmOnlyText: adventureJsonGmOnlyText(pkg),
+    };
+
+    // Streamed preview: GM-only link IDs (including short structured "s2") are blocked.
+    for (const leakedId of [
+      "faction-smugglers",
+      "loc-harbour",
+      "loc-cove",
+      "s2",
+    ]) {
+      expect(
+        detectPackageTextLeakage(`Revealed link: ${leakedId}`, guardMeta),
+      ).toMatchObject([{ field: "root", secretId: "pinned-package-id" }]);
+    }
+
+    // Legitimate prose naming the visible target's human name or plain English word "hall" passes.
+    expect(
+      detectPackageTextLeakage(
+        "Smugglers' Guild sailors walk through the Guild Hall toward Harbour District.",
+        guardMeta,
+      ),
+    ).toEqual([]);
+
+    // OOC guard blocks GM-only link IDs while allowing visible target names.
+    const baseSession = {
+      ...packageSession(),
+      packageProgress: { sceneId: "s1" },
+    };
+    expect(
+      guardAdventureOocReply(
+        { kind: "ooc", answer: "Kell belongs to faction-smugglers." },
+        baseSession,
+        guardMeta,
+      ).leaked,
+    ).toBe(true);
+    expect(
+      guardAdventureOocReply(
+        {
+          kind: "ooc",
+          answer: "You can ask around the Harbour District hall.",
+        },
+        baseSession,
+        guardMeta,
+      ).leaked,
+    ).toBe(false);
+
+    // Completed turn rejects leaked GM-only link ID in narration, but allows visible target name + valid sourceRecordId provenance.
+    const leakedTurn = proposal();
+    leakedTurn.narration = "A secret tunnel connects to loc-cove.";
+    expect(
+      applyCompletedTurn(baseSession, leakedTurn, guardMeta),
+    ).toMatchObject({
+      ok: false,
+      errors: [
+        {
+          code: "hidden-leakage",
+          diagnostic: {
+            guard: "package-id",
+            field: "root.narration",
+            sourceRef: "pinned-package-id",
+          },
+        },
+      ],
+    });
+
+    const safeTurn = proposal();
+    safeTurn.narration =
+      "The Smugglers' Guild pier sits quiet beside the stone hall in Harbour District.";
+    safeTurn.visiblePatch.knownFacts.add = [
+      {
+        text: "Smugglers' Guild barges anchor near Harbour District.",
+        source: "canonical",
+        sourceRecordId: "faction-smugglers",
+      },
+    ];
+    expect(applyCompletedTurn(baseSession, safeTurn, guardMeta).ok).toBe(true);
   });
 });

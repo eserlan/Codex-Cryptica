@@ -9,6 +9,7 @@ import {
 } from "#lib/services/adventure/adventure-grounding-service.js";
 import {
   packageProgressIndex,
+  adventureJsonGmOnlyReferenceIds,
   adventureJsonGmOnlyText,
   adventureJsonHiddenRecordIds,
   adventureJsonNonSecretRecordIds,
@@ -406,10 +407,15 @@ export class AdventureRuntime {
     const pkg = session && this.deps.packages.peek(session);
     if (!pkg) return {};
     const scope = authorisedPackageRevelationScope(session.packageProgress);
+    const hiddenRecordIds = adventureJsonHiddenRecordIds(pkg);
+    const gmOnlyReferenceIds = adventureJsonGmOnlyReferenceIds(pkg);
     return {
       ...packageProgressIndex(pkg),
       packageSceneIds: pkg.scenes.map((scene) => scene.id),
-      packageRecordIds: adventureJsonHiddenRecordIds(pkg),
+      packageRecordIds:
+        gmOnlyReferenceIds.length === 0
+          ? hiddenRecordIds
+          : [...new Set([...hiddenRecordIds, ...gmOnlyReferenceIds])],
       packageVisibleRecordIds: adventureJsonPlayerVisibleRecordIds(pkg),
       packageNonSecretRecordIds: adventureJsonNonSecretRecordIds(pkg),
       packageGmOnlyText: adventureJsonGmOnlyText(pkg, scope),

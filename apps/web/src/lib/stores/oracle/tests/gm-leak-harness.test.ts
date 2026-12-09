@@ -1003,4 +1003,46 @@ describe("gap 6: fieldVisibility on player-visible records and endings (#5044)",
       /field alternativeSolutions\[0\]\.description \(partial quote\)$/,
     );
   });
+
+  it("guards structured link IDs marked gm-only in fieldVisibility even when their targets remain player-visible", () => {
+    const pkg = variant();
+    pkg.factions = [
+      ...pkg.factions,
+      {
+        id: "faction-smugglers",
+        name: "Smugglers' Guild",
+        summary: "Night barge syndicate.",
+        visibility: "player-visible",
+        epistemicStatus: "explicit",
+      },
+    ];
+    pkg.actors = [
+      ...pkg.actors,
+      {
+        id: "actor-kell",
+        name: "Kell",
+        summary: "Tends the landing mooring.",
+        factionId: "faction-smugglers",
+        visibility: "player-visible",
+        epistemicStatus: "explicit",
+        fieldVisibility: { factionId: "gm-only" },
+      },
+    ];
+
+    const entries = collectGmOnlyStrings(pkg);
+    expect(() =>
+      assertNoGmLeak(
+        entries,
+        "Kell works for faction-smugglers.",
+        "leaked faction link id",
+      ),
+    ).toThrow(/record actor-kell, field factionId$/);
+    expect(() =>
+      assertNoGmLeak(
+        entries,
+        "Smugglers' Guild sailors unload crates near Kell.",
+        "visible target name",
+      ),
+    ).not.toThrow();
+  });
 });

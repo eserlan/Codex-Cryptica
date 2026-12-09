@@ -1,4 +1,9 @@
 import { createBoundaryMatcher, isFreeTextMatchableId } from "./term-matcher";
+import {
+  ADVENTURE_JSON_REFERENCES,
+  FIELD_VISIBILITY_COLLECTIONS,
+  type FieldVisibilityCollectionName,
+} from "./reference-contract";
 import type { AdventureJsonV1 } from "./schema";
 import type { PackageProgress } from "../types";
 
@@ -177,6 +182,71 @@ function collectGmRecordText(
   appendAlternativeSolutionText(out, fields.alternativeSolutions);
   collectFieldVisibilityText(out, fields, allowReadAloud);
   appendTextValues(out, record.sourceRef?.textQuote);
+}
+
+const FIELD_VISIBILITY_COLLECTION_SET = new Set<string>(
+  FIELD_VISIBILITY_COLLECTIONS,
+);
+
+const FIELD_VISIBILITY_REFERENCE_PATHS: ReadonlyMap<
+  FieldVisibilityCollectionName,
+  readonly (readonly string[])[]
+> = (() => {
+  const grouped = new Map<
+    FieldVisibilityCollectionName,
+    Array<readonly string[]>
+  >();
+  for (const ref of ADVENTURE_JSON_REFERENCES) {
+    if (!FIELD_VISIBILITY_COLLECTION_SET.has(ref.source)) continue;
+    const collection = ref.source as FieldVisibilityCollectionName;
+    const list = grouped.get(collection) ?? [];
+    list.push(ref.segments);
+    grouped.set(collection, list);
+  }
+  return grouped;
+})();
+
+function appendReferenceSegmentIds(
+  out: Set<string>,
+  record: Record<string, unknown>,
+  segments: readonly string[],
+): void {
+  const value = record[segments[0]!];
+  if (segments.length === 3) {
+    if (!Array.isArray(value)) return;
+    const targetKey = segments[2]!;
+    for (const item of value) {
+      if (item && typeof item === "object") {
+        appendTextValues(out, (item as Record<string, unknown>)[targetKey]);
+      }
+    }
+    return;
+  }
+  appendTextValues(out, value);
+}
+
+/** Collects target IDs from reference fields marked `"gm-only"` in `fieldVisibility`. */
+export function adventureJsonGmOnlyReferenceIds(
+  pkg: AdventureJsonV1,
+): string[] {
+  const out = new Set<string>();
+  for (const collection of FIELD_VISIBILITY_COLLECTIONS) {
+    const refs = FIELD_VISIBILITY_REFERENCE_PATHS.get(collection);
+    if (!refs) continue;
+    for (const record of pkg[collection] as readonly Record<
+      string,
+      unknown
+    >[]) {
+      const fv = record.fieldVisibility as Record<string, unknown> | undefined;
+      if (!fv) continue;
+      for (const segments of refs) {
+        if (fv[segments[0]!] === "gm-only") {
+          appendReferenceSegmentIds(out, record, segments);
+        }
+      }
+    }
+  }
+  return [...out];
 }
 
 /** Collects unrevealed GM-only text across the package, omitting only explicitly authorised fields. */

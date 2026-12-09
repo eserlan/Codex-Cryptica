@@ -228,13 +228,24 @@ function* structuredReferenceArray(
     if (typeof id === "string") yield [`${path}[${index}]`, id];
 }
 
+const isStructuredReferenceId = (id: string) =>
+  id.length > 0 && !/^\p{L}+$/u.test(id);
+
 function addStructuredReferences(
   out: Collector,
   record: Loose,
   hiddenIds: ReadonlySet<string>,
 ): void {
-  for (const [field, id] of structuredReferenceLeaves(record, ""))
-    if (hiddenIds.has(id)) out.add(record.id, field, id);
+  for (const [field, id] of structuredReferenceLeaves(record, "")) {
+    if (hiddenIds.has(id)) {
+      out.add(record.id, field, id);
+    } else if (
+      record.fieldVisibility?.[rootFieldOf(field)] === "gm-only" &&
+      isStructuredReferenceId(id)
+    ) {
+      out.add(record.id, field, id, "id");
+    }
+  }
 }
 
 function guardOrAllowLeaf(
