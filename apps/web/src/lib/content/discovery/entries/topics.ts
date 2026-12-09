@@ -235,6 +235,38 @@ export const topicEntries: DiscoveryEntryInput[] = [
     status: "live",
   },
   {
+    id: "topic-magic-systems",
+    pageKind: "hub",
+    canonicalPath: "/topics/magic-systems",
+    primaryIntent: "magic systems worldbuilding hub and guides",
+    intentAliases: [
+      "magic systems topic hub",
+      "create evaluate and develop magic systems",
+      "ttrpg magic system guides and tools",
+      "hard soft and hybrid magic systems hub",
+    ],
+    audience:
+      "Worldbuilders, fiction writers, and tabletop RPG game masters designing or running magic",
+    userJob: "navigate",
+    uniqueValue:
+      "Curates Codex Cryptica's magic-system guides into three pathways — Creation, Evaluation & Mechanics, and World & Societal Consequences — framing hard, soft and hybrid magic against author intent alongside an original worked example and live tools.",
+    parentCluster: "magic-systems",
+    clusters: ["magic-systems", "worldbuilding"],
+    relatedIntents: [
+      "answer-create-magic-system",
+      "answer-how-does-magic-change-society-in-a-fantasy-world",
+      "answer-how-common-should-magic-be-in-a-fantasy-world",
+      "answer-magic-affects-politics-and-government",
+      "answer-magic-creates-social-classes-and-inequality",
+      "answer-magic-discovery-origin",
+      "for-fantasy-worldbuilding",
+      "generator-magic-item",
+      "tools-idea-developer",
+    ],
+    indexable: true,
+    status: "live",
+  },
+  {
     id: "topics-index",
     pageKind: "index",
     canonicalPath: "/topics",
@@ -242,7 +274,7 @@ export const topicEntries: DiscoveryEntryInput[] = [
     intentAliases: ["rpg topic hubs", "ttrpg campaign topics list"],
     userJob: "navigate",
     uniqueValue:
-      "Lists every live topic hub (heists, puzzles, pirates, solo play, D&D, star systems) in one crawlable directory so a reader can choose a campaign theme and reach its guides, examples and generators. /explore is the site-wide portal to every section; this page covers only topic hubs.",
+      "Lists every live topic hub (heists, puzzles, pirates, solo play, D&D, star systems, magic systems) in one crawlable directory so a reader can choose a campaign theme and reach its guides, examples and generators. /explore is the site-wide portal to every section; this page covers only topic hubs.",
     relatedIntents: ["explore-index"],
     indexable: true,
     status: "live",

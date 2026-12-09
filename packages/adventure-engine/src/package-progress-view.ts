@@ -1,4 +1,4 @@
-import type { AdventureJsonV1 } from "./adventure-json";
+import { isRecordFieldGmOnly, type AdventureJsonV1 } from "./adventure-json";
 import type {
   PackageProgress,
   PackageProgressEvent,
@@ -69,44 +69,93 @@ function countingRecordIds(events: readonly PackageProgressEvent[]): string[] {
 type PackageRecordDetails = Pick<PackageAuditEntry, "label" | "visibility">;
 interface PackageRecordIndex {
   byKind: Map<PackageRecordKind, Map<string, PackageRecordDetails>>;
-  sceneSummaries: Map<string, string>;
+  playerScenes: Map<string, PlayerProgressScene>;
+  playerClues: Map<string, string>;
 }
 
 const packageRecordIndexes = new WeakMap<AdventureJsonV1, PackageRecordIndex>();
 
+function toPlayerScene(
+  scene: AdventureJsonV1["scenes"][number],
+): PlayerProgressScene | undefined {
+  if (scene.visibility !== "player-visible") return undefined;
+  const title = isRecordFieldGmOnly(scene, "title") ? "" : scene.title;
+  const summary = isRecordFieldGmOnly(scene, "summary") ? "" : scene.summary;
+  return title || summary ? { id: scene.id, title, summary } : undefined;
+}
+
+function toPlayerClueText(
+  clue: AdventureJsonV1["clues"][number],
+): string | undefined {
+  if (clue.visibility !== "player-visible") return undefined;
+  return isRecordFieldGmOnly(clue, "text") ? undefined : clue.text;
+}
+
+function addAuditRecord(
+  records: Map<string, PackageRecordDetails>,
+  id: string,
+  label: string | undefined,
+  visibility: PackageRecordDetails["visibility"],
+): void {
+  if (!records.has(id)) records.set(id, { label: label || id, visibility });
+}
+
+function indexPlayerScenes(
+  scenes: AdventureJsonV1["scenes"],
+  audit: Map<string, PackageRecordDetails>,
+): Map<string, PlayerProgressScene> {
+  const playerScenes = new Map<string, PlayerProgressScene>();
+  for (const scene of scenes) {
+    addAuditRecord(audit, scene.id, scene.title, scene.visibility);
+    if (playerScenes.has(scene.id)) continue;
+    const projected = toPlayerScene(scene);
+    if (projected) playerScenes.set(scene.id, projected);
+  }
+  return playerScenes;
+}
+
+function indexPlayerClues(
+  clues: AdventureJsonV1["clues"],
+  audit: Map<string, PackageRecordDetails>,
+): Map<string, string> {
+  const playerClues = new Map<string, string>();
+  for (const clue of clues) {
+    addAuditRecord(audit, clue.id, clue.text, clue.visibility);
+    if (playerClues.has(clue.id)) continue;
+    const text = toPlayerClueText(clue);
+    if (text !== undefined) playerClues.set(clue.id, text);
+  }
+  return playerClues;
+}
+
 function indexPackageRecords(pkg: AdventureJsonV1): PackageRecordIndex {
   const cached = packageRecordIndexes.get(pkg);
   if (cached) return cached;
-  const index = new Map<PackageRecordKind, Map<string, PackageRecordDetails>>([
+  const byKind = new Map<PackageRecordKind, Map<string, PackageRecordDetails>>([
     ["scene", new Map()],
     ["encounter", new Map()],
     ["clue", new Map()],
     ["secret", new Map()],
   ]);
-  const add = (
-    kind: PackageRecordKind,
-    id: string,
-    label: string | undefined,
-    visibility: PackageRecordDetails["visibility"],
-  ) => {
-    const records = index.get(kind)!;
-    if (!records.has(id)) records.set(id, { label: label || id, visibility });
-  };
-
-  for (const scene of pkg.scenes)
-    add("scene", scene.id, scene.title, scene.visibility);
-  for (const encounter of pkg.encounters)
-    add("encounter", encounter.id, encounter.title, encounter.visibility);
-  for (const clue of pkg.clues)
-    add("clue", clue.id, clue.text, clue.visibility);
-  for (const secret of pkg.secrets)
-    add("secret", secret.id, secret.text, secret.visibility);
-  const result = {
-    byKind: index,
-    sceneSummaries: new Map(
-      pkg.scenes.map((scene) => [scene.id, scene.summary]),
-    ),
-  };
+  const playerScenes = indexPlayerScenes(pkg.scenes, byKind.get("scene")!);
+  for (const encounter of pkg.encounters) {
+    addAuditRecord(
+      byKind.get("encounter")!,
+      encounter.id,
+      encounter.title,
+      encounter.visibility,
+    );
+  }
+  const playerClues = indexPlayerClues(pkg.clues, byKind.get("clue")!);
+  for (const secret of pkg.secrets) {
+    addAuditRecord(
+      byKind.get("secret")!,
+      secret.id,
+      secret.text,
+      secret.visibility,
+    );
+  }
+  const result = { byKind, playerScenes, playerClues };
   packageRecordIndexes.set(pkg, result);
   return result;
 }
@@ -121,24 +170,19 @@ export function projectPlayerPackageProgress(
   const records = packageIndex.byKind;
   const scenes = records.get("scene")!;
   const clues = records.get("clue")!;
-  const sceneSummaries = packageIndex.sceneSummaries;
   const visited: PlayerProgressScene[] = [];
   const foundClues: PlayerPackageProgress["foundClues"] = [];
   for (const id of counted) {
-    const scene = scenes.get(id);
-    if (scene) {
-      if (scene.visibility === "player-visible") {
-        visited.push({
-          id,
-          title: scene.label,
-          summary: sceneSummaries.get(id) ?? "",
-        });
-      }
+    if (scenes.has(id)) {
+      const playerScene = packageIndex.playerScenes.get(id);
+      if (playerScene) visited.push(playerScene);
       continue;
     }
-    const clue = clues.get(id);
-    if (clue?.visibility === "player-visible") {
-      foundClues.push({ id, text: clue.label });
+    if (clues.has(id)) {
+      const playerText = packageIndex.playerClues.get(id);
+      if (playerText !== undefined) {
+        foundClues.push({ id, text: playerText });
+      }
     }
   }
   const currentScene = visited.find((scene) => scene.id === progress?.sceneId);

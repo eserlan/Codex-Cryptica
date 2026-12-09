@@ -149,6 +149,14 @@ export const howDoesMagicCreateSocialClassesAndInequality: AnswerConfigInput = {
     linkText: "Try the faction generator",
     href: "/generators/faction",
   },
+  relatedTopics: [
+    {
+      title: "Magic Systems Topic Hub",
+      href: "/topics/magic-systems",
+      description:
+        "Follow guides, a worked example and generators across magic creation, table evaluation and world consequences.",
+    },
+  ],
   relatedTools: [
     {
       title: "Faction generator",
@@ -193,6 +201,7 @@ export const howDoesMagicCreateSocialClassesAndInequality: AnswerConfigInput = {
     "how-common-should-magic-be-in-a-fantasy-world",
     "how-does-magic-change-society-in-a-fantasy-world",
     "how-do-characters-learn-and-improve-their-magic",
+    "how-do-you-design-limitations-for-a-magic-system",
   ],
   discovery: metadata.discovery,
   seo: {

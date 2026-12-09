@@ -273,6 +273,7 @@ export const howDoIRunAStealthMissionInATabletopRpg: AnswerConfigInput = {
     "how-do-i-improvise-npcs-in-dnd",
     "how-do-i-run-secret-doors-in-dnd",
     "how-do-i-run-a-sci-fi-horror-rpg",
+    "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
   ],
   discovery: metadata.discovery,
   seo: {
