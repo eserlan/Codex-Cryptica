@@ -212,6 +212,13 @@
               {#each [...proposal.summary, ...proposal.description, ...proposal.role, ...proposal.motivation, ...proposal.disposition] as text, textIndex (textIndex)}
                 <p class="text-xs whitespace-pre-line">{text}</p>
               {/each}
+              {#if proposal.gmOnly}
+                {#each [...proposal.gmOnly.summary, ...proposal.gmOnly.description, ...proposal.gmOnly.role, ...proposal.gmOnly.motivation, ...proposal.gmOnly.disposition] as gmText, gmIndex (gmIndex)}
+                  <p class="text-xs whitespace-pre-line">
+                    {gmText} (GM-only)
+                  </p>
+                {/each}
+              {/if}
               <p class="text-xs">{pageLabel(proposal.sourceRefs)}</p>
               <ul class="list-disc pl-5 text-xs">
                 {#each visibleEncounters as encounter (encounter.id)}

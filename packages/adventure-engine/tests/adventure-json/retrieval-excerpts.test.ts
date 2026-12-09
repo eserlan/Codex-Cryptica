@@ -79,4 +79,22 @@ describe("retrieval record excerpts", () => {
     expect(result[0]!.text).toBe("Visible: Kept");
     expect(result[1]!.text).toHaveLength(21);
   });
+
+  it("omits an empty player-visible shell when every line of a record is marked secret", () => {
+    const result = recordExcerpts(
+      new Set(),
+      "clue",
+      record,
+      [
+        ["Text", "Secret clue text", true],
+        ["Reveals", "The culprit", true],
+      ],
+      1000,
+    );
+    expect(result).toHaveLength(1);
+    expect(result[0]!.visibility).toBe("gm-only");
+    expect(result[0]!.text).toBe(
+      "Text: Secret clue text\nReveals: The culprit",
+    );
+  });
 });

@@ -9,6 +9,9 @@ import {
   completeProposal,
   createAdventureRuntime,
   now,
+  packageCacheFor,
+  packageRefFor,
+  referencePackage,
 } from "./adventure-fixtures";
 
 describe("AdventureState", () => {
@@ -551,6 +554,59 @@ describe("AdventureRuntime", () => {
       session.vaultId,
       session,
     );
+  });
+
+  it("caches packageMetadata object and packageRecordIds array references for the same immutable package", async () => {
+    const pkg = structuredClone(referencePackage);
+    const cache = packageCacheFor(pkg);
+    const { state, runtime } = createAdventureRuntime({ packages: cache });
+    state.session = {
+      ...state.session!,
+      sourcePackage: packageRefFor(pkg),
+      packageProgress: { sceneId: "ros-scene-1-landing" },
+    };
+    await cache.load(state.session);
+
+    const first = runtime.packageMetadata();
+    const second = runtime.packageMetadata();
+    expect(second).toBe(first);
+    expect(second.packageRecordIds).toBe(first.packageRecordIds);
+    expect(second.packageGmOnlyText).toBe(first.packageGmOnlyText);
+
+    // Advancing scene progress preserves the cached packageRecordIds reference.
+    state.session = {
+      ...state.session,
+      packageProgress: { sceneId: "ros-scene-2-yard" },
+    };
+    const afterScene = runtime.packageMetadata();
+    expect(afterScene.packageRecordIds).toBe(first.packageRecordIds);
+
+    // Switching to another cached package instance invalidates and rebuilds metadata.
+    const updatedPkg = {
+      ...structuredClone(pkg),
+      actors: [
+        ...pkg.actors,
+        {
+          id: "actor-new-hidden",
+          name: "New Spy",
+          summary: "Hidden agent.",
+          visibility: "gm-only" as const,
+          epistemicStatus: "explicit" as const,
+        },
+      ],
+    };
+    const nextCache = packageCacheFor(updatedPkg);
+    const nextRef = {
+      ...packageRefFor(updatedPkg),
+      hash: "c".repeat(64),
+    };
+    (runtime.deps as { packages: typeof cache }).packages = nextCache;
+    state.session = { ...state.session, sourcePackage: nextRef };
+    await nextCache.load(state.session);
+    const afterSwap = runtime.packageMetadata();
+    expect(afterSwap).not.toBe(first);
+    expect(afterSwap.packageRecordIds).not.toBe(first.packageRecordIds);
+    expect(afterSwap.packageRecordIds).toContain("actor-new-hidden");
   });
 });
 
