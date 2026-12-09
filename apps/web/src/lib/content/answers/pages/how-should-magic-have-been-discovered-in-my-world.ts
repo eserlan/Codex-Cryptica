@@ -220,7 +220,10 @@ export const howShouldMagicHaveBeenDiscoveredInMyWorld: AnswerConfigInput = {
     "how-common-should-magic-be-in-a-fantasy-world",
     "how-does-magic-change-society-in-a-fantasy-world",
     "how-do-characters-learn-and-improve-their-magic",
+    "how-do-you-create-an-original-magic-system",
+    "what-are-interesting-costs-of-using-magic",
     "how-do-you-design-limitations-for-a-magic-system",
+    "what-are-the-different-types-of-magic-systems",
   ],
   discovery: metadata.discovery,
   seo: {

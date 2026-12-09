@@ -89,6 +89,7 @@ import { howDoIUpgradeAPlayerCharactersWeaponWithoutReplacingIt } from "./how-do
 import { howDoIWriteAGoodCallOfCthulhuOneShot } from "./how-do-i-write-a-good-call-of-cthulhu-one-shot";
 import { howDoScarcityAndShortagesAffectPricesAndConflictInAnRpgWorld } from "./how-do-scarcity-and-shortages-affect-prices-and-conflict-in-an-rpg-world";
 import { howDoTradeRoutesShapeCitiesAndKingdomsInAnRpgWorld } from "./how-do-trade-routes-shape-cities-and-kingdoms-in-an-rpg-world";
+import { howDoYouBalanceAMagicSystem } from "./how-do-you-balance-a-magic-system";
 import { howDoYouBuildAPointCrawlForAnRpg } from "./how-do-you-build-a-point-crawl-for-an-rpg";
 import { howDoYouCreateABelievableFictionalReligion } from "./how-do-you-create-a-believable-fictional-religion";
 import { howDoYouCreateAFantasyCityThatFeelsAlive } from "./how-do-you-create-a-fantasy-city-that-feels-alive";
@@ -97,9 +98,11 @@ import { howDoYouCreateAFictionalLanguageForAnRpg } from "./how-do-you-create-a-
 import { howDoYouCreateAMagicSystem } from "./how-do-you-create-a-magic-system";
 import { howDoYouCreateAPantheon } from "./how-do-you-create-a-pantheon";
 import { howDoYouCreateASecretSocietyForAnRpgCampaign } from "./how-do-you-create-a-secret-society-for-an-rpg-campaign";
+import { howDoYouCreateAnOriginalMagicSystem } from "./how-do-you-create-an-original-magic-system";
 import { howDoYouCreateQuestHooksWithoutRailroading } from "./how-do-you-create-quest-hooks-without-railroading";
 import { howDoYouDesignLimitationsForAMagicSystem } from "./how-do-you-design-limitations-for-a-magic-system";
 import { howDoYouDesignRpgPuzzlesThatDoNotStallTheGame } from "./how-do-you-design-rpg-puzzles-that-do-not-stall-the-game";
+import { howDoYouFindLoopholesInAMagicSystem } from "./how-do-you-find-loopholes-in-a-magic-system";
 import { howDoYouGenerateUsefulRpgRumours } from "./how-do-you-generate-useful-rpg-rumours";
 import { howDoYouGiveHintsForAnRpgPuzzleWithoutGivingAwayTheAnswer } from "./how-do-you-give-hints-for-an-rpg-puzzle-without-giving-away-the-answer";
 import { howDoYouHandleCharacterDeathInATabletopRpg } from "./how-do-you-handle-character-death-in-a-tabletop-rpg";
@@ -113,6 +116,7 @@ import { howDoYouKeepNotesForASoloRpgCampaign } from "./how-do-you-keep-notes-fo
 import { howDoYouKeepTrackOfNpcsInALongCampaign } from "./how-do-you-keep-track-of-npcs-in-a-long-campaign";
 import { howDoYouKeepTrackOfTimeInATabletopCampaign } from "./how-do-you-keep-track-of-time-in-a-tabletop-campaign";
 import { howDoYouMakeABossFightMemorableInATabletopRpg } from "./how-do-you-make-a-boss-fight-memorable-in-a-tabletop-rpg";
+import { howDoYouMakeAMagicSystemInternallyConsistent } from "./how-do-you-make-a-magic-system-internally-consistent";
 import { howDoYouMakeASingleEnemyBossFightInteresting } from "./how-do-you-make-a-single-enemy-boss-fight-interesting";
 import { howDoYouMakeATabletopRpgSessionMoreEngaging } from "./how-do-you-make-a-tabletop-rpg-session-more-engaging";
 import { howDoYouMakeAnAlienSpeciesFeelBelievable } from "./how-do-you-make-an-alien-species-feel-believable";
@@ -166,8 +170,10 @@ import { pointCrawlVsHexCrawl } from "./point-crawl-vs-hex-crawl";
 import { shouldIDevelopMyCharactersOrMyWorldFirst } from "./should-i-develop-my-characters-or-my-world-first";
 import { shouldIShareWorldbuildingNotesWithMyPlayers } from "./should-i-share-worldbuilding-notes-with-my-players";
 import { stopPlayersInvestigatingEveryDetail } from "./stop-players-investigating-every-detail";
+import { whatAreInterestingCostsOfUsingMagic } from "./what-are-interesting-costs-of-using-magic";
 import { whatAreTheBestClasslessFantasyRpgsWithSkillBasedProgression } from "./what-are-the-best-classless-fantasy-rpgs-with-skill-based-progression";
 import { whatAreTheClassicMustPlayTabletopRpgAdventures } from "./what-are-the-classic-must-play-tabletop-rpg-adventures";
+import { whatAreTheDifferentTypesOfMagicSystems } from "./what-are-the-different-types-of-magic-systems";
 import { whatAreTheProsAndConsOfBecomingADungeonMaster } from "./what-are-the-pros-and-cons-of-becoming-a-dungeon-master";
 import { whatCanIDoOnMyTurnInDndCombat } from "./what-can-i-do-on-my-turn-in-dnd-combat";
 import { whatCanPlayersActuallyBuyAndSellInAFantasySettlement } from "./what-can-players-actually-buy-and-sell-in-a-fantasy-settlement";
@@ -301,6 +307,7 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     howDoIWriteAGoodCallOfCthulhuOneShot,
     howDoScarcityAndShortagesAffectPricesAndConflictInAnRpgWorld,
     howDoTradeRoutesShapeCitiesAndKingdomsInAnRpgWorld,
+    howDoYouBalanceAMagicSystem,
     howDoYouBuildAPointCrawlForAnRpg,
     howDoYouCreateABelievableFictionalReligion,
     howDoYouCreateAFantasyCityThatFeelsAlive,
@@ -309,9 +316,11 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     howDoYouCreateAMagicSystem,
     howDoYouCreateAPantheon,
     howDoYouCreateASecretSocietyForAnRpgCampaign,
+    howDoYouCreateAnOriginalMagicSystem,
     howDoYouCreateQuestHooksWithoutRailroading,
     howDoYouDesignLimitationsForAMagicSystem,
     howDoYouDesignRpgPuzzlesThatDoNotStallTheGame,
+    howDoYouFindLoopholesInAMagicSystem,
     howDoYouGenerateUsefulRpgRumours,
     howDoYouGiveHintsForAnRpgPuzzleWithoutGivingAwayTheAnswer,
     howDoYouHandleCharacterDeathInATabletopRpg,
@@ -325,6 +334,7 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     howDoYouKeepTrackOfNpcsInALongCampaign,
     howDoYouKeepTrackOfTimeInATabletopCampaign,
     howDoYouMakeABossFightMemorableInATabletopRpg,
+    howDoYouMakeAMagicSystemInternallyConsistent,
     howDoYouMakeASingleEnemyBossFightInteresting,
     howDoYouMakeATabletopRpgSessionMoreEngaging,
     howDoYouMakeAnAlienSpeciesFeelBelievable,
@@ -378,8 +388,10 @@ export const answers: Record<string, AnswerConfig> = Object.fromEntries(
     shouldIDevelopMyCharactersOrMyWorldFirst,
     shouldIShareWorldbuildingNotesWithMyPlayers,
     stopPlayersInvestigatingEveryDetail,
+    whatAreInterestingCostsOfUsingMagic,
     whatAreTheBestClasslessFantasyRpgsWithSkillBasedProgression,
     whatAreTheClassicMustPlayTabletopRpgAdventures,
+    whatAreTheDifferentTypesOfMagicSystems,
     whatAreTheProsAndConsOfBecomingADungeonMaster,
     whatCanIDoOnMyTurnInDndCombat,
     whatCanPlayersActuallyBuyAndSellInAFantasySettlement,
