@@ -50,12 +50,12 @@ function normalizeGuestText(text: string): string {
     .toLowerCase();
 }
 
-function tokenizeGuestText(text: string): string[] {
+export function tokenizeGuestText(text: string): string[] {
   if (!text) return [];
   return normalizeGuestText(text).match(/[\p{L}\p{N}+]+/gu) ?? [];
 }
 
-function extractGuestQueryTokens(query: string): string[] {
+export function extractGuestQueryTokens(query: string): string[] {
   const raw = tokenizeGuestText(query);
   const filtered = raw.filter(
     (token) => token.length >= 2 && !GUEST_STOP_WORDS.has(token),
@@ -89,7 +89,9 @@ function buildGuestKeywords(entity: Entity): string {
   return parts.join(" ");
 }
 
-function buildTermFrequencies(tokens: readonly string[]): Map<string, number> {
+export function buildTermFrequencies(
+  tokens: readonly string[],
+): Map<string, number> {
   const tfMap = new Map<string, number>();
   for (const token of tokens) {
     tfMap.set(token, (tfMap.get(token) ?? 0) + 1);
@@ -193,7 +195,7 @@ function getOrBuildGuestIndex(
   return index;
 }
 
-function scoreGuestFieldBm25(
+export function scoreGuestFieldBm25(
   fieldTokens: readonly string[],
   tfMap: Map<string, number>,
   queryTokens: readonly string[],

@@ -68,6 +68,7 @@ function addThreadDiagnostics(
   if (info?.contextDiagnostics)
     metadata.contextDiagnostics = info.contextDiagnostics;
   if (info?.directorDelivery) metadata.directorDelivery = info.directorDelivery;
+  if (info?.toolCalls?.length) metadata.toolCalls = info.toolCalls;
 }
 
 // fallow-ignore-next-line complexity
@@ -142,6 +143,7 @@ export class AdventureRuntime {
   activeRestoreRequest = 0;
   generationController: AbortController | null = null;
   oocController: AbortController | null = null;
+  private unsubscribeVaultSwitch: (() => void) | null = null;
   private lastLocalSave: {
     sessionId: string;
     revision: number;
@@ -164,7 +166,32 @@ export class AdventureRuntime {
       deps.packages,
     );
     this.grounding = grounding;
-    deps.generation = grounding.wrap(deps.generation);
+    const groundedGeneration = grounding.wrap(deps.generation);
+    deps.generation = {
+      generate: (request, options) => {
+        const executeVaultTool =
+          request.executeVaultTool ??
+          deps.createVaultToolExecutor(
+            request.session.vaultId,
+            request.session,
+          );
+        return groundedGeneration.generate(
+          {
+            ...request,
+            executeVaultTool,
+            onToolStatus:
+              request.onToolStatus ??
+              ((searching) => {
+                this.state.consultingVault = searching;
+              }),
+          },
+          options,
+        );
+      },
+    };
+    this.unsubscribeVaultSwitch = deps.subscribeVaultSwitch((vaultId) => {
+      this.handleVaultSwitch(vaultId);
+    });
     this.background = new AdventureBackground(deps.idGenerator, grounding, () =>
       genreForTheme(themeStore.worldThemeId),
     );
@@ -224,6 +251,12 @@ export class AdventureRuntime {
       : "external-or-concurrent";
   }
 
+  dispose(): void {
+    this.unsubscribeVaultSwitch?.();
+    this.unsubscribeVaultSwitch = null;
+    this.state.consultingVault = false;
+  }
+
   async verifyControl(): Promise<void> {
     if (
       !this.state.lease ||
@@ -240,7 +273,8 @@ export class AdventureRuntime {
       !current ||
       current.id !== session.id ||
       current.vaultId !== session.vaultId ||
-      current.revision !== session.revision
+      current.revision !== session.revision ||
+      !this.deps.isVaultCurrent(session.vaultId)
     )
       throw new Error("stale-adventure-context");
   }
@@ -260,6 +294,79 @@ export class AdventureRuntime {
     if (pin.status === "available") return;
     await this.enterPackageUnavailable(pin.otherVersionAvailable);
     throw new Error("adventure-package-unavailable");
+  }
+
+  private recoverablePhaseFor(
+    session: AdventureSession | null,
+  ): AdventureState["phase"] {
+    if (!session) return "idle";
+    if (session.pendingRoll?.suppliedOutcome) return "ready-to-resolve";
+    if (session.pendingRoll) return "awaiting-roll";
+    return "ready";
+  }
+
+  /** True while the active session, write lease scope, and signal all belong to `session`. */
+  isGenerationWriteCurrent(
+    session: AdventureSession,
+    signal: AbortSignal,
+  ): boolean {
+    const current = this.state.session;
+    return Boolean(
+      !signal.aborted &&
+      !this.state.readOnly &&
+      this.generationController?.signal === signal &&
+      current &&
+      current.id === session.id &&
+      current.vaultId === session.vaultId &&
+      this.deps.isVaultCurrent(session.vaultId),
+    );
+  }
+
+  private handleVaultSwitch(nextVaultId: string): void {
+    const previousSession = this.state.session;
+    if (!previousSession || previousSession.vaultId === nextVaultId) {
+      return;
+    }
+    const wasGenerating =
+      this.state.phase === "generating" || this.state.phase === "starting";
+    const wasOocGenerating = this.state.oocGenerating;
+    this.summarizer.cancel();
+    this.generationController?.abort(
+      new DOMException(
+        "Turn cancelled because the active vault changed.",
+        "AbortError",
+      ),
+    );
+    this.generationController = null;
+    this.oocController?.abort(
+      new DOMException(
+        "Question cancelled because the active vault changed.",
+        "AbortError",
+      ),
+    );
+    this.oocController = null;
+    this.state.consultingVault = false;
+    this.state.streamedNarration = "";
+    this.state.oocGenerating = false;
+    this.state.readOnly = true;
+    if (wasGenerating) {
+      this.state.phase = this.recoverablePhaseFor(previousSession);
+      this.state.errorMessage =
+        "Turn cancelled because the active vault changed.";
+    }
+    if (wasOocGenerating) {
+      this.state.oocErrorMessage =
+        "Question cancelled because the active vault changed.";
+    }
+    const capturedLease = this.state.lease;
+    this.state.lease = null;
+    void this.deps
+      .clearGenerationInteraction(previousSession.id)
+      .catch(() => {});
+    void this.deps.coordinator.stop().catch(() => {});
+    if (capturedLease) {
+      void this.deps.authority.release(capturedLease).catch(() => {});
+    }
   }
 
   narrationPreview(sessionId: string, signal?: AbortSignal) {
@@ -449,6 +556,7 @@ export class AdventureRuntime {
     this.generationController = new AbortController();
     this.state.phase = "generating";
     this.state.streamedNarration = "";
+    this.state.consultingVault = false;
     this.state.errorMessage = null;
     return this.generationController.signal;
   }
@@ -456,6 +564,15 @@ export class AdventureRuntime {
   endTurnGeneration(signal: AbortSignal): void {
     if (this.generationController?.signal === signal) {
       this.generationController = null;
+      this.state.consultingVault = false;
+      if (signal.aborted && this.state.phase === "generating") {
+        this.state.phase = this.recoverablePhaseFor(this.state.session);
+      }
+    } else if (!this.generationController) {
+      this.state.consultingVault = false;
+      if (signal.aborted && this.state.phase === "generating") {
+        this.state.phase = this.recoverablePhaseFor(this.state.session);
+      }
     }
   }
 
@@ -490,8 +607,14 @@ export class AdventureRuntime {
     signal: AbortSignal,
     retryPhase: "ready" | "ready-to-resolve",
   ): void {
-    if (signal.aborted) return;
+    if (
+      signal.aborted ||
+      (this.generationController && this.generationController.signal !== signal)
+    ) {
+      return;
+    }
     this.state.streamedNarration = "";
+    this.state.consultingVault = false;
     const message = cause instanceof Error ? cause.message : String(cause);
     const cancelled =
       (cause instanceof DOMException && cause.name === "AbortError") ||
@@ -511,7 +634,15 @@ export class AdventureRuntime {
     cause: unknown,
     signal: AbortSignal,
     retryPhase: "ready" | "ready-to-resolve",
+    originSession: AdventureSession | null,
   ): Promise<void> {
+    if (
+      originSession &&
+      (this.state.session?.id !== originSession.id ||
+        this.state.session?.vaultId !== originSession.vaultId)
+    ) {
+      return;
+    }
     const isCurrentGeneration =
       !signal.aborted && this.generationController?.signal === signal;
     if (isCurrentGeneration && this.state.session) {
@@ -570,6 +701,7 @@ export class AdventureRuntime {
     generate: (signal: AbortSignal) => Promise<void>,
     retryPhase: "ready" | "ready-to-resolve",
   ): Promise<void> {
+    const originSession = this.state.session;
     const signal = this.startTurnGeneration();
     try {
       if (!(await this.packageStillAvailable(signal))) return;
@@ -579,7 +711,12 @@ export class AdventureRuntime {
       // cancelled generation, lost lease or failed local save.
       // An older cancelled turn may settle after a newer one has started.
       // Never clear the newer turn's provider context from that stale catch.
-      await this.handleTurnGenerationFailure(cause, signal, retryPhase);
+      await this.handleTurnGenerationFailure(
+        cause,
+        signal,
+        retryPhase,
+        originSession,
+      );
     } finally {
       this.endTurnGeneration(signal);
     }

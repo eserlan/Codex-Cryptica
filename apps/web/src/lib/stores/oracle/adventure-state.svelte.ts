@@ -35,6 +35,8 @@ export class AdventureState {
   oocErrorMessage = $state<string | null>(null);
   /** Uncommitted player-visible narration, cleared on failure or cancellation. */
   streamedNarration = $state("");
+  /** True while the AI GM is executing local read-only vault tool calls. */
+  consultingVault = $state(false);
   errorMessage = $state<string | null>(null);
   /** Details of the most recent engine-refused Play turn (never committed to session.turns). */
   lastTurnRejection = $state<TurnRejectionDiagnostic | null>(null);

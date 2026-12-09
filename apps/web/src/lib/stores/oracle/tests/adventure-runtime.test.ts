@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { AdventureState } from "../adventure-state.svelte";
 import { resolveAdventureDependencies } from "../adventure-dependencies";
+import { AdventureManager } from "../adventure-manager.svelte";
+import { vaultEventBus } from "#lib/stores/vault/events.svelte.js";
 import { acceptedSession, proposedSession } from "../adventure-session";
 import { AdventureTurnRejectedError } from "../adventure-turn-retry";
 import {
@@ -306,6 +308,248 @@ describe("AdventureRuntime", () => {
     });
     expect(metaAfterExternal.generation?.revisionMismatchCause).toBe(
       "external-or-concurrent",
+    );
+  });
+
+  it("aborts active generation synchronously on vault switch and rejects stale vault checks", async () => {
+    let triggerVaultSwitch!: (vaultId: string) => void;
+    let vaultCurrent = true;
+    const createVaultToolExecutor = vi.fn(() => async () => ({
+      ok: true,
+      name: "search_vault",
+      entityIds: [],
+      response: { results: [] },
+    }));
+    const { runtime, state, deps } = createAdventureRuntime({
+      createVaultToolExecutor,
+      subscribeVaultSwitch: (listener) => {
+        triggerVaultSwitch = listener;
+        return () => {};
+      },
+      isVaultCurrent: () => vaultCurrent,
+      generation: {
+        async generate(request) {
+          expect(request.executeVaultTool).toBeDefined();
+          return completeProposal;
+        },
+      },
+    });
+
+    await deps.generation.generate({
+      session: state.session!,
+      phase: "action",
+      playerAction: "Look around.",
+      anchors: [],
+      relevant: [],
+    });
+    expect(createVaultToolExecutor).toHaveBeenCalledWith(
+      state.session!.vaultId,
+      state.session!,
+    );
+
+    const signal = runtime.startTurnGeneration();
+    state.consultingVault = true;
+    state.streamedNarration = "Partial";
+    triggerVaultSwitch("vault-other");
+    expect(signal.aborted).toBe(true);
+    expect(state.consultingVault).toBe(false);
+    expect(state.streamedNarration).toBe("");
+
+    vaultCurrent = false;
+    await expect(
+      deps.generation.generate({
+        session: state.session!,
+        phase: "action",
+        playerAction: "Look around.",
+        anchors: [],
+        relevant: [],
+      }),
+    ).rejects.toThrow("stale-adventure-context");
+    await expect(
+      runtime.saveTurn(state.session!, {
+        ...state.session!,
+        revision: state.session!.revision + 1,
+      }),
+    ).rejects.toThrow("stale-adventure-context");
+  });
+
+  it("keeps default vault-switch subscription across bus reset, prevents stale saves, and unsubscribes on destroy", async () => {
+    let vaultCurrent = true;
+    const { subscribeVaultSwitch: _omit, ...baseDeps } =
+      createAdventureRuntime().deps;
+    const manager = new AdventureManager({
+      ...baseDeps,
+      isVaultCurrent: () => vaultCurrent,
+    });
+    const session = createAdventureRuntime().state.session!;
+    manager.session = session;
+    manager.lease = {
+      vaultId: session.vaultId,
+      sessionId: session.id,
+      ownerId: "owner",
+      fencingToken: 1,
+      expiresAt: Date.now() + 10_000,
+    };
+
+    const spy = vi.spyOn(baseDeps.repository, "save");
+    // Vault switches mid-flight right after generation finishes and before saveTurn writes.
+    const delayedSaveManager = new AdventureManager({
+      ...baseDeps,
+      isVaultCurrent: () => vaultCurrent,
+      generation: {
+        async generate() {
+          vaultCurrent = false;
+          return completeProposal;
+        },
+      },
+    });
+    delayedSaveManager.session = session;
+    delayedSaveManager.phase = "ready";
+    delayedSaveManager.lease = manager.lease;
+    await delayedSaveManager.submitAction("Check vault mismatch");
+    expect(spy).not.toHaveBeenCalled();
+    expect(delayedSaveManager.phase).toBe("error");
+    await delayedSaveManager.destroy();
+
+    // Named subscription survives vaultEventBus.reset() and aborts active turns.
+    vaultCurrent = true;
+    vaultEventBus.reset();
+    let resolveEntered!: () => void;
+    const generationEntered = new Promise<void>((resolve) => {
+      resolveEntered = resolve;
+    });
+    let releaseTurn!: () => void;
+    const turnStopped = new Promise<void>((resolve) => {
+      releaseTurn = resolve;
+    });
+    const activeTurn = new AdventureManager({
+      ...baseDeps,
+      isVaultCurrent: () => vaultCurrent,
+      generation: {
+        generate: (_req, opts) =>
+          new Promise((_resolve, reject) => {
+            resolveEntered();
+            opts?.signal?.addEventListener("abort", () => {
+              releaseTurn();
+              reject(opts.signal!.reason);
+            });
+          }),
+      },
+    });
+    activeTurn.session = session;
+    activeTurn.phase = "ready";
+    activeTurn.lease = manager.lease;
+    const pending = activeTurn.submitAction("Look around");
+    await generationEntered;
+    vaultCurrent = false;
+    vaultEventBus.emit({ type: "VAULT_OPENING", vaultId: "vault-2" });
+    expect(activeTurn.phase).toBe("ready");
+    expect(activeTurn.readOnly).toBe(true);
+    expect(activeTurn.lease).toBeNull();
+    expect(activeTurn.errorMessage).toBe(
+      "Turn cancelled because the active vault changed.",
+    );
+    expect(await activeTurn.tryTakeControl()).toBe(false);
+    await turnStopped;
+    await pending;
+    expect(activeTurn.phase).toBe("ready");
+    expect(activeTurn.readOnly).toBe(true);
+
+    const beforeDestroyCount = (
+      vaultEventBus as unknown as { namedListeners: Map<string, unknown> }
+    ).namedListeners.size;
+    await activeTurn.destroy();
+    await manager.destroy();
+    const afterDestroyCount = (
+      vaultEventBus as unknown as { namedListeners: Map<string, unknown> }
+    ).namedListeners.size;
+    expect(afterDestroyCount).toBe(beforeDestroyCount - 2);
+  });
+
+  it("prevents a late-settling aborted generation from overwriting a new vault session or phase", async () => {
+    let vaultCurrent = true;
+    let triggerVaultSwitch!: (vaultId: string) => void;
+    let resolveLateGeneration!: (value: typeof completeProposal) => void;
+    let enteredResolve!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      enteredResolve = resolve;
+    });
+    const { state, runtime, deps } = createAdventureRuntime({
+      subscribeVaultSwitch: (listener) => {
+        triggerVaultSwitch = listener;
+        return () => {};
+      },
+      isVaultCurrent: (vaultId) =>
+        vaultId === (vaultCurrent ? "vault-1" : "vault-2"),
+      generation: {
+        generate: () =>
+          new Promise((resolve) => {
+            enteredResolve();
+            resolveLateGeneration = resolve;
+          }),
+      },
+    });
+    const { AdventureActions } = await import("../adventure-actions");
+    const actions = new AdventureActions(runtime);
+    const oldSession = state.session!;
+    state.phase = "ready";
+
+    const pending = actions.submitAction("Open the iron gate");
+    await entered;
+
+    vaultCurrent = false;
+    triggerVaultSwitch("vault-2");
+    expect(state.phase).toBe("ready");
+    expect(state.readOnly).toBe(true);
+
+    // Replace with a brand-new session in vault-2 while the old request resolves late.
+    const nextSession = {
+      ...oldSession,
+      id: "adv-vault-2",
+      vaultId: "vault-2",
+      revision: 3,
+    };
+    state.session = nextSession;
+    state.readOnly = false;
+    state.errorMessage = null;
+    state.phase = "awaiting-roll";
+    const saveSpy = vi.spyOn(deps.repository, "save");
+
+    resolveLateGeneration(completeProposal);
+    await pending;
+
+    expect(saveSpy).not.toHaveBeenCalled();
+    expect(state.session).toBe(nextSession);
+    expect(state.phase).toBe("awaiting-roll");
+    expect(state.errorMessage).toBeNull();
+    expect(state.draft).toBe("Open the iron gate");
+  });
+
+  it("forwards the turn session to createVaultToolExecutor", async () => {
+    const createVaultToolExecutor = vi.fn(() => vi.fn());
+    const { state, runtime } = createAdventureRuntime({
+      createVaultToolExecutor,
+    });
+    const session = {
+      ...state.session!,
+      worldEntry: {
+        at: { year: 618 },
+        location: { kind: "provisional", name: "Harbour" },
+      },
+      worldTime: { elapsedMinutes: 30 },
+    } as any;
+
+    await runtime.deps.generation.generate({
+      session,
+      phase: "action",
+      playerAction: "Look around",
+      anchors: [],
+      relevant: [],
+    });
+
+    expect(createVaultToolExecutor).toHaveBeenCalledWith(
+      session.vaultId,
+      session,
     );
   });
 });

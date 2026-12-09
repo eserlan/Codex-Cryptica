@@ -202,16 +202,30 @@ export class OracleBridge {
     requestId: string,
     options?: { apiKey?: string; modelName?: string },
     onNarration?: (text: string) => void,
+    executeVaultTool?: (call: {
+      name: string;
+      args?: Record<string, unknown>;
+    }) => Promise<unknown>,
+    onToolStatus?: (searching: boolean) => void,
   ): Promise<unknown> {
     // Proxy callbacks must be top-level Comlink arguments. If nested in the
     // request, postMessage attempts to clone the function and throws.
     return this.ensureApi().then((api) =>
-      api.generateAdventureTurn(
-        request,
-        requestId,
-        options,
-        onNarration ? Comlink.proxy(onNarration) : undefined,
-      ),
+      executeVaultTool || onToolStatus
+        ? api.generateAdventureTurn(
+            request,
+            requestId,
+            options,
+            onNarration ? Comlink.proxy(onNarration) : undefined,
+            executeVaultTool ? Comlink.proxy(executeVaultTool) : undefined,
+            onToolStatus ? Comlink.proxy(onToolStatus) : undefined,
+          )
+        : api.generateAdventureTurn(
+            request,
+            requestId,
+            options,
+            onNarration ? Comlink.proxy(onNarration) : undefined,
+          ),
     );
   }
 

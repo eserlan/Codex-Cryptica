@@ -59,6 +59,52 @@ export class EntityIndexMaintainer {
    */
   private pendingIndexReplacements = new Map<string, LocalEntity>();
   private pendingGraphPatches = new Map<string, LocalEntity>();
+  private mutationRevision = 0;
+  private mutationLog: Array<{ rev: number; id: string | null }> = [];
+
+  recordContentMutation(id: string): void {
+    this.recordMutation(id);
+  }
+
+  getMutationDeltaSince(sinceRevision?: string | number): {
+    revision: number;
+    unchanged?: boolean;
+    dirtyIds?: ReadonlySet<string>;
+    reset?: boolean;
+  } {
+    const revision = this.mutationRevision;
+    if (
+      typeof sinceRevision !== "number" ||
+      sinceRevision < 0 ||
+      sinceRevision > revision
+    ) {
+      return { revision, reset: true };
+    }
+    if (sinceRevision === revision) return { revision, unchanged: true };
+    const oldestKept = this.mutationLog[0]?.rev;
+    if (oldestKept === undefined || sinceRevision < oldestKept - 1) {
+      return { revision, reset: true };
+    }
+    return this.collectDirtyIdsFromLog(revision, sinceRevision);
+  }
+
+  private collectDirtyIdsFromLog(revision: number, sinceRevision: number) {
+    const dirtyIds = new Set<string>();
+    for (const entry of this.mutationLog) {
+      if (entry.rev <= sinceRevision) continue;
+      if (entry.id === null) return { revision, reset: true };
+      dirtyIds.add(entry.id);
+    }
+    return { revision, dirtyIds };
+  }
+
+  private recordMutation(id: string | null): void {
+    this.mutationRevision += 1;
+    this.mutationLog.push({ rev: this.mutationRevision, id });
+    if (this.mutationLog.length > 512) {
+      this.mutationLog.splice(0, this.mutationLog.length - 256);
+    }
+  }
 
   rebuildIndexes(entities: Record<string, LocalEntity>) {
     // ⚡ Bolt Optimization: Use a single imperative loop over keys instead of Object.values() + .filter()
@@ -83,6 +129,7 @@ export class EntityIndexMaintainer {
     this.allActiveEntities = active;
     this.graphEntities = graph;
     this.bumpGraphStructureVersion();
+    this.recordMutation(null);
 
     const parentMap: Record<string, string[]> = {};
     const labelsSet = new Set<string>();
@@ -203,6 +250,7 @@ export class EntityIndexMaintainer {
           // graph elements resync for connection-only updates without
           // rebuilding all secondary indexes.
           this.pendingIndexReplacements.set(id, newEnt);
+          this.recordMutation(id);
           if (graphChanged) {
             this.patchGraphEntity(newEnt);
           }
@@ -240,6 +288,7 @@ export class EntityIndexMaintainer {
     this.allEntities.push(entity);
     this.graphEntities.push(entity);
     this.bumpGraphStructureVersion();
+    this.recordMutation(id);
     if (entity.status !== "draft") {
       this.allActiveEntities.push(entity);
     }
@@ -316,6 +365,7 @@ export class EntityIndexMaintainer {
     this.allEntities = this.allEntities.filter((e) => e.id !== id);
     this.graphEntities = this.graphEntities.filter((e) => e.id !== id);
     this.bumpGraphStructureVersion();
+    this.recordMutation(null);
     if (entity.status !== "draft") {
       this.allActiveEntities = this.allActiveEntities.filter(
         (e) => e.id !== id,
@@ -365,6 +415,7 @@ export class EntityIndexMaintainer {
 
   private incrementalUpdate(oldEntity: LocalEntity, newEntity: LocalEntity) {
     const id = newEntity.id;
+    this.recordMutation(id);
 
     const idx = this.allEntities.findIndex((e) => e.id === id);
     if (idx !== -1) {

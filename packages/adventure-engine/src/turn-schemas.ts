@@ -99,15 +99,15 @@ export const turnProposalSchema = z.discriminatedUnion("kind", [
   rollProposalSchema,
 ]);
 
-export const generationReasoningEffortSchema = z.enum([
+const generationReasoningEffortSchema = z.enum([
   "low",
   "medium",
   "high",
   "xhigh",
 ]);
-export const generationTransportSchema = z.enum(["interaction", "stateless"]);
-export const generationThreadModeSchema = z.enum(["new", "continued", "reset"]);
-export const generationResetReasonSchema = z.enum([
+const generationTransportSchema = z.enum(["interaction", "stateless"]);
+const generationThreadModeSchema = z.enum(["new", "continued", "reset"]);
+const generationResetReasonSchema = z.enum([
   "turn-refresh",
   "provider-expiry",
   "model-change",
@@ -215,6 +215,17 @@ export const generationMetadataSchema = z.object({
     })
     .optional(),
   scenarioIds: z.array(id).max(32).optional(),
+  toolCalls: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(64),
+        ok: z.boolean(),
+        durationMs: z.number().int().nonnegative().max(600_000),
+        entityIds: z.array(id).max(16).optional(),
+      }),
+    )
+    .max(16)
+    .optional(),
   progressCategory: z
     .enum([
       "scenario-stage-or-status-change",

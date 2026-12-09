@@ -65,21 +65,87 @@ function assertNotAborted(signal?: AbortSignal): void {
   throw err;
 }
 
+const MAX_BUDGET_SCAN_DEPTH = 16;
+
+function minJsonArrayChars(
+  items: readonly unknown[],
+  budget: { remaining: number },
+  depth: number,
+): boolean {
+  budget.remaining -= 2;
+  for (let i = 0; i < items.length; i++) {
+    if (i > 0) budget.remaining -= 1;
+    if (minJsonValueChars(items[i], budget, depth + 1)) return true;
+  }
+  return budget.remaining < 0;
+}
+
+function minJsonObjectChars(
+  record: object,
+  budget: { remaining: number },
+  depth: number,
+): boolean {
+  budget.remaining -= 2;
+  let first = true;
+  for (const [key, entry] of Object.entries(record)) {
+    if (entry === undefined) continue;
+    if (!first) budget.remaining -= 1;
+    first = false;
+    budget.remaining -= key.length + 3;
+    if (minJsonValueChars(entry, budget, depth + 1)) return true;
+  }
+  return budget.remaining < 0;
+}
+
+function minJsonValueChars(
+  value: unknown,
+  budget: { remaining: number },
+  depth = 0,
+): boolean {
+  if (budget.remaining < 0) return true;
+  if (value == null || typeof value === "boolean") {
+    budget.remaining -= value === false ? 5 : 4;
+    return budget.remaining < 0;
+  }
+  if (typeof value === "number") {
+    budget.remaining -= 1;
+    return budget.remaining < 0;
+  }
+  if (typeof value === "string") {
+    budget.remaining -= value.length + 2;
+    return budget.remaining < 0;
+  }
+  if (typeof value !== "object" || depth >= MAX_BUDGET_SCAN_DEPTH) {
+    return false;
+  }
+  return Array.isArray(value)
+    ? minJsonArrayChars(value, budget, depth)
+    : minJsonObjectChars(value, budget, depth);
+}
+
 function fitResponseToBudget(
   response: Record<string, unknown>,
   remainingChars: number,
 ): { payload: Record<string, unknown>; usedChars: number } {
-  const serialized = JSON.stringify(response);
-  if (serialized.length <= remainingChars) {
-    return { payload: response, usedChars: serialized.length };
-  }
   const truncated = {
     error: "Tool response truncated due to context budget",
     ...(Array.isArray(response.results)
       ? { resultCount: response.results.length }
       : {}),
-    ...(typeof response.id === "string" ? { id: response.id } : {}),
+    ...(typeof response.id === "string"
+      ? { id: response.id.slice(0, 256) }
+      : {}),
   };
+  if (minJsonValueChars(response, { remaining: remainingChars })) {
+    return {
+      payload: truncated,
+      usedChars: JSON.stringify(truncated).length,
+    };
+  }
+  const serialized = JSON.stringify(response);
+  if (serialized.length <= remainingChars) {
+    return { payload: response, usedChars: serialized.length };
+  }
   return {
     payload: truncated,
     usedChars: JSON.stringify(truncated).length,

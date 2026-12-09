@@ -250,7 +250,7 @@ export class AdventureOpening {
     signal.throwIfAborted();
     if (this.state.session?.id !== session.id) return;
     const saved = await this.saveOpening(session, next);
-    if (this.state.session?.id !== session.id) return;
+    if (!this.runtime.isGenerationWriteCurrent(session, signal)) return;
     this.state.session = saved;
     this.state.streamedNarration = "";
     this.state.errorCause = null;
@@ -399,7 +399,11 @@ export class AdventureOpening {
       session.id,
       session.revision,
     );
-    if (this.state.session?.id !== session.id) {
+    if (
+      this.state.session?.id !== session.id ||
+      this.state.session?.vaultId !== session.vaultId ||
+      !this.runtime.deps.isVaultCurrent(session.vaultId)
+    ) {
       if (archived.ok)
         void this.runtime.deps.clearGenerationInteraction(session.id);
       return;

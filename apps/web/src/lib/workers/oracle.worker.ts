@@ -340,12 +340,17 @@ class OracleWorker {
   }
 
   async generateAdventureTurn(
-    request: Omit<AdventureTurnGenerationRequest, "onNarration" | "signal">,
+    request: Omit<
+      AdventureTurnGenerationRequest,
+      "onNarration" | "executeVaultTool" | "onToolStatus" | "signal"
+    >,
     requestId: string,
     options?: { apiKey?: string; modelName?: string },
     onNarration?: (text: string) => void,
+    executeVaultTool?: AdventureTurnGenerationRequest["executeVaultTool"],
+    onToolStatus?: (searching: boolean) => void,
   ): Promise<any> {
-    // Reassemble the callback only inside the worker. The wire request
+    // Reassemble callbacks only inside the worker. The wire request
     // contains structured-cloneable data and no functions.
     const controller = new AbortController();
     this.adventureTurnControllers.set(requestId, controller);
@@ -354,6 +359,10 @@ class OracleWorker {
         {
           ...request,
           ...(onNarration ? { onNarration } : {}),
+          ...(executeVaultTool
+            ? { executeVaultTool: (call) => executeVaultTool(call) }
+            : {}),
+          ...(onToolStatus ? { onToolStatus } : {}),
           signal: controller.signal,
         },
         { ...options, signal: controller.signal },

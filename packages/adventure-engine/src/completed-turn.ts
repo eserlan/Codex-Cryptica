@@ -554,6 +554,27 @@ function copyGenerationMetadata(
     ...(generation.scenarioIds
       ? { scenarioIds: [...generation.scenarioIds] }
       : {}),
+    ...(generation.toolCalls
+      ? {
+          toolCalls: generation.toolCalls.slice(0, 16).map((call) => {
+            const boundedEntityIds = call.entityIds
+              ?.map((entry) => entry.trim().slice(0, 160))
+              .filter((entry) => entry.length > 0)
+              .slice(0, 16);
+            return {
+              name: call.name.trim().slice(0, 64) || "tool",
+              ok: call.ok,
+              durationMs: Math.min(
+                600_000,
+                Math.max(0, Math.round(call.durationMs)),
+              ),
+              ...(boundedEntityIds?.length
+                ? { entityIds: boundedEntityIds }
+                : {}),
+            };
+          }),
+        }
+      : {}),
   };
 }
 

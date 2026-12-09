@@ -148,6 +148,8 @@ export function dependencies() {
     },
     clearGenerationInteraction: async () => {},
     confirmGenerationInteraction: async () => {},
+    subscribeVaultSwitch: () => () => {},
+    isVaultCurrent: () => true,
     context: {
       async listPlaceRecords() {
         return undefined;
