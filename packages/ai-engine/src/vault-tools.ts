@@ -1,11 +1,28 @@
 import {
-  isPlayerSafeEntity,
-  sanitizePlayerSafeEntity,
-  truncatePlayerSafeText,
-  type Entity,
-  type VaultMinimal,
-} from "schema";
-import { isRetrievalEntityVisible } from "./context-retrieval-records";
+  findEntityById,
+  getAllEntities,
+  hasAnyKey,
+  resolveLiveEntity,
+} from "./vault-tool-entities";
+import { assertNotAborted } from "./vault-tool-errors";
+import {
+  buildExcerptInfo,
+  EXCERPT_MAX_CHARS,
+  MAX_ENTITY_ALIASES,
+  MAX_TOOL_ALIAS_CHARS,
+  MAX_TOOL_TITLE_CHARS,
+  MAX_TOOL_TYPE_CHARS,
+  pushUniqueText,
+  truncateBounded,
+} from "./vault-tool-output";
+import {
+  isAllowedEntity,
+  isHiddenVaultEntity,
+  isPlayerVisibleMode,
+  PRE_SANITIZE_CONTENT_CHARS,
+  projectPlayerSafeContent,
+} from "./vault-tool-projection";
+import type { Entity, VaultMinimal } from "schema";
 import {
   buildTermFrequencies,
   extractGuestQueryTokens,
@@ -22,7 +39,6 @@ import {
   type VaultToolCall,
   type VaultToolDependencies,
   type VaultToolExecutionResult,
-  type VaultToolTemporalApplicability,
 } from "./vault-tool-contract";
 import { resolveToolId, toToolId } from "./vault-tool-handles";
 
@@ -45,11 +61,9 @@ export type {
 } from "./vault-tool-contract";
 export { createVaultToolHandleRegistry } from "./vault-tool-handles";
 
-export { isRetrievalEntityVisible };
+export { isRetrievalEntityVisible } from "./context-retrieval-records";
 
-const EXCERPT_MAX_CHARS = 240;
 const DEFAULT_MAX_ENTITY_CONTENT_CHARS = 32_000;
-const PRE_SANITIZE_CONTENT_CHARS = 64_000;
 const MAX_PLAYER_SEARCH_INDEX_ENTITY_CHARS = 4_000;
 const DEFAULT_MAX_SEARCH_ENTITIES_TO_EXAMINE = 2_000;
 const DEFAULT_MAX_SEARCH_ENTITIES_TO_TOKENIZE = 512;
@@ -57,143 +71,8 @@ const DEFAULT_MAX_SEARCH_CHARS_TO_INDEX = 512_000;
 const SEARCH_INDEX_YIELD_BATCH_SIZE = 64;
 const MAX_PARTIAL_CANDIDATE_SLOTS_PER_TOKEN = 256;
 const MAX_PLAYER_PROJECTION_VARIANTS = 4;
-const MAX_ENTITY_ALIASES = 16;
 const MAX_CONNECTIONS_RESULT = 24;
-const MAX_TOOL_TITLE_CHARS = 240;
-const MAX_TOOL_TYPE_CHARS = 80;
-const MAX_TOOL_ALIAS_CHARS = 120;
 const MAX_TOOL_LABEL_CHARS = 160;
-const EMPTY_ID_SET: ReadonlySet<string> = new Set();
-
-function hasAnyKey(record: Record<string, unknown> | undefined): boolean {
-  if (!record) return false;
-  for (const key in record) {
-    if (Object.prototype.hasOwnProperty.call(record, key)) return true;
-  }
-  return false;
-}
-
-function getAllEntities(vault: VaultMinimal): Entity[] {
-  if (
-    vault.allEntities &&
-    (vault.allEntities.length > 0 || !hasAnyKey(vault.entities))
-  ) {
-    return vault.allEntities;
-  }
-  return vault.entities ? Object.values(vault.entities) : [];
-}
-
-const allEntitiesIdMapCache = new WeakMap<
-  readonly Entity[],
-  { len: number; map: ReadonlyMap<string, Entity> }
->();
-
-function getAllEntitiesIdMap(
-  entities: readonly Entity[],
-): ReadonlyMap<string, Entity> {
-  const cached = allEntitiesIdMapCache.get(entities);
-  if (cached && cached.len === entities.length) return cached.map;
-  const map = new Map<string, Entity>();
-  for (const entity of entities) {
-    map.set(entity.id, entity);
-  }
-  allEntitiesIdMapCache.set(entities, { len: entities.length, map });
-  return map;
-}
-
-function findEntityById(vault: VaultMinimal, id: string): Entity | undefined {
-  if (vault.entities) {
-    const direct = Object.prototype.hasOwnProperty.call(vault.entities, id)
-      ? vault.entities[id]
-      : undefined;
-    if (direct) return direct;
-    if (hasAnyKey(vault.entities) && !vault.isGuest) return undefined;
-  }
-  if (!vault.allEntities?.length) return undefined;
-  return getAllEntitiesIdMap(vault.allEntities).get(id);
-}
-
-function resolveLiveEntity(entity: Entity, vault: VaultMinimal): Entity {
-  if (
-    vault.entities &&
-    Object.prototype.hasOwnProperty.call(vault.entities, entity.id)
-  ) {
-    return vault.entities[entity.id] ?? entity;
-  }
-  return entity;
-}
-
-function isPlayerVisibleMode(deps: VaultToolDependencies): boolean {
-  return deps.secrecyPolicy === "player-visible" || Boolean(deps.vault.isGuest);
-}
-
-function isTemporalAllowed(
-  entity: Entity,
-  deps: VaultToolDependencies,
-): boolean {
-  if (!deps.temporalPolicy) return true;
-  const applicability = deps.temporalPolicy.classifyEntity(entity);
-  return applicability === "established" || applicability === "historical";
-}
-
-function isAllowedEntity(
-  entity: Entity | undefined | null,
-  deps: VaultToolDependencies,
-): entity is Entity {
-  if (!entity) return false;
-  if (deps.excludeIds?.has(entity.id)) return false;
-  if (!isPlayerVisibleMode(deps)) {
-    return isRetrievalEntityVisible(entity, deps.vault);
-  }
-  if (
-    !isPlayerSafeEntity(
-      entity,
-      deps.vault.defaultVisibility ?? "visible",
-      deps.authorizedEntityIds,
-    )
-  ) {
-    return false;
-  }
-  return isTemporalAllowed(entity, deps);
-}
-
-function isHiddenVaultEntity(entity: Entity, vault: VaultMinimal): boolean {
-  if (vault.isGuest) return false;
-  return !isPlayerSafeEntity(entity, vault.defaultVisibility ?? "visible");
-}
-
-function pushUniqueText(target: string[], value: string | undefined): void {
-  const trimmed = value?.trim();
-  if (!trimmed || target.includes(trimmed)) return;
-  target.push(trimmed);
-}
-
-function truncateBounded(value: string, maxChars: number): string {
-  if (value.length <= maxChars) return value;
-  return `${value.slice(0, Math.max(0, maxChars - 1)).trimEnd()}…`;
-}
-
-function assertNotAborted(signal?: AbortSignal): void {
-  if (!signal?.aborted) return;
-  const error = new Error("Vault tool execution aborted");
-  error.name = "AbortError";
-  throw error;
-}
-
-function buildExcerptInfo(
-  entity: Entity,
-  omitLore: boolean,
-): { excerpt: string; fromLore: boolean } {
-  const visibleContent = entity.content?.trim();
-  const loreFallback = !omitLore ? entity.lore?.trim() : "";
-  const source = visibleContent || loreFallback || "";
-  const fromLore = !visibleContent && Boolean(loreFallback);
-  const excerpt =
-    source.length <= EXCERPT_MAX_CHARS
-      ? source
-      : `${source.slice(0, EXCERPT_MAX_CHARS - 1).trimEnd()}…`;
-  return { excerpt, fromLore };
-}
 
 interface SourceEntityStamp {
   entity: Entity;
@@ -324,85 +203,6 @@ function isEntityStampEqual(entity: Entity, stamp: SourceEntityStamp): boolean {
     stamp.contentLoaded === rawRecord.contentLoaded &&
     stamp.updatedAt === rawRecord.updatedAt
   );
-}
-
-function sanitizeBoundedBody(
-  entity: Entity,
-  deps: VaultToolDependencies,
-  preSanitizeLimit: number,
-): string {
-  const rawContent = entity.content ?? "";
-  const needsFullRefScan =
-    rawContent.length > preSanitizeLimit &&
-    rawContent.length <= PRE_SANITIZE_CONTENT_CHARS &&
-    rawContent.includes("]:");
-  const effectiveLimit = needsFullRefScan
-    ? PRE_SANITIZE_CONTENT_CHARS
-    : preSanitizeLimit;
-  const wasTruncated = rawContent.length > effectiveLimit;
-  const preBounded = wasTruncated
-    ? rawContent.slice(0, effectiveLimit)
-    : rawContent;
-  const preSanitized: Entity = {
-    id: entity.id,
-    title: entity.title,
-    type: entity.type,
-    labels: [],
-    aliases: [],
-    connections: [],
-    status: entity.status,
-    content: preBounded,
-    ...(entity.biome !== undefined ? { biome: entity.biome } : {}),
-  };
-  const sanitized = sanitizePlayerSafeEntity(
-    preSanitized,
-    EMPTY_ID_SET,
-    EMPTY_ID_SET,
-    {
-      redactTrailingIncomplete: wasTruncated,
-      isExcludedTarget: (candidateId) => {
-        const target = findEntityById(deps.vault, candidateId);
-        return Boolean(target && !isAllowedEntity(target, deps));
-      },
-    },
-  );
-  return (sanitized.content ?? "").trim();
-}
-
-function formatTemporalSummary(
-  entity: Entity,
-  applicability: VaultToolTemporalApplicability,
-  deps: VaultToolDependencies,
-): string {
-  const safeTitle = truncateBounded(entity.title, MAX_TOOL_TITLE_CHARS);
-  const safeType = truncateBounded(entity.type, MAX_TOOL_TYPE_CHARS);
-  const rawDate = deps.temporalPolicy?.formatEntityDate?.(
-    entity,
-    applicability,
-  );
-  const datePart = rawDate?.trim()
-    ? `, ${truncateBounded(rawDate.trim(), MAX_TOOL_TYPE_CHARS)}`
-    : "";
-  return `[Period applicability: ${applicability}] ${safeTitle} (${safeType}${datePart}).`;
-}
-
-function projectPlayerSafeContent(
-  entity: Entity,
-  deps: VaultToolDependencies,
-  maxOutputChars: number,
-  options?: { ellipsis?: boolean; preSanitizeLimit?: number },
-): string {
-  const applicability = deps.temporalPolicy?.classifyEntity(entity) ?? null;
-  const body = applicability
-    ? formatTemporalSummary(entity, applicability, deps)
-    : sanitizeBoundedBody(
-        entity,
-        deps,
-        options?.preSanitizeLimit ?? PRE_SANITIZE_CONTENT_CHARS,
-      );
-  return truncatePlayerSafeText(body, maxOutputChars, {
-    ellipsis: options?.ellipsis ?? true,
-  });
 }
 
 function resolvePlayerSearchIndexCap(deps: VaultToolDependencies): number {
