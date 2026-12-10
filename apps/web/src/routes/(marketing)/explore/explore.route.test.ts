@@ -166,6 +166,7 @@ describe("/explore route", () => {
       "/topics/dnd-beginners",
       "/topics/star-systems",
       "/topics/magic-systems",
+      "/topics/crime-campaigns",
     ]);
     const allTopics = campaignSection?.querySelector('a[href="/topics"]');
     expect(allTopics?.textContent).toContain("Browse by Topic");
@@ -179,6 +180,7 @@ describe("/explore route", () => {
       "/topics/dnd-beginners",
       "/topics/star-systems",
       "/topics/magic-systems",
+      "/topics/crime-campaigns",
     ]) {
       expect(document.querySelectorAll(`a[href="${href}"]`)).toHaveLength(1);
     }
@@ -196,6 +198,7 @@ describe("/explore route", () => {
       "D&D for Beginners",
       "Star Systems & Sci-Fi",
       "Magic Systems",
+      "Crime & Urban Sandbox Campaigns",
     ]);
   });
 
