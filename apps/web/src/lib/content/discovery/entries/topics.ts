@@ -262,6 +262,7 @@ export const topicEntries: DiscoveryEntryInput[] = [
       "answer-magic-affects-politics-and-government",
       "answer-magic-creates-social-classes-and-inequality",
       "answer-magic-discovery-origin",
+      "answer-balance-magic-system",
       "for-fantasy-worldbuilding",
       "generator-magic-item",
       "tools-idea-developer",
