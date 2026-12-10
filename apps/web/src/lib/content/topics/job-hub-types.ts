@@ -53,6 +53,8 @@ export interface TopicJobHubConfig {
     heading: string;
     intro: string;
     steps: TopicFunnelStep[];
+    /** Optional illustration for the worked example, shown above its steps. */
+    image?: TopicImage;
   };
   relatedHeading: string;
   relatedTopics: { title: string; href: string; description: string }[];

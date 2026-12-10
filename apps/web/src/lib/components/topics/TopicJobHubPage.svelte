@@ -38,6 +38,7 @@
 
 <TopicHubShell slug={config.slug} canonicalPath={config.canonicalPath}>
   <TopicHubHeader
+    heroImage={config.heroImage}
     title={config.title}
     label={config.label}
     leadParagraph={config.leadParagraph}
@@ -165,6 +166,27 @@
     <p class="mb-6 leading-relaxed text-theme-text {TOPIC_LAYOUT.measure}">
       {config.funnel.intro}
     </p>
+    {#if config.funnel.image}
+      <figure
+        class="mb-6 overflow-hidden border border-theme-border max-w-3xl"
+        data-testid="topic-funnel-image"
+      >
+        <img
+          src={config.funnel.image.src}
+          alt={config.funnel.image.alt}
+          width={config.funnel.image.width}
+          height={config.funnel.image.height}
+          loading="lazy"
+          decoding="async"
+          class="aspect-[16/9] w-full object-cover"
+        />
+        {#if config.funnel.image.caption}
+          <figcaption class="px-3 py-2 font-mono text-xs text-theme-text">
+            {config.funnel.image.caption}
+          </figcaption>
+        {/if}
+      </figure>
+    {/if}
     <ol class="{TOPIC_LAYOUT.ruled} gap-y-6">
       {#each config.funnel.steps as step, index (step.title)}
         <li class="flex gap-4">
