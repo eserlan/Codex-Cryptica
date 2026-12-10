@@ -42,13 +42,11 @@ const ids = (input: EntityActionsInput, deps = makeDeps()) =>
   createEntityActions(() => input, deps).actions.map((a) => a.id);
 
 describe("createEntityActions", () => {
-  it("gives an owner on the graph Edit, Find in graph and Expand first", () => {
-    const actions = createEntityActions(() => ownerInput(), makeDeps()).actions;
-    const primary = actions.filter((a) => a.placement === "primary");
-    expect(primary.map((a) => a.id)).toEqual([
+  it("gives an owner on the graph Edit, Expand and Find in graph first", () => {
+    expect(ids(ownerInput()).slice(0, 3)).toEqual([
       "edit",
-      "find-in-graph",
       "expand",
+      "find-in-graph",
     ]);
   });
 
@@ -57,7 +55,7 @@ describe("createEntityActions", () => {
       ownerInput({ isGuest: true, publishId: "pub-1" }),
       makeDeps(),
     );
-    expect(list).toEqual(["copy-link", "find-in-graph", "expand"]);
+    expect(list).toEqual(["expand", "copy-link", "find-in-graph"]);
   });
 
   it("gives a character Chat only when chatting is on and has instructions", () => {
@@ -113,7 +111,7 @@ describe("createEntityActions", () => {
     expect(actions.filter((a) => a.tone === "danger")).toHaveLength(1);
   });
 
-  it("gives an owner the image actions in the menu, with Delete still last", () => {
+  it("gives an owner the image actions, with Delete still last", () => {
     const actions = createEntityActions(
       () =>
         ownerInput({
@@ -128,11 +126,103 @@ describe("createEntityActions", () => {
       "choose-silhouette",
       "show-image-to-guests",
     ]) {
-      expect(actions.find((a) => a.id === id)?.placement).toBe("menu");
+      expect(actions.map((a) => a.id)).toContain(id);
     }
     expect(actions[actions.length - 1].id).toBe("delete");
     const icons = actions.map((a) => a.icon);
     expect(new Set(icons).size).toBe(icons.length);
+  });
+
+  describe("bar priority", () => {
+    const priorities = (input: EntityActionsInput) =>
+      Object.fromEntries(
+        createEntityActions(() => input, makeDeps()).actions.map((a) => [
+          a.id,
+          a.barPriority,
+        ]),
+      );
+    const everything = (
+      extra: Partial<EntityActionsInput> = {},
+      entity: Record<string, unknown> = {},
+    ) =>
+      ownerInput(
+        {
+          onChangeImage: vi.fn(),
+          onChooseSilhouette: vi.fn(),
+          onShowToGuests: vi.fn(),
+          ...extra,
+        },
+        entity,
+      );
+
+    it("ranks the owner's actions and leaves the rest in More", () => {
+      expect(priorities(everything({}, { type: "creature" }))).toEqual({
+        edit: 1,
+        expand: 1,
+        "find-in-graph": 2,
+        revise: undefined,
+        "change-image": undefined,
+        "choose-silhouette": undefined,
+        "show-image-to-guests": 3,
+        "sound-bite": undefined,
+        shelf: 4,
+        monsterlabs: undefined,
+        delete: undefined,
+      });
+    });
+
+    it("ranks a guest's Edit, Copy link and Chat", () => {
+      const result = priorities(
+        ownerInput(
+          { isGuest: true, canGuestEdit: true, publishId: "pub" },
+          {
+            type: "character",
+            guestChatConfig: { isEnabled: true, extraInstructions: "x" },
+          },
+        ),
+      );
+      expect(result).toMatchObject({
+        edit: 1,
+        expand: 1,
+        "copy-link": 2,
+        "find-in-graph": 2,
+        chat: 3,
+      });
+    });
+
+    it("puts Play sound bite on the bar but keeps Generate in More", () => {
+      const find = (entity: Record<string, unknown>) =>
+        createEntityActions(
+          () => ownerInput({}, entity),
+          makeDeps(),
+        ).actions.find((a) => a.id === "sound-bite");
+      const play = find({ soundBite: "x" });
+      expect(play?.label).toBe("Play sound bite");
+      expect(play?.barPriority).toBe(3);
+      const generate = find({});
+      expect(generate?.label).toBe("Generate sound bite");
+      expect(generate?.barPriority).toBeUndefined();
+      expect(generate?.testId).toBe(play?.testId);
+    });
+
+    it("gives a guest no sound bite action without a sound bite", () => {
+      expect(ids(ownerInput({ isGuest: true }))).not.toContain("sound-bite");
+    });
+
+    it("puts Open map on the bar but keeps Build map in More", () => {
+      const find = (existingCanvas: { slug: string } | null) =>
+        createEntityActions(
+          () =>
+            ownerInput(
+              { existingCanvas },
+              { type: "location", kind: "dungeon" },
+            ),
+          makeDeps(),
+        ).actions.find((a) => a.id === "delve-map");
+      expect(find({ slug: "s" })?.barPriority).toBe(3);
+      expect(find(null)?.barPriority).toBeUndefined();
+      expect(find(null)?.testId).toBe(find({ slug: "s" })?.testId);
+    });
   });
 
   it("runs the image callbacks", async () => {

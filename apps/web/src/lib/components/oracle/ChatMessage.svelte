@@ -273,7 +273,7 @@
                 </div>
               {/if}
 
-              {#if message.hasDrawAction}
+              {#if message.hasDrawAction && oracle.tier === "advanced"}
                 <button
                   onclick={() => oracle.drawMessage(message.id)}
                   disabled={message.isDrawing || oracle.isLoading}
