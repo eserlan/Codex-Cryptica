@@ -2664,4 +2664,65 @@ export const slugMeta: Record<ValidSlug, SlugMetaEntry> = {
       },
     ],
   },
+  "magic-system": {
+    pageTitle:
+      "Magic System Generator | RPG Magic System Builder | Codex Cryptica",
+    metaDescription:
+      "Build coherent hard, soft or hybrid magic systems for tabletop RPGs and worldbuilding. Align source, capabilities, optional limits, failure rules and institutions offline or with AI.",
+    introTitle: "Magic System Generator",
+    eyebrow: "Magic System Generator",
+    introText:
+      "Design a magic tradition whose parts fit together, whether your setting needs codified craft rules, mysterious folk wonder or a hybrid between them. Tune rigidity, source, capabilities, failure behaviour and world impact, leave costs optional when you want mystery, and save three linked records straight into your local Codex.",
+    canonicalPath: "/generators/magic-system",
+    ogImage:
+      "https://assets.codexcryptica.com/screenshots/generator-magic-system.png",
+    ogImageAlt:
+      "Magic System Generator showing controls for hard, soft or hybrid design, optional limits and a preloaded Tide-Mark Reckoning example with separate GM notes.",
+    labels: ["magic-system", "worldbuilding", "magic"],
+    keywords: [
+      "magic system generator",
+      "rpg magic system creator",
+      "hard and soft magic generator",
+      "fantasy magic building tool",
+      "worldbuilding magic generator",
+    ],
+    faqs: [
+      {
+        question: "Does Soft magic force rigid costs and spell slots?",
+        answer:
+          "No. Choosing Soft under System Design leaves Limits & Costs (Optional) at Optional / Unquantified (Mystery & Wonder) by default so generated traditions lean on restraint, atmosphere and unspoken boundaries instead of casting fees. You can still supply explicit costs or switch to Hard or Hybrid whenever your table wants stricter rules.",
+      },
+      {
+        question: "How do offline and AI results use my form choices?",
+        answer:
+          "Both modes preserve your chosen vibe, System Design, Source & Access, Primary Capabilities, optional Limits & Costs, Failure Behaviour, Learning & Progression and World Impact Focus rather than rolling contradictory tables independently. With AI enabled, Optional Campaign Context is woven directly into names, institutions and story hooks; offline generation keeps that context out of auto-generated fiction while embedding it as a reference section and adapting vocabulary across genres without leaving your browser.",
+      },
+      {
+        question: "What gets added when I click Add to my Codex?",
+        answer:
+          "Clicking Add to my Codex after generating prepares three linked editable records for your local browser vault: one Magic System Note keeping public lore separate from GM-only truths, one regulating Faction entry, and one Item or canon Note for its focal catalyst or charter. In-app generation also lets you choose which linked records to keep and connect the system back to the entry you opened it from. Importing a text-only shared remix saves one private Note into GM notes instead of reconstructing the batch.",
+      },
+      {
+        question: "Are magic rules tied to D&D or one RPG ruleset?",
+        answer:
+          "No. Output is system-neutral so it works in 5e, Cairn, Pathfinder, Blades-style urban fantasy, sci-fi psionics or novel worldbuilding. Treat capabilities, failure drift and social fallout as fiction-first scaffolding you can map onto whichever dice or resource mechanics your table already uses.",
+      },
+    ],
+    relatedLinks: [
+      {
+        href: "/answers/how-do-you-create-a-magic-system",
+        label: "How do you create a magic system?",
+      },
+      {
+        href: "/answers/how-common-should-magic-be-in-a-fantasy-world",
+        label: "How common should magic be?",
+      },
+      {
+        href: "/answers/how-does-magic-affect-politics-and-government",
+        label: "How magic affects politics and government",
+      },
+      { href: "/generators/magic-item", label: "Magic Item Generator" },
+      { href: "/generators/faction", label: "Faction Generator" },
+    ],
+  },
 };

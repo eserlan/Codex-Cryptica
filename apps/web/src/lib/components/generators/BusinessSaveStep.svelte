@@ -2,6 +2,7 @@
   import type { BusinessSavePlan } from "generator-engine/business-save";
   import type { BusinessRelationshipLabel } from "generator-engine/business-state";
   import type { BusinessSaveChoices } from "#lib/services/generators/business-vault-save.js";
+  import SaveStepSourceLink from "./SaveStepSourceLink.svelte";
 
   let {
     plan,
@@ -121,20 +122,15 @@
   {/if}
 
   {#if plan.source}
-    <div class="flex flex-col gap-2">
-      <label class="flex items-center gap-2 text-xs text-theme-text">
-        <input type="checkbox" bind:checked={sourceTicked} />
-        Link to the entity you opened this from
-      </label>
-      <label class="flex flex-col gap-1 text-micro text-theme-muted">
-        <span>Link label</span>
-        <select class={inputClass} bind:value={sourceLabel}>
-          {#each plan.source.labelOptions as option (option)}
-            <option value={option}>{option}</option>
-          {/each}
-        </select>
-      </label>
-    </div>
+    <SaveStepSourceLink
+      bind:ticked={sourceTicked}
+      bind:label={sourceLabel}
+      options={plan.source.labelOptions}
+      checkboxText="Link to the entity you opened this from"
+      selectLabel="Link label"
+      selectClass={inputClass}
+      labelClass="flex flex-col gap-1 text-micro text-theme-muted"
+    />
   {/if}
 
   <div class="flex flex-wrap items-center justify-end gap-2">

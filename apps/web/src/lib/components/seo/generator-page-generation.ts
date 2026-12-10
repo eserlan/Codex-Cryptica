@@ -57,6 +57,7 @@ export const NON_STREAMABLE_SLUGS: readonly ValidSlug[] = [
   "tome",
   "bbeg-generator",
   "mystery-investigation",
+  "magic-system",
   // Partial previews cannot be checked for leaked GM-only hiddenTruth.
   "holiday",
 ] as const;
@@ -145,6 +146,7 @@ export interface GenerationContext {
   alienRace: Record<string, unknown>;
   creature: Record<string, unknown>;
   tome: Record<string, unknown>;
+  magicSystem?: Record<string, unknown>;
   getActiveTheme: () => string;
   getPlotTwistPremise: () => string;
   getHandoffQuestPremise: () => string;
@@ -476,6 +478,16 @@ export function createGeneratorHandlers(
         pointCount: Number(pc.pointCount) || 8,
         useAI,
         onProgress: ctx.onOneShotProgress,
+        signal: ctx.oneShotRuns?.start(),
+      } as never);
+    },
+    "magic-system": (useAI: boolean) => {
+      const ms = (ctx.magicSystem ?? {}) as Record<string, unknown>;
+      return engine.generateMagicSystem({
+        ...ms,
+        genre: (ms.genre as string) || ctx.getActiveTheme(),
+        useAI,
+        avoidNames: collectSessionNames(ctx.getSessionEntities() as never[]),
         signal: ctx.oneShotRuns?.start(),
       } as never);
     },

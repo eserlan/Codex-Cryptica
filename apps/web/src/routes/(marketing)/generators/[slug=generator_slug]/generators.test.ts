@@ -72,6 +72,7 @@ describe("Generators SvelteKit Route", () => {
         { slug: "point-crawl" },
         { slug: "business" },
         { slug: "mystery-investigation" },
+        { slug: "magic-system" },
       ]);
     });
   });

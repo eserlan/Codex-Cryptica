@@ -5,7 +5,7 @@
   import { page } from "$app/state";
   import { selectRumourForPlay } from "generator-engine/rumour-play-selection";
   import type { SelectedAdventureForPlay } from "generator-engine/adventure-play-selection";
-  import { systemIdGenerator } from "#lib/utils/runtime-deps.js";
+  import { systemClock, systemIdGenerator } from "#lib/utils/runtime-deps.js";
   import {
     rumourAdventureHandoff,
     buildRumourScenario,
@@ -15,11 +15,11 @@
   import AdventurePlayAction from "./AdventurePlayAction.svelte";
   import {
     campaignGeneratorSaver,
+    toBusinessSource,
     type CampaignSaveOptions,
     type CampaignSaveContext,
   } from "./campaign-generator-save.js";
   import { publishGeneratedCapture } from "#lib/services/generator-journal-capture.js";
-  import { systemClock } from "#lib/utils/runtime-deps.js";
   import {
     type CampaignGenerateInput,
     campaignGeneratorRequestBuilder,
@@ -130,18 +130,14 @@
       ),
     ),
   );
-  /** The entity a business was generated from, when it was launched from one. */
-  const businessSource = $derived.by(() => {
+  /** Any entity a contextual generator workflow was opened from. */
+  const magicSystemSource = $derived.by(() => {
     const id = workflow.sourceEntityId;
     const type = id ? vault.entities[id]?.type : undefined;
-    if (
-      !id ||
-      (type !== "location" && type !== "character" && type !== "faction")
-    ) {
-      return undefined;
-    }
-    return { entityId: id, entityType: type } as const;
+    return id && type ? { entityId: id, entityType: type } : undefined;
   });
+  /** Narrower source entity kinds accepted by business contextual launch. */
+  const businessSource = $derived(toBusinessSource(magicSystemSource));
 
   const aiPolicy = $derived({
     isEnabled: oracle.isEnabled,
@@ -202,29 +198,27 @@
     return generation.generate(req, workflow.sourceEntityId, () => aiPolicy);
   }
 
-  async function playGeneratedRumour(index: number): Promise<void> {
+  function requirePlayContext(
+    expectedId: "rumour" | "adventure",
+    missingCode: string,
+  ): { draft: GeneratedDraft; vaultId: string } {
     const draft = generation.draft;
     const vaultId = oracle.vault.activeVaultId;
-    if (!draft || draft.sourceGeneratorId !== "rumour" || !draft.content) {
-      throw new Error("missing-rumour-draft");
+    if (
+      !draft ||
+      draft.sourceGeneratorId !== expectedId ||
+      (expectedId === "rumour" && !draft.content)
+    ) {
+      throw new Error(missingCode);
     }
-    // Playing sends campaign and GM context to Oracle. `oracle.isEnabled` is
-    // always true; the privacy switch is the AI Disabled policy.
+    // Playing sends campaign and GM context to Oracle; AI Disabled blocks it.
     if (!vaultId || vault.isGuest) throw new Error("oracle-unavailable");
     if (discoveryPolicyStore.aiDisabled) throw new Error("ai-disabled");
-    const selected = selectRumourForPlay(
-      { title: draft.title, content: draft.content, lore: draft.lore },
-      index,
-      undefined,
-      draft.rumourBatchId,
-    );
-    rumourAdventureHandoff.prepare(
-      vaultId,
-      selected,
-      buildRumourScenario(selected, systemIdGenerator.uuid()),
-      // Kept in memory so cancelling the start can return to this batch.
-      $state.snapshot(draft),
-    );
+    return { draft, vaultId };
+  }
+
+  async function navigateToAdventurePlay(prepare: () => void): Promise<void> {
+    prepare();
     try {
       await goto(resolve("/(app)/adventure"));
       close({ preserveSession: true });
@@ -234,30 +228,42 @@
     }
   }
 
+  async function playGeneratedRumour(index: number): Promise<void> {
+    const { draft, vaultId } = requirePlayContext(
+      "rumour",
+      "missing-rumour-draft",
+    );
+    const selected = selectRumourForPlay(
+      { title: draft.title, content: draft.content!, lore: draft.lore },
+      index,
+      undefined,
+      draft.rumourBatchId,
+    );
+    await navigateToAdventurePlay(() =>
+      rumourAdventureHandoff.prepare(
+        vaultId,
+        selected,
+        buildRumourScenario(selected, systemIdGenerator.uuid()),
+        $state.snapshot(draft),
+      ),
+    );
+  }
+
   async function playGeneratedAdventure(
     selected: SelectedAdventureForPlay,
   ): Promise<void> {
-    const draft = generation.draft;
-    const vaultId = oracle.vault.activeVaultId;
-    if (!draft || draft.sourceGeneratorId !== "adventure") {
-      throw new Error("missing-adventure-draft");
-    }
-    if (!vaultId || vault.isGuest) throw new Error("oracle-unavailable");
-    if (discoveryPolicyStore.aiDisabled) throw new Error("ai-disabled");
-
-    rumourAdventureHandoff.prepareAdventure(
-      vaultId,
-      selected,
-      buildReadyAdventureScenario(selected, systemIdGenerator.uuid()),
-      $state.snapshot(draft),
+    const { draft, vaultId } = requirePlayContext(
+      "adventure",
+      "missing-adventure-draft",
     );
-    try {
-      await goto(resolve("/(app)/adventure"));
-      close({ preserveSession: true });
-    } catch (cause) {
-      rumourAdventureHandoff.clear();
-      throw cause;
-    }
+    await navigateToAdventurePlay(() =>
+      rumourAdventureHandoff.prepareAdventure(
+        vaultId,
+        selected,
+        buildReadyAdventureScenario(selected, systemIdGenerator.uuid()),
+        $state.snapshot(draft),
+      ),
+    );
   }
 
   async function onSave(
@@ -277,25 +283,12 @@
         reviewed,
         createRelationship,
         {
-          get workflow() {
-            return workflow;
-          },
-          get businessExistingTitles() {
-            return businessExistingTitles;
-          },
-          get businessSource() {
-            return businessSource;
-          },
+          workflow,
+          businessExistingTitles,
+          businessSource,
+          magicSystemSource,
           options,
-          get exportStarSystem() {
-            return exports.exportStarSystem;
-          },
-          get exportConstellation() {
-            return exports.exportConstellation;
-          },
-          get exportPointCrawl() {
-            return exports.exportPointCrawl;
-          },
+          ...exports,
         },
         svc,
       );
@@ -434,6 +427,7 @@
       <CampaignGeneratorReview
         {businessExistingTitles}
         {businessSource}
+        {magicSystemSource}
         businessUseAI={aiPolicy.isEnabled && aiPolicy.isAvailable}
         bind:draft={generation.draft}
         categories={categories.list}
