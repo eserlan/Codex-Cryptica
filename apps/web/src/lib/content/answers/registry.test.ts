@@ -1166,7 +1166,7 @@ describe("published answers", () => {
       ),
     );
     // The topic keeps gaining answers, so only require the launch set.
-    expect(magicAnswers.length).toBeGreaterThanOrEqual(10);
+    expect(magicAnswers.length).toBeGreaterThanOrEqual(15);
     expect(
       magicAnswers.every((answer) =>
         answer.relatedTools.every(
@@ -2010,6 +2010,52 @@ describe("published answers", () => {
     expect(body).not.toContain("patron whims");
     expect(body).not.toContain("only one way to keep magic meaningful");
     expect(body).not.toContain("Soft or atmospheric systems can skip");
+  });
+
+  it("keeps the magic-cost example and cluster links aligned", () => {
+    const costs = answers["what-are-interesting-costs-of-using-magic"];
+    const example = costs.sections.find(
+      (section) => section.kind === "example",
+    );
+    const exampleItems =
+      example?.kind === "example" ? (example.items ?? []) : [];
+    const need = exampleItems.find((item) => item.term === "The need");
+    const choices = exampleItems.find(
+      (item) => item.term === "What the players can choose",
+    );
+    const test = exampleItems.find((item) => item.term === "Why it works");
+
+    expect(example?.paragraphs.join(" ")).toContain(
+      "boats can cross the bay in the dark while carts wait for low water",
+    );
+    expect(need?.text).toContain("undated favour in kind");
+    expect(choices?.text).toContain("raise the light off the register");
+    expect(choices?.text).toContain(
+      "risks worsening before reaching the surgeon",
+    );
+    expect(choices?.text).toContain("Anselm's pilots");
+    expect(test?.text).toContain(
+      "accepts the beam's visibility as a public risk",
+    );
+    expect(test?.text).toContain("keeps no passenger ledger");
+    expect(test?.text).toContain("without personal liability");
+    expect(costs.relatedTopics.map((topic) => topic.href)).toContain(
+      MAGIC_SYSTEMS_TOPIC_CONFIG.canonicalPath,
+    );
+    expect(costs.relatedAnswers.slice(0, 2)).toEqual([
+      "how-do-you-design-limitations-for-a-magic-system",
+      "how-do-you-find-loopholes-in-a-magic-system",
+    ]);
+    expect(costs.codexConnection?.href).toBe("/solutions/worldbuilding-tool");
+    expect(costs.relatedTools.map((tool) => tool.href)).toEqual([
+      "/generators/artifact-generator",
+      "/generators/faction",
+      "/generators/settlement",
+    ]);
+    expect(costs.relatedForPages.map((page) => page.href)).toEqual([
+      "/for/fantasy-worldbuilding",
+      "/for/economy-trade",
+    ]);
   });
 });
 

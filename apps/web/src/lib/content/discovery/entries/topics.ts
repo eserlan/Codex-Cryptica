@@ -254,6 +254,9 @@ export const topicEntries: DiscoveryEntryInput[] = [
     clusters: ["magic-systems", "worldbuilding"],
     relatedIntents: [
       "answer-create-magic-system",
+      "answer-interesting-costs-of-using-magic",
+      "answer-magic-system-limitations",
+      "answer-find-loopholes-in-a-magic-system",
       "answer-how-does-magic-change-society-in-a-fantasy-world",
       "answer-how-common-should-magic-be-in-a-fantasy-world",
       "answer-magic-affects-politics-and-government",
