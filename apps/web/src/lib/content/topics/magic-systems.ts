@@ -110,6 +110,13 @@ export const MAGIC_SYSTEMS_TOPIC_CONFIG = {
             "Change theme, source, action, constraint and consequence together to turn a familiar premise into a recognisable system, tested in a scene with a witness.",
         },
         {
+          title: "How Do You Design Limitations for a Magic System?",
+          href: "/answers/how-do-you-design-limitations-for-a-magic-system",
+          badge: "Limits & Boundaries",
+          description:
+            "Separate scope, prerequisites, capacity, prohibitions, reliability and exceptions from prices, with a worked example of limits that create choices.",
+        },
+        {
           title: "What Are Interesting Costs of Using Magic?",
           href: "/answers/what-are-interesting-costs-of-using-magic",
           badge: "Costs & Consequences",

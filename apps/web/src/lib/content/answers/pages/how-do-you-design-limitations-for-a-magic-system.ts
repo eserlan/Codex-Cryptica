@@ -31,11 +31,11 @@ export const howDoYouDesignLimitationsForAMagicSystem: AnswerConfigInput = {
         },
         {
           term: "Prerequisites: what must be true first",
-          text: "Name what must be present, known, prepared or permitted before the working can start: a true name, a sample of hair, unbroken silence, a consecrated place, the target's consent, or a licence from a guild. Prerequisites create preparation and risk. Characters must steal, earn, borrow or protect the condition, and opponents can interfere by removing it. A prerequisite the party can always satisfy in private quickly stops limiting anything, so tie at least one important prerequisite to place, timing or another person's cooperation.",
+          text: "Name what must be present, known, prepared or permitted before the working can start: a true name, a sample of hair, unbroken silence, a consecrated place, the target's consent, or a guild seal or sworn office the rite itself requires. Prerequisites create preparation and risk. Characters must steal, earn, borrow or protect the condition, and opponents can interfere by removing it. A prerequisite the party can always satisfy in private quickly stops limiting anything, so tie at least one important prerequisite to place, timing or another person's cooperation.",
         },
         {
           term: "Capacity: how much at once, and for how long",
-          text: "Set a ceiling on amount, range, number of targets, duration or frequency: one question per casting, a ward that holds a single doorway, a sending that carries twenty words, light for one hour. Capacity creates triage. When the ceiling is lower than the problem, characters must prioritise, repeat the working under worsening conditions, or accept partial success. State capacity as something countable at the table so a player can plan around it without negotiation.",
+          text: "Set a ceiling on amount, range, number of targets, duration or frequency: one question per casting, a ward that holds a single doorway, a sending that carries twenty words, light for one hour. Capacity creates triage. When the ceiling is lower than the problem, characters must prioritise, repeat the working under worsening conditions, or accept partial success. Use countable ceilings for firm play, or named tendencies and exceptions for folkloric magic and looser tables, so players know how to plan.",
         },
         {
           term: "Hard prohibitions: what magic can never do",
@@ -43,7 +43,7 @@ export const howDoYouDesignLimitationsForAMagicSystem: AnswerConfigInput = {
         },
         {
           term: "Reliability: how it fails, and how anyone can tell",
-          text: "Decide whether a correct working can fail, partly succeed, give a misleading result, or succeed with an unwanted extra effect. Reliability creates uncertainty without removing agency, provided players can judge the risk beforehand and can often tell afterwards which outcome they got. Divination that always works turns mystery into administration; divination that fails silently and at random turns it into guesswork. Prefer failure modes a character can recognise, test or insure against, such as an answer known to come only from the moment of death, or a ward that weakens audibly before it breaks.",
+          text: "Decide whether a correct working can fail, partly succeed, give a misleading result, or succeed with an unwanted extra effect. Reliability creates uncertainty without removing agency, provided players can judge the risk beforehand and can often tell afterwards which outcome they got. Divination that always delivers complete, accurate answers turns mystery into administration; divination that fails silently and at random turns it into guesswork. Prefer failure modes a character can recognise, test or insure against, such as an answer known to come only from the moment of death, or a ward that weakens audibly before it breaks.",
         },
         {
           term: "Exceptions: where the stated rule bends",
@@ -55,7 +55,7 @@ export const howDoYouDesignLimitationsForAMagicSystem: AnswerConfigInput = {
       kind: "prose",
       heading: "Keep prices paid in their own column",
       paragraphs: [
-        "After the six boundaries, state the price separately and plainly: what the caster spends, suffers or owes for a normal successful working. Prices regulate how often magic is used and who can afford it. Boundaries regulate what problems magic can solve at all. If you find yourself solving a design problem by raising the price, check whether you actually need a boundary. Making resurrection merely very expensive still invites a rich faction to buy its way past death; deciding that magic can return a body to life but cannot return the person who left it is a prohibition with a built-in tragedy, and it produces different stories.",
+        "After the six boundaries, state what a normal successful working costs the caster in effort, materials or obligation. Prices regulate how often magic is used and who can afford it. Boundaries regulate what problems magic can solve at all. If you find yourself solving a design problem by raising the price, check whether you actually need a boundary. Making resurrection merely very expensive still invites a rich faction to buy its way past death; deciding that magic can return a body to life but cannot return the person who left it is a prohibition with a built-in tragedy, and it produces different stories.",
         "The reverse mistake also happens. Designers sometimes ban an effect outright when a price or a capacity limit would have kept it interesting. Flight banned entirely removes a set of journeys; flight limited to short hops, fair weather and a tired caster keeps the journey and adds planning. Reach for a hard prohibition only when allowing the effect at any price would close a kind of story you want to keep open.",
       ],
     },
@@ -85,7 +85,7 @@ export const howDoYouDesignLimitationsForAMagicSystem: AnswerConfigInput = {
         },
         {
           term: "Capacity and hard prohibition",
-          text: "Each tide allows one question, answered in at most a short spoken sentence, and the same dead person cannot be questioned again until a full season has passed. Magic of this kind can never show a face the dead never saw, and can never report a thought the dead never spoke aloud. The party cannot work through a checklist. They must argue about the single question whose answer changes their next move, and they cannot use the bell to identify a killer the victim never recognised.",
+          text: "Each tide allows one question, answered in at most a short spoken sentence, and the same dead person cannot be questioned again until a full season has passed. Magic of this kind can never restore the drowned to life, name a culprit the victim never perceived, or report another person's unspoken thoughts. The party cannot work through a checklist. They must argue about the single question whose answer changes their next move, and they cannot use the bell to identify a killer the victim never recognised.",
         },
         {
           term: "Reliability",
@@ -97,7 +97,7 @@ export const howDoYouDesignLimitationsForAMagicSystem: AnswerConfigInput = {
         },
         {
           term: "What the party actually does",
-          text: "Investigating a wrecked grain ship, the party learns the captain drowned inside the harbour and was registered, but the harbourmaster's clerk altered the cargo list before dawn. With one question per tide, they choose between asking the captain what cargo he believed he carried and asking what order he was given before sailing. They pick the order, learn he was told to wait for a lantern signal that never came, and now have mundane work to do: find who controlled the lantern, check the tide table against the clerk's story, and decide whether to spend the festival exception on the unregistered lantern keeper, whose body was recovered outside the gate. Every boundary produced a task, a disagreement or a journey. None of them was solved by paying more.",
+          text: "Investigating a wrecked grain ship, the party learns the captain drowned inside the harbour and was registered, but the harbourmaster's clerk altered the cargo list before dawn. With one question per tide and no second chance to question the captain this season, they choose between asking what cargo he believed he carried and what order he was given before sailing. They pick the order, learn he was told to wait for a lantern signal that never came, and now have mundane work to do: find who controlled the lantern, check the tide table against the clerk's story, and decide whether to spend the festival exception on the unregistered lantern keeper, whose body was recovered outside the gate. Every boundary produced a task, a disagreement or a journey. None of them was solved by paying more.",
         },
       ],
     },
@@ -109,7 +109,7 @@ export const howDoYouDesignLimitationsForAMagicSystem: AnswerConfigInput = {
       items: [
         "State the scope in one sentence a player can apply: what class of target, place, time or information can this magic reach, and what nearby thing can it not reach?",
         "List the prerequisites and mark which ones depend on place, timing, another person's help or an object an opponent could remove.",
-        "Set capacity in countable terms: how many targets, how far, how long, how often, and what happens when the problem is larger than the ceiling?",
+        "Set capacity in terms your table can use: countable ceilings for firm play or named tendencies and exceptions for looser or folkloric magic; how many targets, how far, how long, how often, and what happens when the problem exceeds the limit?",
         "Name your hard prohibitions, keep them few, and write beside each one the kind of story it protects, such as death keeping its weight or courts still needing evidence.",
         "Describe how the magic fails or misleads, how a caster or client can judge that risk beforehand, and how they can usually tell afterwards what kind of result they received.",
         "Add at most one or two exceptions per major boundary, each with its own limit of place, date, lineage or use, and decide what characters know or only suspect about it.",
@@ -132,6 +132,50 @@ export const howDoYouDesignLimitationsForAMagicSystem: AnswerConfigInput = {
     "how-to-keep-character-death-meaningful-with-resurrection",
     "how-do-you-create-an-original-magic-system",
     "how-do-you-make-a-magic-system-internally-consistent",
+  ],
+  codexConnection: {
+    heading: "Recording magic's boundaries in Codex Cryptica",
+    paragraphs: [
+      "Record a capability's boundaries, prerequisites and named exceptions on linked tradition, location and faction entities in a local Codex Cryptica vault. Connections make it easier to see where a rule applies, who can meet its conditions and which groups guard its exceptions.",
+    ],
+    linkText: "Explore the worldbuilding tool",
+    href: "/solutions/worldbuilding-tool",
+  },
+  relatedTools: [
+    {
+      title: "Artifact generator",
+      description:
+        "Develop a magical object's capabilities, limits and place in a setting.",
+      href: "/generators/artifact-generator",
+    },
+    {
+      title: "Magic item generator",
+      description:
+        "Explore a concrete magical effect and the boundaries that shape its use.",
+      href: "/generators/magic-item",
+    },
+    {
+      title: "Faction generator",
+      description:
+        "Create groups that practise, regulate or guard magical traditions.",
+      href: "/generators/faction",
+    },
+  ],
+  relatedForPages: [
+    {
+      title: "Fantasy worldbuilding",
+      description:
+        "Connect magic's rules with the people, places and institutions in a fantasy setting.",
+      href: "/for/fantasy-worldbuilding",
+    },
+  ],
+  relatedTopics: [
+    {
+      title: "Magic Systems Topic Hub",
+      href: "/topics/magic-systems",
+      description:
+        "Follow magic guides across creation, evaluation and world consequences.",
+    },
   ],
   discovery: metadata.discovery,
   seo: {
