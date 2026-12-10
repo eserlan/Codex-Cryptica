@@ -11,8 +11,12 @@ import {
 } from "./discover-shared";
 
 const require = createRequire(import.meta.url);
-const METADATA_DIR = fileURLToPath(
-  new URL("./pages/metadata", import.meta.url),
+// Joined as plain segments: `new URL("./pages…", import.meta.url)` reads as an
+// import of the barrel module to static analysis, which reports a false cycle.
+const METADATA_DIR = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "pages",
+  "metadata",
 );
 
 /** Discovers and validates all per-slug answer metadata via Node fs. */

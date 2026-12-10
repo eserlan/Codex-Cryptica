@@ -10,7 +10,12 @@ import {
 import type { AnswerConfigInput } from "./schema";
 
 const require = createRequire(import.meta.url);
-const PAGES_DIR = fileURLToPath(new URL("./pages", import.meta.url));
+// Joined as plain segments: `new URL("./pages…", import.meta.url)` reads as an
+// import of the barrel module to static analysis, which reports a false cycle.
+const PAGES_DIR = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "pages",
+);
 
 /** Discovers and validates all published answer page configs via Node fs. */
 export function discoverAnswerPages(): AnswerConfigInput[] {
