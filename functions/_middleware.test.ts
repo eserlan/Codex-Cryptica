@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { serialiseRouteClusterMap } from "../apps/web/src/lib/seo/crawler-observability/route-cluster-asset";
-import { onRequest } from "./_middleware";
+import { createOnRequest, onRequest } from "./_middleware";
 
 function makeContext(overrides: {
   userAgent?: string | null;
@@ -125,16 +125,13 @@ describe("functions/_middleware route-cluster asset", () => {
       ]),
     );
 
-  // A distinct module URL per test gives each one a fresh per-isolate loader
-  // (works under both vitest and bun test).
-  let isolateCount = 0;
+  // Each run builds its own middleware, so no cached cluster map leaks between
+  // tests (works under both vitest and bun test).
   async function run(opts: {
     userAgent: string;
     assets?: { fetch: (input: Request | string) => Promise<Response> } | null;
   }) {
-    const { onRequest } = (await import(
-      `./_middleware?isolate=${++isolateCount}`
-    )) as typeof import("./_middleware");
+    const onRequest = createOnRequest();
     const writeDataPoint = vi.fn();
     const waitUntil = vi.fn();
     const origin = new Response("ok", { status: 200 });
