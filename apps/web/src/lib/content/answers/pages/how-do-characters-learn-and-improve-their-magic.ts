@@ -155,6 +155,14 @@ export const howDoCharactersLearnAndImproveTheirMagic: AnswerConfigInput = {
     linkText: "Explore the worldbuilding tool",
     href: "/solutions/worldbuilding-tool",
   },
+  relatedTopics: [
+    {
+      title: "Magic Systems Topic Hub",
+      href: "/topics/magic-systems",
+      description:
+        "Explore magic creation, evaluate how it works at the table, and trace its effects on society.",
+    },
+  ],
   relatedAnswers: [
     "how-do-you-create-a-magic-system",
     "how-common-should-magic-be-in-a-fantasy-world",

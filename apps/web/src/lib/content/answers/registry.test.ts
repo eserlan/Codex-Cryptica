@@ -2012,6 +2012,18 @@ describe("published answers", () => {
     expect(body).not.toContain("Soft or atmospheric systems can skip");
   });
 
+  it("exposes the magic-systems topic hub from the magic progression answer", () => {
+    const progression = AnswerConfigSchema.parse(
+      answers["how-do-characters-learn-and-improve-their-magic"],
+    );
+
+    expect(progression.relatedTopics).toContainEqual(
+      expect.objectContaining({
+        href: MAGIC_SYSTEMS_TOPIC_CONFIG.canonicalPath,
+      }),
+    );
+  });
+
   it("keeps the magic-cost example and cluster links aligned", () => {
     const costs = answers["what-are-interesting-costs-of-using-magic"];
     const example = costs.sections.find(
