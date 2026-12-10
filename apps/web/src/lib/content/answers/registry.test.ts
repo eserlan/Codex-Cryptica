@@ -504,6 +504,29 @@ describe("answer registry", () => {
     expect(new Set(solo.relatedAnswers).size).toBe(solo.relatedAnswers.length);
   });
 
+  it("connects the criminal underworld answer to the live crime cluster", () => {
+    const underworld =
+      answers["how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg"];
+    const gta = answers["how-do-you-run-a-gta-inspired-tabletop-rpg-campaign"];
+
+    for (const slug of [
+      gta.slug,
+      "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
+      "how-do-you-run-an-open-world-urban-sandbox-campaign",
+    ]) {
+      expect(underworld.relatedAnswers).toContain(slug);
+      expect(answers[slug].relatedAnswers).toContain(underworld.slug);
+    }
+    expect(underworld.discovery?.acknowledgedOverlap).toContainEqual(
+      expect.objectContaining({
+        with: "answer-gta-inspired-tabletop-campaign",
+      }),
+    );
+    expect(gta.discovery?.acknowledgedOverlap).toContainEqual(
+      expect.objectContaining({ with: "answer-criminal-underworld" }),
+    );
+  });
+
   it("keeps the large-group combat pacing phrasing with its new answer", () => {
     expect(
       findIntentOwner(

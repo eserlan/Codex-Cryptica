@@ -55,6 +55,7 @@ const relatedAnswers: string[] = [
   "how-do-you-run-a-heist-in-a-tabletop-rpg",
   "how-do-you-run-an-open-world-urban-sandbox-campaign",
   "how-do-you-run-an-rpg-campaign-in-one-city",
+  "how-do-you-run-a-solo-crime-sandbox-rpg",
   "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
 ];
 

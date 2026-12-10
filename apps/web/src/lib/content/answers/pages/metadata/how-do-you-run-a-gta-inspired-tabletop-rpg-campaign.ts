@@ -27,6 +27,7 @@ const discovery = {
     "answer-run-factions-sandbox",
     "answer-believable-modern-city-urban-rpg",
     "answer-wanted-levels-heat-tabletop-rpg",
+    "answer-criminal-underworld",
   ],
   acknowledgedOverlap: [
     {
@@ -59,6 +60,11 @@ const discovery = {
       reason:
         "That page is the detailed Heat procedure with tiers, triggers, faction reactions, and cooling prices. This page frames the whole crime sandbox and uses heat as one of several campaign tracks.",
     },
+    {
+      with: "answer-criminal-underworld",
+      reason:
+        "That page builds a system-neutral underworld network of demand, intermediaries and debts. This page sets up a whole modern crime campaign and uses a three-faction triangle as its starting map.",
+    },
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
@@ -71,6 +77,8 @@ const relatedAnswers: string[] = [
   "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
   "how-do-i-run-a-successful-session-0",
   "how-do-you-run-a-chase-in-a-tabletop-rpg",
+  "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
+  "how-do-you-run-a-solo-crime-sandbox-rpg",
   "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
 ];
 

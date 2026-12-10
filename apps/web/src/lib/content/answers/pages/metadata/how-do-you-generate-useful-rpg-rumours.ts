@@ -61,6 +61,7 @@ const relatedAnswers: string[] = [
   "how-do-i-run-a-pirate-campaign-focused-on-exploration",
   "how-do-i-plan-story-arcs-for-an-rpg-campaign",
   "what-is-a-solo-rpg-oracle",
+  "how-do-you-run-an-open-world-urban-sandbox-campaign",
 ];
 
 const summary: AnswerSummary = {

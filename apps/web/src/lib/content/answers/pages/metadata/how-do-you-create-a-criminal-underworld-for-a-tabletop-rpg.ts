@@ -24,6 +24,9 @@ const discovery = {
     "answer-fantasy-faction",
     "answer-run-factions-sandbox",
     "answer-run-heist-in-tabletop-rpg",
+    "answer-open-world-urban-sandbox",
+    "answer-wanted-levels-heat-tabletop-rpg",
+    "answer-gta-inspired-tabletop-campaign",
   ],
   acknowledgedOverlap: [
     {
@@ -46,11 +49,19 @@ const discovery = {
       reason:
         "A secret society is one hidden organisation with a cover story. An underworld can include open, tolerated and hidden actors, and is defined by trade, territory and debts between them.",
     },
+    {
+      with: "answer-gta-inspired-tabletop-campaign",
+      reason:
+        "That page sets up a three-faction triangle for a modern crime campaign. This page builds the system-neutral network of demand, intermediaries and debts that any number of groups sit in.",
+    },
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
 const relatedAnswers: string[] = [
   "how-do-you-create-memorable-criminal-factions-and-rival-gangs",
+  "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
+  "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
+  "how-do-you-run-an-open-world-urban-sandbox-campaign",
   "how-do-you-create-a-fantasy-faction",
   "how-do-you-run-factions-in-a-sandbox-campaign",
   "how-do-you-track-faction-turns-between-rpg-sessions",
@@ -59,6 +70,7 @@ const relatedAnswers: string[] = [
   "what-makes-a-good-heist-target-in-a-tabletop-rpg",
   "how-do-you-organise-npc-relationships",
   "how-do-you-run-a-conspiracy-campaign",
+  "how-do-you-run-a-solo-crime-sandbox-rpg",
 ];
 
 const summary: AnswerSummary = {
