@@ -182,6 +182,7 @@ export const howDoYouCreateACriminalUnderworldForATabletopRpg: AnswerConfigInput
       "what-makes-a-good-heist-target-in-a-tabletop-rpg",
       "how-do-you-organise-npc-relationships",
       "how-do-you-run-a-conspiracy-campaign",
+      "how-do-you-run-a-solo-crime-sandbox-rpg",
     ],
     discovery: metadata.discovery,
     seo: {
