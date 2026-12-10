@@ -136,7 +136,7 @@ bun scripts/codex-review-stamp.mjs
 ## 5a. Implementation Notes and Deviations
 
 - Open questions resolved by the owner: asset path `/_internal/route-clusters.json` accepted; events are still recorded with empty clusters when the map cannot be loaded; budget 64 KB; lands as a follow-up after #5805.
-- The asset is pretty-printed (2-space indent, sorted keys), about 70 KB for 401 routes rather than the 52 KB estimated. Deterministic, so builds of the same tree are byte-identical.
+- The asset is compact JSON with sorted keys and no timestamp, so builds of the same tree are byte-identical (about 52 KB for 401 routes).
 - The middleware keeps its loader at module level and reads the `ASSETS` binding and origin per request, so the loader's per-isolate cache survives even if the binding object is recreated per request. Its tests load a fresh module per case via a query-string import so they run under both `vitest` and `bun test`.
 - Measured with `wrangler pages functions build`: the Function bundle is about 49 KB with no `node:` imports.
 - `emit-route-cluster-map.test.ts` runs under vitest (apps/web); `scripts/pages-functions-bundle.test.ts` runs under `bun test`.

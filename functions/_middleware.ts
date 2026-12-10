@@ -13,6 +13,7 @@ import {
   isPotentialAiAgent,
   ROUTE_CLUSTER_ASSET_PATH,
   RouteClusterLoader,
+  type PathClusterMetadata,
 } from "../apps/web/src/lib/seo/crawler-observability/edge";
 
 interface AssetsBinding {
@@ -49,6 +50,21 @@ const routeClusterLoader = new RouteClusterLoader({
   now: () => Date.now(),
 });
 
+/**
+ * Points the isolate's loader at this request's ASSETS binding and returns a
+ * cluster resolver, or undefined when there is no binding (local dev), so the
+ * event is recorded with empty clusters.
+ */
+function clusterResolverFor(
+  env: Env,
+  requestUrl: string,
+): ((url: string) => Promise<PathClusterMetadata>) | undefined {
+  if (!env.ASSETS) return undefined;
+  activeAssets = env.ASSETS;
+  activeOrigin = new URL(requestUrl).origin;
+  return (url) => routeClusterLoader.resolve(url);
+}
+
 export const onRequest: PagesFunction<Env> = async (context) => {
   const { request, env } = context;
 
@@ -67,11 +83,6 @@ export const onRequest: PagesFunction<Env> = async (context) => {
 
   // 4. Record telemetry asynchronously without blocking response streaming
   try {
-    if (env.ASSETS) {
-      activeAssets = env.ASSETS;
-      activeOrigin = new URL(request.url).origin;
-    }
-
     const recordPromise = collectCrawlerTelemetry(
       request.url,
       userAgent,
@@ -81,9 +92,7 @@ export const onRequest: PagesFunction<Env> = async (context) => {
         clientIp,
         cf,
         analyticsEngine: env.AI_CRAWLER_ANALYTICS,
-        resolveClusters: env.ASSETS
-          ? (url) => routeClusterLoader.resolve(url)
-          : undefined,
+        resolveClusters: clusterResolverFor(env, request.url),
       },
     );
 

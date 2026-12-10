@@ -21,7 +21,7 @@ export function serialiseRouteClusterMap(
       contentClusters: [...value.contentClusters],
     };
   }
-  return `${JSON.stringify({ version: ASSET_VERSION, routes }, null, 2)}\n`;
+  return `${JSON.stringify({ version: ASSET_VERSION, routes })}\n`;
 }
 
 function isEntry(value: unknown): value is PathClusterMetadata {

@@ -9,3 +9,4 @@ export { isPotentialAiAgent } from "./agent-taxonomy";
 export { collectCrawlerTelemetry } from "./collector";
 export { RouteClusterLoader } from "./route-cluster-loader";
 export { ROUTE_CLUSTER_ASSET_PATH } from "./route-cluster-asset";
+export type { PathClusterMetadata } from "./route-path";
