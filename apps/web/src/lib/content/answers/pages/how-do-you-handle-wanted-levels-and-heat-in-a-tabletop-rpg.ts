@@ -16,7 +16,7 @@ export const howDoYouHandleWantedLevelsAndHeatInATabletopRpg: AnswerConfigInput 
         heading: "One track, kept where everyone can see it",
         paragraphs: [
           "Heat is the fictional attention a crew has drawn in one place: patrol interest, witness reports, faction complaints, and evidence left in play. A wanted level is the tier that attention has reached. Keep one track per jurisdiction, such as a harbour district, a whole city, or a starport, because a crew can be hunted on the docks and unknown two districts away. Write the current tier where the players can see it, and read it aloud when it changes.",
-          "The Game Master (GM) moves the track; the players move it back down through choices in the fiction. That division keeps agency clear. The crew decides whether to keep working while attention rises or pause and pay to cool down, and the GM decides what each tier makes harder, dearer, or impossible. The track describes fictional pressure in a game. It is not a model of real policing and it teaches no real-world evasion or offending behaviour.",
+          "The Game Master (GM) moves the track; the players move it back down through choices in the fiction. That division keeps agency clear. The crew decides whether to keep working while attention rises or pause and pay to cool down, and the GM decides what each tier makes harder, dearer, or impossible.",
         ],
       },
       {
@@ -111,7 +111,7 @@ export const howDoYouHandleWantedLevelsAndHeatInATabletopRpg: AnswerConfigInput 
         kind: "prose",
         heading: "Cooling down is a job, not a dice tax",
         paragraphs: [
-          "Let Heat fall when the crew spends something the campaign tracks. Lying low for a stretch of fictional downtime can drop one tier if the crew gives up work, income, or a time-sensitive opportunity while they wait. Settling with an injured faction, returning or destroying incriminating fictional goods, surrendering a scapegoat ally to the story, or leaving the jurisdiction for a full chapter can each drop a tier, priced case by case. State the price before the players commit, and let them decline it and keep the Heat instead.",
+          "Let Heat fall when the crew spends something the campaign tracks. Lying low for a stretch of fictional downtime can drop one tier if the crew gives up work, income, or a time-sensitive opportunity while they wait. Settling with an injured faction, returning or destroying incriminating goods, surrendering a scapegoat ally to the story, or leaving the jurisdiction for a full chapter can each drop a tier, priced case by case. State the price before the players commit, and let them decline it and keep the Heat instead.",
           "Do not let a single successful roll erase the track, and do not let coin alone buy silence at high tiers. At tier 3 or 4, cooling down should change the crew's situation: a patron now owns a favour, a district is closed to them for a while, or a rival got the contract they wanted. The choice stays interesting because both keeping Heat and shedding it cost something different.",
           "In solo play the same track gives dice results somewhere to land. When an oracle or random table says trouble approaches, check the current tier first and let the trouble wear that tier's face: a document check at tier 2, the named investigator at tier 3. Cooling down becomes a solo decision with the same prices, taken during downtime between scenes, so consequences persist across sessions instead of resetting with each roll.",
         ],
@@ -128,24 +128,24 @@ export const howDoYouHandleWantedLevelsAndHeatInATabletopRpg: AnswerConfigInput 
         kind: "example",
         heading: "Worked example: the Saltledger job",
         paragraphs: [
-          "A crew of three steals a fictional harbour ledger that proves a guild is falsifying cargo weights. The group uses its usual system for rolls and this Heat track for consequences. Harbour Heat starts at tier 0, Unknown.",
+          "A crew of three steals a harbour ledger that proves a guild is falsifying cargo weights. The group uses its usual system for rolls and this Heat track for consequences. Harbour Heat starts at tier 0, Unknown.",
         ],
         items: [
           {
             term: "The job leaves a witness",
-            text: "Inside the ledger office, the lookout talks past a clerk instead of hiding. Using the group's ordinary social check, the player rolls 7, adds a +2 modifier for a prepared guild uniform, and gets 9 against a target of 10. The attempt fails. The clerk cooperates in the moment but later gives the watch a clear description of the lookout's scarred hand. The GM says so at the table and raises Harbour Heat to tier 1, Noticed. The crew's fence hears questions at the market the next morning, which the players see before any penalty lands.",
+            text: "Inside the ledger office, the lookout talks past a clerk instead of hiding. Using the group's ordinary social check, the player rolls 7, adds a +2 modifier for a prepared guild uniform, and gets 9 against a target of 10. The attempt fails. The clerk cooperates in the moment but later gives the watch a clear description of the lookout's scarred hand. The GM says so at the table and raises Harbour Heat to tier 1, Noticed. Next morning the crew's fence reports market questions about a scarred hand and warns that guild factors are heading to the magistrate to post a reward and demand gate checks. The players see tier 2 coming before it lands.",
           },
           {
             term: "A faction pushes the response",
-            text: "The guild files a formal complaint and posts a small reward. That faction demand raises Heat to tier 2, Sought. Document checks begin at the harbour gates, exactly as the tier table promised, and a rival crew offers to sell the watch a name. The players now choose: deliver the ledger to their patron tonight under tighter patrols, or pause and cool down first.",
+            text: "That afternoon the guild files its complaint and posts a small reward. That faction demand raises Heat to tier 2, Sought. Document checks begin at the harbour gates, exactly as the fence warned and the tier table promised, and a rival crew offers to sell the watch a name. The players now choose: deliver the ledger to their patron tonight under tighter patrols, or pause and cool down first.",
           },
           {
             term: "The crew pays to cool down",
-            text: "They choose to pause. They spend four days of fictional downtime doing no paid work, return the guild's original seal ring anonymously through a temple donation box, and owe their fence a future favour for spreading word that the scarred lookout left the city. The GM drops Heat to tier 1, Noticed, and names what remains: the clerk's description still exists, so the lookout personally is recognised on a failed check in the harbour district until the story moves on.",
+            text: "Before they commit, the GM states the price of one tier: four days of downtime with no paid work, plus a favour owed to the fence for spreading word that the scarred lookout left the city. The players accept. The GM drops Heat to tier 1, Noticed, and names what remains: the clerk's description still exists, so the lookout personally is recognised on a failed check in the harbour district until the story moves on.",
           },
           {
             term: "What the track bought the table",
-            text: "No consequence arrived unannounced. The failed roll changed the fiction through a witness, the faction complaint was visible before the gate checks began, and cooling down cost time, goods, and a favour rather than a single lucky roll. Next job, the crew cases the guild's inland warehouse instead, in a district where their Heat is still tier 0.",
+            text: "No consequence arrived unannounced. The failed roll changed the fiction through a witness, the fence's warning showed tier 2 before the gate checks began, and cooling down cost time and a favour, priced in advance, rather than a single lucky roll. Next job, the crew cases the guild's inland warehouse instead, in a district where their Heat is still tier 0.",
           },
         ],
       },
@@ -158,7 +158,7 @@ export const howDoYouHandleWantedLevelsAndHeatInATabletopRpg: AnswerConfigInput 
           "Each planned rise names its fictional cause: a witness, evidence, a faction demand, or repeated work on watched ground.",
           "The watch, one rival, and one contact each have a written reaction for the tier above the current one.",
           "Cooling down has a stated fictional price in time, coin, goods, or favours, and players may decline it and keep the Heat.",
-          "Solo or GM notes record which tier an oracle result should wear, so trouble arrives in the current tier's shape.",
+          "If you play solo or roll random complications, notes record the current tier's signature so trouble arrives in that tier's shape.",
         ],
       },
     ],
@@ -173,16 +173,18 @@ export const howDoYouHandleWantedLevelsAndHeatInATabletopRpg: AnswerConfigInput 
         system: "Scum & Villainy",
         rationale:
           "The same Heat and Wanted Level procedure tracks how much attention a starship crew draws in each system, so wanted state varies by place as this answer recommends.",
-        href: "https://www.evilhat.com/home/scum-villainy/",
+        href: "https://evilhat.com/product/scum-and-villainy/",
       },
     ],
-    relatedTools: [
+    relatedTopics: [
       {
         title: "Heist topic hub",
         description:
           "Frameworks, target design, and worked scores for the jobs that raise Heat in the first place.",
         href: "/topics/heists",
       },
+    ],
+    relatedTools: [
       {
         title: "Faction generator",
         description:
@@ -206,6 +208,7 @@ export const howDoYouHandleWantedLevelsAndHeatInATabletopRpg: AnswerConfigInput 
       "how-do-i-run-a-stealth-mission-in-a-tabletop-rpg",
       "how-do-you-keep-a-solo-rpg-from-feeling-random",
       "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
+      "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
     ],
     discovery: metadata.discovery,
     seo: {
@@ -214,6 +217,6 @@ export const howDoYouHandleWantedLevelsAndHeatInATabletopRpg: AnswerConfigInput 
       image:
         "https://assets.codexcryptica.com/og/how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg.jpg",
       imageAlt:
-        "Watch lanterns and posted fictional descriptions on a harbour district notice board at dusk, with patrols crossing a misty street behind it",
+        "Watch lanterns and posted descriptions on a harbour district notice board at dusk, with patrols crossing a misty street behind it",
     },
   };

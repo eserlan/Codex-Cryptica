@@ -140,6 +140,7 @@ export const howDoYouBalanceAMagicSystem: AnswerConfigInput = {
     "does-an-rpg-party-need-balanced-roles",
     "how-do-i-give-specialist-characters-spotlight",
     "how-does-magic-change-society-in-a-fantasy-world",
+    "how-do-you-make-a-magic-system-internally-consistent",
   ],
   discovery: metadata.discovery,
   seo: {

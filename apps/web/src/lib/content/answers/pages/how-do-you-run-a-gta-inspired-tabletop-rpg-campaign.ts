@@ -269,6 +269,7 @@ export const howDoYouRunAGtaInspiredTabletopRpgCampaign: AnswerConfigInput = {
     "how-do-i-run-a-successful-session-0",
     "how-do-you-run-a-chase-in-a-tabletop-rpg",
     "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
+    "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
   ],
   discovery: metadata.discovery,
   seo: {
