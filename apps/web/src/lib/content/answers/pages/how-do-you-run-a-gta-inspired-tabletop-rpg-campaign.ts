@@ -226,13 +226,15 @@ export const howDoYouRunAGtaInspiredTabletopRpgCampaign: AnswerConfigInput = {
     linkText: "Explore sandbox campaign tools",
     href: "/for/sandbox-campaigns",
   },
-  relatedTools: [
+  relatedTopics: [
     {
       title: "Heist topic hub",
       description:
         "Frameworks, target design, worked examples, and generators for running one score inside a longer crime campaign.",
       href: "/topics/heists",
     },
+  ],
+  relatedTools: [
     {
       title: "Heist generator",
       description:
@@ -261,6 +263,7 @@ export const howDoYouRunAGtaInspiredTabletopRpgCampaign: AnswerConfigInput = {
     },
   ],
   relatedAnswers: [
+    "what-rpg-systems-work-best-for-a-gta-style-campaign",
     "how-do-you-run-a-heist-in-a-tabletop-rpg",
     "how-do-you-run-an-rpg-campaign-in-one-city",
     "how-do-you-prepare-a-sandbox-rpg-campaign",
@@ -269,6 +272,7 @@ export const howDoYouRunAGtaInspiredTabletopRpgCampaign: AnswerConfigInput = {
     "how-do-i-run-a-successful-session-0",
     "how-do-you-run-a-chase-in-a-tabletop-rpg",
     "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
+    "how-do-you-run-a-solo-crime-sandbox-rpg",
     "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
   ],
   discovery: metadata.discovery,

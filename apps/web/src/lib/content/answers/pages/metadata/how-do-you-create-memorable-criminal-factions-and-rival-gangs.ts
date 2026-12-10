@@ -46,6 +46,19 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
+  "how-do-you-track-faction-turns-between-rpg-sessions",
+  "how-do-you-run-a-heist-in-a-tabletop-rpg",
+  "how-do-you-run-an-open-world-urban-sandbox-campaign",
+  "how-do-you-run-an-rpg-campaign-in-one-city",
+  "how-do-you-run-a-solo-crime-sandbox-rpg",
+  "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-create-memorable-criminal-factions-and-rival-gangs",
   question: "How do you create memorable criminal factions and rival gangs?",
@@ -62,4 +75,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

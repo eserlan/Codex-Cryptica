@@ -149,6 +149,8 @@
   },
   "imports": {
     "#lib": "./src/lib/index.js",
-    "#lib/*": "./src/lib/*"
+    "#lib/*": "./src/lib/*",
+    "#answers-pages": "./src/lib/content/answers/discover-pages.node.ts",
+    "#answers-metadata": "./src/lib/content/answers/discover-metadata.node.ts"
   }
 }

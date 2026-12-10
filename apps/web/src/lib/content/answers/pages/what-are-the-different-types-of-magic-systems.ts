@@ -14,8 +14,8 @@ export const whatAreTheDifferentTypesOfMagicSystems: AnswerConfigInput = {
       kind: "prose",
       heading: "Type labels answer different questions, so they combine",
       paragraphs: [
-        "Elemental, innate, divine, ritual and hard are often listed as if they were rival types. They are not. Elemental describes what the magic affects, innate describes who carries it, ritual describes how it is performed, and hard describes how far a reader or player can predict it. A single system can be all four at once: an inherited gift, worked through sung ritual, that bends river water in ways its users can state as rules.",
-        "Sorting by one label therefore hides the choices that change play and plot. Two innate systems behave nothing alike if one is granted by a patron who can withdraw it and the other is a bodily trait no one can remove. The five axes below keep those choices separate. Profile a system once on each axis and you have a description precise enough to design scenes, prices and conflicts from, instead of a genre word that two readers will picture differently.",
+        "Innate, divine, ritual and hard are often listed as if they were rival types. They are not. Innate and divine describe where the power comes from, ritual describes how it is performed, and hard describes how far a reader or player can predict it. A single system can carry several at once: an inherited gift, worked through sung ritual, that bends river water in ways its users can state as rules. Elemental, necromantic or illusory describe what the magic does. That matters, but it says little about how a system behaves in play, so the five axes below leave effect aside and ask what kind of system carries it.",
+        "Sorting by one label therefore hides the choices that change play and plot. Two ritual systems behave nothing alike if one draws on a patron who can withdraw the power and the other on a bodily trait no one can remove. The five axes below keep those choices separate. Profile a system once on each axis and you have a description precise enough to design scenes, prices and conflicts from, instead of a genre word that two readers will picture differently.",
       ],
     },
     {
@@ -183,9 +183,9 @@ export const whatAreTheDifferentTypesOfMagicSystems: AnswerConfigInput = {
         ],
         [
           "The listening stones",
-          "Granted power from whatever answers at standing stones; forbidden route, open to anyone willing to pay the stated price",
+          "Granted power from whatever answers at standing stones; forbidden route, open to anyone willing to owe an unnamed future favour",
           "Invocation and bargain, once, at night, with no second visit permitted",
-          "Mysterious to users and readers alike; mainly wonder and temptation, since each bargain trades an unnamed future favour",
+          "Mysterious to users and readers alike; mainly wonder and temptation, since no one learns what the favour will be until it is called in",
         ],
       ],
     },
@@ -239,6 +239,14 @@ export const whatAreTheDifferentTypesOfMagicSystems: AnswerConfigInput = {
     "how-does-magic-change-society-in-a-fantasy-world",
     "how-should-magic-have-been-discovered-in-my-world",
     "how-does-magic-affect-politics-and-government",
+  ],
+  relatedTopics: [
+    {
+      title: "Magic Systems Topic Hub",
+      href: "/topics/magic-systems",
+      description:
+        "Follow guides, a worked example and generators across magic creation, table evaluation and world consequences.",
+    },
   ],
   discovery: metadata.discovery,
   seo: {

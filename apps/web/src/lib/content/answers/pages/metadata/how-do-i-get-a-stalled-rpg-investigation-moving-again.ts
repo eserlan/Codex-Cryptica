@@ -44,6 +44,12 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-run-a-mystery-without-railroading",
+  "how-do-you-handle-players-reaching-the-wrong-conclusion-in-an-rpg-mystery",
+  "how-do-i-make-interviewing-npcs-interesting-in-an-investigation",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-get-a-stalled-rpg-investigation-moving-again",
   question: "How do I get a stalled RPG investigation moving again?",
@@ -60,4 +66,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

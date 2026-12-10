@@ -52,6 +52,16 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-give-specialist-characters-spotlight",
+  "how-do-you-run-character-roles-in-a-cyberpunk-rpg",
+  "how-do-i-run-spies-and-infiltrators-in-an-rpg",
+  "how-do-i-run-a-journalist-or-media-character-in-an-rpg",
+  "how-do-i-run-a-rogue-or-scout-without-splitting-the-party",
+  "how-do-i-run-character-roles-in-an-investigative-horror-rpg",
+  "how-do-i-run-common-character-roles-in-a-sci-fi-or-space-opera-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-run-hackers-or-netrunners-without-splitting-the-party",
   question: "How do I run hackers or netrunners without splitting the party?",
@@ -68,4 +78,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

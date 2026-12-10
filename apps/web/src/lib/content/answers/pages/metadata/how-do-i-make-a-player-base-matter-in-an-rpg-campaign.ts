@@ -45,6 +45,20 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-ttrpgs-let-you-build-and-upgrade-a-base",
+  "what-should-an-rpg-settlement-contain",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-you-track-faction-turns-between-rpg-sessions",
+  "how-do-you-organise-npc-relationships",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "what-kind-of-ship-should-a-sci-fi-rpg-party-start-with",
+  "what-should-players-be-able-to-upgrade-in-an-rpg-base",
+  "how-do-i-upgrade-a-player-characters-weapon-without-replacing-it",
+  "how-do-i-run-a-campaign-where-the-players-own-a-business",
+  "how-do-i-encourage-party-bonding-during-downtime",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-make-a-player-base-matter-in-an-rpg-campaign",
   question: "How do I make a player base matter in an RPG campaign?",
@@ -61,4 +75,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

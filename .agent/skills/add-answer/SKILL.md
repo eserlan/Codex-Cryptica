@@ -71,7 +71,7 @@ One page owns one genuine user intent (Constitution XIII). The substantive answe
 
 6. **Relevant Links and Honest Product Connection**:
    - Choose links for the reader's next job. Prefer the cornerstone and directly relevant neighbouring Answers. When discovery overlap is recorded, consider whether the neighbouring page also deserves a visible reader link; registry metadata alone does not render one.
-   - `relatedTools`, topic/hub recommendations and `codexConnection` are optional. Zero related tools is better than a weakly related recommendation: an NPC/name generator does not help someone who only needs to understand dice. Retain meaningful related-Answer links and their reciprocity; do not add product links to meet a quota.
+   - `relatedTools`, topic/hub recommendations and `codexConnection` are optional. Zero related tools is better than a weakly related recommendation: an NPC/name generator does not help someone who only needs to understand dice. Retain meaningful related-Answer links (reciprocity is applied automatically at registry-build time); do not add product links to meet a quota.
    - Include `codexConnection` only when a verified, currently available capability helps this specific workflow. Check the product code or current help material and the destination route. Keep it restrained and after the question has been fully answered. Omit it when there is no useful connection; never invent a feature or ask the reader to start onboarding before they have an answer.
    - **Never link to a competing product.** Answers are our own reference content, so they do not send readers to a competitor. Do not link to virtual tabletops or campaign and world managers (Foundry VTT, Roll20, Fantasy Grounds, Owlbear Rodeo, World Anvil, Kanka, LegendKeeper, Obsidian Portal), in prose, tables, `systemsThatSupportThis` or any other field. If a reader's question names one, say in plain text what they need to know (for example that an official system exists) and link to the publisher or rules source instead. Do not build a page around a competitor's compatibility, package versions or listings, and do not target a competitor's name in `discovery` intents. The `competitor-link` check enforces the links; the list lives in `COMPETITOR_DOMAINS` in `scripts/check-answer-editorial.ts`.
 7. **Clean List Item Titles (No Redundant Numbering)**:
@@ -101,7 +101,7 @@ Not checked: URLs (`href`, `seo.image`, `seo.canonical`), slugs, enums, labels, 
 
 **Publication date policy.** Answers have no scheduled publishing: a page is live as soon as it deploys, whatever its `publishedAt`. Set `publishedAt` to the date the page will actually ship. A date up to 7 days ahead of the check date only warns (for example, an Answer merged on 2026-10-12 for the next day's release with `publishedAt: "2026-10-13"`). More than 7 days ahead fails. Pass `--as-of YYYY-MM-DD` to check against a planned release date instead of today.
 
-**Rules owned elsewhere** (not repeated by this checker): British English, SEO length limits, the R2 image requirement and live-route links are in `apps/web/src/lib/content/answers/registry.test.ts`; related-answer links and reciprocity in `bun run check:answer-mesh`; intent ownership in `bun scripts/discovery-audit.mjs`.
+**Rules owned elsewhere** (not repeated by this checker): British English, SEO length limits, the R2 image requirement, live-route links and universal invariants are in `apps/web/src/lib/content/answers/registry.test.ts`; related-answer link validity and cluster connectivity in `bun run check:answer-mesh`; intent ownership in `bun scripts/discovery-audit.mjs`.
 
 **Legacy debt.** Violations that predate the checker are counted per answer and rule in `scripts/answer-editorial-baseline.json`. A changed file passes only while its count for each rule stays at or below the baseline; any new violation fails the whole rule for that file. The baseline only goes down: when a changed file has fewer violations than its baseline allows, the check fails until you run `bun scripts/check-answer-editorial.ts --update-baseline` in the same change. Never raise it to let new copy through.
 
@@ -220,6 +220,8 @@ Use these optional block patterns only when they teach something the prose has n
 
 A `checklist`, if useful, needs at least two actionable items; it need not recap every section. `systemsThatSupportThis` is optional and follows rule 8 above. Omit `relatedTools`, `relatedTopics`, `relatedForPages` and `codexConnection` when they have no relevant purpose; link arrays default to empty. When adding a product connection, use its schema fields (`heading`, `paragraphs`, `linkText`, `href`) and a verified live destination.
 
+If you add per-slug regression assertions for your new page, place them in a co-located `apps/web/src/lib/content/answers/pages/<slug>.test.ts` file (auto-discovered by `scripts/test-changed.mjs` and excluded from answer-page globs) rather than appending to `registry.test.ts`.
+
 For the original/corrected dice comparison and contrasting definition/worldbuilding demonstrations, read [the editorial benchmark](../../../docs/answer-editorial-benchmark-3918.md). Assess what the reader can now calculate, recognise, decide or prepare. Structural compliance does not establish editorial completeness. Independent factual and editorial verification, including the existing post-merge review and `copy-fix` loop, still matters; reducing valid review reports is not a quality target.
 
 ---
@@ -228,13 +230,9 @@ For the original/corrected dice comparison and contrasting definition/worldbuild
 
 Reference answers must form an interconnected web, never dead ends. When publishing a new answer:
 
-1. **Reciprocal Linking**:
-   - Check the answers you listed in `relatedAnswers`.
-   - Update those existing answer files (`apps/web/src/lib/content/answers/pages/<existing-slug>.ts`) to include your new answer's slug in their `relatedAnswers`.
-   - Or run the automated fixer:
-     ```sh
-     bun run check:answer-mesh --fix
-     ```
+1. **Reciprocal Linking (Automatic at Registry-Build Time)**:
+   - List the relevant existing slugs in your new answer's `relatedAnswers` array.
+   - Reciprocal inbound links are applied automatically at registry-build time (`pages/index.ts`, `loader.ts`, and `metadata-registry.ts`), so **do not** edit existing sibling `apps/web/src/lib/content/answers/pages/<existing-slug>.ts` files solely to add back-links. Keeping new Answer PRs additive (`pages/<slug>.ts`, `pages/metadata/<slug>.ts`, and optional `pages/<slug>.test.ts`) prevents parallel PR merge conflicts.
 2. **Intent Pruning & Alias Migration (Constitution XIII)**:
    - If an existing broader answer in your cluster currently carries an `intentAlias` that your new, specialized page now directly answers, prune that alias from the existing answer's `intentAliases`.
 3. **Mutual Overlap Acknowledgment**:
@@ -257,9 +255,9 @@ Reference answers must form an interconnected web, never dead ends. When publish
 
 ---
 
-### 5. Sync Answer Registries
+### 5. Sync Answer Metadata
 
-Run the automated synchronization script to register your answer:
+Answer pages in `pages/<slug>.ts` and metadata modules in `pages/metadata/<slug>.ts` are auto-discovered at build/test time (`#answers-pages` and `#answers-metadata`). Run the synchronization script to validate your page and generate its per-slug metadata module:
 
 ```sh
 bun sync:answers
@@ -267,11 +265,10 @@ bun sync:answers
 
 This automatically:
 
-- Registers the answer in `apps/web/src/lib/content/answers/pages/index.ts`.
-- Incorporates the answer into its category (`apps/web/src/lib/content/answers/categories.ts`).
-- Generates its Discovery Intent entry (`apps/web/src/lib/content/discovery/entries/answers.ts`).
+- Validates `apps/web/src/lib/content/answers/pages/*.ts` (filename/slug parity and uniqueness).
+- Generates `apps/web/src/lib/content/answers/pages/metadata/<slug>.ts` (which `pages/metadata.ts`, `pages/related.ts`, `categories.ts`, and `discovery/entries/answers.ts` auto-discover).
 
-No manual editing of index, category, or discovery files is needed!
+No manual editing of `pages/index.ts`, `pages/metadata.ts`, category, or discovery files is needed!
 
 ---
 
@@ -283,7 +280,7 @@ Run all targeted tests and static analyses before committing:
    ```sh
    bun run check:answer-mesh
    ```
-   _Audits outbound links, ensures no broken links, and verifies reciprocal cross-links._
+   _Audits outbound links, ensures no broken links, checks alias conflicts, and verifies cluster connectivity (reciprocal cross-links are symmetrized automatically)._
 2. **Answer Unit Tests**:
    ```sh
    (cd apps/web && bunx vitest run src/lib/content/answers/)

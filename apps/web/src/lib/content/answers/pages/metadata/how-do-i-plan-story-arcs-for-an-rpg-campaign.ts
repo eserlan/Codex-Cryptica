@@ -46,6 +46,21 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-much-of-the-plot-should-a-dm-prepare",
+  "how-do-i-start-a-dnd-campaign",
+  "how-do-i-organise-a-dnd-campaign",
+  "how-do-you-manage-a-campaign-timeline-in-an-rpg",
+  "how-do-i-prepare-a-dnd-session",
+  "how-do-i-turn-an-rpg-idea-into-an-adventure",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-do-you-keep-track-of-npcs-in-a-long-campaign",
+  "how-do-i-prepare-an-rpg-session-step-by-step",
+  "how-do-you-generate-useful-rpg-rumours",
+  "how-to-adapt-a-video-game-into-a-tabletop-rpg",
+  "how-do-i-structure-a-dnd-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-plan-story-arcs-for-an-rpg-campaign",
   question: "How do I plan story arcs for a long-running RPG campaign?",
@@ -62,4 +77,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

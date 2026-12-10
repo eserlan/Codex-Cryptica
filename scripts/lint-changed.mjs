@@ -70,10 +70,16 @@ const ANSWER_PAGES_PREFIX = "apps/web/src/lib/content/answers/pages/";
 export function filterAnswerPageFiles(files, root = process.cwd()) {
   return files.filter((file) => {
     const normalized = file.replace(/\\/g, "/");
+    if (!normalized.startsWith(ANSWER_PAGES_PREFIX)) return false;
+    const baseName = normalized.slice(ANSWER_PAGES_PREFIX.length);
     return (
-      normalized.startsWith(ANSWER_PAGES_PREFIX) &&
+      !baseName.includes("/") &&
       normalized.endsWith(".ts") &&
+      baseName !== "index.ts" &&
+      baseName !== "metadata.ts" &&
+      baseName !== "related.ts" &&
       !normalized.endsWith(".test.ts") &&
+      !normalized.endsWith(".spec.ts") &&
       existsSync(resolve(root, normalized))
     );
   });
@@ -312,7 +318,7 @@ function addContentLintSteps(steps, changedFiles, base, cwd) {
   if (touchesDiscoveryContent(changedFiles)) {
     steps.push(
       {
-        label: "Answer mesh (reciprocal links)",
+        label: "Answer mesh (links & cluster connectivity)",
         cmd: "bun",
         args: ["scripts/check-answer-mesh.ts"],
       },

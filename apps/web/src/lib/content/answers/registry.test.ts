@@ -471,6 +471,62 @@ describe("answer registry", () => {
     expect(pacing.relatedAnswers).toContain(engagement.slug);
   });
 
+  it("connects the solo crime sandbox answer to the live crime cluster", () => {
+    const solo = answers["how-do-you-run-a-solo-crime-sandbox-rpg"];
+    const heat =
+      answers["how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg"];
+    const gta = answers["how-do-you-run-a-gta-inspired-tabletop-rpg-campaign"];
+    const crimeLinks = [
+      heat.slug,
+      gta.slug,
+      "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
+      "how-do-you-create-memorable-criminal-factions-and-rival-gangs",
+    ];
+
+    for (const slug of crimeLinks) {
+      expect(answers[slug], slug).toBeDefined();
+      expect(solo.relatedAnswers).toContain(slug);
+    }
+    expect(heat.relatedAnswers).toContain(solo.slug);
+    expect(gta.relatedAnswers).toContain(solo.slug);
+    expect(solo.discovery?.acknowledgedOverlap).toContainEqual(
+      expect.objectContaining({
+        with: "answer-wanted-levels-heat-tabletop-rpg",
+        reason: expect.any(String),
+      }),
+    );
+    const heatClock = solo.sections
+      .flatMap((section) => (section.kind === "list" ? section.items : []))
+      .find((item) => item.term === "One heat clock");
+    expect(heatClock?.text).toContain(`](/answers/${heat.slug})`);
+    expect(heatClock?.text).toContain("At any level, clear two segments");
+    expect(solo.relatedAnswers).not.toContain(solo.slug);
+    expect(new Set(solo.relatedAnswers).size).toBe(solo.relatedAnswers.length);
+  });
+
+  it("connects the criminal underworld answer to the live crime cluster", () => {
+    const underworld =
+      answers["how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg"];
+    const gta = answers["how-do-you-run-a-gta-inspired-tabletop-rpg-campaign"];
+
+    for (const slug of [
+      gta.slug,
+      "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
+      "how-do-you-run-an-open-world-urban-sandbox-campaign",
+    ]) {
+      expect(underworld.relatedAnswers).toContain(slug);
+      expect(answers[slug].relatedAnswers).toContain(underworld.slug);
+    }
+    expect(underworld.discovery?.acknowledgedOverlap).toContainEqual(
+      expect.objectContaining({
+        with: "answer-gta-inspired-tabletop-campaign",
+      }),
+    );
+    expect(gta.discovery?.acknowledgedOverlap).toContainEqual(
+      expect.objectContaining({ with: "answer-criminal-underworld" }),
+    );
+  });
+
   it("keeps the large-group combat pacing phrasing with its new answer", () => {
     expect(
       findIntentOwner(
@@ -1100,16 +1156,26 @@ describe("published answers", () => {
     }
   });
 
-  it("does not duplicate the improvised NPC link on the broad NPC answer", () => {
-    const answer =
-      answers[
-        "how-do-i-handle-players-asking-an-npc-to-tell-us-everything-you-know"
-      ];
+  it("does not duplicate any slug in relatedAnswers", () => {
+    for (const answer of published) {
+      expect(
+        new Set(answer.relatedAnswers).size,
+        `${answer.slug} has duplicate relatedAnswers`,
+      ).toBe(answer.relatedAnswers.length);
+    }
+  });
 
-    expect(answer.relatedAnswers).toContain("how-do-i-improvise-npcs-in-dnd");
-    expect(new Set(answer.relatedAnswers).size).toBe(
-      answer.relatedAnswers.length,
-    );
+  it("keeps relatedAnswers symmetric across all published answers", () => {
+    for (const answer of published) {
+      for (const relatedSlug of answer.relatedAnswers) {
+        const target = answers[relatedSlug];
+        expect(target, `${answer.slug} → ${relatedSlug}`).toBeDefined();
+        expect(
+          target.relatedAnswers,
+          `${relatedSlug} should link back to ${answer.slug}`,
+        ).toContain(answer.slug);
+      }
+    }
   });
 
   it("cross-links every answer to at least one other answer", () => {
@@ -1122,58 +1188,14 @@ describe("published answers", () => {
   });
 
   it("keeps topic hubs out of the tool links", () => {
-    const puzzleAnswers = published.filter((answer) =>
-      answer.relatedTopics.some((topic) => topic.href === "/topics/puzzles"),
-    );
-    expect(puzzleAnswers).toHaveLength(2);
-    expect(
-      puzzleAnswers.every((answer) =>
-        answer.relatedTools.every((tool) => tool.href !== "/topics/puzzles"),
-      ),
-    ).toBe(true);
-
-    const pirateAnswers = published.filter((answer) =>
-      answer.relatedTopics.some(
-        (topic) => topic.href === PIRATE_TOPIC_CONFIG.canonicalPath,
-      ),
-    );
-    expect(pirateAnswers).toHaveLength(7);
-    expect(
-      pirateAnswers.every((answer) =>
-        answer.relatedTools.every(
-          (tool) => tool.href !== PIRATE_TOPIC_CONFIG.canonicalPath,
-        ),
-      ),
-    ).toBe(true);
-
-    const soloAnswers = published.filter((answer) =>
-      answer.relatedTopics.some(
-        (topic) => topic.href === SOLO_RPG_TOPIC_CONFIG.canonicalPath,
-      ),
-    );
-    expect(soloAnswers).toHaveLength(6);
-    expect(
-      soloAnswers.every((answer) =>
-        answer.relatedTools.every(
-          (tool) => tool.href !== SOLO_RPG_TOPIC_CONFIG.canonicalPath,
-        ),
-      ),
-    ).toBe(true);
-
-    const magicAnswers = published.filter((answer) =>
-      answer.relatedTopics.some(
-        (topic) => topic.href === MAGIC_SYSTEMS_TOPIC_CONFIG.canonicalPath,
-      ),
-    );
-    // Keep a floor that includes the newly linked loophole guide.
-    expect(magicAnswers.length).toBeGreaterThanOrEqual(16);
-    expect(
-      magicAnswers.every((answer) =>
-        answer.relatedTools.every(
-          (tool) => tool.href !== MAGIC_SYSTEMS_TOPIC_CONFIG.canonicalPath,
-        ),
-      ),
-    ).toBe(true);
+    for (const answer of published) {
+      for (const tool of answer.relatedTools) {
+        expect(
+          tool.href.startsWith("/topics/"),
+          `${answer.slug} puts topic hub ${tool.href} in relatedTools`,
+        ).toBe(false);
+      }
+    }
   });
 
   it("only links to routes the site actually publishes", () => {
@@ -2021,6 +2043,79 @@ describe("published answers", () => {
       expect.objectContaining({
         href: MAGIC_SYSTEMS_TOPIC_CONFIG.canonicalPath,
       }),
+    );
+  });
+
+  it("connects the magic-limitations answer to its cluster and creation pathway", () => {
+    const limitations =
+      answers["how-do-you-design-limitations-for-a-magic-system"];
+    const creationPathway = MAGIC_SYSTEMS_TOPIC_CONFIG.pathways.find(
+      (pathway) => pathway.id === "creation",
+    );
+
+    expect(limitations.relatedTopics.map((topic) => topic.href)).toContain(
+      MAGIC_SYSTEMS_TOPIC_CONFIG.canonicalPath,
+    );
+    expect(limitations.discovery?.relatedIntents).toEqual(
+      expect.arrayContaining(["topic-magic-systems"]),
+    );
+    expect(creationPathway?.links).toHaveLength(8);
+    expect(creationPathway?.links.map((link) => link.href)).toContain(
+      "/answers/how-do-you-design-limitations-for-a-magic-system",
+    );
+    expect(limitations.codexConnection?.href).toBe(
+      "/solutions/worldbuilding-tool",
+    );
+    expect(limitations.relatedTools.map((tool) => tool.href)).toEqual([
+      "/generators/artifact-generator",
+      "/generators/magic-item",
+      "/generators/faction",
+    ]);
+    expect(limitations.relatedForPages.map((page) => page.href)).toEqual([
+      "/for/fantasy-worldbuilding",
+    ]);
+
+    const example = limitations.sections.find(
+      (section) => section.kind === "example",
+    );
+    const exampleItems =
+      example?.kind === "example" ? (example.items ?? []) : [];
+    const prohibition = exampleItems.find(
+      (item) => item.term === "Capacity and hard prohibition",
+    );
+    const partyChoice = exampleItems.find(
+      (item) => item.term === "What the party actually does",
+    );
+    expect(prohibition?.text).toContain(
+      "can never restore the drowned to life",
+    );
+    expect(prohibition?.text).toContain(
+      "report another person's unspoken thoughts",
+    );
+    expect(prohibition?.text).not.toContain("show a face");
+    expect(partyChoice?.text).toContain(
+      "no second chance to question the captain this season",
+    );
+
+    const boundaries = limitations.sections.find(
+      (section) => section.kind === "list",
+    );
+    const boundaryItems = boundaries?.kind === "list" ? boundaries.items : [];
+    expect(
+      boundaryItems.find((item) => item.term.startsWith("Prerequisites"))?.text,
+    ).toContain("a guild seal or sworn office the rite itself requires");
+    expect(
+      boundaryItems.find((item) => item.term.startsWith("Capacity"))?.text,
+    ).toContain("named tendencies and exceptions for folkloric magic");
+    expect(
+      boundaryItems.find((item) => item.term.startsWith("Reliability"))?.text,
+    ).toContain("always delivers complete, accurate answers");
+
+    const prices = limitations.sections.find(
+      (section) => section.heading === "Keep prices paid in their own column",
+    );
+    expect(prices?.paragraphs[0]).toContain(
+      "state what a normal successful working costs the caster",
     );
   });
 

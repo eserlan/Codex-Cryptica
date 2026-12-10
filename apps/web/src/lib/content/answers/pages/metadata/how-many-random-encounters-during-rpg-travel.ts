@@ -34,6 +34,13 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-make-travel-interesting-in-a-tabletop-rpg",
+  "what-makes-a-good-random-encounter",
+  "point-crawl-vs-hex-crawl",
+  "what-is-a-point-crawl",
+];
+
 const summary: AnswerSummary = {
   slug: "how-many-random-encounters-during-rpg-travel",
   question: "How many random encounters should you use during RPG travel?",
@@ -50,4 +57,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -50,6 +50,15 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
+  "how-do-i-run-a-large-battle-when-the-player-characters-are-part-of-an-army",
+  "how-does-magic-change-society-in-a-fantasy-world",
+  "how-does-magic-affect-politics-and-government",
+  "how-do-you-create-a-magic-system",
+  "how-common-should-magic-be-in-a-fantasy-world",
+];
+
 const summary: AnswerSummary = {
   slug: "how-does-magic-change-warfare",
   question: "How does magic change warfare?",
@@ -66,4 +75,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

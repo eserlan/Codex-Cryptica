@@ -250,18 +250,20 @@ export const howDoIRunAStealthMissionInATabletopRpg: AnswerConfigInput = {
     linkText: "Explore the RPG knowledge graph",
     href: "/solutions/rpg-knowledge-graph",
   },
+  relatedTopics: [
+    {
+      title: "Heist topic hub",
+      description:
+        "The complete heist cluster: frameworks, target design, worked examples, and generation tools.",
+      href: "/topics/heists",
+    },
+  ],
   relatedTools: [
     {
       title: "Heist generator",
       description:
         "Build a target, its security rings, complications, and a getaway to frame your next stealth approach.",
       href: "/generators/heist",
-    },
-    {
-      title: "Heist topic hub",
-      description:
-        "The complete heist cluster: frameworks, target design, worked examples, and generation tools.",
-      href: "/topics/heists",
     },
   ],
   relatedAnswers: [

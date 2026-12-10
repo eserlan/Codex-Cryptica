@@ -194,6 +194,7 @@ export const whatAreInterestingCostsOfUsingMagic: AnswerConfigInput = {
     "how-does-magic-create-social-classes-and-inequality",
     "how-does-magic-affect-politics-and-government",
     "how-should-magic-have-been-discovered-in-my-world",
+    "how-do-you-create-an-original-magic-system",
   ],
   discovery: metadata.discovery,
   seo: {

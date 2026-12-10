@@ -49,6 +49,18 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-run-a-heist-in-a-tabletop-rpg",
+  "how-do-i-run-spies-and-infiltrators-in-an-rpg",
+  "how-do-i-run-a-rogue-or-scout-without-splitting-the-party",
+  "how-do-you-run-a-chase-in-a-tabletop-rpg",
+  "how-do-i-give-specialist-characters-spotlight",
+  "how-do-i-improvise-npcs-in-dnd",
+  "how-do-i-run-secret-doors-in-dnd",
+  "how-do-i-run-a-sci-fi-horror-rpg",
+  "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-run-a-stealth-mission-in-a-tabletop-rpg",
   question: "How do I run a stealth mission in a tabletop RPG?",
@@ -65,4 +77,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

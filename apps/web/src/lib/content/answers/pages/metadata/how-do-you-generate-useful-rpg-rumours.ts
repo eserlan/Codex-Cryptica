@@ -42,6 +42,28 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-to-create-rumours-for-a-fantasy-town",
+  "how-do-you-create-quest-hooks-without-railroading",
+  "what-should-an-rpg-settlement-contain",
+  "how-do-you-track-unresolved-plot-hooks-in-an-rpg-campaign",
+  "how-to-write-an-in-world-newspaper-for-an-rpg",
+  "how-do-i-turn-an-rpg-idea-into-an-adventure",
+  "is-my-rpg-campaign-idea-good",
+  "how-do-i-expand-a-simple-rpg-campaign-idea",
+  "what-rpg-should-i-play-for-investigative-horror",
+  "how-do-i-build-a-believable-constitutional-crisis-or-coup",
+  "how-do-i-write-a-good-call-of-cthulhu-one-shot",
+  "how-do-i-run-character-roles-in-an-investigative-horror-rpg",
+  "how-do-i-run-a-campaign-where-the-players-own-a-business",
+  "how-do-i-make-rival-captains-navies-and-pirate-factions-matter",
+  "how-do-i-create-interesting-islands-and-ports-for-a-pirate-campaign",
+  "how-do-i-run-a-pirate-campaign-focused-on-exploration",
+  "how-do-i-plan-story-arcs-for-an-rpg-campaign",
+  "what-is-a-solo-rpg-oracle",
+  "how-do-you-run-an-open-world-urban-sandbox-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-generate-useful-rpg-rumours",
   question: "How do you generate useful RPG rumours?",
@@ -58,4 +80,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

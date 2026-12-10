@@ -60,6 +60,32 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "where-do-i-start-if-i-have-never-played-a-tabletop-rpg",
+  "how-do-i-run-a-successful-session-0",
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "how-do-you-prep-a-weekly-rpg-session-quickly",
+  "how-do-you-handle-players-going-off-script-as-a-gm",
+  "how-do-i-get-players-to-engage-with-my-campaign-world",
+  "how-do-you-start-worldbuilding-from-scratch",
+  "how-do-you-organise-rpg-campaign-notes",
+  "how-do-you-organise-npc-relationships",
+  "how-do-you-make-a-tabletop-rpg-session-more-engaging",
+  "how-do-you-run-dnd-for-a-large-group-of-players",
+  "can-you-play-a-tabletop-rpg-in-30-minute-sessions",
+  "how-do-i-organise-gm-notes-for-in-person-play",
+  "how-do-i-prepare-an-rpg-session-step-by-step",
+  "how-much-of-the-plot-should-a-dm-prepare",
+  "how-do-i-start-a-dnd-campaign",
+  "what-are-the-pros-and-cons-of-becoming-a-dungeon-master",
+  "how-do-i-get-my-friends-interested-in-playing-dnd",
+  "how-do-i-roleplay-npcs-if-im-not-good-at-acting",
+  "how-do-i-introduce-children-to-dnd-without-overwhelming-them",
+  "how-can-i-practise-being-a-dungeon-master-without-a-group",
+  "how-to-adapt-a-video-game-into-a-tabletop-rpg",
+  "how-do-i-run-a-one-shot-rpg-session",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-start-gming-for-the-first-time",
   question: "How do I start GMing for the first time?",
@@ -76,4 +102,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

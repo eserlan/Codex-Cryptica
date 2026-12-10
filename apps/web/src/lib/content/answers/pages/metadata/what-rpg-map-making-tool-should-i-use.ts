@@ -46,6 +46,19 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-build-a-point-crawl-for-an-rpg",
+  "point-crawl-vs-hex-crawl",
+  "what-is-a-point-crawl",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-do-you-make-travel-interesting-in-a-tabletop-rpg",
+  "how-do-you-create-a-fantasy-city-that-feels-alive",
+  "what-should-an-rpg-settlement-contain",
+  "how-do-you-manage-a-campaign-timeline-in-an-rpg",
+  "how-do-i-run-exploration-in-a-huge-ruined-city",
+  "how-can-i-make-free-custom-maps-for-online-tabletop-rpgs",
+];
+
 const summary: AnswerSummary = {
   slug: "what-rpg-map-making-tool-should-i-use",
   question: "What RPG map-making tool should I use?",
@@ -62,4 +75,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

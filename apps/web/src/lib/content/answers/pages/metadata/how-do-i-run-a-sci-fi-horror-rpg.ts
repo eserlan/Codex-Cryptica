@@ -55,6 +55,18 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-run-common-character-roles-in-a-sci-fi-or-space-opera-rpg",
+  "how-do-i-run-character-roles-in-an-investigative-horror-rpg",
+  "how-do-you-run-a-mystery-without-railroading",
+  "how-do-i-make-a-campaign-threat-feel-urgent-without-railroading",
+  "what-kind-of-ship-should-a-sci-fi-rpg-party-start-with",
+  "how-do-i-pace-an-rpg-one-shot",
+  "how-do-you-make-an-alien-species-feel-believable",
+  "what-rpg-should-i-play-for-investigative-horror",
+  "how-do-i-run-a-stealth-mission-in-a-tabletop-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-run-a-sci-fi-horror-rpg",
   question: "How do I run a sci-fi horror RPG?",
@@ -71,4 +83,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

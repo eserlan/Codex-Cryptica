@@ -23,6 +23,8 @@ const discovery = {
     "answer-how-do-you-play-a-tabletop-rpg-by-yourself",
     "answer-what-is-a-solo-rpg-oracle",
     "answer-run-heist-in-tabletop-rpg",
+    "answer-wanted-levels-heat-tabletop-rpg",
+    "answer-gta-inspired-tabletop-campaign",
     "for-solo-worldbuilding",
   ],
   acknowledgedOverlap: [
@@ -51,8 +53,28 @@ const discovery = {
       reason:
         "That page runs one heist score for a crew at a group table. This page places shorter fictional jobs inside a continuing solo campaign where heat, reputation and faction moves carry between sessions.",
     },
+    {
+      with: "answer-wanted-levels-heat-tabletop-rpg",
+      reason:
+        "That page gives a tiered, jurisdictional heat track for a group crew. This page uses a single six-segment clock a solo player can maintain alone inside the job loop, and points to the tiered track for districts and priced cool-downs.",
+    },
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
+
+const relatedAnswers: string[] = [
+  "how-do-you-play-a-tabletop-rpg-by-yourself",
+  "what-is-a-solo-rpg-oracle",
+  "how-do-you-keep-notes-for-a-solo-rpg-campaign",
+  "how-do-you-keep-a-solo-rpg-from-feeling-random",
+  "how-do-you-run-a-heist-in-a-tabletop-rpg",
+  "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
+  "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
+  "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
+  "how-do-you-create-memorable-criminal-factions-and-rival-gangs",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-do-you-track-faction-turns-between-rpg-sessions",
+];
 
 const summary: AnswerSummary = {
   slug: "how-do-you-run-a-solo-crime-sandbox-rpg",
@@ -70,4 +92,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

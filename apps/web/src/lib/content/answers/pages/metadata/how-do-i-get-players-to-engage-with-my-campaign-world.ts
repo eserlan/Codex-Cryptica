@@ -33,6 +33,24 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-organise-npc-relationships",
+  "how-do-you-organise-rpg-campaign-notes",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-i-run-a-successful-session-0",
+  "what-should-i-look-for-in-an-rpg-campaign-manager",
+  "how-to-write-an-in-world-newspaper-for-an-rpg",
+  "how-do-you-use-player-backstories-in-an-rpg-campaign-world",
+  "how-do-i-start-gming-for-the-first-time",
+  "how-do-you-make-a-tabletop-rpg-session-more-engaging",
+  "how-do-i-get-my-rpg-party-to-work-together",
+  "how-do-i-improvise-npcs-in-dnd",
+  "how-do-i-make-roleplay-more-engaging",
+  "how-do-i-get-my-friends-interested-in-playing-dnd",
+  "should-i-share-worldbuilding-notes-with-my-players",
+  "how-do-i-give-players-immersive-handouts-in-an-online-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-get-players-to-engage-with-my-campaign-world",
   question: "How do I get players to engage with my campaign world?",
@@ -49,4 +67,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

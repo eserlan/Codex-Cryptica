@@ -20,6 +20,7 @@ const discovery = {
   uniqueValue:
     "A limitation-first framework that separates scope, prerequisites, capacity, hard prohibitions, reliability and exceptions from prices paid, with a worked drowned-register example showing how each boundary creates a player choice.",
   relatedIntents: [
+    "topic-magic-systems",
     "answer-create-magic-system",
     "answer-interesting-costs-of-using-magic",
     "answer-how-does-magic-change-society-in-a-fantasy-world",
@@ -56,6 +57,22 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-find-loopholes-in-a-magic-system",
+  "what-are-interesting-costs-of-using-magic",
+  "how-do-you-create-a-magic-system",
+  "how-do-you-balance-a-magic-system",
+  "how-does-magic-change-society-in-a-fantasy-world",
+  "how-common-should-magic-be-in-a-fantasy-world",
+  "how-does-magic-create-social-classes-and-inequality",
+  "how-should-magic-have-been-discovered-in-my-world",
+  "how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",
+  "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
+  "how-to-keep-character-death-meaningful-with-resurrection",
+  "how-do-you-create-an-original-magic-system",
+  "how-do-you-make-a-magic-system-internally-consistent",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-design-limitations-for-a-magic-system",
   question: "How do you design limitations for a magic system?",
@@ -72,4 +89,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

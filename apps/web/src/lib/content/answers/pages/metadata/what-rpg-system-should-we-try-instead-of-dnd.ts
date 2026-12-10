@@ -39,6 +39,24 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-should-a-new-dnd-player-learn-first",
+  "what-should-i-look-for-in-an-rpg-campaign-manager",
+  "how-do-i-run-a-successful-session-0",
+  "how-do-i-find-a-tabletop-rpg-group-to-play-with",
+  "where-do-i-start-if-i-have-never-played-a-tabletop-rpg",
+  "what-rpg-should-i-play-for-an-over-the-top-space-opera",
+  "what-rpg-system-is-good-for-solo-play",
+  "what-ttrpg-should-i-use-for-a-fantasy-dungeon-crawl",
+  "what-rpg-feels-like-dnd-but-is-simpler",
+  "what-rpg-should-i-use-for-tactical-combat",
+  "what-rpg-should-i-play-for-investigative-horror",
+  "what-rpg-works-for-political-intrigue-and-faction-play",
+  "what-ttrpgs-let-you-build-and-upgrade-a-base",
+  "what-are-the-best-classless-fantasy-rpgs-with-skill-based-progression",
+  "how-do-i-enjoy-tabletop-rpgs-again",
+];
+
 const summary: AnswerSummary = {
   slug: "what-rpg-system-should-we-try-instead-of-dnd",
   question: "What RPG system should we try instead of D&D?",
@@ -55,4 +73,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

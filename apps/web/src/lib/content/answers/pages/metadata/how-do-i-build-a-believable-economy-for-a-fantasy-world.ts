@@ -38,6 +38,31 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-create-a-fantasy-city-that-feels-alive",
+  "what-should-an-rpg-settlement-contain",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-to-create-rumours-for-a-fantasy-town",
+  "how-do-i-decide-what-a-settlement-produces-imports-and-exports",
+  "how-do-trade-routes-shape-cities-and-kingdoms-in-an-rpg-world",
+  "how-do-scarcity-and-shortages-affect-prices-and-conflict-in-an-rpg-world",
+  "how-do-i-turn-economic-pressures-into-rpg-adventure-hooks",
+  "what-can-players-actually-buy-and-sell-in-a-fantasy-settlement",
+  "how-do-i-give-different-civilisations-distinct-strengths-and-weaknesses",
+  "how-do-i-make-different-cultures-feel-distinct-without-relying-on-stereotypes",
+  "how-do-i-run-a-campaign-where-the-players-own-a-business",
+  "how-do-i-create-interesting-islands-and-ports-for-a-pirate-campaign",
+  "how-does-magic-create-social-classes-and-inequality",
+  "how-common-should-magic-be-in-a-fantasy-world",
+  "how-does-magic-change-society-in-a-fantasy-world",
+  "how-should-a-fantasy-adventuring-guild-handle-wages-dues-and-shared-expenses",
+  "how-do-i-build-a-believable-post-scarcity-civilisation",
+  "how-would-a-realistic-adventurers-guild-work",
+  "how-much-loot-and-how-many-magic-items-should-i-give-my-players",
+  "how-does-magic-affect-a-fantasy-economy",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-build-a-believable-economy-for-a-fantasy-world",
   question: "How do I build a believable economy for a fantasy world?",
@@ -54,4 +79,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -43,6 +43,18 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-build-a-believable-economy-for-a-fantasy-world",
+  "how-do-i-decide-what-a-settlement-produces-imports-and-exports",
+  "how-do-trade-routes-shape-cities-and-kingdoms-in-an-rpg-world",
+  "how-do-scarcity-and-shortages-affect-prices-and-conflict-in-an-rpg-world",
+  "how-do-i-turn-economic-pressures-into-rpg-adventure-hooks",
+  "how-do-i-give-different-civilisations-distinct-strengths-and-weaknesses",
+  "how-do-i-upgrade-a-player-characters-weapon-without-replacing-it",
+  "how-should-a-fantasy-adventuring-guild-handle-wages-dues-and-shared-expenses",
+  "how-much-loot-and-how-many-magic-items-should-i-give-my-players",
+];
+
 const summary: AnswerSummary = {
   slug: "what-can-players-actually-buy-and-sell-in-a-fantasy-settlement",
   question: "What can players actually buy and sell in a fantasy settlement?",
@@ -59,4 +71,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

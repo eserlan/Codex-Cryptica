@@ -106,13 +106,15 @@ export const whatMakesAGoodHeistTargetInATabletopRpg: AnswerConfigInput = {
     linkText: "Explore the RPG knowledge graph",
     href: "/solutions/rpg-knowledge-graph",
   },
-  relatedTools: [
+  relatedTopics: [
     {
       title: "Heist topic hub",
       description:
         "The complete RPG heist cluster: core running frameworks, target design checklists, worked examples, and generation tools.",
       href: "/topics/heists",
     },
+  ],
+  relatedTools: [
     {
       title: "Heist generator",
       description:

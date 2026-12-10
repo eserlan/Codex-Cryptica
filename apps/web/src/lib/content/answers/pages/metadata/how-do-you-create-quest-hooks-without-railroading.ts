@@ -25,6 +25,22 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-track-unresolved-plot-hooks-in-an-rpg-campaign",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-do-you-run-a-mystery-without-railroading",
+  "how-do-you-generate-useful-rpg-rumours",
+  "how-do-you-handle-players-going-off-script-as-a-gm",
+  "how-do-i-turn-an-rpg-idea-into-an-adventure",
+  "is-my-rpg-campaign-idea-good",
+  "how-much-of-the-plot-should-a-dm-prepare",
+  "how-do-i-turn-economic-pressures-into-rpg-adventure-hooks",
+  "how-do-i-make-interviewing-npcs-interesting-in-an-investigation",
+  "how-do-i-make-a-campaign-threat-feel-urgent-without-railroading",
+  "how-to-adapt-a-video-game-into-a-tabletop-rpg",
+  "stop-players-investigating-every-detail",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-create-quest-hooks-without-railroading",
   question: "How do you create quest hooks without railroading?",
@@ -44,4 +60,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

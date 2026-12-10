@@ -34,6 +34,16 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-should-i-look-for-in-an-rpg-campaign-manager",
+  "how-do-you-prep-a-weekly-rpg-session-quickly",
+  "how-do-you-run-a-heist-in-a-tabletop-rpg",
+  "how-do-you-start-worldbuilding-from-scratch",
+  "how-to-write-an-in-world-newspaper-for-an-rpg",
+  "how-do-you-manage-a-campaign-timeline-in-an-rpg",
+  "xp-leveling-vs-milestone-leveling",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-keep-track-of-time-in-a-tabletop-campaign",
   question: "How do you keep track of time in a tabletop campaign?",
@@ -50,4 +60,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

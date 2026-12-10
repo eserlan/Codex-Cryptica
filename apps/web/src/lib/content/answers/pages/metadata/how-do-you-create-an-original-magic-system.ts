@@ -7,7 +7,7 @@ import type { AnswerConfigInput, AnswerSummary } from "../../schema";
 const discovery = {
   id: "answer-create-original-magic-system",
   parentCluster: "worldbuilding",
-  clusters: ["worldbuilding"],
+  clusters: ["worldbuilding", "magic-systems"],
   primaryIntent: "how do you create an original magic system",
   intentAliases: [
     "how to make a magic system original",
@@ -23,6 +23,10 @@ const discovery = {
     "answer-how-does-magic-change-society-in-a-fantasy-world",
     "answer-how-common-should-magic-be-in-a-fantasy-world",
     "answer-magic-discovery-origin",
+    "answer-magic-system-limitations",
+    "answer-interesting-costs-of-using-magic",
+    "answer-find-loopholes-in-a-magic-system",
+    "topic-magic-systems",
   ],
   acknowledgedOverlap: [
     {
@@ -43,12 +47,23 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-create-a-magic-system",
+  "how-do-you-design-limitations-for-a-magic-system",
+  "what-are-interesting-costs-of-using-magic",
+  "how-do-you-find-loopholes-in-a-magic-system",
+  "how-does-magic-change-society-in-a-fantasy-world",
+  "how-common-should-magic-be-in-a-fantasy-world",
+  "how-should-magic-have-been-discovered-in-my-world",
+  "how-does-magic-affect-politics-and-government",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-create-an-original-magic-system",
   question: "How do you create an original magic system?",
   kind: "framework",
   shortAnswer:
-    "Build the system from one combination rather than one novel effect: name the theme the magic is about, where it comes from, what the caster physically does, what it cannot do or must give up, and what changes for everyone else when it is used. Start from a familiar ability, change two of those parts at a time, and keep only the changes that produce a choice a reader or player can see. Originality is that recognisable combination and its consequences, not an effect nobody has described before.",
+    "Build the system from one combination rather than one novel effect: name the theme the magic is about, where it comes from, what the caster physically does, what it cannot do or when it fails, and what changes for everyone else when it is used. Start from a familiar ability, change two of those parts at a time, and keep only the changes that produce a choice a reader or player can see. Originality is that recognisable combination and its consequences, not an effect nobody has described before.",
   category: "worldbuilding",
   publishedAt: "2026-12-09",
   labels: ["fantasy"],
@@ -59,4 +74,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

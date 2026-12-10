@@ -20,14 +20,21 @@ const discovery = {
   uniqueValue:
     "A campaign framework for GTA-inspired tabletop play: an original fictional city, a three-faction triangle, a repeatable job loop, and separate heat and reputation tracks, with a worked first session in Port Solano.",
   relatedIntents: [
+    "answer-gta-style-campaign-system-selection",
     "answer-run-heist-in-tabletop-rpg",
     "answer-single-city-campaign",
     "answer-sandbox-campaign-prep",
     "answer-run-factions-sandbox",
     "answer-believable-modern-city-urban-rpg",
     "answer-wanted-levels-heat-tabletop-rpg",
+    "answer-criminal-underworld",
   ],
   acknowledgedOverlap: [
+    {
+      with: "answer-gta-style-campaign-system-selection",
+      reason:
+        "This page builds the GTA-inspired campaign framework; the system-selection answer compares games that can support it.",
+    },
     {
       with: "answer-run-heist-in-tabletop-rpg",
       reason:
@@ -53,8 +60,27 @@ const discovery = {
       reason:
         "That page is the detailed Heat procedure with tiers, triggers, faction reactions, and cooling prices. This page frames the whole crime sandbox and uses heat as one of several campaign tracks.",
     },
+    {
+      with: "answer-criminal-underworld",
+      reason:
+        "That page builds a system-neutral underworld network of demand, intermediaries and debts. This page sets up a whole modern crime campaign and uses a three-faction triangle as its starting map.",
+    },
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
+
+const relatedAnswers: string[] = [
+  "what-rpg-systems-work-best-for-a-gta-style-campaign",
+  "how-do-you-run-a-heist-in-a-tabletop-rpg",
+  "how-do-you-run-an-rpg-campaign-in-one-city",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
+  "how-do-i-run-a-successful-session-0",
+  "how-do-you-run-a-chase-in-a-tabletop-rpg",
+  "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
+  "how-do-you-run-a-solo-crime-sandbox-rpg",
+  "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
+];
 
 const summary: AnswerSummary = {
   slug: "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
@@ -72,4 +98,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

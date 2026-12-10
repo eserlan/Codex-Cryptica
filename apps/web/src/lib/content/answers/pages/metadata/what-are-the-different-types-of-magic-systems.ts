@@ -17,7 +17,7 @@ const discovery = {
   ],
   userJob: "understand",
   uniqueValue:
-    "Classifies any magic system on five separate axes (source, access, method, predictability and narrative function) with original profiles across the axes, so labels such as elemental, innate or hard describe one choice each rather than competing boxes.",
+    "Classifies any magic system on five separate axes (source, access, method, predictability and narrative function) with original profiles across the axes, so labels such as innate, ritual or hard describe one choice each rather than competing boxes.",
   relatedIntents: [
     "answer-create-magic-system",
     "answer-how-common-should-magic-be-in-a-fantasy-world",
@@ -43,12 +43,20 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-create-a-magic-system",
+  "how-common-should-magic-be-in-a-fantasy-world",
+  "how-does-magic-change-society-in-a-fantasy-world",
+  "how-should-magic-have-been-discovered-in-my-world",
+  "how-does-magic-affect-politics-and-government",
+];
+
 const summary: AnswerSummary = {
   slug: "what-are-the-different-types-of-magic-systems",
   question: "What are the different types of magic systems?",
   kind: "framework",
   shortAnswer:
-    "Magic systems are best classified on five separate axes rather than sorted into single boxes: where the power comes from (source), who can obtain it (access), how it is worked (method), how far its rules can be known in advance (predictability), and what job it does in the story (narrative function). Labels such as elemental, innate, ritual or hard each answer only one of those questions, so one system normally carries one label from every axis at once.",
+    "Magic systems are best classified on five separate axes rather than sorted into single boxes: where the power comes from (source), who can obtain it (access), how it is worked (method), how far its rules can be known in advance (predictability), and what job it does in the story (narrative function). Labels such as innate, divine, ritual or hard each answer only one of those questions, so one system normally carries one label from every axis at once.",
   category: "worldbuilding",
   publishedAt: "2026-12-09",
   labels: ["fantasy"],
@@ -59,4 +67,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

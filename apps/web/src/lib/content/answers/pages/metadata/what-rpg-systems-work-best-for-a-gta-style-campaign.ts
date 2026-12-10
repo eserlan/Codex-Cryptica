@@ -21,6 +21,8 @@ const discovery = {
     "Compares published modern crime, cinematic action, crew and sandbox systems for a GTA-style campaign by direct fit versus adaptation, heat and turf mechanics, campaign length and solo suitability, and states that no official GTA tabletop RPG exists.",
   userJob: "evaluate",
   relatedIntents: [
+    "answer-gta-inspired-tabletop-campaign",
+    "answer-wanted-levels-heat-tabletop-rpg",
     "answer-investigative-horror-system-selection",
     "answer-political-intrigue-system-selection",
     "answer-run-heist-in-tabletop-rpg",
@@ -60,8 +62,25 @@ const discovery = {
       reason:
         "That page compares dedicated solo engines across genres; this one covers modern crime systems and explains which of them need an external emulator for solo play.",
     },
+    {
+      with: "answer-gta-inspired-tabletop-campaign",
+      reason:
+        "The campaign answer builds the city, factions, and job loop; this page compares systems that can support that style of play.",
+    },
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
+
+const relatedAnswers: string[] = [
+  "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
+  "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
+  "how-do-you-run-a-heist-in-a-tabletop-rpg",
+  "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
+  "how-do-you-run-character-roles-in-a-cyberpunk-rpg",
+  "how-do-you-run-a-chase-in-a-tabletop-rpg",
+  "what-rpg-system-is-good-for-solo-play",
+  "what-rpg-works-for-political-intrigue-and-faction-play",
+  "what-rpg-should-i-play-for-investigative-horror",
+];
 
 const summary: AnswerSummary = {
   slug: "what-rpg-systems-work-best-for-a-gta-style-campaign",
@@ -79,4 +98,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

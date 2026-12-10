@@ -4445,6 +4445,10 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 
 **Direct answer:** Decide what an ordinary person should expect from magic, then work backwards through aptitude, practical training access, legal permission, competence, service capacity and everyday exposure. Set those dials for the kinds of magic that matter to play; cost, risk, visibility and place shape the result.
 
+### [How do characters learn and improve their magic?](https://codexcryptica.com/answers/how-do-characters-learn-and-improve-their-magic)
+
+**Direct answer:** Characters improve by moving through separate gates: gaining access to magic, finding instruction, practising under supervision, and then earning independent competence and mastery. Progress stalls at bottlenecks such as scarce teachers, cost, risk, legal permission and the limits of the body or material. Design improvement as a wider repertoire, better reliability and finer control first, and reserve increases in scale for rare, priced steps, so that growth stays legible in fiction and fair at the table.
+
 ### [How do fantasy cities defend against flying creatures and teleportation?](https://codexcryptica.com/answers/how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation)
 
 **Direct answer:** Fantasy cities keep their walls because walls still control ordinary movement, trade, taxation, and conventional siege, then add layered defences for the new vectors. Define how common, fast, heavy, and vulnerable your fliers and teleporters are, harden critical infrastructure such as granaries, wells, armouries, and command posts rather than every roof, and treat teleportation as access control through wards, registered arrival points, and compartmented layouts that carry clear costs and trade-offs.
@@ -4777,6 +4781,10 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 
 **Direct answer:** Trade routes shape settlements wherever movement becomes easier, safer, cheaper, more concentrated, or easier to control. Crossings and passes matter, but so do junctions, deep-water harbours, markets, and places that offer storage, repairs, credit, or reliable passage. Ask who captures value from the flow, which goods suit each path, what grows around it, how rulers respond, and who bears the cost if it stops. The answers place towns, infrastructure, factions, and rivalries on the map without simulating an entire economy.
 
+### [How do you balance a magic system?](https://codexcryptica.com/answers/how-do-you-balance-a-magic-system)
+
+**Direct answer:** Balance a magic system against the problem it is meant to preserve, not against equal power. In fiction, balanced magic leaves problems that effort, knowledge or sacrifice still have to solve. At the table, balanced magic leaves every character a job, every strong option a cost or a window for counterplay, and no single spell the obvious answer to unrelated problems. Test niches, opportunity costs, spotlight, counterplay and escalation, then adjust the limit that failed rather than adding a blanket penalty.
+
 ### [How do you build a point crawl for an RPG?](https://codexcryptica.com/answers/how-do-you-build-a-point-crawl-for-an-rpg)
 
 **Direct answer:** To build a point crawl, name five to seven places the party could visit, connect them with routes, and note each route's travel time, cost, and known risk. Give the party at least two meaningful ways to reach an important destination, then decide what changes if they take longer or accept a hazard.
@@ -4784,6 +4792,10 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 ### [How do you create a believable fictional religion?](https://codexcryptica.com/answers/how-do-you-create-a-believable-fictional-religion)
 
 **Direct answer:** Start with what adherents do, and let belief follow from that. A religion becomes believable through practice: the rites people perform, the days they cannot work, who pays for it, the questions it will not permit, because that is how a religion is encountered from outside. Doctrine is the last thing a visitor learns and the first thing most invented religions over-specify.
+
+### [How do you create a criminal underworld for a tabletop RPG?](https://codexcryptica.com/answers/how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg)
+
+**Direct answer:** Start with demand: name what people in the setting want but cannot get openly, then decide who supplies it, which streets or docks each group holds, who moves goods and messages between groups, and who owes whom. Add one outside pressure, such as a watch captain, a tax audit or a rival port, and one rumour for each connection. That gives you a fictional network the party can trade with, rob, join or disrupt, and whose reactions you can work out from the map instead of inventing a new boss for every session.
 
 ### [How do you create a fantasy city that feels alive?](https://codexcryptica.com/answers/how-do-you-create-a-fantasy-city-that-feels-alive)
 
@@ -4809,13 +4821,29 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 
 **Direct answer:** Write a secret society as a faction with two extra layers: a public face that lies about what the group is for, and a set of clues that let the party discover the truth at a pace you control. Define the hidden goal, the methods it uses to protect that goal, who it recruits and how, its internal hierarchy, and at least one crack in its unity, then decide what a curious party can actually find.
 
+### [How do you create an original magic system?](https://codexcryptica.com/answers/how-do-you-create-an-original-magic-system)
+
+**Direct answer:** Build the system from one combination rather than one novel effect: name the theme the magic is about, where it comes from, what the caster physically does, what it cannot do or must give up, and what changes for everyone else when it is used. Start from a familiar ability, change two of those parts at a time, and keep only the changes that produce a choice a reader or player can see. Originality is that recognisable combination and its consequences, not an effect nobody has described before.
+
+### [How do you create memorable criminal factions and rival gangs?](https://codexcryptica.com/answers/how-do-you-create-memorable-criminal-factions-and-rival-gangs)
+
+**Direct answer:** Give each criminal faction a distinct way of earning money, one rule it will not break even when breaking it would pay, a leader who wants something personal as well as profitable, a crack inside the group that an outsider can widen, and one relationship with a rival, patron or authority that forces it to choose. Players remember what a gang does differently, what it refuses to do, and what it does to them, far longer than they remember a name, colour or emblem.
+
 ### [How do you create quest hooks without railroading?](https://codexcryptica.com/answers/how-do-you-create-quest-hooks-without-railroading)
 
 **Direct answer:** Create quest hooks without railroading by framing every hook as a visible situation with clear information, tangible stakes, and an actionable choice rather than an assignment from an untouchable authority. Offer at least three distinct entry points to any major scenario, ensure players can decline or approach the problem on their own terms, and attach an escalating world consequence to inaction so the situation develops dynamically whether the party intervenes or walks away.
 
+### [How do you design limitations for a magic system?](https://codexcryptica.com/answers/how-do-you-design-limitations-for-a-magic-system)
+
+**Direct answer:** Design limitations by deciding separately what magic can reach (scope), what must be true before it works (prerequisites), how much it can do at once (capacity), what it can never do (hard prohibitions), how often it fails or misleads (reliability), and where the stated rule bends (exceptions). Keep prices paid, such as fatigue, time or scarce reagents, distinct from those boundaries: a price makes a use expensive, while a limitation can make a particular use impossible, conditional or uncertain, and that difference creates choices and preserves mystery.
+
 ### [How do you design RPG puzzles that do not stall the game?](https://codexcryptica.com/answers/how-do-you-design-rpg-puzzles-that-do-not-stall-the-game)
 
 **Direct answer:** Give the puzzle more than one solution and make failure cost something other than time. A puzzle stalls when there is exactly one intended answer and no way forward until someone says it out loud: the table stops, guesses, and waits. If the party can make partial progress, buy information, or take a worse route through, the puzzle becomes a pressure point rather than a locked door.
+
+### [How do you find loopholes in a magic system?](https://codexcryptica.com/answers/how-do-you-find-loopholes-in-a-magic-system)
+
+**Direct answer:** Find loopholes by reading each magical rule as a literal contract and trying to break it six ways: stack the effect, repeat it, scale it up, substitute a cheaper input, delegate it to other people or objects, and follow the consequences one step past the intended use. Keep a use that pays the stated cost and stays inside the premise. Repair a use that is cheap, repeatable and able to replace the ordinary answer to a recurring problem, and repair it by tightening one limit rather than banning the effect.
 
 ### [How do you generate useful RPG rumours?](https://codexcryptica.com/answers/how-do-you-generate-useful-rpg-rumours)
 
@@ -4836,6 +4864,10 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 ### [How do you handle players reaching the wrong conclusion in an RPG mystery?](https://codexcryptica.com/answers/how-do-you-handle-players-reaching-the-wrong-conclusion-in-an-rpg-mystery)
 
 **Direct answer:** When players reach a reasonable but incorrect conclusion, do not automatically correct them or rewrite the truth. First check whether the clues you actually gave fairly support their reading. Let them test the theory, let the world respond honestly, and make the stakes of acting on it clear enough that the choice is informed. If they still act, consequences can stand, even if the original mystery becomes unsolvable. Change the underlying answer only where your table has agreed to a mystery style in which the players' theory helps establish what is true.
+
+### [How do you handle wanted levels and heat in a tabletop RPG?](https://codexcryptica.com/answers/how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg)
+
+**Direct answer:** Track one visible Heat score for the crew in each fictional jurisdiction, rising only when witnesses, evidence, or faction interests give the authorities a reason to act, and falling when the crew spends fictional time, coin, or favours to let attention cool. Tie each level to consequences the players can see in advance, such as extra patrols, closed doors, or a named investigator, so a rising level changes their choices rather than arriving as a surprise punishment. This is a game abstraction for fictional campaigns, not a guide to real behaviour.
 
 ### [How do you help players remember what happened in a TTRPG campaign?](https://codexcryptica.com/answers/how-do-you-help-players-remember-what-happened-in-a-ttrpg-campaign)
 
@@ -4864,6 +4896,10 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 ### [How do you make a boss fight memorable in a tabletop RPG?](https://codexcryptica.com/answers/how-do-you-make-a-boss-fight-memorable-in-a-tabletop-rpg)
 
 **Direct answer:** A memorable boss fight is a payoff encounter, not merely a harder combat encounter. Connect the fight to earlier campaign material, give the villain an objective beyond surviving, create multiple simultaneous problems for the party, let phase changes alter play rather than just refill the boss's HP, reward preparation and earlier player choices, and show visible consequences when the fight ends.
+
+### [How do you make a magic system internally consistent?](https://codexcryptica.com/answers/how-do-you-make-a-magic-system-internally-consistent)
+
+**Direct answer:** Keep a short rule ledger that records what magic can do, what it needs, what it costs, what it can never do and what each effect depends on. Before a scene, check the effect you want against that ledger; after it, log any new exception with its cost and limits. If a scene breaks a rule, revise the scene, or revise the rule and carry the change through every earlier and later consequence.
 
 ### [How do you make a single-enemy boss fight interesting?](https://codexcryptica.com/answers/how-do-you-make-a-single-enemy-boss-fight-interesting)
 
@@ -4941,6 +4977,14 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 
 **Direct answer:** Do not perform a screenplay at the table: player characters must remain the camera and the catalyst for every scene. Keep dialogue between non-player characters to brief, purposeful friction beats of one or two sentences, such as an accusation, an interruption, or a sharp contradiction, then immediately pivot to the party with a direct question or prompt. Give each character one visible want in the room, break large gatherings into discrete conversational sub-scenes, and let the players choose who to approach so discovering relationships becomes active gameplay rather than a private monologue.
 
+### [How do you run a solo crime sandbox RPG?](https://codexcryptica.com/answers/how-do-you-run-a-solo-crime-sandbox-rpg)
+
+**Direct answer:** Run a solo crime sandbox as a repeating job loop in a fictional city. Keep three factions, a short board of available jobs and one heat clock on a single page. Each session, choose a job, case the target, play the job scene by scene, ask an oracle or your chosen rules about facts you do not control, advance heat and faction clocks only when the fiction triggers them, then record pay, injuries, debts and changed relationships before choosing the next job. The sandbox comes from those recorded consequences, not from a large map.
+
+### [How do you run an open-world urban sandbox campaign?](https://codexcryptica.com/answers/how-do-you-run-an-open-world-urban-sandbox-campaign)
+
+**Direct answer:** Run an open-world urban sandbox by making one small city fully traversable instead of making a large city partly detailed: draw five linked districts on a simple neighbourhood map, give each district one recurring location, one named contact, and one thing players can change there, then connect the districts with rumours and progress clocks that advance whether the party visits or not. Each session, show what changed, offer the leads the city has produced, let the players choose where to go in any order, tick the clocks their choices fed or ignored, and end by asking where they are heading next so you prep only that ground.
+
 ### [How do you run an RPG campaign in one city?](https://codexcryptica.com/answers/how-do-you-run-an-rpg-campaign-in-one-city)
 
 **Direct answer:** Run a campaign in one city by trading breadth for depth: prepare a handful of districts instead of a whole map, build a small recurring cast the party keeps running into, let locations change permanently when the party acts, and layer secrets so each one implicates people the table already knows. A city campaign works when the same names, streets, and debts keep resurfacing rather than when new ones get introduced every session.
@@ -4977,6 +5021,10 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 
 **Direct answer:** Design backward from a strict session time limit, using a four-beat structure: an immediate inciting incident, an investigative exploration scene, a high-stakes complication, and a decisive final confrontation. Build in at least one elastic middle encounter that can be expanded or cut entirely depending on the clock, so the party reaches the climax before the session ends.
 
+### [How does magic affect a fantasy economy?](https://codexcryptica.com/answers/how-does-magic-affect-a-fantasy-economy)
+
+**Direct answer:** Magic affects a fantasy economy by moving scarcity rather than removing it. A bounded capability that keeps grain sound, carries goods further, or does the work of several hands makes that one task cheaper, then makes its casters, reagents, licences, or side effects the constraint everyone must plan around. Follow one capability at a time: what it replaces, how much more it produces, which jobs it shrinks or creates, how far it lets places trade, who is allowed to sell it, and what cost lands on people who never cast it.
+
 ### [How does magic affect politics and government?](https://codexcryptica.com/answers/how-does-magic-affect-politics-and-government)
 
 **Direct answer:** Magic does not automatically create a magocracy. It forces every government to answer who may use each capability, who fears it enough to pay for a counter, and what public institution makes that answer visible and enforceable. A single truth reader reshapes trials, a guild that can teleport reshapes taxation and troop movement, and a handful of charmers reshapes succession and policing, so build politics around control, fear and counters rather than raw power alone.
@@ -4984,6 +5032,10 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 ### [How does magic change society in a fantasy world?](https://codexcryptica.com/answers/how-does-magic-change-society-in-a-fantasy-world)
 
 **Direct answer:** Magic reshapes a society according to five properties: who can use it, what it costs, how reliable it is, how much power it offers, and how easily it can be detected or stopped. When those answers shift, so do schooling, work, faith, law, war, status and government, because every institution must decide whether to train, hire, licence, tax, forbid or counter magical ability.
+
+### [How does magic change warfare?](https://codexcryptica.com/answers/how-does-magic-change-warfare)
+
+**Direct answer:** Magic changes warfare only as far as its bounds allow. Fix who can cast, what each casting costs, how reliable and far-reaching it is, and what stops it, then follow that one capability through reconnaissance, logistics, communications, fortification, counters, force concentration and doctrine. A rare, costly scrying rite makes generals protect a few seers and distrust single reports; cheap, reliable message magic lets dispersed columns coordinate and concentrate late. The spell list matters less than scarcity, reliability and the counter the enemy can afford.
 
 ### [How does magic create social classes and inequality?](https://codexcryptica.com/answers/how-does-magic-create-social-classes-and-inequality)
 
@@ -5077,6 +5129,10 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 
 **Direct answer:** Keep the detail and change what your description asks players to do with it. Give atmosphere briefly and move on, make optional interactions easy to take or leave, and mark real leads with an anomaly, a stake, or someone who needs help. When players investigate background detail anyway, answer at the scale it earns: a sentence, a short summary, or a full scene if their interest and the consequences justify it.
 
+### [What are interesting costs of using magic?](https://codexcryptica.com/answers/what-are-interesting-costs-of-using-magic)
+
+**Direct answer:** An interesting cost changes the decision to cast, not only the price of casting. Sort costs by when they fall due and who pays them: immediate costs spent at the moment of casting, deferred costs that arrive later, externalised costs passed to other people or places, opportunity costs that close off a better use, social costs paid in standing or obligation, and uncertain costs whose size or timing nobody can predict. A cost earns its place when players can see it coming, choose whether to accept it, and feel a clear route to recovery, repayment or refusal.
+
 ### [What are the best classless fantasy RPGs with skill-based progression?](https://codexcryptica.com/answers/what-are-the-best-classless-fantasy-rpgs-with-skill-based-progression)
 
 **Direct answer:** For a group leaving Warhammer Fantasy Roleplay 4e, Mythras and GURPS are conditional candidates; neither is a verified winner. Mythras offers classless skill improvement and session-refreshing Luck that can downgrade a Major Wound, but its injury rules can still maim or kill. GURPS offers classless point-buy and a limited reroll, while injury, resurrection, and campaign pace depend on the chosen rules package. Verify those trade-offs against your group's own requirements before choosing. Dragonbane is a lighter, profession-framed option whose push rerolls cost a condition but do not protect a character from death. Savage Worlds has no fixed classes, but its Rank-based Advances gate Edges. Against the Darkmaster is a vocation-and-level mismatch.
@@ -5084,6 +5140,10 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 ### [What are the classic must-play tabletop RPG adventures?](https://codexcryptica.com/answers/what-are-the-classic-must-play-tabletop-rpg-adventures)
 
 **Direct answer:** There is no single canon that every tabletop group has to play, but a small set of adventures is worth knowing because so many groups still reference them: The Keep on the Borderlands and Tomb of Horrors for early Dungeons and Dragons, Ravenloft for gothic horror, Lost Mine of Phandelver and The Delian Tomb as modern starters, Sailors on the Starless Sea as a funnel, and Masks of Nyarlathotep, The Enemy Within and Rise of the Runelords as long campaigns from different traditions. Treat the list as a menu by experience and time commitment, not as a duty. Some entries are historically influential rather than automatically the best choice for a new group today.
+
+### [What are the different types of magic systems?](https://codexcryptica.com/answers/what-are-the-different-types-of-magic-systems)
+
+**Direct answer:** Magic systems are best classified on five separate axes rather than sorted into single boxes: where the power comes from (source), who can obtain it (access), how it is worked (method), how far its rules can be known in advance (predictability), and what job it does in the story (narrative function). Labels such as elemental, innate, ritual or hard each answer only one of those questions, so one system normally carries one label from every axis at once.
 
 ### [What are the pros and cons of becoming a Dungeon Master?](https://codexcryptica.com/answers/what-are-the-pros-and-cons-of-becoming-a-dungeon-master)
 
@@ -5104,6 +5164,10 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 ### [What do you do with murder hobos in your RPG campaign?](https://codexcryptica.com/answers/what-do-you-do-with-murder-hobos-in-an-rpg-campaign)
 
 **Direct answer:** First check whether murder hobo behaviour is actually a problem: if everyone at the table enjoys a violent, chaotic playstyle, there is nothing to fix. A violent character can still be played cooperatively; the concern is whether the player's choices repeatedly break agreed expectations, limit other players' agency, or make the game less enjoyable. Address a mismatch out of game, while letting proportionate in-fiction consequences follow from the established world. Escalating with tougher enemies to punish the behaviour treats a table disagreement as a combat problem and usually makes it worse.
+
+### [What happens when magic fails?](https://codexcryptica.com/answers/what-happens-when-magic-fails)
+
+**Direct answer:** When magic fails, the spell should do something other than vanish: it works partly, works late, works on the wrong target, answers unclearly, or pushes its cost back onto the caster. Decide which of those outcomes your system allows before anyone casts, keep the price a successful casting always pays separate from failure, and let players see the risk coming so a failed spell changes the situation instead of cancelling their choice.
 
 ### [What is a point crawl?](https://codexcryptica.com/answers/what-is-a-point-crawl)
 
@@ -5160,6 +5224,10 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 ### [What RPG system should we try instead of D&D?](https://codexcryptica.com/answers/what-rpg-system-should-we-try-instead-of-dnd)
 
 **Direct answer:** There's no single best alternative: the right system depends on the kind of play your group actually wants, not on which game is most popular. Start from genre and play style (how tactical, how rules-heavy, how much character-build optimisation, what kind of story structure) rather than a ranked list, and you'll land on something that fits rather than something that's merely well-known. Systems named on this page belong to their respective publishers; mentioning one here isn't an endorsement of Codex Cryptica by that publisher, or the reverse.
+
+### [What tabletop RPG systems work best for a GTA-style campaign?](https://codexcryptica.com/answers/what-rpg-systems-work-best-for-a-gta-style-campaign)
+
+**Direct answer:** No official Grand Theft Auto tabletop RPG has been published, so choose by the campaign loop you want. For a present-day criminal crew that gains turf and attracts police attention, Copperhead County adapts the crew, heat and downtime rules of Blades in the Dark to modern crime, and Blades itself works if you reskin its haunted industrial city. For familiar classes, firearms and vehicle rules in a modern city, Everyday Heroes is the direct fit. For cinematic one-shots, Outgunned or Fiasco fit better than a long campaign. Cyberpunk RED and Cities Without Number give you a rich urban sandbox only if the group accepts a near-future setting instead of the present day.
 
 ### [What RPG works for political intrigue and faction play?](https://codexcryptica.com/answers/what-rpg-works-for-political-intrigue-and-faction-play)
 

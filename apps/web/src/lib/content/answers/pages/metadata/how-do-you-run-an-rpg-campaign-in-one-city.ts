@@ -39,6 +39,21 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-should-an-rpg-settlement-contain",
+  "how-do-you-create-a-fantasy-city-that-feels-alive",
+  "how-to-create-a-cyberpunk-city-district",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-you-organise-npc-relationships",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-many-npcs-does-an-rpg-town-need",
+  "how-do-i-run-exploration-in-a-huge-ruined-city",
+  "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
+  "how-do-you-run-an-open-world-urban-sandbox-campaign",
+  "how-do-you-create-memorable-criminal-factions-and-rival-gangs",
+  "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-run-an-rpg-campaign-in-one-city",
   question: "How do you run an RPG campaign in one city?",
@@ -55,4 +70,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

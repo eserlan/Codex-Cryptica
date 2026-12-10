@@ -43,6 +43,18 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-run-political-intrigue-and-faction-play",
+  "what-rpg-works-for-political-intrigue-and-faction-play",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-track-faction-turns-between-rpg-sessions",
+  "how-do-you-generate-useful-rpg-rumours",
+  "how-do-you-create-a-secret-society-for-an-rpg-campaign",
+  "how-do-you-start-worldbuilding-from-scratch",
+  "how-do-i-give-different-civilisations-distinct-strengths-and-weaknesses",
+  "how-does-magic-affect-politics-and-government",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-build-a-believable-constitutional-crisis-or-coup",
   question:
@@ -60,4 +72,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

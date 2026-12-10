@@ -61,6 +61,17 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-build-a-believable-economy-for-a-fantasy-world",
+  "how-does-magic-change-society-in-a-fantasy-world",
+  "how-common-should-magic-be-in-a-fantasy-world",
+  "how-does-magic-create-social-classes-and-inequality",
+  "how-do-scarcity-and-shortages-affect-prices-and-conflict-in-an-rpg-world",
+  "how-do-trade-routes-shape-cities-and-kingdoms-in-an-rpg-world",
+  "how-do-i-decide-what-a-settlement-produces-imports-and-exports",
+  "how-do-i-build-a-believable-post-scarcity-civilisation",
+];
+
 const summary: AnswerSummary = {
   slug: "how-does-magic-affect-a-fantasy-economy",
   question: "How does magic affect a fantasy economy?",
@@ -77,4 +88,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

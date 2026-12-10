@@ -201,6 +201,7 @@ export const howDoYouHandleWantedLevelsAndHeatInATabletopRpg: AnswerConfigInput 
       },
     ],
     relatedAnswers: [
+      "what-rpg-systems-work-best-for-a-gta-style-campaign",
       "how-do-you-run-a-heist-in-a-tabletop-rpg",
       "how-do-you-run-factions-in-a-sandbox-campaign",
       "how-do-you-create-memorable-criminal-factions-and-rival-gangs",
@@ -209,6 +210,7 @@ export const howDoYouHandleWantedLevelsAndHeatInATabletopRpg: AnswerConfigInput 
       "how-do-i-run-a-stealth-mission-in-a-tabletop-rpg",
       "how-do-you-keep-a-solo-rpg-from-feeling-random",
       "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
+      "how-do-you-run-a-solo-crime-sandbox-rpg",
       "how-do-you-run-an-open-world-urban-sandbox-campaign",
       "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
     ],

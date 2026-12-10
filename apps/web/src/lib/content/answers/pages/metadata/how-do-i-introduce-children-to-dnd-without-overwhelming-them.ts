@@ -55,6 +55,16 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-start-gming-for-the-first-time",
+  "what-should-a-new-dnd-player-learn-first",
+  "what-should-a-new-dnd-player-know-before-their-first-game",
+  "can-you-play-a-tabletop-rpg-in-30-minute-sessions",
+  "how-do-i-read-a-dnd-character-sheet-as-a-beginner",
+  "which-dice-do-i-roll-in-dnd-and-when",
+  "how-can-i-practise-being-a-dungeon-master-without-a-group",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-introduce-children-to-dnd-without-overwhelming-them",
   question: "How do I introduce children to D&D without overwhelming them?",
@@ -71,4 +81,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

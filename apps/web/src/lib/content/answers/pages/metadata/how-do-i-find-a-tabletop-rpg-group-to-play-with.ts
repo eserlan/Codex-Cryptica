@@ -27,6 +27,18 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-should-a-new-dnd-player-learn-first",
+  "where-do-i-start-if-i-have-never-played-a-tabletop-rpg",
+  "what-rpg-system-should-we-try-instead-of-dnd",
+  "how-do-i-run-a-successful-session-0",
+  "what-do-i-need-to-bring-to-my-first-dnd-game",
+  "what-should-a-new-dnd-player-know-before-their-first-game",
+  "how-do-i-get-my-friends-interested-in-playing-dnd",
+  "how-do-i-run-my-first-online-tabletop-rpg-session",
+  "how-do-i-enjoy-tabletop-rpgs-again",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-find-a-tabletop-rpg-group-to-play-with",
   question: "How do I find a tabletop RPG group to play with?",
@@ -46,4 +58,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };
