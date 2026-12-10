@@ -38,6 +38,13 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-create-a-magic-system",
+  "how-does-magic-change-society-in-a-fantasy-world",
+  "how-common-should-magic-be-in-a-fantasy-world",
+  "how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",
+];
+
 const summary: AnswerSummary = {
   slug: "what-happens-when-magic-fails",
   question: "What happens when magic fails?",
@@ -54,4 +61,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -57,6 +57,27 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-rpg-works-for-political-intrigue-and-faction-play",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-you-track-faction-turns-between-rpg-sessions",
+  "how-do-you-run-a-conspiracy-campaign",
+  "how-do-you-create-a-secret-society-for-an-rpg-campaign",
+  "how-do-i-run-spies-and-infiltrators-in-an-rpg",
+  "how-do-i-run-a-journalist-or-media-character-in-an-rpg",
+  "how-do-i-run-a-diplomat-noble-or-courtier-in-an-rpg",
+  "how-do-i-run-character-roles-in-a-political-intrigue-rpg",
+  "how-do-i-build-a-believable-constitutional-crisis-or-coup",
+  "how-do-i-run-a-large-battle-when-the-player-characters-are-part-of-an-army",
+  "how-does-magic-affect-politics-and-government",
+  "how-do-i-make-a-campaign-threat-feel-urgent-without-railroading",
+  "how-do-i-run-a-bard-or-face-without-sidelining-the-party",
+  "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
+  "how-do-i-build-a-believable-post-scarcity-civilisation",
+  "how-would-a-realistic-adventurers-guild-work",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-run-political-intrigue-and-faction-play",
   question: "How do I run political intrigue and faction play in an RPG?",
@@ -73,4 +94,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

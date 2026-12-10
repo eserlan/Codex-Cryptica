@@ -31,6 +31,35 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-organise-rpg-campaign-notes",
+  "what-makes-a-good-random-encounter",
+  "how-do-you-organise-npc-relationships",
+  "how-do-i-balance-rpg-combat-encounters-without-a-tpk",
+  "how-do-i-run-a-successful-session-0",
+  "how-do-you-build-a-point-crawl-for-an-rpg",
+  "how-do-you-make-npcs-memorable-without-lots-of-prep",
+  "how-do-you-prep-a-weekly-rpg-session-quickly",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-do-you-track-unresolved-plot-hooks-in-an-rpg-campaign",
+  "what-should-i-look-for-in-an-rpg-campaign-manager",
+  "how-do-i-start-gming-for-the-first-time",
+  "how-do-you-make-a-tabletop-rpg-session-more-engaging",
+  "how-do-you-recap-a-ttrpg-session",
+  "how-do-you-run-dnd-for-a-large-group-of-players",
+  "can-you-play-a-tabletop-rpg-in-30-minute-sessions",
+  "what-rpg-system-is-good-for-solo-play",
+  "how-do-i-organise-gm-notes-for-in-person-play",
+  "how-do-i-prepare-an-rpg-session-step-by-step",
+  "how-do-i-pace-an-rpg-one-shot",
+  "how-much-of-the-plot-should-a-dm-prepare",
+  "how-long-should-a-ttrpg-session-be",
+  "how-do-i-prepare-a-dnd-session",
+  "how-do-i-start-a-dnd-campaign",
+  "what-are-the-pros-and-cons-of-becoming-a-dungeon-master",
+  "how-do-i-plan-a-one-shot-rpg-session",
+];
+
 const summary: AnswerSummary = {
   slug: "how-much-prep-do-you-need-for-an-rpg-session",
   question: "How much prep do you need for an RPG session?",
@@ -47,4 +76,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

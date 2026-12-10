@@ -37,6 +37,25 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "how-do-you-track-unresolved-plot-hooks-in-an-rpg-campaign",
+  "how-do-you-make-npcs-memorable-without-lots-of-prep",
+  "how-do-you-keep-track-of-time-in-a-tabletop-campaign",
+  "how-do-you-run-a-heist-in-a-tabletop-rpg",
+  "how-do-you-start-worldbuilding-from-scratch",
+  "how-do-you-write-a-one-shot-adventure",
+  "how-do-you-improvise-npcs-on-the-spot",
+  "how-do-you-give-hints-for-an-rpg-puzzle-without-giving-away-the-answer",
+  "how-do-i-start-gming-for-the-first-time",
+  "how-do-you-make-a-tabletop-rpg-session-more-engaging",
+  "how-do-you-recap-a-ttrpg-session",
+  "can-you-play-a-tabletop-rpg-in-30-minute-sessions",
+  "how-do-i-organise-gm-notes-for-in-person-play",
+  "how-do-i-prepare-an-rpg-session-step-by-step",
+  "how-do-i-prepare-a-dnd-session",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-prep-a-weekly-rpg-session-quickly",
   question: "How do you prep a weekly RPG session quickly?",
@@ -53,4 +72,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

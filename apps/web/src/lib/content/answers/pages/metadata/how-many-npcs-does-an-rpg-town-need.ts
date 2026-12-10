@@ -25,6 +25,16 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-should-an-rpg-settlement-contain",
+  "how-do-you-run-an-rpg-campaign-in-one-city",
+  "how-do-you-make-npcs-memorable-without-lots-of-prep",
+  "how-do-you-organise-npc-relationships",
+  "how-do-you-improvise-npcs-on-the-spot",
+  "how-do-you-create-a-fantasy-city-that-feels-alive",
+  "stop-players-investigating-every-detail",
+];
+
 const summary: AnswerSummary = {
   slug: "how-many-npcs-does-an-rpg-town-need",
   question: "How many NPCs does an RPG town need?",
@@ -41,4 +51,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

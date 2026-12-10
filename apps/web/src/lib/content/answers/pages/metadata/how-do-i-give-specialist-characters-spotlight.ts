@@ -66,6 +66,35 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-run-hackers-or-netrunners-without-splitting-the-party",
+  "how-do-you-run-character-roles-in-a-cyberpunk-rpg",
+  "how-do-you-make-a-tabletop-rpg-session-more-engaging",
+  "how-do-i-get-my-rpg-party-to-work-together",
+  "how-do-you-run-dnd-for-a-large-group-of-players",
+  "how-do-i-run-spies-and-infiltrators-in-an-rpg",
+  "how-do-i-run-an-investigator-without-sidelining-the-party",
+  "how-do-i-run-a-journalist-or-media-character-in-an-rpg",
+  "how-do-i-run-a-diplomat-noble-or-courtier-in-an-rpg",
+  "how-do-i-run-character-roles-in-a-political-intrigue-rpg",
+  "how-do-i-run-a-rogue-or-scout-without-splitting-the-party",
+  "how-do-i-run-character-roles-in-an-investigative-horror-rpg",
+  "how-do-i-run-common-character-roles-in-a-sci-fi-or-space-opera-rpg",
+  "how-do-i-run-common-character-roles-in-a-fantasy-rpg",
+  "how-do-i-upgrade-a-player-characters-weapon-without-replacing-it",
+  "how-do-i-make-interviewing-npcs-interesting-in-an-investigation",
+  "how-do-i-handle-players-asking-an-npc-to-tell-us-everything-you-know",
+  "how-do-i-keep-players-engaged-during-other-players-turns-in-combat",
+  "how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",
+  "how-do-i-improvise-npcs-in-dnd",
+  "how-do-i-run-a-bard-or-face-without-sidelining-the-party",
+  "how-do-i-make-roleplay-more-engaging",
+  "how-do-i-run-a-stealth-mission-in-a-tabletop-rpg",
+  "does-an-rpg-party-need-balanced-roles",
+  "how-do-i-run-a-one-shot-rpg-session",
+  "how-do-you-balance-a-magic-system",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-give-specialist-characters-spotlight",
   question:
@@ -83,4 +112,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

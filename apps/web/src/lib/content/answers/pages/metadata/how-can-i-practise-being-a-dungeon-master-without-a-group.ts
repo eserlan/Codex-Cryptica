@@ -47,6 +47,17 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-start-gming-for-the-first-time",
+  "how-do-i-prepare-a-dnd-session",
+  "how-do-i-roleplay-npcs-if-im-not-good-at-acting",
+  "which-dice-do-i-roll-in-dnd-and-when",
+  "how-do-i-track-monsters-initiative-and-hit-points-in-dnd-combat",
+  "what-is-a-solo-rpg-oracle",
+  "how-do-you-play-a-tabletop-rpg-by-yourself",
+  "how-do-i-introduce-children-to-dnd-without-overwhelming-them",
+];
+
 const summary: AnswerSummary = {
   slug: "how-can-i-practise-being-a-dungeon-master-without-a-group",
   question: "How can I practise being a Dungeon Master without a group?",
@@ -63,4 +74,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

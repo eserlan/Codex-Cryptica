@@ -71,6 +71,22 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-give-specialist-characters-spotlight",
+  "how-do-i-run-hackers-or-netrunners-without-splitting-the-party",
+  "how-do-i-run-a-diplomat-noble-or-courtier-in-an-rpg",
+  "how-do-you-run-character-roles-in-a-cyberpunk-rpg",
+  "how-do-i-run-character-roles-in-an-investigative-horror-rpg",
+  "how-do-i-run-character-roles-in-a-political-intrigue-rpg",
+  "what-kind-of-ship-should-a-sci-fi-rpg-party-start-with",
+  "how-do-you-make-travel-interesting-in-a-tabletop-rpg",
+  "how-to-create-a-sci-fi-star-system-for-an-rpg",
+  "how-do-you-make-an-alien-species-feel-believable",
+  "how-do-i-run-common-character-roles-in-a-fantasy-rpg",
+  "does-an-rpg-party-need-balanced-roles",
+  "how-do-i-run-a-sci-fi-horror-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-run-common-character-roles-in-a-sci-fi-or-space-opera-rpg",
   question:
@@ -88,4 +104,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

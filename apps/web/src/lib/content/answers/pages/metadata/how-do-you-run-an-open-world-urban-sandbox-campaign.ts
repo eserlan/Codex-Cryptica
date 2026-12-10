@@ -43,6 +43,18 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-do-you-run-an-rpg-campaign-in-one-city",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-you-create-memorable-criminal-factions-and-rival-gangs",
+  "how-do-you-track-faction-turns-between-rpg-sessions",
+  "how-do-you-create-a-fantasy-city-that-feels-alive",
+  "how-to-create-a-cyberpunk-city-district",
+  "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
+  "how-do-you-run-a-heist-in-a-tabletop-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-run-an-open-world-urban-sandbox-campaign",
   question: "How do you run an open-world urban sandbox campaign?",
@@ -59,4 +71,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

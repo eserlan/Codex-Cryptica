@@ -38,6 +38,13 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-create-a-pantheon",
+  "how-do-you-create-a-believable-fictional-religion",
+  "how-do-you-create-a-magic-system",
+  "how-should-magic-have-been-discovered-in-my-world",
+];
+
 const summary: AnswerSummary = {
   slug: "what-is-the-difference-between-gods-and-demon-lords-in-a-fantasy-world",
   question:
@@ -55,4 +62,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -33,6 +33,14 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-handle-character-death-in-a-tabletop-rpg",
+  "how-do-i-run-a-successful-session-0",
+  "how-do-you-create-a-magic-system",
+  "how-do-you-create-a-believable-fictional-religion",
+  "how-do-you-design-limitations-for-a-magic-system",
+];
+
 const summary: AnswerSummary = {
   slug: "how-to-keep-character-death-meaningful-with-resurrection",
   question:
@@ -50,4 +58,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

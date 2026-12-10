@@ -57,6 +57,18 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-give-players-immersive-handouts-in-an-online-rpg",
+  "how-do-i-run-a-successful-session-0",
+  "how-do-i-prepare-an-rpg-session-step-by-step",
+  "should-i-share-worldbuilding-notes-with-my-players",
+  "how-do-i-track-monsters-initiative-and-hit-points-in-dnd-combat",
+  "how-do-i-find-a-tabletop-rpg-group-to-play-with",
+  "how-do-you-make-a-tabletop-rpg-session-more-engaging",
+  "how-can-i-make-free-custom-maps-for-online-tabletop-rpgs",
+  "how-do-i-plan-a-one-shot-rpg-session",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-run-my-first-online-tabletop-rpg-session",
   question: "How do I run my first online tabletop RPG session?",
@@ -73,4 +85,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

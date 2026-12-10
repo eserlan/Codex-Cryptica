@@ -21,6 +21,22 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-should-an-rpg-settlement-contain",
+  "what-makes-a-good-random-encounter",
+  "how-do-you-organise-rpg-campaign-notes",
+  "how-do-you-build-a-point-crawl-for-an-rpg",
+  "how-do-you-design-rpg-puzzles-that-do-not-stall-the-game",
+  "how-do-you-make-travel-interesting-in-a-tabletop-rpg",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "point-crawl-vs-hex-crawl",
+  "what-rpg-map-making-tool-should-i-use",
+  "how-do-i-run-exploration-in-a-huge-ruined-city",
+  "how-do-i-make-sea-travel-interesting-in-a-ttrpg",
+  "how-do-i-run-a-pirate-campaign-focused-on-exploration",
+  "how-many-random-encounters-during-rpg-travel",
+];
+
 const summary: AnswerSummary = {
   slug: "what-is-a-point-crawl",
   question: "What is a point crawl?",
@@ -37,4 +53,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

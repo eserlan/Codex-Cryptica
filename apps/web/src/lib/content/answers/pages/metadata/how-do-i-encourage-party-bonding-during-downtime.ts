@@ -45,6 +45,14 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-get-my-rpg-party-to-work-together",
+  "how-do-i-make-a-player-base-matter-in-an-rpg-campaign",
+  "how-do-i-make-roleplay-more-engaging",
+  "how-do-i-run-a-campaign-where-the-players-own-a-business",
+  "how-do-i-structure-a-dnd-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-encourage-party-bonding-during-downtime",
   question:
@@ -62,4 +70,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

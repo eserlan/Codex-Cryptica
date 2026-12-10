@@ -51,6 +51,22 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-make-combat-faster-without-making-it-less-exciting",
+  "how-do-i-start-gming-for-the-first-time",
+  "how-do-you-make-a-tabletop-rpg-session-more-engaging",
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "how-do-you-prep-a-weekly-rpg-session-quickly",
+  "how-do-i-run-a-successful-session-0",
+  "how-do-you-run-dnd-for-a-large-group-of-players",
+  "how-do-you-run-a-chase-in-a-tabletop-rpg",
+  "what-rpg-system-is-good-for-solo-play",
+  "how-long-should-a-ttrpg-session-be",
+  "what-are-the-pros-and-cons-of-becoming-a-dungeon-master",
+  "how-do-i-introduce-children-to-dnd-without-overwhelming-them",
+  "how-do-i-enjoy-tabletop-rpgs-again",
+];
+
 const summary: AnswerSummary = {
   slug: "can-you-play-a-tabletop-rpg-in-30-minute-sessions",
   question: "Can you play a tabletop RPG in 30-minute sessions?",
@@ -67,4 +83,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

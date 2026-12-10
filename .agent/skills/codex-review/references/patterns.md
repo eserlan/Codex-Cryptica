@@ -928,7 +928,8 @@ class FeatureStore {
   passes because nothing asserts it (PRs #4102, #4107).
 - **Pattern**: Run `test:changed` for content PRs and grep tests for the old sentence before
   rewording. When content adds or keeps a required structure (checklist, comparison table, worked
-  example), assert it for that slug.
+  example), place per-slug assertions in a co-located `pages/<slug>.test.ts` file (picked up
+  automatically by `test:changed`) rather than appending to `registry.test.ts`.
 
 ### Evergreen Blog Posts Are Discovery Pages
 
@@ -939,12 +940,14 @@ class FeatureStore {
 
 ### Answer Mesh Reciprocity
 
-- **Issue**: A new answer links to existing answers whose `relatedAnswers` do not link back. The
-  same applies to `acknowledgedOverlap`: an overlap acknowledged on one side only is incomplete
-  (PR #4104).
-- **Pattern**: Run `bun run check:answer-mesh` and `bun scripts/discovery-audit.mjs`; both also run
-  from `lint-changed` when content files change. Add the reciprocal slug to each linked answer,
-  and the reciprocal overlap acknowledgement to each overlapping entry.
+- **Issue**: A new answer links to existing answers with broken slugs, or `acknowledgedOverlap`
+  is acknowledged on one side only when two pages share cluster scope (PR #4104). Note that
+  `relatedAnswers` cross-links are symmetrized automatically at registry-build time (`pages/index.ts`,
+  `loader.ts`, `metadata-registry.ts`), so new answer PRs do not need to edit sibling
+  `pages/<existing-slug>.ts` files solely to add reciprocal links.
+- **Pattern**: Run `bun run check:answer-mesh` (broken links, alias conflicts, cluster connectivity)
+  and `bun scripts/discovery-audit.mjs`; both also run from `lint-changed` when content files
+  change. Add the reciprocal overlap acknowledgement to overlapping entries when needed.
 
 ### PR Description and Reports Match the Net Diff
 

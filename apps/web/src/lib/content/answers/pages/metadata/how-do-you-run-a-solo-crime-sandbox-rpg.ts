@@ -54,6 +54,17 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-play-a-tabletop-rpg-by-yourself",
+  "what-is-a-solo-rpg-oracle",
+  "how-do-you-keep-notes-for-a-solo-rpg-campaign",
+  "how-do-you-keep-a-solo-rpg-from-feeling-random",
+  "how-do-you-run-a-heist-in-a-tabletop-rpg",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-do-you-track-faction-turns-between-rpg-sessions",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-run-a-solo-crime-sandbox-rpg",
   question: "How do you run a solo crime sandbox RPG?",
@@ -70,4 +81,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

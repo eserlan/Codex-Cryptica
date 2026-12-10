@@ -1100,16 +1100,26 @@ describe("published answers", () => {
     }
   });
 
-  it("does not duplicate the improvised NPC link on the broad NPC answer", () => {
-    const answer =
-      answers[
-        "how-do-i-handle-players-asking-an-npc-to-tell-us-everything-you-know"
-      ];
+  it("does not duplicate any slug in relatedAnswers", () => {
+    for (const answer of published) {
+      expect(
+        new Set(answer.relatedAnswers).size,
+        `${answer.slug} has duplicate relatedAnswers`,
+      ).toBe(answer.relatedAnswers.length);
+    }
+  });
 
-    expect(answer.relatedAnswers).toContain("how-do-i-improvise-npcs-in-dnd");
-    expect(new Set(answer.relatedAnswers).size).toBe(
-      answer.relatedAnswers.length,
-    );
+  it("keeps relatedAnswers symmetric across all published answers", () => {
+    for (const answer of published) {
+      for (const relatedSlug of answer.relatedAnswers) {
+        const target = answers[relatedSlug];
+        expect(target, `${answer.slug} → ${relatedSlug}`).toBeDefined();
+        expect(
+          target.relatedAnswers,
+          `${relatedSlug} should link back to ${answer.slug}`,
+        ).toContain(answer.slug);
+      }
+    }
   });
 
   it("cross-links every answer to at least one other answer", () => {
@@ -1122,58 +1132,14 @@ describe("published answers", () => {
   });
 
   it("keeps topic hubs out of the tool links", () => {
-    const puzzleAnswers = published.filter((answer) =>
-      answer.relatedTopics.some((topic) => topic.href === "/topics/puzzles"),
-    );
-    expect(puzzleAnswers).toHaveLength(2);
-    expect(
-      puzzleAnswers.every((answer) =>
-        answer.relatedTools.every((tool) => tool.href !== "/topics/puzzles"),
-      ),
-    ).toBe(true);
-
-    const pirateAnswers = published.filter((answer) =>
-      answer.relatedTopics.some(
-        (topic) => topic.href === PIRATE_TOPIC_CONFIG.canonicalPath,
-      ),
-    );
-    expect(pirateAnswers).toHaveLength(7);
-    expect(
-      pirateAnswers.every((answer) =>
-        answer.relatedTools.every(
-          (tool) => tool.href !== PIRATE_TOPIC_CONFIG.canonicalPath,
-        ),
-      ),
-    ).toBe(true);
-
-    const soloAnswers = published.filter((answer) =>
-      answer.relatedTopics.some(
-        (topic) => topic.href === SOLO_RPG_TOPIC_CONFIG.canonicalPath,
-      ),
-    );
-    expect(soloAnswers).toHaveLength(6);
-    expect(
-      soloAnswers.every((answer) =>
-        answer.relatedTools.every(
-          (tool) => tool.href !== SOLO_RPG_TOPIC_CONFIG.canonicalPath,
-        ),
-      ),
-    ).toBe(true);
-
-    const magicAnswers = published.filter((answer) =>
-      answer.relatedTopics.some(
-        (topic) => topic.href === MAGIC_SYSTEMS_TOPIC_CONFIG.canonicalPath,
-      ),
-    );
-    // Keep a floor that includes the newly linked loophole guide.
-    expect(magicAnswers.length).toBeGreaterThanOrEqual(16);
-    expect(
-      magicAnswers.every((answer) =>
-        answer.relatedTools.every(
-          (tool) => tool.href !== MAGIC_SYSTEMS_TOPIC_CONFIG.canonicalPath,
-        ),
-      ),
-    ).toBe(true);
+    for (const answer of published) {
+      for (const tool of answer.relatedTools) {
+        expect(
+          tool.href.startsWith("/topics/"),
+          `${answer.slug} puts topic hub ${tool.href} in relatedTools`,
+        ).toBe(false);
+      }
+    }
   });
 
   it("only links to routes the site actually publishes", () => {

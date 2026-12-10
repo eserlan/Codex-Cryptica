@@ -52,6 +52,15 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-rpg-system-should-we-try-instead-of-dnd",
+  "what-ttrpg-should-i-use-for-a-fantasy-dungeon-crawl",
+  "what-rpg-system-is-good-for-solo-play",
+  "where-do-i-start-if-i-have-never-played-a-tabletop-rpg",
+  "what-rpg-should-i-use-for-tactical-combat",
+  "what-are-the-best-classless-fantasy-rpgs-with-skill-based-progression",
+];
+
 const summary: AnswerSummary = {
   slug: "what-rpg-feels-like-dnd-but-is-simpler",
   question: "What RPG feels like D&D but is simpler?",
@@ -68,4 +77,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

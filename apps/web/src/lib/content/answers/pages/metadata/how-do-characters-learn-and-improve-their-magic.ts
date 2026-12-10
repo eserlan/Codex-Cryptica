@@ -44,6 +44,15 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-create-a-magic-system",
+  "how-common-should-magic-be-in-a-fantasy-world",
+  "how-does-magic-create-social-classes-and-inequality",
+  "how-should-magic-have-been-discovered-in-my-world",
+  "how-does-magic-affect-politics-and-government",
+  "how-does-magic-change-society-in-a-fantasy-world",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-characters-learn-and-improve-their-magic",
   question: "How do characters learn and improve their magic?",
@@ -60,4 +69,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

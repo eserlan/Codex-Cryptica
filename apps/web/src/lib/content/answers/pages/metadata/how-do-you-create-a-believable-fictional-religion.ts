@@ -34,6 +34,24 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-start-worldbuilding-for-a-novel-or-short-story",
+  "what-is-the-difference-between-gods-and-demon-lords-in-a-fantasy-world",
+  "can-multiple-gods-share-a-domain",
+  "how-do-you-create-a-fictional-language-for-an-rpg",
+  "how-do-you-create-a-pantheon",
+  "how-do-you-create-a-fantasy-faction",
+  "what-should-an-rpg-settlement-contain",
+  "how-do-you-create-a-secret-society-for-an-rpg-campaign",
+  "how-do-i-run-common-character-roles-in-a-fantasy-rpg",
+  "how-do-i-make-different-cultures-feel-distinct-without-relying-on-stereotypes",
+  "how-does-magic-affect-politics-and-government",
+  "how-should-magic-have-been-discovered-in-my-world",
+  "how-does-magic-create-social-classes-and-inequality",
+  "how-does-magic-change-society-in-a-fantasy-world",
+  "how-to-keep-character-death-meaningful-with-resurrection",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-create-a-believable-fictional-religion",
   question: "How do you create a believable fictional religion?",
@@ -50,4 +68,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -38,6 +38,18 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-make-combat-faster-without-making-it-less-exciting",
+  "how-do-i-prepare-a-dnd-session",
+  "how-do-i-keep-players-engaged-during-other-players-turns-in-combat",
+  "how-do-i-balance-rpg-combat-encounters-without-a-tpk",
+  "how-do-i-combine-multiple-enemies-into-one-squad-in-an-rpg",
+  "what-can-i-do-on-my-turn-in-dnd-combat",
+  "how-do-i-run-my-first-online-tabletop-rpg-session",
+  "how-can-i-practise-being-a-dungeon-master-without-a-group",
+  "how-do-i-balance-one-powerful-enemy-against-many-weaker-enemies",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-track-monsters-initiative-and-hit-points-in-dnd-combat",
   question:
@@ -55,4 +67,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

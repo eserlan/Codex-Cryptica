@@ -25,6 +25,28 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-makes-a-good-random-encounter",
+  "what-is-a-point-crawl",
+  "what-should-an-rpg-settlement-contain",
+  "how-do-you-build-a-point-crawl-for-an-rpg",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "point-crawl-vs-hex-crawl",
+  "how-to-create-a-sci-fi-star-system-for-an-rpg",
+  "what-kind-of-ship-should-a-sci-fi-rpg-party-start-with",
+  "how-do-you-run-a-chase-in-a-tabletop-rpg",
+  "how-do-i-run-common-character-roles-in-a-sci-fi-or-space-opera-rpg",
+  "how-do-i-run-common-character-roles-in-a-fantasy-rpg",
+  "what-rpg-map-making-tool-should-i-use",
+  "how-do-i-run-exploration-in-a-huge-ruined-city",
+  "how-do-i-make-rival-captains-navies-and-pirate-factions-matter",
+  "how-do-i-create-interesting-islands-and-ports-for-a-pirate-campaign",
+  "how-do-i-run-ship-to-ship-combat-without-sidelining-the-party",
+  "how-do-i-make-sea-travel-interesting-in-a-ttrpg",
+  "how-do-i-run-a-pirate-campaign-focused-on-exploration",
+  "how-many-random-encounters-during-rpg-travel",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-make-travel-interesting-in-a-tabletop-rpg",
   question: "How do you make travel interesting in a tabletop RPG?",
@@ -41,4 +63,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

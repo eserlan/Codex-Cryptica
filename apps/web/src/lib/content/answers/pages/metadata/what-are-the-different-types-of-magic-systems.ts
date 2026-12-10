@@ -43,6 +43,14 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-create-a-magic-system",
+  "how-common-should-magic-be-in-a-fantasy-world",
+  "how-does-magic-change-society-in-a-fantasy-world",
+  "how-should-magic-have-been-discovered-in-my-world",
+  "how-does-magic-affect-politics-and-government",
+];
+
 const summary: AnswerSummary = {
   slug: "what-are-the-different-types-of-magic-systems",
   question: "What are the different types of magic systems?",
@@ -59,4 +67,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

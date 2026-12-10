@@ -226,13 +226,15 @@ export const howDoYouRunAGtaInspiredTabletopRpgCampaign: AnswerConfigInput = {
     linkText: "Explore sandbox campaign tools",
     href: "/for/sandbox-campaigns",
   },
-  relatedTools: [
+  relatedTopics: [
     {
       title: "Heist topic hub",
       description:
         "Frameworks, target design, worked examples, and generators for running one score inside a longer crime campaign.",
       href: "/topics/heists",
     },
+  ],
+  relatedTools: [
     {
       title: "Heist generator",
       description:

@@ -75,6 +75,27 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-rpg-should-i-play-for-investigative-horror",
+  "how-do-you-run-a-mystery-without-railroading",
+  "how-do-you-run-a-conspiracy-campaign",
+  "how-do-i-run-an-investigator-without-sidelining-the-party",
+  "how-do-i-run-a-journalist-or-media-character-in-an-rpg",
+  "how-do-i-give-specialist-characters-spotlight",
+  "how-do-you-create-a-secret-society-for-an-rpg-campaign",
+  "how-do-i-run-a-diplomat-noble-or-courtier-in-an-rpg",
+  "how-do-i-run-spies-and-infiltrators-in-an-rpg",
+  "how-do-i-run-hackers-or-netrunners-without-splitting-the-party",
+  "how-do-you-generate-useful-rpg-rumours",
+  "how-do-i-run-common-character-roles-in-a-sci-fi-or-space-opera-rpg",
+  "how-do-i-make-interviewing-npcs-interesting-in-an-investigation",
+  "how-do-i-handle-players-asking-an-npc-to-tell-us-everything-you-know",
+  "how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",
+  "how-do-you-handle-players-reaching-the-wrong-conclusion-in-an-rpg-mystery",
+  "does-an-rpg-party-need-balanced-roles",
+  "how-do-i-run-a-sci-fi-horror-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-run-character-roles-in-an-investigative-horror-rpg",
   question:
@@ -92,4 +113,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

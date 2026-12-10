@@ -69,6 +69,19 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-create-a-magic-system",
+  "how-common-should-magic-be-in-a-fantasy-world",
+  "how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",
+  "does-an-rpg-party-need-balanced-roles",
+  "how-do-i-give-specialist-characters-spotlight",
+  "how-does-magic-change-society-in-a-fantasy-world",
+  "how-do-you-find-loopholes-in-a-magic-system",
+  "how-do-you-design-limitations-for-a-magic-system",
+  "what-are-interesting-costs-of-using-magic",
+  "how-do-you-make-a-magic-system-internally-consistent",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-balance-a-magic-system",
   question: "How do you balance a magic system?",
@@ -85,4 +98,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

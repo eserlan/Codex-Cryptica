@@ -228,7 +228,6 @@ export const howDoICombineMultipleEnemiesIntoOneSquadInAnRpg: AnswerConfigInput 
     relatedAnswers: [
       "which-tabletop-rpgs-have-squad-and-mass-battle-rules",
       "how-do-i-run-a-large-battle-when-the-player-characters-are-part-of-an-army",
-      "which-tabletop-rpgs-have-squad-and-mass-battle-rules",
       "how-do-i-balance-rpg-combat-encounters-without-a-tpk",
       "how-do-you-make-a-boss-fight-memorable-in-a-tabletop-rpg",
       "how-do-i-make-combat-faster-without-making-it-less-exciting",

@@ -57,6 +57,16 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-kind-of-ship-should-a-pirate-crew-start-with",
+  "how-do-i-create-interesting-islands-and-ports-for-a-pirate-campaign",
+  "how-do-i-make-rival-captains-navies-and-pirate-factions-matter",
+  "how-do-i-make-sea-travel-interesting-in-a-ttrpg",
+  "how-do-i-run-ship-to-ship-combat-without-sidelining-the-party",
+  "how-do-i-run-a-pirate-campaign-focused-on-exploration",
+  "what-ttrpg-should-i-use-for-a-fantasy-dungeon-crawl",
+];
+
 const summary: AnswerSummary = {
   slug: "what-ttrpg-should-i-play-for-a-pirate-campaign",
   question: "What TTRPG should I play for a pirate or high-seas campaign?",
@@ -73,4 +83,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

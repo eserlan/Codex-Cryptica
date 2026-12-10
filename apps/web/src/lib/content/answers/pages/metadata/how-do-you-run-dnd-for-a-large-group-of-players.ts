@@ -53,6 +53,22 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-start-gming-for-the-first-time",
+  "how-do-you-make-a-tabletop-rpg-session-more-engaging",
+  "how-do-i-run-a-successful-session-0",
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "how-do-i-balance-rpg-combat-encounters-without-a-tpk",
+  "how-do-i-make-combat-faster-without-making-it-less-exciting",
+  "how-do-you-run-a-scene-with-multiple-npcs",
+  "can-you-play-a-tabletop-rpg-in-30-minute-sessions",
+  "how-do-i-give-specialist-characters-spotlight",
+  "how-do-i-run-a-large-battle-when-the-player-characters-are-part-of-an-army",
+  "how-do-i-keep-players-engaged-during-other-players-turns-in-combat",
+  "how-do-i-start-a-dnd-campaign",
+  "how-do-i-combine-multiple-enemies-into-one-squad-in-an-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-run-dnd-for-a-large-group-of-players",
   question: "How do you run D&D for a large group of players?",
@@ -69,4 +85,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

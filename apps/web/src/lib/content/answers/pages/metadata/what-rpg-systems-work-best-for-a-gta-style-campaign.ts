@@ -63,6 +63,16 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-run-a-heist-in-a-tabletop-rpg",
+  "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
+  "how-do-you-run-character-roles-in-a-cyberpunk-rpg",
+  "how-do-you-run-a-chase-in-a-tabletop-rpg",
+  "what-rpg-system-is-good-for-solo-play",
+  "what-rpg-works-for-political-intrigue-and-faction-play",
+  "what-rpg-should-i-play-for-investigative-horror",
+];
+
 const summary: AnswerSummary = {
   slug: "what-rpg-systems-work-best-for-a-gta-style-campaign",
   question: "What tabletop RPG systems work best for a GTA-style campaign?",
@@ -79,4 +89,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -46,6 +46,14 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-improvise-npcs-in-dnd",
+  "how-do-i-make-roleplay-more-engaging",
+  "how-do-i-make-a-campaign-threat-feel-urgent-without-railroading",
+  "how-do-i-handle-players-asking-an-npc-to-tell-us-everything-you-know",
+  "how-do-i-roleplay-npcs-if-im-not-good-at-acting",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-handle-players-who-keep-trying-to-recruit-defeated-enemies",
   question:
@@ -63,4 +71,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -148,12 +148,6 @@ export const howDoYouCreateACriminalUnderworldForATabletopRpg: AnswerConfigInput
     },
     relatedTools: [
       {
-        title: "Heist topic hub",
-        description:
-          "The heist cluster: running frameworks, target design and worked scores that can target places on your map.",
-        href: "/topics/heists",
-      },
-      {
         title: "Faction generator",
         description:
           "Draft one group with a goal, an obstacle and a method, then place it on your underworld map.",

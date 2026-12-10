@@ -53,6 +53,30 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-start-gming-for-the-first-time",
+  "how-do-i-run-a-successful-session-0",
+  "how-do-i-get-my-rpg-party-to-work-together",
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-do-i-turn-an-rpg-idea-into-an-adventure",
+  "how-do-you-organise-rpg-campaign-notes",
+  "how-do-you-organise-npc-relationships",
+  "how-do-you-start-worldbuilding-from-scratch",
+  "how-do-i-expand-a-simple-rpg-campaign-idea",
+  "how-do-i-prepare-an-rpg-session-step-by-step",
+  "how-do-i-prepare-a-dnd-session",
+  "how-do-you-make-a-tabletop-rpg-session-more-engaging",
+  "how-do-you-handle-players-going-off-script-as-a-gm",
+  "how-do-you-run-dnd-for-a-large-group-of-players",
+  "how-do-i-organise-a-dnd-campaign",
+  "what-should-a-new-dnd-player-know-before-their-first-game",
+  "how-do-i-plan-story-arcs-for-an-rpg-campaign",
+  "what-are-the-pros-and-cons-of-becoming-a-dungeon-master",
+  "how-do-i-get-my-friends-interested-in-playing-dnd",
+  "how-do-i-structure-a-dnd-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-start-a-dnd-campaign",
   question: "How do I start a D&D campaign?",
@@ -69,4 +93,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

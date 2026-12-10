@@ -43,6 +43,23 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-organise-npc-relationships",
+  "how-do-you-make-npcs-memorable-without-lots-of-prep",
+  "how-do-you-improvise-npcs-on-the-spot",
+  "how-do-you-make-a-tabletop-rpg-session-more-engaging",
+  "how-do-you-track-faction-turns-between-rpg-sessions",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-you-run-a-conspiracy-campaign",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-run-dnd-for-a-large-group-of-players",
+  "how-do-you-run-character-roles-in-a-cyberpunk-rpg",
+  "how-do-i-make-interviewing-npcs-interesting-in-an-investigation",
+  "how-do-i-handle-players-asking-an-npc-to-tell-us-everything-you-know",
+  "how-do-i-make-roleplay-more-engaging",
+  "how-do-i-roleplay-npcs-if-im-not-good-at-acting",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-run-a-scene-with-multiple-npcs",
   question:
@@ -60,4 +77,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -37,6 +37,26 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-do-you-improvise-npcs-on-the-spot",
+  "how-do-you-create-quest-hooks-without-railroading",
+  "how-do-you-run-a-mystery-without-railroading",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-much-rule-of-cool-should-a-dm-allow",
+  "how-do-i-start-gming-for-the-first-time",
+  "how-do-you-make-a-tabletop-rpg-session-more-engaging",
+  "how-do-i-get-my-rpg-party-to-work-together",
+  "what-do-you-do-with-murder-hobos-in-an-rpg-campaign",
+  "how-do-i-make-interviewing-npcs-interesting-in-an-investigation",
+  "how-do-i-make-a-campaign-threat-feel-urgent-without-railroading",
+  "how-do-i-start-a-dnd-campaign",
+  "how-do-you-handle-players-reaching-the-wrong-conclusion-in-an-rpg-mystery",
+  "how-to-adapt-a-video-game-into-a-tabletop-rpg",
+  "stop-players-investigating-every-detail",
+  "how-do-i-run-a-one-shot-rpg-session",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-handle-players-going-off-script-as-a-gm",
   question: "How do you handle players going off script as a GM?",
@@ -53,4 +73,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };
