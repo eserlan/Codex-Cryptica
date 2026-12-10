@@ -196,6 +196,12 @@ export const howDoYouRunASoloCrimeSandboxRpg: AnswerConfigInput = {
   },
   relatedTopics: [
     {
+      title: "Crime & Urban Sandbox Campaigns",
+      description:
+        "Find campaign systems, city design, rival factions, heat mechanics and solo play in one topic hub.",
+      href: "/topics/crime-campaigns",
+    },
+    {
       title: "Solo RPG topic hub",
       description:
         "The general solo loop, oracles, campaign notes and the generators that feed solo play.",

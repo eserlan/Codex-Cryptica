@@ -90,6 +90,7 @@ const TOPIC_PATHS = [
   "/topics/dnd-beginners",
   "/topics/star-systems",
   "/topics/magic-systems",
+  "/topics/crime-campaigns",
 ] as const;
 
 export function listGovernedPaths(): string[] {

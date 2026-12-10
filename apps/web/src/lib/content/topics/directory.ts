@@ -93,6 +93,14 @@ export const TOPIC_LISTINGS: readonly TopicListing[] = [
     icon: "icon-[lucide--sparkles]",
     order: 9,
   },
+  {
+    discoveryId: "topic-crime-campaigns",
+    title: "Crime & Urban Sandbox Campaigns",
+    summary:
+      "Build a modern tabletop crime sandbox: choose a system, create a city and rival crews, run jobs, track heat, and play solo.",
+    icon: "icon-[lucide--building-2]",
+    order: 10,
+  },
 ];
 
 /** Joins listings to live, indexable discovery entries, sorted by `order`. */

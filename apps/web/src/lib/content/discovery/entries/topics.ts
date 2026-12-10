@@ -274,6 +274,48 @@ export const topicEntries: DiscoveryEntryInput[] = [
     status: "live",
   },
   {
+    id: "topic-crime-campaigns",
+    pageKind: "hub",
+    canonicalPath: "/topics/crime-campaigns",
+    primaryIntent: "tabletop rpg crime campaign guides and resources",
+    intentAliases: [
+      "crime campaign topic hub",
+      "urban crime sandbox rpg resources",
+    ],
+    audience: "Game masters and solo players preparing modern crime campaigns",
+    userJob: "navigate",
+    uniqueValue:
+      "Connects the modern crime campaign and system chooser with city and underworld design, rival factions, fictional heat mechanics and solo play, organised by the reader's next campaign task. The heist hub instead focuses on individual scores; the sandbox landing page focuses on campaign management across genres.",
+    parentCluster: "crime-campaigns",
+    clusters: ["crime-campaigns"],
+    relatedIntents: [
+      "answer-gta-inspired-tabletop-campaign",
+      "answer-gta-style-campaign-system-selection",
+      "answer-criminal-underworld",
+      "answer-open-world-urban-sandbox",
+      "answer-wanted-levels-heat-tabletop-rpg",
+      "answer-memorable-criminal-factions-rival-gangs",
+      "answer-run-solo-crime-sandbox-rpg",
+      "topic-heists",
+      "topic-solo-rpg",
+      "for-sandbox-campaigns",
+    ],
+    indexable: true,
+    status: "live",
+    acknowledgedOverlap: [
+      {
+        with: "topic-heists",
+        reason:
+          "The heist hub navigates single-score preparation across genres; the crime hub navigates modern city campaigns, recurring jobs and consequences between them.",
+      },
+      {
+        with: "topic-solo-rpg",
+        reason:
+          "The solo hub covers general solo play; the crime hub covers a genre-specific campaign with solo play as one optional pathway.",
+      },
+    ],
+  },
+  {
     id: "topics-index",
     pageKind: "index",
     canonicalPath: "/topics",
@@ -281,7 +323,7 @@ export const topicEntries: DiscoveryEntryInput[] = [
     intentAliases: ["rpg topic hubs", "ttrpg campaign topics list"],
     userJob: "navigate",
     uniqueValue:
-      "Lists every live topic hub (heists, puzzles, pirates, solo play, D&D, star systems, magic systems) in one crawlable directory so a reader can choose a campaign theme and reach its guides, examples and generators. /explore is the site-wide portal to every section; this page covers only topic hubs.",
+      "Lists every live topic hub (heists, puzzles, pirates, solo play, D&D, star systems, magic systems, crime campaigns) in one crawlable directory so a reader can choose a campaign theme and reach its guides, examples and generators. /explore is the site-wide portal to every section; this page covers only topic hubs.",
     relatedIntents: ["explore-index"],
     indexable: true,
     status: "live",

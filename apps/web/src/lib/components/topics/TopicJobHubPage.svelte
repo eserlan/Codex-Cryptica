@@ -60,7 +60,7 @@
     </p>
     <a
       href="{cleanBase}{config.primaryCta.action.href}"
-      class="inline-flex min-h-[44px] items-center gap-2 border border-theme-primary bg-theme-primary px-5 py-2 font-mono text-sm font-bold uppercase tracking-wider text-theme-on-primary transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-accent"
+      class="inline-flex min-h-[44px] items-center gap-2 border border-theme-primary bg-theme-primary px-5 py-2 font-mono text-sm font-bold uppercase tracking-wider text-theme-on-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
       use:trackDiscoveryClick={{
         sourceKind: "topic",
         sourceId: config.slug,

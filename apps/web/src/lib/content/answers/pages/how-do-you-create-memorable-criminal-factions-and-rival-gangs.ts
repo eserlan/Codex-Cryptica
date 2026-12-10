@@ -155,6 +155,12 @@ export const howDoYouCreateMemorableCriminalFactionsAndRivalGangs: AnswerConfigI
     ],
     relatedTopics: [
       {
+        title: "Crime & Urban Sandbox Campaigns",
+        description:
+          "Find campaign systems, city design, rival factions, heat mechanics and solo play in one topic hub.",
+        href: "/topics/crime-campaigns",
+      },
+      {
         title: "Running and designing RPG heists",
         description:
           "The heist hub for running scores, designing targets and using worked examples when criminal factions set the job.",

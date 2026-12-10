@@ -148,6 +148,12 @@ export const howDoYouCreateACriminalUnderworldForATabletopRpg: AnswerConfigInput
     },
     relatedTopics: [
       {
+        title: "Crime & Urban Sandbox Campaigns",
+        description:
+          "Find campaign systems, city design, rival factions, heat mechanics and solo play in one topic hub.",
+        href: "/topics/crime-campaigns",
+      },
+      {
         title: "Running and designing RPG heists",
         description:
           "The heist hub: running frameworks, target design and worked scores that can target places on your map.",
