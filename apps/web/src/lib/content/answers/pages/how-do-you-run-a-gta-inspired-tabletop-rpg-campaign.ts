@@ -68,7 +68,7 @@ export const howDoYouRunAGtaInspiredTabletopRpgCampaign: AnswerConfigInput = {
       kind: "list",
       heading: "Set up a faction triangle",
       intro:
-        "Three factions are enough. Each one wants something the other two block, so any job helps one side and annoys another:",
+        "Three factions are enough. Their interests pull in different directions, so a job may help one side and annoy another:",
       items: [
         {
           term: "Solano Harbour Police",
@@ -84,7 +84,7 @@ export const howDoYouRunAGtaInspiredTabletopRpgCampaign: AnswerConfigInput = {
         },
       ],
       outro:
-        "Write one scheduled move per faction. After each job, advance one move the players have made easier and delay one they have blocked. Show the change in play: a new camera, a shuttered garage, a lookout who is not there.",
+        "Give each faction a scheduled move and the circumstances it needs. After a job, advance a move only if the players' actions made it easier and the faction has the means and opportunity to act; delay one only if they have blocked it. Otherwise, leave the schedule alone. Show any change in play: a new camera, a shuttered garage, a lookout who is not there.",
     },
     {
       kind: "list",
@@ -94,7 +94,7 @@ export const howDoYouRunAGtaInspiredTabletopRpgCampaign: AnswerConfigInput = {
       items: [
         {
           term: "Offer",
-          text: "A contact offers a job with a prize, a deadline, and one known catch. Offer two jobs when you can and let the crew refuse one; the refused job still happens without them and changes a faction position.",
+          text: "A contact offers a job with a prize, one known catch, and a deadline when the contact or situation gives a reason for one. Offer two jobs when you can and let the crew refuse either; a commission may lapse, or proceed without them only if the contact has the means and reason to carry it out. Change a faction position only when events support it.",
         },
         {
           term: "Legwork",
@@ -102,11 +102,11 @@ export const howDoYouRunAGtaInspiredTabletopRpgCampaign: AnswerConfigInput = {
         },
         {
           term: "Job",
-          text: "Run the job as a changing situation. Use a short clock or track for suspicion, pursuit, or time when your system has one; otherwise state plainly what gets worse after each failed or slow action, such as a guard calling in, a gate closing, or a second car arriving.",
+          text: "Run the job as a changing situation. Use a short clock or track for suspicion, pursuit, or time when your system has one; otherwise state what may worsen after a failed or slow action only when an established person, resource, or schedule can make it happen. If nothing responds, the situation can stay as it is.",
         },
         {
           term: "Getaway and aftermath",
-          text: "End the job with a route choice under pressure, then play the first consequence before the session closes: who saw the car, who got paid, who feels cheated. A clean score with an angry contact is a better hook than a messy score with no witnesses.",
+          text: "If pursuit, a closing window, or another established danger creates pressure, end with a route choice under it. Otherwise, a clean escape can end quietly. Before the session closes, play any consequence the events support: who saw the car, who got paid, who feels cheated. A clean score with an angry contact is a better hook than a messy score with no witnesses.",
         },
         {
           term: "Downtime",
@@ -117,12 +117,7 @@ export const howDoYouRunAGtaInspiredTabletopRpgCampaign: AnswerConfigInput = {
     {
       kind: "table",
       heading: "Keep heat and reputation as two different tracks",
-      headers: [
-        "Track",
-        "It measures",
-        "It goes up when",
-        "Players lower it by",
-      ],
+      headers: ["Track", "It measures", "It goes up when", "It falls when"],
       rows: [
         [
           "Heat",
@@ -134,16 +129,16 @@ export const howDoYouRunAGtaInspiredTabletopRpgCampaign: AnswerConfigInput = {
           "Reputation",
           "What the underworld believes the crew can do",
           "Jobs finish as promised, debts are paid, and contacts get their cut",
-          "It falls when the crew cheats a contact or abandons a partner; it is rebuilt by keeping a hard promise in public",
+          "The crew cheats a contact or abandons a partner",
         ],
       ],
     },
     {
       kind: "prose",
-      heading: "Consequences should change the next job, not end the campaign",
+      heading: "Let consequences shape the next job when they arise",
       paragraphs: [
-        "After each job, change one thing in each column: a place, a person, and a price. A place changes when the yard adds a second clerk. A person changes when the tow driver who looked away now wants double. A price changes when spare cars cost more because the Ward crews are nervous. Record the three changes on the city page and use at least one of them in the next offer.",
-        "Let heat bite in small, visible steps before it bites hard. At low heat, a patrol recognises the car and follows for a block. Higher, the crew finds its usual route watched and must choose a slower one. Only at the top should a raid, an arrest attempt, or a forced move of base arrive, and by then the players should have seen every earlier step and had chances to cool down.",
+        "After each job, review what changed in three columns: a place, a person, and a price. A place might change when the yard adds a second clerk; a person when the tow driver who looked away now wants double; a price when spare cars cost more because the Ward crews are nervous. Record changes that actually follow from events. An improvement or no change belongs in the review too. Use a change in the next offer when it matters.",
+        "Let heat rise only when the crew's actions leave evidence, witnesses, or a pattern the police can connect to them. If they are noticed, it can bite in small, visible steps: a patrol recognises the car and follows for a block; later, the crew may find its usual route watched and choose a slower one. A raid, arrest attempt, or forced move of base needs the means and circumstances to bring it about. Show earlier signs when they arise, and give the crew chances to cool down.",
       ],
     },
     {
@@ -163,11 +158,11 @@ export const howDoYouRunAGtaInspiredTabletopRpgCampaign: AnswerConfigInput = {
         },
         {
           term: "How the job turns",
-          text: "Use a four-part suspicion clock for the yard. The lookout spots the dog walker early, so the crew waits and loses time rather than filling the clock. The driver then fails to open the saloon quietly; the boot latch clicks loudly and the guard turns back. Mark two parts of the clock. The fixer improvises by telephoning the yard office and claiming a lost wallet by the gate, which moves the guard away long enough to take the ledger. The crew leaves by the harbour road, avoiding the bridge camera they learned about.",
+          text: "Start the yard's four-part suspicion clock at 0/4. At 4/4, the guard calls for help and the yard begins an active search. The lookout spots the dog walker early, so the crew waits and loses time without advancing the clock. The driver then fails to open the saloon quietly; the boot latch clicks loudly and the guard turns back. Mark two parts of the clock. The fixer improvises by telephoning the yard office and claiming a lost wallet by the gate, which moves the guard away long enough to take the ledger. The crew leaves by the harbour road, avoiding the bridge camera they learned about.",
         },
         {
           term: "Aftermath the players feel next session",
-          text: "Marta pays and reputation with the Canal Ward crews rises by one step: the crew kept a local promise. Heat also rises by one step, because the guard reports a prowler and the Harbour Police add the yard road to the evening patrol. The Varga syndicate learns the ledger is missing and its lawyer visits the yard clerk, so the next offer changes: the tow driver, now frightened, asks the crew to move him out of Airport Flats before the syndicate questions him.",
+          text: "Marta pays and reputation with the Canal Ward crews rises by one step: the crew kept a local promise. The guard reports a prowler, so the Harbour Police add the yard road to the evening patrol. That is a local security response, with no clue tying the prowler to this crew, so crew Heat stays unchanged. The Varga syndicate learns the ledger is missing and its lawyer visits the yard clerk, so the next offer changes: the tow driver, now frightened, asks the crew to move him out of Airport Flats before the syndicate questions him.",
         },
       ],
     },
@@ -179,18 +174,18 @@ export const howDoYouRunAGtaInspiredTabletopRpgCampaign: AnswerConfigInput = {
       items: [
         "Session zero notes name the tone, lines and veils, accepted costs of failure, and the crew base.",
         "One city page lists five districts, two routes between the districts the crew will use first, and one routine per district.",
-        "Three factions each have a want, a resource, and a scheduled move that will happen without the crew.",
-        "The first offer states a prize, a deadline, and one known catch, and the crew can refuse it.",
+        "Three factions each have a want, a resource, and a scheduled move with the circumstances needed to carry it out.",
+        "The first offer states a prize, any deadline the circumstances justify, and one known catch; the crew can refuse it.",
         "Heat and reputation are written as separate tracks, with one small visible step the players will see when heat first rises.",
         "The first job has three learnable facts, and each fact opens a different approach rather than gating the only workable route.",
-        "You have noted one place, one person, and one price that will change after the first job, whichever way it goes.",
+        "You have reviewed the first job for changes to a place, a person, and a price, and noted only what the events support, including improvements or no change.",
       ],
     },
     {
       kind: "prose",
       heading: "Where to go next",
       paragraphs: [
-        "For a single job inside this campaign, use the heist framework for casing, layered security, and a compromised getaway. For the wider method behind the city, use the sandbox and single-city answers linked below. A fuller comparison of systems for this style of play is planned as a companion answer in the same crime series; until it is live, the system notes below name mechanics you can check at the publisher pages.",
+        "For a single job inside this campaign, use the heist framework for casing, layered security, and a compromised getaway. For the wider method behind the city, use the sandbox and single-city answers linked below. [The systems comparison](/answers/what-rpg-systems-work-best-for-a-gta-style-campaign) weighs direct modern fits against games that need adapting for this campaign. The system notes below name mechanics you can check at the publisher pages.",
       ],
       cta: {
         text: "Browse the heist topic hub",
