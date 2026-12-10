@@ -25,12 +25,18 @@ const discovery = {
     "answer-how-does-magic-change-society-in-a-fantasy-world",
     "answer-how-common-should-magic-be-in-a-fantasy-world",
     "answer-handle-divination-magic-without-solving-every-mystery",
+    "answer-find-loopholes-in-a-magic-system",
   ],
   acknowledgedOverlap: [
     {
       with: "answer-interesting-costs-of-using-magic",
       reason:
         "This answer defines what magic cannot do or the conditions under which it works; the costs answer distinguishes those boundaries from what a successful working demands and who pays for it.",
+    },
+    {
+      with: "answer-find-loopholes-in-a-magic-system",
+      reason:
+        "This answer chooses the boundaries a magic system should have; the loopholes answer stress-tests a draft rule to find which unstated permission needs one of those boundaries.",
     },
     {
       with: "answer-create-magic-system",
@@ -51,6 +57,7 @@ const discovery = {
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
 const relatedAnswers: string[] = [
+  "how-do-you-find-loopholes-in-a-magic-system",
   "what-are-interesting-costs-of-using-magic",
   "how-do-you-create-a-magic-system",
   "how-do-you-balance-a-magic-system",
