@@ -307,14 +307,19 @@ export class MagicEvaluatorStore {
     this.persistDraft();
   }
 
+  /**
+   * Edits clear the snapshot, so a pending one means nothing has been authored
+   * since: keep it, or a repeated load/reset would discard the author's draft.
+   */
+  private captureUndoSnapshot(): void {
+    if (this.undoSnapshot || !this.hasContent) return;
+    this.undoSnapshot = structuredClone(
+      $state.snapshot(this.evaluation) as MagicEvaluation,
+    );
+  }
+
   loadWorkedExample(): void {
-    if (this.hasContent) {
-      this.undoSnapshot = structuredClone(
-        $state.snapshot(this.evaluation) as MagicEvaluation,
-      );
-    } else {
-      this.undoSnapshot = null;
-    }
+    this.captureUndoSnapshot();
     this.evaluation = structuredClone(WORKED_EXAMPLE_MAGIC_EVALUATION);
     this.clearAiState();
     this.copyFallbackText = null;
@@ -324,13 +329,7 @@ export class MagicEvaluatorStore {
   }
 
   resetEvaluation(): void {
-    if (this.hasContent) {
-      this.undoSnapshot = structuredClone(
-        $state.snapshot(this.evaluation) as MagicEvaluation,
-      );
-    } else {
-      this.undoSnapshot = null;
-    }
+    this.captureUndoSnapshot();
     this.evaluation = createEmptyMagicEvaluation();
     this.clearAiState();
     this.copyFallbackText = null;

@@ -167,6 +167,27 @@ describe("MagicEvaluatorStore", () => {
     ).toEqual(["limits", "exploits"]);
   });
 
+  it.each([
+    ["load then load", ["loadWorkedExample", "loadWorkedExample"]],
+    ["load then reset", ["loadWorkedExample", "resetEvaluation"]],
+    ["reset then load", ["resetEvaluation", "loadWorkedExample"]],
+  ] as const)(
+    "keeps the authored draft undoable after %s",
+    (_label, actions) => {
+      const { store, storage } = makeStore();
+      store.updateProfile({ name: "My Custom Magic" });
+
+      for (const action of actions) store[action]();
+      store.undoLastResetOrLoad();
+
+      expect(store.evaluation.profile.name).toBe("My Custom Magic");
+      expect(storage.getItem(MAGIC_EVALUATOR_DRAFT_KEY)).toContain(
+        "My Custom Magic",
+      );
+      expect(store.undoSnapshot).toBeNull();
+    },
+  );
+
   it("handles Markdown copy success with timer cleanup and manual-copy fallback on failure", async () => {
     vi.useFakeTimers();
     const { store, copyContent, trackAction } = makeStore();
