@@ -58,7 +58,10 @@ const discovery = {
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
 const relatedAnswers: string[] = [
+  "how-do-you-design-limitations-for-a-magic-system",
+  "how-do-you-find-loopholes-in-a-magic-system",
   "how-do-you-create-a-magic-system",
+  "how-do-you-balance-a-magic-system",
   "how-does-magic-change-society-in-a-fantasy-world",
   "how-common-should-magic-be-in-a-fantasy-world",
   "how-does-magic-create-social-classes-and-inequality",

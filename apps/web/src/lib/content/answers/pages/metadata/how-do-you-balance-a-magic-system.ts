@@ -76,6 +76,10 @@ const relatedAnswers: string[] = [
   "does-an-rpg-party-need-balanced-roles",
   "how-do-i-give-specialist-characters-spotlight",
   "how-does-magic-change-society-in-a-fantasy-world",
+  "how-do-you-find-loopholes-in-a-magic-system",
+  "how-do-you-design-limitations-for-a-magic-system",
+  "what-are-interesting-costs-of-using-magic",
+  "how-do-you-make-a-magic-system-internally-consistent",
 ];
 
 const summary: AnswerSummary = {

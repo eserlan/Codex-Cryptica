@@ -50,8 +50,9 @@ const relatedAnswers: string[] = [
   "how-do-you-create-a-magic-system",
   "how-common-should-magic-be-in-a-fantasy-world",
   "how-does-magic-change-society-in-a-fantasy-world",
-  "how-does-magic-affect-politics-and-government",
-  "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
+  "how-do-you-find-loopholes-in-a-magic-system",
+  "how-do-you-design-limitations-for-a-magic-system",
+  "how-do-you-balance-a-magic-system",
 ];
 
 const summary: AnswerSummary = {

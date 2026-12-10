@@ -64,6 +64,7 @@ const relatedAnswers: string[] = [
   "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
   "how-do-i-run-a-successful-session-0",
   "how-do-you-run-a-chase-in-a-tabletop-rpg",
+  "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
 ];
 
 const summary: AnswerSummary = {

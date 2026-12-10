@@ -51,7 +51,9 @@ const discovery = {
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
 const relatedAnswers: string[] = [
+  "what-are-interesting-costs-of-using-magic",
   "how-do-you-create-a-magic-system",
+  "how-do-you-balance-a-magic-system",
   "how-does-magic-change-society-in-a-fantasy-world",
   "how-common-should-magic-be-in-a-fantasy-world",
   "how-does-magic-create-social-classes-and-inequality",
@@ -59,6 +61,7 @@ const relatedAnswers: string[] = [
   "how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",
   "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
   "how-to-keep-character-death-meaningful-with-resurrection",
+  "how-do-you-make-a-magic-system-internally-consistent",
 ];
 
 const summary: AnswerSummary = {

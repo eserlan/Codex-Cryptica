@@ -55,6 +55,12 @@ const discovery = {
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
 const relatedAnswers: string[] = [
+  "how-do-you-design-limitations-for-a-magic-system",
+  "how-common-should-magic-be-in-a-fantasy-world",
+  "how-should-magic-have-been-discovered-in-my-world",
+  "how-does-magic-change-society-in-a-fantasy-world",
+  "how-does-magic-affect-politics-and-government",
+  "how-does-magic-create-social-classes-and-inequality",
   "how-do-i-start-worldbuilding-for-a-novel-or-short-story",
   "what-is-the-difference-between-gods-and-demon-lords-in-a-fantasy-world",
   "how-do-you-start-worldbuilding-from-scratch",
@@ -63,11 +69,6 @@ const relatedAnswers: string[] = [
   "how-do-i-run-common-character-roles-in-a-fantasy-rpg",
   "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
   "how-do-i-upgrade-a-player-characters-weapon-without-replacing-it",
-  "how-does-magic-affect-politics-and-government",
-  "how-should-magic-have-been-discovered-in-my-world",
-  "how-does-magic-create-social-classes-and-inequality",
-  "how-common-should-magic-be-in-a-fantasy-world",
-  "how-does-magic-change-society-in-a-fantasy-world",
   "what-happens-when-magic-fails",
   "how-to-keep-character-death-meaningful-with-resurrection",
   "how-does-magic-change-warfare",
@@ -75,7 +76,6 @@ const relatedAnswers: string[] = [
   "how-do-you-balance-a-magic-system",
   "how-do-you-create-an-original-magic-system",
   "what-are-interesting-costs-of-using-magic",
-  "how-do-you-design-limitations-for-a-magic-system",
   "how-do-you-find-loopholes-in-a-magic-system",
   "what-are-the-different-types-of-magic-systems",
   "how-do-you-make-a-magic-system-internally-consistent",

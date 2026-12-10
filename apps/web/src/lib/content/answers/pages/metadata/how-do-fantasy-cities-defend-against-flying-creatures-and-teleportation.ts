@@ -51,7 +51,6 @@ const relatedAnswers: string[] = [
   "how-does-magic-change-warfare",
   "how-do-you-design-limitations-for-a-magic-system",
   "how-do-you-find-loopholes-in-a-magic-system",
-  "how-do-you-make-a-magic-system-internally-consistent",
 ];
 
 const summary: AnswerSummary = {
