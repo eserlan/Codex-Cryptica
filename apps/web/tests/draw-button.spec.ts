@@ -117,10 +117,7 @@ test.describe("Advanced Draw Button", () => {
     ).toBeVisible();
 
     // Open Zen Mode
-    await page
-      .locator(".hidden.md\\:flex")
-      .getByTestId("enter-zen-mode-button")
-      .click({ force: true });
+    await page.getByTestId("enter-zen-mode-button").click({ force: true });
 
     // Wait for Zen Mode transition and ensure heading is visible
     const zenModal = page.getByTestId("zen-mode-modal");
