@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import { businessGeneratorOutput } from "generator-engine/business-output";
 import { generateBusinessLocal } from "generator-engine/business-local";
+import { generateMagicSystemLocal } from "generator-engine/public-magic-system";
 import type { GeneratedDraft } from "generator-engine";
 import GeneratorDraftReview from "./GeneratorDraftReview.svelte";
 
@@ -521,5 +522,54 @@ describe("GeneratorDraftReview business drafts", () => {
     });
     await fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
     expect(onsave.mock.calls[0][0].title).toBe("The Renamed Anvil");
+  });
+});
+
+describe("GeneratorDraftReview magic-system drafts", () => {
+  it("renders MagicSystemSaveStep, hides generic submit, and invokes onsave with choices", async () => {
+    const out = generateMagicSystemLocal({
+      genre: "Classic Fantasy",
+      designApproach: "Hybrid (Structured Craft, Uncanny Edges)",
+    });
+    const draft = dungeonDraft({
+      title: out.title,
+      entityType: "note",
+      summary: out.summary ?? "",
+      content: out.content,
+      lore: out.lore ?? "",
+      labels: out.labels,
+      sourceGeneratorId: "magic-system",
+      magicSystem: out.magicSystem,
+    });
+    const onsave = vi.fn();
+    render(GeneratorDraftReview, {
+      props: {
+        draft,
+        categories: [{ id: "note", label: "Note" }] as never,
+        saving: false,
+        onsave,
+        onback: vi.fn(),
+        magicSystemSource: { entityId: "src-1", entityType: "note" },
+        showRelationshipToggle: true,
+      },
+    });
+
+    expect(
+      screen.getByRole("heading", {
+        name: /Save linked entries to your vault/i,
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Open in Editor/ })).toBeNull();
+    expect(screen.queryByText("Link to source entity")).toBeNull();
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Save to Vault$/ }),
+    );
+    expect(onsave).toHaveBeenCalledTimes(1);
+    expect(onsave.mock.calls[0][2].magicSystemChoices).toMatchObject({
+      saveInstitution: true,
+      saveResource: true,
+      sourceTicked: true,
+    });
   });
 });

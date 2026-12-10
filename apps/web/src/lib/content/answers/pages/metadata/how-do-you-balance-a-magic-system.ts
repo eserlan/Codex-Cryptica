@@ -25,6 +25,10 @@ const discovery = {
     "answer-handle-divination-magic-without-solving-every-mystery",
     "answer-balanced-party-roles",
     "answer-specialist-character-spotlight",
+    "answer-find-loopholes-in-a-magic-system",
+    "answer-magic-system-limitations",
+    "answer-interesting-costs-of-using-magic",
+    "topic-magic-systems",
   ],
   acknowledgedOverlap: [
     {
@@ -46,6 +50,21 @@ const discovery = {
       with: "answer-handle-divination-magic-without-solving-every-mystery",
       reason:
         "The divination answer handles one information-gathering problem in play; this answer gives the wider balance checks that apply to any school, including information, travel, healing and combat magic.",
+    },
+    {
+      with: "answer-find-loopholes-in-a-magic-system",
+      reason:
+        "The loopholes answer attacks a rule's wording for exploits during design; this answer judges whether a working rule preserves tension, choice and spotlight, and links there for the full stacking, repetition and scale stress test.",
+    },
+    {
+      with: "answer-magic-system-limitations",
+      reason:
+        "The limitations answer catalogues the kinds of boundary a magic system can have; this answer decides which lever to change when an ability fails a balance check.",
+    },
+    {
+      with: "answer-interesting-costs-of-using-magic",
+      reason:
+        "The costs answer taxonomises who pays for magic and when; this answer tests whether a given cost actually competes with another option at the moment of choice.",
     },
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;

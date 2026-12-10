@@ -14,7 +14,7 @@ export const howDoYouBalanceAMagicSystem: AnswerConfigInput = {
       kind: "prose",
       heading: "Balance means a different thing in a novel and in a game",
       paragraphs: [
-        "In a novel, there is no opponent checking your arithmetic. Narrative balance means magic does not remove the difficulty the story is about. If a protagonist can read any mind, teleport past any wall and heal any wound, then secrets, journeys and injuries stop producing choices. The fix is rarely to make the magic weaker in output. It is to give it a condition the plot can press on: it needs a name spoken aloud, it works once on each person, or it leaves a trace the antagonist can follow. The reader should be able to see a problem where magic helps and a problem where it makes matters worse.",
+        "In a novel, there is no opponent checking your arithmetic. Narrative balance means magic does not remove the difficulty the story is about. If a protagonist can read any mind, teleport past any wall and heal any wound, then secrets, journeys and injuries stop producing choices. The fix is rarely to shrink its magnitude. Narrow the question it answers, or give it a condition the plot can press on: it needs a name spoken aloud, it works once on each person, or it leaves a trace the antagonist can follow. The reader should be able to see a problem where magic helps and a problem where it makes matters worse.",
         "In a tabletop roleplaying game (TTRPG), other people are waiting for a turn. Game balance means no option dominates the choices around it and no character is left watching while one ability handles travel, scouting, negotiation and combat. A spell can be strong and still be balanced if it is narrow, if choosing it means giving up another useful option, and if opponents or circumstances can answer it. A modest spell can be unbalanced if it is always available, costs nothing to try and quietly does another character's job better than they do it.",
         "Keep the two tests separate when you revise. A scene that feels fair at the table can still flatten a novel chapter if the game version relies on dice failure to create tension. A limit that reads well in prose, such as a caster slowly losing memories, may be a poor game rule if it asks a player to track a vague decline or punishes them for using their main feature. Decide which medium you are balancing for first, then borrow from the other only where the mechanism still works.",
       ],
@@ -43,7 +43,7 @@ export const howDoYouBalanceAMagicSystem: AnswerConfigInput = {
         },
         {
           term: "Escalation",
-          text: "Ask what happens when the ability is used repeatedly, at larger scale or by many people. A charm that settles one argument may be fine; the same charm used by every magistrate changes courts, contracts and trust. At the table, check combinations and repeated use across a whole session, not a single casting. In a novel, check the tenth use and the institutional response, not only the first dramatic success.",
+          text: "Ask whether repeated or wider use makes the option dominant or crowds out other characters. A charm that settles one argument may be fine; the same charm used by every magistrate changes courts, contracts and trust. At the table, ask whether the third use in a session still leaves others something to decide; in a novel, whether the tenth use still leaves the antagonist a move. For the full stacking, repetition and scale stress test, see [how to find loopholes in a magic system](/answers/how-do-you-find-loopholes-in-a-magic-system).",
         },
       ],
     },
@@ -95,16 +95,20 @@ export const howDoYouBalanceAMagicSystem: AnswerConfigInput = {
       ],
       items: [
         {
-          term: "The novel version",
-          text: "Keep the effect vivid but condition it. Ash-reading now needs ash from the first burning, works once before the ash is disturbed, and gives one felt emotion with an image attached, never a name or a sentence. The practitioner in the example touches ash from a burned tax ledger and feels triumph mixed with shame, plus the smell of lamp oil. That points toward someone who profited and knew the fire was wrong; it does not say whether it was the clerk, the clerk's patron or a rival who planted the ledger. The antagonist adapts by burning a decoy pile first and by keeping important orders unwritten. The cost that matters in prose is escalation: each reading teaches the city's clerks to fear ash, so hearths get swept into the river and ordinary evidence starts to disappear.",
+          term: "Pass 1: narrow the question it answers",
+          text: "Change scope only. Ash-reading now answers what was felt, not who or why: one felt emotion with an image attached, never a name or a sentence. The practitioner touches ash from a burned tax ledger and feels triumph mixed with shame, plus the smell of lamp oil. That points toward someone who profited and knew the fire was wrong; it does not say whether it was the clerk, the clerk's patron or a rival who planted the ledger. Retest the ledger scene and the next check fails: the practitioner can still read every hearth on the street until one feeling matches, so escalation now settles the investigation.",
+        },
+        {
+          term: "Pass 2: one reading, then the ash is spent",
+          text: "Change one more lever. Ash-reading now needs ash from the first burning and works once before the ash is disturbed. Retest the novel scene: the practitioner must choose which hearth to spend, and the antagonist adapts by burning a decoy pile first and by keeping important orders unwritten. The cost that matters in prose is escalation: each reading teaches the city's clerks to fear ash, so hearths get swept into the river and ordinary evidence starts to disappear.",
         },
         {
           term: "The TTRPG version",
-          text: "Give the same ability a table job beside the investigator and the scout. A player character can prepare ash-reading instead of another utility effect for the day, needs an uninterrupted minute with undisturbed ash, and on a success learns one emotion and one sensory detail, as in the novel version. The Game Master (GM) states the limit before play: no names, no wording and no second reading of the same ash. In the ledger scene the group still chooses who interviews the clerk, who watches the yard for the decoy fire and who decides whether to spend the prepared slot now or save it for the pyre they expect later. An opponent who has seen the trick can sweep a hearth, mix ash from two fires or leave a strongly felt decoy. The ability leads the investigation; it does not replace the party.",
+          text: "Give the same ability a table job beside the investigator and the scout. A player character can prepare ash-reading instead of another utility effect for the day, needs an uninterrupted minute with undisturbed ash, and on a success learns one emotion and one sensory detail. The Game Master (GM) states the limit before play: no names, no wording and no second reading of the same ash. Retest the ledger scene: the group still chooses who interviews the clerk and who watches the yard for the decoy fire, and the caster's player decides the interview can cover the ledger, saving the prepared slot for the pyre they expect later. The option was passed over for a reason the player could state, so it is neither dominant nor dead. An opponent who has seen the trick can sweep a hearth, mix ash from two fires or leave a strongly felt decoy. The ability leads the investigation; it does not replace the party.",
         },
         {
           term: "What changed and what did not",
-          text: "The output stayed the same in both versions. Balance came from scope (emotion and image, not identity), opportunity cost (a prepared option and a minute of exposure in play; evidence and secrecy in the novel), counterplay (decoy and disturbed ash) and a limit on escalation (one reading, then the ash is spent). No numerical prescription was needed, and the same change would need retesting in a system where investigation is resolved with a single roll or where prepared casting does not exist.",
+          text: "The novel and table versions share one effect; what differs is which cost carries the balance: evidence and secrecy on the page, a prepared slot and a minute of exposure at the table. Each pass changed one lever and retested the same scene: scope (emotion and image, not identity) fixed the niche, and a limit on escalation (one reading, then the ash is spent) fixed repetition. Counterplay (decoy and disturbed ash) came from opponents who had seen the trick. No numerical prescription was needed, and the same change would need retesting in a system where investigation is resolved with a single roll or where prepared casting does not exist.",
         },
       ],
     },
@@ -114,11 +118,11 @@ export const howDoYouBalanceAMagicSystem: AnswerConfigInput = {
       intro:
         "Apply this to each ability that players or viewpoint characters will reach for often. Stop at the first clear failure and fix that lever before moving on:",
       items: [
-        "Write the ability's niche in one sentence and name two nearby jobs it must leave to other abilities, skills or characters.",
-        "State the opportunity cost in the moment of use: what is not prepared, not spent elsewhere, not done this turn, or not kept secret.",
-        "Run one scene where another character or viewpoint should own the decision, and confirm the ability supports that decision instead of replacing it.",
-        "Give an opponent or institution one observed response: detection, interruption, resistance, deception or a change in routine after the first use.",
-        "Test repetition and scale: the third use in a session, the tenth use in a novel, and the version used by a guild, court or army.",
+        "Niche: one sentence for its job, and two nearby jobs it leaves alone.",
+        "Opportunity cost: what the user gives up at the moment of use.",
+        "Spotlight: one scene where another character should own the decision.",
+        "Counterplay: one observed response from an opponent or institution.",
+        "Escalation: whether the third use in a session or the tenth in a novel crowds anyone out.",
         "Compare the ability with its nearest alternative in a named situation, then adjust scope, conditions, cost or counterplay before adjusting any number.",
         "Play or outline the same test scene again and check that the ability is still sometimes worth choosing for a reason the user can state in advance.",
       ],
@@ -128,11 +132,19 @@ export const howDoYouBalanceAMagicSystem: AnswerConfigInput = {
     heading:
       "Keep magic limits beside the people who answer them in Codex Cryptica",
     paragraphs: [
-      "Record each tradition's niche, costs and known counters on its entity page, then link the characters, guilds and places that can exploit or resist it. When an ability starts to settle every scene, the linked records show which niche it has crossed and which opponent or institution should adapt first.",
+      "Record each tradition's niche, costs and known counters on its entity page, then link the characters, guilds and places that can exploit or resist it. When an ability starts to settle every scene, put the tradition's stated niche beside the rivals and institutions that know about it, so you can see which one has reason to adapt first.",
     ],
     linkText: "Explore the worldbuilding tool",
     href: "/solutions/worldbuilding-tool",
   },
+  relatedTopics: [
+    {
+      title: "Magic Systems topic hub",
+      description:
+        "Creation, mechanics checks and societal consequences for fantasy magic, gathered in three pathways.",
+      href: "/topics/magic-systems",
+    },
+  ],
   relatedAnswers: [
     "how-do-you-create-a-magic-system",
     "how-common-should-magic-be-in-a-fantasy-world",
@@ -140,6 +152,10 @@ export const howDoYouBalanceAMagicSystem: AnswerConfigInput = {
     "does-an-rpg-party-need-balanced-roles",
     "how-do-i-give-specialist-characters-spotlight",
     "how-does-magic-change-society-in-a-fantasy-world",
+    "how-do-you-find-loopholes-in-a-magic-system",
+    "how-do-you-design-limitations-for-a-magic-system",
+    "what-are-interesting-costs-of-using-magic",
+    "how-do-you-make-a-magic-system-internally-consistent",
   ],
   discovery: metadata.discovery,
   seo: {

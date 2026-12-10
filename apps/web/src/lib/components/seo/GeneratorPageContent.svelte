@@ -548,9 +548,11 @@
       bind:alienRace={forms.alienRace}
       bind:creature={forms.creature}
       bind:tome={forms.tome}
+      bind:magicSystem={forms.magicSystem}
       bind:mysteryInvestigation={forms.mysteryInvestigation}
       onPersonalityGenreChange={genreHandlers.personality}
       onBusinessGenreChange={genreHandlers.business}
+      onMagicSystemGenreChange={genreHandlers.magicSystem}
       onRumourGenreChange={genreHandlers.rumour}
       onPuzzleGenreChange={genreHandlers.puzzle}
       onShipGenreChange={genreHandlers.ship}

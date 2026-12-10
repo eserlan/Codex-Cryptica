@@ -3554,6 +3554,26 @@ The result remains a draft until you choose the available save or apply action. 
 
 ---
 
+### MAGIC SYSTEM GENERATOR
+
+Open **Campaign Generators** and choose **Magic System**. Pick a setting vibe, choose a **System Design** (`Hard`, `Hybrid` or `Soft`), and shape tone, source, capabilities, optional limits and costs, failure behaviour, learning paths and world impact. Add **Campaign Context** to anchor the tradition to a city, guild charter or rare reagent already in your vault.
+
+When you choose **Soft** design, explicit costs and rigid caps remain optional by default so generated traditions preserve wonder and restraint unless you specify a price yourself.
+
+## Save Linked Records to Your Vault
+
+In the review dialog, keep the main Magic System Note and choose whether to save its linked regulating Faction and catalyst Item or canon Note alongside it. If any title already exists in your vault, enter a new title inline before saving. When launched from an existing vault entry, you can also attach a direct link back to that entry.
+
+## Keep GM Secrets Private
+
+Player-facing descriptions, access rules, capabilities and public institutional roles go into **Content**; loopholes, institutional tensions, secret resource vulnerabilities and adventure hooks stay in **GM Reference**. Shared text-only remixes always restore into GM notes as one private Note.
+
+## AI and Offline Use
+
+With AI enabled, your controls and campaign context shape bespoke traditions, names and world ties. With **AI Disabled** (or offline), Codex Cryptica builds a coherent tradition locally across every genre vocabulary without inventing contradictory rules or making any network call.
+
+---
+
 ### URBAN FANTASY FACTION GENERATOR
 
 Open the [Urban Fantasy Faction Generator](/generators/urban-fantasy-faction). Choose a mode, faction type, operating scope and moral posture, then add optional campaign context. Generate a modern supernatural group with city resources, an agenda, danger, notable NPCs, internal pressure, a rival and a table-ready hook.
@@ -5474,6 +5494,8 @@ The canonical, no-login-required tools that actually generate and let you save a
 - [Plot Twist & Complication Generator](https://codexcryptica.com/generators/plot-twist-generator): Plan a reversal for an existing campaign problem. Start with what the players know, distinguish their assumptions from established facts, and prepare fair clues, consequences and choices instead of a scripted surprise.
 
 - [Magic Item Generator](https://codexcryptica.com/generators/magic-item): Create a magical weapon, ring, amulet or other lasting treasure with a distinctive appearance, property and history. Choose Item Type and Rarity, then decide how the effect works in your own rules and what the party can learn about it. Save one Item in your local Codex vault or copy the draft without an account.
+
+- [Magic System Generator](https://codexcryptica.com/generators/magic-system): Design a magic tradition whose parts fit together, whether your setting needs codified craft rules, mysterious folk wonder or a hybrid between them. Tune rigidity, source, capabilities, failure behaviour and world impact, leave costs optional when you want mystery, and save three linked records straight into your local Codex.
 
 - [Minor Magic Item & Trinket Generator](https://codexcryptica.com/generators/minor-magic-item): Create a limited-use charm, draught or disposable gadget that gives your players another way to solve a problem. Choose the item's form, usage limit, utility, activation and quirk, then decide when the party learns its effect. No account needed.
 

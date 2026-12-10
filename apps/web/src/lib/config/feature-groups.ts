@@ -166,6 +166,7 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
       "biome-explorer",
       "point-crawl-generator",
       "business-generator",
+      "magic-system-generator",
       "world-generator",
       "language-generator",
       "news-sheet-generator",

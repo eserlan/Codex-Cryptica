@@ -25,6 +25,7 @@ const discovery = {
     "answer-sandbox-campaign-prep",
     "answer-run-factions-sandbox",
     "answer-believable-modern-city-urban-rpg",
+    "answer-wanted-levels-heat-tabletop-rpg",
   ],
   acknowledgedOverlap: [
     {
@@ -46,6 +47,11 @@ const discovery = {
       with: "answer-run-factions-sandbox",
       reason:
         "That page gives the general method for running factions as ongoing pressure. This page uses a fixed three-faction triangle for a crime city and shows how each job shifts the balance among them.",
+    },
+    {
+      with: "answer-wanted-levels-heat-tabletop-rpg",
+      reason:
+        "That page is the detailed Heat procedure with tiers, triggers, faction reactions, and cooling prices. This page frames the whole crime sandbox and uses heat as one of several campaign tracks.",
     },
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;

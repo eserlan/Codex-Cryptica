@@ -23,7 +23,7 @@ export const toolEntries: DiscoveryEntryInput[] = [
     intentAliases: ["codex cryptica tools hub", "rpg prep utilities"],
     userJob: "navigate",
     uniqueValue:
-      "Focused index of interactive RPG prep tools (Idea Developer, Session Prep Builder), reference utilities (Biomes, Silhouettes, Templates), and local-first importers, with a single cross-link to /generators for the procedural generator catalogue.",
+      "Focused index of interactive RPG prep tools (Idea Developer, Session Prep Builder, Magic System Evaluator), reference utilities (Biomes, Silhouettes, Templates), and local-first importers, with a single cross-link to /generators for the procedural generator catalogue.",
     relatedIntents: ["generators-index", "explore-index"],
     indexable: true,
     status: "live",
@@ -204,6 +204,40 @@ export const toolEntries: DiscoveryEntryInput[] = [
         with: "generator-adventure-generator",
         reason:
           "The generator creates a new adventure from a blank start; this builder starts from the GM's existing situation and prepares one session.",
+      },
+    ],
+    indexable: true,
+    status: "live",
+  },
+  {
+    id: "tools-magic-system-evaluator",
+    pageKind: "tool",
+    canonicalPath: "/tools/magic-system-evaluator",
+    primaryIntent: "interactive magic system evaluator",
+    intentAliases: [
+      "evaluate a magic system tool",
+      "magic system self assessment",
+      "magic system rubric evaluator",
+      "hard soft hybrid magic system checker",
+    ],
+    userJob: "create",
+    uniqueValue:
+      "An offline-capable interactive evaluator that assesses a draft magic system across ten dimensions against Hard, Soft, or Hybrid design intent with explicit N/A support, intent-aware diagnostics, priority ranking, and linked Vault notes.",
+    parentCluster: "worldbuilding",
+    clusters: ["worldbuilding", "magic-systems"],
+    relatedIntents: [
+      "answer-create-magic-system",
+      "answer-how-does-magic-change-society-in-a-fantasy-world",
+      "answer-magic-affects-politics-and-government",
+      "answer-how-common-should-magic-be-in-a-fantasy-world",
+      "generator-magic-item",
+      "tools-index",
+    ],
+    acknowledgedOverlap: [
+      {
+        with: "answer-create-magic-system",
+        reason:
+          "The Answer teaches how to design a magic system from first principles; this tool is an interactive ten-dimension self-assessment workspace for auditing an existing draft against Hard, Soft, or Hybrid intent.",
       },
     ],
     indexable: true,

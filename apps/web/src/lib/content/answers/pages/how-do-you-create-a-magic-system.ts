@@ -15,8 +15,8 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
       heading: "Match your rules to what magic is meant to do",
       paragraphs: [
         "A common trap when designing magic is compiling long lists of elemental effects and destructive spells before deciding what magic is for at your table or in your fiction. Without a clear dramatic role, individual spells become disconnected tricks.",
-        "Decide first whether your setting calls for hard, soft, or hybrid magic, and judge every rule against that purpose rather than a single checklist of costs and restrictions. In a tactical campaign or mystery where characters use magic directly to overcome obstacles, leaving powers unrestricted and easy to repeat flattens logistics, danger, and hard choices: if a caster can conjure water, cure plagues, and collapse battlements freely, ordinary struggle loses weight. Setting explicit friction, clear prohibitions, and risky failure solves that problem well when rule-driven problem-solving is the goal.",
-        "Soft magic achieves tension differently. When magic exists to evoke wonder, dread, omen, or moral pressure rather than serve as a repeatable player toolkit, keeping its exact limits and mechanics unexplained can strengthen the story. A soft system still needs internal tone and consistent narrative stakes; it simply restrains power through rarity, conditions, patron whims, or personal consequence instead of a resource ledger. Hybrid designs mix both, giving characters dependable everyday practices while leaving ancient relics, spirits, or deeper forces mysterious.",
+        "Decide first whether your setting calls for hard, soft, or hybrid magic, and judge every rule against that purpose. Players and protagonists can fairly solve central conflicts with magic only to the degree its rules or warning signs are established. In a tactical campaign or mystery, a caster who can conjure water, cure plagues, and collapse battlements freely, with no known limits, flattens logistics, danger, and hard choices until ordinary struggle loses weight.",
+        "Soft magic does a different job. When magic exists to create wonder, hazard, omen, or moral pressure rather than a repeatable toolkit, keeping its exact limits unexplained can strengthen the story, provided its tone stays consistent and its dangers are signalled through telegraphed omens, folklore, and patron demands rather than arbitrary fiat. Hybrid designs mix both, giving characters dependable everyday practices while leaving ancient relics, spirits, or deeper forces mysterious.",
       ],
     },
     {
@@ -61,15 +61,15 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
         },
         {
           term: "Capabilities and boundaries",
-          text: "What can magic accomplish in your setting, and where does its reach stop? Hard systems benefit from strict rules and absolute prohibitions (such as being unable to reverse true death, create matter from nothing, or read unvocalised thoughts) so players and readers can reason fairly about outcomes. Soft and hybrid systems may rely instead on vague conditions, rare moments, or powers that remain outside mortal command.",
+          text: "What can magic reach in your setting, and where does that reach stop? Define its scope, its prerequisites, how much one practitioner can do at once, and the impossibilities that shape your setting, such as reversing true death, creating matter from nothing, or reading unvocalised thoughts. Hard systems state these limits outright so players and readers can reason fairly about outcomes; soft and hybrid systems can keep some powers wholly outside mortal command. For a fuller framework, see [How do you design limitations for a magic system?](/answers/how-do-you-design-limitations-for-a-magic-system).",
         },
         {
-          term: "Friction, conditions, and optional costs",
-          text: "What keeps magic from solving every problem without weight? Rule-driven systems often extract a price in reagents, stamina, memory, or risk. Softer designs can preserve tension without a mechanical cost ledger through oaths, long preparation, uncertain side effects, patron expectations, or social stigma.",
+          term: "Costs, commitments, and risks",
+          text: "What does a working demand of the practitioner, or expose them to, each time it is used? Repeatable craft suits a price in reagents, stamina, memory, or time. Where a resource meter would turn mystery into accounting, bind use instead to sworn vows, patron obligations, or the social exposure of being seen to practise.",
         },
         {
           term: "Societal and narrative ripples",
-          text: "How have ordinary people, laws, and customs adapted? If reliable fire magic is common, wooden buildings may be outlawed in city centres; if truth-seeking magic exists, courts may require it or bar it as unreliable hearsay. Even rare or mysterious magic shapes folk taboos, shrines, and local precautions.",
+          text: "How have ordinary people, laws, and customs adapted? If reliable fire magic is common, wooden buildings may be outlawed in city centres; if truth-seeking magic exists, courts may require it or bar it as unreliable hearsay. Even rare or mysterious magic shapes folk taboos, shrines, and local precautions. Define only the rules and social traces that touch immediate play or the scenes you are writing now, and sketch distant mysteries lightly until characters reach them.",
         },
       ],
     },
@@ -77,7 +77,7 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
       kind: "list",
       heading: "Categories of magical friction and costs",
       intro:
-        "When your system benefits from explicit risk or resource pressure, especially in hard or gritty designs, choose and combine forms of friction that fit your setting. Soft or atmospheric systems can skip mechanical cost tracking altogether and rely on conditions, rarity, or uncertain outcomes instead:",
+        "When your system uses an explicit price or hazard, choose one or two categories that reinforce your setting's themes rather than stacking all four:",
       items: [
         {
           term: "Physiological costs",
@@ -101,20 +101,20 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
       kind: "example",
       heading: "Worked scenario: Designing the Ash-Weaving System (hard magic)",
       paragraphs: [
-        "Observe how grounding a hard, tactical magic system in tangible costs reshapes an urban fantasy setting.",
+        "See how defining a hard, tactical magic system's reach, source, and cost gives an urban fantasy setting reasons to adapt.",
       ],
       items: [
         {
-          term: "The generic spell-list approach",
-          text: "The creator wrote a standard wizard list: firebolts, telekinesis, and light spells cast by memorising words from leather-bound tomes, with resting slots as the only restriction. The city looked like standard medieval London, with no obvious signs that people could hurl lightning.",
+          term: "The first draft",
+          text: "The creator gives Ash-Weaving a narrow reach: fleeting telekinetic control over burning embers and smoke. That scope suggests a tactical craft, but leaves its source, access, cost, and place in city life unanswered.",
         },
         {
-          term: "The cost-and-consequence design",
-          text: "The creator establishes that magic requires inhaling the cremated remains of sanctified martyrs, granting fleeting telekinetic control over burning embers and smoke. The cost is severe lung degradation and gradual loss of taste and smell. The societal ripples are profound: the cathedral operates a state-controlled mausoleum, crematoriums are fortified like banks, and elite city watchmen carry ceramic masks, salt-water sprayers, and fire blankets specifically designed to snuff out caster catalysts.",
+          term: "Source, access, and civic response",
+          text: "The cathedral controls the rites and stores of sanctified martyrs' cremated remains, which Ash-Weavers inhale. It runs a state-controlled mausoleum; crematoriums are fortified like banks. Since Ash-Weavers move embers and smoke, not solid objects, elite watchmen wear ceramic masks against ash and carry salt-water sprayers and fire blankets to smother embers.",
         },
         {
-          term: "Why it works",
-          text: "Tying magic to a tangible, scarce resource created natural geopolitical conflict and distinctive city architecture. The physical cost gave characters identifiable traits and made spellcasting a deliberate, weighty tactical choice rather than an unthinking routine.",
+          term: "The cost in play",
+          text: "In a smoke-filled stairwell, a caster could pull embers and smoke clear long enough to reach a trapped resident, risking severe, lasting lung damage and loss of taste and smell. A crew with wet cloths and hooks could try more slowly without that bodily cost. The choice stays with the player: what does the rescue warrant?",
         },
       ],
     },
@@ -123,7 +123,7 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
       heading:
         "Worked scenario: Harbour Cords and the Deep Mist (hybrid magic)",
       paragraphs: [
-        "Explicit material costs, strict prohibitions, and dangerous miscast tables are only one way to keep magic meaningful. Contrast Ash-Weaving with a coastal setting designed for moral pressure and steady travel tension rather than tactical spellcraft.",
+        "Contrast Ash-Weaving with a coastal setting designed for moral pressure and steady travel tension rather than tactical spellcraft.",
       ],
       items: [
         {
@@ -184,7 +184,21 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
       href: "/generators/settlement",
     },
   ],
+  relatedTopics: [
+    {
+      title: "Magic Systems Topic Hub",
+      href: "/topics/magic-systems",
+      description:
+        "Follow guides, a worked example and generators across magic creation, table evaluation and world consequences.",
+    },
+  ],
   relatedAnswers: [
+    "how-do-you-design-limitations-for-a-magic-system",
+    "how-common-should-magic-be-in-a-fantasy-world",
+    "how-should-magic-have-been-discovered-in-my-world",
+    "how-does-magic-change-society-in-a-fantasy-world",
+    "how-does-magic-affect-politics-and-government",
+    "how-does-magic-create-social-classes-and-inequality",
     "how-do-i-start-worldbuilding-for-a-novel-or-short-story",
     "what-is-the-difference-between-gods-and-demon-lords-in-a-fantasy-world",
     "how-do-you-start-worldbuilding-from-scratch",
@@ -193,11 +207,6 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
     "how-do-i-run-common-character-roles-in-a-fantasy-rpg",
     "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
     "how-do-i-upgrade-a-player-characters-weapon-without-replacing-it",
-    "how-does-magic-affect-politics-and-government",
-    "how-should-magic-have-been-discovered-in-my-world",
-    "how-does-magic-create-social-classes-and-inequality",
-    "how-common-should-magic-be-in-a-fantasy-world",
-    "how-does-magic-change-society-in-a-fantasy-world",
     "what-happens-when-magic-fails",
     "how-to-keep-character-death-meaningful-with-resurrection",
     "how-does-magic-change-warfare",
@@ -205,7 +214,6 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
     "how-do-you-balance-a-magic-system",
     "how-do-you-create-an-original-magic-system",
     "what-are-interesting-costs-of-using-magic",
-    "how-do-you-design-limitations-for-a-magic-system",
     "how-do-you-find-loopholes-in-a-magic-system",
     "what-are-the-different-types-of-magic-systems",
     "how-do-you-make-a-magic-system-internally-consistent",
@@ -218,6 +226,6 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
     image:
       "https://assets.codexcryptica.com/og/how-do-you-create-a-magic-system.jpg",
     imageAlt:
-      "Fantasy illustration of an arcane scholar consulting a parchment inscribed with glowing geometric seals and alchemical crucibles",
+      "An arcane study overlooking a starry galaxy, with glowing geometric polyhedra floating above rune-inscribed parchments and brass armillary spheres",
   },
 };

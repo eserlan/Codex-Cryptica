@@ -20,8 +20,10 @@ const discovery = {
     "A step-by-step worldbuilding framework for creating hard, soft, or hybrid magic systems matched to author or GM intent, covering origin, capabilities, optional boundaries or costs, and social consequences.",
   relatedIntents: [
     "answer-worldbuilding-from-scratch",
-    "answer-npcs-memorable",
+    "topic-magic-systems",
+    "answer-magic-system-limitations",
     "answer-magic-affects-politics-and-government",
+    "tools-magic-system-evaluator",
   ],
   acknowledgedOverlap: [
     {
@@ -43,6 +45,11 @@ const discovery = {
       with: "answer-magic-creates-social-classes-and-inequality",
       reason:
         "This answer designs how a magic system works and what limits or conditions shape it; the social-classes answer assumes a system exists and traces how talent, training and access turn those rules into social stratification.",
+    },
+    {
+      with: "tools-magic-system-evaluator",
+      reason:
+        "This Answer teaches the step-by-step design framework; the tool provides an interactive ten-dimension self-assessment workspace for testing an existing draft against Hard, Soft, or Hybrid intent.",
     },
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;

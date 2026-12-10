@@ -23,6 +23,7 @@ const discovery = {
     "answer-run-heist-in-tabletop-rpg",
     "answer-run-factions-sandbox",
     "answer-sandbox-campaign-prep",
+    "answer-gta-inspired-tabletop-campaign",
   ],
   acknowledgedOverlap: [
     {
@@ -39,6 +40,11 @@ const discovery = {
       with: "answer-run-factions-sandbox",
       reason:
         "The faction answer gives powers goals and scheduled moves; this answer shows how the watch, rivals, and contacts react as one crew becomes more wanted.",
+    },
+    {
+      with: "answer-gta-inspired-tabletop-campaign",
+      reason:
+        "The GTA-inspired answer frames a whole crime sandbox with a city, factions, and a job loop, and names heat as one track; this answer is the detailed Heat procedure with tiers, triggers, faction reactions, and cooling prices.",
     },
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
