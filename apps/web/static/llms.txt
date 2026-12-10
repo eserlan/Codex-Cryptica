@@ -85,6 +85,12 @@ Codex Cryptica is local-first: vault data is stored locally by default and does 
 - [Adventure JSON Conversion Guide](https://codexcryptica.com/adventure-import): Convert owned adventures into Adventure JSON v1 using ChatGPT, Claude, Gemini, or local models with the canonical prompt and static JSON Schema.
 - [Adventure JSON conversion prompt (plain text)](https://codexcryptica.com/adventure-import/prompt.txt): The canonical conversion prompt as plain text. Follow it exactly to convert an adventure the user owns into Adventure JSON v1; reply with JSON only.
 
+## Prep Tools
+
+- [RPG Idea Developer](https://codexcryptica.com/tools/idea-developer): Assess, develop, explore alternatives, make playable, or challenge an existing RPG premise while keeping its recognisable core.
+- [Session Prep Builder](https://codexcryptica.com/tools/session-prep-builder): Turn a hook or campaign situation into pressure, people, places, clues and a one-page run sheet, offline or with opt-in AI suggestions.
+- [Interactive Magic System Evaluator](https://codexcryptica.com/tools/magic-system-evaluator): Self-assess a magic system across ten dimensions against Hard, Soft, or Hybrid design intent with N/A support, deterministic diagnostics, and linked Vault notes.
+
 ## Free Generators
 
 - [D&D NPC Generator](https://codexcryptica.com/tools/dnd-npc-generator): Client-side name, trait, motive, and backstory generator.
