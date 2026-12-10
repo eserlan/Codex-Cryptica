@@ -117,6 +117,13 @@ export const MAGIC_SYSTEMS_TOPIC_CONFIG = {
             "Separate where magic originates from how cultures first learned to work it, across eight discovery models that produce competing claims, licences and taboos.",
         },
         {
+          title: "How Do Characters Learn and Improve Their Magic?",
+          href: "/answers/how-do-characters-learn-and-improve-their-magic",
+          badge: "Training & Progression",
+          description:
+            "Map one tradition's learning stages and bottlenecks, while keeping advancement granted by game rules on schedule and using the model directly for freeform or homebrew magic.",
+        },
+        {
           title:
             "What Is the Difference Between Gods and Demon Lords in a Fantasy World?",
           href: "/answers/what-is-the-difference-between-gods-and-demon-lords-in-a-fantasy-world",
