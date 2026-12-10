@@ -495,6 +495,11 @@ describe("answer registry", () => {
         reason: expect.any(String),
       }),
     );
+    const heatClock = solo.sections
+      .flatMap((section) => (section.kind === "list" ? section.items : []))
+      .find((item) => item.term === "One heat clock");
+    expect(heatClock?.text).toContain(`](/answers/${heat.slug})`);
+    expect(heatClock?.text).toContain("At any level, clear two segments");
     expect(solo.relatedAnswers).not.toContain(solo.slug);
     expect(new Set(solo.relatedAnswers).size).toBe(solo.relatedAnswers.length);
   });
