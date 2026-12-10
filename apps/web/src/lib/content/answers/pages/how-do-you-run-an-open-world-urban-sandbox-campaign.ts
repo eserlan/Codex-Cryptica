@@ -85,7 +85,7 @@ export const howDoYouRunAnOpenWorldUrbanSandboxCampaign: AnswerConfigInput = {
       kind: "prose",
       heading: "How to read the Port Sable key",
       paragraphs: [
-        "Copy the shape, not the names. Draw five boxes on one page: Kettle Dock at the river edge, Millmarket at the bridge foot, The Rows uphill to the north, Old Court on its eastern square, and Lantern Steps on the south bank between market and dock. Then draw five lines: the bridge (Kettle Dock to Millmarket), the upper stair (Millmarket to Lantern Steps), the river path (Lantern Steps to Kettle Dock), the uphill lane (Millmarket to The Rows), and the court road (Millmarket to Old Court). That loop on the river side matters. Two routes between Millmarket and Kettle Dock let players choose speed against attention, which is the kind of choice a city sandbox runs on.",
+        "Copy the shape, not the names. Draw five boxes on one page: Kettle Dock at the river edge, Millmarket at the bridge foot, The Rows uphill to the north, Old Court on its eastern square, and Lantern Steps on the riverside slope south of the market. Then draw five lines: the bridge (Kettle Dock to Millmarket), the upper stair (Millmarket to Lantern Steps), the river path (Lantern Steps to Kettle Dock), the uphill lane (Millmarket to The Rows), and the court road (Millmarket to Old Court). That loop on the river side matters. Two routes between Millmarket and Kettle Dock let players choose speed against attention, which is the kind of choice a city sandbox runs on.",
         "Keep the key on the table where players can see it. A city they can point at is a city they will navigate themselves. Add a new box only when play has visited a place twice or when a clock fills and changes a district; a sixth district drawn in advance is prep you may never use.",
       ],
     },
@@ -101,11 +101,15 @@ export const howDoYouRunAnOpenWorldUrbanSandboxCampaign: AnswerConfigInput = {
         },
         {
           term: "Write the sign for each stage",
-          text: "For 'Dock crews strike', stage one is longer queues at the Salt Office, stage two is a price rise at Millmarket, stage three is crews refusing night work, and the final stage is no loading at dawn. Players should meet the sign before they hear the explanation.",
+          text: "Give 'Dock crews strike' four segments, one sign each: first, longer queues at the Salt Office; second, a price rise at Millmarket; third, crews refusing night work; fourth, no loading at dawn. Players should meet the sign before they hear the explanation.",
         },
         {
           term: "Tick for time, choice, and neglect",
           text: "Tick a clock when a session ends, when the players spend time on a rival problem, or when they take an action that feeds it. Say at the table what caused the tick when the cause is public. Do not tick every clock every session; tick the ones the party touched or pointedly ignored.",
+        },
+        {
+          term: "Let the party hold or wind a clock back",
+          text: "When the party deals with a cause, hold the clock, clear a segment, or retire it, and show that change as a sign too. The latest sign fades first, so players can see their work push the city back.",
         },
         {
           term: "Let a full clock change the map",
@@ -117,7 +121,7 @@ export const howDoYouRunAnOpenWorldUrbanSandboxCampaign: AnswerConfigInput = {
       kind: "example",
       heading: "Worked example: one evening in Port Sable",
       paragraphs: [
-        "The party of three has played twice in Port Sable. At the start of the third session the city has produced three leads. The GM shows, rather than reads, what changed since last time: the queue at the Salt Office now takes an hour, and Rook at Millmarket has raised the price of lamp oil. Both signs point at the 'Dock crews strike' clock, now at three of six segments.",
+        "The party of three has played twice in Port Sable. At the start of the third session the city has produced three leads. The GM shows, rather than reads, what changed since last time: the queue at the Salt Office now takes an hour, and Rook at Millmarket has raised the price of lamp oil. Both signs point at the 'Dock crews strike' clock, now at two of four segments.",
       ],
       items: [
         {
@@ -130,7 +134,7 @@ export const howDoYouRunAnOpenWorldUrbanSandboxCampaign: AnswerConfigInput = {
         },
         {
           term: "How the city answers",
-          text: "The GM ticks 'Court delays the inquiry' because the party has now put a second complaint into the outer office, and holds 'Dock crews strike' where it is because the tally evidence gives the crews a reason to wait. Next session opens with a new sign the players can check themselves: Millmarket lamp oil is still dear, but a crew is loading at dawn again. The party caused that, and they can see it.",
+          text: "The GM ticks 'Court delays the inquiry' because the party has now put a second complaint into the outer office, and clears one segment of 'Dock crews strike' because the tally evidence gives the crews a reason to wait for the hearing. Next session opens with a new sign the players can check themselves: the Salt Office queue still takes an hour, but Rook has put lamp oil back to its old price. The party caused that, and they can see it.",
         },
         {
           term: "The prep this leaves for next time",
@@ -172,9 +176,9 @@ export const howDoYouRunAnOpenWorldUrbanSandboxCampaign: AnswerConfigInput = {
       intro:
         "Confirm the city is ready to be roamed, then keep the between-session work small:",
       items: [
-        "Five districts are drawn as boxes on one page, each with a job, a route in, one recurring location, and one named contact.",
+        "About five districts are drawn as boxes on one page, each with a job, a route in, one recurring location, and one named contact.",
         "Every contact owes, fears, supplies, or reports to someone in another district, and the lines are drawn on the shared key.",
-        "Six rumours are written, each naming a place in one district and a person or pressure in another; one is out of date and one is exaggerated.",
+        "Around six rumours are written, each naming a place in one district and a person or pressure in another; one is out of date and one is exaggerated.",
         "Three to five clocks are named as changes in the city, each with a visible sign written for its next stage.",
         "After each session: tick the clocks the party fed or ignored, record one permanent change on the key, and prep in depth only the district the players chose next.",
       ],
@@ -185,7 +189,7 @@ export const howDoYouRunAnOpenWorldUrbanSandboxCampaign: AnswerConfigInput = {
       system: "Blades in the Dark",
       rationale:
         "Progress clocks track projects and threats in segments, district hunting grounds and claims anchor a crew to named ground, and heat and faction status record how the city pushes back after each score.",
-      href: "https://bladesinthedark.com/downtime-activities",
+      href: "https://bladesinthedark.com/progress-clocks",
     },
     {
       system: "Urban Shadows",
@@ -201,9 +205,9 @@ export const howDoYouRunAnOpenWorldUrbanSandboxCampaign: AnswerConfigInput = {
     },
   ],
   codexConnection: {
-    heading: "Keeping districts, contacts, and clocks in one place",
+    heading: "Keeping districts, contacts, and debts linked",
     paragraphs: [
-      "An urban sandbox asks you to hold five districts, their contacts, the debts between those contacts, and several clocks at once. Codex Cryptica holds districts, locations, and people as linked entities in a local-first campaign graph, so recording that Ana Voss now owes the party a favour, or that Kettle Dock is no longer loading at dawn, updates the same record every later session reads from.",
+      "An urban sandbox asks you to hold five districts, their contacts, the debts between those contacts, and several clocks at once. Codex Cryptica holds districts, locations, and people as linked entities in a local-first campaign graph, so recording that Ana Voss now owes the party a favour, or that the dock crews have agreed to wait for the hearing, updates the same record every later session reads from.",
     ],
     linkText: "Explore the Sandbox RPG Campaign Manager",
     href: "/for/sandbox-campaigns",
@@ -254,6 +258,8 @@ export const howDoYouRunAnOpenWorldUrbanSandboxCampaign: AnswerConfigInput = {
     "how-to-create-a-cyberpunk-city-district",
     "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
     "how-do-you-run-a-heist-in-a-tabletop-rpg",
+    "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
+    "how-do-you-generate-useful-rpg-rumours",
   ],
   discovery: metadata.discovery,
   seo: {
