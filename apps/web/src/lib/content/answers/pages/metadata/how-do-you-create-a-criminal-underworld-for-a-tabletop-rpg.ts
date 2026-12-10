@@ -23,6 +23,10 @@ const discovery = {
     "answer-fantasy-faction",
     "answer-run-factions-sandbox",
     "answer-run-heist-in-tabletop-rpg",
+    "answer-open-world-urban-sandbox",
+    "answer-wanted-levels-heat-tabletop-rpg",
+    "answer-gta-inspired-tabletop-campaign",
+    "answer-memorable-criminal-factions-rival-gangs",
   ],
   acknowledgedOverlap: [
     {
@@ -39,6 +43,11 @@ const discovery = {
       with: "answer-secret-society",
       reason:
         "A secret society is one hidden organisation with a cover story. An underworld can include open, tolerated and hidden actors, and is defined by trade, territory and debts between them.",
+    },
+    {
+      with: "answer-gta-inspired-tabletop-campaign",
+      reason:
+        "That page sets up a three-faction triangle for a modern crime campaign. This page builds the system-neutral network of demand, intermediaries and debts that any number of groups sit in.",
     },
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;

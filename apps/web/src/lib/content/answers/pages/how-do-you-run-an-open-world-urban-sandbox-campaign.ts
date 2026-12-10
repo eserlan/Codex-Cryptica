@@ -253,6 +253,7 @@ export const howDoYouRunAnOpenWorldUrbanSandboxCampaign: AnswerConfigInput = {
     "how-to-create-a-cyberpunk-city-district",
     "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
     "how-do-you-run-a-heist-in-a-tabletop-rpg",
+    "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
   ],
   discovery: metadata.discovery,
   seo: {
