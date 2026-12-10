@@ -34,6 +34,11 @@ const discovery = {
         "This answer defines what magic cannot do or the conditions under which it works; the costs answer distinguishes those boundaries from what a successful working demands and who pays for it.",
     },
     {
+      with: "answer-find-loopholes-in-a-magic-system",
+      reason:
+        "This answer chooses the boundaries a magic system should have; the loopholes answer stress-tests a draft rule to find which unstated permission needs one of those boundaries.",
+    },
+    {
       with: "answer-create-magic-system",
       reason:
         "The creation answer builds a whole magic system from source, cost, limits and societal ripples; this answer isolates limitation design itself, separating six kinds of boundary from prices paid and showing how each one creates choices or preserves mystery.",
