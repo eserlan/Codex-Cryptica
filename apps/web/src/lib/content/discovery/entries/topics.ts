@@ -305,11 +305,13 @@ export const topicEntries: DiscoveryEntryInput[] = [
     acknowledgedOverlap: [
       {
         with: "topic-heists",
-        reason: "The heist hub navigates single-score preparation across genres; the crime hub navigates modern city campaigns, recurring jobs and consequences between them.",
+        reason:
+          "The heist hub navigates single-score preparation across genres; the crime hub navigates modern city campaigns, recurring jobs and consequences between them.",
       },
       {
         with: "topic-solo-rpg",
-        reason: "The solo hub covers general solo play; the crime hub covers a genre-specific campaign with solo play as one optional pathway.",
+        reason:
+          "The solo hub covers general solo play; the crime hub covers a genre-specific campaign with solo play as one optional pathway.",
       },
     ],
   },

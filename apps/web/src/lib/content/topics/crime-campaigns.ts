@@ -17,8 +17,7 @@ export const CRIME_CAMPAIGNS_TOPIC_CONFIG = {
     "Original coastal fictional city at golden hour with palm boulevard, canal bridges, harbour cranes, hill houses, and a small crew beside an older saloon car",
   primaryCta: {
     heading: "Start with the city and its crews",
-    body:
-      "Choose a campaign premise before writing a long plot. Start with the campaign guide, then draft a faction whose goal gives the players a reason to act. Keep the people and relationships worth revisiting in your campaign vault.",
+    body: "Choose a campaign premise before writing a long plot. Start with the campaign guide, then draft a faction whose goal gives the players a reason to act. Keep the people and relationships worth revisiting in your campaign vault.",
     action: {
       label: "Create a faction",
       href: "/generators/faction",
@@ -59,13 +58,15 @@ export const CRIME_CAMPAIGNS_TOPIC_CONFIG = {
           href: "/generators/settlement",
           title: "Settlement Generator",
           badge: "Generator",
-          description: "Draft districts and pressures to adapt to a modern city.",
+          description:
+            "Draft districts and pressures to adapt to a modern city.",
         },
         {
           href: "/generators/npc",
           title: "NPC Generator",
           badge: "Generator",
-          description: "Build recurring contacts with motives and relationships.",
+          description:
+            "Build recurring contacts with motives and relationships.",
         },
       ],
     },
@@ -84,8 +85,7 @@ export const CRIME_CAMPAIGNS_TOPIC_CONFIG = {
             "Connect competing fictional organisations, intermediaries, debts and pressure.",
         },
         {
-          href:
-            "/answers/how-do-you-create-memorable-criminal-factions-and-rival-gangs",
+          href: "/answers/how-do-you-create-memorable-criminal-factions-and-rival-gangs",
           title: "Create rival gangs and criminal factions",
           badge: "Faction design",
           description:
@@ -111,7 +111,8 @@ export const CRIME_CAMPAIGNS_TOPIC_CONFIG = {
           href: "/topics/heists",
           title: "Heist topic hub",
           badge: "Topic hub",
-          description: "Plan and run individual scores with complications and choices.",
+          description:
+            "Plan and run individual scores with complications and choices.",
         },
         {
           href: "/answers/how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
@@ -124,7 +125,8 @@ export const CRIME_CAMPAIGNS_TOPIC_CONFIG = {
           href: "/generators/heist",
           title: "Heist Generator",
           badge: "Generator",
-          description: "Draft a fictional job premise and complications for the table.",
+          description:
+            "Draft a fictional job premise and complications for the table.",
         },
       ],
     },
@@ -139,13 +141,15 @@ export const CRIME_CAMPAIGNS_TOPIC_CONFIG = {
           href: "/answers/how-do-you-run-a-solo-crime-sandbox-rpg",
           title: "Run a solo crime sandbox RPG",
           badge: "Solo play",
-          description: "Choose jobs, use an oracle and record how the city responds.",
+          description:
+            "Choose jobs, use an oracle and record how the city responds.",
         },
         {
           href: "/topics/solo-rpg",
           title: "Solo RPG topic hub",
           badge: "Topic hub",
-          description: "Find general solo play methods, oracles and campaign logging.",
+          description:
+            "Find general solo play methods, oracles and campaign logging.",
         },
       ],
     },

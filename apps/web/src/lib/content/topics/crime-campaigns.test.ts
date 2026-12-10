@@ -8,8 +8,10 @@ import { CRIME_CAMPAIGNS_TOPIC_CONFIG as config } from "./crime-campaigns";
 import { listJobHubLinks, buildJobHubJsonLd } from "./job-hub-json-ld";
 
 const resolves = (href: string): boolean => {
-  if (href.startsWith("/answers/")) return getAllAnswerSlugs().includes(href.slice(9));
-  if (href.startsWith("/for/")) return getAllLandingPageSlugs().includes(href.slice(5));
+  if (href.startsWith("/answers/"))
+    return getAllAnswerSlugs().includes(href.slice(9));
+  if (href.startsWith("/for/"))
+    return getAllLandingPageSlugs().includes(href.slice(5));
   if (href.startsWith("/generators/")) {
     const slug = href.slice(12);
     return isGeneratorSlug(slug) || isHubThemeSlug(slug);
@@ -19,12 +21,19 @@ const resolves = (href: string): boolean => {
 
 describe("crime campaign topic hub (#5716)", () => {
   it("has four pathways and points to live public pages only", () => {
-    expect(config.jobs.map((job) => job.id)).toEqual(["city", "factions", "jobs", "solo"]);
-    expect([
-      config.primaryCta.action,
-      ...listJobHubLinks(config),
-      ...config.relatedTopics,
-    ].filter((link) => !resolves(link.href))).toEqual([]);
+    expect(config.jobs.map((job) => job.id)).toEqual([
+      "city",
+      "factions",
+      "jobs",
+      "solo",
+    ]);
+    expect(
+      [
+        config.primaryCta.action,
+        ...listJobHubLinks(config),
+        ...config.relatedTopics,
+      ].filter((link) => !resolves(link.href)),
+    ).toEqual([]);
   });
 
   it("rejects unshipped or nonexistent pages", () => {
@@ -33,18 +42,25 @@ describe("crime campaign topic hub (#5716)", () => {
   });
 
   it("links all seven crime Answers back to the hub", () => {
-    const answers = listJobHubLinks(config).filter((link) => link.href.startsWith("/answers/"));
+    const answers = listJobHubLinks(config).filter((link) =>
+      link.href.startsWith("/answers/"),
+    );
     expect(answers).toHaveLength(7);
     for (const answer of answers) {
-      expect(getAnswer(answer.href.slice(9))?.relatedTopics.map((topic) => topic.href))
-        .toContain(config.canonicalPath);
+      expect(
+        getAnswer(answer.href.slice(9))?.relatedTopics.map(
+          (topic) => topic.href,
+        ),
+      ).toContain(config.canonicalPath);
     }
   });
 
   it("uses the modern genre and emits CollectionPage structured data", () => {
     expect(config.label).toBe("modern");
     const collection = JSON.parse(buildJobHubJsonLd(config));
-    expect(collection.url).toBe("https://codexcryptica.com/topics/crime-campaigns");
+    expect(collection.url).toBe(
+      "https://codexcryptica.com/topics/crime-campaigns",
+    );
     expect(collection.mainEntity["@type"]).toBe("ItemList");
   });
 });

@@ -24,11 +24,25 @@ describe("/topics/crime-campaigns", () => {
     const { container } = render(Page);
     await tick();
     expect(container.querySelectorAll("h1")).toHaveLength(1);
-    expect(container.querySelector("h1")?.textContent?.trim()).toBe("Crime & Urban Sandbox Campaigns");
-    expect(document.querySelector('link[rel="canonical"]')?.getAttribute("href"))
-      .toBe("https://codexcryptica.com/topics/crime-campaigns");
+    expect(container.querySelector("h1")?.textContent?.trim()).toBe(
+      "Crime & Urban Sandbox Campaigns",
+    );
+    expect(
+      document.querySelector('link[rel="canonical"]')?.getAttribute("href"),
+    ).toBe("https://codexcryptica.com/topics/crime-campaigns");
     expect(publicThemeStore.themeId).toBe("modern");
     expect(document.head.innerHTML).toContain('__codexApplyTheme("modern")');
-    expect(document.querySelector('meta[name="robots"]')?.getAttribute("content") ?? "").not.toContain("noindex");
+    const primaryCta = container.querySelector(
+      '[data-testid="topic-primary-cta"] a',
+    );
+    expect(primaryCta?.className).not.toContain("hover:opacity");
+    expect(primaryCta?.className).not.toContain("hover:bg-theme-secondary");
+    expect(
+      container.querySelector('[data-testid="public-label-chip"]')?.className,
+    ).toContain("border-theme-primary");
+    expect(
+      document.querySelector('meta[name="robots"]')?.getAttribute("content") ??
+        "",
+    ).not.toContain("noindex");
   });
 });
