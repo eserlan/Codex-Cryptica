@@ -147,6 +147,7 @@ export const howDoYouBalanceAMagicSystem: AnswerConfigInput = {
   ],
   relatedAnswers: [
     "how-do-you-create-a-magic-system",
+    "how-do-characters-learn-and-improve-their-magic",
     "how-common-should-magic-be-in-a-fantasy-world",
     "how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",
     "does-an-rpg-party-need-balanced-roles",

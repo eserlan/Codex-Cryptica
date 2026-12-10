@@ -12,7 +12,7 @@ export const howDoCharactersLearnAndImproveTheirMagic: AnswerConfigInput = {
   sections: [
     {
       kind: "prose",
-      heading: "Improvement changes four things, and scale is only one of them",
+      heading: "Four dials matter before scale",
       paragraphs: [
         "Writers and Game Masters (GMs) often treat improvement as a single ladder where each rung means a larger effect. That habit creates two problems. In fiction, every new ability has to outdo the last one until earlier threats stop mattering. At the table of a tabletop roleplaying game (TTRPG), one character's growing numbers can quietly take over jobs that belonged to the whole group. Separate the four things that can improve and the ladder becomes a set of dials you can move independently.",
         "A learner can gain repertoire (more effects or applications), reliability (the same effect works under worse conditions or with less preparation), control (finer limits, such as affecting one person in a crowd instead of the whole room), and judgement (knowing when not to cast, what a working will cost, and how witnesses will react). Raw scale, meaning larger area, longer duration or greater force, is a fifth dial and the one readers and players notice fastest. If scale is the only dial that moves, escalation is built into the design. If the other dials move first, a master looks different from a beginner even when both are limited to the same room, the same hour or the same single target.",
@@ -102,7 +102,7 @@ export const howDoCharactersLearnAndImproveTheirMagic: AnswerConfigInput = {
       heading: "Grow sideways before you grow upwards",
       paragraphs: [
         "When a character needs a visible advance, reach for lateral growth first: a new application of an old effect, the same effect made reliable in rain, darkness or haste, a narrower version that works discreetly, or the ability to counter, repair or teach what they already know. Lateral growth gives writers fresh scenes and gives players fresh decisions without raising the ceiling for every later threat. A practitioner who learns to hold a ward while moving has gained a real advantage; the ward itself need not cover a larger building.",
-        "Reserve upward growth for steps the setting treats as expensive and uncommon: a longer duration that needs a fixed site, a second material that needs a second teacher, or a scale increase that needs a team, a rite or a licence. Price each upward step with time, obligation or risk, and let the price appear in play before the benefit does. If every character improves on the same schedule, vary what improves instead: one gains repertoire, another gains reliability, a third gains the standing to practise openly. The group then feels distinct, and no single character has to carry every magical job.",
+        "Reserve upward growth for steps the setting treats as expensive and uncommon: a longer duration that needs a fixed site, a second material that needs a second teacher, or a scale increase that needs a team, a rite or a licence. Price each upward step with time, obligation or risk, and let the price appear in play before the benefit does. If every character improves on the same schedule, vary what improves instead: one gains repertoire, another gains reliability, a third gains the standing to practise openly. The group then feels distinct, and no single character has to carry every magical job. When a game's rules grant magical advancement through levels or experience, keep those benefits on the rules' schedule. Both the 2014 and 2024 fifth-edition Dungeons & Dragons rules grant casters spells and higher-level spell slots through levelling; use the stages to explain those gains in the fiction and to shape NPCs. In freeform, skill-based or homebrew magic, the model can govern advancement directly.",
       ],
     },
     {
@@ -122,11 +122,11 @@ export const howDoCharactersLearnAndImproveTheirMagic: AnswerConfigInput = {
         },
         {
           term: "Competence, permission and a lateral advance",
-          text: "The guild examination asks for the two basics under observation, plus judgement: Joss must refuse a paid job to bind a cooling pot, because fired-too-soon clay cracks. Passing grants a licence for public repair work in the parish. The advance that changes play is lateral, not larger: Joss learns to hold a crack while moving, carrying a mended water jar through the market without a cart. Scale has not moved. The jar is the same size; the choices around it are new, and the rival kiln now has a reason to hire, copy or discredit the method.",
+          text: "The guild examination asks for the two basics under observation, plus judgement: Joss must refuse a paid job to bind a cooling pot, because fired-too-soon clay cracks. Passing grants a licence for public repair work in the parish. The advance that changes play is lateral, not larger: Joss learns to hold a crack shut while moving, carrying a mended jar to a customer as the glue sets instead of leaving it on the kiln bench overnight. Scale has not moved. The jar is the same size; the choices around it are new, and the rival kiln now has a reason to hire, copy or discredit the method.",
         },
         {
           term: "Mastery stalls at the tradition ceiling",
-          text: "A second material, wood, would let Joss bind cart frames and roof beams, but the only wood-binder within reach teaches at the city school for fees Joss cannot pay, and the guild forbids its licensed clay-binders from taking unlicensed wood instruction. Joss can deepen clay work instead, learning to read why a firing failed from the crack pattern, which makes Joss valuable as a teacher and an examiner. The ceiling produces the next story: save for school, break the guild rule in secret, or accept mastery inside clay and the standing that comes with it. None of those options requires a bigger effect.",
+          text: "A second material, wood, would let Joss bind cart frames and roof beams, but the only licensed wood-binder within reach teaches at the city school for fees Joss cannot pay, and the guild forbids its licensed clay-binders from taking unlicensed wood instruction. An unlicensed wood-binder works the river docks. Joss can deepen clay work instead, learning to read why a firing failed from the crack pattern, which makes Joss valuable as a teacher and an examiner. The ceiling produces the next story: save for school, break the guild rule in secret, or accept mastery inside clay and the standing that comes with it. None of those options requires a bigger effect.",
         },
       ],
     },
@@ -160,7 +160,7 @@ export const howDoCharactersLearnAndImproveTheirMagic: AnswerConfigInput = {
     "how-common-should-magic-be-in-a-fantasy-world",
     "how-does-magic-create-social-classes-and-inequality",
     "how-should-magic-have-been-discovered-in-my-world",
-    "how-does-magic-affect-politics-and-government",
+    "how-do-you-balance-a-magic-system",
     "how-does-magic-change-society-in-a-fantasy-world",
   ],
   discovery: metadata.discovery,
