@@ -234,6 +234,12 @@ export const howDoYouRunAnOpenWorldUrbanSandboxCampaign: AnswerConfigInput = {
   ],
   relatedTopics: [
     {
+      title: "Crime & Urban Sandbox Campaigns",
+      description:
+        "Find campaign systems, city design, rival factions, heat mechanics and solo play in one topic hub.",
+      href: "/topics/crime-campaigns",
+    },
+    {
       title: "Running and Designing RPG Heists",
       description:
         "Scores, targets, and getaway pressure that fit naturally into a city sandbox between roam sessions.",

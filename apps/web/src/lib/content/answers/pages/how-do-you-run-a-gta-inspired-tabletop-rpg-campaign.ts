@@ -223,6 +223,12 @@ export const howDoYouRunAGtaInspiredTabletopRpgCampaign: AnswerConfigInput = {
   },
   relatedTopics: [
     {
+      title: "Crime & Urban Sandbox Campaigns",
+      description:
+        "Find campaign systems, city design, rival factions, heat mechanics and solo play in one topic hub.",
+      href: "/topics/crime-campaigns",
+    },
+    {
       title: "Heist topic hub",
       description:
         "Frameworks, target design, worked examples, and generators for running one score inside a longer crime campaign.",
