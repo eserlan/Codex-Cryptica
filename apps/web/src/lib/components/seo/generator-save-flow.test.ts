@@ -13,7 +13,10 @@ import {
   saveGeneratorOutput,
   saveSessionHubEntities,
 } from "./generator-save-flow";
-import { getGeneratorDocumentLayout } from "./generator-document-layout";
+import {
+  getGeneratorDocumentLayout,
+  getGeneratorHandoffLayout,
+} from "./generator-document-layout";
 import { slugDrafts } from "./generator-page-drafts";
 import { preloadLocalGenerator } from "./generator-page-local-generation.js";
 
@@ -553,6 +556,65 @@ describe("generator save flows", () => {
     expect(staged).not.toContain(`[[${generated.title}]]`);
     expect(staged).not.toContain("## Overview & Sensory Signature");
   });
+
+  it.each(["artifact", "world"])(
+    "keeps magic-system GM secrets out of the saved Note content when model labels also include %s",
+    async (extraLabel) => {
+      const canary = "CANARY the tide-gate opens for the drowned saint alone";
+      const generated = generateMagicSystemLocal({
+        genre: "Classic Fantasy",
+      }) as unknown as GeneratorOutput;
+      const data: GeneratorOutput = {
+        ...generated,
+        content: "### Overview & Sensory Signature\nPlayer-facing text.",
+        lore: `### At a Glance\n- Source: tide marks\n\n### Hidden Truths, Loopholes & Escalation\n${canary}`,
+        labels: ["magic-system", extraLabel],
+        magicSystem: generated.magicSystem
+          ? {
+              ...generated.magicSystem,
+              content: "### Overview & Sensory Signature\nPlayer-facing text.",
+              lore: `### At a Glance\n- Source: tide marks\n\n### Hidden Truths, Loopholes & Escalation\n${canary}`,
+              labels: ["magic-system", extraLabel],
+            }
+          : generated.magicSystem,
+      };
+
+      // The preview layout itself must keep the GM section in the rail even
+      // when another generator's label is present.
+      const documentLayout = getGeneratorDocumentLayout(data);
+      expect(documentLayout.content).not.toContain(canary);
+      expect(documentLayout.lore).toContain(canary);
+
+      // The refinement seed uses the handoff layout; an accepted refinement
+      // then replaces the output that the save flow persists.
+      const handoff = getGeneratorHandoffLayout(
+        data,
+        getGeneratorDocumentLayout(data),
+        "magic-system",
+      );
+      expect(handoff.content).not.toContain(canary);
+      expect(handoff.lore).toContain(canary);
+
+      const store = vi.fn();
+      await saveGeneratorOutput(
+        {
+          ...data,
+          content: handoff.content || data.content,
+          lore: handoff.lore || data.lore,
+        },
+        getGeneratorDocumentLayout(data),
+        "magic-system",
+        { store, track: vi.fn(), countRelatedEntities: () => 0 },
+      );
+
+      const staged = JSON.parse(store.mock.calls[0][1]);
+      const note = staged.find(
+        (draft: { kind?: string }) => draft.kind === "magic-system",
+      );
+      expect(note.content).not.toContain(canary);
+      expect(note.lore).toContain(canary);
+    },
+  );
 
   it("imports a magic-system batch into SeoImportService with linked entities and GM secrecy enforced on GuestExporter", async () => {
     const generated = generateMagicSystemLocal({

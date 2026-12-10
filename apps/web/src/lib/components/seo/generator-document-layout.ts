@@ -682,7 +682,7 @@ function getBaseGeneratorHandoffLayout(
   layout: { content: string; lore: string },
   generatorType?: string,
 ): { content: string; lore: string } {
-  if (generatorType === "heist")
+  if (generatorType === "heist" || generatorType === "magic-system")
     return { content: data.content, lore: data.lore ?? "" };
   if (isRpgNpcGenerator(generatorType)) return getNpcHandoffLayout(data);
   if (getSourceHandoffEntityType(generatorType) === "faction")
@@ -743,11 +743,14 @@ export function getGeneratorDocumentLayout(
   const rawContent = routedTableCard.content;
   const content = deduplicateMarkdownSections(rawContent, seenHeadings);
 
-  // Nation output keeps unrecognised lore private. Its stricter routing must
-  // win even when the model also supplies another generator's label.
+  // Nation and magic-system output keep unrecognised lore private. Their
+  // stricter routing must win even when the model also supplies another
+  // generator's label.
   const rule = labels.includes("nation-generator")
     ? LAYOUT_RULES.find((r) => r.label === "nation-generator")
-    : LAYOUT_RULES.find((r) => labels.includes(r.label));
+    : labels.includes("magic-system")
+      ? LAYOUT_RULES.find((r) => r.label === "magic-system")
+      : LAYOUT_RULES.find((r) => labels.includes(r.label));
   if (!rule) {
     return {
       content,
