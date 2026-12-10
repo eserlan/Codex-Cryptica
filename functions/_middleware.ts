@@ -11,9 +11,16 @@
 import {
   collectCrawlerTelemetry,
   isPotentialAiAgent,
-} from "../apps/web/src/lib/seo/crawler-observability";
+  ROUTE_CLUSTER_ASSET_PATH,
+  RouteClusterLoader,
+} from "../apps/web/src/lib/seo/crawler-observability/edge";
+
+interface AssetsBinding {
+  fetch(input: Request | string): Promise<Response>;
+}
 
 interface Env {
+  ASSETS?: AssetsBinding;
   AI_CRAWLER_ANALYTICS?: {
     writeDataPoint(point: unknown): void;
   };
@@ -25,6 +32,22 @@ type PagesFunction<TEnv = unknown> = (context: {
   next: () => Promise<Response>;
   waitUntil: (promise: Promise<unknown>) => void;
 }) => Promise<Response>;
+
+// One loader per isolate. The route-cluster map is a build asset, so it is
+// fetched lazily inside the telemetry promise and never delays a response.
+// The binding and origin are read per request because the loader outlives them.
+let activeAssets: AssetsBinding | undefined;
+let activeOrigin = "";
+
+const routeClusterLoader = new RouteClusterLoader({
+  fetchAsset: (signal) => {
+    if (!activeAssets) return Promise.reject(new Error("no ASSETS binding"));
+    return activeAssets.fetch(
+      new Request(new URL(ROUTE_CLUSTER_ASSET_PATH, activeOrigin), { signal }),
+    );
+  },
+  now: () => Date.now(),
+});
 
 export const onRequest: PagesFunction<Env> = async (context) => {
   const { request, env } = context;
@@ -44,6 +67,11 @@ export const onRequest: PagesFunction<Env> = async (context) => {
 
   // 4. Record telemetry asynchronously without blocking response streaming
   try {
+    if (env.ASSETS) {
+      activeAssets = env.ASSETS;
+      activeOrigin = new URL(request.url).origin;
+    }
+
     const recordPromise = collectCrawlerTelemetry(
       request.url,
       userAgent,
@@ -53,6 +81,9 @@ export const onRequest: PagesFunction<Env> = async (context) => {
         clientIp,
         cf,
         analyticsEngine: env.AI_CRAWLER_ANALYTICS,
+        resolveClusters: env.ASSETS
+          ? (url) => routeClusterLoader.resolve(url)
+          : undefined,
       },
     );
 
