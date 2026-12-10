@@ -1165,8 +1165,8 @@ describe("published answers", () => {
         (topic) => topic.href === MAGIC_SYSTEMS_TOPIC_CONFIG.canonicalPath,
       ),
     );
-    // The topic keeps gaining answers, so only require the launch set.
-    expect(magicAnswers.length).toBeGreaterThanOrEqual(15);
+    // Keep a floor that includes the newly linked loophole guide.
+    expect(magicAnswers.length).toBeGreaterThanOrEqual(16);
     expect(
       magicAnswers.every((answer) =>
         answer.relatedTools.every(
@@ -2056,6 +2056,66 @@ describe("published answers", () => {
       "/for/fantasy-worldbuilding",
       "/for/economy-trade",
     ]);
+  });
+
+  it("closes the hearth-heat loophole and links its audit to the magic cluster", () => {
+    const loopholes = answers["how-do-you-find-loopholes-in-a-magic-system"];
+    const example = loopholes.sections.find(
+      (section) => section.kind === "example",
+    );
+    expect(example?.kind).toBe("example");
+    if (example?.kind === "example") {
+      const items = new Map(
+        example.items?.map((item) => [item.term, item.text]),
+      );
+      expect(items.get("Stack and scale")).toContain("at once");
+      expect(items.get("Stack and scale")).toContain("cold haft");
+      expect(items.get("Substitute and delegate")).toContain(
+        "nothing about draining that fire",
+      );
+      expect(items.get("The repair")).toContain("boiling water");
+      expect(items.get("The repair")).toContain("dimming the embers");
+      expect(items.get("The repair")).toContain("one transfer at a time");
+      expect(items.get("What the repair preserves")).toContain(
+        "iron never reaches forging heat",
+      );
+    }
+
+    expect(loopholes.relatedTopics.map((topic) => topic.href)).toContain(
+      MAGIC_SYSTEMS_TOPIC_CONFIG.canonicalPath,
+    );
+    expect(loopholes.relatedTools.map((tool) => tool.href)).toEqual([
+      "/tools/idea-developer",
+      "/generators/magic-item",
+      "/generators/faction",
+    ]);
+    expect(loopholes.relatedForPages.map((page) => page.href)).toContain(
+      "/for/fantasy-worldbuilding",
+    );
+    expect(loopholes.relatedAnswers).toContain(
+      "how-do-you-design-limitations-for-a-magic-system",
+    );
+    expect(
+      answers["how-do-you-design-limitations-for-a-magic-system"]
+        .relatedAnswers,
+    ).toContain("how-do-you-find-loopholes-in-a-magic-system");
+    expect(loopholes.discovery?.relatedIntents).toEqual(
+      expect.arrayContaining([
+        "topic-magic-systems",
+        "answer-magic-system-limitations",
+        "resource-magic-system-evaluation-worksheet",
+      ]),
+    );
+
+    const evaluationPathway = MAGIC_SYSTEMS_TOPIC_CONFIG.pathways.find(
+      (pathway) => pathway.id === "evaluation-mechanics",
+    );
+    expect(evaluationPathway?.links.map((link) => link.href)).toContain(
+      "/answers/how-do-you-find-loopholes-in-a-magic-system",
+    );
+    expect(
+      MAGIC_SYSTEMS_TOPIC_CONFIG.workflow[2].recommendedResource?.href,
+    ).toBe("/answers/how-do-you-find-loopholes-in-a-magic-system");
   });
 });
 

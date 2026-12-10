@@ -13,6 +13,7 @@ const discovery = {
     "how to spot exploits in a magic system",
     "how to stress test magic rules for loopholes",
     "magic system loopholes and plot breaking exploits",
+    "how to close magic system loopholes without banning spells",
     "adversarial testing for fantasy magic rules",
   ],
   userJob: "adopt-workflow",
@@ -25,6 +26,9 @@ const discovery = {
     "answer-how-common-should-magic-be-in-a-fantasy-world",
     "answer-magic-affects-politics-and-government",
     "answer-handle-divination-magic-without-solving-every-mystery",
+    "topic-magic-systems",
+    "answer-magic-system-limitations",
+    "resource-magic-system-evaluation-worksheet",
   ],
   acknowledgedOverlap: [
     {
@@ -46,6 +50,11 @@ const discovery = {
       with: "answer-handle-divination-magic-without-solving-every-mystery",
       reason:
         "The divination answer adjudicates information effects already in play at the table; this answer stress-tests any draft rule during design, including non-information effects, and decides whether a use should be kept or repaired.",
+    },
+    {
+      with: "answer-magic-system-limitations",
+      reason:
+        "The limitations answer gives a framework for choosing boundaries; this answer stress-tests a draft rule to find which unstated permission needs one of those boundaries.",
     },
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;

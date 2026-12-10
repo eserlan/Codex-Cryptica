@@ -119,6 +119,7 @@ export const howDoYouDesignLimitationsForAMagicSystem: AnswerConfigInput = {
     },
   ],
   relatedAnswers: [
+    "how-do-you-find-loopholes-in-a-magic-system",
     "what-are-interesting-costs-of-using-magic",
     "how-do-you-create-a-magic-system",
     "how-do-you-balance-a-magic-system",
