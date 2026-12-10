@@ -23,6 +23,8 @@ const discovery = {
     "answer-how-do-you-play-a-tabletop-rpg-by-yourself",
     "answer-what-is-a-solo-rpg-oracle",
     "answer-run-heist-in-tabletop-rpg",
+    "answer-wanted-levels-heat-tabletop-rpg",
+    "answer-gta-inspired-tabletop-campaign",
     "for-solo-worldbuilding",
   ],
   acknowledgedOverlap: [
@@ -50,6 +52,11 @@ const discovery = {
       with: "answer-run-heist-in-tabletop-rpg",
       reason:
         "That page runs one heist score for a crew at a group table. This page places shorter fictional jobs inside a continuing solo campaign where heat, reputation and faction moves carry between sessions.",
+    },
+    {
+      with: "answer-wanted-levels-heat-tabletop-rpg",
+      reason:
+        "That page gives a tiered, jurisdictional heat track for a group crew. This page uses a single six-segment clock a solo player can maintain alone inside the job loop, and points to the tiered track for districts and priced cool-downs.",
     },
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;

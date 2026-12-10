@@ -176,6 +176,7 @@ export const howDoYouCreateMemorableCriminalFactionsAndRivalGangs: AnswerConfigI
       "how-do-you-run-a-heist-in-a-tabletop-rpg",
       "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
       "how-do-you-run-an-rpg-campaign-in-one-city",
+      "how-do-you-run-a-solo-crime-sandbox-rpg",
     ],
     discovery: metadata.discovery,
     seo: {

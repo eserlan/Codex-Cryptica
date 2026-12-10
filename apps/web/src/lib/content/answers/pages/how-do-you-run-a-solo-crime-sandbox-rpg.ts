@@ -38,7 +38,7 @@ export const howDoYouRunASoloCrimeSandboxRpg: AnswerConfigInput = {
         },
         {
           term: "One heat clock",
-          text: "Draw a six segment clock labelled Heat, starting empty. Heat is a progress clock: a circle divided into segments that you fill when a stated trigger occurs. It measures attention, not guilt. At three segments patrols check papers in your usual streets. At six, start the next job with an official response already moving, then clear two segments after a quiet downtime or a costly favour. Adjust the effects to your city, but write them down before play.",
+          text: "Draw a six segment clock labelled Heat, starting empty. Heat is a progress clock: a circle divided into segments that you fill when a stated trigger occurs. It measures attention, not guilt. At three segments patrols check papers in your usual streets. At six, start the next job with an official response already moving. At any level, clear two segments after a quiet downtime or a costly favour. Adjust the effects to your city, but write them down before play. For separate tracks by district and cool-downs priced case by case, use the fuller [tiered wanted-level track](/answers/how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg).",
         },
         {
           term: "A job board with three offers",
@@ -54,7 +54,7 @@ export const howDoYouRunASoloCrimeSandboxRpg: AnswerConfigInput = {
       items: [
         {
           term: "Choose, do not browse forever",
-          text: "Read the three offers and pick the one your character would take given money, heat and loyalty. If every offer feels equal, ask the oracle which patron is pressing hardest today, then commit. Refusing a patron can tick that faction clock by one if they needed you urgently; note the refusal.",
+          text: "Read the three offers and pick the one your character would take given money, heat and loyalty. If every offer feels equal, ask the oracle which patron is pressing hardest today, then commit. Refusing a patron who needed you urgently changes your standing with that faction; note the refusal, and tick its clock only if the refusal pushes the patron into a move with its own consequence.",
         },
         {
           term: "Case the job in two or three scenes",
@@ -248,6 +248,10 @@ export const howDoYouRunASoloCrimeSandboxRpg: AnswerConfigInput = {
     "how-do-you-keep-notes-for-a-solo-rpg-campaign",
     "how-do-you-keep-a-solo-rpg-from-feeling-random",
     "how-do-you-run-a-heist-in-a-tabletop-rpg",
+    "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
+    "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
+    "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
+    "how-do-you-create-memorable-criminal-factions-and-rival-gangs",
     "how-do-you-run-factions-in-a-sandbox-campaign",
     "how-do-you-prepare-a-sandbox-rpg-campaign",
     "how-do-you-track-faction-turns-between-rpg-sessions",

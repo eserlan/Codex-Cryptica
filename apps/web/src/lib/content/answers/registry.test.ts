@@ -471,6 +471,34 @@ describe("answer registry", () => {
     expect(pacing.relatedAnswers).toContain(engagement.slug);
   });
 
+  it("connects the solo crime sandbox answer to the live crime cluster", () => {
+    const solo = answers["how-do-you-run-a-solo-crime-sandbox-rpg"];
+    const heat =
+      answers["how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg"];
+    const gta = answers["how-do-you-run-a-gta-inspired-tabletop-rpg-campaign"];
+    const crimeLinks = [
+      heat.slug,
+      gta.slug,
+      "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
+      "how-do-you-create-memorable-criminal-factions-and-rival-gangs",
+    ];
+
+    for (const slug of crimeLinks) {
+      expect(answers[slug], slug).toBeDefined();
+      expect(solo.relatedAnswers).toContain(slug);
+    }
+    expect(heat.relatedAnswers).toContain(solo.slug);
+    expect(gta.relatedAnswers).toContain(solo.slug);
+    expect(solo.discovery?.acknowledgedOverlap).toContainEqual(
+      expect.objectContaining({
+        with: "answer-wanted-levels-heat-tabletop-rpg",
+        reason: expect.any(String),
+      }),
+    );
+    expect(solo.relatedAnswers).not.toContain(solo.slug);
+    expect(new Set(solo.relatedAnswers).size).toBe(solo.relatedAnswers.length);
+  });
+
   it("keeps the large-group combat pacing phrasing with its new answer", () => {
     expect(
       findIntentOwner(
