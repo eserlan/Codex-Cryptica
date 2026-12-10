@@ -1,15 +1,15 @@
 {
-  "updated_at": 1796937980,
+  "updated_at": 1796939724,
   "candidates": [
     {
-      "id": "reddit-48639906174-a-guide-hub-for-crime-campaigns-in-city-",
-      "title": "A guide hub for crime campaigns in city sandboxes",
-      "body": "A city campaign gets hard to improvise when clues, rival groups, and consequences live in separate notes.\n\nI built a connected guide hub for crime campaigns and urban sandbox play, including solo play.\n\n- Open-world city play\n- Solo crime campaigns\n- Factions and rival gangs\n- Rumours and heat\n\nWhat kind of pressure keeps your players moving through a crime sandbox: a rival gang, a rumour, or heat from a past job?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/announcements/release-48639906174-1.png)",
-      "url": "https://codexcryptica.com/answers/how-do-you-run-an-rpg-campaign-in-one-city",
-      "image_url": "https://assets.codexcryptica.com/announcements/release-48639906174-1.png",
+      "id": "reddit-48639906174-keeping-campaign-data-in-an-ordinary-fol",
+      "title": "Keeping campaign data in an ordinary folder",
+      "body": "Sometimes I want to find campaign files in the folder workflow I already use.\n\nI added opt-in vault folder mirroring so campaign data is reflected in a regular folder as you work.\n\n- Enable mirroring if it fits your workflow\n- Keep a folder view of campaign data as you work\n- Browse mirrored files with ordinary folder tools\n\nWhat would you reach for first with a campaign folder mirror: quick search, file browsing, or another tool in your workflow?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/announcements/release-48639906174-2.png)",
+      "url": "https://codexcryptica.com/help/offline-sync",
+      "image_url": "https://assets.codexcryptica.com/announcements/release-48639906174-2.png",
       "source_id": "48639906174",
       "status": "approved",
-      "created_at": 1796937980
+      "created_at": 1796939724
     }
   ]
 }
