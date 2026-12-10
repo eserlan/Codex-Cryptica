@@ -56,15 +56,15 @@ export const howDoYouCreateACriminalUnderworldForATabletopRpg: AnswerConfigInput
         items: [
           {
             term: "The Miregate Crew holds the east mudflats",
-            text: "They land untaxed brandy for publicans in the Saltmarket. They pay the Lantern Keeper (below) for word of watch patrols, and they owe the Ledger Hands for the boat they lost last winter.",
+            text: "They land untaxed brandy for publicans in the Saltmarket. They pay the Lantern Keeper, the Pale Lantern Society's broker, for word of watch patrols, and they owe the Ledger Hands for the boat they lost last winter.",
           },
           {
             term: "The Ledger Hands hold the debt books",
-            text: "A family of clerks who lend coin to crews and stallholders and keep written records nobody else may see. They want the Miregate debt repaid before the council audits the harbour tax receipts. They will not lend to the Pale Lantern Society, whose members pay in rumours that cannot be checked.",
+            text: "A family of clerks who lend coin to crews and stallholders and keep written records nobody else may see. They want the Miregate debt repaid before the council audits the harbour tax receipts. The current account for last winter's lost boat remains unpaid, and the crew has asked for an extension. They will not lend to the Pale Lantern Society, whose members pay in rumours that cannot be checked.",
           },
           {
             term: "The Pale Lantern Society sells information",
-            text: "Fortune-tellers and cab drivers who trade in who met whom, who is suddenly spending, and which warehouse stood empty last night. They hold no ground. Both crews buy from them, which is why nobody moves against them openly.",
+            text: "Fortune-tellers and cab drivers who trade in who met whom, who is suddenly spending, and which warehouse stood empty last night. They hold no ground. The Miregate Crew and Saltmarket stallholders buy from them, which is why nobody moves against them openly.",
           },
           {
             term: "Captain Ysolde Rann and the harbour watch",
@@ -72,7 +72,7 @@ export const howDoYouCreateACriminalUnderworldForATabletopRpg: AnswerConfigInput
           },
           {
             term: "What the party can observe and hear",
-            text: "Brandy is cheap in the Saltmarket and lamp oil is dear, a stallholder pays a boy to watch the bridge, and a fortune-teller refuses payment in coin. None of that explains the map, but each detail points at one line on it. Rumours do the same out loud. One is true: the Miregate Crew owes someone for a lost boat. One is false: the Lantern Keeper works for the watch; watching who pays the Lantern Keeper disproves it. Rumours let players find the lines without seeing your notes, and the false one gives investigation something to pay off.",
+            text: "Brandy is cheap in the Saltmarket and lamp oil is dear, a stallholder pays a boy to watch the bridge, and a fortune-teller refuses payment in coin. None of that explains the map, but each detail points at one line on it. Rumours do the same out loud. One is true: the Miregate Crew pays the Lantern Keeper, the Pale Lantern Society's broker, for word of watch patrols. One is false: the Miregate winter-boat debt has been repaid; the Ledger Hands' current account still lists it as unpaid, and the crew has asked for an extension. Rumours let players find the lines without seeing your notes, and the false one gives investigation something to pay off.",
           },
         ],
       },
