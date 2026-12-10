@@ -123,6 +123,28 @@ export {
   type MagicItemPrompt,
 } from "./public-magic-item";
 export {
+  buildMagicSystemPrompt,
+  parseMagicSystemResponse,
+  tryParseMagicSystemResponse,
+  generateMagicSystemLocal,
+  resolveMagicSystem,
+  extractMagicSystemNames,
+  buildMagicSystemSavePlan,
+  buildMagicSystemImportDrafts,
+  magicSystemConfig,
+  type MagicSystemDocument,
+  type MagicSystemGeneratorOptions,
+  type MagicSystemInstitution,
+  type MagicSystemResource,
+  type MagicSystemRigidity,
+  type ResolvedMagicSystem,
+  type MagicSystemPrompt,
+  type MagicSystemEntityDraft,
+  type MagicSystemSavePlan,
+  type MagicSystemImportDraft,
+  type BuildMagicSystemSavePlanOptions,
+} from "./public-magic-system";
+export {
   buildMinorMagicItemPrompt,
   parseMinorMagicItemResponse,
   generateMinorMagicItemLocal,

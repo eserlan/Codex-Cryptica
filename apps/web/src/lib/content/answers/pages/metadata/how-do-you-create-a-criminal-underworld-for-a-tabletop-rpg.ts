@@ -17,6 +17,7 @@ const discovery = {
   uniqueValue:
     "Builds a whole fictional underworld as a playable map of demand, territory, intermediaries, debts and outside pressure, with a worked faction map, disruption consequences and hooks.",
   relatedIntents: [
+    "answer-memorable-criminal-factions-rival-gangs",
     "generator-faction",
     "generator-npc",
     "generator-heist",
@@ -29,6 +30,11 @@ const discovery = {
     "answer-memorable-criminal-factions-rival-gangs",
   ],
   acknowledgedOverlap: [
+    {
+      with: "answer-memorable-criminal-factions-rival-gangs",
+      reason:
+        "That page designs individual gangs (income, limit, leader, internal crack) and the rivalries between them. This page maps the whole underworld network those gangs sit in: demand, territory, intermediaries, debts and outside pressure.",
+    },
     {
       with: "answer-fantasy-faction",
       reason:

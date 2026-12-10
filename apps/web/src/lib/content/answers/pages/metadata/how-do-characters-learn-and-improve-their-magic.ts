@@ -7,7 +7,7 @@ import type { AnswerConfigInput, AnswerSummary } from "../../schema";
 const discovery = {
   id: "answer-how-do-characters-learn-and-improve-their-magic",
   parentCluster: "worldbuilding",
-  clusters: ["worldbuilding"],
+  clusters: ["worldbuilding", "magic-systems"],
   primaryIntent: "how do characters learn and improve their magic",
   intentAliases: [
     "how does magical training and progression work",
@@ -19,6 +19,7 @@ const discovery = {
   uniqueValue:
     "A progression model that separates access, instruction, practice and mastery, names the bottlenecks that stall improvement, and shows growth as wider repertoire and reliability rather than endless increases in scale.",
   relatedIntents: [
+    "topic-magic-systems",
     "answer-create-magic-system",
     "answer-how-common-should-magic-be-in-a-fantasy-world",
     "answer-magic-creates-social-classes-and-inequality",
@@ -48,7 +49,7 @@ const summary: AnswerSummary = {
   question: "How do characters learn and improve their magic?",
   kind: "framework",
   shortAnswer:
-    "Characters improve by moving through separate gates: gaining access to magic, finding instruction, practising under supervision, and then earning independent competence and mastery. Progress stalls at bottlenecks such as scarce teachers, cost, risk, legal permission and the limits of the body or material. Design improvement as a wider repertoire, better reliability and finer control first, and reserve increases in scale for rare, priced steps, so that growth stays legible in fiction and fair at the table.",
+    "Characters improve by moving through separate gates: gaining access to magic, finding instruction, practising under supervision, and then earning independent competence and mastery. Progress stalls at bottlenecks such as scarce teachers, cost, risk, legal permission and the limits of the body or material. In games whose rules set advancement by level or XP, keep those benefits on schedule; use the model to explain gains in fiction and guide freeform or homebrew magic.",
   category: "worldbuilding",
   publishedAt: "2026-12-09",
   labels: ["fantasy"],

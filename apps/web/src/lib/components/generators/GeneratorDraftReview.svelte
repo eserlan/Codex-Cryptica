@@ -1,12 +1,15 @@
 <script lang="ts">
   import { buildBusinessSavePlan } from "generator-engine/business-save";
+  import { buildMagicSystemSavePlan } from "generator-engine/public-magic-system";
   import { renderBusinessContent } from "generator-engine/business-state";
   import type { BusinessDocument } from "generator-engine/business-state";
   import type { GeneratedDraft } from "generator-engine/campaign-generator-types";
   import type { BusinessSaveChoices } from "#lib/services/generators/business-vault-save.js";
+  import type { MagicSystemSaveChoices } from "#lib/services/generators/magic-system-vault-save.js";
   import BusinessFallbackNote from "#lib/components/seo/BusinessFallbackNote.svelte";
   import BusinessRefinePanel from "#lib/components/seo/BusinessRefinePanel.svelte";
   import BusinessSaveStep from "./BusinessSaveStep.svelte";
+  import MagicSystemSaveStep from "./MagicSystemSaveStep.svelte";
   import type { Category } from "schema";
   import { getDelveLocationTypeLabel } from "#lib/utils/delve-terminology.js";
   import DraftBody from "./DraftBody.svelte";
@@ -25,6 +28,7 @@
         selectedNodeIds?: string[];
         openInGraph?: boolean;
         businessChoices?: BusinessSaveChoices;
+        magicSystemChoices?: MagicSystemSaveChoices;
       },
     ) => void;
     onback: () => void;
@@ -51,6 +55,11 @@
       entityId: string;
       entityType: "location" | "character" | "faction";
     };
+    /** Any entity the magic system generator was opened from contextually. */
+    magicSystemSource?: {
+      entityId: string;
+      entityType: string;
+    };
     /** Whether the refine panel may use AI (AI Disabled turns it off). */
     businessUseAI?: boolean;
   }
@@ -69,6 +78,7 @@
     spoilerShield = false,
     businessExistingTitles = new Map(),
     businessSource = undefined,
+    magicSystemSource = undefined,
     businessUseAI = false,
   }: Props = $props();
 
@@ -100,6 +110,32 @@
   let title = $state(draft.title);
   let entityType = $state(draft.entityType);
   let labelsRaw = $state(draft.labels?.join(", ") ?? "");
+
+  const magicSystemPlan = $derived(
+    draft.magicSystem
+      ? buildMagicSystemSavePlan(
+          {
+            ...draft.magicSystem,
+            title: title.trim() || draft.magicSystem.title,
+            labels: labelsRaw
+              .split(",")
+              .map((l) => l.trim())
+              .filter(Boolean),
+          },
+          {
+            existingTitles: businessExistingTitles,
+            source: magicSystemSource ?? businessSource,
+          },
+        )
+      : undefined,
+  );
+
+  function handleMagicSystemSave(choices: MagicSystemSaveChoices) {
+    onsave(buildUpdatedDraft(), createRelationship, {
+      openInGraph: false,
+      magicSystemChoices: choices,
+    });
+  }
   let selectedPointCrawlNodeIds = $state<string[]>(
     draft.pointCrawl ? draft.pointCrawl.nodes.map((n) => n.id) : [],
   );
@@ -265,6 +301,15 @@
     </div>
   {/if}
 
+  {#if magicSystemPlan}
+    <MagicSystemSaveStep
+      plan={magicSystemPlan}
+      busy={saving}
+      onSave={handleMagicSystemSave}
+      onCancel={onback}
+    />
+  {/if}
+
   {#if draft.pointCrawl?.nodes?.length}
     <PointCrawlGraph
       bind:this={pointCrawlGraphRef}
@@ -313,7 +358,7 @@
     </div>
   {/if}
 
-  {#if showRelationshipToggle}
+  {#if showRelationshipToggle && !draft.magicSystem}
     <label class="flex cursor-pointer items-center gap-2">
       <input
         type="checkbox"
@@ -376,7 +421,7 @@
           Save & Open in Graph
         </button>
       {/if}
-      {#if !draft.business}
+      {#if !draft.business && !draft.magicSystem}
         <button
           type="submit"
           disabled={saving}

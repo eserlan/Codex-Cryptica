@@ -29,6 +29,12 @@ export const GENERATORS = [
     description: "Generate a magic item or artifact.",
   },
   {
+    id: "magic-system",
+    label: "Magic System",
+    description:
+      "Design a coherent hard, soft, or hybrid magic tradition with linked institutions, resources, and world impact.",
+  },
+  {
     id: "minor-magic-item",
     label: "Minor Magic Item / Trinket",
     description:

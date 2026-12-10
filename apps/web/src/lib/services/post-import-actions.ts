@@ -131,6 +131,35 @@ function buildStarSystemActions(): PostImportAction[] {
   ];
 }
 
+function buildMagicSystemActions(importedCount: number): PostImportAction[] {
+  return [
+    {
+      id: "magic-system-graph",
+      label: "Explore linked entities",
+      description:
+        importedCount > 1
+          ? `View the ${importedCount} linked tradition, faction and resource records on the graph`
+          : "See how this magic tradition connects to your world",
+      icon: "icon-[lucide--git-branch]",
+      kind: "view-graph",
+    },
+    {
+      id: "magic-system-connect",
+      label: "Link to a settlement or NPC",
+      description: "Attach rulers, shrines or practitioners in your vault",
+      icon: "icon-[lucide--link]",
+      kind: "open-connections",
+    },
+    {
+      id: "magic-system-create-practitioner",
+      label: "Create a practitioner NPC",
+      description: "Add someone who lives under these magical rules",
+      icon: "icon-[lucide--plus]",
+      kind: "create-entity",
+    },
+  ];
+}
+
 function buildFallbackActions(aiDisabled: boolean): PostImportAction[] {
   const actions: PostImportAction[] = [
     {
@@ -182,6 +211,10 @@ export function getPostImportActions(
 
   if (normalized === "point-crawl") {
     return buildPointCrawlActions(input.importedCount);
+  }
+
+  if (normalized === "magic-system") {
+    return buildMagicSystemActions(input.importedCount);
   }
 
   if (normalized === "star-system") {

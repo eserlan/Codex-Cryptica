@@ -19,6 +19,9 @@ const discovery = {
   uniqueValue:
     "A taxonomy of magic costs by timing and bearer: immediate, deferred, externalised, opportunity, social and uncertain costs, with incentives, recovery and a worked example for systems with no explicit resource cost.",
   relatedIntents: [
+    "topic-magic-systems",
+    "answer-magic-system-limitations",
+    "answer-find-loopholes-in-a-magic-system",
     "answer-create-magic-system",
     "answer-how-does-magic-change-society-in-a-fantasy-world",
     "answer-how-common-should-magic-be-in-a-fantasy-world",
@@ -26,6 +29,16 @@ const discovery = {
     "answer-magic-affects-politics-and-government",
   ],
   acknowledgedOverlap: [
+    {
+      with: "answer-magic-system-limitations",
+      reason:
+        "The limitations answer decides what magic cannot do or under what conditions it works; this answer distinguishes those boundaries from what a successful working costs, who pays and when.",
+    },
+    {
+      with: "answer-find-loopholes-in-a-magic-system",
+      reason:
+        "The loopholes answer stress-tests draft rules for cheap substitution and delegation; this answer checks whether a cost's cheapest response produces the intended behaviour.",
+    },
     {
       with: "answer-create-magic-system",
       reason:

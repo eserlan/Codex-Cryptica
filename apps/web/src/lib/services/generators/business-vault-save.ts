@@ -10,29 +10,17 @@ import type {
   BusinessSavePlan,
   BusinessRelationshipLabel,
 } from "generator-engine";
+import {
+  assertNotAborted,
+  createdEntityId,
+  renameOccurrences,
+  rollbackCreatedEntities,
+  type MultiEntityVaultGateway,
+} from "./vault-save-helpers";
 
-export interface BusinessVaultGateway {
-  createEntity(
-    type: "faction" | "character",
-    title: string,
-    data: {
-      content?: string;
-      lore?: string;
-      labels?: string[];
-      status?: "active" | "draft";
-    },
-  ): Promise<string | { id: string }>;
-  addConnection(
-    sourceId: string,
-    targetId: string,
-    type: string,
-    label?: string,
-  ): Promise<unknown>;
-  bulkDelete(ids: string[]): Promise<{
-    failedIds: string[];
-    cancelledIds: string[];
-  }>;
-}
+export type BusinessVaultGateway = MultiEntityVaultGateway<
+  "faction" | "character"
+>;
 
 /** The user's choices from the save step. Anything left out keeps the plan's default. */
 export interface BusinessSaveChoices {
@@ -50,18 +38,10 @@ export interface BusinessVaultSaveResult {
   partyIds: Record<string, string>;
 }
 
-function incompleteRollback(cause: unknown): Error {
-  return new Error(
-    "Business save failed and rollback was incomplete; one or more created records may remain in the vault.",
-    { cause },
-  );
-}
+const INCOMPLETE_BUSINESS_ROLLBACK =
+  "Business save failed and rollback was incomplete; one or more created records may remain in the vault.";
 
-/** Returns a copy of the plan with the user's ticks, renames and source label applied. */
-/** Replaces every whole-occurrence of `from` in `text`. An empty or unchanged name is a no-op. */
-function renameIn(text: string, from: string, to: string): string {
-  return from && from !== to ? text.split(from).join(to) : text;
-}
+const renameIn = renameOccurrences;
 
 export function applyBusinessChoices(
   plan: BusinessSavePlan,
@@ -177,12 +157,11 @@ export async function saveBusinessToVault(
   choices: BusinessSaveChoices = {},
 ): Promise<BusinessVaultSaveResult> {
   const p = applyBusinessChoices(plan, choices);
-  if (choices.signal?.aborted)
-    throw choices.signal.reason ?? new DOMException("Cancelled", "AbortError");
+  assertNotAborted(choices.signal);
 
   const created: string[] = [];
   try {
-    const businessId = idOf(
+    const businessId = createdEntityId(
       await vault.createEntity("faction", p.business.title, {
         content: p.business.content,
         labels: p.business.labels,
@@ -204,23 +183,12 @@ export async function saveBusinessToVault(
     }
     return { businessId, personIds: state.personIds, partyIds: state.partyIds };
   } catch (err) {
-    if (created.length > 0) {
-      let cleanup: Awaited<ReturnType<BusinessVaultGateway["bulkDelete"]>>;
-      try {
-        cleanup = await vault.bulkDelete(created);
-      } catch (cleanupErr) {
-        console.error("Could not remove a partial business save:", cleanupErr);
-        throw incompleteRollback(err);
-      }
-      const remainingIds = [...cleanup.failedIds, ...cleanup.cancelledIds];
-      if (remainingIds.length > 0) {
-        console.error(
-          "Could not remove all entities from a partial business save:",
-          remainingIds,
-        );
-        throw incompleteRollback(err);
-      }
-    }
-    throw err;
+    return rollbackCreatedEntities(
+      vault,
+      created,
+      err,
+      "business save",
+      INCOMPLETE_BUSINESS_ROLLBACK,
+    );
   }
 }

@@ -14,7 +14,7 @@ export const howDoYouFindLoopholesInAMagicSystem: AnswerConfigInput = {
       kind: "prose",
       heading: "A loophole is an unstated permission",
       paragraphs: [
-        "A draft rule usually states what magic can do and leaves unstated what it cannot do, how often it can be done, and who else could do it. A loophole lives in that gap. If a rule says a caster can move heat from a fire to an object, a reader who wants warm hands is satisfied. A reader who wants a forge without fuel asks whether three casters can move heat to the same object at once, and the rule, as written, has no answer.",
+        "A draft rule usually states what magic can do and leaves unstated what it cannot do, how often it can be done, and who else could do it. A loophole lives in that gap. If a charm can loosen one lock, a reader who wants out of a cell asks whether it can loosen every lock in a prison, and the rule, as written, has no answer.",
         "Read your own rule as that second reader. Assume a capable person inside the setting who has time, money and a reason to push the effect hard: a guild master who profits from it, a besieged steward who needs it, or a player character who will try it in the next session. You are not looking for silly readings of the wording. You are looking for uses that obey every stated condition and still produce a result you did not intend.",
         "Finding such a use does not automatically mean the rule must change. Settings need room for cleverness, and a use you did not foresee can become the best scene in a campaign. The work below separates a use worth keeping from one that quietly removes the problems your story or game depends on.",
       ],
@@ -23,7 +23,7 @@ export const howDoYouFindLoopholesInAMagicSystem: AnswerConfigInput = {
       kind: "list",
       heading: "Six ways to stress-test a draft rule",
       intro:
-        "Write the rule in one sentence first, with its cost, range and duration stated. Then work through these six pressures and note every use that the sentence permits:",
+        "Write the rule in one sentence first, with its cost or prerequisite, target, range and duration stated. For this literal-contract test, choose a repeatable rule a character can invoke: hard magic or the codified craft layer of a hybrid system, not soft omens kept outside mortal command. Then work through these six pressures and note every use that the sentence permits:",
       items: [
         {
           term: "Stacking",
@@ -47,7 +47,7 @@ export const howDoYouFindLoopholesInAMagicSystem: AnswerConfigInput = {
         },
         {
           term: "Unintended consequences",
-          text: "Follow a permitted use one step past its purpose. Preserved food changes prices and siege planning. Reliable truth-telling changes courts and courtship. Ask who loses work, who gains leverage, and what a watch, guild or temple would do about it within a year.",
+          text: "Follow a permitted use one step past its purpose. Preserved food changes prices and siege planning. Reliable truth-telling changes courts and courtship. Ask who loses work, who gains leverage, and what a watch, guild or temple would do about it within a year. For the wider ripple from a working capability, see [How does magic change society in a fantasy world?](/answers/how-does-magic-change-society-in-a-fantasy-world).",
         },
       ],
     },
@@ -101,11 +101,11 @@ export const howDoYouFindLoopholesInAMagicSystem: AnswerConfigInput = {
       items: [
         {
           term: "Stack and scale",
-          text: "Three hearth-witches stand at the same hearth and move heat into the same iron bar, turn and turn about so that concentration never lapses. After ten minutes the bar glows dull red. Nothing in the draft limits how many casters may feed one object, so a household effect now does a smith's work without coal.",
+          text: "Three hearth-witches stand beside one hearth, grip the cold haft of a long iron bar together, and pour heat into the bar at once while reliefs wait in shifts so concentration never lapses. Before long the working end reaches forging heat. Nothing in the draft caps how hot the target can become or how many casters may feed one object simultaneously, so a household charm now does a smith's work without charcoal or coal.",
         },
         {
           term: "Substitute and delegate",
-          text: "The rule says a fire, not a hearth fire. A kiln or a bonfire therefore qualifies, and a large inn can pay six apprentices to keep bath water hot in rotation all evening. The cost has moved from a scarce household gift to a roster and a fuel bill, and the inn no longer needs the wood it once bought.",
+          text: "The rule says a fire she can see, not a hearth she fuels, and says nothing about draining that fire as heat moves. An innkeeper can pay apprentices in rotation to keep bath vats hot all evening by watching one tallow lamp or a potter's kiln flue across the lane. The cost has shifted from tended household firewood to a cheap wage roster, cutting out the cordwood the inn once bought.",
         },
         {
           term: "The verdict",
@@ -113,11 +113,11 @@ export const howDoYouFindLoopholesInAMagicSystem: AnswerConfigInput = {
         },
         {
           term: "The repair",
-          text: "Revise one sentence rather than banning heat-moving: a hearth-witch can move heat from a fire burning in a hearth she tends to an object in the same room, while she concentrates with one hand on the hearthstone, and one fire can feed only one transfer at a time. Heat taken this way fades within minutes once the object leaves the room.",
+          text: "Revise the rule rather than banning heat-moving: while keeping one hand on the hearthstone, a hearth-witch can draw warmth from a hearth fire she tends into one object in the same room, dimming the embers as it warms and never heating it past boiling water. Each fire and object can hold only one transfer at a time, and the borrowed warmth fades within minutes outside the room.",
         },
         {
           term: "What the repair preserves",
-          text: "A kettle still warms, boots still dry by the fire and a sickroom can be kept comfortable, which is everything the premise promised. The forge use now needs a hearth indoors, one caster per fire and an object that stays in the room, so coal and the smith keep their place. Test the revised sentence again: delegation survives as paid household help, which fits the premise, and stacking and substitution no longer reach industrial results.",
+          text: "A kettle still boils, bathwater warms without hauling cauldrons, wet boots dry and a sickroom stays comfortable, which is everything the premise promised. Because borrowed warmth draws down a tended hearth's embers and stops at boiling water, the inn still burns wood for the heat it uses, and iron never reaches forging heat even in an indoor workshop, so charcoal, coal and the smith keep their place. Test the revised rule again: delegation survives as paid domestic help, which fits the premise and puts hired hearth-tenders in manor houses, while stacking and cheap fire-substitution no longer reach industrial results.",
         },
       ],
     },
@@ -125,7 +125,7 @@ export const howDoYouFindLoopholesInAMagicSystem: AnswerConfigInput = {
       kind: "prose",
       heading: "Repair the wording, not the wonder",
       paragraphs: [
-        "Change the smallest part of the rule that closes the unwanted use. The usual repairs are a cap on how hot, large or distant a target can be; one active transfer per source; a requirement that the caster tends, owns or remains beside the source; an effect that fades when the target leaves a stated place; or a cost that rises with repetition. Each repair should leave the intended, everyday use untouched, so check that use by name after every change.",
+        "Change the smallest part of the rule that closes the unwanted use. The usual repairs are a cap on how hot, large or distant a target can be; one active transfer per source; a requirement that the caster tends, owns or remains beside the source; an effect that fades when the target leaves a stated place; or a cost that rises with repetition. For a choice between a cap, a prerequisite and a prohibition, see [How do you design limitations for a magic system?](/answers/how-do-you-design-limitations-for-a-magic-system). Each repair should leave the intended, everyday use untouched, so check that use by name after every change.",
         "Avoid repairs that depend on intention, such as ruling that the effect works only when used kindly, and avoid stacking exception upon exception until nobody can remember the rule at the table. A limit a player can state in one breath will be honoured. A paragraph of conditions will be argued with, forgotten or tested harder than the original wording.",
         "If an exploit is expensive, unreliable or bound to rare conditions, consider keeping it and writing its consequence into the setting instead. A difficult route to forge-heat might be exactly why one valley has a famous smithing guild and guarded hearthstones. The audit decides what must close; it does not require every surprise to close.",
       ],
@@ -136,10 +136,9 @@ export const howDoYouFindLoopholesInAMagicSystem: AnswerConfigInput = {
       intro:
         "Run this before the rule reaches a session or a manuscript chapter:",
       items: [
-        "Write the rule in one sentence with its cost, range, duration and target stated, and underline any term a motivated reader could widen, such as fire, possession or touch.",
+        "Write the rule in one sentence with its cost or prerequisite, target, range and duration stated, and underline any term a motivated reader could widen, such as fire, possession or touch.",
         "Test stacking, repetition, scale, resource substitution, delegation and unintended consequences in turn, and write down each permitted use you did not intend.",
-        "For each unintended use, record whether it pays the full cost, whether it can be renewed on schedule, and whether it replaces the ordinary answer to a recurring problem.",
-        "Keep uses that stay inside the premise and create choices or consequences; mark for repair only those that are cheap, repeatable and premise-breaking together.",
+        "For each unintended use, record whether it pays the full cost, can be renewed on schedule, and replaces the ordinary answer to a recurring problem. Keep uses that stay inside the premise and create choices or consequences; mark for repair only those that are cheap, repeatable and premise-breaking together.",
         "Repair by tightening one limit at a time, then confirm the intended everyday use still works exactly as named.",
         "Read the revised rule as the motivated reader once more, including with apprentices, hired help and the cheapest qualifying input.",
         "Note one visible consequence of the surviving clever uses, such as a guild rule, a guarded source or a changed price, so the setting shows that someone noticed.",
@@ -155,13 +154,52 @@ export const howDoYouFindLoopholesInAMagicSystem: AnswerConfigInput = {
     href: "/solutions/worldbuilding-tool",
   },
   relatedAnswers: [
+    "how-do-you-design-limitations-for-a-magic-system",
+    "what-are-interesting-costs-of-using-magic",
     "how-do-you-create-a-magic-system",
+    "how-do-you-balance-a-magic-system",
     "how-does-magic-change-society-in-a-fantasy-world",
     "how-common-should-magic-be-in-a-fantasy-world",
     "how-does-magic-affect-politics-and-government",
     "how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",
     "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
     "how-do-you-make-a-magic-system-internally-consistent",
+  ],
+  relatedTopics: [
+    {
+      title: "Magic Systems Topic Hub",
+      href: "/topics/magic-systems",
+      description:
+        "Follow guides, a worked example and generators across magic creation, table evaluation and world consequences.",
+    },
+  ],
+  relatedTools: [
+    {
+      title: "Idea Developer",
+      href: "/tools/idea-developer",
+      description:
+        "Use Challenge and Assess modes to stress-test a magic rule and its consequences.",
+    },
+    {
+      title: "Magic Item Generator",
+      href: "/generators/magic-item",
+      description:
+        "Explore the effects and limits of a magical object in a concrete example.",
+    },
+    {
+      title: "Faction generator",
+      href: "/generators/faction",
+      description:
+        "Develop the guilds and institutions that respond to a rule's surviving uses.",
+    },
+  ],
+  relatedForPages: [
+    {
+      title: "Fantasy Worldbuilding",
+      href: "/for/fantasy-worldbuilding",
+      description:
+        "Connect magic rules with the societies, places and institutions they shape.",
+    },
   ],
   discovery: metadata.discovery,
   seo: {
