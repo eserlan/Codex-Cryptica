@@ -15,7 +15,7 @@ export const howDoYouHandleWantedLevelsAndHeatInATabletopRpg: AnswerConfigInput 
         kind: "prose",
         heading: "One track, kept where everyone can see it",
         paragraphs: [
-          "Heat is the fictional attention a crew has drawn in one place: patrol interest, witness reports, faction complaints, and evidence left in play. A wanted level is the tier that attention has reached. Keep one track per jurisdiction, such as a harbour district, a whole city, or a starport, because a crew can be hunted on the docks and unknown two districts away. Write the current tier where the players can see it, and read it aloud when it changes.",
+          "Heat is the fictional attention a crew has drawn in one place: patrol interest, witness reports, faction complaints, and evidence left in play. A wanted level is the tier that attention has reached. Define a jurisdiction by which authorities and organisations share reports and can act on them. Use separate district tracks where enforcement or information is meaningfully local; where one authority or organisation shares information and can act across multiple districts, a shared track at that reach can fit. Patrols can still concentrate near the incident, so less local pressure does not mean the crew is unknown. Write the current tier where the players can see it, and read it aloud when it changes.",
           "The Game Master (GM) moves the track; the players move it back down through choices in the fiction. That division keeps agency clear. The crew decides whether to keep working while attention rises or pause and pay to cool down, and the GM decides what each tier makes harder, dearer, or impossible.",
         ],
       },
@@ -118,10 +118,10 @@ export const howDoYouHandleWantedLevelsAndHeatInATabletopRpg: AnswerConfigInput 
       },
       {
         kind: "prose",
-        heading: "Pacing: rise quickly, fall slowly, reset by place",
+        heading: "Pacing: rise quickly, fall slowly, track by reach",
         paragraphs: [
           "Heat that rises one tier per job and falls one tier per downtime period gives a campaign a rhythm the players can plan around. Cap rises at one tier per scene unless the crew does something spectacularly public in the fiction, and announce that exception when it happens. Falling is slower on purpose: a crew that could shed attention between breakfast and lunch would never need to change its behaviour.",
-          "Reset by place, not by session. A new district starts at tier 0 or 1 while the old district keeps its tier on the campaign notes, cooling by one tier after a long absence only if no faction there is keeping the case alive. Returning months later to find the investigator retired and the descriptions stale is a reward the players earned by leaving, and it gives the setting a memory without bookkeeping every street in the city.",
+          "A new district starts at tier 0 or 1 only when relevant reports have not reached its authorities or organisations. If descriptions or complaints have circulated there, carry that attention or recognition across the boundary instead of resetting it. Where reports have not travelled and enforcement is separate, low local Heat is fair. Keep an old district's tier in the campaign notes; it cools by one tier after a long absence only if no faction there is keeping the case alive. Returning months later to find the investigator retired and the descriptions stale is a reward the players earned by leaving, and it gives the setting a memory without bookkeeping every street in the city.",
         ],
       },
       {
@@ -145,7 +145,7 @@ export const howDoYouHandleWantedLevelsAndHeatInATabletopRpg: AnswerConfigInput 
           },
           {
             term: "What the track bought the table",
-            text: "No consequence arrived unannounced. The failed roll changed the fiction through a witness, the fence's warning showed tier 2 before the gate checks began, and cooling down cost time and a favour, priced in advance, rather than a single lucky roll. Next job, the crew cases the guild's inland warehouse instead, in a district where their Heat is still tier 0.",
+            text: "No consequence arrived unannounced. The failed roll changed the fiction through a witness, the fence's warning showed tier 2 before the gate checks began, and cooling down cost time and a favour, priced in advance, rather than a single lucky roll. Next job, the crew cases the guild's inland warehouse instead. Harbour patrols are less concentrated there, but the guild's complaint and the clerk's surviving description still give its people reason to recognise the scarred lookout: the crew is less exposed, not unknown.",
           },
         ],
       },
