@@ -15,6 +15,12 @@ export const CRIME_CAMPAIGNS_TOPIC_CONFIG = {
     "https://assets.codexcryptica.com/og/how-do-you-run-a-gta-inspired-tabletop-rpg-campaign.jpg",
   ogImageAlt:
     "Original coastal fictional city at golden hour with palm boulevard, canal bridges, harbour cranes, hill houses, and a small crew beside an older saloon car",
+  heroImage: {
+    src: "https://assets.codexcryptica.com/topics/crime-campaigns-hero.jpg",
+    alt: "A crew of four leans over a hand-drawn street map under a work lamp on a night-time rooftop, with harbour cranes, canal bridges and a waiting saloon car in the rain-soaked coastal city below",
+    width: 1600,
+    height: 900,
+  },
   primaryCta: {
     heading: "Start with the city and its crews",
     body: "Choose a campaign premise before writing a long plot. Start with the campaign guide, then draft a faction whose goal gives the players a reason to act. Keep the people and relationships worth revisiting in your campaign vault.",
@@ -185,6 +191,12 @@ export const CRIME_CAMPAIGNS_TOPIC_CONFIG = {
           "Next session, show a visible change: the venue's benefit gig attracts new allies, or a rival makes a competing offer. Keep the outcome open and let players decide what to pursue.",
       },
     ],
+    image: {
+      src: "https://assets.codexcryptica.com/topics/crime-campaigns-north-quay.jpg",
+      alt: "On a rain-wet cobbled canal quay at dusk, a crew of three faces a developer's representative and two associates beside a dark car, outside a converted brick warehouse music venue where musicians load gear and locals gather, with construction hoarding and a tower crane behind",
+      width: 1600,
+      height: 900,
+    },
   },
   relatedHeading: "Related campaign resources",
   relatedTopics: [

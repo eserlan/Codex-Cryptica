@@ -63,4 +63,16 @@ describe("crime campaign topic hub (#5716)", () => {
     );
     expect(collection.mainEntity["@type"]).toBe("ItemList");
   });
+
+  it("illustrates the hero and the North Quay worked example from R2", () => {
+    for (const image of [config.heroImage, config.funnel.image]) {
+      expect(image.src).toMatch(
+        /^https:\/\/assets\.codexcryptica\.com\/topics\/crime-campaigns-.+\.jpg$/,
+      );
+      expect(image.alt.length).toBeGreaterThan(20);
+      expect(image.width).toBe(1600);
+      expect(image.height).toBe(900);
+    }
+    expect(config.heroImage.src).not.toBe(config.funnel.image.src);
+  });
 });
