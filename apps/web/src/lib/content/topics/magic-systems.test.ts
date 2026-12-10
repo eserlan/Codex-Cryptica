@@ -227,6 +227,22 @@ describe("magic systems topic hub config (#5680)", () => {
     expect(match?.[0] ?? null).toBeNull();
   });
 
+  it("links the original magic system answer and the hub in both directions", () => {
+    const originalHref = "/answers/how-do-you-create-an-original-magic-system";
+    const creation = CONFIG.pathways.find((p) => p.id === "creation");
+    expect(creation?.links.map((link) => link.href)).toContain(originalHref);
+
+    const answer = getAnswer("how-do-you-create-an-original-magic-system");
+    expect(answer?.relatedTopics.map((topic) => topic.href)).toContain(
+      CONFIG.canonicalPath,
+    );
+    expect(answer?.discovery?.clusters).toContain("magic-systems");
+    expect(
+      topicEntries.find((entry) => entry.id === "topic-magic-systems")
+        ?.relatedIntents,
+    ).toContain("answer-create-original-magic-system");
+  });
+
   it("registers topic-magic-systems as a live indexable hub in discovery entries", () => {
     const entry = topicEntries.find(
       (candidate) => candidate.id === "topic-magic-systems",

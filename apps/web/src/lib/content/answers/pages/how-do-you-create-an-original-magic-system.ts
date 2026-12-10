@@ -15,7 +15,7 @@ export const howDoYouCreateAnOriginalMagicSystem: AnswerConfigInput = {
       heading: "Original means recognisable in use, not unprecedented",
       paragraphs: [
         "Most familiar abilities have been described before: healing, fire, flight, speaking with the dead. Chasing an effect nobody has ever imagined usually produces a longer spell list, not a more distinctive system. Readers and players recognise a system by how it behaves in a scene: who can use it, what the caster has to do in front of witnesses, what it refuses to do, and what trouble follows afterwards.",
-        "That is also where this page differs from a general guide to creating a magic system. The general question is structural: give the magic a source, a cost, hard limits and effects on society. The originality question comes next. Given two systems that both have a source and a cost, what makes one of them feel like itself and the other like any other wizardry with different names?",
+        "That is also where this page differs from the [general guide to creating a magic system](/answers/how-do-you-create-a-magic-system), which is structural: match hard, soft or hybrid rules to your purpose, then set an origin, boundaries, costs or conditions, and effects on society. The originality question comes next. Given two systems that both have a source and a cost, what makes one of them feel like itself and the other like any other wizardry with different names?",
       ],
     },
     {
@@ -38,7 +38,7 @@ export const howDoYouCreateAnOriginalMagicSystem: AnswerConfigInput = {
         },
         {
           term: "Constraint",
-          text: "What the magic cannot do, or can do only under a condition that sometimes fails. One clear constraint is enough to start. It should rule out the obvious easy solution often enough that characters need another plan.",
+          text: "What the magic cannot do, or can do only under a condition that sometimes fails. One clear constraint is enough to start; it can be a countable rule at a tactical table or a taboo or condition in softer magic. It should rule out the obvious easy solution often enough that characters need another plan.",
         },
         {
           term: "Consequence",
@@ -94,11 +94,11 @@ export const howDoYouCreateAnOriginalMagicSystem: AnswerConfigInput = {
         },
         {
           term: "Second change: constraint and consequence",
-          text: "The named place loses the rain it would have had. A valley that was promised a wet week stays dry, its farmers can identify the date and the bell that took it, and the harbour keeps a written register of takings so claims can be argued in the autumn court.",
+          text: "The bell can only draw rain already gathered over an inland parish bound by charter stone to the harbour, never from open sea or a cloudless sky, and the named parish loses the rain it would have had. A valley promised a wet week stays dry, its farmers can identify the date and the bell that took it, and the harbour keeps a written register of takings so claims can be argued in the autumn court.",
         },
         {
           term: "At the table",
-          text: "A warehouse catches fire at night. The party can ask the bell-keeper to take rain from an inland valley that is mid-harvest, try buckets and ropes while the fire spreads, or let the warehouse burn and protect the houses beside it. The players know what the bell does, what it will cost someone else, and who will arrive next week with a claim. The Game Master does not need a new spell; the choice is already difficult.",
+          text: "A warehouse catches fire at night. If every bound parish is dry, the constraint blocks the bell outright and the quay must fight the blaze by hand. Tonight one inland valley of newly sown fields holds rain: the party can ask the bell-keeper to take it, try buckets and ropes while the fire spreads, or let the warehouse burn and protect the houses beside it. The players know what the bell does, when it cannot help, what it will cost someone else, and who will arrive next week with a claim. The Game Master does not need a new spell; the choice is already difficult.",
         },
       ],
     },
@@ -115,8 +115,55 @@ export const howDoYouCreateAnOriginalMagicSystem: AnswerConfigInput = {
       ],
     },
   ],
+  codexConnection: {
+    heading: "Keep the five sentences with the people they affect",
+    paragraphs: [
+      "A system stays recognisable only if its action, constraint and consequence are applied the same way each time they come up. In Codex Cryptica you can record a magical tradition's five sentences as one entity in a local vault and link it to the offices, places and claimant groups its action and consequence touch, such as the bell-keepers, the bound parishes and the autumn court, so the next claim or emergency starts from the rules you already set.",
+    ],
+    linkText: "See how Codex Cryptica works as a worldbuilding tool",
+    href: "/solutions/worldbuilding-tool",
+  },
+  relatedTopics: [
+    {
+      title: "Magic Systems topic hub",
+      description:
+        "Creation, mechanics checks and societal consequences for fantasy magic, gathered in three pathways.",
+      href: "/topics/magic-systems",
+    },
+  ],
+  relatedTools: [
+    {
+      title: "Idea Developer",
+      description:
+        "Uses AI mode to test, challenge or develop a rough magical premise while keeping its recognisable core.",
+      href: "/tools/idea-developer",
+    },
+    {
+      title: "Faction generator",
+      description:
+        "Groups who profit from, license or object to a system's consequence, such as claimants or a rival guild.",
+      href: "/generators/faction",
+    },
+    {
+      title: "Magic item generator",
+      description:
+        "Objects that carry a tradition's action or constraint, useful for testing how the system behaves in a character's hands.",
+      href: "/generators/magic-item",
+    },
+  ],
+  relatedForPages: [
+    {
+      title: "Fantasy Worldbuilding",
+      description:
+        "Keep magical traditions, places, factions and their consequences connected in one local vault.",
+      href: "/for/fantasy-worldbuilding",
+    },
+  ],
   relatedAnswers: [
     "how-do-you-create-a-magic-system",
+    "how-do-you-design-limitations-for-a-magic-system",
+    "what-are-interesting-costs-of-using-magic",
+    "how-do-you-find-loopholes-in-a-magic-system",
     "how-does-magic-change-society-in-a-fantasy-world",
     "how-common-should-magic-be-in-a-fantasy-world",
     "how-should-magic-have-been-discovered-in-my-world",
