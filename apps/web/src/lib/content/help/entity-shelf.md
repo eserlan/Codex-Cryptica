@@ -15,7 +15,7 @@ Built a monster you want in another campaign? A stash of magic items worth reusi
 
 Three ways in:
 
-- Open an entity and click **Send to Shelf** in the **More** menu, in the side panel or in Zen mode
+- Open an entity and click the **Send to Shelf** icon in the toolbar, in the side panel or in Zen mode. If the toolbar is narrow, it is in the **More** menu
 - Select several entities in the **graph**, right-click, and choose **Send to Shelf**
 - Do the same from the **table**
 

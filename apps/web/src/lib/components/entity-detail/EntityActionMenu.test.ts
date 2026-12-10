@@ -12,7 +12,6 @@ const action = (
   label: `Do ${id}`,
   icon: `icon-[lucide--${id}]`,
   run: vi.fn(async () => {}),
-  placement: "menu",
   tone: "default",
   testId: `${id}-button`,
   ...extra,
