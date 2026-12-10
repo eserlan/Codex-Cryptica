@@ -2023,6 +2023,79 @@ describe("published answers", () => {
     );
   });
 
+  it("connects the magic-limitations answer to its cluster and creation pathway", () => {
+    const limitations =
+      answers["how-do-you-design-limitations-for-a-magic-system"];
+    const creationPathway = MAGIC_SYSTEMS_TOPIC_CONFIG.pathways.find(
+      (pathway) => pathway.id === "creation",
+    );
+
+    expect(limitations.relatedTopics.map((topic) => topic.href)).toContain(
+      MAGIC_SYSTEMS_TOPIC_CONFIG.canonicalPath,
+    );
+    expect(limitations.discovery?.relatedIntents).toEqual(
+      expect.arrayContaining(["topic-magic-systems"]),
+    );
+    expect(creationPathway?.links).toHaveLength(8);
+    expect(creationPathway?.links.map((link) => link.href)).toContain(
+      "/answers/how-do-you-design-limitations-for-a-magic-system",
+    );
+    expect(limitations.codexConnection?.href).toBe(
+      "/solutions/worldbuilding-tool",
+    );
+    expect(limitations.relatedTools.map((tool) => tool.href)).toEqual([
+      "/generators/artifact-generator",
+      "/generators/magic-item",
+      "/generators/faction",
+    ]);
+    expect(limitations.relatedForPages.map((page) => page.href)).toEqual([
+      "/for/fantasy-worldbuilding",
+    ]);
+
+    const example = limitations.sections.find(
+      (section) => section.kind === "example",
+    );
+    const exampleItems =
+      example?.kind === "example" ? (example.items ?? []) : [];
+    const prohibition = exampleItems.find(
+      (item) => item.term === "Capacity and hard prohibition",
+    );
+    const partyChoice = exampleItems.find(
+      (item) => item.term === "What the party actually does",
+    );
+    expect(prohibition?.text).toContain(
+      "can never restore the drowned to life",
+    );
+    expect(prohibition?.text).toContain(
+      "report another person's unspoken thoughts",
+    );
+    expect(prohibition?.text).not.toContain("show a face");
+    expect(partyChoice?.text).toContain(
+      "no second chance to question the captain this season",
+    );
+
+    const boundaries = limitations.sections.find(
+      (section) => section.kind === "list",
+    );
+    const boundaryItems = boundaries?.kind === "list" ? boundaries.items : [];
+    expect(
+      boundaryItems.find((item) => item.term.startsWith("Prerequisites"))?.text,
+    ).toContain("a guild seal or sworn office the rite itself requires");
+    expect(
+      boundaryItems.find((item) => item.term.startsWith("Capacity"))?.text,
+    ).toContain("named tendencies and exceptions for folkloric magic");
+    expect(
+      boundaryItems.find((item) => item.term.startsWith("Reliability"))?.text,
+    ).toContain("always delivers complete, accurate answers");
+
+    const prices = limitations.sections.find(
+      (section) => section.heading === "Keep prices paid in their own column",
+    );
+    expect(prices?.paragraphs[0]).toContain(
+      "state what a normal successful working costs the caster",
+    );
+  });
+
   it("keeps the magic-cost example and cluster links aligned", () => {
     const costs = answers["what-are-interesting-costs-of-using-magic"];
     const example = costs.sections.find(

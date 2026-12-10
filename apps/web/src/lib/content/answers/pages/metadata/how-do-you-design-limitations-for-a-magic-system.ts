@@ -20,6 +20,7 @@ const discovery = {
   uniqueValue:
     "A limitation-first framework that separates scope, prerequisites, capacity, hard prohibitions, reliability and exceptions from prices paid, with a worked drowned-register example showing how each boundary creates a player choice.",
   relatedIntents: [
+    "topic-magic-systems",
     "answer-create-magic-system",
     "answer-interesting-costs-of-using-magic",
     "answer-how-does-magic-change-society-in-a-fantasy-world",
