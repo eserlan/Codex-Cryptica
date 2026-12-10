@@ -14,7 +14,7 @@ export const howDoYouRunASoloCrimeSandboxRpg: AnswerConfigInput = {
       kind: "prose",
       heading: "What a crime sandbox adds to ordinary solo play",
       paragraphs: [
-        "General solo play answers one problem: who decides what happens when there is no game master (GM) at the table? A crime sandbox adds a second problem. Your character must be able to choose the next job, offend someone by taking it, and meet the consequences several sessions later. A string of unrelated burglaries and chases does not yet give you that.",
+        "General solo play answers one problem: who decides what happens when there is no game master (GM) at the table? A crime sandbox adds a second problem. Your character chooses jobs that change circumstances or relationships, then sees how those changes carry forward. A string of unrelated burglaries and chases does not yet give you that.",
         "Keep all crime fictional and at the level of game fiction: patrons, targets, guards, clocks and consequences. You need three persistent pressures. Factions pursue their own moves between jobs. Heat records how much official attention your recent work has attracted. Debts, injuries and reputation change which jobs are offered next. When those three move on paper, the city answers back without a GM inventing a plot for you.",
       ],
     },
@@ -42,7 +42,7 @@ export const howDoYouRunASoloCrimeSandboxRpg: AnswerConfigInput = {
         },
         {
           term: "A job board with three offers",
-          text: "Keep three fictional jobs available at a time. Each needs a patron, a target or task, a place, a payment or favour, a likely complication and a faction that will notice success. Replace a completed or refused job after downtime, not during a job.",
+          text: "Keep three fictional jobs available at a time. Each needs a patron, a target or task, a place, a payment or favour, a likely complication and a faction with a stake in the outcome. Replace a completed or refused job after downtime, not during a job.",
         },
       ],
     },
@@ -69,8 +69,8 @@ export const howDoYouRunASoloCrimeSandboxRpg: AnswerConfigInput = {
           text: "Fill one heat segment when a witness reports you, a camera or guard post records you, or you use open force in a watched place. Fill a faction project segment at the end of a job if that faction had time and reason to advance. Do not tick either clock simply because a die roll failed.",
         },
         {
-          term: "Play one reaction scene",
-          text: "Show the strongest consequence where your character can meet it: a patron pays less, a watch officer visits a contact, a rival leaves a warning, prices rise. One played scene teaches you more about the city than three lines of bookkeeping.",
+          term: "Check for a reaction",
+          text: "Check what established events change. Show a reaction only when they call for one: a patron pays less, a beneficiary offers access, a watch officer visits a contact, a rival leaves a warning, prices rise. A favourable result may bring a benefit, while a quiet or unresolved outcome may need no immediate response.",
         },
         {
           term: "Take downtime and write the city back down",
@@ -82,8 +82,8 @@ export const howDoYouRunASoloCrimeSandboxRpg: AnswerConfigInput = {
       kind: "prose",
       heading: "Choosing a job that creates a campaign",
       paragraphs: [
-        "A useful job offer fits on four lines: who pays, what changes hands or changes state, where your character must go, and who loses if it succeeds. Add the payment last. If nobody loses, the job may still pay, but it will not move the sandbox. If the loser is named, you already know where the reaction scene can come from.",
-        "Vary the verbs on the board. A theft, an escort across the city, a negotiation under a false pretext, a rescue from official custody and a delivery that must not be opened create different scenes and different kinds of heat. Avoid a board of three break-ins with different buildings pasted on. When you complete a job, replace it with an offer that grows from the fallout at least half the time: the loser hires, the winner expands, or a bystander asks for help.",
+        "A useful job offer fits on four lines: who pays, what changes, where your character must go, and who has reason to care. Add the payment last. A loser is one useful conflict prompt; a beneficiary, new access or a dependency can move the sandbox too. Ask what changes and who has a stake in it; sometimes nobody reacts yet.",
+        "Vary the verbs on the board. A theft, an escort across the city, a negotiation under a false pretext, a rescue from official custody and a delivery that must not be opened create different scenes and different kinds of heat. Avoid a board of three break-ins with different buildings pasted on. A useful default is to seed the board with an offer suggested by fallout, when one arises: the loser hires, the beneficiary expands, or a bystander asks for help. Other jobs can come from existing pressures or unrelated leads; no immediate sequel is required.",
       ],
     },
     {
@@ -160,9 +160,9 @@ export const howDoYouRunASoloCrimeSandboxRpg: AnswerConfigInput = {
         "What changed hands, who paid, and what your character still owes or is owed.",
         "Heat now, the trigger for the last segment filled, and what would clear heat in this city.",
         "Each faction clock that moved, why it moved, and the visible sign your character could notice.",
-        "One contact whose standing changed, stated in plain words such as trusted, frightened or barred.",
+        "Contacts whose standing changed because of established events, if any, stated in plain words such as trusted, frightened or barred.",
         "One fact from an oracle or AI GM that you accepted into the record, with any contradiction resolved.",
-        "The three jobs on the new board, with at least one that follows from the job you have just finished.",
+        "The three jobs currently on the board; add a fallout offer when an established consequence points to one.",
       ],
     },
   ],
@@ -177,7 +177,7 @@ export const howDoYouRunASoloCrimeSandboxRpg: AnswerConfigInput = {
       system: "Scum and Villainy",
       rationale:
         "The same score and downtime structure moves to a starship crew taking jobs among sector factions, with Heat and faction status carrying between sessions.",
-      href: "https://www.evilhat.com/home/scum-villainy/",
+      href: "https://evilhat.com/product/scum-and-villainy/",
     },
     {
       system: "Worlds Without Number",
