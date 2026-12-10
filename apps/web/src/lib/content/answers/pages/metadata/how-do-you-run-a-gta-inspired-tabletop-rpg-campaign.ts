@@ -87,7 +87,7 @@ const summary: AnswerSummary = {
   question: "How do you run a GTA-inspired tabletop RPG campaign?",
   kind: "framework",
   shortAnswer:
-    "Run a GTA-inspired tabletop RPG campaign as a crime sandbox in one original fictional city: agree the tone and limits in session zero, build five districts and a three-faction triangle, then repeat a job loop of offer, legwork, job, getaway, and downtime. Track police heat separately from underworld reputation, and let every job change a district, a debt, or a faction position so the city the crew returns to is not the city they left.",
+    "Run a GTA-inspired tabletop RPG campaign as a crime sandbox in one original fictional city: agree the tone and limits in session zero, build five districts and a three-faction triangle, then repeat a job loop of offer, legwork, job, getaway, and downtime. Track police heat separately from underworld reputation, and record a district, debt, or faction-position change only when a job's events support one; some jobs may leave the city unchanged.",
   category: "adventure-design",
   publishedAt: "2026-12-09",
   labels: ["modern", "heist"],
