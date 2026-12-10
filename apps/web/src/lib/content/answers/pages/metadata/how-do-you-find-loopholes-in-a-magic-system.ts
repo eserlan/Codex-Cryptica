@@ -20,6 +20,7 @@ const discovery = {
   uniqueValue:
     "An adversarial stress test for draft magic rules that tries stacking, repetition, scale, resource substitution, delegation and unintended consequences, then separates clever use from plot-breaking exploits and repairs the rule while keeping its premise.",
   relatedIntents: [
+    "answer-interesting-costs-of-using-magic",
     "answer-create-magic-system",
     "answer-how-does-magic-change-society-in-a-fantasy-world",
     "answer-how-common-should-magic-be-in-a-fantasy-world",
@@ -27,6 +28,11 @@ const discovery = {
     "answer-handle-divination-magic-without-solving-every-mystery",
   ],
   acknowledgedOverlap: [
+    {
+      with: "answer-interesting-costs-of-using-magic",
+      reason:
+        "The costs answer checks whether the cheapest response to a price trains the intended behaviour; this answer tests whether substitution or delegation makes a draft rule cheap, repeatable and premise-breaking.",
+    },
     {
       with: "answer-create-magic-system",
       reason:

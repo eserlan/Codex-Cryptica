@@ -14,8 +14,8 @@ export const whatAreInterestingCostsOfUsingMagic: AnswerConfigInput = {
       kind: "prose",
       heading: "A cost has to change the choice, not only the price",
       paragraphs: [
-        "A limit says what magic cannot do. A cost says what the caster, the party or somebody else gives up when it does work. The two are often confused, and the confusion produces flat design: a spell that drains a resource nobody tracks, harms a caster nobody cares about, or risks a consequence that never arrives at the table. If casting still feels like the obvious answer in every situation, the cost is decoration.",
-        "Start from one effect your table actually uses, such as healing, sending a message, mending a gate or lighting a flooded road. Ask three questions about that effect before you invent any flavour: when does the bill arrive, who pays it, and can that payment be recovered, repaid or passed to someone else? The answers decide behaviour far more than the name of the resource does. A small cost paid at once encourages frequent, casual use. The same cost saved up and charged a month later encourages borrowing, denial and a difficult conversation when it lands.",
+        "A [limit](/answers/how-do-you-design-limitations-for-a-magic-system) says what magic cannot do. A cost says what the caster, the party or somebody else gives up when it does work. The two are often confused, and the confusion produces flat design: a spell that drains a resource nobody tracks, harms a caster nobody cares about, or risks a consequence that never arrives at the table. If casting still feels like the obvious answer in every situation, the cost is decoration.",
+        "Start from one effect your table or story actually uses, such as healing, sending a message, mending a gate or lighting a flooded road. Ask three questions about that effect before you invent any flavour: when does the bill arrive, who pays it, and can that payment be recovered, repaid or passed to someone else? The answers decide behaviour far more than the name of the resource does. A small cost paid at once encourages frequent, casual use. The same cost saved up and charged a month later encourages borrowing, denial and a difficult conversation when it lands.",
       ],
     },
     {
@@ -55,7 +55,7 @@ export const whatAreInterestingCostsOfUsingMagic: AnswerConfigInput = {
         [
           "Uncertain",
           "At an unknown time, in an unknown size, paid by whoever is exposed when it lands",
-          "Players weigh a gamble rather than a price. It works only when the range of outcomes is known in advance, even if the result is not.",
+          "Players weigh a gamble rather than a price. It stays fair when the kind and gravity of risk are telegraphed in advance, through clear rules in tactical play or omens and folklore in softer magic, even when the exact outcome stays unknown.",
         ],
       ],
     },
@@ -95,24 +95,24 @@ export const whatAreInterestingCostsOfUsingMagic: AnswerConfigInput = {
       kind: "example",
       heading: "Worked example: the harbour light at Kellwick",
       paragraphs: [
-        "Kellwick is a harbour town cut off when the causeway floods. Its wardens can raise a steady light over the water so boats and carts can cross in the dark. The system has no resource pool: any trained warden can raise the light. The costs below are what stop the light from ending every travel problem in the campaign.",
+        "Kellwick is a harbour town cut off when the causeway floods. Its wardens can raise a steady light over the water so boats can cross the bay in the dark while carts wait for low water. The system has no resource pool: any trained warden can raise the light. The costs below are what stop the light from ending every travel problem in the campaign.",
       ],
       items: [
         {
           term: "The need",
-          text: "The party reaches Kellwick at dusk with a wounded ally who needs the surgeon across the bay, and a cargo of grain that will spoil if it waits two days for the tide road. A boat can cross in an hour under the harbour light, or the party can wait, or pay a smuggler who knows the unlit channel and asks no questions because his passengers can give no answers either.",
+          text: "The party reaches Kellwick at dusk with a wounded ally who needs the surgeon across the bay, and a cargo of grain that will spoil if it waits two days for the tide road. A boat can cross in an hour under the harbour light, or the party can wait, or hire a smuggler who knows the unlit channel and takes an undated favour in kind because his passengers can give no answers either.",
         },
         {
           term: "The cost stack",
-          text: "Raising the light is immediate in one sense: the warden on duty must stand on the exposed jetty for the whole crossing and can do nothing else, so the harbour loses its lookout. It is externalised in another: the light draws the attention of the customs house, whose clerk records every night crossing and charges the boat's owner at the end of the month. It is social for the warden who raises it without an entry in the register, because the guild treats an unrecorded crossing as private hire and can strike her name off for a season. The uncertain part is stated plainly at the jetty: on a still night the light carries, and pilots from the rival port at Anselm can time Kellwick's traffic by it.",
+          text: "Raising the light is immediate in one sense: the warden on duty must stand on the exposed jetty for the whole crossing and can do nothing else, so the harbour loses its lookout. It is externalised in another: the light draws the attention of the customs house, whose clerk records each crossing entered in the register and charges the boat's owner at the end of the month. It is social for the warden who raises it without an entry in the register, because the guild treats an unrecorded crossing as private hire and can strike her name off for a season. The uncertain part is stated plainly at the jetty: on a still night the light carries, and pilots from the rival port at Anselm can time Kellwick's traffic by it.",
         },
         {
           term: "What the players can choose",
-          text: "The party can pay the recorded fee and cross openly tonight, which helps the wounded ally and puts their names and cargo in the customs ledger the antagonist's agent reads each month. They can wait two days, keep out of the ledger, and arrive after the grain has spoiled and the surgeon's other patient has taken the bed. They can hire the smuggler, avoid both the ledger and the delay, and owe a man who collects favours in kind. Each route solves the crossing and creates a different next problem, and the players can see all three before they commit.",
+          text: "The party can cross openly tonight by guaranteeing or reimbursing the boatman's customs bill, due at the end of the month. The warden leaves the harbour without its lookout for an hour, the beam may let Anselm's pilots time Kellwick's traffic on a still night, and the crossing puts the party's names and cargo in the monthly ledger read by the antagonist's agent. They can persuade a warden to raise the light off the register, keeping their names out of the ledger but risking her guild standing: if discovered, she can lose her place for a season, and the party will owe support to her household. Or they can refuse the light, wait two days for the tide road and stay unseen while the grain spoils and their wounded ally risks worsening before reaching the surgeon, or hire the smuggler through the unlit channel for an undated favour in kind. Each route offers a choice the players can weigh before they commit.",
         },
         {
           term: "Why it works",
-          text: "No points were spent and nothing was rolled to decide whether the light worked. The choice came from timing, bearer and recovery: the fee can be repaid, a struck-off name takes a season to restore, and a favour owed to the smuggler has no date on it. Change only the bearer, so the warden's guild pays the customs charge as a standing arrangement, and the same light becomes a routine civic service with a queue instead of a dilemma. That is the test of the design: moving the cost should visibly move the behaviour.",
+          text: "No points were spent and nothing was rolled to decide whether the light worked. The choice came from timing, bearer and recovery: the party can repay the boatman's bill, a struck-off name takes a season to restore, and a favour owed to the smuggler has no date on it. Change who bears the charge and exposure: under a blanket harbour charter, the warden's guild runs scheduled night crossings, accepts the beam's visibility as a public risk, keeps no passenger ledger and leaves the keeper without personal liability. The same light then becomes a routine civic ferry with a queue instead of a dilemma. That is the test of the design: moving the cost should visibly move the behaviour.",
         },
       ],
     },
@@ -133,7 +133,60 @@ export const whatAreInterestingCostsOfUsingMagic: AnswerConfigInput = {
       ],
     },
   ],
+  codexConnection: {
+    heading: "Tracking the costs of magic in Codex Cryptica",
+    paragraphs: [
+      "Record each capability's cost, timing, bearer and recovery terms on linked entities in a local Codex Cryptica vault. Connect debts, registers and patrons to the factions, settlements and characters affected, so a cost's path through the setting stays visible.",
+      "Use Labels and entity connections to follow who owes what, who can call in a bargain, and what must happen before a cost is repaid or recovered.",
+    ],
+    linkText: "Explore the worldbuilding tool",
+    href: "/solutions/worldbuilding-tool",
+  },
+  relatedTools: [
+    {
+      title: "Artifact generator",
+      description:
+        "Create magical objects with powers, limits and costs that can shape a setting.",
+      href: "/generators/artifact-generator",
+    },
+    {
+      title: "Faction generator",
+      description:
+        "Build the guilds, patrons and institutions that set or collect the costs of magic.",
+      href: "/generators/faction",
+    },
+    {
+      title: "Settlement generator",
+      description:
+        "Develop the settlements where magical costs shape work, trade and daily life.",
+      href: "/generators/settlement",
+    },
+  ],
+  relatedForPages: [
+    {
+      title: "Fantasy worldbuilding",
+      description:
+        "Connect magic costs to the people, places and institutions that shape a fantasy setting.",
+      href: "/for/fantasy-worldbuilding",
+    },
+    {
+      title: "Economy and trade worldbuilding",
+      description:
+        "Trace how magical costs affect trade, scarcity and who pays across an economy.",
+      href: "/for/economy-trade",
+    },
+  ],
+  relatedTopics: [
+    {
+      title: "Magic Systems Topic Hub",
+      href: "/topics/magic-systems",
+      description:
+        "Follow guides, a worked example and generators across magic creation, table evaluation and world consequences.",
+    },
+  ],
   relatedAnswers: [
+    "how-do-you-design-limitations-for-a-magic-system",
+    "how-do-you-find-loopholes-in-a-magic-system",
     "how-do-you-create-a-magic-system",
     "how-does-magic-change-society-in-a-fantasy-world",
     "how-common-should-magic-be-in-a-fantasy-world",

@@ -21,11 +21,17 @@ const discovery = {
     "A limitation-first framework that separates scope, prerequisites, capacity, hard prohibitions, reliability and exceptions from prices paid, with a worked drowned-register example showing how each boundary creates a player choice.",
   relatedIntents: [
     "answer-create-magic-system",
+    "answer-interesting-costs-of-using-magic",
     "answer-how-does-magic-change-society-in-a-fantasy-world",
     "answer-how-common-should-magic-be-in-a-fantasy-world",
     "answer-handle-divination-magic-without-solving-every-mystery",
   ],
   acknowledgedOverlap: [
+    {
+      with: "answer-interesting-costs-of-using-magic",
+      reason:
+        "This answer defines what magic cannot do or the conditions under which it works; the costs answer distinguishes those boundaries from what a successful working demands and who pays for it.",
+    },
     {
       with: "answer-create-magic-system",
       reason:
