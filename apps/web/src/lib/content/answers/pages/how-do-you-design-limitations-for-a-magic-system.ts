@@ -127,6 +127,7 @@ export const howDoYouDesignLimitationsForAMagicSystem: AnswerConfigInput = {
     "how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",
     "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
     "how-to-keep-character-death-meaningful-with-resurrection",
+    "how-do-you-create-an-original-magic-system",
   ],
   discovery: metadata.discovery,
   seo: {

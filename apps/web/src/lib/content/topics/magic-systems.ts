@@ -103,6 +103,13 @@ export const MAGIC_SYSTEMS_TOPIC_CONFIG = {
             "Build around four pillars (source and conduit, inescapable cost, hard limitations and societal ripples) plus friction categories, the Ash-Weaving example and a consistency checklist.",
         },
         {
+          title: "How Do You Create an Original Magic System?",
+          href: "/answers/how-do-you-create-an-original-magic-system",
+          badge: "Originality",
+          description:
+            "Change theme, source, action, constraint and consequence together to turn a familiar premise into a recognisable system, tested in a scene with a witness.",
+        },
+        {
           title: "How Should Magic Have Been Discovered in My World?",
           href: "/answers/how-should-magic-have-been-discovered-in-my-world",
           badge: "Origin & History",
