@@ -177,12 +177,12 @@ export const howDoYouHandleWantedLevelsAndHeatInATabletopRpg: AnswerConfigInput 
       },
     ],
     relatedTopics: [
-    {
-      title: "Crime & Urban Sandbox Campaigns",
-      description:
-        "Find campaign systems, city design, rival factions, heat mechanics and solo play in one topic hub.",
-      href: "/topics/crime-campaigns",
-    },
+      {
+        title: "Crime & Urban Sandbox Campaigns",
+        description:
+          "Find campaign systems, city design, rival factions, heat mechanics and solo play in one topic hub.",
+        href: "/topics/crime-campaigns",
+      },
       {
         title: "Heist topic hub",
         description:

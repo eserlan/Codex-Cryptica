@@ -321,7 +321,7 @@ export const topicEntries: DiscoveryEntryInput[] = [
     intentAliases: ["rpg topic hubs", "ttrpg campaign topics list"],
     userJob: "navigate",
     uniqueValue:
-      "Lists every live topic hub (heists, puzzles, pirates, solo play, D&D, star systems, magic systems) in one crawlable directory so a reader can choose a campaign theme and reach its guides, examples and generators. /explore is the site-wide portal to every section; this page covers only topic hubs.",
+      "Lists every live topic hub (heists, puzzles, pirates, solo play, D&D, star systems, magic systems, crime campaigns) in one crawlable directory so a reader can choose a campaign theme and reach its guides, examples and generators. /explore is the site-wide portal to every section; this page covers only topic hubs.",
     relatedIntents: ["explore-index"],
     indexable: true,
     status: "live",
