@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { onOpfsMutation, type OpfsMutationEvent } from "#lib/utils/opfs.js";
 import {
   ADVENTURE_JSON_V1_FORMAT_VERSION,
   computeAdventureJsonHash,
@@ -341,5 +342,38 @@ describe("AdventurePackageRepository", () => {
 
     expect(result.status).toBe("removed");
     expect(await repo.loadStored("vault-1", saved.hash)).toBeNull();
+  });
+
+  it("emits OPFS put and delete mutations and tolerates listener errors", async () => {
+    const root = createInMemoryDirectoryHandle();
+    const repo = new AdventurePackageRepository(async () => root);
+    const events: OpfsMutationEvent[] = [];
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const unsub = onOpfsMutation((e) => events.push(e));
+    const unsubThrow = onOpfsMutation(() => {
+      throw new Error("listener boom");
+    });
+
+    try {
+      const io = repo.createIO("vault-1");
+      await io.write(".codex/adventures/packages/abc.json", "{}");
+      await io.remove!(".codex/adventures/packages/abc.json");
+      expect(events).toEqual([
+        {
+          type: "put",
+          vaultId: "vault-1",
+          filePath: ".codex/adventures/packages/abc.json",
+        },
+        {
+          type: "delete",
+          vaultId: "vault-1",
+          filePath: ".codex/adventures/packages/abc.json",
+        },
+      ]);
+    } finally {
+      unsub();
+      unsubThrow();
+      warnSpy.mockRestore();
+    }
   });
 });

@@ -506,6 +506,7 @@
       "name": "@codex/importer",
       "version": "0.0.0",
       "dependencies": {
+        "@codex/events": "workspace:*",
         "@codex/runtime": "workspace:*",
         "@google/generative-ai": "^0.24.1",
         "@types/turndown": "^5.0.6",

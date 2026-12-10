@@ -5,6 +5,8 @@
 export {
   type Clock,
   type IdGenerator,
+  type VaultLockFn,
   systemClock,
   systemIdGenerator,
+  withVaultMirrorLock,
 } from "@codex/runtime";

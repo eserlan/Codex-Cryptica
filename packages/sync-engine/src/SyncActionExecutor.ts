@@ -82,6 +82,7 @@ export class SyncActionExecutor {
               opfsBackend,
             ),
           });
+          (result.verified ??= []).push(action.path);
           break;
         }
 
@@ -154,6 +155,8 @@ export class SyncActionExecutor {
           if (shouldUpload) {
             if (!action.registryEntry) result.created.push(action.path);
             else result.updated.push(action.path);
+          } else {
+            (result.verified ??= []).push(action.path);
           }
           break;
         }
@@ -228,6 +231,8 @@ export class SyncActionExecutor {
           if (shouldUpload) {
             if (!action.registryEntry) result.created.push(action.path);
             else result.updated.push(action.path);
+          } else {
+            (result.verified ??= []).push(action.path);
           }
           break;
         }
@@ -263,6 +268,7 @@ export class SyncActionExecutor {
                   action.registryEntry,
                 ),
               });
+              (result.verified ??= []).push(action.path);
               break;
             }
           }

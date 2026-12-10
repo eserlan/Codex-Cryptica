@@ -155,6 +155,7 @@ describe("IndexNow Cluster Resolution (#3164)", () => {
     expect(routes).toHaveLength(
       getClusterRoutes("heist").length + CATALOGUE_HUBS.length,
     );
+    expect(new Set(routes).size).toBe(routes.length);
   });
 });
 

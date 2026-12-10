@@ -1,5 +1,12 @@
 import { getDB } from "./idb";
 import { hashBlob } from "@codex/sync-engine";
+import {
+  emitOpfsMutation,
+  onOpfsMutation,
+  type OpfsMutationEvent,
+} from "@codex/events";
+
+export { emitOpfsMutation, onOpfsMutation, type OpfsMutationEvent };
 
 export interface FileEntry {
   handle: FileSystemFileHandle;
@@ -12,6 +19,18 @@ function normalizeVaultId(vaultId?: string | null): string | null {
   if (!vaultId) return null;
   const trimmed = vaultId.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+function toVaultRelativePath(vaultId: string | null, path: string[]): string {
+  if (
+    vaultId &&
+    path.length >= 2 &&
+    path[0] === VAULTS_DIR &&
+    path[1] === vaultId
+  ) {
+    return path.slice(2).join("/");
+  }
+  return path.join("/");
 }
 
 async function persistOpfsState(
@@ -236,18 +255,25 @@ export async function writeOpfsFile(
   await writable.write(content);
   await writable.close();
 
+  const normalizedVaultId = normalizeVaultId(vaultId);
+  const relativePath = toVaultRelativePath(normalizedVaultId, path);
+
   try {
     const writtenFile = await fileHandle.getFile();
-    await persistOpfsState(
-      normalizeVaultId(vaultId),
-      path.join("/"),
-      writtenFile,
-    );
+    await persistOpfsState(normalizedVaultId, relativePath, writtenFile);
   } catch (err) {
     console.warn(
       `[OPFS] Failed to update fingerprint cache for ${path.join("/")}. Sync performance may be affected.`,
       err,
     );
+  }
+
+  if (normalizedVaultId && relativePath.length > 0) {
+    emitOpfsMutation({
+      type: "put",
+      vaultId: normalizedVaultId,
+      filePath: relativePath,
+    });
   }
 }
 
@@ -278,14 +304,25 @@ export async function deleteOpfsEntry(
     throw err;
   }
 
+  const normalizedVaultId = normalizeVaultId(vaultId);
+  const relativePath = toVaultRelativePath(normalizedVaultId, path);
+
   // Best-effort cache cleanup
   try {
-    await deleteOpfsState(normalizeVaultId(vaultId), path.join("/"));
+    await deleteOpfsState(normalizedVaultId, relativePath);
   } catch (err) {
     console.warn(
       `[OPFS] Failed to clear fingerprint cache for ${path.join("/")}`,
       err,
     );
+  }
+
+  if (normalizedVaultId && relativePath.length > 0) {
+    emitOpfsMutation({
+      type: "delete",
+      vaultId: normalizedVaultId,
+      filePath: relativePath,
+    });
   }
 }
 
