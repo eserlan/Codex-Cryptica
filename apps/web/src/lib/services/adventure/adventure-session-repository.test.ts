@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { onOpfsMutation, type OpfsMutationEvent } from "#lib/utils/opfs.js";
 import { parseAdventureSession } from "@codex/adventure-engine";
 import { AdventureSessionRepository } from "./adventure-session-repository";
 import type { AdventurePackagePinLock } from "./adventure-package-pin-lock";
@@ -706,5 +707,85 @@ describe("AdventureSessionRepository.list with several active adventures", () =>
       sessions.pinned.sourcePackage,
     );
     expect(result.entries[1]?.sourcePackage).toBeUndefined();
+  });
+
+  it("emits OPFS put and delete mutations on session save and delete", async () => {
+    const files = new Map<string, string>();
+    const adventuresDir = {
+      async getFileHandle(name: string, opts?: { create?: boolean }) {
+        if (!files.has(name) && !opts?.create) {
+          const err = new Error("NotFoundError");
+          err.name = "NotFoundError";
+          throw err;
+        }
+        return {
+          getFile: async () => ({
+            text: async () => files.get(name) ?? "",
+          }),
+          createWritable: async () => {
+            let next = "";
+            return {
+              write: async (chunk: string) => {
+                next = chunk;
+              },
+              close: async () => {
+                files.set(name, next);
+              },
+              abort: async () => {},
+            };
+          },
+        };
+      },
+      async removeEntry(name: string) {
+        files.delete(name);
+      },
+      async *entries() {
+        for (const name of files.keys()) yield [name, { kind: "file" }];
+      },
+    };
+    const root = {
+      getDirectoryHandle: async () => ({
+        getDirectoryHandle: async () => adventuresDir,
+      }),
+    } as unknown as FileSystemDirectoryHandle;
+
+    const repo = new AdventureSessionRepository(async () => root);
+    const events: OpfsMutationEvent[] = [];
+    const unsub = onOpfsMutation((e) => events.push(e));
+    try {
+      const s = {
+        ...initialSession({
+          vaultId: "vault-1",
+          title: "Journey",
+          premise: "Explore",
+          playerCharacter: {
+            kind: "provisional",
+            name: "Mara",
+            description: "Guide",
+          },
+          now: "2026-01-01T00:00:00.000Z",
+          idGenerator: () => "sess-1",
+        }),
+        status: "archived" as const,
+      };
+      const saved = await repo.save(null, s);
+      expect(saved.ok).toBe(true);
+      const deleted = await repo.deleteArchived("vault-1", "sess-1", 0);
+      expect(deleted.ok).toBe(true);
+      expect(events).toEqual([
+        {
+          type: "put",
+          vaultId: "vault-1",
+          filePath: ".codex/adventures/sess-1.json",
+        },
+        {
+          type: "delete",
+          vaultId: "vault-1",
+          filePath: ".codex/adventures/sess-1.json",
+        },
+      ]);
+    } finally {
+      unsub();
+    }
   });
 });
