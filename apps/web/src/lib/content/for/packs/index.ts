@@ -28,6 +28,7 @@ import { postApocalypticRpgs } from "./post-apocalyptic-rpgs";
 import { steampunkRpgs } from "./steampunk-rpgs";
 import { weirdWestRpgs } from "./weird-west-rpgs";
 import { economyTrade } from "./economy-trade";
+import { crimeSandboxCampaigns } from "./crime-sandbox-campaigns";
 
 export const packs: Record<string, LandingPageConfig> = {
   "vampire-the-masquerade": vampireTheMasquerade,
@@ -57,4 +58,5 @@ export const packs: Record<string, LandingPageConfig> = {
   traveller,
   conspiracy,
   "economy-trade": economyTrade,
+  "crime-sandbox-campaigns": crimeSandboxCampaigns,
 };

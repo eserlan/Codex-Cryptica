@@ -1771,4 +1771,30 @@ describe("Landing Page Registry", () => {
       expect(page?.disclaimer).toBeUndefined();
     });
   });
+
+  describe("Crime Sandbox Campaigns Pack", () => {
+    const page = getLandingPage("crime-sandbox-campaigns");
+
+    it("is a modern use-case page with a non-affiliation disclaimer", () => {
+      expect(page?.kind).toBe("use-case");
+      expect(page?.theme).toBe("modern");
+      expect(page?.disclaimer).toContain("not affiliated");
+    });
+
+    it("links reciprocally with the sandbox guide and out to the crime hub", () => {
+      const hrefs = page?.recommendedTools.map((tool) => tool.href);
+      expect(hrefs).toContain("/for/sandbox-campaigns");
+      expect(hrefs).toContain("/topics/crime-campaigns");
+      expect(
+        getLandingPage("sandbox-campaigns")?.recommendedTools.map(
+          (tool) => tool.href,
+        ),
+      ).toContain("/for/crime-sandbox-campaigns");
+    });
+
+    it("keeps the trademark out of the page's headline copy", () => {
+      const headline = JSON.stringify([page?.seo, page?.hero, page?.cta]);
+      expect(headline).not.toMatch(/GTA|Grand Theft/i);
+    });
+  });
 });
