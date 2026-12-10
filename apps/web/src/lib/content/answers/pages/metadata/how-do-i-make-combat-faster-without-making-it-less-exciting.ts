@@ -37,6 +37,19 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-keep-players-engaged-during-other-players-turns-in-combat",
+  "how-do-you-run-dnd-for-a-large-group-of-players",
+  "how-do-i-balance-rpg-combat-encounters-without-a-tpk",
+  "how-do-you-make-a-tabletop-rpg-session-more-engaging",
+  "can-you-play-a-tabletop-rpg-in-30-minute-sessions",
+  "how-do-i-prepare-a-dnd-session",
+  "what-can-i-do-on-my-turn-in-dnd-combat",
+  "how-do-i-combine-multiple-enemies-into-one-squad-in-an-rpg",
+  "how-do-i-track-monsters-initiative-and-hit-points-in-dnd-combat",
+  "how-do-i-balance-one-powerful-enemy-against-many-weaker-enemies",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-make-combat-faster-without-making-it-less-exciting",
   question: "How do I make combat faster without making it less exciting?",
@@ -53,4 +66,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

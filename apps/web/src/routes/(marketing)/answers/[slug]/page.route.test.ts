@@ -51,6 +51,9 @@ describe("contextual naming links", () => {
     expect(link.getAttribute("href")).toBe("/generators/fantasy-names");
     expect(link.classList.contains("text-theme-text")).toBe(true);
     expect(link.classList.contains("text-theme-primary")).toBe(false);
+    expect(link.classList.contains("focus-visible:outline-theme-text")).toBe(
+      true,
+    );
     link.click();
     expect(spy).toHaveBeenCalledWith({
       sourceKind: "answer",

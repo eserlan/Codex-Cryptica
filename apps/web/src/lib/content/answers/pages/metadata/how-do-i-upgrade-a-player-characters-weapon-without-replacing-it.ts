@@ -30,6 +30,16 @@ const discovery = {
   acknowledgedOverlap: [],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-balance-rpg-combat-encounters-without-a-tpk",
+  "how-do-you-create-a-magic-system",
+  "what-can-players-actually-buy-and-sell-in-a-fantasy-settlement",
+  "how-do-you-make-a-boss-fight-memorable-in-a-tabletop-rpg",
+  "how-do-i-give-specialist-characters-spotlight",
+  "how-do-i-make-a-player-base-matter-in-an-rpg-campaign",
+  "how-much-loot-and-how-many-magic-items-should-i-give-my-players",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-upgrade-a-player-characters-weapon-without-replacing-it",
   question:
@@ -47,4 +57,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

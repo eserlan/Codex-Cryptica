@@ -36,7 +36,11 @@ export interface EntityAction {
   icon: string;
   /** Already guarded: a failure is reported to the user, never thrown. */
   run: () => Promise<void>;
-  placement: "primary" | "menu";
+  /**
+   * How long the action stays on the icon bar as width shrinks: 1 longest,
+   * 4 first to go. Unset means it is always in the More menu.
+   */
+  barPriority?: 1 | 2 | 3 | 4;
   tone: "default" | "danger";
   testId: string;
   state?: "busy" | "done";
@@ -150,7 +154,7 @@ export function createEntityActions(
           id: "edit",
           label: "Edit",
           icon: "icon-[lucide--square-pen]",
-          placement: "primary",
+          barPriority: 1,
           testId: "detail-edit-button",
           failure: "Could not start editing.",
           run: () => input.onStartEdit?.(),
@@ -165,7 +169,7 @@ export function createEntityActions(
       id: "copy-link",
       label: "Copy link",
       icon: done ? "icon-[lucide--check]" : "icon-[lucide--link]",
-      placement: "primary",
+      barPriority: 2,
       testId: "copy-guest-link-button",
       state: done ? "done" : undefined,
       failure: "Could not copy the link.",
@@ -182,7 +186,7 @@ export function createEntityActions(
           id: "find-in-graph",
           label: "Find in graph",
           icon: "icon-[lucide--target]",
-          placement: "primary",
+          barPriority: 2,
           testId: "find-in-graph-button",
           failure: "Could not find this in the graph.",
           run: () => deps.findInGraph(input.entity.id),
@@ -193,7 +197,7 @@ export function createEntityActions(
     id: "expand",
     label: "Expand",
     icon: "icon-[lucide--maximize-2]",
-    placement: "primary",
+    barPriority: 1,
     testId: "enter-zen-mode-button",
     failure: "Could not expand this view.",
     run: () => (input.onExpand ?? (() => deps.openZen(input.entity.id)))(),
@@ -207,7 +211,6 @@ export function createEntityActions(
       label: "AI revise description",
       ariaLabel: "AI Revise Description",
       icon: "icon-[lucide--sparkles]",
-      placement: "menu",
       testId: "revise-description-button",
       state: revising ? "busy" : undefined,
       disabled: revising,
@@ -223,6 +226,7 @@ export function createEntityActions(
       icon: string,
       testId: string,
       pick: (input: EntityActionsInput) => (() => void) | undefined,
+      barPriority?: EntityAction["barPriority"],
     ): Builder =>
     (input) => {
       const callback = pick(input);
@@ -231,7 +235,7 @@ export function createEntityActions(
             id,
             label,
             icon,
-            placement: "menu",
+            barPriority,
             testId,
             failure: `Could not ${label.toLowerCase()}.`,
             run: () => callback(),
@@ -259,6 +263,7 @@ export function createEntityActions(
     "icon-[lucide--share-2]",
     "show-image-to-guests-button",
     (input) => input.onShowToGuests,
+    3,
   );
 
   const chatAction: Builder = ({ entity, isGuest }) =>
@@ -270,7 +275,7 @@ export function createEntityActions(
           id: "chat",
           label: "Chat with character",
           icon: "icon-[lucide--messages-square]",
-          placement: "menu",
+          barPriority: 3,
           testId: "guest-chat-button",
           failure: "Could not open the chat.",
           run: () => deps.openGuestChat(entity.id, entity.title),
@@ -286,7 +291,8 @@ export function createEntityActions(
           icon: entity.soundBite
             ? "icon-[lucide--volume-2]"
             : "icon-[lucide--mic]",
-          placement: "menu",
+          // Playing is a table action; generating stays in More.
+          barPriority: entity.soundBite ? 3 : undefined,
           testId: "sound-bite-button",
           failure: "Could not open the sound bite.",
           run: () => deps.openSoundBite(entity),
@@ -300,7 +306,8 @@ export function createEntityActions(
       id: "delve-map",
       label: `${verb} ${deps.delveLabel()}`,
       icon: "icon-[lucide--map]",
-      placement: "menu",
+      // Opening is a table action; building stays in More.
+      barPriority: existingCanvas ? 3 : undefined,
       testId: "build-delve-canvas-header-button",
       failure: `Could not ${verb.toLowerCase()} the map.`,
       run: async () =>
@@ -317,7 +324,7 @@ export function createEntityActions(
       id: "shelf",
       label: "Send to Shelf",
       icon: shelved ? "icon-[lucide--check]" : "icon-[lucide--library]",
-      placement: "menu",
+      barPriority: 4,
       testId: "send-to-shelf-button",
       state: shelved ? "done" : undefined,
       failure: "Could not send this to the Shelf.",
@@ -341,7 +348,6 @@ export function createEntityActions(
       icon: loading
         ? "icon-[lucide--loader-2] animate-spin"
         : "icon-[lucide--external-link]",
-      placement: "menu",
       testId: "send-to-monsterlabs-button",
       state: loading ? "busy" : undefined,
       disabled: !!input.monsterLabsOpen,
@@ -356,7 +362,6 @@ export function createEntityActions(
           id: "delete",
           label: "Delete",
           icon: "icon-[lucide--trash-2]",
-          placement: "menu",
           tone: "danger",
           testId: "delete-entity-button",
           failure: "Could not delete this.",
@@ -367,9 +372,9 @@ export function createEntityActions(
   // One order, used everywhere; Delete stays last.
   const builders: Builder[] = [
     editAction,
+    expandAction,
     copyLinkAction,
     findInGraphAction,
-    expandAction,
     reviseAction,
     changeImageAction,
     chooseSilhouetteAction,

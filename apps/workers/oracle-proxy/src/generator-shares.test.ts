@@ -99,19 +99,30 @@ describe("generator share worker handlers", () => {
     expect(env.BUCKET.objects.size).toBe(0);
   });
 
-  it("uses a valid fallback slug for titles without ASCII word characters", async () => {
+  it("uses injected random bytes for deterministic share IDs and tokens", async () => {
     const env = { BUCKET: bucket() };
+    const requestedLengths: number[] = [];
     const response = await handleCreateGeneratorShare(
       request("POST", "/api/generator-shares", {
         ...payload,
         title: "!!!",
       }),
       env,
+      {
+        randomBytes: (length) => {
+          requestedLengths.push(length);
+          return Uint8Array.from({ length }, (_, index) => index + 1);
+        },
+      },
     );
 
     expect(response.status).toBe(201);
     const body = await response.json();
-    expect(body.share.shareId).toMatch(/^npc-result-[a-f0-9]{6}$/);
+    expect(body.share.shareId).toBe("npc-result-010203");
+    expect(body.managementToken).toBe(
+      "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+    );
+    expect(requestedLengths).toEqual([3, 32]);
   });
 
   it("requires the private token to revoke a snapshot", async () => {

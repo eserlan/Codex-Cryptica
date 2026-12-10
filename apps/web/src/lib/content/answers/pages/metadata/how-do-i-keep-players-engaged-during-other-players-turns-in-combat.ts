@@ -46,6 +46,19 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-make-combat-faster-without-making-it-less-exciting",
+  "how-do-i-balance-rpg-combat-encounters-without-a-tpk",
+  "how-do-you-run-dnd-for-a-large-group-of-players",
+  "how-do-you-make-a-tabletop-rpg-session-more-engaging",
+  "how-do-i-give-specialist-characters-spotlight",
+  "how-do-i-prepare-a-dnd-session",
+  "what-can-i-do-on-my-turn-in-dnd-combat",
+  "how-do-i-read-a-dnd-character-sheet-as-a-beginner",
+  "how-do-i-combine-multiple-enemies-into-one-squad-in-an-rpg",
+  "how-do-i-track-monsters-initiative-and-hit-points-in-dnd-combat",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-keep-players-engaged-during-other-players-turns-in-combat",
   question:
@@ -63,4 +76,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

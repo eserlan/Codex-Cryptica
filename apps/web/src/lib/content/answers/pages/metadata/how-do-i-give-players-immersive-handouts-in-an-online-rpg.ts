@@ -44,6 +44,16 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-run-my-first-online-tabletop-rpg-session",
+  "should-i-share-worldbuilding-notes-with-my-players",
+  "how-to-write-an-in-world-newspaper-for-an-rpg",
+  "how-do-i-run-a-successful-session-0",
+  "how-do-you-help-players-remember-what-happened-in-a-ttrpg-campaign",
+  "how-do-i-get-players-to-engage-with-my-campaign-world",
+  "how-can-i-make-free-custom-maps-for-online-tabletop-rpgs",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-give-players-immersive-handouts-in-an-online-rpg",
   question:
@@ -61,4 +71,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

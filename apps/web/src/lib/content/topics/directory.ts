@@ -85,6 +85,22 @@ export const TOPIC_LISTINGS: readonly TopicListing[] = [
     icon: "icon-[lucide--orbit]",
     order: 8,
   },
+  {
+    discoveryId: "topic-magic-systems",
+    title: "Magic Systems",
+    summary:
+      "Create, evaluate and integrate hard, soft and hybrid magic across rules, table mechanics, society and live generators.",
+    icon: "icon-[lucide--sparkles]",
+    order: 9,
+  },
+  {
+    discoveryId: "topic-crime-campaigns",
+    title: "Crime & Urban Sandbox Campaigns",
+    summary:
+      "Build a modern tabletop crime sandbox: choose a system, create a city and rival crews, run jobs, track heat, and play solo.",
+    icon: "icon-[lucide--building-2]",
+    order: 10,
+  },
 ];
 
 /** Joins listings to live, indexable discovery entries, sorted by `order`. */

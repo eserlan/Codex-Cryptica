@@ -41,6 +41,13 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-rpg-system-should-we-try-instead-of-dnd",
+  "how-to-create-a-sci-fi-star-system-for-an-rpg",
+  "what-kind-of-ship-should-a-sci-fi-rpg-party-start-with",
+  "what-rpg-system-is-good-for-solo-play",
+];
+
 const summary: AnswerSummary = {
   slug: "what-rpg-should-i-play-for-an-over-the-top-space-opera",
   question: "What RPG should I play for an over-the-top space opera?",
@@ -57,4 +64,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

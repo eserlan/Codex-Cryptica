@@ -28,6 +28,19 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-makes-a-good-random-encounter",
+  "what-is-a-point-crawl",
+  "how-do-you-run-a-conspiracy-campaign",
+  "how-do-you-run-a-heist-in-a-tabletop-rpg",
+  "how-do-you-run-a-mystery-without-railroading",
+  "how-do-you-give-hints-for-an-rpg-puzzle-without-giving-away-the-answer",
+  "what-ttrpg-should-i-use-for-a-fantasy-dungeon-crawl",
+  "how-do-i-make-interviewing-npcs-interesting-in-an-investigation",
+  "how-do-i-handle-players-asking-an-npc-to-tell-us-everything-you-know",
+  "how-do-i-run-secret-doors-in-dnd",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-design-rpg-puzzles-that-do-not-stall-the-game",
   question: "How do you design RPG puzzles that do not stall the game?",
@@ -44,4 +57,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -33,6 +33,18 @@
     chatSidebarOffset: string;
     onShowUpload: () => void;
   } = $props();
+
+  const isSavingWorldMap = $derived(mapStore.worldMapSavePending);
+
+  async function handleSetWorldMap() {
+    const mapId = mapStore.activeMapId;
+    if (!mapId || mapStore.worldMapSavePending) return;
+    try {
+      await mapStore.setAsWorldMap(mapId);
+    } catch (err) {
+      console.error("[MapHUD] Failed to set world map", err);
+    }
+  }
 </script>
 
 <!-- On phones, past the collapsed chat strip but no further: an open chat
@@ -49,15 +61,17 @@
 
     {#if !sessionModeStore.isGuestMode && showSecondaryActions}
       <div class={actionsRow}>
-        {#if mapStore.activeMap && !mapStore.activeMap.isWorldMap}
+        {#if mapStore.activeMap && (isSavingWorldMap || !mapStore.activeMap.isWorldMap)}
           <button
             type="button"
-            class="touch-target px-3 py-1.5 bg-theme-surface border border-theme-border text-theme-muted text-micro font-bold rounded-lg hover:text-theme-primary hover:border-theme-primary transition-colors flex items-center gap-2 focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none"
-            onclick={() => mapStore.setAsWorldMap(mapStore.activeMapId!)}
+            class="touch-target px-3 py-1.5 bg-theme-surface border border-theme-text text-theme-text text-xs font-bold rounded-lg hover:text-theme-link hover:border-theme-primary transition-colors flex items-center gap-2 focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none disabled:bg-theme-bg disabled:cursor-wait"
+            onclick={handleSetWorldMap}
+            disabled={isSavingWorldMap}
+            aria-busy={isSavingWorldMap}
             title="Set as World Map"
           >
             <span class="icon-[lucide--star] w-3 h-3" aria-hidden="true"></span>
-            SET WORLD
+            {isSavingWorldMap ? "SAVING..." : "SET WORLD"}
           </button>
         {:else if mapStore.activeMap?.isWorldMap}
           <div

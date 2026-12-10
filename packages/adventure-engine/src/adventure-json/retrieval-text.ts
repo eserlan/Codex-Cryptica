@@ -6,12 +6,20 @@ export type Line = [
   referenceIds?: readonly string[],
 ];
 
-export function referenceLine(label: string, id: string | undefined): Line {
-  return [label, id, undefined, id === undefined ? [] : [id]];
+export function referenceLine(
+  label: string,
+  id: string | undefined,
+  secret?: true,
+): Line {
+  return [label, id, secret, id === undefined ? [] : [id]];
 }
 
-export function referenceLines(label: string, ids: string[] | undefined): Line {
-  return [label, ids, undefined, ids];
+export function referenceLines(
+  label: string,
+  ids: string[] | undefined,
+  secret?: true,
+): Line {
+  return [label, ids, secret, ids];
 }
 
 /**

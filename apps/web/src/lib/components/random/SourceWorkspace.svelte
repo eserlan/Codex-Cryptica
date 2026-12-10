@@ -118,6 +118,21 @@
     () => noun,
     confirmDelete,
   );
+  let renameFocusReturnTarget = $state<HTMLElement | null>(null);
+
+  function openRenameModal(source: RandomSource) {
+    const actionButtons = document.querySelectorAll<HTMLButtonElement>(
+      "[data-source-actions-id]",
+    );
+    renameFocusReturnTarget = prompts.contextMenu
+      ? (Array.from(actionButtons).find(
+          (button) => button.dataset.sourceActionsId === source.id,
+        ) ?? null)
+      : document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    prompts.openRenameModal(source);
+  }
 
   function duplicate(source: RandomSource) {
     prompts.closeContextMenu();
@@ -278,7 +293,7 @@
       {completeImport}
       cancelImport={() => (importing = false)}
       closeExport={() => (exporting = false)}
-      openRenameModal={prompts.openRenameModal}
+      {openRenameModal}
       {duplicate}
       openDeleteModal={prompts.openDeleteModal}
       {setMode}
@@ -307,7 +322,7 @@
       contextMenu={prompts.contextMenu}
       onClose={prompts.closeContextMenu}
       onSelect={select}
-      onRename={prompts.openRenameModal}
+      onRename={openRenameModal}
       onDuplicate={duplicate}
       onExport={(source) => {
         select(source);
@@ -331,6 +346,7 @@
     <SourceWorkspaceRenameModal
       {noun}
       target={prompts.renameModalTarget}
+      returnFocusTarget={renameFocusReturnTarget}
       bind:draft={prompts.renameModalDraft}
       error={prompts.renameModalError}
       impact={prompts.renameModalImpact}

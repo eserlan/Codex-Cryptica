@@ -56,6 +56,21 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-give-specialist-characters-spotlight",
+  "how-do-i-run-a-journalist-or-media-character-in-an-rpg",
+  "how-do-i-run-hackers-or-netrunners-without-splitting-the-party",
+  "how-do-you-run-a-heist-in-a-tabletop-rpg",
+  "how-do-i-get-my-rpg-party-to-work-together",
+  "how-to-create-a-cyberpunk-city-district",
+  "how-do-you-run-a-scene-with-multiple-npcs",
+  "how-to-write-an-in-world-newspaper-for-an-rpg",
+  "how-do-i-run-a-diplomat-noble-or-courtier-in-an-rpg",
+  "how-do-i-run-common-character-roles-in-a-sci-fi-or-space-opera-rpg",
+  "how-do-i-run-common-character-roles-in-a-fantasy-rpg",
+  "what-rpg-systems-work-best-for-a-gta-style-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-run-character-roles-in-a-cyberpunk-rpg",
   question: "How do you run character roles in a cyberpunk RPG?",
@@ -72,4 +87,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

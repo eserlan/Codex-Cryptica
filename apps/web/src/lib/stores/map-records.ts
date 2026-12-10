@@ -21,25 +21,78 @@ type MapRecordVault = Pick<
 
 /** Map creation, image replacement and map-record queries. */
 export class MapRecords {
+  private worldMapWriteQueue: Promise<unknown> = Promise.resolve();
+
   constructor(
     private readonly selectMap: (id: string) => void,
     private readonly idGenerator: IdGenerator = systemIdGenerator,
     private readonly vault: MapRecordVault = defaultVault,
   ) {}
 
-  async setAsWorldMap(id: string) {
+  setAsWorldMap(id: string): Promise<boolean> {
+    const operation = this.worldMapWriteQueue.then(() =>
+      this.persistWorldMapDesignation(id),
+    );
+    this.worldMapWriteQueue = operation.catch(() => undefined);
+    return operation;
+  }
+
+  private async persistWorldMapDesignation(id: string): Promise<boolean> {
+    const maps = this.vault.maps;
+    if (!maps?.[id]) {
+      return false;
+    }
+
+    const previousFlags = new Map<string, boolean | undefined>();
+
     // 1. Clear existing world map flag
-    const maps = this.vault.maps ?? {};
     for (const mapId of Object.keys(maps)) {
-      if (maps[mapId].isWorldMap) {
+      if (mapId !== id && maps[mapId].isWorldMap) {
+        previousFlags.set(mapId, maps[mapId].isWorldMap);
         maps[mapId] = { ...maps[mapId], isWorldMap: false };
       }
     }
 
     // 2. Set new world map
-    if (maps[id]) {
-      maps[id] = { ...maps[id], isWorldMap: true };
-      await this.vault.saveMaps();
+    previousFlags.set(id, maps[id].isWorldMap);
+    maps[id] = { ...maps[id], isWorldMap: true };
+
+    let saved: boolean;
+    try {
+      saved = await this.vault.saveMapsWithResult();
+    } catch (err) {
+      this.rollbackWorldMapFlags(previousFlags);
+      throw err;
+    }
+
+    if (!saved) {
+      this.rollbackWorldMapFlags(previousFlags);
+      return false;
+    }
+
+    return true;
+  }
+
+  private rollbackWorldMapFlags(
+    previousFlags: globalThis.Map<string, boolean | undefined>,
+  ): void {
+    const maps = this.vault.maps;
+    if (!maps) {
+      return;
+    }
+
+    for (const [mapId, previousFlag] of previousFlags) {
+      const current = maps[mapId];
+      if (!current) {
+        continue;
+      }
+
+      if (previousFlag === undefined) {
+        const { isWorldMap: _removed, ...rest } = current;
+        maps[mapId] = rest;
+      } else {
+        maps[mapId] = { ...current, isWorldMap: previousFlag };
+      }
     }
   }
 

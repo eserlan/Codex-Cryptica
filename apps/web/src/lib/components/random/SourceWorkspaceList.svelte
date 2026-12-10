@@ -213,6 +213,7 @@
           class={// ui-check-ignore: Existing SourceWorkspace colours preserved during decomposition; contrast repair is separate work.
           "ml-1 flex h-7 w-7 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded p-1 text-theme-muted opacity-100 sm:opacity-0 transition-opacity hover:bg-theme-bg hover:text-theme-text group-hover:opacity-100 focus:opacity-100 active:scale-95"}
           aria-label="Actions for {source.name}"
+          data-source-actions-id={source.id}
           data-testid="item-actions-{source.id}"
         >
           <span

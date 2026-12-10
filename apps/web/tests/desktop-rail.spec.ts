@@ -34,7 +34,7 @@ test.describe("Desktop rail (#5460)", () => {
         (id) => (window as any).themeStore.worldThemeId === id,
         theme,
       );
-      await expect(rail(page).locator("a, button")).toHaveCount(15);
+      await expect(rail(page).locator("a, button")).toHaveCount(17);
 
       for (const height of [720, 768, 800, 900, 1080]) {
         await page.setViewportSize({ width: 1440, height });

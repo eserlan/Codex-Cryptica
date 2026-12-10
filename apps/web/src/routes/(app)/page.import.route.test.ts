@@ -192,4 +192,133 @@ describe("root +page.svelte — pending import feedback", () => {
     expect(discard).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  it("shows distinct error text in the notice for storage failures", async () => {
+    check.mockResolvedValue({
+      status: "failed",
+      failureKind: "quota_exceeded",
+      message: "Browser storage is full. Free up space and retry.",
+    });
+    render(RoutePage);
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Browser storage is full.",
+      ),
+    );
+  });
+
+  it("opens vault picker on needs_vault_selection, imports into chosen vault, and handles cancel cleanly", async () => {
+    check.mockResolvedValueOnce({
+      status: "needs_vault_selection",
+      vaults: [
+        { id: "v1", name: "Default Vault", entityCount: 2 },
+        { id: "v2", name: "Dark Sun", entityCount: 5 },
+      ],
+      draftSummary: { count: 1, rootTitle: "Kaelen" },
+    });
+
+    render(RoutePage);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("Choose a vault");
+    expect(dialog.textContent).toContain("Dark Sun");
+    expect(onboardingStore.publicImportHandoff).toBe("pending");
+
+    // Cancel preserves draft, surfaces deferred notice, and moves focus onto "Choose vault"
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(discard).not.toHaveBeenCalled();
+    expect(onboardingStore.publicImportHandoff).toBe("pending");
+    const chooseVaultBtn = screen.getByRole("button", { name: "Choose vault" });
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Choose a vault to finish adding it",
+    );
+    await waitFor(() => expect(document.activeElement).toBe(chooseVaultBtn));
+
+    // Reopen via "Choose vault" and test Escape focus recovery even though opener unmounts
+    check.mockResolvedValueOnce({
+      status: "needs_vault_selection",
+      vaults: [
+        { id: "v1", name: "Default Vault", entityCount: 2 },
+        { id: "v2", name: "Dark Sun", entityCount: 5 },
+      ],
+      draftSummary: { count: 1, rootTitle: "Kaelen" },
+    });
+    await fireEvent.click(chooseVaultBtn);
+    await screen.findByRole("dialog");
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const reopenedChooseBtn = screen.getByRole("button", {
+      name: "Choose vault",
+    });
+    await waitFor(() => expect(document.activeElement).toBe(reopenedChooseBtn));
+
+    // Reopen via "Choose vault", hit a transient picker error, then succeed on Dark Sun
+    check.mockResolvedValueOnce({
+      status: "needs_vault_selection",
+      vaults: [
+        { id: "v1", name: "Default Vault", entityCount: 2 },
+        { id: "v2", name: "Dark Sun", entityCount: 5 },
+      ],
+      draftSummary: { count: 1, rootTitle: "Kaelen" },
+    });
+    await fireEvent.click(reopenedChooseBtn);
+    await screen.findByRole("dialog");
+
+    await fireEvent.click(screen.getByRole("radio", { name: /Dark Sun/i }));
+    check.mockResolvedValueOnce({
+      status: "failed",
+      failureKind: "quota_exceeded",
+      message: "Browser storage is full.",
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Add to vault" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Browser storage is full.",
+      ),
+    );
+    expect(screen.getByRole("dialog")).toBeTruthy();
+
+    check.mockResolvedValueOnce({
+      status: "imported",
+      rootId: "e-kaelen",
+      count: 1,
+      vaultName: "Dark Sun",
+      rootTitle: "Kaelen",
+      sourceGeneratorType: "npc",
+      isFirstRunVault: false,
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Add to vault" }));
+
+    await waitFor(() =>
+      expect(check).toHaveBeenLastCalledWith({
+        targetVaultId: "v2",
+        isRetry: true,
+      }),
+    );
+    await waitFor(() =>
+      expect(notificationStore.notification?.message).toBe(
+        'Added "Kaelen" to Dark Sun',
+      ),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("dismisses stale notice/picker when another tab consumes __codex_pending_import", async () => {
+    check.mockResolvedValueOnce(failed);
+    render(RoutePage);
+    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+
+    await fireEvent(
+      window,
+      new StorageEvent("storage", {
+        key: "__codex_pending_import",
+        newValue: null,
+      }),
+    );
+
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });

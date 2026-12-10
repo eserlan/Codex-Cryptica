@@ -25,9 +25,11 @@ vi.mock("$app/navigation", () => ({ goto: gotoMock }));
 
 const trackEventMock = vi.hoisted(() => vi.fn());
 const trackPublicGeneratorActionMock = vi.hoisted(() => vi.fn());
+const trackPublicGeneratorCtaImpressionMock = vi.hoisted(() => vi.fn());
 vi.mock("#lib/services/analytics/zaraz-analytics.js", () => ({
   trackEvent: trackEventMock,
   trackPublicGeneratorAction: trackPublicGeneratorActionMock,
+  trackPublicGeneratorCtaImpression: trackPublicGeneratorCtaImpressionMock,
 }));
 
 // Stub Element.prototype.animate for JSDOM / Svelte 5 transitions compatibility
@@ -1413,6 +1415,20 @@ describe("SEOGeneratorLayout Theming Sync", () => {
           expect(gotoMock).toHaveBeenCalledTimes(1);
         });
         expect(document.querySelector('[role="dialog"]')).toBeNull();
+        expect(
+          document
+            .querySelector("#save-to-codex-btn")
+            ?.hasAttribute("disabled"),
+        ).toBe(true);
+
+        const pageshowEvent = new Event("pageshow");
+        Object.defineProperty(pageshowEvent, "persisted", { value: true });
+        await fireEvent(window, pageshowEvent);
+        expect(
+          document
+            .querySelector("#save-to-codex-btn")
+            ?.hasAttribute("disabled"),
+        ).toBe(false);
 
         const stored = JSON.parse(
           localStorage.getItem("__codex_pending_import") ?? "null",
@@ -1857,6 +1873,304 @@ describe("SEOGeneratorLayout Theming Sync", () => {
       expect(quickRollBtn.hasAttribute("disabled")).toBe(true);
       await fireEvent.click(quickRollBtn);
       expect(generate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("Star System CTA impression and placement tracking (#5046)", () => {
+    function installObservers() {
+      const observers: Array<{
+        disconnect: ReturnType<typeof vi.fn>;
+        trigger: (isIntersecting: boolean, ratio: number) => void;
+      }> = [];
+      vi.stubGlobal(
+        "IntersectionObserver",
+        class {
+          disconnect = vi.fn();
+          observe = vi.fn();
+          unobserve = vi.fn();
+          takeRecords = vi.fn(() => []);
+          root = null;
+          rootMargin = "";
+          thresholds = [];
+          constructor(cb: IntersectionObserverCallback) {
+            observers.push({
+              disconnect: this.disconnect,
+              trigger: (isIntersecting, intersectionRatio) =>
+                cb(
+                  [
+                    {
+                      isIntersecting,
+                      intersectionRatio,
+                    } as IntersectionObserverEntry,
+                  ],
+                  this as unknown as IntersectionObserver,
+                ),
+            });
+          }
+        },
+      );
+      return observers;
+    }
+
+    beforeEach(() => {
+      trackEventMock.mockClear();
+      trackPublicGeneratorActionMock.mockClear();
+      trackPublicGeneratorCtaImpressionMock.mockClear();
+      gotoMock.mockClear();
+      localStorage.clear();
+    });
+
+    it("tracks impression -> copy/save_to_codex -> entity_saved -> open_codex with placement/variant and resets across runs without leaking content", async () => {
+      const observers = installObservers();
+      const seedDraft = {
+        type: "location" as const,
+        title: "Seed System Alpha",
+        summary: "Seed summary",
+        content: "### Stars\nSeed Alpha",
+        lore: "### Secret\nSeed hidden gate.",
+        labels: ["star-system"],
+        status: "draft" as const,
+      };
+      const firstResult = {
+        ...seedDraft,
+        title: "Kepler Reach Secret",
+        summary: "Private frontier system",
+        content: "### Stars\nKepler Primary",
+        lore: "### Secret\nAncient Dyson vault",
+        status: "active" as const,
+      };
+      const secondResult = {
+        ...seedDraft,
+        title: "Vega Rift Secret",
+        summary: "Second star system",
+        content: "### Stars\nVega Prime",
+        lore: "### Secret\nHidden orbital ring",
+        status: "active" as const,
+      };
+      const generate = vi
+        .fn()
+        .mockRejectedValueOnce(new Error("Upstream failure"))
+        .mockResolvedValueOnce(firstResult)
+        .mockResolvedValueOnce(secondResult);
+
+      const { unmount } = render(SEOGeneratorLayout, {
+        props: {
+          canonicalPath: "/generators/star-system",
+          eyebrow: "Star System Generator",
+          generate,
+          formFields: noopSnippet,
+          initialDraft: seedDraft,
+        },
+      });
+
+      await tick();
+      // Seed draft must never trigger a CTA impression
+      expect(observers).toHaveLength(0);
+      expect(trackPublicGeneratorCtaImpressionMock).not.toHaveBeenCalled();
+
+      // Failed generation must not trigger a CTA impression
+      await vi.waitFor(() => {
+        expect(
+          document.querySelector("#generate-button")?.hasAttribute("disabled"),
+        ).toBe(false);
+      });
+      await fireEvent.click(document.querySelector("#generate-button")!);
+      await vi.waitFor(() => {
+        expect(document.body.textContent).toContain("Failed to generate");
+      });
+      expect(observers).toHaveLength(0);
+      expect(trackPublicGeneratorCtaImpressionMock).not.toHaveBeenCalled();
+
+      // Explicit generation success reveals near-result Add to my Codex and observes viewport entry
+      await fireEvent.click(document.querySelector("#generate-button")!);
+      await vi.waitFor(() => {
+        expect(
+          screen.getByRole("button", { name: "Add to my Codex" }),
+        ).toBeTruthy();
+      });
+      expect(observers).toHaveLength(1);
+      observers[0].trigger(true, 0.25);
+      expect(trackPublicGeneratorCtaImpressionMock).not.toHaveBeenCalled();
+
+      observers[0].trigger(true, 0.5);
+      expect(trackPublicGeneratorCtaImpressionMock).toHaveBeenCalledTimes(1);
+      expect(trackPublicGeneratorCtaImpressionMock).toHaveBeenCalledWith({
+        generatorType: "star-system",
+        placement: "result_actions",
+        variant: "near_result_compact",
+      });
+
+      // Scroll-out/scroll-in and Copy utility action must not duplicate impressions or inflate save_to_codex
+      observers[0].trigger(false, 0);
+      observers[0].trigger(true, 1);
+      await fireEvent.click(document.querySelector("#copy-markdown-btn")!);
+      expect(trackPublicGeneratorCtaImpressionMock).toHaveBeenCalledTimes(1);
+      expect(trackPublicGeneratorActionMock).toHaveBeenCalledWith(
+        "copy",
+        expect.objectContaining({
+          generator_type: "star-system",
+          copy_target: "markdown",
+        }),
+      );
+      expect(
+        trackPublicGeneratorActionMock.mock.calls.filter(
+          ([action]) => action === "save_to_codex",
+        ),
+      ).toHaveLength(0);
+
+      // Second explicit generation resets impression guard for the new result
+      await fireEvent.click(document.querySelector("#generate-button")!);
+      await vi.waitFor(() => {
+        expect(document.body.textContent).toContain("Vega Rift Secret");
+      });
+      expect(observers).toHaveLength(2);
+      observers[1].trigger(true, 0.8);
+      expect(trackPublicGeneratorCtaImpressionMock).toHaveBeenCalledTimes(2);
+
+      // Clicking Add to my Codex records placement & variant once, prepares staging, then triggers open_codex
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Add to my Codex" }),
+      );
+      await vi.waitFor(() => {
+        expect(gotoMock).toHaveBeenCalledTimes(1);
+      });
+      expect(
+        trackPublicGeneratorActionMock.mock.calls.filter(
+          ([action]) => action === "save_to_codex",
+        ),
+      ).toEqual([
+        [
+          "save_to_codex",
+          {
+            generator_type: "star-system",
+            placement: "result_actions",
+            variant: "near_result_compact",
+            is_hub_batch: false,
+            item_count: 1,
+          },
+        ],
+      ]);
+      expect(trackEventMock).toHaveBeenCalledWith(
+        "entity_saved",
+        expect.objectContaining({
+          generator_type: "star-system",
+          is_hub_batch: false,
+          item_count: 1,
+        }),
+        undefined,
+      );
+      expect(trackPublicGeneratorActionMock).toHaveBeenCalledWith(
+        "open_codex",
+        {
+          generator_type: "star-system",
+          source: "save_confirmation",
+        },
+      );
+
+      // Strict privacy boundary: no result IDs, titles, summaries, or generated content in any event
+      const serialized = JSON.stringify([
+        ...trackEventMock.mock.calls,
+        ...trackPublicGeneratorActionMock.mock.calls,
+        ...trackPublicGeneratorCtaImpressionMock.mock.calls,
+      ]);
+      for (const forbidden of [
+        "Seed System Alpha",
+        "Kepler Reach Secret",
+        "Ancient Dyson vault",
+        "Vega Rift Secret",
+        "Hidden orbital ring",
+        "entity-1",
+      ]) {
+        expect(serialized).not.toContain(forbidden);
+      }
+
+      unmount();
+      expect(observers[1].disconnect).toHaveBeenCalled();
+    });
+
+    it("distinguishes save_to_codex click from generator_handoff_failed without firing open_codex on storage error", async () => {
+      const observers = installObservers();
+      const setItemSpy = vi
+        .spyOn(Storage.prototype, "setItem")
+        .mockImplementation(() => {
+          throw new DOMException("Blocked", "SecurityError");
+        });
+
+      try {
+        render(SEOGeneratorLayout, {
+          props: {
+            canonicalPath: "/generators/star-system",
+            eyebrow: "Star System Generator",
+            generate: vi.fn().mockResolvedValue({
+              type: "location" as const,
+              title: "Blocked System",
+              summary: "Summary",
+              content: "### Stars\nBlocked Star",
+              lore: "",
+              labels: ["star-system"],
+              status: "active" as const,
+            }),
+            formFields: noopSnippet,
+          },
+        });
+
+        await vi.waitFor(() => {
+          expect(
+            document
+              .querySelector("#generate-button")
+              ?.hasAttribute("disabled"),
+          ).toBe(false);
+        });
+        await fireEvent.click(document.querySelector("#generate-button")!);
+        await vi.waitFor(() => {
+          expect(
+            screen.getByRole("button", { name: "Add to my Codex" }),
+          ).toBeTruthy();
+        });
+
+        observers[0].trigger(true, 0.75);
+        await fireEvent.click(
+          screen.getByRole("button", { name: "Add to my Codex" }),
+        );
+
+        await vi.waitFor(() => {
+          expect(
+            screen
+              .getByTestId("generator-continuation-callout")
+              .querySelector('[role="alert"]'),
+          ).toBeTruthy();
+        });
+
+        expect(trackPublicGeneratorActionMock).toHaveBeenCalledWith(
+          "save_to_codex",
+          expect.objectContaining({
+            generator_type: "star-system",
+            placement: "result_actions",
+            variant: "near_result_compact",
+          }),
+        );
+        expect(trackEventMock).toHaveBeenCalledWith(
+          "generator_handoff_failed",
+          {
+            generator_type: "star-system",
+            is_hub_batch: false,
+            item_count_bucket: "1",
+          },
+          undefined,
+        );
+        expect(trackEventMock).not.toHaveBeenCalledWith(
+          "entity_saved",
+          expect.anything(),
+          expect.anything(),
+        );
+        expect(trackPublicGeneratorActionMock).not.toHaveBeenCalledWith(
+          "open_codex",
+          expect.objectContaining({ source: "save_confirmation" }),
+        );
+        expect(gotoMock).not.toHaveBeenCalled();
+      } finally {
+        setItemSpy.mockRestore();
+      }
     });
   });
 });

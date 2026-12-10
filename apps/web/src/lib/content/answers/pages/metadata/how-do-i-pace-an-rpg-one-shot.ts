@@ -59,6 +59,21 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-write-a-one-shot-adventure",
+  "how-do-i-write-a-good-call-of-cthulhu-one-shot",
+  "how-do-you-run-a-mystery-without-railroading",
+  "how-do-i-prepare-an-rpg-session-step-by-step",
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "how-long-should-a-ttrpg-session-be",
+  "what-are-the-pros-and-cons-of-becoming-a-dungeon-master",
+  "stop-players-investigating-every-detail",
+  "what-are-the-classic-must-play-tabletop-rpg-adventures",
+  "how-do-i-run-a-one-shot-rpg-session",
+  "how-do-i-plan-a-one-shot-rpg-session",
+  "how-do-i-run-a-sci-fi-horror-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-pace-an-rpg-one-shot",
   question: "How do I pace an RPG one-shot?",
@@ -75,4 +90,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

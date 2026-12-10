@@ -153,3 +153,14 @@ describe("ZenHeader delete action", () => {
     expect(onPopOut).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("ZenHeader toolbar", () => {
+  it("shows Edit as an icon on the bar and offers no Expand", () => {
+    const { getByTestId, queryByTestId } = renderHeader({});
+    const edit = getByTestId("edit-entity-button");
+    expect(edit.closest('[role="menu"]')).toBeNull();
+    expect(edit.textContent?.trim()).toBe("");
+    expect(edit.getAttribute("aria-label")).toBe("Edit");
+    expect(queryByTestId("enter-zen-mode-button")).toBeNull();
+  });
+});

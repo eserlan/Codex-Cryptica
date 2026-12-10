@@ -28,18 +28,26 @@ test.describe("Advanced Draw Button", () => {
 
     // 2. Check Oracle Chat
     await openOracle(page);
-    const input = page.getByTestId("oracle-input");
-    await input.fill("Tell me about the dragon");
-    await input.press("Enter");
-
-    // Wait for generation placeholder
-    await expect(page.getByText("Consulting archives...")).toBeVisible();
-    await page.waitForFunction(() => !(window as any).oracle?.isLoading);
-    await expect(page.getByText("Consulting archives...")).not.toBeVisible();
+    // Use a controlled assistant message so this assertion does not depend on
+    // the timing of a model request or its transient loading placeholder.
+    await page.evaluate(async () => {
+      const oracle = (window as any).oracle;
+      await oracle.setMessages([
+        {
+          id: "lite-tier-draw-action",
+          role: "assistant" as const,
+          content: "I can visualize this dragon for you.",
+          hasDrawAction: true,
+        },
+      ]);
+    });
 
     // Verify button absent
     await expect(
-      page.getByRole("button", { name: "DRAW", exact: true }),
+      page.getByRole("button", {
+        name: "Draw visualization for this message",
+        exact: true,
+      }),
     ).not.toBeVisible();
   });
 
@@ -117,10 +125,7 @@ test.describe("Advanced Draw Button", () => {
     ).toBeVisible();
 
     // Open Zen Mode
-    await page
-      .locator(".hidden.md\\:flex")
-      .getByTestId("enter-zen-mode-button")
-      .click({ force: true });
+    await page.getByTestId("enter-zen-mode-button").click({ force: true });
 
     // Wait for Zen Mode transition and ensure heading is visible
     const zenModal = page.getByTestId("zen-mode-modal");

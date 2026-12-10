@@ -29,6 +29,7 @@ describe("GeneratorContinuationCallout", () => {
       configurable: true,
       value: originalMatchMedia,
     });
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -110,5 +111,132 @@ describe("GeneratorContinuationCallout", () => {
     expect(screen.getByRole("alert").textContent).toContain(
       "Could not stage draft.",
     );
+  });
+
+  it("emits one viewport impression above threshold, passes placement/variant on click, and disconnects on unmount", async () => {
+    const observers: Array<{
+      disconnect: ReturnType<typeof vi.fn>;
+      trigger: (isIntersecting: boolean, ratio: number) => void;
+    }> = [];
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        disconnect = vi.fn();
+        observe = vi.fn();
+        unobserve = vi.fn();
+        takeRecords = vi.fn(() => []);
+        root = null;
+        rootMargin = "";
+        thresholds = [];
+        constructor(cb: IntersectionObserverCallback) {
+          observers.push({
+            disconnect: this.disconnect,
+            trigger: (isIntersecting, intersectionRatio) =>
+              cb(
+                [
+                  {
+                    isIntersecting,
+                    intersectionRatio,
+                  } as IntersectionObserverEntry,
+                ],
+                this as unknown as IntersectionObserver,
+              ),
+          });
+        }
+      },
+    );
+
+    const starConfig = getGeneratorContinuationConfig("star-system")!;
+    const onImpression = vi.fn();
+    const onSaveToCodex = vi.fn();
+
+    const { rerender, unmount } = render(GeneratorContinuationCallout, {
+      props: {
+        config: starConfig,
+        generatorType: "star-system",
+        resultIdentity: 1,
+        onImpression,
+        onSaveToCodex,
+      },
+    });
+
+    expect(observers).toHaveLength(1);
+    observers[0].trigger(true, 0.25);
+    observers[0].trigger(false, 1);
+    expect(onImpression).not.toHaveBeenCalled();
+
+    observers[0].trigger(true, 0.5);
+    expect(onImpression).toHaveBeenCalledTimes(1);
+    expect(onImpression).toHaveBeenCalledWith({
+      generatorType: "star-system",
+      placement: "result_actions",
+      variant: "near_result_compact",
+    });
+
+    // Scrolling out/in or toggling details / saving state must not duplicate
+    observers[0].trigger(false, 0);
+    observers[0].trigger(true, 0.9);
+    await rerender({
+      config: starConfig,
+      generatorType: "star-system",
+      resultIdentity: 1,
+      isSaving: true,
+      onImpression,
+      onSaveToCodex,
+    });
+    expect(onImpression).toHaveBeenCalledTimes(1);
+
+    // Clicking Add to my Codex reports near-result placement/variant
+    await rerender({
+      config: starConfig,
+      generatorType: "star-system",
+      resultIdentity: 1,
+      isSaving: false,
+      onImpression,
+      onSaveToCodex,
+    });
+    await fireEvent.click(
+      screen.getByRole("button", { name: starConfig.ctaLabel }),
+    );
+    expect(onSaveToCodex).toHaveBeenCalledWith({
+      placement: "result_actions",
+      variant: "near_result_compact",
+    });
+
+    // New resultIdentity resets the impression guard cleanly
+    await rerender({
+      config: starConfig,
+      generatorType: "star-system",
+      resultIdentity: 2,
+      onImpression,
+      onSaveToCodex,
+    });
+    expect(observers).toHaveLength(2);
+    unmount();
+    expect(observers[1].disconnect).toHaveBeenCalledTimes(1);
+    expect(onImpression).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports benefits_card placement and variant for bottom-of-result configs", async () => {
+    const worldConfig = getGeneratorContinuationConfig("world")!;
+    const onSaveToCodex = vi.fn();
+
+    render(GeneratorContinuationCallout, {
+      props: {
+        config: worldConfig,
+        generatorType: "world",
+        resultIdentity: 1,
+        onImpression: vi.fn(),
+        onSaveToCodex,
+      },
+    });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: worldConfig.ctaLabel }),
+    );
+    expect(onSaveToCodex).toHaveBeenCalledWith({
+      placement: "benefits_card",
+      variant: "benefits_card_compact",
+    });
   });
 });

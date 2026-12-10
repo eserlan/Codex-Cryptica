@@ -31,4 +31,21 @@ describe("PendingImportNotice", () => {
     expect(discard.hasAttribute("disabled")).toBe(true);
     expect(onDiscard).not.toHaveBeenCalled();
   });
+
+  it("renders custom storage error details and action label", async () => {
+    const onRetry = vi.fn();
+    render(PendingImportNotice, {
+      props: {
+        message: "Browser storage is full. Free up space and retry.",
+        actionLabel: "Choose vault",
+        onRetry,
+        onDiscard: vi.fn(),
+      },
+    });
+
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Browser storage is full.");
+    await fireEvent.click(screen.getByRole("button", { name: "Choose vault" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
 });

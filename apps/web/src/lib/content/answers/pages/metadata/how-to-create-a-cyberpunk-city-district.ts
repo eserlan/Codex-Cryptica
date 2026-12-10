@@ -38,6 +38,14 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-should-an-rpg-settlement-contain",
+  "how-do-you-run-an-rpg-campaign-in-one-city",
+  "how-do-you-run-character-roles-in-a-cyberpunk-rpg",
+  "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
+  "how-do-you-run-an-open-world-urban-sandbox-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-to-create-a-cyberpunk-city-district",
   question: "How do you create a cyberpunk city district?",
@@ -54,4 +62,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

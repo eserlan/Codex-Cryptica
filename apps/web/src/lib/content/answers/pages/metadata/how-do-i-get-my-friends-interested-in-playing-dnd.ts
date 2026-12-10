@@ -75,6 +75,20 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-start-gming-for-the-first-time",
+  "how-do-i-start-a-dnd-campaign",
+  "how-do-i-run-a-successful-session-0",
+  "how-do-i-get-players-to-engage-with-my-campaign-world",
+  "how-do-you-make-a-tabletop-rpg-session-more-engaging",
+  "what-should-a-new-dnd-player-know-before-their-first-game",
+  "what-should-a-new-dnd-player-learn-first",
+  "how-do-i-read-a-dnd-character-sheet-as-a-beginner",
+  "how-do-i-find-a-tabletop-rpg-group-to-play-with",
+  "how-do-i-get-my-rpg-party-to-work-together",
+  "where-do-i-start-if-i-have-never-played-a-tabletop-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-get-my-friends-interested-in-playing-dnd",
   question:
@@ -92,4 +106,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

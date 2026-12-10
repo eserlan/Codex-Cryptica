@@ -65,6 +65,24 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-create-interesting-islands-and-ports-for-a-pirate-campaign",
+  "what-kind-of-ship-should-a-pirate-crew-start-with",
+  "how-do-i-make-rival-captains-navies-and-pirate-factions-matter",
+  "how-do-i-run-ship-to-ship-combat-without-sidelining-the-party",
+  "how-do-you-make-travel-interesting-in-a-tabletop-rpg",
+  "what-makes-a-good-random-encounter",
+  "how-do-you-build-a-point-crawl-for-an-rpg",
+  "what-is-a-point-crawl",
+  "what-should-an-rpg-settlement-contain",
+  "how-do-you-create-a-fantasy-city-that-feels-alive",
+  "how-do-trade-routes-shape-cities-and-kingdoms-in-an-rpg-world",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-you-run-a-chase-in-a-tabletop-rpg",
+  "how-do-i-run-a-pirate-campaign-focused-on-exploration",
+  "what-ttrpg-should-i-play-for-a-pirate-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-make-sea-travel-interesting-in-a-ttrpg",
   question: "How do I make sea travel interesting in a TTRPG?",
@@ -81,4 +99,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

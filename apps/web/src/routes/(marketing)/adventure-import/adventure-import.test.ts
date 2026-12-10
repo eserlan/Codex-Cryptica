@@ -21,6 +21,9 @@ import {
   STAGED_COVERAGE_PROMPT,
   STAGED_INVENTORY_PROMPT,
   STAGED_NEW_CHAT_PROMPT,
+  STAGED_PART_INVENTORY_PROMPT,
+  STAGED_RECONCILE_INVENTORY_PROMPT,
+  STAGED_RECONCILE_SCRIPT,
   STAGED_SAME_CHAT_PROMPT,
   STAGED_MANIFEST_EXAMPLE,
 } from "./staged-conversion.js";
@@ -101,7 +104,7 @@ describe("canonical prompt source authority", () => {
 });
 
 const copyMock = vi.fn<(...args: unknown[]) => Promise<boolean>>();
-const config = vi.hoisted(() => ({ isStaging: false }));
+const config = vi.hoisted(() => ({ isStaging: false, base: "" }));
 
 vi.mock("#lib/config/index.js", async () => {
   const actual = await vi.importActual<object>("#lib/config/index.js");
@@ -116,7 +119,7 @@ vi.mock("#lib/config/index.js", async () => {
 vi.mock("$app/paths", () => ({
   base: "",
   asset: (p: string) => p,
-  resolve: (p: string) => p,
+  resolve: (p: string) => (p === "" ? config.base : p),
 }));
 
 vi.mock("#lib/utils/share-link.js", async () => {
@@ -135,6 +138,7 @@ describe("Adventure JSON Conversion Guide (/adventure-import)", () => {
     document.head.innerHTML = "";
     copyMock.mockReset();
     config.isStaging = false;
+    config.base = "";
   });
 
   it("builds the prompt's absolute URLs from CANONICAL_ORIGIN", () => {
@@ -861,12 +865,15 @@ describe("Adventure JSON Conversion Guide (/adventure-import)", () => {
       );
     });
 
-    it("states that v1 has no field-level or reveal-later visibility", () => {
+    it("documents fieldVisibility guardrails and no automatic reveal-later visibility", () => {
       expect(CANONICAL_CONVERSION_PROMPT).toContain(
-        'v1 has no field-level or "revealed later" visibility. A fact players only learn in play',
+        'Field-level overrides via optional "fieldVisibility": when a "player-visible" record',
       );
       expect(CANONICAL_CONVERSION_PROMPT).toContain(
-        'goes in a "gm-only" secret, clue, scene or encounter',
+        'v1 has no automatic "revealed later" visibility. A fact players only learn in play',
+      );
+      expect(CANONICAL_CONVERSION_PROMPT).toContain(
+        'goes in a "gm-only" secret, clue, scene, encounter, or "fieldVisibility": { "motivation": "gm-only" } override',
       );
     });
 
@@ -936,7 +943,7 @@ describe("Adventure JSON Conversion Guide (/adventure-import)", () => {
       expect(text).toContain("preserving an existing file if a check fails");
 
       const stageButtons = [...section.querySelectorAll("button")];
-      expect(stageButtons).toHaveLength(7);
+      expect(stageButtons).toHaveLength(10);
       for (const button of stageButtons) {
         expect(button.classList.contains("border-theme-text")).toBe(true);
       }
@@ -945,6 +952,63 @@ describe("Adventure JSON Conversion Guide (/adventure-import)", () => {
       })) {
         expect(button.classList.contains("border-theme-text")).toBe(true);
       }
+    });
+
+    it("renders the collapsible multi-part inventory section under Stage 1 and copies its prompts and script", async () => {
+      copyMock.mockResolvedValue(true);
+      render(Page);
+
+      const stage1 = screen.getByTestId("stage-inventory");
+      const details = within(stage1).getByTestId(
+        "stage-inventory-parts",
+      ) as HTMLDetailsElement;
+      expect(details.tagName).toBe("DETAILS");
+      expect(details.open).toBe(false);
+      expect(details.querySelector("summary")?.textContent?.trim()).toBe(
+        "Very long source? Inventory in parts",
+      );
+      expect(details.querySelectorAll("h3, h4")).toHaveLength(0);
+
+      details.open = true;
+
+      await fireEvent.click(
+        within(details).getByRole("button", {
+          name: /Copy part inventory prompt/i,
+        }),
+      );
+      await fireEvent.click(
+        within(details).getByRole("button", {
+          name: /Copy reconcile prompt/i,
+        }),
+      );
+      await fireEvent.click(
+        within(details).getByRole("button", {
+          name: /Copy reconcile script/i,
+        }),
+      );
+
+      expect(copyMock.mock.calls.map((c) => c[0])).toEqual([
+        STAGED_PART_INVENTORY_PROMPT,
+        STAGED_RECONCILE_INVENTORY_PROMPT,
+        STAGED_RECONCILE_SCRIPT,
+      ]);
+      expect(
+        details.querySelector(
+          'a[href="/schemas/adventure-checkpoint/v1.json"]',
+        ),
+      ).toBeTruthy();
+    });
+
+    it("resolves the multi-part checkpoint schema link with basePath when deployed under a subpath", () => {
+      config.base = "/codex/";
+      render(Page);
+
+      const details = screen.getByTestId("stage-inventory-parts");
+      expect(
+        details.querySelector(
+          'a[href="/codex/schemas/adventure-checkpoint/v1.json"]',
+        ),
+      ).toBeTruthy();
     });
 
     it("copies the right text per stage and the assemble script", async () => {
@@ -1118,13 +1182,14 @@ describe("Adventure JSON Conversion Guide (/adventure-import)", () => {
     );
   });
 
-  it("includes the offline collection contract and whole-record visibility in the displayed and copied prompt", () => {
+  it("includes the offline collection contract, whole-record default, and fieldVisibility guardrails in the displayed and copied prompt", () => {
     const { container } = render(Page);
     const prompt = container.querySelector("pre")?.textContent;
     expect(prompt).toBe(CANONICAL_CONVERSION_PROMPT);
 
     for (const rule of [
       'Every collection entry requires "id" (non-empty string) and "epistemicStatus"',
+      'Optional "fieldVisibility": object mapping redactable data field names of that record to "player-visible" | "gm-only"',
       "locations: required name, summary, visibility",
       "actors: required name, summary, visibility",
       'optional description: string, role: string, motivation: string, disposition: string, factionId: string, locationId: string, kind: "character" | "creature"',
@@ -1144,7 +1209,8 @@ describe("Adventure JSON Conversion Guide (/adventure-import)", () => {
       "Do not emit properties absent from the strict schema",
       "Do not add visibility to endings or unresolved",
       "Keep the title, hook, background, and optional description player-safe and limited to source-supported facts",
-      '"visibility" applies to the WHOLE record, never to individual fields',
+      'By default, "visibility" applies to the WHOLE record',
+      'Field-level overrides via optional "fieldVisibility"',
       'separate "secrets" entry that lists the record in "relatedEntityIds"',
       "A non-entry scene (scenes[1..]) is reachable when a breadth-first walk that starts at scenes[0]",
       'For each unreachable non-entry scene, add one "unresolved" entry with "code": "UNKNOWN_SCENE_PROGRESSION"',

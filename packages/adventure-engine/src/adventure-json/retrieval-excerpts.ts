@@ -49,6 +49,9 @@ export function recordExcerpts(
   if (companion.lines.length === 0) {
     return [excerpt(record.visibility, kept.lines)];
   }
+  if (kept.lines.length === 0) {
+    return [excerpt("gm-only", companion.lines)];
+  }
   return [
     excerpt(record.visibility, kept.lines),
     excerpt("gm-only", companion.lines),

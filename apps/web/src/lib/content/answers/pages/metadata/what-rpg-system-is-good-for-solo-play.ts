@@ -56,6 +56,22 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-play-a-tabletop-rpg-by-yourself",
+  "what-is-a-solo-rpg-oracle",
+  "what-rpg-system-should-we-try-instead-of-dnd",
+  "what-rpg-should-i-play-for-an-over-the-top-space-opera",
+  "what-ttrpg-should-i-use-for-a-fantasy-dungeon-crawl",
+  "where-do-i-start-if-i-have-never-played-a-tabletop-rpg",
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "how-do-you-track-unresolved-plot-hooks-in-an-rpg-campaign",
+  "can-you-play-a-tabletop-rpg-in-30-minute-sessions",
+  "what-rpg-feels-like-dnd-but-is-simpler",
+  "what-ttrpgs-let-you-build-and-upgrade-a-base",
+  "what-are-the-best-classless-fantasy-rpgs-with-skill-based-progression",
+  "what-rpg-systems-work-best-for-a-gta-style-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "what-rpg-system-is-good-for-solo-play",
   question: "What RPG system is good for solo play?",
@@ -72,4 +88,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

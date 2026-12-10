@@ -44,6 +44,17 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-should-a-new-dnd-player-know-before-their-first-game",
+  "how-do-i-read-a-dnd-character-sheet-as-a-beginner",
+  "what-should-a-new-dnd-player-learn-first",
+  "where-do-i-start-if-i-have-never-played-a-tabletop-rpg",
+  "how-do-i-keep-players-engaged-during-other-players-turns-in-combat",
+  "how-do-i-make-combat-faster-without-making-it-less-exciting",
+  "which-dice-do-i-roll-in-dnd-and-when",
+  "how-do-i-track-monsters-initiative-and-hit-points-in-dnd-combat",
+];
+
 const summary: AnswerSummary = {
   slug: "what-can-i-do-on-my-turn-in-dnd-combat",
   question: "What can I do on my turn in D&D combat?",
@@ -60,4 +71,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

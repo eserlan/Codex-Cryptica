@@ -44,6 +44,21 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-run-a-mystery-without-railroading",
+  "how-do-you-prep-a-weekly-rpg-session-quickly",
+  "how-do-you-run-a-heist-in-a-tabletop-rpg",
+  "what-makes-a-good-random-encounter",
+  "how-do-you-make-a-boss-fight-memorable-in-a-tabletop-rpg",
+  "how-do-i-turn-an-rpg-idea-into-an-adventure",
+  "how-do-i-prepare-an-rpg-session-step-by-step",
+  "how-do-i-write-a-good-call-of-cthulhu-one-shot",
+  "how-do-i-pace-an-rpg-one-shot",
+  "what-are-the-classic-must-play-tabletop-rpg-adventures",
+  "how-do-i-run-a-one-shot-rpg-session",
+  "how-do-i-plan-a-one-shot-rpg-session",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-write-a-one-shot-adventure",
   question: "How do you write a one-shot adventure?",
@@ -60,4 +75,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { resolve } from "$app/paths";
   import { vault } from "#lib/stores/vault.svelte.js";
   import { readVaultBootSnapshot } from "#lib/stores/vault/boot-diagnostics.svelte.js";
@@ -19,10 +19,17 @@
   import {
     seoImportService,
     type PendingImportResult,
+    type VaultPickerOption,
   } from "#lib/services/seo/import-handler.js";
+  import {
+    PENDING_IMPORT_KEY,
+    subscribeCrossTabPendingImportClear,
+  } from "#lib/services/seo/pending-import-claim.js";
+  import { readPendingStorageSafe } from "#lib/services/seo/storage-errors.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
   import { postImportContextStore } from "#lib/stores/ui/post-import-context.svelte.js";
   import PendingImportNotice from "#lib/components/PendingImportNotice.svelte";
+  import PendingImportVaultPicker from "#lib/components/PendingImportVaultPicker.svelte";
   import VaultStartupRecovery from "#lib/components/vault/VaultStartupRecovery.svelte";
   import WelcomeGraphPreview from "#lib/components/welcome/WelcomeGraphPreview.svelte";
   import { isVersionSkewError } from "../../hooks.client";
@@ -204,7 +211,7 @@
       // behind whichever modal the user was actually dismissing. Reading the
       // store's own aggregate rather than naming modals keeps that true for
       // ones added later.
-      if (modalUIStore.isAnyModalOpen) return;
+      if (modalUIStore.isAnyModalOpen || pendingVaultSelection) return;
 
       // 1. If an entity is focused (EmbeddedEntityView), close it
       if (layoutUIStore.mainViewMode === "focus") {
@@ -236,10 +243,43 @@
   const isGuestMode = $derived(!!shareId);
 
   let importFailed = $state(false);
+  let importErrorMessage = $state<string | null>(null);
   let isRetryingImport = $state(false);
+  let pendingVaultSelection = $state<{
+    vaults: VaultPickerOption[];
+    draftSummary: { count: number; rootTitle: string };
+  } | null>(null);
+  let pendingImportDeferredToPicker = $state(false);
+  let pickerErrorMessage = $state<string | null>(null);
+  let isPickerSubmitting = $state(false);
+  let pendingImportPrimaryButton = $state<HTMLButtonElement | null>(null);
+
+  function clearPendingImportUI() {
+    importFailed = false;
+    importErrorMessage = null;
+    pendingVaultSelection = null;
+    pendingImportDeferredToPicker = false;
+    pickerErrorMessage = null;
+    if (onboardingStore.publicImportHandoff === "pending") {
+      onboardingStore.publicImportHandoff = null;
+    }
+  }
 
   function handleImportResult(result: PendingImportResult) {
     importFailed = result.status === "failed";
+    importErrorMessage = result.status === "failed" ? result.message : null;
+    if (result.status === "needs_vault_selection") {
+      pendingVaultSelection = {
+        vaults: result.vaults,
+        draftSummary: result.draftSummary,
+      };
+      pendingImportDeferredToPicker = false;
+      pickerErrorMessage = null;
+    } else {
+      pendingVaultSelection = null;
+      pendingImportDeferredToPicker = false;
+      pickerErrorMessage = null;
+    }
     onboardingStore.publicImportHandoff = handoffAfterPublicImport(result);
     if (result.status === "imported") {
       onboardingStore.dismissLandingPage();
@@ -265,20 +305,57 @@
     }
   }
 
+  async function selectVaultForPendingImport(vaultId: string) {
+    if (isPickerSubmitting) return;
+    isPickerSubmitting = true;
+    pickerErrorMessage = null;
+    onboardingStore.publicImportHandoff = "pending";
+    try {
+      const result = await seoImportService.checkAndHandlePendingImport({
+        targetVaultId: vaultId,
+        isRetry: true,
+      });
+      if (result.status === "failed" && pendingVaultSelection) {
+        pickerErrorMessage = result.message;
+        return;
+      }
+      handleImportResult(result);
+    } finally {
+      isPickerSubmitting = false;
+    }
+  }
+
+  async function cancelVaultSelection() {
+    if (isPickerSubmitting) return;
+    pendingVaultSelection = null;
+    pickerErrorMessage = null;
+    pendingImportDeferredToPicker = true;
+    onboardingStore.publicImportHandoff = "pending";
+    await tick();
+    pendingImportPrimaryButton?.focus();
+  }
+
   async function retryImport() {
     isRetryingImport = true;
     onboardingStore.publicImportHandoff = "pending";
     try {
-      handleImportResult(await seoImportService.checkAndHandlePendingImport());
+      handleImportResult(
+        await seoImportService.checkAndHandlePendingImport({ isRetry: true }),
+      );
     } finally {
       isRetryingImport = false;
     }
   }
 
   function discardImport() {
-    seoImportService.discardPendingImport();
-    onboardingStore.publicImportHandoff = null;
-    importFailed = false;
+    const result = seoImportService.discardPendingImport();
+    if (result && result.ok === false) {
+      importFailed = true;
+      importErrorMessage = result.message;
+      notificationStore.notify(result.message, "error");
+      return;
+    }
+    clearPendingImportUI();
   }
 
   onMount(() => {
@@ -289,10 +366,7 @@
 
     // Suppress guide immediately if arriving from the importer — before the
     // async import completes, so the guide never flashes over the vault.
-    if (
-      typeof localStorage !== "undefined" &&
-      localStorage.getItem("__codex_pending_import")
-    ) {
+    if (readPendingStorageSafe(PENDING_IMPORT_KEY)) {
       onboardingStore.publicImportHandoff = "pending";
       onboardingStore.dismissLandingPage();
       onboardingStore.dismissWorldPage();
@@ -303,6 +377,11 @@
       .checkAndHandlePendingImport()
       .then(handleImportResult);
 
+    // Dismiss stale picker/notice if another browser tab completes or discards
+    // the same pending draft.
+    const stopCrossTabSync =
+      subscribeCrossTabPendingImportClear(clearPendingImportUI);
+
     // Eagerly prefetch the heavy components in the background a second after boot
     // to eliminate the 10-15s dev-mode lag when clicking an entity for the first time.
     const prefetchTimer = setTimeout(() => {
@@ -311,6 +390,7 @@
 
     return () => {
       clearTimeout(prefetchTimer);
+      stopCrossTabSync();
     };
   });
 
@@ -409,9 +489,25 @@
 <svelte:window onkeydown={handleFrontPageOverlayKeydown} />
 
 {#snippet pendingImportNotice()}
-  {#if importFailed}
+  {#if pendingVaultSelection}
+    <PendingImportVaultPicker
+      vaults={pendingVaultSelection.vaults}
+      draftTitle={pendingVaultSelection.draftSummary.rootTitle}
+      draftCount={pendingVaultSelection.draftSummary.count}
+      isSubmitting={isPickerSubmitting}
+      errorMessage={pickerErrorMessage}
+      onSelectVault={selectVaultForPendingImport}
+      onCancel={cancelVaultSelection}
+    />
+  {/if}
+  {#if importFailed || pendingImportDeferredToPicker}
     <PendingImportNotice
       isRetrying={isRetryingImport}
+      bind:primaryButtonRef={pendingImportPrimaryButton}
+      message={pendingImportDeferredToPicker
+        ? "Choose a vault to finish adding it, or discard it."
+        : importErrorMessage}
+      actionLabel={pendingImportDeferredToPicker ? "Choose vault" : "Retry"}
       onRetry={retryImport}
       onDiscard={discardImport}
     />

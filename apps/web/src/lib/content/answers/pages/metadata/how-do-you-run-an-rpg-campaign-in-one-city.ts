@@ -10,7 +10,6 @@ const discovery = {
   primaryIntent: "how to run an rpg campaign in one city",
   intentAliases: [
     "single city rpg campaign",
-    "urban sandbox campaign",
     "how to run a campaign confined to one city",
   ],
   uniqueValue:
@@ -32,8 +31,28 @@ const discovery = {
       reason:
         "That page covers what a single settlement needs for a session or two. This page covers structuring an entire multi-session campaign around one city: districts as recurring sites, a cast that persists, and secrets layered across sessions.",
     },
+    {
+      with: "answer-gta-inspired-tabletop-campaign",
+      reason:
+        "This answer gives a genre-neutral depth-over-breadth framework for any single-city campaign, whereas the GTA-inspired campaign answer specialises it for a modern crime sandbox with a repeatable job loop, police heat, and underworld standing.",
+    },
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
+
+const relatedAnswers: string[] = [
+  "what-should-an-rpg-settlement-contain",
+  "how-do-you-create-a-fantasy-city-that-feels-alive",
+  "how-to-create-a-cyberpunk-city-district",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-you-organise-npc-relationships",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-many-npcs-does-an-rpg-town-need",
+  "how-do-i-run-exploration-in-a-huge-ruined-city",
+  "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
+  "how-do-you-run-an-open-world-urban-sandbox-campaign",
+  "how-do-you-create-memorable-criminal-factions-and-rival-gangs",
+  "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
+];
 
 const summary: AnswerSummary = {
   slug: "how-do-you-run-an-rpg-campaign-in-one-city",
@@ -51,4 +70,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

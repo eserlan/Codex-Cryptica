@@ -159,6 +159,14 @@ export const howDoesMagicAffectPoliticsAndGovernment: AnswerConfigInput = {
     linkText: "Try the faction generator",
     href: "/generators/faction",
   },
+  relatedTopics: [
+    {
+      title: "Magic Systems Topic Hub",
+      href: "/topics/magic-systems",
+      description:
+        "Follow guides, a worked example and generators across magic creation, table evaluation and world consequences.",
+    },
+  ],
   relatedTools: [
     {
       title: "Faction generator",
@@ -199,6 +207,11 @@ export const howDoesMagicAffectPoliticsAndGovernment: AnswerConfigInput = {
     "how-does-magic-create-social-classes-and-inequality",
     "how-common-should-magic-be-in-a-fantasy-world",
     "how-does-magic-change-society-in-a-fantasy-world",
+    "how-does-magic-change-warfare",
+    "how-do-you-create-an-original-magic-system",
+    "how-do-you-find-loopholes-in-a-magic-system",
+    "what-are-interesting-costs-of-using-magic",
+    "what-are-the-different-types-of-magic-systems",
   ],
   discovery: metadata.discovery,
   seo: {

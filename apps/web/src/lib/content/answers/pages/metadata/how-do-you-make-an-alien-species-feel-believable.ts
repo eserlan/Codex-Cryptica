@@ -31,6 +31,16 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-create-a-fictional-language-for-an-rpg",
+  "how-do-you-start-worldbuilding-from-scratch",
+  "how-to-create-a-sci-fi-star-system-for-an-rpg",
+  "how-do-i-run-common-character-roles-in-a-sci-fi-or-space-opera-rpg",
+  "how-do-i-make-different-cultures-feel-distinct-without-relying-on-stereotypes",
+  "how-do-i-build-a-believable-post-scarcity-civilisation",
+  "how-do-i-run-a-sci-fi-horror-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-make-an-alien-species-feel-believable",
   question: "How do you make an alien species feel believable?",
@@ -47,4 +57,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -32,6 +32,15 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-play-a-tabletop-rpg-by-yourself",
+  "what-rpg-system-is-good-for-solo-play",
+  "how-do-you-generate-useful-rpg-rumours",
+  "how-do-you-keep-a-solo-rpg-from-feeling-random",
+  "how-can-i-practise-being-a-dungeon-master-without-a-group",
+  "how-do-you-run-a-solo-crime-sandbox-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "what-is-a-solo-rpg-oracle",
   question: "What is a solo RPG oracle, and how do you ask it good questions?",
@@ -48,4 +57,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

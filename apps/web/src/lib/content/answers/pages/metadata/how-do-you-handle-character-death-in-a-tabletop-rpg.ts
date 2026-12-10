@@ -32,6 +32,18 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-run-a-successful-session-0",
+  "how-do-you-organise-npc-relationships",
+  "how-do-i-balance-rpg-combat-encounters-without-a-tpk",
+  "how-do-you-create-a-magic-system",
+  "how-do-you-make-a-boss-fight-memorable-in-a-tabletop-rpg",
+  "how-do-i-run-a-large-battle-when-the-player-characters-are-part-of-an-army",
+  "what-are-the-best-classless-fantasy-rpgs-with-skill-based-progression",
+  "how-to-keep-character-death-meaningful-with-resurrection",
+  "how-do-i-save-my-party-from-an-overpowered-encounter",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-handle-character-death-in-a-tabletop-rpg",
   question: "How do you handle character death in a tabletop RPG?",
@@ -48,4 +60,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

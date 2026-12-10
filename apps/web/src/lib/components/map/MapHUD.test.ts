@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mapStoreMock = vi.hoisted(() => ({
@@ -10,6 +10,7 @@ const mapStoreMock = vi.hoisted(() => ({
     name: "World",
     isWorldMap: false,
   },
+  worldMapSavePending: false,
   canGoBack: false,
   goBack: vi.fn(),
   selectMap: vi.fn(),
@@ -85,11 +86,13 @@ describe("MapHUD", () => {
     layoutUIStore.isMobile = false;
     mapControlsUIStore.open = false;
     vaultMock.allMaps = [{ id: "map-1", name: "World", isWorldMap: false }];
+    mapStoreMock.activeMapId = "map-1";
     mapStoreMock.activeMap = {
       id: "map-1",
       name: "World",
       isWorldMap: false,
     };
+    mapStoreMock.worldMapSavePending = false;
   });
 
   it("renders host map actions and opens upload flow", async () => {
@@ -284,5 +287,113 @@ describe("MapHUD", () => {
 
     await fireEvent.change(select, { target: { value: "map-2" } });
     expect(mapStoreMock.selectMap).toHaveBeenCalledWith("map-2");
+  });
+
+  describe("world map toggle", () => {
+    it("waits for persistence to finish before showing WORLD MAP", async () => {
+      let resolveSave!: (saved: boolean) => void;
+      mapStoreMock.setAsWorldMap.mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            mapStoreMock.worldMapSavePending = true;
+            mapStoreMock.activeMap = {
+              ...mapStoreMock.activeMap,
+              isWorldMap: true,
+            };
+            resolveSave = (saved) => {
+              mapStoreMock.worldMapSavePending = false;
+              resolve(saved);
+            };
+          }),
+      );
+
+      let hud = render(MapHUD, {
+        props: { chatSidebarOffset: "20rem", onShowUpload: vi.fn() },
+      });
+
+      const button = screen.getByRole("button", { name: "SET WORLD" });
+      const click = fireEvent.click(button);
+      mapStoreMock.activeMapId = "map-2";
+      mapStoreMock.activeMap = {
+        id: "map-2",
+        name: "Dungeon",
+        isWorldMap: false,
+      };
+      await click;
+      hud.unmount();
+      hud = render(MapHUD, {
+        props: { chatSidebarOffset: "20rem", onShowUpload: vi.fn() },
+      });
+
+      expect(mapStoreMock.setAsWorldMap).toHaveBeenCalledWith("map-1");
+      expect(screen.queryByText("WORLD MAP")).toBeNull();
+      const savingButton = screen.getByRole("button", { name: "SAVING..." });
+      expect((savingButton as HTMLButtonElement).disabled).toBe(true);
+      expect(savingButton.getAttribute("aria-busy")).toBe("true");
+      expect(savingButton.classList.contains("text-xs")).toBe(true);
+
+      mapStoreMock.activeMapId = "map-1";
+      mapStoreMock.activeMap = {
+        id: "map-1",
+        name: "World",
+        isWorldMap: true,
+      };
+      resolveSave(true);
+      hud.unmount();
+      render(MapHUD, {
+        props: { chatSidebarOffset: "20rem", onShowUpload: vi.fn() },
+      });
+
+      await waitFor(() => {
+        expect(screen.getByText("WORLD MAP")).not.toBeNull();
+      });
+    });
+
+    it("keeps saving feedback when the HUD remounts during persistence", () => {
+      mapStoreMock.worldMapSavePending = true;
+      mapStoreMock.activeMap = {
+        id: "map-1",
+        name: "World",
+        isWorldMap: true,
+      };
+
+      const firstMount = render(MapHUD, {
+        props: { chatSidebarOffset: "20rem", onShowUpload: vi.fn() },
+      });
+      firstMount.unmount();
+
+      render(MapHUD, {
+        props: { chatSidebarOffset: "20rem", onShowUpload: vi.fn() },
+      });
+
+      const savingButton = screen.getByRole("button", { name: "SAVING..." });
+      expect(savingButton.getAttribute("aria-busy")).toBe("true");
+      expect((savingButton as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.queryByText("WORLD MAP")).toBeNull();
+    });
+
+    it("restores the SET WORLD button when saving fails", async () => {
+      mapStoreMock.setAsWorldMap.mockImplementationOnce(async () => {
+        mapStoreMock.activeMap = {
+          ...mapStoreMock.activeMap,
+          isWorldMap: false,
+        };
+        return false;
+      });
+
+      render(MapHUD, {
+        props: { chatSidebarOffset: "20rem", onShowUpload: vi.fn() },
+      });
+
+      await fireEvent.click(screen.getByRole("button", { name: "SET WORLD" }));
+
+      await waitFor(() => {
+        const button = screen.getByRole("button", {
+          name: "SET WORLD",
+        }) as HTMLButtonElement;
+        expect(button.disabled).toBe(false);
+      });
+      expect(screen.queryByText("WORLD MAP")).toBeNull();
+    });
   });
 });

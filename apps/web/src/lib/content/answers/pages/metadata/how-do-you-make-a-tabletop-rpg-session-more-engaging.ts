@@ -55,6 +55,30 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-start-gming-for-the-first-time",
+  "how-do-i-run-a-successful-session-0",
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "how-do-you-prep-a-weekly-rpg-session-quickly",
+  "how-do-you-handle-players-going-off-script-as-a-gm",
+  "how-do-i-get-players-to-engage-with-my-campaign-world",
+  "how-do-you-use-player-backstories-in-an-rpg-campaign-world",
+  "how-do-you-organise-npc-relationships",
+  "how-do-you-make-a-boss-fight-memorable-in-a-tabletop-rpg",
+  "how-do-you-run-a-scene-with-multiple-npcs",
+  "how-do-you-run-dnd-for-a-large-group-of-players",
+  "how-do-i-make-combat-faster-without-making-it-less-exciting",
+  "can-you-play-a-tabletop-rpg-in-30-minute-sessions",
+  "how-do-i-get-my-rpg-party-to-work-together",
+  "how-do-i-give-specialist-characters-spotlight",
+  "how-long-should-a-ttrpg-session-be",
+  "how-do-i-keep-players-engaged-during-other-players-turns-in-combat",
+  "how-do-i-start-a-dnd-campaign",
+  "how-do-i-get-my-friends-interested-in-playing-dnd",
+  "how-do-i-run-my-first-online-tabletop-rpg-session",
+  "how-do-i-enjoy-tabletop-rpgs-again",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-make-a-tabletop-rpg-session-more-engaging",
   question: "How do you make a tabletop RPG session more engaging?",
@@ -71,4 +95,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

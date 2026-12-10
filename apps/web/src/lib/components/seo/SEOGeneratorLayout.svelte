@@ -413,6 +413,7 @@
     isExampleDraft={session.isExampleDraft}
     {generatorType}
     {canFollowUp}
+    resultVersion={session.resultVersion}
     saveError={save.saveError}
     isSaving={save.isSaving}
     {generatedSingular}
@@ -446,6 +447,12 @@
     isSendingToMonsterLabs={handoffs.monsterLabsFlow.state === "loading"}
   />
 {/snippet}
+
+<svelte:window
+  onpageshow={(e) => {
+    if (e.persisted) save.clearSavingState();
+  }}
+/>
 
 <svelte:head>
   {#if themeBootstrap}

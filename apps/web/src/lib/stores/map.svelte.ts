@@ -31,6 +31,7 @@ export { BLANK_MAP_SIZE } from "./map-records";
 
 export class MapStore {
   activeMapId = $state<string | null>(null);
+  worldMapSavePending = $state(false);
   viewport = $state<ViewportTransform>({
     pan: { x: 0, y: 0 },
     zoom: 1,
@@ -73,6 +74,7 @@ export class MapStore {
   private fog: MapFog;
   private settings: MapDisplaySettings;
   private navigation: MapNavigation;
+  private pendingWorldMapSaveCount = 0;
 
   activeMap = $derived.by(() => {
     const maps = vault.maps ?? {};
@@ -118,8 +120,15 @@ export class MapStore {
     return formatHexLabel(hex, this.hexLabelConfig, orientation);
   }
 
-  async setAsWorldMap(id: string) {
-    return this.records.setAsWorldMap(id);
+  async setAsWorldMap(id: string): Promise<boolean> {
+    this.pendingWorldMapSaveCount += 1;
+    this.worldMapSavePending = true;
+    try {
+      return await this.records.setAsWorldMap(id);
+    } finally {
+      this.pendingWorldMapSaveCount -= 1;
+      this.worldMapSavePending = this.pendingWorldMapSaveCount > 0;
+    }
   }
 
   selectMap(id: string, pushToStack = false) {

@@ -42,6 +42,15 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-run-a-mystery-without-railroading",
+  "how-do-you-design-rpg-puzzles-that-do-not-stall-the-game",
+  "how-do-you-give-hints-for-an-rpg-puzzle-without-giving-away-the-answer",
+  "how-do-i-run-exploration-in-a-huge-ruined-city",
+  "how-do-i-run-a-stealth-mission-in-a-tabletop-rpg",
+  "how-do-i-prepare-a-dnd-session",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-run-secret-doors-in-dnd",
   question:
@@ -59,4 +68,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

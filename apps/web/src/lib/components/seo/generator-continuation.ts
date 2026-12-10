@@ -1,3 +1,8 @@
+import type {
+  PublicGeneratorCtaMetadata,
+  PublicGeneratorCtaVariant,
+} from "#lib/services/analytics/zaraz-analytics.js";
+
 export interface GeneratorContinuationConfig {
   /** Headline shown at the top of the continuation callout. */
   headline: string;
@@ -9,6 +14,8 @@ export interface GeneratorContinuationConfig {
   localFirstNotice: string;
   /** Opt in to displaying the continuation immediately below result actions. */
   placement?: "near-result";
+  /** Low-cardinality analytics variant override for CTA experiments. */
+  ctaVariant?: PublicGeneratorCtaVariant;
   /** Primary action button label. */
   ctaLabel: string;
 }
@@ -668,6 +675,19 @@ const GENERATOR_CONTINUATION_CONFIGS: Record<
     ctaLabel: CTA_LABEL,
     placement: "near-result",
   },
+  "magic-system": {
+    headline: "Keep this magic tradition linked in your vault",
+    summary:
+      "Save this draft as a Magic System Note alongside its linked Faction and catalyst record in your local Codex vault. Open a completed result rather than a shared text remix to bring across all three connected entries with GM secrets separated.",
+    capabilities: [
+      "Save the main Magic System Note with player-safe rules in content and loopholes, escalation and secrets in GM notes",
+      "Create the linked regulating Faction and focal Item or canon Note with relationships already wired between them",
+      "Text-only shared remixes restore into one private Note in GM notes rather than guessing split entities",
+    ],
+    localFirstNotice: LOCAL_FIRST_NOTICE,
+    ctaLabel: CTA_LABEL,
+    placement: "near-result",
+  },
 };
 
 /**
@@ -693,4 +713,23 @@ export function shouldShowGeneratorContinuation(
   if (input.isExampleDraft) return false;
   if (input.isBusy) return false;
   return getGeneratorContinuationConfig(input.generatorType) !== null;
+}
+
+/**
+ * Resolves low-cardinality analytics `placement` and `variant` labels for a
+ * continuation CTA configuration without exposing copy or result content.
+ */
+export function getContinuationCtaAnalytics(
+  config: Pick<GeneratorContinuationConfig, "placement" | "ctaVariant">,
+): PublicGeneratorCtaMetadata {
+  if (config.placement === "near-result") {
+    return {
+      placement: "result_actions",
+      variant: config.ctaVariant ?? "near_result_compact",
+    };
+  }
+  return {
+    placement: "benefits_card",
+    variant: config.ctaVariant ?? "benefits_card_compact",
+  };
 }

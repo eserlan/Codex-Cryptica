@@ -21,6 +21,29 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-organise-npc-relationships",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-organise-rpg-campaign-notes",
+  "how-do-you-design-rpg-puzzles-that-do-not-stall-the-game",
+  "how-do-you-track-unresolved-plot-hooks-in-an-rpg-campaign",
+  "how-do-you-run-a-mystery-without-railroading",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-you-create-a-secret-society-for-an-rpg-campaign",
+  "how-do-you-run-a-scene-with-multiple-npcs",
+  "what-rpg-should-i-play-for-investigative-horror",
+  "what-rpg-works-for-political-intrigue-and-faction-play",
+  "how-do-i-run-political-intrigue-and-faction-play",
+  "how-do-i-run-an-investigator-without-sidelining-the-party",
+  "how-do-i-run-a-journalist-or-media-character-in-an-rpg",
+  "how-do-i-run-character-roles-in-an-investigative-horror-rpg",
+  "how-do-i-make-interviewing-npcs-interesting-in-an-investigation",
+  "how-do-i-handle-players-asking-an-npc-to-tell-us-everything-you-know",
+  "how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",
+  "how-do-i-make-a-campaign-threat-feel-urgent-without-railroading",
+  "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-run-a-conspiracy-campaign",
   question: "How do you run a conspiracy campaign?",
@@ -37,4 +60,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

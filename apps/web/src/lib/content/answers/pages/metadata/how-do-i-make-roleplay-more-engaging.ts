@@ -69,6 +69,21 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-get-players-to-engage-with-my-campaign-world",
+  "how-do-i-run-a-bard-or-face-without-sidelining-the-party",
+  "how-do-i-make-interviewing-npcs-interesting-in-an-investigation",
+  "how-do-i-run-a-diplomat-noble-or-courtier-in-an-rpg",
+  "how-do-you-run-a-scene-with-multiple-npcs",
+  "how-do-you-make-npcs-memorable-without-lots-of-prep",
+  "how-do-i-give-specialist-characters-spotlight",
+  "how-do-you-organise-npc-relationships",
+  "how-do-i-roleplay-npcs-if-im-not-good-at-acting",
+  "how-do-i-handle-players-who-keep-trying-to-recruit-defeated-enemies",
+  "how-do-i-encourage-party-bonding-during-downtime",
+  "how-do-i-handle-players-discussing-plans-in-front-of-npcs",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-make-roleplay-more-engaging",
   question: "How do I make roleplay more engaging in a tabletop RPG?",
@@ -85,4 +100,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

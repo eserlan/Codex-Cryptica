@@ -47,6 +47,24 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-give-different-civilisations-distinct-strengths-and-weaknesses",
+  "how-do-you-create-a-believable-fictional-religion",
+  "how-do-you-create-a-pantheon",
+  "how-do-you-create-a-fictional-language-for-an-rpg",
+  "how-do-you-make-an-alien-species-feel-believable",
+  "how-do-i-build-a-believable-economy-for-a-fantasy-world",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-create-a-fantasy-city-that-feels-alive",
+  "how-do-trade-routes-shape-cities-and-kingdoms-in-an-rpg-world",
+  "how-do-scarcity-and-shortages-affect-prices-and-conflict-in-an-rpg-world",
+  "how-do-i-turn-economic-pressures-into-rpg-adventure-hooks",
+  "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
+  "can-multiple-gods-share-a-domain",
+  "where-do-worldbuilding-ideas-come-from",
+  "how-do-i-build-a-believable-post-scarcity-civilisation",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-make-different-cultures-feel-distinct-without-relying-on-stereotypes",
   question:
@@ -64,4 +82,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

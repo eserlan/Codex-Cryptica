@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite dev",
     "prebuild": "bun ../../scripts/sync-answers.ts && bun ../../scripts/sync-llms-generators.ts && bun ../../scripts/discovery-audit.mjs && node ../../scripts/generate-llms-full.mjs && bun ../../scripts/generate-sitemap.mjs",
-    "build": "vite build && bun scripts/check-entry-graph.mjs && touch build/.nojekyll && node scripts/check-compiled-runes.js && node scripts/critical-css.mjs && node scripts/inject-shell-og.mjs && cp build/index.html build/404.html",
+    "build": "vite build && bun scripts/emit-route-cluster-map.ts && bun scripts/check-entry-graph.mjs && touch build/.nojekyll && node scripts/check-compiled-runes.js && node scripts/critical-css.mjs && node scripts/inject-shell-og.mjs && cp build/index.html build/404.html",
     "preview": "vite preview",
     "prepare": "svelte-kit sync || echo ''",
     "test": "vitest run",
@@ -136,6 +136,7 @@
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^26.6.7",
     "@vitest/coverage-v8": "^5.1.1",
+    "ajv": "^8.20.0",
     "critters": "^0.0.25",
     "fake-indexeddb": "^6.2.8",
     "jsdom": "^30.1.3",
@@ -148,6 +149,8 @@
   },
   "imports": {
     "#lib": "./src/lib/index.js",
-    "#lib/*": "./src/lib/*"
+    "#lib/*": "./src/lib/*",
+    "#answers-pages": "./src/lib/content/answers/discover-pages.node.ts",
+    "#answers-metadata": "./src/lib/content/answers/discover-metadata.node.ts"
   }
 }

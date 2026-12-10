@@ -9,6 +9,11 @@
     parseJsonExport,
     traverseEntry,
   } from "#lib/services/seo/import-parser.js";
+  import {
+    classifyStorageError,
+    formatImportPageStagingError,
+    writePendingStorage,
+  } from "#lib/services/seo/storage-errors.js";
   import type { PageData } from "./$types";
 
   let { data }: { data: PageData } = $props();
@@ -160,15 +165,14 @@
   function executeImport() {
     if (filesParsed.length === 0) return;
     try {
-      localStorage.setItem(
+      writePendingStorage(
         "__codex_pending_import",
         JSON.stringify(filesParsed),
       );
       // Redirect to Codex base route with UTM tracking
       window.location.href = `${cleanBase}/?utm_source=importer-${pageData.slug}&utm_medium=landing-page&utm_campaign=seo-funnel`;
-    } catch {
-      errorMessage =
-        "Failed to store import data. Please check localStorage permissions.";
+    } catch (error) {
+      errorMessage = formatImportPageStagingError(classifyStorageError(error));
     }
   }
 

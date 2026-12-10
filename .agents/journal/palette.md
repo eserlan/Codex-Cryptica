@@ -300,3 +300,8 @@ Critical, codebase-specific lessons for the `palette` persona sweep. Merged from
 **Learning:** The shared `focusTrap` only cycles focusable controls inside its dialog root, so a sibling backdrop button outside the root can be skipped by keyboard navigation.
 
 **Action:** Put clickable backdrop buttons inside the dialog root as siblings of the foreground content, behind the controls, so they remain in the modal focus loop without wrapping the dialog in a button.
+
+## 2026-12-09 - Keep backdrop actions last in dialog focus order
+
+**Learning:** The shared `focusTrap` initially focuses the first focusable descendant, so a backdrop button placed before dialog content receives focus before the form or primary action.
+**Action:** Keep backdrop buttons inside the focus trap root, after foreground controls in DOM order, and layer them behind the dialog so they remain keyboard reachable without stealing initial focus.

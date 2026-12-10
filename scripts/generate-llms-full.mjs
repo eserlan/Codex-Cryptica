@@ -134,15 +134,21 @@ const answersDir = path.join(rootDir, "apps/web/src/lib/content/answers/pages");
 if (fs.existsSync(answersDir)) {
   console.log("Extracting Answer Pages...");
 
-  // Registration order, taken from the registry's imports, so the agent-readable
-  // index matches the order the site publishes them in.
-  const indexSource = fs.readFileSync(
-    path.join(answersDir, "index.ts"),
-    "utf8",
-  );
-  const slugs = [
-    ...indexSource.matchAll(/from '\.\/([a-z0-9-]+)'|from "\.\/([a-z0-9-]+)"/g),
-  ].map((m) => m[1] ?? m[2]);
+  // Deterministic ASCII slug order matching auto-discovery in answers/pages/index.ts.
+  const slugs = fs
+    .readdirSync(answersDir, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        entry.isFile() &&
+        entry.name.endsWith(".ts") &&
+        entry.name !== "index.ts" &&
+        entry.name !== "metadata.ts" &&
+        entry.name !== "related.ts" &&
+        !entry.name.endsWith(".test.ts") &&
+        !entry.name.endsWith(".spec.ts"),
+    )
+    .map((entry) => entry.name.replace(/\.ts$/, ""))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
   const entries = [];
   for (const slug of slugs) {
@@ -184,7 +190,7 @@ if (fs.existsSync(answersDir)) {
 
   if (entries.length !== slugs.length) {
     throw new Error(
-      `[llms-full] Extracted ${entries.length} answers but the registry imports ${slugs.length}.`,
+      `[llms-full] Extracted ${entries.length} answers but found ${slugs.length} answer files.`,
     );
   }
 

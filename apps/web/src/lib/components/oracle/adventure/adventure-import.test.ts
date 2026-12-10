@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  buildAdventureRepairPrompt,
   computeAdventureJsonHash,
+  preflightAdventureJson,
   type AdventureJsonV1,
   type StoredAdventurePackage,
 } from "@codex/adventure-engine";
@@ -311,7 +313,143 @@ describe("adventure import controller", () => {
     expect(imports.draft).toBeNull();
     expect(imports.error).toBeNull();
     expect(imports.validationErrors).toEqual([]);
+    expect(imports.preflightReport).toBeNull();
+    expect(imports.repairPrompt).toBeNull();
     expect(deps.onCancel).toHaveBeenCalledOnce();
     await expect(imports.approve(approved)).rejects.toThrow("owner Vault");
+  });
+
+  describe("repair prompt generation", () => {
+    it("matches buildAdventureRepairPrompt(preflightAdventureJson) for malformed JSON", async () => {
+      const { imports } = setup();
+      const raw = "{bad json";
+      await imports.importJson(jsonFile(raw));
+      expect(imports.repairPrompt).toBe(
+        buildAdventureRepairPrompt(preflightAdventureJson(raw)),
+      );
+      expect(imports.preflightReport?.findings[0]?.category).toBe("parse");
+      expect(imports.preflightReport?.findings[0]?.code).toBe(
+        "JSON_PARSE_ERROR",
+      );
+    });
+
+    it("builds a parse repair prompt for malformed fenced JSON and fence rejections", async () => {
+      const { imports } = setup();
+      await imports.importJson(jsonFile("```json\n{bad\n```"));
+      expect(imports.repairPrompt).toBe(
+        buildAdventureRepairPrompt(preflightAdventureJson("{bad")),
+      );
+
+      await imports.importJson(jsonFile("Here:\n```json\n{}\n```"));
+      expect(imports.preflightReport?.findings[0]?.category).toBe("parse");
+      expect(imports.preflightReport?.findings[0]?.code).toBe(
+        "JSON_PARSE_ERROR",
+      );
+      expect(imports.repairPrompt).toContain("JSON_PARSE_ERROR");
+      expect(imports.repairPrompt).toContain("well-formed JSON");
+    });
+
+    it("builds an accurate preflight report and repair prompt for schema and integrity errors, including fenced JSON", async () => {
+      const { imports } = setup();
+      const schemaBroken = {
+        ...sample,
+        secrets: [
+          {
+            id: "secret-leak",
+            text: "Secret",
+            visibility: "player-visible",
+            epistemicStatus: "explicit",
+          },
+        ],
+      };
+      const rawSchema = JSON.stringify(schemaBroken);
+      await imports.importJson(jsonFile(rawSchema));
+      expect(imports.repairPrompt).toBe(
+        buildAdventureRepairPrompt(preflightAdventureJson(rawSchema)),
+      );
+      expect(imports.preflightReport?.findings[0]?.category).toBe("schema");
+
+      const integrityBroken = {
+        ...sample,
+        scenes: [
+          {
+            ...sample.scenes[0],
+            locationId: "loc-missing",
+          },
+        ],
+      };
+      const rawIntegrity = JSON.stringify(integrityBroken);
+      const expectedIntegrityPrompt = buildAdventureRepairPrompt(
+        preflightAdventureJson(rawIntegrity),
+      );
+      await imports.importJson(jsonFile(rawIntegrity));
+      expect(imports.repairPrompt).toBe(expectedIntegrityPrompt);
+      expect(imports.preflightReport?.findings[0]?.category).toBe("integrity");
+
+      await imports.importJson(jsonFile("```json\n" + rawIntegrity + "\n```"));
+      expect(imports.repairPrompt).toBe(expectedIntegrityPrompt);
+    });
+
+    it("skips repair-prompt construction for high-cardinality validation errors", async () => {
+      const { imports } = setup();
+      const raw = JSON.stringify({ ...sample, locations: Array(101).fill({}) });
+
+      await imports.importJson(jsonFile(raw));
+
+      expect(imports.validationErrors.length).toBeGreaterThan(100);
+      expect(imports.preflightReport).toBeNull();
+      expect(imports.repairPrompt).toBeNull();
+      expect(imports.error).toBe(
+        "There are too many validation errors to create a repair prompt. Review the errors below and correct the file.",
+      );
+    });
+
+    it("keeps repairPrompt null for valid imports, duplicates, file errors, UTF-8 errors, and resets", async () => {
+      const { imports, deps } = setup();
+      await imports.importJson(jsonFile("{bad"));
+      expect(imports.repairPrompt).not.toBeNull();
+
+      await imports.importJson(jsonFile());
+      expect(imports.repairPrompt).toBeNull();
+      expect(imports.preflightReport).toBeNull();
+
+      const hash = await computeAdventureJsonHash(approved);
+      deps.listApproved.mockResolvedValueOnce([
+        {
+          hash,
+          path: `.codex/adventures/packages/${hash}.json`,
+          package: approved,
+          originFormat: "adventure-json/v1",
+        },
+      ]);
+      await imports.importJson(jsonFile());
+      expect(imports.repairPrompt).toBeNull();
+
+      await imports.importJson(
+        new File(["# Not json"], "module.md", { type: "text/markdown" }),
+      );
+      expect(imports.repairPrompt).toBeNull();
+
+      await imports.importJson(
+        new File([new Uint8Array([0x7b, 0xff, 0xfe])], "bad.json", {
+          type: "application/json",
+        }),
+      );
+      expect(imports.repairPrompt).toBeNull();
+
+      await imports.importJson(jsonFile("{bad"));
+      expect(imports.repairPrompt).not.toBeNull();
+      imports.reset();
+      expect(imports.repairPrompt).toBeNull();
+    });
+
+    it("keeps repairPrompt null when experimental Markdown fails import", async () => {
+      const { imports } = setup();
+      await imports.importExperimental(
+        new File(["   "], "empty.md", { type: "text/markdown" }),
+      );
+      expect(imports.error).not.toBeNull();
+      expect(imports.repairPrompt).toBeNull();
+    });
   });
 });

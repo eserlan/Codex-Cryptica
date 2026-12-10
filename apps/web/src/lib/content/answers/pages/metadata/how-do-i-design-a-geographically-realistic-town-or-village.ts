@@ -50,6 +50,14 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-should-an-rpg-settlement-contain",
+  "how-do-trade-routes-shape-cities-and-kingdoms-in-an-rpg-world",
+  "how-do-i-decide-what-a-settlement-produces-imports-and-exports",
+  "how-do-you-create-a-fantasy-city-that-feels-alive",
+  "where-do-worldbuilding-ideas-come-from",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-design-a-geographically-realistic-town-or-village",
   question: "How do I design a geographically realistic town or village?",
@@ -66,4 +74,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

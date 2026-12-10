@@ -3,7 +3,10 @@ import { resolve } from "$app/paths";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
 import type { SessionEntity } from "generator-engine/session-hub-helpers";
 import { sessionHubStore } from "#lib/stores/session-hub.svelte.js";
-import { trackPublicGeneratorAction } from "#lib/services/analytics/zaraz-analytics.js";
+import {
+  trackPublicGeneratorAction,
+  type PublicGeneratorCtaMetadata,
+} from "#lib/services/analytics/zaraz-analytics.js";
 import {
   trackSaveToCodex,
   countRelatedEntities,
@@ -13,14 +16,45 @@ import {
   saveSessionHubEntities,
 } from "#lib/components/seo/generator-save-flow.js";
 import { InvalidGeneratorOutputError } from "#lib/components/seo/generator-save.js";
+import {
+  classifyStorageError,
+  formatStagingStorageError,
+  writePendingStorage,
+} from "#lib/services/seo/storage-errors.js";
 import type { getGeneratorDocumentLayout } from "#lib/components/seo/generator-document-layout.js";
 
 type DocumentLayout = ReturnType<typeof getGeneratorDocumentLayout>;
+
+const DEFAULT_INLINE_SAVE_CTA: PublicGeneratorCtaMetadata = {
+  placement: "draft_actions",
+  variant: "inline_save",
+};
+
+const SESSION_HUB_SAVE_CTA: PublicGeneratorCtaMetadata = {
+  placement: "session_hub",
+  variant: "hub_batch",
+};
+
+function trackSaveIntent(
+  generatorType: string,
+  cta: PublicGeneratorCtaMetadata,
+  isHubBatch: boolean,
+  itemCount: number,
+) {
+  trackPublicGeneratorAction("save_to_codex", {
+    generator_type: generatorType,
+    placement: cta.placement,
+    variant: cta.variant,
+    is_hub_batch: isHubBatch,
+    item_count: itemCount,
+  });
+}
 
 function countSavedItems(
   data: GeneratorOutput,
   selectedNodeIds: string[] | undefined,
 ): number {
+  if (data.magicSystem) return 3;
   if (!data.pointCrawl) return 1;
   return (selectedNodeIds?.length ?? data.pointCrawl.nodes.length) + 1;
 }
@@ -41,7 +75,7 @@ export function useGeneratorSave(deps: {
   let saveError = $state<string | null>(null);
 
   const storage = {
-    store: (key: string, value: string) => localStorage.setItem(key, value),
+    store: (key: string, value: string) => writePendingStorage(key, value),
     track: trackSaveToCodex,
     countRelatedEntities,
   };
@@ -71,11 +105,12 @@ export function useGeneratorSave(deps: {
     isSaving = true;
     saveError = null;
     const generatorType = deps.getGeneratorType();
-    trackPublicGeneratorAction("save_to_codex", {
-      generator_type: generatorType,
-      is_hub_batch: true,
-      item_count: entitiesToSave.length,
-    });
+    trackSaveIntent(
+      generatorType,
+      SESSION_HUB_SAVE_CTA,
+      true,
+      entitiesToSave.length,
+    );
     try {
       const redirectQuery = saveSessionHubEntities(
         entitiesToSave,
@@ -85,15 +120,19 @@ export function useGeneratorSave(deps: {
         storage,
       );
       continueToCodex(redirectQuery);
-    } catch {
+    } catch (error) {
       isSaving = false;
-      const message = "Storage access is blocked. Please copy drafts manually.";
+      const message = formatStagingStorageError(classifyStorageError(error), {
+        isHubBatch: true,
+      });
       saveError = message;
       deps.setError(message);
     }
   }
 
-  async function handleSaveToCodex() {
+  async function handleSaveToCodex(
+    cta: PublicGeneratorCtaMetadata = DEFAULT_INLINE_SAVE_CTA,
+  ) {
     if (isSaving || deps.isGenerationInProgress?.()) return;
     const generatedData = deps.getGeneratedData();
     if (!generatedData) return;
@@ -102,11 +141,12 @@ export function useGeneratorSave(deps: {
     const generatorType = deps.getGeneratorType();
     const selectedNodeIds = deps.getSelectedNodeIds?.();
     const itemCount = countSavedItems(generatedData, selectedNodeIds);
-    trackPublicGeneratorAction("save_to_codex", {
-      generator_type: generatorType,
-      is_hub_batch: Boolean(generatedData.pointCrawl),
-      item_count: itemCount,
-    });
+    trackSaveIntent(
+      generatorType,
+      cta,
+      Boolean(generatedData.pointCrawl || generatedData.magicSystem),
+      itemCount,
+    );
 
     try {
       const redirectQuery = await saveGeneratorOutput(
@@ -123,7 +163,7 @@ export function useGeneratorSave(deps: {
       const message =
         error instanceof InvalidGeneratorOutputError
           ? error.message
-          : "Storage access is blocked. Please copy the Markdown below instead.";
+          : formatStagingStorageError(classifyStorageError(error));
       saveError = message;
       deps.setError(message);
     }
@@ -135,6 +175,9 @@ export function useGeneratorSave(deps: {
     handleSaveToCodex,
     clearSaveError() {
       saveError = null;
+    },
+    clearSavingState() {
+      isSaving = false;
     },
     get saveError() {
       return saveError;

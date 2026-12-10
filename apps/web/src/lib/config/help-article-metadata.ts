@@ -293,6 +293,10 @@ export const HELP_ARTICLE_METADATA = [
     title: "Mystery & Investigation Generator",
   },
   {
+    id: "magic-system-generator",
+    title: "Magic System Generator",
+  },
+  {
     id: "shared-vault",
     title: "Joining a Shared Vault",
   },

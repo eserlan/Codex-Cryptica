@@ -104,6 +104,17 @@ describe("help-content feature hints", () => {
     expect(article!.content).toContain("Copy GM Case File");
   });
 
+  it("documents magic-system-generator soft-magic optionality and GM secrecy", () => {
+    const article = loadHelpArticles().find(
+      (a) => a.id === "magic-system-generator",
+    );
+
+    expect(article).toBeDefined();
+    expect(article!.content).toContain("System Design");
+    expect(article!.content).toContain("AI Disabled");
+    expect(article!.content).toContain("GM Reference");
+  });
+
   it("clarifies that a personal API key does not keep Oracle prompts on-device", () => {
     const article = loadHelpArticles().find((a) => a.id === "gemini-api-key");
 

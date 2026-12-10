@@ -1,5 +1,6 @@
 import type { AnswerConfig, AnswerSummary } from "./schema";
 import { answerSummaries } from "./pages/metadata";
+import { answerRelatedSlugs } from "./pages/related";
 
 /**
  * Returns lightweight metadata for a single answer matching the slug, or
@@ -29,14 +30,26 @@ export function getAllAnswerSlugs(
 }
 
 /**
- * Resolves `relatedAnswers` slugs to their lightweight summaries, silently
- * dropping any that no longer exist.
+ * Resolves `relatedAnswers` slugs to their lightweight summaries, applying
+ * registry-level symmetry when a slug is present and silently dropping any
+ * targets that no longer exist.
  */
 export function getRelatedAnswerSummaries(
-  answer: Pick<AnswerConfig, "relatedAnswers">,
+  answer: Pick<AnswerConfig, "relatedAnswers"> &
+    Partial<Pick<AnswerConfig, "slug">>,
   registry: Record<string, AnswerSummary> = answerSummaries,
+  relatedSlugsByAnswer: Record<string, string[]> = answerRelatedSlugs,
 ): AnswerSummary[] {
-  return answer.relatedAnswers
+  const authoredOrPassed = answer.relatedAnswers;
+  const symmetric = answer.slug ? relatedSlugsByAnswer[answer.slug] : undefined;
+  const slugs = symmetric
+    ? [
+        ...authoredOrPassed,
+        ...symmetric.filter((slug) => !authoredOrPassed.includes(slug)),
+      ]
+    : authoredOrPassed;
+
+  return slugs
     .map((slug) => registry[slug])
     .filter((related): related is AnswerSummary => Boolean(related));
 }

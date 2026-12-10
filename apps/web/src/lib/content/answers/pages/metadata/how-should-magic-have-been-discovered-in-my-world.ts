@@ -36,6 +36,24 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-is-the-difference-between-gods-and-demon-lords-in-a-fantasy-world",
+  "how-do-you-create-a-magic-system",
+  "how-do-you-create-a-believable-fictional-religion",
+  "how-do-you-create-a-pantheon",
+  "how-do-i-give-different-civilisations-distinct-strengths-and-weaknesses",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-start-worldbuilding-from-scratch",
+  "how-does-magic-create-social-classes-and-inequality",
+  "how-common-should-magic-be-in-a-fantasy-world",
+  "how-does-magic-change-society-in-a-fantasy-world",
+  "how-do-characters-learn-and-improve-their-magic",
+  "how-do-you-create-an-original-magic-system",
+  "what-are-interesting-costs-of-using-magic",
+  "how-do-you-design-limitations-for-a-magic-system",
+  "what-are-the-different-types-of-magic-systems",
+];
+
 const summary: AnswerSummary = {
   slug: "how-should-magic-have-been-discovered-in-my-world",
   question: "How should magic have been discovered in my world?",
@@ -52,4 +70,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };
