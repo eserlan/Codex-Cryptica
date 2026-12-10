@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { matchGenerator_slug } from "../../../params";
-import { getAllAnswerSlugs } from "../answers/registry";
+import { getAllAnswerSlugs, getAnswer } from "../answers/registry";
 import { getAllExampleSlugs } from "../examples/registry";
 import { getAllLandingPageSlugs } from "../for/registry";
 import { topicEntries } from "../discovery/entries/topics";
@@ -223,6 +223,22 @@ describe("magic systems topic hub config (#5680)", () => {
       /\b(?:organiz|recogniz|realiz|specializ|characteriz|apologiz|analyz|color|honor|behavior|rumor|favorite|neighbor|center|theater|catalog(?!ue)|gray|traveled|traveling|canceled|defense|offense|armor)\w*\b/i;
     const match = JSON.stringify(CONFIG).match(americanisms);
     expect(match?.[0] ?? null).toBeNull();
+  });
+
+  it("links the original magic system answer and the hub in both directions", () => {
+    const originalHref = "/answers/how-do-you-create-an-original-magic-system";
+    const creation = CONFIG.pathways.find((p) => p.id === "creation");
+    expect(creation?.links.map((link) => link.href)).toContain(originalHref);
+
+    const answer = getAnswer("how-do-you-create-an-original-magic-system");
+    expect(answer?.relatedTopics.map((topic) => topic.href)).toContain(
+      CONFIG.canonicalPath,
+    );
+    expect(answer?.discovery?.clusters).toContain("magic-systems");
+    expect(
+      topicEntries.find((entry) => entry.id === "topic-magic-systems")
+        ?.relatedIntents,
+    ).toContain("answer-create-original-magic-system");
   });
 
   it("registers topic-magic-systems as a live indexable hub in discovery entries", () => {
