@@ -248,6 +248,7 @@ export const howDoYouRunAnOpenWorldUrbanSandboxCampaign: AnswerConfigInput = {
     "how-do-you-prepare-a-sandbox-rpg-campaign",
     "how-do-you-run-an-rpg-campaign-in-one-city",
     "how-do-you-run-factions-in-a-sandbox-campaign",
+    "how-do-you-create-memorable-criminal-factions-and-rival-gangs",
     "how-do-you-track-faction-turns-between-rpg-sessions",
     "how-do-you-create-a-fantasy-city-that-feels-alive",
     "how-to-create-a-cyberpunk-city-district",

@@ -20,12 +20,19 @@ const discovery = {
   uniqueValue:
     "Designs criminal factions around income, a rule they will not break, a leader with a personal want, an internal crack and a forced relationship, with three contrasted original gangs and player-visible hooks.",
   relatedIntents: [
+    "answer-criminal-underworld",
     "generator-faction",
     "answer-fantasy-faction",
     "answer-run-factions-sandbox",
     "topic-heists",
+    "answer-wanted-levels-heat-tabletop-rpg",
   ],
   acknowledgedOverlap: [
+    {
+      with: "answer-criminal-underworld",
+      reason:
+        "That page maps a whole underworld network of demand, territory, intermediaries, debts and outside pressure. This page designs individual gangs (income, limit, leader, internal crack) and the rivalries between them.",
+    },
     {
       with: "answer-fantasy-faction",
       reason:
