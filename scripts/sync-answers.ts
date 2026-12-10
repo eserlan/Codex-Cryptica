@@ -6,6 +6,7 @@ import type {
   AnswerConfigInput,
 } from "../apps/web/src/lib/content/answers/schema";
 import { writeAnswerMetadata } from "./answer-metadata";
+import { writeWorkerMetadataIndex } from "./answer-worker-metadata";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -196,4 +197,11 @@ if (
       `✓ Answer metadata entries up to date (${metaResult.count} answers)`,
     );
   }
+
+  const workerResult = writeWorkerMetadataIndex();
+  console.log(
+    workerResult.changed
+      ? `✓ Regenerated the Pages Function answer index (${workerResult.count} answers)`
+      : `✓ Pages Function answer index up to date (${workerResult.count} answers)`,
+  );
 }

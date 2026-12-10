@@ -151,6 +151,9 @@
     "#lib": "./src/lib/index.js",
     "#lib/*": "./src/lib/*",
     "#answers-pages": "./src/lib/content/answers/discover-pages.node.ts",
-    "#answers-metadata": "./src/lib/content/answers/discover-metadata.node.ts"
+    "#answers-metadata": {
+      "workerd": "./src/lib/content/answers/discover-metadata.worker.ts",
+      "default": "./src/lib/content/answers/discover-metadata.node.ts"
+    }
   }
 }
