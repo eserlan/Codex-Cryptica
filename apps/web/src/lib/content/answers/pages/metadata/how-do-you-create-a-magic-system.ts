@@ -20,7 +20,8 @@ const discovery = {
     "A step-by-step worldbuilding framework for creating hard, soft, or hybrid magic systems matched to author or GM intent, covering origin, capabilities, optional boundaries or costs, and social consequences.",
   relatedIntents: [
     "answer-worldbuilding-from-scratch",
-    "answer-npcs-memorable",
+    "topic-magic-systems",
+    "answer-magic-system-limitations",
     "answer-magic-affects-politics-and-government",
   ],
   acknowledgedOverlap: [

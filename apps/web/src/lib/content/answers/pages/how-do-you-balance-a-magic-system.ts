@@ -155,6 +155,7 @@ export const howDoYouBalanceAMagicSystem: AnswerConfigInput = {
     "how-do-you-find-loopholes-in-a-magic-system",
     "how-do-you-design-limitations-for-a-magic-system",
     "what-are-interesting-costs-of-using-magic",
+    "how-do-you-make-a-magic-system-internally-consistent",
   ],
   discovery: metadata.discovery,
   seo: {
