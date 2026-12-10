@@ -17,6 +17,7 @@ import type {
 import type { PointCrawlNetwork } from "./point-crawl-state";
 import type { MysteryGraph } from "./mystery-graph";
 import type { BusinessDocument } from "./business-state";
+import type { MagicSystemDocument } from "./public-magic-system-types";
 
 export type GeneratorId =
   | "npc"
@@ -24,6 +25,7 @@ export type GeneratorId =
   | "faction-roster"
   | "settlement"
   | "magic-item"
+  | "magic-system"
   | "minor-magic-item"
   | "artifact"
   | "event"
@@ -59,6 +61,7 @@ export const SUPPORTED_GENERATOR_IDS: readonly GeneratorId[] = [
   "faction-roster",
   "settlement",
   "magic-item",
+  "magic-system",
   "minor-magic-item",
   "artifact",
   "event",
@@ -169,6 +172,8 @@ export interface GeneratorOutput {
   mysteryGraph?: MysteryGraph;
   /** Structured business document (14 sections plus optional management). */
   business?: BusinessDocument;
+  /** Structured magic system tradition plus linked institution and resource. */
+  magicSystem?: MagicSystemDocument;
   /** Structured system mechanics (e.g. Tales of the Valiant BFRD stats). */
   mechanics?: GeneratorMechanicsBundle;
   /** Associated game system id (e.g. "tales-of-the-valiant"). */
@@ -329,6 +334,8 @@ export interface GeneratedDraft {
   mysteryGraph?: MysteryGraph;
   /** Carried through from {@link GeneratorOutput.business}. */
   business?: BusinessDocument;
+  /** Carried through from {@link GeneratorOutput.magicSystem}. */
+  magicSystem?: MagicSystemDocument;
   /** Structured system mechanics (e.g. Tales of the Valiant BFRD stats). */
   mechanics?: GeneratorMechanicsBundle;
   /** Associated game system id (e.g. "tales-of-the-valiant"). */

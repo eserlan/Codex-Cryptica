@@ -33,6 +33,13 @@
             "Turn a hook or campaign situation into pressure, people, places, clues and a one-page run sheet, with AI drafting only what you leave empty.",
           icon: "icon-[lucide--clipboard-list]",
         },
+        {
+          href: "/tools/magic-system-evaluator",
+          label: "Magic System Evaluator",
+          summary:
+            "Assess any magic system across ten dimensions against Hard, Soft, or Hybrid design intent with N/A support, revision priorities, and Vault export.",
+          icon: "icon-[lucide--wand-sparkles]",
+        },
       ],
     },
     {

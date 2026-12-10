@@ -39,7 +39,7 @@ export const howDoYouCreateMemorableCriminalFactionsAndRivalGangs: AnswerConfigI
           },
           {
             term: "Where is the crack inside it?",
-            text: "Every memorable gang contains a disagreement the party can find: an heir who wants expansion against an older lieutenant who wants quiet, earners who resent the share taken by the leadership, new recruits who do not share the founding rule. The crack is where informants, defectors and job offers come from.",
+            text: "Most gangs worth returning to contain a disagreement the party can find: an heir who wants expansion against an older lieutenant who wants quiet, earners who resent the share taken by the leadership, new recruits who do not share the founding rule. The crack is where informants, defectors and job offers come from.",
           },
           {
             term: "Which relationship forces it to choose?",
@@ -53,16 +53,16 @@ export const howDoYouCreateMemorableCriminalFactionsAndRivalGangs: AnswerConfigI
         headers: ["Faction", "Earns from", "Will not", "Internal crack"],
         rows: [
           [
-            "The Lantern Widows",
-            "Loans and debt collection in the market quarter",
-            "Collect a debt by harming a debtor's family",
+            "The Copper Widows",
+            "Market-quarter card tables and the markers losers sign",
+            "Collect a marker by harming a debtor's family",
             "Founder wants quiet repayment; her nephew wants public punishment to build fear",
           ],
           [
-            "The Saltline Crew",
+            "The Ropewalk Crew",
             "Moving uninspected crates through the harbour at night",
             "Carry weapons or people, whatever the fee",
-            "Boat crews want higher fees; the shore broker wants volume and accepts worse risks",
+            "Boat crews want higher fees; Tomas, the shore broker, wants volume and accepts worse risks",
           ],
           [
             "The Chapel Boys",
@@ -80,11 +80,11 @@ export const howDoYouCreateMemorableCriminalFactionsAndRivalGangs: AnswerConfigI
         ],
         items: [
           {
-            term: "The Lantern Widows: leader and hook",
-            text: "Led by Mara Voss, a former market clerk who keeps every loan in a handwritten ledger and wants her daughter kept clear of the trade. She will forgive part of a debt if the party finds who has been forging her seal on larger loans, because the forgeries threaten the rule that made her trusted: she always knows exactly what is owed. Players can borrow from her, work for her, steal the ledger, or learn that her nephew has started collecting early and violently without her knowledge.",
+            term: "The Copper Widows: leader and hook",
+            text: "Led by Mara Voss, a former croupier who remembers every marker she holds and wants her daughter kept clear of the trade. She will forgive part of a debt if the party finds who has been forging her seal on larger markers, because the forgeries threaten the rule that made her trusted: she always knows exactly what is owed. Players can gamble with her, work for her, steal her markers, or learn that her nephew has started collecting early and violently without her knowledge.",
           },
           {
-            term: "The Saltline Crew: leader and hook",
+            term: "The Ropewalk Crew: leader and hook",
             text: "Run from shore by Tomas Iley, who has not set foot on a boat since an inspection cost him two fingers and now wants enough saved to buy a legitimate warehouse. His crews will move sealed crates and ask no questions, but they put anything that smells of weapons or captives over the side and report who tried to ship it. The party can hire a crossing, discover why a regular crate never arrived, or be offered double pay for exactly the cargo the crew refuses, with the refusal itself as the warning.",
           },
           {
@@ -98,7 +98,7 @@ export const howDoYouCreateMemorableCriminalFactionsAndRivalGangs: AnswerConfigI
         heading: "Build rivalries around a shared pressure, not a feud label",
         paragraphs: [
           "Writing that two gangs hate each other tells you nothing about the next session. A rivalry becomes playable when both groups need the same limited thing and cannot both have it: the only night route through the harbour, the favour of one corrupt inspector, the market quarter during festival week, or the loyalty of a fence who can move anything. Name the shared pressure, what each side will try first, and what each side will do if that fails.",
-          "Add one relationship that complicates the contest. The Widows hold the Saltline broker's loan. The Chapel Boys buy quiet information from a Saltline boatman. The harbour watch tolerates the Boys because they keep the market calm, which makes the watch slow to act when the Boys overreach. Now a favour for one gang changes the position of the other two, and the party can feel that change in prices, patrols, closed doors and warnings delivered by people who used to talk freely.",
+          "Add one relationship that complicates the contest. The Widows hold Tomas Iley's gambling markers. The Chapel Boys buy quiet information from a Ropewalk boatman. The harbour watch tolerates the Boys because they keep the market calm, which makes the watch slow to act when the Boys overreach. Now a favour for one gang changes the position of the other two, and the party can feel that change in prices, patrols, closed doors and warnings delivered by people who used to talk freely.",
           "Keep the number small. Three factions with named leaders, one crack each and two or three links between them will generate more usable scenes than eight gangs sketched to the same depth. Add a fourth only when the existing groups cannot produce a pressure the campaign needs, and design it against the ones already in play so its income, limit and crack differ from theirs.",
         ],
       },
@@ -170,13 +170,16 @@ export const howDoYouCreateMemorableCriminalFactionsAndRivalGangs: AnswerConfigI
       },
     ],
     relatedAnswers: [
+      "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
       "how-do-you-create-a-fantasy-faction",
       "how-do-you-run-factions-in-a-sandbox-campaign",
+      "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
       "how-do-you-track-faction-turns-between-rpg-sessions",
       "how-do-you-run-a-heist-in-a-tabletop-rpg",
-      "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
+      "how-do-you-run-an-open-world-urban-sandbox-campaign",
       "how-do-you-run-an-rpg-campaign-in-one-city",
       "how-do-you-run-a-solo-crime-sandbox-rpg",
+      "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
     ],
     discovery: metadata.discovery,
     seo: {

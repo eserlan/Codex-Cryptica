@@ -179,6 +179,7 @@ export const howDoYouCreateACriminalUnderworldForATabletopRpg: AnswerConfigInput
       },
     ],
     relatedAnswers: [
+      "how-do-you-create-memorable-criminal-factions-and-rival-gangs",
       "how-do-you-create-a-fantasy-faction",
       "how-do-you-run-factions-in-a-sandbox-campaign",
       "how-do-you-track-faction-turns-between-rpg-sessions",

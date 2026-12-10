@@ -63,7 +63,8 @@ export const load: PageLoad = ({ params }) => {
       | "tome"
       | "point-crawl"
       | "business"
-      | "mystery-investigation",
+      | "mystery-investigation"
+      | "magic-system",
   };
 };
 

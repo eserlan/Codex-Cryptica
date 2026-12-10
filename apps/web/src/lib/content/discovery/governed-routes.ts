@@ -31,6 +31,7 @@ import { GENERATOR_SLUGS } from "../../../params/generator_slug";
 const TOOL_PAGES = [
   "idea-developer",
   "session-prep-builder",
+  "magic-system-evaluator",
   "cyberpunk-nomad-clan-generator",
   "dnd-npc-generator",
   "faction-generator",

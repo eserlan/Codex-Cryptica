@@ -4,7 +4,7 @@ import { newsSheetCard, sharedCards } from "./generator-cards";
 describe("hub generator cards", () => {
   it("customises the settlement without changing the shared order", () => {
     const cards = sharedCards("Port Generator", "Harbours and hidden coves.");
-    expect(cards).toHaveLength(27);
+    expect(cards).toHaveLength(28);
     expect(cards[16]).toEqual({
       slug: "settlement",
       label: "Port Generator",

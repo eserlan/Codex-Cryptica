@@ -53,7 +53,8 @@ export class CampaignGeneratorPersistenceService extends CampaignGeneratorStream
         draft.sourceGeneratorId === "language" ||
         draft.sourceGeneratorId === "dungeon" ||
         draft.sourceGeneratorId === "point-crawl" ||
-        draft.sourceGeneratorId === "business"
+        draft.sourceGeneratorId === "business" ||
+        draft.sourceGeneratorId === "magic-system"
           ? draft.sourceGeneratorId
           : undefined,
       languageProfile: draft.languageProfile,

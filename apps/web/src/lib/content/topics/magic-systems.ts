@@ -103,11 +103,25 @@ export const MAGIC_SYSTEMS_TOPIC_CONFIG = {
             "Build around four pillars (source and conduit, inescapable cost, hard limitations and societal ripples) plus friction categories, the Ash-Weaving example and a consistency checklist.",
         },
         {
+          title: "What Are Interesting Costs of Using Magic?",
+          href: "/answers/what-are-interesting-costs-of-using-magic",
+          badge: "Costs & Consequences",
+          description:
+            "Sort costs by timing and bearer, then test incentives, recovery and the choices created even when a system has no resource pool.",
+        },
+        {
           title: "How Should Magic Have Been Discovered in My World?",
           href: "/answers/how-should-magic-have-been-discovered-in-my-world",
           badge: "Origin & History",
           description:
             "Separate where magic originates from how cultures first learned to work it, across eight discovery models that produce competing claims, licences and taboos.",
+        },
+        {
+          title: "How Do Characters Learn and Improve Their Magic?",
+          href: "/answers/how-do-characters-learn-and-improve-their-magic",
+          badge: "Training & Progression",
+          description:
+            "Map one tradition's learning stages and bottlenecks, while keeping advancement granted by game rules on schedule and using the model directly for freeform or homebrew magic.",
         },
         {
           title:
@@ -132,14 +146,28 @@ export const MAGIC_SYSTEMS_TOPIC_CONFIG = {
       question:
         "Will these rules hold up at the table when players test mysteries, death and gear?",
       intro:
-        "Check whether a magic concept generates real decisions instead of flat lore, then examine the four pressure points that break campaigns most often: divination, resurrection, magic items and scaling gear.",
+        "Check whether a magic concept generates real decisions instead of flat lore, then stress-test its rules for loopholes and examine four pressure points that often break campaigns: divination, resurrection, magic items and scaling gear.",
       links: [
+        {
+          title: "How Do You Find Loopholes in a Magic System?",
+          href: "/answers/how-do-you-find-loopholes-in-a-magic-system",
+          badge: "Rule Stress Test",
+          description:
+            "Test stacking, repetition, scale, substitution, delegation and knock-on effects, then repair an exploit without banning the magic.",
+        },
         {
           title: "Is My RPG Campaign Idea Good?",
           href: "/answers/is-my-rpg-campaign-idea-good",
           badge: "Premise Check",
           description:
             "Run a magical concept through five practical questions (curiosity, active pressure, competing goals, player verbs and discovery) to see if it creates play.",
+        },
+        {
+          title: "How Do You Balance a Magic System?",
+          href: "/answers/how-do-you-balance-a-magic-system",
+          badge: "Balance Checks",
+          description:
+            "Separate narrative balance from game balance, then test niche, opportunity cost, spotlight, counterplay and escalation, changing one lever at a time.",
         },
         {
           title:
@@ -384,8 +412,8 @@ export const MAGIC_SYSTEMS_TOPIC_CONFIG = {
       description:
         "Check whether your rules still invite player action, keep mysteries and death meaningful, and avoid easy workarounds.",
       recommendedResource: {
-        title: "Five Questions to Test an Idea",
-        href: "/answers/is-my-rpg-campaign-idea-good",
+        title: "Find Loopholes in a Magic System",
+        href: "/answers/how-do-you-find-loopholes-in-a-magic-system",
       },
     },
     {

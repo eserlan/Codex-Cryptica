@@ -46,8 +46,21 @@
   import TomeFormFields from "#lib/components/seo/TomeFormFields.svelte";
   import PointCrawlFormFields from "#lib/components/seo/PointCrawlFormFields.svelte";
   import BusinessFormFields from "./fields/BusinessFormFields.svelte";
+  import MagicSystemFormFields from "./MagicSystemFormFields.svelte";
   import MysteryInvestigationFormFields from "./MysteryInvestigationFormFields.svelte";
   type StringState = Record<string, string>;
+  type MagicSystemFormState = {
+    genre: string;
+    designApproach: string;
+    tone: string;
+    source: string;
+    capabilities: string;
+    limitsAndCosts: string;
+    failureBehaviour: string;
+    learningProgression: string;
+    worldImpact: string;
+    campaignContext: string;
+  };
   type BusinessFormState = {
     genre: string;
     businessType: string;
@@ -144,8 +157,10 @@
     alienRace = $bindable(),
     creature = $bindable(),
     tome = $bindable(),
+    magicSystem = $bindable(),
     onPersonalityGenreChange,
     onBusinessGenreChange,
+    onMagicSystemGenreChange,
     onRumourGenreChange,
     onPuzzleGenreChange,
     onShipGenreChange,
@@ -206,8 +221,10 @@
     alienRace: StringState;
     creature: StringState;
     tome?: StringState;
+    magicSystem?: MagicSystemFormState;
     onPersonalityGenreChange: (genre: string) => void;
     onBusinessGenreChange: (genre: string) => void;
+    onMagicSystemGenreChange: (genre: string) => void;
     onRumourGenreChange: (genre: string) => void;
     onPuzzleGenreChange: (genre: string) => void;
     onShipGenreChange: (genre: string) => void;
@@ -224,6 +241,7 @@
     "item",
     "minor-magic-item",
     "artifact-generator",
+    "magic-system",
     "faction",
     "faction-roster",
     "quest",
@@ -328,6 +346,21 @@
       bind:currentStatus={artifact.currentStatus}
       bind:curseCost={artifact.curseCost}
       bind:campaignContext={artifact.campaignContext}
+      onSurprise={trigger}
+    />
+  {:else if slug === "magic-system" && magicSystem}
+    <MagicSystemFormFields
+      bind:genre={magicSystem.genre}
+      bind:designApproach={magicSystem.designApproach}
+      bind:tone={magicSystem.tone}
+      bind:source={magicSystem.source}
+      bind:capabilities={magicSystem.capabilities}
+      bind:limitsAndCosts={magicSystem.limitsAndCosts}
+      bind:failureBehaviour={magicSystem.failureBehaviour}
+      bind:learningProgression={magicSystem.learningProgression}
+      bind:worldImpact={magicSystem.worldImpact}
+      bind:campaignContext={magicSystem.campaignContext}
+      onGenreChange={onMagicSystemGenreChange}
       onSurprise={trigger}
     />
   {:else if slug === "tome" && tome}
