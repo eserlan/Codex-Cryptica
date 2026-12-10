@@ -139,8 +139,15 @@ export const MAGIC_SYSTEMS_TOPIC_CONFIG = {
       question:
         "Will these rules hold up at the table when players test mysteries, death and gear?",
       intro:
-        "Check whether a magic concept generates real decisions instead of flat lore, then examine the four pressure points that break campaigns most often: divination, resurrection, magic items and scaling gear.",
+        "Check whether a magic concept generates real decisions instead of flat lore, then stress-test its rules for loopholes and examine four pressure points that often break campaigns: divination, resurrection, magic items and scaling gear.",
       links: [
+        {
+          title: "How Do You Find Loopholes in a Magic System?",
+          href: "/answers/how-do-you-find-loopholes-in-a-magic-system",
+          badge: "Rule Stress Test",
+          description:
+            "Test stacking, repetition, scale, substitution, delegation and knock-on effects, then repair an exploit without banning the magic.",
+        },
         {
           title: "Is My RPG Campaign Idea Good?",
           href: "/answers/is-my-rpg-campaign-idea-good",
@@ -391,8 +398,8 @@ export const MAGIC_SYSTEMS_TOPIC_CONFIG = {
       description:
         "Check whether your rules still invite player action, keep mysteries and death meaningful, and avoid easy workarounds.",
       recommendedResource: {
-        title: "Five Questions to Test an Idea",
-        href: "/answers/is-my-rpg-campaign-idea-good",
+        title: "Find Loopholes in a Magic System",
+        href: "/answers/how-do-you-find-loopholes-in-a-magic-system",
       },
     },
     {

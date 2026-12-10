@@ -257,6 +257,7 @@ export const topicEntries: DiscoveryEntryInput[] = [
       "answer-interesting-costs-of-using-magic",
       "answer-magic-system-limitations",
       "answer-find-loopholes-in-a-magic-system",
+      "resource-magic-system-evaluation-worksheet",
       "answer-how-does-magic-change-society-in-a-fantasy-world",
       "answer-how-common-should-magic-be-in-a-fantasy-world",
       "answer-magic-affects-politics-and-government",

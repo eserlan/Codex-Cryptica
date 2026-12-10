@@ -25,6 +25,7 @@ const discovery = {
     "answer-how-does-magic-change-society-in-a-fantasy-world",
     "answer-how-common-should-magic-be-in-a-fantasy-world",
     "answer-handle-divination-magic-without-solving-every-mystery",
+    "answer-find-loopholes-in-a-magic-system",
   ],
   acknowledgedOverlap: [
     {
