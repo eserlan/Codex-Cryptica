@@ -205,6 +205,7 @@ export const howDoYouHandleWantedLevelsAndHeatInATabletopRpg: AnswerConfigInput 
       "how-do-you-run-a-chase-in-a-tabletop-rpg",
       "how-do-i-run-a-stealth-mission-in-a-tabletop-rpg",
       "how-do-you-keep-a-solo-rpg-from-feeling-random",
+      "how-do-you-run-an-open-world-urban-sandbox-campaign",
     ],
     discovery: metadata.discovery,
     seo: {
