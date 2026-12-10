@@ -15,7 +15,7 @@ export const whatAreTheDifferentTypesOfMagicSystems: AnswerConfigInput = {
       heading: "Type labels answer different questions, so they combine",
       paragraphs: [
         "Innate, divine, ritual and hard are often listed as if they were rival types. They are not. Innate and divine describe where the power comes from, ritual describes how it is performed, and hard describes how far a reader or player can predict it. A single system can carry several at once: an inherited gift, worked through sung ritual, that bends river water in ways its users can state as rules. Elemental, necromantic or illusory describe what the magic does. That matters, but it says little about how a system behaves in play, so the five axes below leave effect aside and ask what kind of system carries it.",
-        "Sorting by one label therefore hides the choices that change play and plot. Two innate systems behave nothing alike if one is granted by a patron who can withdraw it and the other is a bodily trait no one can remove. The five axes below keep those choices separate. Profile a system once on each axis and you have a description precise enough to design scenes, prices and conflicts from, instead of a genre word that two readers will picture differently.",
+        "Sorting by one label therefore hides the choices that change play and plot. Two ritual systems behave nothing alike if one draws on a patron who can withdraw the power and the other on a bodily trait no one can remove. The five axes below keep those choices separate. Profile a system once on each axis and you have a description precise enough to design scenes, prices and conflicts from, instead of a genre word that two readers will picture differently.",
       ],
     },
     {
