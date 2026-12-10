@@ -24,6 +24,8 @@ const discovery = {
     "answer-how-common-should-magic-be-in-a-fantasy-world",
     "answer-how-does-magic-change-society-in-a-fantasy-world",
     "answer-magic-affects-politics-and-government",
+    "answer-find-loopholes-in-a-magic-system",
+    "answer-magic-system-limitations",
   ],
   acknowledgedOverlap: [
     {
@@ -35,6 +37,11 @@ const discovery = {
       with: "answer-how-does-magic-change-society-in-a-fantasy-world",
       reason:
         "The society answer traces what a system's properties do to institutions and daily life; this answer checks the prior question of whether those properties stay stable enough across scenes for any consequence to be trusted.",
+    },
+    {
+      with: "answer-magic-system-limitations",
+      reason:
+        "The limitations answer designs a system's boundaries and how to bound exceptions; this answer checks that the boundaries and exceptions already recorded hold across scenes, chapters and sessions.",
     },
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
