@@ -3,6 +3,7 @@ import { createAdventureDefaults } from "./generator-page-adventure-defaults";
 import {
   encounterConfig,
   magicItemConfig,
+  magicSystemConfig,
   oneShotConfig,
 } from "#lib/services/seo/generator-config.js";
 
@@ -30,6 +31,9 @@ describe("adventure form defaults", () => {
     });
     expect(forms.business.playersOwn).toBe(false);
     expect(forms.holiday.includeControversial).toBe(false);
+    expect(forms.magicSystem.limitsAndCosts).toBe(
+      magicSystemConfig.limitStyles[0],
+    );
   });
 
   it("keeps an absent premise empty and isolates every form per page", () => {

@@ -54,6 +54,7 @@ function countSavedItems(
   data: GeneratorOutput,
   selectedNodeIds: string[] | undefined,
 ): number {
+  if (data.magicSystem) return 3;
   if (!data.pointCrawl) return 1;
   return (selectedNodeIds?.length ?? data.pointCrawl.nodes.length) + 1;
 }
@@ -143,7 +144,7 @@ export function useGeneratorSave(deps: {
     trackSaveIntent(
       generatorType,
       cta,
-      Boolean(generatedData.pointCrawl),
+      Boolean(generatedData.pointCrawl || generatedData.magicSystem),
       itemCount,
     );
 

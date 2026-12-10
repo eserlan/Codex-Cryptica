@@ -1,6 +1,7 @@
 import {
   personalityConfig,
   businessConfig,
+  magicSystemConfig,
   rumourConfig,
   puzzleConfig,
 } from "#lib/services/seo/generator-config.js";
@@ -46,6 +47,10 @@ export function createPageGenreChangeHandlers(setActiveTheme: SetActiveTheme) {
     business: createKnownGenreThemeChangeHandler(
       setActiveTheme,
       businessConfig.genres,
+    ),
+    magicSystem: createKnownGenreThemeChangeHandler(
+      setActiveTheme,
+      magicSystemConfig.genres,
     ),
     rumour: createKnownGenreThemeChangeHandler(
       setActiveTheme,

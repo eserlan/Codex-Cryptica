@@ -101,20 +101,20 @@ export const howDoYouCreateAMagicSystem: AnswerConfigInput = {
       kind: "example",
       heading: "Worked scenario: Designing the Ash-Weaving System (hard magic)",
       paragraphs: [
-        "Observe how grounding a hard, tactical magic system in tangible costs reshapes an urban fantasy setting.",
+        "See how defining a hard, tactical magic system's reach, source, and cost gives an urban fantasy setting reasons to adapt.",
       ],
       items: [
         {
-          term: "The generic spell-list approach",
-          text: "The creator wrote a standard wizard list: firebolts, telekinesis, and light spells cast by memorising words from leather-bound tomes, with resting slots as the only restriction. The city looked like standard medieval London, with no obvious signs that people could hurl fire or move objects unseen.",
+          term: "The first draft",
+          text: "The creator gives Ash-Weaving a narrow reach: fleeting telekinetic control over burning embers and smoke. That scope suggests a tactical craft, but leaves its source, access, cost, and place in city life unanswered.",
         },
         {
-          term: "The cost-and-consequence design",
-          text: "The creator establishes that magic requires inhaling the cremated remains of sanctified martyrs, granting fleeting telekinetic control over burning embers and smoke. The cost is severe lung degradation and gradual loss of taste and smell. The societal ripples are profound: the cathedral operates a state-controlled mausoleum, crematoriums are fortified like banks, and elite city watchmen carry ceramic masks, salt-water sprayers, and fire blankets specifically designed to snuff out caster catalysts.",
+          term: "Source, access, and civic response",
+          text: "The cathedral controls the rites and stores of sanctified martyrs' cremated remains, which Ash-Weavers inhale. It runs a state-controlled mausoleum; crematoriums are fortified like banks. Since Ash-Weavers move embers and smoke, not solid objects, elite watchmen wear ceramic masks against ash and carry salt-water sprayers and fire blankets to smother embers.",
         },
         {
-          term: "Why it works",
-          text: "Tying magic to a tangible, scarce resource created natural geopolitical conflict and distinctive city architecture. The physical cost gave characters identifiable traits and made spellcasting a deliberate, weighty tactical choice rather than an unthinking routine.",
+          term: "The cost in play",
+          text: "In a smoke-filled stairwell, a caster could pull embers and smoke clear long enough to reach a trapped resident, risking severe, lasting lung damage and loss of taste and smell. A crew with wet cloths and hooks could try more slowly without that bodily cost. The choice stays with the player: what does the rescue warrant?",
         },
       ],
     },
