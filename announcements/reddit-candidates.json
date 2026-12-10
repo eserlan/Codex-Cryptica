@@ -1,15 +1,15 @@
 {
-  "updated_at": 1796935539,
+  "updated_at": 1796936657,
   "candidates": [
     {
-      "id": "reddit-48639906174-getting-a-magic-system-from-premise-to-r",
-      "title": "Getting a magic system from premise to rules",
-      "body": "Every magic system reaches the awkward bit where a cool premise needs costs and limits that hold up in play.\n\nI built a Magic System Generator, Evaluator, and guided worksheet to help turn that premise into a system you can inspect and revise.\n\n- A generated starting system\n- An evaluation of its design trade-offs\n- Worksheet prompts for goals, priorities, and individual dimensions\n\nWhich part do you usually settle first: what magic can do, what it costs, or who gets to use it?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/announcements/release-48639906174-4.png)",
-      "url": "",
-      "image_url": "https://assets.codexcryptica.com/announcements/release-48639906174-4.png",
+      "id": "reddit-48639906174-tracing-magic-rules-through-a-whole-sett",
+      "title": "Tracing magic rules through a whole setting",
+      "body": "A magic rule can look harmless in isolation, then reshape how armies fight, goods move, or a character changes.\n\nI put together a connected set of magic-design guides that traces those choices through a setting.\n\n- Ways to define magic\u2019s costs and limits\n- Consequences for warfare\n- Effects on economies\n- Ways magic can shape character growth\n\nWhen you\u2019ve designed magic for a setting, which consequence made you rethink the rules?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/og/how-do-you-create-a-magic-system.jpg)",
+      "url": "https://codexcryptica.com/answers/how-do-you-create-a-magic-system",
+      "image_url": "https://assets.codexcryptica.com/og/how-do-you-create-a-magic-system.jpg",
       "source_id": "48639906174",
       "status": "approved",
-      "created_at": 1796935539
+      "created_at": 1796936657
     }
   ]
 }
