@@ -49,6 +49,9 @@ const discovery = {
 
 const relatedAnswers: string[] = [
   "how-do-you-create-a-magic-system",
+  "how-do-you-design-limitations-for-a-magic-system",
+  "what-are-interesting-costs-of-using-magic",
+  "how-do-you-find-loopholes-in-a-magic-system",
   "how-does-magic-change-society-in-a-fantasy-world",
   "how-common-should-magic-be-in-a-fantasy-world",
   "how-should-magic-have-been-discovered-in-my-world",

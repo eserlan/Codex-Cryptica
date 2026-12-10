@@ -49,7 +49,7 @@ const relatedAnswers: string[] = [
   "how-common-should-magic-be-in-a-fantasy-world",
   "how-does-magic-create-social-classes-and-inequality",
   "how-should-magic-have-been-discovered-in-my-world",
-  "how-does-magic-affect-politics-and-government",
+  "how-do-you-balance-a-magic-system",
   "how-does-magic-change-society-in-a-fantasy-world",
 ];
 

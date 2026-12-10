@@ -59,6 +59,9 @@ const relatedAnswers: string[] = [
   "how-do-you-run-a-chase-in-a-tabletop-rpg",
   "how-do-i-run-a-stealth-mission-in-a-tabletop-rpg",
   "how-do-you-keep-a-solo-rpg-from-feeling-random",
+  "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
+  "how-do-you-run-a-solo-crime-sandbox-rpg",
+  "how-do-you-run-an-open-world-urban-sandbox-campaign",
   "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
 ];
 

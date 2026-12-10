@@ -60,7 +60,7 @@ export const howDoYouCreateACriminalUnderworldForATabletopRpg: AnswerConfigInput
           },
           {
             term: "The Ledger Hands hold the debt books",
-            text: "A family of clerks who lend coin to crews and stallholders and keep written records nobody else may see. They want the Miregate debt repaid before the council audit. They will not lend to the Pale Lantern Society, whose members pay in rumours that cannot be checked.",
+            text: "A family of clerks who lend coin to crews and stallholders and keep written records nobody else may see. They want the Miregate debt repaid before the council audits the harbour tax receipts. They will not lend to the Pale Lantern Society, whose members pay in rumours that cannot be checked.",
           },
           {
             term: "The Pale Lantern Society sells information",
@@ -71,8 +71,8 @@ export const howDoYouCreateACriminalUnderworldForATabletopRpg: AnswerConfigInput
             text: "Rann wants one public arrest before the audit to keep her post. She does not need to break the whole network, and the Ledger Hands know it, so they may offer her a small crew to save the debt books.",
           },
           {
-            term: "What the party can observe",
-            text: "Brandy is cheap in the Saltmarket and lamp oil is dear, a stallholder pays a boy to watch the bridge, and a fortune-teller refuses payment in coin. None of that explains the map, but each detail points at one line on it.",
+            term: "What the party can observe and hear",
+            text: "Brandy is cheap in the Saltmarket and lamp oil is dear, a stallholder pays a boy to watch the bridge, and a fortune-teller refuses payment in coin. None of that explains the map, but each detail points at one line on it. Rumours do the same out loud. One is true: the Miregate Crew owes someone for a lost boat. One is false: the Lantern Keeper works for the watch; watching who pays the Lantern Keeper disproves it. Rumours let players find the lines without seeing your notes, and the false one gives investigation something to pay off.",
           },
         ],
       },
@@ -124,7 +124,7 @@ export const howDoYouCreateACriminalUnderworldForATabletopRpg: AnswerConfigInput
           "Each group holds ground or an asset the players can visit, threaten or take.",
           "At least one intermediary deals with two groups that will not meet directly.",
           "Every group owes something, is owed something, or pays for protection.",
-          "One outside pressure has a deadline, such as an audit, an election or a captain who needs a result.",
+          "One outside pressure is changing something this month; a date, such as an audit, helps but is not required.",
           "You have one rumour per connection, and at least one rumour is wrong in a way the party can discover.",
           "For one likely disruption, you can say who gains, who loses, and what a bystander would notice.",
         ],
@@ -141,16 +141,24 @@ export const howDoYouCreateACriminalUnderworldForATabletopRpg: AnswerConfigInput
     codexConnection: {
       heading: "Keeping the map current in Codex Cryptica",
       paragraphs: [
-        "Record each group, intermediary and territory as a linked entity in your vault, with the debt or payment as the relationship. When the party burns the Miregate boat, update that one link and the graph shows which groups, people and places the consequence can reach. The faction generator can draft a starting group with a goal and an obstacle if a blank page is the problem; the connections between groups are still yours to draw.",
+        "Record each group, intermediary and territory as a linked entity in your vault, with the debt or payment as the relationship. When the party burns the Miregate boat, update that one link and the graph shows which groups, people and places the consequence can reach. The faction generator can draft a starting group with a base, a resource others need, a goal and a rival if a blank page is the problem; the connections between groups are still yours to draw.",
       ],
       linkText: "Try the faction generator",
       href: "/generators/faction",
     },
+    relatedTopics: [
+      {
+        title: "Running and designing RPG heists",
+        description:
+          "The heist hub: running frameworks, target design and worked scores that can target places on your map.",
+        href: "/topics/heists",
+      },
+    ],
     relatedTools: [
       {
         title: "Faction generator",
         description:
-          "Draft one group with a goal, an obstacle and a method, then place it on your underworld map.",
+          "Draft one group with a base, a resource others need, a goal and a rival, then place it on your underworld map.",
         href: "/generators/faction",
       },
       {
@@ -174,6 +182,9 @@ export const howDoYouCreateACriminalUnderworldForATabletopRpg: AnswerConfigInput
     ],
     relatedAnswers: [
       "how-do-you-create-memorable-criminal-factions-and-rival-gangs",
+      "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
+      "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
+      "how-do-you-run-an-open-world-urban-sandbox-campaign",
       "how-do-you-create-a-fantasy-faction",
       "how-do-you-run-factions-in-a-sandbox-campaign",
       "how-do-you-track-faction-turns-between-rpg-sessions",

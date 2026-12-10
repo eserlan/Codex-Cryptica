@@ -69,6 +69,7 @@ const relatedAnswers: string[] = [
   "how-does-magic-affect-politics-and-government",
   "how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",
   "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
+  "how-do-you-create-an-original-magic-system",
   "how-do-you-make-a-magic-system-internally-consistent",
 ];
 
