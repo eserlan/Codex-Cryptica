@@ -128,6 +128,7 @@ export const howDoYouDesignLimitationsForAMagicSystem: AnswerConfigInput = {
     "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
     "how-to-keep-character-death-meaningful-with-resurrection",
     "how-do-you-create-an-original-magic-system",
+    "how-do-you-make-a-magic-system-internally-consistent",
   ],
   discovery: metadata.discovery,
   seo: {
