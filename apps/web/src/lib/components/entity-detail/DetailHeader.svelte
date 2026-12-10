@@ -312,7 +312,7 @@
     {#if !isEditing}
       <EntityActionBar
         actions={entityActions.actions}
-        class="@max-[36rem]:order-last @max-[36rem]:w-full"
+        class="@max-[36rem]:w-full"
       />
     {/if}
 

@@ -78,9 +78,13 @@ describe("Entity detail density, clipping, target sizes, and accessible names (#
   it("gives the toolbar its own row on narrow detail panels (#5794)", () => {
     const detailHeader = readComponent("entity-detail/DetailHeader.svelte");
 
-    expect(detailHeader).toContain(
-      "@max-[36rem]:order-last @max-[36rem]:w-full",
-    );
+    expect(detailHeader).toContain('class="@max-[36rem]:w-full"');
+    expect(detailHeader).not.toContain("@max-[36rem]:order-last");
+
+    const toolbarIndex = detailHeader.indexOf("<EntityActionBar");
+    const closeButtonIndex = detailHeader.indexOf('aria-label="Close panel"');
+    expect(toolbarIndex).toBeGreaterThan(-1);
+    expect(closeButtonIndex).toBeGreaterThan(toolbarIndex);
   });
 
   it("provides a mobile-only horizontal scroll fade affordance on DetailTabs (#5624)", () => {
