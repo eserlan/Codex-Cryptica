@@ -27,7 +27,7 @@ export const whatRpgSystemsWorkBestForAGtaStyleCampaign: AnswerConfigInput = {
           "Copperhead County",
           "Direct modern fit",
           "You want a present-day criminal crew, turf and police pressure in a long campaign",
-          "An independent Forged in the Dark game set in a fictional part of Tennessee; expect a smaller supplement shelf than the games below",
+          "An early-access Forged in the Dark PDF on itch.io (playable, still in development) set in rural and small-city Tennessee noir; relocate its county factions for a coastal metropolis",
         ],
         [
           "Blades in the Dark",
@@ -72,7 +72,7 @@ export const whatRpgSystemsWorkBestForAGtaStyleCampaign: AnswerConfigInput = {
       heading: "The crew campaign: Copperhead County and Blades in the Dark",
       paragraphs: [
         "Forged in the Dark games, the family descended from Blades in the Dark, run a campaign as a repeating cycle. The crew takes a score, a criminal job played out with flashbacks that let players establish preparation when a problem appears, rather than planning every step beforehand. Downtime follows: the crew is paid, injuries and stress are treated, and heat, the record of official suspicion from the job, can push the crew up a wanted level. Factions advance their own goals on progress clocks between scores, so a rival gang acts while the crew is busy elsewhere.",
-        "Copperhead County takes that cycle into present-day organised crime and political corruption in a fictional slice of Tennessee, so the modern details are already in place. Blades in the Dark itself is set in Duskvol, a haunted industrial city of lightning barriers and ghost fields. Its crew types, claim maps and entanglements transfer well; its technology and supernatural elements do not, and the group should decide early how it is replacing them. If the campaign you picture is mostly jobs, turf and consequences, start here before considering a more traditional game.",
+        "Copperhead County takes that cycle into present-day organised crime and political corruption in a fictional slice of Tennessee, so the modern details are already in place. Blades in the Dark itself is set in Doskvol, a haunted industrial city of lightning barriers and ghost fields. Its crew types, claim maps and entanglements transfer well; its technology and supernatural elements do not, and the group should decide early how it is replacing them. If the campaign you picture is mostly jobs, turf and consequences, start here before considering a more traditional game.",
       ],
     },
     {
@@ -80,7 +80,7 @@ export const whatRpgSystemsWorkBestForAGtaStyleCampaign: AnswerConfigInput = {
       heading:
         "Traditional modern action: Everyday Heroes, Cyberpunk RED and Cities Without Number",
       paragraphs: [
-        "Everyday Heroes, from Evil Genius Games, rebuilds the d20 Modern idea on fifth-edition rules: six attribute-based hero classes with modern archetypes, professions and backgrounds, plus rules for firearms and chases. A group that already plays Dungeons & Dragons can read a character sheet in minutes. What it does not supply is the campaign loop above: nobody tracks the crew as a character, and police attention, turf and rival moves are procedures the GM designs or borrows. Choose it when moment-to-moment competence and familiar combat matter more than crew bookkeeping.",
+        "Everyday Heroes, from Evil Genius Games, rebuilds the d20 Modern idea on 2014 fifth-edition rules: six attribute-based hero archetypes branching into roughly twenty modern classes, plus professions, backgrounds and rules for firearms and chases. A group that already plays Dungeons & Dragons can read a character sheet in minutes. What it does not supply is the campaign loop above: nobody tracks the crew as a character, and police attention, turf and rival moves are procedures the GM designs or borrows. Choose it when moment-to-moment competence and familiar combat matter more than crew bookkeeping.",
         "Cyberpunk RED, from R. Talsorian Games, offers ten Roles from Solo and Fixer to Nomad, detailed combat and a worked city of gangs and corporations in Night City. Cities Without Number, from Sine Nomine Publishing, is built the other way round: lighter old-school rules, generators for districts, gangs and missions, faction schemes and a heat system that give a sandbox city momentum between sessions, with a free version of the core rules. Both are credible urban crime games the moment the group accepts cyberware and a near future. Neither is a present-day game without conversion work, and it is better to relocate your campaign to their futures than to strip out parts the character options assume.",
       ],
     },
@@ -88,7 +88,7 @@ export const whatRpgSystemsWorkBestForAGtaStyleCampaign: AnswerConfigInput = {
       kind: "prose",
       heading: "One session, cinematic play and solo play",
       paragraphs: [
-        "Fiasco, from Bully Pulpit Games, is a Game Master-less game for three to five players that runs in a single session. A playset supplies relationships, needs, locations and objects; scenes alternate between a player framing a scene and the table resolving it, and the Tilt introduces two complications at the midpoint before an Aftermath settles how badly things ended. It reproduces a crime film in which the plan fails better than any game on this page. It will not sustain the same crew for ten sessions, and asking it to do so fights its design.",
+        "Fiasco, from Bully Pulpit Games, is a Game Master-less game for three to five players that runs in a single session. In both the current card-based edition and the earlier dice-based Fiasco Classic, on each turn a player chooses either to frame the scene or decide how it resolves while the rest of the table handles the other half. A playset supplies relationships, needs, locations and objects; the Tilt introduces two complications at the midpoint before an Aftermath settles how badly things ended. It reproduces a crime film in which the plan fails better than any game on this page. It will not sustain the same crew for ten sessions, and asking it to do so fights its design.",
         "Outgunned, from Two Little Mice, sits between Fiasco and a campaign game: its Director's Cut system rolls small pools of six-sided dice looking for matched pairs and triples, and play is built around action and heist films. Use it when the evening itself should feel like the set piece, including the chase, and treat turf and money as light bookkeeping between adventures.",
         "None of these games is a dedicated solo campaign system. For solo play, keep the group system you prefer and add an emulator such as Mythic Game Master Emulator Second Edition, which answers the questions a GM would normally settle with fate charts and meaning tables while your chosen rules resolve the actions. Fiasco is often mistaken for a solo option because it has no GM; it still needs a table of players inventing each other's complications, which is a different job from an emulator's.",
       ],
@@ -97,12 +97,12 @@ export const whatRpgSystemsWorkBestForAGtaStyleCampaign: AnswerConfigInput = {
       kind: "example",
       heading: "One job, two tables",
       paragraphs: [
-        "An original example. A three-person crew in a fictional coastal city needs money quickly, and a fence offers them a job: take a rival crew's takings from a cash office before the money moves at midnight. The job is a game situation, run two ways.",
+        "A three-person crew in a fictional coastal city needs money quickly, and a fence offers them a job: take a rival crew's takings from a cash office before the money moves at midnight. The job is a game situation, run two ways.",
       ],
       items: [
         {
           term: "At the Copperhead County table",
-          text: "The crew accepts the score and starts at the cash office, using a flashback to establish that their driver parked a second car nearby earlier that day. Inside, a locked grille was not in the fence's description. The driver rolls three six-sided dice for the action she is using and takes the highest, a 5: in Forged in the Dark that is a success with a consequence. The grille opens, but a camera catches the car's plate. After the score the crew is paid, heat rises for the recorded plate, and in downtime one player spends an action reducing that heat while another indulges a vice to clear stress. A rival faction clock advances two segments: the rivals now know someone hit them.",
+          text: "The crew accepts the score and starts at the cash office, using a flashback to establish that their driver parked a second car nearby earlier that day. Inside, a locked grille was not in the fence's description. The driver rolls three six-sided dice for the action she is using and takes the highest, a 5: in Forged in the Dark that is a success with a consequence. The grille opens, tripping a silent alert that turns a street camera onto their getaway and catches the second car's plate. After the score the crew is paid, heat rises for the recorded plate, and in downtime one player spends an activity reducing that heat while another rolls Bank for Live Large, clearing stress. A rival faction clock advances two segments: the rivals now know someone hit them.",
         },
         {
           term: "At the Everyday Heroes table",
@@ -122,7 +122,7 @@ export const whatRpgSystemsWorkBestForAGtaStyleCampaign: AnswerConfigInput = {
         "Name the campaign loop you want most: crew and turf, tactical modern action, an open sandbox city, cinematic set pieces, or a single evening of crime going wrong.",
         "Decide whether the setting must be the present day. If it must, shortlist Copperhead County, Everyday Heroes and Outgunned before converting a cyberpunk game.",
         "Ask who tracks police attention and rival factions between sessions: a shared mechanic such as heat and faction clocks, or the GM's own notes. Agree this openly, because it shapes every session after the first job.",
-        "Agree the tone boundary for fictional crime at your table, including which crimes stay off screen, and confirm everyone understands the game is an original creation with no connection to Rockstar Games.",
+        "Agree the tone boundary for fictional crime at your table, including which crimes stay off screen, and build an original city and cast so players can steer the campaign rather than replay a video-game plot.",
         "For solo play, budget for an emulator alongside your chosen system rather than expecting a group game to referee itself.",
         "Read the quickstart or free version where one exists, as with Cities Without Number, and run one job before committing to a long campaign.",
       ],
@@ -133,7 +133,7 @@ export const whatRpgSystemsWorkBestForAGtaStyleCampaign: AnswerConfigInput = {
       system: "Copperhead County",
       rationale:
         "A Forged in the Dark game of present-day organised crime whose crew, score, heat and downtime cycle carries a modern crime campaign without reskinning.",
-      href: "https://guitartown.itch.io/copperhead",
+      href: "https://zzzwizard.itch.io/copperhead",
     },
     {
       system: "Blades in the Dark",
@@ -144,7 +144,7 @@ export const whatRpgSystemsWorkBestForAGtaStyleCampaign: AnswerConfigInput = {
     {
       system: "Everyday Heroes",
       rationale:
-        "Fifth-edition rules rebuilt for the modern world, with attribute-based hero classes, professions, firearms and chase rules for groups who want familiar tactical play.",
+        "Built on 2014 fifth-edition rules for the modern world, with six attribute-based archetypes, twenty modern classes, professions, firearms and chase rules for groups who want familiar tactical play.",
       href: "https://evilgeniusgames.com/",
     },
     {
@@ -200,6 +200,8 @@ export const whatRpgSystemsWorkBestForAGtaStyleCampaign: AnswerConfigInput = {
     },
   ],
   relatedAnswers: [
+    "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
+    "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
     "how-do-you-run-a-heist-in-a-tabletop-rpg",
     "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
     "how-do-you-run-character-roles-in-a-cyberpunk-rpg",

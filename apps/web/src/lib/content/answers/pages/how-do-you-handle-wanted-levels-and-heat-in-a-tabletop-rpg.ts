@@ -201,6 +201,7 @@ export const howDoYouHandleWantedLevelsAndHeatInATabletopRpg: AnswerConfigInput 
       },
     ],
     relatedAnswers: [
+      "what-rpg-systems-work-best-for-a-gta-style-campaign",
       "how-do-you-run-a-heist-in-a-tabletop-rpg",
       "how-do-you-run-factions-in-a-sandbox-campaign",
       "how-do-you-create-memorable-criminal-factions-and-rival-gangs",

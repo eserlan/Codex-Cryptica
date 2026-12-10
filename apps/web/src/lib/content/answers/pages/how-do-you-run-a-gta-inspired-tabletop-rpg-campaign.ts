@@ -263,6 +263,7 @@ export const howDoYouRunAGtaInspiredTabletopRpgCampaign: AnswerConfigInput = {
     },
   ],
   relatedAnswers: [
+    "what-rpg-systems-work-best-for-a-gta-style-campaign",
     "how-do-you-run-a-heist-in-a-tabletop-rpg",
     "how-do-you-run-an-rpg-campaign-in-one-city",
     "how-do-you-prepare-a-sandbox-rpg-campaign",

@@ -20,6 +20,7 @@ const discovery = {
   uniqueValue:
     "A campaign framework for GTA-inspired tabletop play: an original fictional city, a three-faction triangle, a repeatable job loop, and separate heat and reputation tracks, with a worked first session in Port Solano.",
   relatedIntents: [
+    "answer-gta-style-campaign-system-selection",
     "answer-run-heist-in-tabletop-rpg",
     "answer-single-city-campaign",
     "answer-sandbox-campaign-prep",
@@ -28,6 +29,11 @@ const discovery = {
     "answer-wanted-levels-heat-tabletop-rpg",
   ],
   acknowledgedOverlap: [
+    {
+      with: "answer-gta-style-campaign-system-selection",
+      reason:
+        "This page builds the GTA-inspired campaign framework; the system-selection answer compares games that can support it.",
+    },
     {
       with: "answer-run-heist-in-tabletop-rpg",
       reason:
@@ -57,6 +63,7 @@ const discovery = {
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
 const relatedAnswers: string[] = [
+  "what-rpg-systems-work-best-for-a-gta-style-campaign",
   "how-do-you-run-a-heist-in-a-tabletop-rpg",
   "how-do-you-run-an-rpg-campaign-in-one-city",
   "how-do-you-prepare-a-sandbox-rpg-campaign",
