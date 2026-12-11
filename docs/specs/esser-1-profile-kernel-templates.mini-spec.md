@@ -118,7 +118,7 @@ Codex Cryptica can't run a vault on ESSER v2.0. There is no system profile to pi
 
     | Section    | Fields                                                                                                                                                              |
     | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-    | Identity   | `concept`, `drive`, `edge`, `flaw` (text); `level` (number, 1–7, default 1); `build` (text, default `Starter`)                                                      |
+    | Identity   | `concept`, `drive`, `edge`, `flaw` (text); `level` (number, 1–7; blank reads as 1); `build` (text; blank reads as Starter)                                          |
     | Attributes | `might`, `agility`, `mind`, `charm` (number, 0–3)                                                                                                                   |
     | Skills     | `skills` item-table with columns `skill` (text), `alias` (text, "Genre name"), `tier` (number, 1–3), `attribute` (text, "Usual attribute"); `linkVaultItems: false` |
     | Interface  | `interface_flavour` (text, optional)                                                                                                                                |
@@ -126,7 +126,7 @@ Codex Cryptica can't run a vault on ESSER v2.0. There is no system profile to pi
     | Gear       | `gear` item-table with columns `name` and `permission` ("What it lets you do")                                                                                      |
     | Notes      | `notes` (longtext)                                                                                                                                                  |
 
-  - **NPC/Adversary template fields:** `concept`; `tier` (text, default `Tough`); `bonus` (number 0–6, one combined bonus, so it is never added to an attribute or skill); `strikes` counter (min 0, max 2, `startValue: 0`; the GM edits max for other tiers); `trait` (longtext).
+  - **NPC/Adversary template fields:** `concept`; `tier` (text, labelled Minion/Tough/Elite/Boss); `bonus` (number, one combined bonus, no min/max so homebrew isn't blocked, so it is never added to an attribute or skill); `strikes` counter (min 0, max 2, `startValue: 0`; the GM edits max for other tiers); `trait` (longtext).
   - Strikes count up from 0 to capacity, and the character is out at capacity. The kernel functions take `(current, capacity)` so they work for any tier.
   - Persistence uses the existing system profile storage (IndexedDB cache plus `.codex/config.json`) and the sheet's frontmatter. No migration.
 - **UI & Design Tokens**: Only the picker badge (above). The badge is text plus an icon, so it doesn't rely on colour alone.
@@ -136,7 +136,7 @@ Codex Cryptica can't run a vault on ESSER v2.0. There is no system profile to pi
 - **Rules live in `stat-sheet-engine/rules-sources`, next to the ToV modules, not in a new package.** The rules module is small and framework-free, and #5839–#5841 already import from this package.
 - **The kernel takes numbers, not sheets.** `resolveStandardCheck({ roll, bonus })`, where a character's bonus is attribute plus skill and an NPC's is its combined bonus. Callers choose which attribute and skill to use, so pairing stays free and an NPC's bonus is never counted twice.
 - **"Risk" is a value, not an action.** On a lost check (`turned`), `strikeRisk: true` is the only output. On a `decisive` result, `mayInflictStrike: true` is returned. This contract is fixed for #5839 and #5841.
-- **The homebrew marker is a `Build` text field, not a new checkbox field type.** This avoids a schema change. Any value except "Starter" (case-insensitive, after trimming) counts as advanced or homebrew.
+- **The homebrew marker is a `Build` text field, not a new checkbox field type.** This avoids a schema change. Blank or "Starter" (case-insensitive, after trimming) is a starter build; anything else counts as advanced or homebrew. Template fields cannot carry starting values (`StatSheetTemplateFieldSchema` omits `value`), so blank defaults are read rather than stored.
 - **Template pre-selection is generic.** ToV gains the badge too. That is a small visible ToV change, accepted by the owner.
 - **One adversary template for both NPCs and creatures.** ESSER uses one tier table for both. If the related-category ordering doesn't place it first for creatures, the profile's `creatureTemplateId` takes care of that.
 
@@ -147,7 +147,7 @@ Codex Cryptica can't run a vault on ESSER v2.0. There is no system profile to pi
   - Invalid roll (0, 21, 3.5, NaN) → `{ ok: false, reason }`, never a band.
   - `applyStrike` at capacity → `clamped: true` with a reason.
   - `recoverStrike` at 0 → `clamped: true`.
-  - Malformed sheet (missing attributes, non-numeric tier) → `readEsserCharacter` defaults to 0 and reports issues instead of throwing.
+  - Malformed sheet → `readEsserCharacter` never throws. Blank attributes read as +0 silently (a fresh sheet); non-numeric attributes read as +0 and are reported; a skill row with a non-numeric tier is left out and reported.
   - Unknown system id → the existing fallback profile; ESSER is not involved.
 - **Cancellation / Edge Case**:
   - Tie → stalemate, `strikeRisk: false`.

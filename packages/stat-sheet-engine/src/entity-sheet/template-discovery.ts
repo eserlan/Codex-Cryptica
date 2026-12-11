@@ -28,10 +28,42 @@ export interface PartitionedSheetTemplates<T> {
 /**
  * Splits templates into the ones suggested for an entity's category and the
  * rest, keeping the input order within each group. Nothing is hidden: every
- * template stays selectable for every category.
+ * template stays selectable for every category. When the game system names
+ * a default template for the category (`defaultTemplateId`), it goes first.
  */
-// fallow-ignore-next-line complexity
 export function partitionTemplatesForCategory<
+  T extends Pick<StatSheetTemplate, "category"> & {
+    id?: string;
+    systemId?: string | null;
+  },
+>(
+  templates: readonly T[],
+  entityCategory: string | null | undefined,
+  systemId?: string | null,
+  defaultTemplateId?: string | null,
+): PartitionedSheetTemplates<T> {
+  const partitioned = partitionBySystem(templates, entityCategory, systemId);
+  return defaultTemplateId
+    ? promoteDefault(partitioned, defaultTemplateId)
+    : partitioned;
+}
+
+function promoteDefault<T extends { id?: string }>(
+  groups: PartitionedSheetTemplates<T>,
+  defaultTemplateId: string,
+): PartitionedSheetTemplates<T> {
+  const isDefault = (t: T) => t.id === defaultTemplateId;
+  const found =
+    groups.suggested.find(isDefault) ?? groups.other.find(isDefault);
+  if (!found) return groups;
+  return {
+    suggested: [found, ...groups.suggested.filter((t) => !isDefault(t))],
+    other: groups.other.filter((t) => !isDefault(t)),
+  };
+}
+
+// fallow-ignore-next-line complexity
+function partitionBySystem<
   T extends Pick<StatSheetTemplate, "category"> & { systemId?: string | null },
 >(
   templates: readonly T[],
