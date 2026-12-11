@@ -5,7 +5,18 @@ description: Add a character, location or any other entry to your vault, then ed
 icon: icon-[lucide--square-pen]
 rank: 2
 tags:
-  ["entity", "create", "edit", "save", "cancel", "delete", "basics", "template"]
+  [
+    "entity",
+    "create",
+    "edit",
+    "save",
+    "cancel",
+    "delete",
+    "basics",
+    "template",
+    "image",
+    "paste",
+  ]
 ---
 
 # Creating and Editing Entities
@@ -36,6 +47,18 @@ While you have unsaved edits, the footer shows **Unsaved changes**. Cancelling d
 To rename an entry, open the entity and click **Edit** in the header of the side panel or Zen mode. Change its
 title, then click **Save changes**. **Cancel** leaves the original name unchanged.
 Renaming changes the existing entity; it does not create a second entry.
+
+## Add or replace an entity's image
+
+With an entity open in the side panel or Zen mode, you can set its image in any of these ways:
+
+- **Drop a file**: drag an image from your computer anywhere onto the panel.
+- **Drag from the web**: drag a picture from another browser tab onto the panel.
+- **Paste**: copy an image, or an image's address, and press **Ctrl + V** (Cmd + V on macOS) with nothing selected in a text field.
+
+A dropped or pasted image replaces the current one. Image files and copied images are saved in your vault. An image from a website, dragged in or pasted as an address, is linked, and a copy is saved in your vault when that site allows it; otherwise the image keeps loading from the site.
+
+Pasting into a text field pastes as usual. Guests viewing a shared vault cannot change images.
 
 ## AI-assisted revisions
 

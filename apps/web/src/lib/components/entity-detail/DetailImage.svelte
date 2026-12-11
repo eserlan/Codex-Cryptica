@@ -2,8 +2,6 @@
   import type { Entity } from "schema";
   import { vault } from "#lib/stores/vault.svelte.js";
   import { oracle } from "#lib/stores/oracle.svelte.js";
-  import { debugStore } from "#lib/stores/debug.svelte.js";
-  import { fade } from "svelte/transition";
   import { isEntityVisible, composeImagePrompt } from "schema";
   import { themeStore } from "#lib/stores/theme.svelte.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
@@ -11,7 +9,7 @@
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
   import PortraitImage from "./PortraitImage.svelte";
   import NoImageRow from "./NoImageRow.svelte";
-  import { saveEntityImageFile } from "./entity-image-file.js";
+  import { saveEntityImageFromInput } from "./entity-image-file.js";
 
   let {
     entity,
@@ -24,7 +22,6 @@
   } = $props();
 
   let resolvedImageUrl = $state("");
-  let isDraggingOver = $state(false);
   let fileInput = $state<HTMLInputElement | null>(null);
   let imageUploadError = $state("");
   const isVisualizing = $derived(oracle.isVisualizingEntity(entity?.id));
@@ -85,81 +82,15 @@
     };
   });
 
-  const handleDragOver = (e: DragEvent) => {
-    if (vault.isGuest) return;
-    e.preventDefault();
-    if (
-      e.dataTransfer?.types.includes("application/codex-image-id") ||
-      e.dataTransfer?.types.includes("Files")
-    ) {
-      isDraggingOver = true;
-      e.dataTransfer.dropEffect = "copy";
-    }
-  };
-
-  const handleDragLeave = () => {
-    if (vault.isGuest) return;
-    isDraggingOver = false;
-  };
-
-  const handleDrop = async (e: DragEvent) => {
-    if (vault.isGuest) return;
-    e.preventDefault();
-    isDraggingOver = false;
-
-    if (!entity) return;
-
-    const customId = e.dataTransfer?.getData("application/codex-image-id");
-    const message = customId
-      ? oracle.messages.find((m) => m.id === customId)
-      : null;
-
-    if (message?.imageBlob) {
-      try {
-        const { image, thumbnail } = await vault.saveImageToVault(
-          message.imageBlob,
-          entity.id,
-        );
-        await vault.updateEntity(entity.id, { image, thumbnail });
-        if (isEditing) editImage = image;
-      } catch (err) {
-        debugStore.error("[DetailImage] Failed to save Oracle image:", err);
-        notificationStore.notify(
-          "Failed to archive image from Oracle. Check the console for details.",
-          "error",
-        );
-      }
-      return;
-    }
-
-    // Fallback to standard file drop
-    if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
-      await handleImageFile(e.dataTransfer.files[0]);
-    }
-  };
-
-  const handleFileInputChange = async (event: Event) => {
-    const input = event.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
-
-    try {
-      if (file) await handleImageFile(file);
-    } finally {
-      // Let someone choose the same image again after correcting an error.
-      input.value = "";
-    }
-  };
-
-  async function handleImageFile(file: File) {
-    if (!entity || !file) return;
-    const result = await saveEntityImageFile(entity.id, file);
-    if (result.ok) {
-      imageUploadError = "";
-      // Editing keeps its own copy of the path; Save would overwrite the upload.
-      if (isEditing) editImage = result.image;
-    } else {
-      imageUploadError = result.error;
-    }
+  async function handleFileInputChange(event: Event) {
+    const result = await saveEntityImageFromInput(
+      entity.id,
+      event.currentTarget as HTMLInputElement,
+    );
+    if (!result) return;
+    imageUploadError = result.ok ? "" : result.error;
+    // Editing keeps its own copy of the path; Save would overwrite the upload.
+    if (result.ok && isEditing) editImage = result.image;
   }
 
   const compactActionClass =
@@ -173,16 +104,7 @@
   });
 </script>
 
-<div
-  class="relative {isDraggingOver
-    ? 'ring-2 ring-oracle-primary ring-offset-4 ring-offset-black bg-oracle-primary/10'
-    : ''} transition-all rounded-lg"
-  ondragover={handleDragOver}
-  ondragleave={handleDragLeave}
-  ondrop={handleDrop}
-  role="region"
-  aria-label="Image drop zone"
->
+<div class="relative">
   {#if isEditing}
     <div class="mb-4 px-4 md:px-6">
       {#if !vault.isGuest}
@@ -347,23 +269,5 @@
     >
       {imageUploadError}
     </p>
-  {/if}
-
-  {#if isDraggingOver}
-    <div
-      class="absolute inset-0 bg-oracle-dim/20 backdrop-blur-sm flex items-center justify-center rounded-lg pointer-events-none"
-      transition:fade
-    >
-      <div class="flex flex-col items-center gap-2">
-        <span
-          class="icon-[lucide--download-cloud] w-8 h-8 text-oracle-primary animate-bounce"
-        ></span>
-        <span
-          class="text-micro font-bold text-oracle-primary tracking-widest uppercase font-header"
-        >
-          Drop to Archive
-        </span>
-      </div>
-    </div>
   {/if}
 </div>
