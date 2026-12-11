@@ -102,20 +102,20 @@ export const howDoYouRunAChaseInATabletopRpg: AnswerConfigInput = {
       kind: "example",
       heading: "A market chase, weak and strong",
       paragraphs: [
-        "The party helps its informant reach a boat through a crowded market while the city watch pursues them. The gap starts at two zones; the watch catches them at zero.",
+        "The party escorts its informant to a boat through a crowded market; the same city watch pursues them in both versions. The gap starts at two zones, and the watch catches them at zero. Use the game's chase rules if available. For this comparison only, assume usual rules resolve each uncertain action, with the optional fallback that success gains one zone and failure lets the watch close one.",
       ],
       items: [
         {
           term: "The weak version",
-          text: "The GM repeats the same Athletics check each round. Some characters pull ahead while others have no useful choice, then the GM declares they reach the boat. Nothing shows how the gap changed or why the watch failed to catch them.",
+          text: "The runner makes the same Athletics check at each stretch. In one illustrative branch, the first check fails, closing the gap from two zones to one; the next two succeed, widening it to three. They reach the boat and escape with the watch behind them. Each roll changes progress, but the party never chooses a route, risk or cost.",
         },
         {
           term: "The strong version",
-          text: "Use the game's chase rules, or agree consequences before usual rolls. Optional fallback: success gains one zone; failure lets the watch close one. The direct lane has three obstacles, so the watch catches them. At the stalls, the scholar spots a bakery passage that skips the canal bridge. The party takes it; success widens their lead from two zones to three. The watch closes one zone at each of the two remaining obstacles, leaving one as the party and informant reach the boat. The informant escapes. The tracker shows the result; it does not decide it.",
+          text: "The direct lane has three obstacles: the canal bridge, a bottleneck at the stalls and the quay gate. Before the bridge, the scholar spots a bakery passage that skips it but exposes the party to witnesses, leaving two obstacles on that route. They choose it. In this illustrative branch, the usual rules give them success at the passage, so the optional tracker widens their lead from two zones to three. They fail at each of the two remaining obstacles, letting the watch close to two, then one. They reach the boat and escape. Other results could leave the watch at zero and capture them; the obstacles alone decide nothing.",
         },
         {
           term: "Why it works",
-          text: "The shortcut changes the gap, showing how a route choice affects the outcome while the usual rules resolve the uncertain action.",
+          text: "The route trades fewer obstacles for greater exposure. The stated results settle the chase; obstacle count sets the challenges.",
         },
       ],
     },
