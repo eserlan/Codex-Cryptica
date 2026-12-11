@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { fireEvent, render, screen } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // jsdom has no Web Animations API, which Svelte's transitions drive.
@@ -66,12 +67,14 @@ describe("QuickNoteScratchpad tabs", () => {
     } as any;
     quickNoteStore.activeTab = "notes";
     quickNoteStore.isOpen = true;
+    quickNoteStore.isElevating = false;
   });
 
   afterEach(() => {
     quickNoteStore.isOpen = false;
     quickNoteStore.activeTab = "notes";
     quickNoteStore.currentNote = null;
+    quickNoteStore.isElevating = false;
   });
 
   it("renders the journal view when the store's tab is journal", () => {
@@ -107,6 +110,28 @@ describe("QuickNoteScratchpad tabs", () => {
     expect(
       screen.getByRole("textbox", { name: "Quick note content" }),
     ).toBeTruthy();
+  });
+
+  it("announces when a quick note is being made into an entity", async () => {
+    render(QuickNoteScratchpad, { props: { storage } });
+
+    const makeEntityButton = screen.getByRole("button", {
+      name: "Make Entity",
+    }) as HTMLButtonElement;
+    expect(makeEntityButton.getAttribute("aria-busy")).toBe("false");
+    expect(makeEntityButton.disabled).toBe(false);
+
+    quickNoteStore.isElevating = true;
+    await tick();
+
+    const busyButton = screen.getByRole("button", {
+      name: "Making...",
+    }) as HTMLButtonElement;
+    expect(busyButton.getAttribute("aria-busy")).toBe("true");
+    expect(busyButton.disabled).toBe(true);
+    expect(busyButton.querySelector("span")?.className).toContain(
+      "icon-[lucide--loader-2]",
+    );
   });
 });
 

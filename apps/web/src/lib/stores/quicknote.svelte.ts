@@ -290,12 +290,20 @@ export class QuickNoteStore {
    * Triggers the AI-powered elevation of a raw note into a structured wiki entity.
    */
   async triggerAIElevation(id: number): Promise<void> {
-    const note = await this.service.getNoteById(id);
-    if (!note || !note.content.trim()) return;
+    if (this.isElevating) return;
 
     this.isElevating = true;
-    this.elevationError = null;
+    const note = await this.service.getNoteById(id).catch((error) => {
+      this.isElevating = false;
+      throw error;
+    });
 
+    if (!note || !note.content.trim()) {
+      this.isElevating = false;
+      return;
+    }
+
+    this.elevationError = null;
     try {
       const apiKey = oracle.effectiveApiKey || "";
       const modelName = oracle.modelName || "gemini-3.5-flash-lite";
