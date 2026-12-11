@@ -1,5 +1,5 @@
 {
-  "updated_at": 1797020400,
+  "updated_at": 1797020621,
   "candidates": [
     {
       "id": "reddit-48639906174-keeping-campaign-data-in-an-ordinary-fol",
@@ -12,14 +12,24 @@
       "created_at": 1796939724
     },
     {
-      "id": "reddit-48851580784-car-chases-give-the-whole-crew-a-job",
-      "title": "Car chases: give the whole crew a job",
-      "body": "A car chase gets quiet when the driver makes the rolls and everyone else watches the road go by. I added a car-chase section to the tabletop chase guide, built around choices that can change the outcome. [Read the chase guide](https://codexcryptica.com/answers/how-do-you-run-a-chase-in-a-tabletop-rpg)\n\n- Crew roles that give each player a part in the chase\n- Car conditions to keep track of\n- City obstacles to force route choices\n- A worked example to show the procedure in play\n\nWhich obstacle has forced the hardest decision in one of your car chases?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/announcements/release-48851580784-0.png)",
-      "url": "https://codexcryptica.com/answers/how-do-you-run-a-chase-in-a-tabletop-rpg",
-      "image_url": "https://assets.codexcryptica.com/announcements/release-48851580784-0.png",
+      "id": "reddit-48851580784-add-images-to-an-entity-by-dropping-or-p",
+      "title": "Add images to an entity by dropping or pasting",
+      "body": "I\u2019d find an image in another tab, then have to leave the entity I was editing to save and attach it. I added image drop and paste to the entity panel and Zen view in Codex Cryptica. [Open Codex Cryptica](https://codexcryptica.com/app)\n\n- Drop image files from your desktop\n- Drag images from another browser tab\n- Paste images from the clipboard\n- When the host allows it, web images are copied into the vault\n\nDo you usually collect campaign images during prep, or add them while working on an entity?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/images/help-blog/entity-sidebar.png)",
+      "url": "",
+      "image_url": "https://assets.codexcryptica.com/images/help-blog/entity-sidebar.png",
       "source_id": "48851580784",
       "status": "approved",
-      "created_at": 1797020400
+      "created_at": 1797018716
+    },
+    {
+      "id": "reddit-48865961789-a-starting-point-for-a-crime-sandbox",
+      "title": "A starting point for a crime sandbox",
+      "body": "Crime campaign prep can send me looking in several places for advice on crews, city pressure, and campaign shape. I put a dedicated starting point for crime sandbox tools and advice in Codex Cryptica.\n\n[Start with the crime sandbox guide](https://codexcryptica.com/answers/how-do-you-run-a-solo-crime-sandbox-rpg)\n\nIt points toward:\n- Running a solo crime sandbox\n- Framing an open-world urban campaign\n- Developing criminal factions and rival gangs\n- Setting wanted levels and heat\n\nWhen you prep a crime sandbox, what do you settle first: the crew\u2019s first job, their rivals, or the heat they attract?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/announcements/release-48865961789-0.png)",
+      "url": "https://codexcryptica.com/answers/how-do-you-run-a-solo-crime-sandbox-rpg",
+      "image_url": "https://assets.codexcryptica.com/announcements/release-48865961789-0.png",
+      "source_id": "48865961789",
+      "status": "approved",
+      "created_at": 1797020621
     }
   ]
 }
