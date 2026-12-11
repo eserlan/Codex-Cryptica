@@ -296,6 +296,7 @@ export const topicEntries: DiscoveryEntryInput[] = [
       "answer-wanted-levels-heat-tabletop-rpg",
       "answer-memorable-criminal-factions-rival-gangs",
       "answer-run-solo-crime-sandbox-rpg",
+      "answer-run-chase-in-tabletop-rpg",
       "topic-heists",
       "topic-solo-rpg",
       "for-sandbox-campaigns",

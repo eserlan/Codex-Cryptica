@@ -54,6 +54,51 @@ export const howDoYouRunAChaseInATabletopRpg: AnswerConfigInput = {
       ],
     },
     {
+      kind: "list",
+      heading: "How do you run a car chase?",
+      intro:
+        "Keep the same five pieces, but make the zones whole stretches of the city and let the car itself be something the crew can lose.",
+      items: [
+        {
+          term: "Split the car into jobs",
+          text: "The driver chooses how hard to push, a navigator picks the route and knows what is round the corner, and anyone else deals with the pursuers: watching for them, misleading them or talking to whoever is on the other end of the phone. Nobody should spend the chase just holding on.",
+        },
+        {
+          term: "Give the car three conditions",
+          text: "Mark it fine, battered or finished. A failed risk can cost distance or condition, and the players often get to choose which. A battered car still moves but draws attention; a finished one turns the scene into a foot chase.",
+        },
+        {
+          term: "Use the city as the complication",
+          text: "A raised bridge, a market day, a one-way system, a patrol car idling at the lights. Offer a fast route with something at stake and a slow route that lets the gap close, so the decision matters more than the driving roll.",
+        },
+        {
+          term: "Let them win without outrunning anyone",
+          text: "Ditching the car, swapping it, hiding in plain sight or reaching someone who will vouch for them all end the chase. Decide what the pursuers still know afterwards: a face, a number plate or nothing.",
+        },
+      ],
+    },
+    {
+      kind: "example",
+      heading: "A car chase through North Quay",
+      paragraphs: [
+        "The crew leaves a developer's office with a disputed lease, and two security staff follow in a van. The gap starts at two zones. The crew wins by reaching the music venue unseen; the van wins if the gap closes to zero.",
+      ],
+      items: [
+        {
+          term: "The swing bridge",
+          text: "It is about to open. Race it and risk the car's condition, or take the ring road and give up a zone of distance.",
+        },
+        {
+          term: "The night market",
+          text: "Driving through is quick but the crowd will remember the car, which adds heat. Going round on foot with the lease keeps it quiet and splits the crew.",
+        },
+        {
+          term: "The last street",
+          text: "The van is one zone back. The navigator knows a loading yard with a roller door, and a contact who may or may not still be speaking to them. The chase ends on that conversation, and what the van saw decides who comes asking next session.",
+        },
+      ],
+    },
+    {
       kind: "example",
       heading: "A market chase, weak and strong",
       paragraphs: [
@@ -143,6 +188,14 @@ export const howDoYouRunAChaseInATabletopRpg: AnswerConfigInput = {
     "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
     "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
     "what-rpg-systems-work-best-for-a-gta-style-campaign",
+  ],
+  relatedTopics: [
+    {
+      title: "Crime & Urban Sandbox Campaigns",
+      description:
+        "Find campaign systems, city design, rival factions, heat mechanics and solo play in one topic hub.",
+      href: "/topics/crime-campaigns",
+    },
   ],
   discovery: metadata.discovery,
   seo: {
