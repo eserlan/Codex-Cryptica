@@ -53,6 +53,7 @@ const STANDALONE_PATHS = [
   "/blog",
   "/migrations",
   "/adventure-import",
+  "/cif-import",
   "/alternatives",
   "/free-rpg-campaign-manager",
   "/worldbuilding-tool",
