@@ -115,6 +115,12 @@ describe("GuestSessionBootstrap", () => {
       name: "The GM ended this live session",
     });
     await vi.waitFor(() => expect(document.activeElement).toBe(heading));
+    // A modal dialog that traps focus, so the app behind it cannot be reached.
+    expect(
+      screen
+        .getByRole("dialog", { name: "The GM ended this live session" })
+        .getAttribute("aria-modal"),
+    ).toBe("true");
     expect(vault.repository.entities).toEqual({});
     expect(vault.selectedEntityId).toBeNull();
   });

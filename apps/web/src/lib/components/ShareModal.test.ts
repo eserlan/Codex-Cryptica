@@ -140,4 +140,31 @@ describe("ShareModal", () => {
       (screen.getByLabelText("Active Live Session") as HTMLInputElement).value,
     ).toBe(linkFor("peer-123"));
   });
+
+  it("keeps Stop and New link disabled until the session has started", async () => {
+    host.isHosting = false;
+    host.activePeerId = null;
+    host.startHosting.mockImplementation((onPeerId) => {
+      onPeerId?.("peer-789");
+      return new Promise(() => {});
+    });
+    render(ShareModal, { close: vi.fn() });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /START LIVE SESSION/ }),
+    );
+
+    expect(await screen.findByLabelText("Active Live Session")).toBeTruthy();
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Stop session",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole("button", { name: "New link" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+  });
 });

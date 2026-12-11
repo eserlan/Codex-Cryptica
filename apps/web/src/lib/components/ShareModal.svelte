@@ -169,6 +169,7 @@
         class="flex flex-1 items-center justify-center gap-2 rounded border border-cyan-800 px-3 py-2 text-xs text-cyan-300 transition-colors hover:bg-cyan-900/40"
         bind:this={newLinkButton}
         onclick={() => askToConfirm("new")}
+        disabled={p2pLoading}
       >
         <span class="icon-[lucide--refresh-cw] h-3.5 w-3.5" aria-hidden="true"
         ></span>
@@ -179,6 +180,7 @@
         class="flex flex-1 items-center justify-center gap-2 rounded border border-red-800 px-3 py-2 text-xs text-red-300 transition-colors hover:bg-red-900/40"
         bind:this={stopButton}
         onclick={() => askToConfirm("stop")}
+        disabled={p2pLoading}
       >
         <span class="icon-[lucide--circle-stop] h-3.5 w-3.5" aria-hidden="true"
         ></span>

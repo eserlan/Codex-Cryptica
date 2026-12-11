@@ -446,6 +446,35 @@ describe("P2P Services", () => {
         expect(hostService.isHosting).toBe(false);
       });
 
+      it("stops a session that is still starting instead of letting it come up", async () => {
+        const transport = (hostService as any).transport;
+        const stop = vi.spyOn(transport, "stop");
+        const starting = hostService.startHosting();
+        const ending = hostService.endSession(0);
+
+        (transport as any).peer.emit("open", "mock-peer-id");
+        await starting;
+        await ending;
+
+        expect(stop).toHaveBeenCalled();
+        expect(hostService.isHosting).toBe(false);
+      });
+
+      it("joins a start already in flight instead of starting twice", async () => {
+        const transport = (hostService as any).transport;
+        const start = vi.spyOn(transport, "start");
+        const seen: string[] = [];
+        const first = hostService.startHosting();
+        const second = hostService.startHosting((id) => seen.push(id));
+
+        (transport as any).peer.emit("open", "mock-peer-id");
+
+        await expect(first).resolves.toBe("mock-peer-id");
+        await expect(second).resolves.toBe("mock-peer-id");
+        expect(start).toHaveBeenCalledTimes(1);
+        expect(seen).toEqual(["mock-peer-id"]);
+      });
+
       it("does nothing when not hosting", async () => {
         const transport = (hostService as any).transport;
         const broadcast = vi.spyOn(transport, "broadcast");
