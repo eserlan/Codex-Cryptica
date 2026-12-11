@@ -125,6 +125,26 @@ describe("EsserCheckPanel (#5839)", () => {
     expect(byId("interface-note").textContent).toContain("Mind");
   });
 
+  it("clears an earlier result when the next entry is rejected", async () => {
+    render(EsserCheckPanel, {
+      fields: characterFields(),
+      templateId: CHARACTER,
+      service,
+    });
+    await fireEvent.input(byId("typed"), { target: { value: "20" } });
+    await fireEvent.click(byId("roll"));
+    await vi.waitFor(() =>
+      expect(screen.queryByTestId(`${T}-result`)).toBeTruthy(),
+    );
+    await fireEvent.input(byId("typed"), { target: { value: "0" } });
+    await fireEvent.click(byId("roll"));
+    await vi.waitFor(() =>
+      expect(byId("error").textContent).toMatch(/1 to 20/),
+    );
+    expect(screen.queryByTestId(`${T}-result`)).toBeNull();
+    expect(deps.rollD20).not.toHaveBeenCalled();
+  });
+
   it("uses a typed d20 and rejects one outside 1-20 without rolling", async () => {
     render(EsserCheckPanel, {
       fields: characterFields(),

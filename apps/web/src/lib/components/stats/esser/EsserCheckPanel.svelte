@@ -100,6 +100,9 @@
     if (running) return;
     running = true;
     error = "";
+    // A new check replaces the old one, so a rejected entry never sits
+    // beside an earlier result (or its Apply 1 Strike button).
+    result = null;
     try {
       const outcome = await service.run(
         buildEsserCheckRequest({
