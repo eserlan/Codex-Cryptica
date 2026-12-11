@@ -5,6 +5,7 @@ export const whatRpgSystemsWorkBestForAGtaStyleCampaign: AnswerConfigInput = {
   slug: "what-rpg-systems-work-best-for-a-gta-style-campaign",
   category: metadata.summary.category,
   labels: metadata.summary.labels,
+  theme: "modern",
   publishedAt: metadata.summary.publishedAt,
   question: metadata.summary.question,
   kind: metadata.summary.kind,

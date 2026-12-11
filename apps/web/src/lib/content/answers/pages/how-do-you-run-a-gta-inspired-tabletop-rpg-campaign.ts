@@ -5,6 +5,7 @@ export const howDoYouRunAGtaInspiredTabletopRpgCampaign: AnswerConfigInput = {
   slug: "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
   category: metadata.summary.category,
   labels: metadata.summary.labels,
+  theme: "modern",
   publishedAt: metadata.summary.publishedAt,
   question: metadata.summary.question,
   kind: metadata.summary.kind,

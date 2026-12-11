@@ -17,6 +17,15 @@ describe("themeBootstrapScript", () => {
     expect(themeBootstrapScript("")).toBe("");
   });
 
+  it("emits the workspace theme only when a page declares it", () => {
+    expect(
+      themeBootstrapScript("workspace", { includeWorkspace: true }),
+    ).toContain('__codexApplyTheme("workspace")');
+    expect(themeBootstrapScript(undefined, { includeWorkspace: true })).toBe(
+      "",
+    );
+  });
+
   it("cannot be closed early by a hostile theme id", () => {
     const script = themeBootstrapScript("x</script><script>alert(1)");
     expect(script).not.toContain("</script><script>");
