@@ -1,4 +1,5 @@
 import { vault as defaultVault } from "../../stores/vault.svelte";
+import { isPlayerSafeEntity } from "schema";
 import { debugStore } from "../../stores/debug.svelte";
 import { themeStore as defaultThemeStore } from "../../stores/theme.svelte";
 import { guestStore as defaultGuestStore } from "../../stores/guest.svelte";
@@ -223,8 +224,9 @@ export class P2PHostService {
   }
 
   private setupVaultSubscribers() {
+    this.snapshotGuestShare();
     this.vault.onEntityUpdate = (entity) => this.broadcastEntityUpdate(entity);
-    this.vault.onEntityDelete = (delId) => this.broadcastEntityDelete(delId);
+    this.vault.onEntityDelete = (delId) => this.handleEntityDeleted(delId);
     this.vault.onBatchUpdate = (updates) => this.broadcastBatchUpdate(updates);
     this.vault.onDefaultVisibilityChange = () => this.broadcastGraphSync();
     this.themeStore.onThemeUpdate = (themeId) =>
@@ -320,9 +322,41 @@ export class P2PHostService {
   }
 
   /**
+   * Which entities guests hold (`shared`) out of the ones the host knew about
+   * at the last full sync (`known`). A known entity changing visibility
+   * changes what other shared content may name through links to it, so it
+   * re-sends the whole filtered graph instead of a single update.
+   */
+  private guestShare = { known: new Set<string>(), shared: new Set<string>() };
+
+  private snapshotGuestShare() {
+    const entities = this.vault.entities ?? {};
+    const known = new Set(Object.keys(entities));
+    const shared = new Set<string>();
+    for (const id of known) {
+      if (isPlayerSafeEntity(entities[id], this.vault.defaultVisibility)) {
+        shared.add(id);
+      }
+    }
+    this.guestShare = { known, shared };
+  }
+
+  /** True when a known entity has just been revealed to or hidden from guests. */
+  private changesGuestVisibility(entity: any): boolean {
+    const { known, shared } = this.guestShare;
+    const nowShared = isPlayerSafeEntity(entity, this.vault.defaultVisibility);
+    if (!known.has(entity.id)) {
+      // New entities cannot have been redacted from anything yet.
+      known.add(entity.id);
+      if (nowShared) shared.add(entity.id);
+      return false;
+    }
+    return shared.has(entity.id) !== nowShared;
+  }
+
+  /**
    * Sends one entity's current state to guests: its player-safe projection,
-   * or a delete when it is hidden from them, so hiding an entity mid-session
-   * also takes it away from guests who already had it.
+   * or a delete when it is hidden from them.
    */
   private async broadcastGuestEntityState(entity: any) {
     const { projectEntityForGuest } = await import("./p2p-helpers");
@@ -340,6 +374,10 @@ export class P2PHostService {
   }
 
   private async broadcastEntityUpdate(entity: any) {
+    if (this.changesGuestVisibility(entity)) {
+      await this.broadcastGraphSync();
+      return;
+    }
     await this.broadcastGuestEntityState(entity);
   }
 
@@ -347,15 +385,31 @@ export class P2PHostService {
     this.transport.broadcast({ type: "ENTITY_DELETE", payload: id });
   }
 
+  private handleEntityDeleted(id: string) {
+    this.guestShare.known.delete(id);
+    this.guestShare.shared.delete(id);
+    this.broadcastEntityDelete(id);
+  }
+
   /**
    * A batch carries patches, which cannot say whether an entity is now
-   * visible to guests. Send each entity's full current state instead, which
-   * also delivers entities a bulk change has just revealed.
+   * visible to guests, so each entity's full current state is used. When the
+   * batch reveals or hides anything, one filtered graph replaces it all.
    */
   private async broadcastBatchUpdate(updates: Record<string, any>) {
-    for (const id of Object.keys(updates)) {
-      const entity = this.vault.entities?.[id];
-      if (entity) await this.broadcastGuestEntityState(entity);
+    const entities = Object.keys(updates)
+      .map((id) => this.vault.entities?.[id])
+      .filter((entity) => !!entity);
+    // Check every entity, so new ones are recorded even when a resync follows.
+    const visibilityChanged = entities
+      .map((entity) => this.changesGuestVisibility(entity))
+      .some(Boolean);
+    if (visibilityChanged) {
+      await this.broadcastGraphSync();
+      return;
+    }
+    for (const entity of entities) {
+      await this.broadcastGuestEntityState(entity);
     }
   }
 
@@ -363,6 +417,7 @@ export class P2PHostService {
   private async broadcastGraphSync() {
     const { buildSharedGraphPayload, snapshotForTransport } =
       await import("./p2p-helpers");
+    this.snapshotGuestShare();
     this.transport.broadcast({
       type: "GRAPH_SYNC",
       payload: buildSharedGraphPayload(

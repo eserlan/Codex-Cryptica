@@ -457,34 +457,115 @@ describe("P2P Services", () => {
         }
       };
 
-      it("sends a revealed entity and withdraws one that is hidden again", async () => {
+      it("sends an edit to a shared entity as a single update", async () => {
+        await withEntities(
+          { spy: { id: "spy", title: "The Spy", labels: ["revealed"] } },
+          "hidden",
+          async (conn) => {
+            await vault.onEntityUpdate?.({
+              id: "spy",
+              title: "The Spy, renamed",
+              labels: ["revealed"],
+            } as any);
+
+            await vi.waitFor(() => {
+              expect(sent(conn)).toContainEqual({
+                type: "ENTITY_UPDATE",
+                payload: expect.objectContaining({ title: "The Spy, renamed" }),
+              });
+            });
+            expect(
+              sent(conn).some((message: any) => message.type === "GRAPH_SYNC"),
+            ).toBe(false);
+          },
+        );
+      });
+
+      it("re-sends the graph with links redacted when a shared entity is hidden", async () => {
         await withEntities(
           {
             spy: { id: "spy", title: "The Spy", labels: ["revealed"] },
+            tavern: {
+              id: "tavern",
+              title: "Tavern",
+              labels: ["revealed"],
+              content: "Ask for [[spy|Mira the Spy]].",
+            },
           },
           "hidden",
           async (conn) => {
-            await vault.onEntityUpdate?.((vault.entities as any).spy as any);
             (vault.entities as any).spy = {
               id: "spy",
               title: "The Spy",
               labels: [],
             };
-            await vault.onEntityUpdate?.((vault.entities as any).spy as any);
+            await vault.onEntityUpdate?.((vault.entities as any).spy);
 
             await vi.waitFor(() => {
-              expect(sent(conn)).toEqual(
-                expect.arrayContaining([
-                  {
-                    type: "ENTITY_UPDATE",
-                    payload: expect.objectContaining({ id: "spy" }),
-                  },
-                  { type: "ENTITY_DELETE", payload: "spy" },
-                ]),
+              const graph = sent(conn).find(
+                (message: any) => message.type === "GRAPH_SYNC",
+              );
+              expect(graph?.payload.entities.spy).toBeUndefined();
+              expect(graph?.payload.entities.tavern.content).toBe(
+                "Ask for [Redacted].",
+              );
+            });
+            expect(JSON.stringify(sent(conn))).not.toContain("Mira");
+          },
+        );
+      });
+
+      it("re-sends the graph with links restored when a hidden entity is revealed", async () => {
+        await withEntities(
+          {
+            spy: { id: "spy", title: "The Spy", labels: [] },
+            tavern: {
+              id: "tavern",
+              title: "Tavern",
+              labels: ["revealed"],
+              content: "Ask for [[spy|Mira the Spy]].",
+            },
+          },
+          "hidden",
+          async (conn) => {
+            (vault.entities as any).spy = {
+              id: "spy",
+              title: "The Spy",
+              labels: ["revealed"],
+            };
+            vault.onBatchUpdate?.({ spy: { labels: ["revealed"] } } as any);
+
+            await vi.waitFor(() => {
+              const graph = sent(conn).find(
+                (message: any) => message.type === "GRAPH_SYNC",
+              );
+              expect(graph?.payload.entities.spy).toBeDefined();
+              expect(graph?.payload.entities.tavern.content).toBe(
+                "Ask for [[spy|Mira the Spy]].",
               );
             });
           },
         );
+      });
+
+      it("sends a new entity as an update without re-sending the graph", async () => {
+        await withEntities({}, "visible", async (conn) => {
+          (vault.entities as any).fresh = { id: "fresh", title: "Fresh" };
+          try {
+            await vault.onEntityUpdate?.((vault.entities as any).fresh);
+            await vi.waitFor(() => {
+              expect(sent(conn)).toContainEqual({
+                type: "ENTITY_UPDATE",
+                payload: expect.objectContaining({ id: "fresh" }),
+              });
+            });
+            expect(
+              sent(conn).some((message: any) => message.type === "GRAPH_SYNC"),
+            ).toBe(false);
+          } finally {
+            delete (vault.entities as any).fresh;
+          }
+        });
       });
 
       it("never sends hidden entities in a batch update", async () => {
