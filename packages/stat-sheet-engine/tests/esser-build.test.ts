@@ -141,6 +141,14 @@ describe("ESSER character build validation (#5838)", () => {
     expect(validateCharacterBuild(build).length).toBeGreaterThan(0);
   });
 
+  it("warns when a skill is listed twice, ignoring case", () => {
+    const build = starter({ build: "Advanced" });
+    build.skills.push({ name: " stealth ", tier: 1 });
+    expect(validateCharacterBuild(build)).toEqual([
+      { field: "skills", message: "stealth is listed more than once." },
+    ]);
+  });
+
   it("always checks level range and skill tiers, even for homebrew", () => {
     const issues = validateCharacterBuild(
       starter({
@@ -194,6 +202,19 @@ describe("readEsserCharacter (#5838)", () => {
       attributes: { might: 0, agility: 0, mind: 0, charm: 0 },
       skills: [],
     });
+  });
+
+  it("reads an empty sheet without throwing", () => {
+    const { build, issues } = readEsserCharacter([]);
+    expect(issues).toEqual([]);
+    expect(build.level).toBe(1);
+    expect(build.skills).toEqual([]);
+    expect(validateCharacterBuild(build).map((i) => i.field)).toEqual([
+      "attributes",
+      "skills",
+      "skills",
+      "skills",
+    ]);
   });
 
   it("counts broken values as +0 and reports them", () => {

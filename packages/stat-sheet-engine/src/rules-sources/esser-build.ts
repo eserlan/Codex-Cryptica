@@ -180,11 +180,28 @@ function structuralIssues(build: EsserCharacterBuild): EsserIssue[] {
       message: `Level must be a whole number from ${ESSER_LEVEL_MIN} to ${ESSER_LEVEL_MAX}.`,
     });
   }
-  for (const skill of build.skills) {
+  issues.push(...skillListIssues(build.skills));
+  return issues;
+}
+
+/** Repeated skill names and tiers outside +1 to +3. */
+function skillListIssues(skills: readonly EsserSkill[]): EsserIssue[] {
+  const issues: EsserIssue[] = [];
+  const seen = new Set<string>();
+  for (const skill of skills) {
+    const name = skill.name.trim();
+    const key = name.toLowerCase();
+    if (key && seen.has(key)) {
+      issues.push({
+        field: "skills",
+        message: `${name} is listed more than once.`,
+      });
+    }
+    seen.add(key);
     if (![1, 2, 3].includes(skill.tier)) {
       issues.push({
         field: "skills",
-        message: `${skill.name || "A skill"} needs a tier of +1, +2 or +3.`,
+        message: `${name || "A skill"} needs a tier of +1, +2 or +3.`,
       });
     }
   }
@@ -237,8 +254,8 @@ function starterIssues(build: EsserCharacterBuild): EsserIssue[] {
 }
 
 /**
- * Checks a character against the build rules. Level and skill tiers are
- * always checked. A Starter build also checks the attribute cap, and at
+ * Checks a character against the build rules. Level, skill tiers and
+ * repeated skills are always checked. A Starter build also checks the attribute cap, and at
  * level 1 the starting spread. Any other `build` value is advanced or
  * homebrew and gets no rule warnings. Never throws, never blocks.
  */

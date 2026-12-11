@@ -124,7 +124,6 @@ Codex Cryptica can't run a vault on ESSER v2.0. There is no system profile to pi
     | Interface  | `interface_flavour` (text, optional)                                                                                                                                |
     | Strikes    | `strikes` counter (min 0, max 3, `startValue: 0`, "Strikes taken")                                                                                                  |
     | Gear       | `gear` item-table with columns `name` and `permission` ("What it lets you do")                                                                                      |
-    | Notes      | `notes` (longtext)                                                                                                                                                  |
 
   - **NPC/Adversary template fields:** `concept`; `tier` (text, labelled Minion/Tough/Elite/Boss); `bonus` (number, one combined bonus, no min/max so homebrew isn't blocked, so it is never added to an attribute or skill); `strikes` counter (min 0, max 2, `startValue: 0`; the GM edits max for other tiers); `trait` (longtext).
   - Strikes count up from 0 to capacity, and the character is out at capacity. The kernel functions take `(current, capacity)` so they work for any tier.

@@ -79,14 +79,13 @@ export const ESSER_CHARACTER_TEMPLATE: StatSheetTemplate = {
       ],
       rows: [],
     },
-
-    { id: "notes", label: "Notes", type: "longtext" },
   ],
 };
 
 /**
  * ESSER NPC or adversary (#5838): one combined bonus, a tier and a Strike
- * capacity. Defaults to Tough; the GM sets max Strikes for other tiers.
+ * capacity. Max Strikes starts at the Tough value (2); the GM changes it
+ * to match the tier written on the sheet.
  */
 export const ESSER_NPC_TEMPLATE: StatSheetTemplate = {
   id: ESSER_NPC_TEMPLATE_ID,
