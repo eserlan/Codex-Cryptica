@@ -1117,6 +1117,23 @@ describe("VaultStore", () => {
       }
     });
 
+    it("tells a live share about the new default visibility even if saving it fails", async () => {
+      const { getDB } = await import("../utils/idb");
+      const mockDB = await getDB();
+      vi.mocked(mockDB.put).mockRejectedValueOnce(new Error("IDB Error"));
+      const onChange = vi.fn();
+      testVault.onDefaultVisibilityChange = onChange;
+      try {
+        await expect(testVault.setDefaultVisibility("hidden")).rejects.toThrow(
+          "IDB Error",
+        );
+        expect(testVault.defaultVisibility).toBe("hidden");
+        expect(onChange).toHaveBeenCalledWith("hidden");
+      } finally {
+        testVault.onDefaultVisibilityChange = undefined;
+      }
+    });
+
     it("should broadcast vault updates", () => {
       vi.mocked(vaultRegistry).activeVaultId = "v1" as any;
       testVault.broadcastVaultUpdate();
