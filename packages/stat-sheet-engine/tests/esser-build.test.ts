@@ -149,6 +149,17 @@ describe("ESSER character build validation (#5838)", () => {
     ]);
   });
 
+  it("does not let unnamed skills fill the starter tiers", () => {
+    const build = starter();
+    build.skills = build.skills.map((s) => ({ ...s, name: "" }));
+    const fields = validateCharacterBuild(build).map((i) => i.field);
+    expect(fields.filter((f) => f === "skills")).toHaveLength(9);
+    expect(validateCharacterBuild(build)[0]).toEqual({
+      field: "skills",
+      message: "Every skill needs a name.",
+    });
+  });
+
   it("always checks level range and skill tiers, even for homebrew", () => {
     const issues = validateCharacterBuild(
       starter({
@@ -214,6 +225,37 @@ describe("readEsserCharacter (#5838)", () => {
       "skills",
       "skills",
       "skills",
+    ]);
+  });
+
+  it("reports a non-numeric level instead of reading it as level 1 silently", () => {
+    const { build, issues } = readEsserCharacter([
+      { id: "level", label: "Level", type: "number", value: "many" },
+    ]);
+    expect(build.level).toBe(1);
+    expect(issues).toEqual([
+      { field: "level", message: "Level is not a number; counted as 1." },
+    ]);
+  });
+
+  it("leaves out and reports a skill row with a tier but no name", () => {
+    const { build, issues } = readEsserCharacter([
+      {
+        id: "skills",
+        label: "Skills",
+        type: "item-table",
+        rows: [
+          { skill: "  ", tier: 3 },
+          { skill: "Stealth", tier: 2 },
+        ],
+      },
+    ]);
+    expect(build.skills).toEqual([{ name: "Stealth", tier: 2 }]);
+    expect(issues).toEqual([
+      {
+        field: "skills",
+        message: "A skill with tier +3 has no name; it was left out.",
+      },
     ]);
   });
 

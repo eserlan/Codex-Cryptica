@@ -190,6 +190,9 @@ function skillListIssues(skills: readonly EsserSkill[]): EsserIssue[] {
   const seen = new Set<string>();
   for (const skill of skills) {
     const name = skill.name.trim();
+    if (!name) {
+      issues.push({ field: "skills", message: "Every skill needs a name." });
+    }
     const key = name.toLowerCase();
     if (key && seen.has(key)) {
       issues.push({
@@ -242,7 +245,9 @@ function starterIssues(build: EsserCharacterBuild): EsserIssue[] {
   }
   for (const tier of [3, 2, 1] as const) {
     const expected = ESSER_STARTER_BUILD.skillsPerTier[tier];
-    const actual = build.skills.filter((s) => s.tier === tier).length;
+    const actual = build.skills.filter(
+      (s) => s.tier === tier && s.name.trim() !== "",
+    ).length;
     if (actual !== expected) {
       issues.push({
         field: "skills",
@@ -298,9 +303,53 @@ function cellText(row: Row, key: string): string {
 }
 
 /**
+ * Reads a number field. Blank means `fallback` silently; anything else that
+ * is not a number also means `fallback`, and is reported.
+ */
+function readNumber(
+  raw: unknown,
+  fallback: number,
+  report: () => EsserIssue,
+  issues: EsserIssue[],
+): number {
+  const n = toNumber(raw);
+  if (n === null && !isBlank(raw)) issues.push(report());
+  return n ?? fallback;
+}
+
+/** Skill rows with a name and a numeric tier; others are reported. */
+function readSkillRows(
+  rows: readonly Row[],
+  issues: EsserIssue[],
+): EsserSkill[] {
+  const skills: EsserSkill[] = [];
+  for (const row of rows) {
+    const name = cellText(row, "skill");
+    const rawTier = cellText(row, "tier");
+    if (!name && !rawTier) continue;
+    const tier = toNumber(rawTier);
+    if (tier === null) {
+      issues.push({
+        field: "skills",
+        message: `${name || "A skill"} has no tier; it was left out.`,
+      });
+    } else if (!name) {
+      issues.push({
+        field: "skills",
+        message: `A skill with tier +${tier} has no name; it was left out.`,
+      });
+    } else {
+      skills.push({ name, tier });
+    }
+  }
+  return skills;
+}
+
+/**
  * Pulls an ESSER character out of sheet fields (the built-in template's
- * field ids). Blank attributes count as +0, as on a fresh sheet; values
- * that are not numbers also count as +0 and are reported.
+ * field ids). Blank attributes count as +0 and a blank level as 1, as on a
+ * fresh sheet; values that are not numbers get the same fallback and are
+ * reported. Skill rows without a name or tier are left out and reported.
  */
 export function readEsserCharacter(fields: readonly StatSheetField[]): {
   build: EsserCharacterBuild;
@@ -311,34 +360,28 @@ export function readEsserCharacter(fields: readonly StatSheetField[]): {
 
   const attributes = {} as Record<EsserAttribute, number>;
   for (const attr of ESSER_ATTRIBUTES) {
-    const raw = byId.get(attr)?.value;
-    const n = toNumber(raw);
-    if (n === null && !isBlank(raw)) {
-      issues.push({
+    attributes[attr] = readNumber(
+      byId.get(attr)?.value,
+      0,
+      () => ({
         field: attr,
         message: `${ESSER_ATTRIBUTE_LABELS[attr]} is not a number; counted as +0.`,
-      });
-    }
-    attributes[attr] = n ?? 0;
+      }),
+      issues,
+    );
   }
 
-  const skills: EsserSkill[] = [];
-  for (const row of byId.get("skills")?.rows ?? []) {
-    const name = cellText(row, "skill");
-    const rawTier = cellText(row, "tier");
-    if (!name && !rawTier) continue;
-    const tier = toNumber(rawTier);
-    if (tier === null) {
-      issues.push({
-        field: "skills",
-        message: `${name || "A skill"} has no tier; it was left out.`,
-      });
-      continue;
-    }
-    skills.push({ name, tier });
-  }
+  const skills = readSkillRows(byId.get("skills")?.rows ?? [], issues);
 
-  const level = toNumber(byId.get("level")?.value) ?? ESSER_LEVEL_MIN;
+  const level = readNumber(
+    byId.get("level")?.value,
+    ESSER_LEVEL_MIN,
+    () => ({
+      field: "level",
+      message: `Level is not a number; counted as ${ESSER_LEVEL_MIN}.`,
+    }),
+    issues,
+  );
   const rawBuild = byId.get("build")?.value;
   const build = typeof rawBuild === "string" ? rawBuild : "";
 
