@@ -2,6 +2,8 @@
 import { fireEvent, render, waitFor } from "@testing-library/svelte";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import DetailImage from "./DetailImage.svelte";
+import { vault } from "#lib/stores/vault.svelte.js";
+import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 
 const { mockOracle } = vi.hoisted(() => {
   return {
@@ -277,5 +279,41 @@ describe("DetailImage file picker", () => {
     );
     expect(vault.saveImageToVault).not.toHaveBeenCalled();
     expect(vault.updateEntity).not.toHaveBeenCalled();
+  });
+});
+
+describe("DetailImage without artwork (#5820)", () => {
+  const entity = {
+    id: "entity-1",
+    title: "Test Entity",
+    type: "npc",
+    image: "",
+    artDirection: "",
+  } as any;
+  const props = { entity, isEditing: false, editImage: "" };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (vault as any).isGuest = false;
+    discoveryPolicyStore.aiDisabled = false;
+  });
+
+  it("offers a copy action instead of generation when AI is turned off", () => {
+    discoveryPolicyStore.aiDisabled = true;
+
+    const { getByRole, queryByText } = render(DetailImage, props);
+
+    expect(getByRole("button", { name: "Copy image prompt" })).toBeTruthy();
+    expect(queryByText("GENERATE AI ART")).toBeNull();
+  });
+
+  it("shows a guest nothing", () => {
+    (vault as any).isGuest = true;
+
+    const { queryByRole } = render(DetailImage, props);
+
+    expect(queryByRole("button")).toBeNull();
+    discoveryPolicyStore.aiDisabled = false;
+    (vault as any).isGuest = false;
   });
 });

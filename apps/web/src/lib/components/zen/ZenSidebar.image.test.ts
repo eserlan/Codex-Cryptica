@@ -40,8 +40,9 @@ vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
     openSilhouettePicker: vi.fn(),
   },
 }));
+const { policy } = vi.hoisted(() => ({ policy: { aiDisabled: false } }));
 vi.mock("#lib/stores/ui/discovery-policy.svelte.js", () => ({
-  discoveryPolicyStore: { aiDisabled: false },
+  discoveryPolicyStore: policy,
 }));
 vi.mock("#lib/stores/ui/notification.svelte.js", () => ({
   notificationStore: { notify: vi.fn() },
@@ -75,6 +76,9 @@ const baseEntity = {
   artDirection: "",
 };
 
+const openImageMenu = (view: { getByTestId: (id: string) => HTMLElement }) =>
+  fireEvent.click(view.getByTestId("zen-image-menu"));
+
 function renderSidebar(image = "") {
   return render(ZenSidebar, {
     entity: { ...baseEntity, image } as any,
@@ -93,11 +97,15 @@ describe("ZenSidebar image file picker", () => {
   });
 
   it("saves an image selected from the mobile-friendly file picker", async () => {
-    const { container, getByRole } = renderSidebar();
-    const input = container.querySelector('input[type="file"]');
+    const view = renderSidebar();
+    const input =
+      view.container.querySelector<HTMLInputElement>('input[type="file"]');
+    const picker = vi.spyOn(input!, "click");
     const image = new File(["image"], "portrait.png", { type: "image/png" });
 
-    expect(getByRole("button", { name: "Choose image" })).toBeTruthy();
+    await openImageMenu(view);
+    await fireEvent.click(view.getByRole("menuitem", { name: "Choose image" }));
+    expect(picker).toHaveBeenCalled();
     await fireEvent.change(input!, { target: { files: [image] } });
 
     await waitFor(() => {
@@ -112,10 +120,12 @@ describe("ZenSidebar image file picker", () => {
     });
   });
 
-  it("shows a replacement control for an entity that already has an image", () => {
-    const { getByRole } = renderSidebar("images/current.png");
+  it("shows a replacement control for an entity that already has an image", async () => {
+    const view = renderSidebar("images/current.png");
 
-    expect(getByRole("button", { name: "Replace image" })).toBeTruthy();
+    await openImageMenu(view);
+
+    expect(view.getByRole("menuitem", { name: "Replace image" })).toBeTruthy();
   });
 
   it("rejects a non-image without changing the entity", async () => {
@@ -144,9 +154,10 @@ describe("ZenSidebar silhouette picker", () => {
   it("opens the picker from the image controls", async () => {
     // Zen is the entire entity view on a phone, so this is the only route to
     // the picker there.
-    const { getByTestId } = renderSidebar();
+    const view = renderSidebar();
 
-    await fireEvent.click(getByTestId("zen-silhouette-button"));
+    await openImageMenu(view);
+    await fireEvent.click(view.getByTestId("zen-silhouette-button"));
 
     expect(modalUIStore.openSilhouettePicker).toHaveBeenCalledWith(
       expect.objectContaining({ id: "entity-1" }),
@@ -173,6 +184,7 @@ describe("ZenSidebar silhouette picker", () => {
       onDelete: async () => {},
     });
 
+    await fireEvent.click(getByTestId("zen-image-menu"));
     const button = getByTestId("zen-silhouette-button") as HTMLButtonElement;
     expect(button.disabled).toBe(true);
 
@@ -186,5 +198,81 @@ describe("ZenSidebar silhouette picker", () => {
     const { queryByTestId } = renderSidebar();
 
     expect(queryByTestId("zen-silhouette-button")).toBeNull();
+    expect(queryByTestId("zen-image-menu")).toBeNull();
+  });
+});
+
+describe("ZenSidebar overview order and image states (#5820)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockVault.isGuest = false;
+    policy.aiDisabled = false;
+  });
+
+  const follows = (a: Node, b: Node) =>
+    !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it("keeps the image actions in one closed menu after the portrait", () => {
+    const { getByRole, getByTestId, queryByRole } =
+      renderSidebar("images/current.png");
+
+    const portrait = getByRole("button", { name: "View full size image" });
+    const trigger = getByRole("button", { name: "Edit image" });
+    expect(follows(portrait, trigger)).toBe(true);
+    expect(getByTestId("zen-image-menu-menu").hidden).toBe(true);
+    expect(queryByRole("menuitem")).toBeNull();
+  });
+
+  it("offers upload, silhouette and drawing, and no text revision", async () => {
+    const view = renderSidebar();
+
+    await openImageMenu(view);
+
+    const names = view
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent?.trim());
+    expect(names).toEqual([
+      "Choose image",
+      "Choose silhouette",
+      "Generate image prompt",
+    ]);
+  });
+
+  it("closes the menu on Escape and returns focus to its button", async () => {
+    const view = renderSidebar();
+
+    await openImageMenu(view);
+    await fireEvent.keyDown(view.getByTestId("zen-image-menu"), {
+      key: "Escape",
+    });
+
+    expect(view.getByTestId("zen-image-menu-menu").hidden).toBe(true);
+    expect(document.activeElement).toBe(view.getByTestId("zen-image-menu"));
+  });
+
+  it("offers a copy action instead of AI actions when AI is turned off", async () => {
+    policy.aiDisabled = true;
+    const view = renderSidebar();
+
+    await openImageMenu(view);
+
+    const names = view
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent?.trim());
+    expect(names).toEqual([
+      "Choose image",
+      "Choose silhouette",
+      "Copy image prompt",
+    ]);
+  });
+
+  it("shows a guest no placeholder or image actions without artwork", () => {
+    mockVault.isGuest = true;
+
+    const { queryByTestId, queryByRole, queryByText } = renderSidebar();
+
+    expect(queryByTestId("zen-silhouette-placeholder")).toBeNull();
+    expect(queryByText("No image")).toBeNull();
+    expect(queryByRole("button", { name: /image/i })).toBeNull();
   });
 });

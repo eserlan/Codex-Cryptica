@@ -1,0 +1,46 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import type { Entity } from "schema";
+  import SilhouetteAvatar from "#lib/components/ui/SilhouetteAvatar.svelte";
+  import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
+
+  /**
+   * Stands in for an entry's missing artwork: one compact row, never a large
+   * empty frame. The silhouette is what the graph paints for the entry, and
+   * doubles as the way into the picker.
+   */
+  let {
+    entity,
+    label,
+    testId,
+    children,
+  }: {
+    entity: Entity | null;
+    label: string;
+    testId?: string;
+    /** Actions, and any overlay, for the row. */
+    children: Snippet;
+  } = $props();
+</script>
+
+<div
+  class="relative flex flex-wrap items-center gap-3 overflow-hidden rounded-lg border border-dashed border-theme-border bg-theme-primary/5 p-2"
+>
+  <button
+    type="button"
+    onclick={() => entity && modalUIStore.openSilhouettePicker(entity)}
+    disabled={!entity}
+    class="touch-target group/sil flex shrink-0 cursor-pointer items-center justify-center rounded disabled:cursor-default"
+    aria-label="Change silhouette"
+    title="Click to change silhouette"
+    data-testid={testId}
+  >
+    <SilhouetteAvatar
+      entity={entity ?? undefined}
+      size="md"
+      class="border-theme-border/60 group-hover/sil:border-theme-primary transition-colors"
+    />
+  </button>
+  <span class="min-w-0 flex-1 text-xs text-theme-text">{label}</span>
+  {@render children()}
+</div>
