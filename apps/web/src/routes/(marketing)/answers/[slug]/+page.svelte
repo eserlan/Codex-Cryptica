@@ -160,7 +160,7 @@
 <svelte:head>
   <!-- Themes the prerendered page before first paint (#5149). -->
   <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-  {@html themeBootstrapScript(answer.theme)}
+  {@html themeBootstrapScript(answer.theme, { includeWorkspace: true })}
 </svelte:head>
 
 <SeoHead

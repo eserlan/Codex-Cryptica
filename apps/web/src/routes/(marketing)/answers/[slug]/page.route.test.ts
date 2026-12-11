@@ -54,6 +54,13 @@ describe("Answer theme", () => {
     spy.mockRestore();
   });
 
+  it("applies a declared workspace theme over the visitor's saved one", () => {
+    const { unmount } = renderAnswer(sections, { theme: "workspace" });
+    flushSync();
+    expect(bootstrap()).toContain('__codexApplyTheme("workspace")');
+    unmount();
+  });
+
   it("leaves the visitor's genre alone when no theme is declared", () => {
     const spy = vi.spyOn(publicThemeStore, "setTheme");
     const { unmount } = renderAnswer(sections);
