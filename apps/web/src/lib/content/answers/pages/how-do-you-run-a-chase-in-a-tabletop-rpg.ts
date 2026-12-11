@@ -111,7 +111,7 @@ export const howDoYouRunAChaseInATabletopRpg: AnswerConfigInput = {
         },
         {
           term: "The strong version",
-          text: "Use the game's chase rules, or agree consequences before usual rolls. Optional fallback: success gains one zone; failure lets the watch close one. The direct lane has two obstacles, so the watch catches them. At the stalls, the scholar spots a bakery passage that skips the canal bridge. The party takes it; success widens their lead from two zones to three. The watch closes one zone at each of the two remaining obstacles, leaving one as the party and informant reach the boat. The informant escapes. The tracker shows the result; it does not decide it.",
+          text: "Use the game's chase rules, or agree consequences before usual rolls. Optional fallback: success gains one zone; failure lets the watch close one. The direct lane has three obstacles, so the watch catches them. At the stalls, the scholar spots a bakery passage that skips the canal bridge. The party takes it; success widens their lead from two zones to three. The watch closes one zone at each of the two remaining obstacles, leaving one as the party and informant reach the boat. The informant escapes. The tracker shows the result; it does not decide it.",
         },
         {
           term: "Why it works",
