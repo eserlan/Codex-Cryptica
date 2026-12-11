@@ -266,7 +266,7 @@
         <button
           type="button"
           onclick={onDelete}
-          class="touch-target w-full border border-red-900/30 text-red-800 hover:text-red-500 hover:border-red-600 hover:bg-red-950/30 text-xs font-bold px-4 py-2 rounded tracking-widest transition flex items-center justify-center gap-2"
+          class="touch-target w-full border border-red-600 text-theme-text hover:bg-red-600/10 text-xs font-bold px-4 py-2 rounded tracking-widest transition flex items-center justify-center gap-2"
         >
           <span aria-hidden="true" class="icon-[lucide--trash-2] w-3 h-3"
           ></span>

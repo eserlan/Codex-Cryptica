@@ -96,7 +96,8 @@ do not reorder them.
 1. Identity: name, type, parent.
 2. Tabs.
 3. Labels, with label editing and suggestions beside them.
-4. Image or silhouette, with the image actions directly under it.
+4. Image or silhouette, with its actions attached to it. In the full view they are one labelled "Edit image" menu in
+   the picture's top-right corner.
 5. Description and entry details such as event dates, with "AI Revise" beside the text.
 6. Established connections, with their Add action.
 7. GM notes (private, collapsed unless the reader opened them).
