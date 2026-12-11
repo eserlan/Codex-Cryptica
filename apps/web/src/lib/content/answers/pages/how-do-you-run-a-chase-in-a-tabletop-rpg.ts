@@ -25,7 +25,7 @@ export const howDoYouRunAChaseInATabletopRpg: AnswerConfigInput = {
       items: [
         {
           term: "A visible gap",
-          text: "Track relative progress, not positions on a grid: the quarry starts two zones ahead, and the guards catch them if they close the gap to zero. Use a published chase subsystem if your game has one. Otherwise, before an uncertain action, say what success, failure or a mixed result could change; resolve the action with the game's usual rules, then move the tracker to show that result. A navigator's shortcut might widen the gap on success, while a passenger's distraction might give the driver's next roll an edge if your rules allow it. A tracker records the ruling; it does not make it. As an optional light abstraction, a clear success can shift the gap one zone in that side's favour, with the table agreeing in advance what failure or a mixed result costs.",
+          text: "Track relative progress, not grid positions: the quarry starts two zones ahead; the guards catch them at zero. Use a published chase subsystem if available. Otherwise, state what success, failure or a mixed result could change before resolving an uncertain action with the usual rules, then update the tracker. A navigator's shortcut might widen the gap; a passenger's distraction might help the driver's roll. Optionally, agree that a clear success shifts the gap one zone and decide what failure or a mixed result costs.",
         },
         {
           term: "A finish line for each side",
@@ -50,7 +50,7 @@ export const howDoYouRunAChaseInATabletopRpg: AnswerConfigInput = {
       heading: "Foot, mounted and vehicle chases share the frame",
       paragraphs: [
         "Only the complications and the scale change. On foot, zones are tight and crowds, doors and fences do the work. Mounted, the mount becomes a shared resource that can tire or panic, which adds a second tracker worth watching. With vehicles or ships, widen the zones, give the crew stations or roles, and let speed itself become the complication when turning or terrain intrudes.",
-        "Published systems mostly differ in how they formalise the same idea. The 2014 fifth edition Dungeon Master's Guide chase rules limit repeated dashing with exhaustion and supply urban and wilderness complication tables; Pathfinder Second Edition's GM Core builds chases from obstacles and chase points, with shortcut paths that suit different character strengths. Use the rules for your edition as written, or borrow either procedure as a reference when adapting the frame above.",
+        "The 2014 fifth edition Dungeon Master's Guide limits repeated dashing with exhaustion and supplies complication tables. Pathfinder Second Edition's GM Core uses obstacles, chase points and character-specific shortcuts. Use your edition's rules as written, or borrow either as a reference.",
       ],
     },
     {
@@ -81,20 +81,20 @@ export const howDoYouRunAChaseInATabletopRpg: AnswerConfigInput = {
       kind: "example",
       heading: "A car chase through North Quay",
       paragraphs: [
-        "The crew leaves a developer's office with a disputed lease, and two security staff follow in a van. The gap starts at two zones. The crew wins by reaching the music venue unseen; the van wins if it closes the gap to zero. The venue's stage manager wants the lease as evidence against the developer's eviction campaign and agrees to help hide the crew if they bring it.",
+        "Two security staff pursue the crew from a developer's office over a disputed lease. The gap starts at two zones. The crew must reach a music venue unseen; the van catches them at zero. The stage manager wants the lease as evidence against the developer and will hide the crew if they bring it.",
       ],
       items: [
         {
           term: "The swing bridge",
-          text: "It is about to open. The crew takes the ring road, giving up one zone of lead while keeping the car fine: the van is now one zone behind. That is the route's cost, not a failed driving roll.",
+          text: "The swing bridge is about to open, so they take the ring road: lose one zone of lead, keep the car fine. The van is now one zone behind.",
         },
         {
           term: "The night market",
-          text: "They choose the quick drive through the crowd. Resolve the driver's risky manoeuvre with the usual rules; on a clear success, they keep the one-zone gap and the car stays fine, but witnesses remember it. Going round on foot with the lease would keep the car out of sight, at the cost of splitting the crew and letting the van close in.",
+          text: "They drive through the crowd. A successful risky manoeuvre keeps the gap and car condition; witnesses remember them. Going on foot keeps the car hidden but splits the crew and lets the van close in.",
         },
         {
           term: "The last street",
-          text: "With the van still one zone behind, the crew chooses the loading yard rather than driving to the public entrance. The navigator guides them through the narrow service lane while the stage manager opens the roller door. Resolve that approach with the usual rules: if it succeeds, the van loses sight of them before the door closes, so they reach the venue unseen and the chase ends on its stated terms. The manager gets the lease copy they want. If the approach fails, the van sees the entrance and the crew must choose whether to flee on foot, bargain with the manager, or face the security staff; if the manager refuses, the crew still has the lease and can choose another route, but the pursuit continues.",
+          text: "Still one zone ahead, they choose the loading yard. The navigator guides them through its service lane as the stage manager opens the roller door. Resolve the approach with the usual rules: success hides them from the van, so they reach the venue unseen and the chase ends; the manager gets the lease copy. On failure, the van sees them and they can flee on foot, bargain or face security. If the manager refuses, they keep the lease and choose another route while the pursuit continues.",
         },
       ],
     },
@@ -102,20 +102,20 @@ export const howDoYouRunAChaseInATabletopRpg: AnswerConfigInput = {
       kind: "example",
       heading: "A market chase, weak and strong",
       paragraphs: [
-        "The party is helping its informant escape through a crowded market; the city watch pursues them both. The party's aim is to reach the informant's boat before the watch catches them. In either version, the gap starts at two zones, and the watch catches them if it closes to zero.",
+        "The party helps its informant reach a boat through a crowded market while the city watch pursues them. The gap starts at two zones; the watch catches them at zero.",
       ],
       items: [
         {
           term: "The weak version",
-          text: "The GM calls for the same Athletics check from each character every round. The fastest pull ahead and the slowest have no useful choice; after several identical rolls, the GM simply declares that the group reaches the boat. The participants and stakes are clear, but neither the repeated check nor the ending shows what changed the gap or why the watch failed to catch them.",
+          text: "The GM repeats the same Athletics check each round. Some characters pull ahead while others have no useful choice, then the GM declares they reach the boat. Nothing shows how the gap changed or why the watch failed to catch them.",
         },
         {
           term: "The strong version",
-          text: "The GM keeps the same group, gap and finish lines, and uses the game's chase rules (or agrees consequences before each usual roll). For this illustration, the GM uses an optional one-zone fallback: success on an action that addresses an obstacle gains one zone of lead; failure lets the watch close one. Before the route check, the GM says the direct lane takes two zones to the boat and the watch will close one zone at each obstacle. At the stalls, the scholar spots a bakery delivery passage that skips the canal bridge. The party chooses it over the direct but crowded lane; the scholar succeeds, gaining a zone of lead, so their lead grows from two zones to three. The watch closes two zones on the remaining route, leaving one between them when the party and informant arrive at the boat. The informant escapes. On the direct lane, the watch would close the gap at the quay, so the party would need another choice to avoid capture. The tracker records these rulings; it did not make them.",
+          text: "Use the game's chase rules, or agree consequences before usual rolls. Optional fallback: success gains one zone; failure lets the watch close one. The direct lane has two obstacles, so the watch catches them. At the stalls, the scholar spots a bakery passage that skips the canal bridge. The party takes it; success widens their lead from two zones to three. The watch closes one zone at each of the two remaining obstacles, leaving one as the party and informant reach the boat. The informant escapes. The tracker shows the result; it does not decide it.",
         },
         {
           term: "Why it works",
-          text: "The route choice has a stated cost, and the successful shortcut changes the gap; the party's next actions can change the risk or delay the watch. That gives the group a consequential choice while the same rules resolve the uncertain action.",
+          text: "The shortcut changes the gap, showing how a route choice affects the outcome while the usual rules resolve the uncertain action.",
         },
       ],
     },
