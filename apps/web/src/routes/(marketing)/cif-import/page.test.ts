@@ -36,6 +36,8 @@ import { basePath } from "#lib/utils/base-path.js";
 test.each(["", "/codex"])("local links respect base %s", (base) => {
   vi.mocked(basePath).mockReturnValueOnce(base);
   const { container } = render(Page);
+  const link = container.querySelector<HTMLAnchorElement>("blockquote a");
+  expect(link?.textContent).toBe(link?.href);
   expect(
     Array.from(container.querySelectorAll("a"), (a) => a.getAttribute("href")),
   ).toEqual([

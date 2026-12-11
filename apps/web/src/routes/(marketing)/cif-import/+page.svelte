@@ -1,8 +1,16 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { basePath } from "#lib/utils/base-path.js";
   import { createCopier } from "../adventure-import/copy-feedback.svelte.js";
   import { prompt } from "./guide.js";
   const base = basePath();
+  const promptPath = `${base}/cif-import/prompt.txt`;
+  let promptUrl = $state(
+    new URL(promptPath, "https://codexcryptica.com/").href,
+  );
+  onMount(() => {
+    promptUrl = new URL(promptPath, document.baseURI).href;
+  });
   const copier = createCopier(prompt);
 </script>
 
@@ -35,10 +43,9 @@
       Give your assistant this instruction
     </h2>
     <blockquote class="border-l-2 border-theme-primary pl-4 break-words">
-      Follow <a class="underline" href="{base}/cif-import/prompt.txt"
-        >https://codexcryptica.com/cif-import/prompt.txt</a
-      > to convert the attached notes into world.cif.json. If you cannot read the
-      prompt, ask me to paste it.
+      Follow <a class="underline" href={promptPath}>{promptUrl}</a> to convert the
+      attached notes into world.cif.json. If you cannot read the prompt, ask me to
+      paste it.
     </blockquote>
     <p>
       If ChatGPT, Claude, Gemini or your coding agent cannot open links, copy
