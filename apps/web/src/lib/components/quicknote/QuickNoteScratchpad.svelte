@@ -368,7 +368,7 @@
                 disabled={quickNoteStore.isElevating ||
                   !quickNoteStore.currentNote.content.trim()}
                 aria-busy={quickNoteStore.isElevating}
-                class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-theme-primary text-theme-on-primary border border-theme-primary hover:bg-theme-secondary hover:border-theme-secondary font-bold text-micro uppercase font-header tracking-widest disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-md"
+                class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-theme-primary text-theme-on-primary border border-theme-primary hover:shadow-lg font-bold text-micro uppercase font-header tracking-widest disabled:cursor-not-allowed transition-all shadow-md"
                 title="Make Entity with AI"
               >
                 <span
