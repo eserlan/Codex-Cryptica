@@ -232,6 +232,35 @@ describe("QuickNoteStore (Svelte 5 Runes)", () => {
     expect(mockService.elevateNote).toHaveBeenCalledWith(1);
     expect(mockService.getAllActiveNotes).toHaveBeenCalled();
   });
+
+  it("stays busy and ignores duplicate elevation while loading the note", async () => {
+    let resolveNote!: (note: QuickNoteRecord | null) => void;
+    mockService.getNoteById = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveNote = resolve;
+        }),
+    );
+
+    const firstAttempt = store.triggerAIElevation(1);
+    expect(store.isElevating).toBe(true);
+
+    await store.triggerAIElevation(1);
+
+    expect(mockService.getNoteById).toHaveBeenCalledTimes(1);
+    expect(
+      textGenerationService.generateStructuredEntity,
+    ).not.toHaveBeenCalled();
+
+    resolveNote({ ...sampleNotes[0], content: "   " });
+    await firstAttempt;
+
+    expect(store.isElevating).toBe(false);
+    expect(
+      textGenerationService.generateStructuredEntity,
+    ).not.toHaveBeenCalled();
+  });
+
   it("should trigger AI elevation successfully (positive path)", async () => {
     // Mock getNoteById
     mockService.getNoteById = vi.fn().mockResolvedValue({
