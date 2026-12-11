@@ -1,5 +1,5 @@
 {
-  "updated_at": 1797017496,
+  "updated_at": 1797018716,
   "candidates": [
     {
       "id": "reddit-48639906174-keeping-campaign-data-in-an-ordinary-fol",
@@ -12,14 +12,14 @@
       "created_at": 1796939724
     },
     {
-      "id": "reddit-48851580784-esser-2-0-keep-checks-and-strikes-at-the",
-      "title": "ESSER 2.0: Keep checks and strikes at the table",
-      "body": "In an ESSER fight, I don\u2019t want to pause to find a character\u2019s strikes or work out an opposed check. I added ESSER 2.0 support to Codex Cryptica\u2019s sheets and VTT. [Open Codex Cryptica](https://codexcryptica.com/app)\n\n- Character and adversary sheets\n- Standard and opposed checks\n- Strike recovery and reset\n- Quick stats and checks from VTT tokens\n\nAt your table, do you clear strikes after a scene or track recovery over time?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/images/blog/custom-stat-sheet-templates/schema-template-library.png)",
+      "id": "reddit-48851580784-add-images-to-an-entity-by-dropping-or-p",
+      "title": "Add images to an entity by dropping or pasting",
+      "body": "I\u2019d find an image in another tab, then have to leave the entity I was editing to save and attach it. I added image drop and paste to the entity panel and Zen view in Codex Cryptica. [Open Codex Cryptica](https://codexcryptica.com/app)\n\n- Drop image files from your desktop\n- Drag images from another browser tab\n- Paste images from the clipboard\n- When the host allows it, web images are copied into the vault\n\nDo you usually collect campaign images during prep, or add them while working on an entity?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/images/help-blog/entity-sidebar.png)",
       "url": "",
-      "image_url": "https://assets.codexcryptica.com/images/blog/custom-stat-sheet-templates/schema-template-library.png",
+      "image_url": "https://assets.codexcryptica.com/images/help-blog/entity-sidebar.png",
       "source_id": "48851580784",
       "status": "approved",
-      "created_at": 1797017496
+      "created_at": 1797018716
     }
   ]
 }
