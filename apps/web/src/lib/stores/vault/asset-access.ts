@@ -2,6 +2,8 @@ import type { AssetStore } from "./asset-store.svelte";
 
 interface AssetAccessDependencies {
   isGuest: () => boolean;
+  /** A guest viewing a published world (R2 snapshot), not a live session. */
+  isPublishedGuest: () => boolean;
   resolveGuestImage: (path: string) => string | undefined;
   assets: () => Pick<
     AssetStore,
@@ -12,19 +14,26 @@ interface AssetAccessDependencies {
   >;
 }
 
-/** Keeps snapshot image URLs separate from the host's asset caches. */
+/**
+ * Keeps snapshot image URLs separate from the host's asset caches. Only a
+ * published world reads the snapshot; a live-session guest goes through the
+ * asset store, which fetches each image from the host.
+ */
 export class VaultAssetAccess {
   constructor(private deps: AssetAccessDependencies) {}
+  private usesSnapshot(): boolean {
+    return this.deps.isGuest() && this.deps.isPublishedGuest();
+  }
   resolveImageUrl(
     path: string,
     fetcher?: (path: string) => Promise<Blob>,
   ): Promise<string> {
-    return this.deps.isGuest()
+    return this.usesSnapshot()
       ? this.resolveGuestImage(path)
       : this.deps.assets().resolveImageUrl(path, fetcher);
   }
   resolveThumbnailUrl(path: string): Promise<string> {
-    return this.deps.isGuest()
+    return this.usesSnapshot()
       ? this.resolveGuestImage(path)
       : this.deps.assets().resolveThumbnailUrl(path);
   }
@@ -32,7 +41,7 @@ export class VaultAssetAccess {
     this.deps.assets().releaseImageUrl(path);
   }
   releaseThumbnailUrl(path: string) {
-    if (!this.deps.isGuest()) this.deps.assets().releaseThumbnailUrl(path);
+    if (!this.usesSnapshot()) this.deps.assets().releaseThumbnailUrl(path);
   }
   private resolveGuestImage(path: string): Promise<string> {
     return Promise.resolve(this.deps.resolveGuestImage(path) || "");

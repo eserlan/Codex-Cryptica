@@ -210,6 +210,7 @@ export class VaultStore {
   private transcripts = new VaultTranscripts(this);
   private assetAccess = new VaultAssetAccess({
     isGuest: () => this.isGuest,
+    isPublishedGuest: () => !!guestVault.publishId,
     resolveGuestImage: (path) => guestVault.resolveImageUrl(path),
     assets: () => this.assetStore,
   });

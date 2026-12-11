@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  revealEntityPatch,
   isEntityVisible,
   isPlayerSafeEntity,
   sanitizePlayerSafeEntity,
@@ -275,5 +276,58 @@ describe("isPlayerSafeEntity & sanitizePlayerSafeEntity", () => {
     const safeCut = truncatePlayerSafeText("Intro [Long Secret Label", 16);
     expect(safeCut.length).toBeLessThanOrEqual(16);
     expect(safeCut).not.toContain("Long Secret");
+  });
+});
+
+describe("revealEntityPatch (shared image auto-reveal)", () => {
+  const entity = (labels: string[], tags: string[] = []) =>
+    ({ id: "e", title: "E", labels, tags }) as unknown as Entity;
+  const visibleAfter = (
+    e: Entity,
+    patch: ReturnType<typeof revealEntityPatch>,
+    defaultVisibility: "visible" | "hidden",
+  ) =>
+    isEntityVisible({ ...e, ...patch } as Entity, {
+      sharedMode: true,
+      defaultVisibility,
+    });
+
+  it.each([
+    ["a hidden label, default visible", ["hidden", "npc"], "visible", ["npc"]],
+    ["a Hidden label, default hidden", ["Hidden"], "hidden", ["revealed"]],
+    ["no label, default hidden", ["npc"], "hidden", ["npc", "revealed"]],
+    [
+      "hidden plus revealed, default hidden",
+      ["hidden", "revealed"],
+      "hidden",
+      ["revealed"],
+    ],
+  ] as const)("reveals %s", (_case, labels, defaultVisibility, expected) => {
+    const e = entity([...labels]);
+    const patch = revealEntityPatch(e, defaultVisibility);
+    expect(patch).toEqual({ labels: expected });
+    expect(visibleAfter(e, patch, defaultVisibility)).toBe(true);
+  });
+
+  it("clears a legacy hidden tag too", () => {
+    const e = entity(["npc"], ["Hidden", "villain"]);
+    const patch = revealEntityPatch(e, "visible");
+    expect(patch).toEqual({ labels: ["npc"], tags: ["villain"] });
+    expect(visibleAfter(e, patch, "visible")).toBe(true);
+  });
+
+  it.each([
+    ["no label, default visible", [], "visible"],
+    ["a revealed label, default hidden", ["revealed"], "hidden"],
+  ] as const)("returns null when already visible: %s", (_c, labels, d) => {
+    expect(revealEntityPatch(entity([...labels]), d)).toBeNull();
+  });
+
+  it("does not mutate the entity", () => {
+    const labels = ["hidden"];
+    const tags = ["hidden"];
+    revealEntityPatch(entity(labels, tags), "visible");
+    expect(labels).toEqual(["hidden"]);
+    expect(tags).toEqual(["hidden"]);
   });
 });

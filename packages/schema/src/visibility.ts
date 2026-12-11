@@ -54,6 +54,34 @@ export function isEntityVisible(
   return settings.defaultVisibility === "visible";
 }
 
+const isHiddenMarker = (value: string) => value.toLowerCase() === "hidden";
+const isRevealedMarker = (value: string) => {
+  const v = value.toLowerCase();
+  return v === "revealed" || v === "visible";
+};
+
+/**
+ * The change that makes an entity visible to guests, or null when it already
+ * is. Drops `hidden` from labels (and from legacy tags, which still hide an
+ * entity) and, when entities are hidden by default, adds a `revealed` label.
+ */
+export function revealEntityPatch(
+  entity: Entity,
+  defaultVisibility: VisibilitySettings["defaultVisibility"],
+): { labels: string[]; tags?: string[] } | null {
+  if (isEntityVisible(entity, { sharedMode: true, defaultVisibility })) {
+    return null;
+  }
+  const labels = (entity.labels ?? []).filter((l) => !isHiddenMarker(l));
+  if (defaultVisibility === "hidden" && !labels.some(isRevealedMarker)) {
+    labels.push("revealed");
+  }
+  const tags = (entity as { tags?: string[] }).tags;
+  return tags?.some(isHiddenMarker)
+    ? { labels, tags: tags.filter((t) => !isHiddenMarker(t)) }
+    : { labels };
+}
+
 function hasHiddenLabelOrTag(entity: {
   labels?: readonly string[];
   tags?: readonly string[];

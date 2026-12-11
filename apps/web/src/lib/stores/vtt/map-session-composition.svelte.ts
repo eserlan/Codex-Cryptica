@@ -128,6 +128,8 @@ export function initializeMapSessionComposition(
     emit: (message) => store.networkManager.emit(message),
     getTokens: () => store.tokens,
     getVault: () => store.deps.vault,
+    onReveal: (title) =>
+      notificationStore.notify(`${title} is now visible to guests`, "info"),
   });
 
   store.layerManager = new VTTLayerManager();
