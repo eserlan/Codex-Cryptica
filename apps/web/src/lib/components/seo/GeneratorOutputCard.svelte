@@ -5,6 +5,7 @@
   import type { MarkdownSectionForCopy } from "#lib/components/seo/markdown-sections.js";
   import type { OneShotProgressStep } from "generator-engine/one-shot-staged";
   import type { SessionEntity } from "generator-engine/session-hub-helpers";
+  import { resolveGeneratorEmptyState } from "./generator-empty-state.js";
   import SessionHubWidget from "./SessionHubWidget.svelte";
   import GeneratorAiNotice, { hasAiNotice } from "./GeneratorAiNotice.svelte";
   import GenerationProgressList from "./GenerationProgressList.svelte";
@@ -145,6 +146,8 @@
     onSendToMonsterLabs?: (data: GeneratorOutput) => void;
     isSendingToMonsterLabs?: boolean;
   } = $props();
+
+  const emptyState = $derived(resolveGeneratorEmptyState(generatorType));
 
   import { getThemeLoadingMessages } from "generator-engine/loading-messages";
 
@@ -581,18 +584,16 @@
     <div
       in:fade={{ duration: 150 }}
       class="flex flex-col items-center justify-center flex-grow text-center text-theme-text max-w-sm mx-auto"
+      data-testid="generator-empty-state"
     >
       <span
         aria-hidden="true"
-        class="icon-[lucide--swords] text-theme-text w-16 h-16 mb-4"
+        class="{emptyState.icon} text-theme-text w-10 h-10 mb-3"
       ></span>
-      <h3 class="font-header font-bold text-sm uppercase tracking-widest mb-2">
-        No Draft Generated
-      </h3>
-      <p class="text-meta leading-relaxed">
-        Use the sidebar generator control panel to customize parameters, then
-        trigger the generation engine to forge details.
-      </p>
+      <h2 class="font-header font-bold text-base text-theme-text mb-2">
+        {emptyState.heading}
+      </h2>
+      <p class="text-meta leading-relaxed">{emptyState.description}</p>
     </div>
   {/if}
 </div>

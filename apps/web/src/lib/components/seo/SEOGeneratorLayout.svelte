@@ -290,10 +290,6 @@
   const columnClasses = $derived(
     getGeneratorColumnClasses(singleColumn, wideForm),
   );
-  const activeInputHint = $derived(
-    inputHint ??
-      (singleColumn ? "Set your inputs — your draft updates below" : undefined),
-  );
   const contextSelection = $derived(
     getContextSelection(sessionHubStore.entities),
   );
@@ -525,7 +521,7 @@
         {introTitle}
         {introText}
         {labels}
-        inputHint={activeInputHint}
+        {inputHint}
         {backHref}
         {backLabel}
         {formFields}

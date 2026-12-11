@@ -53,8 +53,6 @@
         aria-hidden="true"
       ></span>
       {busyLabel ?? "Forging..."}
-    {:else if !generationReady}
-      Preparing local generator…
     {:else}
       {generateLabel ?? `Generate ${generatedSingular}`}
     {/if}
@@ -70,7 +68,7 @@
   </p>
 {:else if !generationReady}
   <p class="mt-2 text-helper text-theme-text" role="status">
-    Preparing this generator for offline use…
+    Getting the generator ready…
   </p>
 {/if}
 
