@@ -11,8 +11,11 @@ export interface VTTMediaDependencies {
   emit: (message: VTTMessage) => void;
   getTokens: () => Record<string, Token>;
   getVault: () => VaultStore;
-  /** Told the title of an entity that sharing just made visible to guests. */
-  onReveal?: (title: string) => void;
+  /**
+   * Told whether sharing an entity's image managed to reveal that entity to
+   * guests (`revealed`), or tried and failed to save the change.
+   */
+  onReveal?: (title: string, revealed: boolean) => void;
 }
 
 export class VTTMediaManager {
@@ -119,7 +122,9 @@ export class VTTMediaManager {
     if (!entity) return;
     const patch = revealEntityPatch(entity, vault.defaultVisibility);
     if (!patch) return;
-    void vault.updateEntity(entityId, patch);
-    this.deps.onReveal?.(entity.title);
+    void vault.updateEntity(entityId, patch).then(
+      (saved) => this.deps.onReveal?.(entity.title, saved !== false),
+      () => this.deps.onReveal?.(entity.title, false),
+    );
   }
 }

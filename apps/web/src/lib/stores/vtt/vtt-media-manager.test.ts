@@ -23,7 +23,7 @@ function setup(
   const vault = {
     entities,
     defaultVisibility,
-    updateEntity: vi.fn(async () => true),
+    updateEntity: vi.fn(async (): Promise<boolean> => true),
   };
   const deps = {
     emit: vi.fn(),
@@ -44,7 +44,7 @@ describe("VTTMediaManager sharing reveals the entity", () => {
     ctx = setup({ vex: entity() });
   });
 
-  it("reveals a hidden entity when its image is shared by id", () => {
+  it("reveals a hidden entity when its image is shared by id", async () => {
     expect(
       ctx.manager.showImageToPlayers("Vex", "images/vex.webp", "vex"),
     ).toBe(true);
@@ -54,7 +54,24 @@ describe("VTTMediaManager sharing reveals the entity", () => {
       imagePath: "images/vex.webp",
     });
     expect(ctx.vault.updateEntity).toHaveBeenCalledWith("vex", { labels: [] });
-    expect(ctx.deps.onReveal).toHaveBeenCalledWith("Vex");
+    // The GM hears about it only once the change is saved.
+    expect(ctx.deps.onReveal).not.toHaveBeenCalled();
+    await vi.waitFor(() =>
+      expect(ctx.deps.onReveal).toHaveBeenCalledWith("Vex", true),
+    );
+  });
+
+  it.each([
+    ["is refused", () => Promise.resolve(false)],
+    ["throws", () => Promise.reject(new Error("disk full"))],
+  ])("tells the GM when saving the reveal %s", async (_c, result) => {
+    ctx.vault.updateEntity.mockImplementation(result as never);
+    expect(
+      ctx.manager.showImageToPlayers("Vex", "images/vex.webp", "vex"),
+    ).toBe(true);
+    await vi.waitFor(() =>
+      expect(ctx.deps.onReveal).toHaveBeenCalledWith("Vex", false),
+    );
   });
 
   it("finds the entity by its image or thumbnail when no id is given", () => {

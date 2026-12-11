@@ -28,14 +28,12 @@ export class VaultAssetAccess {
     path: string,
     fetcher?: (path: string) => Promise<Blob>,
   ): Promise<string> {
-    return this.usesSnapshot()
-      ? this.resolveGuestImage(path)
-      : this.deps.assets().resolveImageUrl(path, fetcher);
+    if (this.usesSnapshot()) return this.resolveGuestImage(path);
+    return this.deps.assets().resolveImageUrl(path, fetcher);
   }
   resolveThumbnailUrl(path: string): Promise<string> {
-    return this.usesSnapshot()
-      ? this.resolveGuestImage(path)
-      : this.deps.assets().resolveThumbnailUrl(path);
+    if (this.usesSnapshot()) return this.resolveGuestImage(path);
+    return this.deps.assets().resolveThumbnailUrl(path);
   }
   releaseImageUrl(path: string) {
     this.deps.assets().releaseImageUrl(path);

@@ -286,11 +286,7 @@ describe("revealEntityPatch (shared image auto-reveal)", () => {
     e: Entity,
     patch: ReturnType<typeof revealEntityPatch>,
     defaultVisibility: "visible" | "hidden",
-  ) =>
-    isEntityVisible({ ...e, ...patch } as Entity, {
-      sharedMode: true,
-      defaultVisibility,
-    });
+  ) => isPlayerSafeEntity({ ...e, ...patch } as Entity, defaultVisibility);
 
   it.each([
     ["a hidden label, default visible", ["hidden", "npc"], "visible", ["npc"]],
@@ -314,6 +310,24 @@ describe("revealEntityPatch (shared image auto-reveal)", () => {
     const patch = revealEntityPatch(e, "visible");
     expect(patch).toEqual({ labels: ["npc"], tags: ["villain"] });
     expect(visibleAfter(e, patch, "visible")).toBe(true);
+  });
+
+  it("sets a hidden visibility field back to visible, and trims labels", () => {
+    const e = {
+      ...entity([" Hidden ", "npc"]),
+      visibility: "hidden",
+    } as unknown as Entity;
+    const patch = revealEntityPatch(e, "visible");
+    expect(patch).toEqual({ labels: ["npc"], visibility: "visible" });
+    expect(visibleAfter(e, patch, "visible")).toBe(true);
+  });
+
+  it.each([
+    ["a draft", { status: "draft" }],
+    ["a report", { kind: "report" }],
+  ])("never reveals %s", (_c, extra) => {
+    const e = { ...entity(["hidden"]), ...extra } as unknown as Entity;
+    expect(revealEntityPatch(e, "visible")).toBeNull();
   });
 
   it.each([

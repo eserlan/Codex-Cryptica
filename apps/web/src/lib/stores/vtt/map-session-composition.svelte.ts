@@ -128,8 +128,13 @@ export function initializeMapSessionComposition(
     emit: (message) => store.networkManager.emit(message),
     getTokens: () => store.tokens,
     getVault: () => store.deps.vault,
-    onReveal: (title) =>
-      notificationStore.notify(`${title} is now visible to guests`, "info"),
+    onReveal: (title, revealed) =>
+      revealed
+        ? notificationStore.notify(`${title} is now visible to guests`, "info")
+        : notificationStore.notify(
+            `Shared the image, but couldn't reveal ${title} to guests. Remove its Hidden label to let them open it.`,
+            "error",
+          ),
   });
 
   store.layerManager = new VTTLayerManager();
