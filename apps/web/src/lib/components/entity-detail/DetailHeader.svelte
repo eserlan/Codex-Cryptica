@@ -139,6 +139,14 @@
 
   // Guests read the hierarchy but never rearrange it.
   const canEditParent = $derived(!vault.isGuest);
+
+  // A picture is much wider than a silhouette on wide panels, so the identity
+  // block claims more room and the toolbar moves actions into More instead.
+  const titleBasisClass = $derived(
+    entity.image
+      ? "@[36rem]:basis-[26rem] @[44rem]:basis-[29rem]"
+      : "@[36rem]:basis-80",
+  );
 </script>
 
 {#if isObscured}
@@ -187,7 +195,8 @@
     class="mb-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 md:mb-2 @[36rem]:flex-nowrap"
   >
     <div
-      class="flex min-w-0 flex-[1_1_12rem] items-center gap-2 md:gap-4 @[36rem]:shrink-0 @[36rem]:basis-80"
+      class="flex min-w-0 flex-[1_1_12rem] items-center gap-2 md:gap-4 @[36rem]:shrink-0 {titleBasisClass}"
+      data-testid="detail-identity"
     >
       <button
         type="button"
@@ -217,8 +226,8 @@
           <div class="flex items-center gap-2 flex-wrap">
             <h2
               class="{isFantasyTheme
-                ? 'text-xl md:text-3xl font-header tracking-wider'
-                : 'text-xl md:text-3xl font-body tracking-wide'} max-w-full break-words whitespace-normal font-bold"
+                ? 'text-xl md:text-2xl font-header tracking-wider'
+                : 'text-xl md:text-2xl font-body tracking-wide'} max-w-full break-words whitespace-normal font-bold"
               style:color={isFantasyTheme
                 ? "var(--theme-title-ink)"
                 : undefined}

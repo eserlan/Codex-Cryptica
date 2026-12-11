@@ -65,6 +65,24 @@ describe("DetailThumbnail", () => {
     );
   });
 
+  it("grows on wide panels when there is a picture to show", () => {
+    const { getByTestId } = render(DetailThumbnail, {
+      entity: withImage as any,
+    });
+    const { classList } = getByTestId("detail-thumbnail");
+    expect(classList).toContain("md:@[36rem]:h-32");
+    expect(classList).toContain("md:@[44rem]:h-39");
+    expect(classList).toContain("md:@[44rem]:w-39");
+  });
+
+  it("stays small when there is only a silhouette", () => {
+    const { getByTestId } = render(DetailThumbnail, {
+      entity: noImage as any,
+    });
+    const { className } = getByTestId("detail-thumbnail");
+    expect(className).not.toContain("rem]:h-");
+  });
+
   it("shows the silhouette and no enlarge button without an image", () => {
     const { queryByRole, getByTestId } = render(DetailThumbnail, {
       entity: noImage as any,
