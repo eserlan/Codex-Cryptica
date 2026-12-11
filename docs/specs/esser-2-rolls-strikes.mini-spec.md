@@ -104,7 +104,7 @@ An ESSER sheet can store a character, but you can't play with it yet. There is n
 ### UI & Design Tokens
 
 - Inputs and buttons follow `TovLuckControl`: `border-theme-border`, `text-theme-text`/`text-theme-muted`, hover `theme-primary`, h-8 controls.
-- Outcome label: `text-theme-text`, bold. The OUT badge uses `text-theme-danger` (checked for contrast in all themes).
+- Outcome label: `text-theme-text`, bold. The OUT badge is `text-theme-text` with a `border-theme-danger` outline and an icon (`text-theme-danger` fails contrast in the western theme). Interactive borders use `border-theme-text/70`, and disabled controls show a dashed border and a not-allowed cursor rather than reduced opacity, so text stays at 4.5:1 in every theme.
 - Icons: `icon-[lucide--dices]` (roll), `icon-[lucide--swords]` (opposed), `icon-[lucide--minus]` and `icon-[lucide--plus]`, `icon-[lucide--rotate-ccw]` (reset).
 
 ### Key Technical Decisions & Tradeoffs

@@ -12,3 +12,4 @@ export * from "./esser-manifest";
 export * from "./esser-rules";
 export * from "./esser-build";
 export * from "./esser-templates";
+export * from "./esser-fields";
