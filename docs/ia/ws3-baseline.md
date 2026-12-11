@@ -64,6 +64,11 @@ Not measured in the first WS3 audit. Seen in one extra run with the default them
 
 The layout decision #5521 deferred can now be made.
 
+**Decided (#5820):** both entity views follow one Overview order, written down in
+[the style guide](../STYLE_GUIDE.md#entity-overview-order). On a phone, labels and a bounded portrait come before the
+text; the empty image placeholder, image buttons and suggestion controls are compact so they do not push the text far
+down. #5589 had put the text first by moving the whole sidebar below it, which also buried the labels and portrait.
+
 ## Found while measuring
 
 - **Table at 360px:** the search box was squeezed to nothing and its icon box lay over the Filters button. This was

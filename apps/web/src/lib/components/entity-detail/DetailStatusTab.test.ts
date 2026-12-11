@@ -135,7 +135,7 @@ describe("DetailStatusTab", () => {
       editEndDate: undefined as any,
     });
 
-  it("reads text, then GM notes, then Connections, then tools", () => {
+  it("reads text, then Connections, then GM notes, then tools", () => {
     renderStatus({ ...mockEntity, lore: "Secret plans." });
     const text = screen.getByTestId("entity-main-text");
     const gmNotes = screen.getByTestId("entity-gm-notes");
@@ -143,9 +143,9 @@ describe("DetailStatusTab", () => {
     const tools = screen.getByTestId("entity-overview-tools");
     const follows = (a: Node, b: Node) =>
       !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(follows(text, gmNotes)).toBe(true);
-    expect(follows(gmNotes, heading)).toBe(true);
-    expect(follows(heading, tools)).toBe(true);
+    expect(follows(text, heading)).toBe(true);
+    expect(follows(heading, gmNotes)).toBe(true);
+    expect(follows(gmNotes, tools)).toBe(true);
   });
 
   it("shows no GM notes for an owner without lore", () => {

@@ -88,6 +88,31 @@ Parts of the app predate these principles. Apply them to new work and to any scr
 - Floating controls must not cover content. "Fit to screen" leaves room for toolbars, and panels have fixed slots that cannot overlap.
 - The header always fits search, Create and Settings. Temporary states (demo, guest, staging) get their own slim bar.
 
+#### Entity Overview order
+
+The entity panel and the full (Zen) entity view show the Overview in this order. Leave out sections that do not apply;
+do not reorder them.
+
+1. Identity: name, type, parent.
+2. Tabs.
+3. Labels, with label editing and suggestions beside them.
+4. Image or silhouette, with the image actions directly under it.
+5. Description and entry details such as event dates, with "AI Revise" beside the text.
+6. Established connections, with their Add action.
+7. GM notes (private, collapsed unless the reader opened them).
+8. Oracle suggestions (things that might be true; collapsible).
+9. Creation tools such as "Generate related".
+
+Rules:
+
+- What the user has written comes before what they could generate.
+- DOM, keyboard and visual order match. Do not reorder with CSS.
+- On wide screens the full view may keep labels, image and connections in a sidebar. On phones that sidebar comes
+  first in the DOM and ignores the desktop "collapsed" choice.
+- An entry without artwork gets one compact row, never a large empty frame.
+- With AI turned off, show the manual route (for example "Copy image prompt"), not a dead AI button. Guests see no
+  editing, generation or GM-only content.
+
 ### 8. Reveal depth in place
 
 - No feature may be reachable only by hover, right-click or long-press. Those are shortcuts to something also visible.

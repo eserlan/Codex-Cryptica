@@ -3,7 +3,63 @@
   import { computePosition, flip, shift, offset } from "@floating-ui/dom";
   import type { EntityAction } from "./entity-actions.svelte.js";
 
-  let { items }: { items: EntityAction[] } = $props();
+  let {
+    items,
+    trigger,
+  }: {
+    items: EntityAction[];
+    /** A visibly labelled trigger in place of the toolbar's "More" button. */
+    trigger?: {
+      label: string;
+      icon: string;
+      menuLabel: string;
+      testId: string;
+      busy?: boolean;
+    };
+  } = $props();
+
+  // `justify-start!`: on phones `touch-target` would centre each item.
+  const itemClass =
+    // ui-check-ignore: Existing menu colours; alignment-only change (#5820).
+    "touch-target flex w-full items-center justify-start! gap-2 rounded px-3 py-2 text-left text-sm transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:opacity-50";
+  const itemToneClass = {
+    // ui-check-ignore: Existing menu colours; alignment-only change (#5820).
+    danger: "text-theme-danger",
+    // ui-check-ignore: Existing menu colours; alignment-only change (#5820).
+    default: "text-theme-text hover:text-theme-primary",
+  };
+
+  const toolbarClass =
+    "touch-target flex h-[44px] w-[44px] items-center justify-center rounded text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-theme-primary";
+  const labelledClass =
+    // ui-check-ignore: solid surface with a text-strength border, so it reads over artwork.
+    "touch-target flex min-h-11 items-center gap-1.5 rounded border border-theme-text/60 bg-theme-surface px-2.5 text-xs font-semibold text-theme-text shadow-md transition hover:border-theme-primary focus-visible:outline-2 focus-visible:outline-theme-primary md:min-h-8";
+
+  const view = $derived(
+    trigger
+      ? {
+          class: labelledClass,
+          name: undefined,
+          busy: trigger.busy,
+          testId: trigger.testId,
+          menuTestId: `${trigger.testId}-menu`,
+          menuLabel: trigger.menuLabel,
+          icon: trigger.busy
+            ? "icon-[lucide--loader-2] animate-spin h-3.5 w-3.5"
+            : `${trigger.icon} h-3.5 w-3.5`,
+          text: trigger.label,
+        }
+      : {
+          class: toolbarClass,
+          name: "More",
+          busy: undefined,
+          testId: "entity-actions-more-button",
+          menuTestId: "entity-actions-menu",
+          menuLabel: "More actions",
+          icon: "icon-[lucide--ellipsis] h-5 w-5",
+          text: undefined,
+        },
+  );
 
   let isOpen = $state(false);
   let rootEl = $state<HTMLDivElement | null>(null);
@@ -45,7 +101,9 @@
   };
 
   const choose = (item: EntityAction) => {
-    close();
+    // A labelled trigger takes focus back, so a dialog the item opens can
+    // return there when it closes.
+    close(!!trigger);
     void item.run();
   };
 
@@ -104,10 +162,7 @@
     title={item.label}
     data-testid={item.testId}
     data-help-target={item.helpTarget}
-    class="touch-target flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:opacity-50 {item.tone ===
-    'danger'
-      ? 'text-theme-danger'
-      : 'text-theme-text hover:text-theme-primary'}"
+    class="{itemClass} {itemToneClass[item.tone]}"
     onclick={() => choose(item)}
   >
     <span aria-hidden="true" class="{item.icon} h-4 w-4 shrink-0"></span>
@@ -126,26 +181,28 @@
     <button
       bind:this={triggerEl}
       type="button"
-      class="touch-target flex h-[44px] w-[44px] items-center justify-center rounded text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-theme-primary"
+      class={view.class}
       onclick={() => (isOpen ? close() : void open())}
       aria-haspopup="menu"
       aria-expanded={isOpen}
-      aria-label="More"
-      title="More"
-      data-testid="entity-actions-more-button"
+      aria-busy={view.busy}
+      aria-label={view.name}
+      title={view.name}
+      data-testid={view.testId}
     >
-      <span aria-hidden="true" class="icon-[lucide--ellipsis] h-5 w-5"></span>
+      <span aria-hidden="true" class={view.icon}></span>
+      {#if view.text}<span aria-live="polite">{view.text}</span>{/if}
     </button>
 
     <div
       bind:this={menuEl}
       role="menu"
-      aria-label="More actions"
+      aria-label={view.menuLabel}
       tabindex="-1"
       hidden={!isOpen}
       class="fixed left-0 top-0 z-[90] min-w-52 rounded border border-theme-border bg-theme-surface p-1 shadow-xl"
       style:transform="translate({x}px, {y}px)"
-      data-testid="entity-actions-menu"
+      data-testid={view.menuTestId}
     >
       {#each items as item, index (item.id)}
         {#if item.tone === "danger" && index > 0}

@@ -78,6 +78,18 @@ describe("EntityLabelSuggestions", () => {
     });
   });
 
+  it("keeps local suggestions behind a closed disclosure", () => {
+    render(EntityLabelSuggestions, { entityId: "hero" });
+    const disclosure = screen.getByTestId(
+      "local-label-suggestions",
+    ) as HTMLDetailsElement;
+
+    expect(disclosure.open).toBe(false);
+    expect(disclosure.querySelector("summary")?.textContent).toContain(
+      "Suggested labels (2)",
+    );
+  });
+
   it("dismisses one or all without updating the entity", async () => {
     render(EntityLabelSuggestions, { entityId: "hero" });
     await fireEvent.click(
@@ -90,7 +102,11 @@ describe("EntityLabelSuggestions", () => {
       screen.getByRole("button", { name: "Add veteran (existing label)" }),
     ).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Dismiss all" }));
-    expect(screen.queryByText("Suggested labels")).toBeNull();
+    expect(screen.queryByText(/^Suggested labels/)).toBeNull();
+    // The dismissal is announced without taking up space in the layout.
+    const status = screen.getByRole("status");
+    expect(status.textContent).toContain("Suggestions dismissed.");
+    expect(status.className).toBe("sr-only");
     expect(env.dismissed).toEqual(["merchant", "veteran"]);
     expect(env.vault.updateEntity).not.toHaveBeenCalled();
 

@@ -15,6 +15,7 @@
   import { isEntityVisible, type Entity } from "schema";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { isDelveLocationEntity } from "#lib/services/dungeon-delve-service.js";
+  import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 
   let {
     entity,
@@ -22,12 +23,14 @@
     scrollContainer = $bindable(),
     onNavigate = () => {},
     isPopout = false,
+    onDelete,
   }: {
     entity: Entity | null;
     editState: any;
     scrollContainer: HTMLDivElement | undefined;
     onNavigate?: (id: string) => void;
     isPopout?: boolean;
+    onDelete?: () => Promise<void>;
   } = $props();
 
   // Check if this entity is visible in guest/shared mode
@@ -123,9 +126,9 @@
             >
               {getTemporalLabel(entity?.type || "", "start")}
             </span>
-            <span class="text-lg font-header text-theme-primary"
-              >{formatDate(entity?.date)}</span
-            >
+            <span class="text-lg font-header text-theme-text">
+              {formatDate(entity?.date)}
+            </span>
           </div>
         {:else}
           {#if entity?.start_date}
@@ -135,9 +138,9 @@
               >
                 {getTemporalLabel(entity?.type || "", "start")}
               </span>
-              <span class="text-lg font-header text-theme-primary"
-                >{formatDate(entity?.start_date)}</span
-              >
+              <span class="text-lg font-header text-theme-text">
+                {formatDate(entity?.start_date)}
+              </span>
             </div>
           {/if}
           {#if entity?.end_date}
@@ -147,9 +150,9 @@
               >
                 {getTemporalLabel(entity?.type || "", "end")}
               </span>
-              <span class="text-lg font-header text-theme-primary"
-                >{formatDate(entity?.end_date)}</span
-              >
+              <span class="text-lg font-header text-theme-text">
+                {formatDate(entity?.end_date)}
+              </span>
             </div>
           {/if}
         {/if}
@@ -199,6 +202,35 @@
       </div>
     {/if}
 
+    {#if entity && !editState.isEditing && !vault.isGuest && !discoveryPolicyStore.aiDisabled}
+      <div class="flex justify-end">
+        <button
+          type="button"
+          onclick={() => modalUIStore.openRevisionDialog(entity.id)}
+          disabled={revisionService.isRevising}
+          class="touch-target text-xs font-bold uppercase tracking-widest bg-theme-surface text-theme-text border border-theme-primary/50 hover:bg-theme-primary/10 hover:border-theme-primary px-4 py-2 rounded-xl flex items-center gap-1.5 transition disabled:cursor-wait"
+          aria-label={revisionService.isRevising
+            ? "Revising Chronicle and Lore"
+            : "AI Revise Chronicle and Lore"}
+          title="AI Revise Chronicle and Lore"
+        >
+          {#if revisionService.isRevising}
+            <span
+              aria-hidden="true"
+              class="icon-[lucide--loader-2] w-4 h-4 animate-spin"
+            ></span>
+            Revising
+          {:else}
+            <span aria-hidden="true" class="icon-[lucide--sparkles] w-4 h-4"
+            ></span>
+            AI Revise
+          {/if}
+        </button>
+      </div>
+    {/if}
+
+    <ZenConnections {entity} {isPopout} {onNavigate} class="block md:hidden" />
+
     {#if entity}
       <EntityGmNotes
         {entity}
@@ -208,34 +240,17 @@
       />
     {/if}
 
-    <ZenConnections {entity} {isPopout} {onNavigate} class="block md:hidden" />
+    <DetailProposals isEditing={editState.isEditing} entityId={entity?.id} />
+    <EntityProposals
+      content={entity?.content || ""}
+      isEditing={editState.isEditing}
+      entityId={entity?.id}
+    />
 
     {#if entity && !editState.isEditing && (!vault.isGuest || (isVisible && isDelveLocationEntity(entity)))}
       <div class="space-y-4" data-testid="entity-overview-tools">
         {#if !vault.isGuest}
           <div class="flex flex-wrap justify-end gap-2">
-            <button
-              type="button"
-              onclick={() => modalUIStore.openRevisionDialog(entity.id)}
-              disabled={revisionService.isRevising}
-              class="text-xs font-bold uppercase tracking-widest bg-theme-surface text-theme-text border border-theme-primary/50 hover:bg-theme-primary/10 hover:border-theme-primary px-4 py-2 rounded-xl flex items-center gap-1.5 transition disabled:cursor-not-allowed disabled:opacity-50"
-              aria-label={revisionService.isRevising
-                ? "Revising Chronicle and Lore"
-                : "AI Revise Chronicle and Lore"}
-              title="AI Revise Chronicle and Lore"
-            >
-              {#if revisionService.isRevising}
-                <span
-                  aria-hidden="true"
-                  class="icon-[lucide--loader-2] w-4 h-4 animate-spin"
-                ></span>
-                Revising
-              {:else}
-                <span aria-hidden="true" class="icon-[lucide--sparkles] w-4 h-4"
-                ></span>
-                AI Revise
-              {/if}
-            </button>
             <GenerateRelatedButton entityId={entity.id} />
           </div>
         {/if}
@@ -245,12 +260,20 @@
       </div>
     {/if}
 
-    <DetailProposals isEditing={editState.isEditing} entityId={entity?.id} />
-    <EntityProposals
-      content={entity?.content || ""}
-      isEditing={editState.isEditing}
-      entityId={entity?.id}
-    />
+    {#if editState.isEditing && !vault.isGuest && onDelete}
+      <!-- Phones only; on wider screens the sidebar carries this button. -->
+      <div class="border-t border-theme-border pt-6 md:hidden">
+        <button
+          type="button"
+          onclick={onDelete}
+          class="touch-target w-full border border-red-900/30 text-red-800 hover:text-red-500 hover:border-red-600 hover:bg-red-950/30 text-xs font-bold px-4 py-2 rounded tracking-widest transition flex items-center justify-center gap-2"
+        >
+          <span aria-hidden="true" class="icon-[lucide--trash-2] w-3 h-3"
+          ></span>
+          DELETE ENTITY
+        </button>
+      </div>
+    {/if}
   </div>
 </div>
 

@@ -74,8 +74,8 @@
     writeSidebarCollapsed(sidebarCollapsed);
   };
 
-  // On phones (< 768px), render body content before sidebar in DOM order so
-  // visual order and keyboard/screen-reader order both put text above the fold.
+  // Collapsing the sidebar is a desktop choice: on phones it holds the labels
+  // and portrait, and there is no toggle to bring them back.
   let isMobileViewport = $state(false);
   $effect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
@@ -538,7 +538,7 @@
           style="touch-action: pan-y;"
         >
           {#snippet zenSidebarBlock()}
-            {#if !sidebarCollapsed}
+            {#if !sidebarCollapsed || isMobileViewport}
               <div class="relative flex shrink-0 w-full md:w-auto">
                 <ZenSidebar
                   {entity}
@@ -587,9 +587,9 @@
             {/if}
           {/snippet}
 
-          {#if !isMobileViewport}
-            {@render zenSidebarBlock()}
-          {/if}
+          <!-- Overview order contract (docs/STYLE_GUIDE.md): labels and portrait
+               come before the text at every width, in DOM order. -->
+          {@render zenSidebarBlock()}
 
           <ZenContent
             {entity}
@@ -597,11 +597,8 @@
             bind:scrollContainer
             onNavigate={navigateTo}
             {isPopout}
+            onDelete={handleDelete}
           />
-
-          {#if isMobileViewport}
-            {@render zenSidebarBlock()}
-          {/if}
         </div>
       {:else if activeTab === "connections"}
         <div

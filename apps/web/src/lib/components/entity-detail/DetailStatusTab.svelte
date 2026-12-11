@@ -113,6 +113,35 @@
   );
 </script>
 
+{#snippet pastMarker(isPast: boolean)}
+  {#if isPast}<sup aria-hidden="true">*</sup><span class="sr-only">
+      (past)</span
+    >{/if}
+{/snippet}
+
+{#snippet selfName()}
+  <!-- ui-check-ignore: Existing connection colour; this markup only moved (#5820). -->
+  <span class="text-theme-secondary">
+    {entity.title}{@render pastMarker(entityIsPast)}
+  </span>
+{/snippet}
+
+{#snippet otherName(conn: { displayTitle: string; hasPastLabel?: boolean })}
+  <span class="text-theme-text">
+    {conn.displayTitle}{@render pastMarker(!!conn.hasPastLabel)}
+  </span>
+{/snippet}
+
+{#snippet relation(label: string)}
+  <span aria-hidden="true" class="relation-arrow icon-[lucide--move-right]"
+  ></span>
+  <strong class="text-theme-text group-hover:text-theme-primary transition">
+    {label}
+  </strong>
+  <span aria-hidden="true" class="relation-arrow icon-[lucide--move-right]"
+  ></span>
+{/snippet}
+
 <div class="space-y-4 md:space-y-6">
   <!-- Temporal Metadata -->
   {#if isEditing}
@@ -175,15 +204,6 @@
     </div>
   {/if}
 
-  <EntityGmNotes
-    {entity}
-    {isEditing}
-    bind:editLore
-    onEntityClick={(id) => {
-      vault.selectedEntityId = id;
-    }}
-  />
-
   <!-- Connections -->
   <div>
     <div
@@ -238,11 +258,11 @@
         class="mb-3 flex items-center justify-between gap-2 text-xs text-theme-muted"
         data-testid="hidden-connections-bar"
       >
-        <span
-          >{hiddenConnections.length}
+        <span>
+          {hiddenConnections.length}
           {hiddenConnections.length === 1 ? "connection is" : "connections are"} hidden
-          from the graph</span
-        >
+          from the graph
+        </span>
         {#if !vault.isGuest}
           <button
             type="button"
@@ -286,13 +306,13 @@
                   ? "var(--theme-icon-active)"
                   : "var(--theme-icon-default)"}
             ></span>
-            <span class="sr-only"
-              >{conn.isChild
+            <span class="sr-only">
+              {conn.isChild
                 ? "Child of this entity:"
                 : conn.isOutbound
                   ? "Outgoing connection:"
-                  : "Incoming connection:"}</span
-            >
+                  : "Incoming connection:"}
+            </span>
             <div class="flex-1 min-w-0 flex justify-between items-start gap-2">
               <button
                 onclick={(e) => {
@@ -304,75 +324,16 @@
                 }}
                 class="text-left hover:text-theme-primary transition flex items-center flex-wrap gap-y-1"
               >
-                {#if conn.isChild}
-                  <span class="text-theme-text"
-                    >{conn.displayTitle}{#if conn.hasPastLabel}<sup
-                        aria-hidden="true">*</sup
-                      ><span class="sr-only"> (past)</span>{/if}</span
-                  >
-                  <span
-                    aria-hidden="true"
-                    class="relation-arrow icon-[lucide--move-right]"
-                  ></span>
-                  <strong
-                    class="text-theme-text group-hover:text-theme-primary transition"
-                    >Child</strong
-                  >
-                  <span
-                    aria-hidden="true"
-                    class="relation-arrow icon-[lucide--move-right]"
-                  ></span>
-                  <span class="text-theme-secondary"
-                    >{entity.title}{#if entityIsPast}<sup aria-hidden="true"
-                        >*</sup
-                      ><span class="sr-only"> (past)</span>{/if}</span
-                  >
-                {:else if conn.isOutbound}
-                  <span class="text-theme-secondary"
-                    >{entity.title}{#if entityIsPast}<sup aria-hidden="true"
-                        >*</sup
-                      ><span class="sr-only"> (past)</span>{/if}</span
-                  >
-                  <span
-                    aria-hidden="true"
-                    class="relation-arrow icon-[lucide--move-right]"
-                  ></span>
-                  <strong
-                    class="text-theme-text group-hover:text-theme-primary transition"
-                    >{conn.label || conn.type}</strong
-                  >
-                  <span
-                    aria-hidden="true"
-                    class="relation-arrow icon-[lucide--move-right]"
-                  ></span>
-                  <span class="text-theme-text"
-                    >{conn.displayTitle}{#if conn.hasPastLabel}<sup
-                        aria-hidden="true">*</sup
-                      ><span class="sr-only"> (past)</span>{/if}</span
-                  >
+                {#if conn.isOutbound && !conn.isChild}
+                  {@render selfName()}
+                  {@render relation(conn.label || conn.type)}
+                  {@render otherName(conn)}
                 {:else}
-                  <span class="text-theme-text"
-                    >{conn.displayTitle}{#if conn.hasPastLabel}<sup
-                        aria-hidden="true">*</sup
-                      ><span class="sr-only"> (past)</span>{/if}</span
-                  >
-                  <span
-                    aria-hidden="true"
-                    class="relation-arrow icon-[lucide--move-right]"
-                  ></span>
-                  <strong
-                    class="text-theme-text group-hover:text-theme-primary transition"
-                    >{conn.label || conn.type}</strong
-                  >
-                  <span
-                    aria-hidden="true"
-                    class="relation-arrow icon-[lucide--move-right]"
-                  ></span>
-                  <span class="text-theme-secondary"
-                    >{entity.title}{#if entityIsPast}<sup aria-hidden="true"
-                        >*</sup
-                      ><span class="sr-only"> (past)</span>{/if}</span
-                  >
+                  {@render otherName(conn)}
+                  {@render relation(
+                    conn.isChild ? "Child" : conn.label || conn.type,
+                  )}
+                  {@render selfName()}
                 {/if}
               </button>
 
@@ -470,6 +431,22 @@
     </ul>
   </div>
 
+  <EntityGmNotes
+    {entity}
+    {isEditing}
+    bind:editLore
+    onEntityClick={(id) => {
+      vault.selectedEntityId = id;
+    }}
+  />
+
+  <DetailProposals {isEditing} />
+  <EntityProposals
+    content={entity.content || ""}
+    {isEditing}
+    entityId={entity.id}
+  />
+
   <!-- Tools -->
   {#if !isEditing && (!vault.isGuest || (isVisible && isDelveLocationEntity(entity)))}
     <div class="space-y-4" data-testid="entity-overview-tools">
@@ -487,13 +464,6 @@
       {/if}
     </div>
   {/if}
-
-  <DetailProposals {isEditing} />
-  <EntityProposals
-    content={entity.content || ""}
-    {isEditing}
-    entityId={entity.id}
-  />
 </div>
 
 <style>
