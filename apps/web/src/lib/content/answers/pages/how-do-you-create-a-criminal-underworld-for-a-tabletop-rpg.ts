@@ -6,6 +6,7 @@ export const howDoYouCreateACriminalUnderworldForATabletopRpg: AnswerConfigInput
     slug: "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
     category: metadata.summary.category,
     labels: metadata.summary.labels,
+    theme: "modern",
     publishedAt: metadata.summary.publishedAt,
     question: metadata.summary.question,
     kind: metadata.summary.kind,

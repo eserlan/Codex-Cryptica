@@ -2,10 +2,12 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/svelte";
+import { flushSync } from "svelte";
 import Page from "./+page.svelte";
 import { AnswerConfigSchema } from "#lib/content/answers/schema.js";
 import { PUBLIC_LAYOUT } from "#lib/components/seo/marketing-shell.js";
 import * as discoveryTracking from "#lib/services/analytics/discovery-tracking.js";
+import { publicThemeStore } from "#lib/stores/public-theme.svelte.js";
 import { howManyNpcsDoesAnRpgTownNeed } from "#lib/content/answers/pages/how-many-npcs-does-an-rpg-town-need.js";
 import { howDoYouCreateAFantasyCityThatFeelsAlive } from "#lib/content/answers/pages/how-do-you-create-a-fantasy-city-that-feels-alive.js";
 
@@ -37,6 +39,31 @@ function renderAnswer(
     props: { data: { answer, related } as never },
   });
 }
+
+describe("Answer theme", () => {
+  const sections = [{ kind: "prose", paragraphs: ["Body."] }];
+  const bootstrap = () => document.head.innerHTML;
+
+  it("applies a declared theme before paint and as the browsing genre", () => {
+    const spy = vi.spyOn(publicThemeStore, "setTheme");
+    const { unmount } = renderAnswer(sections, { theme: "modern" });
+    flushSync();
+    expect(spy).toHaveBeenCalledWith("modern");
+    expect(bootstrap()).toContain('__codexApplyTheme("modern")');
+    unmount();
+    spy.mockRestore();
+  });
+
+  it("leaves the visitor's genre alone when no theme is declared", () => {
+    const spy = vi.spyOn(publicThemeStore, "setTheme");
+    const { unmount } = renderAnswer(sections);
+    flushSync();
+    expect(spy).not.toHaveBeenCalled();
+    expect(bootstrap()).not.toContain("__codexApplyTheme");
+    unmount();
+    spy.mockRestore();
+  });
+});
 
 describe("contextual naming links", () => {
   it.each([

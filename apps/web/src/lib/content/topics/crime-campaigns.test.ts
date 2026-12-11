@@ -75,4 +75,19 @@ describe("crime campaign topic hub (#5716)", () => {
     }
     expect(config.heroImage.src).not.toBe(config.funnel.image.src);
   });
+
+  it("opens every Answer it links to in the modern theme", () => {
+    const slugs = [
+      ...config.primaryCta.supportingLinks,
+      ...config.jobs.flatMap((job) => job.links),
+    ]
+      .map((link) => link.href)
+      .filter((href) => href.startsWith("/answers/"))
+      .map((href) => href.replace("/answers/", ""));
+
+    expect(slugs).toHaveLength(7);
+    for (const slug of slugs) {
+      expect(getAnswer(slug)?.theme, slug).toBe("modern");
+    }
+  });
 });

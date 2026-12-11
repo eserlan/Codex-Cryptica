@@ -4,6 +4,7 @@ import type { AnswerConfigInput } from "../schema";
 export const howDoYouRunAnOpenWorldUrbanSandboxCampaign: AnswerConfigInput = {
   slug: "how-do-you-run-an-open-world-urban-sandbox-campaign",
   category: metadata.summary.category,
+  theme: "modern",
   publishedAt: metadata.summary.publishedAt,
   question: metadata.summary.question,
   kind: metadata.summary.kind,

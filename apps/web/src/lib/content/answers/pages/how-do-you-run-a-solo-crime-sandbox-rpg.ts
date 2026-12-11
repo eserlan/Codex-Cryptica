@@ -5,6 +5,7 @@ export const howDoYouRunASoloCrimeSandboxRpg: AnswerConfigInput = {
   slug: "how-do-you-run-a-solo-crime-sandbox-rpg",
   category: metadata.summary.category,
   labels: metadata.summary.labels,
+  theme: "modern",
   publishedAt: metadata.summary.publishedAt,
   question: metadata.summary.question,
   kind: metadata.summary.kind,
