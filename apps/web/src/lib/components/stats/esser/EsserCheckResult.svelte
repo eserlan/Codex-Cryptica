@@ -32,7 +32,8 @@
     if (applied || !onApplyStrike) return;
     const change = onApplyStrike();
     if (!change) {
-      applyNotice = "Strike could not be applied. The counter is unavailable.";
+      // Nothing changed, so leave the button live for a retry.
+      applyNotice = "Couldn't apply: this sheet has no Strikes counter.";
       return;
     }
     applied = true;

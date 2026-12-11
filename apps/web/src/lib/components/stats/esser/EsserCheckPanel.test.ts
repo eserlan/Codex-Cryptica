@@ -145,25 +145,6 @@ describe("EsserCheckPanel (#5839)", () => {
     expect(deps.rollD20).not.toHaveBeenCalled();
   });
 
-  it("shows a safe error when dice history persistence rejects", async () => {
-    deps.recordRoll = vi.fn(async () => {
-      throw new Error("IndexedDB details");
-    });
-    service = new EsserCheckService(deps);
-    render(EsserCheckPanel, {
-      fields: characterFields(),
-      templateId: CHARACTER,
-      service,
-    });
-    await roll();
-    expect(byId("error").textContent).toContain(
-      "Could not complete this check",
-    );
-    expect(byId("error").textContent).toContain("may already be saved");
-    expect(byId("error").textContent).not.toContain("IndexedDB details");
-    expect(screen.queryByTestId(`${T}-result`)).toBeNull();
-  });
-
   it("uses a typed d20 and rejects one outside 1-20 without rolling", async () => {
     render(EsserCheckPanel, {
       fields: characterFields(),
@@ -228,6 +209,57 @@ describe("EsserCheckPanel (#5839)", () => {
     expect(byId("applied").textContent).toContain("1 Strike taken.");
   });
 
+  it("keeps Apply live and says why when the sheet has no Strikes counter", async () => {
+    rolls = [3];
+    const onApplyStrike = vi.fn(() => null);
+    render(EsserCheckPanel, {
+      fields: characterFields(),
+      templateId: CHARACTER,
+      service,
+      onApplyStrike,
+    });
+    await fireEvent.click(byId("mode-opposed"));
+    await fireEvent.click(byId("opponent-total-mode"));
+    await fireEvent.input(byId("opponent-total"), { target: { value: "15" } });
+    await roll();
+    const apply = byId("apply-strike") as HTMLButtonElement;
+    await fireEvent.click(apply);
+    expect(apply.disabled).toBe(false);
+    expect(apply.textContent).toContain("Apply 1 Strike");
+    expect(byId("applied").textContent).toContain("no Strikes counter");
+    await fireEvent.click(apply);
+    expect(onApplyStrike).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows the result with a warning when saving the roll fails", async () => {
+    rolls = [9];
+    deps.recordRoll = vi.fn(async () => {
+      throw new Error("IndexedDB closed");
+    });
+    render(EsserCheckPanel, {
+      fields: characterFields(),
+      templateId: CHARACTER,
+      service,
+    });
+    await roll();
+    expect(byId("outcome").textContent).toBeTruthy();
+    expect(byId("warning").textContent).toMatch(/couldn't be saved/);
+  });
+
+  it("shows an inline error if the check service throws", async () => {
+    render(EsserCheckPanel, {
+      fields: characterFields(),
+      templateId: CHARACTER,
+      service: { run: vi.fn(async () => Promise.reject(new Error("boom"))) },
+    });
+    await fireEvent.click(byId("roll"));
+    await vi.waitFor(() =>
+      expect(byId("error").textContent).toMatch(/couldn't be rolled/),
+    );
+    expect((byId("roll") as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByTestId(`${T}-result`)).toBeNull();
+  });
+
   it("reports the clamp when the strike can't be applied", async () => {
     rolls = [1];
     render(EsserCheckPanel, {
@@ -246,25 +278,6 @@ describe("EsserCheckPanel (#5839)", () => {
     await roll();
     await fireEvent.click(byId("apply-strike"));
     expect(byId("applied").textContent).toContain("Already out");
-  });
-
-  it("keeps Apply available and reports when the counter is unavailable", async () => {
-    rolls = [3];
-    render(EsserCheckPanel, {
-      fields: characterFields(),
-      templateId: CHARACTER,
-      service,
-      onApplyStrike: () => null,
-    });
-    await fireEvent.click(byId("mode-opposed"));
-    await fireEvent.click(byId("opponent-total-mode"));
-    await fireEvent.input(byId("opponent-total"), { target: { value: "15" } });
-    await roll();
-    const apply = byId("apply-strike") as HTMLButtonElement;
-    await fireEvent.click(apply);
-    expect(apply.disabled).toBe(false);
-    expect(byId("applied").textContent).toContain("counter is unavailable");
-    expect(apply.textContent).toContain("Apply 1 Strike");
   });
 
   it("shows no Apply button for read-only viewers", async () => {

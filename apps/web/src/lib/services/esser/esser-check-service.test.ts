@@ -3,6 +3,8 @@ import type { RollResult } from "dice-engine";
 import {
   EsserCheckService,
   type EsserCheckDependencies,
+  ESSER_RECORD_FAILED,
+  ESSER_ROLL_FAILED,
 } from "./esser-check-service";
 
 function d20(value: number): RollResult {
@@ -161,5 +163,85 @@ describe("EsserCheckService (#5839)", () => {
         ],
       },
     );
+  });
+
+  describe("failures", () => {
+    it("returns a safe error and saves nothing when the dice fail", async () => {
+      deps.rollD20 = vi.fn(() => {
+        throw new Error("rng unavailable");
+      });
+      const result = await service.run({
+        mode: "standard",
+        label: "Stealth",
+        actor: { bonus: 2 },
+      });
+      expect(result).toEqual({ ok: false, reason: ESSER_ROLL_FAILED });
+      expect(deps.recordRoll).not.toHaveBeenCalled();
+      expect(deps.notify).not.toHaveBeenCalled();
+    });
+
+    it("rolls both sides before saving either", async () => {
+      rolls = [12, 4];
+      const order: string[] = [];
+      deps.rollD20 = vi.fn(() => {
+        order.push("roll");
+        return d20(rolls.shift() ?? 10);
+      });
+      deps.recordRoll = vi.fn(async () => {
+        order.push("record");
+      });
+      await service.run({
+        mode: "opposed",
+        label: "Duel",
+        actor: { bonus: 1 },
+        opponent: { bonus: 1 },
+      });
+      expect(order).toEqual(["roll", "roll", "record", "record"]);
+    });
+
+    it("still returns the result, with a warning, when saving fails", async () => {
+      rolls = [15, 4];
+      deps.recordRoll = vi.fn(async () => {
+        throw new Error("IndexedDB closed");
+      });
+      const result = await service.run({
+        mode: "opposed",
+        label: "Duel",
+        actor: { bonus: 1 },
+        opponent: { bonus: 1 },
+      });
+      expect(result).toMatchObject({
+        ok: true,
+        mode: "opposed",
+        actorTotal: 16,
+        opponentTotal: 5,
+        warning: ESSER_RECORD_FAILED,
+      });
+      // A failed save doesn't stop the other roll or the announcement.
+      expect(deps.recordRoll).toHaveBeenCalledTimes(2);
+      expect(deps.notify).toHaveBeenCalledWith("Duel: 16 vs 5 (+11), Decisive");
+    });
+
+    it("warns when the announcement fails but every roll was saved", async () => {
+      deps.notify = vi.fn(() => {
+        throw new Error("toast store gone");
+      });
+      const result = await service.run({
+        mode: "standard",
+        label: "Stealth",
+        actor: { bonus: 2 },
+      });
+      expect(result).toMatchObject({ ok: true, warning: ESSER_RECORD_FAILED });
+      expect(deps.recordRoll).toHaveBeenCalledOnce();
+    });
+
+    it("has no warning when everything is saved", async () => {
+      const result = await service.run({
+        mode: "standard",
+        label: "Stealth",
+        actor: { bonus: 2 },
+      });
+      expect(result.ok && result.warning).toBeUndefined();
+    });
   });
 });
