@@ -90,6 +90,11 @@ export function createPresentationPreview(
     },
     readOnly: true,
     mode: "preview",
+    // System fields (ESSER Strikes, ToV Luck) preview with their own
+    // control, read-only (#5848). A built-in schema's id is its template id.
+    get templateId() {
+      return schema().id;
+    },
     get sectionKeys() {
       return previewSectionKeys;
     },
