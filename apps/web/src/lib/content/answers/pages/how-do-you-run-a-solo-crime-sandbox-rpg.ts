@@ -141,11 +141,11 @@ export const howDoYouRunASoloCrimeSandboxRpg: AnswerConfigInput = {
         },
         {
           term: "The job",
-          text: "Inside, Ilya tries to copy the ledger while the clerk checks the yard. The chosen rules resolve the attempt as a partial success: the copy is made, but it takes too long. The clerk returns, glimpses someone copying pages without seeing their face, and reports the intrusion to the merchant; a yard camera also records an unidentified figure leaving. Those observations establish one heat trigger, so Heat fills one segment and moves to two of six. The camera did not see a face, so no second segment is added.",
+          text: "Inside, Ilya tries to copy the ledger while the clerk checks the yard. The chosen rules resolve the attempt as a partial success: the copy is made, but it takes too long. The clerk returns, glimpses someone copying pages without seeing their face, and reports the intrusion directly to the Harbour Watch; a yard camera also records an unidentified figure leaving. Those observations establish one heat trigger, so Heat fills one segment and moves to two of six. The camera did not see a face, so no second segment is added.",
         },
         {
           term: "Faction reaction",
-          text: "The job ends the week, so active project clocks are checked. The Harbour Watch wanted arrests before an inspection and receives the merchant's report of the intrusion; its clock fills one segment to two of four. The Dock Syndicate was not acting this week and does not move. The merchant accepts the agreed copy and pays in full, then warns that the watch has asked cold stores for their camera records.",
+          text: "The job ends the week, so active project clocks are checked. The Harbour Watch wanted arrests before an inspection and receives the clerk's report of the intrusion; its clock fills one segment to two of four. The Dock Syndicate was not acting this week and does not move. The merchant accepts the agreed copy and pays in full, then warns that the watch has asked cold stores for their camera records.",
         },
         {
           term: "Downtime and persistence",
