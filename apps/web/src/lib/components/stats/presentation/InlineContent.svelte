@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { InlineNode } from "@codex/stat-sheet-engine";
   import type { PresentationRenderContext } from "./types";
-  import FieldReferenceNode from "./nodes/FieldReferenceNode.svelte";
+  import SystemFieldReference from "./nodes/SystemFieldReference.svelte";
   import MissingFieldNode from "./nodes/MissingFieldNode.svelte";
   import InlineContent from "./InlineContent.svelte";
 
@@ -28,7 +28,7 @@
       <InlineContent nodes={node.children} {context} />
     </a>
   {:else if node.type === "field-reference"}
-    <FieldReferenceNode {node} {context} />
+    <SystemFieldReference {node} {context} />
   {:else if node.type === "missing-field"}
     <MissingFieldNode {node} />
   {/if}

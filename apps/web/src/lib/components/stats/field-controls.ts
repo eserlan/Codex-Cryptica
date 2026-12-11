@@ -23,7 +23,7 @@ export interface SheetFieldControlProps {
   testIdPrefix?: string;
 }
 
-export type SheetControlSurface = "stat-sheet" | "token";
+export type SheetControlSurface = "stat-sheet" | "token" | "presentation";
 
 interface SheetFieldControlEntry {
   /** Test id suffix; the surface is prefixed, e.g. "token-tov-luck". */
