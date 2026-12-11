@@ -14,7 +14,7 @@ export const howDoYouRunAnOpenWorldUrbanSandboxCampaign: AnswerConfigInput = {
       kind: "prose",
       heading: "Open-world in a city means free order, not endless streets",
       paragraphs: [
-        "At the table, open-world does not mean the players can enter every building. It means they can choose the order of play: which district to visit, which rumour to follow, which contact to press, and which problem to leave alone while it gets worse. A city supports that choice better than a region does, because travel takes minutes, witnesses are nearby, and a consequence in one district can be seen from the next street.",
+        "At the table, open-world does not mean the players can enter every building. It means they can choose the order of play: which district to visit, which rumour to follow, which contact to press, and which problem to address or leave unresolved. A city supports that choice better than a region does, because travel takes minutes, witnesses are nearby, and a consequence in one district can be seen from the next street.",
         "That is also where this page parts from general sandbox preparation. A regional sandbox expands outward from a hub as the party travels, so prep follows their route into new ground. A single-city campaign goes deep with a small recurring cast. An urban sandbox does a third job: it keeps a bounded city traversable in any order, with districts that change between visits. If you need the regional method, use the sandbox preparation answer linked below and stop there. If your city already has its cast, this page adds the movement, clocks, and session rhythm that let players roam it.",
       ],
     },
@@ -105,8 +105,8 @@ export const howDoYouRunAnOpenWorldUrbanSandboxCampaign: AnswerConfigInput = {
           text: "Give 'Dock crews strike' four segments, one sign each: first, longer queues at the Salt Office; second, a price rise at Millmarket; third, crews refusing night work; fourth, no loading at dawn. Players should meet the sign before they hear the explanation.",
         },
         {
-          term: "Tick for time, choice, and neglect",
-          text: "Tick a clock when a session ends, when the players spend time on a rival problem, or when they take an action that feeds it. Say at the table what caused the tick when the cause is public. Do not tick every clock every session; tick the ones the party touched or pointedly ignored.",
+          term: "Tick for established causes",
+          text: "At a session's end, review which clocks moved. Tick one when an established action, event, or relevant period of fictional time advances it; a scheduled move can happen off screen while the party follows another lead. Choosing another lead or leaving a problem alone is not a cause by itself. Name the reason for each tick, especially when it is public.",
         },
         {
           term: "Let the party hold or wind a clock back",
@@ -122,7 +122,7 @@ export const howDoYouRunAnOpenWorldUrbanSandboxCampaign: AnswerConfigInput = {
       kind: "example",
       heading: "Worked example: one evening in Port Sable",
       paragraphs: [
-        "The party of three has played twice in Port Sable. At the start of the third session the city has produced three leads. The GM shows, rather than reads, what changed since last time: the queue at the Salt Office now takes an hour, and Rook at Millmarket has raised the price of lamp oil. Both signs point at the 'Dock crews strike' clock, now at two of four segments.",
+        "The party of three has played twice in Port Sable. After negotiations with the dock crews failed, they slowed loading and the 'Dock crews strike' clock reached two of four segments. At the start of the third session the city has produced three leads. The GM shows, rather than reads, what changed since last time: the queue at the Salt Office now takes an hour, and Rook at Millmarket has raised the price of lamp oil. Both signs point at that clock.",
       ],
       items: [
         {
@@ -150,8 +150,8 @@ export const howDoYouRunAnOpenWorldUrbanSandboxCampaign: AnswerConfigInput = {
         "Run the same five steps each session. The loop is what converts free movement into focused prep:",
       items: [
         {
-          term: "Show what changed",
-          text: "Open in a recurring location and play one visible sign of a clock that moved: a queue, a closure, a price, a new patrol. Keep it to a scene the players can act in, not a summary of off-screen events.",
+          term: "Show any changes",
+          text: "Open in a recurring location. If an established cause moved a clock, show one visible sign: a queue, a closure, a price, or a new patrol. Otherwise, begin with a lead or detail already in play. Keep it to a scene the players can act in, not a summary of off-screen events.",
         },
         {
           term: "Offer the leads the city produced",
@@ -162,8 +162,8 @@ export const howDoYouRunAnOpenWorldUrbanSandboxCampaign: AnswerConfigInput = {
           text: "Ask where they go first and let the route matter. Travel inside the city should be brief, but a watched bridge, a closed gate, or a slow quiet lane can still shape the plan and the hour they arrive.",
         },
         {
-          term: "Tick clocks and change one thing",
-          text: "During or after play, tick the clocks the session fed or neglected, and write down one permanent change: a debt owed, a contact promoted, a stall closed, a route watched. One recorded change per session is enough to keep the city accumulating history.",
+          term: "Review clocks and record what changed",
+          text: "During or after play, review clocks for established actions, events, or periods of fictional time that moved them. Record changes that actually occurred, whether lasting, temporary, or favourable; if nothing changed, leave the key as it is.",
         },
         {
           term: "Ask where they are heading next",
@@ -181,7 +181,7 @@ export const howDoYouRunAnOpenWorldUrbanSandboxCampaign: AnswerConfigInput = {
         "Every contact owes, fears, supplies, or reports to someone in another district, and the lines are drawn on the shared key.",
         "Around six rumours are written, each naming a place in one district and a person or pressure in another; one is out of date and one is exaggerated.",
         "Three to five clocks are named as changes in the city, each with a visible sign written for its next stage.",
-        "After each session: tick the clocks the party fed or ignored, record one permanent change on the key, and prep in depth only the district the players chose next.",
+        "After each session: review clocks for established causes, record any changes that actually occurred, and prep in depth only the district the players chose next.",
       ],
     },
   ],
