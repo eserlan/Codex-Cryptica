@@ -13,10 +13,13 @@
   <link rel="canonical" href="https://codexcryptica.com/cif-import" />
 </svelte:head>
 
-<main class="min-h-screen bg-theme-bg text-theme-text font-body">
+<main
+  style:background-image="var(--bg-texture-overlay)"
+  class="min-h-screen bg-theme-bg text-theme-text font-body"
+>
   <article class="mx-auto max-w-3xl space-y-6 px-5 py-16 leading-relaxed">
     <a class="underline" href="/">Codex Cryptica</a>
-    <h1 class="font-header text-4xl font-bold">
+    <h1 class="font-header text-3xl sm:text-4xl lg:text-5xl font-bold">
       Generate a CIF 1.0 world file
     </h1>
     <p>

@@ -18,3 +18,14 @@ test("the visible and copied instructions match the agent endpoint", async () =>
   );
   expect(writeText).toHaveBeenCalledWith(text);
 });
+
+test("uses the marketing surface and responsive title scale", () => {
+  const { container } = render(Page);
+  expect(container.querySelector("main")?.getAttribute("style")).toContain(
+    "var(--bg-texture-overlay)",
+  );
+  const heading = container.querySelector("h1");
+  for (const size of ["text-3xl", "sm:text-4xl", "lg:text-5xl"]) {
+    expect(heading?.classList.contains(size)).toBe(true);
+  }
+});
