@@ -30,9 +30,13 @@
 
   function apply() {
     if (applied || !onApplyStrike) return;
-    applied = true;
     const change = onApplyStrike();
-    applyNotice = change?.reason ?? (change?.out ? "Out." : "1 Strike taken.");
+    if (!change) {
+      applyNotice = "Strike could not be applied. The counter is unavailable.";
+      return;
+    }
+    applied = true;
+    applyNotice = change.reason ?? (change.out ? "Out." : "1 Strike taken.");
   }
 </script>
 

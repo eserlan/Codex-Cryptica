@@ -145,6 +145,25 @@ describe("EsserCheckPanel (#5839)", () => {
     expect(deps.rollD20).not.toHaveBeenCalled();
   });
 
+  it("shows a safe error when dice history persistence rejects", async () => {
+    deps.recordRoll = vi.fn(async () => {
+      throw new Error("IndexedDB details");
+    });
+    service = new EsserCheckService(deps);
+    render(EsserCheckPanel, {
+      fields: characterFields(),
+      templateId: CHARACTER,
+      service,
+    });
+    await roll();
+    expect(byId("error").textContent).toContain(
+      "Could not complete this check",
+    );
+    expect(byId("error").textContent).toContain("may already be saved");
+    expect(byId("error").textContent).not.toContain("IndexedDB details");
+    expect(screen.queryByTestId(`${T}-result`)).toBeNull();
+  });
+
   it("uses a typed d20 and rejects one outside 1-20 without rolling", async () => {
     render(EsserCheckPanel, {
       fields: characterFields(),
@@ -227,6 +246,25 @@ describe("EsserCheckPanel (#5839)", () => {
     await roll();
     await fireEvent.click(byId("apply-strike"));
     expect(byId("applied").textContent).toContain("Already out");
+  });
+
+  it("keeps Apply available and reports when the counter is unavailable", async () => {
+    rolls = [3];
+    render(EsserCheckPanel, {
+      fields: characterFields(),
+      templateId: CHARACTER,
+      service,
+      onApplyStrike: () => null,
+    });
+    await fireEvent.click(byId("mode-opposed"));
+    await fireEvent.click(byId("opponent-total-mode"));
+    await fireEvent.input(byId("opponent-total"), { target: { value: "15" } });
+    await roll();
+    const apply = byId("apply-strike") as HTMLButtonElement;
+    await fireEvent.click(apply);
+    expect(apply.disabled).toBe(false);
+    expect(byId("applied").textContent).toContain("counter is unavailable");
+    expect(apply.textContent).toContain("Apply 1 Strike");
   });
 
   it("shows no Apply button for read-only viewers", async () => {

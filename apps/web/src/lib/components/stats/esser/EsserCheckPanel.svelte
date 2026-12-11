@@ -121,6 +121,12 @@
       } else {
         error = outcome.reason;
       }
+    } catch {
+      // A check may have rolled one or both dice before history persistence
+      // failed, so make that partial side effect clear without exposing the
+      // underlying storage error.
+      error =
+        "Could not complete this check. A roll may already be saved to dice history.";
     } finally {
       running = false;
     }
