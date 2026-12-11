@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { resolve } from "$app/paths";
   import { p2pHost } from "#lib/cloud-bridge/p2p/host-service.svelte.js";
   import { getGuestViewFromPathname } from "#lib/utils/guest-session.js";
@@ -16,6 +17,30 @@
   let p2pLoading = $state(false);
   let p2pLink = $state<string | null>(null);
   let p2pCopied = $state(false);
+  // Ending a session disconnects every guest, so each action asks first.
+  let confirmAction = $state<"stop" | "new" | null>(null);
+  let ending = $state(false);
+  // The trigger disappears while the confirm shows, so focus moves to the
+  // confirm button and returns to the trigger on Cancel.
+  let returnFocusTo: "stop" | "new" | null = null;
+  let newLinkButton = $state<HTMLButtonElement | null>(null);
+  let stopButton = $state<HTMLButtonElement | null>(null);
+
+  function focusOnMount(node: HTMLElement) {
+    node.focus();
+  }
+
+  const askToConfirm = (action: "stop" | "new") => {
+    returnFocusTo = action;
+    confirmAction = action;
+  };
+
+  const cancelConfirm = async () => {
+    confirmAction = null;
+    await tick();
+    (returnFocusTo === "new" ? newLinkButton : stopButton)?.focus();
+    returnFocusTo = null;
+  };
 
   function syncActiveP2PLink() {
     const peerId = p2pHost.activePeerId;
@@ -67,6 +92,34 @@
     }
   };
 
+  /** Ends the live session: guests are disconnected and the link stops working. */
+  const endSession = async () => {
+    ending = true;
+    error = null;
+    try {
+      await p2pHost.endSession();
+      p2pLink = null;
+      p2pCopied = false;
+      return true;
+    } catch (err) {
+      console.error(err);
+      error = "Failed to stop the live session";
+      return false;
+    } finally {
+      ending = false;
+      confirmAction = null;
+    }
+  };
+
+  const handleStop = async () => {
+    await endSession();
+  };
+
+  /** Replaces the link: ends this session and starts a new one with a new link. */
+  const handleNewLink = async () => {
+    if (await endSession()) await handleP2PStart();
+  };
+
   function onKeyDown(e: KeyboardEvent) {
     if (e.key === "Escape") {
       close();
@@ -75,6 +128,67 @@
 </script>
 
 <svelte:window onkeydown={onKeyDown} />
+
+{#snippet sessionControls()}
+  {#if confirmAction}
+    <div
+      class="space-y-3 rounded border border-red-900/60 bg-red-950/30 p-3"
+      role="group"
+      aria-labelledby="share-confirm-text"
+    >
+      <p id="share-confirm-text" class="text-xs text-gray-200">
+        {confirmAction === "stop"
+          ? "Stop the session? Everyone connected is disconnected and this link stops working."
+          : "Make a new link? Everyone connected is disconnected and this link stops working. Only people with the new link can join."}
+      </p>
+      <div class="flex gap-2">
+        <button
+          type="button"
+          class="flex-1 rounded border border-red-700 bg-red-900/50 px-3 py-2 text-xs font-bold text-red-100 transition-colors hover:bg-red-800"
+          use:focusOnMount
+          onclick={confirmAction === "stop" ? handleStop : handleNewLink}
+          disabled={ending}
+          aria-busy={ending}
+        >
+          {confirmAction === "stop" ? "Stop session" : "Make new link"}
+        </button>
+        <button
+          type="button"
+          class="flex-1 rounded border border-gray-600 px-3 py-2 text-xs text-gray-200 transition-colors hover:bg-gray-800"
+          onclick={cancelConfirm}
+          disabled={ending}
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
+  {:else}
+    <div class="flex gap-2">
+      <button
+        type="button"
+        class="flex flex-1 items-center justify-center gap-2 rounded border border-cyan-800 px-3 py-2 text-xs text-cyan-300 transition-colors hover:bg-cyan-900/40"
+        bind:this={newLinkButton}
+        onclick={() => askToConfirm("new")}
+        disabled={p2pLoading}
+      >
+        <span class="icon-[lucide--refresh-cw] h-3.5 w-3.5" aria-hidden="true"
+        ></span>
+        New link
+      </button>
+      <button
+        type="button"
+        class="flex flex-1 items-center justify-center gap-2 rounded border border-red-800 px-3 py-2 text-xs text-red-300 transition-colors hover:bg-red-900/40"
+        bind:this={stopButton}
+        onclick={() => askToConfirm("stop")}
+        disabled={p2pLoading}
+      >
+        <span class="icon-[lucide--circle-stop] h-3.5 w-3.5" aria-hidden="true"
+        ></span>
+        Stop session
+      </button>
+    </div>
+  {/if}
+{/snippet}
 
 <div class="fixed inset-0 flex items-center justify-center z-[90] p-4">
   <!-- Backdrop -->
@@ -110,7 +224,9 @@
 
     <p class="text-xs mb-6 text-gray-400">
       Generate a live link to share your world via P2P. Recipients can view the
-      knowledge graph and notes in real-time while you keep this tab open.
+      knowledge graph and notes in real-time while you keep this tab open. Open
+      Share again at any time to copy the link, make a new one, or stop the
+      session.
     </p>
 
     {#if error}
@@ -170,6 +286,8 @@
             >
             <span class="ml-auto text-micro text-gray-500">Keep tab open</span>
           </div>
+
+          {@render sessionControls()}
         </div>
       {:else}
         <div
