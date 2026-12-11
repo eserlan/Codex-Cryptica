@@ -1,7 +1,11 @@
 name: "Pull Request Labeler"
 
+# `pull_request`, not `pull_request_target`: GitHub now blocks
+# `pull_request_target` on public repositories unless an Actions policy
+# allows it. A same-repo PR's token can still write labels; a fork's can't,
+# so fork PRs are skipped.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
 
 permissions:
@@ -14,6 +18,7 @@ env:
 
 jobs:
   label:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

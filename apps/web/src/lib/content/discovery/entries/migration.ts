@@ -11,6 +11,26 @@ import type { DiscoveryEntryInput } from "../schema";
  */
 export const migrationEntries: DiscoveryEntryInput[] = [
   {
+    id: "cif-import",
+    acknowledgedOverlap: [
+      {
+        with: "adventure-import",
+        reason:
+          "CIF creates linked vault entries. Adventure JSON packages playable scenarios.",
+      },
+    ],
+    pageKind: "import",
+    canonicalPath: "/cif-import",
+    primaryIntent: "generate a codex interchange format world file",
+    intentAliases: ["cif json generation guide", "ai prompt for cif import"],
+    userJob: "migrate",
+    uniqueValue:
+      "A tested world manifest and agent instructions for building linked vault entries from campaign notes in CIF 1.0.",
+    parentCluster: "migration",
+    indexable: true,
+    status: "live",
+  },
+  {
     id: "migrations-index",
     pageKind: "index",
     canonicalPath: "/migrations",

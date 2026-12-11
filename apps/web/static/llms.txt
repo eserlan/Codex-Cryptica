@@ -2,6 +2,8 @@
 
 > A private, local-first campaign manager for lore keepers who value privacy, speed, visual organisation, and AI-assisted worldbuilding.
 
+- [CIF 1.0 world import guide](https://codexcryptica.com/cif-import) and [plain-text agent prompt](https://codexcryptica.com/cif-import/prompt.txt) for generating linked vault entries from campaign notes.
+
 ## Core Product
 
 - [Codex Cryptica](https://codexcryptica.com/): The primary entry point. A free, local-first RPG campaign manager and worldbuilding tool.
