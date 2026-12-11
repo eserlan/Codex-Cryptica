@@ -80,11 +80,13 @@ export function pickEntityImage(entityId: string) {
 }
 
 export function showEntityImageToGuests(entity: {
+  id: string;
   title: string;
   image?: string;
 }) {
   if (!entity.image) return;
-  if (mapSession.showImageToPlayers(entity.title, entity.image)) {
+  // Sharing also reveals the entity to guests (map session media manager).
+  if (mapSession.showImageToPlayers(entity.title, entity.image, entity.id)) {
     notificationStore.notify("Shared image with guests", "success");
   }
 }

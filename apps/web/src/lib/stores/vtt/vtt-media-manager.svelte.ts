@@ -3,6 +3,7 @@ import type {
   VTTMessage,
   Token,
 } from "../../../types/vtt";
+import { revealEntityPatch } from "schema";
 import type { VaultStore } from "../vault.svelte";
 import { debugStore } from "../debug.svelte";
 
@@ -10,6 +11,11 @@ export interface VTTMediaDependencies {
   emit: (message: VTTMessage) => void;
   getTokens: () => Record<string, Token>;
   getVault: () => VaultStore;
+  /**
+   * Told whether sharing an entity's image managed to reveal that entity to
+   * guests (`revealed`), or tried and failed to save the change.
+   */
+  onReveal?: (title: string, revealed: boolean) => void;
 }
 
 export class VTTMediaManager {
@@ -70,11 +76,16 @@ export class VTTMediaManager {
       title: token.name,
       imagePath,
     });
+    if (token.entityId) this.revealForGuests(token.entityId);
 
     return true;
   }
 
-  showImageToPlayers(title: string, imagePath: string) {
+  /**
+   * Shows an image to every guest. Sharing an entity's image also reveals
+   * that entity to guests, so they can open what they were just shown.
+   */
+  showImageToPlayers(title: string, imagePath: string, entityId?: string) {
     if (!imagePath) {
       console.warn("[MapSession] showImageToPlayers missing imagePath");
       return false;
@@ -90,7 +101,30 @@ export class VTTMediaManager {
       title,
       imagePath,
     });
+    const owner = entityId ?? this.entityWithImage(imagePath);
+    if (owner) this.revealForGuests(owner);
 
     return true;
+  }
+
+  private entityWithImage(imagePath: string): string | undefined {
+    const entities = this.deps.getVault().entities ?? {};
+    for (const id in entities) {
+      const e = entities[id];
+      if (e?.image === imagePath || e?.thumbnail === imagePath) return id;
+    }
+    return undefined;
+  }
+
+  private revealForGuests(entityId: string) {
+    const vault = this.deps.getVault();
+    const entity = vault.entities?.[entityId];
+    if (!entity) return;
+    const patch = revealEntityPatch(entity, vault.defaultVisibility);
+    if (!patch) return;
+    void vault.updateEntity(entityId, patch).then(
+      (saved) => this.deps.onReveal?.(entity.title, saved !== false),
+      () => this.deps.onReveal?.(entity.title, false),
+    );
   }
 }
