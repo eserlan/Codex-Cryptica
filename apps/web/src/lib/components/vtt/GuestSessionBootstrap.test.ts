@@ -25,11 +25,13 @@ vi.mock("$app/state", () => ({
 }));
 
 let capturedOnGraphData: ((graph: unknown) => void) | null = null;
+let capturedOnShareEnded: (() => void) | null = null;
 
 vi.mock("#lib/cloud-bridge/p2p/guest-service.js", () => ({
   p2pGuestService: {
-    connectToHost: vi.fn((_hostId, onGraphData) => {
-      capturedOnGraphData = onGraphData;
+    connectToHost: vi.fn((...args: any[]) => {
+      capturedOnGraphData = args[1];
+      capturedOnShareEnded = args[8];
       return new Promise(() => {});
     }),
     leaveSession: vi.fn(),
@@ -47,6 +49,7 @@ describe("GuestSessionBootstrap", () => {
     sessionModeStore.guestUsername = null;
     sessionModeStore.isGuestMode = false;
     capturedOnGraphData = null;
+    capturedOnShareEnded = null;
   });
 
   it("shows the guest login modal when opening a shared map link", () => {
@@ -95,5 +98,24 @@ describe("GuestSessionBootstrap", () => {
     expect(vault.status).toBe("error");
     expect(vault.errorMessage).toBeTruthy();
     expect(vault.repository.entities["existing-entity"]).toBeTruthy();
+  });
+
+  it("drops the shared world and says so when the GM ends the session", async () => {
+    sessionModeStore.guestUsername = "Tester";
+    render(GuestSessionBootstrap);
+    capturedOnGraphData?.({
+      entities: { "entity-1": { title: "Foo" } },
+    });
+    vault.selectedEntityId = "entity-1";
+    expect(capturedOnShareEnded).toBeTypeOf("function");
+
+    capturedOnShareEnded?.();
+
+    const heading = await screen.findByRole("heading", {
+      name: "The GM ended this live session",
+    });
+    await vi.waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(vault.repository.entities).toEqual({});
+    expect(vault.selectedEntityId).toBeNull();
   });
 });

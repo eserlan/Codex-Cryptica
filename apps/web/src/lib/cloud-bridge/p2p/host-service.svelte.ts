@@ -50,6 +50,8 @@ type HostDeps = {
   idGenerator?: IdGenerator;
 };
 
+const SHARE_ENDED_FLUSH_MS = 200;
+
 export class P2PHostService {
   private readonly connectionManager: PeerJSConnectionManager;
   private transport: P2PTransport;
@@ -437,6 +439,19 @@ export class P2PHostService {
       type: "SOUND_BITE_PLAY",
       entityId,
     });
+  }
+
+  /**
+   * Ends the live share on purpose: tells guests first, so they drop the
+   * shared world and stop trying to reconnect, then stops hosting. The old
+   * link stops working; the next session gets a new one.
+   */
+  async endSession(flushMs = SHARE_ENDED_FLUSH_MS) {
+    if (!this._isHosting) return;
+    this.transport.broadcast({ type: "SHARE_ENDED" });
+    // Give the message a moment to leave before the connections close.
+    if (flushMs > 0) await new Promise((r) => setTimeout(r, flushMs));
+    this.stopHosting();
   }
 
   stopHosting() {

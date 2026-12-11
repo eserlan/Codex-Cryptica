@@ -4,6 +4,7 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import GuestLoginModal from "#lib/components/modals/GuestLoginModal.svelte";
+  import GuestShareEndedNotice from "#lib/components/guest/GuestShareEndedNotice.svelte";
   import { p2pGuestService } from "#lib/cloud-bridge/p2p/guest-service.js";
   import {
     buildGuestRoutePath,
@@ -29,6 +30,16 @@
   const isGuestMode = $derived(!!shareId);
   let joinRejectionMessage = $state<string | null>(null);
   let isConnectedToHost = $state(false);
+  let shareEnded = $state(false);
+
+  /** The GM ended the share: drop the shared world from this device. */
+  const handleShareEnded = () => {
+    shareEnded = true;
+    isConnectedToHost = false;
+    modalUIStore.closeZenMode();
+    vault.selectedEntityId = null;
+    vault.repository.entities = {};
+  };
 
   const syncGuestGraphPayload = (graph: any) => {
     if (!graph.entities || typeof graph.entities !== "object") {
@@ -183,6 +194,7 @@
               joinRejectionMessage = `Join request was rejected: ${reason}`;
             }
           },
+          handleShareEnded,
         )
         .then(() => {
           isConnectedToHost = true;
@@ -227,7 +239,9 @@
   });
 </script>
 
-{#if isGuestMode && !sessionModeStore.guestUsername && !building}
+{#if shareEnded}
+  <GuestShareEndedNotice />
+{:else if isGuestMode && !sessionModeStore.guestUsername && !building}
   <GuestLoginModal
     onJoin={(username) => sessionModeStore.setGuestUsername(username)}
     rejectionMessage={joinRejectionMessage}

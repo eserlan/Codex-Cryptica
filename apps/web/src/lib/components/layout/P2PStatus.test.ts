@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
     },
   },
   sessionModeStore: { isGuestMode: false },
+  modalUIStore: { openShare: vi.fn() },
 }));
 
 vi.mock("#lib/cloud-bridge/p2p/host-service.svelte.js", () => ({
@@ -34,6 +35,9 @@ vi.mock("#lib/cloud-bridge/p2p/guest-service.js", () => ({
 }));
 vi.mock("#lib/stores/ui/session-mode.svelte.js", () => ({
   sessionModeStore: mocks.sessionModeStore,
+}));
+vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
+  modalUIStore: mocks.modalUIStore,
 }));
 
 import P2PStatus from "./P2PStatus.svelte";
@@ -56,6 +60,7 @@ describe("P2PStatus", () => {
       retryCount: 0,
     };
     mocks.sessionModeStore.isGuestMode = false;
+    mocks.modalUIStore.openShare.mockClear();
   });
 
   it("keeps an empty status region mounted before a session starts", () => {
@@ -101,5 +106,29 @@ describe("P2PStatus", () => {
       name: "P2P Connection Status",
     });
     expect(status.textContent).toContain("P2P Connection Failed");
+  });
+
+  it("lets the host open Share from the status pill", async () => {
+    mocks.p2pHost.isHosting = true;
+    render(P2PStatus);
+
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: "Live session: show link or stop sharing",
+      }),
+    );
+
+    expect(mocks.modalUIStore.openShare).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives guests a status pill, not a Share button", () => {
+    mocks.sessionModeStore.isGuestMode = true;
+    render(P2PStatus);
+
+    expect(
+      screen.queryByRole("button", {
+        name: "Live session: show link or stop sharing",
+      }),
+    ).toBeNull();
   });
 });

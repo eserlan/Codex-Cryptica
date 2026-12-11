@@ -2,7 +2,22 @@
 id: vtt-multiplayer
 title: Multiplayer, Chat & Voice
 description: Host a live VTT session from your browser, share the link with players, and use shared chat, rolls and voice. What the host and players can each do.
-tags: [vtt, multiplayer, p2p, host, guest, players, chat, voice, session, share]
+tags:
+  [
+    vtt,
+    multiplayer,
+    p2p,
+    host,
+    guest,
+    players,
+    chat,
+    voice,
+    session,
+    share,
+    link,
+    stop,
+    revoke,
+  ]
 rank: 5
 ---
 
@@ -16,6 +31,16 @@ Hosting is peer to peer, straight from your browser. There are no player account
 4. Send the link to your players. They open it in their browser to join.
 
 Keep the host tab open for as long as the session runs. When it closes, the session ends for everyone. Connecting players can still rely on network services to set up or relay the connection.
+
+## Getting the link again, or ending the session
+
+While you are hosting, a connection icon shows in the header. Select it, or open Share again, to see the live link.
+
+- Use the same link again for a player who lost it.
+- **New link** ends this session and starts a new one with a new link. Everyone connected is disconnected and the old link stops working, so only people you send the new link to can join.
+- **Stop session** ends the session. Everyone connected is disconnected, the shared world is closed on their devices, and the link stops working.
+
+Both ask you to confirm first. You cannot yet remove a single player while keeping the others connected: make a new link and send it only to the players who should stay.
 
 ## What players see and can do
 

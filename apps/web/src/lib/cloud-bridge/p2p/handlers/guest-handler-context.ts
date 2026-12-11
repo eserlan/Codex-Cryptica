@@ -24,6 +24,8 @@ export interface GuestSessionCallbacks {
   onBatchUpdate: (updates: Record<string, any>) => void;
   onThemeUpdate: (themeId: string) => void;
   onJoinRejected: ((reason: string, displayName: string) => void) | null;
+  /** The GM ended the live share. */
+  onShareEnded?: (() => void) | null;
 }
 
 /**

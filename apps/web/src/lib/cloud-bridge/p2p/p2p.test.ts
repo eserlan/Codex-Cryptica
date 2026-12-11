@@ -429,6 +429,35 @@ describe("P2P Services", () => {
       });
     });
 
+    describe("ending a live session", () => {
+      it("tells guests the share ended before it stops hosting", async () => {
+        await startHostingHelper(hostService);
+        const transport = (hostService as any).transport;
+        const conn = new MockConnection("guest-1");
+        (transport as any)._connections.push(conn as any);
+        const stop = vi.spyOn(transport, "stop");
+
+        await hostService.endSession(0);
+
+        expect(conn.send).toHaveBeenCalledWith({ type: "SHARE_ENDED" });
+        const sentAt = conn.send.mock.invocationCallOrder.at(-1)!;
+        expect(stop).toHaveBeenCalled();
+        expect(stop.mock.invocationCallOrder[0]).toBeGreaterThan(sentAt);
+        expect(hostService.isHosting).toBe(false);
+      });
+
+      it("does nothing when not hosting", async () => {
+        const transport = (hostService as any).transport;
+        const broadcast = vi.spyOn(transport, "broadcast");
+        const stop = vi.spyOn(transport, "stop");
+
+        await hostService.endSession(0);
+
+        expect(broadcast).not.toHaveBeenCalled();
+        expect(stop).not.toHaveBeenCalled();
+      });
+    });
+
     describe("hidden entities stay with the GM", () => {
       const sent = (conn: { send: { mock: { calls: any[][] } } }) =>
         conn.send.mock.calls.map(([message]) => message);
