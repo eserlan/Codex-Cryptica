@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { THEMES } from "schema";
+import type { WorldThemeId } from "schema";
 import { PublicLabelSchema } from "../labels";
 
 /**
@@ -251,6 +253,13 @@ export const AnswerConfigSchema = z.object({
    * From the shared canonical vocabulary — see `lib/content/labels.ts`.
    */
   labels: z.array(PublicLabelSchema).default([]),
+  /**
+   * World theme the page opens in, for a subject the default skin suits badly
+   * (#5770). Unset leaves the visitor's current browsing genre alone.
+   */
+  theme: z
+    .enum(Object.keys(THEMES) as [WorldThemeId, ...WorldThemeId[]])
+    .optional(),
   /** Optional discovery intent governance metadata. */
   discovery: AnswerDiscoverySchema.optional(),
   seo: z.object({

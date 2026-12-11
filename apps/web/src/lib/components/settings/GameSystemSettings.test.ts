@@ -2,7 +2,12 @@
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
-import { GameSystemRegistry, SYSTEM_NEUTRAL_ID, TOV_SYSTEM_ID } from "schema";
+import {
+  ESSER_SYSTEM_ID,
+  GameSystemRegistry,
+  SYSTEM_NEUTRAL_ID,
+  TOV_SYSTEM_ID,
+} from "schema";
 import {
   SystemProfileStore,
   type ISystemProfileStorage,
@@ -38,7 +43,7 @@ describe("GameSystemSettings (#3943)", () => {
   it("lists every registered system and starts on System Neutral", async () => {
     const { select } = await setup();
     const labels = [...select.options].map((o) => o.textContent);
-    expect(labels).toEqual(["System Neutral", "Tales of the Valiant"]);
+    expect(labels).toEqual(["System Neutral", "Tales of the Valiant", "ESSER"]);
     expect(select.value).toBe(SYSTEM_NEUTRAL_ID);
     expect(screen.queryByTestId("game-system-attribution")).toBeNull();
   });
@@ -56,6 +61,16 @@ describe("GameSystemSettings (#3943)", () => {
     ).toBe(true);
     expect(select.classList.contains("focus:border-chrome-text")).toBe(true);
     expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("saves ESSER to the vault and links to its rules (#5838)", async () => {
+    const { store, disk, select } = await setup();
+    await fireEvent.change(select, { target: { value: ESSER_SYSTEM_ID } });
+
+    await waitFor(() => expect(store.vaultSystemId).toBe(ESSER_SYSTEM_ID));
+    expect(disk.saveToDisk).toHaveBeenCalledWith("vault-1", ESSER_SYSTEM_ID);
+    const attribution = await screen.findByTestId("game-system-attribution");
+    expect(attribution.textContent).toContain("ESSER");
   });
 
   it("stores System Neutral as no profile", async () => {

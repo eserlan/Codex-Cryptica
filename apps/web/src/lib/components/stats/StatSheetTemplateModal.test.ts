@@ -285,4 +285,45 @@ describe("StatSheetTemplateModal", () => {
       );
     });
   });
+
+  describe("game system default template (#5838)", () => {
+    const templates = [
+      {
+        id: "builtin-dnd-character",
+        name: "D&D Character",
+        category: "character",
+        fields: [],
+      },
+      {
+        id: "builtin-esser-character",
+        name: "ESSER Character",
+        category: "character",
+        systemId: "esser",
+        fields: [],
+      },
+    ];
+
+    it("lists and marks the ESSER sheet first for an ESSER character", () => {
+      templateState.templates = templates;
+      render(StatSheetTemplateModal, {
+        entity: buildEntity({ type: "character", systemId: "esser" }),
+      });
+      const options = screen.getAllByTestId("stat-sheet-template-option");
+      expect(options[0].textContent).toContain("ESSER Character");
+      const badges = screen.getAllByTestId("stat-sheet-default-badge");
+      expect(badges).toHaveLength(1);
+      expect(badges[0].textContent).toContain("Default for ESSER");
+      expect(options[0].contains(badges[0])).toBe(true);
+    });
+
+    it("marks nothing when the system names no default", () => {
+      templateState.templates = templates;
+      render(StatSheetTemplateModal, {
+        entity: buildEntity({ type: "character" }),
+      });
+      expect(screen.queryByTestId("stat-sheet-default-badge")).toBeNull();
+      const options = screen.getAllByTestId("stat-sheet-template-option");
+      expect(options[0].textContent).toContain("D&D Character");
+    });
+  });
 });

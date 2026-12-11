@@ -51,7 +51,7 @@ const summary: AnswerSummary = {
   question: "How do you run a chase in a tabletop RPG?",
   kind: "how-to",
   shortAnswer:
-    "Run a chase as a race to a conclusion, not as combat movement with dice: track relative progress in zones rather than feet, keep the gap visible to everyone, spend complications that force choices instead of identical checks, give every character a job, and end the chase the moment the outcome stops being in doubt. The frame below works with any system, and the system references name the two published procedures most worth borrowing from.",
+    "Run a chase as a race to a conclusion: use your game's chase rules when available, or resolve uncertain actions with the usual rules after stating how their outcomes could change the visible gap, risk or cost. Give everyone a useful role, offer routes with different consequences, and end when one side reaches its stated goal or catches the other. The examples below use an optional zone tracker; they do not replace a game's rules.",
   category: "adventure-design",
   publishedAt: "2026-09-16",
   labels: [],

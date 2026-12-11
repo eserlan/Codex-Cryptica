@@ -128,6 +128,13 @@ export const CRIME_CAMPAIGNS_TOPIC_CONFIG = {
             "Make escalating fictional consequences visible without removing player agency.",
         },
         {
+          href: "/answers/how-do-you-run-a-chase-in-a-tabletop-rpg",
+          title: "Run a chase, on foot or by car",
+          badge: "Game mechanics",
+          description:
+            "Track the gap, offer risky routes and decide how the crew can get away.",
+        },
+        {
           href: "/generators/heist",
           title: "Heist Generator",
           badge: "Generator",
@@ -200,6 +207,12 @@ export const CRIME_CAMPAIGNS_TOPIC_CONFIG = {
   },
   relatedHeading: "Related campaign resources",
   relatedTopics: [
+    {
+      title: "Codex Cryptica for crime sandbox campaigns",
+      href: "/for/crime-sandbox-campaigns",
+      description:
+        "See how to keep crews, contacts, scores and heat connected in one campaign vault.",
+    },
     {
       title: "Sandbox RPG campaigns",
       href: "/for/sandbox-campaigns",

@@ -30,6 +30,8 @@
   import PublicPageContainer from "#lib/components/seo/PublicPageContainer.svelte";
   import { PUBLIC_LAYOUT } from "#lib/components/seo/marketing-shell.js";
   import type { AnswerBlock } from "#lib/content/answers/schema.js";
+  import { publicThemeStore } from "#lib/stores/public-theme.svelte.js";
+  import { themeBootstrapScript } from "#lib/theme/theme-bootstrap.js";
   import type { PageData } from "./$types";
 
   let { data }: { data: PageData } = $props();
@@ -117,6 +119,12 @@
       path: answerPath(answer),
     });
   });
+
+  // A themed Answer establishes the public browsing genre, as themed examples
+  // and topic hubs do. The marketing layout owns the preview and cleanup.
+  $effect(() => {
+    if (data.answer.theme) publicThemeStore.setTheme(data.answer.theme);
+  });
 </script>
 
 <!-- Authored copy may cite sources as [label](url); render those as links
@@ -148,6 +156,12 @@
     {:else}{segment.text}{/if}
   {/each}
 {/snippet}
+
+<svelte:head>
+  <!-- Themes the prerendered page before first paint (#5149). -->
+  <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+  {@html themeBootstrapScript(answer.theme, { includeWorkspace: true })}
+</svelte:head>
 
 <SeoHead
   title={answer.seo.title}

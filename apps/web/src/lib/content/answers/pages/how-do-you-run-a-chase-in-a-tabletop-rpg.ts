@@ -25,7 +25,7 @@ export const howDoYouRunAChaseInATabletopRpg: AnswerConfigInput = {
       items: [
         {
           term: "A visible gap",
-          text: "Track relative progress, not positions on a grid: the quarry is two zones ahead, the guards closed to one. A row of tokens, a simple tracker, or even spare dice works. When everyone can see the gap shrink or stretch, every roll matters.",
+          text: "Track relative progress, not grid positions: the quarry starts two zones ahead; the guards catch them at zero. Use a published chase subsystem if available. Otherwise, state what success, failure or a mixed result could change before resolving an uncertain action with the usual rules, then update the tracker. A navigator's shortcut might widen the gap; a passenger's distraction might help the driver's roll. Optionally, agree that a clear success shifts the gap one zone and decide what failure or a mixed result costs.",
         },
         {
           term: "A finish line for each side",
@@ -50,27 +50,72 @@ export const howDoYouRunAChaseInATabletopRpg: AnswerConfigInput = {
       heading: "Foot, mounted and vehicle chases share the frame",
       paragraphs: [
         "Only the complications and the scale change. On foot, zones are tight and crowds, doors and fences do the work. Mounted, the mount becomes a shared resource that can tire or panic, which adds a second tracker worth watching. With vehicles or ships, widen the zones, give the crew stations or roles, and let speed itself become the complication when turning or terrain intrudes.",
-        "Published systems mostly differ in how they formalise the same idea. The fifth edition Dungeon Master's Guide procedure limits repeated dashing with exhaustion and supplies urban and wilderness complication tables; Pathfinder Second Edition builds chases from obstacles and chase points with shortcut paths that suit different character strengths. Either works as a reference when adapting the frame above to a specific table.",
+        "The 2014 fifth edition Dungeon Master's Guide limits repeated dashing with exhaustion and supplies complication tables. Pathfinder Second Edition's GM Core uses obstacles, chase points and character-specific shortcuts. Use your edition's rules as written, or borrow either as a reference.",
+      ],
+    },
+    {
+      kind: "list",
+      heading: "How do you run a car chase?",
+      intro:
+        "Keep the same five pieces, but make the zones whole stretches of the city and let the car itself be something the crew can lose.",
+      items: [
+        {
+          term: "Split the car into jobs",
+          text: "The driver chooses how hard to push, a navigator picks the route and knows what is round the corner, and anyone else deals with the pursuers: watching for them, misleading them or talking to whoever is on the other end of the phone. Nobody should spend the chase just holding on.",
+        },
+        {
+          term: "Give the car three conditions",
+          text: "Mark it fine, battered or finished. A failed risk can cost distance or condition, and the players often get to choose which. A battered car still moves but draws attention; a finished one turns the scene into a foot chase.",
+        },
+        {
+          term: "Use the city as the complication",
+          text: "A raised bridge, a market day, a one-way system, a patrol car idling at the lights. Offer a fast route with something at stake and a slow route that lets the gap close, so the decision matters more than the driving roll.",
+        },
+        {
+          term: "Let them win without outrunning anyone",
+          text: "Ditching the car, swapping it, hiding in plain sight or reaching someone who will vouch for them all end the chase. Decide what the pursuers still know afterwards: a face, a number plate or nothing.",
+        },
+      ],
+    },
+    {
+      kind: "example",
+      heading: "A car chase through North Quay",
+      paragraphs: [
+        "Two security staff pursue the crew from a developer's office over a disputed lease. The gap starts at two zones. The crew must reach a music venue unseen; the van catches them at zero. The stage manager wants the lease as evidence against the developer and will hide the crew if they bring it.",
+      ],
+      items: [
+        {
+          term: "The swing bridge",
+          text: "The swing bridge is about to open, so they take the ring road: lose one zone of lead, keep the car fine. The van is now one zone behind.",
+        },
+        {
+          term: "The night market",
+          text: "They drive through the crowd. A successful risky manoeuvre keeps the gap and car condition; witnesses remember them. Going on foot keeps the car hidden but splits the crew and lets the van close in.",
+        },
+        {
+          term: "The last street",
+          text: "Still one zone ahead, they choose the loading yard. The navigator guides them through its service lane as the stage manager opens the roller door. Resolve the approach with the usual rules: success hides them from the van, so they reach the venue unseen and the chase ends; the manager gets the lease copy. On failure, the van sees them and they can flee on foot, bargain or face security. If the manager refuses, they keep the lease and choose another route while the pursuit continues.",
+        },
       ],
     },
     {
       kind: "example",
       heading: "A market chase, weak and strong",
       paragraphs: [
-        "The party's informant bolts through a crowded market with the city watch behind them, and the table joins the pursuit.",
+        "The party escorts its informant to a boat through a crowded market; the same city watch pursues them in both versions. The gap starts at two zones, and the watch catches them at zero. Use the game's chase rules if available. For this comparison only, assume usual rules resolve each uncertain action, with the optional fallback that success gains one zone and failure lets the watch close one.",
       ],
       items: [
         {
           term: "The weak version",
-          text: "The GM calls for Athletics checks each round while describing stalls blurring past. The fastest characters pull ahead, the slowest fall behind with nothing to do, and after six near-identical rolls the GM decides the informant escapes because the scene has gone on long enough.",
+          text: "The runner makes the same Athletics check at each stretch. In one illustrative branch, the first check fails, closing the gap from two zones to one; the next two succeed, widening it to three. They reach the boat and escape with the watch behind them. Each roll changes progress, but the party never chooses a route, risk or cost.",
         },
         {
           term: "The strong version",
-          text: "The GM sets three zones (stalls, canal bridge, rooftops) with one complication each, shows the gap starting at two zones, and names the finish lines: the informant's boat vs the gap closing to zero. The rogue picks routes, the scholar spots a shortcut through a bakery, the fighter topples carts to slow the watch. The informant reaches the boat exactly as the gap hits one zone, and the table feels the near miss.",
+          text: "The direct lane has three obstacles: the canal bridge, a bottleneck at the stalls and the quay gate. Before the bridge, the scholar spots a bakery passage that skips it but exposes the party to witnesses, leaving two obstacles on that route. They choose it. In this illustrative branch, the usual rules give them success at the passage, so the optional tracker widens their lead from two zones to three. They fail at each of the two remaining obstacles, letting the watch close to two, then one. They reach the boat and escape. Other results could leave the watch at zero and capture them; the obstacles alone decide nothing.",
         },
         {
           term: "Why it works",
-          text: "The strong version replaces repeated identical checks with three genuine decisions, keeps every character involved through split jobs, and lets the visible gap rather than GM fiat decide when the chase ends.",
+          text: "The route trades fewer obstacles for greater exposure. The stated results settle the chase; obstacle count sets the challenges.",
         },
       ],
     },
@@ -94,19 +139,19 @@ export const howDoYouRunAChaseInATabletopRpg: AnswerConfigInput = {
       system: "Dungeons & Dragons 5th Edition",
       rationale:
         "The Dungeon Master's Guide chase procedure limits repeated dashing with exhaustion and supplies urban and wilderness complication tables.",
-      href: "https://www.dndbeyond.com/",
+      href: "https://www.dndbeyond.com/posts/943-how-to-create-gripping-chase-scenes-in-d-d",
     },
     {
       system: "Pathfinder Second Edition",
       rationale:
         "The GM Core chase subsystem builds pursuits from obstacles and chase points, with shortcut paths that suit different character strengths.",
-      href: "https://paizo.com/pathfinder",
+      href: "https://2e.aonprd.com/Rules.aspx?ID=3049",
     },
   ],
   codexConnection: {
     heading: "Borrow terrain and crowds from the generators",
     paragraphs: [
-      "Complications are the prep-heavy part of a chase, and they are exactly what generators produce quickly: a settlement gives dense streets, markets and rooftops with obstacles built in, an encounter builds the pursuing force, and a tavern supplies a crowded room to crash through when the chase goes indoors.",
+      "Use a settlement generator to choose an urban location, then turn one feature into an obstacle with contrasting costs: a market might offer a fast route that exposes the vehicle and a quiet detour that gives pursuers ground. An encounter generator can help size the pursuing force, and a tavern can supply a crowded indoor location.",
       "That material is system-neutral, so the same chase terrain serves a fifth edition table, a Pathfinder table, or anything lighter without conversion.",
     ],
     linkText: "Generate a settlement to chase through",
@@ -116,7 +161,7 @@ export const howDoYouRunAChaseInATabletopRpg: AnswerConfigInput = {
     {
       title: "Settlement Generator",
       description:
-        "Dense streets, markets and rooftops: ready-made chase terrain with complications built in.",
+        "Choose an urban location, then turn one feature into an obstacle with contrasting costs.",
       href: "/generators/settlement",
     },
     {
@@ -143,6 +188,14 @@ export const howDoYouRunAChaseInATabletopRpg: AnswerConfigInput = {
     "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
     "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
     "what-rpg-systems-work-best-for-a-gta-style-campaign",
+  ],
+  relatedTopics: [
+    {
+      title: "Crime & Urban Sandbox Campaigns",
+      description:
+        "Find campaign systems, city design, rival factions, heat mechanics and solo play in one topic hub.",
+      href: "/topics/crime-campaigns",
+    },
   ],
   discovery: metadata.discovery,
   seo: {

@@ -261,4 +261,38 @@ describe("DetailProposals Component", () => {
     // Suppression set on navigation should persist for this session
     expect(proposerStore.analyzeEntityById).not.toHaveBeenCalled();
   });
+
+  it("expands when there are proposals to review", async () => {
+    (proposerStore.getActiveProposalsForEntity as any).mockReturnValue([
+      {
+        id: "1",
+        targetId: "target-1",
+        type: "related",
+        confidence: 0.9,
+        reason: "Reason 1",
+      },
+    ]);
+
+    render(DetailProposals, { isEditing: false });
+    await vi.runOnlyPendingTimersAsync();
+
+    const section = screen.getByTestId(
+      "oracle-suggestions",
+    ) as HTMLDetailsElement;
+    expect(section.open).toBe(true);
+  });
+
+  it("stays collapsed when there is nothing new to review", async () => {
+    (proposerStore.getActiveHistoryForEntity as any).mockReturnValue([
+      { id: "old", targetId: "target-1" },
+    ]);
+
+    render(DetailProposals, { isEditing: false });
+    await vi.runOnlyPendingTimersAsync();
+
+    const section = screen.getByTestId(
+      "oracle-suggestions",
+    ) as HTMLDetailsElement;
+    expect(section.open).toBe(false);
+  });
 });

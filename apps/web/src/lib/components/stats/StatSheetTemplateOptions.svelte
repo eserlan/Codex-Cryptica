@@ -7,11 +7,16 @@
     templates,
     category,
     systemId = null,
+    defaultTemplateId = null,
+    systemLabel = null,
     onApply,
   }: {
     templates: StatSheetTemplate[];
     category: string;
     systemId?: string | null;
+    /** The game system's recommended sheet for this category (#5838). */
+    defaultTemplateId?: string | null;
+    systemLabel?: string | null;
     onApply: (templateId: string) => void;
   } = $props();
 
@@ -23,6 +28,7 @@
       templates,
       category,
       systemId,
+      defaultTemplateId,
     ),
   );
   const categoryLabel = $derived(
@@ -39,6 +45,18 @@
     data-testid="stat-sheet-template-option"
   >
     <span class="text-xs font-bold text-theme-text">{template.name}</span>
+    {#if defaultTemplateId && template.id === defaultTemplateId}
+      <span
+        class="flex items-center gap-1 text-micro font-bold uppercase tracking-wider text-theme-text"
+        data-testid="stat-sheet-default-badge"
+      >
+        <span
+          class="icon-[lucide--star] h-3 w-3 text-theme-primary"
+          aria-hidden="true"
+        ></span>
+        {systemLabel ? `Default for ${systemLabel}` : "Default"}
+      </span>
+    {/if}
     {#if template.description}
       <span class="text-micro text-theme-muted">{template.description}</span>
     {/if}

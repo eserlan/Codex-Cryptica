@@ -134,7 +134,8 @@ test.describe("Advanced Draw Button", () => {
       zenModal.locator("h1", { hasText: "Ancient Dragon" }),
     ).toBeVisible();
 
-    // Button should be in the DOM
+    // The draw action lives in the image menu
+    await zenModal.getByRole("button", { name: "Edit image" }).click();
     const zenDraw = zenModal.getByLabel(
       "Draw visualization for Ancient Dragon",
     );

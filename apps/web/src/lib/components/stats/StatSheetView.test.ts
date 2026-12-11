@@ -861,4 +861,141 @@ describe("StatSheetView", () => {
       expect(screen.queryByTestId("effective-value-note")).toBeNull();
     });
   });
+
+  describe("ESSER sheets (#5839)", () => {
+    const esserCharacterFields = () => [
+      { id: "agility", label: "Agility", type: "number", value: 2 },
+      {
+        id: "skills",
+        label: "Skills",
+        type: "item-table",
+        columns: [
+          { id: "skill", label: "Skill", type: "text" },
+          { id: "tier", label: "Tier bonus", type: "number" },
+          { id: "attribute", label: "Usual attribute", type: "text" },
+        ],
+        rows: [{ skill: "Stealth", tier: 3, attribute: "Agility" }],
+        linkVaultItems: false,
+      },
+      {
+        id: "strikes",
+        label: "Strikes taken",
+        type: "counter",
+        value: 1,
+        min: 0,
+        max: 3,
+      },
+    ];
+
+    const esserEntity = () =>
+      buildEntity({
+        type: "character",
+        statSheet: {
+          templateId: "builtin-esser-character",
+          fields: esserCharacterFields(),
+        },
+      } as Partial<Entity>);
+
+    const lastStrikes = () =>
+      updateEntity.mock.calls
+        .at(-1)?.[1]
+        .statSheet.fields.find((f: { id: string }) => f.id === "strikes")
+        ?.value;
+
+    beforeEach(() => {
+      vaultState.isGuest = false;
+    });
+
+    it("shows the check panel and strikes control only on ESSER sheets", () => {
+      const { unmount } = render(StatSheetView, { entity: esserEntity() });
+      expect(screen.getByTestId("stat-sheet-esser-check")).toBeTruthy();
+      expect(screen.getByTestId("stat-sheet-esser-strikes")).toBeTruthy();
+      unmount();
+
+      render(StatSheetView, {
+        entity: buildEntity({
+          statSheet: {
+            templateId: "builtin-dnd-npc",
+            fields: esserCharacterFields(),
+          },
+        } as Partial<Entity>),
+      });
+      expect(screen.queryByTestId("stat-sheet-esser-check")).toBeNull();
+      expect(screen.queryByTestId("stat-sheet-esser-strikes")).toBeNull();
+      expect(screen.queryByTestId("stat-sheet-esser-skill-roll")).toBeNull();
+    });
+
+    it("saves a strike taken with the strikes control", async () => {
+      render(StatSheetView, { entity: esserEntity() });
+      await fireEvent.click(screen.getByLabelText("Take 1 Strike"));
+      expect(lastStrikes()).toBe(2);
+    });
+
+    it("pre-fills the check panel from a skill row's roll icon", async () => {
+      render(StatSheetView, { entity: esserEntity() });
+      await fireEvent.click(screen.getByTestId("stat-sheet-esser-skill-roll"));
+      const skill = screen.getByTestId(
+        "stat-sheet-esser-check-skill",
+      ) as HTMLSelectElement;
+      expect(skill.value).toBe("0");
+      expect(
+        screen.getByTestId("stat-sheet-esser-check-roll").textContent,
+      ).toContain("Stealth + Agility (+5)");
+    });
+
+    it("applies a risked strike from a lost opposed check", async () => {
+      render(StatSheetView, { entity: esserEntity() });
+      await fireEvent.click(
+        screen.getByTestId("stat-sheet-esser-check-mode-opposed"),
+      );
+      await fireEvent.input(
+        screen.getByTestId("stat-sheet-esser-check-typed"),
+        {
+          target: { value: "1" },
+        },
+      );
+      await fireEvent.click(
+        screen.getByTestId("stat-sheet-esser-check-opponent-total-mode"),
+      );
+      await fireEvent.input(
+        screen.getByTestId("stat-sheet-esser-check-opponent-total"),
+        { target: { value: "20" } },
+      );
+      await fireEvent.click(screen.getByTestId("stat-sheet-esser-check-roll"));
+      const apply = await screen.findByTestId(
+        "stat-sheet-esser-check-apply-strike",
+      );
+      await fireEvent.click(apply);
+      expect(lastStrikes()).toBe(2);
+      expect(addResult).not.toHaveBeenCalled();
+    });
+
+    it("lets guests roll but not change strikes", async () => {
+      vaultState.isGuest = true;
+      render(StatSheetView, { entity: esserEntity() });
+      expect(screen.queryByLabelText("Take 1 Strike")).toBeNull();
+      await fireEvent.click(
+        screen.getByTestId("stat-sheet-esser-check-mode-opposed"),
+      );
+      await fireEvent.input(
+        screen.getByTestId("stat-sheet-esser-check-typed"),
+        {
+          target: { value: "1" },
+        },
+      );
+      await fireEvent.input(
+        screen.getByTestId("stat-sheet-esser-check-opponent-typed"),
+        { target: { value: "20" } },
+      );
+      await fireEvent.click(screen.getByTestId("stat-sheet-esser-check-roll"));
+      await screen.findByTestId("stat-sheet-esser-check-result");
+      expect(
+        screen.getByTestId("stat-sheet-esser-check-outcome").textContent,
+      ).toBe("Turned");
+      expect(
+        screen.queryByTestId("stat-sheet-esser-check-apply-strike"),
+      ).toBeNull();
+      expect(updateEntity).not.toHaveBeenCalled();
+    });
+  });
 });

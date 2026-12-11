@@ -5,6 +5,7 @@ export const howDoYouRunASoloCrimeSandboxRpg: AnswerConfigInput = {
   slug: "how-do-you-run-a-solo-crime-sandbox-rpg",
   category: metadata.summary.category,
   labels: metadata.summary.labels,
+  theme: "modern",
   publishedAt: metadata.summary.publishedAt,
   question: metadata.summary.question,
   kind: metadata.summary.kind,
@@ -131,7 +132,7 @@ export const howDoYouRunASoloCrimeSandboxRpg: AnswerConfigInput = {
       kind: "example",
       heading: "Worked example: the cold-storage ledger",
       paragraphs: [
-        "Ilya Venn, a former ferry clerk, owes two payments to the Dock Syndicate. Heat sits at one of six segments after a noisy delivery. The job board offers a paid theft of a cold-storage ledger for a food merchant, an escort job for the Neighbourhood Association, and a quiet delivery for an unknown patron. Ilya takes the ledger job because only it pays enough to meet the debt, even though the Harbour Watch will notice a loss at the docks.",
+        "Ilya Venn, a former ferry clerk, owes two payments to the Dock Syndicate. Heat sits at one of six segments after a noisy delivery. The job board offers a paid copy of the cold-storage ledger for a food merchant who needs its stock information, an escort job for the Neighbourhood Association, and a quiet delivery for an unknown patron. Ilya takes the ledger job because only it pays enough to meet the debt, even though the Harbour Watch may investigate an intrusion at the docks.",
       ],
       items: [
         {
@@ -140,15 +141,15 @@ export const howDoYouRunASoloCrimeSandboxRpg: AnswerConfigInput = {
         },
         {
           term: "The job",
-          text: "Inside, Ilya tries to copy the ledger while the clerk checks the yard. The chosen rules resolve the attempt as a partial success: the copy is made, but it takes too long and a yard camera records a figure leaving. That is a stated heat trigger, so Heat fills one segment and moves to two of six. The camera did not see a face, so no second segment is added.",
+          text: "Inside, Ilya tries to copy the ledger while the clerk checks the yard. The chosen rules resolve the attempt as a partial success: the copy is made, but it takes too long. The clerk returns, glimpses someone copying pages without seeing their face, and reports the intrusion directly to the Harbour Watch; a yard camera also records an unidentified figure leaving. Those observations establish one heat trigger, so Heat fills one segment and moves to two of six. The camera did not see a face, so no second segment is added.",
         },
         {
           term: "Faction reaction",
-          text: "The job ends the week, so active project clocks are checked. The Harbour Watch wanted arrests before an inspection and has just gained a recorded incident; its clock fills one segment to two of four. The Dock Syndicate was not acting this week and does not move. In the reaction scene the merchant pays in full but warns that the watch has asked cold stores for their camera records.",
+          text: "The job ends the week, so active project clocks are checked. The Harbour Watch wanted arrests before an inspection and receives the clerk's report of the intrusion; its clock fills one segment to two of four. The Dock Syndicate was not acting this week and does not move. The merchant accepts the agreed copy and pays in full, then warns that the watch has asked cold stores for their camera records.",
         },
         {
           term: "Downtime and persistence",
-          text: "Ilya pays one debt instalment, records the clerk as a compromised contact, notes that the watch holds an unidentified recording, and writes a new board. One offer grows directly from the fallout: the clerk, through a cousin, will pay to learn who ordered the copy. The next session starts from changed ground rather than a fresh city.",
+          text: "Ilya pays one debt instalment, records the clerk as a compromised contact, notes that the watch holds an unidentified recording, and writes a new board. One offer grows directly from the fallout: the clerk, through a cousin, will pay to learn who commissioned the copy. The next session starts from changed ground rather than a fresh city.",
         },
       ],
     },

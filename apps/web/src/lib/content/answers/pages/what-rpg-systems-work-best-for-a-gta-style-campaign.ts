@@ -5,6 +5,7 @@ export const whatRpgSystemsWorkBestForAGtaStyleCampaign: AnswerConfigInput = {
   slug: "what-rpg-systems-work-best-for-a-gta-style-campaign",
   category: metadata.summary.category,
   labels: metadata.summary.labels,
+  theme: "modern",
   publishedAt: metadata.summary.publishedAt,
   question: metadata.summary.question,
   kind: metadata.summary.kind,
@@ -102,15 +103,15 @@ export const whatRpgSystemsWorkBestForAGtaStyleCampaign: AnswerConfigInput = {
       items: [
         {
           term: "At the Copperhead County table",
-          text: "The crew accepts the score and starts at the cash office, using a flashback to establish that their driver parked a second car nearby earlier that day. Inside, a locked grille was not in the fence's description. The driver rolls three six-sided dice for the action she is using and takes the highest, a 5: in Forged in the Dark that is a success with a consequence. The grille opens, tripping a silent alert that turns a street camera onto their getaway and catches the second car's plate. After the score the crew is paid, heat rises for the recorded plate, and in downtime the crew chooses a Low downtime profile to cool Heat, leaving each member one free activity; one player rolls Bank to Live Large and clear stress. A rival faction clock advances two segments: the rivals now know someone hit them.",
+          text: "The crew accepts the score and uses a flashback to establish that their driver parked a second car nearby earlier that day. Inside, a locked grille was not in the fence's description. The driver forces it with an action roll that succeeds with a consequence: the grille opens, but its silent alert turns a street camera onto their getaway and records the second car's plate. The crew gets the rival's takings and is paid by the fence. The recorded plate raises Heat, and because the job hit a rival crew, its faction clock advances. In downtime, the crew chooses Low-profile to cool Heat, leaving each member one free activity; one player uses Bank/Live Large to clear stress.",
         },
         {
           term: "At the Everyday Heroes table",
-          text: "The same job is an adventure the GM has mapped in advance: the office layout, the guard rotation and the route to the second car are prepared locations and encounters. The driver makes ability checks and, if a fight starts, initiative-based combat with modern firearms. The camera on the grille is a clue the GM placed, and whether it becomes police attention next session is a decision the GM makes and notes, because the rules give the campaign no heat track to settle it. Play is more tactical and the city can be any modern city the GM describes; the campaign bookkeeping is the GM's own system.",
+          text: "The crew chooses the same approach: while one member distracts the guard, the driver forces the grille with a crowbar. Her ability check succeeds and they reach the cash, but the alert turns a street camera onto their getaway and records the second car's plate. Before play, the group agreed that the GM would note two consequences after each job: police follow up when the crew leaves identifiable evidence, and a crew whose money is taken responds. The GM records both; next session, police begin looking for the car and the rival crew comes after its takings. The prepared office map can help run this approach, but the group's simple note-based procedure, rather than a supplied heat or faction system, carries those consequences between jobs.",
         },
         {
           term: "What the comparison shows",
-          text: "Both tables played the same job. The first got turf pressure, police attention and a rival response from shared rules the whole table can see; the second got prepared tactical encounters and complete freedom over the city, paid for with GM-designed consequences. Neither is the better game in general. They are answers to different questions about who should carry the campaign between jobs.",
+          text: "Both crews got the cash and left the same evidence, so both face police attention and a rival response. Copperhead County supplies Heat, faction and downtime procedures for those consequences; this Everyday Heroes group agreed a simple procedure of its own. A prepared map can serve either table. The demonstrated difference is how much of the campaign procedure comes with the game and how much the group adds.",
         },
       ],
     },

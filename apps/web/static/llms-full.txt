@@ -2899,7 +2899,7 @@ To add a label to particular entries instead, use the **Add label** box on an en
 
 ### Suggested labels
 
-When an entry has descriptive information, Codex Cryptica can suggest labels already used in your vault, as well as recognised character roles, ancestries and creature types. These use the same local identity classification as artwork and silhouettes. Look below **Add label** in the entity panel or Zen view. Select a suggested label to add it, or choose **Accept all**. Dismiss suggestions you do not want; dismissed labels stay hidden on this device until the entry's information changes.
+When an entry has descriptive information, Codex Cryptica can suggest labels already used in your vault, as well as recognised character roles, ancestries and creature types. These use the same local identity classification as artwork and silhouettes. Look below **Add label** in the entity panel or Zen view and open **Suggested labels**. Select a suggested label to add it, or choose **Accept all**. Dismiss suggestions you do not want; dismissed labels stay hidden on this device until the entry's information changes.
 
 For additional semantic matches and new labels, expand **Suggest labels with AI** and choose **Analyse with AI**. This sends the entry's title, category and description and a limited set of visible vault label names to the configured AI provider. Hidden or draft entries are not eligible; extended notes and other entries' text are not sent. New labels are marked **New**, and nothing is added until you accept it. Local matching and manual labelling work without AI.
 
@@ -3915,7 +3915,7 @@ Built a monster you want in another campaign? A stash of magic items worth reusi
 
 Three ways in:
 
-- Open an entity and click **Send to Shelf** in the **More** menu, in the side panel or in Zen mode
+- Open an entity and click the **Send to Shelf** icon in the toolbar, in the side panel or in Zen mode. If the toolbar is narrow, it is in the **More** menu
 - Select several entities in the **graph**, right-click, and choose **Send to Shelf**
 - Do the same from the **table**
 
@@ -4447,7 +4447,7 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 
 ### [How do characters learn and improve their magic?](https://codexcryptica.com/answers/how-do-characters-learn-and-improve-their-magic)
 
-**Direct answer:** Characters improve by moving through separate gates: gaining access to magic, finding instruction, practising under supervision, and then earning independent competence and mastery. Progress stalls at bottlenecks such as scarce teachers, cost, risk, legal permission and the limits of the body or material. Design improvement as a wider repertoire, better reliability and finer control first, and reserve increases in scale for rare, priced steps, so that growth stays legible in fiction and fair at the table.
+**Direct answer:** Characters improve by moving through separate gates: gaining access to magic, finding instruction, practising under supervision, and then earning independent competence and mastery. Progress stalls at bottlenecks such as scarce teachers, cost, risk, legal permission and the limits of the body or material. In games whose rules set advancement by level or XP, keep those benefits on schedule; use the model to explain gains in fiction and guide freeform or homebrew magic.
 
 ### [How do fantasy cities defend against flying creatures and teleportation?](https://codexcryptica.com/answers/how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation)
 
@@ -4823,7 +4823,7 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 
 ### [How do you create an original magic system?](https://codexcryptica.com/answers/how-do-you-create-an-original-magic-system)
 
-**Direct answer:** Build the system from one combination rather than one novel effect: name the theme the magic is about, where it comes from, what the caster physically does, what it cannot do or must give up, and what changes for everyone else when it is used. Start from a familiar ability, change two of those parts at a time, and keep only the changes that produce a choice a reader or player can see. Originality is that recognisable combination and its consequences, not an effect nobody has described before.
+**Direct answer:** Build the system from one combination rather than one novel effect: name the theme the magic is about, where it comes from, what the caster physically does, what it cannot do or when it fails, and what changes for everyone else when it is used. Start from a familiar ability, change two of those parts at a time, and keep only the changes that produce a choice a reader or player can see. Originality is that recognisable combination and its consequences, not an effect nobody has described before.
 
 ### [How do you create memorable criminal factions and rival gangs?](https://codexcryptica.com/answers/how-do-you-create-memorable-criminal-factions-and-rival-gangs)
 
@@ -4963,7 +4963,7 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 
 ### [How do you run a GTA-inspired tabletop RPG campaign?](https://codexcryptica.com/answers/how-do-you-run-a-gta-inspired-tabletop-rpg-campaign)
 
-**Direct answer:** Run a GTA-inspired tabletop RPG campaign as a crime sandbox in one original fictional city: agree the tone and limits in session zero, build five districts and a three-faction triangle, then repeat a job loop of offer, legwork, job, getaway, and downtime. Track police heat separately from underworld reputation, and let every job change a district, a debt, or a faction position so the city the crew returns to is not the city they left.
+**Direct answer:** Run a GTA-inspired tabletop RPG campaign as a crime sandbox in one original fictional city: agree the tone and limits in session zero, build five districts and a three-faction triangle, then repeat a job loop of offer, legwork, job, getaway, and downtime. Track police heat separately from underworld reputation, and record a district, debt, or faction-position change only when a job's events support one; some jobs may leave the city unchanged.
 
 ### [How do you run a heist in a tabletop RPG?](https://codexcryptica.com/answers/how-do-you-run-a-heist-in-a-tabletop-rpg)
 
@@ -4983,7 +4983,7 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 
 ### [How do you run an open-world urban sandbox campaign?](https://codexcryptica.com/answers/how-do-you-run-an-open-world-urban-sandbox-campaign)
 
-**Direct answer:** Run an open-world urban sandbox by making one small city fully traversable instead of making a large city partly detailed: draw five linked districts on a simple neighbourhood map, give each district one recurring location, one named contact, and one thing players can change there, then connect the districts with rumours and progress clocks that advance whether the party visits or not. Each session, show what changed, offer the leads the city has produced, let the players choose where to go in any order, tick the clocks their choices fed or ignored, and end by asking where they are heading next so you prep only that ground.
+**Direct answer:** Run an open-world urban sandbox by making one small city fully traversable instead of making a large city partly detailed: draw five linked districts on a simple neighbourhood map, give each district one recurring location, one named contact, and one thing players can change there, then connect the districts with rumours and progress clocks that move when established actions, events, or schedules advance them, whether the party is present or not. Each session, show any changes that occurred, offer the leads the city has produced, let the players choose where to go in any order, review clocks for established causes, and end by asking where they are heading next so you prep only that ground.
 
 ### [How do you run an RPG campaign in one city?](https://codexcryptica.com/answers/how-do-you-run-an-rpg-campaign-in-one-city)
 
@@ -5143,7 +5143,7 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 
 ### [What are the different types of magic systems?](https://codexcryptica.com/answers/what-are-the-different-types-of-magic-systems)
 
-**Direct answer:** Magic systems are best classified on five separate axes rather than sorted into single boxes: where the power comes from (source), who can obtain it (access), how it is worked (method), how far its rules can be known in advance (predictability), and what job it does in the story (narrative function). Labels such as elemental, innate, ritual or hard each answer only one of those questions, so one system normally carries one label from every axis at once.
+**Direct answer:** Magic systems are best classified on five separate axes rather than sorted into single boxes: where the power comes from (source), who can obtain it (access), how it is worked (method), how far its rules can be known in advance (predictability), and what job it does in the story (narrative function). Labels such as innate, divine, ritual or hard each answer only one of those questions, so one system normally carries one label from every axis at once.
 
 ### [What are the pros and cons of becoming a Dungeon Master?](https://codexcryptica.com/answers/what-are-the-pros-and-cons-of-becoming-a-dungeon-master)
 
@@ -5555,6 +5555,12 @@ Codex Cryptica provides specialized, tailored landing pages, knowledge graphs, a
 **Summary:** Keep occult orders, research archives, expedition logs, and incomprehensible entities connected in one local-first workspace.
 
 **Overview:** Cosmic horror mysteries rarely reveal themselves in a straight line. A symbol found in session two turns out to belong to the research group mentioned six sessions later; an expedition log contradicts an official report; an NPC who seemed like a footnote is the only living person who has seen the same phenomenon. Codex Cryptica keeps those connections visible as the mystery grows so you always know what has been uncovered — and what is still waiting in the dark.
+
+### [Codex Cryptica for Crime Sandbox Campaigns](https://codexcryptica.com/for/crime-sandbox-campaigns)
+
+**Summary:** Build the city, plan the score, and remember who the crew crossed to pull it off.
+
+**Overview:** The score takes one session. The fallout takes the rest of the campaign. Three weeks later the crew walks back into the neighbourhood and you need to know who they still owe, which detective has their description, what the rival crew took while they were lying low, and why the bar owner no longer returns their calls. Spread across session notes, that is the part that gets forgotten, and it is the part that makes a crime sandbox feel alive.
 
 ### [Codex Cryptica for Cyberpunk RED Campaign Management](https://codexcryptica.com/for/cyberpunk-red)
 

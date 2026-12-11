@@ -6,6 +6,7 @@ export const howDoYouCreateMemorableCriminalFactionsAndRivalGangs: AnswerConfigI
     slug: "how-do-you-create-memorable-criminal-factions-and-rival-gangs",
     category: metadata.summary.category,
     labels: metadata.summary.labels,
+    theme: "modern",
     publishedAt: metadata.summary.publishedAt,
     question: metadata.summary.question,
     kind: metadata.summary.kind,

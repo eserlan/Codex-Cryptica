@@ -63,7 +63,7 @@ const summary: AnswerSummary = {
   question: "How do you run an open-world urban sandbox campaign?",
   kind: "framework",
   shortAnswer:
-    "Run an open-world urban sandbox by making one small city fully traversable instead of making a large city partly detailed: draw five linked districts on a simple neighbourhood map, give each district one recurring location, one named contact, and one thing players can change there, then connect the districts with rumours and progress clocks that advance whether the party visits or not. Each session, show what changed, offer the leads the city has produced, let the players choose where to go in any order, tick the clocks their choices fed or ignored, and end by asking where they are heading next so you prep only that ground.",
+    "Run an open-world urban sandbox by making one small city fully traversable instead of making a large city partly detailed: draw five linked districts on a simple neighbourhood map, give each district one recurring location, one named contact, and one thing players can change there, then connect the districts with rumours and progress clocks that move when established actions, events, or schedules advance them, whether the party is present or not. Each session, show any changes that occurred, offer the leads the city has produced, let the players choose where to go in any order, review clocks for established causes, and end by asking where they are heading next so you prep only that ground.",
   category: "adventure-design",
   publishedAt: "2026-12-09",
   labels: [],

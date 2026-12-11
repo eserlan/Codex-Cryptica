@@ -14,6 +14,7 @@ import {
 } from "./schema";
 import { getAllAnswerSlugs } from "../answers/registry";
 import { getAllExampleSlugs } from "../examples/registry";
+import { CRIME_CAMPAIGNS_TOPIC_CONFIG } from "../topics/crime-campaigns";
 
 describe("Landing Page Registry", () => {
   const mockRegistry: Record<string, LandingPageConfig> = {
@@ -1769,6 +1770,35 @@ describe("Landing Page Registry", () => {
       expect(page?.slug).toBe("custom-system");
       expect(page?.exampleGraph).toBeUndefined();
       expect(page?.disclaimer).toBeUndefined();
+    });
+  });
+
+  describe("Crime Sandbox Campaigns Pack", () => {
+    const page = getLandingPage("crime-sandbox-campaigns");
+
+    it("is a modern use-case page with a non-affiliation disclaimer", () => {
+      expect(page?.kind).toBe("use-case");
+      expect(page?.theme).toBe("modern");
+      expect(page?.disclaimer).toContain("not affiliated");
+    });
+
+    it("links reciprocally with the sandbox guide and out to the crime hub", () => {
+      const hrefs = page?.recommendedTools.map((tool) => tool.href);
+      expect(hrefs).toContain("/for/sandbox-campaigns");
+      expect(hrefs).toContain("/topics/crime-campaigns");
+      expect(
+        getLandingPage("sandbox-campaigns")?.recommendedTools.map(
+          (tool) => tool.href,
+        ),
+      ).toContain("/for/crime-sandbox-campaigns");
+      expect(
+        CRIME_CAMPAIGNS_TOPIC_CONFIG.relatedTopics.map((topic) => topic.href),
+      ).toContain("/for/crime-sandbox-campaigns");
+    });
+
+    it("keeps the trademark out of the page's headline copy", () => {
+      const headline = JSON.stringify([page?.seo, page?.hero, page?.cta]);
+      expect(headline).not.toMatch(/GTA|Grand Theft/i);
     });
   });
 });

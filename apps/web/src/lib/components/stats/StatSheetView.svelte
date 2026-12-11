@@ -15,13 +15,10 @@
     systemIdGenerator,
   } from "#lib/utils/runtime-deps.js";
   import ItemTableNode from "./presentation/nodes/ItemTableNode.svelte";
-  import TovLuckControl from "./TovLuckControl.svelte";
-  import TovDoomControl from "./TovDoomControl.svelte";
-  import {
-    computeEffectiveValues,
-    isTovLuckField,
-    isTovDoomField,
-  } from "@codex/stat-sheet-engine";
+  import { computeEffectiveValues } from "@codex/stat-sheet-engine";
+  import { resolveSheetFieldControls } from "./field-controls.js";
+  import EsserCheckPanel from "./esser/EsserCheckPanel.svelte";
+  import { esserSheetActions } from "./esser/esser-sheet-actions.js";
   import EffectiveValueNote from "./EffectiveValueNote.svelte";
 
   let {
@@ -36,6 +33,21 @@
 
   const readOnly = $derived(vault.isGuest);
   const fields = $derived(entity.statSheet?.fields ?? []);
+  // #5839: system counters (ToV Luck/Doom, ESSER Strikes) get their own control.
+  const fieldControls = $derived(
+    resolveSheetFieldControls(
+      entity.statSheet?.templateId,
+      fields,
+      "stat-sheet",
+    ),
+  );
+  // #5839: ESSER sheets get a check panel and skill-row roll shortcuts.
+  const esser = $derived(
+    esserSheetActions(entity.statSheet?.templateId, fields, (fieldId, value) =>
+      updateFieldValue(fieldId, value),
+    ),
+  );
+  let esserPrefill = $state<{ skillKey: string; nonce: number } | null>(null);
   const effectiveValues = $derived(
     computeEffectiveValues(fields, entity.traitSelections ?? []),
   );
@@ -188,6 +200,22 @@
   }
 </script>
 
+{#snippet skillRollShortcut(row: Record<string, unknown>, rIdx: number)}
+  <button
+    type="button"
+    class="inline-flex h-8 w-8 items-center justify-center rounded border border-transparent text-theme-text hover:border-theme-primary"
+    onclick={() =>
+      (esserPrefill = {
+        skillKey: String(rIdx),
+        nonce: (esserPrefill?.nonce ?? 0) + 1,
+      })}
+    aria-label={`Set up a check with ${String(row.alias || row.skill || "this skill")}`}
+    data-testid="stat-sheet-esser-skill-roll"
+  >
+    <span class="icon-[lucide--dices] h-3.5 w-3.5" aria-hidden="true"></span>
+  </button>
+{/snippet}
+
 <!-- fallow-ignore-next-line complexity -->
 {#if fields.length === 0}
   <div
@@ -227,6 +255,16 @@
   </div>
 {:else}
   <div class="flex flex-col gap-2" data-testid="stat-sheet-view">
+    {#if esser}
+      <EsserCheckPanel
+        {fields}
+        templateId={entity.statSheet?.templateId}
+        title={entity.title}
+        prefill={esserPrefill}
+        onApplyStrike={readOnly ? undefined : esser.applyStrike}
+        testIdPrefix="stat-sheet-esser-check"
+      />
+    {/if}
     {#each fields as field, index (`${field.id}-${index}`)}
       {#if visibleFieldIds.has(field.id)}
         {#if field.type === "heading"}
@@ -245,19 +283,13 @@
             ></span>
             {field.label}
           </button>
-        {:else if isTovLuckField(entity.statSheet?.templateId, field)}
-          <TovLuckControl
+        {:else if fieldControls.get(field.id)}
+          {@const control = fieldControls.get(field.id)!}
+          <control.component
             {field}
             {readOnly}
-            onChange={(value) => updateFieldValue(field.id, value)}
-            testIdPrefix="stat-sheet-tov-luck"
-          />
-        {:else if isTovDoomField(entity.statSheet?.templateId, field)}
-          <TovDoomControl
-            {field}
-            {readOnly}
-            onChange={(value) => updateFieldValue(field.id, value)}
-            testIdPrefix="stat-sheet-tov-doom"
+            onChange={(value: number) => updateFieldValue(field.id, value)}
+            testIdPrefix={control.testIdPrefix}
           />
         {:else if field.type === "counter"}
           <div
@@ -657,6 +689,10 @@
         {:else if field.type === "item-table"}
           <ItemTableNode
             {field}
+            rowAction={esser?.isSkillsField(field)
+              ? skillRollShortcut
+              : undefined}
+            rowActionLabel="Roll"
             catalogue={readOnly && field.stockLedger === true}
             context={{
               fields,

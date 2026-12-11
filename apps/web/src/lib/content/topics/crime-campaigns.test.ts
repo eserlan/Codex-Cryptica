@@ -41,11 +41,11 @@ describe("crime campaign topic hub (#5716)", () => {
     expect(resolves("/topics/not-a-real-crime-topic")).toBe(false);
   });
 
-  it("links all seven crime Answers back to the hub", () => {
+  it("links every Answer on the hub back to it", () => {
     const answers = listJobHubLinks(config).filter((link) =>
       link.href.startsWith("/answers/"),
     );
-    expect(answers).toHaveLength(7);
+    expect(answers).toHaveLength(8);
     for (const answer of answers) {
       expect(
         getAnswer(answer.href.slice(9))?.relatedTopics.map(
@@ -74,5 +74,23 @@ describe("crime campaign topic hub (#5716)", () => {
       expect(image.height).toBe(900);
     }
     expect(config.heroImage.src).not.toBe(config.funnel.image.src);
+  });
+
+  it("opens every crime Answer it links to in the modern theme", () => {
+    // Genre-neutral Answers the hub borrows keep the reader's own theme.
+    const shared = new Set(["how-do-you-run-a-chase-in-a-tabletop-rpg"]);
+    const slugs = [
+      ...config.primaryCta.supportingLinks,
+      ...config.jobs.flatMap((job) => job.links),
+    ]
+      .map((link) => link.href)
+      .filter((href) => href.startsWith("/answers/"))
+      .map((href) => href.replace("/answers/", ""))
+      .filter((slug) => !shared.has(slug));
+
+    expect(slugs).toHaveLength(7);
+    for (const slug of slugs) {
+      expect(getAnswer(slug)?.theme, slug).toBe("modern");
+    }
   });
 });
