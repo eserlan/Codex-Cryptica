@@ -186,7 +186,7 @@ vi.mock("../../stores/vault.svelte", () => {
       entities: {
         "entity-1": { id: "entity-1", title: "Entity 1", lore: "secrets" },
       },
-      defaultVisibility: "hidden",
+      defaultVisibility: "visible",
       onEntityUpdate: null,
       onEntityDelete: null,
       onBatchUpdate: null,
@@ -412,16 +412,134 @@ describe("P2P Services", () => {
       } as any);
 
       await vi.waitFor(() => {
-        expect(mockConn.send).toHaveBeenCalledWith({
-          type: "ENTITY_UPDATE",
-          payload: { id: "entity-1", title: "Entity 1" },
-        });
-        expect(mockConn.send).toHaveBeenCalledWith({
-          type: "ENTITY_BATCH_UPDATE",
-          payload: {
-            "entity-1": { id: "entity-1", title: "Entity 1" },
+        const updates = mockConn.send.mock.calls
+          .map(([message]: any[]) => message)
+          .filter((message: any) => message.type === "ENTITY_UPDATE");
+        // The batch goes out as the entity's full current state.
+        expect(updates).toEqual([
+          {
+            type: "ENTITY_UPDATE",
+            payload: { id: "entity-1", title: "Entity 1" },
           },
-        });
+          {
+            type: "ENTITY_UPDATE",
+            payload: { id: "entity-1", title: "Entity 1" },
+          },
+        ]);
+      });
+    });
+
+    describe("hidden entities stay with the GM", () => {
+      const sent = (conn: { send: { mock: { calls: any[][] } } }) =>
+        conn.send.mock.calls.map(([message]) => message);
+
+      const withEntities = async (
+        entities: Record<string, any>,
+        defaultVisibility: "visible" | "hidden",
+        run: (conn: any) => Promise<void>,
+      ) => {
+        const previous = { ...(vault.entities as any) };
+        const previousVisibility = vault.defaultVisibility;
+        Object.assign(vault.entities as any, entities);
+        (vault as any).defaultVisibility = defaultVisibility;
+        try {
+          await startHostingHelper(hostService);
+          const transport = (hostService as any).transport;
+          const conn = new MockConnection("guest-1");
+          (transport as any)._connections.push(conn as any);
+          await run(conn);
+        } finally {
+          for (const id of Object.keys(entities)) {
+            delete (vault.entities as any)[id];
+          }
+          Object.assign(vault.entities as any, previous);
+          (vault as any).defaultVisibility = previousVisibility;
+        }
+      };
+
+      it("sends a revealed entity and withdraws one that is hidden again", async () => {
+        await withEntities(
+          {
+            spy: { id: "spy", title: "The Spy", labels: ["revealed"] },
+          },
+          "hidden",
+          async (conn) => {
+            await vault.onEntityUpdate?.((vault.entities as any).spy as any);
+            (vault.entities as any).spy = {
+              id: "spy",
+              title: "The Spy",
+              labels: [],
+            };
+            await vault.onEntityUpdate?.((vault.entities as any).spy as any);
+
+            await vi.waitFor(() => {
+              expect(sent(conn)).toEqual(
+                expect.arrayContaining([
+                  {
+                    type: "ENTITY_UPDATE",
+                    payload: expect.objectContaining({ id: "spy" }),
+                  },
+                  { type: "ENTITY_DELETE", payload: "spy" },
+                ]),
+              );
+            });
+          },
+        );
+      });
+
+      it("never sends hidden entities in a batch update", async () => {
+        await withEntities(
+          {
+            villain: { id: "villain", title: "Secret Villain", labels: [] },
+            tavern: { id: "tavern", title: "Tavern", labels: ["revealed"] },
+          },
+          "hidden",
+          async (conn) => {
+            vault.onBatchUpdate?.({
+              villain: { labels: [] },
+              tavern: { labels: ["revealed"] },
+            } as any);
+
+            await vi.waitFor(() => {
+              expect(sent(conn)).toEqual(
+                expect.arrayContaining([
+                  { type: "ENTITY_DELETE", payload: "villain" },
+                  {
+                    type: "ENTITY_UPDATE",
+                    payload: expect.objectContaining({ id: "tavern" }),
+                  },
+                ]),
+              );
+            });
+            expect(JSON.stringify(sent(conn))).not.toContain("Secret Villain");
+          },
+        );
+      });
+
+      it("stops listening for visibility changes when hosting stops", async () => {
+        await startHostingHelper(hostService);
+        expect(vault.onDefaultVisibilityChange).toBeTypeOf("function");
+        hostService.stopHosting();
+        expect(vault.onDefaultVisibilityChange).toBeUndefined();
+      });
+
+      it("re-sends the shared graph when the default visibility changes", async () => {
+        await withEntities(
+          { villain: { id: "villain", title: "Secret Villain", labels: [] } },
+          "hidden",
+          async (conn) => {
+            expect(vault.onDefaultVisibilityChange).toBeTypeOf("function");
+            vault.onDefaultVisibilityChange?.("hidden");
+
+            await vi.waitFor(() => {
+              const graph = sent(conn).find(
+                (message: any) => message.type === "GRAPH_SYNC",
+              );
+              expect(graph?.payload.defaultVisibility).toBe("hidden");
+              expect(graph?.payload.entities.villain).toBeUndefined();
+            });
+          },
+        );
       });
     });
 
@@ -492,15 +610,20 @@ describe("P2P Services", () => {
         const conn = new MockConnection("guest-1");
         (transport as any)._connections.push(conn as any);
 
-        await vault.onEntityUpdate?.(shop(true) as any);
-        vault.onBatchUpdate?.({ "shop-1": shop(true) } as any);
+        (vault.entities as any)["shop-1"] = shop(true);
+        try {
+          await vault.onEntityUpdate?.(shop(true) as any);
+          vault.onBatchUpdate?.({ "shop-1": shop(true) } as any);
 
-        await vi.waitFor(() => {
-          expect(sentTo(conn, "ENTITY_UPDATE")).toHaveLength(1);
-          expect(sentTo(conn, "ENTITY_BATCH_UPDATE")).toHaveLength(1);
-        });
-        const update = sentTo(conn, "ENTITY_UPDATE")[0].payload;
-        const batch = sentTo(conn, "ENTITY_BATCH_UPDATE")[0].payload["shop-1"];
+          await vi.waitFor(() => {
+            expect(sentTo(conn, "ENTITY_UPDATE")).toHaveLength(2);
+          });
+        } finally {
+          delete (vault.entities as any)["shop-1"];
+        }
+        const [update, batch] = sentTo(conn, "ENTITY_UPDATE").map(
+          (message) => message.payload,
+        );
 
         for (const sent of [update, batch]) {
           expect(JSON.stringify(sent)).not.toContain(CANARY);

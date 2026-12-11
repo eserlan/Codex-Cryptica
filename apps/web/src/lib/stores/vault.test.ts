@@ -1106,6 +1106,17 @@ describe("VaultStore", () => {
       expect(testVault.defaultVisibility).toBe("hidden");
     });
 
+    it("tells a live share when the default visibility changes", async () => {
+      const onChange = vi.fn();
+      testVault.onDefaultVisibilityChange = onChange;
+      try {
+        await testVault.setDefaultVisibility("hidden");
+        expect(onChange).toHaveBeenCalledWith("hidden");
+      } finally {
+        testVault.onDefaultVisibilityChange = undefined;
+      }
+    });
+
     it("should broadcast vault updates", () => {
       vi.mocked(vaultRegistry).activeVaultId = "v1" as any;
       testVault.broadcastVaultUpdate();

@@ -2,6 +2,7 @@ import { BaseHandler, type P2PHandlerContext } from "./base-handler";
 import type { P2PMessage } from "../p2p-protocol";
 import type { P2PConnection } from "../transport/transport-interface";
 import * as Comlink from "comlink";
+import { isPlayerSafeEntity } from "schema";
 import { oracleBridge } from "../../oracle-bridge";
 import { buildGuestChatToolDependencies } from "../../../services/guest-chat-tools";
 
@@ -43,7 +44,10 @@ export class HostCharChatHandler extends BaseHandler {
     if (
       !entity ||
       entity.type !== "character" ||
-      !entity.guestChatConfig?.isEnabled
+      !entity.guestChatConfig?.isEnabled ||
+      // A character hidden from guests is not theirs to talk to, even if a
+      // guest learns its id.
+      !isPlayerSafeEntity(entity, context.vault.defaultVisibility)
     ) {
       connection.send({
         type: "GUEST_CHAR_CHAT_DONE",

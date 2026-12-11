@@ -68,6 +68,7 @@ export class VaultStore {
   onEntityUpdate?: (entity: LocalEntity) => void;
   onEntityDelete?: (entityId: string) => void;
   onBatchUpdate?: (updates: Record<string, Partial<LocalEntity>>) => void;
+  onDefaultVisibilityChange?: (visibility: "visible" | "hidden") => void;
 
   // Public stores are initialized synchronously by composeVault.
   public entityStore!: EntityStore;
@@ -491,6 +492,7 @@ export class VaultStore {
     this.defaultVisibility = v;
     const db = await getDB();
     await db.put("settings", v, "defaultVisibility");
+    this.onDefaultVisibilityChange?.(v);
   }
 
   async flushPendingSaves(timeoutMs?: number): Promise<void> {

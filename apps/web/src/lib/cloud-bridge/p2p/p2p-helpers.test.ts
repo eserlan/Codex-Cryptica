@@ -55,6 +55,7 @@ describe("p2p helpers", () => {
           id: "entity-1",
           title: "Entity 1",
           image: "images/a.png",
+          labels: ["revealed"],
           lore: "Host-only notes",
           _fsHandle: "runtime",
         } as any,
@@ -70,6 +71,7 @@ describe("p2p helpers", () => {
           id: "entity-1",
           title: "Entity 1",
           image: "images/a.png",
+          labels: ["revealed"],
         },
       },
       assets: {
@@ -79,6 +81,45 @@ describe("p2p helpers", () => {
       sharedMode: true,
       themeId: "theme-1",
     });
+  });
+
+  it("leaves hidden entities out of the shared graph and redacts links to them", () => {
+    const payload = buildSharedGraphPayload(
+      {
+        tavern: {
+          id: "tavern",
+          title: "Tavern",
+          labels: ["revealed"],
+          content: "Run by [[villain|a kindly host]].",
+        } as any,
+        villain: { id: "villain", title: "Secret Villain" } as any,
+        marked: {
+          id: "marked",
+          title: "Marked hidden",
+          labels: ["hidden"],
+        } as any,
+        draft: { id: "draft", title: "Draft", status: "draft" } as any,
+      },
+      "hidden",
+      "theme-1",
+    );
+
+    expect(Object.keys(payload.entities)).toEqual(["tavern"]);
+    expect(payload.entities.tavern.content).toBe("Run by [Redacted].");
+  });
+
+  it("shares unlabelled entities when the default is visible, but never hidden ones", () => {
+    const payload = buildSharedGraphPayload(
+      {
+        town: { id: "town", title: "Town" } as any,
+        secret: { id: "secret", title: "Secret", labels: ["hidden"] } as any,
+        gm: { id: "gm", title: "GM", visibility: "gm-only" } as any,
+      },
+      "visible",
+      "theme-1",
+    );
+
+    expect(Object.keys(payload.entities)).toEqual(["town"]);
   });
 
   it("should prefer zen mode presence when selection is cleared", () => {

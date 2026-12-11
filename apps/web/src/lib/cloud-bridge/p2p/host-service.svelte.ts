@@ -226,6 +226,7 @@ export class P2PHostService {
     this.vault.onEntityUpdate = (entity) => this.broadcastEntityUpdate(entity);
     this.vault.onEntityDelete = (delId) => this.broadcastEntityDelete(delId);
     this.vault.onBatchUpdate = (updates) => this.broadcastBatchUpdate(updates);
+    this.vault.onDefaultVisibilityChange = () => this.broadcastGraphSync();
     this.themeStore.onThemeUpdate = (themeId) =>
       this.broadcastThemeUpdate(themeId);
     this.guestStore.guestRoster = {};
@@ -318,30 +319,57 @@ export class P2PHostService {
     };
   }
 
+  /**
+   * Sends one entity's current state to guests: its player-safe projection,
+   * or a delete when it is hidden from them, so hiding an entity mid-session
+   * also takes it away from guests who already had it.
+   */
+  private async broadcastGuestEntityState(entity: any) {
+    const { projectEntityForGuest } = await import("./p2p-helpers");
+    const projected = projectEntityForGuest(
+      entity,
+      this.vault.entities ?? {},
+      this.vault.defaultVisibility,
+      this.catalogueOptions(),
+    );
+    if (projected) {
+      this.transport.broadcast({ type: "ENTITY_UPDATE", payload: projected });
+    } else {
+      this.broadcastEntityDelete(entity.id);
+    }
+  }
+
   private async broadcastEntityUpdate(entity: any) {
-    const { sanitizeEntityForGuestTransport } = await import("./p2p-helpers");
-    this.transport.broadcast({
-      type: "ENTITY_UPDATE",
-      payload: sanitizeEntityForGuestTransport(entity, this.catalogueOptions()),
-    });
+    await this.broadcastGuestEntityState(entity);
   }
 
   private broadcastEntityDelete(id: string) {
     this.transport.broadcast({ type: "ENTITY_DELETE", payload: id });
   }
 
+  /**
+   * A batch carries patches, which cannot say whether an entity is now
+   * visible to guests. Send each entity's full current state instead, which
+   * also delivers entities a bulk change has just revealed.
+   */
   private async broadcastBatchUpdate(updates: Record<string, any>) {
-    const { sanitizeEntityForGuestTransport } = await import("./p2p-helpers");
-    const sanitized: Record<string, any> = {};
-    for (const [id, entity] of Object.entries(updates)) {
-      sanitized[id] = sanitizeEntityForGuestTransport(
-        entity,
-        this.catalogueOptions(),
-      );
+    for (const id of Object.keys(updates)) {
+      const entity = this.vault.entities?.[id];
+      if (entity) await this.broadcastGuestEntityState(entity);
     }
+  }
+
+  /** Re-sends the whole shared graph, e.g. after the default visibility changes. */
+  private async broadcastGraphSync() {
+    const { buildSharedGraphPayload, snapshotForTransport } =
+      await import("./p2p-helpers");
     this.transport.broadcast({
-      type: "ENTITY_BATCH_UPDATE",
-      payload: sanitized,
+      type: "GRAPH_SYNC",
+      payload: buildSharedGraphPayload(
+        snapshotForTransport(this.vault.entities ?? {}),
+        this.vault.defaultVisibility,
+        this.themeStore.currentThemeId,
+      ),
     });
   }
 
@@ -365,6 +393,7 @@ export class P2PHostService {
     this.vault.onEntityUpdate = undefined;
     this.vault.onEntityDelete = undefined;
     this.vault.onBatchUpdate = undefined;
+    this.vault.onDefaultVisibilityChange = undefined;
     this.themeStore.onThemeUpdate = undefined;
     this.guestStore.guestRoster = {};
     mapSession.setBroadcaster(null);
