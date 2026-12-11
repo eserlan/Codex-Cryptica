@@ -1,4 +1,9 @@
-import type { Entity, Map } from "schema";
+import {
+  isPlayerSafeEntity,
+  sanitizePlayerSafeEntity,
+  type Entity,
+  type Map,
+} from "schema";
 import { redactGmOnlyNote } from "map-engine";
 import {
   sanitizeSheetForGuests,
@@ -15,13 +20,13 @@ import { systemClock } from "#lib/utils/runtime-deps.js";
 type GuestRoster = Record<string, GuestSession>;
 
 /**
- * The one way an entity goes to guests. Lore stays with the GM, and the
+ * Strips host-only fields from an entity bound for guests. Lore stays with the GM, and the
  * stat sheet is replaced by what players may see (#3964): a merchant sheet
  * becomes its published catalogue, or an empty sheet when it is not
  * published, and no sheet carries trade history. `options.resolveName` lets
  * an unnamed stock line show the title of the Item it links to.
  */
-export function sanitizeEntityForGuestTransport(
+function sanitizeEntityForGuestTransport(
   entity: Entity,
   options: CatalogueOptions = {},
 ): Entity {
@@ -145,9 +150,35 @@ export function removeGuestFromRoster(current: GuestRoster, peerId: string) {
   return next;
 }
 
+type DefaultVisibility = "visible" | "hidden";
+
+const NO_IDS: ReadonlySet<string> = new Set();
+
+/**
+ * What a guest may receive for one entity, or `null` when it must stay with
+ * the GM. Hidden, GM-only, draft and Fog-of-War-hidden entities never leave
+ * the host: the guest app cannot be trusted to hide what it holds. Links to
+ * entities the guest does not get are redacted from the content.
+ */
+export function projectEntityForGuest(
+  entity: Entity,
+  allEntities: Record<string, Entity>,
+  defaultVisibility: DefaultVisibility,
+  options: CatalogueOptions = {},
+): Entity | null {
+  if (!isPlayerSafeEntity(entity, defaultVisibility)) return null;
+  const playerSafe = sanitizePlayerSafeEntity(entity, NO_IDS, NO_IDS, {
+    isExcludedTarget: (id) => {
+      const target = allEntities[id];
+      return !!target && !isPlayerSafeEntity(target, defaultVisibility);
+    },
+  });
+  return sanitizeEntityForGuestTransport(playerSafe, options);
+}
+
 export function buildSharedGraphPayload(
   rawEntities: Record<string, Entity>,
-  defaultVisibility: SerializedGraph["defaultVisibility"],
+  defaultVisibility: DefaultVisibility,
   themeId: string,
 ): SerializedGraph {
   const entities: Record<string, Entity> = {};
@@ -156,9 +187,13 @@ export function buildSharedGraphPayload(
   const resolveName = (entityId: string) => rawEntities[entityId]?.title;
 
   for (const [id, localEntity] of Object.entries(rawEntities)) {
-    const safeEntity = sanitizeEntityForGuestTransport(localEntity, {
-      resolveName,
-    });
+    const safeEntity = projectEntityForGuest(
+      localEntity,
+      rawEntities,
+      defaultVisibility,
+      { resolveName },
+    );
+    if (!safeEntity) continue;
     entities[id] = safeEntity;
 
     if (safeEntity.image && !safeEntity.image.startsWith("http")) {

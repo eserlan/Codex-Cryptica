@@ -68,6 +68,7 @@ export class VaultStore {
   onEntityUpdate?: (entity: LocalEntity) => void;
   onEntityDelete?: (entityId: string) => void;
   onBatchUpdate?: (updates: Record<string, Partial<LocalEntity>>) => void;
+  onDefaultVisibilityChange?: (visibility: "visible" | "hidden") => void;
 
   // Public stores are initialized synchronously by composeVault.
   public entityStore!: EntityStore;
@@ -489,6 +490,9 @@ export class VaultStore {
 
   async setDefaultVisibility(v: "visible" | "hidden") {
     this.defaultVisibility = v;
+    // Tell a live share before saving: the new setting is already in effect
+    // on this device, so guests must not keep the old graph if the save fails.
+    this.onDefaultVisibilityChange?.(v);
     const db = await getDB();
     await db.put("settings", v, "defaultVisibility");
   }
