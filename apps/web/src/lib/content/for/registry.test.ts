@@ -14,6 +14,7 @@ import {
 } from "./schema";
 import { getAllAnswerSlugs } from "../answers/registry";
 import { getAllExampleSlugs } from "../examples/registry";
+import { CRIME_CAMPAIGNS_TOPIC_CONFIG } from "../topics/crime-campaigns";
 
 describe("Landing Page Registry", () => {
   const mockRegistry: Record<string, LandingPageConfig> = {
@@ -1789,6 +1790,9 @@ describe("Landing Page Registry", () => {
         getLandingPage("sandbox-campaigns")?.recommendedTools.map(
           (tool) => tool.href,
         ),
+      ).toContain("/for/crime-sandbox-campaigns");
+      expect(
+        CRIME_CAMPAIGNS_TOPIC_CONFIG.relatedTopics.map((topic) => topic.href),
       ).toContain("/for/crime-sandbox-campaigns");
     });
 
