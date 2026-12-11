@@ -22,6 +22,13 @@
       }),
   );
   const showImage = $derived(isVisible && !!entity.image);
+  // A picture grows with the panel; a silhouette stays small. Container sizes
+  // refer to the panel header, so a narrow split pane keeps the small one.
+  const sizeClass = $derived(
+    showImage
+      ? "h-10 w-10 md:h-16 md:w-16 md:@[36rem]:h-32 md:@[36rem]:w-32 md:@[44rem]:h-39 md:@[44rem]:w-39"
+      : "h-10 w-10 md:h-16 md:w-16",
+  );
 
   $effect(() => {
     const imagePath = entity.image;
@@ -92,7 +99,7 @@
 </script>
 
 <div
-  class="h-10 w-10 shrink-0 md:h-16 md:w-16 overflow-hidden rounded border border-theme-border bg-theme-bg/30 {isDraggingOver
+  class="{sizeClass} shrink-0 overflow-hidden rounded border border-theme-border bg-theme-bg/30 {isDraggingOver
     ? 'ring-2 ring-oracle-primary'
     : ''}"
   data-testid="detail-thumbnail"
