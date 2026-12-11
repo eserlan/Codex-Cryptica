@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { basePath } from "#lib/utils/base-path.js";
   import { createCopier } from "../adventure-import/copy-feedback.svelte.js";
   import { prompt } from "./guide.js";
+  const base = basePath();
   const copier = createCopier(prompt);
 </script>
 
@@ -18,7 +20,7 @@
   class="min-h-screen bg-theme-bg text-theme-text font-body"
 >
   <article class="mx-auto max-w-3xl space-y-6 px-5 py-16 leading-relaxed">
-    <a class="underline" href="/">Codex Cryptica</a>
+    <a class="underline" href="{base}/">Codex Cryptica</a>
     <h1 class="font-header text-3xl sm:text-4xl lg:text-5xl font-bold">
       Generate a CIF 1.0 world file
     </h1>
@@ -26,14 +28,14 @@
       Use Codex Interchange Format (CIF) to turn campaign notes into linked
       vault entries. For a playable scenario, use the <a
         class="underline"
-        href="/adventure-import">Adventure JSON guide</a
+        href="{base}/adventure-import">Adventure JSON guide</a
       >.
     </p>
     <h2 class="font-header text-2xl font-bold">
       Give your assistant this instruction
     </h2>
     <blockquote class="border-l-2 border-theme-primary pl-4 break-words">
-      Follow <a class="underline" href="/cif-import/prompt.txt"
+      Follow <a class="underline" href="{base}/cif-import/prompt.txt"
         >https://codexcryptica.com/cif-import/prompt.txt</a
       > to convert the attached notes into world.cif.json. If you cannot read the
       prompt, ask me to paste it.
@@ -60,7 +62,7 @@
           "Select the text below",
         )}</button
       >
-      <a class="underline" href="/schemas/cif/1.0/manifest.schema.json"
+      <a class="underline" href="{base}/schemas/cif/1.0/manifest.schema.json"
         >CIF 1.0 JSON Schema</a
       >
     </div>

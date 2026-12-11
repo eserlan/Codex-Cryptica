@@ -29,3 +29,19 @@ test("uses the marketing surface and responsive title scale", () => {
     expect(heading?.classList.contains(size)).toBe(true);
   }
 });
+
+vi.mock("#lib/utils/base-path.js", () => ({ basePath: vi.fn(() => "") }));
+import { basePath } from "#lib/utils/base-path.js";
+
+test.each(["", "/codex"])("local links respect base %s", (base) => {
+  vi.mocked(basePath).mockReturnValueOnce(base);
+  const { container } = render(Page);
+  expect(
+    Array.from(container.querySelectorAll("a"), (a) => a.getAttribute("href")),
+  ).toEqual([
+    base + "/",
+    base + "/adventure-import",
+    base + "/cif-import/prompt.txt",
+    base + "/schemas/cif/1.0/manifest.schema.json",
+  ]);
+});
