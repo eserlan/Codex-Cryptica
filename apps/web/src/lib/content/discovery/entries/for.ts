@@ -480,4 +480,31 @@ export const forEntries: DiscoveryEntryInput[] = [
     indexable: true,
     status: "live",
   },
+  {
+    id: "for-crime-sandbox-campaigns",
+    pageKind: "for",
+    canonicalPath: "/for/crime-sandbox-campaigns",
+    primaryIntent: "crime sandbox rpg campaign manager",
+    intentAliases: [
+      "tool for running a crime rpg campaign",
+      "organise crews and contacts in a crime campaign",
+      "codex cryptica for crime campaigns",
+    ],
+    audience:
+      "Game masters and solo players running modern crime and urban sandbox games",
+    userJob: "adopt-workflow",
+    uniqueValue:
+      "Shows the product workflow for a crime campaign, from districts and crews to a score and its heat, using one worked neighbourhood. The crime topic hub navigates guides, and /for/sandbox-campaigns covers player-driven play in any genre.",
+    parentCluster: "campaign-style-guides",
+    clusters: ["crime-campaigns"],
+    relatedIntents: [
+      "topic-crime-campaigns",
+      "for-sandbox-campaigns",
+      "answer-gta-inspired-tabletop-campaign",
+      "answer-wanted-levels-heat-tabletop-rpg",
+      "answer-run-solo-crime-sandbox-rpg",
+    ],
+    indexable: true,
+    status: "live",
+  },
 ];

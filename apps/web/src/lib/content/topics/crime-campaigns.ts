@@ -201,6 +201,12 @@ export const CRIME_CAMPAIGNS_TOPIC_CONFIG = {
   relatedHeading: "Related campaign resources",
   relatedTopics: [
     {
+      title: "Codex Cryptica for crime sandbox campaigns",
+      href: "/for/crime-sandbox-campaigns",
+      description:
+        "See how to keep crews, contacts, scores and heat connected in one campaign vault.",
+    },
+    {
       title: "Sandbox RPG campaigns",
       href: "/for/sandbox-campaigns",
       description:
