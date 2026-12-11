@@ -128,6 +128,10 @@ describe("SystemFieldReference (#5848)", () => {
     const icons = screen.getAllByTestId("presentation-esser-skill-roll");
     expect(icons).toHaveLength(2);
     expect(icons[1].getAttribute("aria-label")).toContain("Lore");
+    // Icon-only, so sighted users get the same name as a tooltip.
+    expect(icons[1].getAttribute("title")).toBe(
+      icons[1].getAttribute("aria-label"),
+    );
     await fireEvent.click(icons[1]);
     expect(onRoll).toHaveBeenCalledWith(1);
   });
