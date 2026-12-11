@@ -234,30 +234,13 @@ describe("DetailImage file picker", () => {
     expect(queryByRole("button", { name: "Change image" })).toBeNull();
   });
 
-  it("continues to save an image dropped from a desktop", async () => {
-    const { getByRole } = render(DetailImage, {
+  it("leaves dropping to the whole panel instead of its own drop zone", () => {
+    const { queryByRole } = render(DetailImage, {
       entity: mockEntity,
       isEditing: false,
       editImage: "",
     });
-    const image = new File(["image"], "portrait.png", { type: "image/png" });
-
-    await fireEvent.drop(getByRole("region", { name: "Image drop zone" }), {
-      dataTransfer: {
-        files: [image],
-        types: ["Files"],
-        getData: () => "",
-      },
-    });
-
-    const { vault } = await import("#lib/stores/vault.svelte.js");
-    await waitFor(() => {
-      expect(vault.saveImageToVault).toHaveBeenCalledWith(image, "entity-1");
-      expect(vault.updateEntity).toHaveBeenCalledWith("entity-1", {
-        image: "images/entity.png",
-        thumbnail: "",
-      });
-    });
+    expect(queryByRole("region", { name: "Image drop zone" })).toBeNull();
   });
 
   it("rejects a non-image selected with the file picker without changing the entity", async () => {

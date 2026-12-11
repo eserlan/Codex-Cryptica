@@ -26,6 +26,9 @@
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
   import { focusEntity } from "#lib/stores/ui/navigation.js";
+  import EntityImageDropOverlay from "#lib/components/entity-detail/EntityImageDropOverlay.svelte";
+  import { createEntityImageIntakeDeps } from "#lib/components/entity-detail/entity-image-intake-deps";
+  import { useEntityImageIntake } from "#lib/hooks/useEntityImageIntake.svelte.js";
 
   let {
     entityId,
@@ -101,6 +104,21 @@
 
   let resolvedImageUrl = $state("");
   let isCopied = $state(false);
+
+  // Drop a file or web image anywhere on the view, or paste one, to set the image.
+  let rootElement = $state<HTMLDivElement>();
+  const imageIntake = useEntityImageIntake({
+    getEntity: () => entity,
+    canEdit: () => !vault.isGuest,
+    getRoot: () => rootElement,
+    ownsUnfocusedPaste: () => true,
+    onImageSet: (image, entityId) => {
+      if (editState.isEditing && entity?.id === entityId) {
+        editState.image = image;
+      }
+    },
+    deps: createEntityImageIntakeDeps(),
+  });
 
   $effect(() => {
     let isStale = false;
@@ -341,6 +359,7 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
+  bind:this={rootElement}
   role={ariaRole}
   aria-modal={ariaModal}
   aria-labelledby="entity-modal-title"
@@ -351,8 +370,17 @@
   style:--local-radius="var(--theme-border-radius)"
   style:--local-width="var(--theme-border-width)"
   style="background-image: var(--bg-texture-overlay)"
+  ondragenter={imageIntake.handleDragEnter}
+  ondragover={imageIntake.handleDragOver}
+  ondragleave={imageIntake.handleDragLeave}
+  ondrop={imageIntake.handleDrop}
 >
   {#if entity}
+    <EntityImageDropOverlay
+      isDraggingOver={imageIntake.isDraggingOver}
+      isSaving={imageIntake.isSaving}
+      title={entity.title}
+    />
     <!-- Decorative Corners (Visible in desktop/modal mode via CSS) -->
     <div
       class="decorative-corner absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 border-theme-primary/30 rounded-tl-lg pointer-events-none hidden md:block"
