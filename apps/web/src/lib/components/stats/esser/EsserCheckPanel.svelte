@@ -11,9 +11,10 @@
     type EsserAttribute,
     type EsserStrikeChange,
   } from "@codex/stat-sheet-engine";
-  import type {
-    EsserCheckOutcome,
-    EsserCheckService,
+  import {
+    ESSER_ROLL_FAILED,
+    type EsserCheckOutcome,
+    type EsserCheckService,
   } from "#lib/services/esser/esser-check-service.js";
   import { esserCheckService } from "#lib/services/esser/esser-check-service.default.js";
   import EsserCheckResult from "./EsserCheckResult.svelte";
@@ -60,7 +61,10 @@
   let opponentTyped = $state("");
   let opponentTotal = $state("");
   let running = $state(false);
-  let error = $state("");
+  // One message at a time: an error (no result) or a warning (with one).
+  let message = $state<{ kind: "error" | "warning"; text: string } | null>(
+    null,
+  );
   let result = $state<EsserCheckOutcome | null>(null);
 
   const skill = $derived(
@@ -99,7 +103,7 @@
   async function roll() {
     if (running) return;
     running = true;
-    error = "";
+    message = null;
     // A new check replaces the old one, so a rejected entry never sits
     // beside an earlier result (or its Apply 1 Strike button).
     result = null;
@@ -118,15 +122,14 @@
       );
       if (outcome.ok) {
         result = outcome;
+        if (outcome.warning) {
+          message = { kind: "warning", text: outcome.warning };
+        }
       } else {
-        error = outcome.reason;
+        message = { kind: "error", text: outcome.reason };
       }
     } catch {
-      // A check may have rolled one or both dice before history persistence
-      // failed, so make that partial side effect clear without exposing the
-      // underlying storage error.
-      error =
-        "Could not complete this check. A roll may already be saved to dice history.";
+      message = { kind: "error", text: ESSER_ROLL_FAILED };
     } finally {
       running = false;
     }
@@ -206,13 +209,13 @@
     Roll {label} ({bonus >= 0 ? `+${bonus}` : bonus})
   </button>
 
-  {#if error}
+  {#if message}
     <p
       class="text-xs text-theme-text"
       role="alert"
-      data-testid="{testIdPrefix}-error"
+      data-testid="{testIdPrefix}-{message.kind}"
     >
-      {error}
+      {message.text}
     </p>
   {/if}
 

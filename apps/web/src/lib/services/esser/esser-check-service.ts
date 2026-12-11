@@ -46,8 +46,22 @@ export type EsserCheckOutcome =
     } & EsserOpposedCheck);
 
 export type EsserCheckRunResult =
-  | ({ ok: true } & EsserCheckOutcome)
+  | ({
+      ok: true;
+      /** Set when the check resolved but saving or announcing it failed. */
+      warning?: string;
+    } & EsserCheckOutcome)
   | { ok: false; reason: string };
+
+export const ESSER_ROLL_FAILED = "The dice couldn't be rolled. Try again.";
+export const ESSER_RECORD_FAILED =
+  "Rolled, but the roll couldn't be saved or shared.";
+
+interface PendingRoll {
+  used: EsserRollUsed;
+  /** App rolls only: what to save to dice history. */
+  record?: { result: RollResult; label: string };
+}
 
 export interface EsserCheckDependencies {
   rollD20: () => RollResult;
@@ -103,18 +117,44 @@ export class EsserCheckService {
     return result.ok ? null : result.reason;
   }
 
-  private async useRoll(
-    side: EsserCheckSide,
-    label: string,
-  ): Promise<EsserRollUsed> {
+  /** Rolls in the app only when nothing was typed. Saves nothing yet. */
+  private takeRoll(side: EsserCheckSide, label: string): PendingRoll {
     if (side.typedRoll !== null && side.typedRoll !== undefined) {
-      return { value: side.typedRoll, typed: true };
+      return { used: { value: side.typedRoll, typed: true } };
     }
     const result = this.deps.rollD20();
-    const value = result.parts.find((p) => p.type === "dice")?.rolls?.[0];
-    const d20 = value ?? result.total;
-    await this.deps.recordRoll(result, label);
-    return { value: d20, typed: false };
+    const d20 =
+      result.parts.find((p) => p.type === "dice")?.rolls?.[0] ?? result.total;
+    return { used: { value: d20, typed: false }, record: { result, label } };
+  }
+
+  /**
+   * Saves and announces only after the check has resolved, so a failure
+   * here can't leave half an opposed check behind. Each save and the
+   * announcement are tried on their own: a dice-history failure doesn't
+   * stop the other roll being saved or the result reaching the table.
+   */
+  private async publish(
+    rolls: PendingRoll[],
+    message: string,
+    total: number,
+    parts: RollResult["parts"],
+  ): Promise<string | undefined> {
+    const steps = [
+      ...rolls.flatMap((roll) =>
+        roll.record
+          ? [
+              () =>
+                this.deps.recordRoll(roll.record!.result, roll.record!.label),
+            ]
+          : [],
+      ),
+      async () => this.announce(message, total, parts),
+    ];
+    const outcomes = await Promise.allSettled(steps.map((step) => step()));
+    return outcomes.some((o) => o.status === "rejected")
+      ? ESSER_RECORD_FAILED
+      : undefined;
   }
 
   private announce(message: string, total: number, parts: RollResult["parts"]) {
@@ -125,42 +165,70 @@ export class EsserCheckService {
     }
   }
 
+  private rollSides(request: EsserCheckRequest): PendingRoll[] | null {
+    try {
+      const actor = this.takeRoll(request.actor, request.label);
+      if (request.mode === "standard" || isTotalOnly(request.opponent)) {
+        return [actor];
+      }
+      return [
+        actor,
+        this.takeRoll(request.opponent, `${request.label} (opponent)`),
+      ];
+    } catch {
+      return null;
+    }
+  }
+
   async run(request: EsserCheckRequest): Promise<EsserCheckRunResult> {
     const error = this.preflight(request);
     if (error) return { ok: false, reason: error };
+    const rolls = this.rollSides(request);
+    if (!rolls) return { ok: false, reason: ESSER_ROLL_FAILED };
+    return request.mode === "standard"
+      ? this.finishStandard(request, rolls)
+      : this.finishOpposed(request, rolls);
+  }
 
-    const actorRoll = await this.useRoll(request.actor, request.label);
+  private async finishStandard(
+    request: Extract<EsserCheckRequest, { mode: "standard" }>,
+    rolls: PendingRoll[],
+  ): Promise<EsserCheckRunResult> {
+    const actorRoll = rolls[0].used;
+    const check = resolveStandardCheck({
+      roll: actorRoll.value,
+      bonus: request.actor.bonus,
+    });
+    if (!check.ok) return check;
+    const warning = await this.publish(
+      rolls,
+      `${request.label}: ${actorRoll.value} ${signed(check.bonus)} = ${check.total}, ${check.label}`,
+      check.total,
+      rollParts(actorRoll.value, check.bonus),
+    );
+    return { ...check, mode: "standard", actorRoll, warning };
+  }
 
-    if (request.mode === "standard") {
-      const check = resolveStandardCheck({
-        roll: actorRoll.value,
-        bonus: request.actor.bonus,
-      });
-      if (!check.ok) return check;
-      this.announce(
-        `${request.label}: ${actorRoll.value} ${signed(check.bonus)} = ${check.total}, ${check.label}`,
-        check.total,
-        rollParts(actorRoll.value, check.bonus),
-      );
-      return { ...check, mode: "standard", actorRoll };
-    }
-
+  private async finishOpposed(
+    request: Extract<EsserCheckRequest, { mode: "opposed" }>,
+    rolls: PendingRoll[],
+  ): Promise<EsserCheckRunResult> {
+    const actorRoll = rolls[0].used;
+    const opponentRoll = rolls[1]?.used ?? null;
     const opponent = request.opponent;
-    const opponentRoll = isTotalOnly(opponent)
-      ? null
-      : await this.useRoll(opponent, `${request.label} (opponent)`);
     const check = resolveOpposedCheck(
       { roll: actorRoll.value, bonus: request.actor.bonus },
       isTotalOnly(opponent)
         ? opponent
-        : { roll: opponentRoll!.value, bonus: opponent.bonus },
+        : { roll: opponentRoll?.value ?? Number.NaN, bonus: opponent.bonus },
     );
     if (!check.ok) return check;
-    this.announce(
+    const warning = await this.publish(
+      rolls,
       `${request.label}: ${check.actorTotal} vs ${check.opponentTotal} (${signed(check.margin)}), ${check.label}`,
       check.actorTotal,
       rollParts(actorRoll.value, request.actor.bonus),
     );
-    return { ...check, mode: "opposed", actorRoll, opponentRoll };
+    return { ...check, mode: "opposed", actorRoll, opponentRoll, warning };
   }
 }
