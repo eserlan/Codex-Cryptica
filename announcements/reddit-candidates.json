@@ -1,5 +1,5 @@
 {
-  "updated_at": 1797020621,
+  "updated_at": 1797026417,
   "candidates": [
     {
       "id": "reddit-48639906174-keeping-campaign-data-in-an-ordinary-fol",
@@ -30,6 +30,16 @@
       "source_id": "48865961789",
       "status": "approved",
       "created_at": 1797020621
+    },
+    {
+      "id": "reddit-48883443075-preparing-a-world-for-cif-1-0-import",
+      "title": "Preparing a world for CIF 1.0 import",
+      "body": "A world in campaign notes is hard to hand off when the import format is unclear. I built Codex Cryptica and added a CIF 1.0 import guide, including a prompt you can give an agent.\n\n[CIF 1.0 world import guide](https://codexcryptica.com/cif-import)\n\n- See the format the world needs to follow\n- Give the agent a ready-made instruction\n- Check the prepared world against the guide before importing\n\nWhen an agent prepares campaign material for you, what part of the handoff needs the most correction?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/announcements/release-48883443075-0.png)",
+      "url": "https://codexcryptica.com/cif-import",
+      "image_url": "https://assets.codexcryptica.com/announcements/release-48883443075-0.png",
+      "source_id": "48883443075",
+      "status": "approved",
+      "created_at": 1797026417
     }
   ]
 }
