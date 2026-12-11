@@ -18,6 +18,7 @@
   import { computeEffectiveValues } from "@codex/stat-sheet-engine";
   import { resolveSheetFieldControls } from "./field-controls.js";
   import EsserCheckPanel from "./esser/EsserCheckPanel.svelte";
+  import EsserSkillRollButton from "./esser/EsserSkillRollButton.svelte";
   import { esserSheetActions } from "./esser/esser-sheet-actions.js";
   import EffectiveValueNote from "./EffectiveValueNote.svelte";
 
@@ -201,19 +202,15 @@
 </script>
 
 {#snippet skillRollShortcut(row: Record<string, unknown>, rIdx: number)}
-  <button
-    type="button"
-    class="inline-flex h-8 w-8 items-center justify-center rounded border border-transparent text-theme-text hover:border-theme-primary"
-    onclick={() =>
+  <EsserSkillRollButton
+    {row}
+    onRoll={() =>
       (esserPrefill = {
         skillKey: String(rIdx),
         nonce: (esserPrefill?.nonce ?? 0) + 1,
       })}
-    aria-label={`Set up a check with ${String(row.alias || row.skill || "this skill")}`}
-    data-testid="stat-sheet-esser-skill-roll"
-  >
-    <span class="icon-[lucide--dices] h-3.5 w-3.5" aria-hidden="true"></span>
-  </button>
+    testId="stat-sheet-esser-skill-roll"
+  />
 {/snippet}
 
 <!-- fallow-ignore-next-line complexity -->

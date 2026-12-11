@@ -13,7 +13,7 @@
   import { presentationTemplates } from "#lib/stores/presentation-templates.svelte.js";
   import SpeciesDefinitionEditor from "#lib/components/stats/SpeciesDefinitionEditor.svelte";
   import SpeciesSelectionPanel from "#lib/components/stats/SpeciesSelectionPanel.svelte";
-  import PresentationRenderer from "#lib/components/stats/presentation/PresentationRenderer.svelte";
+  import SheetLayoutView from "#lib/components/stats/presentation/SheetLayoutView.svelte";
   import PresentationTemplatePicker from "#lib/components/stats/presentation/PresentationTemplatePicker.svelte";
   import PresentationTemplateManager from "#lib/components/stats/presentation/PresentationTemplateManager.svelte";
   import type { PresentationRenderContext } from "#lib/components/stats/presentation/types.js";
@@ -256,7 +256,11 @@
       <PresentationTemplatePicker {entity} {schema} />
     {/if}
     {#if usable && presentationAst}
-      <PresentationRenderer nodes={presentationAst} context={sheetContext} />
+      <SheetLayoutView
+        nodes={presentationAst}
+        context={sheetContext}
+        {entity}
+      />
     {:else}
       <StatSheetView {entity} onOpenEditor={() => (isEditingLayout = true)} />
     {/if}
