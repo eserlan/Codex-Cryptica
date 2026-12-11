@@ -30,7 +30,9 @@ test.describe("World Timeline - Graph Integration", () => {
     await timelineBtn.click();
 
     // 3. Verify status indicator
-    await expect(page.getByText("Timeline Active")).toBeVisible();
+    await expect(
+      page.getByText("Timeline Active (Horizontal)", { exact: true }),
+    ).toBeVisible();
 
     // Wait for layout to settle
     await page.waitForTimeout(1000);
