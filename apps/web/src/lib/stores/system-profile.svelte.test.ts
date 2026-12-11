@@ -3,7 +3,12 @@ import {
   SystemProfileStore,
   type ISystemProfileStorage,
 } from "./system-profile.svelte";
-import { GameSystemRegistry, SYSTEM_NEUTRAL_ID, TOV_SYSTEM_ID } from "schema";
+import {
+  ESSER_SYSTEM_ID,
+  GameSystemRegistry,
+  SYSTEM_NEUTRAL_ID,
+  TOV_SYSTEM_ID,
+} from "schema";
 
 describe("SystemProfileStore (#3943)", () => {
   let mockStorage: ISystemProfileStorage;
@@ -207,6 +212,23 @@ describe("SystemProfileStore (#3943)", () => {
     expect(store.vaultSystemId).toBe(TOV_SYSTEM_ID);
     expect(cacheStore.get("campaign-fail")).toBe(TOV_SYSTEM_ID);
     expect(diskStore.get("campaign-fail")).toBe(TOV_SYSTEM_ID);
+  });
+
+  it("persists an ESSER vault and restores it after a reload (#5838)", async () => {
+    await store.init("campaign-esser");
+    expect(await store.setVaultSystemId(ESSER_SYSTEM_ID)).toBe(true);
+    expect(diskStore.get("campaign-esser")).toBe(ESSER_SYSTEM_ID);
+
+    const reloaded = new SystemProfileStore(registry, mockStorage);
+    await reloaded.init("campaign-esser");
+    expect(reloaded.activeProfile.id).toBe(ESSER_SYSTEM_ID);
+    expect(reloaded.activeProfile.version).toBe("2.0");
+    expect(reloaded.isTalesOfTheValiant).toBe(false);
+    expect(reloaded.hasLuck).toBe(false);
+    expect(reloaded.hasDoom).toBe(false);
+
+    await reloaded.setVaultSystemId(null);
+    expect(reloaded.isNeutral).toBe(true);
   });
 
   it("allows cleanly reverting to system-neutral at any time", async () => {

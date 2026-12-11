@@ -1,5 +1,9 @@
 <script lang="ts">
-  import type { Entity, StatSheetField } from "schema";
+  import {
+    defaultTemplateIdFor,
+    type Entity,
+    type StatSheetField,
+  } from "schema";
   import { vault } from "#lib/stores/vault.svelte.js";
   import { statSheetTemplates } from "#lib/stores/stat-sheet-templates.svelte.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
@@ -27,6 +31,12 @@
       : null,
   );
   const hasActiveFields = $derived((entity.statSheet?.fields?.length ?? 0) > 0);
+  // #5838: the game system's recommended sheet is listed first and marked.
+  const entityProfile = $derived(
+    systemProfileStore?.resolveEntitySystem
+      ? systemProfileStore.resolveEntitySystem(entity)
+      : undefined,
+  );
   const displayedTemplates = $derived(
     showAllTemplates
       ? statSheetTemplates.allTemplates
@@ -189,6 +199,8 @@
         systemId={systemProfileStore?.resolveSystemId
           ? systemProfileStore.resolveSystemId(entity)
           : undefined}
+        defaultTemplateId={defaultTemplateIdFor(entityProfile, entity.type)}
+        systemLabel={entityProfile?.label}
         onApply={applyTemplate}
       />
       {#if hasHiddenTemplates}
