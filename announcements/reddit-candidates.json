@@ -1,5 +1,5 @@
 {
-  "updated_at": 1797026417,
+  "updated_at": 1797027918,
   "candidates": [
     {
       "id": "reddit-48639906174-keeping-campaign-data-in-an-ordinary-fol",
@@ -10,16 +10,6 @@
       "source_id": "48639906174",
       "status": "approved",
       "created_at": 1796939724
-    },
-    {
-      "id": "reddit-48851580784-add-images-to-an-entity-by-dropping-or-p",
-      "title": "Add images to an entity by dropping or pasting",
-      "body": "I\u2019d find an image in another tab, then have to leave the entity I was editing to save and attach it. I added image drop and paste to the entity panel and Zen view in Codex Cryptica. [Open Codex Cryptica](https://codexcryptica.com/app)\n\n- Drop image files from your desktop\n- Drag images from another browser tab\n- Paste images from the clipboard\n- When the host allows it, web images are copied into the vault\n\nDo you usually collect campaign images during prep, or add them while working on an entity?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/images/help-blog/entity-sidebar.png)",
-      "url": "",
-      "image_url": "https://assets.codexcryptica.com/images/help-blog/entity-sidebar.png",
-      "source_id": "48851580784",
-      "status": "approved",
-      "created_at": 1797018716
     },
     {
       "id": "reddit-48865961789-a-starting-point-for-a-crime-sandbox",
@@ -40,6 +30,16 @@
       "source_id": "48883443075",
       "status": "approved",
       "created_at": 1797026417
+    },
+    {
+      "id": "reddit-48851580784-quick-note-see-when-entity-creation-is-r",
+      "title": "Quick Note: See when entity creation is running",
+      "body": "When I turn a Quick Note into an entity, I want to know the request started before I click again. Codex Cryptica now shows the creation status and holds the action until it finishes. [Open Codex Cryptica](https://codexcryptica.com/app)\n\n- The action stays disabled while the request runs\n- Repeat requests are prevented\n- Assistive technology can read the status update\n\nWhen you promote a note into an entity, what tells you that the action has started?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/og/sandbox-campaigns.jpg)",
+      "url": "",
+      "image_url": "https://assets.codexcryptica.com/og/sandbox-campaigns.jpg",
+      "source_id": "48851580784",
+      "status": "approved",
+      "created_at": 1797027918
     }
   ]
 }
