@@ -1,5 +1,8 @@
 import { expect, it, vi } from "vitest";
-import { GeneratorArtworkReporter } from "./generator-artwork-report";
+import {
+  GeneratorArtworkReporter,
+  reportingAllowed,
+} from "./generator-artwork-report";
 import { captureGenerator } from "./generator-artwork-subjects";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
 const fake = {
@@ -101,4 +104,16 @@ it("checks eligibility again when metadata resolves and never replays ambiguous 
   await send(key);
   expect(post).toHaveBeenCalledTimes(2);
   expect(wait).not.toHaveBeenCalled();
+});
+
+it("reports with Do Not Track on but stops for Global Privacy Control and ineligible clients", () => {
+  const staging = "https://staging.codexcryptica.com";
+  const client = { onLine: true, webdriver: false, doNotTrack: "1" };
+  expect(reportingAllowed(client, staging)).toBe(true);
+  expect(
+    reportingAllowed({ ...client, globalPrivacyControl: true }, staging),
+  ).toBe(false);
+  expect(reportingAllowed({ ...client, webdriver: true }, staging)).toBe(false);
+  expect(reportingAllowed({ ...client, onLine: false }, staging)).toBe(false);
+  expect(reportingAllowed(client, "https://example.com")).toBe(false);
 });
