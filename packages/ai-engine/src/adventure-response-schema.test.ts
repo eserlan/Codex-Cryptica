@@ -601,4 +601,12 @@ describe("response patch normalization edge cases", () => {
     expect(resolution).not.toContain("esserCheck?:");
     expect(resolution).toContain("esserStrikes?:");
   });
+
+  it("never requires ESSER-only fields in the static response schema", () => {
+    for (const variant of adventureTurnResponseSchema.oneOf) {
+      const required = (variant as { required?: readonly string[] }).required;
+      expect(required ?? []).not.toContain("esserCheck");
+      expect(required ?? []).not.toContain("esserStrikes");
+    }
+  });
 });
