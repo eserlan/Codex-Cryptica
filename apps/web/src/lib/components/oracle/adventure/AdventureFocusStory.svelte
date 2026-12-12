@@ -5,6 +5,7 @@
   import AdventureScenarioControls from "./AdventureScenarioControls.svelte";
   import AdventurePlay from "./AdventurePlay.svelte";
   import AdventureRollPrompt from "./AdventureRollPrompt.svelte";
+  import AdventureEsserStrikes from "./AdventureEsserStrikes.svelte";
   import AdventureCompletionPanel from "./AdventureCompletionPanel.svelte";
   import AdventureComposer from "./AdventureComposer.svelte";
   let {
@@ -64,6 +65,7 @@
       <AdventureScenarioControls {manager} />
       <AdventurePlay {manager} showComposer={false} />
       <AdventureRollPrompt {manager} />
+      <AdventureEsserStrikes {manager} />
       {#if pendingCompletion}
         <AdventureCompletionPanel
           completion={pendingCompletion}

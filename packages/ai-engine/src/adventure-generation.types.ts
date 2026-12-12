@@ -37,6 +37,8 @@ export interface AdventureTurnGenerationRequest {
   correction?: string;
   /** Scene-context excerpts of the pinned adventure package; plain data. */
   adventurePackage?: PromptAdventurePackage;
+  /** ESSER vaults only: compact rules and sheet state for the GM (#5841). */
+  esserContext?: string;
   /** QA-only Director treatment; omitted in production requests. */
   directorEnabled?: boolean;
   /** QA-only transport condition. `stateless` bypasses retained interactions. */

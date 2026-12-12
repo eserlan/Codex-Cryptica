@@ -1,0 +1,281 @@
+import { describe, expect, it } from "vitest";
+import {
+  applyRollRequest,
+  recordPendingRollOutcome,
+  resolveRecordedRoll,
+} from "../src/roll-reducer";
+import {
+  boundEsserDeclarations,
+  esserCheckRequestSchema,
+  esserEntriesNeedingConfirmation,
+  esserNpcStrikeTally,
+  pendingEsserEntries,
+  recordEsserRest,
+  resolveEsserLedgerEntry,
+} from "../src/esser-adjudication";
+import { applyCompletedTurn } from "../src/completed-turn";
+import { parseTurnProposal } from "../src/turn-schemas";
+import { adventureSessionSchema } from "../src/session-schema";
+import { meta, now, proposal, session } from "./reducer-fixtures";
+import type {
+  EsserRollRecord,
+  EsserStrikeDeclaration,
+  RollRequiredProposal,
+} from "../src/types";
+
+const esserMeta = { ...meta, esserEnabled: true };
+
+const checkRequest: RollRequiredProposal = {
+  kind: "roll-required",
+  uncertainty: "The guard may spot you",
+  stakes: "Being caught",
+  sourceRecordIds: [],
+  esserCheck: {
+    mode: "opposed",
+    attribute: "agility",
+    skill: "Stealth",
+    label: "Slip past the guard",
+    opponent: { name: "Guard", bonus: 3 },
+  },
+  // A model that sneaks dice in alongside the check is ignored.
+  dice: { expression: "1d20+99", outcomeBands: [{ id: "w", label: "Win" }] },
+};
+
+function record(over: Partial<EsserRollRecord> = {}): EsserRollRecord {
+  return {
+    mode: "opposed",
+    label: "Slip past the guard",
+    attribute: "Agility",
+    skill: "Stealth",
+    roll: 4,
+    bonus: 3,
+    total: 7,
+    outcome: "turned",
+    outcomeLabel: "Turned",
+    opponentName: "Guard",
+    opponentTotal: 18,
+    margin: -11,
+    strikeRisk: true,
+    mayInflictStrike: false,
+    ...over,
+  };
+}
+
+function withRolled(result: EsserRollRecord) {
+  const pending = applyRollRequest(session(), checkRequest, esserMeta);
+  if (!pending.ok) throw new Error("expected pending");
+  const recorded = recordPendingRollOutcome(
+    pending.value,
+    meta.inputId,
+    { kind: "numeric", value: result.total, label: "x", esser: result },
+    esserMeta,
+  );
+  if (!recorded.ok) throw new Error("expected recorded");
+  return recorded.value;
+}
+
+const strike = (over: Partial<EsserStrikeDeclaration> = {}) => ({
+  target: "player" as const,
+  action: "strike" as const,
+  reason: "The guard's counter lands.",
+  ...over,
+});
+
+describe("ESSER check requests", () => {
+  it("stores the check and ignores any dice the model also sent", () => {
+    const pending = applyRollRequest(session(), checkRequest, esserMeta);
+    expect(pending.ok && pending.value.pendingRoll).toMatchObject({
+      esserCheck: { mode: "opposed", attribute: "agility" },
+    });
+    expect(pending.ok && pending.value.pendingRoll?.dice).toBeUndefined();
+  });
+
+  it("drops the check outside ESSER vaults and keeps the dice roll", () => {
+    const pending = applyRollRequest(session(), checkRequest, meta);
+    expect(pending.ok && pending.value.pendingRoll?.esserCheck).toBeUndefined();
+    expect(pending.ok && pending.value.pendingRoll?.dice?.expression).toBe(
+      "1d20+99",
+    );
+  });
+
+  it.each([
+    ["opposed without an opponent", { mode: "opposed", opponent: undefined }],
+    ["standard with an opponent", { mode: "standard", opponent: { bonus: 2 } }],
+    ["a negative bonus", { opponent: { bonus: -1 } }],
+    ["a huge bonus", { opponent: { bonus: 50 } }],
+    ["extra keys such as a roll", { roll: 20 }],
+    ["a fractional bonus", { opponent: { bonus: 1.5 } }],
+  ])("rejects malformed requests: %s", (_name, patch) => {
+    const result = esserCheckRequestSchema.safeParse({
+      ...checkRequest.esserCheck,
+      ...patch,
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects a malformed check inside a proposal", () => {
+    expect(() =>
+      parseTurnProposal({ ...checkRequest, esserCheck: { mode: "opposed" } }),
+    ).toThrow();
+  });
+
+  it("rejects GM-only text in the check copy", () => {
+    const result = applyRollRequest(
+      session(),
+      {
+        ...checkRequest,
+        esserCheck: { ...checkRequest.esserCheck!, label: "Cut the rope" },
+        stakes: "x",
+      },
+      { ...esserMeta, packageGmOnlyText: ["Cut the rope"] },
+    );
+    expect(result.ok).toBe(false);
+  });
+});
+
+describe("ESSER ledger", () => {
+  function resolveWith(
+    result: EsserRollRecord,
+    declarations: EsserStrikeDeclaration[],
+    turnMeta = esserMeta,
+  ) {
+    const ready = withRolled(result);
+    return resolveRecordedRoll(
+      ready,
+      { ...proposal(), esserStrikes: declarations },
+      { ...turnMeta, turnId: "turn-2" },
+    );
+  }
+
+  it("applies a player Strike only after a lost opposed check", () => {
+    const lost = resolveWith(record(), [strike()]);
+    expect(lost.ok && lost.value.esserLedger).toMatchObject([
+      { id: "turn-2:esser:0", status: "pending", target: "player" },
+    ]);
+    const won = resolveWith(
+      record({
+        outcome: "decisive",
+        strikeRisk: false,
+        mayInflictStrike: true,
+      }),
+      [strike()],
+    );
+    expect(won.ok && won.value.esserLedger?.[0]?.status).toBe(
+      "needs-confirmation",
+    );
+  });
+
+  it("never auto-applies a tie", () => {
+    const tie = resolveWith(
+      record({ outcome: "stalemate", strikeRisk: false, margin: 0 }),
+      [strike()],
+    );
+    expect(tie.ok && pendingEsserEntries(tie.value)).toEqual([]);
+    expect(tie.ok && esserEntriesNeedingConfirmation(tie.value)).toHaveLength(
+      1,
+    );
+  });
+
+  it("records NPC strikes as story state and tallies them", () => {
+    const result = resolveWith(
+      record({
+        outcome: "decisive",
+        strikeRisk: false,
+        mayInflictStrike: true,
+      }),
+      [strike({ target: "npc", npcName: "Guard", reason: "Struck down." })],
+    );
+    expect(result.ok && esserNpcStrikeTally(result.value)).toEqual({
+      Guard: 1,
+    });
+  });
+
+  it("requires an NPC name and bounds declarations per turn", () => {
+    expect(
+      boundEsserDeclarations([
+        strike({ target: "npc" }),
+        strike(),
+        strike(),
+        strike({ action: "recover" }),
+      ]),
+    ).toHaveLength(2);
+    expect(
+      boundEsserDeclarations(
+        Array.from({ length: 4 }, (_, i) =>
+          strike({ target: "npc", npcName: `N${i}` }),
+        ),
+      ),
+    ).toHaveLength(4);
+  });
+
+  it("ignores declarations outside ESSER vaults", () => {
+    const ready = withRolled(record());
+    const result = resolveRecordedRoll(
+      ready,
+      { ...proposal(), esserStrikes: [strike()] },
+      { ...meta, turnId: "turn-2" },
+    );
+    expect(result.ok && result.value.esserLedger).toBeUndefined();
+  });
+
+  it("does not double-record the same turn", () => {
+    const first = resolveWith(record(), [strike()]);
+    if (!first.ok) throw new Error("expected ok");
+    const again = applyCompletedTurn(
+      { ...first.value, turns: [] },
+      { ...proposal(), esserStrikes: [strike()] },
+      {
+        ...esserMeta,
+        turnId: "turn-2",
+        inputId: "input-3",
+        esserStrikeRisk: true,
+      },
+    );
+    expect(again.ok && again.value.esserLedger).toHaveLength(1);
+  });
+
+  it("settles each entry exactly once, and confirmation precedes applying", () => {
+    const base = resolveWith(
+      record({
+        outcome: "decisive",
+        strikeRisk: false,
+        mayInflictStrike: true,
+      }),
+      [strike()],
+    );
+    if (!base.ok) throw new Error("expected ok");
+    const id = "turn-2:esser:0";
+    expect(resolveEsserLedgerEntry(base.value, id, "applied", now).ok).toBe(
+      false,
+    );
+    const confirmed = resolveEsserLedgerEntry(base.value, id, "confirmed", now);
+    if (!confirmed.ok) throw new Error("expected confirmed");
+    const applied = resolveEsserLedgerEntry(
+      confirmed.value,
+      id,
+      "applied",
+      now,
+    );
+    if (!applied.ok) throw new Error("expected applied");
+    expect(applied.value.esserLedger?.[0]).toMatchObject({
+      status: "applied",
+      resolvedAt: now,
+    });
+    expect(resolveEsserLedgerEntry(applied.value, id, "applied", now).ok).toBe(
+      false,
+    );
+    expect(
+      resolveEsserLedgerEntry(applied.value, "missing", "dismissed", now).ok,
+    ).toBe(false);
+  });
+
+  it("records a player rest once and persists through the schema", () => {
+    const rested = recordEsserRest(session(), "rest-1", now);
+    if (!rested.ok) throw new Error("expected ok");
+    expect(pendingEsserEntries(rested.value)).toMatchObject([
+      { action: "recover", source: "player" },
+    ]);
+    expect(recordEsserRest(rested.value, "rest-1", now).ok).toBe(false);
+    expect(adventureSessionSchema.safeParse(rested.value).success).toBe(true);
+  });
+});

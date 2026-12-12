@@ -16,6 +16,8 @@ import {
 
 export class AdventureRolls {
   private readonly state;
+  /** Runs after a roll's resolution turn is saved (settles ESSER Strikes). */
+  onRollResolved?: () => Promise<void>;
   constructor(private readonly runtime: AdventureRuntime) {
     this.state = runtime.state;
   }
@@ -125,6 +127,7 @@ export class AdventureRolls {
     this.state.session = saved;
     this.state.streamedNarration = "";
     this.state.phase = "ready";
+    await this.onRollResolved?.();
   }
 
   private async generateRollResolution(

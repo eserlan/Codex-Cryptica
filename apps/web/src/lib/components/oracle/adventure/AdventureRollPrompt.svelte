@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AdventureEsserCheck from "./AdventureEsserCheck.svelte";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   let { manager }: { manager: AdventureManager } = $props();
   let outcome = $state("");
@@ -97,6 +98,7 @@
         </div>
       </div>
     {/if}
+    <AdventureEsserCheck pendingRoll={manager.session.pendingRoll} />
     <!-- Both branches below stay mounted and are hidden with a class rather
          than an {#if}/{:else} swap. The buttons here are the ones the user
          just clicked when `recorded` flips true (report/roll outcome), and
@@ -133,7 +135,12 @@
           type="button"
           disabled={actionsDisabled}
           onclick={() => void report()}>Report outcome</button
-        >{#if manager.session.pendingRoll.dice}<button
+        >{#if manager.session.pendingRoll.esserCheck}<button
+            class="min-h-12 rounded-md border border-theme-text/70 px-4 py-2 text-theme-text"
+            type="button"
+            disabled={actionsDisabled}
+            onclick={() => void manager.rollEsserCheck()}>Roll check</button
+          >{/if}{#if manager.session.pendingRoll.dice}<button
             class="min-h-12 rounded-md border border-theme-text/70 px-4 py-2 text-theme-text"
             type="button"
             disabled={actionsDisabled}

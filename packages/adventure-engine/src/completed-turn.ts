@@ -23,6 +23,7 @@ import {
   validResolvedScenarioIdsForTurn,
 } from "./thread-outcomes";
 import { allocateId, existingIds, type IdFactory } from "./reducer-ids";
+import { recordEsserDeclarations } from "./esser-adjudication";
 import { error, updatedSession } from "./reducer-result";
 import { preserveSourceAdventureSchemaVersion } from "./session-reader";
 import {
@@ -364,6 +365,13 @@ export function applyCompletedTurn(
   );
   if (clockError) return clockError;
   candidate.turns = [...candidate.turns, turn];
+  if (meta.esserEnabled) {
+    recordEsserDeclarations(candidate, proposal.esserStrikes, {
+      turnId: meta.turnId,
+      now,
+      strikeRisk: Boolean(meta.esserStrikeRisk),
+    });
+  }
   const newlyRevealedScenarioIds = new Set<string>();
   const scenarioError = markRevealedScenarios(
     candidate,

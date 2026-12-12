@@ -228,6 +228,7 @@ export class AdventureTurnGenerationService {
       hasPackage: Boolean(request.adventurePackage),
       directorEnabled: request.directorEnabled !== false,
       hasScenariosOrThreads,
+      esser: Boolean(request.esserContext),
     });
     const systemInstruction =
       prompt.behavior +
