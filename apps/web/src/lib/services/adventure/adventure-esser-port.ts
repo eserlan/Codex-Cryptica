@@ -71,7 +71,7 @@ export interface AdventureEsserPortDependencies {
 }
 
 function buildServiceRequest(
-  check: EsserAiCheck,
+  check: EsserCheckRequest,
   side: { bonus: number },
 ): EsserServiceRequest | { reason: string } {
   if (check.mode !== "opposed") {
