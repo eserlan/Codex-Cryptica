@@ -44,6 +44,8 @@ export const isNpcGenericRoleCue = (value: string): boolean =>
 export const isNpcGenderCue = (value: string): boolean =>
   facets().gender.has(value);
 export const isNpcAgeCue = (value: string): boolean => facets().age.has(value);
+export const isNpcFeatureCue = (value: string): boolean =>
+  facets().feature.has(value);
 export const isNpcDemographicCue = (value: string): boolean =>
   sets().demographic.has(value);
 export const isSceneCue = (cue: string): boolean => facets().scene.has(cue);

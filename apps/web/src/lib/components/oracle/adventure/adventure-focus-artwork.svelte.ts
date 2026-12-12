@@ -34,7 +34,9 @@ const defaultDependencies = {
   suspend: () => artworkDemandReporter.suspend(),
   createDisplay: createDisplayService,
   getCatalogue: () => defaultArtworkCatalogue.get(),
-  versionCatalogue: readyArtworkCatalogue,
+  versionCatalogue: async (assets: readonly ArtworkAsset[]) =>
+    (await defaultArtworkCatalogue.readiness()) ??
+    (await readyArtworkCatalogue(assets)),
   isEnabled: () => featureFlags.isEnabled("adventureArtwork"),
   selectPortrait: selectPresentNpcPortrait,
   summarize: summarizeArtworkCues,

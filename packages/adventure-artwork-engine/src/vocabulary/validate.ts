@@ -1,6 +1,8 @@
 import {
   ArtworkVocabularyDocumentSchema,
   CREATURE_VOCABULARY_FACETS,
+  MAX_VOCABULARY_DOCUMENT_BYTES,
+  type ArtworkAssetTagOverride,
   type ArtworkVocabularyDocument,
   type ArtworkVocabularyFacet,
 } from "./schema";
@@ -37,96 +39,286 @@ const isCreatureFacet = (facet: ArtworkVocabularyFacet) =>
 
 type Entry = ArtworkVocabularyDocument["entries"][number];
 
-function wordIssues(entries: readonly Entry[]): string[] {
+/** One finding. `code` is stable for programs, `message` is for people. */
+export interface VocabularyIssue {
+  code: string;
+  message: string;
+  /** The word, `asset:<id>` or `document` the finding is about. */
+  target: string;
+}
+const issue = (
+  code: string,
+  target: string,
+  message: string,
+): VocabularyIssue => ({ code, target, message });
+
+const retiredOf = (doc: ArtworkVocabularyDocument): readonly string[] =>
+  doc.schemaVersion === 2 ? doc.retired : [];
+
+function wordIssues(entries: readonly Entry[]): VocabularyIssue[] {
   const seen = new Set<string>();
   return entries.flatMap(({ word }) =>
-    seen.size === seen.add(word).size ? [`Duplicate word "${word}"`] : [],
+    seen.size === seen.add(word).size
+      ? [issue("word-duplicate", word, `Duplicate word "${word}"`)]
+      : [],
   );
 }
 
-function synonymIssues(entries: readonly Entry[]): string[] {
+function synonymIssues(entries: readonly Entry[]): VocabularyIssue[] {
   const words = new Set(entries.map((e) => e.word));
   const owners = new Map<string, string>();
-  const issues: string[] = [];
+  const issues: VocabularyIssue[] = [];
   for (const entry of entries)
     for (const synonym of entry.synonyms) {
       const owner = owners.get(synonym);
       if (words.has(synonym))
-        issues.push(`Synonym "${synonym}" is also a word`);
+        issues.push(
+          issue(
+            "synonym-is-word",
+            synonym,
+            `Synonym "${synonym}" is also a word`,
+          ),
+        );
       if (owner !== undefined && owner !== entry.word)
-        issues.push(`Synonym "${synonym}" maps to more than one word`);
+        issues.push(
+          issue(
+            "synonym-collision",
+            synonym,
+            `Synonym "${synonym}" maps to more than one word`,
+          ),
+        );
       if (owner === entry.word)
-        issues.push(`Synonym "${synonym}" is repeated on "${entry.word}"`);
+        issues.push(
+          issue(
+            "synonym-collision",
+            synonym,
+            `Synonym "${synonym}" is repeated on "${entry.word}"`,
+          ),
+        );
       owners.set(synonym, entry.word);
     }
   return issues;
 }
 
-function facetIssues({ word, facets }: Entry): string[] {
+function facetIssues({ word, facets }: Entry): VocabularyIssue[] {
   const creature = facets.filter(isCreatureFacet).length;
   const identity = facets.filter((f) => IDENTITY_FACETS.includes(f)).length;
-  return [
-    new Set(facets).size !== facets.length && `"${word}" repeats a facet`,
-    creature > 1 && `"${word}" has more than one creature facet`,
-    creature > 0 &&
-      creature !== facets.length &&
+  const found: [boolean, string][] = [
+    [new Set(facets).size !== facets.length, `"${word}" repeats a facet`],
+    [creature > 1, `"${word}" has more than one creature facet`],
+    [
+      creature > 0 && creature !== facets.length,
       `"${word}" mixes creature and artwork facets`,
-    identity > 1 && `"${word}" has more than one person identity facet`,
-  ].filter((issue): issue is string => issue !== false);
+    ],
+    [identity > 1, `"${word}" has more than one person identity facet`],
+    [
+      facets.includes("feature") && facets.length > 1,
+      `"${word}" combines the feature facet with another facet`,
+    ],
+  ];
+  return found
+    .filter(([bad]) => bad)
+    .map(([, message]) => issue("facet-count", word, message));
 }
 
-function requiredWordIssues(entries: readonly Entry[]): string[] {
+function requiredWordIssues(entries: readonly Entry[]): VocabularyIssue[] {
   const byWord = new Map(entries.map((e) => [e.word, e]));
   return Object.entries(RULE_REQUIRED_WORDS)
     .filter(([word, facet]) => !byWord.get(word)?.facets.includes(facet))
-    .map(([word, facet]) => `Rules need "${word}" as ${facet}`);
+    .map(([word, facet]) =>
+      issue("rule-word-locked", word, `Rules need "${word}" as ${facet}`),
+    );
 }
 
-/** Semantic rules the schema cannot express. An empty list means valid. */
-export function validateArtworkVocabulary(
+const tagCues = (tags: ArtworkAssetTagOverride): string[] => [
+  ...tags.primaryCues,
+  ...tags.settingCues,
+  ...tags.moodCues,
+  ...tags.timeCues,
+  ...(tags.demographicCues ?? []),
+  ...(tags.featureCues ?? []),
+  ...tags.excludes,
+];
+
+/** A retired word is gone: it may not come back as a word, synonym or tag. */
+function retiredIssues(doc: ArtworkVocabularyDocument): VocabularyIssue[] {
+  const retired = retiredOf(doc);
+  if (!retired.length) return [];
+  const gone = new Set(retired);
+  const issues: VocabularyIssue[] = [];
+  if (gone.size !== retired.length)
+    issues.push(issue("word-duplicate", "document", "Retired words repeat"));
+  const reuse = (word: string, where: string) => {
+    if (gone.has(word))
+      issues.push(
+        issue(
+          "retired-reused",
+          word,
+          `Retired word "${word}" is used ${where}`,
+        ),
+      );
+  };
+  for (const entry of doc.entries) {
+    reuse(entry.word, "as a word");
+    for (const synonym of entry.synonyms) reuse(synonym, "as a synonym");
+  }
+  if (doc.schemaVersion === 2)
+    for (const tags of doc.assetTags)
+      for (const cue of tagCues(tags)) reuse(cue, `as a tag on "${tags.id}"`);
+  return issues;
+}
+
+function tagIssues(doc: ArtworkVocabularyDocument): VocabularyIssue[] {
+  if (doc.schemaVersion !== 2) return [];
+  const words = new Set(doc.entries.map((e) => e.word));
+  const seen = new Set<string>();
+  const issues: VocabularyIssue[] = [];
+  for (const tags of doc.assetTags) {
+    const key = `${tags.id}@${tags.version}`;
+    const target = `asset:${tags.id}`;
+    if (seen.size === seen.add(key).size)
+      issues.push(issue("tag-duplicate", target, `Duplicate tags for ${key}`));
+    for (const cue of new Set(tagCues(tags)))
+      if (!words.has(cue) && !doc.retired.includes(cue))
+        issues.push(
+          issue(
+            "tag-unknown",
+            target,
+            `Tag "${cue}" on "${tags.id}" is not a vocabulary word`,
+          ),
+        );
+  }
+  return issues;
+}
+
+const sameFacets = (a: readonly string[], b: readonly string[]) =>
+  [...a].sort().join() === [...b].sort().join();
+
+function missingSynonyms(base: Entry, found: Entry): VocabularyIssue[] {
+  return base.synonyms
+    .filter((synonym) => !found.synonyms.includes(synonym))
+    .map((synonym) =>
+      issue(
+        "synonym-missing",
+        base.word,
+        `Bundled synonym "${synonym}" is missing`,
+      ),
+    );
+}
+
+/** A bundled word that is not present: retired, or renamed to a present word. */
+function absentBundledIssues(
+  base: Entry,
+  doc: ArtworkVocabularyDocument,
+  byWord: ReadonlyMap<string, Entry>,
+  owners: ReadonlyMap<string, Entry>,
+): VocabularyIssue[] {
+  if (retiredOf(doc).includes(base.word))
+    return base.word in RULE_REQUIRED_WORDS
+      ? [
+          issue(
+            "rule-word-locked",
+            base.word,
+            `Bundled word "${base.word}" is required by the matcher rules and cannot be retired`,
+          ),
+        ]
+      : [];
+  const renamed = owners.get(base.word);
+  if (renamed && byWord.has(renamed.word))
+    return sameFacets(renamed.facets, base.facets)
+      ? missingSynonyms(base, renamed)
+      : [
+          issue(
+            "facet-locked",
+            base.word,
+            `Bundled word "${base.word}" changed facets`,
+          ),
+        ];
+  return [
+    issue("bundled-missing", base.word, `Missing bundled word "${base.word}"`),
+  ];
+}
+
+/**
+ * The release rule. Against the bundled baseline each bundled word must be
+ * present with the same facets (it may gain synonyms), listed as retired (never
+ * a rule word), or renamed: a synonym of a present word with the same facets.
+ * Words that are new to a release are unconstrained.
+ */
+function releaseIssues(
+  doc: ArtworkVocabularyDocument,
+  baseline: ArtworkVocabularyDocument,
+): VocabularyIssue[] {
+  const byWord = new Map(doc.entries.map((e) => [e.word, e]));
+  const owners = new Map(
+    doc.entries.flatMap((e) => e.synonyms.map((s) => [s, e] as const)),
+  );
+  return baseline.entries.flatMap((base) => {
+    const found = byWord.get(base.word);
+    if (!found) return absentBundledIssues(base, doc, byWord, owners);
+    return [
+      ...(sameFacets(found.facets, base.facets)
+        ? []
+        : [
+            issue(
+              "facet-locked",
+              base.word,
+              `Bundled word "${base.word}" changed facets`,
+            ),
+          ]),
+      ...missingSynonyms(base, found),
+    ];
+  });
+}
+
+/** Coded findings the schema cannot express. An empty list means valid. */
+export function artworkVocabularyIssues(
   doc: ArtworkVocabularyDocument,
   options: { baseline?: ArtworkVocabularyDocument } = {},
-): string[] {
+): VocabularyIssue[] {
   return [
     ...wordIssues(doc.entries),
     ...synonymIssues(doc.entries),
     ...doc.entries.flatMap(facetIssues),
     ...requiredWordIssues(doc.entries),
-    ...(options.baseline ? supersetIssues(doc, options.baseline) : []),
+    ...retiredIssues(doc),
+    ...tagIssues(doc),
+    ...(options.baseline ? releaseIssues(doc, options.baseline) : []),
   ];
 }
 
-function supersetIssues(
+/** The same findings as plain messages. */
+export function validateArtworkVocabulary(
   doc: ArtworkVocabularyDocument,
-  baseline: ArtworkVocabularyDocument,
+  options: { baseline?: ArtworkVocabularyDocument } = {},
 ): string[] {
-  const issues: string[] = [];
-  const byWord = new Map(doc.entries.map((e) => [e.word, e]));
-  for (const base of baseline.entries) {
-    const found = byWord.get(base.word);
-    if (!found) {
-      issues.push(`Missing bundled word "${base.word}"`);
-      continue;
-    }
-    if ([...found.facets].sort().join() !== [...base.facets].sort().join())
-      issues.push(`Bundled word "${base.word}" changed facets`);
-    for (const synonym of base.synonyms)
-      if (!found.synonyms.includes(synonym))
-        issues.push(`Bundled synonym "${synonym}" is missing`);
-  }
-  return issues;
+  return artworkVocabularyIssues(doc, options).map((i) => i.message);
 }
 
 export type ParsedArtworkVocabulary =
   | { ok: true; document: ArtworkVocabularyDocument }
   | { ok: false; issues: string[] };
 
-/** Schema, rules and a fingerprint recompute. Never throws. */
+const encoder = new TextEncoder();
+function tooLarge(raw: unknown): boolean {
+  try {
+    return (
+      encoder.encode(JSON.stringify(raw) ?? "").length >
+      MAX_VOCABULARY_DOCUMENT_BYTES
+    );
+  } catch {
+    return true;
+  }
+}
+
+/** Size, schema, rules and a fingerprint recompute. Never throws. */
 export async function parseArtworkVocabulary(
   raw: unknown,
   options: { baseline?: ArtworkVocabularyDocument } = {},
 ): Promise<ParsedArtworkVocabulary> {
   try {
+    if (tooLarge(raw))
+      return { ok: false, issues: ["Vocabulary document is too large"] };
     const parsed = ArtworkVocabularyDocumentSchema.safeParse(raw);
     if (!parsed.success)
       return {

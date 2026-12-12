@@ -213,3 +213,69 @@ describe("artwork vocabulary loader", () => {
     });
   });
 });
+
+describe("a release that must fit this build", () => {
+  it("activates a v2 release when validate accepts it", async () => {
+    const remote = await doc("kobold", (d) => {
+      (d as unknown as { schemaVersion: number }).schemaVersion = 2;
+      Object.assign(d, { retired: [], assetTags: [] });
+    });
+    const validate = vi.fn(() => true);
+    const result = await make(
+      vi.fn(async () => ok(remote)) as unknown as typeof fetch,
+    ).resolve({ validate });
+    expect(result.source).toBe("remote");
+    expect(validate).toHaveBeenCalledOnce();
+    expect(getActiveArtworkVocabulary().fingerprint).toBe(remote.fingerprint);
+  });
+
+  it("uses bundled and keeps the cache when validate refuses a cached release", async () => {
+    const cached = await doc("kobold");
+    const storage = memoryStorage({ [KEY]: JSON.stringify(cached) });
+    const fetchFn = vi.fn(async () => ok(cached)) as unknown as typeof fetch;
+    const result = await make(fetchFn, storage).resolve({
+      validate: () => false,
+    });
+    expect(result.source).toBe("bundled");
+    expect(getActiveArtworkVocabulary().bundled).toBe(true);
+    expect(JSON.parse(storage.data.get(KEY)!).fingerprint).toBe(
+      cached.fingerprint,
+    );
+  });
+
+  it("uses bundled when validate refuses a fetched release or throws", async () => {
+    const remote = await doc();
+    const fetchFn = () =>
+      vi.fn(async () => ok(remote)) as unknown as typeof fetch;
+    expect(
+      (await make(fetchFn()).resolve({ validate: () => false })).source,
+    ).toBe("bundled");
+    resetActiveArtworkVocabulary();
+    expect(
+      (
+        await make(fetchFn()).resolve({
+          validate: () => {
+            throw new Error("boom");
+          },
+        })
+      ).source,
+    ).toBe("bundled");
+  });
+
+  it("never rejects on 404, timeout or an invalid document", async () => {
+    const validate = () => true;
+    const cases: (typeof fetch)[] = [
+      (async () => new Response("{}", { status: 404 })) as typeof fetch,
+      ((_: unknown, init?: RequestInit) =>
+        new Promise((_resolve, reject) =>
+          init?.signal?.addEventListener("abort", () => reject(new Error("t"))),
+        )) as typeof fetch,
+      (async () => ok({ kind: "nope" })) as typeof fetch,
+    ];
+    for (const fetchFn of cases) {
+      resetActiveArtworkVocabulary();
+      const result = await make(fetchFn).resolve({ validate });
+      expect(result.source).toBe("bundled");
+    }
+  });
+});

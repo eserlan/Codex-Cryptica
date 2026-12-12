@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { parseCatalogue } from "@codex/adventure-artwork-engine";
+import { ARTWORK_MATCHER_VERSION } from "@codex/adventure-artwork-engine/demand";
 import {
   buildArtworkBacklog,
   readyArtworkCatalogue,
@@ -148,7 +149,7 @@ describe("seed entry", () => {
       matchedAssetId: null,
       lastSeenAt: "2026-12-06T14:16:30.470Z",
       catalogueVersion: catalogue.catalogueVersion,
-      matcherVersion: 10,
+      matcherVersion: ARTWORK_MATCHER_VERSION,
       resolutionStatus: "no-match",
       outcome: "catalogue-gap",
       gap: "catalogue-gap",

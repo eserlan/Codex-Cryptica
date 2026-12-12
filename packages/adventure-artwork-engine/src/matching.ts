@@ -4,6 +4,7 @@ import {
   isNpcAncestryCue,
   isNpcGenderCue,
   isNpcGenericRoleCue,
+  isNpcFeatureCue,
   isNpcPersonCue,
   normalizeArtworkCues,
   isDaypartCue,
@@ -15,6 +16,7 @@ import { partitionVisualCues } from "./visual-cues";
 import { genreFallbackAllows, type ArtworkGenreOrUnmapped } from "./genres";
 
 import { compatibleMonsterIdentity } from "./monster-matching";
+import { scoreEvidence } from "./matching-score";
 
 export type ArtworkGenre = ArtworkGenreOrUnmapped;
 export interface ArtworkCues {
@@ -25,6 +27,8 @@ export interface ArtworkCues {
   moodCues?: readonly string[];
   timeCues?: readonly string[];
   demographicCues?: readonly string[];
+  /** NPC visual features. A soft bonus only; never a requirement. */
+  featureCues?: readonly string[];
   /** An explicit structured person descriptor is outside the reviewed vocabulary. */
   hasUnmappedPersonCue?: boolean;
   hasUnmappedCreatureCue?: boolean;
@@ -46,6 +50,8 @@ export interface ArtworkMatchEvidence {
   missingTime: readonly string[];
   matchedDemographic: readonly string[];
   missingDemographic: readonly string[];
+  /** Requested features the portrait carries. Features are never "missing". */
+  matchedFeature: readonly string[];
 }
 
 export interface ArtworkMatch {
@@ -160,6 +166,18 @@ function compatibleGenre(
   return null;
 }
 
+/** NPC features the query asks for. No other subject has any. */
+function featureSet(
+  cues: ArtworkCues,
+  typed: readonly string[] | undefined,
+): Set<string> {
+  if (cues.type !== "npc") return new Set();
+  return new Set([
+    ...(typed ?? []),
+    ...normalizeArtworkCues(cues.featureCues ?? []).filter(isNpcFeatureCue),
+  ]);
+}
+
 function querySets(cues: ArtworkCues) {
   const typed = partitionVisualCues(cues.type, cues.primaryCues);
   const primary = new Set(typed.primaryCues);
@@ -179,6 +197,7 @@ function querySets(cues: ArtworkCues) {
     ...typed.demographicCues,
     ...normalizeArtworkCues(cues.demographicCues ?? []),
   ]);
+  const feature = featureSet(cues, typed.featureCues);
   if (cues.type === "atmosphere") {
     for (const cue of [...mood, ...time]) primary.add(cue);
   }
@@ -188,16 +207,11 @@ function querySets(cues: ArtworkCues) {
     mood,
     time,
     demographic,
+    feature,
     all: new Set([...primary, ...setting, ...mood, ...time, ...demographic]),
   };
 }
 type QuerySets = ReturnType<typeof querySets>;
-
-function scoreNpcPrimary(cue: string): number {
-  if (isNpcAncestryCue(cue)) return 8;
-  if (isNpcGenericRoleCue(cue)) return 64;
-  return 256;
-}
 
 function isReviewedType(
   asset: ArtworkAsset,
@@ -303,7 +317,10 @@ function eligibleGenre(
   );
 }
 
-type CueEvidence = Omit<ArtworkMatchEvidence, "score" | "genre" | "coverage">;
+export type CueEvidence = Omit<
+  ArtworkMatchEvidence,
+  "score" | "genre" | "coverage"
+>;
 
 function collectEvidence(
   asset: ArtworkAsset,
@@ -334,32 +351,8 @@ function collectEvidence(
     missingTime: missing(sets.time, timeEvidence),
     matchedDemographic: overlap(demographics, sets.demographic),
     missingDemographic: missing(sets.demographic, demographics),
+    matchedFeature: overlap(asset.featureCues ?? [], sets.feature),
   };
-}
-
-function scoreEvidence(asset: ArtworkAsset, evidence: CueEvidence): number {
-  const {
-    matchedPrimary,
-    matchedSetting,
-    matchedMood,
-    matchedTime,
-    matchedDemographic,
-  } = evidence;
-  const primaryScore =
-    asset.type === "npc"
-      ? matchedPrimary.reduce((total, cue) => total + scoreNpcPrimary(cue), 0)
-      : matchedPrimary.length * 16;
-  const counted = new Set(matchedPrimary);
-  const secondaryCount = (values: readonly string[]) =>
-    values.filter((cue) => !counted.has(cue)).length;
-  return (
-    primaryScore +
-    secondaryCount(matchedSetting) * 4 +
-    secondaryCount(matchedMood) * 2 +
-    secondaryCount(matchedTime) * 4 +
-    matchedDemographic.length * 12 -
-    (asset.primaryCues.length - matchedPrimary.length)
-  );
 }
 
 /** Extra identity the subject did not ask for. A further reviewed role on a

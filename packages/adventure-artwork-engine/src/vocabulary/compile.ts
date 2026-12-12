@@ -1,5 +1,6 @@
 import {
   ARTWORK_VOCABULARY_FACETS,
+  type ArtworkAssetTagOverride,
   CREATURE_VOCABULARY_FACETS,
   type ArtworkVocabularyDocument,
   type ArtworkVocabularyFacet,
@@ -23,6 +24,10 @@ export interface ArtworkVocabulary {
     readonly creatureAnchor: ReadonlySet<string>;
     readonly creature: ReadonlySet<string>;
   };
+  /** Tag overrides by `id@version`. Empty unless the document is a release. */
+  readonly assetTags: ReadonlyMap<string, ArtworkAssetTagOverride>;
+  /** Words a release removed on purpose. */
+  readonly retired: ReadonlySet<string>;
   readonly artworkSynonyms: ReadonlyMap<string, string>;
   readonly creatureAliases: ReadonlyMap<string, string>;
   /** Matches multi-word synonyms in visible text, longest first. */
@@ -39,6 +44,7 @@ export interface ArtworkVocabulary {
     readonly lighting: readonly string[];
     readonly weather: readonly string[];
     readonly time: readonly string[];
+    readonly feature: readonly string[];
   };
   readonly creatureFacets: {
     readonly species: readonly string[];
@@ -122,6 +128,12 @@ export function compileArtworkVocabulary(
         facets["creature-form"],
       ),
     },
+    assetTags: new Map(
+      (doc.schemaVersion === 2 ? doc.assetTags : []).map(
+        (tags) => [`${tags.id}@${tags.version}`, tags] as const,
+      ),
+    ),
+    retired: new Set(doc.schemaVersion === 2 ? doc.retired : []),
     artworkSynonyms,
     creatureAliases,
     phrasePattern,
@@ -136,6 +148,7 @@ export function compileArtworkVocabulary(
       lighting: pick((w) => facets.lighting.has(w)),
       weather: pick((w) => facets.weather.has(w)),
       time: pick((w) => facets.daypart.has(w) || facets.season.has(w)),
+      feature: pick((w) => facets.feature.has(w)),
     },
     creatureFacets: {
       species: lists["creature-species"],

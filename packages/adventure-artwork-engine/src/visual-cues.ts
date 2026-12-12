@@ -6,6 +6,7 @@ import {
   isTimeCue,
   isTransientArtworkCue,
   isNpcDemographicCue,
+  isNpcFeatureCue,
   isNpcPersonCue,
   isSettingCue,
   isSceneCue,
@@ -61,6 +62,8 @@ export interface TypedVisualCues {
   moodCues: string[];
   timeCues: string[];
   demographicCues: string[];
+  /** NPC visual features such as "scarred". Present only when there are any. */
+  featureCues?: string[];
 }
 
 /** Atmosphere has mood/weather anchors; elsewhere those cues only describe context. */
@@ -87,6 +90,8 @@ export function partitionVisualCues(
       timeCues: known.filter(isTimeCue).slice(0, 24),
       demographicCues: [],
     };
+  const featureCues =
+    type === "npc" ? known.filter(isNpcFeatureCue).slice(0, 4) : [];
   const moodCues = known.filter((cue) => isMoodCue(cue));
   const timeCues = known.filter((cue) => isTimeCue(cue));
   const locationCues = known.filter(
@@ -114,6 +119,7 @@ export function partitionVisualCues(
     timeCues: timeCues.slice(0, 24),
     demographicCues:
       type === "npc" ? known.filter(isNpcDemographicCue).slice(0, 24) : [],
+    ...(featureCues.length ? { featureCues } : {}),
   };
 }
 
