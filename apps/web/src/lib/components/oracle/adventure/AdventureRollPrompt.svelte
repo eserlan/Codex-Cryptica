@@ -13,6 +13,7 @@
   let esserRequired = $derived(
     manager.esserActive && Boolean(manager.session?.pendingRoll?.esserCheck),
   );
+  let esserRollBlocked = $derived(actionsDisabled || manager.readOnly);
   async function report() {
     if (outcome.trim())
       await manager.recordRollOutcome({ kind: "narrative", value: outcome });
@@ -145,7 +146,7 @@
           >{/if}{#if esserRequired}<button
             class="min-h-12 rounded-md border border-theme-text/70 px-4 py-2 text-theme-text"
             type="button"
-            disabled={actionsDisabled || manager.readOnly}
+            disabled={esserRollBlocked}
             onclick={() => void manager.rollEsserCheck()}>Roll check</button
           >{/if}{#if manager.session.pendingRoll.dice}<button
             class="min-h-12 rounded-md border border-theme-text/70 px-4 py-2 text-theme-text"
