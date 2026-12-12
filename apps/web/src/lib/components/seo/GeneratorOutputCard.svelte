@@ -593,7 +593,7 @@
       <h2 class="font-header font-bold text-base text-theme-text mb-2">
         {emptyState.heading}
       </h2>
-      <p class="text-meta leading-relaxed">{emptyState.description}</p>
+      <p class="text-helper leading-relaxed">{emptyState.description}</p>
     </div>
   {/if}
 </div>
