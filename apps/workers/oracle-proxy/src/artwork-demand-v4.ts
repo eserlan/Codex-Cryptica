@@ -156,6 +156,34 @@ async function admit(request: Request, env: Env) {
   return enforcePublishRateLimit(request, env, "/api/artwork-demand");
 }
 
+/**
+ * Parses a report under the vocabulary it names (bundled when it names none).
+ * Only a report that names one pays for the registry read.
+ */
+async function parseReport(
+  body: Record<string, unknown>,
+  env: Env,
+  parseBase: ParseBase,
+  now: string,
+): Promise<{ payload: OriginDemand | null } | { unknownVocabulary: true }> {
+  const named = namedVocabulary(body);
+  if (!named) return { payload: null };
+  const vocabulary =
+    named.version === undefined
+      ? getBundledArtworkVocabulary()
+      : (await loadVocabularyRegistry(env, Date.parse(now))).get(named.version);
+  if (!vocabulary) return { unknownVocabulary: true };
+  const parsed = withArtworkVocabulary(vocabulary, () =>
+    parse(body, parseBase),
+  );
+  return {
+    payload:
+      parsed && !vocabulary.bundled
+        ? { ...parsed, vocabularyVersion: vocabulary.fingerprint }
+        : parsed,
+  };
+}
+
 export async function postOriginDemand(
   request: Request,
   env: Env,
@@ -185,31 +213,17 @@ export async function postOriginDemand(
   const body = await readBounded(request).catch(() => null);
   if (body === "oversized")
     return jsonResponse(request, env, { error: "Payload too large" }, 413);
-  const named = body ? namedVocabulary(body) : null;
-  let payload: OriginDemand | null = null;
-  if (body && named) {
-    // Only a report that names a vocabulary pays for the registry read.
-    const vocabulary =
-      named.version === undefined
-        ? getBundledArtworkVocabulary()
-        : (await loadVocabularyRegistry(env, Date.parse(now()))).get(
-            named.version,
-          );
-    if (!vocabulary)
-      return jsonResponse(
-        request,
-        env,
-        { error: "Unknown artwork vocabulary" },
-        400,
-      );
-    const parsed = withArtworkVocabulary(vocabulary, () =>
-      parse(body, parseBase),
+  const read = body
+    ? await parseReport(body, env, parseBase, now())
+    : { payload: null };
+  if ("unknownVocabulary" in read)
+    return jsonResponse(
+      request,
+      env,
+      { error: "Unknown artwork vocabulary" },
+      400,
     );
-    payload =
-      parsed && !vocabulary.bundled
-        ? { ...parsed, vocabularyVersion: vocabulary.fingerprint }
-        : parsed;
-  }
+  const { payload } = read;
   const accepted = acceptedDemandVersions(
     { matcherVersion: ARTWORK_MATCHER_VERSION, catalogueVersion: version },
     released,

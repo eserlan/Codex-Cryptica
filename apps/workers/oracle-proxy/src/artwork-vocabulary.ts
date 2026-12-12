@@ -13,8 +13,7 @@ import type { Env } from "./env";
  * pointer per environment. The Worker serves the active snapshot to the
  * browser and admits demand reports that name a snapshot it knows.
  */
-export const VOCABULARY_ENVIRONMENTS = ["prod", "staging"] as const;
-export type VocabularyEnvironment = (typeof VOCABULARY_ENVIRONMENTS)[number];
+const VOCABULARY_ENVIRONMENTS = ["prod", "staging"] as const;
 
 const PREFIX = "artwork-vocabulary/";
 const REGISTRY_TTL_MS = 60_000;
@@ -42,27 +41,23 @@ async function readJson(bucket: VocabularyBucket, key: string) {
   }
 }
 
+const isFingerprint = (value: unknown): value is string =>
+  typeof value === "string" && fingerprintPattern.test(value);
+
+function parsePrevious(raw: unknown): Pointer["previous"] {
+  const { fingerprint, acceptUntil } = (raw ?? {}) as Record<string, unknown>;
+  return isFingerprint(fingerprint) &&
+    typeof acceptUntil === "string" &&
+    Number.isFinite(Date.parse(acceptUntil))
+    ? { fingerprint, acceptUntil }
+    : undefined;
+}
+
 function parsePointer(raw: unknown): Pointer | null {
-  if (!raw || typeof raw !== "object") return null;
-  const { fingerprint, previous } = raw as Record<string, unknown>;
-  if (typeof fingerprint !== "string" || !fingerprintPattern.test(fingerprint))
-    return null;
-  const prior = previous as Record<string, unknown> | undefined;
-  const validPrevious =
-    prior &&
-    typeof prior.fingerprint === "string" &&
-    fingerprintPattern.test(prior.fingerprint) &&
-    typeof prior.acceptUntil === "string" &&
-    Number.isFinite(Date.parse(prior.acceptUntil));
-  return validPrevious
-    ? {
-        fingerprint,
-        previous: {
-          fingerprint: prior.fingerprint as string,
-          acceptUntil: prior.acceptUntil as string,
-        },
-      }
-    : { fingerprint };
+  const { fingerprint, previous } = (raw ?? {}) as Record<string, unknown>;
+  if (!isFingerprint(fingerprint)) return null;
+  const prior = parsePrevious(previous);
+  return prior ? { fingerprint, previous: prior } : { fingerprint };
 }
 
 /** A snapshot that passes every rule and is a superset of the bundled one. */

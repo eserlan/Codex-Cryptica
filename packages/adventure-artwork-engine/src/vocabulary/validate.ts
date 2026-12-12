@@ -35,48 +35,65 @@ const IDENTITY_FACETS: readonly ArtworkVocabularyFacet[] = [
 const isCreatureFacet = (facet: ArtworkVocabularyFacet) =>
   (CREATURE_VOCABULARY_FACETS as readonly string[]).includes(facet);
 
+type Entry = ArtworkVocabularyDocument["entries"][number];
+
+function wordIssues(entries: readonly Entry[]): string[] {
+  const seen = new Set<string>();
+  return entries.flatMap(({ word }) =>
+    seen.size === seen.add(word).size ? [`Duplicate word "${word}"`] : [],
+  );
+}
+
+function synonymIssues(entries: readonly Entry[]): string[] {
+  const words = new Set(entries.map((e) => e.word));
+  const owners = new Map<string, string>();
+  const issues: string[] = [];
+  for (const entry of entries)
+    for (const synonym of entry.synonyms) {
+      const owner = owners.get(synonym);
+      if (words.has(synonym))
+        issues.push(`Synonym "${synonym}" is also a word`);
+      if (owner !== undefined && owner !== entry.word)
+        issues.push(`Synonym "${synonym}" maps to more than one word`);
+      if (owner === entry.word)
+        issues.push(`Synonym "${synonym}" is repeated on "${entry.word}"`);
+      owners.set(synonym, entry.word);
+    }
+  return issues;
+}
+
+function facetIssues({ word, facets }: Entry): string[] {
+  const creature = facets.filter(isCreatureFacet).length;
+  const identity = facets.filter((f) => IDENTITY_FACETS.includes(f)).length;
+  return [
+    new Set(facets).size !== facets.length && `"${word}" repeats a facet`,
+    creature > 1 && `"${word}" has more than one creature facet`,
+    creature > 0 &&
+      creature !== facets.length &&
+      `"${word}" mixes creature and artwork facets`,
+    identity > 1 && `"${word}" has more than one person identity facet`,
+  ].filter((issue): issue is string => issue !== false);
+}
+
+function requiredWordIssues(entries: readonly Entry[]): string[] {
+  const byWord = new Map(entries.map((e) => [e.word, e]));
+  return Object.entries(RULE_REQUIRED_WORDS)
+    .filter(([word, facet]) => !byWord.get(word)?.facets.includes(facet))
+    .map(([word, facet]) => `Rules need "${word}" as ${facet}`);
+}
+
 /** Semantic rules the schema cannot express. An empty list means valid. */
 export function validateArtworkVocabulary(
   doc: ArtworkVocabularyDocument,
   options: { baseline?: ArtworkVocabularyDocument } = {},
 ): string[] {
-  const issues: string[] = [];
-  const byWord = new Map<
-    string,
-    ArtworkVocabularyDocument["entries"][number]
-  >();
-  const synonymOwner = new Map<string, string>();
-  for (const entry of doc.entries) {
-    if (byWord.has(entry.word)) issues.push(`Duplicate word "${entry.word}"`);
-    byWord.set(entry.word, entry);
-  }
-  for (const entry of doc.entries) {
-    for (const synonym of entry.synonyms) {
-      if (byWord.has(synonym))
-        issues.push(`Synonym "${synonym}" is also a word`);
-      const owner = synonymOwner.get(synonym);
-      if (owner !== undefined && owner !== entry.word)
-        issues.push(`Synonym "${synonym}" maps to more than one word`);
-      else if (owner === entry.word)
-        issues.push(`Synonym "${synonym}" is repeated on "${entry.word}"`);
-      synonymOwner.set(synonym, entry.word);
-    }
-    if (new Set(entry.facets).size !== entry.facets.length)
-      issues.push(`"${entry.word}" repeats a facet`);
-    const creature = entry.facets.filter(isCreatureFacet);
-    if (creature.length > 1)
-      issues.push(`"${entry.word}" has more than one creature facet`);
-    if (creature.length && creature.length !== entry.facets.length)
-      issues.push(`"${entry.word}" mixes creature and artwork facets`);
-    if (entry.facets.filter((f) => IDENTITY_FACETS.includes(f)).length > 1)
-      issues.push(`"${entry.word}" has more than one person identity facet`);
-  }
-  for (const [required, facet] of Object.entries(RULE_REQUIRED_WORDS)) {
-    if (!byWord.get(required)?.facets.includes(facet))
-      issues.push(`Rules need "${required}" as ${facet}`);
-  }
-  if (options.baseline) issues.push(...supersetIssues(doc, options.baseline));
-  return issues;
+  return [
+    ...wordIssues(doc.entries),
+    ...synonymIssues(doc.entries),
+    ...doc.entries.flatMap(facetIssues),
+    ...requiredWordIssues(doc.entries),
+    ...(options.baseline ? supersetIssues(doc, options.baseline) : []),
+  ];
 }
 
 function supersetIssues(

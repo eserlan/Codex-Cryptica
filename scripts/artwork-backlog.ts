@@ -122,7 +122,7 @@ function parseOptions(args: readonly string[]) {
       limit: { type: "string" },
       "min-observations": { type: "string" },
       reviews: { type: "string" },
-      vocabulary: { type: "string", multiple: true },
+      vocabulary: { type: "string", multiple: true, default: [] },
       priority: { type: "boolean" },
       origin: { type: "string" },
       "requested-genre": { type: "string" },
@@ -156,7 +156,7 @@ function parseOptions(args: readonly string[]) {
     files: positionals,
     catalogue: values.catalogue,
     reviews: values.reviews,
-    vocabularies: values.vocabulary ?? [],
+    vocabularies: values.vocabulary,
     format: formatOf(values.format),
     options,
   };
