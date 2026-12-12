@@ -1,18 +1,11 @@
 import type { ArtworkAsset } from "./catalogue";
-import { ARTWORK_GENRES, matchedFallbackGenre } from "./genres";
+import { matchedFallbackGenre } from "./genres";
 import type {
   ArtworkDemandGenre,
   ClassifiedArtworkDemand,
 } from "./demand-telemetry";
 
 export const ORIGIN_DEMAND_PROTOCOL = 4;
-/** Requested genres without a reviewed substitution: diagnostic only, never a catalogue gap. */
-export const UNREVIEWED_REQUESTED_GENRES = [
-  "western",
-  "steampunk",
-  "post-apocalyptic",
-] as const;
-export const REQUESTED_GENRES = ARTWORK_GENRES;
 export type RequestedGenre = ArtworkDemandGenre;
 interface Attribution {
   origin: "adventure" | "public-generator";

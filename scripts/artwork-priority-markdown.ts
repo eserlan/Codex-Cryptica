@@ -28,7 +28,7 @@ export function artworkPriorityMarkdown(r: ArtworkDemandPriorityReport) {
     "",
     `Observations: ${r.totals.observations.generated} generated, ${r.totals.observations.encountered} encountered, ${r.totals.unmetObservations} unmet. Score ${r.totals.score.total} (generator share ${pct(r.influence.generatedShare)}, largest opportunity ${pct(r.influence.largestOpportunityShare)}).`,
     "",
-    `Outside the score: ${d["historical-unknown"]} historical/unknown, ${d.delivery} delivery, ${d["private-or-override"]} private or override, ${d["vocabulary-or-detection"]} vocabulary or detection, ${d["unsupported-genre"]} unsupported genre, ${d["non-evaluable"]} non-evaluable, ${d.invalid} invalid; ${r.diagnostics.rejectedRows} rows rejected. Not reported at all: ${r.unreportedGenres.join(", ")}.`,
+    `Outside the score: ${d["historical-unknown"]} historical/unknown, ${d.delivery} delivery, ${d["private-or-override"]} private or override, ${d["vocabulary-or-detection"]} vocabulary or detection, ${d["unsupported-genre"]} unsupported genre, ${d["non-evaluable"]} non-evaluable, ${d.invalid} invalid; ${r.diagnostics.rejectedRows} rows rejected. No public art yet: ${r.genresWithoutArt.join(", ") || "none"}. Themes without a reviewed genre never report, which is not zero demand.`,
     "",
     "## Weighted top opportunities",
     "",

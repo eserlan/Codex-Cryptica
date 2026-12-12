@@ -17,7 +17,7 @@ import {
   type DemandPriorityFilters,
 } from "../packages/adventure-artwork-engine/src/demand-priority-rows";
 import { UNMET_QUALITIES } from "../packages/adventure-artwork-engine/src/demand-priority";
-import { REQUESTED_GENRES } from "../packages/adventure-artwork-engine/src/demand-origin";
+import { ARTWORK_DEMAND_GENRES } from "../packages/adventure-artwork-engine/src/demand-telemetry";
 import { artworkBacklogMarkdown } from "./artwork-backlog-markdown";
 import { artworkPriorityMarkdown } from "./artwork-priority-markdown";
 import {
@@ -89,7 +89,7 @@ function priorityFilters(values: Record<string, unknown>) {
     origin: oneOf(["public-generator", "adventure"], values.origin as string),
     type: filterType(values.type as string | undefined),
     requestedGenre: oneOf(
-      REQUESTED_GENRES,
+      ARTWORK_DEMAND_GENRES,
       values["requested-genre"] as string,
     ),
     quality: oneOf(UNMET_QUALITIES, values.quality as string),

@@ -14,8 +14,6 @@ import {
   type ArtworkDemandType,
 } from "./demand-telemetry";
 import {
-  REQUESTED_GENRES,
-  UNREVIEWED_REQUESTED_GENRES,
   effectiveQuality,
   reviewedMapping,
   type RequestedGenre,
@@ -46,7 +44,7 @@ const attributionSchema = z.object({
   signature: z.string().refine(isCatalogueVersion),
   origin: z.enum(["public-generator", "adventure"]).nullish().default(null),
   signalKind: z.enum(["generated", "encountered"]).nullish().default(null),
-  requestedGenre: z.enum(REQUESTED_GENRES).nullish().default(null),
+  requestedGenre: z.enum(ARTWORK_DEMAND_GENRES).nullish().default(null),
   matchedGenre: z.enum(ARTWORK_DEMAND_GENRES).nullish().default(null),
 });
 type Attribution = z.infer<typeof attributionSchema>;
@@ -305,6 +303,15 @@ export function prepareArtworkDemand(
     ),
     diagnostics: diagnosticTotals(classified, replay.rejected),
     coverage: coverage(classified, attribution),
+    genresWithoutArt: ARTWORK_DEMAND_GENRES.filter(
+      (genre) =>
+        genre !== "neutral" &&
+        !assets.some(
+          (asset) =>
+            catalogue.publicAssetIds.has(asset.id) &&
+            asset.genres.includes(genre),
+        ),
+    ),
   };
 }
 export type PreparedArtworkDemand = ReturnType<typeof prepareArtworkDemand>;
@@ -327,8 +334,8 @@ export function rankPreparedDemand(
     ),
     diagnostics: prepared.diagnostics,
     coverage: prepared.coverage,
-    /** Not reported at all, which is not the same as zero demand. */
-    unreportedGenres: [...UNREVIEWED_REQUESTED_GENRES],
+    /** Genres with no public art in the supplied catalogue: a request is at best a reviewed stand-in. */
+    genresWithoutArt: prepared.genresWithoutArt,
     subjectTypes: ARTWORK_DEMAND_TYPES,
   };
 }

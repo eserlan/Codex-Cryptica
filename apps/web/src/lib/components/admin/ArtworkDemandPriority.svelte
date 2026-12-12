@@ -20,6 +20,7 @@
   import type { ArtworkDemandType } from "@codex/adventure-artwork-engine/demand";
   import type { ArtworkDemandTotals } from "#lib/services/admin/artwork-curation.js";
 
+  type Report = ReturnType<typeof rankPreparedDemand>;
   type ReadyCatalogue = Extract<
     Awaited<ReturnType<typeof readyArtworkCatalogue>>,
     { status: "ready" }
@@ -108,6 +109,62 @@
   const inputClass =
     "rounded border border-theme-text bg-theme-bg px-2 py-1 text-theme-text";
 </script>
+
+{#snippet diagnosticsAndCoverage(current: Report)}
+  <div class="text-xs text-theme-text" data-testid="priority-diagnostics">
+    <h3 class="mb-1 text-sm font-semibold">Outside the score</h3>
+    <p>
+      {current.diagnostics.observations["historical-unknown"]} historical or unknown
+      · {current.diagnostics.observations.delivery} image delivery · {current
+        .diagnostics.observations["private-or-override"]} private or saved choice
+      · {current.diagnostics.observations["vocabulary-or-detection"]} vocabulary or
+      detection · {current.diagnostics.observations["unsupported-genre"]} unsupported
+      genre · {current.diagnostics.observations["non-evaluable"]} non-evaluable ·
+      {current.diagnostics.observations.invalid} invalid · {current.diagnostics
+        .rejectedRows} rows rejected.
+    </p>
+    <p>
+      No public art yet: {current.genresWithoutArt.join(", ") || "none"}. Themes
+      without a reviewed genre never report, which is not the same as no demand.
+    </p>
+  </div>
+  <div>
+    <h3 class="mb-1 text-sm font-semibold text-theme-text">
+      Coverage by requested genre and subject type
+    </h3>
+    <div class="overflow-x-auto">
+      <table
+        class="w-full text-left text-xs text-theme-text"
+        aria-label="Coverage"
+      >
+        <thead>
+          <tr class="border-b border-theme-text">
+            <th class="py-1 pr-2">Genre</th>
+            <th class="py-1 pr-2">Type</th>
+            <th class="py-1 pr-2 text-right">Missing</th>
+            <th class="py-1 pr-2 text-right">Fallback</th>
+            <th class="py-1 pr-2 text-right">Partial</th>
+            <th class="py-1 pr-2 text-right">Exact</th>
+            <th class="py-1 text-right">Excluded</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each current.coverage as cell (cell.requestedGenre + cell.type)}
+            <tr class="border-b border-theme-text/20">
+              <td class="py-1 pr-2">{cell.requestedGenre}</td>
+              <td class="py-1 pr-2">{cell.type}</td>
+              <td class="py-1 pr-2 text-right">{cell.missing}</td>
+              <td class="py-1 pr-2 text-right">{cell.fallback}</td>
+              <td class="py-1 pr-2 text-right">{cell.partial}</td>
+              <td class="py-1 pr-2 text-right">{cell.exact}</td>
+              <td class="py-1 text-right">{cell.excluded}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{/snippet}
 
 {#snippet opportunityTable(items: readonly DemandOpportunity[], label: string)}
   {#if items.length === 0}
@@ -341,60 +398,6 @@
       </ul>
     </div>
 
-    <div class="text-xs text-theme-text" data-testid="priority-diagnostics">
-      <h3 class="mb-1 text-sm font-semibold">Outside the score</h3>
-      <p>
-        {report.diagnostics.observations["historical-unknown"]} historical or unknown
-        · {report.diagnostics.observations.delivery} image delivery · {report
-          .diagnostics.observations["private-or-override"]} private or saved choice
-        · {report.diagnostics.observations["vocabulary-or-detection"]} vocabulary
-        or detection · {report.diagnostics.observations["unsupported-genre"]} unsupported
-        genre · {report.diagnostics.observations["non-evaluable"]} non-evaluable ·
-        {report.diagnostics.observations.invalid} invalid · {report.diagnostics
-          .rejectedRows} rows rejected.
-      </p>
-      <p>
-        Not reported at all, which is not the same as no demand: {report.unreportedGenres.join(
-          ", ",
-        )}.
-      </p>
-    </div>
-
-    <div>
-      <h3 class="mb-1 text-sm font-semibold text-theme-text">
-        Coverage by requested genre and subject type
-      </h3>
-      <div class="overflow-x-auto">
-        <table
-          class="w-full text-left text-xs text-theme-text"
-          aria-label="Coverage"
-        >
-          <thead>
-            <tr class="border-b border-theme-text">
-              <th class="py-1 pr-2">Genre</th>
-              <th class="py-1 pr-2">Type</th>
-              <th class="py-1 pr-2 text-right">Missing</th>
-              <th class="py-1 pr-2 text-right">Fallback</th>
-              <th class="py-1 pr-2 text-right">Partial</th>
-              <th class="py-1 pr-2 text-right">Exact</th>
-              <th class="py-1 text-right">Excluded</th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each report.coverage as cell (cell.requestedGenre + cell.type)}
-              <tr class="border-b border-theme-text/20">
-                <td class="py-1 pr-2">{cell.requestedGenre}</td>
-                <td class="py-1 pr-2">{cell.type}</td>
-                <td class="py-1 pr-2 text-right">{cell.missing}</td>
-                <td class="py-1 pr-2 text-right">{cell.fallback}</td>
-                <td class="py-1 pr-2 text-right">{cell.partial}</td>
-                <td class="py-1 pr-2 text-right">{cell.exact}</td>
-                <td class="py-1 text-right">{cell.excluded}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-    </div>
+    {@render diagnosticsAndCoverage(report)}
   {/if}
 </section>

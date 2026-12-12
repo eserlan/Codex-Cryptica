@@ -230,7 +230,11 @@ describe("prioritiseArtworkDemand", () => {
       "non-evaluable": 0,
       invalid: 4,
     });
-    expect(report.unreportedGenres).toContain("western");
+    // Genres the supplied catalogue has no art for; fantasy and science fiction do.
+    expect(report.genresWithoutArt).toContain("western");
+    expect(report.genresWithoutArt).not.toContain("fantasy");
+    expect(report.genresWithoutArt).not.toContain("science-fiction");
+    expect(report.genresWithoutArt).not.toContain("neutral");
     expect(report.coverage).toContainEqual({
       requestedGenre: "cyberpunk",
       type: "npc",
