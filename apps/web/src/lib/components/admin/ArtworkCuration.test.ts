@@ -50,7 +50,7 @@ const demandRow = () => ({
   observationCount: 17,
   lastSeenAt: "2026-12-06T14:16:30.470Z",
   catalogueVersion,
-  matcherVersion: 8,
+  matcherVersion: 9,
   resolutionStatus: "no-match",
   outcome: "catalogue-gap",
   gap: "catalogue-gap",
@@ -396,7 +396,7 @@ describe("artwork curation: unmet demand", () => {
       observationCount: 40,
       origin: "public-generator",
       signalKind: "generated",
-      requestedGenre: "fantasy",
+      requestedGenre: "pirate",
       matchedGenre: null,
     };
     vi.spyOn(service, "demand").mockResolvedValue({
