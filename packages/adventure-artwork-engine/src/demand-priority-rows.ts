@@ -59,7 +59,7 @@ export const DEMAND_DIAGNOSTICS = [
   "non-evaluable",
   "invalid",
 ] as const;
-export type DemandDiagnostic = (typeof DEMAND_DIAGNOSTICS)[number];
+type DemandDiagnostic = (typeof DEMAND_DIAGNOSTICS)[number];
 
 export interface DemandPriorityFilters {
   origin?: DemandOrigin;
@@ -124,38 +124,49 @@ function excludedReason(
   return "non-evaluable";
 }
 
+/** Reasons an attribution or row can never be scored, before quality. */
+function rowDiagnostic(
+  h: ArtworkDemandReplayRow["historical"],
+  attribution: Attribution | null | undefined,
+): DemandDiagnostic | null {
+  if (attribution === null) return "invalid";
+  if (!attribution || attribution.origin === null)
+    return attribution?.signalKind == null ? "historical-unknown" : "invalid";
+  if (!consistentPair(attribution)) return "invalid";
+  if (h.displayStatus !== "not-observed") return "delivery";
+  if (!reviewedMapping(attribution.requestedGenre, h))
+    return "unsupported-genre";
+  return null;
+}
+
+function recordedQuality(
+  h: ArtworkDemandReplayRow["historical"],
+  attribution: Attribution,
+) {
+  if (!isReportableArtworkOutcome(h.outcome) || !h.gap || !h.selectionSource)
+    return "excluded";
+  return effectiveQuality({
+    outcome: h.outcome,
+    gap: h.gap,
+    selectionSource: h.selectionSource,
+    displayStatus: h.displayStatus!,
+    genre: h.genre,
+    requestedGenre: attribution.requestedGenre,
+    matchedGenre: attribution.matchedGenre,
+  });
+}
+
 function classify(
   row: ArtworkDemandReplayRow,
   attribution: Attribution | null | undefined,
 ): Classified {
   const h = row.historical;
-  const diagnostic = (reason: DemandDiagnostic): Classified => ({
-    kind: "diagnostic",
-    reason,
-    row,
-  });
-  if (attribution === null) return diagnostic("invalid");
-  if (!attribution || attribution.origin === null)
-    return diagnostic(
-      attribution?.signalKind == null ? "historical-unknown" : "invalid",
-    );
-  if (!consistentPair(attribution)) return diagnostic("invalid");
-  if (h.displayStatus !== "not-observed") return diagnostic("delivery");
-  if (!reviewedMapping(attribution.requestedGenre, h))
-    return diagnostic("unsupported-genre");
-  if (!isReportableArtworkOutcome(h.outcome) || !h.gap || !h.selectionSource)
-    return diagnostic("non-evaluable");
-  const recorded = effectiveQuality({
-    outcome: h.outcome,
-    gap: h.gap,
-    selectionSource: h.selectionSource,
-    displayStatus: h.displayStatus,
-    genre: h.genre,
-    requestedGenre: attribution.requestedGenre,
-    matchedGenre: attribution.matchedGenre,
-  });
-  if (recorded === "excluded") return diagnostic(excludedReason(h));
-  const requestedGenre = attribution.requestedGenre ?? h.genre;
+  const reason = rowDiagnostic(h, attribution);
+  if (reason) return { kind: "diagnostic", reason, row };
+  const attributed = attribution!;
+  if (recordedQuality(h, attributed) === "excluded")
+    return { kind: "diagnostic", reason: excludedReason(h), row };
+  const requestedGenre = attributed.requestedGenre ?? h.genre;
   const candidate = row.current.candidateId;
   return {
     kind: "observation",
@@ -166,7 +177,7 @@ function classify(
       genre: h.genre,
       matchedGenre: candidate ? h.genre : null,
       cues: [...h.knownCues, ...h.demographicCues],
-      signalKind: attribution.signalKind!,
+      signalKind: attributed.signalKind!,
       quality: currentQuality(row, requestedGenre),
       observations: h.observationCount,
       candidateId: candidate,
@@ -193,28 +204,38 @@ function diagnosticTotals(rows: readonly Classified[], rejected: number) {
   return { observations: totals, rejectedRows: rejected };
 }
 
-type CoverageCell = Record<UnmetQuality | "excluded", number>;
+type CoverageCell = { requestedGenre: string; type: string } & Record<
+  UnmetQuality | "excluded",
+  number
+>;
+const UNCOUNTED: readonly DemandDiagnostic[] = [
+  "historical-unknown",
+  "invalid",
+];
+
+function coverageGenre(
+  item: Classified,
+  attribution: Map<string, Attribution | null>,
+) {
+  const h = item.row.historical;
+  return item.kind === "observation"
+    ? item.observation.requestedGenre
+    : (attribution.get(h.signature)?.requestedGenre ?? h.genre);
+}
+
 function coverage(
   rows: readonly Classified[],
   attribution: Map<string, Attribution | null>,
 ) {
-  const cells = new Map<
-    string,
-    { requestedGenre: string; type: string } & CoverageCell
-  >();
+  const cells = new Map<string, CoverageCell>();
   for (const item of rows) {
-    if (item.kind === "diagnostic" && item.reason === "historical-unknown")
-      continue;
-    if (item.kind === "diagnostic" && item.reason === "invalid") continue;
-    const h = item.row.historical;
-    const requestedGenre =
-      item.kind === "observation"
-        ? item.observation.requestedGenre
-        : (attribution.get(h.signature)?.requestedGenre ?? h.genre);
-    const key = `${requestedGenre}:${h.type}`;
+    if (item.kind === "diagnostic" && UNCOUNTED.includes(item.reason)) continue;
+    const { type, observationCount } = item.row.historical;
+    const requestedGenre = coverageGenre(item, attribution);
+    const key = `${requestedGenre}:${type}`;
     const cell = cells.get(key) ?? {
       requestedGenre,
-      type: h.type,
+      type,
       missing: 0,
       fallback: 0,
       partial: 0,
@@ -223,7 +244,7 @@ function coverage(
     };
     cells.set(key, cell);
     cell[item.kind === "observation" ? item.observation.quality : "excluded"] +=
-      h.observationCount;
+      observationCount;
   }
   return [...cells.values()].sort(
     (a, b) =>

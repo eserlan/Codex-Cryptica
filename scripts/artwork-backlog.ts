@@ -160,37 +160,48 @@ async function readReviews(file?: string) {
   return file ? parseCurationReviews(await readArtworkJson(file)) : {};
 }
 
+type Parsed = Exclude<ReturnType<typeof parseOptions>, { help: true }>;
+type Catalogue = Awaited<ReturnType<typeof loadArtworkCatalogue>>;
+
+function priorityOutput(parsed: Parsed, rows: unknown[], loaded: Catalogue) {
+  const report = prioritiseArtworkDemand(
+    rows,
+    loaded.assets,
+    loaded.catalogue,
+    parsed.priority!,
+  );
+  return parsed.format === "markdown"
+    ? artworkPriorityMarkdown(report)
+    : JSON.stringify(report, null, 2);
+}
+
+async function backlogOutput(
+  parsed: Parsed,
+  rows: unknown[],
+  loaded: Catalogue,
+) {
+  const reviews = await readReviews(parsed.reviews);
+  const report = buildArtworkBacklog(rows, loaded.assets, loaded.catalogue, {
+    ...parsed.options,
+    reviews,
+  });
+  return parsed.format === "markdown"
+    ? artworkBacklogMarkdown(report)
+    : JSON.stringify(report, null, 2);
+}
+
 async function main(args: readonly string[]) {
   const parsed = parseOptions(args);
   if (parsed.help) {
     console.log(HELP);
     return;
   }
-  const { assets, catalogue } = await loadArtworkCatalogue(parsed.catalogue);
+  const loaded = await loadArtworkCatalogue(parsed.catalogue);
   const rows = await readArtworkDemandRows(parsed.files);
-  if (parsed.priority) {
-    const report = prioritiseArtworkDemand(
-      rows,
-      assets,
-      catalogue,
-      parsed.priority,
-    );
-    console.log(
-      parsed.format === "markdown"
-        ? artworkPriorityMarkdown(report)
-        : JSON.stringify(report, null, 2),
-    );
-    return;
-  }
-  const reviews = await readReviews(parsed.reviews);
-  const report = buildArtworkBacklog(rows, assets, catalogue, {
-    ...parsed.options,
-    reviews,
-  });
   console.log(
-    parsed.format === "markdown"
-      ? artworkBacklogMarkdown(report)
-      : JSON.stringify(report, null, 2),
+    parsed.priority
+      ? priorityOutput(parsed, rows, loaded)
+      : await backlogOutput(parsed, rows, loaded),
   );
 }
 

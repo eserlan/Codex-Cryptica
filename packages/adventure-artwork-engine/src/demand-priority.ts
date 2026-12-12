@@ -6,7 +6,7 @@
  * score = Σ observations × signal weight × match deficiency, one factor per row.
  */
 
-export const DEMAND_SIGNAL_KINDS = ["generated", "encountered"] as const;
+const DEMAND_SIGNAL_KINDS = ["generated", "encountered"] as const;
 export type DemandSignalKind = (typeof DEMAND_SIGNAL_KINDS)[number];
 export const UNMET_QUALITIES = [
   "missing",
@@ -100,45 +100,41 @@ function factor(value: number | undefined, fallback: number, max: number) {
   return resolved;
 }
 
-export function resolvePriorityOptions(options: PriorityOptions = {}) {
-  const weights: DemandWeights = {
-    generated: factor(
-      options.weights?.generated,
-      DEFAULT_DEMAND_WEIGHTS.generated,
-      MAX_DEMAND_WEIGHT,
-    ),
-    encountered: factor(
-      options.weights?.encountered,
-      DEFAULT_DEMAND_WEIGHTS.encountered,
-      MAX_DEMAND_WEIGHT,
-    ),
-  };
-  const deficiency: DeficiencyFactors = {
-    missing: factor(
-      options.deficiency?.missing,
-      DEFAULT_DEFICIENCY_FACTORS.missing,
-      1,
-    ),
-    fallback: factor(
-      options.deficiency?.fallback,
-      DEFAULT_DEFICIENCY_FACTORS.fallback,
-      1,
-    ),
-    partial: factor(
-      options.deficiency?.partial,
-      DEFAULT_DEFICIENCY_FACTORS.partial,
-      1,
-    ),
-  };
+function resolveFactors<T extends Record<string, number>>(
+  defaults: Readonly<T>,
+  supplied: Partial<T> | undefined,
+  max: number,
+): T {
+  return Object.fromEntries(
+    Object.entries(defaults).map(([key, value]) => [
+      key,
+      factor(supplied?.[key], value, max),
+    ]),
+  ) as T;
+}
+
+function resolvePriorityOptions(options: PriorityOptions = {}) {
   const limit = options.limit ?? 20;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
     throw new Error("Invalid priority limit");
-  return { weights, deficiency, limit };
+  return {
+    weights: resolveFactors(
+      DEFAULT_DEMAND_WEIGHTS,
+      options.weights,
+      MAX_DEMAND_WEIGHT,
+    ),
+    deficiency: resolveFactors(
+      DEFAULT_DEFICIENCY_FACTORS,
+      options.deficiency,
+      1,
+    ),
+    limit,
+  };
 }
 
 type Resolved = ReturnType<typeof resolvePriorityOptions>;
 
-export function opportunityKey(
+function opportunityKey(
   row: Pick<PriorityObservation, "type" | "requestedGenre" | "cues">,
 ) {
   return [row.type, row.requestedGenre, [...row.cues].sort().join("+")].join(
@@ -340,5 +336,3 @@ export function rankUnmetDemand(
     ),
   };
 }
-
-export type UnmetDemandRanking = ReturnType<typeof rankUnmetDemand>;

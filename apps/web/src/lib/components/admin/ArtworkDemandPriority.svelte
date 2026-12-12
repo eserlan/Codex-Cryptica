@@ -29,11 +29,14 @@
     assets,
     catalogue,
     totals,
+    truncated = false,
   }: {
     rows: readonly unknown[];
     assets: readonly ArtworkAsset[];
-    catalogue: ReadyCatalogue;
+    /** Null until the bundled catalogue fingerprint is ready. */
+    catalogue: ReadyCatalogue | null;
     totals?: ArtworkDemandTotals;
+    truncated?: boolean;
   } = $props();
 
   let origin = $state<"" | DemandOrigin>("");
@@ -55,6 +58,7 @@
   }
 
   const result = $derived.by(() => {
+    if (!catalogue) return { report: null, error: "" };
     const filters: DemandPriorityFilters = {
       ...(origin ? { origin } : {}),
       ...(type ? { type: type as ArtworkDemandType } : {}),
@@ -263,6 +267,15 @@
     <p class="text-xs text-theme-text" role="alert">{result.error}</p>
   {/if}
 
+  {#if truncated}
+    <p class="text-xs text-theme-text">
+      Only the 5,000 most observed demand rows are ranked; the totals below
+      cover every row.
+    </p>
+  {/if}
+  {#if !catalogue}
+    <p class="text-theme-text">Loading…</p>
+  {/if}
   {#if totals}
     <p class="text-xs text-theme-text" data-testid="demand-totals">
       All stored observations: {totals.generated} generated · {totals.encountered}

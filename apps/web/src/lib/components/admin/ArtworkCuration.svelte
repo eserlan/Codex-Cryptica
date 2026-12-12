@@ -218,7 +218,7 @@
   {/if}
 {/snippet}
 
-<div class="mt-3" data-testid="artwork-curation">
+{#snippet viewSwitch()}
   <div class="mb-3 flex gap-2 text-xs" role="group" aria-label="Artwork view">
     {#each [["proposals", "Proposals"], ["priority", "Unmet demand"]] as [value, label] (value)}
       <button
@@ -231,90 +231,86 @@
       >
     {/each}
   </div>
-  {#if view === "priority"}
-    {#if error}
-      <p class="mt-3 text-theme-text" role="alert">{error}</p>
-    {/if}
-    {#if truncated}
-      <p class="text-xs text-theme-text">
-        Only the 5,000 most observed demand rows are included; totals cover
-        every row.
-      </p>
-    {/if}
-    {#if readyCatalogue}
-      <ArtworkDemandPriority
-        {rows}
-        {assets}
-        catalogue={readyCatalogue}
-        {totals}
+{/snippet}
+
+{#snippet proposalsView()}
+  {@render filters()}
+  {#if report}
+    {@render summary(report)}
+  {/if}
+  {#if studio}
+    {#key studio.key}
+      <ArtworkStudio
+        {service}
+        {token}
+        proposal={studio}
+        catalogue={assets}
+        onclose={() => (studio = null)}
       />
-    {:else if loading}
-      <p class="mt-4 text-theme-text">Loading…</p>
-    {/if}
+    {/key}
+  {/if}
+  {#if loading && !report}
+    <p class="mt-4 text-theme-text">Loading…</p>
+  {:else if report && proposals.length === 0}
+    <p class="mt-4 text-theme-text">
+      No proposals: the catalogue covers what has been asked for, or nothing has
+      reached {minObservations} observations yet.
+    </p>
+  {/if}
+  <ul class="mt-3 flex flex-col gap-2">
+    {#each proposals as proposal (proposal.key)}
+      <ArtworkProposalCard
+        {proposal}
+        saving={savingKey !== null}
+        active={studio?.key === proposal.key}
+        onreview={(state) => setReview(proposal.key, state)}
+        onstudio={() => (studio = proposal)}
+      />
+    {/each}
+  </ul>
+  {#if report && report.totalProposals > 100}
+    <nav class="mt-3 flex items-center gap-3" aria-label="Proposal pages">
+      <button
+        type="button"
+        disabled={page === 0}
+        onclick={() => {
+          page -= 1;
+          void rebuild();
+        }}
+        class="rounded border border-theme-text px-2 py-1 disabled:opacity-50"
+        >Previous</button
+      >
+      <span class="text-xs text-theme-text"
+        >Showing {page * 100 + 1}–{page * 100 + proposals.length} of {report.totalProposals}</span
+      >
+      <button
+        type="button"
+        disabled={(page + 1) * 100 >= report.totalProposals}
+        onclick={() => {
+          page += 1;
+          void rebuild();
+        }}
+        class="rounded border border-theme-text px-2 py-1 disabled:opacity-50"
+        >Next</button
+      >
+    </nav>
+  {/if}
+{/snippet}
+
+<div class="mt-3" data-testid="artwork-curation">
+  {@render viewSwitch()}
+  {#if error}
+    <p class="mt-3 text-theme-text" role="alert">{error}</p>
+  {/if}
+  {#if view === "priority"}
+    <ArtworkDemandPriority
+      {rows}
+      {assets}
+      catalogue={readyCatalogue}
+      {totals}
+      {truncated}
+    />
   {:else}
-    {@render filters()}
-    {#if error}
-      <p class="mt-3 text-theme-text" role="alert">{error}</p>
-    {/if}
-    {#if report}
-      {@render summary(report)}
-    {/if}
-    {#if studio}
-      {#key studio.key}
-        <ArtworkStudio
-          {service}
-          {token}
-          proposal={studio}
-          catalogue={assets}
-          onclose={() => (studio = null)}
-        />
-      {/key}
-    {/if}
-    {#if loading && !report}
-      <p class="mt-4 text-theme-text">Loading…</p>
-    {:else if report && proposals.length === 0}
-      <p class="mt-4 text-theme-text">
-        No proposals: the catalogue covers what has been asked for, or nothing
-        has reached {minObservations} observations yet.
-      </p>
-    {/if}
-    <ul class="mt-3 flex flex-col gap-2">
-      {#each proposals as proposal (proposal.key)}
-        <ArtworkProposalCard
-          {proposal}
-          saving={savingKey !== null}
-          active={studio?.key === proposal.key}
-          onreview={(state) => setReview(proposal.key, state)}
-          onstudio={() => (studio = proposal)}
-        />
-      {/each}
-    </ul>
-    {#if report && report.totalProposals > 100}
-      <nav class="mt-3 flex items-center gap-3" aria-label="Proposal pages">
-        <button
-          type="button"
-          disabled={page === 0}
-          onclick={() => {
-            page -= 1;
-            void rebuild();
-          }}
-          class="rounded border border-theme-text px-2 py-1 disabled:opacity-50"
-          >Previous</button
-        >
-        <span class="text-xs text-theme-text"
-          >Showing {page * 100 + 1}–{page * 100 + proposals.length} of {report.totalProposals}</span
-        >
-        <button
-          type="button"
-          disabled={(page + 1) * 100 >= report.totalProposals}
-          onclick={() => {
-            page += 1;
-            void rebuild();
-          }}
-          class="rounded border border-theme-text px-2 py-1 disabled:opacity-50"
-          >Next</button
-        >
-      </nav>
-    {/if}
+    {@render proposalsView()}
   {/if}
 </div>
