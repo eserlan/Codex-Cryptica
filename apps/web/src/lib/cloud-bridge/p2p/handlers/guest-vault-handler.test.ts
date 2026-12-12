@@ -16,6 +16,7 @@ describe("GuestVaultHandler", () => {
       onBatchUpdate: vi.fn(),
       onThemeUpdate: vi.fn(),
       onJoinRejected: vi.fn(),
+      onShareEnded: vi.fn(),
     };
     handler = new GuestVaultHandler();
     ctx = { callbacks } as any;
@@ -28,6 +29,7 @@ describe("GuestVaultHandler", () => {
       "ENTITY_BATCH_UPDATE",
       "ENTITY_DELETE",
       "THEME_UPDATE",
+      "SHARE_ENDED",
     ]) {
       expect(handler.canHandle({ type } as any)).toBe(true);
     }
@@ -69,5 +71,17 @@ describe("GuestVaultHandler", () => {
       ctx,
     );
     expect(callbacks.onThemeUpdate).toHaveBeenCalledWith("dark");
+  });
+
+  it("tells the caller when the GM ends the share", async () => {
+    await handler.handle({ type: "SHARE_ENDED" } as any, conn, ctx);
+    expect(callbacks.onShareEnded).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores SHARE_ENDED when no listener is registered", async () => {
+    delete callbacks.onShareEnded;
+    await expect(
+      handler.handle({ type: "SHARE_ENDED" } as any, conn, ctx),
+    ).resolves.toBeUndefined();
   });
 });

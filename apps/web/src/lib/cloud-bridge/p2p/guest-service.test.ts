@@ -254,6 +254,31 @@ describe("P2PGuestService (facade)", () => {
     expect(onGraphData).toHaveBeenCalledTimes(1);
   });
 
+  it("disconnects and stops reconnecting when the GM ends the share", async () => {
+    const onShareEnded = vi.fn();
+    const noop = vi.fn();
+    await service.connectToHost(
+      "host-1",
+      noop,
+      noop,
+      noop,
+      noop,
+      noop,
+      "Ava",
+      undefined,
+      onShareEnded,
+    );
+    expect(service.connected).toBe(true);
+
+    transport.simulateData({ type: "SHARE_ENDED" });
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(onShareEnded).toHaveBeenCalledTimes(1);
+    expect(service.connected).toBe(false);
+  });
+
   it("reconnects when connectToHost targets a different host id", async () => {
     const noop = vi.fn();
     await service.connectToHost("host-1", noop, noop, noop, noop, noop, "Ava");
