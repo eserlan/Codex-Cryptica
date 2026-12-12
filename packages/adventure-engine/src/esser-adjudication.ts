@@ -162,7 +162,23 @@ export function recordEsserDeclarations(
       ...(isNpc ? { resolvedAt: context.now } : {}),
     });
   });
-  candidate.esserLedger = ledger.slice(-MAX_ESSER_LEDGER_ENTRIES);
+  candidate.esserLedger = boundEsserLedger(ledger);
+}
+
+/**
+ * Keeps history bounded by dropping the oldest settled entries only. An
+ * unresolved entry is never evicted, so the player can always confirm it.
+ */
+function boundEsserLedger(ledger: EsserLedgerEntry[]): EsserLedgerEntry[] {
+  let excess = ledger.length - MAX_ESSER_LEDGER_ENTRIES;
+  if (excess <= 0) return ledger;
+  return ledger.filter((entry) => {
+    const unresolved =
+      entry.status === "pending" || entry.status === "needs-confirmation";
+    if (unresolved || excess <= 0) return true;
+    excess -= 1;
+    return false;
+  });
 }
 
 export function pendingEsserEntries(
@@ -267,6 +283,7 @@ export function recordEsserRest(
       status: "pending" as const,
       createdAt: now,
     },
-  ].slice(-MAX_ESSER_LEDGER_ENTRIES);
+  ];
+  candidate.esserLedger = boundEsserLedger(candidate.esserLedger);
   return updatedSession(candidate, now);
 }

@@ -10,6 +10,7 @@ import {
   esserEntriesNeedingConfirmation,
   esserNpcStrikeTally,
   pendingEsserEntries,
+  MAX_ESSER_LEDGER_ENTRIES,
   recordEsserRest,
   resolveEsserLedgerEntry,
 } from "../src/esser-adjudication";
@@ -277,5 +278,31 @@ describe("ESSER ledger", () => {
     ]);
     expect(recordEsserRest(rested.value, "rest-1", now).ok).toBe(false);
     expect(adventureSessionSchema.safeParse(rested.value).success).toBe(true);
+  });
+
+  it("bounds history by dropping settled entries, never unresolved ones", () => {
+    const entry = (id: string, status: string) => ({
+      id,
+      turnId: id,
+      target: "player" as const,
+      action: "strike" as const,
+      reason: "x",
+      source: "gm" as const,
+      status,
+      createdAt: now,
+    });
+    const ledger = [
+      entry("old-open", "needs-confirmation"),
+      ...Array.from({ length: MAX_ESSER_LEDGER_ENTRIES }, (_, i) =>
+        entry(`done-${i}`, "applied"),
+      ),
+    ];
+    const base = { ...session(), esserLedger: ledger } as never;
+    const result = recordEsserRest(base, "rest-1", now);
+    const ids = result.ok ? result.value.esserLedger!.map((e) => e.id) : [];
+    expect(ids).toContain("old-open");
+    expect(ids).toContain("rest-1");
+    expect(ids).not.toContain("done-0");
+    expect(ids).toHaveLength(MAX_ESSER_LEDGER_ENTRIES);
   });
 });

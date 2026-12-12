@@ -75,10 +75,13 @@ export class AdventureManager extends AdventureState {
     return this.lifecycle.retryPackageCheck(...args);
   }
 
-  tryTakeControl(
+  async tryTakeControl(
     ...args: Parameters<AdventureLifecycle["tryTakeControl"]>
   ): ReturnType<AdventureLifecycle["tryTakeControl"]> {
-    return this.lifecycle.tryTakeControl(...args);
+    const took = await this.lifecycle.tryTakeControl(...args);
+    // Changes waiting from a read-only open can now be written.
+    if (took) await this.esser.settlePending();
+    return took;
   }
 
   openActive(

@@ -331,6 +331,22 @@ describe("native ESSER adjudication (cross-layer)", () => {
     expect(manager.session?.pendingRoll).toBeNull();
     expect(manager.session?.turns).toHaveLength(1);
   });
+  it("settles waiting Strikes once a read-only session takes control", async () => {
+    const h = harness({ d20: 4 });
+    const { manager } = managerFor(h.port, strikeOnPlayer);
+    await manager.start(startInput);
+    await manager.submitAction("Slip past the guard");
+    h.state.failWrites = true;
+    await manager.rollEsserCheck();
+    expect(manager.session?.esserLedger?.[0]?.status).toBe("pending");
+
+    // Reopened read-only elsewhere, then control is taken: the Strike lands.
+    h.state.failWrites = false;
+    manager.readOnly = true;
+    expect(await manager.tryTakeControl()).toBe(true);
+    expect(h.strikes()).toBe(1);
+    expect(manager.session?.esserLedger?.[0]?.status).toBe("applied");
+  });
 });
 
 vi.setConfig({ testTimeout: 15_000 });
