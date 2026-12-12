@@ -36,7 +36,7 @@ description: Claim, fix, repeat. Claim the Dev-Agents review of a PR, fix its fi
 ## Monitor and fix
 
 - Read the current review heading and findings. Treat missing, started, blocked, failed, ambiguous or partial reviews as pending or blocked. GitHub's `mergeStateStatus=CLEAN` measures mergeability. A green check suite, a claim comment or silence cannot establish review completion.
-- Investigate failed checks from their logs. For authorised fixes, reproduce the problem, add regression coverage and follow the repository's [review-and-fix workflow](../../../.agents/skills/review-and-fix/SKILL.md). Validate impacted files and workspaces, run Fallow and the required internal review, then stamp the reviewed commit. Recheck the remote head before pushing. Reconcile concurrent changes without overwriting them. Restart monitoring on the new SHA.
+- Investigate failed checks from their logs. Reproduce each problem and add regression coverage. Fix each round with [pr-fix](../pr-fix/SKILL.md), skipping its claim step because the run is already claimed. Then run the [review-and-fix](../../../.agents/skills/review-and-fix/SKILL.md) gate: validate impacted files and workspaces, run Fallow and the required internal review, and stamp the reviewed commit before pushing. Add `pause:fix` if the round will outlast the 30-minute claim, and remove it after pushing. Recheck the remote head before pushing. Reconcile concurrent changes without overwriting them. Restart monitoring on the new SHA.
 - If automation stalls, check labels and run status. Preserve human pauses. Report a concrete blocker if intervention is needed. Never infer success from a timeout.
 
 ## Finish the monitoring loop

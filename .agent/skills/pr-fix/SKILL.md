@@ -13,7 +13,7 @@ Use this skill when given a PR link (or PR number) that has review comments, req
 
 ### 0. Claim Any Active `dev-agents` Review Run First
 
-Before inspecting or fixing, check if `dev-agents` has an active or open review run on the PR (look for `<!-- dev-agents:pr-review run=pr-review-<number>-<sha> -->` or `pr-review-findings` in `gh pr view <number> --json comments`). If a `pr-review-...` run ID is present and not already superseded, claim it immediately so the automated fixer pauses instead of racing you:
+Before inspecting or fixing, check if `dev-agents` has an active or open review run on the PR (look for `<!-- dev-agents:pr-review run=pr-review-<number>-<sha> -->` or `pr-review-findings` in `gh pr view <number> --json comments`). If a `pr-review-...` run ID is present, not already superseded and not already claimed (for example by [pr-claim](../pr-claim/SKILL.md), which calls this skill for each fix round), claim it immediately so the automated fixer pauses instead of racing you:
 
 ```bash
 gh pr comment <number> --body "/dev-agents claim pr-review-<number>-<commit-sha>"
@@ -81,15 +81,16 @@ git fetch origin <headRefName>:pr-<number>-fix
 git checkout pr-<number>-fix
 ```
 
-Merge `staging` to catch up and detect any merge conflicts:
+Merge the latest `origin/staging` to catch up and detect any merge conflicts:
 
 ```bash
-GIT_EDITOR=true git merge staging --no-edit
+git fetch origin staging
+GIT_EDITOR=true git merge origin/staging --no-edit
 ```
 
 ### 4. Resolve Merge Conflicts
 
-If `git merge staging` reports conflicts (`git status` shows unmerged paths):
+If `git merge origin/staging` reports conflicts (`git status` shows unmerged paths):
 
 1. **Persona Journal Files (`.agents/journal/*.md`)**:
    - Keep entries from both `HEAD` and `staging` sequentially in chronological order under their respective date headings. Never delete or overwrite previous entries.
@@ -97,7 +98,7 @@ If `git merge staging` reports conflicts (`git status` shows unmerged paths):
    - Inspect both conflict sections (`<<<<<<< HEAD` vs `>>>>>>> staging`).
    - Combine new features/fixes from `staging` with the PR's specific changes, ensuring DI seams and imports are preserved.
 3. **LLM Context Files (`llms-full.txt`, `apps/web/static/llms-full.txt`)**:
-   - Resolve by running `node scripts/generate-llms-full.mjs` after resolving documentation files.
+   - Resolve by running `bun scripts/generate-llms-full.mjs` after resolving documentation files.
 4. **Mark Resolved & Stage**:
    - `git add <resolved-files>`
    - Finish merge commit: `git commit -m ":twisted_right_wards_arrows: merge: resolve merge conflicts with staging"`
@@ -111,7 +112,7 @@ For each review comment:
    - Replace hardcoded global calls with DI interfaces (`Clock`, `IdGenerator`, structural types).
    - Fix logical bugs (e.g. mismatched entity types, unhandled async promises, re-entrancy).
    - Update stale docs/guides/LLM context (`.md`, `llms-full.txt`) when features are modified or removed.
-   - Run `node scripts/generate-llms-full.mjs` if help/blog docs change.
+   - Run `bun scripts/generate-llms-full.mjs` if help/blog docs change.
 
 ### 6. Verification
 
@@ -121,8 +122,9 @@ Run targeted unit tests and workspace type checks to verify fixes and conflict r
 # Run unit tests for affected files only (fast feedback)
 bun --filter web test <path/to/affected.test.ts>
 
-# Run workspace type-check
-bun --filter web check
+# Type-check affected workspaces only (never repository-wide)
+bun scripts/affected-workspaces.mjs --base origin/staging
+(cd apps/web && bunx svelte-check --tsconfig ./tsconfig.json --threshold error)
 
 # Recheck PR status after fixes or reruns
 gh pr checks <number> --watch
