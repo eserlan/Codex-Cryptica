@@ -344,4 +344,43 @@ describe("ESSER ledger", () => {
     // The turn is refused, never committed with its Strike silently lost.
     expect(result.ok).toBe(false);
   });
+
+  it("treats every player declaration as one target, whatever npcName says", () => {
+    const kept = boundEsserDeclarations([
+      { target: "player", npcName: "A", action: "strike", reason: "1" },
+      { target: "player", npcName: "B", action: "strike", reason: "2" },
+    ]);
+    expect(kept).toHaveLength(1);
+  });
+
+  it("tallies NPC Strikes case-insensitively and for prototype-like names", () => {
+    const entry = (
+      id: string,
+      npcName: string,
+      action: "strike" | "recover",
+    ) => ({
+      id,
+      turnId: id,
+      target: "npc" as const,
+      npcName,
+      action,
+      reason: "x",
+      source: "gm" as const,
+      status: "applied" as const,
+      createdAt: now,
+    });
+    const tally = esserNpcStrikeTally({
+      esserLedger: [
+        entry("a", "Guard", "strike"),
+        entry("b", "guard ", "strike"),
+        entry("c", "constructor", "strike"),
+        entry("d", "__proto__", "strike"),
+        entry("e", "Guard", "recover"),
+      ],
+    } as never);
+    expect(tally.Guard).toBe(1);
+    expect(tally.constructor).toBe(1);
+    expect(Object.getOwnPropertyDescriptor(tally, "__proto__")?.value).toBe(1);
+    expect(Object.keys(tally)).toHaveLength(3);
+  });
 });

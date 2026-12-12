@@ -94,8 +94,13 @@ export const esserLedgerEntrySchema = z
   })
   .strict();
 
+function npcIdentity(name: string | undefined): string {
+  return (name ?? "").trim().toLowerCase();
+}
+
+/** All player declarations share one identity, whatever npcName they carry. */
 function declarationKey(d: EsserStrikeDeclaration): string {
-  return `${d.target}:${(d.npcName ?? "").trim().toLowerCase()}`;
+  return d.target === "player" ? "player" : `npc:${npcIdentity(d.npcName)}`;
 }
 
 /**
@@ -210,17 +215,23 @@ export function esserEntriesNeedingConfirmation(
 export function esserNpcStrikeTally(
   session: Pick<AdventureSession, "esserLedger">,
 ): Record<string, number> {
-  const tally: Record<string, number> = {};
+  // Keyed by normalised identity so case variants share one count, and in a
+  // Map so names such as "constructor" are ordinary keys.
+  const tally = new Map<string, { name: string; count: number }>();
   for (const entry of session.esserLedger ?? []) {
     if (entry.target !== "npc" || entry.status !== "applied") continue;
-    const name = entry.npcName ?? "";
-    if (!name) continue;
-    tally[name] = Math.max(
+    const key = npcIdentity(entry.npcName);
+    if (!key) continue;
+    const current = tally.get(key) ?? { name: entry.npcName!.trim(), count: 0 };
+    current.count = Math.max(
       0,
-      (tally[name] ?? 0) + (entry.action === "strike" ? 1 : -1),
+      current.count + (entry.action === "strike" ? 1 : -1),
     );
+    tally.set(key, current);
   }
-  return tally;
+  return Object.fromEntries(
+    [...tally.values()].map(({ name, count }) => [name, count]),
+  );
 }
 
 type LedgerResolution = "applied" | "dismissed" | "skipped" | "confirmed";
