@@ -2,7 +2,15 @@ import { readFile, stat } from "node:fs/promises";
 import { parseCatalogue } from "../packages/adventure-artwork-engine/src/catalogue";
 import { seedArtwork } from "../packages/adventure-artwork-engine/src/catalogue/seed";
 import { readyArtworkCatalogue } from "../packages/adventure-artwork-engine/src/demand-telemetry";
-import { parseDemandReplayExport } from "../packages/adventure-artwork-engine/src/demand-replay";
+import {
+  parseDemandReplayExport,
+  type ReplayVocabularies,
+} from "../packages/adventure-artwork-engine/src/demand-replay";
+import {
+  BUNDLED_ARTWORK_VOCABULARY,
+  compileArtworkVocabulary,
+  parseArtworkVocabulary,
+} from "../packages/adventure-artwork-engine/src/vocabulary";
 
 const MAX_INPUT_BYTES = 32 * 1024 * 1024;
 const MAX_REPLAY_ROWS = 10_000;
@@ -34,4 +42,25 @@ export async function loadArtworkCatalogue(file?: string) {
   const catalogue = await readyArtworkCatalogue(assets);
   if (catalogue.status !== "ready") throw new Error("Catalogue unavailable");
   return { assets, catalogue };
+}
+
+/** Reviewed vocabulary documents, validated like the Worker validates them. */
+export async function loadArtworkVocabularies(
+  files: readonly string[],
+): Promise<ReplayVocabularies> {
+  const vocabularies = new Map<
+    string,
+    ReturnType<typeof compileArtworkVocabulary>
+  >();
+  for (const file of files) {
+    const parsed = await parseArtworkVocabulary(await readArtworkJson(file), {
+      baseline: BUNDLED_ARTWORK_VOCABULARY,
+    });
+    if (!parsed.ok) throw new Error("Invalid vocabulary document");
+    vocabularies.set(
+      parsed.document.fingerprint,
+      compileArtworkVocabulary(parsed.document),
+    );
+  }
+  return vocabularies;
 }

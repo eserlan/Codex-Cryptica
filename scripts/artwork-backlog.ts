@@ -16,12 +16,14 @@ import {
   prioritiseArtworkDemand,
   type DemandPriorityFilters,
 } from "../packages/adventure-artwork-engine/src/demand-priority-rows";
+import type { ReplayVocabularies } from "../packages/adventure-artwork-engine/src/demand-replay";
 import { UNMET_QUALITIES } from "../packages/adventure-artwork-engine/src/demand-priority";
 import { ARTWORK_DEMAND_GENRES } from "../packages/adventure-artwork-engine/src/demand-telemetry";
 import { artworkBacklogMarkdown } from "./artwork-backlog-markdown";
 import { artworkPriorityMarkdown } from "./artwork-priority-markdown";
 import {
   loadArtworkCatalogue,
+  loadArtworkVocabularies,
   readArtworkDemandRows,
   readArtworkJson,
 } from "./artwork-demand-files";
@@ -37,6 +39,8 @@ const HELP = `Usage:
 --limit <1..100>           Max proposed assets (default 10)
 --min-observations <n>     Minimum coverable observations (default 5)
 --reviews <file>           Local JSON map: proposal key -> pending/approved/deferred/rejected
+--vocabulary <file>        Reviewed vocabulary document that rows may name (repeatable).
+                           Rows naming any other vocabulary are counted, never judged.
 --help                     This help
 
 Unmet-demand ranking (needs a v4 export; same calculation as Admin):
@@ -118,6 +122,7 @@ function parseOptions(args: readonly string[]) {
       limit: { type: "string" },
       "min-observations": { type: "string" },
       reviews: { type: "string" },
+      vocabulary: { type: "string", multiple: true },
       priority: { type: "boolean" },
       origin: { type: "string" },
       "requested-genre": { type: "string" },
@@ -151,6 +156,7 @@ function parseOptions(args: readonly string[]) {
     files: positionals,
     catalogue: values.catalogue,
     reviews: values.reviews,
+    vocabularies: values.vocabulary ?? [],
     format: formatOf(values.format),
     options,
   };
@@ -163,12 +169,18 @@ async function readReviews(file?: string) {
 type Parsed = Exclude<ReturnType<typeof parseOptions>, { help: true }>;
 type Catalogue = Awaited<ReturnType<typeof loadArtworkCatalogue>>;
 
-function priorityOutput(parsed: Parsed, rows: unknown[], loaded: Catalogue) {
+function priorityOutput(
+  parsed: Parsed,
+  rows: unknown[],
+  loaded: Catalogue,
+  vocabularies: ReplayVocabularies,
+) {
   const report = prioritiseArtworkDemand(
     rows,
     loaded.assets,
     loaded.catalogue,
     parsed.priority!,
+    vocabularies,
   );
   return parsed.format === "markdown"
     ? artworkPriorityMarkdown(report)
@@ -179,11 +191,13 @@ async function backlogOutput(
   parsed: Parsed,
   rows: unknown[],
   loaded: Catalogue,
+  vocabularies: ReplayVocabularies,
 ) {
   const reviews = await readReviews(parsed.reviews);
   const report = buildArtworkBacklog(rows, loaded.assets, loaded.catalogue, {
     ...parsed.options,
     reviews,
+    vocabularies,
   });
   return parsed.format === "markdown"
     ? artworkBacklogMarkdown(report)
@@ -198,10 +212,11 @@ async function main(args: readonly string[]) {
   }
   const loaded = await loadArtworkCatalogue(parsed.catalogue);
   const rows = await readArtworkDemandRows(parsed.files);
+  const vocabularies = await loadArtworkVocabularies(parsed.vocabularies);
   console.log(
     parsed.priority
-      ? priorityOutput(parsed, rows, loaded)
-      : await backlogOutput(parsed, rows, loaded),
+      ? priorityOutput(parsed, rows, loaded, vocabularies)
+      : await backlogOutput(parsed, rows, loaded, vocabularies),
   );
 }
 
