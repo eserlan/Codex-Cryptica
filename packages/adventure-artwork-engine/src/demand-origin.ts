@@ -1,16 +1,12 @@
 import type { ArtworkAsset } from "./catalogue";
+import { matchedFallbackGenre } from "./genres";
 import type {
   ArtworkDemandGenre,
   ClassifiedArtworkDemand,
 } from "./demand-telemetry";
 
 export const ORIGIN_DEMAND_PROTOCOL = 4;
-export type RequestedGenre =
-  | ArtworkDemandGenre
-  | "cyberpunk"
-  | "western"
-  | "steampunk"
-  | "post-apocalyptic";
+export type RequestedGenre = ArtworkDemandGenre;
 interface Attribution {
   origin: "adventure" | "public-generator";
   signalKind: "encountered" | "generated";
@@ -37,12 +33,7 @@ function reviewedMapping(
   request: RequestedGenre | null,
   base: ClassifiedArtworkDemand,
 ) {
-  if (request === null || request === base.genre) return true;
-  return (
-    request === "cyberpunk" &&
-    base.genre === "science-fiction" &&
-    (base.type === "npc" || base.type === "location")
-  );
+  return request === null || request === base.genre;
 }
 
 function selectedGenre(base: ClassifiedArtworkDemand, asset?: ArtworkAsset) {
@@ -50,7 +41,7 @@ function selectedGenre(base: ClassifiedArtworkDemand, asset?: ArtworkAsset) {
   if (asset.genres.includes(base.genre)) return base.genre;
   if (asset.type === "atmosphere" && asset.genres.includes("neutral"))
     return "neutral";
-  return null;
+  return matchedFallbackGenre(base.genre, asset.genres, base.type);
 }
 
 /** Only extend a validated classified projection. Record the matching rule, never a genre inferred from tag order. */

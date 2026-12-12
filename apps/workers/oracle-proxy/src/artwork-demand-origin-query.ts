@@ -9,16 +9,7 @@ import type { ArtworkDemandRow } from "./artwork-demand-query";
 const extraFilters = {
   origin: ["origin", ["public-generator", "adventure"]],
   signalKind: ["signal_kind", ["generated", "encountered"]],
-  requestedGenre: [
-    "requested_genre",
-    [
-      ...ARTWORK_DEMAND_GENRES,
-      "cyberpunk",
-      "western",
-      "steampunk",
-      "post-apocalyptic",
-    ],
-  ],
+  requestedGenre: ["requested_genre", ARTWORK_DEMAND_GENRES],
   matchedGenre: ["matched_genre", ARTWORK_DEMAND_GENRES],
   environment: ["environment", ["production", "staging"]],
 } as const;

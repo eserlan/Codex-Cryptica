@@ -1,3 +1,4 @@
+import { artworkGenreForLabel } from "./genres";
 import { classifyArtworkOutcome } from "./artwork-outcomes";
 import { normalizeArtworkCue, isNpcAncestryCue } from "./cues";
 import { isCreatureAnchor } from "./creature-cues";
@@ -7,6 +8,7 @@ import {
 } from "./demand-payload";
 import {
   attributeDemand,
+  type ArtworkDemandGenre,
   type OriginDemand,
   type ArtworkCatalogueReadiness,
 } from "./demand-telemetry";
@@ -20,33 +22,6 @@ export interface GeneratedSubject {
   fields: readonly unknown[];
   /** Verify the actual selection locally. Title words never become telemetry cues. */
   display?: { subject: LibrarySubject; theme: string };
-}
-const genres = {
-  fantasy: "fantasy",
-  "classic fantasy": "fantasy",
-  "dark fantasy": "fantasy",
-  "high fantasy": "fantasy",
-  "urban fantasy": "fantasy",
-  horror: "horror",
-  "gothic horror": "horror",
-  modern: "contemporary",
-  contemporary: "contemporary",
-  "sci-fi": "science-fiction",
-  "science fiction": "science-fiction",
-  "science-fiction": "science-fiction",
-  cyberpunk: "cyberpunk",
-  "cyberpunk / corporate": "cyberpunk",
-  "sci-fi / space opera": "science-fiction",
-  "space opera": "science-fiction",
-  "space opera resistance": "science-fiction",
-  "optimistic exploration sci-fi": "science-fiction",
-  "cosmic horror": "horror",
-  "vampire / gothic noir": "horror",
-  "modern conspiracy": "contemporary",
-} as const;
-function semanticGenre(value: string) {
-  const key = value.trim().toLowerCase();
-  return Object.hasOwn(genres, key) ? genres[key as keyof typeof genres] : null;
 }
 const aliases = new Map([
   ["bartender", "innkeeper"],
@@ -89,13 +64,12 @@ function selectedMatch(
 }
 function project(
   catalogue: ReadyArtworkCatalogue,
-  requestedGenre: NonNullable<ReturnType<typeof semanticGenre>>,
+  requestedGenre: ArtworkDemandGenre,
   subject: GeneratedSubject,
   assets: ArtworkAsset[],
 ) {
   const { type, display } = subject;
-  const genre =
-    requestedGenre === "cyberpunk" ? "science-fiction" : requestedGenre;
+  const genre = requestedGenre;
   const cues = partitionVisualCues(type, reviewedFields(subject.fields));
   if (!hasAnchor(type, cues.primaryCues)) return null;
   const query = { type, genre, ...cues };
@@ -126,7 +100,7 @@ export function generatorDemand(
   genre: string,
   subjects: readonly GeneratedSubject[],
 ): OriginDemand[] {
-  const requested = semanticGenre(genre);
+  const requested = artworkGenreForLabel(genre);
   if (!requested || catalogue.status !== "ready" || !catalogue.publicAssets)
     return [];
   const assets = Array.from(catalogue.publicAssets.values());

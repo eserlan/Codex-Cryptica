@@ -48,13 +48,24 @@ it("bounds distinct reviewed subjects and separates unavailable from evaluated m
   expect(generatorDemand({ status: "failed" }, "Fantasy", subjects)).toEqual(
     [],
   );
-  for (const genre of [
-    "Western",
-    "Steampunk",
-    "Post-Apocalyptic",
-    "Unknown Fantasy",
-  ])
-    expect(generatorDemand(ready, genre, subjects)).toEqual([]);
+  expect(generatorDemand(ready, "Unknown Fantasy", subjects)).toEqual([]);
+  // Each themed genre records demand under its own name, never a neighbour's.
+  for (const [label, genre] of [
+    ["Western", "western"],
+    ["Steampunk", "steampunk"],
+    ["Post-Apocalyptic", "post-apocalyptic"],
+    ["Pirate", "pirate"],
+    ["Superhero / Comic Book", "superhero"],
+    ["Lancer", "mecha"],
+  ] as const)
+    for (const row of generatorDemand(ready, label, subjects)) {
+      expect(row).toMatchObject({
+        genre,
+        requestedGenre: genre,
+        matchedGenre: null,
+        outcome: "catalogue-gap",
+      });
+    }
   expect(
     generatorDemand(ready, "Fantasy", [
       { type: "npc", fields: ["Mira the merchant"] },

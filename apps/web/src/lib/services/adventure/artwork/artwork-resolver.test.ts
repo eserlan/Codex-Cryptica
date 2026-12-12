@@ -1,3 +1,4 @@
+import { THEMES } from "schema";
 import { describe, expect, it } from "vitest";
 import {
   describeVisiblePlace,
@@ -37,12 +38,22 @@ describe("visible artwork subject", () => {
     expect(artworkGenreForTheme("workspace")).toBe("neutral");
     expect(artworkGenreForTheme("unknown")).toBe("unknown");
     expect(artworkGenreForTheme(undefined)).toBe("unknown");
-    expect(artworkGenreForTheme("pirate_dark")).toBe("unsupported");
-    expect(artworkGenreForTheme("cyberpunk")).toBe("unsupported");
+    expect(artworkGenreForTheme("pirate_dark")).toBe("pirate");
+    expect(artworkGenreForTheme("cyberpunk")).toBe("cyberpunk");
     expect(artworkGenreForTheme("modern")).toBe("contemporary");
     expect(artworkGenreForTheme("cosmic_horror")).toBe("horror");
     expect(artworkGenreForTheme("starwars")).toBe("science-fiction");
     expect(artworkGenreForTheme("scifi_light")).toBe("science-fiction");
+  });
+
+  it("gives every world theme a genre, including light and dark variants", () => {
+    for (const id of Object.keys(THEMES)) {
+      const genre = artworkGenreForTheme(id);
+      expect(genre, id).not.toBe("unsupported");
+      expect(genre, id).not.toBe("unknown");
+    }
+    expect(artworkGenreForTheme("steampunk_dark")).toBe("steampunk");
+    expect(artworkGenreForTheme("lancer_light")).toBe("mecha");
   });
 
   it("extracts normalized NPC cues from visible person, aliases, entity metadata, and facts", () => {

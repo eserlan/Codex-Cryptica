@@ -1,4 +1,5 @@
 import type { ArtworkAsset } from "./catalogue";
+import { artworkGenreForTheme } from "./genres";
 import { matchArtwork, type ArtworkGenre } from "./matching";
 import { projectPersonVisualCues } from "./person-visual-cues";
 import { extractVisualCueTokens, partitionVisualCues } from "./visual-cues";
@@ -12,18 +13,10 @@ export interface LibrarySubject {
   image?: string;
 }
 
+/** Library surfaces pass a theme id, a theme display name or the bare `default` (neutral workspace). */
 function genreFor(theme: string): ArtworkGenre {
-  const value = theme.toLowerCase().replace(/[_-]/g, " ");
-  if (/horror|gothic/.test(value)) return "horror";
-  if (
-    /sci ?fi|science fiction|starwars|startrek|space |cyberpunk|lancer/.test(
-      value,
-    )
-  )
-    return "science-fiction";
-  if (/modern|contemporary/.test(value)) return "contemporary";
-  if (/fantasy|pirate|^workspace$|^default$/.test(value)) return "fantasy";
-  return "unsupported";
+  const id = theme.trim().toLowerCase();
+  return artworkGenreForTheme(id === "default" ? "workspace" : id);
 }
 
 /** Only structured, visible identity cues. Never extract subjects from lore. */
