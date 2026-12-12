@@ -100,6 +100,7 @@
           "packages/adventure-artwork-engine/src/demand-telemetry.ts",
           "packages/adventure-artwork-engine/src/demand-origin.ts",
           "packages/adventure-artwork-engine/src/candidate-words.ts",
+          "packages/adventure-artwork-engine/src/demand-versions.ts",
           "packages/adventure-artwork-engine/src/catalogue/seed.ts"
         ]
       },
@@ -113,6 +114,7 @@
           "!packages/adventure-artwork-engine/src/demand-telemetry.ts",
           "!packages/adventure-artwork-engine/src/demand-origin.ts",
           "!packages/adventure-artwork-engine/src/candidate-words.ts",
+          "!packages/adventure-artwork-engine/src/demand-versions.ts",
           "!packages/adventure-artwork-engine/src/catalogue/seed.ts"
         ]
       },
