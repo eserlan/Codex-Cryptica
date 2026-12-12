@@ -141,7 +141,7 @@ function baseRecord(
 async function commitWord(
   ctx: Ctx,
   rows: DraftRows,
-  write: WordWrite,
+  write: Omit<WordWrite, "draftRevision">,
   reviewer: string,
   expected: number | undefined,
 ) {
@@ -159,7 +159,14 @@ async function commitWord(
   };
   const introduced = await introducedErrors(rows, withWord(rows, next, word));
   if (introduced.length) return issueResponse(request, introduced);
-  if (!(await writeWord(db, { ...write, next }, reviewer, at)))
+  if (
+    !(await writeWord(
+      db,
+      { ...write, next, draftRevision: rows.draftRevision },
+      reviewer,
+      at,
+    ))
+  )
     return conflict(request);
   const audited = await appendAuditEntry(env, {
     action: "artwork.vocabulary-edit",
@@ -252,7 +259,7 @@ interface Edit {
   previous: WordRecord | undefined;
   base: WordRecord | undefined;
 }
-type Decide = (edit: Edit) => WordWrite | Response;
+type Decide = (edit: Edit) => Omit<WordWrite, "draftRevision"> | Response;
 
 /** Reads the draft, lets `decide` choose the write, and commits it. */
 async function editWord(
@@ -405,7 +412,7 @@ async function commitTags(
   if (introduced.length) return issueResponse(request, introduced);
   const written = await writeTags(
     db,
-    { previous, assetId, version, next },
+    { previous, assetId, version, next, draftRevision: rows.draftRevision },
     reviewer,
     at,
   );

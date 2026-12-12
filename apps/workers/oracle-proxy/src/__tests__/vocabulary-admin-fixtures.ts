@@ -120,25 +120,35 @@ export const addScarred = (env: AdminArtworkEnv, extra: object = {}) =>
     reviewer: REVIEWER,
     ...extra,
   });
-export const tagGuards = (
+const tagGuard = async (env: AdminArtworkEnv, id: string) => {
+  const asset = (
+    await import("@codex/adventure-artwork-engine/seed")
+  ).seedArtwork.find((a) => a.id === id)!;
+  return call(env, "PUT", `/tags/${id}`, {
+    version: asset.version,
+    primaryCues: asset.primaryCues,
+    settingCues: asset.settingCues,
+    moodCues: asset.moodCues,
+    timeCues: asset.timeCues,
+    demographicCues: (asset as any).demographicCues,
+    featureCues: ["scarred"],
+    excludes: asset.excludes,
+    reviewer: REVIEWER,
+  });
+};
+
+/** Tags assets one after another; each edit sees the previous one. */
+export const tagGuards = async (
   env: AdminArtworkEnv,
   ids = ["npc-fantasy-guard-01", "npc-fantasy-guard-02"],
-) =>
-  Promise.all(
-    ids.map(async (id) => {
-      const asset = (
-        await import("@codex/adventure-artwork-engine/seed")
-      ).seedArtwork.find((a) => a.id === id)!;
-      return call(env, "PUT", `/tags/${id}`, {
-        version: asset.version,
-        primaryCues: asset.primaryCues,
-        settingCues: asset.settingCues,
-        moodCues: asset.moodCues,
-        timeCues: asset.timeCues,
-        demographicCues: (asset as any).demographicCues,
-        featureCues: ["scarred"],
-        excludes: asset.excludes,
-        reviewer: REVIEWER,
-      });
-    }),
-  );
+) => {
+  const results = [];
+  for (const id of ids) results.push(await tagGuard(env, id));
+  return results;
+};
+
+/** Sends the tag edits at the same time, as two reviewers would. */
+export const tagGuardsTogether = (
+  env: AdminArtworkEnv,
+  ids = ["npc-fantasy-guard-01", "npc-fantasy-guard-02"],
+) => Promise.all(ids.map((id) => tagGuard(env, id)));

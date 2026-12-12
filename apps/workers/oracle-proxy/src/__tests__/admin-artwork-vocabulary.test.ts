@@ -6,6 +6,7 @@ import {
   call,
   setup,
   tagGuards,
+  tagGuardsTogether,
 } from "./vocabulary-admin-fixtures";
 
 const draft = (env: Parameters<typeof call>[0]) => call(env, "GET", "");
@@ -285,6 +286,14 @@ describe("vocabulary admin: words", () => {
 });
 
 describe("vocabulary admin: tags", () => {
+  it("refuses the second of two edits validated against the same draft", async () => {
+    const { env } = setup();
+    await addScarred(env);
+    const statuses = (await tagGuardsTogether(env)).map((r) => r.status);
+    expect(statuses.sort()).toEqual([200, 409]);
+    expect((await draft(env)).body.document.assetTags).toHaveLength(1);
+  });
+
   it("tags assets, resets to the seed and refuses invalid tags", async () => {
     const { env, bucket } = setup();
     await addScarred(env);
@@ -436,6 +445,67 @@ describe("vocabulary admin: candidate one-step add", () => {
 });
 
 describe("vocabulary store: guarded batch", () => {
+  it("writes nothing when another edit changed the draft after validation", async () => {
+    const { env, sqlite } = setup();
+    await addScarred(env); // draft revision 0 -> 1
+    const { writeWord, vocabularyDb } =
+      await import("../admin-artwork-vocabulary-store");
+    const db = vocabularyDb(env.ANSWER_AGGREGATES)!;
+    const word = (name: string, synonyms: string[]) =>
+      ({
+        word: name,
+        facets: ["feature"],
+        synonyms,
+        status: "active",
+        renamedTo: null,
+        keepOldAsSynonym: false,
+        origin: "admin",
+        seq: 0,
+        revision: 0,
+        updatedAt: "t",
+        updatedBy: "x",
+      }) as never;
+    // Validated against draft revision 0, which is no longer current.
+    const stale = await writeWord(
+      db,
+      {
+        previous: undefined,
+        next: word("hooded", ["cowled"]),
+        action: "add",
+        draftRevision: 0,
+      },
+      REVIEWER,
+      "2026-01-01T00:00:00.000Z",
+    );
+    expect(stale).toBe(false);
+    expect(
+      sqlite
+        .prepare(
+          "SELECT COUNT(*) AS n FROM artwork_vocabulary_words WHERE word = 'hooded'",
+        )
+        .get(),
+    ).toEqual({ n: 0 });
+    expect(
+      sqlite.prepare("SELECT value FROM artwork_vocabulary_meta").get(),
+    ).toEqual({ value: 1 });
+    // The same edit against the current revision goes through.
+    const fresh = await writeWord(
+      db,
+      {
+        previous: undefined,
+        next: word("hooded", ["cowled"]),
+        action: "add",
+        draftRevision: 1,
+      },
+      REVIEWER,
+      "2026-01-01T00:00:00.000Z",
+    );
+    expect(fresh).toBe(true);
+    expect(
+      sqlite.prepare("SELECT value FROM artwork_vocabulary_meta").get(),
+    ).toEqual({ value: 2 });
+  });
+
   it("writes nothing when the row revision moved between the read and the batch", async () => {
     const { env, sqlite } = setup();
     await addScarred(env);
@@ -462,6 +532,7 @@ describe("vocabulary store: guarded batch", () => {
         next: { ...previous, synonyms: ["x"] } as never,
         action: "update",
         candidate: "scarred",
+        draftRevision: 1,
       },
       REVIEWER,
       "2026-01-01T00:00:00.000Z",

@@ -189,12 +189,16 @@ export interface WordWrite {
   action: "add" | "update" | "rename" | "retire" | "reinstate" | "reset";
   /** Marks this candidate word as added in the same batch (#5889). */
   candidate?: string;
+  /** Draft revision the whole-draft validation ran against. */
+  draftRevision: number;
 }
 export interface TagWrite {
   previous: TagRecord | undefined;
   assetId: string;
   version: number;
   next: TagFields | null;
+  /** Draft revision the whole-draft validation ran against. */
+  draftRevision: number;
 }
 
 const jsonOrNull = (value: unknown) =>
@@ -215,7 +219,7 @@ function wordSnapshot(record: WordRecord | undefined | null) {
 
 function wordStatement(
   db: VocabularyDb,
-  { previous, next }: WordWrite,
+  { previous, next, draftRevision }: WordWrite,
   word: string,
   reviewer: string,
   at: string,
@@ -223,9 +227,9 @@ function wordStatement(
   if (!next)
     return db
       .prepare(
-        "DELETE FROM artwork_vocabulary_words WHERE word = ? AND revision = ?",
+        "DELETE FROM artwork_vocabulary_words WHERE word = ? AND revision = ? AND (SELECT value FROM artwork_vocabulary_meta WHERE key = 'draft_revision') = ?",
       )
-      .bind(word, previous?.revision ?? -1);
+      .bind(word, previous?.revision ?? -1, draftRevision);
   const values = [
     JSON.stringify(next.facets),
     JSON.stringify(next.synonyms),
@@ -238,44 +242,53 @@ function wordStatement(
       .prepare(
         `INSERT INTO artwork_vocabulary_words
  (word, facets, synonyms, status, renamed_to, keep_old_as_synonym, origin, seq, revision, updated_at, updated_by)
- VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT MAX(seq) FROM artwork_vocabulary_words), 0) + 1, 1, ?, ?)
+ SELECT ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT MAX(seq) FROM artwork_vocabulary_words), 0) + 1, 1, ?, ?
+ WHERE (SELECT value FROM artwork_vocabulary_meta WHERE key = 'draft_revision') = ?
  ON CONFLICT(word) DO NOTHING`,
       )
-      .bind(word, ...values, next.origin, at, reviewer);
+      .bind(word, ...values, next.origin, at, reviewer, draftRevision);
   return db
     .prepare(
       `UPDATE artwork_vocabulary_words
  SET facets = ?, synonyms = ?, status = ?, renamed_to = ?, keep_old_as_synonym = ?,
  revision = revision + 1, updated_at = ?, updated_by = ?
- WHERE word = ? AND revision = ?`,
+ WHERE word = ? AND revision = ? AND (SELECT value FROM artwork_vocabulary_meta WHERE key = 'draft_revision') = ?`,
     )
-    .bind(...values, at, reviewer, word, previous.revision);
+    .bind(...values, at, reviewer, word, previous.revision, draftRevision);
 }
 
 function tagStatement(
   db: VocabularyDb,
-  { previous, assetId, version, next }: TagWrite,
+  { previous, assetId, version, next, draftRevision }: TagWrite,
   reviewer: string,
   at: string,
 ): BoundStatement {
   if (!next)
     return db
       .prepare(
-        "DELETE FROM artwork_asset_tags WHERE asset_id = ? AND asset_version = ? AND revision = ?",
+        "DELETE FROM artwork_asset_tags WHERE asset_id = ? AND asset_version = ? AND revision = ? AND (SELECT value FROM artwork_vocabulary_meta WHERE key = 'draft_revision') = ?",
       )
-      .bind(assetId, version, previous?.revision ?? -1);
+      .bind(assetId, version, previous?.revision ?? -1, draftRevision);
   if (!previous)
     return db
       .prepare(
         `INSERT INTO artwork_asset_tags (asset_id, asset_version, tags, revision, updated_at, updated_by)
- VALUES (?, ?, ?, 1, ?, ?)
+ SELECT ?, ?, ?, 1, ?, ?
+ WHERE (SELECT value FROM artwork_vocabulary_meta WHERE key = 'draft_revision') = ?
  ON CONFLICT(asset_id, asset_version) DO NOTHING`,
       )
-      .bind(assetId, version, JSON.stringify(next), at, reviewer);
+      .bind(
+        assetId,
+        version,
+        JSON.stringify(next),
+        at,
+        reviewer,
+        draftRevision,
+      );
   return db
     .prepare(
       `UPDATE artwork_asset_tags SET tags = ?, revision = revision + 1, updated_at = ?, updated_by = ?
- WHERE asset_id = ? AND asset_version = ? AND revision = ?`,
+ WHERE asset_id = ? AND asset_version = ? AND revision = ? AND (SELECT value FROM artwork_vocabulary_meta WHERE key = 'draft_revision') = ?`,
     )
     .bind(
       JSON.stringify(next),
@@ -284,6 +297,7 @@ function tagStatement(
       assetId,
       version,
       previous.revision,
+      draftRevision,
     );
 }
 
