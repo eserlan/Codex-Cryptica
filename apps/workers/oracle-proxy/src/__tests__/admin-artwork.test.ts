@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import {
   ARTWORK_IMAGE_MODEL,
@@ -261,6 +263,96 @@ describe("admin artwork: demand", () => {
     });
     expect(body.truncated).toBe(false);
     expect(d1.bound[0]).toEqual([5001]);
+  });
+
+  it("combines legacy and attributed rows and reconciles totals with D1", async () => {
+    const sqlite = new DatabaseSync(":memory:");
+    for (const name of [
+      "0002_artwork_cue_demand.sql",
+      "0003_artwork_demand_versions.sql",
+      "0004_artwork_demand_outcomes.sql",
+      "0005_artwork_demand_origin.sql",
+    ])
+      sqlite.exec(
+        readFileSync(
+          new URL(`../../migrations/${name}`, import.meta.url),
+          "utf8",
+        ),
+      );
+    const insert = (table: string, row: Record<string, unknown>) => {
+      const keys = Object.keys(row);
+      sqlite
+        .prepare(
+          `INSERT INTO ${table} (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`,
+        )
+        .run(...(Object.values(row) as SQLInputValue[]));
+    };
+    const { unmapped_cues: _u, ...legacy } = demandRow("a".repeat(64), 4);
+    insert("artwork_cue_demand", { ...legacy, unmapped_cues: "[]" });
+    const v4 = (
+      signature: string,
+      hits: number,
+      extra: Record<string, unknown>,
+    ) =>
+      insert("artwork_cue_demand_v4", {
+        ...demandRow(signature, hits),
+        environment: "production",
+        requested_genre: "fantasy",
+        ...extra,
+      });
+    v4("b".repeat(64), 40, {
+      origin: "public-generator",
+      signal_kind: "generated",
+    });
+    v4("c".repeat(64), 2, { origin: "adventure", signal_kind: "encountered" });
+    v4("d".repeat(64), 9, {
+      origin: "adventure",
+      signal_kind: "encountered",
+      display_status: "failed",
+      selection_source: "catalogue",
+    });
+    const db = {
+      prepare: (query: string) => ({
+        bind: (...values: unknown[]) => ({
+          run: async () => ({ success: true }),
+          all: async <T>() => ({
+            results: sqlite
+              .prepare(query)
+              .all(...(values as SQLInputValue[])) as T[],
+          }),
+        }),
+      }),
+    };
+    const env = makeEnv({ ANSWER_AGGREGATES: db as any });
+    const { status, body } = await call(
+      env,
+      "GET",
+      "/api/admin/artwork/demand",
+    );
+    sqlite.close();
+    expect(status).toBe(200);
+    expect(body.protocolVersion).toBe(4);
+    // Delivery events are reported beside demand, never inside it, so every
+    // stored observation is accounted for exactly once.
+    expect(body.totals).toEqual({
+      generated: 40,
+      encountered: 2,
+      unknown: 4,
+      attributed: 42,
+      delivered: 9,
+    });
+    expect(body.items).toHaveLength(4);
+    expect(body.items[0]).toMatchObject({
+      observationCount: 40,
+      origin: "public-generator",
+      signalKind: "generated",
+      requestedGenre: "fantasy",
+      effectiveQuality: "missing",
+    });
+    expect(body.items.find((item: any) => item.origin === null)).toMatchObject({
+      observationCount: 4,
+      signalKind: null,
+    });
   });
 
   it("reports a missing database", async () => {

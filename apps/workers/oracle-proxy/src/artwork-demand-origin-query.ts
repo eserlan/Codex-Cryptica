@@ -74,6 +74,7 @@ interface Row extends ArtworkDemandRow {
   environment: "production" | "staging" | null;
   generated: number;
   encountered: number;
+  delivered: number;
   historical: number;
 }
 
@@ -128,11 +129,17 @@ export async function readOriginRows(
  SELECT *,
  SUM(CASE WHEN signal_kind='generated' AND display_status='not-observed' THEN hit_count ELSE 0 END) OVER () AS generated,
  SUM(CASE WHEN signal_kind='encountered' AND display_status='not-observed' THEN hit_count ELSE 0 END) OVER () AS encountered,
+ SUM(CASE WHEN origin IS NOT NULL AND display_status IN ('loaded','failed') THEN hit_count ELSE 0 END) OVER () AS delivered,
  SUM(CASE WHEN origin IS NULL THEN hit_count ELSE 0 END) OVER () AS historical
  FROM observations ${where} ORDER BY hit_count DESC,last_seen_at DESC,signature ASC LIMIT ?`)
     .bind(...values, limit)
     .all<Row>();
-  const { generated = 0, encountered = 0, historical = 0 } = results[0] ?? {};
+  const {
+    generated = 0,
+    encountered = 0,
+    delivered = 0,
+    historical = 0,
+  } = results[0] ?? {};
   return {
     results,
     totals: {
@@ -140,6 +147,8 @@ export async function readOriginRows(
       encountered,
       unknown: historical,
       attributed: generated + encountered,
+      /** Attributed image loads/failures: never demand, so outside `encountered`. */
+      delivered,
     },
   };
 }

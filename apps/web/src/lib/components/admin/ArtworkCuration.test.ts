@@ -42,7 +42,7 @@ beforeAll(async () => {
 const demandRow = () => ({
   signature: "a".repeat(64),
   type: "npc",
-  genre: "fantasy",
+  genre: "pirate",
   knownCues: ["human", "official"],
   unmappedCues: [],
   demographicCues: ["adult", "female"],
@@ -50,7 +50,7 @@ const demandRow = () => ({
   observationCount: 17,
   lastSeenAt: "2026-12-06T14:16:30.470Z",
   catalogueVersion,
-  matcherVersion: 8,
+  matcherVersion: 9,
   resolutionStatus: "no-match",
   outcome: "catalogue-gap",
   gap: "catalogue-gap",
@@ -109,7 +109,7 @@ describe("artwork curation: proposals", () => {
   it("lists live proposals and opens the studio once approved", async () => {
     const { saveReviews } = setup();
     const card = (await screen.findAllByTestId("artwork-proposal"))[0];
-    expect(card.textContent).toContain("npc · fantasy · official");
+    expect(card.textContent).toContain("npc · pirate · official");
     expect(within(card).queryByRole("button", { name: /Studio/ })).toBeNull();
 
     await approveFirst();
@@ -275,14 +275,14 @@ describe("artwork curation: studio", () => {
     })) as HTMLButtonElement;
     // Alt text is pre-filled from the proposal so publish is ready; clearing it disables publish.
     const altInput = studio.getByLabelText(/Alt text/) as HTMLInputElement;
-    expect(altInput.value).toMatch(/Portrait of fantasy.*official/i);
+    expect(altInput.value).toMatch(/Portrait of pirate.*official/i);
     expect(publish.disabled).toBe(false);
     await fireEvent.input(altInput, { target: { value: "" } });
     expect(publish.disabled).toBe(true);
     // The next number free in the bundled catalogue.
     const id = (studio.getByLabelText(/Catalogue id/) as HTMLInputElement)
       .value;
-    expect(id).toMatch(/^npc-fantasy-official-\d{2}$/);
+    expect(id).toMatch(/^npc-pirate-official-\d{2}$/);
     expect(seedArtwork.some((asset) => asset.id === id)).toBe(false);
     await fireEvent.input(altInput, {
       target: { value: "Stern city official in a dark coat." },
@@ -385,5 +385,100 @@ describe("artwork curation: studio", () => {
     const snippet = await studio.findByTestId("seed-snippet");
     expect(snippet.textContent).toContain("Original generated prompt.");
     expect(snippet.textContent).not.toContain("Edited prompt never sent.");
+  });
+});
+
+describe("artwork curation: unmet demand", () => {
+  function setupPriority() {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const generated = {
+      ...demandRow(),
+      observationCount: 40,
+      origin: "public-generator",
+      signalKind: "generated",
+      requestedGenre: "pirate",
+      matchedGenre: null,
+    };
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [
+        generated,
+        {
+          ...generated,
+          signature: "c".repeat(64),
+          observationCount: 2,
+          origin: "adventure",
+          signalKind: "encountered",
+        },
+        // Historical row: shown separately, never scored.
+        { ...demandRow(), signature: "d".repeat(64), observationCount: 5 },
+      ],
+      truncated: false,
+      totals: {
+        generated: 40,
+        encountered: 2,
+        unknown: 5,
+        attributed: 42,
+        delivered: 9,
+      },
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+    render(ArtworkCuration, { props: { service, token: "admin" } });
+  }
+
+  it("ranks unmet demand with origin breakdown and re-weights without changing counts", async () => {
+    setupPriority();
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Unmet demand" }),
+    );
+    const row = (await screen.findAllByTestId("opportunity"))[0];
+    expect(row.textContent).toContain("human, official");
+    expect(row.textContent).toContain("46");
+    const totals = screen
+      .getByTestId("demand-totals")
+      .textContent!.replace(/\s+/g, " ");
+    expect(totals).toContain("5 historical");
+    expect(totals).toContain("9 Adventure image delivery events (not demand)");
+    expect(screen.getByTestId("priority-diagnostics").textContent).toContain(
+      "5 historical or unknown",
+    );
+
+    await fireEvent.input(screen.getByLabelText("Encountered ×"), {
+      target: { value: "10" },
+    });
+    const reweighted = (await screen.findAllByTestId("opportunity"))[0];
+    expect(reweighted.textContent).toContain("60");
+    expect(screen.getByTestId("priority-summary").textContent).toContain(
+      "40 generated",
+    );
+
+    await fireEvent.change(screen.getByLabelText("Origin"), {
+      target: { value: "adventure" },
+    });
+    expect(screen.getByTestId("priority-summary").textContent).toContain(
+      "0 generated",
+    );
+  });
+
+  it("explains invalid weights instead of ranking", async () => {
+    setupPriority();
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Unmet demand" }),
+    );
+    await screen.findAllByTestId("opportunity");
+    await fireEvent.input(screen.getByLabelText("Generated ×"), {
+      target: { value: "500" },
+    });
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Weights must be between 0 and 100",
+    );
+    expect(screen.queryAllByTestId("opportunity")).toHaveLength(0);
+
+    // A cleared field is an error, not a silent return to the default.
+    await fireEvent.input(screen.getByLabelText("Generated ×"), {
+      target: { value: "" },
+    });
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Weights must be between 0 and 100",
+    );
   });
 });

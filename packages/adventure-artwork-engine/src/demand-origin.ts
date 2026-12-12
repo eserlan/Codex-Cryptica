@@ -29,11 +29,16 @@ function supportedAttribution(
   );
 }
 
-function reviewedMapping(
+/** True when the requested genre maps to the evaluation genre by a reviewed rule. */
+export function reviewedMapping(
   request: RequestedGenre | null,
-  base: ClassifiedArtworkDemand,
+  base: Pick<ClassifiedArtworkDemand, "genre" | "type">,
 ) {
-  return request === null || request === base.genre;
+  return (
+    request === null ||
+    request === base.genre ||
+    matchedFallbackGenre(request, [base.genre], base.type) === base.genre
+  );
 }
 
 function selectedGenre(base: ClassifiedArtworkDemand, asset?: ArtworkAsset) {

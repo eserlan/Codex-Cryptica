@@ -2,9 +2,27 @@
 
 The backlog is a read-only developer tool over reviewed anonymous demand, not a generator, a live dashboard or a popularity ranking. It does not use AI, fetch images, call a worker, write observations, create issues or upload to R2.
 
-## Attributed observations
+## Attributed observations and unmet-demand ranking (#5868)
 
-The existing CLI uses pre-v4 observations. For #5868, use the [v4 contract](./adventure-artwork-demand.md#attributed-demand-v4) and retain separate generated and encountered counts. Include genuine staging and production usage by default. Exclude historical unknowns, private selections, overrides and delivery events from scoring. Count each observation once by effective quality, including a fallback with a catalogue gap as fallback only. Keep exact counts for coverage. Detail pages can be truncated, so reconcile against filtered totals before ranking.
+The Admin **Artwork → Unmet demand** view and `bun scripts/artwork-backlog.ts --priority` run the same calculation (`prioritiseArtworkDemand` in the artwork engine) over the admin export, which now contains legacy and v4 rows with `origin`, `signalKind`, `requestedGenre` and `matchedGenre`.
+
+- **Score** = observations × signal weight × match deficiency, one factor per row, summed per subject (type, requested genre and reviewed cues). Defaults: generated 1×, encountered 3×; missing 100%, generic fallback 75%, partial 50%, exact 0% (fixed).
+- **Current catalogue first.** Every row is re-evaluated against the supplied catalogue. A reviewed stand-in genre (cyberpunk → science fiction) earns at most partial. When an exact asset exists the subject leaves the queue and moves to the covered list; its observations stay in coverage.
+- **Outside the score**, shown as diagnostics: historical or unknown origin, image delivery events, private or saved choices, vocabulary or detection gaps, unsupported genre mappings, non-evaluable and invalid rows. Since #5876 every world theme has its own genre; a request in a genre without art scores as missing unless a reviewed stand-in (for example science fiction for cyberpunk NPCs and places) gives partial credit. The view lists genres with no public art. Themes without a reviewed genre never report, which is not zero demand.
+- **Raw and weighted together.** The view shows raw generated and encountered counts, the weighted contribution of each, the raw unmet top list next to the weighted top 20, generator share of the score, the largest single opportunity's share, and how the top list changes with equal weights, 2× and 5× encounters. Public generators send at most three observations per run, so a bulk generator is bounded per run and its influence stays visible.
+- Counts are observations, not people, image views or accepted images. Weights change scores only; stored counts never change.
+
+### Adjusting weights
+
+Weights are hypotheses, not evidence. Change them in the Admin view or with `--weight-generated` / `--weight-encountered` and compare the sensitivity list before acting on a new ranking. Raise the encounter weight only when approved Adventure-led briefs prove more useful than generator-led ones; lower it if a few tables dominate. Retained/exported (3×) and unmet search (5×) remain hypotheses with no weight until those signals exist and repeat observations can be distinguished, so the same observation is never counted twice when it is upgraded.
+
+```sh
+curl --fail --silent --show-error 'https://oracle-proxy.espen-erlandsen.workers.dev/api/artwork-demand/v4?limit=100' > /tmp/artwork-demand-v4.json
+bun scripts/artwork-backlog.ts /tmp/artwork-demand-v4.json --priority --format markdown
+bun scripts/artwork-backlog.ts /tmp/artwork-demand-v4.json --priority --origin adventure --weight-encountered 2
+```
+
+The public v4 GET is capped at 100 rows; the Admin view reads up to 5,000 and reports totals over every row. The default CLI output (proposals) is unchanged and ignores the extra v4 fields.
 
 ## Run a review
 
