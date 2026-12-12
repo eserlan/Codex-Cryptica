@@ -74,10 +74,19 @@ export interface BackupDetail {
   download: Blob;
 }
 
+/** What the worker said was wrong, when it said more than a message. */
+export interface AdminErrorDetails {
+  code?: string;
+  issues?: { code: string; message: string; target: string }[];
+  /** Set with `retired-in-use`: how many assets still carry the word. */
+  count?: number;
+}
+
 export class AdminConsoleError extends Error {
   constructor(
     message: string,
     readonly status?: number,
+    readonly details?: AdminErrorDetails,
   ) {
     super(message);
   }
@@ -121,21 +130,37 @@ function requestInit(credential: string, options: CallOptions): RequestInit {
   };
 }
 
+function detailsOf(error: unknown): AdminErrorDetails | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const { code, issues, count } = error as Record<string, unknown>;
+  const details: AdminErrorDetails = {};
+  if (typeof code === "string") details.code = code;
+  if (Array.isArray(issues))
+    details.issues = issues.filter(
+      (item): item is NonNullable<AdminErrorDetails["issues"]>[number] =>
+        typeof item?.code === "string" && typeof item?.message === "string",
+    );
+  if (typeof count === "number") details.count = count;
+  return Object.keys(details).length ? details : undefined;
+}
+
 /** A 404 gets the caller's wording; anything else, the worker's message. */
 async function failureOf(
   response: Response,
   notFound = ADMIN_NOT_FOUND,
 ): Promise<AdminConsoleError> {
   if (response.status === 404) return new AdminConsoleError(notFound, 404);
-  const message = await response
+  const error = await response
     .json()
-    .then((body: any) => body?.error?.message)
+    .then((body: any) => body?.error)
     .catch(() => undefined);
+  const message = error?.message;
   return new AdminConsoleError(
     typeof message === "string" && message
       ? message
       : `Request failed (${response.status}).`,
     response.status,
+    detailsOf(error),
   );
 }
 

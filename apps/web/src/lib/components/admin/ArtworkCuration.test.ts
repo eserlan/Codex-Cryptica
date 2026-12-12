@@ -12,6 +12,9 @@ import {
   ArtworkCurationService,
   type PublishedVariant,
 } from "#lib/services/admin/artwork-curation.js";
+import { ArtworkVocabularyService } from "#lib/services/admin/artwork-vocabulary.js";
+import { getBundledArtworkVocabulary } from "@codex/adventure-artwork-engine/vocabulary";
+import { makeDraft } from "./artwork-vocabulary-test-utils.js";
 
 vi.mock("#lib/services/admin/webp-variants.js", () => ({
   encodeVariants: vi.fn(async () => ({
@@ -73,8 +76,42 @@ const uploaded = (variant: string, width: number, height: number) =>
     existed: false,
   }) satisfies PublishedVariant;
 
-function setup(reviews: Record<string, string> = {}) {
+const memoryStorage = (initial: Record<string, string> = {}) => {
+  const store = new Map(Object.entries(initial));
+  return {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => void store.set(key, value),
+    removeItem: (key: string) => void store.delete(key),
+    store,
+  };
+};
+
+/** Renders the tab with the vocabulary service answering from a bundled draft. */
+function renderCuration(service: ArtworkCurationService) {
+  const vocabularyService = new ArtworkVocabularyService(
+    vi.fn(),
+    "https://w.test",
+  );
+  vi.spyOn(vocabularyService, "draft").mockResolvedValue(makeDraft());
+  vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+  render(ArtworkCuration, {
+    props: { service, token: "admin", vocabularyService },
+  });
+}
+
+function setup(
+  reviews: Record<string, string> = {},
+  storage = memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+) {
   const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+  const vocabularyService = new ArtworkVocabularyService(
+    vi.fn(),
+    "https://w.test",
+  );
+  const draft = vi
+    .spyOn(vocabularyService, "draft")
+    .mockResolvedValue(makeDraft());
+  vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
   vi.spyOn(service, "demand").mockResolvedValue({
     items: [
       demandRow(),
@@ -95,8 +132,10 @@ function setup(reviews: Record<string, string> = {}) {
   const saveReviews = vi
     .spyOn(service, "saveReviews")
     .mockImplementation(async (_token, next) => ({ reviews: next }));
-  render(ArtworkCuration, { props: { service, token: "admin" } });
-  return { service, saveReviews };
+  render(ArtworkCuration, {
+    props: { service, token: "admin", vocabularyService, storage },
+  });
+  return { service, saveReviews, vocabularyService, draft, storage };
 }
 
 async function approveFirst() {
@@ -174,7 +213,7 @@ describe("artwork curation: proposals", () => {
       truncated: false,
     });
     vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
-    render(ArtworkCuration, { props: { service, token: "admin" } });
+    renderCuration(service);
     expect(await screen.findByText(/No proposals/)).toBeTruthy();
   });
 });
@@ -424,7 +463,7 @@ describe("artwork curation: unmet demand", () => {
       },
     });
     vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
-    render(ArtworkCuration, { props: { service, token: "admin" } });
+    renderCuration(service);
   }
 
   it("ranks unmet demand with origin breakdown and re-weights without changing counts", async () => {
@@ -504,14 +543,14 @@ describe("artwork curation: candidate words", () => {
     truncated: false,
   });
   async function openCandidates(items = [candidate()]) {
-    const { service } = setup();
+    const { service, vocabularyService } = setup();
     const candidates = vi
       .spyOn(service, "candidates")
       .mockResolvedValue(response(items));
     await fireEvent.click(
       await screen.findByRole("button", { name: "Candidate words" }),
     );
-    return { service, candidates };
+    return { service, vocabularyService, candidates };
   }
 
   it("lists words with environment, and Ignore saves and reloads", async () => {
@@ -568,30 +607,140 @@ describe("artwork curation: candidate words", () => {
     expect(rows[0].textContent).not.toContain("scarred");
   });
 
-  it("shows a snippet, copies it and marks the word as added", async () => {
-    const { service } = await openCandidates();
-    const writeText = vi.fn(async () => {});
-    Object.assign(navigator, { clipboard: { writeText } });
-    const decide = vi
-      .spyOn(service, "decideCandidate")
-      .mockResolvedValue({ word: "scarred", decision: "added" });
+  it("adds a word to the draft and marks the candidate added in one step", async () => {
+    const { service, vocabularyService } = await openCandidates();
+    const saveWord = vi
+      .spyOn(vocabularyService, "saveWord")
+      .mockResolvedValue({ word: "scarred", draftRevision: 4 });
+    const decide = vi.spyOn(service, "decideCandidate");
     await fireEvent.click(
       await screen.findByRole("button", { name: /Add to vocabulary/ }),
     );
-    await fireEvent.change(screen.getByLabelText("Facet"), {
-      target: { value: "role" },
+    expect(screen.queryByTestId("candidate-snippet")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Mark as added" })).toBeNull();
+    await fireEvent.change(screen.getByLabelText("Kind of word"), {
+      target: { value: "feature" },
     });
-    expect(screen.getByTestId("candidate-snippet").textContent).toContain(
-      'Add "scarred" to NPC_PERSON_CUES',
+    await fireEvent.input(screen.getByLabelText(/^Synonyms \(optional/), {
+      target: { value: "scar-faced" },
+    });
+    const form = screen.getByRole("cell", { name: /Kind of word/ });
+    await fireEvent.click(
+      within(form).getByRole("button", { name: "Add to vocabulary" }),
     );
-    await fireEvent.click(screen.getByRole("button", { name: /Copy/ }));
-    expect(writeText).toHaveBeenCalledWith(
-      expect.stringContaining("ARTWORK_MATCHER_VERSION"),
+    await vi.waitFor(() => expect(saveWord).toHaveBeenCalled());
+    expect(saveWord).toHaveBeenCalledWith("admin", "scarred", {
+      facets: ["feature"],
+      synonyms: ["scar-faced"],
+      fromCandidate: true,
+      reviewer: "Mira",
+    });
+    expect(decide).not.toHaveBeenCalled();
+  });
+
+  it("reloads the list after the add, and shows added words with a draft note", async () => {
+    const { vocabularyService, candidates } = await openCandidates();
+    vi.spyOn(vocabularyService, "saveWord").mockResolvedValue({
+      word: "scarred",
+      draftRevision: 4,
+    });
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /Add to vocabulary/ }),
+    );
+    candidates.mockResolvedValue(response([]));
+    const before = candidates.mock.calls.length;
+    await fireEvent.click(
+      within(screen.getByRole("cell", { name: /Kind of word/ })).getByRole(
+        "button",
+        { name: "Add to vocabulary" },
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(candidates.mock.calls.length).toBe(before + 1),
+    );
+    expect(await screen.findByText(/No word has reached/)).toBeTruthy();
+    candidates.mockResolvedValue(response([candidate("added")]));
+    await fireEvent.click(screen.getByRole("button", { name: "Added" }));
+    expect(
+      (await screen.findByTestId("candidate-added-note")).textContent,
+    ).toContain("vocabulary draft");
+  });
+
+  it("adds a candidate as a synonym of an existing word", async () => {
+    const { vocabularyService } = await openCandidates();
+    const saveWord = vi
+      .spyOn(vocabularyService, "saveWord")
+      .mockResolvedValue({ word: "aged", draftRevision: 4 });
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /Add to vocabulary/ }),
+    );
+    await fireEvent.change(screen.getByLabelText("Kind of word"), {
+      target: { value: "synonym-of" },
+    });
+    await fireEvent.change(screen.getByLabelText("Existing word"), {
+      target: { value: "aged" },
+    });
+    await fireEvent.click(
+      within(screen.getByRole("cell", { name: /Kind of word/ })).getByRole(
+        "button",
+        { name: "Add to vocabulary" },
+      ),
+    );
+    await vi.waitFor(() => expect(saveWord).toHaveBeenCalled());
+    const [, word, input] = saveWord.mock.calls[0];
+    expect(word).toBe("aged");
+    expect(input).toMatchObject({ fromCandidate: "scarred", reviewer: "Mira" });
+    expect(input.synonyms).toContain("scarred");
+  });
+
+  it("keeps the row and shows the error when the add fails", async () => {
+    const { vocabularyService } = await openCandidates();
+    vi.spyOn(vocabularyService, "saveWord").mockRejectedValue(
+      new AdminConsoleError("Changed by someone else", 409),
     );
     await fireEvent.click(
-      screen.getByRole("button", { name: "Mark as added" }),
+      await screen.findByRole("button", { name: /Add to vocabulary/ }),
     );
-    expect(decide).toHaveBeenCalledWith("admin", "scarred", "added");
+    await fireEvent.click(
+      within(screen.getByRole("cell", { name: /Kind of word/ })).getByRole(
+        "button",
+        { name: "Add to vocabulary" },
+      ),
+    );
+    expect(await screen.findByText("Changed by someone else")).toBeTruthy();
+    expect(screen.getAllByTestId("candidate-row")).toHaveLength(1);
+  });
+
+  it("offers only Ignore for a word that cannot be a vocabulary word", async () => {
+    await openCandidates([{ ...candidate(), word: "it's" }]);
+    const row = await screen.findByTestId("candidate-row");
+    expect(
+      within(row).queryByRole("button", { name: /Add to vocabulary/ }),
+    ).toBeNull();
+    expect(
+      within(row).getByTestId("candidate-shape-note").textContent,
+    ).toContain("letters and hyphens");
+    expect(within(row).getByRole("button", { name: /Ignore/ })).toBeTruthy();
+  });
+
+  it("asks for a reviewer name before adding", async () => {
+    const { service } = setup({}, memoryStorage());
+    vi.spyOn(service, "candidates").mockResolvedValue(response([candidate()]));
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Candidate words" }),
+    );
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /Add to vocabulary/ }),
+    );
+    const form = screen.getByRole("cell", { name: /Kind of word/ });
+    expect(form.textContent).toContain("Enter your name above");
+    expect(
+      (
+        within(form).getByRole("button", {
+          name: "Add to vocabulary",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
   });
 
   it("offers Restore for an ignored word", async () => {
@@ -614,5 +763,83 @@ describe("artwork curation: candidate words", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Candidates down",
     );
+  });
+});
+
+describe("artwork curation: live release and vocabulary", () => {
+  const prodDraft = () =>
+    makeDraft({
+      environments: [
+        {
+          environment: "staging",
+          fingerprint: null,
+          release: null,
+          bundled: true,
+          recent: [],
+          healthy: true,
+        },
+        {
+          environment: "prod",
+          fingerprint: "c".repeat(64),
+          release: 3,
+          bundled: false,
+          recent: [],
+          healthy: true,
+        },
+      ],
+    });
+
+  it("builds proposals under the production release", async () => {
+    const { vocabularyService, draft } = setup();
+    draft.mockResolvedValue(prodDraft());
+    const forRelease = vi
+      .spyOn(vocabularyService, "vocabularyFor")
+      .mockImplementation(async () => getBundledArtworkVocabulary());
+    await screen.findAllByTestId("artwork-proposal");
+    expect(forRelease).toHaveBeenCalledWith("admin", "c".repeat(64));
+  });
+
+  it("uses the built-in tags and says so when the release cannot be read", async () => {
+    const { vocabularyService, draft } = setup();
+    draft.mockResolvedValue(prodDraft());
+    vi.spyOn(vocabularyService, "vocabularyFor").mockRejectedValue(
+      new AdminConsoleError("A stored release could not be read."),
+    );
+    expect(
+      (await screen.findAllByTestId("artwork-proposal")).length,
+    ).toBeGreaterThan(0);
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "built-in tags",
+    );
+  });
+
+  it("opens the vocabulary view and asks for the reviewer name once", async () => {
+    const storage = memoryStorage();
+    setup({}, storage);
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Vocabulary" }),
+    );
+    expect(await screen.findByTestId("vocabulary-editor")).toBeTruthy();
+    const name = screen.getByLabelText("Your name") as HTMLInputElement;
+    await fireEvent.input(name, { target: { value: "Mira" } });
+    await fireEvent.change(name);
+    expect(storage.store.get("codex-admin-reviewer-name")).toBe("Mira");
+  });
+
+  it("refuses a name the Worker would refuse and does not store it", async () => {
+    const storage = memoryStorage();
+    setup({}, storage);
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Vocabulary" }),
+    );
+    const name = (await screen.findByLabelText(
+      "Your name",
+    )) as HTMLInputElement;
+    await fireEvent.input(name, { target: { value: "<b>" } });
+    await fireEvent.change(name);
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Use 1 to 64",
+    );
+    expect(storage.store.has("codex-admin-reviewer-name")).toBe(false);
   });
 });

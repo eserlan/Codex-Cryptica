@@ -30,7 +30,35 @@ The demand endpoint includes at most the 5,000 most observed rows; the tab repor
 
 The **Candidate words** view lists unknown single words that AI-written characters used as visual cues. A word shows up only after it has been counted 5 times on at least 2 different days. Choose an environment to filter, or leave it on All.
 
-- **Add to vocabulary** shows a ready-made snippet for a code change. Pick the facet it belongs to; "No facet yet" gives you text for an issue. When the change has merged, choose **Mark as added**.
+- **Add to vocabulary** opens a small form. Pick what kind of word it is, or choose "Synonym of an existing word" and pick the word. Optionally add synonyms, then choose **Add to vocabulary** again. One step adds the word to the vocabulary draft and moves the row to **Added**. It is not live until you publish a release.
+- A word with an apostrophe or digit cannot be a vocabulary word, so it only offers **Ignore**.
 - **Ignore** hides a word. Use the Ignored view and **Restore** to bring it back.
 
-Nothing is added to the vocabulary automatically. Counts are deleted after 180 days.
+Type your name in the **Your name** box first. It is saved on this device and shows up in the change history. It is not a sign-in. Counts are deleted after 180 days.
+
+## Vocabulary
+
+The **Vocabulary** view edits the words the artwork matcher understands, and the tags on catalogue images. Edits go into a draft, so nothing changes for players until you publish.
+
+**Words**
+
+- **Add word**: give the word, one kind (for example "Visual feature (NPC)") and optional synonyms. Problems show as you type.
+- **Edit synonyms**, **Rename** (the old word stays a synonym unless you untick it), **Retire** and **Reinstate**.
+- Retiring a word that is on images shows how many and asks you to confirm. Words the matching rules need, and ancestry words still on images, cannot be retired.
+- **Tag assets** jumps to the tag editor with that word ready.
+
+**Asset tags**
+
+Pick an image to see its built-in tags beside its draft tags. Each field only offers words that fit it. **Reset to built-in tags** removes your change. You can also tag several images with one word at once. Only tags change here: images, alt text and review stay in code.
+
+**Release**
+
+- The page shows what is live on staging and production, and what the draft adds, renames, retires and retags.
+- **Preview impact** replays past demand under both versions and lists subjects that would match a different image. A **test subject** (type, genre and cues) shows the image it gets before and after, which helps for a brand-new word with no demand yet.
+- **Publish to staging** is blocked while the draft has errors. Browsers pick up a release within 5 minutes of their next load, and returning browsers on the second load.
+- **Promote to production** only offers releases that have been live on staging.
+- **Roll back** moves an environment to an earlier release or to the built-in vocabulary. The release it left keeps being accepted for 7 days.
+
+The admin log records who made each change.
+
+The **Proposals** and **Unmet demand** views use the tags of the release live on production.
