@@ -1,3 +1,4 @@
+import { postOriginDemand } from "./artwork-demand-v4";
 import { getCorsHeaders, isOriginAllowed } from "./cors";
 import { enforcePublishRateLimit } from "./rate-limiting";
 import type { D1DatabaseLike } from "./answer-aggregates";
@@ -359,13 +360,27 @@ export async function handleArtworkDemandRoute(
   pathname: string,
   deps: ArtworkDemandDeps = {},
 ): Promise<Response | undefined> {
+  const attributed = pathname === "/api/artwork-demand/v4";
   const classified = pathname === "/api/artwork-demand/v3";
   const versioned = classified || pathname === "/api/artwork-demand/v2";
-  if (!versioned && pathname !== "/api/artwork-demand") return undefined;
+  if (!attributed && !versioned && pathname !== "/api/artwork-demand")
+    return undefined;
   const forbidden = checkOriginAllowed(request, env);
   if (forbidden) return forbidden;
   if (request.method === "GET") return handleArtworkDemandGet(request, env);
   if (request.method === "POST") {
+    if (attributed)
+      return postOriginDemand(
+        request,
+        env,
+        (raw) =>
+          parseArtworkDemandPayload(
+            raw,
+            true,
+            true,
+          ) as ClassifiedArtworkDemand | null,
+        deps.now ?? (() => new Date().toISOString()),
+      );
     // Both protocol paths share one rate-limit bucket; a 429 occurs before any write.
     const rateLimitResponse = await enforcePublishRateLimit(
       request,

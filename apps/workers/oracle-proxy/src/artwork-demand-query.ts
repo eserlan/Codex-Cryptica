@@ -1,3 +1,9 @@
+import {
+  dimensionFilters,
+  dimensions,
+  readOriginRows,
+} from "./artwork-demand-origin-query";
+import { ORIGIN_DEMAND_PROTOCOL } from "@codex/adventure-artwork-engine/demand";
 import type { Env } from "./env";
 import { jsonResponse, parseMatch } from "./artwork-demand-public";
 import {
@@ -231,7 +237,10 @@ export async function handleArtworkDemandGet(
   if (!db)
     return jsonResponse(request, env, { error: "Database unavailable" }, 500);
   const params = new URL(request.url).searchParams;
-  const filters = parseQuery(params);
+  const v4 = new URL(request.url).pathname === "/api/artwork-demand/v4";
+  if (v4 && !params.has("status")) params.set("status", "all");
+  const extra = v4 ? dimensionFilters(params) : [];
+  const filters = extra && parseQuery(params)?.concat(extra);
   if (!filters)
     return jsonResponse(
       request,
@@ -246,6 +255,20 @@ export async function handleArtworkDemandGet(
     filter.value === undefined ? [] : [filter.value],
   );
   try {
+    if (v4) {
+      const { results, totals } = await readOriginRows(
+        db,
+        where,
+        values,
+        parseLimit(params.get("limit")),
+      );
+      const summary = summarizeRows(results, ORIGIN_DEMAND_PROTOCOL);
+      const items = summary.items.map((item, index) => ({
+        ...item,
+        ...dimensions(results[index]),
+      }));
+      return jsonResponse(request, env, { ...summary, items, totals });
+    }
     const { results } = await db
       .prepare(
         `SELECT signature, type, genre, known_cues, unmapped_cues, demographic_cues, matched_asset_id,

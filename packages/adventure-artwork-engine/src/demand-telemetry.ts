@@ -10,7 +10,7 @@ import {
 import { partitionVisualCues } from "./visual-cues";
 import { matchArtworkWithEvidence } from "./matching";
 
-import type { ArtworkAsset } from "./catalogue";
+import { parseCatalogue, type ArtworkAsset } from "./catalogue";
 import {
   isArtworkCue,
   isMoodCue,
@@ -485,4 +485,8 @@ export function validClassifiedDemand(
     validSelection(payload, asset) &&
     validQuality(payload, asset)
   );
+}
+export * from "./demand-origin";
+export function validateDemandCatalogue(input: unknown) {
+  return readyArtworkCatalogue(parseCatalogue(input));
 }

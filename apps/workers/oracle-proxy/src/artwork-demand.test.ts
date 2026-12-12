@@ -1,3 +1,8 @@
+import {
+  validateDemandCatalogue,
+  ARTWORK_MATCHER_VERSION,
+} from "@codex/adventure-artwork-engine/demand";
+import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { readFileSync } from "node:fs";
@@ -529,4 +534,237 @@ it("accepts version 7 event claims without accepting location-only scene gaps", 
   expect((await post(db, { ...gap, knownCues: ["market"] }, 3))?.status).toBe(
     400,
   );
+});
+
+const current = await validateDemandCatalogue(seedArtwork);
+if (current.status !== "ready") throw Error("missing fixture");
+describe("origin demand v4", () => {
+  const path = "/api/artwork-demand/v4";
+  const origin = "https://staging.codexcryptica.com";
+  const produced = {
+    ...classified,
+    matcherVersion: ARTWORK_MATCHER_VERSION,
+    catalogueVersion: current.catalogueVersion,
+    origin: "public-generator",
+    signalKind: "generated",
+    requestedGenre: "fantasy",
+    matchedGenre: null,
+  };
+  const encounter = {
+    ...produced,
+    origin: "adventure",
+    signalKind: "encountered",
+  };
+  function setup() {
+    const db = createD1();
+    db.sqlite.exec(migration("0005_artwork_demand_origin.sql"));
+    const env: Env = {
+      GEMINI_API_KEY: "test",
+      ANSWER_AGGREGATES: db,
+      PUBLISH_WRITE_RATE_LIMITER: {
+        limit: vi.fn(async () => ({ success: true })),
+      },
+    };
+    const send = async (body: unknown, from = origin) =>
+      (await handleArtworkDemandRoute(
+        new Request("https://worker.test" + path, {
+          method: "POST",
+          headers: { Origin: from },
+          body: typeof body === "string" ? body : JSON.stringify(body),
+        }),
+        env,
+        path,
+        { now },
+      ))!;
+    const query = async (filter = "") =>
+      (await handleArtworkDemandRoute(
+        new Request("https://worker.test" + path + "?" + filter),
+        env,
+        path,
+      ))!;
+    return { env, db, send, query };
+  }
+  it("reconciles raw counts before limits and keeps v3 readers isolated", async () => {
+    const { db, send, query } = setup();
+    expect((await post(db, classified, 3))?.status).toBe(200);
+    expect((await post(db, produced, 3))?.status).toBe(400);
+    expect(await (await send(produced)).json()).toMatchObject({
+      ok: true,
+      protocolVersion: 4,
+    });
+    await send({ ...produced, knownCues: [...produced.knownCues].reverse() });
+    await send(encounter);
+    const delivery = {
+      ...encounter,
+      matchedAssetId: "loc-fantasy-forest-01",
+      matchedGenre: "fantasy",
+      knownCues: ["forest"],
+      resolutionStatus: "catalogue-match",
+      selectionSource: "catalogue",
+      selectedAssetType: "location",
+      outcome: "fallback",
+      displayStatus: "loaded",
+    };
+    expect((await send(delivery)).status).toBe(200);
+    const data = await (await query("limit=1")).json();
+    expect(data).toMatchObject({
+      protocolVersion: 4,
+      totals: { generated: 2, encountered: 1, unknown: 1, attributed: 3 },
+      items: [
+        {
+          origin: "public-generator",
+          observationCount: 2,
+          effectiveQuality: "missing",
+        },
+      ],
+    });
+    expect(await (await query("origin=unknown")).json()).toMatchObject({
+      items: [
+        {
+          origin: null,
+          signalKind: null,
+          requestedGenre: null,
+          effectiveQuality: "excluded",
+        },
+      ],
+    });
+    expect(
+      await (
+        await query(
+          "signalKind=generated&requestedGenre=fantasy&matchedGenre=unknown&source=versioned",
+        )
+      ).json(),
+    ).toMatchObject({ items: [{ hitCount: 2 }] });
+    expect(
+      await (
+        await query(
+          "origin=adventure&matchedGenre=fantasy&displayStatus=loaded",
+        )
+      ).json(),
+    ).toMatchObject({ items: [{ effectiveQuality: "excluded", hitCount: 1 }] });
+    expect(await (await get(db, "status=all")).json()).toMatchObject({
+      items: [{ hitCount: 1 }],
+    });
+  });
+  it("rejects invalid tuples and filters without echoing or persisting sensitive input", async () => {
+    const { send, query, db } = setup();
+    for (const change of [
+      { origin: "adventure" },
+      { signalKind: "exported" },
+      { requestedGenre: null },
+      { requestedGenre: "western" },
+      { matchedGenre: "fantasy" },
+      { origin: "sensitive" },
+      { name: "sensitive" },
+      { knownCues: ["sensitive"] },
+      { matchedAssetId: "sensitive" },
+      { matcherVersion: 999 },
+      { catalogueVersion: "f".repeat(64) },
+      { displayStatus: "loaded" },
+    ]) {
+      const response = await send({ ...produced, ...change });
+      expect(response.status).toBe(400);
+      expect(await response.text()).not.toContain("sensitive");
+    }
+    for (const q of [
+      "origin=abc",
+      "signalKind=saved",
+      "matchedGenre=xxx",
+      "requestedGenre=xxx",
+      "origin=adventure&signalKind=generated",
+      "limit=-1",
+      "origin=unknown&origin=adventure",
+      "name=secret",
+    ])
+      expect((await query(q)).status).toBe(400);
+    expect((await send([produced])).status).toBe(400);
+    expect((await send(" ".repeat(8193))).status).toBe(413);
+    expect(
+      db.sqlite
+        .prepare("select count(*) as n from artwork_cue_demand_v4")
+        .get(),
+    ).toEqual({ n: 0 });
+  });
+  it("separates direct and broader requests for the same city", async () => {
+    const { send, query } = setup();
+    const city = {
+      ...produced,
+      genre: "science-fiction",
+      matchedGenre: "science-fiction",
+      matchedAssetId: "loc-scifi-city-01",
+      knownCues: ["city"],
+      selectionSource: "catalogue",
+      selectedAssetType: "location",
+      outcome: "exact",
+      candidateQuality: "exact",
+      gap: "none",
+      resolutionStatus: "catalogue-match",
+    };
+    for (const [requestedGenre, effectiveQuality] of [
+      ["cyberpunk", "partial"],
+      ["science-fiction", "exact"],
+    ]) {
+      expect((await send({ ...city, requestedGenre })).status).toBe(200);
+      expect(
+        await (await query("requestedGenre=" + requestedGenre)).json(),
+      ).toMatchObject({
+        items: [
+          {
+            outcome: "exact",
+            effectiveQuality,
+            requestedGenre,
+            observationCount: 1,
+          },
+        ],
+      });
+    }
+    expect(await (await query()).json()).toMatchObject({
+      totals: { generated: 2 },
+    });
+  });
+  it("includes staging runs and separates their server-assigned environment", async () => {
+    const { send, query } = setup();
+    for (const from of [
+      origin,
+      "https://codexcryptica.com",
+      "https://staging.codex-cryptica.pages.dev",
+    ])
+      expect((await send(produced, from)).status).toBe(200);
+    expect(await (await query()).json()).toMatchObject({
+      totals: { generated: 3 },
+      items: [
+        { environment: "staging", hitCount: 2 },
+        { environment: "production", hitCount: 1 },
+      ],
+    });
+    expect(await (await query("environment=staging")).json()).toMatchObject({
+      totals: { generated: 2 },
+    });
+  });
+  it("fails closed on environment, rollout and limiter failures", async () => {
+    const { env, send } = setup();
+    expect(
+      (await send(encounter, "https://preview.codex-cryptica.pages.dev"))
+        .status,
+    ).toBe(403);
+    expect((await send(encounter, "http://localhost:5173")).status).toBe(403);
+    expect(
+      (await send({ ...produced, environment: "production" })).status,
+    ).toBe(400);
+    env.PUBLISH_WRITE_RATE_LIMITER = {
+      limit: async () => ({ success: false }),
+    };
+    expect((await send(encounter)).status).toBe(429);
+    env.PUBLISH_WRITE_RATE_LIMITER = {
+      limit: async () => {
+        throw Error("offline");
+      },
+    };
+    expect((await send(encounter)).status).toBe(503);
+    delete env.PUBLISH_WRITE_RATE_LIMITER;
+    expect(await (await send(encounter)).json()).toMatchObject({
+      protocolVersion: 4,
+      retryable: true,
+    });
+  });
 });

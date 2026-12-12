@@ -1,0 +1,106 @@
+import { it, expect } from "vitest";
+import { seedArtwork } from "../src/catalogue/seed";
+import {
+  attributeDemand,
+  effectiveQuality,
+  type ClassifiedArtworkDemand,
+  validClassifiedDemand,
+} from "../src/demand-telemetry";
+import type { ArtworkAsset } from "../src/catalogue";
+const portrait: ArtworkAsset = {
+  ...seedArtwork.find((a) => a.type === "npc")!,
+  id: "test-innkeeper",
+  genres: ["science-fiction"],
+  primaryCues: ["innkeeper"],
+  demographicCues: [],
+  excludes: [],
+};
+const sample: ClassifiedArtworkDemand = {
+  type: "npc",
+  genre: "science-fiction",
+  knownCues: ["innkeeper"],
+  demographicCues: [],
+  unmappedCues: [],
+  resolutionStatus: "catalogue-match",
+  catalogueVersion: "a".repeat(64),
+  matcherVersion: 8,
+  matchedAssetId: portrait.id,
+  outcome: "exact",
+  gap: "none",
+  candidateQuality: "exact",
+  selectionSource: "catalogue",
+  selectedAssetType: "npc",
+  displayStatus: "not-observed",
+};
+const generated = {
+  origin: "public-generator",
+  signalKind: "generated",
+} as const;
+it("preserves the assessment and discounts a reviewed genre substitution", () => {
+  expect(validClassifiedDemand(sample, portrait)).toBe(true);
+  const broader = attributeDemand(sample, portrait, {
+    ...generated,
+    requestedGenre: "cyberpunk",
+  });
+  expect(broader).toMatchObject({
+    outcome: "exact",
+    requestedGenre: "cyberpunk",
+    matchedGenre: "science-fiction",
+  });
+  expect(effectiveQuality(broader!)).toBe("partial");
+  expect(
+    effectiveQuality(
+      attributeDemand(sample, portrait, {
+        ...generated,
+        requestedGenre: "science-fiction",
+      })!,
+    ),
+  ).toBe("exact");
+  expect(
+    attributeDemand(sample, portrait, {
+      ...generated,
+      requestedGenre: "western",
+    }),
+  ).toBeNull();
+  expect(
+    attributeDemand(sample, portrait, { ...generated, requestedGenre: null }),
+  ).toBeNull();
+  expect(
+    attributeDemand(sample, portrait, {
+      ...generated,
+      signalKind: "encountered",
+      requestedGenre: "science-fiction",
+    }),
+  ).toBeNull();
+});
+it("never guesses a genre from the order of tags or ranks private and delivery signals", () => {
+  const adventure = {
+    origin: "adventure",
+    signalKind: "encountered",
+    requestedGenre: null,
+  } as const;
+  const hit = attributeDemand(
+    sample,
+    { ...portrait, genres: ["fantasy", "science-fiction"] },
+    adventure,
+  )!;
+  expect(hit.matchedGenre).toBe("science-fiction");
+  expect(effectiveQuality({ ...hit, displayStatus: "loaded" })).toBe(
+    "excluded",
+  );
+  expect(
+    effectiveQuality({ ...hit, outcome: "fallback", gap: "catalogue-gap" }),
+  ).toBe("fallback");
+  expect(
+    effectiveQuality({ ...hit, outcome: "fallback", gap: "vocabulary-gap" }),
+  ).toBe("excluded");
+  expect(effectiveQuality({ ...hit, selectionSource: "private" })).toBe(
+    "excluded",
+  );
+  expect(
+    attributeDemand({ ...sample, displayStatus: "failed" }, portrait, {
+      ...generated,
+      requestedGenre: "science-fiction",
+    }),
+  ).toBeNull();
+});

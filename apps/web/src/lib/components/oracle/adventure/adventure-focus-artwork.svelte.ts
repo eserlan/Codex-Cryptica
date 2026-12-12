@@ -31,6 +31,7 @@ import type AdventureArtworkFeature from "./artwork/AdventureArtworkFeature.svel
 
 const defaultDependencies = {
   preferences: artworkPreferences,
+  suspend: () => artworkDemandReporter.suspend(),
   createDisplay: createDisplayService,
   getCatalogue: () => defaultArtworkCatalogue.get(),
   versionCatalogue: readyArtworkCatalogue,
@@ -167,8 +168,10 @@ export class AdventureFocusArtwork {
       !this.flagEnabled ||
       !this.enabled ||
       this.catalogueReadiness.status !== "ready"
-    )
+    ) {
+      this.dependencies.suspend();
       return;
+    }
     this.dependencies.report(
       this.cueSummary,
       session?.id ?? null,
