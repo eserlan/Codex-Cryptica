@@ -1,9 +1,16 @@
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import {
   GeneratorArtworkReporter,
   reportingAllowed,
 } from "./generator-artwork-report";
 import { captureGenerator } from "./generator-artwork-subjects";
+import {
+  BUNDLED_ARTWORK_VOCABULARY,
+  compileArtworkVocabulary,
+  computeArtworkVocabularyFingerprint,
+  resetActiveArtworkVocabulary,
+  setActiveArtworkVocabulary,
+} from "@codex/adventure-artwork-engine/vocabulary";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
 const fake = {
   title: "Secret Name",
@@ -16,6 +23,7 @@ const project = captureGenerator(
   { business: { genre: "Fantasy" } } as never,
   "Cyberpunk",
 )!;
+afterEach(() => resetActiveArtworkVocabulary());
 function setup() {
   const post = vi.fn(async (_url: string, _opts: RequestInit) =>
     Response.json({ ok: true, protocolVersion: 4 }),
@@ -206,4 +214,25 @@ it("does not retry a rejected candidate report", async () => {
     expect(candidateCalls(post)).toHaveLength(1);
     expect(wait).not.toHaveBeenCalled();
   }
+});
+it("names the active remote vocabulary in each report and never in a bundled one", async () => {
+  const bundled = setup();
+  await bundled.send();
+  expect(bundled.post).toHaveBeenCalled();
+  for (const [, init] of bundled.post.mock.calls)
+    expect(JSON.parse(String(init.body))).not.toHaveProperty(
+      "vocabularyVersion",
+    );
+  const doc = structuredClone(BUNDLED_ARTWORK_VOCABULARY);
+  doc.label = "remote";
+  doc.entries.push({ word: "kobold", facets: ["ancestry"], synonyms: [] });
+  doc.fingerprint = await computeArtworkVocabularyFingerprint(doc);
+  setActiveArtworkVocabulary(compileArtworkVocabulary(doc));
+  const remote = setup();
+  await remote.send();
+  expect(remote.post).toHaveBeenCalled();
+  for (const [, init] of remote.post.mock.calls)
+    expect(JSON.parse(String(init.body)).vocabularyVersion).toBe(
+      doc.fingerprint,
+    );
 });

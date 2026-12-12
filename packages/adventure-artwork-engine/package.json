@@ -26,6 +26,7 @@
     "./demand": "./src/demand-telemetry.ts",
     "./candidate-words": "./src/candidate-words.ts",
     "./cues": "./src/cues.ts",
+    "./vocabulary": "./src/vocabulary/index.ts",
     "./silhouettes": "./src/silhouettes.ts",
     "./entity-classification": "./src/entity-classification.ts"
   }

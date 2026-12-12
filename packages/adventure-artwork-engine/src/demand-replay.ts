@@ -18,6 +18,14 @@ import {
 } from "./demand-telemetry";
 import type { ReadyArtworkCatalogue } from "./demand-payload";
 import { matchArtworkWithEvidence } from "./matching";
+import {
+  getBundledArtworkVocabulary,
+  withArtworkVocabulary,
+} from "./vocabulary/active";
+import type { ArtworkVocabulary } from "./vocabulary/compile";
+
+/** Vocabularies that rows may name, by fingerprint. Bundled is always known. */
+export type ReplayVocabularies = ReadonlyMap<string, ArtworkVocabulary>;
 
 const digest = z.string().refine(isCatalogueVersion);
 const cueList = z.array(z.string().max(64)).max(16);
@@ -33,6 +41,7 @@ const historicalSchema = z.object({
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
     .max(100)
     .nullable(),
+  vocabularyVersion: digest.nullish().default(null),
   catalogueVersion: digest.nullish().default(null),
   matcherVersion: z.number().int().positive().safe().nullish().default(null),
   resolutionStatus: z
@@ -71,7 +80,14 @@ export function parseDemandReplayExport(input: unknown): unknown[] {
   return exportSchema.parse(input).items;
 }
 
-function validHistoricalCues(row: HistoricalInput): boolean {
+function validHistoricalCues(
+  row: HistoricalInput,
+  vocabulary: ArtworkVocabulary,
+): boolean {
+  return withArtworkVocabulary(vocabulary, () => checkHistoricalCues(row));
+}
+
+function checkHistoricalCues(row: HistoricalInput): boolean {
   const classify = row.outcome !== "unclassified";
   const { type, knownCues, demographicCues } = row;
   const known = classify
@@ -154,6 +170,7 @@ function projectHistorical(
   row: HistoricalInput,
   count: number,
   verified: boolean,
+  unknownVocabulary: boolean,
 ) {
   // Historical IDs may have disappeared from the current catalogue. Withhold an
   // unverifiable ID rather than exposing a private identifier or losing its count.
@@ -165,6 +182,10 @@ function projectHistorical(
     demographicCues: row.demographicCues.toSorted(),
     matchedAssetId: verified ? row.matchedAssetId : null,
     ...(verified ? {} : { historicalIdUnverified: true as const }),
+    ...(row.vocabularyVersion
+      ? { vocabularyVersion: row.vocabularyVersion }
+      : {}),
+    ...(unknownVocabulary ? { unknownVocabulary: true as const } : {}),
     catalogueVersion: row.catalogueVersion,
     matcherVersion: row.matcherVersion,
     resolutionStatus: historicalResolution(row),
@@ -179,24 +200,41 @@ function projectHistorical(
   };
 }
 
-function validHistoricalRow(row: HistoricalInput): boolean {
+/**
+ * Cues are judged under the vocabulary the row names (bundled when it names
+ * none). A row naming a vocabulary we do not hold cannot be judged: it stays
+ * countable and is flagged, never dropped and never trusted.
+ */
+function validHistoricalRow(
+  row: HistoricalInput,
+  vocabulary: ArtworkVocabulary | undefined,
+): boolean {
   return (
     validHistoricalVersions(row) &&
     validClassification(row) &&
-    validHistoricalCues(row)
+    (vocabulary === undefined || validHistoricalCues(row, vocabulary))
   );
 }
 
-function parseHistorical(input: unknown, knownAssetIds: ReadonlySet<string>) {
+function parseHistorical(
+  input: unknown,
+  knownAssetIds: ReadonlySet<string>,
+  vocabularies: ReplayVocabularies,
+) {
   const parsed = historicalSchema.safeParse(input);
   if (!parsed.success) return null;
   const row = parsed.data;
   const count = historicalCount(row);
-  if (count === undefined || !validHistoricalRow(row)) return null;
+  const vocabulary =
+    row.vocabularyVersion === null
+      ? getBundledArtworkVocabulary()
+      : vocabularies.get(row.vocabularyVersion);
+  if (count === undefined || !validHistoricalRow(row, vocabulary)) return null;
   return projectHistorical(
     row,
     count,
     verifiedHistoricalId(row, knownAssetIds),
+    vocabulary === undefined,
   );
 }
 
@@ -233,11 +271,12 @@ export type ArtworkDemandReplayRow = ReturnType<typeof replayCandidate>;
 function groupHistorical(
   inputs: readonly unknown[],
   knownAssetIds: ReadonlySet<string>,
+  vocabularies: ReplayVocabularies,
 ) {
   const groups = new Map<string, Historical[]>();
   let rejected = 0;
   for (const input of inputs) {
-    const row = parseHistorical(input, knownAssetIds);
+    const row = parseHistorical(input, knownAssetIds, vocabularies);
     if (!row) {
       rejected++;
       continue;
@@ -260,8 +299,13 @@ function consistentGroup(rows: readonly Historical[]): Historical | undefined {
 function uniqueHistorical(
   inputs: readonly unknown[],
   knownAssetIds: ReadonlySet<string>,
+  vocabularies: ReplayVocabularies,
 ) {
-  const { groups, rejected } = groupHistorical(inputs, knownAssetIds);
+  const { groups, rejected } = groupHistorical(
+    inputs,
+    knownAssetIds,
+    vocabularies,
+  );
   const rows = [...groups.values()]
     .map(consistentGroup)
     .filter((row): row is Historical => row !== undefined);
@@ -279,9 +323,10 @@ export function replayArtworkDemand(
   assets: readonly ArtworkAsset[],
   catalogue: ReadyArtworkCatalogue,
   historicAssetIds: ReadonlySet<string> = new Set(),
+  vocabularies: ReplayVocabularies = new Map(),
 ) {
   const ids = new Set([...historicAssetIds, ...catalogue.publicAssetIds]);
-  const { rows, rejected } = uniqueHistorical(inputs, ids);
+  const { rows, rejected } = uniqueHistorical(inputs, ids, vocabularies);
   return {
     rows: rows.map((row) => replayCandidate(row, assets, catalogue)),
     rejected,

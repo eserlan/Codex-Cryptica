@@ -147,6 +147,30 @@ describe("ArtworkDemandReporter", () => {
     expect(JSON.stringify(secondCallBody)).not.toContain("Ivenna");
   });
 
+  it("names a non-bundled vocabulary on every payload and omits it otherwise", () => {
+    const bodies = (catalogue: ArtworkCatalogueReadiness) => {
+      const fetchFn = vi.fn<
+        (input: string, init?: RequestInit) => Promise<Response>
+      >(async () => acknowledgement());
+      const reporter = new ArtworkDemandReporter({
+        fetchFn,
+        resolveProxyUrl: () => "https://oracle-proxy.test/",
+        isEnabled: () => true,
+        isOnline: () => true,
+      });
+      report(reporter, sampleSummary, "session-1", catalogue);
+      return fetchFn.mock.calls.map(
+        ([, init]) => JSON.parse(String(init?.body)) as Record<string, unknown>,
+      );
+    };
+    const named = bodies({ ...ready, vocabularyVersion: "b".repeat(64) });
+    expect(named.length).toBeGreaterThan(0);
+    for (const body of named)
+      expect(body.vocabularyVersion).toBe("b".repeat(64));
+    const plain = bodies(ready);
+    expect(plain.length).toBeGreaterThan(0);
+    for (const body of plain) expect("vocabularyVersion" in body).toBe(false);
+  });
   it("forwards scene, atmosphere, and monster payloads without leaking names", () => {
     const fetchFn = vi.fn<
       (input: string, init?: RequestInit) => Promise<Response>

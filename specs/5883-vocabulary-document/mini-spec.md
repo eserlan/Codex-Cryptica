@@ -329,28 +329,28 @@ How this removes the deploy-ordering problem:
   - Tests: extend `apps/workers/oracle-proxy/src/artwork-demand.test.ts` ("origin demand v4": current pair 200, released pair 200, unknown matcher 400, unknown catalogue 400) and add `packages/adventure-artwork-engine/tests/demand-versions.test.ts`.
   - Code: new `src/demand-versions.ts`, re-exported from `demand-telemetry.ts`; edit `apps/workers/oracle-proxy/src/artwork-demand-v4.ts`; new `scripts/artwork-demand-versions.ts` with `scripts/artwork-demand-versions.test.ts` (pair from a fixture directory, `--check` failure message); edit `.github/workflows/deploy-worker.yml`; update the release-pair section of `docs/adventure-artwork-demand.md`, replacing the "deploy the Worker before the client" paragraph.
   - Record production's current pair with `--write --ref origin/main`.
-- [ ] **Task 2: freeze the baseline.**
+- [x] **Task 2: freeze the baseline.**
   - Add `packages/adventure-artwork-engine/tests/vocabulary-baseline.test.ts` and the fixture `tests/fixtures/vocabulary-baseline.json`, generated from the **unmodified** code by a one-off generator kept in the test file behind `UPDATE_VOCABULARY_BASELINE=1`.
   - Commit before any refactor.
-- [ ] **Task 3: schema, fingerprint, validation and compile.**
+- [x] **Task 3: schema, fingerprint, validation and compile.**
   - Add `src/vocabulary/{schema,fingerprint,validate,compile,index}.ts`, `schemas/artwork-vocabulary-v1.schema.json` and the package export.
   - Tests in `tests/vocabulary.test.ts` cover:
     - a valid document;
     - each semantic rule failing on its own (duplicate word, synonym collision, mixed creature facets, missing rule word, non-superset);
     - a fingerprint mismatch and fingerprint stability across key order;
     - JSON Schema parity.
-- [ ] **Task 4: bundled document and active vocabulary.**
+- [x] **Task 4: bundled document and active vocabulary.**
   - Generate `src/vocabulary/bundled.ts` from today's constants with a one-off script; do not commit the script.
   - Add `src/vocabulary/active.ts`. Refactor `cues.ts`, `creature-cues.ts` and `visual-cues.ts` to delegate, and change `apps/web/.../artwork-cue-summary.ts` to `resolveArtworkSynonym`.
   - Gates: the baseline test, all engine tests, `scripts/artwork-backlog.test.ts` and `matching-benchmark.test.ts` pass unchanged.
   - Add the pinned bundled fingerprint test and `withArtworkVocabulary` tests (restores on throw, rejects async callbacks).
   - Add the remote-word test: injected document plus injected test assets, matching versus bundled not matching.
-- [ ] **Task 5: Worker endpoint and registry.**
+- [x] **Task 5: Worker endpoint and registry.**
   - Add `apps/workers/oracle-proxy/src/artwork-vocabulary.ts` and its test (fake `BUCKET`).
   - Endpoint cases: 200 valid, 404 none, 404 invalid snapshot, CORS headers.
   - Registry cases: previous snapshot inside and outside `acceptUntil`, R2 throwing, 60-second memoisation.
   - Route it in `src/index.ts`.
-- [ ] **Task 6: protocol field.**
+- [x] **Task 6: protocol field.**
   - Add migration `0007_artwork_demand_vocabulary.sql` and edit `artwork-demand-v4.ts`, `artwork-demand-origin-query.ts` and `artwork-demand-query.ts`.
   - Engine: `demand-payload.ts`, `demand-origin.ts` types, the readiness field in `demand-telemetry.ts` (if that file crosses 500 lines, move `readyArtworkCatalogue`, `publicArtworkIds` and `validateDemandCatalogue` into `src/demand-catalogue.ts` and re-export them), `demand-replay.ts` and `demand-priority-rows.ts`.
   - Tests:
@@ -360,7 +360,7 @@ How this removes the deploy-ordering problem:
     - a remote word under a bundled report (no field) gives 400, which is the privacy check;
     - a bundled report's signature is unchanged, using a fixture from the current test;
     - replay with an unknown vocabulary gives the `unknown-vocabulary` diagnostic.
-- [ ] **Task 7: browser loader.**
+- [x] **Task 7: browser loader.**
   - Add `apps/web/src/lib/services/adventure/artwork/artwork-vocabulary-loader.ts` and its test (vitest, injected fetch and storage).
   - Cases:
     - remote valid;
@@ -368,11 +368,11 @@ How this removes the deploy-ordering problem:
     - invalid document, unreachable endpoint (rejecting fetch and timeout), 404, corrupt cache;
     - each failure resolves to bundled and never rejects.
   - Wire it into `default-artwork-catalogue.ts`, update `generator-artwork-report.ts` and `artwork-demand-reporter.ts` tests for `vocabularyVersion` passthrough, and update the entry-graph denylist.
-- [ ] **Task 8: CLI and docs.**
+- [x] **Task 8: CLI and docs.**
   - Add `--vocabulary` to `scripts/artwork-backlog.ts` with tests in `scripts/artwork-backlog.test.ts`.
   - Docs: the document, fallback and versioning sections in `docs/adventure-artwork-demand.md` and the CLI option in `docs/adventure-artwork-backlog.md`.
   - No changelog entry; there is no user-facing change.
-- [ ] **Task 9: local review.** Run `codex-review` on `git diff origin/staging...HEAD`, fix the findings, then `bun scripts/codex-review-stamp.mjs`.
+- [x] **Task 9: local review.** Run `codex-review` on `git diff origin/staging...HEAD`, fix the findings, then `bun scripts/codex-review-stamp.mjs`.
 
 ## 4. Verification gate
 
@@ -430,3 +430,13 @@ All seven questions are decided as follows.
 **Delivery.** Two PRs: PR A is Task 1 alone (the release-pair grace window, its check script and the deploy gate); PR B is everything else, on top of PR A.
 
 **Finding while recording the pair (PR A).** `origin/main` (production, deployed 2026-12-11) has `ARTWORK_MATCHER_VERSION = 8` and no v4 endpoint or v4 client at all, so production currently sends only v2/v3 reports, which are never compared against the Worker's version. The recorded released pair is therefore production's real pair, `8:3a6d1c9b...`, and the gate protects the first production promotion that ships the v4 client. `validateDemandCatalogue` does not exist at `origin/main`, so the script computes the same fingerprint as `readyArtworkCatalogue(parseCatalogue(seedArtwork))`.
+
+## 8. Implementation notes (deviations)
+
+- **Delivery.** Task 1 shipped first as its own PR; everything else is a second PR that stacks on it.
+- **Released pair.** Production (`origin/main`) is at matcher 8 and has no v4 endpoint or client yet, so the recorded pair is production's real pair; see the finding in section 7.
+- **`validateDemandCatalogue` and `readyArtworkCatalogue` moved** into `src/demand-catalogue.ts` (re-exported from `demand-telemetry.ts`), because `demand-telemetry.ts` was at the size limit. They take an optional vocabulary version override.
+- **GET cue filters.** The anonymous query has no cue filter parameter, so there was nothing to validate against a union of vocabularies. Instead each row's cues are read under the vocabulary the row names (bundled when it names none or an unknown one), which is what makes remote words visible in the export.
+- **Rows under an unknown vocabulary.** In the priority ranking they appear under the `unknown-vocabulary` diagnostic (present only when non-zero, so existing output is unchanged). In the proposal backlog they are counted in `rejectedRows`.
+- **`--vocabulary` tests** live in `scripts/artwork-backlog-vocabulary.test.ts`, so `scripts/artwork-backlog.test.ts` stays unchanged.
+- **Baseline fixture** was generated from the pre-refactor code (the first commit of the PR). The probe list is sorted so the fixture does not depend on object key order.
