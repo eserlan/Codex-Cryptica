@@ -789,6 +789,11 @@ describe("provisional NPC label extraction with hyphenated adjectives", () => {
   it("does not truncate hyphenated compound adjectives into broken names like 'A square'", () => {
     const smithAsset = makeNpcAsset("smith", ["smith"]);
     const guardAsset = makeNpcAsset("guard", ["guard"]);
+    // A named non-human ancestry never takes an untagged (human) portrait.
+    const halfElfGuardAsset = makeNpcAsset("half-elf-guard", [
+      "half-elf",
+      "guard",
+    ]);
 
     const cases = [
       {
@@ -813,7 +818,7 @@ describe("provisional NPC label extraction with hyphenated adjectives", () => {
         text: "Half-elf guard — leaning against the post.",
         cues: ["guard"],
         expectedName: "Half-elf guard",
-        asset: guardAsset,
+        asset: halfElfGuardAsset,
       },
     ];
 
