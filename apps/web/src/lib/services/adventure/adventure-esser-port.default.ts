@@ -18,7 +18,10 @@ export const defaultAdventureEsserPort: AdventureEsserPort =
         ? vault.entities[session.playerCharacter.recordId]
         : undefined,
     writeSheet: async (entityId, statSheet) => {
-      await vault.updateEntity(entityId, { statSheet });
+      // updateEntity resolves false when the record is missing or rejected.
+      const saved = await vault.updateEntity(entityId, { statSheet });
+      if (saved === false)
+        throw new Error("The character sheet was not saved.");
     },
     runCheck: async (request, options) => {
       const { esserCheckService } =
