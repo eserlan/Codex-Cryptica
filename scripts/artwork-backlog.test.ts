@@ -174,3 +174,82 @@ it("curates the existing independently labelled synthetic visible-state corpus t
     hardConflictRate: { numerator: 0 },
   });
 });
+
+it("ranks unmet demand from a v4 export with --priority and adjustable weights", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "artwork-priority-"));
+  try {
+    const catalogue = await readyArtworkCatalogue([]);
+    if (catalogue.status !== "ready") throw new Error("fixture");
+    const exportFile = join(dir, "export.json");
+    const catalogueFile = join(dir, "catalogue.json");
+    const row = {
+      signature: "a".repeat(64),
+      type: "npc",
+      genre: "fantasy",
+      knownCues: ["dwarf", "smith"],
+      demographicCues: [],
+      unmappedCues: [],
+      matchedAssetId: null,
+      catalogueVersion: catalogue.catalogueVersion,
+      matcherVersion: ARTWORK_MATCHER_VERSION,
+      resolutionStatus: "no-match",
+      outcome: "catalogue-gap",
+      gap: "catalogue-gap",
+      candidateQuality: "none",
+      selectionSource: "none",
+      selectedAssetType: null,
+      displayStatus: "not-observed",
+      observationCount: 40,
+      lastSeenAt: "2026-12-10T12:00:00.000Z",
+      origin: "public-generator",
+      signalKind: "generated",
+      requestedGenre: "fantasy",
+      matchedGenre: null,
+    };
+    const encounter = {
+      ...row,
+      signature: "b".repeat(64),
+      observationCount: 2,
+      origin: "adventure",
+      signalKind: "encountered",
+    };
+    await writeFile(exportFile, JSON.stringify({ items: [row, encounter] }));
+    await writeFile(catalogueFile, "[]");
+    const command = [
+      process.execPath,
+      join(import.meta.dir, "artwork-backlog.ts"),
+      "--catalogue",
+      catalogueFile,
+      "--priority",
+      exportFile,
+    ];
+    const run = Bun.spawnSync(command);
+    expect(run.exitCode).toBe(0);
+    const report = JSON.parse(run.stdout.toString());
+    expect(report.top[0]).toMatchObject({
+      key: "npc:fantasy:dwarf+smith",
+      score: 46,
+      observations: { generated: 40, encountered: 2, total: 42 },
+    });
+    const weighted = Bun.spawnSync([...command, "--weight-encountered", "10"]);
+    const reweighted = JSON.parse(weighted.stdout.toString());
+    expect(reweighted.top[0].score).toBe(60);
+    expect(reweighted.totals.observations).toEqual(report.totals.observations);
+    const adventure = Bun.spawnSync([
+      ...command,
+      "--origin",
+      "adventure",
+      "--format",
+      "markdown",
+    ]);
+    expect(adventure.exitCode).toBe(0);
+    expect(adventure.stdout.toString()).toContain("# Unmet artwork demand");
+    const invalid = Bun.spawnSync([...command, "--weight-generated", "-1"]);
+    expect(invalid.exitCode).not.toBe(0);
+    expect(Bun.spawnSync([...command, "--origin", "vault"]).exitCode).not.toBe(
+      0,
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

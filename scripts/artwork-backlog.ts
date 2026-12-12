@@ -12,7 +12,14 @@ import {
   isDemandType,
   isDemandGenre,
 } from "../packages/adventure-artwork-engine/src/demand-telemetry";
+import {
+  prioritiseArtworkDemand,
+  type DemandPriorityFilters,
+} from "../packages/adventure-artwork-engine/src/demand-priority-rows";
+import { UNMET_QUALITIES } from "../packages/adventure-artwork-engine/src/demand-priority";
+import { REQUESTED_GENRES } from "../packages/adventure-artwork-engine/src/demand-origin";
 import { artworkBacklogMarkdown } from "./artwork-backlog-markdown";
+import { artworkPriorityMarkdown } from "./artwork-priority-markdown";
 import {
   loadArtworkCatalogue,
   readArtworkDemandRows,
@@ -31,6 +38,15 @@ const HELP = `Usage:
 --min-observations <n>     Minimum coverable observations (default 5)
 --reviews <file>           Local JSON map: proposal key -> pending/approved/deferred/rejected
 --help                     This help
+
+Unmet-demand ranking (needs a v4 export; same calculation as Admin):
+--priority                 Rank opportunities instead of building proposals
+--origin <origin>          public-generator or adventure
+--requested-genre <genre>  Requested genre before substitution, e.g. cyberpunk
+--quality <quality>        missing, fallback, partial or exact
+--weight-generated <n>     Weight for generated observations (default 1)
+--weight-encountered <n>   Weight for encountered observations (default 3)
+--limit <1..100>           Length of the top lists (default 20)
 
 Read-only and offline; totals describe the supplied sample, not population demand.
 Current-matcher semantic rows only drive new image proposals. No AI or writes.
@@ -57,6 +73,31 @@ function formatOf(value?: string) {
   if (value === "markdown") return value;
   throw new Error("Invalid format");
 }
+function optionalNumber(value?: string): number | undefined {
+  if (value === undefined) return undefined;
+  if (!/^\d+(\.\d+)?$/.test(value)) throw new Error("Invalid number");
+  return Number(value);
+}
+function oneOf<T extends string>(allowed: readonly T[], value?: string) {
+  if (value === undefined) return undefined;
+  const found = allowed.find((item) => item === value);
+  if (!found) throw new Error("Invalid option");
+  return found;
+}
+function priorityFilters(values: Record<string, unknown>) {
+  const filters: DemandPriorityFilters = {
+    origin: oneOf(["public-generator", "adventure"], values.origin as string),
+    type: filterType(values.type as string | undefined),
+    requestedGenre: oneOf(
+      REQUESTED_GENRES,
+      values["requested-genre"] as string,
+    ),
+    quality: oneOf(UNMET_QUALITIES, values.quality as string),
+  };
+  return Object.fromEntries(
+    Object.entries(filters).filter(([, value]) => value !== undefined),
+  ) as DemandPriorityFilters;
+}
 function optionalInteger(value?: string): number | undefined {
   if (value === undefined) return undefined;
   if (!/^\d+$/.test(value)) throw new Error("Invalid integer");
@@ -77,6 +118,12 @@ function parseOptions(args: readonly string[]) {
       limit: { type: "string" },
       "min-observations": { type: "string" },
       reviews: { type: "string" },
+      priority: { type: "boolean" },
+      origin: { type: "string" },
+      "requested-genre": { type: "string" },
+      quality: { type: "string" },
+      "weight-generated": { type: "string" },
+      "weight-encountered": { type: "string" },
     },
   });
   if (values.help) return { help: true as const };
@@ -88,8 +135,19 @@ function parseOptions(args: readonly string[]) {
     limit: optionalInteger(values.limit),
     minObservations: optionalInteger(values["min-observations"]),
   };
+  const priority = values.priority
+    ? {
+        filters: priorityFilters(values),
+        limit: optionalInteger(values.limit),
+        weights: {
+          generated: optionalNumber(values["weight-generated"]),
+          encountered: optionalNumber(values["weight-encountered"]),
+        },
+      }
+    : null;
   return {
     help: false as const,
+    priority,
     files: positionals,
     catalogue: values.catalogue,
     reviews: values.reviews,
@@ -110,6 +168,20 @@ async function main(args: readonly string[]) {
   }
   const { assets, catalogue } = await loadArtworkCatalogue(parsed.catalogue);
   const rows = await readArtworkDemandRows(parsed.files);
+  if (parsed.priority) {
+    const report = prioritiseArtworkDemand(
+      rows,
+      assets,
+      catalogue,
+      parsed.priority,
+    );
+    console.log(
+      parsed.format === "markdown"
+        ? artworkPriorityMarkdown(report)
+        : JSON.stringify(report, null, 2),
+    );
+    return;
+  }
   const reviews = await readReviews(parsed.reviews);
   const report = buildArtworkBacklog(rows, assets, catalogue, {
     ...parsed.options,

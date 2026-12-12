@@ -387,3 +387,82 @@ describe("artwork curation: studio", () => {
     expect(snippet.textContent).not.toContain("Edited prompt never sent.");
   });
 });
+
+describe("artwork curation: unmet demand", () => {
+  function setupPriority() {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const generated = {
+      ...demandRow(),
+      observationCount: 40,
+      origin: "public-generator",
+      signalKind: "generated",
+      requestedGenre: "fantasy",
+      matchedGenre: null,
+    };
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [
+        generated,
+        {
+          ...generated,
+          signature: "c".repeat(64),
+          observationCount: 2,
+          origin: "adventure",
+          signalKind: "encountered",
+        },
+        // Historical row: shown separately, never scored.
+        { ...demandRow(), signature: "d".repeat(64), observationCount: 5 },
+      ],
+      truncated: false,
+      totals: { generated: 40, encountered: 2, unknown: 5, attributed: 42 },
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+    render(ArtworkCuration, { props: { service, token: "admin" } });
+  }
+
+  it("ranks unmet demand with origin breakdown and re-weights without changing counts", async () => {
+    setupPriority();
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Unmet demand" }),
+    );
+    const row = (await screen.findAllByTestId("opportunity"))[0];
+    expect(row.textContent).toContain("human, official");
+    expect(row.textContent).toContain("46");
+    expect(screen.getByTestId("demand-totals").textContent).toContain(
+      "5 historical",
+    );
+    expect(screen.getByTestId("priority-diagnostics").textContent).toContain(
+      "5 historical or unknown",
+    );
+
+    await fireEvent.input(screen.getByLabelText("Encountered ×"), {
+      target: { value: "10" },
+    });
+    const reweighted = (await screen.findAllByTestId("opportunity"))[0];
+    expect(reweighted.textContent).toContain("60");
+    expect(screen.getByTestId("priority-summary").textContent).toContain(
+      "40 generated",
+    );
+
+    await fireEvent.change(screen.getByLabelText("Origin"), {
+      target: { value: "adventure" },
+    });
+    expect(screen.getByTestId("priority-summary").textContent).toContain(
+      "0 generated",
+    );
+  });
+
+  it("explains invalid weights instead of ranking", async () => {
+    setupPriority();
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Unmet demand" }),
+    );
+    await screen.findAllByTestId("opportunity");
+    await fireEvent.input(screen.getByLabelText("Generated ×"), {
+      target: { value: "500" },
+    });
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Weights must be between 0 and 100",
+    );
+    expect(screen.queryAllByTestId("opportunity")).toHaveLength(0);
+  });
+});

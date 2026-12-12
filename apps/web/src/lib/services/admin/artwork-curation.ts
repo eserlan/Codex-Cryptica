@@ -192,12 +192,21 @@ export function base64ToBlob(base64: string, type = "image/png"): Blob {
   return new Blob([bytes], { type });
 }
 
+/** Server totals over every stored row, before the export bound. */
+export interface ArtworkDemandTotals {
+  generated: number;
+  encountered: number;
+  unknown: number;
+  attributed: number;
+}
+
 export class ArtworkCurationService extends AdminConsoleService {
   demand(token: string) {
-    return this.call<{ items: unknown[]; truncated: boolean }>(
-      "/api/admin/artwork/demand",
-      token,
-    );
+    return this.call<{
+      items: unknown[];
+      truncated: boolean;
+      totals?: ArtworkDemandTotals;
+    }>("/api/admin/artwork/demand", token);
   }
 
   reviews(token: string) {

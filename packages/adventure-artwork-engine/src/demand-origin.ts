@@ -5,12 +5,22 @@ import type {
 } from "./demand-telemetry";
 
 export const ORIGIN_DEMAND_PROTOCOL = 4;
-export type RequestedGenre =
-  | ArtworkDemandGenre
-  | "cyberpunk"
-  | "western"
-  | "steampunk"
-  | "post-apocalyptic";
+/** Requested genres without a reviewed substitution: diagnostic only, never a catalogue gap. */
+export const UNREVIEWED_REQUESTED_GENRES = [
+  "western",
+  "steampunk",
+  "post-apocalyptic",
+] as const;
+export const REQUESTED_GENRES = [
+  "neutral",
+  "fantasy",
+  "contemporary",
+  "science-fiction",
+  "horror",
+  "cyberpunk",
+  ...UNREVIEWED_REQUESTED_GENRES,
+] as const;
+export type RequestedGenre = (typeof REQUESTED_GENRES)[number];
 interface Attribution {
   origin: "adventure" | "public-generator";
   signalKind: "encountered" | "generated";
@@ -33,9 +43,10 @@ function supportedAttribution(
   );
 }
 
-function reviewedMapping(
+/** True when the requested genre maps to the evaluation genre by a reviewed rule. */
+export function reviewedMapping(
   request: RequestedGenre | null,
-  base: ClassifiedArtworkDemand,
+  base: Pick<ClassifiedArtworkDemand, "genre" | "type">,
 ) {
   if (request === null || request === base.genre) return true;
   return (

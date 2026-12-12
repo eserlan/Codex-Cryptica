@@ -1,7 +1,8 @@
-import { CLASSIFIED_DEMAND_PROTOCOL } from "@codex/adventure-artwork-engine/demand";
+import { ORIGIN_DEMAND_PROTOCOL } from "@codex/adventure-artwork-engine/demand";
 import { appendAuditEntry } from "./admin-audit";
 import type { D1DatabaseLike } from "./answer-aggregates";
-import { summarizeRows, type ArtworkDemandRow } from "./artwork-demand-query";
+import { dimensions, readOriginRows } from "./artwork-demand-origin-query";
+import { summarizeRows } from "./artwork-demand-query";
 import { json } from "./cloud-backup-http";
 import type { CloudBackupEnv } from "./cloud-backup-storage";
 import {
@@ -19,7 +20,7 @@ import { webpDimensions } from "./webp-dimensions";
 /**
  * Operator artwork curation (docs/plans/admin-artwork-curation.mini-spec.md).
  *
- *   GET  /api/admin/artwork/demand                 every demand row, export shape
+ *   GET  /api/admin/artwork/demand                 legacy + attributed rows, v4 export shape
  *   GET  /api/admin/artwork/reviews                review decisions
  *   PUT  /api/admin/artwork/reviews                replace review decisions
  *   POST /api/admin/artwork/generate               gpt-image-2, returns the image
@@ -193,28 +194,32 @@ async function saveReviewChanges(
   return { kind: "conflict" };
 }
 
-/** GET /api/admin/artwork/demand */
+/**
+ * GET /api/admin/artwork/demand — legacy and attributed (v4) aggregate rows in
+ * the public v4 export shape. Totals cover every row, before the bound.
+ */
 export async function handleAdminArtworkDemand(
   request: Request,
   env: AdminArtworkEnv,
 ): Promise<Response> {
   if (!env.ANSWER_AGGREGATES) return fail(request, "Database unavailable", 500);
   try {
-    const { results } = await env.ANSWER_AGGREGATES.prepare(
-      `SELECT signature, type, genre, known_cues, unmapped_cues, demographic_cues, matched_asset_id,
-        hit_count, last_seen_at, catalogue_version, matcher_version, resolution_status,
-        outcome, gap, candidate_quality, selection_source, selected_asset_type, display_status
-      FROM artwork_cue_demand ORDER BY hit_count DESC, last_seen_at DESC, signature ASC LIMIT ?`,
-    )
-      .bind(MAX_DEMAND_ROWS + 1)
-      .all<ArtworkDemandRow>();
-    const rows = results ?? [];
+    const { results, totals } = await readOriginRows(
+      env.ANSWER_AGGREGATES,
+      "",
+      [],
+      MAX_DEMAND_ROWS + 1,
+    );
+    const rows = results.slice(0, MAX_DEMAND_ROWS);
+    const summary = summarizeRows(rows, ORIGIN_DEMAND_PROTOCOL);
     return json(request, {
-      ...summarizeRows(
-        rows.slice(0, MAX_DEMAND_ROWS),
-        CLASSIFIED_DEMAND_PROTOCOL,
-      ),
-      truncated: rows.length > MAX_DEMAND_ROWS,
+      ...summary,
+      items: summary.items.map((item, index) => ({
+        ...item,
+        ...dimensions(rows[index]!),
+      })),
+      totals,
+      truncated: results.length > MAX_DEMAND_ROWS,
     });
   } catch {
     return fail(request, "Artwork demand unavailable", 500);
