@@ -122,7 +122,16 @@ describe("admin artwork candidates: threshold", () => {
     expect(body.items[0]).toMatchObject({ runs: 5, days: 2 });
     expect(body.items[0].slices).toHaveLength(2);
     ({ body } = await list(env, "?environment=staging"));
-    expect(body.items).toEqual([]);
+    // Qualified across environments, then shown with its staging slice only.
+    expect(body.items.map((item: any) => item.word)).toEqual(["scarred"]);
+    expect(body.items[0]).toMatchObject({ runs: 5, days: 2 });
+    expect(body.items[0].slices).toEqual([
+      { type: "monster", genre: "horror", environment: "staging", runs: 3 },
+    ]);
+    seed("veiled", yesterday, 2, { environment: "staging" });
+    seed("veiled", today, 3, { environment: "staging" });
+    ({ body } = await list(env, "?environment=production"));
+    expect(body.items.map((item: any) => item.word)).toEqual(["scarred"]);
     expect((await list(env, "?environment=nope")).status).toBe(400);
   });
 

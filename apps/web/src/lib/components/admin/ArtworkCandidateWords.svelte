@@ -38,15 +38,22 @@
   const failure = (cause: unknown, fallback: string) =>
     cause instanceof AdminConsoleError ? cause.message : fallback;
 
+  // Only the newest request may update the table, so a slow answer for an
+  // earlier filter never shows under the current one.
+  let latestRequest = 0;
+
   async function load() {
+    const request = ++latestRequest;
     loading = true;
     error = "";
     try {
-      data = await service.candidates(token, { view, environment });
+      const result = await service.candidates(token, { view, environment });
+      if (request === latestRequest) data = result;
     } catch (cause) {
-      error = failure(cause, "Could not load candidate words.");
+      if (request === latestRequest)
+        error = failure(cause, "Could not load candidate words.");
     } finally {
-      loading = false;
+      if (request === latestRequest) loading = false;
     }
   }
 

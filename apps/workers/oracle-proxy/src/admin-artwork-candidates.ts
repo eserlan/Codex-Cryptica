@@ -66,8 +66,14 @@ export async function handleAdminArtworkCandidates(
   if (!(view in VIEWS)) return fail(request, "Invalid view", 400);
   if (environment !== "all" && !ENVIRONMENTS.some((e) => e === environment))
     return fail(request, "Invalid environment", 400);
+  // The threshold always counts every environment; the filter only picks which
+  // qualified words to show and which slices to break them down by.
   const environmentFilter =
     environment === "all" ? "" : " AND w.environment = ?";
+  const environmentHaving =
+    environment === "all"
+      ? ""
+      : " AND SUM(CASE WHEN w.environment = ? THEN 1 ELSE 0 END) > 0";
   const environmentBinds = environment === "all" ? [] : [environment];
   const cutoff = new Date(now().getTime() - CANDIDATE_RETENTION_DAYS * DAY_MS)
     .toISOString()
@@ -84,16 +90,16 @@ export async function handleAdminArtworkCandidates(
  MIN(w.day) AS first_seen, MAX(w.day) AS last_seen, d.decision AS decision
  FROM artwork_candidate_words w
  LEFT JOIN artwork_candidate_word_decisions d ON d.word = w.word
- WHERE ${VIEWS[view as keyof typeof VIEWS]}${environmentFilter}
+ WHERE ${VIEWS[view as keyof typeof VIEWS]}
  GROUP BY w.word
- HAVING runs >= ? AND days >= ?
+ HAVING runs >= ? AND days >= ?${environmentHaving}
  ORDER BY runs DESC, days DESC, w.word ASC
  LIMIT ?`,
         )
         .bind(
-          ...environmentBinds,
           MIN_CANDIDATE_RUNS,
           MIN_CANDIDATE_DAYS,
+          ...environmentBinds,
           MAX_WORDS + 1,
         )
         .all<WordRow>()

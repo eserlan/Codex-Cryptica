@@ -1,3 +1,4 @@
+import { tick } from "svelte";
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { parseCatalogue } from "@codex/adventure-artwork-engine";
@@ -535,6 +536,35 @@ describe("artwork curation: candidate words", () => {
       view: "open",
       environment: "staging",
     });
+  });
+
+  it("ignores a slower answer for an earlier filter", async () => {
+    const { service } = setup();
+    let finishAll: (value: ReturnType<typeof response>) => void = () => {};
+    const slowAll = new Promise<ReturnType<typeof response>>((resolve) => {
+      finishAll = resolve;
+    });
+    const staging = { ...candidate(), word: "hooded" };
+    vi.spyOn(service, "candidates")
+      .mockReturnValueOnce(slowAll)
+      .mockResolvedValueOnce(response([staging]));
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Candidate words" }),
+    );
+    await fireEvent.change(screen.getByLabelText("Environment"), {
+      target: { value: "staging" },
+    });
+    expect((await screen.findByTestId("candidate-row")).textContent).toContain(
+      "hooded",
+    );
+    finishAll(response([candidate()]));
+    await slowAll;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await tick();
+    const rows = screen.getAllByTestId("candidate-row");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain("hooded");
+    expect(rows[0].textContent).not.toContain("scarred");
   });
 
   it("shows a snippet, copies it and marks the word as added", async () => {
