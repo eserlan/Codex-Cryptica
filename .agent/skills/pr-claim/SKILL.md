@@ -31,6 +31,8 @@ description: Claim, fix, repeat. Claim the Dev-Agents review of a PR, fix its fi
    /dev-agents claim pr-review-<number>-<full-sha>
    ```
 
+   A claim posted while the review is still running may not stop the fixer: it can start on the findings anyway. When fixes are authorised, add `pause:fix` together with the claim, so the review still runs but the fixer leaves the findings to you. Remove the label after pushing, or once the review is clean.
+
 5. Verify the posted command on GitHub. On an ambiguous response, re-read before retrying. Report a posted claim separately from any bot confirmation. Respect another contributor's active claim. Recheck ownership on expiry. Skip completed clean reviews. For a new SHA, discard previous results and repeat from step 1.
 
 ## Monitor and fix
