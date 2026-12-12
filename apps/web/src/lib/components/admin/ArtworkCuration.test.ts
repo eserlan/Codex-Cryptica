@@ -464,5 +464,13 @@ describe("artwork curation: unmet demand", () => {
       "Weights must be between 0 and 100",
     );
     expect(screen.queryAllByTestId("opportunity")).toHaveLength(0);
+
+    // A cleared field is an error, not a silent return to the default.
+    await fireEvent.input(screen.getByLabelText("Generated ×"), {
+      target: { value: "" },
+    });
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Weights must be between 0 and 100",
+    );
   });
 });

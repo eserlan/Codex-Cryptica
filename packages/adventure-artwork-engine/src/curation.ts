@@ -27,8 +27,8 @@ export {
 } from "./demand-priority";
 export {
   DEMAND_DIAGNOSTICS,
-  prioritiseArtworkDemand,
-  type ArtworkDemandPriorityReport,
+  prepareArtworkDemand,
+  rankPreparedDemand,
   type DemandOrigin,
   type DemandPriorityFilters,
 } from "./demand-priority-rows";

@@ -156,9 +156,20 @@ function recordedQuality(
   });
 }
 
+/** Genre the current candidate actually carries for this request, never tag order. */
+function candidateGenre(
+  asset: ArtworkAsset | undefined,
+  genre: ArtworkDemandReplayRow["historical"]["genre"],
+) {
+  if (!asset) return null;
+  if (asset.genres.includes(genre)) return genre;
+  return asset.genres.includes("neutral") ? "neutral" : null;
+}
+
 function classify(
   row: ArtworkDemandReplayRow,
   attribution: Attribution | null | undefined,
+  assets: ReadonlyMap<string, ArtworkAsset>,
 ): Classified {
   const h = row.historical;
   const reason = rowDiagnostic(h, attribution);
@@ -175,7 +186,10 @@ function classify(
       type: h.type,
       requestedGenre,
       genre: h.genre,
-      matchedGenre: candidate ? h.genre : null,
+      matchedGenre: candidateGenre(
+        candidate ? assets.get(candidate) : undefined,
+        h.genre,
+      ),
       cues: [...h.knownCues, ...h.demographicCues],
       signalKind: attributed.signalKind!,
       quality: currentQuality(row, requestedGenre),
@@ -257,6 +271,53 @@ export interface DemandPriorityOptions extends PriorityOptions {
   filters?: DemandPriorityFilters;
 }
 
+/** Validation and current-catalogue re-evaluation. Weight changes reuse this. */
+export function prepareArtworkDemand(
+  inputs: readonly unknown[],
+  assets: readonly ArtworkAsset[],
+  catalogue: ReadyArtworkCatalogue,
+) {
+  const attribution = attributions(inputs);
+  const replay = replayArtworkDemand(inputs, assets, catalogue);
+  const byId = new Map(assets.map((asset) => [asset.id, asset]));
+  const classified = replay.rows.map((row) =>
+    classify(row, attribution.get(row.historical.signature), byId),
+  );
+  return {
+    catalogueVersion: catalogue.catalogueVersion,
+    observations: classified.flatMap((item) =>
+      item.kind === "observation" ? [item.observation] : [],
+    ),
+    diagnostics: diagnosticTotals(classified, replay.rejected),
+    coverage: coverage(classified, attribution),
+  };
+}
+export type PreparedArtworkDemand = ReturnType<typeof prepareArtworkDemand>;
+
+/** Scores prepared observations. Filters apply to the ranking only. */
+export function rankPreparedDemand(
+  prepared: PreparedArtworkDemand,
+  options: DemandPriorityOptions = {},
+) {
+  const { filters = {}, ...priority } = options;
+  return {
+    version: 1,
+    catalogueVersion: prepared.catalogueVersion,
+    scope: "supplied-export-sample" as const,
+    filters,
+    qualities: UNMET_QUALITIES,
+    ...rankUnmetDemand(
+      prepared.observations.filter((o) => matches(o, filters)),
+      priority,
+    ),
+    diagnostics: prepared.diagnostics,
+    coverage: prepared.coverage,
+    /** Not reported at all, which is not the same as zero demand. */
+    unreportedGenres: [...UNREVIEWED_REQUESTED_GENRES],
+    subjectTypes: ARTWORK_DEMAND_TYPES,
+  };
+}
+
 /** The shared calculation behind Admin and `scripts/artwork-backlog.ts --priority`. */
 export function prioritiseArtworkDemand(
   inputs: readonly unknown[],
@@ -264,32 +325,10 @@ export function prioritiseArtworkDemand(
   catalogue: ReadyArtworkCatalogue,
   options: DemandPriorityOptions = {},
 ) {
-  const attribution = attributions(inputs);
-  const replay = replayArtworkDemand(inputs, assets, catalogue);
-  const classified = replay.rows.map((row) =>
-    classify(row, attribution.get(row.historical.signature)),
+  return rankPreparedDemand(
+    prepareArtworkDemand(inputs, assets, catalogue),
+    options,
   );
-  const observations = classified.flatMap((item) =>
-    item.kind === "observation" ? [item.observation] : [],
-  );
-  const filters = options.filters ?? {};
-  const { filters: _ignored, ...priority } = options;
-  return {
-    version: 1,
-    catalogueVersion: catalogue.catalogueVersion,
-    scope: "supplied-export-sample" as const,
-    filters,
-    qualities: UNMET_QUALITIES,
-    ...rankUnmetDemand(
-      observations.filter((o) => matches(o, filters)),
-      priority,
-    ),
-    diagnostics: diagnosticTotals(classified, replay.rejected),
-    coverage: coverage(classified, attribution),
-    /** Not reported at all, which is not the same as zero demand. */
-    unreportedGenres: [...UNREVIEWED_REQUESTED_GENRES],
-    subjectTypes: ARTWORK_DEMAND_TYPES,
-  };
 }
 
 export type ArtworkDemandPriorityReport = ReturnType<

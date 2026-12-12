@@ -5,7 +5,11 @@ import {
   ARTWORK_MATCHER_VERSION,
   readyArtworkCatalogue,
 } from "../src/demand-telemetry";
-import { prioritiseArtworkDemand } from "../src/demand-priority-rows";
+import {
+  prepareArtworkDemand,
+  prioritiseArtworkDemand,
+  rankPreparedDemand,
+} from "../src/demand-priority-rows";
 
 const base = (type: ArtworkAsset["type"]) =>
   seedArtwork.find((asset) => asset.type === type)!;
@@ -274,5 +278,59 @@ describe("prioritiseArtworkDemand", () => {
     );
     expect(report.opportunities).toEqual([]);
     expect(report.diagnostics.observations.invalid).toBe(40);
+  });
+
+  it("re-ranks prepared rows with new weights exactly like a full run", async () => {
+    const assets = [sfInnkeeper, tavern];
+    const { catalogue, items } = await rows(assets);
+    const prepared = prepareArtworkDemand(items, assets, catalogue);
+    const options = { weights: { encountered: 7 } };
+    expect(rankPreparedDemand(prepared, options)).toEqual(
+      prioritiseArtworkDemand(items, assets, catalogue, options),
+    );
+  });
+
+  it("records a neutral fallback candidate's own genre, not the request's", async () => {
+    const rain = asset(
+      "atmo-neutral-rain-01",
+      "atmosphere",
+      ["neutral"],
+      ["rain"],
+    );
+    const catalogue = await readyArtworkCatalogue([rain]);
+    if (catalogue.status !== "ready") throw new Error("fixture");
+    const report = prioritiseArtworkDemand(
+      [
+        {
+          signature: "f".repeat(64),
+          type: "atmosphere",
+          genre: "fantasy",
+          knownCues: ["rain"],
+          demographicCues: [],
+          unmappedCues: [],
+          matchedAssetId: rain.id,
+          catalogueVersion: catalogue.catalogueVersion,
+          matcherVersion: ARTWORK_MATCHER_VERSION,
+          resolutionStatus: "catalogue-match",
+          outcome: "fallback",
+          gap: "catalogue-gap",
+          candidateQuality: "fallback",
+          selectionSource: "catalogue",
+          selectedAssetType: "atmosphere",
+          displayStatus: "not-observed",
+          observationCount: 4,
+          lastSeenAt: "2026-12-10T12:00:00.000Z",
+          origin: "adventure",
+          signalKind: "encountered",
+          requestedGenre: "fantasy",
+          matchedGenre: "neutral",
+        },
+      ],
+      [rain],
+      catalogue,
+    );
+    expect(report.top).toMatchObject([
+      { key: "atmosphere:fantasy:rain", matchedGenres: ["neutral"], score: 9 },
+    ]);
   });
 });

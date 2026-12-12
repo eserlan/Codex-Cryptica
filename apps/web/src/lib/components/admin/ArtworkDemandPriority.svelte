@@ -9,7 +9,8 @@
     DEFAULT_DEFICIENCY_FACTORS,
     DEFAULT_DEMAND_WEIGHTS,
     MAX_DEMAND_WEIGHT,
-    prioritiseArtworkDemand,
+    prepareArtworkDemand,
+    rankPreparedDemand,
     readyArtworkCatalogue,
     type DemandOpportunity,
     type DemandOrigin,
@@ -57,8 +58,17 @@
     partial = DEFAULT_DEFICIENCY_FACTORS.partial * 100;
   }
 
+  // Matching runs once per load; weight and filter edits only re-rank.
+  const prepared = $derived(
+    catalogue ? prepareArtworkDemand(rows, assets, catalogue) : null,
+  );
+  const invalidWeights = `Weights must be between 0 and ${MAX_DEMAND_WEIGHT}; factors between 0% and 100%.`;
   const result = $derived.by(() => {
-    if (!catalogue) return { report: null, error: "" };
+    if (!prepared) return { report: null, error: "" };
+    // A cleared number input binds null: report it rather than using a default.
+    const values = [generated, encountered, missing, fallback, partial];
+    if (!values.every((v) => typeof v === "number" && Number.isFinite(v)))
+      return { report: null, error: invalidWeights };
     const filters: DemandPriorityFilters = {
       ...(origin ? { origin } : {}),
       ...(type ? { type: type as ArtworkDemandType } : {}),
@@ -72,7 +82,7 @@
     };
     try {
       return {
-        report: prioritiseArtworkDemand(rows, assets, catalogue, {
+        report: rankPreparedDemand(prepared, {
           filters,
           weights: { generated, encountered },
           deficiency: {
@@ -84,10 +94,7 @@
         error: "",
       };
     } catch {
-      return {
-        report: null,
-        error: `Weights must be between 0 and ${MAX_DEMAND_WEIGHT}; factors between 0% and 100%.`,
-      };
+      return { report: null, error: invalidWeights };
     }
   });
   const report = $derived(result.report);
