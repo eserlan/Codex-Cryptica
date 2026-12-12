@@ -1,15 +1,13 @@
+import {
+  atomicWriteSource,
+  STABLE_JSON_SOURCE,
+} from "./staged-script-source.js";
 /**
  * Pure JavaScript, no dependencies. Shown on the guide and run in tests, so
  * what users copy is what is verified. It merges chunk documents without
  * inventing anything: a conflicting duplicate id is reported, never resolved.
  */
-export const STAGED_ASSEMBLE_FUNCTION = `function stableJson(value) {
-  return JSON.stringify(value, (_key, entry) =>
-    entry !== null && typeof entry === "object" && !Array.isArray(entry)
-      ? Object.fromEntries(Object.keys(entry).sort().map((key) => [key, entry[key]]))
-      : entry,
-  );
-}
+export const STAGED_ASSEMBLE_FUNCTION = `${STABLE_JSON_SOURCE}
 
 function assemble(chunks, labels) {
   const names = ["locations", "actors", "factions", "scenes", "encounters", "clues", "rumours", "items", "secrets", "endings", "unresolved"];
@@ -67,15 +65,10 @@ if (errors.length > 0) {
   console.error(errors.join("\\n"));
   process.exit(1);
 }
-const output = path.resolve("adventure.json");
-const temporary = path.join(path.dirname(output), "." + path.basename(output) + "." + process.pid + "." + Date.now() + ".tmp");
-try {
-  fs.writeFileSync(temporary, JSON.stringify(adventure, null, 2) + "\\n", { flag: "wx" });
-  fs.renameSync(temporary, output);
-  for (const notice of notices) console.log("Notice: " + notice);
+${atomicWriteSource(
+  "adventure.json",
+  "adventure",
+  `  for (const notice of notices) console.log("Notice: " + notice);
   console.log("Wrote " + output);
-  console.log("Source completeness was not verified. Run check.js with your manifest (Stage 3), and use the import review in Codex Cryptica, which validates references and the schema.");
-} catch (error) {
-  try { fs.unlinkSync(temporary); } catch { /* Nothing to clean up. */ }
-  throw error;
-}`;
+  console.log("Source completeness was not verified. Run check.js with your manifest (Stage 3), and use the import review in Codex Cryptica, which validates references and the schema.");`,
+)}`;
