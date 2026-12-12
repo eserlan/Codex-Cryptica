@@ -1,0 +1,37 @@
+---
+name: pr-claim
+description: Claim a Dev-Agents PR review and, when requested, monitor CI, fix findings and repeat until green and clean. Use for “claim this PR”, “monitor and claim” or “claim, fix, repeat” after opening a PR. Leave read-only status checks and merge requests to their own workflows.
+---
+
+# PR claim
+
+Respect the requested scope. For claim only, wait for the current review, claim it and report the result. For monitoring, continue through the requested checks. Edit and push only when fixes are authorised. Never merge, enable auto-merge or queue a merge in this workflow. A claim pauses the automated fixer for up to 30 minutes. External merge automation can still act.
+
+## Claim the current review
+
+1. Resolve the repository and PR from the user's link, number or current branch. Read its state, base, head repository, branch and **full head SHA** from GitHub. Use the GitHub connector for comments and reviews and `gh` for CI. Check the [Dev-Agents reference](../dev-agents/SKILL.md) for pause labels and claim rules.
+2. Monitor CI and review activity concurrently. Re-read PR conversation comments, submitted reviews and inline threads, including pagination. Poll about every 15 seconds around review start. Dev-Agents edits its original comment in place. Refresh existing bodies even when the comment count stays constant.
+3. Match the Dev-Agents review marker for this exact PR and SHA. For example, substitute the actual values in `<!-- dev-agents:pr-review run=pr-review-<number>-<full-sha> -->`. Ignore quoted markers, old heads and separate `pr-fix-started` events. A CI fixer may already be working. Check for competing pushes before editing.
+4. As soon as review starts or findings appear, recheck the open head and existing claims. If unclaimed, post exactly one top-level PR comment containing only the following line with the actual review run ID.
+
+   ```text
+   /dev-agents claim pr-review-<number>-<full-sha>
+   ```
+
+5. Verify the posted command on GitHub. On an ambiguous response, re-read before retrying. Report a posted claim separately from any bot confirmation. Respect another contributor's active claim. Recheck ownership on expiry. Skip completed clean reviews. For a new SHA, discard previous results and repeat from step 1.
+
+## Monitor and fix
+
+- Read the current review heading and findings. Treat missing, started, blocked, failed, ambiguous or partial reviews as pending or blocked. GitHub's `mergeStateStatus=CLEAN` measures mergeability. A green check suite, a claim comment or silence cannot establish review completion.
+- Investigate failed checks from their logs. For authorised fixes, reproduce the problem, add regression coverage and follow the repository's [review-and-fix workflow](../../../.agents/skills/review-and-fix/SKILL.md). Validate impacted files and workspaces, run Fallow and the required internal review, then stamp the reviewed commit. Recheck the remote head before pushing. Reconcile concurrent changes without overwriting them. Restart monitoring on the new SHA.
+- If automation stalls, check labels and run status. Preserve human pauses. Report a concrete blocker if intervention is needed. Never infer success from a timeout.
+
+## Finish the monitoring loop
+
+Refresh the PR and confirm all of the following for the **same unchanged head** before reporting green and clean.
+
+- All required checks passed. Explain any skipped jobs separately.
+- Dev-Agents explicitly completed the latest review cleanly, for example `review completed — clean`. Every started review round has finished and no newer findings remain.
+- No outstanding actionable comments, change requests or unresolved review threads remain.
+
+Report the PR link, short SHA, CI and review outcomes, and any remaining limitations. Leave the open PR for the owner. If it closes or merges externally, stop writes immediately. Verify the final head and review status, using comment edit timestamps when checking event order. Report any unfinished checks or reviews explicitly.
