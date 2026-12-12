@@ -208,11 +208,11 @@ bun scripts/codex-review-stamp.mjs
 7. Ignore it, confirm it moves to Ignored and that the audit log has an entry. Restore it. Run Add, choose a facet, copy and check the snippet.
 8. Test old-Worker behaviour on a local Worker built from `origin/staging` before this change: the POST gets 401 or 400 and no table is touched.
 
-## 6. Open questions for the owner
+## 6. Open questions: decided by the owner
 
-1. **Interim "Add to vocabulary".** Until #5884 lands it is a copyable snippet plus "Mark as added". Is that acceptable for closing #5885, with the "appears in the vocabulary in one flow" criterion moved to #5884?
-2. **Threshold.** Is 5 runs on 2 or more distinct UTC days right? Should it count production only by default and keep staging separate?
-3. **Retention.** 180 days, purged on Admin read. Do you want a cron trigger instead, so data is purged even when nobody opens Admin?
-4. **Echo guard.** It drops words the user typed even when the model repeats them. Keep it, given the privacy stance? It reduces recall for users who describe their NPC.
-5. **Flag.** Reuse `artworkDemandTelemetry`, as the issue says, or add a separate `artworkCandidateWords` flag so candidates can be switched off without stopping demand?
-6. **Privacy policy page.** `apps/web/src/routes/(marketing)/privacy/+page.svelte` does not mention artwork demand telemetry today. Should candidate words (and demand) be disclosed there?
+1. **Interim "Add to vocabulary"**: decided. A copyable snippet plus **Mark as added** is enough for #5885. "Appears in the vocabulary in one flow" moves to #5884.
+2. **Threshold**: decided. 5 runs on 2 or more distinct UTC days. Admin shows all environments by default, with an environment filter and an environment column.
+3. **Retention**: decided. No scheduled purge job now: purge on Admin read plus the documented manual purge command. **Follow-up:** add a scheduled (cron trigger) purge so data expires even when nobody opens Admin.
+4. **Echo guard**: decided. Keep the strict rule: a word that also appears in user-typed form input is not collected.
+5. **Flag**: decided. Reuse `artworkDemandTelemetry`.
+6. **Privacy policy**: decided. Add a short, plain paragraph covering anonymous artwork demand counts and candidate words (what is collected, what is never collected, the opt-outs). The policy text lives in `apps/web/static/PRIVACY.md`, which `/privacy` renders; it already had an artwork-counts bullet, so the candidate-words bullet was added beside it and its Do Not Track claim was corrected.

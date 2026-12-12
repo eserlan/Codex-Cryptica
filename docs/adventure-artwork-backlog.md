@@ -48,6 +48,16 @@ The public v4 GET is capped at 100 rows; the Admin view reads up to 5,000 and re
 
 5. Generate **only approved** briefs via the repository's existing adventure artwork workflow, review the actual art and metadata, and register the approved asset. Re-run this same tool against the updated validated catalogue: adequately covered observed demand is retired from the generation queue; the original observations are never rewritten. Check the remaining variants again rather than generating the same asset twice.
 
+## Candidate words (#5885)
+
+Admin → Vaults → Artwork → **Candidate words** lists unknown single words that models reported as visual cues. A word appears only after 5 runs on 2 or more UTC days. Environments are combined by default; use the environment filter to separate staging from production.
+
+1. Open the view and sort by runs, or by **Art in genre** to find words where matching images could plausibly exist.
+2. Judge each word. **Ignore** hides noise or anything inappropriate (use **Restore** to undo).
+3. For a word worth keeping choose **Add to vocabulary**, pick a facet and copy the snippet. It names the file (`cues.ts` or `creature-cues.ts`) and the collections to extend. Words with no facet yet produce issue text instead.
+4. Open a PR with the vocabulary change, tag catalogue assets that show it and bump `ARTWORK_MATCHER_VERSION`. Deploy the Worker before the client.
+5. Once the PR is merged, choose **Mark as added**. This only records the decision (audited); it changes no vocabulary. Showing the word in the vocabulary in one flow comes with #5884.
+
 ## Interpreting evidence and ranking
 
 - **Generate / vary**: current-matcher classified semantic catalogue gap, still uncovered after direct replay, sufficiently identified and above the minimum estimated coverable observation count. Existing same-archetype/genre assets make a meaningful, incompatible mandatory-facet gap a variation. A single high-count signature may still come from repeat play: more distinct signatures strengthen the evidence but do not establish independent players.

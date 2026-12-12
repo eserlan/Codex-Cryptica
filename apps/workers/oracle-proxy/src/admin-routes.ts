@@ -1,3 +1,7 @@
+import {
+  handleAdminArtworkCandidateDecision,
+  handleAdminArtworkCandidates,
+} from "./admin-artwork-candidates";
 import { checkAdminAccess } from "./admin-access";
 import {
   handleAdminArtworkDemand,
@@ -77,6 +81,24 @@ function routePublished(
   return notFound(request);
 }
 
+function routeCandidates(
+  request: Request,
+  env: AdminArtworkEnv,
+  rest: string[],
+) {
+  if (rest.length === 0) {
+    return byMethod(request, {
+      GET: () => handleAdminArtworkCandidates(request, env),
+    });
+  }
+  if (rest.length === 1 && rest[0] === "decision") {
+    return byMethod(request, {
+      PUT: () => handleAdminArtworkCandidateDecision(request, env),
+    });
+  }
+  return notFound(request);
+}
+
 function routeArtwork(
   request: Request,
   env: AdminArtworkEnv,
@@ -94,6 +116,7 @@ function routeArtwork(
       PUT: () => handleAdminArtworkReviewsPut(request, env),
     });
   }
+  if (id === "candidates") return routeCandidates(request, env, rest);
   if (id === "generate" && rest.length === 0) {
     return byMethod(request, {
       POST: () => handleAdminArtworkGenerate(request, env),
