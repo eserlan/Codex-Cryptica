@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ArtworkAsset } from "./catalogue";
+import { matchedFallbackGenre } from "./genres";
 import type { ReadyArtworkCatalogue } from "./demand-payload";
 import {
   replayArtworkDemand,
@@ -170,10 +171,12 @@ function recordedQuality(
 function candidateGenre(
   asset: ArtworkAsset | undefined,
   genre: ArtworkDemandReplayRow["historical"]["genre"],
+  type: ArtworkDemandReplayRow["historical"]["type"],
 ) {
   if (!asset) return null;
   if (asset.genres.includes(genre)) return genre;
-  return asset.genres.includes("neutral") ? "neutral" : null;
+  if (asset.genres.includes("neutral")) return "neutral";
+  return matchedFallbackGenre(genre, asset.genres, type);
 }
 
 function classify(
@@ -199,6 +202,7 @@ function classify(
       matchedGenre: candidateGenre(
         candidate ? assets.get(candidate) : undefined,
         h.genre,
+        h.type,
       ),
       cues: [...h.knownCues, ...h.demographicCues],
       signalKind: attributed.signalKind!,

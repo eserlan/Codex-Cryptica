@@ -42,7 +42,7 @@ beforeAll(async () => {
 const demandRow = () => ({
   signature: "a".repeat(64),
   type: "npc",
-  genre: "fantasy",
+  genre: "pirate",
   knownCues: ["human", "official"],
   unmappedCues: [],
   demographicCues: ["adult", "female"],
@@ -109,7 +109,7 @@ describe("artwork curation: proposals", () => {
   it("lists live proposals and opens the studio once approved", async () => {
     const { saveReviews } = setup();
     const card = (await screen.findAllByTestId("artwork-proposal"))[0];
-    expect(card.textContent).toContain("npc · fantasy · official");
+    expect(card.textContent).toContain("npc · pirate · official");
     expect(within(card).queryByRole("button", { name: /Studio/ })).toBeNull();
 
     await approveFirst();
