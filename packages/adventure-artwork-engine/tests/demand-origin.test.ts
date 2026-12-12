@@ -64,13 +64,13 @@ it("preserves the assessment and discounts a reviewed genre substitution", () =>
       })!,
     ),
   ).toBe("exact");
-  // A request must name the genre the payload was classified under.
+  // A reviewed cyberpunk substitution is valid for NPC artwork.
   expect(
     attributeDemand(sample, portrait, {
       ...generated,
       requestedGenre: "cyberpunk",
     }),
-  ).toBeNull();
+  ).toMatchObject({ matchedGenre: "science-fiction" });
   expect(
     attributeDemand(sample, portrait, {
       ...generated,
