@@ -16,6 +16,7 @@ import type { AdventureRolls } from "./adventure-rolls";
  */
 export class AdventureEsser {
   private settling = false;
+  private rolling = false;
 
   constructor(
     private readonly runtime: AdventureRuntime,
@@ -31,14 +32,28 @@ export class AdventureEsser {
     const state = this.runtime.state;
     const session = state.session;
     const check = session?.pendingRoll?.esserCheck;
-    if (!session || !check || !this.canRoll(session)) return;
-    const result = await this.runtime.deps.esser.runCheck(session, check);
-    if (!result.ok) {
-      state.errorMessage = result.reason;
-      return;
+    if (!session || !check || this.rolling || !this.canRoll(session)) return;
+    const inputId = session.pendingRoll!.inputId;
+    this.rolling = true;
+    try {
+      const result = await this.runtime.deps.esser.runCheck(session, check);
+      // Drop the result if the session or its pending roll changed meanwhile.
+      const current = state.session;
+      if (
+        current?.id !== session.id ||
+        current.pendingRoll?.inputId !== inputId
+      ) {
+        return;
+      }
+      if (!result.ok) {
+        state.errorMessage = result.reason;
+        return;
+      }
+      state.lastRollResult = result.outcome.label ?? null;
+      await this.rolls.recordRollOutcome(result.outcome);
+    } finally {
+      this.rolling = false;
     }
-    state.lastRollResult = result.outcome.label ?? null;
-    await this.rolls.recordRollOutcome(result.outcome);
   }
 
   private canRoll(session: AdventureSession): boolean {

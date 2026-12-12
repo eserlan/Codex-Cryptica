@@ -98,7 +98,9 @@
         </div>
       </div>
     {/if}
-    <AdventureEsserCheck pendingRoll={manager.session.pendingRoll} />
+    {#if manager.esserActive}
+      <AdventureEsserCheck pendingRoll={manager.session.pendingRoll} />
+    {/if}
     <!-- Both branches below stay mounted and are hidden with a class rather
          than an {#if}/{:else} swap. The buttons here are the ones the user
          just clicked when `recorded` flips true (report/roll outcome), and
@@ -135,7 +137,7 @@
           type="button"
           disabled={actionsDisabled}
           onclick={() => void report()}>Report outcome</button
-        >{#if manager.session.pendingRoll.esserCheck}<button
+        >{#if manager.esserActive && manager.session.pendingRoll.esserCheck}<button
             class="min-h-12 rounded-md border border-theme-text/70 px-4 py-2 text-theme-text"
             type="button"
             disabled={actionsDisabled}

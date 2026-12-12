@@ -171,6 +171,7 @@ describe("AdventureRollPrompt", () => {
   it("shows an ESSER check and rolls it in the app", async () => {
     const m = manager({
       rollEsserCheck: vi.fn(),
+      esserActive: true,
       session: {
         pendingRoll: {
           uncertainty: "Will Mara slip past?",
@@ -199,10 +200,35 @@ describe("AdventureRollPrompt", () => {
     expect(m.rollEsserCheck).toHaveBeenCalledOnce();
   });
 
+  it("hides ESSER controls once the vault no longer plays ESSER", () => {
+    render(AdventureRollPrompt, {
+      props: {
+        manager: manager({
+          esserActive: false,
+          session: {
+            pendingRoll: {
+              uncertainty: "Will Mara slip past?",
+              stakes: "Being caught",
+              suppliedOutcome: undefined,
+              esserCheck: {
+                mode: "standard",
+                attribute: "Agility",
+                label: "Slip past",
+              },
+            },
+          },
+        }),
+      },
+    });
+    expect(screen.queryByTestId("adventure-esser-check")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Roll check" })).toBeNull();
+  });
+
   it("shows the recorded ESSER result", () => {
     render(AdventureRollPrompt, {
       props: {
         manager: manager({
+          esserActive: true,
           session: {
             pendingRoll: {
               uncertainty: "Will Mara slip past?",

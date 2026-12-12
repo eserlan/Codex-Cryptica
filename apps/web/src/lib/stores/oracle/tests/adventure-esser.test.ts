@@ -266,6 +266,29 @@ describe("native ESSER adjudication (cross-layer)", () => {
     expect(manager.errorMessage).toMatch(/not an ESSER attribute/);
     expect(manager.session?.pendingRoll?.suppliedOutcome).toBeUndefined();
   });
+
+  it("ignores a repeat press and a result for a roll that was dismissed", async () => {
+    const h = harness({ d20: 10 });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const slow = {
+      ...h.port,
+      runCheck: async (...args: Parameters<typeof h.port.runCheck>) => {
+        await gate;
+        return h.port.runCheck(...args);
+      },
+    };
+    const { manager } = managerFor(slow, completeProposal);
+    await manager.start(startInput);
+    await manager.submitAction("Slip past the guard");
+    const first = manager.rollEsserCheck();
+    const second = manager.rollEsserCheck();
+    await manager.dismissRoll();
+    release();
+    await Promise.all([first, second]);
+    expect(manager.session?.pendingRoll).toBeNull();
+    expect(manager.session?.turns).toHaveLength(1);
+  });
 });
 
 vi.setConfig({ testTimeout: 15_000 });
