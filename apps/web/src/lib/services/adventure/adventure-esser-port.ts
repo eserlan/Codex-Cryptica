@@ -16,6 +16,7 @@ import type {
 import { esserNpcStrikeTally } from "@codex/adventure-engine";
 import type {
   EsserCheckRunResult,
+  EsserRunOptions,
   EsserCheckRequest as EsserServiceRequest,
 } from "#lib/services/esser/esser-check-service.js";
 
@@ -27,7 +28,12 @@ import type {
  */
 
 export type EsserCheckOutcomeResult =
-  | { ok: true; outcome: SuppliedRollOutcome }
+  | {
+      ok: true;
+      outcome: SuppliedRollOutcome;
+      /** Announces the roll (history, VTT, notification). Call after saving. */
+      publish?: () => Promise<void>;
+    }
   | { ok: false; reason: string };
 
 export type EsserLedgerApplyResult =
@@ -58,7 +64,28 @@ export interface AdventureEsserPortDependencies {
     entityId: string,
     sheet: NonNullable<Entity["statSheet"]>,
   ) => Promise<void>;
-  runCheck: (request: EsserServiceRequest) => Promise<EsserCheckRunResult>;
+  runCheck: (
+    request: EsserServiceRequest,
+    options?: EsserRunOptions,
+  ) => Promise<EsserCheckRunResult>;
+}
+
+function buildServiceRequest(
+  check: EsserAiCheck,
+  side: { bonus: number },
+): EsserServiceRequest | { reason: string } {
+  if (check.mode !== "opposed") {
+    return { mode: "standard", label: check.label, actor: side };
+  }
+  if (!isValidEsserAiOpponentBonus(check.opponent?.bonus)) {
+    return { reason: "The opponent's bonus is not valid." };
+  }
+  return {
+    mode: "opposed",
+    label: check.label,
+    actor: side,
+    opponent: { bonus: check.opponent!.bonus },
+  };
 }
 
 const NO_SHEET = "The player character has no ESSER sheet.";
@@ -151,22 +178,11 @@ export function createAdventureEsserPort(
       const actor = resolveEsserAiActorBonus(sheet?.fields ?? [], check);
       if (!actor.ok) return actor;
       const side = { bonus: actor.bonus };
-      let request: EsserServiceRequest;
-      if (check.mode === "opposed") {
-        if (!isValidEsserAiOpponentBonus(check.opponent?.bonus)) {
-          return { ok: false, reason: "The opponent's bonus is not valid." };
-        }
-        request = {
-          mode: "opposed",
-          label: check.label,
-          actor: side,
-          opponent: { bonus: check.opponent!.bonus },
-        };
-      } else {
-        request = { mode: "standard", label: check.label, actor: side };
-      }
-      const run = await deps.runCheck(request);
+      const request = buildServiceRequest(check, side);
+      if ("reason" in request) return { ok: false, reason: request.reason };
+      const run = await deps.runCheck(request, { deferPublish: true });
       if (!run.ok) return run;
+      const publish = run.publish;
       return {
         ok: true,
         outcome: esserOutcomeFromRun(
@@ -174,6 +190,7 @@ export function createAdventureEsserPort(
           { attribute: actor.attributeLabel, skill: actor.skillLabel },
           run,
         ),
+        ...(publish ? { publish: () => publish().then(() => {}) } : {}),
       };
     },
 
@@ -189,10 +206,15 @@ export function createAdventureEsserPort(
       const fields = sheet.fields.map((f) =>
         f.id === result.fieldId ? { ...f, value: change.value } : f,
       );
-      await deps.writeSheet(sheet.entity.id, {
-        ...sheet.entity.statSheet!,
-        fields,
-      });
+      const original = sheet.entity.statSheet!;
+      try {
+        await deps.writeSheet(sheet.entity.id, { ...original, fields });
+      } catch (cause) {
+        // The in-memory sheet may already show the change; put it back so a
+        // later retry cannot apply the same Strike twice.
+        await deps.writeSheet(sheet.entity.id, original).catch(() => {});
+        throw cause;
+      }
       return {
         ok: true,
         note: change.out

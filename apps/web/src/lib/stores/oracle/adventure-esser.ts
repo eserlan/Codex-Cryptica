@@ -38,22 +38,26 @@ export class AdventureEsser {
     try {
       const result = await this.runtime.deps.esser.runCheck(session, check);
       // Drop the result if the session or its pending roll changed meanwhile.
-      const current = state.session;
-      if (
-        current?.id !== session.id ||
-        current.pendingRoll?.inputId !== inputId
-      ) {
-        return;
-      }
+      if (!this.stillPending(session.id, inputId)) return;
       if (!result.ok) {
         state.errorMessage = result.reason;
         return;
       }
       state.lastRollResult = result.outcome.label ?? null;
-      await this.rolls.recordRollOutcome(result.outcome);
+      // Announce the roll only once the adventure has saved it.
+      await this.rolls.recordRollOutcome(result.outcome, () => {
+        void result.publish?.().catch(() => {});
+      });
     } finally {
       this.rolling = false;
     }
+  }
+
+  private stillPending(sessionId: string, inputId: string): boolean {
+    const current = this.runtime.state.session;
+    return (
+      current?.id === sessionId && current.pendingRoll?.inputId === inputId
+    );
   }
 
   private canRoll(session: AdventureSession): boolean {
@@ -94,6 +98,8 @@ export class AdventureEsser {
     const entry = session && pendingEsserEntries(session)[0];
     if (!session || !entry) return false;
     const applied = await this.applyToSheet(session, entry);
+    // A failed write leaves the change pending so it is retried, not lost.
+    if (applied === "write-failed") return false;
     // The session may have moved on while the sheet was written.
     const current = state.session;
     if (!current || current.id !== session.id) return false;
@@ -110,20 +116,19 @@ export class AdventureEsser {
     return true;
   }
 
+  /** "write-failed" means the sheet could not be saved: retry later. */
   private async applyToSheet(
     session: AdventureSession,
     entry: EsserLedgerEntry,
-  ): Promise<EsserLedgerApplyResult> {
+  ): Promise<EsserLedgerApplyResult | "write-failed"> {
     try {
       return await this.runtime.deps.esser.applyLedgerEntry(session, entry);
     } catch (cause) {
-      return {
-        ok: false,
-        reason:
-          cause instanceof Error
-            ? cause.message
-            : "The sheet could not be updated.",
-      };
+      this.runtime.state.errorMessage =
+        cause instanceof Error
+          ? `The Strike could not be saved to the sheet: ${cause.message}`
+          : "The Strike could not be saved to the sheet.";
+      return "write-failed";
     }
   }
 

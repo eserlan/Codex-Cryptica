@@ -55,6 +55,7 @@ function checkService(d20: number) {
 }
 
 function harness(opts: { d20: number; active?: boolean; strikes?: number }) {
+  const state = { failWrites: false, published: 0 };
   let current = sheet(opts.strikes ?? 0);
   const writes: NonNullable<Entity["statSheet"]>[] = [];
   const service = checkService(opts.d20);
@@ -63,12 +64,25 @@ function harness(opts: { d20: number; active?: boolean; strikes?: number }) {
     getPlayerEntity: () =>
       ({ id: "pc-1", statSheet: current }) as unknown as Entity,
     writeSheet: async (_id, next) => {
+      if (state.failWrites) throw new Error("write failed");
       current = next;
       writes.push(next);
     },
-    runCheck: (request): Promise<EsserCheckRunResult> => service.run(request),
+    runCheck: async (request, options): Promise<EsserCheckRunResult> => {
+      const run = await service.run(request, options);
+      if (!run.ok || !run.publish) return run;
+      const publish = run.publish;
+      return {
+        ...run,
+        publish: async () => {
+          state.published += 1;
+          return publish();
+        },
+      };
+    },
   };
   return {
+    state,
     port: createAdventureEsserPort(portDeps),
     writes,
     strikes: () =>
@@ -173,6 +187,34 @@ describe("native ESSER adjudication (cross-layer)", () => {
     await manager.open("vault-1", manager.session!.id);
     expect(h.strikes()).toBe(1);
     expect(h.writes).toHaveLength(1);
+  });
+
+  it("announces the roll only after the result is saved", async () => {
+    const h = harness({ d20: 4 });
+    const { manager } = managerFor(h.port, strikeOnPlayer);
+    await manager.start(startInput);
+    await manager.submitAction("Slip past the guard");
+    expect(h.state.published).toBe(0);
+    await manager.rollEsserCheck();
+    expect(h.state.published).toBe(1);
+  });
+
+  it("keeps a Strike pending when the sheet write fails, then applies it once on retry", async () => {
+    const h = harness({ d20: 4 });
+    h.state.failWrites = true;
+    const { manager } = managerFor(h.port, strikeOnPlayer);
+    await manager.start(startInput);
+    await manager.submitAction("Slip past the guard");
+    await manager.rollEsserCheck();
+
+    expect(h.strikes()).toBe(0);
+    expect(manager.session?.esserLedger?.[0]?.status).toBe("pending");
+    expect(manager.errorMessage).toBeTruthy();
+
+    h.state.failWrites = false;
+    await manager.open("vault-1", manager.session!.id);
+    expect(h.strikes()).toBe(1);
+    expect(manager.session?.esserLedger?.[0]?.status).toBe("applied");
   });
 
   it("does not apply a Strike after a win without confirmation", async () => {

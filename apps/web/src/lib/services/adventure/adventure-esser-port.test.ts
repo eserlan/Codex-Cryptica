@@ -41,7 +41,12 @@ const session = {
   esserLedger: [],
 } as unknown as AdventureSession;
 
-function port(d20: number, pc: Entity | undefined, active = true) {
+function port(
+  d20: number,
+  pc: Entity | undefined,
+  active = true,
+  failFirstWrite = false,
+) {
   const service = new EsserCheckService({
     rollD20: () =>
       ({
@@ -61,8 +66,9 @@ function port(d20: number, pc: Entity | undefined, active = true) {
       getPlayerEntity: () => pc,
       writeSheet: async (_id, sheet) => {
         writes.push(sheet);
+        if (failFirstWrite && writes.length === 1) throw new Error("disk full");
       },
-      runCheck: (request) => service.run(request),
+      runCheck: (request, options) => service.run(request, options),
     }),
   };
 }
@@ -91,6 +97,14 @@ describe("standard checks resolve to every band deterministically", () => {
       strikeRisk: false,
     });
     expect(result.ok && result.outcome.value).toBe(d20 + 2);
+  });
+});
+
+describe("deferred publication", () => {
+  it("exposes publish() so the caller can save before announcing", async () => {
+    const { port: p } = port(13, entity({ might: 2 }));
+    const result = await p.runCheck(session, standard());
+    expect(result.ok && typeof result.publish).toBe("function");
   });
 });
 
@@ -244,6 +258,16 @@ describe("applying Strikes to the sheet", () => {
     const clear = port(10, entity({ might: 1 }, [], 0));
     await clear.port.applyLedgerEntry(session, entry("recover"));
     expect(clear.writes).toHaveLength(0);
+  });
+
+  it("restores the original sheet and rethrows when the write fails", async () => {
+    const pc = entity({ might: 1 }, [], 1);
+    const { port: p, writes } = port(10, pc, true, true);
+    await expect(p.applyLedgerEntry(session, entry("strike"))).rejects.toThrow(
+      "disk full",
+    );
+    expect(writes).toHaveLength(2);
+    expect(writes[1]).toBe(pc.statSheet);
   });
 
   it("fails without an ESSER sheet", async () => {

@@ -196,6 +196,10 @@ describe("AdventureRollPrompt", () => {
     // No dice button: the app rolls the check, the model never does.
     expect(screen.queryByRole("button", { name: /^Roll 1d/ })).toBeNull();
 
+    // Free-form reporting would bypass the app roll.
+    expect(screen.queryByRole("button", { name: "Report outcome" })).toBeNull();
+    expect(screen.queryByLabelText("Your outcome")).toBeNull();
+
     await fireEvent.click(screen.getByRole("button", { name: "Roll check" }));
     expect(m.rollEsserCheck).toHaveBeenCalledOnce();
   });
@@ -222,6 +226,7 @@ describe("AdventureRollPrompt", () => {
     });
     expect(screen.queryByTestId("adventure-esser-check")).toBeNull();
     expect(screen.queryByRole("button", { name: "Roll check" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Report outcome" })).toBeTruthy();
   });
 
   it("shows the recorded ESSER result", () => {

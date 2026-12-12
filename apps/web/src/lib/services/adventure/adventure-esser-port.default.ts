@@ -20,9 +20,9 @@ export const defaultAdventureEsserPort: AdventureEsserPort =
     writeSheet: async (entityId, statSheet) => {
       await vault.updateEntity(entityId, { statSheet });
     },
-    runCheck: async (request) => {
+    runCheck: async (request, options) => {
       const { esserCheckService } =
         await import("#lib/services/esser/esser-check-service.default.js");
-      return esserCheckService.run(request);
+      return esserCheckService.run(request, options);
     },
   });
