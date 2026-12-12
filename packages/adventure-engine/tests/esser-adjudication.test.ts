@@ -318,4 +318,34 @@ describe("ESSER ledger", () => {
       "npc:strike",
     ]);
   });
+
+  it("never writes a ledger over the cap when every entry is unresolved", () => {
+    const open = Array.from({ length: MAX_ESSER_LEDGER_ENTRIES }, (_, i) => ({
+      id: `open-${i}`,
+      turnId: `open-${i}`,
+      target: "player" as const,
+      action: "strike" as const,
+      reason: "x",
+      source: "gm" as const,
+      status: "needs-confirmation" as const,
+      createdAt: now,
+    }));
+    const base = { ...session(), esserLedger: open } as never;
+
+    expect(recordEsserRest(base, "rest-1", now).ok).toBe(false);
+
+    const ready = withRolled(record());
+    const full = { ...ready, esserLedger: open } as never;
+    const result = resolveRecordedRoll(
+      full,
+      { ...proposal(), esserStrikes: [strike()] },
+      { ...esserMeta, turnId: "turn-9" },
+    );
+    expect(result.ok && result.value.esserLedger).toHaveLength(
+      MAX_ESSER_LEDGER_ENTRIES,
+    );
+    expect(
+      adventureSessionSchema.safeParse(result.ok ? result.value : null).success,
+    ).toBe(true);
+  });
 });

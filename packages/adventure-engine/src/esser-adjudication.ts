@@ -163,7 +163,10 @@ export function recordEsserDeclarations(
       ...(isNpc ? { resolvedAt: context.now } : {}),
     });
   });
-  candidate.esserLedger = boundEsserLedger(ledger);
+  const next = boundEsserLedger(ledger);
+  // With the cap full of unresolved entries nothing can be evicted. Leave the
+  // ledger as it was rather than write one the session schema would reject.
+  if (next.length <= MAX_ESSER_LEDGER_ENTRIES) candidate.esserLedger = next;
 }
 
 /**
@@ -286,5 +289,11 @@ export function recordEsserRest(
     },
   ];
   candidate.esserLedger = boundEsserLedger(candidate.esserLedger);
+  if (candidate.esserLedger.length > MAX_ESSER_LEDGER_ENTRIES) {
+    return error(
+      "invalid-transition",
+      "Confirm or dismiss some Strike changes before resting.",
+    );
+  }
   return updatedSession(candidate, now);
 }
