@@ -30,7 +30,7 @@ vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
 vi.mock("#lib/stores/ui/notification.svelte.js", () => ({
   notificationStore: { notify: vi.fn() },
 }));
-vi.mock("#lib/components/ui/SilhouetteAvatar.svelte", async () => {
+vi.mock("#lib/components/ui/VaultArt.svelte", async () => {
   const mod = await import("./MockSilhouette.svelte");
   return { default: mod.default };
 });
@@ -91,13 +91,14 @@ describe("DetailThumbnail", () => {
     expect(getByTestId("silhouette")).toBeTruthy();
   });
 
-  it("shows the silhouette to a guest when the entity is hidden", () => {
+  it("does not resolve or reveal artwork to a guest when the entity is hidden", () => {
     (vault as any).isGuest = true;
-    const { queryByRole, getByTestId } = render(DetailThumbnail, {
+    const { queryByRole, queryByTestId } = render(DetailThumbnail, {
       entity: { ...withImage, labels: ["hidden"] } as any,
     });
     expect(queryByRole("button")).toBeNull();
-    expect(getByTestId("silhouette")).toBeTruthy();
+    expect(queryByTestId("silhouette")).toBeNull();
+    expect(vault.resolveImageUrl).not.toHaveBeenCalled();
   });
 
   it("ignores a dropped non-image file", async () => {

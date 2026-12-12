@@ -1,6 +1,7 @@
 <!-- This layout keeps route-level slots and their recovery contracts together; SEOGeneratorLayout tests cover them. -->
 <!-- fallow-ignore-file complexity -->
 <script lang="ts">
+  import LibraryPicture from "../ui/LibraryPicture.svelte";
   import { getCalendarPreviewLayout } from "./generator-calendar-twist-handoff";
   import { onMount, untrack } from "svelte";
   import type { Snippet } from "svelte";
@@ -554,6 +555,18 @@
       {/if}
       <!-- The scroll target after Generate: the result, not the lead. -->
       <div class="flex flex-col scroll-mt-20" bind:this={outputCard}>
+        {#if session.generatedData && !session.isExampleDraft}
+          <LibraryPicture
+            large
+            mode="illustrations-first"
+            theme={theme || worldTheme}
+            subject={{
+              type: generatorType,
+              title: session.generatedData.title,
+              labels: session.generatedData.labels,
+            }}
+          />
+        {/if}
         {#if hasGeneratorDiagrams}
           {#key diagramsRetryAttempt}
             {#await loadGeneratorDiagrams() then { default: GeneratorDiagrams }}

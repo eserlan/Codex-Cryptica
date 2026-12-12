@@ -14,3 +14,4 @@ export * from "./creature-projection";
 export * from "./artwork-outcomes";
 export * from "./environment-visual-cues";
 export * from "./demand-payload";
+export * from "./library";

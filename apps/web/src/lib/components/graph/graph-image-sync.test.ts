@@ -25,6 +25,7 @@ describe("syncGraphImages", () => {
     expect(options.silhouetteVariant).toBe(
       JSON.stringify([
         PIRATE_DARK.id,
+        "silhouettes-only",
         categories.list.map(({ id, color }) => [id, color]),
       ]),
     );
@@ -75,4 +76,29 @@ describe("releaseGraphImages", () => {
     releaseGraphImages(undefined, { releaseThumbnailUrl });
     expect(releaseThumbnailUrl).not.toHaveBeenCalled();
   });
+});
+it("repaints on order changes and preserves chosen catalogue art when off", async () => {
+  const sync = vi.fn();
+  const options = {
+    imageManager: { sync } as unknown as GraphImageManager,
+    graph: { showImages: true, perfStylingActive: false } as never,
+    vault: {} as never,
+    debugStore: { log: vi.fn(), error: vi.fn() },
+    activeTheme: PIRATE_DARK,
+    categoryList: categories.list,
+  };
+  syncGraphImages({ ...options, mode: "illustrations-first" });
+  syncGraphImages({ ...options, mode: "off" });
+  const [first, off] = sync.mock.calls.map((call) => call[0]);
+  expect(first.silhouetteVariant).not.toBe(off.silhouetteVariant);
+  const node = (illustrationId?: string) => ({
+    data: () => ({
+      entity: { type: "location", title: "Tavern", illustrationId },
+    }),
+  });
+  expect(await first.resolveSilhouetteUrl(node())).toContain("-preview-");
+  expect(await off.resolveSilhouetteUrl(node())).toBe("none");
+  expect(
+    await off.resolveSilhouetteUrl(node("loc-fantasy-castle-02")),
+  ).toContain("castle-02-preview");
 });

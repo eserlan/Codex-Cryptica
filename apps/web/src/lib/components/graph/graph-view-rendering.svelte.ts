@@ -1,3 +1,4 @@
+import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
 import { untrack } from "svelte";
 import { fitCamera, type getGraphStyles } from "graph-engine";
 import type { GraphViewController } from "./graph-view-controller.svelte";
@@ -146,6 +147,7 @@ export function connectGraphPresentation(
     // otherwise already-painted glyphs keep the previous theme's colour.
     void themeStore.activeTheme?.id;
     void categories.list;
+    void vaultRegistry.activeVaultRecord?.artworkMode;
     untrack(() => controller.syncImages());
   });
 

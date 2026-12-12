@@ -28,7 +28,8 @@ export const getImageStyles = (template: StylingTemplate): any[] => {
     },
 
     {
-      selector: "node[isSilhouette][resolvedImage][resolvedImage != 'none']",
+      selector:
+        "node[isSilhouette][resolvedImage][resolvedImage != 'none'][resolvedImage !^= 'https://assets.codexcryptica.com/adventure-artwork/']",
       style: {
         // `none`, not `contain`: cytoscape applies background-width/height
         // first and then, for `contain`, rescales the image to fill the node

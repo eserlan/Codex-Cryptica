@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LibraryPicture from "#lib/components/ui/LibraryPicture.svelte";
   import "#lib/components/seo/seo-markdown.css";
   import { onMount } from "svelte";
   import { basePath } from "#lib/utils/base-path.js";
@@ -160,7 +161,19 @@
     {:else if share}
       <header class="mb-10">
         <div class="flex items-start gap-5">
-          {#if silhouette}
+          {#if share.metadata.illustrationId}
+            <LibraryPicture
+              large
+              mode="silhouettes-only"
+              theme={share.metadata.theme ?? "workspace"}
+              subject={{
+                illustrationId: share.metadata.illustrationId,
+                type: share.generatorId,
+                title: share.title,
+                labels: share.metadata.labels,
+              }}
+            />
+          {:else if silhouette}
             <div
               class="hidden h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-theme-border bg-theme-surface p-3 text-theme-primary shadow-sm sm:flex"
             >

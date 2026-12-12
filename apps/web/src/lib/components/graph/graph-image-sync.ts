@@ -1,5 +1,8 @@
 import { deriveEntityTypePalette, loadSilhouetteImageUrl } from "schema";
-import { resolveEntitySilhouette } from "@codex/adventure-artwork-engine/silhouettes";
+import {
+  resolveLibraryArt,
+  type ArtworkMode,
+} from "#lib/services/library-artwork";
 import type { GraphImageManager } from "graph-engine";
 import type { graph as graphStore } from "#lib/stores/graph.svelte.js";
 import type { vault as vaultStore } from "#lib/stores/vault.svelte.js";
@@ -17,6 +20,7 @@ interface SyncGraphImagesOptions {
   debugStore: Pick<typeof debugStoreType, "log" | "error">;
   activeTheme: ActiveTheme;
   categoryList: CategoryList;
+  mode?: ArtworkMode;
 }
 
 /** Applies graph image and silhouette policy for the current theme and graph state. */
@@ -27,6 +31,7 @@ export function syncGraphImages({
   debugStore,
   activeTheme,
   categoryList,
+  mode = "silhouettes-only",
 }: SyncGraphImagesOptions): void {
   const palette = deriveEntityTypePalette(activeTheme, categoryList);
   const fallbackGlyph = activeTheme?.tokens?.primary || "#d4af37";
@@ -37,9 +42,10 @@ export function syncGraphImages({
     releaseImageUrl: (path: string) => vault.releaseThumbnailUrl(path),
     silhouetteVariant: JSON.stringify([
       activeTheme?.id ?? "",
+      mode,
       categoryList.map((category) => [category.id, category.color]),
     ]),
-    resolveSilhouetteUrl: (node) => {
+    resolveSilhouetteUrl: async (node) => {
       const nodeData = node.data();
       const rawEntity = nodeData.entity || {
         id: node.id(),
@@ -51,9 +57,13 @@ export function syncGraphImages({
         labels: nodeData.labels,
         silhouette: nodeData.silhouette,
       };
-      const silhouette = resolveEntitySilhouette(rawEntity, {
-        worldTheme: activeTheme?.id,
-      });
+      const { asset, glyph: silhouette } = await resolveLibraryArt(
+        rawEntity,
+        activeTheme?.id ?? "workspace",
+        mode,
+      );
+      if (asset) return asset.variants.preview.url;
+      if (!silhouette) return "none";
       const glyphColor = palette[String(nodeData.type)]?.glyph ?? fallbackGlyph;
       return loadSilhouetteImageUrl(silhouette, glyphColor);
     },

@@ -111,7 +111,7 @@ describe("Graph Theme Generation", () => {
       getGraphStyle(theme, mockCategories, true).find(
         (s) =>
           s.selector ===
-          "node[isSilhouette][resolvedImage][resolvedImage != 'none']",
+          "node[isSilhouette][resolvedImage][resolvedImage != 'none'][resolvedImage !^= 'https://assets.codexcryptica.com/adventure-artwork/']",
       )?.style;
 
     it("sizes the glyph itself instead of letting cytoscape refit it", () => {

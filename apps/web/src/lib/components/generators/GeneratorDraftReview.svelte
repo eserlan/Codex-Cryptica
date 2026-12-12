@@ -1,4 +1,5 @@
 <script lang="ts">
+  import VaultArt from "../ui/VaultArt.svelte";
   import { buildBusinessSavePlan } from "generator-engine/business-save";
   import { buildMagicSystemSavePlan } from "generator-engine/public-magic-system";
   import { renderBusinessContent } from "generator-engine/business-state";
@@ -320,6 +321,14 @@
 
   <MysteryClueGraph graph={spoilerShield ? undefined : draft.mysteryGraph} />
 
+  <VaultArt
+    large
+    subject={{
+      title,
+      type: entityType,
+      labels: labelsRaw.split(",").map((value) => value.trim()),
+    }}
+  />
   <DraftBody {draft} {spoilerShield} />
 
   {#if draft.mechanics}

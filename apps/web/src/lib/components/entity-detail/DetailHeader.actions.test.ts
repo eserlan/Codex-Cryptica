@@ -93,7 +93,7 @@ describe("DetailHeader actions", () => {
     expect(onDelete).toHaveBeenCalledTimes(1);
   });
 
-  it("lists Change image and Choose silhouette in the menu, and Choose silhouette opens the picker", async () => {
+  it("lists Change image and Choose artwork in the menu, and Choose artwork opens the picker", async () => {
     const { getAllByTestId } = renderHeader();
     const change = getAllByTestId("change-image-button")[0];
     expect(change.closest('[role="menu"]')).toBeTruthy();

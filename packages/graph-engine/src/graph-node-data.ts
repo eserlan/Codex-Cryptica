@@ -6,7 +6,10 @@ import {
 import type { GraphNode } from "./graph-elements";
 
 type NodeData = GraphNode["data"] & {
-  entity: Pick<Entity, "id" | "title" | "type" | "labels" | "silhouette">;
+  entity: Pick<
+    Entity,
+    "id" | "title" | "type" | "labels" | "silhouette" | "illustrationId"
+  >;
   silhouette?: string;
   isRevealed?: boolean;
 };
@@ -85,6 +88,7 @@ export const createGraphNodeData = (
       type: entity.type,
       labels: entity.labels,
       silhouette: entity.silhouette,
+      illustrationId: entity.illustrationId,
     },
   };
 
