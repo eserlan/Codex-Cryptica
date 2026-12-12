@@ -118,6 +118,7 @@ export function curationIdentity(
     ...typed.settingCues,
     ...typed.moodCues,
     ...typed.timeCues,
+    ...(typed.featureCues ?? []),
   ]).filter((cue) => !mandatory.has(cue));
   return { archetype, requiredPrimary, requiredDemographic, optionalCues };
 }

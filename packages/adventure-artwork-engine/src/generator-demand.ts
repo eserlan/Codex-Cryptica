@@ -125,7 +125,7 @@ function assessedSlot(
   });
   return {
     assessment,
-    cues: query.primaryCues,
+    cues: [...query.primaryCues, ...(query.featureCues ?? [])],
     settingCues: query.settingCues,
     demographicCues: query.demographicCues,
     match: hit?.asset.id ?? null,

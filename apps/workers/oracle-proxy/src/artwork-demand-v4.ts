@@ -17,7 +17,7 @@ import {
   withArtworkVocabulary,
 } from "@codex/adventure-artwork-engine/vocabulary";
 import { loadVocabularyRegistry } from "./artwork-vocabulary";
-import { jsonResponse, publicAssets } from "./artwork-demand-public";
+import { jsonResponse, publicAssetFor } from "./artwork-demand-public";
 import { enforcePublishRateLimit } from "./rate-limiting";
 import type { Env } from "./env";
 
@@ -73,7 +73,7 @@ function parse(raw: Record<string, unknown>, parseBase: ParseBase) {
   const base = parseBase(fields);
   if (!base) return null;
   const asset = base.matchedAssetId
-    ? publicAssets.get(base.matchedAssetId)
+    ? publicAssetFor(base.matchedAssetId)
     : undefined;
   const payload = attributeDemand(base, asset, {
     origin,

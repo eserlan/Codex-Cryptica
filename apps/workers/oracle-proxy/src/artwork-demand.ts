@@ -27,7 +27,7 @@ import {
 import {
   jsonResponse,
   parseMatch,
-  publicAssets,
+  publicAssetFor,
 } from "./artwork-demand-public";
 import { handleArtworkDemandGet } from "./artwork-demand-query";
 export { handleArtworkDemandGet } from "./artwork-demand-query";
@@ -167,7 +167,7 @@ function parseClassified(
     displayStatus: record.displayStatus,
   } as ClassifiedArtworkDemand;
   const asset = payload.matchedAssetId
-    ? publicAssets.get(payload.matchedAssetId)
+    ? publicAssetFor(payload.matchedAssetId)
     : undefined;
   return validClassifiedDemand(payload, asset) ? payload : null;
 }

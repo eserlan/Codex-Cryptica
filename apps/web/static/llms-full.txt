@@ -2,8 +2,6 @@
 
 This file contains an amalgamation of the user-facing help documentation and core features of Codex Cryptica.
 
-- [CIF 1.0 world import guide](https://codexcryptica.com/cif-import) and [plain-text agent prompt](https://codexcryptica.com/cif-import/prompt.txt) for generating linked vault entries from campaign notes.
-
 ## What Codex Cryptica Is
 
 Codex Cryptica is a local-first RPG campaign manager and worldbuilding tool for tabletop roleplaying games. It combines a Markdown vault, visual knowledge graph, AI lore assistant, map mode, lightweight VTT, spatial canvas, entity templates, and privacy-focused storage.
@@ -186,6 +184,18 @@ To rename an entry, open the entity and click **Edit** in the header of the side
 title, then click **Save changes**. **Cancel** leaves the original name unchanged.
 Renaming changes the existing entity; it does not create a second entry.
 
+## Add or replace an entity's image
+
+With an entity open in the side panel or Zen mode, you can set its image in any of these ways:
+
+- **Drop a file**: drag an image from your computer anywhere onto the panel.
+- **Drag from the web**: drag a picture from another browser tab onto the panel.
+- **Paste**: copy an image, or an image's address, and press **Ctrl + V** (Cmd + V on macOS) with nothing selected in a text field.
+
+A dropped or pasted image replaces the current one. Image files and copied images are saved in your vault. An image from a website, dragged in or pasted as an address, is linked, and a copy is saved in your vault when that site allows it; otherwise the image keeps loading from the site.
+
+Pasting into a text field pastes as usual. Guests viewing a shared vault cannot change images.
+
 ## AI-assisted revisions
 
 You can revise an entity’s text and **GM notes** directly from its entity view.
@@ -277,8 +287,15 @@ The graph loads images in and near your current view. Pan or zoom towards anothe
 part of the graph to load its images. They appear together once they have loaded,
 or after about 20 seconds if some are slow. Fitting the entire graph on screen can
 take longer, because every visible image needs to load. Uploaded images use saved previews, and older local images get previews cached
-for later visits. Silhouettes appear for entities without images and when an image cannot be
-found.
+for later visits. If an entry has no image, the graph follows your artwork preference.
+
+### Automatic artwork
+
+Open **Settings → Theme → Automatic artwork** to set the order for this vault on this device. New vaults try illustrations first. Existing vaults keep silhouettes until you change the setting. **Silhouettes first** prefers a matching silhouette and tries an illustration before a generic silhouette. Choose either library alone or **Off** to hide automatic pictures.
+
+Open an entry’s **Choose artwork** menu to pick an illustration, silhouette or local image. **Automatic** clears the entry’s picture and restores the vault preference. Choosing a picture replaces the current one on that entry. Library choices save a reference. Your own images take priority.
+
+Matching runs locally using the theme and entry details. Curated AI illustrations load from Codex Cryptica when viewed. No generation credits are used. Public generators try illustrations first. Adventure Mode has separate scene controls.
 
 ### Related Blog Posts
 
@@ -1527,6 +1544,16 @@ Hosting is peer to peer, straight from your browser. There are no player account
 4. Send the link to your players. They open it in their browser to join.
 
 Keep the host tab open for as long as the session runs. When it closes, the session ends for everyone. Connecting players can still rely on network services to set up or relay the connection.
+
+## Getting the link again, or ending the session
+
+While you are hosting, a connection icon shows in the header. Select it, or open Share again, to see the live link.
+
+- Use the same link again for a player who lost it.
+- **New link** ends this session and starts a new one with a new link. Everyone connected is disconnected and the old link stops working, so only people you send the new link to can join.
+- **Stop session** ends the session. Everyone connected is disconnected, the shared world is closed on their devices, and the link stops working.
+
+Both ask you to confirm first. You cannot yet remove a single player while keeping the others connected: make a new link and send it only to the players who should stay.
 
 ## What players see and can do
 
@@ -4957,7 +4984,7 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 
 ### [How do you run a chase in a tabletop RPG?](https://codexcryptica.com/answers/how-do-you-run-a-chase-in-a-tabletop-rpg)
 
-**Direct answer:** Run a chase as a race to a conclusion, not as combat movement with dice: track relative progress in zones rather than feet, keep the gap visible to everyone, spend complications that force choices instead of identical checks, give every character a job, and end the chase the moment the outcome stops being in doubt. The frame below works with any system, and the system references name the two published procedures most worth borrowing from.
+**Direct answer:** Run a chase as a race to a conclusion: use your game's chase rules when available, or resolve uncertain actions with the usual rules after stating how their outcomes could change the visible gap, risk or cost. Give everyone a useful role, offer routes with different consequences, and end when one side reaches its stated goal or catches the other. The examples below use an optional zone tracker; they do not replace a game's rules.
 
 ### [How do you run a conspiracy campaign?](https://codexcryptica.com/answers/how-do-you-run-a-conspiracy-campaign)
 

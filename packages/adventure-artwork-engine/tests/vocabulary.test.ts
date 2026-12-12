@@ -66,6 +66,8 @@ describe("vocabulary document", () => {
     // fingerprint under a bumped ARTWORK_MATCHER_VERSION; never rewrite a pin.
     const PINNED: Record<number, string> = {
       10: "7978b55d1c32cf5db7fa5834a334d81225d29d2fa25f267d5536436d59bba59a",
+      // 11 added the `feature` facet. The bundled document itself is unchanged.
+      11: "7978b55d1c32cf5db7fa5834a334d81225d29d2fa25f267d5536436d59bba59a",
     };
     expect(PINNED[ARTWORK_MATCHER_VERSION]).toBe(
       BUNDLED_ARTWORK_VOCABULARY_FINGERPRINT,

@@ -40,16 +40,28 @@ function projectedFields(
   typed: TypedVisualCues,
 ): Pick<
   ArtworkCues,
-  "primaryCues" | "settingCues" | "moodCues" | "timeCues" | "demographicCues"
+  | "primaryCues"
+  | "settingCues"
+  | "moodCues"
+  | "timeCues"
+  | "demographicCues"
+  | "featureCues"
 > {
-  const { primaryCues, settingCues, moodCues, timeCues, demographicCues } =
-    typed;
+  const {
+    primaryCues,
+    settingCues,
+    moodCues,
+    timeCues,
+    demographicCues,
+    featureCues,
+  } = typed;
   return {
     primaryCues,
     ...(settingCues.length ? { settingCues } : {}),
     ...(moodCues.length ? { moodCues } : {}),
     ...(timeCues.length ? { timeCues } : {}),
     ...(demographicCues.length ? { demographicCues } : {}),
+    ...(featureCues?.length ? { featureCues } : {}),
   };
 }
 

@@ -6,6 +6,7 @@ import {
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import {
   BUNDLED_ARTWORK_VOCABULARY,
+  buildArtworkRelease,
   computeArtworkVocabularyFingerprint,
   type ArtworkVocabularyDocument,
 } from "@codex/adventure-artwork-engine/vocabulary";
@@ -712,6 +713,144 @@ describe("origin demand v4", () => {
       );
       expect((await expired.send(report)).status).toBe(400);
       expect(stored(expired.db)).toEqual([]);
+    });
+
+    describe("claims under a release's tags", () => {
+      const guard = seedArtwork.find((a) => a.id === "npc-fantasy-guard-03")!;
+      const mood = BUNDLED_ARTWORK_VOCABULARY.entries.find(
+        (e) => e.facets.includes("mood") && !guard.moodCues.includes(e.word),
+      )!.word;
+      async function retagged() {
+        const { document, issues } = await buildArtworkRelease({
+          bundled: BUNDLED_ARTWORK_VOCABULARY,
+          words: [],
+          tags: [
+            {
+              assetId: guard.id,
+              version: guard.version,
+              tags: { ...guard, moodCues: [...guard.moodCues, mood] },
+            },
+          ],
+          seed: seedArtwork,
+          release: 1,
+        });
+        expect(issues).toEqual([]);
+        return document;
+      }
+      const claim = {
+        ...produced,
+        type: "npc",
+        knownCues: ["guard", mood],
+        demographicCues: [],
+        matchedGenre: "fantasy",
+        matchedAssetId: guard.id,
+        resolutionStatus: "catalogue-match",
+        outcome: "exact",
+        gap: "none",
+        candidateQuality: "exact",
+        selectionSource: "catalogue",
+        selectedAssetType: "npc",
+      };
+
+      it("accepts an exact claim that is only true under the release's tags", async () => {
+        const doc = await retagged();
+        const { send, db } = setup([], bucketWith(doc));
+        expect(
+          (await send({ ...claim, vocabularyVersion: doc.fingerprint })).status,
+        ).toBe(200);
+        expect(stored(db)).toHaveLength(1);
+      });
+
+      it("accepts a feature word as a known cue, only under the release that has it", async () => {
+        const { document } = await buildArtworkRelease({
+          bundled: BUNDLED_ARTWORK_VOCABULARY,
+          words: [
+            {
+              word: "scarred",
+              facets: ["feature"],
+              synonyms: [],
+              status: "active",
+              origin: "admin",
+              seq: 1,
+            },
+          ],
+          tags: [
+            {
+              assetId: guard.id,
+              version: guard.version,
+              tags: { ...guard, featureCues: ["scarred"] },
+            },
+          ],
+          seed: seedArtwork,
+          release: 1,
+        });
+        const { send, db } = setup([], bucketWith(document));
+        const report = { ...claim, knownCues: ["guard", "scarred"] };
+        expect(
+          (await send({ ...report, vocabularyVersion: document.fingerprint }))
+            .status,
+        ).toBe(200);
+        expect((await send(report)).status).toBe(400);
+        expect(stored(db)).toHaveLength(1);
+      });
+
+      it("rejects the same claim when no vocabulary is named", async () => {
+        const doc = await retagged();
+        const { send, db } = setup([], bucketWith(doc));
+        expect((await send(claim)).status).toBe(400);
+        expect(stored(db)).toEqual([]);
+      });
+    });
+
+    it("accepts three releases published inside a week and rejects an expired one", async () => {
+      const [a, b, c] = [
+        await remoteDoc("gnoll"),
+        await remoteDoc("kobold"),
+        await remoteDoc("xenomorph"),
+      ];
+      const entry = (doc: ArtworkVocabularyDocument, acceptUntil: string) => ({
+        fingerprint: doc.fingerprint,
+        acceptUntil,
+      });
+      const bucket = (untilA: string) => {
+        const files: Record<string, unknown> = {
+          "artwork-vocabulary/active-staging.json": {
+            fingerprint: c.fingerprint,
+            recent: [entry(b, "2026-11-30T00:00:00Z"), entry(a, untilA)],
+          },
+        };
+        for (const doc of [a, b, c])
+          files[`artwork-vocabulary/snapshots/${doc.fingerprint}.json`] = doc;
+        return {
+          get: async (key: string) =>
+            key in files
+              ? { text: async () => JSON.stringify(files[key]) }
+              : null,
+        };
+      };
+      const inside = setup([], bucket("2026-11-29T00:00:00Z"));
+      for (const [doc, word] of [
+        [a, "gnoll"],
+        [b, "kobold"],
+        [c, "xenomorph"],
+      ] as const)
+        expect(
+          (
+            await inside.send({
+              ...npc(word),
+              vocabularyVersion: doc.fingerprint,
+            })
+          ).status,
+        ).toBe(200);
+      const expired = setup([], bucket("2026-11-23T00:00:00Z"));
+      expect(
+        (
+          await expired.send({
+            ...npc("gnoll"),
+            vocabularyVersion: a.fingerprint,
+          })
+        ).status,
+      ).toBe(400);
     });
 
     it("never lets a remote word through a report that names no vocabulary", async () => {

@@ -28,8 +28,11 @@ export async function readyArtworkCatalogue(
   assets: readonly ArtworkAsset[],
   /** Overrides the active vocabulary's fingerprint; `null` forces bundled. */
   vocabularyVersion?: string | null,
+  /** What `catalogueVersion` hashes. The bundled seed, even when `assets`
+   * carry release tag overrides, so the released pair stays predictable. */
+  fingerprintAssets: readonly ArtworkAsset[] = assets,
 ): Promise<ArtworkCatalogueReadiness> {
-  const sorted = [...assets].sort((a, b) =>
+  const sorted = [...fingerprintAssets].sort((a, b) =>
     a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
   );
   const bytes = new Uint8Array(

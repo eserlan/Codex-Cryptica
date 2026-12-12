@@ -7,6 +7,7 @@ import {
   isNpcAgeCue,
   isNpcDemographicCue,
   isNpcGenderCue,
+  isNpcFeatureCue,
 } from "./cues";
 
 import { isCreatureCue } from "./creature-cues";
@@ -58,6 +59,7 @@ function validateAssetCues(
     moodCues: readonly string[];
     timeCues: readonly string[];
     demographicCues?: readonly string[];
+    featureCues?: readonly string[];
     excludes: readonly string[];
   },
   ctx: z.RefinementCtx,
@@ -68,6 +70,7 @@ function validateAssetCues(
     ...asset.moodCues,
     ...asset.timeCues,
     ...(asset.demographicCues ?? []),
+    ...(asset.featureCues ?? []),
     ...asset.excludes,
   ];
   if (
@@ -114,6 +117,38 @@ function validateDemographics(
     cues.filter(isNpcAgeCue).length > 1
   ) {
     ctx.addIssue({ code: "custom", message: "Invalid NPC demographic cues" });
+  }
+}
+
+/** Features belong in `featureCues` on portraits, and nowhere else. */
+function validateFeatures(
+  asset: {
+    type: string;
+    primaryCues: readonly string[];
+    settingCues: readonly string[];
+    moodCues: readonly string[];
+    timeCues: readonly string[];
+    demographicCues?: readonly string[];
+    featureCues?: readonly string[];
+    excludes: readonly string[];
+  },
+  ctx: z.RefinementCtx,
+): void {
+  const features = asset.featureCues ?? [];
+  const elsewhere = [
+    ...asset.primaryCues,
+    ...asset.settingCues,
+    ...asset.moodCues,
+    ...asset.timeCues,
+    ...(asset.demographicCues ?? []),
+    ...asset.excludes,
+  ];
+  if (
+    (asset.type !== "npc" && features.length > 0) ||
+    features.some((value) => !isNpcFeatureCue(value)) ||
+    elsewhere.some(isNpcFeatureCue)
+  ) {
+    ctx.addIssue({ code: "custom", message: "Invalid NPC feature cues" });
   }
 }
 
@@ -166,6 +201,7 @@ const assetSchema = z
     moodCues: z.array(cue),
     timeCues: z.array(cue),
     demographicCues: z.array(cue).optional(),
+    featureCues: z.array(cue).max(4).optional(),
     excludes: z.array(cue),
     alt: text.max(240),
     variants: z.object({ preview: variant, display: variant }).strict(),
@@ -201,6 +237,7 @@ const assetSchema = z
   .superRefine((asset, ctx) => {
     validateAssetCues(asset, ctx);
     validateDemographics(asset, ctx);
+    validateFeatures(asset, ctx);
     validateAssetGenres(asset, ctx);
     validatePreviewVariant(asset.variants.preview, ctx);
     validateDisplayVariant(

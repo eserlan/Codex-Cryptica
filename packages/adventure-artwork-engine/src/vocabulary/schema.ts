@@ -21,6 +21,7 @@ export const ARTWORK_VOCABULARY_FACETS = [
   "creature-family",
   "creature-size",
   "creature-form",
+  "feature",
 ] as const;
 export type ArtworkVocabularyFacet = (typeof ARTWORK_VOCABULARY_FACETS)[number];
 
@@ -49,21 +50,71 @@ const entry = z.strictObject({
   synonyms: z.array(synonym).max(24),
 });
 
-export const ArtworkVocabularyDocumentSchema = z.strictObject({
+const retiredWords = z.array(word).max(1000);
+
+/** One asset's tag fields as published in a release (the seven editable fields). */
+const tagOverride = z.strictObject({
+  id: z
+    .string()
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+    .max(100),
+  version: z.number().int().positive(),
+  primaryCues: z.array(word).max(24),
+  settingCues: z.array(word).max(24),
+  moodCues: z.array(word).max(24),
+  timeCues: z.array(word).max(24),
+  demographicCues: z.array(word).max(8).optional(),
+  featureCues: z.array(word).max(4).optional(),
+  excludes: z.array(word).max(24),
+});
+
+const header = {
   kind: z.literal(ARTWORK_VOCABULARY_KIND),
-  schemaVersion: z.literal(1),
   /** For people, for example "bundled-m10". Not part of the fingerprint. */
   label: z.string().trim().min(1).max(64),
   /** SHA-256 of the canonical content. Not part of itself. */
   fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
   entries: z.array(entry).min(1).max(1000),
+};
+
+export const ArtworkVocabularyDocumentV1Schema = z.strictObject({
+  ...header,
+  schemaVersion: z.literal(1),
 });
 
+/** A release: the vocabulary, the words it retired and the asset tag overrides. */
+export const ArtworkVocabularyDocumentV2Schema = z.strictObject({
+  ...header,
+  schemaVersion: z.literal(2),
+  /** Words that were deliberately removed. They keep old rows readable. */
+  retired: retiredWords,
+  assetTags: z.array(tagOverride).max(200),
+});
+
+export const ArtworkVocabularyDocumentSchema = z.discriminatedUnion(
+  "schemaVersion",
+  [ArtworkVocabularyDocumentV1Schema, ArtworkVocabularyDocumentV2Schema],
+);
+
 export type ArtworkVocabularyEntry = z.infer<typeof entry>;
-export type ArtworkVocabularyDocument = z.infer<
-  typeof ArtworkVocabularyDocumentSchema
+export type ArtworkAssetTagOverride = z.infer<typeof tagOverride>;
+export type ArtworkVocabularyDocumentV1 = z.infer<
+  typeof ArtworkVocabularyDocumentV1Schema
 >;
+export type ArtworkVocabularyDocumentV2 = z.infer<
+  typeof ArtworkVocabularyDocumentV2Schema
+>;
+export type ArtworkVocabularyDocument =
+  | ArtworkVocabularyDocumentV1
+  | ArtworkVocabularyDocumentV2;
+
+/** A serialised release is at most this many bytes. Checked before the schema. */
+export const MAX_VOCABULARY_DOCUMENT_BYTES = 128 * 1024;
 
 export function getArtworkVocabularyJsonSchema() {
-  return z.toJSONSchema(ArtworkVocabularyDocumentSchema);
+  return z.toJSONSchema(ArtworkVocabularyDocumentV1Schema);
+}
+
+export function getArtworkVocabularyV2JsonSchema() {
+  return z.toJSONSchema(ArtworkVocabularyDocumentV2Schema);
 }

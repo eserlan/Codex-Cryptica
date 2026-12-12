@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { parseCatalogue } from "@codex/adventure-artwork-engine";
 import { readyArtworkCatalogue } from "@codex/adventure-artwork-engine/curation";
+import { ARTWORK_MATCHER_VERSION } from "@codex/adventure-artwork-engine/demand";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import ArtworkCuration from "./ArtworkCuration.svelte";
 import { encodeVariants } from "#lib/services/admin/webp-variants.js";
@@ -51,7 +52,7 @@ const demandRow = () => ({
   observationCount: 17,
   lastSeenAt: "2026-12-06T14:16:30.470Z",
   catalogueVersion,
-  matcherVersion: 10,
+  matcherVersion: ARTWORK_MATCHER_VERSION,
   resolutionStatus: "no-match",
   outcome: "catalogue-gap",
   gap: "catalogue-gap",
