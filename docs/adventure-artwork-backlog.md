@@ -24,6 +24,14 @@ bun scripts/artwork-backlog.ts /tmp/artwork-demand-v4.json --priority --origin a
 
 The public v4 GET is capped at 100 rows; the Admin view reads up to 5,000 and reports totals over every row. The default CLI output (proposals) is unchanged and ignores the extra v4 fields.
 
+### Vocabulary documents (`--vocabulary`)
+
+Exported rows may name a reviewed vocabulary document (`vocabularyVersion`). Give the documents with `--vocabulary <file>` (repeatable); each is validated like the Worker validates it (schema, rules, fingerprint, superset of the bundled vocabulary), and an invalid file stops the run. Rows are judged under the document they name. Rows naming a document you did not supply are counted under the `unknown-vocabulary` diagnostic with `--priority`, and as rejected rows in the proposal report; they never produce proposals or scores.
+
+```sh
+bun scripts/artwork-backlog.ts /tmp/artwork-demand-v4.json --priority --vocabulary ./vocabulary.json
+```
+
 ## Run a review
 
 1. Export the corrected aggregate rows using the existing anonymous GET endpoint. After the classified worker and matcher are released, for example:

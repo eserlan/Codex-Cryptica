@@ -4,6 +4,12 @@ import {
   readOriginRows,
 } from "./artwork-demand-origin-query";
 import { ORIGIN_DEMAND_PROTOCOL } from "@codex/adventure-artwork-engine/demand";
+import {
+  getBundledArtworkVocabulary,
+  withArtworkVocabulary,
+  type ArtworkVocabulary,
+} from "@codex/adventure-artwork-engine/vocabulary";
+import { loadVocabularyRegistry } from "./artwork-vocabulary";
 import type { Env } from "./env";
 import { jsonResponse, parseMatch } from "./artwork-demand-public";
 import {
@@ -46,6 +52,20 @@ export interface ArtworkDemandRow {
   selection_source: ClassifiedArtworkDemand["selectionSource"] | null;
   selected_asset_type: ClassifiedArtworkDemand["selectedAssetType"];
   display_status: ClassifiedArtworkDemand["displayStatus"] | null;
+  /** The vocabulary the cues were reported under; null or absent is bundled. */
+  vocabulary_version?: string | null;
+}
+
+type VocabularyRegistry = ReadonlyMap<string, ArtworkVocabulary>;
+
+/** Cues are read under the row's own vocabulary; an unknown one reads as bundled. */
+export async function registryForRows(
+  env: Pick<Env, "BUCKET">,
+  rows: readonly ArtworkDemandRow[],
+): Promise<VocabularyRegistry | undefined> {
+  return rows.some((row) => row.vocabulary_version)
+    ? loadVocabularyRegistry(env)
+    : undefined;
 }
 
 function parseLimit(raw: string | null): number {
@@ -189,8 +209,25 @@ function parseQuery(params: URLSearchParams): QueryFilter[] | null {
 export function summarizeRows(
   rows: ArtworkDemandRow[],
   protocolVersion: number,
+  registry?: VocabularyRegistry,
 ) {
-  const items = rows.map((row) => ({
+  const items = rows.map((row) =>
+    withArtworkVocabulary(
+      (row.vocabulary_version && registry?.get(row.vocabulary_version)) ||
+        getBundledArtworkVocabulary(),
+      () => summarizeRow(row),
+    ),
+  );
+  return {
+    items,
+    unmappedSummary: [],
+    countUnit: "observations",
+    protocolVersion,
+  };
+}
+
+function summarizeRow(row: ArtworkDemandRow) {
+  return {
     signature: row.signature,
     type: row.type,
     genre: row.genre,
@@ -220,12 +257,6 @@ export function summarizeRows(
     selectionSource: row.selection_source,
     selectedAssetType: row.selected_asset_type,
     displayStatus: row.display_status,
-  }));
-  return {
-    items,
-    unmappedSummary: [],
-    countUnit: "observations",
-    protocolVersion,
   };
 }
 
@@ -262,7 +293,11 @@ export async function handleArtworkDemandGet(
         values,
         parseLimit(params.get("limit")),
       );
-      const summary = summarizeRows(results, ORIGIN_DEMAND_PROTOCOL);
+      const summary = summarizeRows(
+        results,
+        ORIGIN_DEMAND_PROTOCOL,
+        await registryForRows(env, results),
+      );
       const items = summary.items.map((item, index) => ({
         ...item,
         ...dimensions(results[index]),

@@ -1,7 +1,6 @@
 import type { ArtworkAsset } from "./catalogue";
 import {
-  ARTWORK_CUES,
-  CUE_SYNONYMS,
+  resolveArtworkSynonym,
   isArtworkCue,
   isMoodCue,
   isTimeCue,
@@ -14,6 +13,7 @@ import {
 } from "./cues";
 
 import { isCreatureCue, normalizeCreatureCue } from "./creature-cues";
+import { getActiveArtworkVocabulary } from "./vocabulary/active";
 
 const framing = new Set([
   "interior",
@@ -24,25 +24,18 @@ const framing = new Set([
 ]);
 const settlements = new Set(["village", "town", "city"]);
 
-const phrasePattern = new RegExp(
-  `(?<![a-z-])(?:${Object.keys(CUE_SYNONYMS)
-    .filter((key) => /[\s-]/.test(key))
-    .sort((a, b) => b.length - a.length)
-    .map((key) => key.replace(/[\s-]+/g, "[\\s-]+"))
-    .join("|")})(?![a-z-])`,
-  "g",
-);
-
 /** Extract only reviewed vocabulary from already visible text, preserving compounds. */
 export function extractVisualCueTokens(
   sources: readonly (string | undefined)[],
 ): string[] {
+  const { phrasePattern, artworkSynonyms: synonyms } =
+    getActiveArtworkVocabulary();
   const tokens: string[] = [];
   for (const source of sources) {
     if (!source) continue;
     const text = source.toLowerCase().replace(phrasePattern, (match) => {
       const normalized = match.replace(/[\s-]+/g, " ");
-      tokens.push(CUE_SYNONYMS[match] ?? CUE_SYNONYMS[normalized] ?? match);
+      tokens.push(synonyms.get(match) ?? synonyms.get(normalized) ?? match);
       return " ";
     });
     for (const token of text.match(/[a-z]+(?:-[a-z]+)*/g) ?? []) {
@@ -51,7 +44,7 @@ export function extractVisualCueTokens(
       if (
         !isArtworkCue(token) &&
         parts.length > 1 &&
-        parts.every((part) => isArtworkCue(CUE_SYNONYMS[part] ?? part))
+        parts.every((part) => isArtworkCue(resolveArtworkSynonym(part)))
       ) {
         tokens.push(...parts);
       } else {
@@ -75,7 +68,10 @@ export function partitionVisualCues(
   type: ArtworkAsset["type"],
   values: readonly string[],
 ): TypedVisualCues {
-  const known = normalizeArtworkCues(values, ARTWORK_CUES.length);
+  const known = normalizeArtworkCues(
+    values,
+    getActiveArtworkVocabulary().words.length,
+  );
   if (type === "monster")
     return {
       primaryCues: [...new Set(values.flatMap(normalizeCreatureCue))].slice(

@@ -1,6 +1,6 @@
 import { type Place, type StateFact } from "@codex/adventure-engine";
 import {
-  CUE_SYNONYMS,
+  resolveArtworkSynonym,
   MAX_FACT_VISUAL_CUE_CHARS,
   isArtworkCue,
   normalizeCreatureCue,
@@ -48,7 +48,7 @@ function isPrivateOrArtworkCue(
   entityNames: ReadonlySet<string>,
 ): boolean {
   if (
-    isArtworkCue(CUE_SYNONYMS[normalized] ?? normalized) ||
+    isArtworkCue(resolveArtworkSynonym(normalized)) ||
     normalizeCreatureCue(normalized).length
   )
     return true;
@@ -64,7 +64,7 @@ function hasUnreviewedCue(rawCues: readonly string[] | undefined): boolean {
     const normalized = normalizeSafeStructuredCue(cue);
     return (
       normalized !== null &&
-      !isArtworkCue(CUE_SYNONYMS[normalized] ?? normalized) &&
+      !isArtworkCue(resolveArtworkSynonym(normalized)) &&
       !normalizeCreatureCue(normalized).length
     );
   });

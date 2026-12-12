@@ -5,6 +5,7 @@ import type { ReadyArtworkCatalogue } from "./demand-payload";
 import {
   replayArtworkDemand,
   type ArtworkDemandReplayRow,
+  type ReplayVocabularies,
 } from "./demand-replay";
 import {
   ARTWORK_DEMAND_GENRES,
@@ -58,7 +59,11 @@ export const DEMAND_DIAGNOSTICS = [
   "non-evaluable",
   "invalid",
 ] as const;
-type DemandDiagnostic = (typeof DEMAND_DIAGNOSTICS)[number];
+/** Reported only when present: rows that name a vocabulary we do not hold. */
+const UNKNOWN_VOCABULARY = "unknown-vocabulary" as const;
+type DemandDiagnostic =
+  | (typeof DEMAND_DIAGNOSTICS)[number]
+  | typeof UNKNOWN_VOCABULARY;
 
 export interface DemandPriorityFilters {
   origin?: DemandOrigin;
@@ -186,6 +191,8 @@ function classify(
   const h = row.historical;
   const reason = rowDiagnostic(h, attribution);
   if (reason) return { kind: "diagnostic", reason, row };
+  if (h.unknownVocabulary)
+    return { kind: "diagnostic", reason: UNKNOWN_VOCABULARY, row };
   const attributed = attribution!; // rowDiagnostic rejected missing attribution
   if (recordedQuality(h, attributed) === "excluded")
     return { kind: "diagnostic", reason: excludedReason(h), row };
@@ -227,7 +234,8 @@ function diagnosticTotals(rows: readonly Classified[], rejected: number) {
   ) as Record<DemandDiagnostic, number>;
   for (const item of rows)
     if (item.kind === "diagnostic")
-      totals[item.reason] += item.row.historical.observationCount;
+      totals[item.reason] =
+        (totals[item.reason] ?? 0) + item.row.historical.observationCount;
   return { observations: totals, rejectedRows: rejected };
 }
 
@@ -289,9 +297,16 @@ export function prepareArtworkDemand(
   inputs: readonly unknown[],
   assets: readonly ArtworkAsset[],
   catalogue: ReadyArtworkCatalogue,
+  vocabularies?: ReplayVocabularies,
 ) {
   const attribution = attributions(inputs);
-  const replay = replayArtworkDemand(inputs, assets, catalogue);
+  const replay = replayArtworkDemand(
+    inputs,
+    assets,
+    catalogue,
+    undefined,
+    vocabularies,
+  );
   const byId = new Map(assets.map((asset) => [asset.id, asset]));
   const classified = replay.rows.map((row) =>
     classify(row, attribution.get(row.historical.signature), byId),
@@ -346,9 +361,10 @@ export function prioritiseArtworkDemand(
   assets: readonly ArtworkAsset[],
   catalogue: ReadyArtworkCatalogue,
   options: DemandPriorityOptions = {},
+  vocabularies?: ReplayVocabularies,
 ) {
   return rankPreparedDemand(
-    prepareArtworkDemand(inputs, assets, catalogue),
+    prepareArtworkDemand(inputs, assets, catalogue, vocabularies),
     options,
   );
 }

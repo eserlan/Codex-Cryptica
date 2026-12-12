@@ -2,7 +2,7 @@ import { ORIGIN_DEMAND_PROTOCOL } from "@codex/adventure-artwork-engine/demand";
 import { appendAuditEntry } from "./admin-audit";
 import type { D1DatabaseLike } from "./answer-aggregates";
 import { dimensions, readOriginRows } from "./artwork-demand-origin-query";
-import { summarizeRows } from "./artwork-demand-query";
+import { registryForRows, summarizeRows } from "./artwork-demand-query";
 import { json } from "./cloud-backup-http";
 import type { CloudBackupEnv } from "./cloud-backup-storage";
 import {
@@ -211,7 +211,11 @@ export async function handleAdminArtworkDemand(
       MAX_DEMAND_ROWS + 1,
     );
     const rows = results.slice(0, MAX_DEMAND_ROWS);
-    const summary = summarizeRows(rows, ORIGIN_DEMAND_PROTOCOL);
+    const summary = summarizeRows(
+      rows,
+      ORIGIN_DEMAND_PROTOCOL,
+      await registryForRows(env, rows),
+    );
     return json(request, {
       ...summary,
       items: summary.items.map((item, index) => ({

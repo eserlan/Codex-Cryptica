@@ -272,6 +272,7 @@ describe("admin artwork: demand", () => {
       "0003_artwork_demand_versions.sql",
       "0004_artwork_demand_outcomes.sql",
       "0005_artwork_demand_origin.sql",
+      "0007_artwork_demand_vocabulary.sql",
     ])
       sqlite.exec(
         readFileSync(
