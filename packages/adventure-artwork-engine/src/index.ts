@@ -1,4 +1,5 @@
 export * from "./catalogue";
+export * from "./genres";
 export * from "./matching";
 export * from "./selection";
 export * from "./cues";

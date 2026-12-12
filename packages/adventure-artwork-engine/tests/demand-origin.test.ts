@@ -37,13 +37,21 @@ const generated = {
   signalKind: "generated",
 } as const;
 it("preserves the assessment and discounts a reviewed genre substitution", () => {
+  const cyberpunk = {
+    ...sample,
+    genre: "cyberpunk" as const,
+    outcome: "partial" as const,
+    candidateQuality: "partial" as const,
+  };
   expect(validClassifiedDemand(sample, portrait)).toBe(true);
-  const broader = attributeDemand(sample, portrait, {
+  expect(validClassifiedDemand(cyberpunk, portrait)).toBe(true);
+  const broader = attributeDemand(cyberpunk, portrait, {
     ...generated,
     requestedGenre: "cyberpunk",
   });
   expect(broader).toMatchObject({
-    outcome: "exact",
+    outcome: "partial",
+    genre: "cyberpunk",
     requestedGenre: "cyberpunk",
     matchedGenre: "science-fiction",
   });
@@ -56,6 +64,13 @@ it("preserves the assessment and discounts a reviewed genre substitution", () =>
       })!,
     ),
   ).toBe("exact");
+  // A request must name the genre the payload was classified under.
+  expect(
+    attributeDemand(sample, portrait, {
+      ...generated,
+      requestedGenre: "cyberpunk",
+    }),
+  ).toBeNull();
   expect(
     attributeDemand(sample, portrait, {
       ...generated,
@@ -72,6 +87,19 @@ it("preserves the assessment and discounts a reviewed genre substitution", () =>
       requestedGenre: "science-fiction",
     }),
   ).toBeNull();
+});
+it("rejects a fallback asset that is not reviewed for the subject type", () => {
+  const scene = {
+    ...sample,
+    type: "scene" as const,
+    genre: "cyberpunk" as const,
+  };
+  expect(
+    validClassifiedDemand(
+      { ...scene, selectedAssetType: "location" },
+      { ...portrait, type: "location" },
+    ),
+  ).toBe(false);
 });
 it("never guesses a genre from the order of tags or ranks private and delivery signals", () => {
   const adventure = {
