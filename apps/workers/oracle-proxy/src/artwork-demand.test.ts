@@ -4,6 +4,11 @@ import {
   RELEASED_DEMAND_VERSIONS,
 } from "@codex/adventure-artwork-engine/demand";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
+import {
+  BUNDLED_ARTWORK_VOCABULARY,
+  computeArtworkVocabularyFingerprint,
+  type ArtworkVocabularyDocument,
+} from "@codex/adventure-artwork-engine/vocabulary";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { readFileSync } from "node:fs";
@@ -558,11 +563,14 @@ describe("origin demand v4", () => {
   };
   function setup(
     releasedVersions?: { matcherVersion: number; catalogueVersion: string }[],
+    bucket?: unknown,
   ) {
     const db = createD1();
     db.sqlite.exec(migration("0005_artwork_demand_origin.sql"));
+    db.sqlite.exec(migration("0007_artwork_demand_vocabulary.sql"));
     const env: Env = {
       GEMINI_API_KEY: "test",
+      BUCKET: bucket,
       ANSWER_AGGREGATES: db,
       PUBLISH_WRITE_RATE_LIMITER: {
         limit: vi.fn(async () => ({ success: true })),
@@ -587,6 +595,141 @@ describe("origin demand v4", () => {
       ))!;
     return { env, db, send, query };
   }
+  describe("vocabulary", () => {
+    async function remoteDoc(word = "kobold") {
+      const doc = structuredClone(BUNDLED_ARTWORK_VOCABULARY);
+      doc.label = word;
+      doc.entries.push({ word, facets: ["ancestry"], synonyms: [] });
+      doc.fingerprint = await computeArtworkVocabularyFingerprint(doc);
+      return doc;
+    }
+    const bucketWith = (
+      current: ArtworkVocabularyDocument,
+      previous?: { doc: ArtworkVocabularyDocument; acceptUntil: string },
+    ) => {
+      const files: Record<string, unknown> = {
+        [`artwork-vocabulary/snapshots/${current.fingerprint}.json`]: current,
+        "artwork-vocabulary/active-staging.json": {
+          fingerprint: current.fingerprint,
+          ...(previous
+            ? {
+                previous: {
+                  fingerprint: previous.doc.fingerprint,
+                  acceptUntil: previous.acceptUntil,
+                },
+              }
+            : {}),
+        },
+      };
+      if (previous)
+        files[`artwork-vocabulary/snapshots/${previous.doc.fingerprint}.json`] =
+          previous.doc;
+      return {
+        get: async (key: string) =>
+          key in files
+            ? { text: async () => JSON.stringify(files[key]) }
+            : null,
+      };
+    };
+    const npc = (cue: string) => ({
+      ...produced,
+      type: "npc",
+      knownCues: [cue],
+      demographicCues: [],
+    });
+    const stored = (db: ReturnType<typeof createD1>) =>
+      db.sqlite
+        .prepare(
+          "select vocabulary_version as v, known_cues as k, signature from artwork_cue_demand_v4",
+        )
+        .all();
+
+    it("accepts a known vocabulary, stores its fingerprint and keeps bundled rows unchanged", async () => {
+      const doc = await remoteDoc();
+      const { send, db, query } = setup([], bucketWith(doc));
+      const report = { ...npc("kobold"), vocabularyVersion: doc.fingerprint };
+      expect((await send(report)).status).toBe(200);
+      const [row] = stored(db);
+      expect(row).toMatchObject({ v: doc.fingerprint, k: '["kobold"]' });
+      expect((await (await query()).json()).items[0]).toMatchObject({
+        knownCues: ["kobold"],
+        vocabularyVersion: doc.fingerprint,
+      });
+      // A bundled report is stored with no vocabulary and the old signature.
+      const bundled = setup([]);
+      expect((await bundled.send(npc("wizard"))).status).toBe(200);
+      const [plain] = stored(bundled.db) as {
+        v: string | null;
+        signature: string;
+      }[];
+      expect(plain!.v).toBeNull();
+      const sameWithoutField = setup([], bucketWith(doc));
+      await sameWithoutField.send(npc("wizard"));
+      expect(
+        (stored(sameWithoutField.db) as { signature: string }[])[0]!.signature,
+      ).toBe(plain!.signature);
+    });
+
+    it("rejects an unknown fingerprint with a plain error", async () => {
+      const doc = await remoteDoc();
+      const { send, db } = setup([], bucketWith(doc));
+      const response = await send({
+        ...npc("kobold"),
+        vocabularyVersion: "e".repeat(64),
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({
+        error: "Unknown artwork vocabulary",
+      });
+      expect(
+        (await send({ ...npc("kobold"), vocabularyVersion: "x" })).status,
+      ).toBe(400);
+      expect(stored(db)).toEqual([]);
+    });
+
+    it("accepts the previous snapshot inside acceptUntil and rejects it after", async () => {
+      const previous = await remoteDoc("gnoll");
+      const current = await remoteDoc("kobold");
+      const report = {
+        ...npc("gnoll"),
+        vocabularyVersion: previous.fingerprint,
+      };
+      // `now` in this suite is 2026-11-24.
+      const inside = setup(
+        [],
+        bucketWith(current, {
+          doc: previous,
+          acceptUntil: "2026-11-30T00:00:00Z",
+        }),
+      );
+      expect((await inside.send(report)).status).toBe(200);
+      const expired = setup(
+        [],
+        bucketWith(current, {
+          doc: previous,
+          acceptUntil: "2026-11-23T00:00:00Z",
+        }),
+      );
+      expect((await expired.send(report)).status).toBe(400);
+      expect(stored(expired.db)).toEqual([]);
+    });
+
+    it("never lets a remote word through a report that names no vocabulary", async () => {
+      const doc = await remoteDoc();
+      const { send, db } = setup([], bucketWith(doc));
+      expect((await send(npc("kobold"))).status).toBe(400);
+      // Nor a word outside the document it does name.
+      expect(
+        (
+          await send({
+            ...npc("sensitive"),
+            vocabularyVersion: doc.fingerprint,
+          })
+        ).status,
+      ).toBe(400);
+      expect(stored(db)).toEqual([]);
+    });
+  });
   describe("release pairs", () => {
     const released = {
       matcherVersion: ARTWORK_MATCHER_VERSION - 2,

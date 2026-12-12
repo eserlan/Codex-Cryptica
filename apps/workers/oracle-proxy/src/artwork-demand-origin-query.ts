@@ -72,6 +72,8 @@ interface Row extends ArtworkDemandRow {
   requested_genre: OriginDemand["requestedGenre"];
   matched_genre: OriginDemand["matchedGenre"];
   environment: "production" | "staging" | null;
+  /** Null for bundled-vocabulary reports and for the legacy table. */
+  vocabulary_version?: string | null;
   generated: number;
   encountered: number;
   delivered: number;
@@ -85,6 +87,7 @@ export function dimensions(row: Row) {
     requested_genre: requestedGenre,
     matched_genre: matchedGenre,
     environment,
+    vocabulary_version: vocabularyVersion,
   } = row;
   const quality =
     origin &&
@@ -108,6 +111,8 @@ export function dimensions(row: Row) {
     requestedGenre,
     matchedGenre,
     environment,
+    // Only named when a non-bundled vocabulary was in use.
+    ...(vocabularyVersion ? { vocabularyVersion } : {}),
     effectiveQuality: quality,
   };
 }
@@ -124,8 +129,8 @@ export async function readOriginRows(
 ) {
   const { results } = await db
     .prepare(`WITH observations AS (
- SELECT ${columns}, origin,signal_kind,requested_genre,matched_genre,environment FROM artwork_cue_demand_v4
- UNION ALL SELECT ${columns},NULL,NULL,NULL,NULL,NULL FROM artwork_cue_demand)
+ SELECT ${columns}, origin,signal_kind,requested_genre,matched_genre,environment,vocabulary_version FROM artwork_cue_demand_v4
+ UNION ALL SELECT ${columns},NULL,NULL,NULL,NULL,NULL,NULL FROM artwork_cue_demand)
  SELECT *,
  SUM(CASE WHEN signal_kind='generated' AND display_status='not-observed' THEN hit_count ELSE 0 END) OVER () AS generated,
  SUM(CASE WHEN signal_kind='encountered' AND display_status='not-observed' THEN hit_count ELSE 0 END) OVER () AS encountered,

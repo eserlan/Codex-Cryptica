@@ -8,9 +8,15 @@ import {
   type DemandVersionPair,
   ORIGIN_DEMAND_PROTOCOL,
   validateDemandCatalogue,
+  isCatalogueVersion,
   type ClassifiedArtworkDemand,
   type OriginDemand,
 } from "@codex/adventure-artwork-engine/demand";
+import {
+  getBundledArtworkVocabulary,
+  withArtworkVocabulary,
+} from "@codex/adventure-artwork-engine/vocabulary";
+import { loadVocabularyRegistry } from "./artwork-vocabulary";
 import { jsonResponse, publicAssets } from "./artwork-demand-public";
 import { enforcePublishRateLimit } from "./rate-limiting";
 import type { Env } from "./env";
@@ -55,7 +61,15 @@ async function readBounded(request: Request) {
 
 type ParseBase = (raw: unknown) => ClassifiedArtworkDemand | null;
 function parse(raw: Record<string, unknown>, parseBase: ParseBase) {
-  const { origin, signalKind, requestedGenre, matchedGenre, ...fields } = raw;
+  // The vocabulary is resolved by the caller; it is not part of the base keys.
+  const {
+    origin,
+    signalKind,
+    requestedGenre,
+    matchedGenre,
+    vocabularyVersion: _vocabulary,
+    ...fields
+  } = raw;
   const base = parseBase(fields);
   if (!base) return null;
   const asset = base.matchedAssetId
@@ -67,6 +81,15 @@ function parse(raw: Record<string, unknown>, parseBase: ParseBase) {
     requestedGenre,
   } as Pick<OriginDemand, "origin" | "signalKind" | "requestedGenre">);
   return payload?.matchedGenre === matchedGenre ? payload : null;
+}
+
+/** The vocabulary a report names: bundled when absent, otherwise a known snapshot. */
+function namedVocabulary(body: Record<string, unknown>) {
+  const named = body.vocabularyVersion;
+  if (named === undefined) return { version: undefined };
+  return typeof named === "string" && isCatalogueVersion(named)
+    ? { version: named }
+    : null;
 }
 
 async function persist(
@@ -98,9 +121,14 @@ async function persist(
     p.matchedGenre,
     environment,
   ];
+  // Appended only when present, so bundled reports keep the signature they
+  // always had and aggregate with existing rows.
+  const signed = p.vocabularyVersion
+    ? [...values, p.vocabularyVersion]
+    : values;
   const bytes = await crypto.subtle.digest(
     "SHA-256",
-    new TextEncoder().encode(JSON.stringify(["artwork-demand/v4", ...values])),
+    new TextEncoder().encode(JSON.stringify(["artwork-demand/v4", ...signed])),
   );
   const signature = Array.from(new Uint8Array(bytes), (b) =>
     b.toString(16).padStart(2, "0"),
@@ -109,10 +137,10 @@ async function persist(
     .prepare(`INSERT INTO artwork_cue_demand_v4 (
  signature,last_seen_at,type,genre,known_cues,unmapped_cues,demographic_cues,matched_asset_id,
  catalogue_version,matcher_version,resolution_status,outcome,gap,candidate_quality,selection_source,
- selected_asset_type,display_status,origin,signal_kind,requested_genre,matched_genre,environment)
- VALUES (?, ?, ${values.map(() => "?").join(",")})
+ selected_asset_type,display_status,origin,signal_kind,requested_genre,matched_genre,environment,vocabulary_version)
+ VALUES (?, ?, ${values.map(() => "?").join(",")}, ?)
  ON CONFLICT(signature) DO UPDATE SET hit_count=hit_count+1,last_seen_at=excluded.last_seen_at`)
-    .bind(signature, now, ...values)
+    .bind(signature, now, ...values, p.vocabularyVersion ?? null)
     .run();
   return (
     !!result &&
@@ -157,7 +185,31 @@ export async function postOriginDemand(
   const body = await readBounded(request).catch(() => null);
   if (body === "oversized")
     return jsonResponse(request, env, { error: "Payload too large" }, 413);
-  const payload = body && parse(body, parseBase);
+  const named = body ? namedVocabulary(body) : null;
+  let payload: OriginDemand | null = null;
+  if (body && named) {
+    // Only a report that names a vocabulary pays for the registry read.
+    const vocabulary =
+      named.version === undefined
+        ? getBundledArtworkVocabulary()
+        : (await loadVocabularyRegistry(env, Date.parse(now()))).get(
+            named.version,
+          );
+    if (!vocabulary)
+      return jsonResponse(
+        request,
+        env,
+        { error: "Unknown artwork vocabulary" },
+        400,
+      );
+    const parsed = withArtworkVocabulary(vocabulary, () =>
+      parse(body, parseBase),
+    );
+    payload =
+      parsed && !vocabulary.bundled
+        ? { ...parsed, vocabularyVersion: vocabulary.fingerprint }
+        : parsed;
+  }
   const accepted = acceptedDemandVersions(
     { matcherVersion: ARTWORK_MATCHER_VERSION, catalogueVersion: version },
     released,
