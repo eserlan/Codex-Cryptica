@@ -536,7 +536,7 @@ describe("typed compatibility on the real catalogue", () => {
 });
 
 describe("local match evidence", () => {
-  it("distinguishes a compatible generic portrait from fully covered identity", () => {
+  it("never lets an untagged portrait stand in for a named non-human ancestry", () => {
     const generic = asset("generic", { type: "npc", primaryCues: ["wizard"] });
     const exact = asset("exact", {
       type: "npc",
@@ -554,15 +554,18 @@ describe("local match evidence", () => {
       primaryCues: ["orcish", "wizards"],
       demographicCues: ["female"],
     } as const;
-    expect(matchArtworkWithEvidence([wrong, generic], query)).toMatchObject({
-      asset: { id: "generic" },
-      evidence: {
-        coverage: "partial",
-        missingPrimary: ["orc"],
-        missingDemographic: ["female"],
-        matchedPrimary: ["wizard"],
-      },
-    });
+    // Untagged art shows a human in practice, and the elf is the wrong people:
+    // no portrait at all, so the caller can fall back to a silhouette.
+    expect(matchArtworkWithEvidence([wrong, generic], query)).toBeNull();
+    // An unspecified or human subject may still use the untagged portrait.
+    for (const primaryCues of [["wizard"], ["human", "wizard"]])
+      expect(
+        matchArtworkWithEvidence([wrong, generic], {
+          ...query,
+          primaryCues,
+          demographicCues: [],
+        }),
+      ).toMatchObject({ asset: { id: "generic" } });
     expect(
       matchArtworkWithEvidence([generic, wrong, exact], query),
     ).toMatchObject({
@@ -586,6 +589,33 @@ describe("local match evidence", () => {
         missingDemographic: [],
       },
     });
+  });
+
+  it("treats a further reviewed role as covered once the requested role matched", () => {
+    const keeper = asset("keeper", {
+      type: "npc",
+      primaryCues: ["innkeeper", "human", "merchant"],
+    });
+    const query = { type: "npc", genre: "fantasy" } as const;
+    expect(
+      matchArtworkWithEvidence([keeper], {
+        ...query,
+        primaryCues: ["innkeeper", "human"],
+      }),
+    ).toMatchObject({
+      evidence: { coverage: "complete", additionalPrimary: ["merchant"] },
+    });
+    // Without a requested role the extra role still marks a partial match,
+    // and so does an ancestry the subject did not name.
+    expect(
+      matchArtworkWithEvidence([keeper], { ...query, primaryCues: ["human"] }),
+    ).toMatchObject({ evidence: { coverage: "partial" } });
+    expect(
+      matchArtworkWithEvidence([keeper], {
+        ...query,
+        primaryCues: ["innkeeper"],
+      }),
+    ).toMatchObject({ evidence: { coverage: "partial" } });
   });
 
   it("keeps evidence deterministic across asset and query order", () => {

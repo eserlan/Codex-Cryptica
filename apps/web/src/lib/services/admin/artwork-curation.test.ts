@@ -148,7 +148,7 @@ describe("seed entry", () => {
       matchedAssetId: null,
       lastSeenAt: "2026-12-06T14:16:30.470Z",
       catalogueVersion: catalogue.catalogueVersion,
-      matcherVersion: 9,
+      matcherVersion: 10,
       resolutionStatus: "no-match",
       outcome: "catalogue-gap",
       gap: "catalogue-gap",

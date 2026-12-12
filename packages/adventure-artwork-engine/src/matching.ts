@@ -102,9 +102,27 @@ function roleConflict(
   );
 }
 
+/**
+ * A portrait without an ancestry tag shows a human in practice, so it may stand
+ * in for an unspecified or human subject but never a named non-human ancestry:
+ * showing nothing (and so a silhouette) is better than the wrong people.
+ */
+function untaggedAncestryConflict(
+  query: ReadonlySet<string>,
+  asset: readonly string[],
+): boolean {
+  const requested = [...query].filter(isNpcAncestryCue);
+  return (
+    requested.length === 1 &&
+    requested[0] !== "human" &&
+    !asset.some(isNpcAncestryCue)
+  );
+}
+
 function conflictsWithNpc(asset: ArtworkAsset, sets: QuerySets): boolean {
   return (
     explicitConflict(sets.primary, asset.primaryCues, isNpcAncestryCue) ||
+    untaggedAncestryConflict(sets.primary, asset.primaryCues) ||
     roleConflict(sets.primary, asset.primaryCues) ||
     explicitConflict(
       sets.demographic,
@@ -344,8 +362,15 @@ function scoreEvidence(asset: ArtworkAsset, evidence: CueEvidence): number {
   );
 }
 
-function isIdentityCue(cue: string): boolean {
-  return isNpcAncestryCue(cue) || isSpecificRole(cue);
+/** Extra identity the subject did not ask for. A further reviewed role on a
+ * portrait whose requested role already matched is not a different person. */
+function hasExtraIdentity(evidence: CueEvidence): boolean {
+  const extra = evidence.additionalPrimary;
+  return (
+    extra.some(isNpcAncestryCue) ||
+    (extra.some(isSpecificRole) &&
+      !evidence.matchedPrimary.some(isSpecificRole))
+  );
 }
 
 function coverageOf(
@@ -362,8 +387,7 @@ function coverageOf(
     evidence.missingTime,
   ];
   if (missingDimensions.some((dimension) => dimension.length)) return "partial";
-  if (asset.type === "npc" && evidence.additionalPrimary.some(isIdentityCue))
-    return "partial";
+  if (asset.type === "npc" && hasExtraIdentity(evidence)) return "partial";
   return "complete";
 }
 
