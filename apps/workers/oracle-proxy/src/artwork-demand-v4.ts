@@ -11,7 +11,7 @@ import { jsonResponse, publicAssets } from "./artwork-demand-public";
 import { enforcePublishRateLimit } from "./rate-limiting";
 import type { Env } from "./env";
 
-const environments = new Map([
+export const environments = new Map([
   ["https://codexcryptica.com", "production"],
   ["https://www.codexcryptica.com", "production"],
   ["https://staging.codexcryptica.com", "staging"],
@@ -26,15 +26,15 @@ async function currentCatalogue() {
   return ready.catalogueVersion;
 }
 
-async function readBounded(request: Request) {
+export async function readBounded(request: Request, limit: number = maxBytes) {
   const reader = request.body?.getReader();
   if (!reader) return null;
-  const buffer = new Uint8Array(maxBytes);
+  const buffer = new Uint8Array(limit);
   let size = 0;
   while (true) {
     const { value, done } = await reader.read();
     if (done) break;
-    if (size + value.length > maxBytes) {
+    if (size + value.length > limit) {
       void reader.cancel().catch(() => {});
       return "oversized";
     }

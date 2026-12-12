@@ -117,3 +117,93 @@ it("reports with Do Not Track on but stops for Global Privacy Control and inelig
   expect(reportingAllowed({ ...client, onLine: false }, staging)).toBe(false);
   expect(reportingAllowed(client, "https://example.com")).toBe(false);
 });
+
+const npcOutput = {
+  title: "Mara Venn",
+  summary: "A guard.",
+  lore: "",
+  content: "Mara Venn guards the gate.",
+  labels: ["Guard"],
+  visualCues: ["female", "scarred", "hooded", "long hair"],
+} as unknown as GeneratorOutput;
+function candidateSetup(forms: Record<string, unknown> = {}) {
+  const base = setup();
+  const npcProject = captureGenerator(
+    "npc",
+    { npc: { theme: "Fantasy", role: "Guard", ...forms } } as never,
+    "Fantasy",
+  )!;
+  const reporter = new GeneratorArtworkReporter({
+    post: base.post,
+    enabled: base.enabled,
+    catalogue: base.catalogue,
+    wait: base.wait,
+    url: () => "https://worker.test",
+  });
+  return {
+    ...base,
+    sendNpc: (run = {}) =>
+      reporter.report(run, npcProject(npcOutput)!, base.controller.signal),
+  };
+}
+const candidateCalls = (post: ReturnType<typeof setup>["post"]) =>
+  post.mock.calls.filter(([url]) => String(url).endsWith("/candidates"));
+
+it("posts one candidate report with only the allowed keys, no credentials", async () => {
+  const { sendNpc, post } = candidateSetup();
+  const key = {};
+  await Promise.all([sendNpc(key), sendNpc(key)]);
+  const calls = candidateCalls(post);
+  expect(calls).toHaveLength(1);
+  const [url, init] = calls[0];
+  expect(url).toBe("https://worker.test/api/artwork-demand/candidates");
+  expect(JSON.parse(String(init.body))).toEqual({
+    protocol: 1,
+    type: "npc",
+    requestedGenre: "fantasy",
+    words: ["scarred", "hooded"],
+  });
+  expect(init).toMatchObject({
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+  });
+});
+
+it("sends candidates even when the catalogue is unavailable", async () => {
+  const { sendNpc, post, catalogue } = candidateSetup();
+  catalogue.mockRejectedValue(Error("offline"));
+  await sendNpc();
+  expect(candidateCalls(post)).toHaveLength(1);
+});
+
+it("sends no candidates when disabled, aborted or the word was typed by the user", async () => {
+  const off = candidateSetup();
+  off.enabled.mockResolvedValue(false);
+  await off.sendNpc();
+  expect(off.post).not.toHaveBeenCalled();
+
+  const aborted = candidateSetup();
+  aborted.controller.abort();
+  await aborted.sendNpc();
+  expect(aborted.post).not.toHaveBeenCalled();
+
+  const echoed = candidateSetup({
+    campaignContext: "A scarred hooded veteran",
+  });
+  await echoed.sendNpc();
+  expect(candidateCalls(echoed.post)).toHaveLength(0);
+});
+
+it("does not retry a rejected candidate report", async () => {
+  for (const status of [429, 503]) {
+    const { sendNpc, post, wait } = candidateSetup();
+    post.mockImplementation(async (url: string) =>
+      String(url).endsWith("/candidates")
+        ? Response.json({ retryable: true, protocolVersion: 4 }, { status })
+        : Response.json({ ok: true }),
+    );
+    await sendNpc();
+    expect(candidateCalls(post)).toHaveLength(1);
+    expect(wait).not.toHaveBeenCalled();
+  }
+});

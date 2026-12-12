@@ -1,3 +1,4 @@
+import { postArtworkCandidates } from "./artwork-candidates";
 import { postOriginDemand } from "./artwork-demand-v4";
 import { getCorsHeaders, isOriginAllowed } from "./cors";
 import { enforcePublishRateLimit } from "./rate-limiting";
@@ -360,13 +361,32 @@ export async function handleArtworkDemandRoute(
   pathname: string,
   deps: ArtworkDemandDeps = {},
 ): Promise<Response | undefined> {
+  const candidates = pathname === "/api/artwork-demand/candidates";
   const attributed = pathname === "/api/artwork-demand/v4";
   const classified = pathname === "/api/artwork-demand/v3";
   const versioned = classified || pathname === "/api/artwork-demand/v2";
-  if (!attributed && !versioned && pathname !== "/api/artwork-demand")
+  if (
+    !candidates &&
+    !attributed &&
+    !versioned &&
+    pathname !== "/api/artwork-demand"
+  )
     return undefined;
   const forbidden = checkOriginAllowed(request, env);
   if (forbidden) return forbidden;
+  if (candidates) {
+    // Write-only: candidate words are never served on the public path.
+    if (request.method === "POST")
+      return postArtworkCandidates(
+        request,
+        env,
+        deps.now ?? (() => new Date().toISOString()),
+      );
+    return new Response("Method not allowed", {
+      status: 405,
+      headers: getCorsHeaders(request.headers, env),
+    });
+  }
   if (request.method === "GET") return handleArtworkDemandGet(request, env);
   if (request.method === "POST") {
     if (attributed)

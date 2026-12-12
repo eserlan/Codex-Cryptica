@@ -1,4 +1,7 @@
-import type { GeneratedSubject } from "@codex/adventure-artwork-engine";
+import {
+  extractCandidateWords,
+  type GeneratedSubject,
+} from "@codex/adventure-artwork-engine";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
 import type { ValidSlug } from "./generator-slugs";
 import type { GenerationContext } from "./generator-page-generation";
@@ -61,6 +64,22 @@ const adapters = {
   Record<ValidSlug, (forms: Forms, theme: string) => ReturnType<typeof single>>
 >;
 
+/**
+ * Every string the visitor could have typed or picked, two levels deep. Used
+ * only to remove words, never as a source of candidates. Read at begin time so
+ * edits made while the model is running are not missed.
+ */
+function typedText(forms: Forms): string[] {
+  const out: string[] = [];
+  const visit = (value: unknown, depth: number) => {
+    if (typeof value === "string") out.push(value);
+    else if (depth < 2 && value && typeof value === "object")
+      for (const inner of Object.values(value)) visit(inner, depth + 1);
+  };
+  for (const form of Object.values(forms)) visit(form, 0);
+  return out;
+}
+
 export function captureGenerator(slug: ValidSlug, forms: Forms, theme: string) {
   if (!Object.hasOwn(adapters, slug)) return;
   const { genre, type, fields } = adapters[slug as keyof typeof adapters](
@@ -68,10 +87,26 @@ export function captureGenerator(slug: ValidSlug, forms: Forms, theme: string) {
     theme,
   );
   if (typeof genre !== "string") return;
+  const userText = typedText(forms);
   return (output: GeneratorOutput) => {
     if (!output.title?.trim() || !output.content?.trim()) return;
     const subjects = projectOutput(slug, type, fields, theme, output);
-    return { genre, subjects };
+    // Candidates come only from the model's own visual cues. Labels, form
+    // values and prose are never a source; they can only remove a word.
+    const candidates = output.visualCues?.length
+      ? extractCandidateWords({
+          visualCues: output.visualCues,
+          title: output.title,
+          generatedText: [
+            output.title,
+            output.summary,
+            output.content,
+            output.lore,
+          ],
+          userText,
+        })
+      : [];
+    return { genre, subjects, candidates, candidateType: type };
   };
 }
 

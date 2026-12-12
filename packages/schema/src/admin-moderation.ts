@@ -18,6 +18,9 @@ export const ADMIN_AUDIT_ACTIONS = [
   "report.reopen",
   "artwork.generate",
   "artwork.upload",
+  "artwork.candidate-ignore",
+  "artwork.candidate-add",
+  "artwork.candidate-reset",
 ] as const;
 
 export type AdminAuditAction = (typeof ADMIN_AUDIT_ACTIONS)[number];

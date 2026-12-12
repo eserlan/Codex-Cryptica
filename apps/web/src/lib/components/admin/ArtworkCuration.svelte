@@ -4,6 +4,7 @@
    * built in the browser from live demand rows and the bundled catalogue,
    * review decisions kept in R2, and a studio for approved briefs.
    */
+  import ArtworkCandidateWords from "./ArtworkCandidateWords.svelte";
   import ArtworkDemandPriority from "./ArtworkDemandPriority.svelte";
   import ArtworkProposalCard from "./ArtworkProposalCard.svelte";
   import ArtworkStudio from "./ArtworkStudio.svelte";
@@ -34,7 +35,7 @@
   let rows = $state<unknown[]>([]);
   let truncated = $state(false);
   let totals = $state<ArtworkDemandTotals | undefined>();
-  let view = $state<"proposals" | "priority">("proposals");
+  let view = $state<"proposals" | "priority" | "candidates">("proposals");
   let readyCatalogue = $state<Extract<
     Awaited<ReturnType<typeof readyArtworkCatalogue>>,
     { status: "ready" }
@@ -220,7 +221,7 @@
 
 {#snippet viewSwitch()}
   <div class="mb-3 flex gap-2 text-xs" role="group" aria-label="Artwork view">
-    {#each [["proposals", "Proposals"], ["priority", "Unmet demand"]] as [value, label] (value)}
+    {#each [["proposals", "Proposals"], ["priority", "Unmet demand"], ["candidates", "Candidate words"]] as [value, label] (value)}
       <button
         type="button"
         aria-pressed={view === value}
@@ -302,7 +303,9 @@
   {#if error}
     <p class="mt-3 text-theme-text" role="alert">{error}</p>
   {/if}
-  {#if view === "priority"}
+  {#if view === "candidates"}
+    <ArtworkCandidateWords {service} {token} {assets} />
+  {:else if view === "priority"}
     <ArtworkDemandPriority
       {rows}
       {assets}

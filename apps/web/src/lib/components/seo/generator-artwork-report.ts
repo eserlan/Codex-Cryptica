@@ -1,4 +1,7 @@
 import {
+  artworkGenreForLabel,
+  CANDIDATE_WORD_PROTOCOL,
+  MAX_CANDIDATE_WORDS,
   generatorDemand,
   type GeneratedSubject,
   type ArtworkAsset,
@@ -34,24 +37,78 @@ export class GeneratorArtworkReporter {
   constructor(private readonly deps: Dependencies) {}
   async report(
     run: object,
-    batch: { genre: string; subjects: GeneratedSubject[] },
+    batch: {
+      genre: string;
+      subjects: GeneratedSubject[];
+      candidates?: string[];
+      candidateType?: "npc" | "monster" | "location";
+    },
     signal: AbortSignal,
   ) {
-    if (this.runs.has(run) || signal.aborted || !batch.subjects.length) return;
+    const candidates = batch.candidates ?? [];
+    if (
+      this.runs.has(run) ||
+      signal.aborted ||
+      (!batch.subjects.length && !candidates.length)
+    )
+      return;
     this.runs.add(run);
     try {
       if (!(await this.deps.enabled(signal))) return;
-      const assets = await this.deps.catalogue();
-      if (!assets || signal.aborted) return;
-      const rows = generatorDemand(
-        await readyArtworkCatalogue(assets),
-        batch.genre,
-        batch.subjects,
-      );
-      await Promise.allSettled(rows.map((row) => this.send(row, signal)));
+      await Promise.allSettled([
+        this.reportDemand(batch, signal),
+        this.reportCandidates(batch, signal),
+      ]);
     } catch {
       /* Reporting must never affect the generated document. */
     }
+  }
+  private async reportDemand(
+    batch: { genre: string; subjects: GeneratedSubject[] },
+    signal: AbortSignal,
+  ) {
+    if (!batch.subjects.length) return;
+    const assets = await this.deps.catalogue();
+    if (!assets || signal.aborted) return;
+    const rows = generatorDemand(
+      await readyArtworkCatalogue(assets),
+      batch.genre,
+      batch.subjects,
+    );
+    await Promise.allSettled(rows.map((row) => this.send(row, signal)));
+  }
+  /**
+   * Unknown single words from the model's own cues. One attempt, no retry, and
+   * any response is ignored: losing a count is better than counting twice.
+   */
+  private async reportCandidates(
+    batch: {
+      genre: string;
+      candidates?: string[];
+      candidateType?: "npc" | "monster" | "location";
+    },
+    signal: AbortSignal,
+  ) {
+    const words = batch.candidates?.slice(0, MAX_CANDIDATE_WORDS) ?? [];
+    const requestedGenre = artworkGenreForLabel(batch.genre);
+    if (!words.length || !requestedGenre || signal.aborted) return;
+    if (!(await this.deps.enabled(signal)) || signal.aborted) return;
+    await this.deps.post(
+      this.deps.url().replace(/\/+$/, "") + "/api/artwork-demand/candidates",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          protocol: CANDIDATE_WORD_PROTOCOL,
+          type: batch.candidateType ?? "npc",
+          requestedGenre,
+          words,
+        }),
+        headers: { "Content-Type": "application/json" },
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        signal,
+      },
+    );
   }
   private async send(row: OriginDemand, signal: AbortSignal) {
     const body = JSON.stringify(row);
