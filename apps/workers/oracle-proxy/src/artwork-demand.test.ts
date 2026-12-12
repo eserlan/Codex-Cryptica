@@ -700,19 +700,29 @@ describe("origin demand v4", () => {
       gap: "none",
       resolutionStatus: "catalogue-match",
     };
-    for (const [requestedGenre, effectiveQuality] of [
-      ["cyberpunk", "partial"],
-      ["science-fiction", "exact"],
+    // A themed request is classified under its own genre; a sci-fi stand-in is partial.
+    for (const [requestedGenre, effectiveQuality, outcome] of [
+      ["cyberpunk", "partial", "partial"],
+      ["science-fiction", "exact", "exact"],
     ]) {
-      expect((await send({ ...city, requestedGenre })).status).toBe(200);
+      const row = {
+        ...city,
+        genre: requestedGenre,
+        requestedGenre,
+        outcome,
+        candidateQuality: outcome,
+        knownCues: ["city"],
+      };
+      expect((await send(row)).status).toBe(200);
       expect(
         await (await query("requestedGenre=" + requestedGenre)).json(),
       ).toMatchObject({
         items: [
           {
-            outcome: "exact",
+            outcome,
             effectiveQuality,
             requestedGenre,
+            matchedGenre: "science-fiction",
             observationCount: 1,
           },
         ],
@@ -721,6 +731,27 @@ describe("origin demand v4", () => {
     expect(await (await query()).json()).toMatchObject({
       totals: { generated: 2 },
     });
+  });
+  it("records demand under a themed genre and rejects an unknown one", async () => {
+    const { send, query } = setup();
+    for (const genre of ["steampunk", "pirate", "mecha"]) {
+      expect(
+        (await send({ ...produced, genre, requestedGenre: genre })).status,
+      ).toBe(200);
+    }
+    const response = await query("requestedGenre=steampunk");
+    expect(await response.json()).toMatchObject({
+      items: [{ genre: "steampunk", requestedGenre: "steampunk" }],
+    });
+    expect(
+      (
+        await send({
+          ...produced,
+          genre: "grimdark",
+          requestedGenre: "grimdark",
+        })
+      ).status,
+    ).toBe(400);
   });
   it("includes staging runs and separates their server-assigned environment", async () => {
     const { send, query } = setup();

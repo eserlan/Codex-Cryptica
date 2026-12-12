@@ -1,11 +1,11 @@
 ---
 name: pr-claim
-description: Claim a Dev-Agents PR review and, when requested, monitor CI, fix findings and repeat until green and clean. Use for “claim this PR”, “monitor and claim” or “claim, fix, repeat” after opening a PR. Leave read-only status checks and merge requests to their own workflows.
+description: Claim, fix, repeat. Claim the Dev-Agents review of a PR, fix its findings and CI failures, push, and repeat on each new head until CI is green and the review is clean. Use for “claim this PR”, “use pr-claim”, “monitor and claim” or “claim, fix, repeat” after opening a PR. Leave read-only status checks and merge requests to their own workflows.
 ---
 
 # PR claim
 
-Respect the requested scope. For claim only, wait for the current review, claim it and report the result. For monitoring, continue through the requested checks. Edit and push only when fixes are authorised. Never merge, enable auto-merge or queue a merge in this workflow. A claim pauses the automated fixer for up to 30 minutes. External merge automation can still act.
+**Default loop: claim, fix, repeat.** Invoking this skill authorises the full loop unless the user narrows it: wait for the review on the current head, claim it, fix every finding and failing check, validate, push, then claim the new head's review and repeat until CI is green and the review is clean. Narrow the scope only when asked, for example “claim only” (claim and report) or “don't push” (report findings without editing). Never merge, enable auto-merge or queue a merge in this workflow. A claim pauses the automated fixer for up to 30 minutes. External merge automation can still act.
 
 ## When to act
 

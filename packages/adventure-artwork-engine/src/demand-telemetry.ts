@@ -11,6 +11,7 @@ import { partitionVisualCues } from "./visual-cues";
 import { matchArtworkWithEvidence } from "./matching";
 
 import { parseCatalogue, type ArtworkAsset } from "./catalogue";
+import { ARTWORK_GENRES, genreFallbackAllows } from "./genres";
 import {
   isArtworkCue,
   isMoodCue,
@@ -23,7 +24,7 @@ import {
 import { isCreatureAnchor, isCreatureCue } from "./creature-cues";
 
 /** Bump when matching, cue extraction or selection semantics change. */
-export const ARTWORK_MATCHER_VERSION = 8;
+export const ARTWORK_MATCHER_VERSION = 9;
 export const ARTWORK_DEMAND_PROTOCOL = 2;
 export const ARTWORK_DEMAND_TYPES = [
   "location",
@@ -32,13 +33,7 @@ export const ARTWORK_DEMAND_TYPES = [
   "atmosphere",
   "monster",
 ] as const;
-export const ARTWORK_DEMAND_GENRES = [
-  "neutral",
-  "fantasy",
-  "contemporary",
-  "science-fiction",
-  "horror",
-] as const;
+export const ARTWORK_DEMAND_GENRES = ARTWORK_GENRES;
 export const ARTWORK_DEMAND_STATUSES = [
   "catalogue-match",
   "no-match",
@@ -276,10 +271,12 @@ function compatibleAssetType(
 function compatibleAssetGenre(
   genre: ArtworkDemandGenre,
   asset: ArtworkAsset,
+  type: ArtworkDemandType,
 ): boolean {
   return (
     asset.genres.includes(genre) ||
-    (asset.type === "atmosphere" && asset.genres.includes("neutral"))
+    (asset.type === "atmosphere" && asset.genres.includes("neutral")) ||
+    genreFallbackAllows(genre, asset.genres, type)
   );
 }
 
@@ -309,7 +306,7 @@ function compatiblePublicAsset(
     return payload.type === "location" && asset.type === "location";
   return (
     compatibleAssetType(payload.type, asset.type) &&
-    compatibleAssetGenre(payload.genre, asset)
+    compatibleAssetGenre(payload.genre, asset, payload.type)
   );
 }
 

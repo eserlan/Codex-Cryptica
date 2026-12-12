@@ -10,6 +10,7 @@ import {
 } from "./cues";
 
 import { isCreatureCue } from "./creature-cues";
+import { ARTWORK_GENRES } from "./genres";
 import { validMonsterIdentity } from "./monster-matching";
 
 const safeUrl = z.string().refine((value) => {
@@ -159,17 +160,7 @@ const assetSchema = z
     id: identifier.max(100),
     version: z.number().int().positive(),
     type: z.enum(["location", "npc", "scene", "atmosphere", "monster"]),
-    genres: z
-      .array(
-        z.enum([
-          "neutral",
-          "fantasy",
-          "contemporary",
-          "science-fiction",
-          "horror",
-        ]),
-      )
-      .min(1),
+    genres: z.array(z.enum(ARTWORK_GENRES)).min(1),
     primaryCues: z.array(cue),
     settingCues: z.array(cue),
     moodCues: z.array(cue),

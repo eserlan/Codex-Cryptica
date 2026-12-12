@@ -12,13 +12,11 @@ import {
   isSettingCue,
 } from "./cues";
 import { partitionVisualCues } from "./visual-cues";
+import { genreFallbackAllows, type ArtworkGenreOrUnmapped } from "./genres";
 
 import { compatibleMonsterIdentity } from "./monster-matching";
 
-export type ArtworkGenre =
-  | ArtworkAsset["genres"][number]
-  | "unsupported"
-  | "unknown";
+export type ArtworkGenre = ArtworkGenreOrUnmapped;
 export interface ArtworkCues {
   type: ArtworkAsset["type"];
   genre?: ArtworkGenre;
@@ -34,7 +32,7 @@ export interface ArtworkCues {
 
 export interface ArtworkMatchEvidence {
   score: number;
-  genre: "exact" | "neutral-fallback";
+  genre: "exact" | "reviewed-fallback" | "neutral-fallback";
   /** Requested subject/context coverage, not a claim of overall visual suitability. */
   coverage: "complete" | "partial";
   matchedPrimary: readonly string[];
@@ -117,9 +115,17 @@ function conflictsWithNpc(asset: ArtworkAsset, sets: QuerySets): boolean {
   );
 }
 
+const GENRE_RANK: Record<ArtworkMatchEvidence["genre"], number> = {
+  exact: 0,
+  "reviewed-fallback": 1,
+  "neutral-fallback": 2,
+};
+
 function compatibleGenre(
   asset: ArtworkAsset,
   genre: ArtworkGenre,
+  type: ArtworkAsset["type"],
+  explicit: boolean,
 ): ArtworkMatchEvidence["genre"] | null {
   if (
     genre !== "unsupported" &&
@@ -127,6 +133,9 @@ function compatibleGenre(
     asset.genres.includes(genre)
   )
     return "exact";
+  // A query that names no genre has not asked for a reviewed stand-in.
+  if (explicit && genreFallbackAllows(genre, asset.genres, type))
+    return "reviewed-fallback";
   // Only reviewed genre-neutral atmospheres are safe across styles.
   if (asset.type === "atmosphere" && asset.genres.includes("neutral"))
     return "neutral-fallback";
@@ -268,7 +277,12 @@ function eligibleGenre(
   if (!isReviewedType(asset, cues.type)) return null;
   if (asset.excludes.some((cue) => sets.all.has(cue))) return null;
   if (!compatibleSubject(asset, cues, sets)) return null;
-  return compatibleGenre(asset, cues.genre ?? "neutral");
+  return compatibleGenre(
+    asset,
+    cues.genre ?? "neutral",
+    cues.type,
+    cues.genre !== undefined,
+  );
 }
 
 type CueEvidence = Omit<ArtworkMatchEvidence, "score" | "genre" | "coverage">;
@@ -339,7 +353,7 @@ function coverageOf(
   genre: ArtworkMatchEvidence["genre"],
   evidence: CueEvidence,
 ): ArtworkMatchEvidence["coverage"] {
-  if (genre === "neutral-fallback") return "partial";
+  if (genre !== "exact") return "partial";
   const missingDimensions = [
     evidence.missingPrimary,
     evidence.missingDemographic,
@@ -392,6 +406,13 @@ function betterMatch(
   best: ArtworkMatch,
 ): boolean {
   const { asset, evidence } = candidate;
+  // A reviewed stand-in only fills gaps: it never displaces an exact-genre asset,
+  // whatever the atmosphere cue coverage says.
+  const standIn = [evidence.genre, best.evidence.genre].includes(
+    "reviewed-fallback",
+  );
+  if (standIn && evidence.genre !== best.evidence.genre)
+    return evidence.genre === "exact";
   if (
     type === "atmosphere" &&
     evidence.missingPrimary.length !== best.evidence.missingPrimary.length
@@ -405,7 +426,8 @@ function betterMatch(
     const difference = anchors(candidate) - anchors(best);
     if (difference !== 0) return difference > 0;
   }
-  if (evidence.genre !== best.evidence.genre) return evidence.genre === "exact";
+  if (evidence.genre !== best.evidence.genre)
+    return GENRE_RANK[evidence.genre] < GENRE_RANK[best.evidence.genre];
   return (
     evidence.score > best.evidence.score ||
     (evidence.score === best.evidence.score && asset.id < best.asset.id)
