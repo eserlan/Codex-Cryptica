@@ -584,4 +584,29 @@ describe("response patch normalization edge cases", () => {
     expect(minimal).not.toContain("causalCommitments?:");
     expect(minimal).not.toContain("threadOutcomes?:");
   });
+
+  it("offers ESSER checks and Strike declarations only to ESSER vaults", () => {
+    const plain = formatAdventureTurnResponseSchemaContract();
+    expect(plain).not.toContain("esserCheck");
+    expect(plain).not.toContain("esserStrikes");
+    const esser = formatAdventureTurnResponseSchemaContract({ esser: true });
+    expect(esser).toContain("esserCheck?:");
+    expect(esser).toContain("esserStrikes?:");
+    // The model is never offered a field for dice results or bonuses of its own.
+    expect(esser).not.toMatch(/esserRoll|roll:\s*number|total:\s*number/);
+    const resolution = formatAdventureTurnResponseSchemaContract({
+      esser: true,
+      phase: "roll-resolution",
+    });
+    expect(resolution).not.toContain("esserCheck?:");
+    expect(resolution).toContain("esserStrikes?:");
+  });
+
+  it("never requires ESSER-only fields in the static response schema", () => {
+    for (const variant of adventureTurnResponseSchema.oneOf) {
+      const required = (variant as { required?: readonly string[] }).required;
+      expect(required ?? []).not.toContain("esserCheck");
+      expect(required ?? []).not.toContain("esserStrikes");
+    }
+  });
 });

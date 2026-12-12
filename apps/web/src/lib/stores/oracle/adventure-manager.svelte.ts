@@ -8,6 +8,7 @@ import { AdventureOpening } from "./adventure-opening";
 import { AdventureLifecycle } from "./adventure-lifecycle";
 import { AdventureActions } from "./adventure-actions";
 import { AdventureRolls } from "./adventure-rolls";
+import { AdventureEsser } from "./adventure-esser";
 import { AdventureTools } from "./adventure-tools";
 import type { AdventureScenarios } from "./adventure-scenarios";
 import type { AdventureArtworkSession } from "#lib/services/adventure/artwork/adventure-artwork-session.js";
@@ -22,6 +23,7 @@ export class AdventureManager extends AdventureState {
   private readonly lifecycle: AdventureLifecycle;
   private readonly actions: AdventureActions;
   private readonly rolls: AdventureRolls;
+  private readonly esser: AdventureEsser;
   private readonly tools: AdventureTools;
   private readonly scenarios: AdventureScenarios;
 
@@ -33,6 +35,8 @@ export class AdventureManager extends AdventureState {
     );
     this.opening = new AdventureOpening(this.runtime);
     this.rolls = new AdventureRolls(this.runtime);
+    this.esser = new AdventureEsser(this.runtime, this.rolls);
+    this.rolls.onRollResolved = () => this.esser.settlePending();
     this.lifecycle = new AdventureLifecycle(this.runtime, () =>
       this.resolveRoll(),
     );
@@ -57,10 +61,12 @@ export class AdventureManager extends AdventureState {
     return this.opening.retryOpening();
   }
 
-  open(
+  async open(
     ...args: Parameters<AdventureLifecycle["open"]>
   ): ReturnType<AdventureLifecycle["open"]> {
-    return this.lifecycle.open(...args);
+    await this.lifecycle.open(...args);
+    // Finishes any Strike change a closed tab left pending; settled ones never repeat.
+    await this.esser.settlePending();
   }
 
   retryPackageCheck(
@@ -69,10 +75,13 @@ export class AdventureManager extends AdventureState {
     return this.lifecycle.retryPackageCheck(...args);
   }
 
-  tryTakeControl(
+  async tryTakeControl(
     ...args: Parameters<AdventureLifecycle["tryTakeControl"]>
   ): ReturnType<AdventureLifecycle["tryTakeControl"]> {
-    return this.lifecycle.tryTakeControl(...args);
+    const took = await this.lifecycle.tryTakeControl(...args);
+    // Changes waiting from a read-only open can now be written.
+    if (took) await this.esser.settlePending();
+    return took;
   }
 
   openActive(
@@ -160,6 +169,27 @@ export class AdventureManager extends AdventureState {
     ...args: Parameters<AdventureRolls["rollCodexDice"]>
   ): ReturnType<AdventureRolls["rollCodexDice"]> {
     return this.rolls.rollCodexDice(...args);
+  }
+
+  /** True when the vault plays ESSER, so checks and Strikes are native. */
+  get esserActive(): boolean {
+    return this.esser.active;
+  }
+
+  rollEsserCheck(): Promise<void> {
+    return this.esser.rollCheck();
+  }
+
+  confirmEsserStrike(entryId: string): Promise<void> {
+    return this.esser.confirm(entryId);
+  }
+
+  dismissEsserStrike(entryId: string): Promise<void> {
+    return this.esser.dismiss(entryId);
+  }
+
+  takeEsserRest(): Promise<void> {
+    return this.esser.rest();
   }
 
   resolveRoll(

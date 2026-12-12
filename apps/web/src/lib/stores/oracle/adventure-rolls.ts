@@ -16,6 +16,8 @@ import {
 
 export class AdventureRolls {
   private readonly state;
+  /** Runs after a roll's resolution turn is saved (settles ESSER Strikes). */
+  onRollResolved?: () => Promise<void>;
   constructor(private readonly runtime: AdventureRuntime) {
     this.state = runtime.state;
   }
@@ -23,6 +25,7 @@ export class AdventureRolls {
   private async persistRecordedOutcome(
     session: AdventureSession,
     outcome: SuppliedRollOutcome,
+    onRecorded?: () => void,
   ): Promise<void> {
     const pendingRoll = session.pendingRoll;
     if (!pendingRoll) return;
@@ -37,10 +40,15 @@ export class AdventureRolls {
     this.state.session = await this.runtime.saveTurn(session, next);
     this.state.errorMessage = null;
     this.state.phase = "ready-to-resolve";
+    onRecorded?.();
     await this.resolveRoll();
   }
 
-  async recordRollOutcome(outcome: SuppliedRollOutcome): Promise<void> {
+  /** `onRecorded` runs once the outcome is saved, before the GM resolves it. */
+  async recordRollOutcome(
+    outcome: SuppliedRollOutcome,
+    onRecorded?: () => void,
+  ): Promise<void> {
     if (
       !this.state.session?.pendingRoll ||
       this.state.readOnly ||
@@ -50,7 +58,11 @@ export class AdventureRolls {
       return;
     this.state.rollMutationPending = true;
     try {
-      await this.persistRecordedOutcome(this.state.session, outcome);
+      await this.persistRecordedOutcome(
+        this.state.session,
+        outcome,
+        onRecorded,
+      );
     } catch (cause) {
       this.state.errorMessage =
         cause instanceof Error
@@ -125,6 +137,7 @@ export class AdventureRolls {
     this.state.session = saved;
     this.state.streamedNarration = "";
     this.state.phase = "ready";
+    await this.onRollResolved?.();
   }
 
   private async generateRollResolution(

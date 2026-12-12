@@ -23,6 +23,7 @@ import {
   validResolvedScenarioIdsForTurn,
 } from "./thread-outcomes";
 import { allocateId, existingIds, type IdFactory } from "./reducer-ids";
+import { recordEsserDeclarations } from "./esser-adjudication";
 import { error, updatedSession } from "./reducer-result";
 import { preserveSourceAdventureSchemaVersion } from "./session-reader";
 import {
@@ -275,6 +276,26 @@ function boundDroppedReasons(dropped: readonly string[]): string[] {
   return [...otherDrops.slice(0, remainingSlots), ...boundedPackageEventDrops];
 }
 
+function recordTurnEsser(
+  candidate: AdventureSession,
+  proposal: Extract<AdventureTurnProposal, { kind: "complete" }>,
+  meta: CommitMetadata,
+  now: string,
+) {
+  if (!meta.esserEnabled) return undefined;
+  const recorded = recordEsserDeclarations(candidate, proposal.esserStrikes, {
+    turnId: meta.turnId,
+    now,
+    strikeRisk: Boolean(meta.esserStrikeRisk),
+  });
+  return recorded
+    ? undefined
+    : error(
+        "invalid-transition",
+        "Confirm or dismiss some Strike changes before the story continues.",
+      );
+}
+
 export function applyCompletedTurn(
   sessionInput: AdventureSession,
   proposalInput: AdventureTurnProposal,
@@ -364,6 +385,8 @@ export function applyCompletedTurn(
   );
   if (clockError) return clockError;
   candidate.turns = [...candidate.turns, turn];
+  const esserError = recordTurnEsser(candidate, proposal, meta, now);
+  if (esserError) return esserError;
   const newlyRevealedScenarioIds = new Set<string>();
   const scenarioError = markRevealedScenarios(
     candidate,
