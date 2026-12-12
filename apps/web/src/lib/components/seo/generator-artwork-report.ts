@@ -99,15 +99,24 @@ const origins = new Set([
   "https://staging.codexcryptica.com",
   "https://staging.codex-cryptica.pages.dev",
 ]);
-function eligible() {
-  const client = navigator as Navigator & { globalPrivacyControl?: boolean };
+type ReportingClient = Pick<Navigator, "onLine" | "webdriver"> & {
+  globalPrivacyControl?: boolean;
+};
+/**
+ * Global Privacy Control is the opt-out honoured here. Do Not Track is
+ * deliberately ignored: it is deprecated and often switched on by default, so
+ * respecting it would silence most reports of anonymous, aggregate counts.
+ */
+export function reportingAllowed(client: ReportingClient, origin: string) {
   return (
-    origins.has(location.origin) &&
+    origins.has(origin) &&
     client.onLine &&
     !client.webdriver &&
-    !client.globalPrivacyControl &&
-    client.doNotTrack !== "1"
+    !client.globalPrivacyControl
   );
+}
+function eligible() {
+  return reportingAllowed(navigator, location.origin);
 }
 export function browserReporter() {
   let refreshedAt = 0;
