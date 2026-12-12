@@ -17,3 +17,5 @@ export * from "./environment-visual-cues";
 export * from "./demand-payload";
 export * from "./library";
 export * from "./generator-demand";
+export * from "./candidate-words";
+export * from "./generator-aliases";

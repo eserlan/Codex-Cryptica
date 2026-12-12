@@ -1,4 +1,5 @@
 import { artworkGenreForLabel } from "./genres";
+import { GENERATOR_FIELD_ALIASES } from "./generator-aliases";
 import { classifyArtworkOutcome } from "./artwork-outcomes";
 import { normalizeArtworkCue, isNpcAncestryCue } from "./cues";
 import { isCreatureAnchor } from "./creature-cues";
@@ -23,22 +24,13 @@ export interface GeneratedSubject {
   /** Verify the actual selection locally. Title words never become telemetry cues. */
   display?: { subject: LibrarySubject; theme: string };
 }
-const aliases = new Map([
-  ["bartender", "innkeeper"],
-  ["inn", "tavern"],
-  ["temple & shrine", "temple"],
-  ["natural cavern network", "cave"],
-  ["abandoned ruins", "ruins"],
-  ["natural beast", "beast"],
-  ["undead / reanimated", "undead"],
-  ["construct / artificial life", "construct"],
-  ["aberration / eldritch horror", "aberration"],
-]);
 function reviewedFields(fields: readonly unknown[]) {
   return fields.slice(0, 24).flatMap((raw) => {
     if (typeof raw !== "string" || raw.length > 48) return [];
     const word = raw.trim().toLowerCase();
-    return [aliases.get(word) ?? normalizeArtworkCue(word) ?? word];
+    return [
+      GENERATOR_FIELD_ALIASES.get(word) ?? normalizeArtworkCue(word) ?? word,
+    ];
   });
 }
 function hasAnchor(type: GeneratedSubject["type"], cues: readonly string[]) {

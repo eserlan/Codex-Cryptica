@@ -26,6 +26,9 @@
     "report.reopen": "Reopened report",
     "artwork.generate": "Generated artwork",
     "artwork.upload": "Published artwork",
+    "artwork.candidate-ignore": "Ignored candidate word",
+    "artwork.candidate-add": "Marked candidate word as added",
+    "artwork.candidate-reset": "Restored candidate word",
   };
 
   async function load(next: string | null) {

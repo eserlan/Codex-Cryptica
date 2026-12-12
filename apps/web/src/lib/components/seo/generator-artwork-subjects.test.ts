@@ -102,3 +102,40 @@ it("uses the model's visual cues for the portrait and reviewed demand only", asy
   expect(JSON.stringify(female)).not.toMatch(/vess|silver/i);
   expect(observe().demographicCues).toEqual([]);
 });
+
+const npcForms = { npc: { theme: "Fantasy", role: "Guard" } } as never;
+const npcOut = (extra: Partial<GeneratorOutput> = {}) =>
+  ({
+    title: "Mara Venn",
+    summary: "A guard.",
+    lore: "",
+    content: "Mara Venn guards the gate.",
+    labels: [],
+    ...extra,
+  }) as unknown as GeneratorOutput;
+
+it("collects candidates only from the model's visual cues", () => {
+  const capture = captureGenerator("npc", npcForms, "Fantasy")!;
+  expect(
+    capture(npcOut({ visualCues: ["female", "scarred", "long hair"] }))
+      ?.candidates,
+  ).toEqual(["scarred"]);
+  // A word that only appears in labels or prose is never a candidate.
+  expect(
+    capture(npcOut({ labels: ["scarred"], content: "A scarred guard." }))
+      ?.candidates,
+  ).toEqual([]);
+});
+
+it("drops cue words that match the title or text the visitor typed", () => {
+  const typed = captureGenerator(
+    "npc",
+    {
+      npc: { theme: "Fantasy", role: "Guard", campaignContext: "scarred" },
+    } as never,
+    "Fantasy",
+  )!;
+  expect(
+    typed(npcOut({ visualCues: ["scarred", "hooded", "mara"] }))?.candidates,
+  ).toEqual(["hooded"]);
+});

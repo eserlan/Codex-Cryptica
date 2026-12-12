@@ -113,7 +113,7 @@ function joinBodyChunks(chunks: Uint8Array[], length: number): Uint8Array {
   return bytes;
 }
 
-async function readJson(
+export async function readJson(
   request: Request,
   maximum: number,
 ): Promise<{ value: unknown } | { error: "too-large" | "invalid" }> {

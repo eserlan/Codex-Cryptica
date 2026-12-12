@@ -1,3 +1,4 @@
+import { tick } from "svelte";
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { parseCatalogue } from "@codex/adventure-artwork-engine";
@@ -480,6 +481,138 @@ describe("artwork curation: unmet demand", () => {
     });
     expect((await screen.findByRole("alert")).textContent).toContain(
       "Weights must be between 0 and 100",
+    );
+  });
+});
+
+describe("artwork curation: candidate words", () => {
+  const candidate = (decision: "ignored" | "added" | null = null) => ({
+    word: "scarred",
+    runs: 7,
+    days: 3,
+    firstSeenDay: "2026-12-01",
+    lastSeenDay: "2026-12-06",
+    decision,
+    slices: [
+      { type: "npc", genre: "fantasy", environment: "production", runs: 7 },
+    ],
+  });
+  const response = (items: ReturnType<typeof candidate>[]) => ({
+    threshold: { minRuns: 5, minDays: 2 },
+    retentionDays: 180,
+    items,
+    truncated: false,
+  });
+  async function openCandidates(items = [candidate()]) {
+    const { service } = setup();
+    const candidates = vi
+      .spyOn(service, "candidates")
+      .mockResolvedValue(response(items));
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Candidate words" }),
+    );
+    return { service, candidates };
+  }
+
+  it("lists words with environment, and Ignore saves and reloads", async () => {
+    const { service, candidates } = await openCandidates();
+    const decide = vi
+      .spyOn(service, "decideCandidate")
+      .mockResolvedValue({ word: "scarred", decision: "ignored" });
+    const row = await screen.findByTestId("candidate-row");
+    expect(row.textContent).toContain("scarred");
+    expect(row.textContent).toContain("production");
+    await fireEvent.click(within(row).getByRole("button", { name: /Ignore/ }));
+    expect(decide).toHaveBeenCalledWith("admin", "scarred", "ignored");
+    expect(candidates).toHaveBeenCalledTimes(2);
+  });
+
+  it("filters by environment", async () => {
+    const { candidates } = await openCandidates();
+    await screen.findByTestId("candidate-row");
+    await fireEvent.change(screen.getByLabelText("Environment"), {
+      target: { value: "staging" },
+    });
+    expect(candidates).toHaveBeenLastCalledWith("admin", {
+      view: "open",
+      environment: "staging",
+    });
+  });
+
+  it("ignores a slower answer for an earlier filter", async () => {
+    const { service } = setup();
+    let finishAll: (value: ReturnType<typeof response>) => void = () => {};
+    const slowAll = new Promise<ReturnType<typeof response>>((resolve) => {
+      finishAll = resolve;
+    });
+    const staging = { ...candidate(), word: "hooded" };
+    vi.spyOn(service, "candidates")
+      .mockReturnValueOnce(slowAll)
+      .mockResolvedValueOnce(response([staging]));
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Candidate words" }),
+    );
+    await fireEvent.change(screen.getByLabelText("Environment"), {
+      target: { value: "staging" },
+    });
+    expect((await screen.findByTestId("candidate-row")).textContent).toContain(
+      "hooded",
+    );
+    finishAll(response([candidate()]));
+    await slowAll;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await tick();
+    const rows = screen.getAllByTestId("candidate-row");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain("hooded");
+    expect(rows[0].textContent).not.toContain("scarred");
+  });
+
+  it("shows a snippet, copies it and marks the word as added", async () => {
+    const { service } = await openCandidates();
+    const writeText = vi.fn(async () => {});
+    Object.assign(navigator, { clipboard: { writeText } });
+    const decide = vi
+      .spyOn(service, "decideCandidate")
+      .mockResolvedValue({ word: "scarred", decision: "added" });
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /Add to vocabulary/ }),
+    );
+    await fireEvent.change(screen.getByLabelText("Facet"), {
+      target: { value: "role" },
+    });
+    expect(screen.getByTestId("candidate-snippet").textContent).toContain(
+      'Add "scarred" to NPC_PERSON_CUES',
+    );
+    await fireEvent.click(screen.getByRole("button", { name: /Copy/ }));
+    expect(writeText).toHaveBeenCalledWith(
+      expect.stringContaining("ARTWORK_MATCHER_VERSION"),
+    );
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Mark as added" }),
+    );
+    expect(decide).toHaveBeenCalledWith("admin", "scarred", "added");
+  });
+
+  it("offers Restore for an ignored word", async () => {
+    await openCandidates([candidate("ignored")]);
+    expect(await screen.findByRole("button", { name: /Restore/ })).toBeTruthy();
+  });
+
+  it("explains the threshold when empty and shows an error banner on failure", async () => {
+    const { service } = setup();
+    vi.spyOn(service, "candidates")
+      .mockResolvedValueOnce(response([]))
+      .mockRejectedValueOnce(new AdminConsoleError("Candidates down", 500));
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Candidate words" }),
+    );
+    expect(
+      await screen.findByText(/No word has reached 5 runs on 2/),
+    ).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Ignored" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Candidates down",
     );
   });
 });
