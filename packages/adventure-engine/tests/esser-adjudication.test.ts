@@ -199,7 +199,7 @@ describe("ESSER ledger", () => {
         strike(),
         strike({ action: "recover" }),
       ]),
-    ).toHaveLength(2);
+    ).toHaveLength(1);
     expect(
       boundEsserDeclarations(
         Array.from({ length: 4 }, (_, i) =>
@@ -304,5 +304,18 @@ describe("ESSER ledger", () => {
     expect(ids).toContain("rest-1");
     expect(ids).not.toContain("done-0");
     expect(ids).toHaveLength(MAX_ESSER_LEDGER_ENTRIES);
+  });
+
+  it("keeps only the first declaration per target", () => {
+    const kept = boundEsserDeclarations([
+      { target: "player", action: "strike", reason: "Caught." },
+      { target: "player", action: "recover", reason: "Patched up." },
+      { target: "npc", npcName: "Guard", action: "strike", reason: "Hit." },
+      { target: "npc", npcName: " guard ", action: "recover", reason: "Hm." },
+    ]);
+    expect(kept.map((d) => `${d.target}:${d.action}`)).toEqual([
+      "player:strike",
+      "npc:strike",
+    ]);
   });
 });

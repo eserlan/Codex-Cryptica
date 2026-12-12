@@ -95,11 +95,12 @@ export const esserLedgerEntrySchema = z
   .strict();
 
 function declarationKey(d: EsserStrikeDeclaration): string {
-  return `${d.target}:${(d.npcName ?? "").trim().toLowerCase()}:${d.action}`;
+  return `${d.target}:${(d.npcName ?? "").trim().toLowerCase()}`;
 }
 
 /**
- * One declaration per target and action in a turn; an NPC needs a name.
+ * One declaration per target in a turn (the first wins, so a Strike and a
+ * recovery for the same target cannot cancel each other out); an NPC needs a name.
  * Anything else the model sends is dropped rather than guessed at.
  */
 export function boundEsserDeclarations(
