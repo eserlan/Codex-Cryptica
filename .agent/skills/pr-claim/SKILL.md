@@ -7,6 +7,19 @@ description: Claim a Dev-Agents PR review and, when requested, monitor CI, fix f
 
 Respect the requested scope. For claim only, wait for the current review, claim it and report the result. For monitoring, continue through the requested checks. Edit and push only when fixes are authorised. Never merge, enable auto-merge or queue a merge in this workflow. A claim pauses the automated fixer for up to 30 minutes. External merge automation can still act.
 
+## When to act
+
+| Current PR state                  | Action                                                                                            |
+| --------------------------------- | ------------------------------------------------------------------------------------------------- |
+| CI green, review missing          | Keep watching for the review marker.                                                              |
+| Review started or findings posted | Claim once for the current commit. For claim-only requests, verify the comment and stop.          |
+| Already claimed                   | Check the owner and expiry. Avoid duplicate claims and competing edits.                           |
+| CI failed or review has findings  | Investigate both. If fixes are authorised, fix, validate and push. Otherwise report the findings. |
+| New commit pushed by anyone       | Restart both checks and claim the new review when it starts.                                      |
+| Review clean, CI pending          | Skip the claim and wait for CI if monitoring.                                                     |
+| CI green, review clean            | Check remaining threads and requests for changes, then hand back to the owner.                    |
+| PR closed or merged               | Stop writes and report the final state, including unfinished checks.                              |
+
 ## Claim the current review
 
 1. Resolve the repository and PR from the user's link, number or current branch. Read its state, base, head repository, branch and **full head SHA** from GitHub. Use the GitHub connector for comments and reviews and `gh` for CI. Check the [Dev-Agents reference](../dev-agents/SKILL.md) for pause labels and claim rules.
