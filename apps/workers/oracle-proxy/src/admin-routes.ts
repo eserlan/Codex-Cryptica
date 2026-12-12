@@ -11,6 +11,7 @@ import {
   handleAdminArtworkUpload,
   type AdminArtworkEnv,
 } from "./admin-artwork";
+import { routeArtworkVocabulary } from "./admin-artwork-vocabulary";
 import { handleAdminAuditList } from "./admin-audit";
 import {
   handleAdminPublishedDelete,
@@ -37,6 +38,7 @@ import type { CloudBackupEnv } from "./cloud-backup-storage";
  *   PUT    /api/admin/published/{publishId}/suspension
  *   DELETE /api/admin/published/{publishId}/suspension
  *   /api/admin/artwork/*  (see admin-artwork.ts)
+ *   /api/admin/artwork/vocabulary/*  (see admin-artwork-vocabulary.ts)
  *
  * The token is checked before the path is matched, so a wrong token and an
  * unknown path give the same 404.
@@ -117,6 +119,7 @@ function routeArtwork(
     });
   }
   if (id === "candidates") return routeCandidates(request, env, rest);
+  if (id === "vocabulary") return routeArtworkVocabulary(request, env, rest);
   if (id === "generate" && rest.length === 0) {
     return byMethod(request, {
       POST: () => handleAdminArtworkGenerate(request, env),

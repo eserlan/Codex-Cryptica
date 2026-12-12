@@ -110,6 +110,20 @@ A version 2 document is a release: the vocabulary, a `retired` list and `assetTa
 
 Deploy order: apply migration 0007 to the remote D1 database, then deploy the Worker, and only then publish a snapshot.
 
+#### Admin endpoints (#5884, migration 0008)
+
+The Worker stores the editable draft in D1 as deltas against its bundled document: operator-touched words (`artwork_vocabulary_words`), tag overrides for seed assets (`artwork_asset_tags`), releases, pointer events, a per-edit change history (who and when) and a draft revision. Untouched bundled words always come from code. All routes sit under `/api/admin/artwork/vocabulary/`, behind the admin token (a wrong token answers 404), with bounded bodies (8 KiB for edits, 1 KiB for publish and rollback). Every write carries a typed-in `reviewer` name (history only, not a sign-in) and, for existing rows, the `expectedRevision` it saw (409 on mismatch).
+
+- **Edits.** `GET` (draft, built document, issues, live pointers with a health flag, last 50 releases and events, last 100 changes); `PUT|DELETE words/{word}`; `POST words/{word}/rename|retire|reinstate`; `PUT|DELETE tags/{assetId}`; `GET snapshots/{fingerprint}`. An edit builds the whole draft with the same `buildArtworkRelease` the preview uses and is refused (400, with issue codes) only for errors the edit introduces. A rename is stored on the old word's row as `renamed` with `keep_old_as_synonym`; a retired word keeps its row.
+- **Retire guards.** Rule words are refused; an ancestry word still tagged on assets is refused; any other word still in use needs `confirmRemoveFrom` equal to the server's count.
+- **Candidate add.** `PUT words/{word}` with `fromCandidate` (true, or the candidate word when it is added as a synonym) writes the word and the `added` decision in one D1 batch, so a failure writes neither.
+- **Publish and promote.** `POST publish { environment, source: "draft" | <release>, expectedPointer, expectedDraftRevision?, reviewer }`. The snapshot is written only if absent (`etagDoesNotMatch: "*"`), the release row keeps its number for identical content, and the pointer moves by compare-and-swap (`expectedPointer` plus the R2 etag). The replaced release goes to `recent` for 7 days. Production takes only a release number that was live on staging.
+- **Rollback.** `POST rollback { environment, release | "bundled", expectedPointer, reviewer }` to a release that was live in that environment, or to bundled (a `{ bundled: true, recent }` pointer, so the replaced release stays accepted). No snapshot is written.
+- **Failure order.** The pointer move is the commit point. A failed snapshot or release write answers 500 first; a failed event or audit write after it answers 200 with `historyFailed` or `auditFailed`.
+- **Audit.** Actions `artwork.vocabulary-edit`, `artwork.tags-edit`, `artwork.release-publish`, `artwork.release-rollback` carry the reviewer in an optional `actor` field. Reviewer names are never in a snapshot or a public response.
+
+Deploy order for #5884 PR B: apply migration 0008 to the remote D1 database, then deploy the Worker. No new binding is needed: the routes use the existing `BUCKET` and `ANSWER_AGGREGATES` bindings.
+
 ## Offline diagnostic and historical replay (#5398)
 
 Use **Copy full JSON for AI** (or the first **Copy JSON for AI**) in the GM-only Adventure tools. A full diagnostic includes version 1 of `artworkContext`, with the actual semantic theme, enabled/readiness state, catalogue fingerprint, identity index, relevant linked record metadata and artwork associations. Private image paths are replaced by presence markers or redacted snapshot paths; entity lore and unrelated Vault records are not added. The file still contains private adventure data and GM secrets: keep it local. A standalone delta is not a complete current-state snapshot.

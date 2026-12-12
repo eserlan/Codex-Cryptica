@@ -23,6 +23,8 @@ export interface AuditInput {
   action: AdminAuditAction;
   target: AdminAuditEntry["target"];
   reason?: AdminModerationReason;
+  /** The typed-in reviewer name, for routes that record one. */
+  actor?: string;
 }
 
 export interface AuditDeps {
@@ -57,6 +59,7 @@ export async function appendAuditEntry(
         id: input.target.id,
       },
       ...(input.reason ? { reason: input.reason } : {}),
+      ...(input.actor ? { actor: input.actor } : {}),
     });
     await env.BUCKET.put(auditKey(at, id), JSON.stringify(entry), {
       httpMetadata: { contentType: "application/json" },
