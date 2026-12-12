@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Entity } from "schema";
   import { vault } from "#lib/stores/vault.svelte.js";
-  import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
   import VaultArt from "./VaultArt.svelte";
   let { entity, icon }: { entity: Entity; icon: string } = $props();
   let url = $state("");
@@ -35,9 +34,7 @@
       loading="lazy"
       onerror={() => (url = "")}
     />
-  {:else if entity.illustrationId || entity.silhouette || vaultRegistry.activeVaultRecord?.artworkMode}
-    <VaultArt subject={entity} {icon} />
   {:else}
-    <span class="{icon} h-4 w-4" aria-hidden="true"></span>
+    <VaultArt subject={entity} {icon} />
   {/if}
 </span>
