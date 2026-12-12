@@ -84,6 +84,7 @@
     theme = $bindable("Classic Fantasy"),
     isThemeCustomizable = false,
     supportsStreaming = false,
+    beginDemand,
     generate,
     formFields,
     outputExtras = undefined,
@@ -154,6 +155,7 @@
     theme?: string;
     isThemeCustomizable?: boolean;
     supportsStreaming?: boolean;
+    beginDemand?: import("./layout/use-generator-session.svelte").BeginDemand;
     generate: (opts: {
       useAI: boolean;
       onPreview?: (preview: GeneratorOutput) => void;
@@ -309,6 +311,7 @@
     getDocumentLayout: () => documentLayout,
     getContextSelection: () => contextSelection,
     getOutputCard: () => outputCard,
+    beginDemand: () => beginDemand?.(),
     generate: (opts) => generate(opts),
   });
   const effectiveUseAI = $derived(

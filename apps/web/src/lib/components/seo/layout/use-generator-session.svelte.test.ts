@@ -31,6 +31,7 @@ const output = {
 
 function setup(
   options: {
+    beginDemand?: () => (result: unknown) => void;
     generate?: ReturnType<typeof vi.fn>;
     autoGenerateExplicit?: boolean;
     aiModeRequired?: boolean;
@@ -56,6 +57,7 @@ function setup(
         options.documentLayout ?? { content: "Body", lore: "Lore" },
       getContextSelection: () => ({ entities: [], trimmed: false }) as never,
       getOutputCard: () => null,
+      beginDemand: options.beginDemand,
       generate: generate as never,
     });
   });
@@ -551,4 +553,38 @@ describe("useGeneratorSession", () => {
 
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
+});
+
+it("reports only final explicit results and isolates observer failures", async () => {
+  const report = vi.fn(() => {
+    throw Error("offline");
+  });
+  const ctx = setup({
+    beginDemand: () => report,
+    supportsStreaming: true,
+    generate: vi.fn(async (opts) => {
+      opts.onPreview?.(output);
+      return output;
+    }),
+  });
+  await ctx.session.handleGenerate();
+  await ctx.session.handleGenerate({ forceAI: true });
+  expect(report).toHaveBeenCalledTimes(1);
+  expect(ctx.session.errorMessage).toBeFalsy();
+  ctx.cleanup();
+});
+it("drops disposed or failed runs before demand delivery", async () => {
+  const report = vi.fn();
+  const ctx = setup({
+    beginDemand: () => report,
+    generate: vi
+      .fn()
+      .mockRejectedValueOnce(Error("abort"))
+      .mockResolvedValue(output),
+  });
+  await ctx.session.handleGenerate();
+  const pending = ctx.session.handleGenerate();
+  ctx.cleanup();
+  await pending;
+  expect(report).not.toHaveBeenCalled();
 });
