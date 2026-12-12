@@ -20,7 +20,7 @@ There is a second, more urgent problem. One oracle-proxy Worker serves staging a
 4. An injected active vocabulary in the engine: a module-level active instance with a setter and a synchronous `withArtworkVocabulary` scope. Every existing helper delegates to it.
 5. Runtime loading in the browser (a cache-first loader with a timeout and the bundled fallback) and in the Worker (a registry of known documents read from R2).
 6. A Worker read endpoint `GET /api/artwork-vocabulary?env=prod|staging`, backed by immutable R2 snapshots and a per-environment pointer.
-7. An optional `vocabularyVersion` on v4 demand reports. It is sent only when a non-bundled document is active, and it is stored in D1 (additive migration 0006). Replay and priority parse it.
+7. An optional `vocabularyVersion` on v4 demand reports. It is sent only when a non-bundled document is active, and it is stored in D1 (additive migration 0007). Replay and priority parse it.
 8. Docs: `docs/adventure-artwork-demand.md` and `docs/adventure-artwork-backlog.md`.
 
 **Out of scope**
@@ -45,7 +45,7 @@ There is a second, more urgent problem. One oracle-proxy Worker serves staging a
 - [ ] The browser loader falls back to bundled for each of these: an invalid document (schema, rules, fingerprint mismatch, not a superset), an unreachable endpoint (network error, timeout, 5xx) and no published document (404). It never rejects and never blocks catalogue loading by more than its timeout.
 - [ ] The Worker accepts a report whose `vocabularyVersion` is the active snapshot for either environment, or the previous snapshot while it is still inside `acceptUntil`. It rejects an unknown fingerprint and an expired previous one with 400. Cue validation uses the document the report names.
 - [ ] Privacy: only words in the named, reviewed document cross the wire or are stored. Tests show that a word outside it is rejected.
-- [ ] D1 migration 0006 adds a nullable `vocabulary_version`. Rows without it keep their exact signature, so bundled reports aggregate with existing rows.
+- [ ] D1 migration 0007 adds a nullable `vocabulary_version`. Rows without it keep their exact signature, so bundled reports aggregate with existing rows.
 - [ ] The docs describe the document, the fallback, versioning and the release-pair rule.
 
 ## 2. Technical plan
@@ -302,7 +302,7 @@ How this removes the deploy-ordering problem:
 - v4 `parse` destructures `vocabularyVersion` before `parseBase`, in the same way as `origin`, so the strict key list in `artwork-demand.ts` is untouched.
 - `postOriginDemand` loads the registry after admission and resolves the vocabulary: the bundled one if the field is absent, `registry.get(v)` otherwise. An unknown fingerprint returns 400 `{ "error": "Unknown artwork vocabulary" }`. It then runs `withArtworkVocabulary(vocabulary, () => parse(body, parseBase))`; parsing and validation are synchronous.
 - `artwork-demand-query.ts` GET cue filters validate against the union of the registry, so filtering by a remote word works.
-- D1 migration `apps/workers/oracle-proxy/migrations/0006_artwork_demand_vocabulary.sql`: `ALTER TABLE artwork_cue_demand_v4 ADD COLUMN vocabulary_version TEXT;`.
+- D1 migration `apps/workers/oracle-proxy/migrations/0007_artwork_demand_vocabulary.sql`: `ALTER TABLE artwork_cue_demand_v4 ADD COLUMN vocabulary_version TEXT;`.
 - `persist` binds the column. The signature input stays `["artwork-demand/v4", ...values]` when the field is absent and only appends `vocabularyVersion` when present, so existing aggregates do not split.
 - `artwork-demand-origin-query.ts` selects `vocabulary_version`, and `NULL` from the legacy table. The Admin export carries `vocabularyVersion`.
 - Ordering is safe by construction. Clients send the field only when a remote snapshot is active, and a snapshot can only be published after the Worker that understands it is deployed.
@@ -325,7 +325,7 @@ How this removes the deploy-ordering problem:
 
 ## 3. Tasks (TDD first; each lands with its tests)
 
-- [ ] **Task 1: release pair grace window (ships alone, first PR).**
+- [x] **Task 1: release pair grace window (ships alone, first PR).**
   - Tests: extend `apps/workers/oracle-proxy/src/artwork-demand.test.ts` ("origin demand v4": current pair 200, released pair 200, unknown matcher 400, unknown catalogue 400) and add `packages/adventure-artwork-engine/tests/demand-versions.test.ts`.
   - Code: new `src/demand-versions.ts`, re-exported from `demand-telemetry.ts`; edit `apps/workers/oracle-proxy/src/artwork-demand-v4.ts`; new `scripts/artwork-demand-versions.ts` with `scripts/artwork-demand-versions.test.ts` (pair from a fixture directory, `--check` failure message); edit `.github/workflows/deploy-worker.yml`; update the release-pair section of `docs/adventure-artwork-demand.md`, replacing the "deploy the Worker before the client" paragraph.
   - Record production's current pair with `--write --ref origin/main`.
@@ -351,7 +351,7 @@ How this removes the deploy-ordering problem:
   - Registry cases: previous snapshot inside and outside `acceptUntil`, R2 throwing, 60-second memoisation.
   - Route it in `src/index.ts`.
 - [ ] **Task 6: protocol field.**
-  - Add migration `0006_artwork_demand_vocabulary.sql` and edit `artwork-demand-v4.ts`, `artwork-demand-origin-query.ts` and `artwork-demand-query.ts`.
+  - Add migration `0007_artwork_demand_vocabulary.sql` and edit `artwork-demand-v4.ts`, `artwork-demand-origin-query.ts` and `artwork-demand-query.ts`.
   - Engine: `demand-payload.ts`, `demand-origin.ts` types, the readiness field in `demand-telemetry.ts` (if that file crosses 500 lines, move `readyArtworkCatalogue`, `publicArtworkIds` and `validateDemandCatalogue` into `src/demand-catalogue.ts` and re-export them), `demand-replay.ts` and `demand-priority-rows.ts`.
   - Tests:
     - a known remote fingerprint gives 200 and the row stores the column;
@@ -413,12 +413,20 @@ bun scripts/codex-review-stamp.mjs
 - **Forgotten `--write`:** this is now a failed staging deploy with the fix command, not silent data loss.
 - **Remote words cannot match production assets until #5884:** the seed can only use bundled words, which is intentional. In 01/03 remote words feed demand (catalogue-gap rows), which is still useful.
 
-## 7. Open questions for the owner
+## 7. Decisions (owner)
 
-1. **Facet model:** may `facets` be an array, with the creature group split into four, to keep today's behaviour (`snow` is setting and weather; monster matching needs species, family, size and form)? The issue says one `facet` and a single creature group.
-2. **Release pair source:** the spec uses a committed `RELEASED_DEMAND_VERSIONS` with a failing staging-deploy gate. The alternative is a deploy-time `--var` computed from `origin/main`: no commits, but local skill deploys would drift. Should the gate fail the deploy, or only warn?
-3. **Grace for stale production tabs after promotion:** is keeping up to 3 released pairs enough, or do you want a time-based expiry?
-4. **Previous-snapshot grace:** is 7 days via `acceptUntil` right? Clients refresh their cache on each load, so a shorter window would also work.
-5. **Per-environment pointers:** the spec uses `active-staging` / `active-prod`, mirroring feature flags. Do you want that, or one global active snapshot?
-6. **Additive-only remote documents in 01/03:** the superset rule defers retire and rename to #5884. Is that acceptable?
-7. **Matcher bump rule:** any edit to the bundled document requires an `ARTWORK_MATCHER_VERSION` bump, enforced by the pinned fingerprint test. Do you agree, or should the bundled fingerprint always be sent explicitly instead (which changes every payload and splits aggregates)?
+All seven questions are decided as follows.
+
+1. **Facet model: decided.** `facets` is an array per entry, with the creature group split into four (`creature-species`, `creature-family`, `creature-size`, `creature-form`).
+2. **Release pair source: decided.** A committed `RELEASED_DEMAND_VERSIONS` list. The release-pair check in `deploy-worker.yml` fails the deploy and prints the fix command.
+3. **Stale production tabs: decided.** Keep up to 3 released pairs. No time-based expiry.
+4. **Previous-snapshot grace: decided.** 7 days (`acceptUntil`).
+5. **Pointers: decided.** Separate `active-staging` and `active-prod` pointers.
+6. **Remote documents: decided.** In this issue they can only add words (superset rule).
+7. **Matcher bump rule: decided.** Any edit to the bundled document requires an `ARTWORK_MATCHER_VERSION` bump, enforced by the pinned fingerprint test.
+
+**Migration number: decided.** #5885 adds migration `0006_*`, so this issue's D1 migration is `0007_artwork_demand_vocabulary.sql`.
+
+**Delivery.** Two PRs: PR A is Task 1 alone (the release-pair grace window, its check script and the deploy gate); PR B is everything else, on top of PR A.
+
+**Finding while recording the pair (PR A).** `origin/main` (production, deployed 2026-12-11) has `ARTWORK_MATCHER_VERSION = 8` and no v4 endpoint or v4 client at all, so production currently sends only v2/v3 reports, which are never compared against the Worker's version. The recorded released pair is therefore production's real pair, `8:3a6d1c9b...`, and the gate protects the first production promotion that ships the v4 client. `validateDemandCatalogue` does not exist at `origin/main`, so the script computes the same fingerprint as `readyArtworkCatalogue(parseCatalogue(seedArtwork))`.

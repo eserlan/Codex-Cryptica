@@ -46,7 +46,16 @@ Migration 0004 adds `outcome`, `gap`, `candidate_quality`, `selection_source`, `
 - Query `GET /api/artwork-demand?gap=catalogue-gap&type=monster&genre=fantasy&matcherVersion=8` for genuine gap observations (including fallbacks) from the current matcher; `matcherVersion=5` holds classified observations from before the NPC portrait catalogue review. `outcome=fallback` isolates fallback selections; `outcome=exact` and `outcome=partial` distinguish suitability; `outcome=unclassified` isolates historical rows. Outcome/gap filters default to `status=all&displayStatus=not-observed` (except unclassified history); specify `displayStatus=failed` or `loaded` to query delivery observations. General legacy queries may include multiple kinds of observation; do not sum matching and delivery counts as subjects or users.
 - V3 accepts only reviewed type-applicable facets, approved public asset IDs, bounded enum classifications and explicit compatible selections. Actual chosen asset evidence is reassessed rather than equating the best candidate with a saved choice. Raw/unmapped labels, paths, names, IDs and local evidence are not sent. Operational abstentions/opt-outs are displayed locally and not reported. Detection/vocabulary-only observations can have an empty reviewed cue tuple; they contain only public type, genre and categorical status.
 
-Apply migrations through 0005 and deploy the Worker before releasing the v4 client. No production migration, deployment or flag changes are performed by this PR.
+Apply migrations through 0005 and deploy the Worker before releasing the v4 client.
+
+### Release pairs (matcher and catalogue versions)
+
+One Worker serves staging and production, so it is always built from staging's artwork engine. A v4 report names the `matcherVersion` and `catalogueVersion` (the fingerprint of the bundled seed) it was produced with. The Worker accepts a report only when that pair is **either** the Worker's own current pair **or** a pair listed in `RELEASED_DEMAND_VERSIONS` (`packages/adventure-artwork-engine/src/demand-versions.ts`), which records the pairs released to production. Anything else is a non-retryable 400. Pairs are matched whole: a released matcher with the current catalogue is refused.
+
+- Keep at most three released pairs; `--write` keeps the newest three. There is no time-based expiry.
+- Rows keep their own versions, so replay and priority keep releases apart. A released-pair report is still judged by the current assets and matcher, so a claim the current code cannot confirm (for example an asset withdrawn since) is rejected.
+- The staging Worker deploy (`deploy-worker.yml`) runs `bun scripts/artwork-demand-versions.ts --check --ref origin/main` and fails, printing the fix, when production's pair is not recorded. Fix it with `bun scripts/artwork-demand-versions.ts --write --ref origin/main` and commit the change.
+- The list is committed, not injected at deploy time, so a local deploy behaves like CI.
 
 ## Offline diagnostic and historical replay (#5398)
 

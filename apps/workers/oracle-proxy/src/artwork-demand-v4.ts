@@ -2,6 +2,10 @@ import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import {
   attributeDemand,
   ARTWORK_MATCHER_VERSION,
+  RELEASED_DEMAND_VERSIONS,
+  acceptedDemandVersions,
+  isAcceptedDemandVersion,
+  type DemandVersionPair,
   ORIGIN_DEMAND_PROTOCOL,
   validateDemandCatalogue,
   type ClassifiedArtworkDemand,
@@ -53,7 +57,7 @@ type ParseBase = (raw: unknown) => ClassifiedArtworkDemand | null;
 function parse(raw: Record<string, unknown>, parseBase: ParseBase) {
   const { origin, signalKind, requestedGenre, matchedGenre, ...fields } = raw;
   const base = parseBase(fields);
-  if (!base || base.matcherVersion !== ARTWORK_MATCHER_VERSION) return null;
+  if (!base) return null;
   const asset = base.matchedAssetId
     ? publicAssets.get(base.matchedAssetId)
     : undefined;
@@ -129,6 +133,7 @@ export async function postOriginDemand(
   env: Env,
   parseBase: ParseBase,
   now: () => string,
+  released: readonly DemandVersionPair[] = RELEASED_DEMAND_VERSIONS,
 ) {
   const environment = environments.get(request.headers.get("Origin") ?? "");
   if (!environment)
@@ -153,7 +158,11 @@ export async function postOriginDemand(
   if (body === "oversized")
     return jsonResponse(request, env, { error: "Payload too large" }, 413);
   const payload = body && parse(body, parseBase);
-  if (!payload || payload.catalogueVersion !== version)
+  const accepted = acceptedDemandVersions(
+    { matcherVersion: ARTWORK_MATCHER_VERSION, catalogueVersion: version },
+    released,
+  );
+  if (!payload || !isAcceptedDemandVersion(accepted, payload))
     return jsonResponse(
       request,
       env,

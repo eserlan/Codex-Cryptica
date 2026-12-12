@@ -1,6 +1,7 @@
 import {
   validateDemandCatalogue,
   ARTWORK_MATCHER_VERSION,
+  RELEASED_DEMAND_VERSIONS,
 } from "@codex/adventure-artwork-engine/demand";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -555,7 +556,9 @@ describe("origin demand v4", () => {
     origin: "adventure",
     signalKind: "encountered",
   };
-  function setup() {
+  function setup(
+    releasedVersions?: { matcherVersion: number; catalogueVersion: string }[],
+  ) {
     const db = createD1();
     db.sqlite.exec(migration("0005_artwork_demand_origin.sql"));
     const env: Env = {
@@ -574,7 +577,7 @@ describe("origin demand v4", () => {
         }),
         env,
         path,
-        { now },
+        { now, releasedVersions },
       ))!;
     const query = async (filter = "") =>
       (await handleArtworkDemandRoute(
@@ -584,6 +587,48 @@ describe("origin demand v4", () => {
       ))!;
     return { env, db, send, query };
   }
+  describe("release pairs", () => {
+    const released = {
+      matcherVersion: ARTWORK_MATCHER_VERSION - 2,
+      catalogueVersion: "b".repeat(64),
+    };
+    const rows = (db: ReturnType<typeof createD1>) =>
+      db.sqlite
+        .prepare("select count(*) as n from artwork_cue_demand_v4")
+        .get();
+    it("accepts the current pair", async () => {
+      const { send } = setup([]);
+      expect((await send(produced)).status).toBe(200);
+    });
+    it("accepts a released production pair and keeps its own versions", async () => {
+      const { send, db } = setup([released]);
+      const report = { ...produced, ...released };
+      expect((await send(report)).status).toBe(200);
+      expect(
+        db.sqlite
+          .prepare(
+            "select matcher_version as m, catalogue_version as c from artwork_cue_demand_v4",
+          )
+          .get(),
+      ).toEqual({ m: released.matcherVersion, c: released.catalogueVersion });
+    });
+    it("accepts the pair recorded for production by default", async () => {
+      const { send } = setup();
+      const [recorded] = RELEASED_DEMAND_VERSIONS;
+      expect((await send({ ...produced, ...recorded })).status).toBe(200);
+    });
+    it("rejects an unknown matcher or catalogue and a mixed-up pair", async () => {
+      const { send, db } = setup([released]);
+      for (const change of [
+        { matcherVersion: ARTWORK_MATCHER_VERSION + 1 },
+        { catalogueVersion: "f".repeat(64) },
+        { matcherVersion: released.matcherVersion },
+        { catalogueVersion: released.catalogueVersion },
+      ])
+        expect((await send({ ...produced, ...change })).status).toBe(400);
+      expect(rows(db)).toEqual({ n: 0 });
+    });
+  });
   it("reconciles raw counts before limits and keeps v3 readers isolated", async () => {
     const { db, send, query } = setup();
     expect((await post(db, classified, 3))?.status).toBe(200);
