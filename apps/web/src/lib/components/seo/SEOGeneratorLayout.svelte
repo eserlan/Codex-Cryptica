@@ -566,7 +566,10 @@
             subject={{
               type: generatorType,
               title: session.generatedData.title,
-              labels: session.generatedData.labels,
+              labels: [
+                ...session.generatedData.labels,
+                ...(session.generatedData.visualCues ?? []),
+              ],
             }}
           />
         {/if}
