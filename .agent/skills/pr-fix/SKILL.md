@@ -123,8 +123,7 @@ Run targeted unit tests and workspace type checks to verify fixes and conflict r
 bun --filter web test <path/to/affected.test.ts>
 
 # Type-check affected workspaces only (never repository-wide)
-bun scripts/affected-workspaces.mjs --base origin/staging
-(cd apps/web && bunx svelte-check --tsconfig ./tsconfig.json --threshold error)
+bun scripts/typecheck-changed.mjs --base origin/staging
 
 # Recheck PR status after fixes or reruns
 gh pr checks <number> --watch
