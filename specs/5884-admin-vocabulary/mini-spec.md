@@ -32,8 +32,7 @@ Implements [#5884](https://github.com/eserlan/Codex-Cryptica/issues/5884) (Artwo
 
 - Adding _new_ assets from Admin. New images still go through ArtworkStudio's `seed.ts` snippet. Only the tag fields of existing assets become data. Type, genres, alt text, variants, provenance and review stay in code.
 - New facets from Admin. A facet is a matcher rule, so it stays a code change.
-- Reporting `feature` cues in demand telemetry (see Open question 3). Signatures and the v4 payload are unchanged.
-- Per-person identity or roles. "Reviewer" means a holder of the existing admin token (`admin-access.ts`); see Open question 1.
+- Per-person identity or roles. "Reviewer" means a holder of the existing admin token (`admin-access.ts`); see decision 1 (section 8).
 - A scheduled cleanup of old releases. Snapshots are never deleted.
 
 ### Acceptance criteria
@@ -421,7 +420,7 @@ New components, Svelte 5 runes, Tailwind 4 semantic tokens, Iconify classes, eve
 - **Access:** every route is behind the existing admin token (404 on a miss). The public endpoint stays read-only.
 - **Public data:** snapshots and the public endpoint contain words, facets, synonyms, retired words, asset ids, versions and tags, and the label `admin-r<n>`. They never contain reviewer names, change history or candidate counts. A test asserts that no `updated_by`/`by` value appears in the built document.
 - **Candidate words:** only a person can turn one into a vocabulary word, and the add copies only the word. Candidate aggregation, thresholds and retention from #5885 are unchanged.
-- **Telemetry:** still carries only words of the named, reviewed release. #5883's Worker check (cue validation under the named vocabulary) is unchanged, and `feature` words are not reported at all.
+- **Telemetry:** still carries only words of the named, reviewed release. #5883's Worker check (cue validation under the named vocabulary) is unchanged. `feature` words are reported like any other reviewed NPC cue (decision 3), so the backlog shows gaps such as "scarred" and a feature word never leaves the browser unless the named release holds it.
 - **Inputs:** regex-checked words and synonyms, id patterns, bounded bodies, `JSON.parse` only, parameterised D1 statements, and R2 keys built only from a validated fingerprint.
 - **Concurrency:** row revisions, a draft revision and pointer compare-and-swap. A conflict is a 409, never a silent overwrite.
 - **Bounds:** 128 KiB per document, 200 overrides, 1000 entries, 5 `recent` entries per pointer and 32 historical snapshots per replay request, so Worker memory and R2 reads stay bounded.
@@ -602,18 +601,24 @@ Use the Admin on staging. Remote D1 and R2 are shared with production, so publis
 ## 7. Risks
 
 1. **Shared Worker, two seeds.** The Worker validates release claims against staging's seed plus overrides. A production client on an older seed can claim an asset that staging changed, and that report is rejected. This is the same accepted loss as #5883's released pair: small and visible in logs.
-2. **Slow pickup and rollback.** Cache-first loading plus `max-age=300` means a returning browser sees a new release, or a rollback, on its second load. The 7-day acceptance keeps their reports valid. If an urgent rollback must be faster, the loader would need to revalidate the cache before using it, which costs latency on every load (Open question 5).
+2. **Slow pickup and rollback.** Cache-first loading plus `max-age=300` means a returning browser sees a new release, or a rollback, on its second load. The 7-day acceptance keeps their reports valid. If an urgent rollback must be faster, the loader would need to revalidate the cache before using it, which costs latency on every load (decision 5).
 3. **Retiring flips matches.** Removing a tag can broaden matches, and an ancestry tag would flip portraits to human. This is mitigated by the ancestry guard, the count confirmation and the impact preview.
 4. **Draft against code drift.** Storing deltas means a code deploy can conflict with admin rows. The draft shows each conflict and blocks publishing until it is resolved, rather than publishing something ambiguous.
-5. **Self-declared reviewer names.** The audit trail is only as honest as the token holders. True identity needs per-person auth (Open question 1).
+5. **Self-declared reviewer names.** The audit trail is only as honest as the token holders. True identity needs per-person auth (decision 1).
 6. **Size.** Snapshots are small (the vocabulary is about 15 KB, every asset overridden about 27 KB), well inside 128 KiB and the catalogue's 256 KiB parse limit.
 
-## 8. Open questions for the owner
+## 8. Owner decisions (were open questions)
 
-1. **Who is a reviewer?** The admin token is shared, so "who made it" is a self-declared name. Is that enough, or should a per-person secret or Cloudflare Access identity be in scope?
-2. **Feature facet:** confirm the name `feature` (labelled "Visual feature (NPC)"), the weight of 6 (below demographics at 12), at most 4 per asset, and NPC only.
-3. **Feature words in demand:** leave them out of telemetry (recommended for now: no signature or payload change), or report them in `knownCues` so the backlog can show "scarred" gaps? Reporting would need Worker validation changes; the matcher bump in PR A could cover it.
-4. **Production gate:** require a release to have been live on staging before production (as specified), or allow a direct production publish with an extra confirmation?
-5. **Rollback speed:** is second-load pickup acceptable for rollbacks, or should the loader skip its cache when the live ETag differs?
-6. **Admin words with two facets:** the acceptance criterion forbids "a word in two facets". This spec allows exactly one facet for Admin-added words and keeps bundled multi-facet words (`snow`). Is that the intended reading?
-7. **Retired words in the document:** retired words are public in the snapshot (needed for normalisation and the release rule). Any concern?
+All seven were answered by the owner and are now part of this spec.
+
+1. **Who is a reviewer?** Decided: a typed-in reviewer name is enough. Per-person identity is out of scope.
+2. **Feature facet:** Decided, accepted as specified: facet `feature` (label "Visual feature (NPC)"), weight 6, at most 4 per asset, NPC only.
+3. **Feature words in demand:** Decided: feature words **are** included in demand reports, so model visual cues can grow the gallery from actual use and the backlog shows gaps like "scarred". Only reviewed vocabulary words are still sent. Consequences, all in PR A:
+   - `classifiedPublicCues` accepts feature words for NPCs (so the browser reporters, the Worker validation, replay and the backlog CLI agree);
+   - the generator reporter and the Adventure cue summary pass `featureCues` into `knownCues`;
+   - the claim check re-matches with the features, which never change coverage or outcome, so classification is unchanged;
+   - `curationIdentity` lists features as optional cues, so they never create another archetype.
+4. **Production gate:** Decided: a release must have been live on staging before production (as specified).
+5. **Rollback speed:** Decided: second-load pickup is fine; the loader stays cache-first.
+6. **Admin words with two facets:** Decided: one facet for words added in Admin; bundled multi-facet words (`snow`) keep theirs.
+7. **Retired words in the document:** Decided: fine, they are public in the snapshot.
