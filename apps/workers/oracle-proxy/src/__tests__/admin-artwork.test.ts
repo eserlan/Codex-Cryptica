@@ -334,9 +334,9 @@ describe("admin artwork: demand", () => {
     expect(body.protocolVersion).toBe(4);
     expect(body.totals).toEqual({
       generated: 40,
-      encountered: 2,
+      encountered: 11,
       unknown: 4,
-      attributed: 42,
+      attributed: 51,
     });
     expect(body.items).toHaveLength(4);
     expect(body.items[0]).toMatchObject({

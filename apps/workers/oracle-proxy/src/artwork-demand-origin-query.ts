@@ -126,8 +126,8 @@ export async function readOriginRows(
  SELECT ${columns}, origin,signal_kind,requested_genre,matched_genre,environment FROM artwork_cue_demand_v4
  UNION ALL SELECT ${columns},NULL,NULL,NULL,NULL,NULL FROM artwork_cue_demand)
  SELECT *,
- SUM(CASE WHEN signal_kind='generated' AND display_status='not-observed' THEN hit_count ELSE 0 END) OVER () AS generated,
- SUM(CASE WHEN signal_kind='encountered' AND display_status='not-observed' THEN hit_count ELSE 0 END) OVER () AS encountered,
+ SUM(CASE WHEN signal_kind='generated' THEN hit_count ELSE 0 END) OVER () AS generated,
+ SUM(CASE WHEN signal_kind='encountered' THEN hit_count ELSE 0 END) OVER () AS encountered,
  SUM(CASE WHEN origin IS NULL THEN hit_count ELSE 0 END) OVER () AS historical
  FROM observations ${where} ORDER BY hit_count DESC,last_seen_at DESC,signature ASC LIMIT ?`)
     .bind(...values, limit)
