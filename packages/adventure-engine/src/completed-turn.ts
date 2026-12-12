@@ -366,11 +366,17 @@ export function applyCompletedTurn(
   if (clockError) return clockError;
   candidate.turns = [...candidate.turns, turn];
   if (meta.esserEnabled) {
-    recordEsserDeclarations(candidate, proposal.esserStrikes, {
+    const recorded = recordEsserDeclarations(candidate, proposal.esserStrikes, {
       turnId: meta.turnId,
       now,
       strikeRisk: Boolean(meta.esserStrikeRisk),
     });
+    if (!recorded) {
+      return error(
+        "invalid-transition",
+        "Confirm or dismiss some Strike changes before the story continues.",
+      );
+    }
   }
   const newlyRevealedScenarioIds = new Set<string>();
   const scenarioError = markRevealedScenarios(

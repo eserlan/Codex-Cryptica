@@ -131,6 +131,8 @@ export interface EsserLedgerContext {
  * the turn id, so recording the same turn twice adds nothing.
  *
  * - NPC changes are story bookkeeping and are recorded as applied.
+ * Returns false when the ledger is full of unresolved entries.
+ *
  * - A player Strike is applied only when this turn's check was a loss;
  *   otherwise, and for any recovery, a person confirms it first.
  */
@@ -138,9 +140,9 @@ export function recordEsserDeclarations(
   candidate: AdventureSession,
   declarations: readonly EsserStrikeDeclaration[] | undefined,
   context: EsserLedgerContext,
-): void {
+): boolean {
   const bounded = boundEsserDeclarations(declarations);
-  if (bounded.length === 0) return;
+  if (bounded.length === 0) return true;
   const ledger = [...(candidate.esserLedger ?? [])];
   bounded.forEach((declaration, index) => {
     const entryId = `${context.turnId}:esser:${index}`;
@@ -164,9 +166,12 @@ export function recordEsserDeclarations(
     });
   });
   const next = boundEsserLedger(ledger);
-  // With the cap full of unresolved entries nothing can be evicted. Leave the
-  // ledger as it was rather than write one the session schema would reject.
-  if (next.length <= MAX_ESSER_LEDGER_ENTRIES) candidate.esserLedger = next;
+  // With the cap full of unresolved entries nothing can be evicted. Report it
+  // so the turn is refused rather than losing a declaration or writing a
+  // ledger the session schema would reject.
+  if (next.length > MAX_ESSER_LEDGER_ENTRIES) return false;
+  candidate.esserLedger = next;
+  return true;
 }
 
 /**

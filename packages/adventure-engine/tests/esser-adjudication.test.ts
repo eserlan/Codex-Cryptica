@@ -341,11 +341,7 @@ describe("ESSER ledger", () => {
       { ...proposal(), esserStrikes: [strike()] },
       { ...esserMeta, turnId: "turn-9" },
     );
-    expect(result.ok && result.value.esserLedger).toHaveLength(
-      MAX_ESSER_LEDGER_ENTRIES,
-    );
-    expect(
-      adventureSessionSchema.safeParse(result.ok ? result.value : null).success,
-    ).toBe(true);
+    // The turn is refused, never committed with its Strike silently lost.
+    expect(result.ok).toBe(false);
   });
 });
