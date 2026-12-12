@@ -15,7 +15,18 @@ import { recordGeneratedEntity } from "./record-generated-entity";
 type DocumentLayout = ReturnType<typeof getGeneratorDocumentLayout>;
 type ContextSelection = ReturnType<typeof getContextSelection>;
 
+export type BeginDemand = () => ((result: GeneratorOutput) => void) | undefined;
+type RunOptions = { forceAI?: boolean; automatic?: boolean };
+function beginObservation(options: RunOptions, begin?: BeginDemand) {
+  if (options.forceAI || options.automatic) return;
+  try {
+    return begin?.();
+  } catch {
+    return undefined;
+  }
+}
 export interface GeneratorSessionInputs {
+  beginDemand?: BeginDemand;
   getCanonicalPath: () => string | undefined;
   getInitialDraft: () => GeneratorOutput | null;
   getInitialDraftIsUserGenerated: () => boolean;
@@ -66,6 +77,9 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
   let currentPagePath = $state<string | undefined>(undefined);
   let restoredUseAIPath: string | undefined;
   let generationRunId = 0;
+  $effect(() => () => {
+    generationRunId += 1;
+  });
   let appliedInitialDraft: GeneratorOutput | null | undefined;
   let autoDraftAttemptedForPath = $state<string | undefined>(undefined);
 
@@ -136,7 +150,7 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
     const canonicalPath = inputs.getCanonicalPath();
     if (autoDraftAttemptedForPath === canonicalPath) return;
     autoDraftAttemptedForPath = canonicalPath;
-    void handleGenerate();
+    void handleGenerate({ automatic: true });
   }
 
   async function handleGenerateOnMount() {
@@ -228,8 +242,26 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
     return inputs.generate({ useAI });
   }
 
-  async function handleGenerate(options: { forceAI?: boolean } = {}) {
+  function completeResult(
+    result: GeneratorOutput,
+    report: ReturnType<typeof beginObservation>,
+  ) {
+    if (!result) return;
+    try {
+      report?.(result);
+    } catch {
+      /* Best effort only. */
+    }
+    try {
+      recordCurrentOutputInHub(result);
+    } catch (err) {
+      console.warn("Failed to finish generated-result bookkeeping:", err);
+    }
+  }
+
+  async function handleGenerate(options: RunOptions = {}) {
     if (isGenerating) return;
+    const report = beginObservation(options, inputs.beginDemand);
     const requestId = ++generationRunId;
     const requestPath = inputs.getCanonicalPath();
     const isCurrentRequest = () =>
@@ -278,13 +310,7 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
       // generation did not complete, so it must not count as one.
       trackEvent("generator_completed", { generator_type: generatorType });
 
-      try {
-        if (result) recordCurrentOutputInHub(result);
-      } catch (err) {
-        // Generation has already succeeded. Hub bookkeeping
-        // failures must not turn that run into a generation failure.
-        console.warn("Failed to finish generated-result bookkeeping:", err);
-      }
+      completeResult(result, report);
     } finally {
       if (isCurrentRequest()) isGenerating = false;
     }

@@ -1,0 +1,104 @@
+import { expect, it, vi } from "vitest";
+import { GeneratorArtworkReporter } from "./generator-artwork-report";
+import { captureGenerator } from "./generator-artwork-subjects";
+import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
+const fake = {
+  title: "Secret Name",
+  content: "secret prompt",
+  labels: ["Secret Name"],
+  business: { identity: { type: "tavern" }, leadership: { role: "guard" } },
+} as unknown as GeneratorOutput;
+const project = captureGenerator(
+  "business",
+  { business: { genre: "Fantasy" } } as never,
+  "Cyberpunk",
+)!;
+function setup() {
+  const post = vi.fn(async (_url: string, _opts: RequestInit) =>
+    Response.json({ ok: true, protocolVersion: 4 }),
+  );
+  const enabled = vi.fn(async () => true);
+  const catalogue = vi.fn(async (): Promise<[]> => []);
+  const wait = vi.fn(async () => {});
+  const reporter = new GeneratorArtworkReporter({
+    post,
+    enabled,
+    catalogue,
+    wait,
+    url: () => "https://worker.test",
+  });
+  const controller = new AbortController();
+  const send = (run = {}) =>
+    reporter.report(run, project(fake)!, controller.signal);
+  return { send, controller, enabled, catalogue, post, wait };
+}
+it("submits final business subjects once per run without transmitting source text", async () => {
+  const { send, post } = setup();
+  const key = {};
+  await Promise.all([send(key), send(key)]);
+  expect(post).toHaveBeenCalledTimes(2);
+  for (const [url, init] of post.mock.calls) {
+    expect(url).toBe("https://worker.test/api/artwork-demand/v4");
+    expect(init).toMatchObject({
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+    });
+    expect(init.body).not.toMatch(/secret|prompt|business/i);
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      requestedGenre: "fantasy",
+      signalKind: "generated",
+    });
+  }
+  await send();
+  expect(post).toHaveBeenCalledTimes(4);
+});
+it("drops disabled, unavailable, aborted and ambiguous requests", async () => {
+  const { send, enabled, catalogue, post, controller, wait } = setup();
+  enabled.mockResolvedValueOnce(false);
+  await send();
+  catalogue.mockRejectedValueOnce(Error("offline"));
+  await send();
+  expect(post).not.toHaveBeenCalled();
+  post
+    .mockRejectedValueOnce(Error("lost"))
+    .mockResolvedValueOnce(new Response(null, { status: 500 }));
+  await send();
+  expect(wait).not.toHaveBeenCalled();
+  controller.abort();
+  await send();
+  expect(post).toHaveBeenCalledTimes(2);
+});
+it("backs off only confirmed pre-write failures, respecting revocation and the attempt limit", async () => {
+  const { send, enabled, post, wait } = setup();
+  post.mockImplementation(async () =>
+    Response.json({ protocolVersion: 4, retryable: true }, { status: 503 }),
+  );
+  await send();
+  expect(post).toHaveBeenCalledTimes(6);
+  expect(wait).toHaveBeenCalledTimes(4);
+  wait.mockImplementation(async () => {
+    enabled.mockResolvedValue(false);
+  });
+  await send();
+  expect(post).toHaveBeenCalledTimes(8);
+});
+it("checks eligibility again when metadata resolves and never replays ambiguous writes", async () => {
+  const { send, post, catalogue, enabled, wait } = setup();
+  catalogue.mockImplementationOnce(async () => {
+    enabled.mockResolvedValue(false);
+    return [];
+  });
+  await send();
+  expect(post).not.toHaveBeenCalled();
+  enabled.mockResolvedValue(true);
+  post
+    .mockResolvedValueOnce(
+      Response.json({ protocolVersion: 3, retryable: true }, { status: 503 }),
+    )
+    .mockResolvedValueOnce(Response.json({ ok: true, protocolVersion: 3 }));
+  const key = {};
+  await send(key);
+  await send(key);
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(wait).not.toHaveBeenCalled();
+});

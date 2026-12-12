@@ -20,7 +20,7 @@ Deliver the shared v4 contract, Worker validation and queries, additive D1 migra
 - [ ] Cyberpunk and native science-fiction requests using the same portrait remain distinct. A reviewed broader substitute receives at most partial credit. An unsupported genre never becomes a catalogue miss.
 - [ ] An evaluated miss has no matched genre. Private choices, insufficient cues, unknown vocabulary, unavailable catalogues and failed image loads cannot create false missing-art candidates.
 - [ ] v1–v3 reads, writes, signatures and counts survive migration and rollback. Historical origin, kind and requested genre remain unknown. Existing clients cannot count generator rows accidentally.
-- [ ] Invalid combinations, arbitrary strings, extra fields, unverified public IDs, oversized bodies and batches cause zero writes. Disabled reporting, opt-out and unavailable consent cause zero requests. Worker failure never delays or fails play.
+- [ ] Invalid combinations, arbitrary strings, extra fields, unverified public IDs, oversized bodies and batches cause zero writes. Disabled reporting, opt-out and unresolved flags cause zero requests. Worker failure never delays or fails play.
 - [ ] Staging proves both origins, old-client compatibility, filtered totals, rejection paths and independent rollback using isolated synthetic data.
 
 ## 2. Technical plan
@@ -69,7 +69,7 @@ In `apps/workers/oracle-proxy/src/`, extend dispatch in `artwork-demand.ts` and 
 
 In `apps/web/src/lib/services/adventure/artwork/artwork-demand-reporter.ts`, inject eligibility, transport and clock through the constructor. Keep current Adventure readiness, bounded session deduplication and separate delivery semantics. #5867 will deduplicate per completed run in memory. Never transmit run IDs, nonces, names, prompts, prose, raw labels, private paths or user, session or vault identifiers.
 
-The default-off `artworkDemandTelemetry` feature flag controls rollout. It cannot establish public user consent. Require affirmative permission covering anonymous artwork reporting and honour all opt-outs. If permission cannot be verified, keep public reporting off. Recheck eligibility before sending and retrying. Drop queued work on revocation and cancel pending requests where possible. Never replay an ambiguous write.
+The default-off `artworkDemandTelemetry` feature flag controls rollout. Per #5867, anonymous public generator counts use the operator flag and honour opt-outs without a separate prompt. Recheck eligibility before sending and retrying. Drop queued work on revocation and cancel pending requests where possible. Never replay an ambiguous write.
 
 Accept only a v4 acknowledgement. Retry only 429 or an explicit v4 pre-write retryable 503, at most three attempts total and at least 60 seconds apart. Keep reporting asynchronous and independent of generation, image loading and gameplay. No persistent retry queue.
 
@@ -81,7 +81,7 @@ Roll out migration → compatible Worker → Adventure client → eligible gener
 - [ ] Implement the shared contract and derived quality. Pin v3 fixtures and verify reordered cues produce the same v4 key.
 - [ ] Test the additive migration on seeded v1–v3 data, repeated upserts and old-reader rollback. Implement bounded Worker writes, filters and totals. Test missing limiter, throttling, malformed and chunked bodies, duplicate counts and a detail limit of one.
 - [ ] Upgrade the Adventure reporter with fake-clock tests for consent changes, cancellation, ambiguous responses and old-server rejection. Publish reusable fixtures for #5867 and #5868.
-- [ ] Update `docs/adventure-artwork-demand.md` and `docs/adventure-artwork-backlog.md` with field definitions, consent gates, examples, rollout and recovery. Demonstrate the acceptance counts against isolated staging D1 before enabling public traffic.
+- [ ] Update `docs/adventure-artwork-demand.md` and `docs/adventure-artwork-backlog.md` with field definitions, eligibility gates, examples, rollout and recovery. Demonstrate the acceptance counts against isolated staging D1 before enabling public traffic.
 
 ## 4. Verification gate
 
