@@ -275,14 +275,14 @@ describe("artwork curation: studio", () => {
     })) as HTMLButtonElement;
     // Alt text is pre-filled from the proposal so publish is ready; clearing it disables publish.
     const altInput = studio.getByLabelText(/Alt text/) as HTMLInputElement;
-    expect(altInput.value).toMatch(/Portrait of fantasy.*official/i);
+    expect(altInput.value).toMatch(/Portrait of pirate.*official/i);
     expect(publish.disabled).toBe(false);
     await fireEvent.input(altInput, { target: { value: "" } });
     expect(publish.disabled).toBe(true);
     // The next number free in the bundled catalogue.
     const id = (studio.getByLabelText(/Catalogue id/) as HTMLInputElement)
       .value;
-    expect(id).toMatch(/^npc-fantasy-official-\d{2}$/);
+    expect(id).toMatch(/^npc-pirate-official-\d{2}$/);
     expect(seedArtwork.some((asset) => asset.id === id)).toBe(false);
     await fireEvent.input(altInput, {
       target: { value: "Stern city official in a dark coat." },
