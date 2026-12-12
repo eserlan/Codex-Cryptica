@@ -23,7 +23,7 @@
       await vaultRegistry.setArtworkMode(select.value as ArtworkMode);
     } catch {
       error = true;
-      select.value = record?.artworkMode ?? "silhouettes-only";
+      select.value = record?.artworkMode ?? "illustrations-first";
     } finally {
       saving = false;
     }
@@ -39,7 +39,7 @@
       id="vault-artwork"
       class="w-full rounded border border-chrome-border bg-chrome-surface p-2"
       disabled={saving}
-      value={record.artworkMode ?? "silhouettes-only"}
+      value={record.artworkMode ?? "illustrations-first"}
       onchange={(e) => save(e.currentTarget)}
     >
       {#each Object.entries(modes) as [value, label] (value)}<option {value}

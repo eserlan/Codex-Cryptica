@@ -10,14 +10,14 @@ vi.mock("#lib/stores/vault-registry.svelte.js", () => ({
   },
 }));
 vi.mock("#lib/stores/vault.svelte.js", () => ({ vault: { allEntities: [] } }));
-it("keeps legacy silhouettes and saves a new order", async () => {
+it("defaults unset vaults to illustrations first and saves a new order", async () => {
   const view = render(VaultArtworkSettings);
   const select = view.getByRole("combobox") as HTMLSelectElement;
-  expect(select.value).toBe("silhouettes-only");
+  expect(select.value).toBe("illustrations-first");
   expect(select.options).toHaveLength(5);
-  await fireEvent.change(select, { target: { value: "illustrations-first" } });
+  await fireEvent.change(select, { target: { value: "silhouettes-first" } });
   expect(vaultRegistry.setArtworkMode).toHaveBeenCalledWith(
-    "illustrations-first",
+    "silhouettes-first",
   );
 });
 it("restores the last saved choice on disk failure", async () => {
@@ -28,5 +28,5 @@ it("restores the last saved choice on disk failure", async () => {
   const select = view.getByRole("combobox") as HTMLSelectElement;
   await fireEvent.change(select, { target: { value: "off" } });
   expect(await view.findByRole("alert")).toBeTruthy();
-  expect(select.value).toBe("silhouettes-only");
+  expect(select.value).toBe("illustrations-first");
 });
