@@ -24,6 +24,6 @@
     getIconClass(categories.getCategory(subject.type ?? "note")?.icon)}
   {large}
   {illustrationOnly}
-  mode={vaultRegistry.activeVaultRecord?.artworkMode ?? "silhouettes-only"}
+  mode={vaultRegistry.activeVaultRecord?.artworkMode ?? "illustrations-first"}
   theme={themeStore.activeTheme?.id ?? "workspace"}
 />
