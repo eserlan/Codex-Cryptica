@@ -96,7 +96,9 @@ it("repaints on order changes and preserves chosen catalogue art when off", asyn
       entity: { type: "location", title: "Tavern", illustrationId },
     }),
   });
-  expect(await first.resolveSilhouetteUrl(node())).toContain("-preview-");
+  expect(
+    await first.resolveSilhouetteUrl(node("loc-fantasy-castle-02")),
+  ).toContain("castle-02-preview");
   expect(await off.resolveSilhouetteUrl(node())).toBe("none");
   expect(
     await off.resolveSilhouetteUrl(node("loc-fantasy-castle-02")),
