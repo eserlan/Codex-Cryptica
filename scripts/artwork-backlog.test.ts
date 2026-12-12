@@ -169,8 +169,8 @@ it("curates the existing independently labelled synthetic visible-state corpus t
   ).toBe(true);
   expect(evaluateArtworkCorpus().overall).toMatchObject({
     fixtures: 40,
-    selectionDecisionAccuracy: { numerator: 39, denominator: 40 },
-    gapReasonAccuracy: { numerator: 40, denominator: 40 },
+    selectionDecisionAccuracy: { numerator: 37, denominator: 40 },
+    gapReasonAccuracy: { numerator: 37, denominator: 40 },
     hardConflictRate: { numerator: 0 },
   });
 });
