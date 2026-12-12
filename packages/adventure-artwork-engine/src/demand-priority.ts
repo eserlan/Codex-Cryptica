@@ -218,9 +218,15 @@ const byRaw = (a: DemandOpportunity, b: DemandOpportunity) =>
 
 function scored(rows: readonly PriorityObservation[], resolved: Resolved) {
   const groups = accumulate(rows, resolved);
+  // Coverage depends on the catalogue, never on weights: a zero weight or
+  // factor can drop an unmet subject from the weighted queue, not cover it.
+  const unmet = groups.filter((group) => group.unmetObservations > 0);
   return {
-    queue: groups.filter((group) => group.score > 0).toSorted(byScore),
-    covered: groups.filter((group) => group.score === 0).toSorted(byRaw),
+    queue: unmet.filter((group) => group.score > 0).toSorted(byScore),
+    unmet,
+    covered: groups
+      .filter((group) => group.unmetObservations === 0)
+      .toSorted(byRaw),
   };
 }
 
@@ -308,8 +314,8 @@ export function rankUnmetDemand(
   options: PriorityOptions = {},
 ) {
   const resolved = resolvePriorityOptions(options);
-  const { queue, covered } = scored(rows, resolved);
-  const totals = totalsOf([...queue, ...covered]);
+  const { queue, unmet, covered } = scored(rows, resolved);
+  const totals = totalsOf([...unmet, ...covered]);
   const top = queue.slice(0, resolved.limit);
   const view = (kind: DemandSignalKind) =>
     scored(
@@ -326,7 +332,7 @@ export function rankUnmetDemand(
     totalOpportunities: queue.length,
     opportunities: queue,
     top,
-    rawTop: queue.toSorted(byRaw).slice(0, resolved.limit),
+    rawTop: unmet.toSorted(byRaw).slice(0, resolved.limit),
     views: { generated: view("generated"), encountered: view("encountered") },
     covered,
     sensitivity: sensitivity(

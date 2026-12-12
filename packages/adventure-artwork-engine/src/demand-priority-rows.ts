@@ -124,16 +124,26 @@ function excludedReason(
   return "non-evaluable";
 }
 
+/** Conflicting, mismatched or origin-less signal kinds are never guessed. */
+function invalidAttribution(attribution: Attribution | null | undefined) {
+  if (attribution === null) return true;
+  if (!attribution || attribution.origin === null)
+    return (attribution?.signalKind ?? null) !== null;
+  return !consistentPair(attribution);
+}
+
+const isDelivery = (h: ArtworkDemandReplayRow["historical"]) =>
+  h.displayStatus === "loaded" || h.displayStatus === "failed";
+
 /** Reasons an attribution or row can never be scored, before quality. */
 function rowDiagnostic(
   h: ArtworkDemandReplayRow["historical"],
   attribution: Attribution | null | undefined,
 ): DemandDiagnostic | null {
-  if (attribution === null) return "invalid";
-  if (!attribution || attribution.origin === null)
-    return attribution?.signalKind == null ? "historical-unknown" : "invalid";
-  if (!consistentPair(attribution)) return "invalid";
-  if (h.displayStatus !== "not-observed") return "delivery";
+  if (invalidAttribution(attribution)) return "invalid";
+  // Delivery events stay delivery even on legacy rows without attribution.
+  if (isDelivery(h)) return "delivery";
+  if (!attribution?.origin) return "historical-unknown";
   if (!reviewedMapping(attribution.requestedGenre, h))
     return "unsupported-genre";
   return null;
@@ -174,7 +184,7 @@ function classify(
   const h = row.historical;
   const reason = rowDiagnostic(h, attribution);
   if (reason) return { kind: "diagnostic", reason, row };
-  const attributed = attribution!;
+  const attributed = attribution!; // rowDiagnostic rejected missing attribution
   if (recordedQuality(h, attributed) === "excluded")
     return { kind: "diagnostic", reason: excludedReason(h), row };
   const requestedGenre = attributed.requestedGenre ?? h.genre;

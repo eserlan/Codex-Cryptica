@@ -174,6 +174,32 @@ async function rows(assets: ArtworkAsset[]) {
         signalKind: "generated",
         observationCount: 3,
       }),
+      // Legacy delivery event with no attribution: delivery, not historical.
+      match(sfInnkeeper.id, {
+        genre: "science-fiction",
+        knownCues: ["innkeeper"],
+        demographicCues: [],
+        selectedAssetType: "npc",
+        displayStatus: "failed",
+        origin: null,
+        signalKind: null,
+        requestedGenre: null,
+        matchedGenre: null,
+        observationCount: 6,
+      }),
+      // A signal kind without an origin stays invalid, even for delivery.
+      match(sfInnkeeper.id, {
+        genre: "science-fiction",
+        knownCues: ["innkeeper"],
+        demographicCues: [],
+        selectedAssetType: "npc",
+        displayStatus: "loaded",
+        origin: null,
+        signalKind: "encountered",
+        requestedGenre: null,
+        matchedGenre: null,
+        observationCount: 1,
+      }),
     ],
   };
 }
@@ -197,12 +223,12 @@ describe("prioritiseArtworkDemand", () => {
     ]);
     expect(report.diagnostics.observations).toEqual({
       "historical-unknown": 11,
-      delivery: 9,
+      delivery: 15,
       "private-or-override": 7,
       "vocabulary-or-detection": 5,
       "unsupported-genre": 25,
       "non-evaluable": 0,
-      invalid: 3,
+      invalid: 4,
     });
     expect(report.unreportedGenres).toContain("western");
     expect(report.coverage).toContainEqual({
@@ -260,7 +286,7 @@ describe("prioritiseArtworkDemand", () => {
     expect(adventure.top).toMatchObject([
       { key: "npc:fantasy:dwarf+smith", score: 6 },
     ]);
-    expect(adventure.diagnostics.observations.delivery).toBe(9);
+    expect(adventure.diagnostics.observations.delivery).toBe(15);
     const partial = prioritiseArtworkDemand(items, assets, catalogue, {
       filters: { quality: "partial", requestedGenre: "cyberpunk", type: "npc" },
     });

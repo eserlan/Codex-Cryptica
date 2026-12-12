@@ -173,4 +173,36 @@ describe("unmet demand ranking", () => {
     ).toThrow();
     expect(rankUnmetDemand([]).influence.generatedShare).toBeNull();
   });
+
+  it("keeps unmet subjects out of covered when a weight or factor is zero", () => {
+    const encounters = obs({
+      cues: ["guard"],
+      quality: "missing",
+      observations: 2,
+      signalKind: "encountered",
+    });
+    const noEncounters = rankUnmetDemand([dwarfSmiths, encounters], {
+      weights: { encountered: 0 },
+    });
+    expect(noEncounters.top.map((o) => o.key)).toEqual([
+      "npc:fantasy:dwarf+smith",
+    ]);
+    expect(noEncounters.rawTop.map((o) => o.key)).toEqual([
+      "npc:fantasy:dwarf+smith",
+      "npc:fantasy:guard",
+    ]);
+    expect(noEncounters.covered).toEqual([]);
+    expect(noEncounters.totals.unmetObservations).toBe(42);
+
+    const noPartial = rankUnmetDemand(generatorOnly, {
+      deficiency: { partial: 0 },
+    });
+    expect(noPartial.opportunities.map((o) => o.key)).not.toContain(
+      "npc:cyberpunk:innkeeper",
+    );
+    expect(noPartial.rawTop[0]!.key).toBe("npc:cyberpunk:innkeeper");
+    expect(noPartial.covered.map((o) => o.key)).toEqual([
+      "location:fantasy:tavern",
+    ]);
+  });
 });
