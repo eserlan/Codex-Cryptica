@@ -33,7 +33,7 @@
       : "h-full w-full object-cover",
   );
   const glyphClass = $derived(
-    large ? "mx-auto block h-20 w-20" : "absolute inset-0",
+    large ? "mx-auto block h-40 w-40 sm:h-56 sm:w-56" : "absolute inset-0",
   );
   let art = $state.raw<LibraryArt>({});
   let failed = $state(false);
