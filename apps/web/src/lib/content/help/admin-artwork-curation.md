@@ -30,7 +30,7 @@ The demand endpoint includes at most the 5,000 most observed rows; the tab repor
 
 The **Candidate words** view lists unknown single words that AI-written characters used as visual cues. A word shows up only after it has been counted 5 times on at least 2 different days. Choose an environment to filter, or leave it on All.
 
-- **Add to vocabulary** shows a snippet to copy into a code change. Pick the facet it belongs to; "No facet yet" gives you text for an issue. When the change has merged, choose **Mark as added**.
+- **Add to vocabulary** shows a ready-made snippet for a code change. Pick the facet it belongs to; "No facet yet" gives you text for an issue. When the change has merged, choose **Mark as added**.
 - **Ignore** hides a word. Use the Ignored view and **Restore** to bring it back.
 
 Nothing is added to the vocabulary automatically. Counts are deleted after 180 days.
