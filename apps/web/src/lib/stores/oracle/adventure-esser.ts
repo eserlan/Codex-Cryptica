@@ -63,6 +63,7 @@ export class AdventureEsser {
   private canRoll(session: AdventureSession): boolean {
     const state = this.runtime.state;
     return !(
+      state.readOnly ||
       session.pendingRoll?.suppliedOutcome ||
       state.oocGenerating ||
       state.rollMutationPending

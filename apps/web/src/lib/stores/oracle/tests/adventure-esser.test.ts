@@ -331,6 +331,19 @@ describe("native ESSER adjudication (cross-layer)", () => {
     expect(manager.session?.pendingRoll).toBeNull();
     expect(manager.session?.turns).toHaveLength(1);
   });
+  it("runs no check in a read-only session, so no roll is lost", async () => {
+    const run = vi.fn();
+    const h = harness({ d20: 4 });
+    const port = { ...h.port, runCheck: run };
+    const { manager } = managerFor(port, strikeOnPlayer);
+    await manager.start(startInput);
+    await manager.submitAction("Slip past the guard");
+    manager.readOnly = true;
+    await manager.rollEsserCheck();
+    expect(run).not.toHaveBeenCalled();
+    expect(manager.session?.pendingRoll?.suppliedOutcome).toBeUndefined();
+  });
+
   it("settles waiting Strikes once a read-only session takes control", async () => {
     const h = harness({ d20: 4 });
     const { manager } = managerFor(h.port, strikeOnPlayer);

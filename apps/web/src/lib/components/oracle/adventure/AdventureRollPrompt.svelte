@@ -145,7 +145,7 @@
           >{/if}{#if esserRequired}<button
             class="min-h-12 rounded-md border border-theme-text/70 px-4 py-2 text-theme-text"
             type="button"
-            disabled={actionsDisabled}
+            disabled={actionsDisabled || manager.readOnly}
             onclick={() => void manager.rollEsserCheck()}>Roll check</button
           >{/if}{#if manager.session.pendingRoll.dice}<button
             class="min-h-12 rounded-md border border-theme-text/70 px-4 py-2 text-theme-text"

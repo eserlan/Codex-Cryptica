@@ -229,6 +229,33 @@ describe("AdventureRollPrompt", () => {
     expect(screen.getByRole("button", { name: "Report outcome" })).toBeTruthy();
   });
 
+  it("disables Roll check in a read-only session", () => {
+    render(AdventureRollPrompt, {
+      props: {
+        manager: manager({
+          esserActive: true,
+          readOnly: true,
+          session: {
+            pendingRoll: {
+              uncertainty: "Will Mara slip past?",
+              stakes: "Being caught",
+              suppliedOutcome: undefined,
+              esserCheck: {
+                mode: "standard",
+                attribute: "Agility",
+                label: "Slip past",
+              },
+            },
+          },
+        }),
+      },
+    });
+    const button = screen.getByRole("button", {
+      name: "Roll check",
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+  });
+
   it("shows the recorded ESSER result", () => {
     render(AdventureRollPrompt, {
       props: {
