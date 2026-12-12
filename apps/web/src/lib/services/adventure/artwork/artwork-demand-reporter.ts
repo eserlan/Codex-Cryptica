@@ -2,9 +2,10 @@ import { resolveOracleProxyUrl } from "#lib/config/oracle-proxy.js";
 import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
 import { collectArtworkDemandPayloads } from "@codex/adventure-artwork-engine";
 import {
-  CLASSIFIED_DEMAND_PROTOCOL,
+  ORIGIN_DEMAND_PROTOCOL,
+  attributeDemand,
   type ArtworkCatalogueReadiness,
-  type ClassifiedArtworkDemand,
+  type OriginDemand,
 } from "@codex/adventure-artwork-engine/demand";
 import type { ArtworkCueIndicator } from "./artwork-cue-summary";
 
@@ -24,6 +25,7 @@ type DeliveryState =
   | "uncertain"
   | "exhausted";
 interface DeliveryEntry {
+  controller?: AbortController;
   state: DeliveryState;
   attempts: number;
   retryAt: number;
@@ -38,7 +40,7 @@ function acknowledgementState(
   response: Response,
   body: { ok?: boolean; protocolVersion?: number; retryable?: boolean },
 ): DeliveryState {
-  if (body.protocolVersion !== CLASSIFIED_DEMAND_PROTOCOL) return "uncertain";
+  if (body.protocolVersion !== ORIGIN_DEMAND_PROTOCOL) return "uncertain";
   if (response.ok && body.ok === true) return "acknowledged";
   return response.status === 503 && body.retryable === true
     ? "retryable"
@@ -101,14 +103,18 @@ export class ArtworkDemandReporter {
     this.sessions.set(sessionId, entries);
     if (this.sessions.size > MAX_SESSIONS) {
       const oldest = this.sessions.keys().next().value;
-      if (oldest !== undefined) this.sessions.delete(oldest);
+      if (oldest !== undefined) {
+        for (const entry of this.sessions.get(oldest)!.values())
+          entry.controller?.abort();
+        this.sessions.delete(oldest);
+      }
     }
     return entries;
   }
 
   private enqueue(
     entries: Map<string, DeliveryEntry>,
-    payload: ClassifiedArtworkDemand,
+    payload: OriginDemand,
     baseUrl: string,
   ): void {
     const signature = JSON.stringify(payload);
@@ -124,15 +130,33 @@ export class ArtworkDemandReporter {
     };
     entry.state = "pending";
     entry.attempts++;
+    entry.controller = new AbortController();
     entries.set(signature, entry);
     void this.send(entry, payload, baseUrl);
   }
 
-  private reportingUrl(): string | null {
+  suspend() {
+    for (const entries of this.sessions.values()) {
+      for (const entry of entries.values()) {
+        if (entry.state === "retryable") entry.state = "exhausted";
+        if (entry.state === "pending") {
+          entry.state = "uncertain";
+          entry.controller?.abort();
+        }
+      }
+    }
+  }
+
+  private reportingUrl(disabled?: boolean): string | null {
     try {
-      if (!this.isEnabled() || !this.isOnline()) return null;
+      if (disabled || !this.isEnabled()) {
+        this.suspend();
+        return null;
+      }
+      if (!this.isOnline()) return null;
       return this.resolveProxyUrl().replace(/\/+$/, "") || null;
     } catch {
+      this.suspend();
       return null;
     }
   }
@@ -142,36 +166,36 @@ export class ArtworkDemandReporter {
     sessionId: string | null,
     catalogue: ArtworkCatalogueReadiness,
   ): void {
-    if (
-      !sessionId ||
-      !summary ||
-      summary.reportingDisabled ||
-      catalogue.status !== "ready"
-    )
+    const baseUrl = this.reportingUrl(summary?.reportingDisabled);
+    if (!baseUrl || !sessionId || !summary || catalogue.status !== "ready")
       return;
     const payloads = collectArtworkDemandPayloads(summary, catalogue);
     if (!payloads.length) return;
-    const baseUrl = this.reportingUrl();
-    if (!baseUrl) return;
     const entries = this.sessionEntries(sessionId);
-    for (const payload of payloads) this.enqueue(entries, payload, baseUrl);
+    for (const base of payloads) {
+      const payload = encounterDemand(base, catalogue);
+      if (payload) this.enqueue(entries, payload, baseUrl);
+    }
   }
 
   private async send(
     entry: DeliveryEntry,
-    payload: ClassifiedArtworkDemand,
+    payload: OriginDemand,
     baseUrl: string,
   ): Promise<void> {
     try {
-      const response = await this.fetchFn(`${baseUrl}/api/artwork-demand/v3`, {
+      const response = await this.fetchFn(`${baseUrl}/api/artwork-demand/v4`, {
         method: "POST",
+        signal: entry.controller?.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
         keepalive: true,
         credentials: "omit",
         referrerPolicy: "no-referrer",
       });
-      entry.state = await responseState(response);
+      const state = await responseState(response);
+      if (entry.controller?.signal.aborted) return;
+      entry.state = state;
       if (entry.state === "retryable") {
         if (entry.attempts >= MAX_ATTEMPTS) entry.state = "exhausted";
         else entry.retryAt = this.now() + RETRY_DELAY_MS;
@@ -180,8 +204,24 @@ export class ArtworkDemandReporter {
       // A failed fetch can mean the write succeeded but the response was lost.
       // Replaying it would inflate counts; never mark it acknowledged.
       entry.state = "uncertain";
+    } finally {
+      delete entry.controller;
     }
   }
 }
 
 export const artworkDemandReporter = new ArtworkDemandReporter();
+
+function encounterDemand(
+  base: Parameters<typeof attributeDemand>[0],
+  catalogue: Extract<ArtworkCatalogueReadiness, { status: "ready" }>,
+) {
+  const asset = base.matchedAssetId
+    ? catalogue.publicAssets?.get(base.matchedAssetId)
+    : undefined;
+  return attributeDemand(base, asset, {
+    origin: "adventure",
+    signalKind: "encountered",
+    requestedGenre: base.genre === "neutral" ? null : base.genre,
+  });
+}

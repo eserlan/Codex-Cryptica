@@ -2,7 +2,7 @@
   import { p2pHost } from "#lib/cloud-bridge/p2p/host-service.svelte.js";
   import { p2pGuestService } from "#lib/cloud-bridge/p2p/guest-service.js";
   import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
-  import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
+  import { soloPlayGuard } from "#lib/stores/solo-session-instance.js";
 
   // Determine current role and state
   const isHost = $derived(p2pHost.isHosting);
@@ -149,7 +149,7 @@
     class="flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-chrome-border/50 bg-chrome-surface/30 backdrop-blur-md transition-all duration-300 hover:border-chrome-accent/40 hover:bg-chrome-surface/50 focus-visible:outline-2 focus-visible:outline-chrome-accent group relative"
     title={getStatusLabel()}
     aria-label="Live session: show link or stop sharing"
-    onclick={() => modalUIStore.openShare()}
+    onclick={() => soloPlayGuard.requestShare()}
   >
     {@render pillContent()}
   </button>

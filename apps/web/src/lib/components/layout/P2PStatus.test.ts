@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
     },
   },
   sessionModeStore: { isGuestMode: false },
-  modalUIStore: { openShare: vi.fn() },
+  soloPlayGuard: { requestShare: vi.fn() },
 }));
 
 vi.mock("#lib/cloud-bridge/p2p/host-service.svelte.js", () => ({
@@ -36,8 +36,8 @@ vi.mock("#lib/cloud-bridge/p2p/guest-service.js", () => ({
 vi.mock("#lib/stores/ui/session-mode.svelte.js", () => ({
   sessionModeStore: mocks.sessionModeStore,
 }));
-vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
-  modalUIStore: mocks.modalUIStore,
+vi.mock("#lib/stores/solo-session-instance.js", () => ({
+  soloPlayGuard: mocks.soloPlayGuard,
 }));
 
 import P2PStatus from "./P2PStatus.svelte";
@@ -60,7 +60,7 @@ describe("P2PStatus", () => {
       retryCount: 0,
     };
     mocks.sessionModeStore.isGuestMode = false;
-    mocks.modalUIStore.openShare.mockClear();
+    mocks.soloPlayGuard.requestShare.mockClear();
   });
 
   it("keeps an empty status region mounted before a session starts", () => {
@@ -118,7 +118,7 @@ describe("P2PStatus", () => {
       }),
     );
 
-    expect(mocks.modalUIStore.openShare).toHaveBeenCalledTimes(1);
+    expect(mocks.soloPlayGuard.requestShare).toHaveBeenCalledTimes(1);
   });
 
   it("gives guests a status pill, not a Share button", () => {

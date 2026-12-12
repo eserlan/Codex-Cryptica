@@ -16,7 +16,7 @@ const ready: ArtworkCatalogueReadiness = {
   ]),
 };
 const acknowledgement = () =>
-  new Response(JSON.stringify({ ok: true, protocolVersion: 3 }));
+  new Response(JSON.stringify({ ok: true, protocolVersion: 4 }));
 const sampleSummary: ArtworkCueIndicator = {
   genre: "fantasy",
   place: {
@@ -102,6 +102,10 @@ describe("ArtworkDemandReporter", () => {
     ) as Record<string, unknown>;
 
     expect(firstCallBody).toEqual({
+      origin: "adventure",
+      signalKind: "encountered",
+      requestedGenre: "fantasy",
+      matchedGenre: null,
       type: "location",
       genre: "fantasy",
       knownCues: ["coast", "day", "exterior", "ominous"],
@@ -119,6 +123,10 @@ describe("ArtworkDemandReporter", () => {
       displayStatus: "not-observed",
     });
     expect(secondCallBody).toEqual({
+      origin: "adventure",
+      signalKind: "encountered",
+      requestedGenre: "fantasy",
+      matchedGenre: "fantasy",
       type: "npc",
       genre: "fantasy",
       knownCues: ["human", "scholar"],
@@ -434,7 +442,7 @@ it("limits safe retries and never counts an old-protocol success, 400 or unconfi
   let now = 0;
   const fetchFn = vi.fn().mockImplementation(
     async () =>
-      new Response(JSON.stringify({ protocolVersion: 3, retryable: true }), {
+      new Response(JSON.stringify({ protocolVersion: 4, retryable: true }), {
         status: 503,
       }),
   );
@@ -456,12 +464,13 @@ it("limits safe retries and never counts an old-protocol success, 400 or unconfi
   expect(fetchFn).toHaveBeenCalledTimes(3);
   fetchFn
     .mockImplementationOnce(
-      async () => new Response(JSON.stringify({ ok: true })),
+      async () =>
+        new Response(JSON.stringify({ ok: true, protocolVersion: 3 })),
     )
     .mockImplementationOnce(async () => new Response(null, { status: 400 }))
     .mockImplementationOnce(
       async () =>
-        new Response(JSON.stringify({ protocolVersion: 3, retryable: false }), {
+        new Response(JSON.stringify({ protocolVersion: 4, retryable: false }), {
           status: 500,
         }),
     );
@@ -592,4 +601,30 @@ it("separates semantic and terminal delivery observations without leaking local 
   expect(JSON.stringify(payloads)).not.toMatch(
     /Zerrel Nox|secret pact|sensitive phrase|private title|local-session/,
   );
+});
+
+it("aborts pending v4 requests on opt-out and never retries revoked work", async () => {
+  let enabled = true;
+  const fetchFn = vi
+    .fn<(url: string, init?: RequestInit) => Promise<Response>>()
+    .mockResolvedValueOnce(new Response(null, { status: 429 }))
+    .mockImplementation(() => new Promise(() => {}));
+  let now = 0;
+  const reporter = new ArtworkDemandReporter({
+    fetchFn,
+    resolveProxyUrl: () => "https://test",
+    isEnabled: () => enabled,
+    isOnline: () => true,
+    now: () => now,
+  });
+  report(reporter, sampleSummary, "private", ready);
+  expect(fetchFn.mock.calls[0][0]).toBe("https://test/api/artwork-demand/v4");
+  await vi.waitFor(() => expect(reporter.deliveryCounts.retryable).toBe(1));
+  enabled = false;
+  report(reporter, sampleSummary, "private", ready);
+  expect(fetchFn.mock.calls[1][1]?.signal?.aborted).toBe(true);
+  now = 90000;
+  enabled = true;
+  report(reporter, sampleSummary, "private", ready);
+  expect(fetchFn).toHaveBeenCalledTimes(2);
 });

@@ -252,7 +252,7 @@ it("emits exactly one eligible matched observation after a deferred catalogue lo
     (asset) => asset.id === "loc-fantasy-forest-01",
   )!;
   const fetchFn = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
-    async () => new Response(JSON.stringify({ ok: true, protocolVersion: 3 })),
+    async () => new Response(JSON.stringify({ ok: true, protocolVersion: 4 })),
   );
   const reporter = new ArtworkDemandReporter({
     fetchFn,

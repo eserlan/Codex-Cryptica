@@ -1,0 +1,175 @@
+import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
+import {
+  attributeDemand,
+  ARTWORK_MATCHER_VERSION,
+  ORIGIN_DEMAND_PROTOCOL,
+  validateDemandCatalogue,
+  type ClassifiedArtworkDemand,
+  type OriginDemand,
+} from "@codex/adventure-artwork-engine/demand";
+import { jsonResponse, publicAssets } from "./artwork-demand-public";
+import { enforcePublishRateLimit } from "./rate-limiting";
+import type { Env } from "./env";
+
+const environments = new Map([
+  ["https://codexcryptica.com", "production"],
+  ["https://www.codexcryptica.com", "production"],
+  ["https://staging.codexcryptica.com", "staging"],
+  ["https://staging.codex-cryptica.pages.dev", "staging"],
+]);
+const protocolVersion = ORIGIN_DEMAND_PROTOCOL;
+const maxBytes = 8192;
+let fingerprint: Promise<string> | undefined;
+async function currentCatalogue() {
+  const ready = await validateDemandCatalogue(seedArtwork);
+  if (ready.status !== "ready") throw Error("Catalogue unavailable");
+  return ready.catalogueVersion;
+}
+
+async function readBounded(request: Request) {
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+  const buffer = new Uint8Array(maxBytes);
+  let size = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (size + value.length > maxBytes) {
+      void reader.cancel().catch(() => {});
+      return "oversized";
+    }
+    buffer.set(value, size);
+    size += value.length;
+  }
+  const raw: unknown = JSON.parse(
+    new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, size)),
+  );
+  return raw && typeof raw === "object" && !Array.isArray(raw)
+    ? (raw as Record<string, unknown>)
+    : null;
+}
+
+type ParseBase = (raw: unknown) => ClassifiedArtworkDemand | null;
+function parse(raw: Record<string, unknown>, parseBase: ParseBase) {
+  const { origin, signalKind, requestedGenre, matchedGenre, ...fields } = raw;
+  const base = parseBase(fields);
+  if (!base || base.matcherVersion !== ARTWORK_MATCHER_VERSION) return null;
+  const asset = base.matchedAssetId
+    ? publicAssets.get(base.matchedAssetId)
+    : undefined;
+  const payload = attributeDemand(base, asset, {
+    origin,
+    signalKind,
+    requestedGenre,
+  } as Pick<OriginDemand, "origin" | "signalKind" | "requestedGenre">);
+  return payload?.matchedGenre === matchedGenre ? payload : null;
+}
+
+async function persist(
+  db: NonNullable<Env["ANSWER_AGGREGATES"]>,
+  payload: OriginDemand,
+  environment: string,
+  now: string,
+) {
+  const p = payload;
+  const values = [
+    p.type,
+    p.genre,
+    JSON.stringify(p.knownCues),
+    "[]",
+    JSON.stringify(p.demographicCues),
+    p.matchedAssetId,
+    p.catalogueVersion,
+    p.matcherVersion,
+    p.resolutionStatus,
+    p.outcome,
+    p.gap,
+    p.candidateQuality,
+    p.selectionSource,
+    p.selectedAssetType,
+    p.displayStatus,
+    p.origin,
+    p.signalKind,
+    p.requestedGenre,
+    p.matchedGenre,
+    environment,
+  ];
+  const bytes = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify(["artwork-demand/v4", ...values])),
+  );
+  const signature = Array.from(new Uint8Array(bytes), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+  const result = await db
+    .prepare(`INSERT INTO artwork_cue_demand_v4 (
+ signature,last_seen_at,type,genre,known_cues,unmapped_cues,demographic_cues,matched_asset_id,
+ catalogue_version,matcher_version,resolution_status,outcome,gap,candidate_quality,selection_source,
+ selected_asset_type,display_status,origin,signal_kind,requested_genre,matched_genre,environment)
+ VALUES (?, ?, ${values.map(() => "?").join(",")})
+ ON CONFLICT(signature) DO UPDATE SET hit_count=hit_count+1,last_seen_at=excluded.last_seen_at`)
+    .bind(signature, now, ...values)
+    .run();
+  return (
+    !!result &&
+    typeof result === "object" &&
+    "success" in result &&
+    result.success === true
+  );
+}
+
+async function admit(request: Request, env: Env) {
+  if (!env.PUBLISH_WRITE_RATE_LIMITER || !env.ANSWER_AGGREGATES)
+    throw Error("Unavailable");
+  return enforcePublishRateLimit(request, env, "/api/artwork-demand");
+}
+
+export async function postOriginDemand(
+  request: Request,
+  env: Env,
+  parseBase: ParseBase,
+  now: () => string,
+) {
+  const environment = environments.get(request.headers.get("Origin") ?? "");
+  if (!environment)
+    return jsonResponse(request, env, { error: "Unsupported origin" }, 403);
+  const unavailable = () =>
+    jsonResponse(
+      request,
+      env,
+      { protocolVersion, retryable: true, error: "Demand unavailable" },
+      503,
+    );
+  let version: string;
+  try {
+    const limited = await admit(request, env);
+    if (limited) return limited;
+    version = await (fingerprint ??= currentCatalogue());
+  } catch {
+    fingerprint = undefined;
+    return unavailable();
+  }
+  const body = await readBounded(request).catch(() => null);
+  if (body === "oversized")
+    return jsonResponse(request, env, { error: "Payload too large" }, 413);
+  const payload = body && parse(body, parseBase);
+  if (!payload || payload.catalogueVersion !== version)
+    return jsonResponse(
+      request,
+      env,
+      { error: "Invalid artwork demand payload" },
+      400,
+    );
+  try {
+    if (await persist(env.ANSWER_AGGREGATES!, payload, environment, now()))
+      return jsonResponse(request, env, { ok: true, protocolVersion });
+  } catch {
+    /* A write may have committed. */
+  }
+  return jsonResponse(
+    request,
+    env,
+    { protocolVersion, retryable: false, error: "Write unconfirmed" },
+    500,
+  );
+}

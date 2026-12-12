@@ -2,6 +2,10 @@
 
 The backlog is a read-only developer tool over reviewed anonymous demand, not a generator, a live dashboard or a popularity ranking. It does not use AI, fetch images, call a worker, write observations, create issues or upload to R2.
 
+## Attributed observations
+
+The existing CLI uses pre-v4 observations. For #5868, use the [v4 contract](./adventure-artwork-demand.md#attributed-demand-v4) and retain separate generated and encountered counts. Include genuine staging and production usage by default. Exclude historical unknowns, private selections, overrides and delivery events from scoring. Count each observation once by effective quality, including a fallback with a catalogue gap as fallback only. Keep exact counts for coverage. Detail pages can be truncated, so reconcile against filtered totals before ranking.
+
 ## Run a review
 
 1. Export the corrected aggregate rows using the existing anonymous GET endpoint. After the classified worker and matcher are released, for example:
