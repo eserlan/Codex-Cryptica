@@ -3,6 +3,7 @@ import { URL as NodeURL } from "node:url";
 import { it, expect } from "vitest";
 import { generatorDemand } from "@codex/adventure-artwork-engine";
 import { readyArtworkCatalogue } from "@codex/adventure-artwork-engine/demand";
+import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import { GENERATOR_SLUGS } from "./generator-slugs";
 import { captureGenerator } from "./generator-artwork-subjects";
 import {
@@ -77,4 +78,27 @@ it("captures semantic options before the form changes and excludes absent struct
       oneShot: undefined,
     })?.subjects,
   ).toEqual([]);
+});
+it("uses the model's visual cues for the portrait and reviewed demand only", async () => {
+  const ready = await readyArtworkCatalogue(seedArtwork);
+  const input = { ...forms, dndNpc: { role: "Noble", race: "Human" } };
+  const observe = (visualCues?: string[]) => {
+    const batch = captureGenerator("dnd-npc", input, "Fantasy")!({
+      ...result,
+      title: "Lady Vess",
+      labels: ["noble"],
+      visualCues,
+    })!;
+    expect(batch.subjects[0]!.display?.subject.labels).toEqual(
+      expect.arrayContaining(visualCues ?? []),
+    );
+    return generatorDemand(ready, batch.genre, batch.subjects)[0]!;
+  };
+  const female = observe(["female", "elderly", "silver-haired", "Vess"]);
+  expect(female.demographicCues).toEqual(
+    expect.arrayContaining(["female", "aged"]),
+  );
+  // Words outside the reviewed vocabulary, such as names, never leave the page.
+  expect(JSON.stringify(female)).not.toMatch(/vess|silver/i);
+  expect(observe().demographicCues).toEqual([]);
 });

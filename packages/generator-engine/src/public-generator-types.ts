@@ -45,6 +45,13 @@ export interface PublicGeneratorOutput {
   content: string;
   lore: string;
   labels: string[];
+  /**
+   * Short lowercase words describing how the subject looks in a portrait
+   * (presentation, apparent age, ancestry, role or attire), as the model
+   * reported them. Used to pick artwork; demand telemetry keeps only reviewed
+   * vocabulary from them. Never saved as vault labels.
+   */
+  visualCues?: string[];
   status: "active" | "draft";
   /** The model was unavailable and the engine fell back to local tables. */
   aiFallback?: boolean;

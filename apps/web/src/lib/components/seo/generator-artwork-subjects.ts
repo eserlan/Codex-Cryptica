@@ -97,8 +97,10 @@ function projectOutput(
         .map((npc) => ({ type: "npc", fields: [npc.role] })) ?? []
     );
   }
-  const labels = output.labels
-    .slice(0, 20)
+  // Model-reported portrait cues (e.g. "female", "elderly") ride with the
+  // labels; the engine keeps only reviewed vocabulary from either.
+  const labels = [...output.labels, ...(output.visualCues ?? [])]
+    .slice(0, 24)
     .filter((l) => typeof l === "string" && l.length <= 48);
   const display = [
     "npc",
@@ -108,7 +110,7 @@ function projectOutput(
     "dungeon-generator",
   ].includes(slug)
     ? {
-        subject: { type: slug, title: output.title, labels: output.labels },
+        subject: { type: slug, title: output.title, labels },
         theme,
       }
     : undefined;

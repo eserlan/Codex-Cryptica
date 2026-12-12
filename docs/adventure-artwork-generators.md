@@ -4,7 +4,7 @@ The common session observes the final current explicit result. Each generator ha
 
 | Route                        | Local | AI        | Decision | Evidence or exclusion                                                                        |
 | ---------------------------- | ----- | --------- | -------- | -------------------------------------------------------------------------------------------- |
-| npc                          | Final | Streaming | Assess   | NPC from theme, role, ancestry and role labels                                               |
+| npc                          | Final | Streaming | Assess   | NPC from theme, role, ancestry, role labels and model visual cues                            |
 | settlement                   | Final | Streaming | Assess   | Place from settlement genre, size and environment                                            |
 | magic-item                   | Final | Streaming | Skip     | Object art has no catalogue subject type                                                     |
 | minor-magic-item             | Final | Streaming | Skip     | Object art has no catalogue subject type                                                     |
@@ -25,7 +25,7 @@ The common session observes the final current explicit result. Each generator ha
 | urban-fantasy-faction        | Final | Streaming | Skip     | Group identity. Named leaders and bases in prose are incidental                              |
 | names                        | Final | Streaming | Skip     | Names alone give no roles or appearance, including quick names                               |
 | fantasy-names                | Final | Streaming | Skip     | Names alone give no roles or appearance, including quick names                               |
-| dnd-npc                      | Final | Streaming | Assess   | NPC from fixed fantasy, race and role                                                        |
+| dnd-npc                      | Final | Streaming | Assess   | NPC from fixed fantasy, race, role and model visual cues                                     |
 | pantheon-generator           | Final | Streaming | Skip     | Deity records have no supported portrait type or structured mortal role                      |
 | god-generator                | Final | Streaming | Skip     | Deity records have no supported portrait type or structured mortal role                      |
 | ship-generator               | Final | Streaming | Assess   | Traversable starship for explicit science-fiction ship genres                                |
@@ -69,6 +69,6 @@ Single subjects can also use exact reviewed result labels. Names, prose and part
 
 ## Operations
 
-Use the existing artworkDemandTelemetry flag independently for staging and production. Disable the flag to stop new reporting. The public client checks the remote configuration on the first eligible result and refreshes it after a minute. Respect Global Privacy Control. Do Not Track is ignored: it is deprecated and often on by default, which would silence nearly every report. The Worker combines genuine runs by default and supports the environment filter. Count generated signals separately from encounters. Defer retention, export and search until their actions can be reliably distinguished from repeats.
+Use the existing artworkDemandTelemetry flag independently for staging and production. Disable the flag to stop new reporting. The public client checks the remote configuration on the first eligible result and refreshes it after a minute. The NPC generators also ask the model for `visualCues`: any short words that would help pick a portrait, such as presentation, apparent age, ancestry, attire or a striking feature. They choose the portrait together with the role and labels; demand telemetry keeps only reviewed vocabulary from them, so names and free text never leave the page, and they are not saved as vault labels. Respect Global Privacy Control. Do Not Track is ignored: it is deprecated and often on by default, which would silence nearly every report. The Worker combines genuine runs by default and supports the environment filter. Count generated signals separately from encounters. Defer retention, export and search until their actions can be reliably distinguished from repeats.
 
 For synthetic verification use a disposable Worker and isolated D1 only. Apply migrations through 0005, enable the test flag, and inspect the v4 query filtered by environment=staging and signalKind=generated. Generate a one-shot with two identical reviewed roles. Expect one increment. Reload or retry for zero more, then explicitly run again for a second increment. Verify unchanged production and Adventure totals. Simulate a rejected write, opt-out and flag-off. Confirm results remain available on desktop and mobile.
