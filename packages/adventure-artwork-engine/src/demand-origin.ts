@@ -1,6 +1,5 @@
 import type { ArtworkAsset } from "./catalogue";
 import { ARTWORK_GENRES, matchedFallbackGenre } from "./genres";
-import { matchedFallbackGenre } from "./genres";
 import type {
   ArtworkDemandGenre,
   ClassifiedArtworkDemand,
