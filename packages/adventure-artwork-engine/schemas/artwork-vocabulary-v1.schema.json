@@ -6,10 +6,6 @@
       "type": "string",
       "const": "codex-cryptica.artwork-vocabulary"
     },
-    "schemaVersion": {
-      "type": "number",
-      "const": 1
-    },
     "label": {
       "type": "string",
       "minLength": 1,
@@ -54,7 +50,8 @@
                 "creature-species",
                 "creature-family",
                 "creature-size",
-                "creature-form"
+                "creature-form",
+                "feature"
               ]
             }
           },
@@ -72,8 +69,12 @@
         "required": ["word", "facets", "synonyms"],
         "additionalProperties": false
       }
+    },
+    "schemaVersion": {
+      "type": "number",
+      "const": 1
     }
   },
-  "required": ["kind", "schemaVersion", "label", "fingerprint", "entries"],
+  "required": ["kind", "label", "fingerprint", "entries", "schemaVersion"],
   "additionalProperties": false
 }

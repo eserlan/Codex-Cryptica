@@ -25,6 +25,11 @@ export interface ArtworkVocabularyLoaderDeps {
   parse: (raw: unknown) => Promise<ParsedArtworkVocabulary>;
 }
 
+export interface ResolveOptions {
+  /** Whether a release fits this build's catalogue. A false answer means bundled. */
+  validate?: (vocabulary: ArtworkVocabulary) => boolean;
+}
+
 const CACHE_PREFIX = "codex-artwork-vocabulary:";
 
 /**
@@ -53,8 +58,8 @@ export class ArtworkVocabularyLoader {
     };
   }
 
-  resolve(): Promise<ResolvedVocabulary> {
-    this.resolved ??= this.choose().then((result) => {
+  resolve(options: ResolveOptions = {}): Promise<ResolvedVocabulary> {
+    this.resolved ??= this.choose(options).then((result) => {
       setActiveArtworkVocabulary(result.vocabulary);
       return result;
     });
@@ -65,16 +70,30 @@ export class ArtworkVocabularyLoader {
     return { source: "bundled", vocabulary: getBundledArtworkVocabulary() };
   }
 
-  private async choose(): Promise<ResolvedVocabulary> {
+  /** A release that does not fit this build is not used, and not discarded. */
+  private fits(
+    vocabulary: ArtworkVocabulary,
+    { validate }: ResolveOptions,
+  ): boolean {
+    try {
+      return validate ? validate(vocabulary) : true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async choose(options: ResolveOptions): Promise<ResolvedVocabulary> {
     try {
       const cached = await this.readCache();
       if (cached) {
         // The next load benefits from a newer snapshot; this one keeps its own.
         void this.fetchSnapshot().catch(() => {});
-        return { source: "cached", vocabulary: cached };
+        return this.fits(cached, options)
+          ? { source: "cached", vocabulary: cached }
+          : this.bundled();
       }
       const fetched = await this.fetchSnapshot();
-      return fetched
+      return fetched && this.fits(fetched, options)
         ? { source: "remote", vocabulary: fetched }
         : this.bundled();
     } catch {

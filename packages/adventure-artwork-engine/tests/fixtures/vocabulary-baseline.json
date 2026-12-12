@@ -1987,7 +1987,8 @@
       "starlit"
     ],
     "weather": ["snow", "storm", "rain", "fog"],
-    "time": ["day", "night", "dawn", "dusk", "winter", "summer"]
+    "time": ["day", "night", "dawn", "dusk", "winter", "summer"],
+    "feature": []
   },
   "CREATURE_VISUAL_FACETS": {
     "species": [

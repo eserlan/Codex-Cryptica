@@ -1,13 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   BUNDLED_ARTWORK_VOCABULARY,
+  buildArtworkRelease,
   computeArtworkVocabularyFingerprint,
   type ArtworkVocabularyDocument,
 } from "@codex/adventure-artwork-engine/vocabulary";
+import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import {
+  MAX_HISTORICAL_SNAPSHOTS,
   handleArtworkVocabularyRoute,
+  loadHistoricalVocabularies,
   loadVocabularyRegistry,
 } from "./artwork-vocabulary";
+import { registryForRows } from "./artwork-demand-query";
 import type { Env } from "./env";
 
 const origin = "https://staging.codexcryptica.com";
@@ -205,5 +210,186 @@ describe("loadVocabularyRegistry", () => {
     expect(
       (env.BUCKET as ReturnType<typeof fakeBucket>).get.mock.calls.length,
     ).toBeGreaterThan(reads);
+  });
+});
+
+describe("release documents (schema version 2)", () => {
+  const T0 = Date.parse("2026-12-12T12:00:00Z");
+  const guard = seedArtwork.find((a) => a.id === "npc-fantasy-guard-03")!;
+  async function scarred(release = 1) {
+    const { document, issues } = await buildArtworkRelease({
+      bundled: BUNDLED_ARTWORK_VOCABULARY,
+      words: [
+        {
+          word: "scarred",
+          facets: ["feature"],
+          synonyms: ["scar-faced"],
+          status: "active",
+          origin: "admin",
+          seq: release,
+        },
+      ],
+      tags: [
+        {
+          assetId: guard.id,
+          version: guard.version,
+          tags: { ...guard, featureCues: ["scarred"] },
+        },
+      ],
+      seed: seedArtwork,
+      release,
+    });
+    expect(issues).toEqual([]);
+    return document;
+  }
+  const pointer = (fingerprint: string, recent: unknown[] = []) => ({
+    "artwork-vocabulary/active-staging.json": { fingerprint, recent },
+  });
+
+  it("serves a v2 release and holds it in the registry", async () => {
+    const doc = await scarred();
+    const env = envWith({ [snapshot(doc)]: doc, ...pointer(doc.fingerprint) });
+    const response = await get(env);
+    expect(response.status).toBe(200);
+    expect((await response.json()).schemaVersion).toBe(2);
+    const registry = await loadVocabularyRegistry(env, T0);
+    expect(registry.get(doc.fingerprint)?.assetTags.size).toBe(1);
+  });
+
+  it("serves 404 for a pointer to bundled, and keeps its recent releases accepted", async () => {
+    const doc = await scarred();
+    const files = {
+      [snapshot(doc)]: doc,
+      "artwork-vocabulary/active-staging.json": {
+        bundled: true,
+        recent: [
+          { fingerprint: doc.fingerprint, acceptUntil: "2026-12-19T12:00:00Z" },
+        ],
+      },
+    };
+    expect((await get(envWith(files))).status).toBe(404);
+    expect(
+      (await loadVocabularyRegistry(envWith(files), T0)).has(doc.fingerprint),
+    ).toBe(true);
+    const lapsed = structuredClone(files);
+    lapsed["artwork-vocabulary/active-staging.json"]!.recent[0]!.acceptUntil =
+      "2026-12-12T11:00:00Z";
+    expect(
+      (await loadVocabularyRegistry(envWith(lapsed), T0)).has(doc.fingerprint),
+    ).toBe(false);
+  });
+
+  it("accepts three releases inside the week and reads old pointers with only `previous`", async () => {
+    const [a, b, c] = [
+      await signed("gnoll"),
+      await signed("kobold"),
+      await signed("xenomorph"),
+    ];
+    const until = "2026-12-19T12:00:00Z";
+    const files = {
+      [snapshot(a)]: a,
+      [snapshot(b)]: b,
+      [snapshot(c)]: c,
+      ...pointer(c.fingerprint, [
+        { fingerprint: b.fingerprint, acceptUntil: until },
+        { fingerprint: a.fingerprint, acceptUntil: until },
+      ]),
+    };
+    const registry = await loadVocabularyRegistry(envWith(files), T0);
+    for (const doc of [a, b, c])
+      expect(registry.has(doc.fingerprint)).toBe(true);
+    const legacy = await loadVocabularyRegistry(
+      envWith({
+        [snapshot(a)]: a,
+        [snapshot(b)]: b,
+        "artwork-vocabulary/active-staging.json": {
+          fingerprint: b.fingerprint,
+          previous: { fingerprint: a.fingerprint, acceptUntil: until },
+        },
+      }),
+      T0 + 120_000,
+    );
+    expect(legacy.has(a.fingerprint)).toBe(true);
+  });
+
+  it("leaves out a release whose tags do not fit this Worker's seed", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const doc = await scarred();
+    const location = seedArtwork.find((a) => a.type === "location")!;
+    // A feature on a location is not a valid catalogue.
+    doc.assetTags = [
+      { ...doc.assetTags[0]!, id: location.id, version: location.version },
+    ];
+    doc.fingerprint = await computeArtworkVocabularyFingerprint(doc);
+    const env = envWith({ [snapshot(doc)]: doc, ...pointer(doc.fingerprint) });
+    expect((await loadVocabularyRegistry(env, T0)).has(doc.fingerprint)).toBe(
+      false,
+    );
+    warn.mockRestore();
+  });
+});
+
+describe("loadHistoricalVocabularies", () => {
+  it("reads any snapshot, however old, and one that predates today's bundled words", async () => {
+    // Three releases old: not named by the pointer or its recent list.
+    const old = await signed("gnoll");
+    const newer = await signed("kobold");
+    const dropped = structuredClone(old);
+    dropped.entries = dropped.entries.filter((e) => e.word !== "goblin");
+    dropped.fingerprint = await computeArtworkVocabularyFingerprint(dropped);
+    const files = {
+      [snapshot(old)]: old,
+      [snapshot(dropped)]: dropped,
+      "artwork-vocabulary/active-staging.json": {
+        fingerprint: newer.fingerprint,
+        recent: [],
+      },
+    };
+    const env = envWith(files);
+    const map = await loadHistoricalVocabularies(env, [
+      old.fingerprint,
+      dropped.fingerprint,
+    ]);
+    expect(map.has(old.fingerprint)).toBe(true);
+    // The registry (with the baseline) refuses it; history does not.
+    expect(map.has(dropped.fingerprint)).toBe(true);
+    expect(
+      (await loadVocabularyRegistry(env, Date.now())).has(dropped.fingerprint),
+    ).toBe(false);
+    const rows = await registryForRows(env, [
+      { vocabulary_version: old.fingerprint } as never,
+    ]);
+    expect(rows?.has(old.fingerprint)).toBe(true);
+  });
+
+  it("ignores missing, tampered or malformed fingerprints and never throws", async () => {
+    const doc = await signed("gnoll");
+    const tampered = { ...doc, entries: doc.entries.slice(1) };
+    const env = envWith({ [snapshot(doc)]: tampered });
+    const map = await loadHistoricalVocabularies(env, [
+      doc.fingerprint,
+      "e".repeat(64),
+      "nope",
+    ]);
+    expect([...map.keys()]).toEqual([BUNDLED_ARTWORK_VOCABULARY.fingerprint]);
+    expect((await loadHistoricalVocabularies({}, [doc.fingerprint])).size).toBe(
+      1,
+    );
+  });
+
+  it("loads at most 32 distinct snapshots per call", async () => {
+    const docs = await Promise.all(
+      Array.from({ length: MAX_HISTORICAL_SNAPSHOTS + 3 }, (_, i) =>
+        signed(
+          `wordaa${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`,
+        ),
+      ),
+    );
+    const env = envWith(Object.fromEntries(docs.map((d) => [snapshot(d), d])));
+    const map = await loadHistoricalVocabularies(
+      env,
+      docs.map((d) => d.fingerprint),
+    );
+    expect(map.size).toBe(MAX_HISTORICAL_SNAPSHOTS + 1);
   });
 });

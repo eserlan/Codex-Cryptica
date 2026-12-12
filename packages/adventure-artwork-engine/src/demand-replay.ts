@@ -19,6 +19,7 @@ import {
 import type { ReadyArtworkCatalogue } from "./demand-payload";
 import { matchArtworkWithEvidence } from "./matching";
 import {
+  getActiveArtworkVocabulary,
   getBundledArtworkVocabulary,
   withArtworkVocabulary,
 } from "./vocabulary/active";
@@ -240,11 +241,25 @@ function parseHistorical(
 
 type Historical = NonNullable<ReturnType<typeof parseHistorical>>;
 
+/** Cues the active vocabulary has deliberately retired. They drop out of the
+ * query, so the row is reported rather than silently scored without them. */
+function retiredCuesOf(historical: {
+  knownCues: readonly string[];
+  demographicCues: readonly string[];
+}): string[] {
+  const { retired } = getActiveArtworkVocabulary();
+  if (!retired.size) return [];
+  return [...historical.knownCues, ...historical.demographicCues]
+    .filter((cue) => retired.has(cue))
+    .sort();
+}
+
 function replayCandidate(
   historical: Historical,
   assets: readonly ArtworkAsset[],
   catalogue: ReadyArtworkCatalogue,
 ) {
+  const retiredCues = retiredCuesOf(historical);
   const candidate = matchArtworkWithEvidence(assets, {
     type: historical.type,
     genre: historical.genre,
@@ -262,6 +277,7 @@ function replayCandidate(
           ? candidate.asset.id
           : null,
       candidateQuality: qualityOfEvidence(candidate?.evidence),
+      ...(retiredCues.length ? { retiredCues } : {}),
     },
   };
 }

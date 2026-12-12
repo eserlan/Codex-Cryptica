@@ -146,3 +146,35 @@ it("names the active remote vocabulary in each report and never in a bundled one
       doc.fingerprint,
     );
 });
+
+it("takes the catalogue version from the catalogue's readiness when it has one", async () => {
+  const readiness = vi.fn(async () => null);
+  const reporter = new GeneratorArtworkReporter({
+    post: vi.fn(async () => Response.json({ ok: true })),
+    enabled: async () => true,
+    catalogue: async () => [],
+    readiness,
+    wait: async () => {},
+    url: () => "https://worker.test",
+  });
+  await reporter.report({}, project(fake)!, new AbortController().signal);
+  expect(readiness).toHaveBeenCalledOnce();
+});
+
+it("never rejects when the readiness cannot be read", async () => {
+  const post = vi.fn(async () => Response.json({ ok: true }));
+  const reporter = new GeneratorArtworkReporter({
+    post,
+    enabled: async () => true,
+    catalogue: async () => [],
+    readiness: async () => {
+      throw new Error("offline");
+    },
+    wait: async () => {},
+    url: () => "https://worker.test",
+  });
+  await expect(
+    reporter.report({}, project(fake)!, new AbortController().signal),
+  ).resolves.toBeUndefined();
+  expect(post).not.toHaveBeenCalled();
+});

@@ -8,6 +8,7 @@ import {
 } from "../packages/adventure-artwork-engine/src/demand-telemetry";
 import {
   BUNDLED_ARTWORK_VOCABULARY,
+  buildArtworkRelease,
   computeArtworkVocabularyFingerprint,
   type ArtworkVocabularyDocument,
 } from "../packages/adventure-artwork-engine/src/vocabulary";
@@ -21,7 +22,10 @@ afterEach(async () => {
   );
 });
 
-async function setup(vocabulary: ArtworkVocabularyDocument) {
+async function setup(
+  vocabulary: ArtworkVocabularyDocument,
+  knownCues = ["kobold"],
+) {
   const dir = await mkdtemp(join(tmpdir(), "artwork-vocabulary-"));
   dirs.push(dir);
   const catalogue = await readyArtworkCatalogue([]);
@@ -30,7 +34,7 @@ async function setup(vocabulary: ArtworkVocabularyDocument) {
     signature: "a".repeat(64),
     type: "npc",
     genre: "fantasy",
-    knownCues: ["kobold"],
+    knownCues,
     demographicCues: [],
     unmappedCues: [],
     matchedAssetId: null,
@@ -109,4 +113,34 @@ it("rejects a vocabulary file that is not a valid superset of the bundled one", 
   expect(failed.stderr.toString()).toContain("Unable to build artwork backlog");
   await writeFile(files.vocabularyFile, "not json");
   expect(run("--vocabulary", files.vocabularyFile).exitCode).toBe(1);
+});
+
+it("shows a feature word such as scarred as demand under the release that has it", async () => {
+  const { document, issues } = await buildArtworkRelease({
+    bundled: BUNDLED_ARTWORK_VOCABULARY,
+    words: [
+      {
+        word: "scarred",
+        facets: ["feature"],
+        synonyms: [],
+        status: "active",
+        origin: "admin",
+        seq: 1,
+      },
+    ],
+    tags: [],
+    seed: [],
+    release: 1,
+  });
+  expect(issues).toEqual([]);
+  const { files, run } = await setup(document, ["guard", "scarred"]);
+  const known = run("--vocabulary", files.vocabularyFile);
+  expect(known.exitCode).toBe(0);
+  expect(JSON.parse(known.stdout.toString()).top[0]).toMatchObject({
+    key: "npc:fantasy:guard+scarred",
+  });
+  // Without the release the word is unknown, so the row is only counted.
+  const without = JSON.parse(run().stdout.toString());
+  expect(without.top).toHaveLength(0);
+  expect(without.diagnostics.observations["unknown-vocabulary"]).toBe(12);
 });

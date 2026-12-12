@@ -61,9 +61,12 @@ export const DEMAND_DIAGNOSTICS = [
 ] as const;
 /** Reported only when present: rows that name a vocabulary we do not hold. */
 const UNKNOWN_VOCABULARY = "unknown-vocabulary" as const;
+/** Reported only when present: a cue the active release has retired. */
+const RETIRED_CUE = "retired-cue" as const;
 type DemandDiagnostic =
   | (typeof DEMAND_DIAGNOSTICS)[number]
-  | typeof UNKNOWN_VOCABULARY;
+  | typeof UNKNOWN_VOCABULARY
+  | typeof RETIRED_CUE;
 
 export interface DemandPriorityFilters {
   origin?: DemandOrigin;
@@ -193,6 +196,8 @@ function classify(
   if (reason) return { kind: "diagnostic", reason, row };
   if (h.unknownVocabulary)
     return { kind: "diagnostic", reason: UNKNOWN_VOCABULARY, row };
+  if (row.current.retiredCues?.length)
+    return { kind: "diagnostic", reason: RETIRED_CUE, row };
   const attributed = attribution!; // rowDiagnostic rejected missing attribution
   if (recordedQuality(h, attributed) === "excluded")
     return { kind: "diagnostic", reason: excludedReason(h), row };

@@ -9,7 +9,7 @@ import {
   withArtworkVocabulary,
   type ArtworkVocabulary,
 } from "@codex/adventure-artwork-engine/vocabulary";
-import { loadVocabularyRegistry } from "./artwork-vocabulary";
+import { loadHistoricalVocabularies } from "./artwork-vocabulary";
 import type { Env } from "./env";
 import { jsonResponse, parseMatch } from "./artwork-demand-public";
 import {
@@ -58,14 +58,16 @@ export interface ArtworkDemandRow {
 
 type VocabularyRegistry = ReadonlyMap<string, ArtworkVocabulary>;
 
-/** Cues are read under the row's own vocabulary; an unknown one reads as bundled. */
+/** Cues are read under the row's own vocabulary, whatever its age (at most
+ * 32 snapshots); an unknown one reads as bundled. */
 export async function registryForRows(
   env: Pick<Env, "BUCKET">,
   rows: readonly ArtworkDemandRow[],
 ): Promise<VocabularyRegistry | undefined> {
-  return rows.some((row) => row.vocabulary_version)
-    ? loadVocabularyRegistry(env)
-    : undefined;
+  const named = rows.flatMap((row) =>
+    row.vocabulary_version ? [row.vocabulary_version] : [],
+  );
+  return named.length ? loadHistoricalVocabularies(env, named) : undefined;
 }
 
 function parseLimit(raw: string | null): number {

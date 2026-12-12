@@ -1,10 +1,12 @@
 import {
   BUNDLED_ARTWORK_VOCABULARY,
   compileArtworkVocabulary,
+  fitsCatalogue,
   getBundledArtworkVocabulary,
   parseArtworkVocabulary,
   type ArtworkVocabulary,
 } from "@codex/adventure-artwork-engine/vocabulary";
+import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import { getCorsHeaders } from "./cors";
 import type { Env } from "./env";
 
@@ -25,10 +27,24 @@ interface BucketObject {
 interface VocabularyBucket {
   get(key: string): Promise<BucketObject | null>;
 }
-interface Pointer {
+interface Recent {
   fingerprint: string;
-  previous?: { fingerprint: string; acceptUntil: string };
+  acceptUntil: string;
 }
+/**
+ * `fingerprint` is the live release; null with `bundled` means clients fall
+ * back to bundled while `recent` releases stay accepted. `recent` is newest
+ * first. Pointers written by #5883 have only `previous`.
+ */
+interface Pointer {
+  fingerprint: string | null;
+  bundled?: true;
+  recent: Recent[];
+}
+/** More recent entries than this are never read. */
+const MAX_RECENT = 5;
+/** Historical snapshots one request may load. */
+export const MAX_HISTORICAL_SNAPSHOTS = 32;
 
 const fingerprintPattern = /^[a-f0-9]{64}$/;
 
@@ -44,7 +60,7 @@ async function readJson(bucket: VocabularyBucket, key: string) {
 const isFingerprint = (value: unknown): value is string =>
   typeof value === "string" && fingerprintPattern.test(value);
 
-function parsePrevious(raw: unknown): Pointer["previous"] {
+function parseRecent(raw: unknown): Recent | undefined {
   const { fingerprint, acceptUntil } = (raw ?? {}) as Record<string, unknown>;
   return isFingerprint(fingerprint) &&
     typeof acceptUntil === "string" &&
@@ -54,19 +70,40 @@ function parsePrevious(raw: unknown): Pointer["previous"] {
 }
 
 function parsePointer(raw: unknown): Pointer | null {
-  const { fingerprint, previous } = (raw ?? {}) as Record<string, unknown>;
-  if (!isFingerprint(fingerprint)) return null;
-  const prior = parsePrevious(previous);
-  return prior ? { fingerprint, previous: prior } : { fingerprint };
+  const { fingerprint, bundled, previous, recent } = (raw ?? {}) as Record<
+    string,
+    unknown
+  >;
+  const list = (Array.isArray(recent) ? recent : [previous])
+    .map(parseRecent)
+    .filter((entry): entry is Recent => entry !== undefined)
+    .slice(0, MAX_RECENT);
+  if (isFingerprint(fingerprint)) return { fingerprint, recent: list };
+  return bundled === true
+    ? { fingerprint: null, bundled: true, recent: list }
+    : null;
 }
 
-/** A snapshot that passes every rule and is a superset of the bundled one. */
+/** A published release: every rule and the release rule against bundled. */
 async function loadSnapshot(bucket: VocabularyBucket, fingerprint: string) {
   const raw = await readJson(bucket, `${PREFIX}snapshots/${fingerprint}.json`);
   if (raw === null) return null;
   const parsed = await parseArtworkVocabulary(raw, {
     baseline: BUNDLED_ARTWORK_VOCABULARY,
   });
+  return parsed.ok && parsed.document.fingerprint === fingerprint
+    ? parsed.document
+    : null;
+}
+
+/** A snapshot a stored row names. It may predate today's bundled words, so no baseline. */
+async function loadHistoricalSnapshot(
+  bucket: VocabularyBucket,
+  fingerprint: string,
+) {
+  const raw = await readJson(bucket, `${PREFIX}snapshots/${fingerprint}.json`);
+  if (raw === null) return null;
+  const parsed = await parseArtworkVocabulary(raw);
   return parsed.ok && parsed.document.fingerprint === fingerprint
     ? parsed.document
     : null;
@@ -80,6 +117,49 @@ const cache = new WeakMap<
   object,
   { at: number; registry: Promise<Map<string, ArtworkVocabulary>> }
 >();
+
+/** The fingerprints the pointers keep live: each current release and the recent ones. */
+async function wantedFingerprints(
+  bucket: VocabularyBucket,
+  nowMs: number,
+): Promise<Set<string>> {
+  const wanted = new Set<string>();
+  for (const name of VOCABULARY_ENVIRONMENTS) {
+    const pointer = await loadPointer(bucket, name);
+    if (!pointer) continue;
+    if (pointer.fingerprint) wanted.add(pointer.fingerprint);
+    for (const entry of pointer.recent)
+      if (nowMs < Date.parse(entry.acceptUntil)) wanted.add(entry.fingerprint);
+  }
+  return wanted;
+}
+
+/** A valid release that also fits this Worker's seed, or null. */
+async function loadFittingRelease(
+  bucket: VocabularyBucket,
+  fingerprint: string,
+): Promise<ArtworkVocabulary | null> {
+  const document = await loadSnapshot(bucket, fingerprint);
+  if (!document) return null;
+  const vocabulary = compileArtworkVocabulary(document);
+  // A release whose tags no longer fit this Worker's seed cannot judge claims.
+  if (fitsCatalogue(seedArtwork, vocabulary)) return vocabulary;
+  console.warn("Artwork vocabulary does not fit the seed", { fingerprint });
+  return null;
+}
+
+async function readRegistry(
+  bucket: VocabularyBucket,
+  nowMs: number,
+  map: Map<string, ArtworkVocabulary>,
+) {
+  for (const fingerprint of await wantedFingerprints(bucket, nowMs)) {
+    if (map.has(fingerprint)) continue;
+    const vocabulary = await loadFittingRelease(bucket, fingerprint);
+    if (vocabulary) map.set(fingerprint, vocabulary);
+  }
+  return map;
+}
 
 /**
  * Every vocabulary a report may name, by fingerprint: the bundled one, each
@@ -98,25 +178,54 @@ export function loadVocabularyRegistry(
   const hit = cache.get(bucket);
   if (hit && nowMs - hit.at < REGISTRY_TTL_MS && nowMs >= hit.at)
     return hit.registry;
-  const registry = (async () => {
-    const map = base();
-    const wanted = new Set<string>();
-    for (const name of VOCABULARY_ENVIRONMENTS) {
-      const pointer = await loadPointer(bucket, name);
-      if (!pointer) continue;
-      wanted.add(pointer.fingerprint);
-      if (pointer.previous && nowMs < Date.parse(pointer.previous.acceptUntil))
-        wanted.add(pointer.previous.fingerprint);
-    }
-    for (const fingerprint of wanted) {
-      if (map.has(fingerprint)) continue;
-      const document = await loadSnapshot(bucket, fingerprint);
-      if (document) map.set(fingerprint, compileArtworkVocabulary(document));
-    }
-    return map;
-  })().catch(base);
+  const registry = readRegistry(bucket, nowMs, base()).catch(base);
   cache.set(bucket, { at: nowMs, registry });
   return registry;
+}
+
+const historical = new WeakMap<
+  object,
+  Map<string, Promise<ArtworkVocabulary | null>>
+>();
+
+/**
+ * Any snapshot that stored rows name, by fingerprint, for replay and the Admin
+ * export. Snapshots are immutable, so each is memoised per isolate. At most 32
+ * distinct fingerprints are read; others are left out, so those rows read as an
+ * unknown vocabulary. Bundled is always present. Never throws.
+ */
+export async function loadHistoricalVocabularies(
+  env: Pick<Env, "BUCKET">,
+  fingerprints: Iterable<string>,
+): Promise<Map<string, ArtworkVocabulary>> {
+  const bundled = getBundledArtworkVocabulary();
+  const map = new Map([[bundled.fingerprint, bundled]]);
+  const bucket = env.BUCKET as VocabularyBucket | undefined;
+  if (!bucket) return map;
+  let known = historical.get(bucket);
+  if (!known) historical.set(bucket, (known = new Map()));
+  const wanted = [...new Set(fingerprints)]
+    .filter(
+      (fingerprint) => isFingerprint(fingerprint) && !map.has(fingerprint),
+    )
+    .slice(0, MAX_HISTORICAL_SNAPSHOTS);
+  await Promise.all(
+    wanted.map(async (fingerprint) => {
+      let pending = known.get(fingerprint);
+      if (!pending) {
+        pending = loadHistoricalSnapshot(bucket, fingerprint)
+          .then((document) =>
+            document ? compileArtworkVocabulary(document) : null,
+          )
+          .catch(() => null);
+        known.set(fingerprint, pending);
+      }
+      const vocabulary = await pending;
+      if (vocabulary) map.set(fingerprint, vocabulary);
+      else known.delete(fingerprint);
+    }),
+  );
+  return map;
 }
 
 function respond(
@@ -153,7 +262,7 @@ export async function handleArtworkVocabularyRoute(
   const bucket = env.BUCKET as VocabularyBucket | undefined;
   if (!bucket) return none();
   const pointer = await loadPointer(bucket, name);
-  if (!pointer) return none();
+  if (!pointer?.fingerprint) return none();
   const document = await loadSnapshot(bucket, pointer.fingerprint);
   if (!document) {
     console.warn("Artwork vocabulary snapshot missing or invalid", {

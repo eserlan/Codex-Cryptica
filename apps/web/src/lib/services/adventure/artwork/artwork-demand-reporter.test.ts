@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { type ArtworkCatalogueReadiness } from "@codex/adventure-artwork-engine/demand";
+import {
+  ARTWORK_MATCHER_VERSION,
+  type ArtworkCatalogueReadiness,
+} from "@codex/adventure-artwork-engine/demand";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import type { ArtworkGenre } from "@codex/adventure-artwork-engine";
 import { assessArtworkSummary } from "./artwork-cue-assessment";
@@ -113,7 +116,7 @@ describe("ArtworkDemandReporter", () => {
       demographicCues: [],
       matchedAssetId: null,
       catalogueVersion: ready.catalogueVersion,
-      matcherVersion: 10,
+      matcherVersion: ARTWORK_MATCHER_VERSION,
       resolutionStatus: "no-match",
       outcome: "catalogue-gap",
       gap: "catalogue-gap",
@@ -134,7 +137,7 @@ describe("ArtworkDemandReporter", () => {
       demographicCues: ["female"],
       matchedAssetId: "npc-fantasy-scholar-01",
       catalogueVersion: ready.catalogueVersion,
-      matcherVersion: 10,
+      matcherVersion: ARTWORK_MATCHER_VERSION,
       resolutionStatus: "catalogue-match",
       outcome: "fallback",
       gap: "catalogue-gap",
@@ -566,7 +569,7 @@ it("sends only reviewed creature facets, not campaign names, raw cues, NPC roles
     knownCues: ["cave", "giant", "spider"],
     unmappedCues: [],
     demographicCues: [],
-    matcherVersion: 10,
+    matcherVersion: ARTWORK_MATCHER_VERSION,
     resolutionStatus: "no-match",
   });
   expect(body).not.toMatch(

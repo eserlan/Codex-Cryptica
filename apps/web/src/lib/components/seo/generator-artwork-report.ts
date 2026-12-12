@@ -6,6 +6,7 @@ import {
 import {
   readyArtworkCatalogue,
   ORIGIN_DEMAND_PROTOCOL,
+  type ArtworkCatalogueReadiness,
   type OriginDemand,
 } from "@codex/adventure-artwork-engine/demand";
 import { defaultArtworkCatalogue } from "#lib/services/adventure/artwork/default-artwork-catalogue";
@@ -15,6 +16,8 @@ import { featureFlags } from "#lib/stores/feature-flags.svelte";
 interface Dependencies {
   enabled: (signal: AbortSignal) => Promise<boolean>;
   catalogue: () => Promise<readonly ArtworkAsset[] | null>;
+  /** The catalogue's readiness, with the seed's version. Defaults to hashing the assets. */
+  readiness?: () => Promise<ArtworkCatalogueReadiness | null>;
   post: (url: string, init: RequestInit) => Promise<Response>;
   url: () => string;
   wait: (signal: AbortSignal) => Promise<void>;
@@ -43,15 +46,22 @@ export class GeneratorArtworkReporter {
       if (!(await this.deps.enabled(signal))) return;
       const assets = await this.deps.catalogue();
       if (!assets || signal.aborted) return;
-      const rows = generatorDemand(
-        await readyArtworkCatalogue(assets),
-        batch.genre,
-        batch.subjects,
-      );
+      const readiness =
+        (await this.deps.readiness?.()) ??
+        (await readyArtworkCatalogue(assets));
+      if (signal.aborted) return;
+      const rows = generatorDemand(readiness, batch.genre, batch.subjects);
       await Promise.allSettled(rows.map((row) => this.send(row, signal)));
     } catch {
       /* Reporting must never affect the generated document. */
     }
+  }
+  private async readiness(
+    assets: readonly ArtworkAsset[],
+  ): Promise<ArtworkCatalogueReadiness> {
+    return (
+      (await this.deps.readiness?.()) ?? (await readyArtworkCatalogue(assets))
+    );
   }
   private async send(row: OriginDemand, signal: AbortSignal) {
     const body = JSON.stringify(row);
@@ -134,6 +144,7 @@ export function browserReporter() {
       return eligible() && featureFlags.isEnabled("artworkDemandTelemetry");
     },
     catalogue: () => defaultArtworkCatalogue.get(),
+    readiness: () => defaultArtworkCatalogue.readiness(),
     url: resolveOracleProxyUrl,
     post: (url, init) => fetch(url, init),
     wait,

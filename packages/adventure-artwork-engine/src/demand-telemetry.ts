@@ -16,6 +16,7 @@ import {
   isArtworkCue,
   isMoodCue,
   isNpcPersonCue,
+  isNpcFeatureCue,
   isNpcDemographicCue,
   isSettingCue,
   isSceneCue,
@@ -24,7 +25,7 @@ import {
 import { isCreatureAnchor, isCreatureCue } from "./creature-cues";
 
 /** Bump when matching, cue extraction or selection semantics change. */
-export const ARTWORK_MATCHER_VERSION = 10;
+export const ARTWORK_MATCHER_VERSION = 11;
 export * from "./demand-versions";
 export * from "./demand-catalogue";
 export const ARTWORK_DEMAND_PROTOCOL = 2;
@@ -193,7 +194,7 @@ export function classifiedPublicCues(
         isSettingCue(cue) ||
         isMoodCue(cue) ||
         isTimeCue(cue) ||
-        (type === "npc" && isNpcPersonCue(cue)) ||
+        (type === "npc" && (isNpcPersonCue(cue) || isNpcFeatureCue(cue))) ||
         (type === "scene" && isSceneCue(cue)),
     ),
     false,

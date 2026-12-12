@@ -238,7 +238,10 @@ function summarizeNpc(
   const rawCues = resolution.facts.flatMap((fact) => fact.cues ?? []);
   return {
     name: resolution.name,
-    cues: resolution.projection.primaryCues,
+    cues: [
+      ...resolution.projection.primaryCues,
+      ...(resolution.projection.featureCues ?? []),
+    ],
     unmappedCues: collectUnmappedStructuredCues(rawCues, entityNames),
     hasUnreviewedCue: hasUnreviewedCue(rawCues),
     demographicCues: resolution.projection.demographicCues ?? [],
