@@ -52,6 +52,43 @@ describe("admin audit log", () => {
     expect(page.cursor).toBeNull();
   });
 
+  it("records an optional actor and still reads entries written without one", async () => {
+    const env = makeEnv();
+    let n = 0;
+    const deps = {
+      now: clockFrom(Date.parse("2026-12-07T10:00:00.000Z")),
+      uuid: () => `id-${n++}`,
+    };
+    await appendAuditEntry(
+      env,
+      { action: "backup.delete", target: { kind: "backup", id: "b1" } },
+      deps,
+    );
+    await appendAuditEntry(
+      env,
+      {
+        action: "artwork.release-publish",
+        target: { kind: "artwork", id: "release:1@staging" },
+        actor: "Mira Voss",
+      },
+      deps,
+    );
+    const { entries } = await listAuditEntries(env, undefined);
+    expect(entries[0]).toMatchObject({ actor: "Mira Voss" });
+    expect(entries[1]).not.toHaveProperty("actor");
+  });
+
+  it("refuses an actor that is too long and records nothing", async () => {
+    const env = makeEnv();
+    const ok = await appendAuditEntry(env, {
+      action: "artwork.tags-edit",
+      target: { kind: "artwork", id: "asset:x" },
+      actor: "x".repeat(65),
+    });
+    expect(ok).toBe(false);
+    expect(env.BUCKET.store.size).toBe(0);
+  });
+
   it("pages with a cursor", async () => {
     const env = makeEnv();
     const now = clockFrom(Date.parse("2026-12-07T10:00:00.000Z"));

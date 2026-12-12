@@ -29,6 +29,10 @@
     "artwork.candidate-ignore": "Ignored candidate word",
     "artwork.candidate-add": "Marked candidate word as added",
     "artwork.candidate-reset": "Restored candidate word",
+    "artwork.vocabulary-edit": "Edited artwork vocabulary",
+    "artwork.tags-edit": "Edited artwork tags",
+    "artwork.release-publish": "Published artwork vocabulary release",
+    "artwork.release-rollback": "Rolled back artwork vocabulary release",
   };
 
   async function load(next: string | null) {
