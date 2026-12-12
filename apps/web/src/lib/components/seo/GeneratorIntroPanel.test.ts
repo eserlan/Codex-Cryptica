@@ -103,7 +103,7 @@ describe("GeneratorIntroPanel", () => {
     expect(screen.queryByText("Choose a role to begin")).toBeNull();
   });
 
-  it("renders responsive mobile-below and desktop-right hints when inputHint is omitted", () => {
+  it("renders a single direction-free default hint when inputHint is omitted", () => {
     render(GeneratorIntroPanel, {
       props: {
         eyebrow: "Star System Generator",
@@ -114,23 +114,13 @@ describe("GeneratorIntroPanel", () => {
       },
     });
 
-    const mobileHint = screen.getByTestId("generator-input-hint-mobile");
-    expect(mobileHint.textContent).toContain(
-      "Set your inputs — your draft updates below",
+    const hint = screen.getByTestId("generator-input-hint");
+    expect(hint.textContent?.trim()).toBe(
+      "Choose your options, then generate a draft.",
     );
-    expect(mobileHint.className).toContain("lg:hidden");
-    expect(
-      mobileHint.querySelector(".icon-\\[lucide--arrow-down\\]"),
-    ).toBeTruthy();
-
-    const desktopHint = screen.getByTestId("generator-input-hint-desktop");
-    expect(desktopHint.textContent).toContain(
-      "Set your inputs — your draft updates to the right",
-    );
-    expect(desktopHint.className).toContain("hidden");
-    expect(desktopHint.className).toContain("lg:flex");
-    expect(
-      desktopHint.querySelector(".icon-\\[lucide--arrow-right\\]"),
-    ).toBeTruthy();
+    expect(screen.getAllByText(/generate a draft/i)).toHaveLength(1);
+    expect(screen.queryByTestId("generator-input-hint-mobile")).toBeNull();
+    expect(screen.queryByTestId("generator-input-hint-desktop")).toBeNull();
+    expect(hint.textContent).not.toMatch(/below|right/i);
   });
 });

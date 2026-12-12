@@ -100,7 +100,7 @@
         <span class="text-theme-muted">Idea type:</span>
         <span class="font-bold">{currentCategory.label}</span>
       {:else}
-        <span class="text-theme-muted">Rolling up something strange…</span>
+        <span class="text-theme-text">Ready when you are.</span>
       {/if}
     </div>
 
