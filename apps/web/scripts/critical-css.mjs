@@ -19,6 +19,7 @@ import Critters from "critters";
 import { readFileSync, writeFileSync, readdirSync } from "fs";
 import { resolve, join, relative, dirname } from "path";
 import { fileURLToPath } from "url";
+import { isCriticalCssCandidate } from "./critical-css-eligibility.mjs";
 import os from "os";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -61,11 +62,17 @@ async function processFiles(files) {
 
   let ok = 0;
   let skipped = 0;
+  let stubs = 0;
   const warnings = [];
 
   for (const file of files) {
     try {
       const raw = readFileSync(file, "utf-8");
+      // Redirect stubs have no <head>: nothing to inline, and not a failure.
+      if (!isCriticalCssCandidate(raw)) {
+        stubs++;
+        continue;
+      }
       const normalised = makeHrefsAbsolute(raw, dirname(file));
       const processed = await critters.process(normalised);
       writeFileSync(file, processed);
@@ -78,7 +85,7 @@ async function processFiles(files) {
     }
   }
 
-  return { ok, skipped, warnings };
+  return { ok, skipped, stubs, warnings };
 }
 
 if (!isMainThread) {
@@ -119,11 +126,13 @@ if (!isMainThread) {
 
   let totalOk = 0;
   let totalSkipped = 0;
+  let totalStubs = 0;
 
   if (numWorkers <= 1) {
     const res = await processFiles(htmlFiles);
     totalOk = res.ok;
     totalSkipped = res.skipped;
+    totalStubs = res.stubs;
     for (const w of res.warnings) console.warn(`[critters] ${w}`);
   } else {
     const chunks = Array.from({ length: numWorkers }, () => []);
@@ -150,11 +159,12 @@ if (!isMainThread) {
     for (const res of results) {
       totalOk += res.ok;
       totalSkipped += res.skipped;
+      totalStubs += res.stubs;
       for (const w of res.warnings) console.warn(`[critters] ${w}`);
     }
   }
 
   console.log(
-    `[critters] Done — ${totalOk} pages inlined${totalSkipped ? `, ${totalSkipped} skipped` : ""}.`,
+    `[critters] Done — ${totalOk} pages inlined${totalStubs ? `, ${totalStubs} redirect stubs left as-is` : ""}${totalSkipped ? `, ${totalSkipped} skipped` : ""}.`,
   );
 }
