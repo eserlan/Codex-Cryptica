@@ -401,6 +401,27 @@ describe("vocabulary admin: candidate one-step add", () => {
     ).toEqual([{ word: "sentinel" }]);
   });
 
+  it("refuses a candidate that the write does not add, and writes nothing", async () => {
+    const { env, sqlite } = setup();
+    const result = await call(env, "PUT", "/words/guard", {
+      synonyms: ["warden"],
+      fromCandidate: "sentinel",
+      reviewer: REVIEWER,
+    });
+    expect(result.status).toBe(400);
+    expect(result.body.error.code).toBe("candidate-not-added");
+    expect(
+      sqlite
+        .prepare("SELECT COUNT(*) AS n FROM artwork_candidate_word_decisions")
+        .get(),
+    ).toEqual({ n: 0 });
+    expect(
+      sqlite
+        .prepare("SELECT COUNT(*) AS n FROM artwork_vocabulary_words")
+        .get(),
+    ).toEqual({ n: 0 });
+  });
+
   it("writes neither the word nor the decision when the batch fails", async () => {
     const { env, sqlite } = setup();
     // A decision row that breaks the batch's last statement.
