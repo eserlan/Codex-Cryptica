@@ -332,11 +332,14 @@ describe("admin artwork: demand", () => {
     sqlite.close();
     expect(status).toBe(200);
     expect(body.protocolVersion).toBe(4);
+    // Delivery events are reported beside demand, never inside it, so every
+    // stored observation is accounted for exactly once.
     expect(body.totals).toEqual({
       generated: 40,
       encountered: 2,
       unknown: 4,
       attributed: 42,
+      delivered: 9,
     });
     expect(body.items).toHaveLength(4);
     expect(body.items[0]).toMatchObject({

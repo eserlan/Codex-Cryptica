@@ -607,9 +607,18 @@ describe("origin demand v4", () => {
     };
     expect((await send(delivery)).status).toBe(200);
     const data = await (await query("limit=1")).json();
+    const loads = await (await query("displayStatus=loaded")).json();
+    expect(loads.totals).toMatchObject({ encountered: 0, delivered: 1 });
     expect(data).toMatchObject({
       protocolVersion: 4,
-      totals: { generated: 2, encountered: 1, unknown: 1, attributed: 3 },
+      // The default filter leaves delivery rows out before totals are taken.
+      totals: {
+        generated: 2,
+        encountered: 1,
+        unknown: 1,
+        attributed: 3,
+        delivered: 0,
+      },
       items: [
         {
           origin: "public-generator",

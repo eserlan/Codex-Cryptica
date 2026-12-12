@@ -413,7 +413,13 @@ describe("artwork curation: unmet demand", () => {
         { ...demandRow(), signature: "d".repeat(64), observationCount: 5 },
       ],
       truncated: false,
-      totals: { generated: 40, encountered: 2, unknown: 5, attributed: 42 },
+      totals: {
+        generated: 40,
+        encountered: 2,
+        unknown: 5,
+        attributed: 42,
+        delivered: 9,
+      },
     });
     vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
     render(ArtworkCuration, { props: { service, token: "admin" } });
@@ -427,9 +433,11 @@ describe("artwork curation: unmet demand", () => {
     const row = (await screen.findAllByTestId("opportunity"))[0];
     expect(row.textContent).toContain("human, official");
     expect(row.textContent).toContain("46");
-    expect(screen.getByTestId("demand-totals").textContent).toContain(
-      "5 historical",
-    );
+    const totals = screen
+      .getByTestId("demand-totals")
+      .textContent!.replace(/\s+/g, " ");
+    expect(totals).toContain("5 historical");
+    expect(totals).toContain("9 Adventure image delivery events (not demand)");
     expect(screen.getByTestId("priority-diagnostics").textContent).toContain(
       "5 historical or unknown",
     );

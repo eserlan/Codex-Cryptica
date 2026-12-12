@@ -99,6 +99,7 @@
     }
   });
   const report = $derived(result.report);
+  const delivered = $derived(totals?.delivered ?? 0);
   const genres = $derived([
     ...new Set((report?.coverage ?? []).map((cell) => cell.requestedGenre)),
   ]);
@@ -342,8 +343,9 @@
   {/if}
   {#if totals}
     <p class="text-xs text-theme-text" data-testid="demand-totals">
-      All stored observations: {totals.generated} generated · {totals.encountered}
-      encountered · {totals.attributed} attributed · {totals.unknown} historical or
+      All stored rows: {totals.generated} generated and {totals.encountered}
+      encountered demand observations ({totals.attributed} attributed) · {delivered}
+      Adventure image delivery events (not demand) · {totals.unknown} historical or
       unknown origin. Counts are observations, not people, image views or accepted
       images.
     </p>

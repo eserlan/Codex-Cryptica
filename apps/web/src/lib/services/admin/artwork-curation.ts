@@ -198,6 +198,8 @@ export interface ArtworkDemandTotals {
   encountered: number;
   unknown: number;
   attributed: number;
+  /** Attributed image loads/failures, outside the demand counts. Absent from older Workers. */
+  delivered?: number;
 }
 
 export class ArtworkCurationService extends AdminConsoleService {
