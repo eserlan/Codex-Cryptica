@@ -42,6 +42,11 @@ type ArtworkDemandPayload =
 
 interface ArtworkDemandDeps {
   now?: () => string;
+  /** Test seam for the released production pairs the v4 route also accepts. */
+  releasedVersions?: readonly {
+    matcherVersion: number;
+    catalogueVersion: string;
+  }[];
 }
 
 const LEGACY_KEYS = [
@@ -380,6 +385,7 @@ export async function handleArtworkDemandRoute(
             true,
           ) as ClassifiedArtworkDemand | null,
         deps.now ?? (() => new Date().toISOString()),
+        deps.releasedVersions,
       );
     // Both protocol paths share one rate-limit bucket; a 429 occurs before any write.
     const rateLimitResponse = await enforcePublishRateLimit(
