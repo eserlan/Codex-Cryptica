@@ -406,6 +406,13 @@ function betterMatch(
   best: ArtworkMatch,
 ): boolean {
   const { asset, evidence } = candidate;
+  // A reviewed stand-in only fills gaps: it never displaces an exact-genre asset,
+  // whatever the atmosphere cue coverage says.
+  const standIn = [evidence.genre, best.evidence.genre].includes(
+    "reviewed-fallback",
+  );
+  if (standIn && evidence.genre !== best.evidence.genre)
+    return evidence.genre === "exact";
   if (
     type === "atmosphere" &&
     evidence.missingPrimary.length !== best.evidence.missingPrimary.length

@@ -177,6 +177,21 @@ describe("matching with a reviewed fallback", () => {
     expect(matchArtworkWithEvidence([fantasy], query)).toBeNull();
   });
 
+  it("never lets a stand-in atmosphere with better cue coverage beat an exact one", () => {
+    const exact = asset("zz-neutral", "atmosphere", ["neutral"], ["rain"]);
+    const richer = {
+      ...asset("aa-fantasy", "atmosphere", ["fantasy"], ["rain", "storm"]),
+      moodCues: ["ominous"],
+    } as ArtworkAsset;
+    const hit = matchArtworkWithEvidence([richer, exact], {
+      type: "atmosphere",
+      genre: "neutral",
+      primaryCues: ["rain", "storm"],
+    });
+    expect(hit?.asset.id).toBe("zz-neutral");
+    expect(hit?.evidence.genre).toBe("exact");
+  });
+
   it("ranks neutral art above a stand-in for the workspace", () => {
     const neutral = asset("zz-neutral", "location", ["neutral"], ["river"]);
     const fantasy = asset("aa-fantasy", "location", ["fantasy"], ["river"]);
