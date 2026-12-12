@@ -38,6 +38,7 @@ vi.mock("#lib/stores/oracle.svelte.js", () => ({
 
 vi.mock("#lib/stores/debug.svelte.js", () => ({
   debugStore: {
+    log: vi.fn(),
     error: vi.fn(),
   },
 }));
@@ -194,7 +195,7 @@ describe("DetailImage file picker", () => {
     const image = new File(["image"], "portrait.png", { type: "image/png" });
 
     expect(getByRole("button", { name: "Change image" })).toBeTruthy();
-    expect(getByRole("button", { name: "Choose silhouette" })).toBeTruthy();
+    expect(getByRole("button", { name: "Choose artwork" })).toBeTruthy();
     expect(input).toBeTruthy();
 
     await fireEvent.change(input!, { target: { files: [image] } });
@@ -218,9 +219,12 @@ describe("DetailImage file picker", () => {
       isEditing: true,
       editImage: "",
     });
-    await fireEvent.click(getByRole("button", { name: "Choose silhouette" }));
+    await fireEvent.click(getByRole("button", { name: "Choose artwork" }));
     const { modalUIStore } = await import("#lib/stores/ui/modal-ui.svelte.js");
-    expect(modalUIStore.openSilhouettePicker).toHaveBeenCalledWith(mockEntity);
+    expect(modalUIStore.openSilhouettePicker).toHaveBeenCalledWith(
+      mockEntity,
+      expect.any(Function),
+    );
   });
 
   it("has no Choose image or Replace image button in view mode", () => {

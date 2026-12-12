@@ -16,6 +16,7 @@ export function isGraphRelevantEntityChange(
   // is framed inside it — a change to either has to reach the graph, or the
   // node keeps rendering the previous artwork.
   if (oldEntity.silhouette !== newEntity.silhouette) return true;
+  if (oldEntity.illustrationId !== newEntity.illustrationId) return true;
   if (oldEntity.imageFocus !== newEntity.imageFocus) return true;
 
   if (!stringArrayEqual(oldEntity.labels, newEntity.labels)) return true;
@@ -55,11 +56,11 @@ function connectionEqual(left: any = {}, right: any = {}): boolean {
   );
 }
 
-export function connectionsEqual(a: any[] = [], b: any[] = []): boolean {
+function connectionsEqual(a: any[] = [], b: any[] = []): boolean {
   return a.length === b.length && a.every((c, i) => connectionEqual(c, b[i]));
 }
 
-export function temporalEqual(a: any, b: any): boolean {
+function temporalEqual(a: any, b: any): boolean {
   if (a === b) return true;
   if (!a || !b) return !a && !b;
   return (
@@ -70,7 +71,7 @@ export function temporalEqual(a: any, b: any): boolean {
   );
 }
 
-export function coordinatesEqual(a: any, b: any): boolean {
+function coordinatesEqual(a: any, b: any): boolean {
   const left = a?.coordinates;
   const right = b?.coordinates;
   if (left === right) return true;

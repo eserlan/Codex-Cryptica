@@ -4,7 +4,7 @@
   import { vault } from "#lib/stores/vault.svelte.js";
   import { oracle } from "#lib/stores/oracle.svelte.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
-  import SilhouetteAvatar from "#lib/components/ui/SilhouetteAvatar.svelte";
+  import VaultArt from "../ui/VaultArt.svelte";
   import { saveEntityImageFile } from "./entity-image-file.js";
 
   // While editing, drops go to the image block, which also updates the edit form.
@@ -31,6 +31,10 @@
   );
 
   $effect(() => {
+    if (!isVisible) {
+      resolvedImageUrl = "";
+      return;
+    }
     const imagePath = entity.image;
     const thumbnailPath = entity.thumbnail;
     let stale = false;
@@ -125,7 +129,9 @@
         />
       {/if}
     </button>
-  {:else}
-    <SilhouetteAvatar {entity} size="full" class="h-full w-full" />
+  {:else if isVisible}
+    <span class="relative flex h-full w-full items-center justify-center"
+      ><VaultArt subject={entity} /></span
+    >
   {/if}
 </div>

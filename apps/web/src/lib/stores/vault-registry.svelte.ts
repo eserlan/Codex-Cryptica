@@ -44,6 +44,7 @@ class VaultRegistryStore {
         createdAt: systemClock.now(),
         lastOpenedAt: systemClock.now(),
         entityCount: 0,
+        artworkMode: "illustrations-first",
         lastInternalChange: systemClock.now(),
         lastSavedToFolder: 0,
       });
@@ -157,6 +158,20 @@ class VaultRegistryStore {
     const record = await registry.createVault(this.#opfsRoot, name);
     await this.listVaults();
     return record.id;
+  }
+
+  async setArtworkMode(
+    mode: import("../services/library-artwork").ArtworkMode,
+  ) {
+    const id = this.activeVaultId;
+    if (!id) throw new Error("No active vault");
+    const db = await getDB();
+    const tx = db.transaction("vaults", "readwrite");
+    const record = await tx.store.get(id);
+    if (!record) throw new Error("Unknown vault");
+    await tx.store.put({ ...record, artworkMode: mode });
+    await tx.done;
+    await this.listVaults();
   }
 
   async renameVault(id: string, newName: string): Promise<void> {

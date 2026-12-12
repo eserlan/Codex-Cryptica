@@ -98,7 +98,11 @@ describe("VaultRegistryStore.init — default vault", () => {
 
     expect(db.put).toHaveBeenCalledWith(
       "vaults",
-      expect.objectContaining({ id: "default", name: "Default Vault" }),
+      expect.objectContaining({
+        id: "default",
+        name: "Default Vault",
+        artworkMode: "illustrations-first",
+      }),
     );
     expect(vaultRegistry.activeVaultId).toBe("default");
   });
@@ -207,5 +211,32 @@ describe("VaultRegistryStore.init — default vault", () => {
     expect(db.delete).toHaveBeenCalledWith("settings", "activeVaultId");
     expect(vaultRegistry.activeVaultId).toBeNull();
     expect(vaultRegistry.vaultName).toBe("Local Vault");
+  });
+});
+
+describe("per-vault artwork", () => {
+  it("writes only the active record and preserves other preferences", async () => {
+    const get = vi
+      .fn()
+      .mockResolvedValue({ id: "a", name: "Mine", entityCount: 12 });
+    const put = vi.fn();
+    vi.mocked(getDB).mockResolvedValue({
+      transaction: () => ({ store: { get, put }, done: Promise.resolve() }),
+    } as never);
+    vaultRegistry.activeVaultId = "a";
+    await vaultRegistry.setArtworkMode("off");
+    expect(get).toHaveBeenCalledWith("a");
+    expect(put).toHaveBeenCalledWith({
+      id: "a",
+      name: "Mine",
+      entityCount: 12,
+      artworkMode: "off",
+    });
+  });
+  it("rejects an absent vault", async () => {
+    vaultRegistry.activeVaultId = null;
+    await expect(vaultRegistry.setArtworkMode("off")).rejects.toThrow(
+      "No active vault",
+    );
   });
 });

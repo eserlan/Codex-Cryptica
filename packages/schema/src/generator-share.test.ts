@@ -84,3 +84,13 @@ describe("generator share schemas", () => {
     ).toBe(false);
   });
 });
+
+it("accepts illustration references and rejects arbitrary image addresses", () => {
+  const share = (illustrationId: string) =>
+    GeneratorShareCreateSchema.safeParse({
+      ...valid,
+      metadata: { ...valid.metadata, illustrationId },
+    });
+  expect(share("loc-fantasy-castle-02").success).toBe(true);
+  expect(share("https://example.org/image").success).toBe(false);
+});

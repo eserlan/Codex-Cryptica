@@ -82,6 +82,7 @@ describe("Vault Registry", () => {
         "vaults",
         expect.objectContaining({
           name: "My Vault",
+          artworkMode: "illustrations-first",
           entityCount: 0,
           syncState: expect.objectContaining({ status: "idle" }),
         }),

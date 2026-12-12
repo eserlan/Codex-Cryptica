@@ -4,6 +4,7 @@
   import type { Entity } from "schema";
   import { vault } from "#lib/stores/vault.svelte.js";
   import { categories } from "#lib/stores/categories.svelte.js";
+  import EntityArtThumbnail from "../ui/EntityArtThumbnail.svelte";
   import { getIconClass } from "#lib/utils/icon.js";
   import { sanitizeId } from "#lib/utils/markdown.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
@@ -246,11 +247,12 @@
                 ? 'border-theme-primary/40 bg-theme-primary/10'
                 : 'border-transparent hover:border-theme-primary/30 hover:bg-theme-primary/5'}"
             >
-              <span
-                class="{getIconClass(category?.icon)} h-4 w-4 shrink-0"
-                style:color={category?.color}
-                aria-hidden="true"
-              ></span>
+              <span style:color={category?.color}
+                ><EntityArtThumbnail
+                  entity={candidate}
+                  icon={getIconClass(category?.icon)}
+                /></span
+              >
               <span class="min-w-0 flex-1">
                 <span
                   class="block truncate font-header text-xs font-bold uppercase tracking-widest text-theme-text"

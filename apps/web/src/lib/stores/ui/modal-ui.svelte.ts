@@ -170,6 +170,7 @@ export class ModalUIStore {
   });
 
   silhouettePickerState = $state<{
+    onImageChange?: (path: string) => void;
     open: boolean;
     entity: Entity | null;
   }>({
@@ -224,10 +225,6 @@ export class ModalUIStore {
 
   closeSoundBite() {
     this.soundBite = { show: false, entityId: null };
-  }
-
-  openRelatedEntityDialog(sourceEntityId: string) {
-    this.relatedEntityDialog = { open: true, sourceEntityId };
   }
 
   closeRelatedEntityDialog() {
@@ -501,10 +498,6 @@ export class ModalUIStore {
     this.showDiceModal = true;
   }
 
-  closeDiceWindow() {
-    this.showDiceModal = false;
-  }
-
   toggleSettings(tab: SettingsTab = "vault") {
     if (this.showSettings && this.activeSettingsTab === tab) {
       this.showSettings = false;
@@ -530,17 +523,14 @@ export class ModalUIStore {
     this.openZenMode(nodeId);
   }
 
-  openReadModal(entityId: string) {
-    this.openZenMode(entityId);
-  }
-
   closeReadMode() {
     this.closeZenMode();
   }
 
-  openSilhouettePicker(entity: Entity) {
+  openSilhouettePicker(entity: Entity, onImageChange?: (path: string) => void) {
     this.silhouettePickerState = {
       open: true,
+      onImageChange,
       entity,
     };
   }

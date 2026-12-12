@@ -68,6 +68,11 @@ export const GeneratorShareMetadataSchema = z
      * SVG itself into the share payload).
      */
     silhouette: safeSilhouetteId.optional(),
+    illustrationId: z
+      .string()
+      .max(100)
+      .regex(/^[a-z0-9][a-z0-9-]*$/)
+      .optional(),
   })
   .strict();
 

@@ -15,6 +15,7 @@ import type {
 import type { ImportJournal, ShelfEntry } from "@codex/entity-shelf";
 // ... (rest of imports unchanged)
 export interface VaultRecord {
+  artworkMode?: import("../services/library-artwork").ArtworkMode;
   id: string;
   name: string;
   createdAt: number;
