@@ -175,7 +175,8 @@ function candidateGenre(
 ) {
   if (!asset) return null;
   if (asset.genres.includes(genre)) return genre;
-  if (asset.genres.includes("neutral")) return "neutral";
+  if (asset.type === "atmosphere" && asset.genres.includes("neutral"))
+    return "neutral";
   return matchedFallbackGenre(genre, asset.genres, type);
 }
 
