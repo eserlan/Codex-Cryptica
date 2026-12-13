@@ -1,5 +1,5 @@
 {
-  "updated_at": 1797169599,
+  "updated_at": 1797170977,
   "candidates": [
     {
       "id": "reddit-48639906174-keeping-campaign-data-in-an-ordinary-fol",
@@ -42,14 +42,14 @@
       "created_at": 1797027918
     },
     {
-      "id": "reddit-49108560749-how-do-you-evaluate-whether-a-magic-syst",
-      "title": "How do you evaluate whether a magic system holds up?",
-      "body": "A magic system can sound convincing in the notes and still leave me wondering how well it holds up. I wrote a practical answer on evaluating one, including a worked Tidecalling retest. [Codex Cryptica](https://codexcryptica.com)\n\n- A practical way to evaluate a magic system\n- Tidecalling as a worked retest example\n- A concrete case to compare with your own rules\n\nWhat\u2019s the first thing you try to break when playtesting a magic system?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/announcements/release-49108560749-0.png)",
-      "url": "https://codexcryptica.com/answers/how-do-you-evaluate-a-magic-system",
-      "image_url": "https://assets.codexcryptica.com/announcements/release-49108560749-0.png",
+      "id": "reddit-49108560749-a-blank-generator-page-is-a-hard-place-t",
+      "title": "A blank generator page is a hard place to start",
+      "body": "When a public generator opens with no output, it can be unclear what to do first. I added tailored starting points to Codex Cryptica\u2019s generators so the empty state can suggest a next step. [Codex Cryptica](https://codexcryptica.com)\n\n- Starting hints tailored to each generator\n- Ideas for what to do before the first result\n- A clearer first step for visitors who are new to the tool\n\nWhen a tool opens empty, what kind of hint helps you get moving?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/screenshots/generator-adventure-idea-generator.jpg)",
+      "url": "",
+      "image_url": "https://assets.codexcryptica.com/screenshots/generator-adventure-idea-generator.jpg",
       "source_id": "49108560749",
       "status": "approved",
-      "created_at": 1797169599
+      "created_at": 1797170976
     }
   ]
 }
