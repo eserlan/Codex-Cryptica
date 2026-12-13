@@ -43,19 +43,23 @@ export async function handleCloudBackupRoutes(
       new Response("Forbidden", { status: 403 }),
     );
   }
+  if (pathname.startsWith("/api/cloud-backup/admin/")) {
+    return runAdminHandler(request, env, async () => {
+      const rateLimitResponse = await enforcePublishRateLimit(
+        request,
+        env,
+        pathname,
+      );
+      if (rateLimitResponse) return rateLimitResponse;
+      return dispatchCloudBackupAdminRoute(request, env, pathname);
+    });
+  }
   const rateLimitResponse = await enforcePublishRateLimit(
     request,
     env,
     pathname,
   );
   if (rateLimitResponse) return withAdminCors(request, env, rateLimitResponse);
-
-  const adminResponse = await handleCloudBackupAdminRoutes(
-    request,
-    env,
-    pathname,
-  );
-  if (adminResponse) return adminResponse;
 
   return withAdminCors(
     request,
@@ -64,29 +68,25 @@ export async function handleCloudBackupRoutes(
   );
 }
 
-async function handleCloudBackupAdminRoutes(
+function dispatchCloudBackupAdminRoute(
   request: Request,
   env: Env,
   pathname: string,
-): Promise<Response | null> {
-  if (!pathname.startsWith("/api/cloud-backup/admin/")) return null;
-
+): Promise<Response> | Response {
   // Admin routes first: they are gated by a worker secret rather than a
   // vault's ownership code, and must never be reachable by the patterns
   // below (spec 162).
-  return runAdminHandler(request, env, () => {
-    if (pathname === "/api/cloud-backup/admin/lookup") {
-      return methodGuardedAdminRoute(request, env, "POST", () =>
-        handleCloudBackupAdminLookup(request, env),
-      );
-    }
-    if (pathname === "/api/cloud-backup/admin/stats") {
-      return methodGuardedAdminRoute(request, env, "GET", () =>
-        handleCloudBackupAdminStats(request, env),
-      );
-    }
-    return handleCloudBackupAdminResource(request, env, pathname);
-  });
+  if (pathname === "/api/cloud-backup/admin/lookup") {
+    return methodGuardedAdminRoute(request, env, "POST", () =>
+      handleCloudBackupAdminLookup(request, env),
+    );
+  }
+  if (pathname === "/api/cloud-backup/admin/stats") {
+    return methodGuardedAdminRoute(request, env, "GET", () =>
+      handleCloudBackupAdminStats(request, env),
+    );
+  }
+  return handleCloudBackupAdminResource(request, env, pathname);
 }
 
 function methodGuardedAdminRoute(

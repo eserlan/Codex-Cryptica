@@ -1344,6 +1344,37 @@ describe("cloud backup admin routes CORS and error boundary", () => {
     expect(JSON.parse(bodyText!)).toEqual({
       error: { message: "Internal error", code: "ADMIN_INTERNAL_ERROR" },
     });
+
+    const limiterCrash = await handleCloudBackupRoutes(
+      new Request("https://proxy.test/api/cloud-backup/admin/lookup", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${ADMIN_TOKEN}`,
+          Origin: "https://staging.codexcryptica.com",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ vaultTitle: "Test" }),
+      }),
+      {
+        ...env,
+        PUBLISH_WRITE_RATE_LIMITER: {
+          limit: async () => {
+            throw new Error(`limiter failure ${ADMIN_TOKEN}`);
+          },
+        },
+      },
+      "/api/cloud-backup/admin/lookup",
+    );
+    expect(limiterCrash?.status).toBe(500);
+    expect(limiterCrash?.headers.get("Access-Control-Allow-Origin")).toBe(
+      "https://staging.codexcryptica.com",
+    );
+    expect(limiterCrash?.headers.get("Vary")).toBe("Origin");
+    const limiterBody = await limiterCrash?.text();
+    expect(limiterBody).not.toContain(ADMIN_TOKEN);
+    expect(JSON.parse(limiterBody!)).toEqual({
+      error: { message: "Internal error", code: "ADMIN_INTERNAL_ERROR" },
+    });
   });
 
   it("normalizes CORS with real env.ALLOWED_ORIGINS on non-admin cloud-backup resource routes", async () => {
