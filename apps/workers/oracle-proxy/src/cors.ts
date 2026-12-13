@@ -38,7 +38,7 @@ export function handleCorsPreflight(request: Request, env: CorsEnv): Response {
 
   headers.set(
     "Access-Control-Allow-Headers",
-    "Content-Type, Authorization, X-Requested-With, X-Turnstile-Token, X-Filename, X-Codex-Automation-Key, X-Codex-Device-Id",
+    "Content-Type, Authorization, X-Requested-With, X-Turnstile-Token, X-Filename, X-Codex-Automation-Key, X-Codex-Device-Id, If-None-Match",
   );
   headers.set(
     "Access-Control-Allow-Methods",

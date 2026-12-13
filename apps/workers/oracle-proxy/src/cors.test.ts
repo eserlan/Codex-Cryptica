@@ -68,6 +68,9 @@ describe("oracle proxy CORS policy", () => {
     expect(allowed.headers.get("Access-Control-Allow-Headers")).toContain(
       "X-Turnstile-Token",
     );
+    expect(allowed.headers.get("Access-Control-Allow-Headers")).toContain(
+      "If-None-Match",
+    );
     expect(allowed.headers.get("Access-Control-Max-Age")).toBe("86400");
     expect(denied.status).toBe(204);
     expect(denied.headers.has("Access-Control-Allow-Origin")).toBe(false);
