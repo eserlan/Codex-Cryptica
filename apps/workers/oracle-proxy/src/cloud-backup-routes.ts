@@ -48,7 +48,7 @@ export async function handleCloudBackupRoutes(
     env,
     pathname,
   );
-  if (rateLimitResponse) return rateLimitResponse;
+  if (rateLimitResponse) return withAdminCors(request, env, rateLimitResponse);
 
   const adminResponse = await handleCloudBackupAdminRoutes(
     request,
@@ -57,7 +57,11 @@ export async function handleCloudBackupRoutes(
   );
   if (adminResponse) return adminResponse;
 
-  return handleCloudBackupResourceRoutes(request, env, pathname);
+  return withAdminCors(
+    request,
+    env,
+    await handleCloudBackupResourceRoutes(request, env, pathname),
+  );
 }
 
 async function handleCloudBackupAdminRoutes(

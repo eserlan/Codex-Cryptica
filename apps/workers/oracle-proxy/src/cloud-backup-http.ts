@@ -46,12 +46,30 @@ export function json(
  * enumerate which backups exist by trying codes (FR-014), so they are one
  * function rather than two call sites that must remember to stay in step.
  */
-export function notFoundOrUnauthorized(request: Request): Response {
-  return json(request, { error: { message: "Backup not found" } }, 404);
+export function notFoundOrUnauthorized(
+  request: Request,
+  env: CorsEnv = {},
+): Response {
+  return json(
+    request,
+    { error: { message: "Backup not found" } },
+    404,
+    {},
+    env,
+  );
 }
 
-export function storageUnavailable(request: Request): Response {
-  return json(request, { error: { message: "Storage unavailable" } }, 500);
+export function storageUnavailable(
+  request: Request,
+  env: CorsEnv = {},
+): Response {
+  return json(
+    request,
+    { error: { message: "Storage unavailable" } },
+    500,
+    {},
+    env,
+  );
 }
 
 export function sizeLimitResponse(

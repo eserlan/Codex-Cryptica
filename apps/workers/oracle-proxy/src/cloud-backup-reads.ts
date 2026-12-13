@@ -25,8 +25,17 @@ import {
 } from "./cloud-backup-whole-items";
 
 /** A referenced object is gone: fail rather than return a partial backup. */
-export function incomplete(request: Request): Response {
-  return json(request, { error: { message: "Backup is incomplete" } }, 500);
+export function incomplete(
+  request: Request,
+  env: CloudBackupEnv = {},
+): Response {
+  return json(
+    request,
+    { error: { message: "Backup is incomplete" } },
+    500,
+    {},
+    env,
+  );
 }
 
 /** Authorises a read and resolves the objects the manifest currently references. */
@@ -50,11 +59,17 @@ export async function handleGetCloudBackupStatus(
   if ("response" in auth) return auth.response;
 
   // "syncing" is a client-local transient; the server only knows idle or error.
-  return json(request, {
-    status: "idle",
-    lastPushedAt: auth.manifest.lastPushedAt,
-    sizeBytes: auth.manifest.sizeBytes,
-  });
+  return json(
+    request,
+    {
+      status: "idle",
+      lastPushedAt: auth.manifest.lastPushedAt,
+      sizeBytes: auth.manifest.sizeBytes,
+    },
+    200,
+    {},
+    env,
+  );
 }
 
 /** GET /api/cloud-backup/{backupId}/bundle — restore read (FR-006). */
@@ -72,14 +87,15 @@ export async function handleGetCloudBackupBundle(
         absoluteKey(backupId, objects.bundle),
       )
     : null;
-  if (!bundle) return notFoundOrUnauthorized(request);
+  if (!bundle) return notFoundOrUnauthorized(request, env);
 
   // v2 keeps entities in shards; restore clients see the same shape either way.
   if (auth.manifest.schemaVersion === CLOUD_BACKUP_SCHEMA_V2) {
     try {
       bundle.entities = await readAllEntities(env, backupId, objects);
     } catch (error) {
-      if (error instanceof MissingBackupObjectError) return incomplete(request);
+      if (error instanceof MissingBackupObjectError)
+        return incomplete(request, env);
       throw error;
     }
   }
@@ -91,7 +107,7 @@ export async function handleGetCloudBackupBundle(
   }
 
   // A pure read: lastPushedAt is deliberately untouched.
-  return json(request, { manifest: auth.manifest, bundle });
+  return json(request, { manifest: auth.manifest, bundle }, 200, {}, env);
 }
 
 /**
@@ -112,14 +128,21 @@ export async function handleGetCloudBackupIndex(
     try {
       index = await readReferenced(env, backupId, objects.index);
     } catch (error) {
-      if (error instanceof MissingBackupObjectError) return incomplete(request);
+      if (error instanceof MissingBackupObjectError)
+        return incomplete(request, env);
       throw error;
     }
   }
-  return json(request, {
-    lastPushedAt: auth.manifest.lastPushedAt,
-    entityHashes: index?.entityHashes ?? {},
-  });
+  return json(
+    request,
+    {
+      lastPushedAt: auth.manifest.lastPushedAt,
+      entityHashes: index?.entityHashes ?? {},
+    },
+    200,
+    {},
+    env,
+  );
 }
 
 interface ChangeFeedIndex {
@@ -230,22 +253,28 @@ export async function handleGetCloudBackupChanges(
 
   const since = parseSince(request);
   if (since === null) {
-    return json(request, { error: { message: "Invalid since" } }, 400);
+    return json(request, { error: { message: "Invalid since" } }, 400, {}, env);
   }
   const revision = cloudBackupRevisionOf(auth.manifest);
   const verdict = feedVerdict(auth.manifest, since);
   if (verdict === "resync") {
-    return json(request, { status: "resync", revision });
+    return json(request, { status: "resync", revision }, 200, {}, env);
   }
   if (verdict === "current") {
-    return json(request, {
-      status: "changes",
-      revision,
-      entities: [],
-      maps: [],
-      canvases: [],
-      tombstones: [],
-    });
+    return json(
+      request,
+      {
+        status: "changes",
+        revision,
+        entities: [],
+        maps: [],
+        canvases: [],
+        tombstones: [],
+      },
+      200,
+      {},
+      env,
+    );
   }
 
   try {
@@ -278,16 +307,23 @@ export async function handleGetCloudBackupChanges(
     const tombstones = Object.values(index?.tombstones ?? {})
       .filter((tombstone) => since === 0 || tombstone.rev > since)
       .sort(byId);
-    return json(request, {
-      status: "changes",
-      revision,
-      entities,
-      maps,
-      canvases,
-      tombstones,
-    });
+    return json(
+      request,
+      {
+        status: "changes",
+        revision,
+        entities,
+        maps,
+        canvases,
+        tombstones,
+      },
+      200,
+      {},
+      env,
+    );
   } catch (error) {
-    if (error instanceof MissingBackupObjectError) return incomplete(request);
+    if (error instanceof MissingBackupObjectError)
+      return incomplete(request, env);
     throw error;
   }
 }

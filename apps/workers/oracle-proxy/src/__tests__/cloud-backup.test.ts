@@ -1345,4 +1345,64 @@ describe("cloud backup admin routes CORS and error boundary", () => {
       error: { message: "Internal error", code: "ADMIN_INTERNAL_ERROR" },
     });
   });
+
+  it("normalizes CORS with real env.ALLOWED_ORIGINS on non-admin cloud-backup resource routes", async () => {
+    const base = makeEnv();
+    const { backupId, ownerCode } = await enableAndCommit(base);
+    const env: Env = {
+      ...(base as unknown as Env),
+      ALLOWED_ORIGINS: "https://custom.codex.test",
+    };
+
+    const status = await handleCloudBackupRoutes(
+      new Request(`https://proxy.test/api/cloud-backup/${backupId}/status`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${ownerCode}`,
+          Origin: "https://custom.codex.test",
+        },
+      }),
+      env,
+      `/api/cloud-backup/${backupId}/status`,
+    );
+    expect(status?.status).toBe(200);
+    expect(status?.headers.get("Access-Control-Allow-Origin")).toBe(
+      "https://custom.codex.test",
+    );
+    expect(status?.headers.get("Vary")).toBe("Origin");
+
+    const bundle = await handleGetCloudBackupBundle(
+      new Request(`https://proxy.test/api/cloud-backup/${backupId}/bundle`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${ownerCode}`,
+          Origin: "https://custom.codex.test",
+        },
+      }),
+      env,
+      backupId,
+    );
+    expect(bundle.status).toBe(200);
+    expect(bundle.headers.get("Access-Control-Allow-Origin")).toBe(
+      "https://custom.codex.test",
+    );
+
+    const enabled = await handleCloudBackupRoutes(
+      new Request("https://proxy.test/api/cloud-backup/enable", {
+        method: "POST",
+        headers: {
+          Origin: "https://custom.codex.test",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ vaultTitle: "Custom Origin", bundle: {} }),
+      }),
+      env,
+      "/api/cloud-backup/enable",
+    );
+    expect(enabled?.status).toBe(201);
+    expect(enabled?.headers.get("Access-Control-Allow-Origin")).toBe(
+      "https://custom.codex.test",
+    );
+    expect(enabled?.headers.get("Vary")).toBe("Origin");
+  });
 });

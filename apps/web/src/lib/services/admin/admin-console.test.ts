@@ -159,6 +159,42 @@ describe("AdminConsoleService: admin routes", () => {
     callerController.abort();
     await expect(abortingCall).rejects.toMatchObject({ name: "AbortError" });
 
+    // 3b. Client timeout & caller abort also cover stalled 200 and error response body reads
+    const stalledBodyService = new TestConsole(
+      vi.fn(async () => {
+        const stream = new ReadableStream<Uint8Array>({ start() {} });
+        return new Response(stream, {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }) as typeof fetch,
+      BASE,
+    );
+    const stalledBodyTimeout = await stalledBodyService
+      .post("/api/admin/artwork/generate", { timeoutMs: 15 })
+      .catch((cause) => cause);
+    expect(stalledBodyTimeout).toBeInstanceOf(AdminConsoleError);
+    expect(stalledBodyTimeout.status).toBe(504);
+    expect(stalledBodyTimeout.details).toEqual({ code: "CLIENT_TIMEOUT" });
+
+    const bodyAbortController = new AbortController();
+    const stalledErrorBodyService = new TestConsole(
+      vi.fn(async () => {
+        const stream = new ReadableStream<Uint8Array>({ start() {} });
+        return new Response(stream, {
+          status: 502,
+          headers: { "Content-Type": "application/json" },
+        });
+      }) as typeof fetch,
+      BASE,
+    );
+    const abortDuringBody = stalledErrorBodyService.post(
+      "/api/admin/artwork/generate",
+      { signal: bodyAbortController.signal, timeoutMs: 1_000 },
+    );
+    setTimeout(() => bodyAbortController.abort(), 5);
+    await expect(abortDuringBody).rejects.toMatchObject({ name: "AbortError" });
+
     // 4. Non-JSON proxy/edge statuses
     for (const [status, expectedCode] of [
       [504, "UPSTREAM_TIMEOUT"],
