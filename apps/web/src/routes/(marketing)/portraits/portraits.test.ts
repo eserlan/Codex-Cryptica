@@ -123,6 +123,11 @@ describe(
     it("filters portraits by genre, role, ancestry, demographic cue, and text search, and resets cleanly", async () => {
       const { container } = render(Page);
 
+      expect(screen.getByRole("group", { name: "Genre" })).toBeTruthy();
+      expect(
+        screen.getByRole("group", { name: "Presentation / Age" }),
+      ).toBeTruthy();
+
       // Genre filter
       await fireEvent.click(screen.getByTestId("genre-filter-contemporary"));
       expect(

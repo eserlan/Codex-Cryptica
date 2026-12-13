@@ -47,7 +47,7 @@
     >
       {label}
     </span>
-    <div class="flex flex-wrap gap-1.5">
+    <div role="group" aria-label={label} class="flex flex-wrap gap-1.5">
       <button
         type="button"
         aria-pressed={selectedValue === "all"}
