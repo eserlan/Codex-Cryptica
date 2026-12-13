@@ -1,5 +1,5 @@
 {
-  "updated_at": 1797168182,
+  "updated_at": 1797169599,
   "candidates": [
     {
       "id": "reddit-48639906174-keeping-campaign-data-in-an-ordinary-fol",
@@ -42,14 +42,14 @@
       "created_at": 1797027918
     },
     {
-      "id": "reddit-49108560749-a-way-to-end-or-refresh-a-live-share-lin",
-      "title": "A way to end or refresh a live share link",
-      "body": "A live invite can outlast the reason I sent it. I added controls to Codex Cryptica\u2019s share panel for ending a session or replacing its link, so I can revoke access or send a fresh invite. [Codex Cryptica](https://codexcryptica.com)\n\n- End a live session from the share controls\n- Revoke access when an invite should no longer work\n- Replace the link when it\u2019s time for a fresh invite\n\nDo you usually close a shared session after a game, or keep it open until the next one?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/screenshots/feature-connect.jpg)",
-      "url": "",
-      "image_url": "https://assets.codexcryptica.com/screenshots/feature-connect.jpg",
+      "id": "reddit-49108560749-how-do-you-evaluate-whether-a-magic-syst",
+      "title": "How do you evaluate whether a magic system holds up?",
+      "body": "A magic system can sound convincing in the notes and still leave me wondering how well it holds up. I wrote a practical answer on evaluating one, including a worked Tidecalling retest. [Codex Cryptica](https://codexcryptica.com)\n\n- A practical way to evaluate a magic system\n- Tidecalling as a worked retest example\n- A concrete case to compare with your own rules\n\nWhat\u2019s the first thing you try to break when playtesting a magic system?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/announcements/release-49108560749-0.png)",
+      "url": "https://codexcryptica.com/answers/how-do-you-evaluate-a-magic-system",
+      "image_url": "https://assets.codexcryptica.com/announcements/release-49108560749-0.png",
       "source_id": "49108560749",
       "status": "approved",
-      "created_at": 1797168182
+      "created_at": 1797169599
     }
   ]
 }
