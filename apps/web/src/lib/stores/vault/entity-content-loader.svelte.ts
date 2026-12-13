@@ -160,6 +160,11 @@ export class EntityContentLoader {
     this._onContentUpdated?.(id);
   }
 
+  unmarkContentLoaded(id: string) {
+    this._contentLoadedIds.delete(id);
+    this._contentVerifiedIds.delete(id);
+  }
+
   private markContentCacheHit(id: string) {
     this._contentLoadedIds.add(id);
     this._onContentUpdated?.(id);

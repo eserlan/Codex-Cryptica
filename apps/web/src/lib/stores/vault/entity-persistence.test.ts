@@ -45,6 +45,7 @@ function makeService(
     markContentLoaded?: (id: string) => void;
     setStatus?: (s: any) => void;
     setErrorMessage?: (msg: string | null) => void;
+    onEntityUpdate?: (entity: any) => void;
     onPermanentFailure?: (id: string) => void;
   } = {},
 ) {
@@ -62,7 +63,7 @@ function makeService(
     setStatus: options.setStatus ?? (() => {}),
     status: () => "idle",
     setErrorMessage: options.setErrorMessage ?? (() => {}),
-    onEntityUpdate: undefined,
+    onEntityUpdate: options.onEntityUpdate,
     onPermanentFailure: options.onPermanentFailure,
     isContentLoaded: options.isContentLoaded ?? (() => true),
     loadContent: options.loadContent ?? (async () => {}),
@@ -223,6 +224,40 @@ describe("EntityPersistenceService immediate batches", () => {
       { id: "place", ok: false },
     ]);
     expect(saveToDisk).toHaveBeenCalledTimes(1);
+  });
+
+  it("invokes onEntityUpdate only when notifyOnUpdate is set and persistence succeeds on the originating vault", async () => {
+    let activeVaultId: string | null = "v1";
+    const onEntityUpdate = vi.fn();
+    const saveToDisk = vi.fn(
+      async (_handle: unknown, _vaultId: string, entity: any) => {
+        if (entity.id === "broken") throw new Error("disk full");
+        if (entity.id === "switched") activeVaultId = "v2";
+      },
+    );
+    const entities = {
+      hero: { id: "hero", title: "Hero", connections: [] },
+      plain: { id: "plain", title: "Plain", connections: [] },
+      broken: { id: "broken", title: "Broken", connections: [] },
+      switched: { id: "switched", title: "Switched", connections: [] },
+    };
+    const { svc } = makeService(saveToDisk, entities, {
+      activeVaultId: () => activeVaultId,
+      onEntityUpdate,
+    });
+
+    await svc.persistImmediately(
+      [
+        { entity: entities.hero as any, notifyOnUpdate: true },
+        { entity: entities.plain as any },
+        { entity: entities.broken as any, notifyOnUpdate: true },
+        { entity: entities.switched as any, notifyOnUpdate: true },
+      ],
+      1,
+    );
+
+    expect(onEntityUpdate).toHaveBeenCalledTimes(1);
+    expect(onEntityUpdate).toHaveBeenCalledWith(entities.hero);
   });
 });
 

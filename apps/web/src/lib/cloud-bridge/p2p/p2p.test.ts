@@ -73,6 +73,9 @@ import { vault } from "../../stores/vault.svelte";
 import { themeStore } from "../../stores/theme.svelte";
 import { guestStore } from "../../stores/guest.svelte";
 import { mapStore } from "../../stores/map.svelte";
+import { EntityPersistenceService } from "../../stores/vault/entity-persistence";
+import { EntityWriteMutations } from "../../stores/vault/entity-write-mutations";
+import { PerformanceRecorder } from "@codex/performance-observability";
 const { MockConnection, MockPeer } = vi.hoisted(() => {
   class MockConnection {
     peer: string;
@@ -427,6 +430,101 @@ describe("P2P Services", () => {
           },
         ]);
       });
+    });
+
+    it("broadcasts newly created entities to guests through immediate persistence", async () => {
+      const originalEntities = vault.entities;
+      try {
+        vault.entities = {
+          "entity-1": {
+            id: "entity-1",
+            title: "Entity 1",
+            lore: "secrets",
+          } as any,
+        };
+        await startHostingHelper(hostService);
+        const transport = (hostService as any).transport;
+        const mockConn = new MockConnection("guest-1");
+        (transport as any)._connections.push(mockConn as any);
+
+        const saveToDisk = vi.fn().mockResolvedValue(undefined);
+        const persistence = new EntityPersistenceService({
+          repository: {
+            get entities() {
+              return vault.entities as any;
+            },
+            enqueueSave: async (_id: string, task: () => Promise<unknown>) =>
+              task(),
+            saveToDisk,
+          } as any,
+          activeVaultId: () => vault.activeVaultId,
+          isGuest: () => false,
+          getSpecificVaultHandle: vi.fn().mockResolvedValue({ name: "v1" }),
+          setStatus: vi.fn(),
+          setErrorMessage: vi.fn(),
+          onEntityUpdate: (entity) => vault.onEntityUpdate?.(entity),
+          isContentLoaded: () => true,
+          loadContent: vi.fn(),
+          markContentLoaded: vi.fn(),
+        });
+
+        const writes = new EntityWriteMutations(
+          {
+            deps: {
+              repository: {
+                enqueueSave: async (
+                  _id: string,
+                  task: () => Promise<unknown>,
+                ) => task(),
+                saveToDisk,
+              } as any,
+              persistence,
+              loader: {
+                markContentLoaded: vi.fn(),
+                unmarkContentLoaded: vi.fn(),
+              } as any,
+              activeVaultId: () => vault.activeVaultId,
+              isGuest: () => false,
+              getActiveVaultHandle: vi.fn().mockResolvedValue({ name: "v1" }),
+              getActiveFolderHandle: vi.fn().mockResolvedValue(undefined),
+              updateEntityCount: vi.fn().mockResolvedValue(undefined),
+              getServices: () => null,
+            },
+            get entities() {
+              return vault.entities as any;
+            },
+            set entities(next) {
+              vault.entities = next;
+            },
+          },
+          new PerformanceRecorder(),
+        );
+
+        const id = await writes.createEntity("character", "Lyra", {
+          lore: "gm secret",
+        });
+
+        expect(id).toBe("lyra");
+        expect(saveToDisk).toHaveBeenCalledOnce();
+        await vi.waitFor(() => {
+          const updates = mockConn.send.mock.calls
+            .map(([message]: any[]) => message)
+            .filter((message: any) => message.type === "ENTITY_UPDATE");
+          expect(updates).toEqual([
+            {
+              type: "ENTITY_UPDATE",
+              payload: expect.objectContaining({
+                id: "lyra",
+                title: "Lyra",
+                type: "character",
+              }),
+            },
+          ]);
+          expect(updates[0].payload.lore).toBeUndefined();
+        });
+      } finally {
+        vault.entities = originalEntities;
+      }
     });
 
     describe("ending a live session", () => {
