@@ -52,6 +52,11 @@ const discovery = {
       reason:
         "The discovery answer explains how cultures first learned to use magic; this hub picks up where discovery ends and traces what that knowledge does to ongoing social structure.",
     },
+    {
+      with: "answer-hard-vs-soft-magic-systems",
+      reason:
+        "The society answer traces how established magic shapes institutions and daily life; the hard versus soft answer focuses on audience predictability and its effect on mystery and conflict before those wider consequences are traced.",
+    },
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
