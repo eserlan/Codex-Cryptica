@@ -1,5 +1,5 @@
 {
-  "updated_at": 1797027918,
+  "updated_at": 1797165052,
   "candidates": [
     {
       "id": "reddit-48639906174-keeping-campaign-data-in-an-ordinary-fol",
@@ -40,6 +40,16 @@
       "source_id": "48851580784",
       "status": "approved",
       "created_at": 1797027918
+    },
+    {
+      "id": "reddit-49108560749-how-do-you-handle-esser-checks-during-a-",
+      "title": "How do you handle ESSER checks during a solo adventure?",
+      "body": "A solo scene can stall when I have to leave the adventure to settle a rules question. I added native ESSER adjudication to Codex Cryptica\u2019s AI GM, so checks can happen as part of play. [Codex Cryptica](https://codexcryptica.com)\n\n- Call for a check when a scene needs one\n- Keep the ruling with the adventure that prompted it\n- Continue from the same solo play context\n\nHow do you currently fit rules checks into your solo sessions?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/screenshots/feature-run.jpg)",
+      "url": "",
+      "image_url": "https://assets.codexcryptica.com/screenshots/feature-run.jpg",
+      "source_id": "49108560749",
+      "status": "approved",
+      "created_at": 1797165052
     }
   ]
 }
