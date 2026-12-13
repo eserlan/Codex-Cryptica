@@ -17,6 +17,7 @@ describe("Tools directory (/tools)", () => {
     expect(source).toContain('title: "Reference & Asset Utilities"');
     expect(source).toContain('href: "/biomes"');
     expect(source).toContain('href: "/silhouettes"');
+    expect(source).toContain('href: "/portraits"');
     expect(source).toContain('href: "/templates"');
 
     expect(source).toContain('title: "Migration & Import Utilities"');

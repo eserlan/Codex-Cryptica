@@ -261,6 +261,31 @@ export const toolEntries: DiscoveryEntryInput[] = [
     status: "live",
   },
   {
+    id: "tool-portraits",
+    pageKind: "tool",
+    canonicalPath: "/portraits",
+    primaryIntent: "tabletop character and monster portraits",
+    intentAliases: [
+      "free rpg npc portraits",
+      "illustrated fantasy character portraits",
+      "ttrpg portrait gallery",
+    ],
+    userJob: "create",
+    uniqueValue:
+      "Browse, filter, and download curated first-party illustrated RPG character and monster portraits in WebP format by genre, role, ancestry, and presentation with zero sign-up.",
+    parentCluster: "visual-assets",
+    relatedIntents: ["tool-silhouettes", "generator-npc"],
+    acknowledgedOverlap: [
+      {
+        with: "tool-silhouettes",
+        reason:
+          "Silhouettes offers theme-reactive vector SVG tokens; /portraits offers full-colour illustrated WebP portraits for NPCs and monsters.",
+      },
+    ],
+    indexable: true,
+    status: "live",
+  },
+  {
     id: "tool-biomes",
     pageKind: "tool",
     canonicalPath: "/biomes",
