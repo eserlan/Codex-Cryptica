@@ -4,6 +4,7 @@
    * built in the browser from live demand rows and the bundled catalogue,
    * review decisions kept in R2, and a studio for approved briefs.
    */
+  import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
   import ArtworkCandidateWords from "./ArtworkCandidateWords.svelte";
   import ArtworkCurationHeader, {
     type ArtworkCurationView,
@@ -82,7 +83,15 @@
   let live = $state<ArtworkVocabulary>(getBundledArtworkVocabulary());
   let named = $state<ReadonlyMap<string, ArtworkVocabulary>>(new Map());
   let liveNote = $state("");
+  let draftAssets = $state<readonly ArtworkAsset[]>([]);
   const liveAssets = $derived(effectiveArtworkAssets(assets, live));
+  const studioCatalogue = $derived.by(() => {
+    const ids = new Set(liveAssets.map((asset) => asset.id));
+    return [
+      ...liveAssets,
+      ...draftAssets.filter((asset) => !ids.has(asset.id)),
+    ];
+  });
   const hasStagingRelease = $derived(
     environments.some(
       (env) => env.environment === "staging" && Boolean(env.fingerprint),
@@ -115,6 +124,7 @@
       const draft = await vocabularyService.draft(token);
       if (request !== latestVocabularyRequest) return false;
       environments = draft.environments;
+      draftAssets = (draft.assets ?? []).map((row) => row.asset);
       const target = resolveVocabularyTarget(
         environments,
         preferredEnvironment,
@@ -131,6 +141,7 @@
     } catch {
       if (request !== latestVocabularyRequest) return false;
       environments = [];
+      draftAssets = [];
       activeEnvironment = "prod";
       live = getBundledArtworkVocabulary();
       liveNote =
@@ -440,8 +451,13 @@
         {service}
         {token}
         proposal={studio}
-        catalogue={assets}
+        catalogue={studioCatalogue}
+        vocabulary={live}
+        {vocabularyService}
+        bind:reviewer
+        {storage}
         onclose={() => (studio = null)}
+        onadded={() => void loadLive()}
       />
     {/key}
   {/if}

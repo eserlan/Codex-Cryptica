@@ -70,7 +70,7 @@ describe("release document (schema version 2)", () => {
     });
   });
 
-  it("refuses a document over 128 KiB before the schema", async () => {
+  it("refuses a document over 640 KiB before the schema", async () => {
     const huge = {
       ...(await release()),
       padding: "x".repeat(MAX_VOCABULARY_DOCUMENT_BYTES),

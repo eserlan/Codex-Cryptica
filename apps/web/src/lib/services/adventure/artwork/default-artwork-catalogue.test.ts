@@ -131,4 +131,83 @@ describe("default artwork catalogue", () => {
     await (await load()).get();
     expect(fits).toBe(false);
   });
+
+  it("includes release-added assets while keeping catalogueVersion pinned to the seed", async () => {
+    const addedAsset = {
+      id: "npc-fantasy-bard-99",
+      version: 1,
+      type: "npc" as const,
+      genres: ["fantasy" as const],
+      primaryCues: ["bard"],
+      settingCues: [],
+      moodCues: [],
+      timeCues: [],
+      demographicCues: ["female"],
+      excludes: [],
+      alt: "Portrait of a fantasy bard.",
+      variants: {
+        preview: {
+          url: "https://assets.codexcryptica.com/adventure-artwork/npc-fantasy-bard-99-preview.webp",
+          mime: "image/webp" as const,
+          width: 240,
+          height: 320,
+          bytes: 1200,
+          sha256: "a".repeat(64),
+        },
+        display: {
+          url: "https://assets.codexcryptica.com/adventure-artwork/npc-fantasy-bard-99-display.webp",
+          mime: "image/webp" as const,
+          width: 768,
+          height: 1024,
+          bytes: 2400,
+          sha256: "b".repeat(64),
+        },
+      },
+      origin: "team-generated-ai" as const,
+      provenance: {
+        tool: "OpenAI image generation",
+        model: "gpt-image-2",
+        generatedAt: "2026-12-13",
+        prompt: "Fantasy bard portrait",
+        creator: "Codex Cryptica Team",
+        distributionBasis: "First-party team-generated artwork",
+        referencePermissions: "None required",
+        attribution: "Codex Cryptica Team (AI-assisted)",
+      },
+      review: {
+        status: "approved" as const,
+        reviewer: "Codex Cryptica Team",
+        date: "2026-12-13",
+        notes: "Reviewed",
+      },
+    };
+    const { document, issues } = await buildArtworkRelease({
+      bundled: BUNDLED_ARTWORK_VOCABULARY,
+      words: [],
+      tags: [],
+      assets: [addedAsset],
+      seed: seedArtwork,
+      release: 2,
+    });
+    expect(issues).toEqual([]);
+    const vocabulary = compileArtworkVocabulary(document);
+    resolve.mockImplementation(async (options) => {
+      expect(options.validate(vocabulary)).toBe(true);
+      const { setActiveArtworkVocabulary } =
+        await import("@codex/adventure-artwork-engine/vocabulary");
+      setActiveArtworkVocabulary(vocabulary);
+      return { source: "remote", vocabulary };
+    });
+
+    const catalogue = await load();
+    const assets = await catalogue.get();
+    expect(assets?.some((a) => a.id === addedAsset.id)).toBe(true);
+    const plain = await validateDemandCatalogue(seedArtwork);
+    const ready = await catalogue.readiness();
+    if (plain.status !== "ready" || ready?.status !== "ready")
+      throw new Error("not ready");
+    expect(ready.catalogueVersion).toBe(plain.catalogueVersion);
+    expect(ready.vocabularyVersion).toBe(vocabulary.fingerprint);
+    expect(ready.publicAssetIds.has(addedAsset.id)).toBe(true);
+  });
 });

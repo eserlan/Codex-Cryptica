@@ -31,6 +31,8 @@
     "artwork.candidate-reset": "Restored candidate word",
     "artwork.vocabulary-edit": "Edited artwork vocabulary",
     "artwork.tags-edit": "Edited artwork tags",
+    "artwork.asset-add": "Added artwork to draft",
+    "artwork.asset-remove": "Removed artwork from draft",
     "artwork.release-publish": "Published artwork vocabulary release",
     "artwork.release-rollback": "Rolled back artwork vocabulary release",
   };

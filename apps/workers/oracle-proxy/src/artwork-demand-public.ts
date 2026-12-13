@@ -21,25 +21,31 @@ const releaseAssets = new WeakMap<
   ReadonlyMap<string, ArtworkAsset>
 >();
 
+function assetsForVocabulary(
+  vocabulary: ArtworkVocabulary,
+): ReadonlyMap<string, ArtworkAsset> {
+  if (vocabulary.bundled) return publicAssets;
+  let assets = releaseAssets.get(vocabulary);
+  if (!assets) {
+    const effective = effectiveArtworkAssets(seedArtwork, vocabulary);
+    const ids = publicArtworkIds(effective);
+    assets = new Map(
+      effective
+        .filter((asset) => ids.has(asset.id))
+        .map((asset) => [asset.id, asset]),
+    );
+    releaseAssets.set(vocabulary, assets);
+  }
+  return assets;
+}
+
 /**
  * The public asset a claim names, with the tags of the active vocabulary: the
- * seed for bundled, the seed plus the release's tag overrides otherwise. Call it
- * inside `withArtworkVocabulary`, where parsing already runs.
+ * seed for bundled, effective assets (seed + release additions + overrides)
+ * otherwise. Call it inside `withArtworkVocabulary`, where parsing already runs.
  */
 export function publicAssetFor(id: string): ArtworkAsset | undefined {
-  const vocabulary = getActiveArtworkVocabulary();
-  if (vocabulary.bundled) return publicAssets.get(id);
-  let assets = releaseAssets.get(vocabulary);
-  if (!assets)
-    releaseAssets.set(
-      vocabulary,
-      (assets = new Map(
-        effectiveArtworkAssets(seedArtwork, vocabulary)
-          .filter((asset) => PUBLIC_ASSET_IDS.has(asset.id))
-          .map((asset) => [asset.id, asset]),
-      )),
-    );
-  return assets.get(id);
+  return assetsForVocabulary(getActiveArtworkVocabulary()).get(id);
 }
 
 export function jsonResponse(
@@ -61,5 +67,7 @@ export function jsonResponse(
 export function parseMatch(raw: unknown): string | null | undefined {
   if (raw === undefined || raw === null) return null;
   if (typeof raw !== "string") return undefined;
-  return raw === "vault-custom" || PUBLIC_ASSET_IDS.has(raw) ? raw : undefined;
+  return raw === "vault-custom" || publicAssetFor(raw) !== undefined
+    ? raw
+    : undefined;
 }

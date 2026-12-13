@@ -46,11 +46,12 @@ function normaliseList(
   ];
 }
 
-/** Whether the release changes any tag at all. Bundled never does. */
-function changesTags(vocabulary: ArtworkVocabulary): boolean {
+/** Whether the release changes any tag or adds any asset at all. Bundled never does. */
+function changesCatalogue(vocabulary: ArtworkVocabulary): boolean {
   return (
     !vocabulary.bundled &&
-    (vocabulary.assetTags.size > 0 ||
+    (vocabulary.assets.length > 0 ||
+      vocabulary.assetTags.size > 0 ||
       vocabulary.retired.size > 0 ||
       vocabulary.artworkSynonyms.size > 0)
   );
@@ -74,10 +75,12 @@ function withTags(
 }
 
 /**
- * The seed with a release applied, as new objects (the seed is never mutated).
- * 1. An override replaces the tag fields of the asset with the same id AND
+ * The seed plus any release-added assets with tag overrides and word
+ * normalisation applied, as new objects (the seed is never mutated).
+ * 1. A release asset whose id is already in the seed is ignored (seed wins).
+ * 2. An override replaces the tag fields of the asset with the same id AND
  *    version; any other override is stale and skipped.
- * 2. Every tag is then normalised through the release, which also covers
+ * 3. Every tag is then normalised through the release, which also covers
  *    assets added to the seed after the release was published.
  * The caller parses the result with `parseCatalogue` under the release.
  */
@@ -85,9 +88,14 @@ export function applyArtworkTagOverrides(
   seed: readonly ArtworkAsset[],
   vocabulary: ArtworkVocabulary,
 ): { assets: ArtworkAsset[]; stale: StaleOverride[] } {
-  if (!changesTags(vocabulary)) return { assets: [...seed], stale: [] };
+  if (!changesCatalogue(vocabulary)) return { assets: [...seed], stale: [] };
+  const seedIds = new Set(seed.map((asset) => asset.id));
+  const combined = [
+    ...seed,
+    ...vocabulary.assets.filter((asset) => !seedIds.has(asset.id)),
+  ];
   const used = new Set<string>();
-  const assets = seed.map((asset) => {
+  const assets = combined.map((asset) => {
     const key = `${asset.id}@${asset.version}`;
     const override: ArtworkAssetTagOverride | undefined =
       vocabulary.assetTags.get(key);
@@ -121,12 +129,12 @@ const memo = new WeakMap<
   WeakMap<readonly ArtworkAsset[], ArtworkAsset[]>
 >();
 
-/** The catalogue a client shows under a release: seed plus overrides, memoised. */
+/** The catalogue a client shows under a release: seed plus added assets and overrides, memoised. */
 export function effectiveArtworkAssets(
   seed: readonly ArtworkAsset[],
   vocabulary: ArtworkVocabulary,
 ): readonly ArtworkAsset[] {
-  if (!changesTags(vocabulary)) return seed;
+  if (!changesCatalogue(vocabulary)) return seed;
   let bySeed = memo.get(vocabulary);
   if (!bySeed) memo.set(vocabulary, (bySeed = new WeakMap()));
   let assets = bySeed.get(seed);

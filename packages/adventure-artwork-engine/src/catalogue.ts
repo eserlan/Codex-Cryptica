@@ -11,45 +11,17 @@ import {
 } from "./cues";
 
 import { isCreatureCue } from "./creature-cues";
-import { ARTWORK_GENRES } from "./genres";
 import { validMonsterIdentity } from "./monster-matching";
+import {
+  ArtworkAssetBaseSchema,
+  DISPLAY_LIMITS,
+  MAX_CATALOGUE_ASSETS,
+  MAX_CATALOGUE_BYTES,
+  type ArtworkAsset,
+  type VariantDimensions,
+} from "./vocabulary/asset-schema";
 
-const safeUrl = z.string().refine((value) => {
-  try {
-    const url = new URL(value);
-    return (
-      url.origin === "https://assets.codexcryptica.com" &&
-      !url.username &&
-      !url.password &&
-      !url.search &&
-      !url.hash &&
-      url.pathname.startsWith("/adventure-artwork/") &&
-      /^\/adventure-artwork\/[a-zA-Z0-9_/-]+\.webp$/.test(url.pathname) &&
-      !value.includes("%")
-    );
-  } catch {
-    return false;
-  }
-});
-const identifier = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
-const cue = identifier.max(64);
-const variant = z
-  .object({
-    url: safeUrl,
-    mime: z.literal("image/webp"),
-    width: z.number().int().positive(),
-    height: z.number().int().positive(),
-    bytes: z.number().int().positive(),
-    sha256: z.string().regex(/^[a-f0-9]{64}$/),
-  })
-  .strict();
-const text = z.string().trim().min(1);
-const DISPLAY_LIMITS = {
-  portrait: { width: 768, height: 1024, bytes: 256 * 1024 },
-  landscape: { width: 1280, height: 720, bytes: 384 * 1024 },
-} as const;
-
-type VariantDimensions = z.infer<typeof variant>;
+export { MAX_CATALOGUE_ASSETS, MAX_CATALOGUE_BYTES };
 
 function validateAssetCues(
   asset: {
@@ -190,49 +162,7 @@ function validateDisplayVariant(
   }
 }
 
-const assetSchema = z
-  .object({
-    id: identifier.max(100),
-    version: z.number().int().positive(),
-    type: z.enum(["location", "npc", "scene", "atmosphere", "monster"]),
-    genres: z.array(z.enum(ARTWORK_GENRES)).min(1),
-    primaryCues: z.array(cue),
-    settingCues: z.array(cue),
-    moodCues: z.array(cue),
-    timeCues: z.array(cue),
-    demographicCues: z.array(cue).optional(),
-    featureCues: z.array(cue).max(4).optional(),
-    excludes: z.array(cue),
-    alt: text.max(240),
-    variants: z.object({ preview: variant, display: variant }).strict(),
-    crop: z
-      .object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) })
-      .strict()
-      .optional(),
-    origin: z.literal("team-generated-ai"),
-    provenance: z
-      .object({
-        tool: text,
-        model: text,
-        generatedAt: text,
-        prompt: text,
-        creator: text,
-        distributionBasis: text,
-        referencePermissions: text,
-        attribution: text,
-      })
-      .strict(),
-    review: z
-      .object({
-        status: z.literal("approved"),
-        reviewer: text,
-        date: text,
-        notes: text,
-      })
-      .strict(),
-    withdrawn: z.boolean().optional(),
-  })
-  .strict()
+const assetSchema = ArtworkAssetBaseSchema
   // fallow-ignore-next-line complexity -- Adventure artwork orchestration; branches are validation and fallback guards covered by feature tests.
   .superRefine((asset, ctx) => {
     validateAssetCues(asset, ctx);
@@ -246,11 +176,13 @@ const assetSchema = z
       ctx,
     );
   });
-export type ArtworkAsset = z.infer<typeof assetSchema>;
+export type { ArtworkAsset };
 export function parseCatalogue(input: unknown): ArtworkAsset[] {
-  if (new TextEncoder().encode(JSON.stringify(input)).length > 256 * 1024)
+  if (
+    new TextEncoder().encode(JSON.stringify(input)).length > MAX_CATALOGUE_BYTES
+  )
     throw new Error("Catalogue exceeds budget");
-  const assets = z.array(assetSchema).max(200).parse(input);
+  const assets = z.array(assetSchema).max(MAX_CATALOGUE_ASSETS).parse(input);
   if (new Set(assets.map((asset) => asset.id)).size !== assets.length)
     throw new Error("Duplicate asset ID");
   return assets;

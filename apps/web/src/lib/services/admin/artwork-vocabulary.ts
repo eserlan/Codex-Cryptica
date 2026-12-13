@@ -2,6 +2,7 @@ import {
   compileArtworkVocabulary,
   getBundledArtworkVocabulary,
   parseArtworkVocabulary,
+  type ArtworkAsset,
   type ArtworkVocabulary,
   type ArtworkWordRow,
   type ArtworkVocabularyDocumentV2,
@@ -44,6 +45,14 @@ export interface VocabularyTagRow {
   assetId: string;
   version: number;
   tags: TagValues;
+  revision: number;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface VocabularyAssetRow {
+  assetId: string;
+  asset: ArtworkAsset;
   revision: number;
   updatedAt: string;
   updatedBy: string;
@@ -96,6 +105,7 @@ export interface VocabularyDraft {
   draftRevision: number;
   words: VocabularyWordRow[];
   tags: VocabularyTagRow[];
+  assets?: VocabularyAssetRow[];
   entries: VocabularyEntryView[];
   retired: string[];
   document: ArtworkVocabularyDocumentV2;
@@ -214,6 +224,22 @@ export class ArtworkVocabularyService extends AdminConsoleService {
   resetTags(token: string, assetId: string, version: number, input: WordInput) {
     return this.call<{ assetId: string; draftRevision: number } & Audited>(
       `${BASE}/tags/${enc(assetId)}?version=${version}`,
+      token,
+      { method: "DELETE", body: input },
+    );
+  }
+
+  addAsset(token: string, asset: ArtworkAsset, input: WordInput) {
+    return this.call<{ assetId: string; draftRevision: number } & Audited>(
+      `${BASE}/assets/${enc(asset.id)}`,
+      token,
+      { method: "PUT", body: { ...input, asset } },
+    );
+  }
+
+  removeAsset(token: string, assetId: string, input: WordInput) {
+    return this.call<{ assetId: string; draftRevision: number } & Audited>(
+      `${BASE}/assets/${enc(assetId)}`,
       token,
       { method: "DELETE", body: input },
     );

@@ -20,24 +20,32 @@ type Fingerprinted = Pick<
   ArtworkVocabularyDocument,
   "kind" | "schemaVersion" | "entries"
 > &
-  Partial<Pick<ArtworkVocabularyDocumentV2, "retired" | "assetTags">>;
+  Partial<
+    Pick<ArtworkVocabularyDocumentV2, "retired" | "assetTags" | "assets">
+  >;
 
-/** The content that names a version. Overrides are sorted by id so edit order cannot change it. */
+const sortAssets = <T extends { id: string; version: number }>(
+  list: readonly T[],
+) =>
+  [...list].sort((a, b) =>
+    a.id < b.id ? -1 : a.id > b.id ? 1 : a.version - b.version,
+  );
+
+/** The content that names a version. Overrides and assets are sorted by id so edit order cannot change it. */
 function fingerprinted(doc: Fingerprinted) {
   const base = {
     kind: doc.kind,
     schemaVersion: doc.schemaVersion,
     entries: doc.entries,
   };
-  return doc.schemaVersion === 2
-    ? {
-        ...base,
-        retired: doc.retired ?? [],
-        assetTags: [...(doc.assetTags ?? [])].sort((a, b) =>
-          a.id < b.id ? -1 : a.id > b.id ? 1 : a.version - b.version,
-        ),
-      }
-    : base;
+  if (doc.schemaVersion !== 2) return base;
+  return {
+    ...base,
+    retired: doc.retired ?? [],
+    assetTags: sortAssets(doc.assetTags ?? []),
+    // Only include `assets` when non-empty so releases without added assets keep their fingerprint.
+    ...(doc.assets?.length ? { assets: sortAssets(doc.assets) } : {}),
+  };
 }
 
 /**

@@ -27,6 +27,7 @@ export function makeDraft(
     draftRevision: 3,
     words: [],
     tags: [],
+    assets: [],
     entries: document.entries.map((entry) => ({
       ...entry,
       facets: [...entry.facets],

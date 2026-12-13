@@ -23,6 +23,8 @@ export const ADMIN_AUDIT_ACTIONS = [
   "artwork.candidate-reset",
   "artwork.vocabulary-edit",
   "artwork.tags-edit",
+  "artwork.asset-add",
+  "artwork.asset-remove",
   "artwork.release-publish",
   "artwork.release-rollback",
 ] as const;

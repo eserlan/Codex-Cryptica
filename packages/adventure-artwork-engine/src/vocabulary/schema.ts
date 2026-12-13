@@ -1,4 +1,11 @@
 import { z } from "zod";
+import {
+  ArtworkAssetBaseSchema,
+  MAX_CATALOGUE_ASSETS,
+  type ArtworkAsset,
+} from "./asset-schema";
+
+export { ArtworkAssetBaseSchema, type ArtworkAsset };
 
 /**
  * The facets a vocabulary word can play. Matcher rules are written against
@@ -82,13 +89,16 @@ export const ArtworkVocabularyDocumentV1Schema = z.strictObject({
   schemaVersion: z.literal(1),
 });
 
-/** A release: the vocabulary, the words it retired and the asset tag overrides. */
+/** A release: the vocabulary, the words it retired, tag overrides, and optional added assets. */
+export const MAX_RELEASE_ASSETS = 300;
+
 export const ArtworkVocabularyDocumentV2Schema = z.strictObject({
   ...header,
   schemaVersion: z.literal(2),
   /** Words that were deliberately removed. They keep old rows readable. */
   retired: retiredWords,
-  assetTags: z.array(tagOverride).max(200),
+  assetTags: z.array(tagOverride).max(MAX_CATALOGUE_ASSETS),
+  assets: z.array(ArtworkAssetBaseSchema).max(MAX_RELEASE_ASSETS).optional(),
 });
 
 export const ArtworkVocabularyDocumentSchema = z.discriminatedUnion(
@@ -109,7 +119,7 @@ export type ArtworkVocabularyDocument =
   | ArtworkVocabularyDocumentV2;
 
 /** A serialised release is at most this many bytes. Checked before the schema. */
-export const MAX_VOCABULARY_DOCUMENT_BYTES = 128 * 1024;
+export const MAX_VOCABULARY_DOCUMENT_BYTES = 640 * 1024;
 
 export function getArtworkVocabularyJsonSchema() {
   return z.toJSONSchema(ArtworkVocabularyDocumentV1Schema);

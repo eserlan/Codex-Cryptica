@@ -206,6 +206,10 @@ export interface ReleaseChanges {
   retired: string[];
   /** Asset ids whose tags differ. */
   retagged: string[];
+  /** Asset ids added by this release compared to `from`. */
+  addedAssets: string[];
+  /** Asset ids removed since `from`. */
+  removedAssets: string[];
 }
 
 /** What changes between two vocabularies, in words a reviewer can scan. */
@@ -225,6 +229,8 @@ export function describeReleaseChanges(
   const renamedFrom = new Set(renamed.map((r) => r.from));
   const renamedTo = new Set(renamed.map((r) => r.to));
   const tagKeys = new Set([...from.assetTags.keys(), ...to.assetTags.keys()]);
+  const beforeAssets = new Set(from.assets.map((asset) => asset.id));
+  const afterAssets = new Set(to.assets.map((asset) => asset.id));
   return {
     added: [...after].filter((w) => !before.has(w) && !renamedTo.has(w)).sort(),
     renamed,
@@ -236,6 +242,10 @@ export function describeReleaseChanges(
           JSON.stringify(to.assetTags.get(key)),
       )
       .map((key) => key.split("@")[0])
+      .sort(),
+    addedAssets: [...afterAssets].filter((id) => !beforeAssets.has(id)).sort(),
+    removedAssets: [...beforeAssets]
+      .filter((id) => !afterAssets.has(id))
       .sort(),
   };
 }

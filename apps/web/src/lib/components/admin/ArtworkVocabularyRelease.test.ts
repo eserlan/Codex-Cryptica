@@ -79,10 +79,17 @@ const staged = (
 
 describe("release view: what changes", () => {
   it("lists added words and retagged assets against staging", async () => {
-    setup(scarredDraft());
+    const draft = scarredDraft();
+    draft.document = {
+      ...draft.document,
+      assets: [{ ...guard, id: "npc-fantasy-guard-99" }],
+    };
+    setup(draft);
     const list = await screen.findByTestId("release-changes");
     expect(list.textContent).toContain("Added words: scarred");
     expect(list.textContent).toContain(`Retagged assets: ${guard.id}`);
+    expect(list.textContent).toContain("Added artwork: npc-fantasy-guard-99");
+    expect(list.textContent).toContain("Removed artwork: none");
   });
 
   it("shows a test subject before and after the draft", async () => {

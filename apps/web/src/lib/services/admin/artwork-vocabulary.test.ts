@@ -314,5 +314,96 @@ describe("describeReleaseChanges", () => {
     expect(changes.retired).toEqual(["forest"]);
     expect(changes.renamed).toEqual([{ from: "woodland", to: "wood" }]);
     expect(changes.retagged).toEqual(["npc-guard-01"]);
+    expect(changes.addedAssets).toEqual([]);
+    expect(changes.removedAssets).toEqual([]);
+  });
+
+  it("reports added and removed release assets", () => {
+    const base = bundledDoc();
+    const asset = {
+      id: "npc-fantasy-bard-99",
+      version: 1,
+      type: "npc" as const,
+      genres: ["fantasy" as const],
+      primaryCues: ["bard"],
+      settingCues: [],
+      moodCues: [],
+      timeCues: [],
+      demographicCues: ["female"],
+      excludes: [],
+      alt: "Bard portrait",
+      variants: {
+        preview: {
+          url: "https://assets.codexcryptica.com/adventure-artwork/p.webp",
+          mime: "image/webp" as const,
+          width: 240,
+          height: 320,
+          bytes: 1000,
+          sha256: "a".repeat(64),
+        },
+        display: {
+          url: "https://assets.codexcryptica.com/adventure-artwork/d.webp",
+          mime: "image/webp" as const,
+          width: 768,
+          height: 1024,
+          bytes: 2000,
+          sha256: "b".repeat(64),
+        },
+      },
+      origin: "team-generated-ai" as const,
+      provenance: {
+        tool: "OpenAI image generation",
+        model: "gpt-image-2",
+        generatedAt: "2026-12-13",
+        prompt: "Bard",
+        creator: "Codex Cryptica Team",
+        distributionBasis: "First-party team-generated artwork",
+        referencePermissions: "None required",
+        attribution: "Codex Cryptica Team (AI-assisted)",
+      },
+      review: {
+        status: "approved" as const,
+        reviewer: "Codex Cryptica Team",
+        date: "2026-12-13",
+        notes: "Reviewed",
+      },
+    };
+    const bundled = compileArtworkVocabulary(base);
+    const withAsset = compileArtworkVocabulary({ ...base, assets: [asset] });
+    expect(describeReleaseChanges(bundled, withAsset)).toMatchObject({
+      addedAssets: ["npc-fantasy-bard-99"],
+      removedAssets: [],
+    });
+    expect(describeReleaseChanges(withAsset, bundled)).toMatchObject({
+      addedAssets: [],
+      removedAssets: ["npc-fantasy-bard-99"],
+    });
+  });
+
+  it("calls asset draft add and remove endpoints with reviewer and revision", async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
+      calls.push({ url, init });
+      return new Response(
+        JSON.stringify({ assetId: "npc-fantasy-bard-99", draftRevision: 2 }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+    const service = new ArtworkVocabularyService(
+      fetchMock as unknown as typeof fetch,
+      "https://w.test",
+    );
+    await service.removeAsset("tok", "npc-fantasy-bard-99", {
+      reviewer: "Mira",
+      expectedRevision: 1,
+    });
+    expect(calls[0]!.url).toBe(
+      "https://w.test/api/admin/artwork/vocabulary/assets/npc-fantasy-bard-99",
+    );
+    expect(calls[0]!.init.method).toBe("DELETE");
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({
+      reviewer: "Mira",
+      expectedRevision: 1,
+    });
   });
 });

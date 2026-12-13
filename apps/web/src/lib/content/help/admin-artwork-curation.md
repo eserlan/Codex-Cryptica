@@ -8,7 +8,7 @@ tags: [admin, artwork, catalogue, OpenAI, publish]
 
 # Admin Artwork Curation
 
-The Artwork tab in **Admin → Vaults** helps an authorised operator turn anonymous artwork demand into reviewed catalogue entries. It does not add entries to the shipped catalogue automatically.
+The Artwork tab in **Admin → Vaults** helps an authorised operator turn anonymous artwork demand into reviewed catalogue entries and stage them into vocabulary releases without editing source files.
 
 ## Before you start
 
@@ -21,10 +21,10 @@ The Artwork tab in **Admin → Vaults** helps an authorised operator turn anonym
 1. Open **Admin → Vaults → Artwork**. Proposals are ranked from the available demand rows and the bundled catalogue. Use the type and genre filters, minimum observation count, and page controls to find a proposal.
 2. Review its evidence and choose **Approved**, **Deferred**, or **Rejected**. Decisions are saved to the worker and shared across authorised operator sessions. Approving a proposal does not generate or publish an image.
 3. Open **Studio** on an approved `generate` or `vary` proposal, or choose **Open in Studio** directly on an actionable row in **Unmet demand**. Edit the prompt and choose image quality, then generate. Closing the studio cancels an in-flight generation and discards unpublished images.
-4. Review the source and encoded preview/display variants. Publishing uploads the two WebP files to the public asset bucket. The worker checks the variant dimensions, size and file framing before writing.
-5. Copy the generated seed entry and public links. Review the entry as a code change, add it to the artwork catalogue seed, and run the catalogue validation before releasing it. The console does not edit, commit, or release catalogue source files.
+4. Review the source and encoded preview/display variants. Publishing uploads the two WebP files to the public asset bucket (after checking variant dimensions, size and file framing) and automatically stages the entry in the vocabulary draft.
+5. Open **Vocabulary → Release** and publish a release to **staging** (and then promote to **production**) to ship the new artwork to players. You can also adjust its tags under **Asset tags** or remove staged entries under **Added artwork** before publishing.
 
-The demand endpoint includes at most the 5,000 most observed rows; the tab reports when that sample is truncated. Proposal pages are limited to 100 at a time. Published images are public and immutable, so verify the image, prompt provenance, alt text, and generated entry before publishing. The console cannot delete or replace a published asset.
+The demand endpoint includes at most the 5,000 most observed rows; the tab reports when that sample is truncated. Proposal pages are limited to 100 at a time. Published images are public and immutable, so verify the image, prompt provenance and alt text before publishing. Removing a staged addition under **Added artwork** omits it from the next release while leaving previously published snapshots and R2 image files intact.
 
 ## Candidate words
 

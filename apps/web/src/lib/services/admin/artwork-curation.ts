@@ -140,7 +140,7 @@ const variantOf = (published: PublishedVariant) => ({
   sha256: published.sha256,
 });
 
-export function seedEntry(input: SeedEntryInput) {
+export function seedEntry(input: SeedEntryInput): ArtworkAsset {
   const { proposal } = input;
   const optional = proposal.optionalCues;
   return {
@@ -161,7 +161,7 @@ export function seedEntry(input: SeedEntryInput) {
       preview: variantOf(input.preview),
       display: variantOf(input.display),
     },
-    origin: "team-generated-ai",
+    origin: "team-generated-ai" as const,
     provenance: {
       tool: "OpenAI image generation",
       model: ARTWORK_MODEL,
@@ -173,7 +173,7 @@ export function seedEntry(input: SeedEntryInput) {
       attribution: "Codex Cryptica Team (AI-assisted)",
     },
     review: {
-      status: "approved",
+      status: "approved" as const,
       reviewer: "Codex Cryptica Team",
       date: input.date,
       notes: "Reviewed in the admin artwork console.",
