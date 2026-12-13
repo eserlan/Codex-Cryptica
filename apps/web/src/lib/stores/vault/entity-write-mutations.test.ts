@@ -77,4 +77,45 @@ describe("EntityWriteMutations", () => {
     expect(vaultEventBus.emit).not.toHaveBeenCalled();
     expect(span.complete).not.toHaveBeenCalled();
   });
+
+  it("rolls back created entity on save failure so retrying does not create duplicates", async () => {
+    const { context, recorder, persistence, deps, span } =
+      mutationTestContext();
+    const writes = new EntityWriteMutations(context, recorder);
+    persistence.scheduleSave.mockRejectedValueOnce(new Error("disk full"));
+
+    await expect(writes.createEntity("character", "Lyra")).rejects.toThrow(
+      "disk full",
+    );
+
+    expect(context.entities.lyra).toBeUndefined();
+    expect(deps.updateEntityCount).not.toHaveBeenCalled();
+    expect(vaultEventBus.emit).not.toHaveBeenCalled();
+    expect(span.fail).toHaveBeenCalledWith("unexpected", expect.any(Function));
+    expect(span.complete).not.toHaveBeenCalled();
+
+    const retryId = await writes.createEntity("character", "Lyra");
+    expect(retryId).toBe("lyra");
+    expect(context.entities.lyra?.title).toBe("Lyra");
+  });
+
+  it("still resolves created entity id if post-save updateEntityCount rejects", async () => {
+    const { context, recorder, deps, span } = mutationTestContext();
+    const writes = new EntityWriteMutations(context, recorder);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    deps.updateEntityCount.mockRejectedValueOnce(new Error("idb unavailable"));
+
+    const id = await writes.createEntity("location", "Oakhaven");
+
+    expect(id).toBe("oakhaven");
+    expect(context.entities.oakhaven?.title).toBe("Oakhaven");
+    expect(vaultEventBus.emit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "BATCH_CREATED",
+        entities: [expect.objectContaining({ id: "oakhaven" })],
+      }),
+    );
+    expect(span.complete).toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
 });

@@ -34,15 +34,34 @@ export class EntityWriteMutations {
     this.context.deps.loader.markContentLoaded(newEntity.id);
 
     const activeVaultId = this.context.deps.activeVaultId();
-    await this.context.deps.persistence.scheduleSave(newEntity, {
-      immediate: true,
-    });
+    try {
+      await this.context.deps.persistence.scheduleSave(newEntity, {
+        immediate: true,
+      });
+    } catch (err) {
+      const { [newEntity.id]: _removed, ...remaining } = this.context.entities;
+      this.context.entities = remaining;
+      this.context.deps.loader.unmarkContentLoaded?.(newEntity.id);
+      span.fail("unexpected", () => ({
+        entityCount: Object.keys(this.context.entities).length,
+      }));
+      throw err;
+    }
 
     if (activeVaultId) {
-      await this.context.deps.updateEntityCount(
-        activeVaultId,
-        Object.keys(this.context.entities).length,
-      );
+      try {
+        await this.context.deps.updateEntityCount(
+          activeVaultId,
+          Object.keys(this.context.entities).length,
+        );
+      } catch (err) {
+        // The entity is already in vault state and persisted; keep creation
+        // successful so callers select it instead of retrying into duplicates.
+        console.warn(
+          "[Vault] Failed to update entity count after entity creation:",
+          err,
+        );
+      }
     }
 
     vaultEventBus.emit({
