@@ -8,7 +8,26 @@ import {
   within,
 } from "@testing-library/svelte";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
+import {
+  BUNDLED_ARTWORK_VOCABULARY,
+  buildArtworkRelease,
+  compileArtworkVocabulary,
+  effectiveArtworkAssets,
+  resetActiveArtworkVocabulary,
+  setActiveArtworkVocabulary,
+} from "@codex/adventure-artwork-engine/vocabulary";
+import * as portraitGallery from "#lib/components/portraits/portrait-gallery";
+
+const mockGetCatalogue = vi.hoisted(() => vi.fn());
+
+vi.mock("#lib/services/adventure/artwork/default-artwork-catalogue.js", () => ({
+  defaultArtworkCatalogue: {
+    get: mockGetCatalogue,
+  },
+}));
+
 import Page from "./+page.svelte";
 
 if (typeof Element !== "undefined" && !Element.prototype.animate) {
@@ -46,12 +65,25 @@ const approvedNpcCount = seedArtwork.filter(
   (a) => !a.withdrawn && a.review.status === "approved" && a.type === "npc",
 ).length;
 
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 describe(
   "Public Character Portrait Gallery (/portraits)",
   { timeout: 15000 },
   () => {
     beforeEach(() => {
       vi.restoreAllMocks();
+      resetActiveArtworkVocabulary();
+      mockGetCatalogue.mockReset();
+      mockGetCatalogue.mockResolvedValue(seedArtwork);
       if (!globalThis.URL.createObjectURL) {
         globalThis.URL.createObjectURL = vi
           .fn()
@@ -64,6 +96,7 @@ describe(
 
     afterEach(() => {
       document.head.innerHTML = "";
+      resetActiveArtworkVocabulary();
       vi.unstubAllGlobals();
     });
 
@@ -391,6 +424,275 @@ describe(
       } finally {
         Element.prototype.animate = originalAnimate;
       }
+    });
+
+    it("renders seedArtwork immediately while runtime catalogue loading is pending", () => {
+      const deferred = createDeferred<readonly ArtworkAsset[] | null>();
+      mockGetCatalogue.mockReturnValueOnce(deferred.promise);
+
+      const { container, unmount } = render(Page);
+
+      expect(
+        container.querySelectorAll('[data-testid="portrait-card"]'),
+      ).toHaveLength(approvedNpcCount);
+      expect(mockGetCatalogue).toHaveBeenCalledTimes(1);
+
+      unmount();
+    });
+
+    it("hydrates newly published runtime assets and assetTags overrides cleanly", async () => {
+      const deferred = createDeferred<readonly ArtworkAsset[] | null>();
+      const baseGuard = seedArtwork.find(
+        (a) => a.id === "npc-fantasy-guard-03",
+      )!;
+      const studioNpc: ArtworkAsset = {
+        ...structuredClone(baseGuard),
+        id: "npc-fantasy-bard-99",
+        genres: ["fantasy"],
+        primaryCues: ["elf", "bard"],
+        alt: "Newly published Studio portrait of an elven bard.",
+      };
+      const studioMonster: ArtworkAsset = {
+        ...structuredClone(baseGuard),
+        id: "monster-horror-dragon-99",
+        type: "monster",
+        genres: ["horror"],
+        primaryCues: ["dragon"],
+        demographicCues: undefined,
+        alt: "Newly published Studio portrait of a bone dragon.",
+      };
+
+      const { document: releaseDoc, issues } = await buildArtworkRelease({
+        bundled: BUNDLED_ARTWORK_VOCABULARY,
+        words: [],
+        tags: [
+          {
+            assetId: baseGuard.id,
+            version: baseGuard.version,
+            tags: {
+              ...baseGuard,
+              primaryCues: ["dwarf", "noble"],
+            },
+          },
+        ],
+        assets: [studioNpc, studioMonster],
+        seed: seedArtwork,
+        release: 1,
+      });
+      expect(issues).toEqual([]);
+
+      const vocabulary = compileArtworkVocabulary(releaseDoc);
+      const effectiveAssets = effectiveArtworkAssets(seedArtwork, vocabulary);
+
+      mockGetCatalogue.mockImplementationOnce(async () => {
+        setActiveArtworkVocabulary(vocabulary);
+        return deferred.promise;
+      });
+
+      const { container } = render(Page);
+
+      // Before hydration, only seed NPCs are visible and type filter is hidden
+      expect(
+        container.querySelectorAll('[data-testid="portrait-card"]'),
+      ).toHaveLength(approvedNpcCount);
+      expect(
+        container.querySelector('[data-portrait-id="npc-fantasy-bard-99"]'),
+      ).toBeNull();
+      expect(screen.queryByTestId("type-filter-monster")).toBeNull();
+
+      // Open lightbox on the guard before hydration completes to verify live tag refresh
+      const guardCard = container.querySelector(
+        `[data-portrait-id="${baseGuard.id}"]`,
+      ) as HTMLButtonElement;
+      await fireEvent.click(guardCard);
+      expect(screen.getByRole("dialog").textContent).toContain("Guard");
+
+      deferred.resolve(effectiveAssets);
+
+      await waitFor(() => {
+        expect(
+          container.querySelectorAll('[data-testid="portrait-card"]'),
+        ).toHaveLength(approvedNpcCount + 2);
+      });
+
+      expect(
+        container.querySelector('[data-portrait-id="npc-fantasy-bard-99"]'),
+      ).toBeTruthy();
+      expect(
+        container.querySelector(
+          '[data-portrait-id="monster-horror-dragon-99"]',
+        ),
+      ).toBeTruthy();
+      expect(screen.getByTestId("type-filter-monster")).toBeTruthy();
+
+      // Retagged guard card and open lightbox reflect the assetTags override
+      expect(guardCard.textContent).toContain("Dwarf Noble");
+      expect(screen.getByRole("dialog").textContent).toContain("Dwarf Noble");
+    });
+
+    it("reclassifies newly added ancestry vocabulary cues and reconciles active filters", async () => {
+      const deferred = createDeferred<readonly ArtworkAsset[] | null>();
+      const seedFacets = portraitGallery.extractGalleryFacets(
+        portraitGallery.selectGalleryAssets(seedArtwork),
+      );
+      const rareRole = seedFacets.roles.find((role) => role.count === 1);
+      expect(rareRole).toBeTruthy();
+
+      const targetAsset = seedArtwork.find(
+        (asset) =>
+          !asset.withdrawn &&
+          asset.review.status === "approved" &&
+          asset.type === "npc" &&
+          asset.primaryCues.includes(rareRole!.value),
+      )!;
+      const studioAasimar: ArtworkAsset = {
+        ...structuredClone(targetAsset),
+        id: "npc-fantasy-aasimar-99",
+        genres: ["fantasy"],
+        primaryCues: ["paladin", "aasimar"],
+        alt: "Aasimar paladin wearing gilded plate.",
+      };
+
+      const { document: releaseDoc, issues } = await buildArtworkRelease({
+        bundled: BUNDLED_ARTWORK_VOCABULARY,
+        words: [
+          {
+            word: "aasimar",
+            facets: ["ancestry"],
+            synonyms: [],
+            status: "active",
+            origin: "admin",
+            seq: 1,
+          },
+        ],
+        tags: [
+          {
+            assetId: targetAsset.id,
+            version: targetAsset.version,
+            tags: {
+              ...targetAsset,
+              primaryCues: ["human", "scholar"],
+            },
+          },
+        ],
+        assets: [studioAasimar],
+        seed: seedArtwork,
+        release: 1,
+      });
+      expect(issues).toEqual([]);
+
+      const vocabulary = compileArtworkVocabulary(releaseDoc);
+      const effectiveAssets = effectiveArtworkAssets(seedArtwork, vocabulary);
+
+      mockGetCatalogue.mockImplementationOnce(async () => {
+        const assets = await deferred.promise;
+        setActiveArtworkVocabulary(vocabulary);
+        return assets;
+      });
+
+      const { container } = render(Page);
+
+      // User selects Fantasy genre (stays valid) and the rare role (disappears after override)
+      await fireEvent.click(screen.getByTestId("genre-filter-fantasy"));
+      const roleSelect = screen.getByLabelText(
+        "Filter by role or subject",
+      ) as HTMLSelectElement;
+      await fireEvent.change(roleSelect, {
+        target: { value: rareRole!.value },
+      });
+      expect(roleSelect.value).toBe(rareRole!.value);
+
+      deferred.resolve(effectiveAssets);
+
+      // Disappeared role resets to "all" while valid genre selection is preserved
+      await waitFor(() => {
+        expect(roleSelect.value).toBe("all");
+      });
+      expect(
+        screen.getByTestId("genre-filter-fantasy").getAttribute("aria-pressed"),
+      ).toBe("true");
+
+      // New ancestry word appears in Ancestry select, not Role select
+      const ancestrySelect = screen.getByLabelText(
+        "Filter by ancestry",
+      ) as HTMLSelectElement;
+      const ancestryValues = Array.from(ancestrySelect.options).map(
+        (opt) => opt.value,
+      );
+      const roleValues = Array.from(roleSelect.options).map((opt) => opt.value);
+      expect(ancestryValues).toContain("aasimar");
+      expect(roleValues).not.toContain("aasimar");
+
+      await fireEvent.change(ancestrySelect, { target: { value: "aasimar" } });
+      const cards = container.querySelectorAll('[data-testid="portrait-card"]');
+      expect(cards).toHaveLength(1);
+      expect(cards[0]?.getAttribute("data-portrait-id")).toBe(
+        "npc-fantasy-aasimar-99",
+      );
+      expect(cards[0]?.textContent).toContain("Aasimar Paladin");
+    });
+
+    it("falls back cleanly to seedArtwork when runtime catalogue rejects or returns empty", async () => {
+      mockGetCatalogue.mockRejectedValueOnce(new Error("Offline"));
+      const firstView = render(Page);
+      await waitFor(() => expect(mockGetCatalogue).toHaveBeenCalledTimes(1));
+      expect(
+        firstView.container.querySelectorAll('[data-testid="portrait-card"]'),
+      ).toHaveLength(approvedNpcCount);
+      firstView.unmount();
+
+      mockGetCatalogue.mockResolvedValueOnce([]);
+      const secondView = render(Page);
+      await waitFor(() => expect(mockGetCatalogue).toHaveBeenCalledTimes(2));
+      expect(
+        secondView.container.querySelectorAll('[data-testid="portrait-card"]'),
+      ).toHaveLength(approvedNpcCount);
+      secondView.unmount();
+
+      mockGetCatalogue.mockResolvedValueOnce(null);
+      const thirdView = render(Page);
+      await waitFor(() => expect(mockGetCatalogue).toHaveBeenCalledTimes(3));
+      expect(
+        thirdView.container.querySelectorAll('[data-testid="portrait-card"]'),
+      ).toHaveLength(approvedNpcCount);
+    });
+
+    it("does not process or mutate state if unmounted before runtime catalogue resolves or rejects", async () => {
+      const resolveDeferred = createDeferred<readonly ArtworkAsset[] | null>();
+      const selectSpy = vi.spyOn(portraitGallery, "selectGalleryAssets");
+      const facetsSpy = vi.spyOn(portraitGallery, "extractGalleryFacets");
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      mockGetCatalogue.mockReturnValueOnce(resolveDeferred.promise);
+      const firstView = render(Page);
+      const initialSelectCalls = selectSpy.mock.calls.length;
+      const initialFacetCalls = facetsSpy.mock.calls.length;
+
+      firstView.unmount();
+
+      const extraPortrait: ArtworkAsset = {
+        ...structuredClone(seedArtwork.find((a) => a.type === "npc")!),
+        id: "npc-post-unmount-01",
+      };
+      resolveDeferred.resolve([...seedArtwork, extraPortrait]);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(selectSpy).toHaveBeenCalledTimes(initialSelectCalls);
+      expect(facetsSpy).toHaveBeenCalledTimes(initialFacetCalls);
+      expect(
+        firstView.container.querySelectorAll('[data-testid="portrait-card"]'),
+      ).toHaveLength(0);
+
+      const rejectDeferred = createDeferred<readonly ArtworkAsset[] | null>();
+      mockGetCatalogue.mockReturnValueOnce(rejectDeferred.promise);
+      const secondView = render(Page);
+      secondView.unmount();
+      rejectDeferred.reject(new Error("Network cancelled"));
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(errorSpy).not.toHaveBeenCalled();
     });
   },
 );

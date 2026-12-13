@@ -11,16 +11,19 @@
     formatGenreLabel,
     formatPortraitTitle,
     formatTypeLabel,
+    type AncestryCuePredicate,
   } from "./portrait-gallery";
 
   let {
     asset = null,
     onClose,
     fetchImpl = globalThis.fetch,
+    isAncestryCue = isNpcAncestryCue,
   }: {
     asset: ArtworkAsset | null;
     onClose: () => void;
     fetchImpl?: typeof fetch;
+    isAncestryCue?: AncestryCuePredicate;
   } = $props();
 
   let isClosing = $state(false);
@@ -31,12 +34,14 @@
   let dialogEl = $state<HTMLDivElement | null>(null);
 
   const cleanBase = $derived(basePath());
-  const title = $derived(asset ? formatPortraitTitle(asset) : "");
+  const title = $derived(
+    asset ? formatPortraitTitle(asset, isAncestryCue) : "",
+  );
   const ancestries = $derived(
-    asset ? asset.primaryCues.filter(isNpcAncestryCue) : [],
+    asset ? asset.primaryCues.filter(isAncestryCue) : [],
   );
   const roles = $derived(
-    asset ? asset.primaryCues.filter((cue) => !isNpcAncestryCue(cue)) : [],
+    asset ? asset.primaryCues.filter((cue) => !isAncestryCue(cue)) : [],
   );
 
   function cancelInFlightDownload() {
