@@ -18,8 +18,9 @@ const discovery = {
   ],
   userJob: "evaluate",
   uniqueValue:
-    "A ten-dimension evaluation rubric for an existing magic system draft, adapted for hard, soft or hybrid intent, with evidence-based verdicts, a worked before and after critique, and a copyable worksheet that turns findings into revision priorities.",
+    "A ten-dimension evaluation rubric for an existing magic system draft, adapted for hard, soft or hybrid intent, with evidence-based verdicts, a worked before and after critique, and a copyable worksheet for recording revision priorities.",
   relatedIntents: [
+    "topic-magic-systems",
     "answer-create-magic-system",
     "answer-magic-system-limitations",
     "answer-find-loopholes-in-a-magic-system",
@@ -76,7 +77,7 @@ const summary: AnswerSummary = {
   question: "How do you evaluate a magic system?",
   kind: "framework",
   shortAnswer:
-    "Evaluate a magic system against the job it is meant to do, not against a fixed ideal. Write down its intended feel, then test ten dimensions (identity, consistency, limits, cost, exploits, access, progression, world consequences, narrative purpose and clarity) with evidence from the draft itself. Mark each dimension strong, workable or in need of revision, quote the line or scene that proves the verdict, and fix contradictions and dominant exploits before you polish anything else.",
+    "Evaluate a magic system against the job it is meant to do, not against a fixed ideal. Write down its intended feel, then test ten dimensions (identity, consistency, limits, cost, exploits, access, progression, world consequences, narrative purpose and clarity) with evidence from the draft itself. Mark each dimension Fit, Needs revision, Untested or N/A, quote the line or scene that supports the verdict, and choose revisions by their impact on the stated intent.",
   category: "worldbuilding",
   publishedAt: "2026-12-09",
   labels: ["fantasy"],
