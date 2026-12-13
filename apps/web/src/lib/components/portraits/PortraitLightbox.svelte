@@ -212,7 +212,7 @@
                 {asset.provenance.attribution} · {asset.variants.display.width} ×
                 {asset.variants.display.height} px WebP
               </p>
-              <p class="text-theme-text/85">
+              <p class="text-theme-text">
                 {asset.provenance.distributionBasis}. Free for personal tabletop
                 RPG campaigns, character sheets, virtual tabletops, and Codex
                 Cryptica vaults; not for resale or standalone stock

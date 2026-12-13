@@ -93,7 +93,7 @@
       aria-label="Search portraits"
       bind:value={searchQuery}
       placeholder="Search portraits by role, ancestry, description, genre, or ID (e.g. ranger, half-elf, satchel)..."
-      class="w-full rounded-xl border border-theme-text/75 bg-theme-bg py-2.5 pl-10 pr-10 text-sm text-theme-text placeholder:text-theme-text/65 focus:border-theme-text focus:outline-2 focus:outline-offset-1 focus:outline-theme-text"
+      class="w-full rounded-xl border border-theme-text/75 bg-theme-bg py-2.5 pl-10 pr-10 text-sm text-theme-text placeholder:text-theme-text focus:border-theme-text focus:outline-2 focus:outline-offset-1 focus:outline-theme-text"
     />
     {#if searchQuery}
       <button

@@ -113,7 +113,7 @@
           Ready-to-use NPC art for your next session
         </h2>
         <p
-          class="text-sm sm:text-base font-light text-theme-text/85 leading-relaxed"
+          class="text-sm sm:text-base font-light text-theme-text leading-relaxed"
         >
           Browse {allPortraits.length}+ first-party illustrated portraits
           created for Codex Cryptica campaigns. Filter by genre, role, ancestry,
@@ -150,7 +150,7 @@
         <h2 class="font-header text-lg font-bold text-theme-text">
           No portraits match your filters
         </h2>
-        <p class="mx-auto max-w-md text-sm text-theme-text/85">
+        <p class="mx-auto max-w-md text-sm text-theme-text">
           Try clearing one of the active genre, role, ancestry, or search
           filters to see all available portraits.
         </p>
@@ -195,7 +195,7 @@
         Pair these portraits with NPCs inside your vault
       </h2>
 
-      <p class="max-w-3xl text-sm text-theme-text/85 leading-relaxed">
+      <p class="max-w-3xl text-sm text-theme-text leading-relaxed">
         Every portrait is first-party team-generated artwork (Codex Cryptica
         Team, AI-assisted), free to download for personal tabletop campaigns,
         character dossiers, and virtual tabletops without creating an account.

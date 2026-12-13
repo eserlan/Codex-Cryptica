@@ -50,7 +50,7 @@
     >
       {title}
     </h2>
-    <p class="text-xs text-theme-text/85 leading-relaxed line-clamp-2">
+    <p class="text-xs text-theme-text leading-relaxed line-clamp-2">
       {asset.alt}
     </p>
   </div>
