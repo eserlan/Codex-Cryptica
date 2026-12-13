@@ -1648,3 +1648,228 @@ describe("artwork curation: priority open in studio and staging vocabulary", () 
     }
   });
 });
+
+describe("artwork curation: demand transparency and matcher filtering", () => {
+  function setupDemand(payload: {
+    items: unknown[];
+    truncated: boolean;
+    unmetTruncated?: boolean;
+    totals?: {
+      generated: number;
+      encountered: number;
+      unknown: number;
+      attributed: number;
+      delivered?: number;
+    };
+  }) {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(makeDraft());
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+    vi.spyOn(service, "demand").mockResolvedValue(payload);
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+    render(ArtworkCuration, {
+      props: { service, token: "admin", vocabularyService },
+    });
+  }
+
+  it("distinguishes exact-row truncation from unmet-row truncation and excludes notices from role='status'", async () => {
+    setupDemand({
+      items: [demandRow()],
+      truncated: true,
+      unmetTruncated: false,
+    });
+    await screen.findAllByTestId("artwork-proposal");
+    const notice = screen.getByTestId("demand-truncation-notice");
+    expect(notice.textContent).toContain("All unmet demand rows are included");
+    expect(notice.textContent).toContain("exact-match rows were truncated");
+    expect(notice.getAttribute("role")).toBeNull();
+    expect(screen.queryAllByRole("status")).toHaveLength(0);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Unmet demand" }));
+    const priorityNotice = await screen.findByTestId(
+      "demand-truncation-notice",
+    );
+    expect(priorityNotice.textContent).toContain(
+      "All unmet demand rows are ranked",
+    );
+    expect(priorityNotice.textContent).toContain(
+      "totals below cover every row",
+    );
+  });
+
+  it("surfaces unmet-row truncation when unmet rows themselves exceed 5,000", async () => {
+    setupDemand({
+      items: [demandRow()],
+      truncated: true,
+      unmetTruncated: true,
+    });
+    await screen.findAllByTestId("artwork-proposal");
+    const notice = screen.getByTestId("demand-truncation-notice");
+    expect(notice.textContent).toContain("Unmet demand rows exceed 5,000");
+    expect(notice.textContent).toContain("5,000 most observed unmet demand");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Unmet demand" }));
+    const priorityNotice = await screen.findByTestId(
+      "demand-truncation-notice",
+    );
+    expect(priorityNotice.textContent).toContain(
+      "Unmet demand rows exceed 5,000",
+    );
+    expect(priorityNotice.textContent).toContain(
+      "totals below cover every row",
+    );
+  });
+
+  it("shows a generic truncation notice when an older Worker omits unmetTruncated", async () => {
+    setupDemand({
+      items: [demandRow()],
+      truncated: true,
+    });
+    await screen.findAllByTestId("artwork-proposal");
+    const notice = screen.getByTestId("demand-truncation-notice");
+    expect(notice.textContent).toContain(
+      "Only the 5,000 most observed demand rows are included.",
+    );
+    expect(notice.textContent).not.toContain("All unmet demand rows");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Unmet demand" }));
+    const priorityNotice = await screen.findByTestId(
+      "demand-truncation-notice",
+    );
+    expect(priorityNotice.textContent).toContain(
+      "Only the 5,000 most observed demand rows are ranked",
+    );
+    expect(priorityNotice.textContent).not.toContain("All unmet demand rows");
+  });
+
+  it("explains stale-matcher and legacy exclusions on Proposals and zero-proposals state when all unmet demand is from older matchers", async () => {
+    const olderRow = {
+      ...demandRow(),
+      signature: "b".repeat(64),
+      matcherVersion: ARTWORK_MATCHER_VERSION - 1,
+      origin: "public-generator",
+      signalKind: "generated",
+      requestedGenre: "pirate",
+      matchedGenre: null,
+      observationCount: 12,
+    };
+    const legacyRow = {
+      ...demandRow(),
+      signature: "c".repeat(64),
+      catalogueVersion: null,
+      matcherVersion: null,
+      resolutionStatus: "legacy",
+      outcome: "unclassified",
+      gap: null,
+      candidateQuality: null,
+      selectionSource: null,
+      displayStatus: null,
+      observationCount: 9,
+    };
+    setupDemand({
+      items: [olderRow, legacyRow],
+      truncated: false,
+      unmetTruncated: false,
+    });
+
+    const emptyNotice = await screen.findByTestId(
+      "proposals-empty-stale-matcher",
+    );
+    expect(emptyNotice.textContent).toContain(
+      `no unmet demand from matcher v${ARTWORK_MATCHER_VERSION}`,
+    );
+    expect(emptyNotice.textContent).toContain("1 rows / 12 observations");
+    expect(emptyNotice.textContent).toContain("Unmet demand");
+
+    const matcherNotice = screen.getByTestId("proposals-matcher-notice");
+    expect(matcherNotice.textContent).toContain(
+      `1 rows (12 observations) from older matcher versions (v${ARTWORK_MATCHER_VERSION - 1})`,
+    );
+    expect(matcherNotice.textContent).toContain(
+      "1 legacy unclassified rows (9 observations)",
+    );
+    expect(matcherNotice.getAttribute("role")).toBeNull();
+  });
+
+  it("notes cross-version evaluation on Unmet demand and filters by Matcher version without changing totals", async () => {
+    const currentRow = {
+      ...demandRow(),
+      signature: "a".repeat(64),
+      matcherVersion: ARTWORK_MATCHER_VERSION,
+      origin: "public-generator",
+      signalKind: "generated",
+      requestedGenre: "pirate",
+      matchedGenre: null,
+      observationCount: 20,
+    };
+    const olderRow = {
+      ...demandRow(),
+      signature: "b".repeat(64),
+      knownCues: ["human", "merchant"],
+      matcherVersion: ARTWORK_MATCHER_VERSION - 1,
+      origin: "adventure",
+      signalKind: "encountered",
+      requestedGenre: "pirate",
+      matchedGenre: null,
+      observationCount: 5,
+    };
+    setupDemand({
+      items: [currentRow, olderRow],
+      truncated: false,
+      unmetTruncated: false,
+      totals: {
+        generated: 20,
+        encountered: 5,
+        unknown: 0,
+        attributed: 25,
+        delivered: 3,
+      },
+    });
+
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Unmet demand" }),
+    );
+    const notice = await screen.findByTestId("priority-matcher-notice");
+    expect(notice.textContent).toContain(
+      `1 rows (20 observations) on v${ARTWORK_MATCHER_VERSION}`,
+    );
+    expect(notice.textContent).toContain(
+      `1 rows (5 observations) on older versions (v${ARTWORK_MATCHER_VERSION - 1})`,
+    );
+    expect(notice.textContent).toContain(
+      "Proposals excludes older matcher versions",
+    );
+
+    const select = screen.getByLabelText(
+      "Matcher version",
+    ) as HTMLSelectElement;
+    expect(select.value).toBe("");
+    expect(
+      [...select.options].map((option) => option.textContent?.trim()),
+    ).toEqual([
+      "All versions",
+      `v${ARTWORK_MATCHER_VERSION} (current)`,
+      `v${ARTWORK_MATCHER_VERSION - 1}`,
+    ]);
+    const summaryText = () =>
+      screen.getByTestId("priority-summary").textContent!.replace(/\s+/g, " ");
+    expect(summaryText()).toContain("20 generated · 5 encountered");
+
+    await fireEvent.change(select, {
+      target: { value: String(ARTWORK_MATCHER_VERSION) },
+    });
+    expect(summaryText()).toContain("20 generated · 0 encountered");
+    expect(
+      screen.getByTestId("demand-totals").textContent!.replace(/\s+/g, " "),
+    ).toContain("20 generated and 5 encountered");
+
+    await fireEvent.change(select, {
+      target: { value: String(ARTWORK_MATCHER_VERSION - 1) },
+    });
+    expect(summaryText()).toContain("0 generated · 5 encountered");
+  });
+});

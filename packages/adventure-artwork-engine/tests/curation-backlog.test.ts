@@ -525,3 +525,54 @@ it("combines a generic destination or weather anchor with a more specific compat
     ["castle", 11, 0],
   ]);
 });
+
+it("reports stale matcher and legacy unclassified exclusions in summary.matcherExclusion", async () => {
+  const staleReview = row(1, {
+    matcherVersion: ARTWORK_MATCHER_VERSION - 1,
+    ...count(7),
+  });
+  const staleCandidate = row(2, {
+    matcherVersion: ARTWORK_MATCHER_VERSION - 2,
+    knownCues: ["smith"],
+    ...count(4),
+  });
+  const legacyRow = row(3, {
+    catalogueVersion: null,
+    matcherVersion: null,
+    resolutionStatus: "legacy",
+    outcome: "unclassified",
+    gap: null,
+    candidateQuality: null,
+    selectionSource: null,
+    displayStatus: null,
+    ...count(11),
+  });
+  const currentRow = row(4, {
+    knownCues: ["official"],
+    ...count(6),
+  });
+
+  const withExclusions = await report(
+    [staleReview, staleCandidate, legacyRow, currentRow],
+    [portrait("smith-01", ["smith"])],
+  );
+  expect(withExclusions.summary.matcherExclusion).toEqual({
+    staleMatcherRows: 2,
+    staleMatcherObservations: 11,
+    staleMatcherVersions: [
+      ARTWORK_MATCHER_VERSION - 2,
+      ARTWORK_MATCHER_VERSION - 1,
+    ],
+    legacyRows: 1,
+    legacyObservations: 11,
+  });
+
+  const currentOnly = await report([currentRow]);
+  expect(currentOnly.summary.matcherExclusion).toEqual({
+    staleMatcherRows: 0,
+    staleMatcherObservations: 0,
+    staleMatcherVersions: [],
+    legacyRows: 0,
+    legacyObservations: 0,
+  });
+});

@@ -9,6 +9,7 @@
     type ArtworkCurationView,
   } from "./ArtworkCurationHeader.svelte";
   import ArtworkDemandPriority from "./ArtworkDemandPriority.svelte";
+  import ArtworkDemandStatusNotice from "./ArtworkDemandStatusNotice.svelte";
   import ArtworkProposalResults from "./ArtworkProposalResults.svelte";
   import ArtworkReviewerName from "./ArtworkReviewerName.svelte";
   import ArtworkStudio from "./ArtworkStudio.svelte";
@@ -69,6 +70,7 @@
 
   let rows = $state<unknown[]>([]);
   let truncated = $state(false);
+  let unmetTruncated = $state<boolean | undefined>(undefined);
   let totals = $state<ArtworkDemandTotals | undefined>();
   let view = $state<ArtworkCurationView>("proposals");
   // The selected release's tags, or the built-in ones when there is none.
@@ -241,6 +243,10 @@
       if (loadRequest !== latestLoadRequest) return;
       rows = demand.items;
       truncated = demand.truncated;
+      unmetTruncated =
+        typeof demand.unmetTruncated === "boolean"
+          ? demand.unmetTruncated
+          : undefined;
       totals = demand.totals;
       reviews = saved.reviews;
       reviewsDamaged = saved.damaged === true;
@@ -363,11 +369,13 @@
     {current.totalProposals} proposals · catalogue
     {current.catalogueVersion.slice(0, 12)} · matcher {current.matcherVersion}
   </p>
-  {#if truncated}
-    <p class="text-xs text-theme-text">
-      Only the 5,000 most observed demand rows are included.
-    </p>
-  {/if}
+  <ArtworkDemandStatusNotice
+    mode="proposals"
+    {truncated}
+    {unmetTruncated}
+    matcherVersion={current.matcherVersion}
+    matcherExclusion={current.summary.matcherExclusion}
+  />
   {#if reviewsDamaged}
     <p class="text-xs text-theme-text" role="status">
       The saved review file could not be read; reviews start empty and the next
@@ -427,6 +435,7 @@
       catalogue={readyCatalogue}
       {totals}
       {truncated}
+      {unmetTruncated}
       vocabulary={live}
       vocabularies={named}
       onopenstudio={(proposal) => (studio = proposal)}

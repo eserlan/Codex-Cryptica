@@ -1,7 +1,11 @@
 import { ORIGIN_DEMAND_PROTOCOL } from "@codex/adventure-artwork-engine/demand";
 import { appendAuditEntry } from "./admin-audit";
 import type { D1DatabaseLike } from "./answer-aggregates";
-import { dimensions, readOriginRows } from "./artwork-demand-origin-query";
+import {
+  dimensions,
+  isUnmetOriginRow,
+  readAdminOriginRows,
+} from "./artwork-demand-origin-query";
 import { registryForRows, summarizeRows } from "./artwork-demand-query";
 import { json } from "./cloud-backup-http";
 import type { CloudBackupEnv } from "./cloud-backup-storage";
@@ -204,12 +208,13 @@ export async function handleAdminArtworkDemand(
 ): Promise<Response> {
   if (!env.ANSWER_AGGREGATES) return fail(request, "Database unavailable", 500);
   try {
-    const { results, totals } = await readOriginRows(
+    const { results, totals } = await readAdminOriginRows(
       env.ANSWER_AGGREGATES,
-      "",
-      [],
       MAX_DEMAND_ROWS + 1,
     );
+    const truncated = results.length > MAX_DEMAND_ROWS;
+    const unmetTruncated =
+      truncated && isUnmetOriginRow(results[MAX_DEMAND_ROWS]!);
     const rows = results.slice(0, MAX_DEMAND_ROWS);
     const summary = summarizeRows(
       rows,
@@ -223,7 +228,8 @@ export async function handleAdminArtworkDemand(
         ...dimensions(rows[index]!),
       })),
       totals,
-      truncated: results.length > MAX_DEMAND_ROWS,
+      truncated,
+      unmetTruncated,
     });
   } catch {
     return fail(request, "Artwork demand unavailable", 500);
