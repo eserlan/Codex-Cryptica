@@ -3,6 +3,7 @@ import { asArray as arr, asRecord as rec } from "./llm-response-utils";
 import { text, textList, presenceOf } from "./dungeon-stage-data";
 import type { DungeonJson, ResolvedDungeon } from "./public-dungeon";
 import type { JsonObject as Json } from "./staged-runtime";
+import { visualCuesField } from "./visual-cues-field";
 
 function sectorsFrom(
   resolved: ResolvedDungeon,
@@ -110,5 +111,6 @@ export function assembleDungeon(
     hooks: geography.hooks,
     factionSituation: text(factions.factionSituation),
     factions: factionsFrom(resolved, factions),
+    ...visualCuesField(foundation.visualCues),
   };
 }

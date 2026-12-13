@@ -1,4 +1,4 @@
-import { artworkGenreForLabel } from "./genres";
+import { artworkGenreForTheme, isArtworkGenre } from "./genres";
 import { GENERATOR_FIELD_ALIASES } from "./generator-aliases";
 import { classifyArtworkOutcome } from "./artwork-outcomes";
 import { normalizeArtworkCue, isNpcAncestryCue } from "./cues";
@@ -62,7 +62,11 @@ function project(
 ) {
   const { type, display } = subject;
   const genre = requestedGenre;
-  const cues = partitionVisualCues(type, reviewedFields(subject.fields));
+  const partitioned = partitionVisualCues(type, reviewedFields(subject.fields));
+  const cues =
+    type === "monster"
+      ? { ...partitioned, moodCues: [], timeCues: [] }
+      : partitioned;
   if (!hasAnchor(type, cues.primaryCues)) return null;
   const query = { type, genre, ...cues };
   const hit = selectedMatch(assets, query, display);
@@ -92,8 +96,12 @@ export function generatorDemand(
   genre: string,
   subjects: readonly GeneratedSubject[],
 ): OriginDemand[] {
-  const requested = artworkGenreForLabel(genre);
-  if (!requested || catalogue.status !== "ready" || !catalogue.publicAssets)
+  const requested = artworkGenreForTheme(genre);
+  if (
+    !isArtworkGenre(requested) ||
+    catalogue.status !== "ready" ||
+    !catalogue.publicAssets
+  )
     return [];
   const assets = Array.from(catalogue.publicAssets.values());
   const rows = new Map<string, OriginDemand>();
@@ -125,8 +133,15 @@ function assessedSlot(
   });
   return {
     assessment,
-    cues: [...query.primaryCues, ...(query.featureCues ?? [])],
+    cues: [
+      ...query.primaryCues,
+      ...(query.featureCues ?? []),
+      ...query.moodCues,
+      ...query.timeCues,
+    ],
     settingCues: query.settingCues,
+    moodCues: query.moodCues,
+    timeCues: query.timeCues,
     demographicCues: query.demographicCues,
     match: hit?.asset.id ?? null,
   };

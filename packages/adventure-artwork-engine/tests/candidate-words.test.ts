@@ -35,6 +35,9 @@ describe("isKnownArtworkWord", () => {
     expect(isKnownArtworkWord("elderly")).toBe(true);
     expect(isKnownArtworkWord("winged")).toBe(true);
     expect(isKnownArtworkWord("bartender")).toBe(true);
+    expect(isKnownArtworkWord("space station")).toBe(true);
+    expect(isKnownArtworkWord("space-station")).toBe(true);
+    expect(isKnownArtworkWord("abandoned-ruins")).toBe(true);
   });
   test("does not know an unreviewed word", () => {
     expect(isKnownArtworkWord("scarred")).toBe(false);
@@ -60,23 +63,27 @@ describe("extractCandidateWords", () => {
     generatedText: ["Mara Venn is a guard."],
     userText: [] as string[],
   };
-  test("keeps unknown single words in order", () => {
+  test("keeps unknown single and normalised multi-word concepts in order", () => {
     expect(
       extractCandidateWords({
         ...base,
-        visualCues: ["female", "scarred", "hooded", "long hair"],
+        visualCues: ["female", "scarred", "hooded", "plague doctor"],
       }),
-    ).toEqual(["scarred", "hooded"]);
+    ).toEqual(["scarred", "hooded", "plague-doctor"]);
   });
-  test("drops multi-word, known, shape-invalid and title words", () => {
+  test("drops known, shape-invalid, title, and sub-token-blocked phrases", () => {
     expect(
       extractCandidateWords({
         ...base,
         visualCues: [
-          "long hair",
+          "space station",
+          "half elf",
+          "too many words in one cue",
           "elderly",
           "mara",
           "venn",
+          "mara venn",
+          "scarred venn",
           "ab",
           "x1y",
           "scarred",
@@ -87,17 +94,17 @@ describe("extractCandidateWords", () => {
   test("drops words capitalised mid-sentence in generated text", () => {
     expect(
       extractCandidateWords({
-        visualCues: ["oakhaven", "scarred"],
+        visualCues: ["oakhaven", "oakhaven guard", "scarred"],
         generatedText: ["She was born in Oakhaven."],
       }),
     ).toEqual(["scarred"]);
   });
-  test("echo guard drops words typed by the user", () => {
+  test("echo guard drops words typed by the user, including hyphenated sub-tokens", () => {
     expect(
       extractCandidateWords({
         ...base,
-        visualCues: ["scarred", "hooded"],
-        userText: ["a Scarred veteran"],
+        visualCues: ["scarred", "plague doctor", "hooded"],
+        userText: ["a Scarred veteran", "seeking a plague clinic"],
       }),
     ).toEqual(["hooded"]);
   });

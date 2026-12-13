@@ -3,6 +3,7 @@ import { normalizeHolidayGenericOutput } from "./public-holiday";
 import type { StarSystemBody } from "./public-star-system";
 import type { GeneratorOutput } from "./campaign-generator-types";
 import { parseTovMechanics } from "./tov-mechanics-parser";
+import { visualCuesField } from "./visual-cues-field";
 
 /** Required fields for a generic AI response; see per-generator exceptions. */
 function hasValidGenericShape(
@@ -93,5 +94,6 @@ export function parseGenericGeneratorOutput(
       typeof parsed.systemId === "string"
         ? parsed.systemId
         : parseTovMechanics(parsed)?.systemId,
+    ...visualCuesField(parsed.visualCues),
   };
 }

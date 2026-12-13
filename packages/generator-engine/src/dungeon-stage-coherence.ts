@@ -73,7 +73,7 @@ async function reviewCoherence(
   return [];
 }
 
-/** Keep each sector's presence when the repair answer leaves it out. */
+/** Keep each sector's presence and visualCues when the repair answer leaves them out. */
 function keepPresence(reply: string, before: DungeonJson): string {
   let parsed: unknown;
   try {
@@ -90,6 +90,9 @@ function keepPresence(reply: string, before: DungeonJson): string {
       ? { ...sector, presence }
       : sector;
   });
+  if (!Array.isArray(d.visualCues) && before.visualCues?.length) {
+    d.visualCues = before.visualCues;
+  }
   return JSON.stringify(d);
 }
 

@@ -286,6 +286,39 @@ describe("parse social hub responses", () => {
     );
     expect(() => parseSocialHubResponse("nope")).toThrow();
   });
+
+  it("asks for and validates visualCues on social-hub and tavern AI responses while omitting locally", () => {
+    expect(
+      buildSocialHubPrompt({}, "", seededRng(1)).systemInstruction,
+    ).toContain('"visualCues"');
+    expect(buildTavernPrompt({}, "", seededRng(1)).systemInstruction).toContain(
+      '"visualCues"',
+    );
+    const hub = parseSocialHubResponse(
+      JSON.stringify({
+        title: "Dock 19",
+        content: "x",
+        lore: "y",
+        visualCues: [" Neon ", "dockside", "neon", "invalid:cue"],
+      }),
+    );
+    const tavern = parseTavernResponse(
+      JSON.stringify({
+        title: "The Sullen Lantern",
+        content: "x",
+        lore: "y",
+        visualCues: [" Hearth-lit ", "smoky"],
+      }),
+    );
+    expect(hub.visualCues).toEqual(["neon", "dockside"]);
+    expect(tavern.visualCues).toEqual(["hearth-lit", "smoky"]);
+    expect(generateSocialHubLocal({}, seededRng(1))).not.toHaveProperty(
+      "visualCues",
+    );
+    expect(generateTavernLocal({}, seededRng(1))).not.toHaveProperty(
+      "visualCues",
+    );
+  });
 });
 
 // Superhero / Comic Book genre content (#3125): socialHubConfig used to have

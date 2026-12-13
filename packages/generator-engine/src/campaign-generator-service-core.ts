@@ -20,6 +20,7 @@ import type { HeistStagedStats } from "./heist-staged";
 import type { VillainStagedStats } from "./villain-staged";
 import type { TomeStagedStats } from "./tome-staged";
 import type { LanguageGenerationResultV1, StatSheet } from "schema";
+import { visualCuesField } from "./visual-cues-field";
 
 export function completeText(
   result: string | AIGeneratorCompleteResult,
@@ -217,6 +218,7 @@ export function normalizeDungeonOutput(
     content: output.content,
     lore: output.lore,
     labels: output.labels,
+    ...visualCuesField(output.visualCues),
   };
 }
 

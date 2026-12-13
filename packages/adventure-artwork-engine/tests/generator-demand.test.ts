@@ -5,6 +5,7 @@ import {
   effectiveQuality,
 } from "../src/demand-telemetry";
 import { generatorDemand } from "../src/generator-demand";
+import { replayArtworkDemand } from "../src/demand-replay";
 import type { ArtworkAsset } from "../src/catalogue";
 const portrait: ArtworkAsset = {
   ...seedArtwork.find((a) => a.type === "npc")!,
@@ -106,4 +107,86 @@ it("preserves a generic fallback and excludes private or conflicting display sel
       { type: "npc", fields: ["unreviewed", "human"] },
     ]),
   ).toEqual([]);
+});
+
+it("resolves theme ids including workspace and preserves moodCues/timeCues through replay", async () => {
+  const tavern = seedArtwork.find((a) => a.id === "loc-fantasy-tavern-01")!;
+  const monster: ArtworkAsset = {
+    id: "mon-fantasy-wolf-01",
+    version: 1,
+    type: "monster",
+    genres: ["fantasy"],
+    primaryCues: ["wolf"],
+    settingCues: ["forest"],
+    moodCues: [],
+    timeCues: [],
+    demographicCues: [],
+    excludes: [],
+    file: "mon-fantasy-wolf-01.webp",
+    review: { status: "approved" },
+  };
+  const ready = await readyArtworkCatalogue([tavern, monster]);
+
+  // Workspace theme id resolves to neutral (not dropped as unmapped).
+  const [neutralRow] = generatorDemand(ready, "workspace", [
+    { type: "location", fields: ["tavern"] },
+  ]);
+  expect(neutralRow).toMatchObject({
+    genre: "neutral",
+    requestedGenre: "neutral",
+  });
+
+  // Location mood/time cues stay in knownCues so replay reproduces "partial", not "exact".
+  const [locRow] = generatorDemand(ready, "fantasy", [
+    { type: "location", fields: ["tavern", "ominous", "night"] },
+  ]);
+  expect(locRow.outcome).toBe("partial");
+  expect(locRow.knownCues).toEqual(
+    expect.arrayContaining(["tavern", "ominous", "night"]),
+  );
+  const locReplay = replayArtworkDemand(
+    [{ ...locRow, signature: "a".repeat(64), observationCount: 1 }],
+    [tavern],
+    ready,
+  );
+  expect(locReplay.rejected).toBe(0);
+  expect(locReplay.rows[0]?.current.candidateQuality).toBe("partial");
+
+  // NPC mood/time cues stay in knownCues so replay reproduces "partial", not "exact".
+  const npcAsset: ArtworkAsset = {
+    ...portrait,
+    genres: ["fantasy"],
+    primaryCues: ["innkeeper"],
+    demographicCues: [],
+    excludes: [],
+  };
+  const readyWithNpc = await readyArtworkCatalogue([tavern, monster, npcAsset]);
+  const [npcRow] = generatorDemand(readyWithNpc, "fantasy", [
+    { type: "npc", fields: ["bartender", "ominous", "night"] },
+  ]);
+  expect(npcRow.outcome).toBe("partial");
+  expect(npcRow.knownCues).toEqual(
+    expect.arrayContaining(["innkeeper", "ominous", "night"]),
+  );
+  const npcReplay = replayArtworkDemand(
+    [{ ...npcRow, signature: "c".repeat(64), observationCount: 1 }],
+    [npcAsset],
+    readyWithNpc,
+  );
+  expect(npcReplay.rejected).toBe(0);
+  expect(npcReplay.rows[0]?.current.candidateQuality).toBe("partial");
+
+  // Monster clears mood/time cues during live projection so live matches replay.
+  const [monRow] = generatorDemand(ready, "fantasy", [
+    { type: "monster", fields: ["wolf", "forest", "ominous", "night"] },
+  ]);
+  expect(monRow.outcome).toBe("exact");
+  expect(monRow.knownCues).toEqual(["forest", "wolf"]);
+  const monReplay = replayArtworkDemand(
+    [{ ...monRow, signature: "b".repeat(64), observationCount: 1 }],
+    [monster],
+    ready,
+  );
+  expect(monReplay.rejected).toBe(0);
+  expect(monReplay.rows[0]?.current.candidateQuality).toBe("exact");
 });

@@ -3433,3 +3433,55 @@ describe("staged villain generation", () => {
     expect(complete.mock.calls[0][0]).not.toContain("STAGE 1 OF 4");
   });
 });
+
+describe("transient visualCues across in-app generators", () => {
+  it("requests and carries visualCues on AI drafts without persisting them on vault save", async () => {
+    const createEntity = vi.fn(
+      async (_type: string, _title: string, _init?: { labels?: string[] }) =>
+        "entity-1",
+    );
+    const complete = vi.fn(async () =>
+      JSON.stringify({
+        title: "Cinder-Stalker",
+        summary: "An ash-plain predator.",
+        lore: "### Origin\nAsh.",
+        labels: ["creature"],
+        visualCues: [" Ash-covered ", "plague doctor", "ash-covered"],
+      }),
+    );
+    const svc = new CampaignGeneratorService({
+      vault: {
+        canWrite: () => true,
+        createEntity,
+        addConnection: vi.fn(async () => {}),
+      },
+      aiPolicy: { isEnabled: true, isAvailable: true },
+      aiGateway: { complete },
+    });
+
+    for (const id of [
+      "npc",
+      "settlement",
+      "creature",
+      "ship",
+      "dungeon",
+    ] as const) {
+      const prompt = (await import("./campaign-generator-registry"))
+        .getGenerator(id)
+        .buildPrompt(run(id));
+      expect(prompt, id).toContain('"visualCues"');
+    }
+
+    const generated = await svc.generateDraft(run("creature", { useAI: true }));
+    expect(generated.visualCues).toEqual(["ash-covered", "plague doctor"]);
+
+    await svc.saveDraft({ draft: generated, createRelationship: false });
+    expect(createEntity).toHaveBeenCalledOnce();
+    const savedInit = createEntity.mock.calls[0]?.[2];
+    expect(savedInit).not.toHaveProperty("visualCues");
+    expect(savedInit?.labels).toEqual(["creature"]);
+
+    const local = await svc.generateDraft(run("creature", { useAI: false }));
+    expect(local).not.toHaveProperty("visualCues");
+  });
+});

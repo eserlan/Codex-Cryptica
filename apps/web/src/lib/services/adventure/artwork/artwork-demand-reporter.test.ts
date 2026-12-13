@@ -655,3 +655,63 @@ it("aborts pending v4 requests on opt-out and never retries revoked work", async
   report(reporter, sampleSummary, "private", ready);
   expect(fetchFn).toHaveBeenCalledTimes(2);
 });
+
+it("blocks reporting and suspends queued retries on globalPrivacyControl or webdriver", async () => {
+  let allowed = true;
+  const fetchFn = vi
+    .fn<(url: string, init?: RequestInit) => Promise<Response>>()
+    .mockResolvedValueOnce(new Response(null, { status: 429 }))
+    .mockImplementation(() => new Promise(() => {}));
+  let now = 0;
+  const reporter = new ArtworkDemandReporter({
+    fetchFn,
+    resolveProxyUrl: () => "https://test",
+    isEnabled: () => true,
+    isOnline: () => true,
+    isAllowed: () => allowed,
+    now: () => now,
+  });
+  report(reporter, sampleSummary, "gpc-session", ready);
+  expect(fetchFn).toHaveBeenCalledTimes(2);
+  await vi.waitFor(() => expect(reporter.deliveryCounts.retryable).toBe(1));
+  allowed = false;
+  report(reporter, sampleSummary, "gpc-session", ready);
+  expect(fetchFn.mock.calls[1][1]?.signal?.aborted).toBe(true);
+  now = 90_000;
+  allowed = true;
+  report(reporter, sampleSummary, "gpc-session", ready);
+  expect(fetchFn).toHaveBeenCalledTimes(2);
+
+  // Default navigator.globalPrivacyControl and navigator.webdriver checks
+  const origNav = globalThis.navigator;
+  try {
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: { onLine: true, webdriver: false, globalPrivacyControl: true },
+    });
+    const gpcReporter = new ArtworkDemandReporter({
+      fetchFn,
+      resolveProxyUrl: () => "https://test",
+      isEnabled: () => true,
+    });
+    report(gpcReporter, sampleSummary, "gpc-nav", ready);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: { onLine: true, webdriver: true, globalPrivacyControl: false },
+    });
+    const botReporter = new ArtworkDemandReporter({
+      fetchFn,
+      resolveProxyUrl: () => "https://test",
+      isEnabled: () => true,
+    });
+    report(botReporter, sampleSummary, "bot-nav", ready);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  } finally {
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: origNav,
+    });
+  }
+});

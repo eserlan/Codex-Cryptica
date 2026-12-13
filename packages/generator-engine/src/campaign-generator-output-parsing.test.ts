@@ -93,4 +93,28 @@ describe("parseGenericGeneratorOutput", () => {
     expect(parseGenericGeneratorOutput(wrongType, "rumour")).toBeNull();
     expect(parseGenericGeneratorOutput("not json", "rumour")).toBeNull();
   });
+
+  it("validates and bounds transient visualCues while omitting invalid entries", () => {
+    const valid = parseGenericGeneratorOutput(
+      JSON.stringify({
+        title: "Vex",
+        summary: "A scout.",
+        lore: "### Who\nVex.",
+        visualCues: [" Female ", "plague doctor", "female", "x".repeat(25), 7],
+      }),
+      "npc",
+    );
+    expect(valid?.visualCues).toEqual(["female", "plague doctor"]);
+
+    const omitted = parseGenericGeneratorOutput(
+      JSON.stringify({
+        title: "Vex",
+        summary: "A scout.",
+        lore: "### Who\nVex.",
+        visualCues: ["invalid:punctuation", "too many words here"],
+      }),
+      "npc",
+    );
+    expect(omitted).not.toHaveProperty("visualCues");
+  });
 });

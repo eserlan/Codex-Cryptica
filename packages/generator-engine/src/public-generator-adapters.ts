@@ -24,6 +24,7 @@ import type {
   GeneratorRunRequest,
 } from "./campaign-generator-types";
 import type { PublicGeneratorOutput } from "./public-generator-types";
+import { visualCuesField } from "./visual-cues-field";
 export type {
   PublicGeneratorOutput,
   TomeCanonicalFacts,
@@ -53,6 +54,7 @@ function toPublic(draft: GeneratedDraft): PublicGeneratorOutput {
     content: firstNonBlank(draft.content, draft.lore, draft.summary),
     lore: draft.lore,
     labels: [...(draft.labels ?? [])],
+    ...visualCuesField(draft.visualCues),
     status: "active",
     observances: draft.observances ? [...draft.observances] : undefined,
     languageProfile: draft.languageProfile,

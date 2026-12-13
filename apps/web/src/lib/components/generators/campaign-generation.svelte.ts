@@ -12,6 +12,11 @@ import {
   campaignGeneratorRequestBuilder,
   type CampaignGenerateInput,
 } from "./campaign-generator-request.js";
+import {
+  captureCampaignGeneration,
+  reportCampaignArtworkDemand,
+  type CampaignArtworkBatch,
+} from "./campaign-artwork-report.js";
 
 type Stage = "configure" | "generating" | "review" | "saving" | "error";
 const defaultDeps = {
@@ -21,8 +26,18 @@ const defaultDeps = {
   >,
   requestBuilder: campaignGeneratorRequestBuilder,
   publishGeneratedCapture,
+  captureArtworkDemand: captureCampaignGeneration,
+  reportArtworkDemand: reportCampaignArtworkDemand,
   clock: systemClock,
   idGenerator: () => crypto.randomUUID(),
+};
+
+export type CampaignGenerationDeps = Omit<
+  typeof defaultDeps,
+  "captureArtworkDemand" | "reportArtworkDemand"
+> & {
+  captureArtworkDemand?: typeof captureCampaignGeneration;
+  reportArtworkDemand?: typeof reportCampaignArtworkDemand;
 };
 
 /** Per-modal generation lifecycle, including cancellation and progressive preview. */
@@ -35,7 +50,7 @@ export class CampaignGeneration {
   errorMsg = $state<string | null>(null);
   private abortController: AbortController | null = null;
 
-  constructor(private readonly deps = defaultDeps) {}
+  constructor(private readonly deps: CampaignGenerationDeps = defaultDeps) {}
 
   private clearPreview() {
     this.streamedFields = {};
@@ -68,7 +83,10 @@ export class CampaignGeneration {
     this.stage = "review";
   }
 
-  private receiveDraft(draft: GeneratedDraft) {
+  private receiveDraft(
+    draft: GeneratedDraft,
+    onCompleted?: (draft: GeneratedDraft) => void,
+  ) {
     // A final draft supersedes non-terminal errors (the engine falls back locally).
     this.draft = this.withRumourBatchId(draft);
     this.errorMsg = null;
@@ -84,6 +102,11 @@ export class CampaignGeneration {
       );
     } catch (err) {
       console.error("Could not record the generated result:", err);
+    }
+    try {
+      onCompleted?.(draft);
+    } catch {
+      /* Artwork demand reporting must never affect generation completion. */
     }
     if (import.meta.env.DEV)
       console.debug("[Generator stream] modal received final draft");
@@ -121,6 +144,7 @@ export class CampaignGeneration {
 
   private receive(
     event: GenerationEvent | { type: "draft"; draft: GeneratedDraft },
+    onCompleted?: (draft: GeneratedDraft) => void,
   ) {
     switch (event.type) {
       case "phase":
@@ -134,7 +158,7 @@ export class CampaignGeneration {
         this.receiveField(event.key, event.value);
         break;
       case "draft":
-        this.receiveDraft(event.draft);
+        this.receiveDraft(event.draft, onCompleted);
         break;
       default:
         // Error events are non-terminal; fatal failures are thrown by the stream.
@@ -146,14 +170,26 @@ export class CampaignGeneration {
   private async consumeStream(
     runRequest: GeneratorRunRequest,
     signal: AbortSignal,
+    onCompleted?: (draft: GeneratedDraft) => void,
   ) {
     for await (const event of this.deps.service.generateDraftStream(
       runRequest,
       signal,
     )) {
       if (signal.aborted) break;
-      this.receive(event);
+      this.receive(event, onCompleted);
     }
+  }
+
+  private reportCapturedDemand(
+    run: object,
+    batch: CampaignArtworkBatch | undefined,
+    signal: AbortSignal,
+  ) {
+    if (!batch || signal.aborted) return;
+    const report =
+      this.deps.reportArtworkDemand ?? defaultDeps.reportArtworkDemand;
+    void report(run, batch, signal).catch(() => {});
   }
 
   async generate(
@@ -173,13 +209,25 @@ export class CampaignGeneration {
         sourceEntityId,
         getAIPolicy,
       );
+      const capture =
+        this.deps.captureArtworkDemand ?? defaultDeps.captureArtworkDemand;
+      const projectDemand = capture(runRequest);
+      const run = {};
       if (import.meta.env.DEV)
         console.debug("[Generator stream] modal generation started", {
           generatorId: req.generatorId,
           useAI: runRequest.useAI,
           usesInteraction: !!runRequest.interaction,
         });
-      await this.consumeStream(runRequest, controller.signal);
+      await this.consumeStream(runRequest, controller.signal, (draft) => {
+        if (!controller.signal.aborted && projectDemand) {
+          this.reportCapturedDemand(
+            run,
+            projectDemand(draft),
+            controller.signal,
+          );
+        }
+      });
     } catch (err) {
       if (controller.signal.aborted) return;
       this.errorMsg = err instanceof Error ? err.message : String(err);

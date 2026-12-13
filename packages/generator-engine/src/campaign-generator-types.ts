@@ -178,6 +178,8 @@ export interface GeneratorOutput {
   mechanics?: GeneratorMechanicsBundle;
   /** Associated game system id (e.g. "tales-of-the-valiant"). */
   systemId?: string;
+  /** Transient visual cues from AI output for demand telemetry; never persisted to vault. */
+  visualCues?: string[];
 }
 
 /** An excerpt of an existing entity included in {@link GeneratorVaultContext}. */
@@ -342,6 +344,8 @@ export interface GeneratedDraft {
   systemId?: string;
   /** Bound stat sheet to attach upon vault save. */
   statSheet?: StatSheet;
+  /** Transient visual cues from AI output for demand telemetry; never persisted to vault. */
+  visualCues?: string[];
 }
 
 /** The user's explicit decision to save a reviewed draft. */

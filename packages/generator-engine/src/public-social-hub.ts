@@ -15,6 +15,7 @@ import {
   generatePlaceholderName as generateName,
 } from "./random-utils";
 import { parseFencedJson, asString } from "./llm-response-utils";
+import { visualCuesField } from "./visual-cues-field";
 import { formatCampaignContextBlock } from "./campaign-context";
 import {
   buildSocialHubDetails,
@@ -269,7 +270,8 @@ OUTPUT FORMAT — return ONLY a valid JSON object, no markdown fences:
   "summary": "One sentence: the venue's character and why a GM should use it.",
   "content": "Markdown. Use exactly these four section headers in order: '### The Place', '### The People', '### The Trouble', '### How to use it at the table'. Each section: 2-4 tight sentences. Write in the genre's register. Include campaign context if provided.",
   "lore": "Markdown. Use EXACTLY this structure:\\n### At a Glance\\n- **Type**: venue type\\n- **Atmosphere**: mood and feel\\n- **Owner / Operator**: name and one-line description (genre-appropriate)\\n- **Signature Drink or Service**: specific invented item or service\\n- **Hidden Problem**: the trouble simmering beneath the surface\\n- **Immediate Hook**: one-sentence GM hook\\n### Notable Regulars\\n- **Name**: one-line description (2-3 regulars, genre-appropriate)\\n### Rumours\\n- short rumour (2-3 rumours as bullet points)\\n### Entity Seeds\\n- list of 3-4 Codex entity types that naturally emerge from this venue (e.g. '**Location**: The back room')",
-  "labels": ["2-4 lowercase genre-appropriate tags, plus 'rpg-location', 'social-hub-generator', 'imported-draft'"]
+  "labels": ["2-4 lowercase genre-appropriate tags, plus 'rpg-location', 'social-hub-generator', 'imported-draft'"],
+  "visualCues": ["3-8 short lowercase cues (one or two words each) describing how this venue looks: setting, architecture, lighting, mood, or striking detail (e.g. lantern-lit, dockside, neon, smoky, tavern). Must agree with the content. No names."]
 }
 
 QUALITY RULES:
@@ -309,7 +311,8 @@ OUTPUT FORMAT — return ONLY a valid JSON object, no markdown fences:
   "summary": "One sentence: the tavern's character and why a GM should use it (e.g. 'A cramped dockside alehouse where smugglers and off-duty guards share the same bad wine.').",
   "content": "Markdown. Use exactly these four section headers in order: '### The Place', '### The People', '### The Trouble', '### How to use it at the table'. Each section: 2-4 tight sentences. Include campaign context if provided.",
   "lore": "Markdown. Use EXACTLY this structure:\\n### At a Glance\\n- **Type**: tavern type\\n- **Atmosphere**: mood and feel\\n- **Owner**: name and one-line description\\n- **Signature Drink or Dish**: specific invented item\\n- **Hidden Problem**: the trouble simmering beneath the surface\\n- **Immediate Hook**: one-sentence GM hook\\n### Notable Patrons\\n- **Name**: one-line description (2-3 patrons)\\n### Rumours\\n- short rumour (2-3 rumours as bullet points)\\n### Entity Seeds\\n- list of 3-4 Codex entity types that naturally emerge from this tavern (e.g. '**Location**: The cellar passage')",
-  "labels": ["2-4 lowercase tags, plus 'rpg-location', 'tavern-generator', 'imported-draft'"]
+  "labels": ["2-4 lowercase tags, plus 'rpg-location', 'tavern-generator', 'imported-draft'"],
+  "visualCues": ["3-8 short lowercase cues (one or two words each) describing how this tavern looks: setting, architecture, lighting, mood, or striking detail (e.g. hearth-lit, timbered, dockside, smoky, cosy). Must agree with the content. No names."]
 }
 
 QUALITY RULES:
@@ -345,11 +348,15 @@ function stringField(data: Record<string, unknown>, key: string): string {
   return asString(data[key]);
 }
 
-export function parseSocialHubResponse(text: string): PublicGeneratorOutput {
+function parseLocationVenueResponse(
+  text: string,
+  defaultTitle: string,
+  defaultLabels: string[],
+): PublicGeneratorOutput {
   const data = parseJson(text);
   return {
     type: "location",
-    title: stringField(data, "title") || "The Unnamed Venue",
+    title: stringField(data, "title") || defaultTitle,
     summary: stringField(data, "summary"),
     content: stringField(data, "content"),
     lore: stringField(data, "lore"),
@@ -357,26 +364,26 @@ export function parseSocialHubResponse(text: string): PublicGeneratorOutput {
       ? data.labels.filter(
           (label): label is string => typeof label === "string",
         )
-      : ["rpg-location", "social-hub-generator", "imported-draft"],
+      : defaultLabels,
+    ...visualCuesField(data.visualCues),
     status: "active",
   };
 }
 
+export function parseSocialHubResponse(text: string): PublicGeneratorOutput {
+  return parseLocationVenueResponse(text, "The Unnamed Venue", [
+    "rpg-location",
+    "social-hub-generator",
+    "imported-draft",
+  ]);
+}
+
 export function parseTavernResponse(text: string): PublicGeneratorOutput {
-  const data = parseJson(text);
-  return {
-    type: "location",
-    title: stringField(data, "title") || "The Unnamed Tavern",
-    summary: stringField(data, "summary"),
-    content: stringField(data, "content"),
-    lore: stringField(data, "lore"),
-    labels: Array.isArray(data.labels)
-      ? data.labels.filter(
-          (label): label is string => typeof label === "string",
-        )
-      : ["rpg-location", "tavern-generator", "imported-draft"],
-    status: "active",
-  };
+  return parseLocationVenueResponse(text, "The Unnamed Tavern", [
+    "rpg-location",
+    "tavern-generator",
+    "imported-draft",
+  ]);
 }
 
 /** Space-faring genres name a venue after its operator: "Wren's Dock". */
