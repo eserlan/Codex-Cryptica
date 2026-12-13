@@ -352,9 +352,11 @@ export function confirmationText(
 
 /** The release numbers an environment has served, newest first. */
 export function releasesLiveIn(
-  draft: Pick<VocabularyDraft, "events">,
+  draft: Pick<VocabularyDraft, "events" | "liveReleases">,
   environment: VocabularyEnvironment,
 ): number[] {
+  const all = draft.liveReleases?.[environment];
+  if (all) return [...new Set(all)].sort((a, b) => b - a);
   return [
     ...new Set(
       draft.events

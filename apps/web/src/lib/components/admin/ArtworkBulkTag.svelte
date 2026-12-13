@@ -7,6 +7,7 @@
     VocabularyDraft,
   } from "#lib/services/admin/artwork-vocabulary.js";
   import {
+    type TagField,
     tagTargetFor,
     tagsWithWord,
   } from "#lib/services/admin/artwork-vocabulary-labels.js";
@@ -48,26 +49,30 @@
       (t) => t.assetId === asset.id && t.version === asset.version,
     );
 
-  async function tagOne(id: string) {
+  async function tagOne(id: string, field: TagField, chosen: string) {
     const asset = assets.find((a) => a.id === id)!;
     const override = overrideOf(asset);
     await service.saveTags(token, id, {
       version: asset.version,
       reviewer,
       expectedRevision: override?.revision,
-      ...tagsWithWord(asset as never, override?.tags, target!.field, word),
+      ...tagsWithWord(asset as never, override?.tags, field, chosen),
     });
   }
 
   async function tagPicked() {
     if (!target) return;
+    // The run uses what was chosen when it started, whatever changes after.
+    const ids = [...picked];
+    const field = target.field;
+    const chosen = word;
     saving = true;
     error = "";
     done = "";
     let count = 0;
-    for (const id of picked) {
+    for (const id of ids) {
       try {
-        await tagOne(id);
+        await tagOne(id, field, chosen);
         count++;
       } catch (cause) {
         const reason =
@@ -80,7 +85,7 @@
     }
     saving = false;
     if (count) {
-      done = `Tagged ${count} ${count === 1 ? "asset" : "assets"} with ${word}.`;
+      done = `Tagged ${count} ${count === 1 ? "asset" : "assets"} with ${chosen}.`;
       picked = [];
       await onchanged();
     }
@@ -93,6 +98,7 @@
     >Word
     <select
       bind:value={word}
+      disabled={saving}
       onchange={() => (picked = [])}
       class="rounded border border-theme-text bg-theme-bg px-2 py-1 text-theme-text"
     >
@@ -110,7 +116,12 @@
       {#each candidates as asset (asset.id)}
         <li>
           <label class="flex items-center gap-1">
-            <input type="checkbox" value={asset.id} bind:group={picked} />
+            <input
+              type="checkbox"
+              value={asset.id}
+              bind:group={picked}
+              disabled={saving}
+            />
             {asset.id}
           </label>
         </li>

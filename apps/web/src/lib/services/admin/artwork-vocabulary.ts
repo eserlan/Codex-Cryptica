@@ -105,6 +105,8 @@ export interface VocabularyDraft {
   environments: EnvironmentState[];
   releases: ReleaseView[];
   events: EventView[];
+  /** Every release each environment has served (events are capped). */
+  liveReleases?: Record<VocabularyEnvironment, number[]>;
   changes: ChangeView[];
 }
 

@@ -83,9 +83,9 @@
       <button
         type="button"
         aria-pressed={tab === value}
-        class="rounded border border-theme-text px-2 py-1 {tab === value
-          ? 'bg-theme-primary text-theme-on-primary'
-          : 'hover:underline'}"
+        class="rounded border px-2 py-1 {tab === value
+          ? 'border-theme-primary bg-theme-primary/10 font-semibold underline'
+          : 'border-theme-text hover:underline'}"
         onclick={() => (tab = value as typeof tab)}>{label}</button
       >
     {/each}

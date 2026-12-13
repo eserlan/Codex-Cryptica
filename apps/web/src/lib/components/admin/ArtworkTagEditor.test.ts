@@ -106,6 +106,31 @@ describe("tag editor: single asset", () => {
     });
   });
 
+  it("locks the tag controls while a save is running", async () => {
+    const { service } = setup();
+    let release: () => void = () => {};
+    vi.spyOn(service, "saveTags").mockImplementation(
+      () => new Promise((resolve) => (release = () => resolve({} as never))),
+    );
+    await open(npc.id);
+    await fireEvent.change(screen.getByLabelText("Add to Visual features"), {
+      target: { value: "scarred" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Save tags" }));
+    expect(
+      (screen.getByLabelText("Add to Visual features") as HTMLSelectElement)
+        .disabled,
+    ).toBe(true);
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Remove scarred from Visual features",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    release();
+  });
+
   it("shows a refused save and keeps the edit", async () => {
     const { service, onchanged } = setup();
     vi.spyOn(service, "saveTags").mockRejectedValue(
@@ -147,6 +172,41 @@ describe("tag editor: several assets", () => {
     expect(save).toHaveBeenCalledTimes(2);
     expect(save.mock.calls[0][2]).toMatchObject({ featureCues: ["scarred"] });
     expect(screen.getByRole("status").textContent).toContain("Tagged 2 assets");
+  });
+
+  it("keeps the word and field chosen at the start while the batch runs", async () => {
+    const { service } = setup(
+      withWord(
+        withWord(makeDraft(), "scarred", "feature"),
+        "tattooed",
+        "feature",
+      ),
+    );
+    let release: () => void = () => {};
+    const save = vi
+      .spyOn(service, "saveTags")
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (release = () => resolve({} as never))),
+      )
+      .mockResolvedValue({ assetId: "x", draftRevision: 4 });
+    const [first, second] = assets.filter((a) => a.type === "npc");
+    await fireEvent.change(screen.getByLabelText("Word"), {
+      target: { value: "scarred" },
+    });
+    const list = within(screen.getByLabelText("Assets to tag"));
+    await fireEvent.click(list.getByLabelText(first.id));
+    await fireEvent.click(list.getByLabelText(second.id));
+    await fireEvent.click(screen.getByRole("button", { name: "Tag 2 assets" }));
+    // The controls are locked while it runs, so the choice cannot drift.
+    expect((screen.getByLabelText("Word") as HTMLSelectElement).disabled).toBe(
+      true,
+    );
+    expect((list.getByLabelText(second.id) as HTMLInputElement).disabled).toBe(
+      true,
+    );
+    release();
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1][2]).toMatchObject({ featureCues: ["scarred"] });
   });
 
   it("stops at the first refusal and names the asset", async () => {

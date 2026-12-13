@@ -389,6 +389,19 @@ describe("release view: rollback", () => {
     });
   });
 
+  it("offers a release that has dropped out of the capped event list", async () => {
+    // Release 1 is only in `liveReleases`: the event list holds the latest 50.
+    const old = draft();
+    old.events = [staged(2)];
+    old.liveReleases = { staging: [2, 1], prod: [] };
+    setup(old);
+    const options = [
+      ...(screen.getByLabelText("Roll back staging to") as HTMLSelectElement)
+        .options,
+    ].map((o) => o.value);
+    expect(options).toContain("1");
+  });
+
   it("rolls back to the built-in vocabulary", async () => {
     const { service } = setup(draft());
     const rollback = vi.spyOn(service, "rollback").mockResolvedValue({

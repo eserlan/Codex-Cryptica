@@ -133,6 +133,7 @@
               <button
                 type="button"
                 aria-label="Remove {word} from {label}"
+                disabled={saving}
                 onclick={() => remove(field, word)}
                 ><span class="icon-[lucide--x] h-3 w-3"></span></button
               >
@@ -141,6 +142,7 @@
         </ul>
         <select
           aria-label="Add to {label}"
+          disabled={saving}
           class="mt-1 rounded border border-theme-text bg-theme-bg px-1 py-1 text-theme-text"
           onchange={(event) => {
             add(field, event.currentTarget.value);
