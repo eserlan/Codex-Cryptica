@@ -1,5 +1,5 @@
 {
-  "updated_at": 1797166618,
+  "updated_at": 1797168182,
   "candidates": [
     {
       "id": "reddit-48639906174-keeping-campaign-data-in-an-ordinary-fol",
@@ -42,14 +42,14 @@
       "created_at": 1797027918
     },
     {
-      "id": "reddit-49108560749-campaign-art-that-fits-the-notes",
-      "title": "Campaign art that fits the notes",
-      "body": "An NPC portrait that ignores the description in my notes can be harder to use than no portrait. I added campaign artwork matching in Codex Cryptica, using visual cues and themes to find a better fit. [Codex Cryptica](https://codexcryptica.com)\n\n- NPC portraits can match their descriptions\n- Worlds can get theme-appropriate illustrations\n- Curated art is shared between vaults and generators\n- Silhouettes are there when a fitting image isn\u2019t available\n\nWhen picking campaign art, do you start with a character\u2019s description or the world\u2019s theme?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/announcements/character-nkiru-okafor.jpg)",
+      "id": "reddit-49108560749-a-way-to-end-or-refresh-a-live-share-lin",
+      "title": "A way to end or refresh a live share link",
+      "body": "A live invite can outlast the reason I sent it. I added controls to Codex Cryptica\u2019s share panel for ending a session or replacing its link, so I can revoke access or send a fresh invite. [Codex Cryptica](https://codexcryptica.com)\n\n- End a live session from the share controls\n- Revoke access when an invite should no longer work\n- Replace the link when it\u2019s time for a fresh invite\n\nDo you usually close a shared session after a game, or keep it open until the next one?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/screenshots/feature-connect.jpg)",
       "url": "",
-      "image_url": "https://assets.codexcryptica.com/announcements/character-nkiru-okafor.jpg",
+      "image_url": "https://assets.codexcryptica.com/screenshots/feature-connect.jpg",
       "source_id": "49108560749",
       "status": "approved",
-      "created_at": 1797166618
+      "created_at": 1797168182
     }
   ]
 }
