@@ -1,8 +1,13 @@
 /** @vitest-environment jsdom */
 
 import { fireEvent, render, screen } from "@testing-library/svelte";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { defaultArtworkCatalogue } from "#lib/services/adventure/artwork/default-artwork-catalogue.js";
+import { artworkPreferences } from "#lib/services/adventure/artwork/artwork-preferences.js";
+import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
 import AdventureLiveTranscript from "./AdventureLiveTranscript.svelte";
+
+afterEach(() => vi.restoreAllMocks());
 
 function manager(overrides: Record<string, unknown> = {}) {
   return {
@@ -311,5 +316,40 @@ describe("AdventureLiveTranscript", () => {
     render(AdventureLiveTranscript, { props: { manager: m } });
 
     expect(screen.queryByTestId("adventure-scene-transition")).toBeNull();
+  });
+
+  it("skips catalogue calls when disabled and distinguishes unloaded vs loaded empty catalogues", async () => {
+    const peek = vi.spyOn(defaultArtworkCatalogue, "peek");
+    const get = vi.spyOn(defaultArtworkCatalogue, "get");
+
+    const { unmount } = render(AdventureLiveTranscript, {
+      props: { manager: manager() },
+    });
+    expect(peek).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
+    unmount();
+
+    vi.spyOn(featureFlags, "isEnabled").mockImplementation(
+      (flag) => flag === "adventureArtwork",
+    );
+    vi.spyOn(artworkPreferences, "enabled", "get").mockReturnValue(true);
+
+    // Loaded empty catalogue (`[]`) is treated as ready and does not call get().
+    peek.mockReturnValue([]);
+    const emptyLoaded = render(AdventureLiveTranscript, {
+      props: { manager: manager() },
+    });
+    expect(peek).toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
+    emptyLoaded.unmount();
+
+    // Unloaded (`null`) calls get() once and treats a resolved `[]` as loaded without looping.
+    peek.mockReset().mockReturnValue(null);
+    get.mockReset().mockResolvedValue([]);
+    const unloaded = render(AdventureLiveTranscript, {
+      props: { manager: manager() },
+    });
+    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    unloaded.unmount();
   });
 });

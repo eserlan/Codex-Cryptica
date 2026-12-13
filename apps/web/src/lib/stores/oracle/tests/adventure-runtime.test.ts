@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { AdventureState } from "../adventure-state.svelte";
-import { resolveAdventureDependencies } from "../adventure-dependencies";
+import {
+  DEFAULT_CATALOGUE_COMMIT_WAIT_MS,
+  createDefaultArtworkCatalogueResolver,
+  resolveAdventureDependencies,
+} from "../adventure-dependencies";
 import { AdventureManager } from "../adventure-manager.svelte";
+import { AdventureLifecycle } from "../adventure-lifecycle";
+import { AdventureOpening } from "../adventure-opening";
 import { vaultEventBus } from "#lib/stores/vault/events.svelte.js";
 import { acceptedSession, proposedSession } from "../adventure-session";
 import { AdventureTurnRejectedError } from "../adventure-turn-retry";
@@ -12,6 +18,7 @@ import {
   packageCacheFor,
   packageRefFor,
   referencePackage,
+  startInput,
 } from "./adventure-fixtures";
 
 describe("AdventureState", () => {
@@ -58,6 +65,76 @@ describe("adventure dependency defaults", () => {
       },
     });
     expect(() => deps.idGenerator()).toThrow("id-failed");
+  });
+
+  it("resolves artwork catalogue synchronously when peeked or disabled, and bounds cold waits", async () => {
+    const asset = { id: "forest-1" } as any;
+    const peeked = createDefaultArtworkCatalogueResolver({
+      catalogue: { peek: () => [asset], get: vi.fn() },
+      isFlagEnabled: () => false,
+      isArtworkEnabled: () => false,
+    });
+    expect(peeked()).toEqual([asset]);
+
+    const disabledGet = vi.fn();
+    const disabled = createDefaultArtworkCatalogueResolver({
+      catalogue: { peek: () => null, get: disabledGet },
+      isFlagEnabled: () => false,
+      isArtworkEnabled: () => true,
+    });
+    expect(disabled()).toEqual([]);
+    expect(disabledGet).not.toHaveBeenCalled();
+
+    const prefOffGet = vi.fn();
+    const prefOff = createDefaultArtworkCatalogueResolver({
+      catalogue: { peek: () => null, get: prefOffGet },
+      isFlagEnabled: () => true,
+      isArtworkEnabled: () => false,
+    });
+    expect(prefOff()).toEqual([]);
+    expect(prefOffGet).not.toHaveBeenCalled();
+
+    const warming = createDefaultArtworkCatalogueResolver({
+      catalogue: {
+        peek: () => null,
+        get: () =>
+          new Promise((resolve) => setTimeout(() => resolve([asset]), 10)),
+      },
+      isFlagEnabled: () => true,
+      isArtworkEnabled: () => true,
+      waitMs: DEFAULT_CATALOGUE_COMMIT_WAIT_MS,
+    });
+    await expect(warming()).resolves.toEqual([asset]);
+
+    vi.useFakeTimers();
+    try {
+      const slow = createDefaultArtworkCatalogueResolver({
+        catalogue: {
+          peek: () => null,
+          get: () => new Promise(() => {}),
+        },
+        isFlagEnabled: () => true,
+        isArtworkEnabled: () => true,
+        waitMs: 250,
+      });
+      const pending = slow();
+      await vi.advanceTimersByTimeAsync(250);
+      await expect(pending).resolves.toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const failing = createDefaultArtworkCatalogueResolver({
+      catalogue: {
+        peek: () => null,
+        get: async () => {
+          throw new Error("network down");
+        },
+      },
+      isFlagEnabled: () => true,
+      isArtworkEnabled: () => true,
+    });
+    await expect(failing()).resolves.toEqual([]);
   });
 });
 
@@ -109,6 +186,63 @@ describe("AdventureRuntime", () => {
     const previous = state.session!;
     const next = { ...previous, revision: previous.revision + 1 };
     await expect(runtime.saveTurn(previous, next)).resolves.toBe(next);
+
+    deps.artworkCatalogue = async () => {
+      throw new Error("async catalogue failure");
+    };
+    await expect(runtime.saveTurn(previous, next)).resolves.toBe(next);
+  });
+
+  it("awaits async artworkCatalogue during saveTurn and warms non-blockingly on start() and open()", async () => {
+    const asset = {
+      id: "forest-1",
+      version: 1,
+      type: "location",
+      genres: ["neutral", "fantasy"],
+      primaryCues: ["forest"],
+      settingCues: [],
+      moodCues: [],
+      timeCues: [],
+      excludes: [],
+      review: { status: "approved" },
+    } as never;
+    const { runtime, state } = createAdventureRuntime({
+      artworkCatalogue: async () => [asset],
+    });
+    const original = state.session!;
+    const next = {
+      ...original,
+      revision: original.revision + 1,
+      currentPlaceId: "place-1",
+      places: [{ id: "place-1", name: "Forest" }],
+      turns: [{ id: "turn-1" }],
+    } as typeof original;
+    const saved = await runtime.saveTurn(original, next);
+    expect(saved.artwork?.associations[0]?.association.automatic?.assetId).toBe(
+      "forest-1",
+    );
+
+    const warmOnStart = vi.fn();
+    const startHarness = createAdventureRuntime({
+      warmArtworkCatalogue: warmOnStart,
+    });
+    await new AdventureOpening(startHarness.runtime).start(startInput);
+    expect(warmOnStart).toHaveBeenCalledOnce();
+
+    const warmOnOpen = vi.fn();
+    const openHarness = createAdventureRuntime({
+      warmArtworkCatalogue: warmOnOpen,
+    });
+    const session = openHarness.state.session!;
+    vi.spyOn(openHarness.deps.repository, "load").mockResolvedValue({
+      condition: "normal",
+      session,
+    });
+    await new AdventureLifecycle(openHarness.runtime).open(
+      session.vaultId,
+      session.id,
+    );
+    expect(warmOnOpen).toHaveBeenCalledOnce();
   });
 
   it("saves against the prior revision after verifying control", async () => {

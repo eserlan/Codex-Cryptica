@@ -6,7 +6,11 @@ import {
   resetActiveArtworkVocabulary,
   type ArtworkVocabularyDocument,
 } from "@codex/adventure-artwork-engine/vocabulary";
-import { ArtworkVocabularyLoader } from "./artwork-vocabulary-loader";
+import {
+  ArtworkVocabularyLoader,
+  DEFAULT_CACHE_MAX_AGE_MS,
+  type ArtworkVocabularyLoaderDeps,
+} from "./artwork-vocabulary-loader";
 import type { StorageLike } from "#lib/utils/runtime-deps.js";
 
 afterEach(() => resetActiveArtworkVocabulary());
@@ -22,6 +26,7 @@ async function doc(
   d.fingerprint = await computeArtworkVocabularyFingerprint(d);
   return d;
 }
+
 function memoryStorage(initial: Record<string, string> = {}) {
   const data = new Map(Object.entries(initial));
   const storage: StorageLike & { data: Map<string, string> } = {
@@ -32,13 +37,23 @@ function memoryStorage(initial: Record<string, string> = {}) {
   };
   return storage;
 }
-const ok = (body: unknown) =>
-  new Response(JSON.stringify(body), { status: 200 });
+
+const ok = (body: unknown, headers?: Record<string, string>) =>
+  new Response(JSON.stringify(body), { status: 200, headers });
 const KEY = "codex-artwork-vocabulary:staging";
+const BASE_NOW = 1_700_000_000_000;
+
+const cachedEnvelope = (
+  document: ArtworkVocabularyDocument,
+  fetchedAt = BASE_NOW - 1000,
+  etag = `"${document.fingerprint}"`,
+) => JSON.stringify({ document, fetchedAt, etag });
+
 const make = (
   fetchFn: typeof fetch,
   storage: StorageLike | null = memoryStorage(),
   timeoutMs = 50,
+  overrides: Partial<ArtworkVocabularyLoaderDeps> = {},
 ) =>
   new ArtworkVocabularyLoader({
     fetchFn,
@@ -46,20 +61,26 @@ const make = (
     url: () => "https://proxy.test/",
     envName: () => "staging",
     timeoutMs,
+    now: () => BASE_NOW,
+    ...overrides,
   });
 
 describe("artwork vocabulary loader", () => {
-  it("fetches, validates, caches and activates a published snapshot", async () => {
+  it("fetches, validates, caches envelope with fetchedAt and etag, and activates a published snapshot", async () => {
     const remote = await doc();
     const storage = memoryStorage();
-    const fetchFn = vi.fn(async () => ok(remote)) as unknown as typeof fetch;
+    const fetchFn = vi.fn(async () =>
+      ok(remote, { ETag: `W/"${remote.fingerprint}"` }),
+    ) as unknown as typeof fetch;
     const result = await make(fetchFn, storage).resolve();
     expect(result.source).toBe("remote");
     expect(result.vocabulary.fingerprint).toBe(remote.fingerprint);
     expect(getActiveArtworkVocabulary().fingerprint).toBe(remote.fingerprint);
-    expect(JSON.parse(storage.data.get(KEY)!).fingerprint).toBe(
-      remote.fingerprint,
-    );
+    expect(JSON.parse(storage.data.get(KEY)!)).toEqual({
+      document: remote,
+      fetchedAt: BASE_NOW,
+      etag: `W/"${remote.fingerprint}"`,
+    });
     const [url, init] = (fetchFn as unknown as ReturnType<typeof vi.fn>).mock
       .calls[0]!;
     expect(url).toBe("https://proxy.test/api/artwork-vocabulary?env=staging");
@@ -67,29 +88,194 @@ describe("artwork vocabulary loader", () => {
       credentials: "omit",
       referrerPolicy: "no-referrer",
     });
+    expect(init?.headers).toBeUndefined();
   });
 
-  it("uses a valid cache without waiting for the network and never swaps afterwards", async () => {
+  it("activates a fresh cache immediately without waiting and refreshes in the background", async () => {
     const cached = await doc("kobold");
     const newer = await doc("gnoll");
-    const storage = memoryStorage({ [KEY]: JSON.stringify(cached) });
+    const storage = memoryStorage({
+      [KEY]: cachedEnvelope(cached, BASE_NOW - (DEFAULT_CACHE_MAX_AGE_MS - 1)),
+    });
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const fetchFn = vi.fn(async () => {
       await gate;
-      return ok(newer);
+      return ok(newer, { ETag: `"${newer.fingerprint}"` });
     }) as unknown as typeof fetch;
     const result = await make(fetchFn, storage).resolve();
     expect(result.source).toBe("cached");
     expect(getActiveArtworkVocabulary().fingerprint).toBe(cached.fingerprint);
+    const [, init] = (fetchFn as unknown as ReturnType<typeof vi.fn>).mock
+      .calls[0]!;
+    expect(init?.headers).toEqual({
+      "If-None-Match": `"${cached.fingerprint}"`,
+    });
     release();
     await vi.waitFor(() =>
-      expect(JSON.parse(storage.data.get(KEY)!).fingerprint).toBe(
+      expect(JSON.parse(storage.data.get(KEY)!).document.fingerprint).toBe(
         newer.fingerprint,
       ),
     );
+    expect(JSON.parse(storage.data.get(KEY)!).fetchedAt).toBe(BASE_NOW);
     // The refresh feeds the next load only.
     expect(getActiveArtworkVocabulary().fingerprint).toBe(cached.fingerprint);
+  });
+
+  it("refreshes fetchedAt on 304 and clears/keeps cache cleanly during fresh background refresh", async () => {
+    const cached = await doc("kobold");
+    const refreshedStorage = memoryStorage({
+      [KEY]: cachedEnvelope(cached, BASE_NOW - 60_000),
+    });
+    const fetch304 = vi.fn(
+      async () =>
+        new Response(null, {
+          status: 304,
+          headers: { ETag: `"${cached.fingerprint}"` },
+        }),
+    ) as unknown as typeof fetch;
+    expect((await make(fetch304, refreshedStorage).resolve()).source).toBe(
+      "cached",
+    );
+    await vi.waitFor(() =>
+      expect(JSON.parse(refreshedStorage.data.get(KEY)!).fetchedAt).toBe(
+        BASE_NOW,
+      ),
+    );
+
+    resetActiveArtworkVocabulary();
+    const removedStorage = memoryStorage({
+      [KEY]: cachedEnvelope(cached, BASE_NOW - 60_000),
+    });
+    expect(
+      (
+        await make(
+          (async () =>
+            new Response("{}", { status: 404 })) as unknown as typeof fetch,
+          removedStorage,
+        ).resolve()
+      ).source,
+    ).toBe("cached");
+    await vi.waitFor(() => expect(removedStorage.data.has(KEY)).toBe(false));
+
+    resetActiveArtworkVocabulary();
+    const keptRaw = cachedEnvelope(cached, BASE_NOW - 60_000);
+    const offlineStorage = memoryStorage({ [KEY]: keptRaw });
+    expect(
+      (
+        await make(
+          (async () => {
+            throw new TypeError("offline");
+          }) as unknown as typeof fetch,
+          offlineStorage,
+        ).resolve()
+      ).source,
+    ).toBe("cached");
+    expect(offlineStorage.data.get(KEY)).toBe(keptRaw);
+  });
+
+  it("treats legacy raw, expired (>= 24h), missing-fetchedAt, and clock-skewed caches as stale and awaits revalidation", async () => {
+    const cached = await doc("kobold");
+    const newer = await doc("gnoll");
+    const stalePayloads = [
+      // Legacy raw ArtworkVocabularyDocument (no envelope, no fetchedAt)
+      JSON.stringify(cached),
+      // Envelope missing fetchedAt
+      JSON.stringify({ document: cached }),
+      // Exactly maxCacheAgeMs old (>= 24h)
+      cachedEnvelope(cached, BASE_NOW - DEFAULT_CACHE_MAX_AGE_MS),
+      // Clock skew: fetchedAt in the future (now < fetchedAt)
+      cachedEnvelope(cached, BASE_NOW + 1),
+    ];
+
+    for (const initial of stalePayloads) {
+      resetActiveArtworkVocabulary();
+      const storage = memoryStorage({ [KEY]: initial });
+      const fetch304 = vi.fn(
+        async () => new Response(null, { status: 304 }),
+      ) as unknown as typeof fetch;
+      const res304 = await make(fetch304, storage).resolve();
+      expect(res304.source).toBe("cached");
+      expect(getActiveArtworkVocabulary().fingerprint).toBe(cached.fingerprint);
+      const [, init] = (fetch304 as unknown as ReturnType<typeof vi.fn>).mock
+        .calls[0]!;
+      expect(init?.headers).toEqual({
+        "If-None-Match": `"${cached.fingerprint}"`,
+      });
+      expect(JSON.parse(storage.data.get(KEY)!)).toEqual({
+        document: cached,
+        fetchedAt: BASE_NOW,
+        etag: `"${cached.fingerprint}"`,
+      });
+
+      resetActiveArtworkVocabulary();
+      const remoteStorage = memoryStorage({ [KEY]: initial });
+      const res200 = await make(
+        vi.fn(async () => ok(newer)) as unknown as typeof fetch,
+        remoteStorage,
+      ).resolve();
+      expect(res200.source).toBe("remote");
+      expect(getActiveArtworkVocabulary().fingerprint).toBe(newer.fingerprint);
+      expect(
+        JSON.parse(remoteStorage.data.get(KEY)!).document.fingerprint,
+      ).toBe(newer.fingerprint);
+
+      resetActiveArtworkVocabulary();
+      const clearedStorage = memoryStorage({ [KEY]: initial });
+      const res404 = await make(
+        vi.fn(
+          async () =>
+            new Response(JSON.stringify({ bundled: true }), { status: 404 }),
+        ) as unknown as typeof fetch,
+        clearedStorage,
+      ).resolve();
+      expect(res404.source).toBe("bundled");
+      expect(getActiveArtworkVocabulary().bundled).toBe(true);
+      expect(clearedStorage.data.has(KEY)).toBe(false);
+    }
+  });
+
+  it("keeps a stale cache and activates bundled on offline, timeout, 5xx, or invalid 200", async () => {
+    const cached = await doc("kobold");
+    const staleRaw = cachedEnvelope(
+      cached,
+      BASE_NOW - DEFAULT_CACHE_MAX_AGE_MS,
+    );
+    const badFetchers: (typeof fetch)[] = [
+      (async () => {
+        throw new TypeError("offline");
+      }) as typeof fetch,
+      ((_url: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) =>
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          ),
+        )) as typeof fetch,
+      (async () => new Response("boom", { status: 503 })) as typeof fetch,
+      (async () => ok({ kind: "invalid" })) as typeof fetch,
+    ];
+    for (const fetchFn of badFetchers) {
+      resetActiveArtworkVocabulary();
+      const storage = memoryStorage({ [KEY]: staleRaw });
+      const result = await make(fetchFn, storage, 20).resolve();
+      expect(result.source).toBe("bundled");
+      expect(getActiveArtworkVocabulary().bundled).toBe(true);
+      expect(storage.data.get(KEY)).toBe(staleRaw);
+    }
+  });
+
+  it("supports custom maxCacheAgeMs override", async () => {
+    const cached = await doc("kobold");
+    const newer = await doc("gnoll");
+    const storage = memoryStorage({
+      [KEY]: cachedEnvelope(cached, BASE_NOW - 5_000),
+    });
+    const fetchFn = vi.fn(async () => ok(newer)) as unknown as typeof fetch;
+    const result = await make(fetchFn, storage, 50, {
+      maxCacheAgeMs: 1_000,
+    }).resolve();
+    expect(result.source).toBe("remote");
+    expect(getActiveArtworkVocabulary().fingerprint).toBe(newer.fingerprint);
   });
 
   it("memoises the first resolution", async () => {
@@ -170,18 +356,9 @@ describe("artwork vocabulary loader", () => {
       );
       await bundledResult(loader);
       expect(storage.data.has(KEY)).toBe(false);
-      // A background refresh that finds nothing clears the stale cache.
-      const stale = memoryStorage({ [KEY]: JSON.stringify(await doc()) });
-      const cachedLoader = make(
-        (async () =>
-          new Response("{}", { status: 404 })) as unknown as typeof fetch,
-        stale,
-      );
-      expect((await cachedLoader.resolve()).source).toBe("cached");
-      await vi.waitFor(() => expect(stale.data.has(KEY)).toBe(false));
     });
 
-    it("for a corrupt cache, and keeps the old cache on a network failure", async () => {
+    it("for a corrupt cache, and keeps a fresh cache on a network failure", async () => {
       const corrupt = memoryStorage({ [KEY]: "{not json" });
       await bundledResult(
         make(
@@ -190,7 +367,7 @@ describe("artwork vocabulary loader", () => {
           corrupt,
         ),
       );
-      const kept = JSON.stringify(await doc());
+      const kept = cachedEnvelope(await doc());
       const storage = memoryStorage({ [KEY]: kept });
       const loader = make(
         (async () => {
@@ -231,14 +408,14 @@ describe("a release that must fit this build", () => {
 
   it("uses bundled and keeps the cache when validate refuses a cached release", async () => {
     const cached = await doc("kobold");
-    const storage = memoryStorage({ [KEY]: JSON.stringify(cached) });
+    const storage = memoryStorage({ [KEY]: cachedEnvelope(cached) });
     const fetchFn = vi.fn(async () => ok(cached)) as unknown as typeof fetch;
     const result = await make(fetchFn, storage).resolve({
       validate: () => false,
     });
     expect(result.source).toBe("bundled");
     expect(getActiveArtworkVocabulary().bundled).toBe(true);
-    expect(JSON.parse(storage.data.get(KEY)!).fingerprint).toBe(
+    expect(JSON.parse(storage.data.get(KEY)!).document.fingerprint).toBe(
       cached.fingerprint,
     );
   });
