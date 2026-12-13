@@ -247,10 +247,16 @@ const assetSchema = z
     );
   });
 export type ArtworkAsset = z.infer<typeof assetSchema>;
+/** The bundled seed plus what releases add stays within these. */
+export const MAX_CATALOGUE_ASSETS = 600;
+export const MAX_CATALOGUE_BYTES = 1024 * 1024;
+
 export function parseCatalogue(input: unknown): ArtworkAsset[] {
-  if (new TextEncoder().encode(JSON.stringify(input)).length > 256 * 1024)
+  if (
+    new TextEncoder().encode(JSON.stringify(input)).length > MAX_CATALOGUE_BYTES
+  )
     throw new Error("Catalogue exceeds budget");
-  const assets = z.array(assetSchema).max(200).parse(input);
+  const assets = z.array(assetSchema).max(MAX_CATALOGUE_ASSETS).parse(input);
   if (new Set(assets.map((asset) => asset.id)).size !== assets.length)
     throw new Error("Duplicate asset ID");
   return assets;

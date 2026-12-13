@@ -54,7 +54,46 @@ async function load() {
   return defaultArtworkCatalogue;
 }
 
+/** A release that adds one studio portrait to the catalogue. */
+async function withNewPortrait() {
+  const asset = {
+    ...structuredClone(guard),
+    id: "npc-fantasy-rogue-99",
+    alt: "A dwarf rogue.",
+  };
+  const { document, issues } = await buildArtworkRelease({
+    bundled: BUNDLED_ARTWORK_VOCABULARY,
+    words: [],
+    tags: [],
+    seed: seedArtwork,
+    assets: [asset],
+    release: 2,
+  });
+  expect(issues).toEqual([]);
+  return compileArtworkVocabulary(document);
+}
+
 describe("default artwork catalogue", () => {
+  it("adds a release's new artwork without changing the seed's version", async () => {
+    const vocabulary = await withNewPortrait();
+    resolve.mockImplementation(async (options) => {
+      expect(options.validate(vocabulary)).toBe(true);
+      const { setActiveArtworkVocabulary } =
+        await import("@codex/adventure-artwork-engine/vocabulary");
+      setActiveArtworkVocabulary(vocabulary);
+      return { source: "remote", vocabulary };
+    });
+    const catalogue = await load();
+    const assets = await catalogue.get();
+    expect(assets).toHaveLength(seedArtwork.length + 1);
+    const ready = await catalogue.readiness();
+    const plain = await validateDemandCatalogue(seedArtwork);
+    if (plain.status !== "ready" || ready?.status !== "ready")
+      throw new Error("not ready");
+    expect(ready.publicAssetIds.has("npc-fantasy-rogue-99")).toBe(true);
+    expect(ready.catalogueVersion).toBe(plain.catalogueVersion);
+  });
+
   it("carries the release's tag overrides and the seed's version", async () => {
     const vocabulary = await scarred();
     resolve.mockImplementation(async (options) => {

@@ -17,14 +17,14 @@ import type { EnvironmentState } from "./artwork-vocabulary";
 import {
   ArtworkCurationService,
   base64ToBlob,
-  checkSeedEntry,
+  checkCatalogueEntry,
   housePrompt,
   loadVocabularyTarget,
   nextFreeId,
   opportunityToProposal,
   orientationFor,
+  catalogueEntry,
   resolveVocabularyTarget,
-  seedEntry,
   type PublishedVariant,
 } from "./artwork-curation";
 import {
@@ -119,7 +119,7 @@ describe("nextFreeId", () => {
 
 describe("seed entry", () => {
   const entryFor = (id = "npc-fantasy-smith-01") =>
-    seedEntry({
+    catalogueEntry({
       proposal: proposal(),
       id,
       alt: " Broad-shouldered smith at a glowing anvil. ",
@@ -131,7 +131,7 @@ describe("seed entry", () => {
 
   it("builds an entry the catalogue accepts", () => {
     const entry = entryFor();
-    expect(checkSeedEntry(entry, seedArtwork)).toBeNull();
+    expect(checkCatalogueEntry(entry, seedArtwork)).toBeNull();
     expect(entry).toMatchObject({
       alt: "Broad-shouldered smith at a glowing anvil.",
       demographicCues: ["female"],
@@ -141,12 +141,12 @@ describe("seed entry", () => {
 
   it("reports a clash with an existing catalogue id", () => {
     const existing = seedArtwork[0].id;
-    expect(checkSeedEntry(entryFor(existing), seedArtwork)).toMatch(/./);
+    expect(checkCatalogueEntry(entryFor(existing), seedArtwork)).toMatch(/./);
   });
 
   it("reports an entry the catalogue would reject", () => {
     const entry = { ...entryFor(), alt: "" };
-    expect(checkSeedEntry(entry, [])).not.toBeNull();
+    expect(checkCatalogueEntry(entry, [])).not.toBeNull();
   });
 
   it("turns live backlog proposals into valid entries", async () => {
@@ -197,7 +197,7 @@ describe("seed entry", () => {
     const ids = new Set(seedArtwork.map((asset) => asset.id));
     for (const proposal of ready) {
       const portrait = orientationFor(proposal.type) === "portrait";
-      const entry = seedEntry({
+      const entry = catalogueEntry({
         proposal,
         id: nextFreeId(proposal, ids),
         alt: "Generated artwork.",
@@ -214,7 +214,7 @@ describe("seed entry", () => {
           portrait ? 1024 : 720,
         ),
       });
-      expect(checkSeedEntry(entry, seedArtwork)).toBeNull();
+      expect(checkCatalogueEntry(entry, seedArtwork)).toBeNull();
     }
   });
 });

@@ -4,6 +4,7 @@ import { compileArtworkVocabulary } from "./compile";
 import { computeArtworkVocabularyFingerprint } from "./fingerprint";
 import {
   ARTWORK_VOCABULARY_KIND,
+  MAX_RELEASE_ASSETS,
   MAX_VOCABULARY_DOCUMENT_BYTES,
   type ArtworkAssetTagOverride,
   type ArtworkVocabularyDocument,
@@ -233,10 +234,10 @@ function buildTags(
   words: ReadonlySet<string>,
   facets: ReadonlyMap<string, readonly string[]>,
   rows: readonly ArtworkTagRow[],
-  seed: readonly ArtworkAsset[],
+  catalogue: readonly ArtworkAsset[],
   draft: Draft,
 ): ArtworkAssetTagOverride[] {
-  const byId = new Map(seed.map((a) => [`${a.id}@${a.version}`, a]));
+  const byId = new Map(catalogue.map((a) => [`${a.id}@${a.version}`, a]));
   const overrides: ArtworkAssetTagOverride[] = [];
   for (const row of rows) {
     const asset = byId.get(`${row.assetId}@${row.version}`);
@@ -265,7 +266,7 @@ function buildTags(
   return sortById(overrides);
 }
 
-/** How many assets carry each word, counting overrides over the seed. */
+/** How many assets carry each word, counting overrides over the seed (and any added assets). */
 export function artworkWordUsage(
   seed: readonly ArtworkAsset[],
   rows: readonly ArtworkTagRow[],
@@ -300,34 +301,85 @@ function ancestryInUse(
     );
 }
 
+/**
+ * Why one entry is not a valid catalogue asset under the active vocabulary,
+ * or null when it is. Run it inside `withArtworkVocabulary` for a release.
+ */
+export function artworkAssetProblem(asset: unknown): string | null {
+  try {
+    parseCatalogue([asset]);
+    return null;
+  } catch (cause) {
+    const issues = (cause as { issues?: { message: string }[] }).issues;
+    return issues?.length
+      ? [...new Set(issues.map((i) => i.message))].join("; ")
+      : "Not a valid catalogue entry";
+  }
+}
+
+/** An added asset that does not parse is named; otherwise the whole catalogue is. */
 function catalogueIssues(
   document: ArtworkVocabularyDocumentV2,
   seed: readonly ArtworkAsset[],
 ): ReleaseIssue[] {
-  try {
-    const compiled = compileArtworkVocabulary(document);
-    withArtworkVocabulary(compiled, () =>
-      parseCatalogue(effectiveArtworkAssets(seed, compiled)),
-    );
-    return [];
-  } catch {
-    return [
-      error(
-        "catalogue-invalid",
-        "document",
-        "The seed with these tags is not a valid catalogue",
-      ),
-    ];
-  }
+  const compiled = compileArtworkVocabulary(document);
+  return withArtworkVocabulary(compiled, () => {
+    const effective = effectiveArtworkAssets(seed, compiled);
+    try {
+      parseCatalogue(effective);
+      return [];
+    } catch {
+      const added = new Set(compiled.assets.map((asset) => asset.id));
+      const named = effective.flatMap((asset) => {
+        const problem = added.has(asset.id) ? artworkAssetProblem(asset) : null;
+        return problem
+          ? [
+              error(
+                "asset-invalid",
+                `asset:${asset.id}`,
+                `${asset.id}: ${problem}`,
+              ),
+            ]
+          : [];
+      });
+      return named.length
+        ? named
+        : [
+            error(
+              "catalogue-invalid",
+              "document",
+              "The seed with these tags is not a valid catalogue",
+            ),
+          ];
+    }
+  });
 }
 
 function sizeIssues(document: ArtworkVocabularyDocumentV2): ReleaseIssue[] {
   const bytes = new TextEncoder().encode(JSON.stringify(document)).length;
   return document.entries.length > 1000 ||
     document.assetTags.length > 200 ||
+    (document.assets?.length ?? 0) > MAX_RELEASE_ASSETS ||
     bytes > MAX_VOCABULARY_DOCUMENT_BYTES
     ? [error("too-large", "document", "The release is too large to publish")]
     : [];
+}
+
+/** Added assets need ids the seed does not use. */
+function addedAssetIssues(
+  seed: readonly ArtworkAsset[],
+  assets: readonly ArtworkAsset[],
+): ReleaseIssue[] {
+  const ids = new Set(seed.map((asset) => asset.id));
+  return assets
+    .filter((asset) => ids.has(asset.id))
+    .map((asset) =>
+      error(
+        "asset-exists",
+        `asset:${asset.id}`,
+        `"${asset.id}" is already in the bundled catalogue`,
+      ),
+    );
 }
 
 function factsOf(
@@ -351,9 +403,13 @@ export async function buildArtworkRelease(input: {
   words: readonly ArtworkWordRow[];
   tags: readonly ArtworkTagRow[];
   seed: readonly ArtworkAsset[];
+  /** Catalogue entries the release adds to the seed. */
+  assets?: readonly ArtworkAsset[];
   release: number;
 }): Promise<BuiltArtworkRelease> {
   const { bundled, words, tags, seed, release } = input;
+  const added = sortById([...(input.assets ?? [])]);
+  const catalogue = [...seed, ...added];
   const draft: Draft = {
     entries: [],
     retired: new Set(),
@@ -364,7 +420,7 @@ export async function buildArtworkRelease(input: {
   const present = new Set(draft.entries.map((e) => e.word));
   for (const word of present) draft.retired.delete(word);
   const facets = factsOf(draft.entries, bundled, words);
-  const assetTags = buildTags(present, facets, tags, seed, draft);
+  const assetTags = buildTags(present, facets, tags, catalogue, draft);
   const retired = [...draft.retired].sort();
   const base = {
     kind: ARTWORK_VOCABULARY_KIND as typeof ARTWORK_VOCABULARY_KIND,
@@ -373,6 +429,7 @@ export async function buildArtworkRelease(input: {
     entries: draft.entries,
     retired,
     assetTags,
+    ...(added.length ? { assets: added } : {}),
   };
   const document: ArtworkVocabularyDocumentV2 = {
     ...base,
@@ -382,7 +439,8 @@ export async function buildArtworkRelease(input: {
     ...artworkVocabularyIssues(document, { baseline: bundled }).map(
       (i): ReleaseIssue => ({ ...i, severity: "error" }),
     ),
-    ...ancestryInUse(draft, facets, artworkWordUsage(seed, tags)),
+    ...ancestryInUse(draft, facets, artworkWordUsage(catalogue, tags)),
+    ...addedAssetIssues(seed, added),
     ...sizeIssues(document),
   );
   if (!draft.issues.some((i) => i.severity === "error"))

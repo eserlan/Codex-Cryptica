@@ -2,7 +2,9 @@
   /**
    * Generate → encode → publish for one approved proposal. The generated image
    * and its variants live only in this component until they are published;
-   * closing it aborts generation and drops them.
+   * closing it aborts generation and drops them. Publishing uploads both
+   * variants and adds the catalogue entry to the vocabulary draft, so the next
+   * release ships it with no code change.
    */
   import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
   import type { ArtProposal } from "@codex/adventure-artwork-engine/curation";
@@ -10,16 +12,17 @@
   import { AdminConsoleError } from "#lib/services/admin/admin-console.js";
   import {
     base64ToBlob,
-    checkSeedEntry,
+    catalogueEntry,
+    checkCatalogueEntry,
     housePrompt,
     nextFreeId,
     orientationFor,
-    seedEntry,
     suggestedAlt,
     type ArtworkCurationService,
     type ArtworkQuality,
     type PublishedVariant,
   } from "#lib/services/admin/artwork-curation.js";
+  import type { ArtworkVocabularyService } from "#lib/services/admin/artwork-vocabulary.js";
   import {
     encodeVariants,
     type EncodedVariant,
@@ -27,15 +30,23 @@
 
   let {
     service,
+    vocabularyService,
     token,
     proposal,
     catalogue,
+    reviewer,
+    onadded,
     onclose,
   }: {
     service: ArtworkCurationService;
+    vocabularyService: ArtworkVocabularyService;
     token: string;
     proposal: ArtProposal;
+    /** Every asset an id may clash with: the live catalogue and the draft's additions. */
     catalogue: readonly ArtworkAsset[];
+    /** Recorded on the draft change; publishing waits until it is entered. */
+    reviewer: string;
+    onadded?: (asset: ArtworkAsset) => void;
     onclose: () => void;
   } = $props();
 
@@ -63,9 +74,10 @@
     PublishedVariant
   > | null>(null);
   let publishedId = $state<string | null>(null);
-  let copied = $state(false);
+  let adding = $state(false);
+  let added = $state(false);
+  let addError = $state("");
   let controller: AbortController | null = null;
-  let copyTimer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
 
   let objectUrls: string[] = [];
@@ -92,7 +104,6 @@
     return () => {
       disposed = true;
       controller?.abort();
-      clearTimeout(copyTimer);
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
       objectUrls = [];
     };
@@ -150,15 +161,19 @@
     }
   }
 
+  // Once published, the id is this artwork's own, even when the catalogue lists it.
   const idProblem = $derived(
-    !ARTWORK_ID_PATTERN.test(id)
-      ? "Use <prefix>-<genre>-<name>-NN, lower case."
-      : existingIds.has(id)
-        ? "That id is already in the catalogue."
-        : "",
+    published
+      ? ""
+      : !ARTWORK_ID_PATTERN.test(id)
+        ? "Use <prefix>-<genre>-<name>-NN, lower case."
+        : existingIds.has(id)
+          ? "That id is already in the catalogue."
+          : "",
   );
   const canPublish = $derived(
-    variants !== null &&
+    reviewer.trim().length > 0 &&
+      variants !== null &&
       !published &&
       !publishing &&
       !generating &&
@@ -194,11 +209,42 @@
     } finally {
       publishing = false;
     }
+    if (published) await addToCatalogue();
+  }
+
+  /** Adds the published entry to the draft. A retry sends the same entry again. */
+  async function addToCatalogue() {
+    if (!entry || adding || added) return;
+    addError = "";
+    if (entryProblem) {
+      addError = `The catalogue would reject this entry: ${entryProblem}`;
+      return;
+    }
+    const asset = entry;
+    adding = true;
+    try {
+      const result = await vocabularyService.addAsset(token, asset, {
+        reviewer: reviewer.trim(),
+      });
+      if (disposed) return;
+      if (result.auditFailed)
+        warning = "Added, but the audit log could not record it.";
+      added = true;
+      onadded?.(asset);
+    } catch (cause) {
+      if (!disposed)
+        addError = failure(
+          cause,
+          "Could not add the artwork to the catalogue draft.",
+        );
+    } finally {
+      if (!disposed) adding = false;
+    }
   }
 
   const entry = $derived(
     published && generatedPrompt
-      ? seedEntry({
+      ? catalogueEntry({
           proposal,
           id: publishedId ?? id,
           alt,
@@ -210,24 +256,8 @@
       : null,
   );
   const entryProblem = $derived(
-    entry ? checkSeedEntry(entry, catalogue) : null,
+    entry ? checkCatalogueEntry(entry, catalogue) : null,
   );
-  const snippet = $derived(
-    entry
-      ? `${JSON.stringify(entry, null, 2).replace(/^(\s*)"([A-Za-z]\w*)":/gm, "$1$2:")},`
-      : "",
-  );
-
-  async function copySnippet() {
-    try {
-      await navigator.clipboard.writeText(snippet);
-      copied = true;
-      clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => (copied = false), 2000);
-    } catch {
-      error = "Could not copy; select the text instead.";
-    }
-  }
 
   const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`;
 </script>
@@ -329,8 +359,11 @@
     onclick={() => void publish()}
   >
     <span class="icon-[lucide--upload] h-3 w-3" aria-hidden="true"></span>
-    {publishing ? "Publishing…" : "Publish to R2"}
+    {publishing ? "Publishing…" : "Publish"}
   </button>
+  {#if !reviewer.trim() && !published}
+    <p class="mt-1 text-xs">Enter your reviewer name above to publish.</p>
+  {/if}
 {/snippet}
 
 {#snippet result(done: Record<"preview" | "display", PublishedVariant>)}
@@ -351,29 +384,27 @@
       </li>
     {/each}
   </ul>
-  {#if entryProblem}
-    <p class="mt-2 text-xs" role="alert">
-      The catalogue would reject this entry: {entryProblem}
+  {#if added}
+    <p class="mt-2 text-xs" role="status" data-testid="catalogue-added">
+      Added to the catalogue draft. Publish a release from Vocabulary → Release
+      to ship it, to staging first.
     </p>
+  {:else if adding}
+    <p class="mt-2 text-xs" role="status">Adding to the catalogue draft…</p>
+  {:else if addError}
+    <div class="mt-2 flex items-center gap-2 text-xs">
+      <p role="alert">{addError}</p>
+      <button
+        type="button"
+        class="ml-auto inline-flex items-center gap-1 rounded border border-theme-text px-2 py-0.5 hover:underline"
+        onclick={() => void addToCatalogue()}
+      >
+        <span class="icon-[lucide--rotate-ccw] h-3 w-3" aria-hidden="true"
+        ></span>
+        Try again
+      </button>
+    </div>
   {/if}
-  <div class="mt-2 flex items-center gap-2 text-xs">
-    <span
-      >Paste into <code
-        >packages/adventure-artwork-engine/src/catalogue/seed.ts</code
-      ></span
-    >
-    <button
-      type="button"
-      class="ml-auto inline-flex items-center gap-1 rounded border border-theme-text px-2 py-0.5 hover:underline"
-      onclick={() => void copySnippet()}
-    >
-      <span class="icon-[lucide--copy] h-3 w-3" aria-hidden="true"></span>
-      {copied ? "Copied" : "Copy"}
-    </button>
-  </div>
-  <pre
-    class="mt-1 max-h-80 overflow-auto rounded border border-theme-border p-2 text-xs"
-    data-testid="seed-snippet">{snippet}</pre>
 {/snippet}
 
 <section

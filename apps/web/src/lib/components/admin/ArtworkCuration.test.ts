@@ -116,6 +116,12 @@ function setup(
     .spyOn(vocabularyService, "draft")
     .mockResolvedValue(makeDraft());
   vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+  const addAsset = vi
+    .spyOn(vocabularyService, "addAsset")
+    .mockImplementation(async (_token, asset) => ({
+      assetId: asset.id,
+      draftRevision: 1,
+    }));
   vi.spyOn(service, "demand").mockResolvedValue({
     items: [
       demandRow(),
@@ -139,7 +145,7 @@ function setup(
   render(ArtworkCuration, {
     props: { service, token: "admin", vocabularyService, storage },
   });
-  return { service, saveReviews, vocabularyService, draft, storage };
+  return { service, saveReviews, vocabularyService, draft, storage, addAsset };
 }
 
 async function approveFirst() {
@@ -291,8 +297,8 @@ describe("artwork curation: studio", () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 
-  it("generates once, publishes both variants and offers a valid seed entry", async () => {
-    const { service } = setup();
+  it("generates once, publishes both variants and adds the entry to the catalogue draft", async () => {
+    const { service, addAsset } = setup();
     let resolve!: (value: { image: string; model: string }) => void;
     const generate = vi
       .spyOn(service, "generate")
@@ -316,7 +322,7 @@ describe("artwork curation: studio", () => {
     resolve({ image: btoa("png"), model: "gpt-image-1" });
 
     const publish = (await studio.findByRole("button", {
-      name: /Publish to R2/,
+      name: /^Publish$/,
     })) as HTMLButtonElement;
     // Alt text is pre-filled from the proposal so publish is ready; clearing it disables publish.
     const altInput = studio.getByLabelText(/Alt text/) as HTMLInputElement;
@@ -334,13 +340,21 @@ describe("artwork curation: studio", () => {
     });
     await fireEvent.click(publish);
 
-    const snippet = await studio.findByTestId("seed-snippet");
+    await studio.findByTestId("catalogue-added");
     expect(upload.mock.calls.map((call) => call[2])).toEqual([
       "display",
       "preview",
     ]);
-    expect(snippet.textContent).toContain(`id: "${id}"`);
-    expect(snippet.textContent).toContain('model: "gpt-image-2"');
+    expect(addAsset).toHaveBeenCalledTimes(1);
+    const [, asset, input] = addAsset.mock.calls[0];
+    expect(asset.id).toBe(id);
+    expect(asset.provenance.model).toBe("gpt-image-2");
+    expect(input).toEqual({ reviewer: "Mira" });
+    expect(studio.queryByText(/seed\.ts/)).toBeNull();
+    // The draft now lists this id; it is the artwork's own, not a clash.
+    expect(
+      studio.queryByText("That id is already in the catalogue."),
+    ).toBeNull();
     expect(
       studio
         .getAllByRole("link")
@@ -348,7 +362,7 @@ describe("artwork curation: studio", () => {
         .every((href) => href?.startsWith("https://assets.codexcryptica.com/")),
     ).toBe(true);
     expect(studio.queryByText(/would reject/)).toBeNull();
-    // Generating again would lose the links and entry before they are copied.
+    // Generating again would replace an image that is already published.
     expect(
       (studio.getByRole("button", { name: /Generate/ }) as HTMLButtonElement)
         .disabled,
@@ -378,7 +392,7 @@ describe("artwork curation: studio", () => {
     });
     const studio = await openStudio(service);
     await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
-    await studio.findByRole("button", { name: /Publish to R2/ });
+    await studio.findByRole("button", { name: /^Publish$/ });
     await fireEvent.input(studio.getByLabelText(/Catalogue id/), {
       target: { value: seedArtwork.find((a) => a.type === "npc")!.id },
     });
@@ -391,14 +405,14 @@ describe("artwork curation: studio", () => {
     expect(
       (
         studio.getByRole("button", {
-          name: /Publish to R2/,
+          name: /^Publish$/,
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
   });
 
-  it("keeps the prompt sent to generate in the seed snippet even if the prompt is edited afterwards", async () => {
-    const { service } = setup();
+  it("keeps the prompt sent to generate in the entry even if the prompt is edited afterwards", async () => {
+    const { service, addAsset } = setup();
     vi.spyOn(service, "generate").mockResolvedValue({
       image: btoa("png"),
       model: "gpt-image-1",
@@ -424,12 +438,91 @@ describe("artwork curation: studio", () => {
     await fireEvent.input(studio.getByLabelText(/Alt text/), {
       target: { value: "A portrait." },
     });
-    await fireEvent.click(
-      studio.getByRole("button", { name: /Publish to R2/ }),
+    await fireEvent.click(studio.getByRole("button", { name: /^Publish$/ }));
+    await studio.findByTestId("catalogue-added");
+    expect(addAsset.mock.calls[0][1].provenance.prompt).toBe(
+      "Original generated prompt.",
     );
-    const snippet = await studio.findByTestId("seed-snippet");
-    expect(snippet.textContent).toContain("Original generated prompt.");
-    expect(snippet.textContent).not.toContain("Edited prompt never sent.");
+  });
+
+  it("offers a retry that adds the entry without uploading again", async () => {
+    const { service, addAsset } = setup();
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-1",
+    });
+    const upload = vi
+      .spyOn(service, "upload")
+      .mockImplementation(async (_token, _id, variant) =>
+        variant === "display"
+          ? uploaded("display", 768, 1024)
+          : uploaded("preview", 240, 320),
+      );
+    addAsset.mockRejectedValueOnce(
+      new AdminConsoleError("Database unavailable", 500),
+    );
+    const studio = await openStudio(service);
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    await fireEvent.click(
+      await studio.findByRole("button", { name: /^Publish$/ }),
+    );
+    expect((await studio.findByRole("alert")).textContent).toBe(
+      "Database unavailable",
+    );
+    expect(studio.queryByTestId("catalogue-added")).toBeNull();
+
+    await fireEvent.click(studio.getByRole("button", { name: /Try again/ }));
+    await studio.findByTestId("catalogue-added");
+    expect(addAsset).toHaveBeenCalledTimes(2);
+    expect(addAsset.mock.calls[1][1]).toEqual(addAsset.mock.calls[0][1]);
+    expect(upload).toHaveBeenCalledTimes(2);
+  });
+
+  it("suggests an id that is not already waiting in the draft", async () => {
+    const { service, draft } = setup();
+    const taken = {
+      ...structuredClone(seedArtwork.find((a) => a.type === "npc")!),
+      id: "npc-pirate-official-01",
+    };
+    draft.mockResolvedValue(
+      makeDraft({
+        assets: [
+          {
+            assetId: taken.id,
+            version: 1,
+            asset: taken,
+            revision: 1,
+            updatedAt: "2026-12-13T10:00:00.000Z",
+            updatedBy: "Mira",
+          },
+        ],
+      }),
+    );
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-1",
+    });
+    const studio = await openStudio(service);
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    await studio.findByRole("button", { name: /^Publish$/ });
+    expect(
+      (studio.getByLabelText(/Catalogue id/) as HTMLInputElement).value,
+    ).toBe("npc-pirate-official-02");
+  });
+
+  it("waits for a reviewer name before publishing", async () => {
+    const { service } = setup({}, memoryStorage());
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-1",
+    });
+    const studio = await openStudio(service);
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    const publish = (await studio.findByRole("button", {
+      name: /^Publish$/,
+    })) as HTMLButtonElement;
+    expect(publish.disabled).toBe(true);
+    expect(studio.getByText(/Enter your reviewer name above/)).toBeTruthy();
   });
 });
 

@@ -22,24 +22,35 @@ const releaseAssets = new WeakMap<
 >();
 
 /**
- * The public asset a claim names, with the tags of the active vocabulary: the
- * seed for bundled, the seed plus the release's tag overrides otherwise. Call it
- * inside `withArtworkVocabulary`, where parsing already runs.
+ * The public assets under the active vocabulary: the seed for bundled; the
+ * seed plus the release's added assets, with its tag overrides, otherwise.
+ * Only releases that fit the seed reach here (see `loadVocabularyRegistry`).
  */
-export function publicAssetFor(id: string): ArtworkAsset | undefined {
+function activePublicAssets(): ReadonlyMap<string, ArtworkAsset> {
   const vocabulary = getActiveArtworkVocabulary();
-  if (vocabulary.bundled) return publicAssets.get(id);
+  if (vocabulary.bundled) return publicAssets;
   let assets = releaseAssets.get(vocabulary);
-  if (!assets)
+  if (!assets) {
+    const effective = effectiveArtworkAssets(seedArtwork, vocabulary);
+    const ids = publicArtworkIds(effective);
     releaseAssets.set(
       vocabulary,
       (assets = new Map(
-        effectiveArtworkAssets(seedArtwork, vocabulary)
-          .filter((asset) => PUBLIC_ASSET_IDS.has(asset.id))
+        effective
+          .filter((asset) => ids.has(asset.id))
           .map((asset) => [asset.id, asset]),
       )),
     );
-  return assets.get(id);
+  }
+  return assets;
+}
+
+/**
+ * The public asset a claim names, with the tags of the active vocabulary. Call
+ * it inside `withArtworkVocabulary`, where parsing already runs.
+ */
+export function publicAssetFor(id: string): ArtworkAsset | undefined {
+  return activePublicAssets().get(id);
 }
 
 export function jsonResponse(
@@ -58,8 +69,11 @@ export function jsonResponse(
   });
 }
 
+/** A claimed asset id: public in the seed or in the active release. */
 export function parseMatch(raw: unknown): string | null | undefined {
   if (raw === undefined || raw === null) return null;
   if (typeof raw !== "string") return undefined;
-  return raw === "vault-custom" || PUBLIC_ASSET_IDS.has(raw) ? raw : undefined;
+  return raw === "vault-custom" || activePublicAssets().has(raw)
+    ? raw
+    : undefined;
 }

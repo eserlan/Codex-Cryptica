@@ -25,6 +25,8 @@ export const ADMIN_AUDIT_ACTIONS = [
   "artwork.tags-edit",
   "artwork.release-publish",
   "artwork.release-rollback",
+  "artwork.catalogue-add",
+  "artwork.catalogue-remove",
 ] as const;
 
 export type AdminAuditAction = (typeof ADMIN_AUDIT_ACTIONS)[number];
