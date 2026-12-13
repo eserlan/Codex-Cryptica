@@ -60,6 +60,7 @@ const STANDALONE_PATHS = [
   "/ai-rpg-campaign-manager",
   "/responsible-ai-worldbuilding",
   "/silhouettes",
+  "/portraits",
   "/biomes",
   "/resources/castle-floorplans",
   "/resources/magic-system-evaluation-worksheet",

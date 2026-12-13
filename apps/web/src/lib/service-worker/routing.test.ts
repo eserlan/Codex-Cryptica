@@ -36,6 +36,7 @@ describe("routing", () => {
       "/templates",
       "/my-stuff",
       "/silhouettes",
+      "/portraits",
     ])("rejects the public route %s", (pathname) => {
       expect(isVaultAppPath(pathname)).toBe(false);
     });

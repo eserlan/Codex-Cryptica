@@ -5,6 +5,7 @@ export const FEATURE_HELP_ARTICLES = {
   HEXCRAWL_MAPS: "hexcrawl-maps",
   HEX_CRAWL_MODE: "hex-crawl-mode",
   BIOME_EXPLORER: "biome-explorer",
+  PORTRAIT_GALLERY: "character-portraits",
   POINT_CRAWL_GENERATOR: "point-crawl-generator",
   MAGIC_SYSTEM_GENERATOR: "magic-system-generator",
   MYSTERY_INVESTIGATION_GENERATOR: "mystery-investigation-generator",

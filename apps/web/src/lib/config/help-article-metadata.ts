@@ -253,6 +253,10 @@ export const HELP_ARTICLE_METADATA = [
     title: "Biomes",
   },
   {
+    id: "character-portraits",
+    title: "Character Portraits",
+  },
+  {
     id: "finding-your-way-around",
     title: "Finding your way around",
   },

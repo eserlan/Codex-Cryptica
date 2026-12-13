@@ -61,6 +61,13 @@ export const EXPLORE_SECTIONS: ExploreSection[] = [
           "Curated, theme-reactive vector RPG silhouettes and token art for characters, creatures, and locations.",
         icon: "icon-[lucide--shapes]",
       },
+      {
+        href: "/portraits",
+        label: "Character Portraits",
+        summary:
+          "First-party illustrated RPG character and monster portraits you can filter by genre, role, and ancestry and download in WebP.",
+        icon: "icon-[lucide--users]",
+      },
     ],
   },
   {
