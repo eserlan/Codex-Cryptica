@@ -83,7 +83,7 @@ export class EntityWriteMutations {
       return;
     }
     const persisted = await this.context.deps.persistence.persistImmediately([
-      { entity, options: { immediate: true } },
+      { entity, options: { immediate: true }, notifyOnUpdate: true },
     ]);
     if (!persisted[0]?.ok) {
       throw persisted[0]?.error instanceof Error

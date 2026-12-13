@@ -230,7 +230,7 @@ describe("IntentCreateModal", () => {
     expect(modalUIStore.openIntentGeneratorWorkflow).not.toHaveBeenCalled();
   });
 
-  it("shows an inline alert, keeps modal open, and re-enables buttons when createEntity rejects", async () => {
+  it("shows an inline alert, keeps modal open, and re-enables buttons and dismissal when createEntity rejects", async () => {
     (vault as any).createEntity.mockRejectedValue(new Error("Storage full"));
 
     render(IntentCreateModal);
@@ -243,6 +243,10 @@ describe("IntentCreateModal", () => {
     expect(
       (screen.getByTestId("intent-faction") as HTMLButtonElement).disabled,
     ).toBe(false);
+    const closeBtn = screen.getByLabelText("Close") as HTMLButtonElement;
+    expect(closeBtn.disabled).toBe(false);
+    await fireEvent.click(closeBtn);
+    expect(modalUIStore.closeIntentCreateMenu).toHaveBeenCalledTimes(1);
   });
 
   it("guards against double submission while entity creation is in flight", async () => {
@@ -272,7 +276,35 @@ describe("IntentCreateModal", () => {
     });
   });
 
-  it("does not overwrite selection or re-close if dismissed while entity creation is pending", async () => {
+  it("blocks dismissal via close button, backdrop, and Escape while entity creation is pending, then selects and closes", async () => {
+    let resolveCreate!: (id: string) => void;
+    (vault as any).selectedEntityId = "existing-1";
+    (vault as any).createEntity.mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveCreate = resolve;
+        }),
+    );
+
+    render(IntentCreateModal);
+    await fireEvent.click(screen.getByTestId("intent-quick-create-toggle"));
+    await fireEvent.click(screen.getByTestId("intent-character"));
+
+    const closeBtn = screen.getByLabelText("Close") as HTMLButtonElement;
+    expect(closeBtn.disabled).toBe(true);
+    expect(screen.queryByLabelText("Close dialog")).toBeNull();
+    await fireEvent.click(closeBtn);
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect(modalUIStore.closeIntentCreateMenu).not.toHaveBeenCalled();
+
+    resolveCreate("created-char-3");
+    await waitFor(() => {
+      expect((vault as any).selectedEntityId).toBe("created-char-3");
+      expect(modalUIStore.closeIntentCreateMenu).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("does not overwrite selection or re-close if externally unmounted while entity creation is pending", async () => {
     let resolveCreate!: (id: string) => void;
     (vault as any).selectedEntityId = "existing-1";
     (vault as any).createEntity.mockImplementation(
@@ -286,9 +318,6 @@ describe("IntentCreateModal", () => {
     await fireEvent.click(screen.getByTestId("intent-quick-create-toggle"));
     await fireEvent.click(screen.getByTestId("intent-character"));
 
-    // User dismisses the modal before persistence completes and selects another entity.
-    await fireEvent.click(screen.getByLabelText("Close"));
-    expect(modalUIStore.closeIntentCreateMenu).toHaveBeenCalledTimes(1);
     (vault as any).selectedEntityId = "user-picked-2";
     unmount();
 
@@ -297,7 +326,7 @@ describe("IntentCreateModal", () => {
     await Promise.resolve();
 
     expect((vault as any).selectedEntityId).toBe("user-picked-2");
-    expect(modalUIStore.closeIntentCreateMenu).toHaveBeenCalledTimes(1);
+    expect(modalUIStore.closeIntentCreateMenu).not.toHaveBeenCalled();
   });
 
   it("does not select entity in a newly switched vault if creation resolves after vault switch", async () => {

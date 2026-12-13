@@ -26,7 +26,11 @@ describe("EntityWriteMutations", () => {
     expect(context.entities[id].title).toBe("New Note");
     expect(loader.markContentLoaded).toHaveBeenCalledWith(id);
     expect(persistence.persistImmediately).toHaveBeenCalledWith([
-      { entity: context.entities[id], options: { immediate: true } },
+      {
+        entity: context.entities[id],
+        options: { immediate: true },
+        notifyOnUpdate: true,
+      },
     ]);
     expect(deps.updateEntityCount).toHaveBeenCalledWith("vault", 3);
     await writes.batchCreateEntities([
@@ -92,6 +96,7 @@ describe("EntityWriteMutations", () => {
   it("rolls back created entity when real persistence returns ok: false on disk write failure", async () => {
     const { context, recorder, repository, deps, span } = mutationTestContext();
     const saveToDisk = vi.fn().mockRejectedValue(new Error("disk full"));
+    const onEntityUpdate = vi.fn();
     const realPersistence = new EntityPersistenceService({
       repository: {
         ...repository,
@@ -103,6 +108,7 @@ describe("EntityWriteMutations", () => {
       setStatus: vi.fn(),
       status: vi.fn().mockReturnValue("idle" as const),
       setErrorMessage: vi.fn(),
+      onEntityUpdate,
       isContentLoaded: () => true,
       loadContent: vi.fn(),
       markContentLoaded: vi.fn(),
@@ -116,6 +122,7 @@ describe("EntityWriteMutations", () => {
     );
 
     expect(context.entities.lyra).toBeUndefined();
+    expect(onEntityUpdate).not.toHaveBeenCalled();
     expect(deps.updateEntityCount).not.toHaveBeenCalled();
     expect(vaultEventBus.emit).not.toHaveBeenCalled();
     expect(span.fail).toHaveBeenCalledWith("unexpected", expect.any(Function));
@@ -125,6 +132,7 @@ describe("EntityWriteMutations", () => {
     const retryId = await writes.createEntity("character", "Lyra");
     expect(retryId).toBe("lyra");
     expect(context.entities.lyra?.title).toBe("Lyra");
+    expect(onEntityUpdate).toHaveBeenCalledWith(context.entities.lyra);
   });
 
   it("rolls back created entity when persistImmediately rejects", async () => {

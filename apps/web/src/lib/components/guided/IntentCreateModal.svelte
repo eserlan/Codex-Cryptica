@@ -37,7 +37,8 @@
     { category: "custom", label: "Custom", icon: "icon-[lucide--sparkles]" },
   ];
 
-  function close() {
+  function requestClose() {
+    if (isCreating) return;
     createGeneration += 1;
     modalUIStore.closeIntentCreateMenu();
   }
@@ -84,7 +85,8 @@
       const id = await vault.createEntity(entityType, title);
       if (!isCurrentCreateContext(token, originatingVaultId)) return;
       vault.selectedEntityId = id;
-      close();
+      createGeneration += 1;
+      modalUIStore.closeIntentCreateMenu();
     } catch (err: unknown) {
       if (!isCurrentCreateContext(token, originatingVaultId)) return;
       createError = formatCreateError(err);
@@ -108,7 +110,7 @@
         : null,
     });
 
-    close();
+    requestClose();
 
     const promptText = initialPrompt.trim() || null;
 
@@ -128,7 +130,7 @@
   async function selectIntent(category: IntentCategory) {
     if (isCreating) return;
     if (!isVaultReadyForGenerators(vault) || vault.isGuest) {
-      close();
+      requestClose();
       return;
     }
 
@@ -143,7 +145,8 @@
 
 <ModalShell
   open={true}
-  onClose={close}
+  onClose={requestClose}
+  dismissible={!isCreating}
   labelledBy="intent-create-title"
   backdropClass="bg-black/60 backdrop-blur-md"
   zIndexClass="z-[200]"
@@ -162,8 +165,9 @@
       </h2>
       <button
         type="button"
-        onclick={close}
-        class="p-1.5 rounded-lg hover:bg-theme-bg text-theme-muted hover:text-theme-text transition-colors"
+        disabled={isCreating}
+        onclick={requestClose}
+        class="p-1.5 rounded-lg hover:bg-theme-bg text-theme-text transition-colors disabled:cursor-not-allowed"
         aria-label="Close"
       >
         <span class="icon-[lucide--x] w-4 h-4" aria-hidden="true"></span>
