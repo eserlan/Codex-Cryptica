@@ -1,5 +1,5 @@
 {
-  "updated_at": 1797165052,
+  "updated_at": 1797166618,
   "candidates": [
     {
       "id": "reddit-48639906174-keeping-campaign-data-in-an-ordinary-fol",
@@ -42,14 +42,14 @@
       "created_at": 1797027918
     },
     {
-      "id": "reddit-49108560749-how-do-you-handle-esser-checks-during-a-",
-      "title": "How do you handle ESSER checks during a solo adventure?",
-      "body": "A solo scene can stall when I have to leave the adventure to settle a rules question. I added native ESSER adjudication to Codex Cryptica\u2019s AI GM, so checks can happen as part of play. [Codex Cryptica](https://codexcryptica.com)\n\n- Call for a check when a scene needs one\n- Keep the ruling with the adventure that prompted it\n- Continue from the same solo play context\n\nHow do you currently fit rules checks into your solo sessions?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/screenshots/feature-run.jpg)",
+      "id": "reddit-49108560749-campaign-art-that-fits-the-notes",
+      "title": "Campaign art that fits the notes",
+      "body": "An NPC portrait that ignores the description in my notes can be harder to use than no portrait. I added campaign artwork matching in Codex Cryptica, using visual cues and themes to find a better fit. [Codex Cryptica](https://codexcryptica.com)\n\n- NPC portraits can match their descriptions\n- Worlds can get theme-appropriate illustrations\n- Curated art is shared between vaults and generators\n- Silhouettes are there when a fitting image isn\u2019t available\n\nWhen picking campaign art, do you start with a character\u2019s description or the world\u2019s theme?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/announcements/character-nkiru-okafor.jpg)",
       "url": "",
-      "image_url": "https://assets.codexcryptica.com/screenshots/feature-run.jpg",
+      "image_url": "https://assets.codexcryptica.com/announcements/character-nkiru-okafor.jpg",
       "source_id": "49108560749",
       "status": "approved",
-      "created_at": 1797165052
+      "created_at": 1797166618
     }
   ]
 }
