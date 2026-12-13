@@ -53,6 +53,29 @@ describe("AdminAuditEntrySchema", () => {
     ).toBe(false);
   });
 
+  it("accepts optional key and sha256 on artwork upload entries and rejects malformed ones", () => {
+    const validUpload = {
+      ...entry,
+      action: "artwork.upload",
+      target: { kind: "artwork", id: "npc-fantasy-smith-01-display" },
+      key: "adventure-artwork/npc-fantasy-smith-01-display-abcdef123456.webp",
+      sha256: "a".repeat(64),
+    };
+    expect(AdminAuditEntrySchema.safeParse(validUpload).success).toBe(true);
+    expect(
+      AdminAuditEntrySchema.safeParse({
+        ...validUpload,
+        sha256: "not-hex",
+      }).success,
+    ).toBe(false);
+    expect(
+      AdminAuditEntrySchema.safeParse({
+        ...validUpload,
+        key: "x".repeat(257),
+      }).success,
+    ).toBe(false);
+  });
+
   it("reads legacy free-text reasons while write validation rejects them", () => {
     expect(
       AdminAuditEntrySchema.safeParse({ ...entry, reason: "Report r-1" })

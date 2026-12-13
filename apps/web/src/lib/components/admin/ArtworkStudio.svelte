@@ -163,6 +163,7 @@
 
   async function generateAndEncode(signal: AbortSignal): Promise<void> {
     const sentPrompt = prompt.trim();
+    const actor = reviewer.trim();
     const result = await service.generate(
       token,
       {
@@ -170,6 +171,7 @@
         orientation,
         quality,
         proposalKey: proposal.key,
+        ...(actor ? { reviewer: actor } : {}),
       },
       signal,
     );
@@ -236,17 +238,20 @@
     publishing = true;
     error = "";
     try {
+      const actor = reviewer.trim() || undefined;
       const display = await service.upload(
         token,
         publishId,
         "display",
         variants.display.blob,
+        actor,
       );
       const preview = await service.upload(
         token,
         publishId,
         "preview",
         variants.preview.blob,
+        actor,
       );
       if (display.auditFailed || preview.auditFailed) {
         warning = "Published, but the audit log could not record it.";

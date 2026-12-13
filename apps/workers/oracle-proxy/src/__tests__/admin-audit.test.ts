@@ -78,6 +78,27 @@ describe("admin audit log", () => {
     expect(entries[1]).not.toHaveProperty("actor");
   });
 
+  it("records optional R2 key and sha256 on artwork.upload audit entries", async () => {
+    const env = makeEnv();
+    const sha256 = "f".repeat(64);
+    const key =
+      "adventure-artwork/npc-fantasy-smith-01-display-ffffffffffff.webp";
+    await appendAuditEntry(env, {
+      action: "artwork.upload",
+      target: { kind: "artwork", id: "npc-fantasy-smith-01-display" },
+      actor: "Mira Voss",
+      key,
+      sha256,
+    });
+    const { entries } = await listAuditEntries(env, undefined);
+    expect(entries[0]).toMatchObject({
+      action: "artwork.upload",
+      actor: "Mira Voss",
+      key,
+      sha256,
+    });
+  });
+
   it("refuses an actor that is too long and records nothing", async () => {
     const env = makeEnv();
     const ok = await appendAuditEntry(env, {

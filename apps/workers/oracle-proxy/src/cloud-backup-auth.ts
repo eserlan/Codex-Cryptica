@@ -11,6 +11,7 @@ import {
   storageUnavailable,
   readJsonBody,
 } from "./cloud-backup-http";
+import { timingSafeEqualString } from "./session";
 
 /** Reads the bearer credential, tolerating a bare token like the sibling routes. */
 export function bearerToken(request: Request): string | null {
@@ -90,11 +91,15 @@ export async function authorize(
   };
 }
 
-export function isAdmin(request: Request, env: CloudBackupEnv): boolean {
+export async function isAdmin(
+  request: Request,
+  env: CloudBackupEnv,
+): Promise<boolean> {
   const expected = env.CLOUD_BACKUP_ADMIN_TOKEN;
-  // Closed by default: with no secret configured, no request is an admin.
-  if (!expected) return false;
-  return bearerToken(request) === expected;
+  const provided = bearerToken(request);
+  // Closed by default: with no secret configured or no token provided, no request is an admin.
+  if (!expected || !provided) return false;
+  return timingSafeEqualString(provided, expected);
 }
 
 /**

@@ -56,8 +56,14 @@ export const AdminAuditEntrySchema = z
     target: AdminAuditTargetSchema,
     // Read compatibility: older audit records allowed free-text reasons.
     reason: z.string().trim().max(500).optional(),
-    // Optional so older entries still read; set by the vocabulary routes only.
+    // Optional so older entries still read; set by operator artwork/vocabulary routes.
     actor: z.string().trim().min(1).max(64).optional(),
+    // Content-addressed R2 object key and digest for uploaded artwork variants.
+    key: z.string().trim().min(1).max(256).optional(),
+    sha256: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
   })
   .strict();
 

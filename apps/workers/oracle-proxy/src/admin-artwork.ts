@@ -17,8 +17,13 @@ import {
   type CurationReviewState,
   type ArtworkGenerateRequest,
   artworkOrientationForId,
+  normalizeAdminActor,
   type ArtworkVariantName,
 } from "../../../../packages/schema/src/admin-artwork";
+import {
+  enforceAdminArtworkGenerateRateLimit,
+  type RateLimiterBinding,
+} from "./rate-limiting";
 import { webpDimensions } from "./webp-dimensions";
 
 /**
@@ -37,6 +42,7 @@ import { webpDimensions } from "./webp-dimensions";
 export interface AdminArtworkEnv extends CloudBackupEnv {
   OPENAI_API_KEY?: string;
   ANSWER_AGGREGATES?: D1DatabaseLike;
+  ADMIN_ARTWORK_GENERATE_RATE_LIMITER?: RateLimiterBinding;
 }
 
 const MAX_DEMAND_ROWS = 5000;
@@ -505,6 +511,9 @@ export async function handleAdminArtworkGenerate(
   fetchImpl: typeof fetch = fetch,
   timeoutMs = GENERATE_TIMEOUT_MS,
 ): Promise<Response> {
+  const limited = await enforceAdminArtworkGenerateRateLimit(request, env);
+  if (limited) return limited;
+
   if (!env.OPENAI_API_KEY) {
     return fail(
       request,
@@ -557,9 +566,14 @@ export async function handleAdminArtworkGenerate(
     timeoutSignal,
   );
   if (image instanceof Response) return image;
+  const actor = normalizeAdminActor(
+    input.reviewer,
+    request.headers.get("X-Admin-Actor"),
+  );
   const audited = await appendAuditEntry(env, {
     action: "artwork.generate",
     target: { kind: "artwork", id: input.proposalKey.slice(0, 200) },
+    ...(actor ? { actor } : {}),
   });
   return withAudit(
     request,
@@ -640,9 +654,13 @@ export async function handleAdminArtworkUpload(
   await env.BUCKET.put(key, buffer, {
     httpMetadata: { contentType: "image/webp", cacheControl: IMMUTABLE },
   });
+  const actor = normalizeAdminActor(request.headers.get("X-Admin-Actor"));
   const audited = await appendAuditEntry(env, {
     action: "artwork.upload",
     target: { kind: "artwork", id: `${id}-${variant}` },
+    key,
+    sha256,
+    ...(actor ? { actor } : {}),
   });
   return withAudit(request, { ...result, existed: false }, audited, env);
 }

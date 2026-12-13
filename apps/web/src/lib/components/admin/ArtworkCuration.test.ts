@@ -345,6 +345,8 @@ describe("artwork curation: studio", () => {
       "display",
       "preview",
     ]);
+    expect(upload.mock.calls[0][4]).toBe("Mira");
+    expect(upload.mock.calls[1][4]).toBe("Mira");
     expect(addAsset).toHaveBeenCalledTimes(1);
     const [, asset, input] = addAsset.mock.calls[0];
     expect(asset.id).toBe(id);
@@ -367,6 +369,43 @@ describe("artwork curation: studio", () => {
       (studio.getByRole("button", { name: /Generate/ }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
+  });
+
+  it("refreshes reviews and draft state after Studio publishes an artwork", async () => {
+    const { service, vocabularyService, draft } = setup();
+    const reviewsSpy = vi.spyOn(service, "reviews");
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-2",
+    });
+    vi.spyOn(service, "upload").mockImplementation(
+      async (_token, _id, variant) =>
+        variant === "display"
+          ? uploaded("display", 768, 1024)
+          : uploaded("preview", 240, 320),
+    );
+    const studio = await openStudio(service);
+    const draftCallsBefore = draft.mock.calls.length;
+    const reviewCallsBefore = reviewsSpy.mock.calls.length;
+
+    reviewsSpy.mockResolvedValue({
+      reviews: {
+        "npc:pirate:official:human+official:adult+female": "approved",
+        "atmo:pirate:dawn+interior+quiet+town:dawn+interior+quiet+town:any":
+          "deferred",
+      },
+    });
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    await fireEvent.click(
+      await studio.findByRole("button", { name: /^Publish$/ }),
+    );
+    await studio.findByTestId("catalogue-added");
+
+    await vi.waitFor(() => {
+      expect(reviewCallsBefore).toBeLessThan(reviewsSpy.mock.calls.length);
+      expect(draftCallsBefore).toBeLessThan(draft.mock.calls.length);
+    });
+    expect(vocabularyService.draft).toHaveBeenCalled();
   });
 
   it("shows the worker's error and publishes nothing", async () => {
@@ -1105,6 +1144,86 @@ describe("artwork curation: candidate words", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Candidates down",
     );
+  });
+
+  it("refreshes ArtworkCuration vocabulary state when a candidate word is added so Proposals reflects it", async () => {
+    const stagingFp = "e".repeat(64);
+    const initialDraft = makeDraft({
+      environments: [
+        {
+          environment: "staging",
+          fingerprint: stagingFp,
+          release: 1,
+          bundled: false,
+          recent: [],
+          healthy: true,
+        },
+        {
+          environment: "prod",
+          fingerprint: null,
+          release: null,
+          bundled: true,
+          recent: [],
+          healthy: true,
+        },
+      ],
+    });
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    const draftSpy = vi
+      .spyOn(vocabularyService, "draft")
+      .mockResolvedValue(initialDraft);
+    vi.spyOn(vocabularyService, "vocabularyFor").mockResolvedValue(
+      getBundledArtworkVocabulary(),
+    );
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+    const demandSpy = vi.spyOn(service, "demand").mockResolvedValue({
+      items: [demandRow()],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+    vi.spyOn(service, "candidates").mockResolvedValue(response([candidate()]));
+    vi.spyOn(vocabularyService, "saveWord").mockResolvedValue({
+      word: "scarred",
+      draftRevision: 4,
+    });
+
+    render(ArtworkCuration, {
+      props: {
+        service,
+        token: "admin",
+        vocabularyService,
+        storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+      },
+    });
+
+    await screen.findAllByTestId("artwork-proposal");
+    const initialDraftCalls = draftSpy.mock.calls.length;
+    const initialDemandCalls = demandSpy.mock.calls.length;
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Candidate words" }),
+    );
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /Add to vocabulary/ }),
+    );
+    await fireEvent.change(screen.getByLabelText("Kind of word"), {
+      target: { value: "feature" },
+    });
+    await fireEvent.click(
+      within(screen.getByRole("cell", { name: /Kind of word/ })).getByRole(
+        "button",
+        { name: "Add to vocabulary" },
+      ),
+    );
+
+    await vi.waitFor(() => {
+      expect(draftSpy.mock.calls.length).toBeGreaterThan(initialDraftCalls);
+      expect(demandSpy.mock.calls.length).toBeGreaterThan(initialDemandCalls);
+    });
   });
 });
 

@@ -1026,6 +1026,108 @@ describe("admin artwork: generate", () => {
     });
     expect(auditActions(env)).toEqual([]);
   });
+
+  it("enforces ADMIN_ARTWORK_GENERATE_RATE_LIMITER with CORS-safe 429 RATE_LIMITED and runs auth before rate limiting", async () => {
+    const limit = vi.fn(async () => ({ success: false }));
+    const fetchImpl = vi.fn();
+    const env = makeEnv({
+      ALLOWED_ORIGINS: "https://staging.codexcryptica.com",
+      ADMIN_ARTWORK_GENERATE_RATE_LIMITER: { limit },
+    });
+
+    // Unauthenticated callers still receive 404 before rate limiting runs.
+    const unauth = await handleAdminRoutes(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer wrong",
+          Origin: "https://staging.codexcryptica.com",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(valid),
+      }),
+      env,
+      "/api/admin/artwork/generate",
+      { fetchImpl: fetchImpl as unknown as typeof fetch },
+    );
+    expect(unauth?.status).toBe(404);
+    expect(limit).not.toHaveBeenCalled();
+
+    // Authenticated requests hitting the limiter get CORS-safe 429 RATE_LIMITED.
+    const limited = await handleAdminRoutes(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${ADMIN_TOKEN}`,
+          Origin: "https://staging.codexcryptica.com",
+          "CF-Connecting-IP": "203.0.113.10",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(valid),
+      }),
+      env,
+      "/api/admin/artwork/generate",
+      { fetchImpl: fetchImpl as unknown as typeof fetch },
+    );
+    expect(limited?.status).toBe(429);
+    expect(limited?.headers.get("Access-Control-Allow-Origin")).toBe(
+      "https://staging.codexcryptica.com",
+    );
+    expect(limited?.headers.get("Retry-After")).toBe("60");
+    expect(await limited?.json()).toEqual({
+      error: {
+        message:
+          "Too many artwork generation requests. Please try again later.",
+        code: "RATE_LIMITED",
+      },
+    });
+    expect(limit).toHaveBeenCalledWith({ key: "203.0.113.10" });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(auditActions(env)).toEqual([]);
+  });
+
+  it("records normalized, bounded actor from body reviewer or X-Admin-Actor header on artwork.generate", async () => {
+    const env = makeEnv();
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ data: [{ b64_json: "AAAA" }] })),
+    );
+
+    await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        headers: { "X-Admin-Actor": "Header Operator" },
+        body: JSON.stringify({
+          ...valid,
+          reviewer: `  Mira\nVoss   ${"x".repeat(80)}`,
+        }),
+      }),
+      env,
+      fetchImpl as unknown as typeof fetch,
+    );
+
+    await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        headers: { "X-Admin-Actor": "  Alex\tRowan  " },
+        body: JSON.stringify(valid),
+      }),
+      env,
+      fetchImpl as unknown as typeof fetch,
+    );
+
+    const entries = auditActions(env);
+    expect(entries).toHaveLength(2);
+    const bodyActorEntry = entries.find((e) =>
+      String(e.actor ?? "").startsWith("Mira Voss"),
+    );
+    const headerActorEntry = entries.find((e) => e.actor === "Alex Rowan");
+    expect(bodyActorEntry?.actor).toHaveLength(64);
+    expect(headerActorEntry).toMatchObject({
+      action: "artwork.generate",
+      actor: "Alex Rowan",
+    });
+  });
 });
 
 describe("admin artwork: upload", () => {
@@ -1056,6 +1158,43 @@ describe("admin artwork: upload", () => {
     expect(auditActions(env).map((entry) => entry.action)).toEqual([
       "artwork.upload",
     ]);
+    expect(auditActions(env)[0]).toMatchObject({
+      action: "artwork.upload",
+      target: { kind: "artwork", id: "npc-fantasy-smith-03-display" },
+      key: body.key,
+      sha256: body.sha256,
+    });
+    expect(auditActions(env)[0]).not.toHaveProperty("actor");
+  });
+
+  it("records normalized actor from X-Admin-Actor on artwork.upload", async () => {
+    const env = makeEnv();
+    const bytes = webp(768, 1024);
+    const response = await handleAdminRoutes(
+      new Request(
+        "https://example.test/api/admin/artwork/assets/npc-fantasy-smith-04/display",
+        {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${ADMIN_TOKEN}`,
+            "X-Admin-Actor": "  Mira\tVoss  ",
+          },
+          body: bytes,
+        },
+      ),
+      env,
+      "/api/admin/artwork/assets/npc-fantasy-smith-04/display",
+    );
+    expect(response?.status).toBe(200);
+    const payload = (await response?.json()) as { key: string; sha256: string };
+    const [entry] = auditActions(env);
+    expect(entry).toMatchObject({
+      action: "artwork.upload",
+      target: { kind: "artwork", id: "npc-fantasy-smith-04-display" },
+      actor: "Mira Voss",
+      key: payload.key,
+      sha256: payload.sha256,
+    });
   });
 
   it("is idempotent for identical bytes", async () => {

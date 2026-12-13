@@ -20,7 +20,11 @@ import {
   withArtworkVocabulary,
   type ArtworkVocabulary,
 } from "@codex/adventure-artwork-engine/vocabulary";
-import type { ArtworkOrientation, ArtworkVariantName } from "schema";
+import {
+  normalizeAdminActor,
+  type ArtworkOrientation,
+  type ArtworkVariantName,
+} from "schema";
 import { AdminConsoleService, type Audited } from "./admin-console";
 
 /**
@@ -333,6 +337,11 @@ export interface CandidateWordsResponse {
   truncated: boolean;
 }
 
+function actorHeaders(actor?: string): Record<string, string> | undefined {
+  const normalized = normalizeAdminActor(actor);
+  return normalized ? { "X-Admin-Actor": normalized } : undefined;
+}
+
 export class ArtworkCurationService extends AdminConsoleService {
   candidates(
     token: string,
@@ -388,26 +397,37 @@ export class ArtworkCurationService extends AdminConsoleService {
       orientation: ArtworkOrientation;
       quality: ArtworkQuality;
       proposalKey: string;
+      reviewer?: string;
     },
     signal?: AbortSignal,
+    actor?: string,
   ) {
+    const headers = actorHeaders(actor ?? input.reviewer);
     return this.call<{ image: string; model?: string } & Audited>(
       "/api/admin/artwork/generate",
       token,
       {
         method: "POST",
         body: input,
+        ...(headers ? { headers } : {}),
         signal,
         timeoutMs: GENERATE_CLIENT_TIMEOUT_MS,
       },
     );
   }
 
-  upload(token: string, id: string, variant: ArtworkVariantName, blob: Blob) {
+  upload(
+    token: string,
+    id: string,
+    variant: ArtworkVariantName,
+    blob: Blob,
+    actor?: string,
+  ) {
+    const headers = actorHeaders(actor);
     return this.call<PublishedVariant & Audited>(
       `/api/admin/artwork/assets/${encodeURIComponent(id)}/${variant}`,
       token,
-      { method: "PUT", raw: blob },
+      { method: "PUT", raw: blob, ...(headers ? { headers } : {}) },
     );
   }
 }

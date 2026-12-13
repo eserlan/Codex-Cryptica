@@ -261,6 +261,26 @@
     }
   }
 
+  async function refreshAfterStudioAdd(asset: ArtworkAsset) {
+    if (!draftAssets.some((a) => a.id === asset.id)) {
+      draftAssets = [...draftAssets, asset];
+    }
+    const loadRequest = ++latestLoadRequest;
+    try {
+      const saved = await service.reviews(token);
+      if (loadRequest !== latestLoadRequest) return;
+      reviews = saved.reviews;
+      reviewsDamaged = saved.damaged === true;
+      if (!(await loadLive()) || loadRequest !== latestLoadRequest) return;
+      if (!draftAssets.some((a) => a.id === asset.id)) {
+        draftAssets = [...draftAssets, asset];
+      }
+      await rebuild();
+    } catch {
+      // Keep the locally added draft asset even if background refresh fails.
+    }
+  }
+
   $effect(() => {
     void load();
   });
@@ -418,6 +438,7 @@
       {token}
       {assets}
       {reviewer}
+      onchanged={() => void load()}
     />
   {:else if view === "vocabulary"}
     <ArtworkVocabularyView
@@ -469,7 +490,7 @@
         catalogue={takenAssets}
         vocabulary={live}
         {reviewer}
-        onadded={(asset) => (draftAssets = [...draftAssets, asset])}
+        onadded={(asset) => void refreshAfterStudioAdd(asset)}
         onclose={() => (studio = null)}
       />
     {/key}

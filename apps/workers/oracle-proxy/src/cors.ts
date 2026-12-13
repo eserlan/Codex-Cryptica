@@ -30,7 +30,7 @@ const DEFAULT_ALLOWED_ORIGINS = [
 ];
 
 export const CORS_ALLOW_HEADERS =
-  "Content-Type, Authorization, X-Requested-With, X-Turnstile-Token, X-Filename, X-Codex-Automation-Key, X-Codex-Device-Id, If-None-Match";
+  "Content-Type, Authorization, X-Requested-With, X-Turnstile-Token, X-Filename, X-Codex-Automation-Key, X-Codex-Device-Id, X-Admin-Actor, If-None-Match";
 export const CORS_ALLOW_METHODS = "GET, POST, PUT, DELETE, OPTIONS";
 
 export function handleCorsPreflight(request: Request, env: CorsEnv): Response {

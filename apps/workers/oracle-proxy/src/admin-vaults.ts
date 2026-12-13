@@ -135,7 +135,7 @@ async function dispatchAdminVaultRoute(
 ): Promise<Response> {
   // Same answer for a wrong token and an unknown path, as on the other admin
   // routes, so probing learns nothing.
-  if (!isAdmin(request, env)) {
+  if (!(await isAdmin(request, env))) {
     return json(request, { error: { message: "Not found" } }, 404, {}, env);
   }
   if (request.method !== "GET") {

@@ -25,6 +25,10 @@ export interface AuditInput {
   reason?: AdminModerationReason;
   /** The typed-in reviewer name, for routes that record one. */
   actor?: string;
+  /** Uploaded R2 object key, for artwork.upload. */
+  key?: string;
+  /** Uploaded R2 object SHA-256 hex digest, for artwork.upload. */
+  sha256?: string;
 }
 
 export interface AuditDeps {
@@ -60,6 +64,8 @@ export async function appendAuditEntry(
       },
       ...(input.reason ? { reason: input.reason } : {}),
       ...(input.actor ? { actor: input.actor } : {}),
+      ...(input.key ? { key: input.key } : {}),
+      ...(input.sha256 ? { sha256: input.sha256 } : {}),
     });
     await env.BUCKET.put(auditKey(at, id), JSON.stringify(entry), {
       httpMetadata: { contentType: "application/json" },
