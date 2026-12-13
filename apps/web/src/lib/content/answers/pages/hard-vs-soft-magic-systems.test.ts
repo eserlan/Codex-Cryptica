@@ -54,7 +54,7 @@ describe("hard-vs-soft-magic-systems editorial consistency (#5675)", () => {
     expect(intro).toContain("At falling tide");
     expect(intro).toContain("Its rule is fixed in both versions");
     expect(intro).toContain(
-      "three strikes at falling tide open a narrow current towards the breakwater for one song",
+      "three strikes at falling tide open that current for one song",
     );
     expect(intro).toContain("the bell opens only once each falling tide");
     expect(intro).toContain(
@@ -69,8 +69,8 @@ describe("hard-vs-soft-magic-systems editorial consistency (#5675)", () => {
     expect(hardVersion).toContain(
       "An earlier scene gives readers or players the full rule, including the once-per-tide limit",
     );
-    expect(hardVersion).toContain("stage at its entrance");
-    expect(hardVersion).toContain("put the slow heavy boat first");
+    expect(hardVersion).toContain("shows which gap the current enters");
+    expect(hardVersion).toContain("line up there before the bell rings");
     expect(hardVersion).toContain(
       "the fleet clears the shoal before the current closes",
     );
@@ -78,14 +78,15 @@ describe("hard-vs-soft-magic-systems editorial consistency (#5675)", () => {
       "a current led a lost fleet home, and she was silent until sunrise",
     );
     expect(softVersion).toContain(
-      "They put rowers at the oars, queue just outside the shoal and choose a seaworthy skiff to scout",
+      "With several gaps looking passable, they send a seaworthy skiff to find the safe route",
     );
     expect(softVersion).toContain(
-      "the current closes while the last heavy boat is still outside",
+      "waiting has used enough of the one-song opening that the trailing boat cannot cross before it closes",
     );
     expect(softVersion).toContain(
-      "After it closes, the crew strike the bell three times again; no current answers",
+      "After it closes, the crew strike the bell three times again; it stays silent",
     );
+    expect(softVersion).toContain("they cannot count on another opening");
     expect(softVersion).toContain("anchor in the reef's lee and ride it out");
     expect(softVersion).toContain(
       "ask the scouting skiff to return through the shoal with a towline",
