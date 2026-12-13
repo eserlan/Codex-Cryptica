@@ -4,10 +4,19 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import {
+  BUNDLED_ARTWORK_VOCABULARY,
+  buildArtworkRelease,
+  compileArtworkVocabulary,
+  effectiveArtworkAssets,
+  resetActiveArtworkVocabulary,
+  withArtworkVocabulary,
+} from "@codex/adventure-artwork-engine/vocabulary";
+import {
   PORTRAIT_GALLERY_TYPES,
   selectGalleryAssets,
   extractGalleryFacets,
   filterGalleryAssets,
+  reconcileGalleryFilters,
   formatCueLabel,
   formatGenreLabel,
   formatTypeLabel,
@@ -32,6 +41,7 @@ describe("portrait-gallery", () => {
   });
 
   afterEach(() => {
+    resetActiveArtworkVocabulary();
     vi.unstubAllGlobals();
   });
 
@@ -333,6 +343,152 @@ describe("portrait-gallery", () => {
       await expect(
         downloadPortraitAsset(asset, fetchMock as unknown as typeof fetch),
       ).rejects.toThrow("Network failure");
+    });
+  });
+
+  describe("reconcileGalleryFilters", () => {
+    it("preserves valid filter selections and search text while resetting disappeared facets", () => {
+      const assets = [
+        makeAsset({
+          id: "npc-1",
+          type: "npc",
+          genres: ["fantasy"],
+          primaryCues: ["elf", "ranger"],
+          demographicCues: ["female"],
+        }),
+        makeAsset({
+          id: "monster-1",
+          type: "monster",
+          genres: ["horror"],
+          primaryCues: ["dragon"],
+          demographicCues: undefined,
+        }),
+      ];
+      const multiTypeFacets = extractGalleryFacets(assets);
+      expect(
+        reconcileGalleryFilters(
+          {
+            searchQuery: "forest",
+            type: "monster",
+            genre: "fantasy",
+            role: "ranger",
+            ancestry: "elf",
+            demographic: "female",
+          },
+          multiTypeFacets,
+        ),
+      ).toEqual({
+        searchQuery: "forest",
+        type: "monster",
+        genre: "fantasy",
+        role: "ranger",
+        ancestry: "elf",
+        demographic: "female",
+      });
+
+      const npcOnlyFacets = extractGalleryFacets([assets[0]]);
+      expect(
+        reconcileGalleryFilters(
+          {
+            searchQuery: "forest",
+            type: "monster",
+            genre: "horror",
+            role: "dragon",
+            ancestry: "tiefling",
+            demographic: "male",
+          },
+          npcOnlyFacets,
+        ),
+      ).toEqual({
+        searchQuery: "forest",
+        type: "all",
+        genre: "all",
+        role: "all",
+        ancestry: "all",
+        demographic: "all",
+      });
+
+      expect(
+        reconcileGalleryFilters(
+          {
+            searchQuery: "",
+            type: "npc",
+            genre: "fantasy",
+            role: "ranger",
+            ancestry: "elf",
+            demographic: "female",
+          },
+          npcOnlyFacets,
+        ).type,
+      ).toBe("all");
+    });
+  });
+
+  describe("runtime vocabulary and release asset overrides", () => {
+    it("classifies newly added ancestry words and reflects runtime assets and assetTags overrides", async () => {
+      const guard = seedArtwork.find((a) => a.id === "npc-fantasy-guard-03")!;
+      const studioPortrait = makeAsset({
+        id: "npc-fantasy-aasimar-99",
+        type: "npc",
+        genres: ["fantasy"],
+        primaryCues: ["paladin", "aasimar"],
+        demographicCues: ["female", "young"],
+        alt: "Aasimar paladin holding a lantern.",
+      });
+
+      const { document, issues } = await buildArtworkRelease({
+        bundled: BUNDLED_ARTWORK_VOCABULARY,
+        words: [
+          {
+            word: "aasimar",
+            facets: ["ancestry"],
+            synonyms: [],
+            status: "active",
+            origin: "admin",
+            seq: 1,
+          },
+        ],
+        tags: [
+          {
+            assetId: guard.id,
+            version: guard.version,
+            tags: {
+              ...guard,
+              primaryCues: ["aasimar", "guard"],
+            },
+          },
+        ],
+        assets: [studioPortrait],
+        seed: seedArtwork,
+        release: 1,
+      });
+      expect(issues).toEqual([]);
+
+      const vocabulary = compileArtworkVocabulary(document);
+      const effective = effectiveArtworkAssets(seedArtwork, vocabulary);
+      const selected = selectGalleryAssets(effective, PORTRAIT_GALLERY_TYPES);
+
+      expect(selected.some((a) => a.id === "npc-fantasy-aasimar-99")).toBe(
+        true,
+      );
+
+      withArtworkVocabulary(vocabulary, () => {
+        const facets = extractGalleryFacets(selected);
+        expect(
+          facets.ancestries.find((a) => a.value === "aasimar")?.count,
+        ).toBe(2);
+        expect(facets.roles.some((r) => r.value === "aasimar")).toBe(false);
+
+        const aasimarMatches = filterGalleryAssets(selected, {
+          ancestry: "aasimar",
+        });
+        expect(aasimarMatches.map((a) => a.id)).toContain(
+          "npc-fantasy-aasimar-99",
+        );
+        expect(aasimarMatches.map((a) => a.id)).toContain(guard.id);
+
+        expect(formatPortraitTitle(studioPortrait)).toBe("Aasimar Paladin");
+      });
     });
   });
 });

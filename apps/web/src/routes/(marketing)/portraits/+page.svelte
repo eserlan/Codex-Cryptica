@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
+  import { isNpcAncestryCue } from "@codex/adventure-artwork-engine/cues";
   import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
   import SeoHead from "#lib/components/seo/SeoHead.svelte";
   import PortraitCard from "#lib/components/portraits/PortraitCard.svelte";
@@ -9,14 +11,28 @@
     PORTRAIT_GALLERY_TYPES,
     extractGalleryFacets,
     filterGalleryAssets,
+    reconcileGalleryFilters,
     selectGalleryAssets,
     type ArtworkAssetType,
   } from "#lib/components/portraits/portrait-gallery";
+  import { defaultArtworkCatalogue } from "#lib/services/adventure/artwork/default-artwork-catalogue.js";
   import { buildAbsoluteUrl } from "#lib/seo/site.js";
   import { basePath } from "#lib/utils/base-path.js";
 
-  const allPortraits = selectGalleryAssets(seedArtwork, PORTRAIT_GALLERY_TYPES);
-  const facets = extractGalleryFacets(allPortraits);
+  let sourceAssets = $state<readonly ArtworkAsset[]>(seedArtwork);
+  let catalogueRevision = $state(0);
+
+  const ancestryClassifier = $derived.by(() => {
+    const _revision = catalogueRevision;
+    return (cue: string) => isNpcAncestryCue(cue);
+  });
+
+  const allPortraits = $derived(
+    selectGalleryAssets(sourceAssets, PORTRAIT_GALLERY_TYPES),
+  );
+  const facets = $derived(
+    extractGalleryFacets(allPortraits, ancestryClassifier),
+  );
   const cleanBase = $derived(basePath());
 
   let searchQuery = $state("");
@@ -25,17 +41,27 @@
   let selectedRole = $state("all");
   let selectedAncestry = $state("all");
   let selectedDemographic = $state("all");
-  let activeAsset = $state<ArtworkAsset | null>(null);
+  let activeAssetId = $state<string | null>(null);
+
+  const activeAsset = $derived(
+    activeAssetId
+      ? (allPortraits.find((portrait) => portrait.id === activeAssetId) ?? null)
+      : null,
+  );
 
   const filteredPortraits = $derived(
-    filterGalleryAssets(allPortraits, {
-      searchQuery,
-      type: selectedType,
-      genre: selectedGenre,
-      role: selectedRole,
-      ancestry: selectedAncestry,
-      demographic: selectedDemographic,
-    }),
+    filterGalleryAssets(
+      allPortraits,
+      {
+        searchQuery,
+        type: selectedType,
+        genre: selectedGenre,
+        role: selectedRole,
+        ancestry: selectedAncestry,
+        demographic: selectedDemographic,
+      },
+      ancestryClassifier,
+    ),
   );
 
   const hasActiveFilters = $derived(
@@ -55,6 +81,50 @@
     selectedAncestry = "all";
     selectedDemographic = "all";
   }
+
+  async function hydrateRuntimeCatalogue(isActive: () => boolean) {
+    try {
+      const runtimeAssets = await defaultArtworkCatalogue.get();
+      if (!isActive() || !runtimeAssets) return;
+
+      const nextPortraits = selectGalleryAssets(
+        runtimeAssets,
+        PORTRAIT_GALLERY_TYPES,
+      );
+      if (nextPortraits.length === 0) return;
+
+      const nextFacets = extractGalleryFacets(nextPortraits, isNpcAncestryCue);
+      const reconciled = reconcileGalleryFilters(
+        {
+          searchQuery,
+          type: selectedType,
+          genre: selectedGenre,
+          role: selectedRole,
+          ancestry: selectedAncestry,
+          demographic: selectedDemographic,
+        },
+        nextFacets,
+      );
+
+      sourceAssets = runtimeAssets;
+      catalogueRevision += 1;
+      selectedType = reconciled.type;
+      selectedGenre = reconciled.genre;
+      selectedRole = reconciled.role;
+      selectedAncestry = reconciled.ancestry;
+      selectedDemographic = reconciled.demographic;
+    } catch {
+      // Fail-closed fallback: keep rendering the bundled seedArtwork gallery.
+    }
+  }
+
+  onMount(() => {
+    let active = true;
+    void hydrateRuntimeCatalogue(() => active);
+    return () => {
+      active = false;
+    };
+  });
 </script>
 
 <SeoHead
@@ -171,7 +241,8 @@
         {#each filteredPortraits as portrait (portrait.id)}
           <PortraitCard
             asset={portrait}
-            onSelect={(selected) => (activeAsset = selected)}
+            isAncestryCue={ancestryClassifier}
+            onSelect={(selected) => (activeAssetId = selected.id)}
           />
         {/each}
       </div>
@@ -231,4 +302,8 @@
   </main>
 </div>
 
-<PortraitLightbox asset={activeAsset} onClose={() => (activeAsset = null)} />
+<PortraitLightbox
+  asset={activeAsset}
+  isAncestryCue={ancestryClassifier}
+  onClose={() => (activeAssetId = null)}
+/>

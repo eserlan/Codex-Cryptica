@@ -1,16 +1,23 @@
 <script lang="ts">
   import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
-  import { formatGenreLabel, formatPortraitTitle } from "./portrait-gallery";
+  import { isNpcAncestryCue } from "@codex/adventure-artwork-engine/cues";
+  import {
+    formatGenreLabel,
+    formatPortraitTitle,
+    type AncestryCuePredicate,
+  } from "./portrait-gallery";
 
   let {
     asset,
     onSelect,
+    isAncestryCue = isNpcAncestryCue,
   }: {
     asset: ArtworkAsset;
     onSelect: (asset: ArtworkAsset) => void;
+    isAncestryCue?: AncestryCuePredicate;
   } = $props();
 
-  const title = $derived(formatPortraitTitle(asset));
+  const title = $derived(formatPortraitTitle(asset, isAncestryCue));
   const primaryGenre = $derived(
     asset.genres[0] ? formatGenreLabel(asset.genres[0]) : "",
   );
