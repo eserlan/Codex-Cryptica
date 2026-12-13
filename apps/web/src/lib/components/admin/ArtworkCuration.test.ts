@@ -384,6 +384,75 @@ describe("artwork curation: studio", () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
+  it("stays silent when closed while generating, and distinguishes timeout, 502, 499, and network errors", async () => {
+    const { service } = setup();
+
+    // 1. Timeout (504 / 524 / CLIENT_TIMEOUT) mentions retrying or switching quality to medium
+    vi.spyOn(service, "generate").mockRejectedValueOnce(
+      new AdminConsoleError("The image service timed out.", 504, {
+        code: "UPSTREAM_TIMEOUT",
+      }),
+    );
+    const studio = await openStudio(service);
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    const timeoutAlert = (await studio.findByRole("alert")).textContent ?? "";
+    expect(timeoutAlert).toMatch(/timed out/i);
+    expect(timeoutAlert).toMatch(/medium/);
+
+    // 2. Upstream 502 preserves the Worker's real upstream error message
+    vi.spyOn(service, "generate").mockRejectedValueOnce(
+      new AdminConsoleError(
+        "Image generation failed: Your prompt was rejected.",
+        502,
+        { code: "UPSTREAM_ERROR" },
+      ),
+    );
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    expect((await studio.findByRole("alert")).textContent).toBe(
+      "Image generation failed: Your prompt was rejected.",
+    );
+
+    // 3. Unexpected 499/abort while studio stays open
+    vi.spyOn(service, "generate").mockRejectedValueOnce(
+      new AdminConsoleError("Generation cancelled", 499, {
+        code: "GENERATION_CANCELLED",
+      }),
+    );
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    expect((await studio.findByRole("alert")).textContent).toMatch(
+      /cancelled/i,
+    );
+
+    // 4. Genuine network failure
+    vi.spyOn(service, "generate").mockRejectedValueOnce(
+      new AdminConsoleError("Could not reach the worker.", undefined, {
+        code: "NETWORK_ERROR",
+      }),
+    );
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    expect((await studio.findByRole("alert")).textContent).toMatch(
+      /network error/i,
+    );
+
+    // 5. Closing the studio aborts the in-flight request silently with no alert
+    let capturedSignal: AbortSignal | undefined;
+    vi.spyOn(service, "generate").mockImplementationOnce(
+      (_token, _input, signal) =>
+        new Promise((_resolve, reject) => {
+          capturedSignal = signal;
+          signal?.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          );
+        }),
+    );
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    expect(capturedSignal?.aborted).toBe(false);
+    await fireEvent.click(studio.getByRole("button", { name: /Close/ }));
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(screen.queryByTestId("artwork-studio")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("refuses an id already in the catalogue", async () => {
     const { service } = setup();
     vi.spyOn(service, "generate").mockResolvedValue({

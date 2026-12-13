@@ -1,6 +1,7 @@
 import { isAdmin } from "./cloud-backup-auth";
 import { json } from "./cloud-backup-http";
 import type { CloudBackupEnv } from "./cloud-backup-storage";
+import { isOriginAllowed, withAdminCors, type CorsEnv } from "./cors";
 
 /**
  * The one gate for every operator route. A wrong or missing token answers 404,
@@ -18,4 +19,44 @@ export function checkAdminAccess(
     return json(request, { error: { message: "Storage unavailable" } }, 500);
   }
   return null;
+}
+
+/**
+ * Shared CORS allowlist check, unhandled-exception boundary, and admin CORS
+ * header normalization for `/api/admin/*`, `/api/admin/vaults/*`, and
+ * `/api/cloud-backup/admin/*`.
+ */
+export async function runAdminHandler(
+  request: Request,
+  env: CorsEnv,
+  handler: () => Promise<Response> | Response,
+): Promise<Response> {
+  const origin = request.headers.get("Origin") || "";
+  if (origin && !isOriginAllowed(origin, env)) {
+    return withAdminCors(
+      request,
+      env,
+      json(request, { error: { message: "Forbidden" } }, 403, {}, env),
+    );
+  }
+  try {
+    return withAdminCors(request, env, await handler());
+  } catch {
+    return withAdminCors(
+      request,
+      env,
+      json(
+        request,
+        {
+          error: {
+            message: "Internal error",
+            code: "ADMIN_INTERNAL_ERROR",
+          },
+        },
+        500,
+        {},
+        env,
+      ),
+    );
+  }
 }

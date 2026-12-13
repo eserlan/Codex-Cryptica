@@ -1,5 +1,6 @@
 import type { Env } from "./env";
-import { getCorsHeaders, isOriginAllowed } from "./cors";
+import { runAdminHandler } from "./admin-access";
+import { getCorsHeaders, isOriginAllowed, withAdminCors } from "./cors";
 import { enforcePublishRateLimit } from "./rate-limiting";
 import {
   handleEnableCloudBackup,
@@ -36,10 +37,11 @@ export async function handleCloudBackupRoutes(
 
   const origin = request.headers.get("Origin") || "";
   if (origin && !isOriginAllowed(origin, env)) {
-    return new Response("Forbidden", {
-      status: 403,
-      headers: getCorsHeaders(request.headers, env),
-    });
+    return withAdminCors(
+      request,
+      env,
+      new Response("Forbidden", { status: 403 }),
+    );
   }
   const rateLimitResponse = await enforcePublishRateLimit(
     request,
@@ -68,16 +70,19 @@ async function handleCloudBackupAdminRoutes(
   // Admin routes first: they are gated by a worker secret rather than a
   // vault's ownership code, and must never be reachable by the patterns
   // below (spec 162).
-  if (pathname === "/api/cloud-backup/admin/lookup")
-    return methodGuardedAdminRoute(request, env, "POST", () =>
-      handleCloudBackupAdminLookup(request, env),
-    );
-  if (pathname === "/api/cloud-backup/admin/stats")
-    return methodGuardedAdminRoute(request, env, "GET", () =>
-      handleCloudBackupAdminStats(request, env),
-    );
-
-  return handleCloudBackupAdminResource(request, env, pathname);
+  return runAdminHandler(request, env, () => {
+    if (pathname === "/api/cloud-backup/admin/lookup") {
+      return methodGuardedAdminRoute(request, env, "POST", () =>
+        handleCloudBackupAdminLookup(request, env),
+      );
+    }
+    if (pathname === "/api/cloud-backup/admin/stats") {
+      return methodGuardedAdminRoute(request, env, "GET", () =>
+        handleCloudBackupAdminStats(request, env),
+      );
+    }
+    return handleCloudBackupAdminResource(request, env, pathname);
+  });
 }
 
 function methodGuardedAdminRoute(

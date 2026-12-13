@@ -2,7 +2,7 @@ import {
   handleAdminArtworkCandidateDecision,
   handleAdminArtworkCandidates,
 } from "./admin-artwork-candidates";
-import { checkAdminAccess } from "./admin-access";
+import { checkAdminAccess, runAdminHandler } from "./admin-access";
 import {
   handleAdminArtworkDemand,
   handleAdminArtworkGenerate,
@@ -101,49 +101,76 @@ function routeCandidates(
   return notFound(request);
 }
 
+export interface AdminRouteDeps {
+  fetchImpl?: typeof fetch;
+  generateTimeoutMs?: number;
+}
+
 function routeArtwork(
   request: Request,
   env: AdminArtworkEnv,
   id: string | undefined,
   rest: string[],
+  deps?: AdminRouteDeps,
 ) {
-  if (id === "demand" && rest.length === 0) {
-    return byMethod(request, {
-      GET: () => handleAdminArtworkDemand(request, env),
-    });
-  }
-  if (id === "reviews" && rest.length === 0) {
-    return byMethod(request, {
-      GET: () => handleAdminArtworkReviewsGet(request, env),
-      PUT: () => handleAdminArtworkReviewsPut(request, env),
-    });
-  }
   if (id === "candidates") return routeCandidates(request, env, rest);
   if (id === "vocabulary") return routeArtworkVocabulary(request, env, rest);
-  if (id === "generate" && rest.length === 0) {
-    return byMethod(request, {
-      POST: () => handleAdminArtworkGenerate(request, env),
-    });
-  }
   if (id === "assets" && rest.length === 2) {
     return byMethod(request, {
       PUT: () => handleAdminArtworkUpload(request, env, rest[0], rest[1]),
     });
   }
+  if (rest.length !== 0) return notFound(request);
+  if (id === "demand") {
+    return byMethod(request, {
+      GET: () => handleAdminArtworkDemand(request, env),
+    });
+  }
+  if (id === "reviews") {
+    return byMethod(request, {
+      GET: () => handleAdminArtworkReviewsGet(request, env),
+      PUT: () => handleAdminArtworkReviewsPut(request, env),
+    });
+  }
+  if (id === "generate") {
+    return byMethod(request, {
+      POST: () =>
+        handleAdminArtworkGenerate(
+          request,
+          env,
+          deps?.fetchImpl,
+          deps?.generateTimeoutMs,
+        ),
+    });
+  }
   return notFound(request);
 }
 
-export async function handleAdminRoutes(
+function routeReports(
+  request: Request,
+  env: AdminArtworkEnv,
+  id: string | undefined,
+  rest: string[],
+) {
+  if (id === undefined) {
+    return byMethod(request, {
+      GET: () => handleAdminReportList(request, env),
+    });
+  }
+  if (rest.length === 1 && rest[0] === "status") {
+    return byMethod(request, {
+      PUT: () => handleAdminReportStatus(request, env, id),
+    });
+  }
+  return notFound(request);
+}
+
+function dispatchAdminRoute(
   request: Request,
   env: AdminArtworkEnv,
   pathname: string,
-): Promise<Response | null> {
-  if (
-    !pathname.startsWith("/api/admin/") ||
-    pathname.startsWith("/api/admin/vaults/")
-  ) {
-    return null;
-  }
+  deps?: AdminRouteDeps,
+): Promise<Response> | Response {
   const denied = checkAdminAccess(request, env);
   if (denied) return denied;
 
@@ -155,19 +182,27 @@ export async function handleAdminRoutes(
   if (section === "audit" && id === undefined) {
     return byMethod(request, { GET: () => handleAdminAuditList(request, env) });
   }
-  if (section === "reports" && id === undefined) {
-    return byMethod(request, {
-      GET: () => handleAdminReportList(request, env),
-    });
-  }
-  if (section === "reports" && rest.length === 1 && rest[0] === "status") {
-    return byMethod(request, {
-      PUT: () => handleAdminReportStatus(request, env, id!),
-    });
-  }
-  if (section === "artwork") return routeArtwork(request, env, id, rest);
+  if (section === "reports") return routeReports(request, env, id, rest);
+  if (section === "artwork") return routeArtwork(request, env, id, rest, deps);
   if (section === "published" && id !== undefined) {
     return routePublished(request, env, id, rest);
   }
   return notFound(request);
+}
+
+export async function handleAdminRoutes(
+  request: Request,
+  env: AdminArtworkEnv,
+  pathname: string,
+  deps?: AdminRouteDeps,
+): Promise<Response | null> {
+  if (
+    !pathname.startsWith("/api/admin/") ||
+    pathname.startsWith("/api/admin/vaults/")
+  ) {
+    return null;
+  }
+  return runAdminHandler(request, env, () =>
+    dispatchAdminRoute(request, env, pathname, deps),
+  );
 }

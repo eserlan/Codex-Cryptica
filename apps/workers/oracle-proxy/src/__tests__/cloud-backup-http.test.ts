@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { CLOUD_BACKUP_LIMITS } from "../../../../../packages/schema/src/publishing";
+import { CORS_ALLOW_HEADERS, CORS_ALLOW_METHODS } from "../cors";
 import {
+  cors,
   json,
   readJsonBody,
   tooLargeToRead,
@@ -13,22 +15,42 @@ const request = (body: string, headers: Record<string, string> = {}) =>
   new Request("https://example.test", { method: "POST", body, headers });
 
 describe("cloud backup HTTP boundary", () => {
-  it("preserves CORS and explicit response headers", async () => {
+  it("uses cors.ts allowlist, shared headers, and Vary: Origin without wildcarding origin-less requests", async () => {
+    const env = { ALLOWED_ORIGINS: "https://client.test" };
     const response = json(
       request("", { Origin: "https://client.test" }),
       { ok: true },
       201,
       { "X-Result": "saved" },
+      env,
     );
     expect(response.status).toBe(201);
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe(
       "https://client.test",
     );
+    expect(response.headers.get("Access-Control-Allow-Headers")).toBe(
+      CORS_ALLOW_HEADERS,
+    );
+    expect(response.headers.get("Access-Control-Allow-Methods")).toBe(
+      CORS_ALLOW_METHODS,
+    );
+    expect(response.headers.get("Vary")).toBe("Origin");
     expect(response.headers.get("X-Result")).toBe("saved");
     expect(await response.json()).toEqual({ ok: true });
-    expect(
-      json(request(""), {}).headers.get("Access-Control-Allow-Origin"),
-    ).toBe("*");
+
+    const disallowed = json(
+      request("", { Origin: "https://evil.test" }),
+      { ok: false },
+      403,
+      {},
+      env,
+    );
+    expect(disallowed.headers.has("Access-Control-Allow-Origin")).toBe(false);
+    expect(disallowed.headers.get("Vary")).toBe("Origin");
+
+    const originless = json(request(""), {}, 200, {}, env);
+    expect(originless.headers.has("Access-Control-Allow-Origin")).toBe(false);
+    expect(cors(request(""))["Access-Control-Allow-Origin"]).toBeUndefined();
   });
 
   it("reads JSON and rejects malformed or oversized bodies before parsing", async () => {

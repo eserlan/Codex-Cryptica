@@ -3,6 +3,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import {
   ARTWORK_IMAGE_MODEL,
+  GENERATE_TIMEOUT_MS,
   handleAdminArtworkGenerate,
   variantProblem,
   type AdminArtworkEnv,
@@ -612,7 +613,99 @@ describe("admin artwork: generate", () => {
       fetchImpl as unknown as typeof fetch,
     );
     expect(response.status).toBe(499);
+    expect(await response.json()).toEqual({
+      error: { message: "Generation cancelled", code: "GENERATION_CANCELLED" },
+    });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(auditActions(env)).toEqual([]);
+  });
+
+  it("keeps GENERATE_TIMEOUT_MS below Cloudflare's 100s edge timeout and times out stalled fetches and JSON body reads with 504 UPSTREAM_TIMEOUT", async () => {
+    expect(GENERATE_TIMEOUT_MS).toBe(85_000);
+    expect(GENERATE_TIMEOUT_MS).toBeLessThan(100_000);
+
+    const env = makeEnv();
+    const stalledFetch = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () => {
+            reject(
+              init.signal?.reason ?? new DOMException("aborted", "AbortError"),
+            );
+          });
+        }),
+    );
+    const headerTimeout = await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        headers: { Origin: "https://staging.codexcryptica.com" },
+        body: JSON.stringify(valid),
+      }),
+      env,
+      stalledFetch as unknown as typeof fetch,
+      15,
+    );
+    expect(headerTimeout.status).toBe(504);
+    expect(headerTimeout.headers.get("Access-Control-Allow-Origin")).toBe(
+      "https://staging.codexcryptica.com",
+    );
+    expect(await headerTimeout.json()).toEqual({
+      error: {
+        message: "The image service timed out.",
+        code: "UPSTREAM_TIMEOUT",
+      },
+    });
+
+    const stalledBodyFetch = vi.fn(async () => {
+      const stream = new ReadableStream<Uint8Array>({
+        start() {},
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    const bodyTimeout = await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        headers: { Origin: "https://staging.codexcryptica.com" },
+        body: JSON.stringify(valid),
+      }),
+      env,
+      stalledBodyFetch as unknown as typeof fetch,
+      15,
+    );
+    expect(bodyTimeout.status).toBe(504);
+    expect(await bodyTimeout.json()).toEqual({
+      error: {
+        message: "The image service timed out.",
+        code: "UPSTREAM_TIMEOUT",
+      },
+    });
+
+    const controller = new AbortController();
+    const cancelDuringBodyFetch = vi.fn(async () => {
+      const stream = new ReadableStream<Uint8Array>({
+        start() {
+          setTimeout(() => controller.abort(), 5);
+        },
+      });
+      return new Response(stream, { status: 200 });
+    });
+    const bodyCancelled = await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        body: JSON.stringify(valid),
+        signal: controller.signal,
+      }),
+      env,
+      cancelDuringBodyFetch as unknown as typeof fetch,
+      1_000,
+    );
+    expect(bodyCancelled.status).toBe(499);
+    expect(await bodyCancelled.json()).toEqual({
+      error: { message: "Generation cancelled", code: "GENERATION_CANCELLED" },
+    });
     expect(auditActions(env)).toEqual([]);
   });
 });

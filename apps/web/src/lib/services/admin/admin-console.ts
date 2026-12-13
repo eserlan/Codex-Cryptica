@@ -102,6 +102,7 @@ export interface CallOptions {
   /** Sent as-is, for binary uploads; `body` is JSON-encoded instead. */
   raw?: Blob;
   signal?: AbortSignal;
+  timeoutMs?: number;
   notFound?: string;
 }
 
@@ -144,6 +145,48 @@ function detailsOf(error: unknown): AdminErrorDetails | undefined {
   return Object.keys(details).length ? details : undefined;
 }
 
+const STATUS_DEFAULTS: Record<number, { message: string; code: string }> = {
+  499: {
+    message: "The request was cancelled (499).",
+    code: "GENERATION_CANCELLED",
+  },
+  502: {
+    message: "Upstream service error (502).",
+    code: "UPSTREAM_ERROR",
+  },
+  503: {
+    message: "Service unavailable (503).",
+    code: "SERVICE_UNAVAILABLE",
+  },
+  504: {
+    message: "The request timed out.",
+    code: "UPSTREAM_TIMEOUT",
+  },
+  524: {
+    message: "The request timed out at the edge (524).",
+    code: "UPSTREAM_TIMEOUT",
+  },
+};
+
+function detailsForFailure(
+  status: number,
+  error: unknown,
+): { message: string; details?: AdminErrorDetails } {
+  const fallback = STATUS_DEFAULTS[status];
+  const parsed = detailsOf(error);
+  const details: AdminErrorDetails | undefined = parsed?.code
+    ? parsed
+    : fallback
+      ? { ...parsed, code: fallback.code }
+      : parsed;
+  const rawMessage = (error as { message?: unknown } | undefined)?.message;
+  const message =
+    typeof rawMessage === "string" && rawMessage
+      ? rawMessage
+      : (fallback?.message ?? `Request failed (${status}).`);
+  return { message, details };
+}
+
 /** A 404 gets the caller's wording; anything else, the worker's message. */
 async function failureOf(
   response: Response,
@@ -154,14 +197,8 @@ async function failureOf(
     .json()
     .then((body: any) => body?.error)
     .catch(() => undefined);
-  const message = error?.message;
-  return new AdminConsoleError(
-    typeof message === "string" && message
-      ? message
-      : `Request failed (${response.status}).`,
-    response.status,
-    detailsOf(error),
-  );
+  const { message, details } = detailsForFailure(response.status, error);
+  return new AdminConsoleError(message, response.status, details);
 }
 
 export function backupFileName(title: string, backupId: string): string {
@@ -170,6 +207,74 @@ export function backupFileName(title: string, backupId: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 80);
   return `${safe || "backup"}-${backupId}.json`;
+}
+
+function composeRequestSignal(
+  callerSignal?: AbortSignal,
+  timeoutMs?: number,
+): {
+  signal?: AbortSignal;
+  didTimeout: () => boolean;
+  cleanup: () => void;
+} {
+  if (timeoutMs === undefined) {
+    return {
+      signal: callerSignal,
+      didTimeout: () => false,
+      cleanup: () => {},
+    };
+  }
+  const controller = new AbortController();
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+
+  if (callerSignal?.aborted) {
+    controller.abort(callerSignal.reason);
+  } else {
+    if (callerSignal) {
+      onAbort = () => controller.abort(callerSignal.reason);
+      callerSignal.addEventListener("abort", onAbort, { once: true });
+    }
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort(
+        new DOMException("The request timed out.", "TimeoutError"),
+      );
+    }, timeoutMs);
+  }
+
+  return {
+    signal: controller.signal,
+    didTimeout: () => timedOut,
+    cleanup: () => {
+      if (timer !== undefined) clearTimeout(timer);
+      if (callerSignal && onAbort) {
+        callerSignal.removeEventListener("abort", onAbort);
+      }
+    },
+  };
+}
+
+function classifyFetchError(
+  cause: unknown,
+  callerSignal: AbortSignal | undefined,
+  timedOut: boolean,
+): never {
+  const name = (cause as { name?: string } | null)?.name;
+  if (timedOut || (!callerSignal?.aborted && name === "TimeoutError")) {
+    throw new AdminConsoleError(
+      "Request timed out before the worker responded.",
+      504,
+      { code: "CLIENT_TIMEOUT" },
+    );
+  }
+  if (callerSignal?.aborted || name === "AbortError") {
+    throw cause;
+  }
+  throw new AdminConsoleError("Could not reach the worker.", undefined, {
+    code: "NETWORK_ERROR",
+  });
 }
 
 export class AdminConsoleService {
@@ -183,15 +288,17 @@ export class AdminConsoleService {
     credential: string,
     options: CallOptions = {},
   ): Promise<Response> {
+    const composed = composeRequestSignal(options.signal, options.timeoutMs);
     let response: Response;
     try {
       response = await this.fetchImpl(
         `${this.baseUrl}${path}`,
-        requestInit(credential, options),
+        requestInit(credential, { ...options, signal: composed.signal }),
       );
     } catch (cause) {
-      if ((cause as { name?: string })?.name === "AbortError") throw cause;
-      throw new AdminConsoleError("Could not reach the worker.");
+      classifyFetchError(cause, options.signal, composed.didTimeout());
+    } finally {
+      composed.cleanup();
     }
     if (!response.ok) throw await failureOf(response, options.notFound);
     return response;

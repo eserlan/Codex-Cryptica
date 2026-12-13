@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  CORS_ALLOW_HEADERS,
+  CORS_ALLOW_METHODS,
   getCorsHeaders,
   handleCorsPreflight,
   isOriginAllowed,
+  withAdminCors,
   withCorsHeaders,
 } from "./cors";
 
@@ -65,23 +68,77 @@ describe("oracle proxy CORS policy", () => {
     expect(allowed.headers.get("Access-Control-Allow-Origin")).toBe(
       "https://codexcryptica.com",
     );
-    expect(allowed.headers.get("Access-Control-Allow-Headers")).toContain(
-      "X-Turnstile-Token",
+    expect(allowed.headers.get("Access-Control-Allow-Headers")).toBe(
+      CORS_ALLOW_HEADERS,
     );
+    expect(allowed.headers.get("Access-Control-Allow-Methods")).toBe(
+      CORS_ALLOW_METHODS,
+    );
+    expect(allowed.headers.get("Vary")).toBe("Origin");
     expect(allowed.headers.get("Access-Control-Max-Age")).toBe("86400");
     expect(denied.status).toBe(204);
     expect(denied.headers.has("Access-Control-Allow-Origin")).toBe(false);
+    expect(denied.headers.get("Vary")).toBe("Origin");
   });
 
-  it("adds Vary: Origin when attaching CORS to a response", () => {
+  it("adds Vary: Origin without duplication and strips disallowed Allow-Origin", () => {
     const request = new Request("https://oracle.example/", {
       headers: { Origin: "https://codexcryptica.com" },
     });
-    const response = withCorsHeaders(request, {}, new Response("ok"));
+    const response = withCorsHeaders(
+      request,
+      {},
+      new Response("ok", { headers: { Vary: "Origin" } }),
+    );
 
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe(
       "https://codexcryptica.com",
     );
     expect(response.headers.get("Vary")).toBe("Origin");
+
+    const disallowed = withCorsHeaders(
+      new Request("https://oracle.example/", {
+        headers: { Origin: "https://evil.example" },
+      }),
+      {},
+      new Response("ok", {
+        headers: { "Access-Control-Allow-Origin": "*" },
+      }),
+    );
+    expect(disallowed.headers.has("Access-Control-Allow-Origin")).toBe(false);
+    expect(disallowed.headers.get("Vary")).toBe("Origin");
+  });
+
+  it("applies full admin CORS headers only when the origin is allowed", () => {
+    const allowed = withAdminCors(
+      new Request("https://oracle.example/api/admin/audit", {
+        headers: { Origin: "https://staging.codexcryptica.com" },
+      }),
+      {},
+      new Response("ok", {
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+          Vary: "Accept-Encoding, origin",
+        },
+      }),
+    );
+    expect(allowed.headers.get("Access-Control-Allow-Origin")).toBe(
+      "https://staging.codexcryptica.com",
+    );
+    expect(allowed.headers.get("Access-Control-Allow-Headers")).toBe(
+      CORS_ALLOW_HEADERS,
+    );
+    expect(allowed.headers.get("Access-Control-Allow-Methods")).toBe(
+      CORS_ALLOW_METHODS,
+    );
+    expect(allowed.headers.get("Vary")).toBe("Accept-Encoding, origin");
+
+    const noOrigin = withAdminCors(
+      new Request("https://oracle.example/api/admin/audit"),
+      {},
+      new Response("ok", { headers: { "Access-Control-Allow-Origin": "*" } }),
+    );
+    expect(noOrigin.headers.has("Access-Control-Allow-Origin")).toBe(false);
+    expect(noOrigin.headers.get("Vary")).toBe("Origin");
   });
 });

@@ -21,6 +21,9 @@ import {
   handleCloudBackupReissueCode,
   handleCloudBackupAdminDelete,
 } from "../cloud-backup-admin";
+import { handleCloudBackupRoutes } from "../cloud-backup-routes";
+import { CORS_ALLOW_HEADERS, CORS_ALLOW_METHODS } from "../cors";
+import type { Env } from "../env";
 import { readManifest } from "../cloud-backup-storage";
 import { Bucket } from "./r2-memory-bucket";
 import { readCurrent } from "./cloud-backup-fixtures";
@@ -1266,5 +1269,80 @@ describe("POST /delta (#3354)", () => {
     expect(
       [...env.BUCKET.store.keys()].filter((key) => key.includes("/commits/2-")),
     ).toEqual([]);
+  });
+});
+
+describe("cloud backup admin routes CORS and error boundary", () => {
+  it("enforces cors.ts allowlist, rejects disallowed origins with 403, and wraps unhandled errors with CORS-safe 500 JSON", async () => {
+    const env: Env = {
+      ...(makeEnv() as unknown as Env),
+      ALLOWED_ORIGINS: "https://staging.codexcryptica.com",
+    };
+
+    const disallowed = await handleCloudBackupRoutes(
+      new Request("https://proxy.test/api/cloud-backup/admin/stats", {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${ADMIN_TOKEN}`,
+          Origin: "https://evil.example",
+        },
+      }),
+      env,
+      "/api/cloud-backup/admin/stats",
+    );
+    expect(disallowed?.status).toBe(403);
+    expect(disallowed?.headers.has("Access-Control-Allow-Origin")).toBe(false);
+    expect(disallowed?.headers.get("Vary")).toBe("Origin");
+
+    const allowed = await handleCloudBackupRoutes(
+      new Request("https://proxy.test/api/cloud-backup/admin/stats", {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${ADMIN_TOKEN}`,
+          Origin: "https://staging.codexcryptica.com",
+        },
+      }),
+      env,
+      "/api/cloud-backup/admin/stats",
+    );
+    expect(allowed?.status).toBe(200);
+    expect(allowed?.headers.get("Access-Control-Allow-Origin")).toBe(
+      "https://staging.codexcryptica.com",
+    );
+    expect(allowed?.headers.get("Access-Control-Allow-Headers")).toBe(
+      CORS_ALLOW_HEADERS,
+    );
+    expect(allowed?.headers.get("Access-Control-Allow-Methods")).toBe(
+      CORS_ALLOW_METHODS,
+    );
+    expect(allowed?.headers.get("Vary")).toBe("Origin");
+
+    const crashed = await handleCloudBackupRoutes(
+      new Request("https://proxy.test/api/cloud-backup/admin/stats", {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${ADMIN_TOKEN}`,
+          Origin: "https://staging.codexcryptica.com",
+        },
+      }),
+      {
+        ...env,
+        BUCKET: {
+          list: async () => {
+            throw new Error(`secret ${ADMIN_TOKEN}`);
+          },
+        },
+      },
+      "/api/cloud-backup/admin/stats",
+    );
+    expect(crashed?.status).toBe(500);
+    expect(crashed?.headers.get("Access-Control-Allow-Origin")).toBe(
+      "https://staging.codexcryptica.com",
+    );
+    const bodyText = await crashed?.text();
+    expect(bodyText).not.toContain(ADMIN_TOKEN);
+    expect(JSON.parse(bodyText!)).toEqual({
+      error: { message: "Internal error", code: "ADMIN_INTERNAL_ERROR" },
+    });
   });
 });

@@ -50,6 +50,8 @@ export interface PublishedVariant {
 }
 
 const ARTWORK_MODEL = "gpt-image-2";
+/** Exceeds the Worker's 85 s upstream timeout so Worker 504 JSON wins normally, while bounding stalled fetches below Cloudflare's ~100 s cut-off. */
+export const GENERATE_CLIENT_TIMEOUT_MS = 95_000;
 
 const ID_PREFIX: Record<ArtProposal["type"], string> = {
   npc: "npc",
@@ -510,7 +512,12 @@ export class ArtworkCurationService extends AdminConsoleService {
     return this.call<{ image: string; model?: string } & Audited>(
       "/api/admin/artwork/generate",
       token,
-      { method: "POST", body: input, signal },
+      {
+        method: "POST",
+        body: input,
+        signal,
+        timeoutMs: GENERATE_CLIENT_TIMEOUT_MS,
+      },
     );
   }
 

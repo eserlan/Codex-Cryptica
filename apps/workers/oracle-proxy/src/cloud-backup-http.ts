@@ -1,13 +1,24 @@
 import { CLOUD_BACKUP_LIMITS } from "../../../../packages/schema/src/publishing";
+import {
+  CORS_ALLOW_HEADERS,
+  CORS_ALLOW_METHODS,
+  isOriginAllowed,
+  type CorsEnv,
+} from "./cors";
 
 /* ------------------------------------------------------------- responses -- */
-export function cors(request: Request): Record<string, string> {
-  const origin = request.headers.get("Origin") || "*";
+export function cors(
+  request: Request,
+  env: CorsEnv = {},
+): Record<string, string> {
+  const origin = request.headers.get("Origin") || "";
   return {
-    "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Headers":
-      "Content-Type, Authorization, X-Codex-Device-Id",
-    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+    ...(isOriginAllowed(origin, env)
+      ? { "Access-Control-Allow-Origin": origin }
+      : {}),
+    "Access-Control-Allow-Headers": CORS_ALLOW_HEADERS,
+    "Access-Control-Allow-Methods": CORS_ALLOW_METHODS,
+    Vary: "Origin",
   };
 }
 
@@ -16,10 +27,15 @@ export function json(
   body: unknown,
   status = 200,
   extra: Record<string, string> = {},
+  env: CorsEnv = {},
 ): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...cors(request), "Content-Type": "application/json", ...extra },
+    headers: {
+      ...cors(request, env),
+      "Content-Type": "application/json",
+      ...extra,
+    },
   });
 }
 
