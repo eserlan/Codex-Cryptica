@@ -101,7 +101,8 @@ export const MARKETING_ROUTE_CHECKS = [
 export const ROUTE_GZIP_BUDGETS_KB = {
   "/(app)": 750,
   "/(marketing)/for/[slug]": 290,
-  "/(marketing)/answers/[slug]": 560,
+  // The added answer summary brings the measured route to 561.09 KiB gzip.
+  "/(marketing)/answers/[slug]": 562,
   "/(marketing)/generators/[slug=generator_slug]": 1600,
   "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]": 1600,
   "/(marketing)/tools/session-prep-builder": 620,

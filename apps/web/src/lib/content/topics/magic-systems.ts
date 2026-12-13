@@ -93,8 +93,15 @@ export const MAGIC_SYSTEMS_TOPIC_CONFIG = {
       question:
         "Where does magic come from, what shapes it, and how did people learn to use it?",
       intro:
-        "Establish the source, conduit, inescapable friction and limits of magic, separate cosmological origin from human discovery, and keep your starting scope close enough to use in play.",
+        "Choose the role magic should play for its audience, then establish its source, conduit, inescapable friction and limits. Separate cosmological origin from human discovery, and keep your starting scope close enough to use in play.",
       links: [
+        {
+          title: "Hard vs Soft Magic Systems: Which Should You Use?",
+          href: "/answers/hard-vs-soft-magic-systems",
+          badge: "Choose an Approach",
+          description:
+            "Compare what readers and players can predict, where mystery belongs, and how to combine dependable craft with unknown forces.",
+        },
         {
           title: "How Do You Create a Magic System?",
           href: "/answers/how-do-you-create-a-magic-system",

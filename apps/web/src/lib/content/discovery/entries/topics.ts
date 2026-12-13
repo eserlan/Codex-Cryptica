@@ -253,6 +253,7 @@ export const topicEntries: DiscoveryEntryInput[] = [
     parentCluster: "magic-systems",
     clusters: ["magic-systems", "worldbuilding"],
     relatedIntents: [
+      "answer-hard-vs-soft-magic-systems",
       "answer-create-magic-system",
       "answer-interesting-costs-of-using-magic",
       "answer-magic-system-limitations",
