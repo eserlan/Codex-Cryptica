@@ -10,6 +10,7 @@ import {
 import {
   ARTWORK_DEMAND_GENRES,
   ARTWORK_DEMAND_TYPES,
+  ARTWORK_MATCHER_VERSION,
   isCatalogueVersion,
   isReportableArtworkOutcome,
   type ArtworkDemandType,
@@ -73,6 +74,7 @@ export interface DemandPriorityFilters {
   type?: ArtworkDemandType;
   requestedGenre?: RequestedGenre;
   quality?: UnmetQuality;
+  matcherVersion?: number;
 }
 
 function attributions(inputs: readonly unknown[]) {
@@ -220,17 +222,20 @@ function classify(
       quality: currentQuality(row, requestedGenre),
       observations: h.observationCount,
       candidateId: candidate,
+      matcherVersion: h.matcherVersion,
     },
   };
 }
 
 function matches(o: PriorityObservation, filters: DemandPriorityFilters) {
-  return (
-    (!filters.origin || ORIGIN_OF[o.signalKind] === filters.origin) &&
-    (!filters.type || o.type === filters.type) &&
-    (!filters.requestedGenre || o.requestedGenre === filters.requestedGenre) &&
-    (!filters.quality || o.quality === filters.quality)
-  );
+  const pairs: readonly [unknown, unknown][] = [
+    [filters.origin, ORIGIN_OF[o.signalKind]],
+    [filters.type, o.type],
+    [filters.requestedGenre, o.requestedGenre],
+    [filters.quality, o.quality],
+    [filters.matcherVersion, o.matcherVersion],
+  ];
+  return pairs.every(([expected, actual]) => !expected || actual === expected);
 }
 
 function diagnosticTotals(rows: readonly Classified[], rejected: number) {
@@ -297,6 +302,49 @@ export interface DemandPriorityOptions extends PriorityOptions {
   filters?: DemandPriorityFilters;
 }
 
+export interface DemandMatcherBreakdown {
+  currentVersion: number;
+  currentRows: number;
+  currentObservations: number;
+  olderRows: number;
+  olderObservations: number;
+  olderVersions: number[];
+}
+
+function summarizeMatcherVersions(
+  observations: readonly PriorityObservation[],
+) {
+  const versionSet = new Set<number>();
+  const olderVersionSet = new Set<number>();
+  let currentRows = 0;
+  let currentObservations = 0;
+  let olderRows = 0;
+  let olderObservations = 0;
+  for (const observation of observations) {
+    const version = observation.matcherVersion;
+    if (typeof version === "number") versionSet.add(version);
+    if (version === ARTWORK_MATCHER_VERSION) {
+      currentRows += 1;
+      currentObservations += observation.observations;
+    } else {
+      olderRows += 1;
+      olderObservations += observation.observations;
+      if (typeof version === "number") olderVersionSet.add(version);
+    }
+  }
+  return {
+    matcherVersions: [...versionSet].sort((a, b) => a - b),
+    matcherBreakdown: {
+      currentVersion: ARTWORK_MATCHER_VERSION,
+      currentRows,
+      currentObservations,
+      olderRows,
+      olderObservations,
+      olderVersions: [...olderVersionSet].sort((a, b) => a - b),
+    } satisfies DemandMatcherBreakdown,
+  };
+}
+
 /** Validation and current-catalogue re-evaluation. Weight changes reuse this. */
 export function prepareArtworkDemand(
   inputs: readonly unknown[],
@@ -316,11 +364,16 @@ export function prepareArtworkDemand(
   const classified = replay.rows.map((row) =>
     classify(row, attribution.get(row.historical.signature), byId),
   );
+  const observations = classified.flatMap((item) =>
+    item.kind === "observation" ? [item.observation] : [],
+  );
+  const { matcherVersions, matcherBreakdown } =
+    summarizeMatcherVersions(observations);
   return {
     catalogueVersion: catalogue.catalogueVersion,
-    observations: classified.flatMap((item) =>
-      item.kind === "observation" ? [item.observation] : [],
-    ),
+    observations,
+    matcherVersions,
+    matcherBreakdown,
     diagnostics: diagnosticTotals(classified, replay.rejected),
     coverage: coverage(classified, attribution),
     genresWithoutArt: ARTWORK_DEMAND_GENRES.filter(
@@ -352,6 +405,8 @@ export function rankPreparedDemand(
       prepared.observations.filter((o) => matches(o, filters)),
       priority,
     ),
+    matcherVersions: prepared.matcherVersions,
+    matcherBreakdown: prepared.matcherBreakdown,
     diagnostics: prepared.diagnostics,
     coverage: prepared.coverage,
     /** Genres with no public art in the supplied catalogue: a request is at best a reviewed stand-in. */

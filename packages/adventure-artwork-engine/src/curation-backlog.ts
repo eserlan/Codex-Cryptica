@@ -70,6 +70,50 @@ function dispositionCounts(rows: readonly CurationEvidence[]) {
   ) as Partial<Record<CurationDisposition, number>>;
 }
 
+export interface CurationMatcherExclusion {
+  staleMatcherRows: number;
+  staleMatcherObservations: number;
+  staleMatcherVersions: number[];
+  legacyRows: number;
+  legacyObservations: number;
+}
+
+function summarizeMatcherExclusion(
+  rows: readonly CurationEvidence[],
+): CurationMatcherExclusion {
+  const staleMatcherVersions = new Set<number>();
+  let staleMatcherRows = 0;
+  let staleMatcherObservations = 0;
+  let legacyRows = 0;
+  let legacyObservations = 0;
+  for (const row of rows) {
+    if (
+      row.disposition !== "historical-review" &&
+      row.disposition !== "historical-candidate"
+    ) {
+      continue;
+    }
+    const { outcome, matcherVersion, observationCount } = row.historical;
+    if (outcome === "unclassified") {
+      legacyRows += 1;
+      legacyObservations += observationCount;
+    } else if (matcherVersion !== ARTWORK_MATCHER_VERSION) {
+      staleMatcherRows += 1;
+      staleMatcherObservations += observationCount;
+      if (typeof matcherVersion === "number") {
+        staleMatcherVersions.add(matcherVersion);
+      }
+    }
+  }
+  return {
+    staleMatcherRows,
+    staleMatcherObservations,
+    staleMatcherVersions: [...staleMatcherVersions].sort((a, b) => a - b),
+    legacyRows,
+    legacyObservations,
+  };
+}
+
 function summarize(rows: readonly CurationEvidence[]) {
   const dispositions = dispositionCounts(rows);
   const unmetObservations =
@@ -86,6 +130,7 @@ function summarize(rows: readonly CurationEvidence[]) {
     unmetShare: eligibleObservations
       ? unmetObservations / eligibleObservations
       : null,
+    matcherExclusion: summarizeMatcherExclusion(rows),
   };
 }
 

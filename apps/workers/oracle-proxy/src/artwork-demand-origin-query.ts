@@ -66,7 +66,7 @@ export function dimensionFilters(params: URLSearchParams) {
   return filters;
 }
 
-interface Row extends ArtworkDemandRow {
+interface OriginObservationRow extends ArtworkDemandRow {
   origin: OriginDemand["origin"] | null;
   signal_kind: OriginDemand["signalKind"] | null;
   requested_genre: OriginDemand["requestedGenre"];
@@ -74,13 +74,23 @@ interface Row extends ArtworkDemandRow {
   environment: "production" | "staging" | null;
   /** Null for bundled-vocabulary reports and for the legacy table. */
   vocabulary_version?: string | null;
+}
+
+interface Row extends OriginObservationRow {
   generated: number;
   encountered: number;
   delivered: number;
   historical: number;
 }
 
-export function dimensions(row: Row) {
+interface OriginTotalsRow {
+  generated: number;
+  encountered: number;
+  delivered: number;
+  historical: number;
+}
+
+export function dimensions(row: OriginObservationRow) {
   const {
     origin,
     signal_kind: signalKind,
@@ -120,6 +130,50 @@ export function dimensions(row: Row) {
 const columns = `signature,type,genre,known_cues,unmapped_cues,demographic_cues,matched_asset_id,
  hit_count,last_seen_at,catalogue_version,matcher_version,resolution_status,
  outcome,gap,candidate_quality,selection_source,selected_asset_type,display_status`;
+const OBSERVATIONS_CTE = `WITH observations AS (
+ SELECT ${columns}, origin,signal_kind,requested_genre,matched_genre,environment,vocabulary_version FROM artwork_cue_demand_v4
+ UNION ALL SELECT ${columns},NULL,NULL,NULL,NULL,NULL,NULL FROM artwork_cue_demand)`;
+
+function formatOriginTotals(row?: Partial<OriginTotalsRow>) {
+  const {
+    generated = 0,
+    encountered = 0,
+    delivered = 0,
+    historical = 0,
+  } = row ?? {};
+  return {
+    generated,
+    encountered,
+    unknown: historical,
+    attributed: generated + encountered,
+    /** Attributed image loads/failures: never demand, so outside `encountered`. */
+    delivered,
+  };
+}
+
+export function isUnmetOriginRow(
+  row: Pick<
+    OriginObservationRow,
+    "outcome" | "display_status" | "requested_genre" | "matched_genre"
+  >,
+): boolean {
+  if (row.display_status === "loaded" || row.display_status === "failed") {
+    return false;
+  }
+  if (
+    row.outcome === "catalogue-gap" ||
+    row.outcome === "fallback" ||
+    row.outcome === "partial"
+  ) {
+    return true;
+  }
+  return (
+    row.outcome === "exact" &&
+    row.requested_genre != null &&
+    (row.matched_genre == null || row.requested_genre !== row.matched_genre)
+  );
+}
+
 /** One snapshot. Filter first and total the full result before applying the page limit. */
 export async function readOriginRows(
   db: D1DatabaseLike,
@@ -128,9 +182,7 @@ export async function readOriginRows(
   limit: number,
 ) {
   const { results } = await db
-    .prepare(`WITH observations AS (
- SELECT ${columns}, origin,signal_kind,requested_genre,matched_genre,environment,vocabulary_version FROM artwork_cue_demand_v4
- UNION ALL SELECT ${columns},NULL,NULL,NULL,NULL,NULL,NULL FROM artwork_cue_demand)
+    .prepare(`${OBSERVATIONS_CTE}
  SELECT *,
  SUM(CASE WHEN signal_kind='generated' AND display_status='not-observed' THEN hit_count ELSE 0 END) OVER () AS generated,
  SUM(CASE WHEN signal_kind='encountered' AND display_status='not-observed' THEN hit_count ELSE 0 END) OVER () AS encountered,
@@ -139,21 +191,55 @@ export async function readOriginRows(
  FROM observations ${where} ORDER BY hit_count DESC,last_seen_at DESC,signature ASC LIMIT ?`)
     .bind(...values, limit)
     .all<Row>();
-  const {
-    generated = 0,
-    encountered = 0,
-    delivered = 0,
-    historical = 0,
-  } = results[0] ?? {};
   return {
     results,
-    totals: {
-      generated,
-      encountered,
-      unknown: historical,
-      attributed: generated + encountered,
-      /** Attributed image loads/failures: never demand, so outside `encountered`. */
-      delivered,
-    },
+    totals: formatOriginTotals(results[0]),
   };
+}
+
+/** Lightweight totals over every stored row, independent of admin row filtering or caps. */
+async function readOriginTotals(db: D1DatabaseLike) {
+  const { results } = await db
+    .prepare(`WITH observations AS (
+ SELECT hit_count, display_status, origin, signal_kind FROM artwork_cue_demand_v4
+ UNION ALL SELECT hit_count, display_status, NULL, NULL FROM artwork_cue_demand)
+ SELECT
+ COALESCE(SUM(CASE WHEN signal_kind='generated' AND display_status='not-observed' THEN hit_count ELSE 0 END), 0) AS generated,
+ COALESCE(SUM(CASE WHEN signal_kind='encountered' AND display_status='not-observed' THEN hit_count ELSE 0 END), 0) AS encountered,
+ COALESCE(SUM(CASE WHEN origin IS NOT NULL AND display_status IN ('loaded','failed') THEN hit_count ELSE 0 END), 0) AS delivered,
+ COALESCE(SUM(CASE WHEN origin IS NULL THEN hit_count ELSE 0 END), 0) AS historical
+ FROM observations`)
+    .bind()
+    .all<OriginTotalsRow>();
+  return formatOriginTotals(results[0]);
+}
+
+/** Admin demand query: exclude delivery telemetry, prioritize unmet demand before exact matches, and compute full totals in parallel. */
+export async function readAdminOriginRows(db: D1DatabaseLike, limit: number) {
+  if (!Number.isSafeInteger(limit) || limit <= 0) {
+    throw new Error("Invalid demand row limit");
+  }
+  const [{ results }, totals] = await Promise.all([
+    db
+      .prepare(`${OBSERVATIONS_CTE}
+ SELECT *
+ FROM observations
+ WHERE (display_status IS NULL OR display_status NOT IN ('loaded','failed'))
+ ORDER BY
+  CASE
+   WHEN outcome IN ('catalogue-gap','fallback','partial')
+    OR (outcome = 'exact' AND requested_genre IS NOT NULL AND (matched_genre IS NULL OR requested_genre <> matched_genre)) THEN 1
+   WHEN outcome IN ('vocabulary-gap','detection-failure') THEN 2
+   WHEN outcome IS NULL OR outcome <> 'exact' THEN 3
+   ELSE 4
+  END ASC,
+  hit_count DESC,
+  last_seen_at DESC,
+  signature ASC
+ LIMIT ?`)
+      .bind(limit)
+      .all<OriginObservationRow>(),
+    readOriginTotals(db),
+  ]);
+  return { results, totals };
 }
