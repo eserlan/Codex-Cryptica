@@ -71,6 +71,9 @@ describe("oracle proxy CORS policy", () => {
     expect(allowed.headers.get("Access-Control-Allow-Headers")).toBe(
       CORS_ALLOW_HEADERS,
     );
+    expect(allowed.headers.get("Access-Control-Allow-Headers")).toContain(
+      "If-None-Match",
+    );
     expect(allowed.headers.get("Access-Control-Allow-Methods")).toBe(
       CORS_ALLOW_METHODS,
     );

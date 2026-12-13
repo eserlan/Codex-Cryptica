@@ -580,16 +580,18 @@ export class AdventureRuntime {
     await this.verifySession(previous);
     let candidate = next;
     try {
+      const catalogue = await Promise.resolve(this.deps.artworkCatalogue());
       candidate = assignCommittedPlaceArtwork(
         previous,
         next,
-        this.deps.artworkCatalogue(),
+        catalogue,
         themeStore.worldThemeId,
         artworkPreferences.enabled,
       );
     } catch {
       // Artwork is supplementary and cannot reject a valid narrative turn.
     }
+    this.assertCurrentSession(previous);
     const saved = await this.deps.repository.save(previous.revision, candidate);
     if (!saved.ok) throw saved.error;
     this.assertCurrentSession(previous);

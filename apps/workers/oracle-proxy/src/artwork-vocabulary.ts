@@ -247,6 +247,20 @@ function respond(
   });
 }
 
+function normalizeEtag(tag: string): string {
+  return tag.trim().replace(/^W\//, "");
+}
+
+/** Matches strong, weak (`W/"..."`), wildcard, and comma-separated ETags. */
+function matchesIfNoneMatch(header: string | null, etag: string): boolean {
+  if (!header) return false;
+  const target = normalizeEtag(etag);
+  return header
+    .split(",")
+    .map(normalizeEtag)
+    .some((candidate) => candidate === target || candidate === "*");
+}
+
 /** GET /api/artwork-vocabulary?env=prod|staging */
 export async function handleArtworkVocabularyRoute(
   request: Request,
@@ -272,9 +286,20 @@ export async function handleArtworkVocabularyRoute(
     });
     return none();
   }
+  if (!fitsCatalogue(seedArtwork, compileArtworkVocabulary(document))) {
+    console.warn("Artwork vocabulary does not fit the seed", {
+      env: name,
+      fingerprint: pointer.fingerprint,
+    });
+    return none();
+  }
   const etag = `"${document.fingerprint}"`;
-  const headers = { "Cache-Control": SNAPSHOT_CACHE_CONTROL, ETag: etag };
-  return request.headers.get("If-None-Match") === etag
+  const headers = {
+    "Cache-Control": SNAPSHOT_CACHE_CONTROL,
+    ETag: etag,
+    "Access-Control-Expose-Headers": "ETag",
+  };
+  return matchesIfNoneMatch(request.headers.get("If-None-Match"), etag)
     ? respond(request, env, null, 304, headers)
     : respond(request, env, document, 200, headers);
 }
