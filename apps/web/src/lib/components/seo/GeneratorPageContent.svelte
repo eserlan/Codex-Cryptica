@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createDemandObserver } from "./generator-demand-observer";
   import { mountGeneratorPage } from "./generator-page-mount";
   import { createCharacterDefaults } from "./generator-page-character-defaults";
   import { createSettingDefaults } from "./generator-page-setting-defaults";
@@ -347,6 +348,11 @@
     oneShotRuns,
   });
 
+  const demand = createDemandObserver();
+  $effect(() => {
+    const current = slug;
+    return () => demand.dispose(current);
+  });
   const generate = createGenerate({
     getSlug: () => slug,
     getHandlers: () => GENERATE_HANDLERS,
@@ -461,6 +467,7 @@
   {generationReady}
   {generationSetupError}
   onRetryGenerationSetup={reloadAfterGeneratorSetupFailure}
+  beginDemand={() => demand.begin(slug, forms, activeTheme)}
   {generate}
   progressSteps={showsStagedProgress(slug) ? oneShotProgress : null}
   {initialDraft}

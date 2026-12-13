@@ -1,0 +1,4 @@
+interface:
+  display_name: "PR Claim"
+  short_description: "Claim Dev-Agents reviews and track CI until clean"
+  default_prompt: "Use $pr-claim to claim the current PR review, fix findings, and monitor until CI passes and the review is clean. Leave merging to me."

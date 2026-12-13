@@ -1726,7 +1726,7 @@ describe("SEOGeneratorLayout Theming Sync", () => {
       }
     });
 
-    it("renders responsive mobile/desktop helper copy and single-column below copy (#5626)", () => {
+    it("renders one direction-free default hint in both layouts and keeps explicit hints (#5862)", () => {
       const generate = vi.fn().mockResolvedValue({});
       const { unmount } = render(SEOGeneratorLayout, {
         props: {
@@ -1737,18 +1737,12 @@ describe("SEOGeneratorLayout Theming Sync", () => {
         },
       });
 
-      const mobileHint = screen.getByTestId("generator-input-hint-mobile");
-      expect(mobileHint.textContent).toContain("updates below");
-      expect(mobileHint.className).toContain("lg:hidden");
-
-      const desktopHint = screen.getByTestId("generator-input-hint-desktop");
-      expect(desktopHint.textContent).toContain("updates to the right");
-      expect(desktopHint.className).toContain("hidden");
-      expect(desktopHint.className).toContain("lg:flex");
-
+      expect(
+        screen.getByTestId("generator-input-hint").textContent?.trim(),
+      ).toBe("Choose your options, then generate a draft.");
       unmount();
 
-      render(SEOGeneratorLayout, {
+      const second = render(SEOGeneratorLayout, {
         props: {
           canonicalPath: "/generators/star-system",
           eyebrow: "Star System Generator",
@@ -1757,11 +1751,47 @@ describe("SEOGeneratorLayout Theming Sync", () => {
           formFields: noopSnippet,
         },
       });
+      expect(screen.getAllByTestId("generator-input-hint")).toHaveLength(1);
+      expect(screen.queryByText(/updates below/i)).toBeNull();
+      second.unmount();
 
+      render(SEOGeneratorLayout, {
+        props: {
+          canonicalPath: "/generators/random",
+          eyebrow: "Random Idea",
+          inputHint: "",
+          generate,
+          formFields: noopSnippet,
+        },
+      });
+      expect(screen.queryByTestId("generator-input-hint")).toBeNull();
+    });
+
+    it("shows the generator-specific empty state, with a neutral fallback (#5862)", () => {
+      const generate = vi.fn().mockResolvedValue({});
+      const { unmount } = render(SEOGeneratorLayout, {
+        props: {
+          canonicalPath: "/generators/star-system",
+          eyebrow: "Star System Generator",
+          generate,
+          formFields: noopSnippet,
+        },
+      });
       expect(
-        screen.getByText("Set your inputs — your draft updates below"),
+        screen.getByText("Your next star system starts here"),
       ).toBeTruthy();
-      expect(screen.queryByText(/updates to the right/i)).toBeNull();
+      expect(screen.queryByText("No Draft Generated")).toBeNull();
+      unmount();
+
+      render(SEOGeneratorLayout, {
+        props: {
+          canonicalPath: "/tools/other",
+          eyebrow: "Other",
+          generate,
+          formFields: noopSnippet,
+        },
+      });
+      expect(screen.getByText("Your next idea starts here")).toBeTruthy();
     });
 
     it("surfaces a mobile top Surprise Me quick-roll button that delegates and respects busy/disabled states (#5626)", async () => {

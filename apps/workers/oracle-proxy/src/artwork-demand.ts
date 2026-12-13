@@ -1,3 +1,5 @@
+import { postArtworkCandidates } from "./artwork-candidates";
+import { postOriginDemand } from "./artwork-demand-v4";
 import { getCorsHeaders, isOriginAllowed } from "./cors";
 import { enforcePublishRateLimit } from "./rate-limiting";
 import type { D1DatabaseLike } from "./answer-aggregates";
@@ -25,7 +27,7 @@ import {
 import {
   jsonResponse,
   parseMatch,
-  publicAssets,
+  publicAssetFor,
 } from "./artwork-demand-public";
 import { handleArtworkDemandGet } from "./artwork-demand-query";
 export { handleArtworkDemandGet } from "./artwork-demand-query";
@@ -41,6 +43,11 @@ type ArtworkDemandPayload =
 
 interface ArtworkDemandDeps {
   now?: () => string;
+  /** Test seam for the released production pairs the v4 route also accepts. */
+  releasedVersions?: readonly {
+    matcherVersion: number;
+    catalogueVersion: string;
+  }[];
 }
 
 const LEGACY_KEYS = [
@@ -160,7 +167,7 @@ function parseClassified(
     displayStatus: record.displayStatus,
   } as ClassifiedArtworkDemand;
   const asset = payload.matchedAssetId
-    ? publicAssets.get(payload.matchedAssetId)
+    ? publicAssetFor(payload.matchedAssetId)
     : undefined;
   return validClassifiedDemand(payload, asset) ? payload : null;
 }
@@ -359,13 +366,47 @@ export async function handleArtworkDemandRoute(
   pathname: string,
   deps: ArtworkDemandDeps = {},
 ): Promise<Response | undefined> {
+  const candidates = pathname === "/api/artwork-demand/candidates";
+  const attributed = pathname === "/api/artwork-demand/v4";
   const classified = pathname === "/api/artwork-demand/v3";
   const versioned = classified || pathname === "/api/artwork-demand/v2";
-  if (!versioned && pathname !== "/api/artwork-demand") return undefined;
+  if (
+    !candidates &&
+    !attributed &&
+    !versioned &&
+    pathname !== "/api/artwork-demand"
+  )
+    return undefined;
   const forbidden = checkOriginAllowed(request, env);
   if (forbidden) return forbidden;
+  if (candidates) {
+    // Write-only: candidate words are never served on the public path.
+    if (request.method === "POST")
+      return postArtworkCandidates(
+        request,
+        env,
+        deps.now ?? (() => new Date().toISOString()),
+      );
+    return new Response("Method not allowed", {
+      status: 405,
+      headers: getCorsHeaders(request.headers, env),
+    });
+  }
   if (request.method === "GET") return handleArtworkDemandGet(request, env);
   if (request.method === "POST") {
+    if (attributed)
+      return postOriginDemand(
+        request,
+        env,
+        (raw) =>
+          parseArtworkDemandPayload(
+            raw,
+            true,
+            true,
+          ) as ClassifiedArtworkDemand | null,
+        deps.now ?? (() => new Date().toISOString()),
+        deps.releasedVersions,
+      );
     // Both protocol paths share one rate-limit bucket; a 429 occurs before any write.
     const rateLimitResponse = await enforcePublishRateLimit(
       request,

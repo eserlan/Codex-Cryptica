@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AdventureEsserCheck from "./AdventureEsserCheck.svelte";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   let { manager }: { manager: AdventureManager } = $props();
   let outcome = $state("");
@@ -9,6 +10,10 @@
   let actionsDisabled = $derived(
     recorded || manager.oocGenerating || manager.rollMutationPending,
   );
+  let esserRequired = $derived(
+    manager.esserActive && Boolean(manager.session?.pendingRoll?.esserCheck),
+  );
+  let esserRollBlocked = $derived(actionsDisabled || manager.readOnly);
   async function report() {
     if (outcome.trim())
       await manager.recordRollOutcome({ kind: "narrative", value: outcome });
@@ -97,6 +102,9 @@
         </div>
       </div>
     {/if}
+    {#if manager.esserActive}
+      <AdventureEsserCheck pendingRoll={manager.session.pendingRoll} />
+    {/if}
     <!-- Both branches below stay mounted and are hidden with a class rather
          than an {#if}/{:else} swap. The buttons here are the ones the user
          just clicked when `recorded` flips true (report/roll outcome), and
@@ -118,22 +126,29 @@
       {/if}
     </div>
     <div class={recorded ? "hidden" : "space-y-2"}>
-      <label class="block text-sm text-theme-text" for="roll-outcome"
-        >Your outcome</label
-      >
-      <input
-        id="roll-outcome"
-        class="w-full rounded-md border border-theme-text/70 bg-theme-surface px-3 py-2 text-theme-text"
-        bind:value={outcome}
-        disabled={actionsDisabled}
-      />
-      <div class="flex flex-wrap gap-2">
-        <button
-          class="min-h-12 rounded-md bg-theme-primary px-4 py-2 text-theme-on-primary"
-          type="button"
+      {#if !esserRequired}
+        <label class="block text-sm text-theme-text" for="roll-outcome"
+          >Your outcome</label
+        >
+        <input
+          id="roll-outcome"
+          class="w-full rounded-md border border-theme-text/70 bg-theme-surface px-3 py-2 text-theme-text"
+          bind:value={outcome}
           disabled={actionsDisabled}
-          onclick={() => void report()}>Report outcome</button
-        >{#if manager.session.pendingRoll.dice}<button
+        />
+      {/if}
+      <div class="flex flex-wrap gap-2">
+        {#if !esserRequired}<button
+            class="min-h-12 rounded-md bg-theme-primary px-4 py-2 text-theme-on-primary"
+            type="button"
+            disabled={actionsDisabled}
+            onclick={() => void report()}>Report outcome</button
+          >{/if}{#if esserRequired}<button
+            class="min-h-12 rounded-md border border-theme-text/70 px-4 py-2 text-theme-text"
+            type="button"
+            disabled={esserRollBlocked}
+            onclick={() => void manager.rollEsserCheck()}>Roll check</button
+          >{/if}{#if manager.session.pendingRoll.dice}<button
             class="min-h-12 rounded-md border border-theme-text/70 px-4 py-2 text-theme-text"
             type="button"
             disabled={actionsDisabled}

@@ -45,11 +45,22 @@ export type EsserCheckOutcome =
       opponentRoll: EsserRollUsed | null;
     } & EsserOpposedCheck);
 
+export interface EsserRunOptions {
+  /**
+   * Resolve the check but hold back dice history and the announcement. The
+   * caller saves its own record first, then calls `publish`, so a failed save
+   * never leaves a roll on the table that the adventure does not know about.
+   */
+  deferPublish?: boolean;
+}
+
 export type EsserCheckRunResult =
   | ({
       ok: true;
       /** Set when the check resolved but saving or announcing it failed. */
       warning?: string;
+      /** Present only with `deferPublish`; resolves to a warning, if any. */
+      publish?: () => Promise<string | undefined>;
     } & EsserCheckOutcome)
   | { ok: false; reason: string };
 
@@ -180,19 +191,24 @@ export class EsserCheckService {
     }
   }
 
-  async run(request: EsserCheckRequest): Promise<EsserCheckRunResult> {
+  async run(
+    request: EsserCheckRequest,
+    options: EsserRunOptions = {},
+  ): Promise<EsserCheckRunResult> {
     const error = this.preflight(request);
     if (error) return { ok: false, reason: error };
     const rolls = this.rollSides(request);
     if (!rolls) return { ok: false, reason: ESSER_ROLL_FAILED };
+    const defer = options.deferPublish === true;
     return request.mode === "standard"
-      ? this.finishStandard(request, rolls)
-      : this.finishOpposed(request, rolls);
+      ? this.finishStandard(request, rolls, defer)
+      : this.finishOpposed(request, rolls, defer);
   }
 
   private async finishStandard(
     request: Extract<EsserCheckRequest, { mode: "standard" }>,
     rolls: PendingRoll[],
+    defer: boolean,
   ): Promise<EsserCheckRunResult> {
     const actorRoll = rolls[0].used;
     const check = resolveStandardCheck({
@@ -200,18 +216,22 @@ export class EsserCheckService {
       bonus: request.actor.bonus,
     });
     if (!check.ok) return check;
-    const warning = await this.publish(
-      rolls,
-      `${request.label}: ${actorRoll.value} ${signed(check.bonus)} = ${check.total}, ${check.label}`,
-      check.total,
-      rollParts(actorRoll.value, check.bonus),
-    );
+    const publish = () =>
+      this.publish(
+        rolls,
+        `${request.label}: ${actorRoll.value} ${signed(check.bonus)} = ${check.total}, ${check.label}`,
+        check.total,
+        rollParts(actorRoll.value, check.bonus),
+      );
+    if (defer) return { ...check, mode: "standard", actorRoll, publish };
+    const warning = await publish();
     return { ...check, mode: "standard", actorRoll, warning };
   }
 
   private async finishOpposed(
     request: Extract<EsserCheckRequest, { mode: "opposed" }>,
     rolls: PendingRoll[],
+    defer: boolean,
   ): Promise<EsserCheckRunResult> {
     const actorRoll = rolls[0].used;
     const opponentRoll = rolls[1]?.used ?? null;
@@ -223,12 +243,17 @@ export class EsserCheckService {
         : { roll: opponentRoll?.value ?? Number.NaN, bonus: opponent.bonus },
     );
     if (!check.ok) return check;
-    const warning = await this.publish(
-      rolls,
-      `${request.label}: ${check.actorTotal} vs ${check.opponentTotal} (${signed(check.margin)}), ${check.label}`,
-      check.actorTotal,
-      rollParts(actorRoll.value, request.actor.bonus),
-    );
+    const publish = () =>
+      this.publish(
+        rolls,
+        `${request.label}: ${check.actorTotal} vs ${check.opponentTotal} (${signed(check.margin)}), ${check.label}`,
+        check.actorTotal,
+        rollParts(actorRoll.value, request.actor.bonus),
+      );
+    if (defer) {
+      return { ...check, mode: "opposed", actorRoll, opponentRoll, publish };
+    }
+    const warning = await publish();
     return { ...check, mode: "opposed", actorRoll, opponentRoll, warning };
   }
 }

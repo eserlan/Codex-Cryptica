@@ -1,3 +1,4 @@
+import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
 import { untrack } from "svelte";
 import { attachCommunityHulls, applyLargeGraphRenderHints } from "graph-engine";
 import type { Core } from "cytoscape";
@@ -63,8 +64,10 @@ export class GraphViewAppearance {
   syncImages = () => {
     if (this.activity.deferWhileSuspended()) return;
     if (this.host.cy && this.deps.graph.elements && this.host.imageManager) {
+      const mode = vaultRegistry.activeVaultRecord?.artworkMode;
       untrack(() => {
         syncGraphImages({
+          mode,
           imageManager: this.host.imageManager!,
           graph: this.deps.graph,
           vault: this.deps.vault,

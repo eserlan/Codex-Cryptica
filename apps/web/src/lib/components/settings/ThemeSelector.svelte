@@ -1,4 +1,5 @@
 <script lang="ts">
+  import VaultArtworkSettings from "./VaultArtworkSettings.svelte";
   import { themeStore } from "#lib/stores/theme.svelte.js";
   import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
   import WorldThemePicker from "./WorldThemePicker.svelte";
@@ -81,6 +82,7 @@
     </label>
   </div>
 
+  <VaultArtworkSettings />
   <!-- World Genre Themes Settings -->
   <div class="space-y-2">
     <WorldThemePicker

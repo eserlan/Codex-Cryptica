@@ -18,6 +18,13 @@ export const ADMIN_AUDIT_ACTIONS = [
   "report.reopen",
   "artwork.generate",
   "artwork.upload",
+  "artwork.candidate-ignore",
+  "artwork.candidate-add",
+  "artwork.candidate-reset",
+  "artwork.vocabulary-edit",
+  "artwork.tags-edit",
+  "artwork.release-publish",
+  "artwork.release-rollback",
 ] as const;
 
 export type AdminAuditAction = (typeof ADMIN_AUDIT_ACTIONS)[number];
@@ -47,6 +54,8 @@ export const AdminAuditEntrySchema = z
     target: AdminAuditTargetSchema,
     // Read compatibility: older audit records allowed free-text reasons.
     reason: z.string().trim().max(500).optional(),
+    // Optional so older entries still read; set by the vocabulary routes only.
+    actor: z.string().trim().min(1).max(64).optional(),
   })
   .strict();
 

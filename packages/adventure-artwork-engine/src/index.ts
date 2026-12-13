@@ -1,4 +1,5 @@
 export * from "./catalogue";
+export * from "./genres";
 export * from "./matching";
 export * from "./selection";
 export * from "./cues";
@@ -14,3 +15,7 @@ export * from "./creature-projection";
 export * from "./artwork-outcomes";
 export * from "./environment-visual-cues";
 export * from "./demand-payload";
+export * from "./library";
+export * from "./generator-demand";
+export * from "./candidate-words";
+export * from "./generator-aliases";

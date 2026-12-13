@@ -9,6 +9,7 @@
 import { handleStarterTileDecksRoute } from "./starter-tile-decks";
 import { handleFeatureFlagsRequest } from "./feature-flags";
 import { handleArtworkDemandRoute } from "./artwork-demand";
+import { handleArtworkVocabularyRoute } from "./artwork-vocabulary";
 import { handleListPublicListings } from "./directory";
 import { handleCopyrightReport } from "./reports";
 import { handleFeedbackReport } from "./feedback-reports";
@@ -143,6 +144,13 @@ export default {
     if (pathname === "/api/flags") {
       return handleFeatureFlagsRequest(request, env);
     }
+
+    const vocabularyResponse = await handleArtworkVocabularyRoute(
+      request,
+      env,
+      pathname,
+    );
+    if (vocabularyResponse) return vocabularyResponse;
 
     if (pathname.startsWith("/api/starter-tile-decks/")) {
       return handleStarterTileDecksRoute(request, env, pathname);

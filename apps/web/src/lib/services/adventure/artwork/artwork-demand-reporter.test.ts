@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { type ArtworkCatalogueReadiness } from "@codex/adventure-artwork-engine/demand";
+import {
+  ARTWORK_MATCHER_VERSION,
+  type ArtworkCatalogueReadiness,
+} from "@codex/adventure-artwork-engine/demand";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import type { ArtworkGenre } from "@codex/adventure-artwork-engine";
 import { assessArtworkSummary } from "./artwork-cue-assessment";
@@ -16,7 +19,7 @@ const ready: ArtworkCatalogueReadiness = {
   ]),
 };
 const acknowledgement = () =>
-  new Response(JSON.stringify({ ok: true, protocolVersion: 3 }));
+  new Response(JSON.stringify({ ok: true, protocolVersion: 4 }));
 const sampleSummary: ArtworkCueIndicator = {
   genre: "fantasy",
   place: {
@@ -102,6 +105,10 @@ describe("ArtworkDemandReporter", () => {
     ) as Record<string, unknown>;
 
     expect(firstCallBody).toEqual({
+      origin: "adventure",
+      signalKind: "encountered",
+      requestedGenre: "fantasy",
+      matchedGenre: null,
       type: "location",
       genre: "fantasy",
       knownCues: ["coast", "day", "exterior", "ominous"],
@@ -109,7 +116,7 @@ describe("ArtworkDemandReporter", () => {
       demographicCues: [],
       matchedAssetId: null,
       catalogueVersion: ready.catalogueVersion,
-      matcherVersion: 8,
+      matcherVersion: ARTWORK_MATCHER_VERSION,
       resolutionStatus: "no-match",
       outcome: "catalogue-gap",
       gap: "catalogue-gap",
@@ -119,6 +126,10 @@ describe("ArtworkDemandReporter", () => {
       displayStatus: "not-observed",
     });
     expect(secondCallBody).toEqual({
+      origin: "adventure",
+      signalKind: "encountered",
+      requestedGenre: "fantasy",
+      matchedGenre: "fantasy",
       type: "npc",
       genre: "fantasy",
       knownCues: ["human", "scholar"],
@@ -126,7 +137,7 @@ describe("ArtworkDemandReporter", () => {
       demographicCues: ["female"],
       matchedAssetId: "npc-fantasy-scholar-01",
       catalogueVersion: ready.catalogueVersion,
-      matcherVersion: 8,
+      matcherVersion: ARTWORK_MATCHER_VERSION,
       resolutionStatus: "catalogue-match",
       outcome: "fallback",
       gap: "catalogue-gap",
@@ -139,6 +150,30 @@ describe("ArtworkDemandReporter", () => {
     expect(JSON.stringify(secondCallBody)).not.toContain("Ivenna");
   });
 
+  it("names a non-bundled vocabulary on every payload and omits it otherwise", () => {
+    const bodies = (catalogue: ArtworkCatalogueReadiness) => {
+      const fetchFn = vi.fn<
+        (input: string, init?: RequestInit) => Promise<Response>
+      >(async () => acknowledgement());
+      const reporter = new ArtworkDemandReporter({
+        fetchFn,
+        resolveProxyUrl: () => "https://oracle-proxy.test/",
+        isEnabled: () => true,
+        isOnline: () => true,
+      });
+      report(reporter, sampleSummary, "session-1", catalogue);
+      return fetchFn.mock.calls.map(
+        ([, init]) => JSON.parse(String(init?.body)) as Record<string, unknown>,
+      );
+    };
+    const named = bodies({ ...ready, vocabularyVersion: "b".repeat(64) });
+    expect(named.length).toBeGreaterThan(0);
+    for (const body of named)
+      expect(body.vocabularyVersion).toBe("b".repeat(64));
+    const plain = bodies(ready);
+    expect(plain.length).toBeGreaterThan(0);
+    for (const body of plain) expect("vocabularyVersion" in body).toBe(false);
+  });
   it("forwards scene, atmosphere, and monster payloads without leaking names", () => {
     const fetchFn = vi.fn<
       (input: string, init?: RequestInit) => Promise<Response>
@@ -434,7 +469,7 @@ it("limits safe retries and never counts an old-protocol success, 400 or unconfi
   let now = 0;
   const fetchFn = vi.fn().mockImplementation(
     async () =>
-      new Response(JSON.stringify({ protocolVersion: 3, retryable: true }), {
+      new Response(JSON.stringify({ protocolVersion: 4, retryable: true }), {
         status: 503,
       }),
   );
@@ -456,12 +491,13 @@ it("limits safe retries and never counts an old-protocol success, 400 or unconfi
   expect(fetchFn).toHaveBeenCalledTimes(3);
   fetchFn
     .mockImplementationOnce(
-      async () => new Response(JSON.stringify({ ok: true })),
+      async () =>
+        new Response(JSON.stringify({ ok: true, protocolVersion: 3 })),
     )
     .mockImplementationOnce(async () => new Response(null, { status: 400 }))
     .mockImplementationOnce(
       async () =>
-        new Response(JSON.stringify({ protocolVersion: 3, retryable: false }), {
+        new Response(JSON.stringify({ protocolVersion: 4, retryable: false }), {
           status: 500,
         }),
     );
@@ -533,7 +569,7 @@ it("sends only reviewed creature facets, not campaign names, raw cues, NPC roles
     knownCues: ["cave", "giant", "spider"],
     unmappedCues: [],
     demographicCues: [],
-    matcherVersion: 8,
+    matcherVersion: ARTWORK_MATCHER_VERSION,
     resolutionStatus: "no-match",
   });
   expect(body).not.toMatch(
@@ -592,4 +628,30 @@ it("separates semantic and terminal delivery observations without leaking local 
   expect(JSON.stringify(payloads)).not.toMatch(
     /Zerrel Nox|secret pact|sensitive phrase|private title|local-session/,
   );
+});
+
+it("aborts pending v4 requests on opt-out and never retries revoked work", async () => {
+  let enabled = true;
+  const fetchFn = vi
+    .fn<(url: string, init?: RequestInit) => Promise<Response>>()
+    .mockResolvedValueOnce(new Response(null, { status: 429 }))
+    .mockImplementation(() => new Promise(() => {}));
+  let now = 0;
+  const reporter = new ArtworkDemandReporter({
+    fetchFn,
+    resolveProxyUrl: () => "https://test",
+    isEnabled: () => enabled,
+    isOnline: () => true,
+    now: () => now,
+  });
+  report(reporter, sampleSummary, "private", ready);
+  expect(fetchFn.mock.calls[0][0]).toBe("https://test/api/artwork-demand/v4");
+  await vi.waitFor(() => expect(reporter.deliveryCounts.retryable).toBe(1));
+  enabled = false;
+  report(reporter, sampleSummary, "private", ready);
+  expect(fetchFn.mock.calls[1][1]?.signal?.aborted).toBe(true);
+  now = 90000;
+  enabled = true;
+  report(reporter, sampleSummary, "private", ready);
+  expect(fetchFn).toHaveBeenCalledTimes(2);
 });

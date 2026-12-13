@@ -433,7 +433,8 @@ export class GraphImageManager {
     node: any,
     variant = this.silhouetteVariant,
   ): string {
-    const rawSil = node.data("silhouette") ?? "";
+    const rawSil =
+      node.data("entity")?.illustrationId ?? node.data("silhouette") ?? "";
     const rawType = node.data("type") ?? "";
     const rawLabels = Array.isArray(node.data("labels"))
       ? node.data("labels").join(",")

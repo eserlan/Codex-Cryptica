@@ -50,6 +50,8 @@ type HostDeps = {
   idGenerator?: IdGenerator;
 };
 
+const SHARE_ENDED_FLUSH_MS = 200;
+
 export class P2PHostService {
   private readonly connectionManager: PeerJSConnectionManager;
   private transport: P2PTransport;
@@ -197,12 +199,33 @@ export class P2PHostService {
     return this.transport.rawPeer ?? null;
   }
 
+  /** A start that has handed out its link but is not hosting yet. */
+  private pendingStart: Promise<string> | null = null;
+
   async startHosting(onPeerId?: (peerId: string) => void): Promise<string> {
     if (this._isHosting && this.transport.id) {
       onPeerId?.(this.transport.id);
       return this.transport.id;
     }
+    // Never run two starts at once: join the one in flight.
+    if (this.pendingStart) {
+      const id = await this.pendingStart;
+      onPeerId?.(id);
+      return id;
+    }
 
+    const start = this.beginHosting(onPeerId);
+    this.pendingStart = start;
+    try {
+      return await start;
+    } finally {
+      if (this.pendingStart === start) this.pendingStart = null;
+    }
+  }
+
+  private async beginHosting(
+    onPeerId?: (peerId: string) => void,
+  ): Promise<string> {
     const peerId = this.idGenerator.uuid();
     onPeerId?.(peerId);
 
@@ -437,6 +460,28 @@ export class P2PHostService {
       type: "SOUND_BITE_PLAY",
       entityId,
     });
+  }
+
+  /**
+   * Ends the live share on purpose: tells guests first, so they drop the
+   * shared world and stop trying to reconnect, then stops hosting. The old
+   * link stops working; the next session gets a new one.
+   */
+  async endSession(flushMs = SHARE_ENDED_FLUSH_MS) {
+    // A start in flight has already handed out its link: let it finish, then
+    // stop it, so it cannot come up afterwards as a live share.
+    if (this.pendingStart) {
+      try {
+        await this.pendingStart;
+      } catch {
+        // A failed start left nothing running.
+      }
+    }
+    if (!this._isHosting) return;
+    this.transport.broadcast({ type: "SHARE_ENDED" });
+    // Give the message a moment to leave before the connections close.
+    if (flushMs > 0) await new Promise((r) => setTimeout(r, flushMs));
+    this.stopHosting();
   }
 
   stopHosting() {

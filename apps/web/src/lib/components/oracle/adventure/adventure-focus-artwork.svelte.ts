@@ -31,9 +31,12 @@ import type AdventureArtworkFeature from "./artwork/AdventureArtworkFeature.svel
 
 const defaultDependencies = {
   preferences: artworkPreferences,
+  suspend: () => artworkDemandReporter.suspend(),
   createDisplay: createDisplayService,
   getCatalogue: () => defaultArtworkCatalogue.get(),
-  versionCatalogue: readyArtworkCatalogue,
+  versionCatalogue: async (assets: readonly ArtworkAsset[]) =>
+    (await defaultArtworkCatalogue.readiness()) ??
+    (await readyArtworkCatalogue(assets)),
   isEnabled: () => featureFlags.isEnabled("adventureArtwork"),
   selectPortrait: selectPresentNpcPortrait,
   summarize: summarizeArtworkCues,
@@ -167,8 +170,10 @@ export class AdventureFocusArtwork {
       !this.flagEnabled ||
       !this.enabled ||
       this.catalogueReadiness.status !== "ready"
-    )
+    ) {
+      this.dependencies.suspend();
       return;
+    }
     this.dependencies.report(
       this.cueSummary,
       session?.id ?? null,

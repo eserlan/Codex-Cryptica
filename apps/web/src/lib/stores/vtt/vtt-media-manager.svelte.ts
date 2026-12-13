@@ -20,11 +20,14 @@ export interface VTTMediaDependencies {
 
 export class VTTMediaManager {
   sharedTokenImage = $state<SharedTokenImageState | null>(null);
+  /** Most recent image path shared by the host via `SHOW_TOKEN_IMAGE`. */
+  activeSharedImagePath = $state<string | null>(null);
 
   constructor(private deps: VTTMediaDependencies) {}
 
   reset() {
     this.sharedTokenImage = null;
+    this.activeSharedImagePath = null;
   }
 
   handleRemoteShowTokenImage(title: string, imagePath: string) {
@@ -36,6 +39,7 @@ export class VTTMediaManager {
 
   clearSharedTokenImage() {
     this.sharedTokenImage = null;
+    this.activeSharedImagePath = null;
   }
 
   showTokenImageToPlayers(tokenId: string) {
@@ -71,6 +75,7 @@ export class VTTMediaManager {
       entityImage,
     });
 
+    this.activeSharedImagePath = imagePath;
     this.deps.emit({
       type: "SHOW_TOKEN_IMAGE",
       title: token.name,
@@ -96,6 +101,7 @@ export class VTTMediaManager {
       imagePath,
     });
 
+    this.activeSharedImagePath = imagePath;
     this.deps.emit({
       type: "SHOW_TOKEN_IMAGE",
       title,

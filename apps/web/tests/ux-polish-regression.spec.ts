@@ -217,13 +217,13 @@ test.describe("UX F1–F8 Polish Regression (#5620–#5627)", () => {
     }
   });
 
-  test("F7 (#5626): /generators/star-system at 390x844 shows 'updates below' and mobile quick-roll button above the fold", async ({
+  test("F7 (#5626): /generators/star-system at 390x844 shows the single input hint and mobile quick-roll button above the fold", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/generators/star-system");
 
-    await expect(page.getByText(/updates below/i)).toBeVisible({
+    await expect(page.getByTestId("generator-input-hint")).toBeVisible({
       timeout: 30000,
     });
     await expect(page.getByText(/to the right/i)).not.toBeVisible();

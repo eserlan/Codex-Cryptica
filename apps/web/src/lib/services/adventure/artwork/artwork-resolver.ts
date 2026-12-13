@@ -1,4 +1,5 @@
 import {
+  artworkGenreForThemeId,
   extractVisualCueTokens,
   partitionVisualCues,
   projectPersonVisualCues,
@@ -10,24 +11,12 @@ import {
   type TypedVisualCues,
 } from "@codex/adventure-artwork-engine";
 import type { ArtworkDemandGenre } from "@codex/adventure-artwork-engine/demand";
-import { genreForTheme } from "../world-style";
-
-const genreMap: Record<string, ArtworkGenre> = {
-  "Classic Fantasy": "fantasy",
-  "Sci-Fi / Space Opera": "science-fiction",
-  "Optimistic Exploration Sci-Fi": "science-fiction",
-  "Modern Conspiracy": "contemporary",
-  "Vampire / Gothic Noir": "horror",
-  "Cosmic Horror": "horror",
-};
 
 /** The vault's semantic world theme (not display/preview appearance).
- * A known style without reviewed visual compatibility is not neutral.
+ * A themed style with no reviewed art of its own is not neutral: it keeps its genre.
  */
 export function artworkGenreForTheme(theme: string | undefined): ArtworkGenre {
-  if (theme?.replace(/_(light|dark)$/, "") === "workspace") return "neutral";
-  const label = genreForTheme(theme);
-  return label ? (genreMap[label] ?? "unsupported") : "unknown";
+  return artworkGenreForThemeId(theme);
 }
 
 /** Explicit offline genre input uses the same semantic theme mapping as live. */
@@ -37,22 +26,42 @@ export const artworkThemeForGenre: Record<ArtworkDemandGenre, string> = {
   contemporary: "modern",
   "science-fiction": "scifi",
   horror: "horror",
+  pirate: "pirate",
+  cyberpunk: "cyberpunk",
+  "post-apocalyptic": "apocalyptic",
+  western: "western",
+  steampunk: "steampunk",
+  superhero: "superhero",
+  mecha: "lancer",
+  "space-western": "space-western",
 };
 
 function projectedFields(
   typed: TypedVisualCues,
 ): Pick<
   ArtworkCues,
-  "primaryCues" | "settingCues" | "moodCues" | "timeCues" | "demographicCues"
+  | "primaryCues"
+  | "settingCues"
+  | "moodCues"
+  | "timeCues"
+  | "demographicCues"
+  | "featureCues"
 > {
-  const { primaryCues, settingCues, moodCues, timeCues, demographicCues } =
-    typed;
+  const {
+    primaryCues,
+    settingCues,
+    moodCues,
+    timeCues,
+    demographicCues,
+    featureCues,
+  } = typed;
   return {
     primaryCues,
     ...(settingCues.length ? { settingCues } : {}),
     ...(moodCues.length ? { moodCues } : {}),
     ...(timeCues.length ? { timeCues } : {}),
     ...(demographicCues.length ? { demographicCues } : {}),
+    ...(featureCues?.length ? { featureCues } : {}),
   };
 }
 

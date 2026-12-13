@@ -166,6 +166,8 @@ describe("handleAssetGallery", () => {
       url: "https://assets.codexcryptica.com/adventure-artwork/loc-fantasy-forest-01-display-6cdd489d0aff.webp",
       thumbUrl:
         "https://assets.codexcryptica.com/adventure-artwork/loc-fantasy-forest-01-preview-7d41a3cb5bfa.webp",
+      width: 320,
+      height: 180,
       size: "83 KB",
       purpose: "Loc Fantasy Forest 01",
       uploaded: "2026-11-10T10:05:00.000Z",
@@ -326,5 +328,202 @@ describe("handleAssetGallery", () => {
       {},
     );
     expect(response.status).toBe(500);
+  });
+
+  describe("aspect ratio and dimension preservation", () => {
+    function extractTileRenderer(html: string) {
+      const start = html.indexOf("const htmlEscapes =");
+      const end = html.indexOf("function itemTime(");
+      if (start < 0 || end < 0 || end <= start) {
+        throw new Error("Could not locate tile() renderer in gallery HTML");
+      }
+      const source = html.slice(start, end);
+      return new Function(`${source}; return tile;`)() as (
+        item: Record<string, unknown>,
+        isSilhouette: boolean,
+      ) => string;
+    }
+
+    it("attaches exact-URL dimensions for portrait and landscape assets and omits unknown ones", async () => {
+      const env = {
+        BUCKET: bucket([
+          {
+            key: "adventure-artwork/npc-fantasy-traveller-01-preview-113508293189.webp",
+            size: 15_198,
+          },
+          {
+            key: "adventure-artwork/npc-fantasy-traveller-01-display-719b03cc0e1a.webp",
+            size: 144_364,
+          },
+          {
+            key: "adventure-artwork/loc-fantasy-castle-02-preview-8a674faf5620.webp",
+            size: 12_894,
+          },
+          {
+            key: "adventure-artwork/loc-fantasy-castle-02-display-22295dabe9e8.webp",
+            size: 151_948,
+          },
+          {
+            key: "adventure-artwork/unknown-portrait-preview-000011112222.webp",
+            size: 9_000,
+          },
+          {
+            key: "screenshots/legacy-unregistered.png",
+            size: 10_000,
+          },
+        ]),
+      };
+
+      const response = await handleAssetGallery(
+        new Request("https://x/gallery"),
+        env,
+      );
+      const html = await response.text();
+      const data = extractGalleryData(html);
+
+      const adventureGroup = data.groups.find(
+        (g: { id: string }) => g.id === "adventure-artwork",
+      );
+      const portrait = adventureGroup.items.find(
+        (it: { key: string }) =>
+          it.key ===
+          "adventure-artwork/npc-fantasy-traveller-01-display-719b03cc0e1a.webp",
+      );
+      expect(portrait.width).toBe(240);
+      expect(portrait.height).toBe(320);
+
+      const landscape = adventureGroup.items.find(
+        (it: { key: string }) =>
+          it.key ===
+          "adventure-artwork/loc-fantasy-castle-02-display-22295dabe9e8.webp",
+      );
+      expect(landscape.width).toBe(320);
+      expect(landscape.height).toBe(180);
+
+      const unknownAdventure = adventureGroup.items.find(
+        (it: { key: string }) =>
+          it.key ===
+          "adventure-artwork/unknown-portrait-preview-000011112222.webp",
+      );
+      expect(unknownAdventure.width).toBeUndefined();
+      expect(unknownAdventure.height).toBeUndefined();
+
+      const screenshotsGroup = data.groups.find(
+        (g: { id: string }) => g.id === "screenshots",
+      );
+      expect(screenshotsGroup.items[0].width).toBeUndefined();
+      expect(screenshotsGroup.items[0].height).toBeUndefined();
+    });
+
+    it("uses intrinsic uncropped raster CSS while preserving 1:1 contain silhouette tiles", async () => {
+      const response = await handleAssetGallery(
+        new Request("https://x/gallery"),
+        { BUCKET: bucket([{ key: "screenshots/a.jpg", size: 10 }]) },
+      );
+      const html = await response.text();
+      const styleMatch = html.match(/<style>([\s\S]*?)<\/style>/);
+      expect(styleMatch).not.toBeNull();
+      const css = styleMatch![1];
+
+      expect(css).toMatch(/\.grid\s*\{[^}]*align-items:\s*start/);
+      expect(css).not.toMatch(
+        /\.thumb-wrap\s*\{[^}]*aspect-ratio:\s*4\s*\/\s*3/,
+      );
+      expect(css).not.toMatch(/object-fit:\s*cover/);
+      expect(css).toMatch(
+        /\.thumb-wrap img\s*\{[^}]*width:\s*100%;[^}]*height:\s*auto;[^}]*max-height:\s*360px;[^}]*object-fit:\s*contain/,
+      );
+      expect(css).toMatch(
+        /\.silhouette-grid \.thumb-wrap\s*\{[^}]*aspect-ratio:\s*1\s*\/\s*1/,
+      );
+      expect(css).toMatch(
+        /\.silhouette-grid \.thumb-wrap img\s*\{[^}]*width:\s*100%;[^}]*height:\s*100%;[^}]*object-fit:\s*contain/,
+      );
+    });
+
+    it("emits width and height on raster tiles only when valid positive integers are present", async () => {
+      const response = await handleAssetGallery(
+        new Request("https://x/gallery"),
+        { BUCKET: bucket([]) },
+      );
+      const html = await response.text();
+      const tile = extractTileRenderer(html);
+
+      const portraitHtml = tile(
+        {
+          key: "adventure-artwork/npc-fantasy-traveller-01-display-719b03cc0e1a.webp",
+          url: "https://assets.codexcryptica.com/adventure-artwork/npc-fantasy-traveller-01-display-719b03cc0e1a.webp",
+          thumbUrl:
+            "https://assets.codexcryptica.com/adventure-artwork/npc-fantasy-traveller-01-preview-113508293189.webp",
+          width: 240,
+          height: 320,
+          size: "141 KB",
+          purpose: "Npc Fantasy Traveller 01",
+          uploaded: null,
+        },
+        false,
+      );
+      expect(portraitHtml).toContain('width="240" height="320"');
+
+      const landscapeHtml = tile(
+        {
+          key: "adventure-artwork/loc-fantasy-castle-02-display-22295dabe9e8.webp",
+          url: "https://assets.codexcryptica.com/adventure-artwork/loc-fantasy-castle-02-display-22295dabe9e8.webp",
+          thumbUrl:
+            "https://assets.codexcryptica.com/adventure-artwork/loc-fantasy-castle-02-preview-8a674faf5620.webp",
+          width: 320,
+          height: 180,
+          size: "148 KB",
+          purpose: "Loc Fantasy Castle 02",
+          uploaded: null,
+        },
+        false,
+      );
+      expect(landscapeHtml).toContain('width="320" height="180"');
+
+      const unknownHtml = tile(
+        {
+          key: "screenshots/legacy.png",
+          url: "https://assets.codexcryptica.com/screenshots/legacy.png",
+          size: "10 KB",
+          purpose: "Legacy",
+          uploaded: null,
+        },
+        false,
+      );
+      expect(unknownHtml).not.toContain("width=");
+      expect(unknownHtml).not.toContain("height=");
+
+      const invalidDimsHtml = tile(
+        {
+          key: "screenshots/bad.png",
+          url: "https://assets.codexcryptica.com/screenshots/bad.png",
+          width: 0,
+          height: -10,
+          size: "10 KB",
+          purpose: "Bad",
+          uploaded: null,
+        },
+        false,
+      );
+      expect(invalidDimsHtml).not.toContain("width=");
+      expect(invalidDimsHtml).not.toContain("height=");
+
+      const silhouetteHtml = tile(
+        {
+          id: "fantasy-warrior-male",
+          name: "Warrior",
+          category: "fantasy",
+          archetype: "warrior",
+          r2Path: "silhouettes/fantasy/warrior.svg",
+          url: "https://assets.codexcryptica.com/silhouettes/fantasy/warrior.svg?v=1",
+          width: 100,
+          height: 100,
+        },
+        true,
+      );
+      expect(silhouetteHtml).not.toContain("width=");
+      expect(silhouetteHtml).not.toContain("height=");
+    });
   });
 });

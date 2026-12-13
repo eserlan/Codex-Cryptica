@@ -3,7 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 (global as any).$state = (value: any) => value;
 
 import { LayoutUIStore } from "./layout-ui.svelte";
-import { focusEntity, openCanvasFromZen, openCanvasHref } from "./navigation";
+import {
+  focusEntity,
+  openCanvasFromZen,
+  openCanvasHref,
+  openImportWindow,
+} from "./navigation";
 import { UIPersistence } from "./persistence";
 
 describe("focusEntity — ownership rules", () => {
@@ -78,6 +83,30 @@ describe("openCanvasFromZen", () => {
     expect(layout.mainViewMode).toBe("focus");
     expect(layout.focusedEntityId).toBe("entity-1");
     expect(navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe("openImportWindow", () => {
+  it("opens the import route using the injected browser window", () => {
+    const popup = { opener: {} as Window | null } as Window;
+    const open = vi.fn(() => popup);
+    const win = {
+      screenX: 10,
+      screenY: 20,
+      outerWidth: 1200,
+      outerHeight: 1000,
+      location: { origin: "https://example.test" },
+      open,
+    } as unknown as Window;
+
+    openImportWindow(win);
+
+    expect(open).toHaveBeenCalledWith(
+      "https://example.test/import",
+      "CodexCrypticaImport",
+      "width=800,height=900,left=210,top=70,toolbar=0,location=0,menubar=0,noopener,noreferrer",
+    );
+    expect(popup.opener).toBeNull();
   });
 });
 

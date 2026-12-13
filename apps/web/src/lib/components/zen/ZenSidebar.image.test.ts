@@ -48,7 +48,7 @@ vi.mock("#lib/stores/ui/notification.svelte.js", () => ({
   notificationStore: { notify: vi.fn() },
 }));
 vi.mock("#lib/stores/debug.svelte.js", () => ({
-  debugStore: { error: vi.fn() },
+  debugStore: { log: vi.fn(), error: vi.fn() },
 }));
 vi.mock("#lib/stores/guest-chat.svelte.js", () => ({
   guestChatStore: { openChat: vi.fn() },
@@ -233,7 +233,7 @@ describe("ZenSidebar overview order and image states (#5820)", () => {
       .map((item) => item.textContent?.trim());
     expect(names).toEqual([
       "Choose image",
-      "Choose silhouette",
+      "Choose artwork",
       "Generate image prompt",
     ]);
   });
@@ -261,7 +261,7 @@ describe("ZenSidebar overview order and image states (#5820)", () => {
       .map((item) => item.textContent?.trim());
     expect(names).toEqual([
       "Choose image",
-      "Choose silhouette",
+      "Choose artwork",
       "Copy image prompt",
     ]);
   });

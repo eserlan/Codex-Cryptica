@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { Entity } from "schema";
-  import SilhouetteAvatar from "#lib/components/ui/SilhouetteAvatar.svelte";
+  import VaultArt from "../ui/VaultArt.svelte";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 
   /**
@@ -23,6 +23,7 @@
   } = $props();
 </script>
 
+{#if entity}<VaultArt subject={entity} large illustrationOnly />{/if}
 <div
   class="relative flex flex-wrap items-center gap-3 overflow-hidden rounded-lg border border-dashed border-theme-border bg-theme-primary/5 p-2"
 >
@@ -31,15 +32,14 @@
     onclick={() => entity && modalUIStore.openSilhouettePicker(entity)}
     disabled={!entity}
     class="touch-target group/sil flex shrink-0 cursor-pointer items-center justify-center rounded disabled:cursor-default"
-    aria-label="Change silhouette"
-    title="Click to change silhouette"
+    aria-label="Choose artwork"
+    title="Choose artwork"
     data-testid={testId}
   >
-    <SilhouetteAvatar
-      entity={entity ?? undefined}
-      size="md"
-      class="border-theme-border/60 group-hover/sil:border-theme-primary transition-colors"
-    />
+    {#if entity}<span
+        class="relative flex h-12 w-12 items-center justify-center"
+        ><VaultArt subject={entity} /></span
+      >{/if}
   </button>
   <span class="min-w-0 flex-1 text-xs text-theme-text">{label}</span>
   {@render children()}

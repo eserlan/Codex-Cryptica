@@ -230,6 +230,7 @@ export const EntitySchema = z.object({
   adventureSource: AdventureSourceSchema.optional(),
   image: z.string().optional(),
   silhouette: z.string().optional(),
+  illustrationId: z.string().max(100).optional(),
   thumbnail: z.string().optional(),
   /** Which part of `image` to keep in view when it's cropped to a shape
    * (graph node, VTT token) that doesn't match its aspect ratio. */

@@ -27,6 +27,8 @@ import {
   adventurePackageContextCache,
   type AdventurePackageContextCache,
 } from "#lib/services/adventure/adventure-package-context.js";
+import { defaultAdventureEsserPort } from "#lib/services/adventure/adventure-esser-port.default.js";
+import type { AdventureEsserPort } from "#lib/services/adventure/adventure-esser-port.js";
 import { diceEngine as defaultDiceEngine } from "dice-engine";
 import { systemIdGenerator } from "#lib/utils/runtime-deps.js";
 import { vaultEventBus } from "#lib/stores/vault/events.svelte.js";
@@ -72,6 +74,8 @@ export interface AdventureManagerDependencies {
   subscribeVaultSwitch?: (listener: (vaultId: string) => void) => () => void;
   /** Checks that the live active vault still matches the turn session's vault. */
   isVaultCurrent?: (vaultId: string) => boolean;
+  /** Native ESSER adjudication (#5841); inert outside ESSER vaults. */
+  esser?: AdventureEsserPort;
 }
 
 let vaultSwitchSubscriptionSeq = 0;
@@ -110,6 +114,7 @@ export function resolveAdventureDependencies(
           defaultExecuteVaultTool(vaultId, session),
     subscribeVaultSwitch = defaultSubscribeVaultSwitch,
     isVaultCurrent = isAdventureVaultCurrent,
+    esser = defaultAdventureEsserPort,
   } = dependencies;
   return {
     repository,
@@ -130,5 +135,6 @@ export function resolveAdventureDependencies(
     createVaultToolExecutor,
     subscribeVaultSwitch,
     isVaultCurrent,
+    esser,
   };
 }

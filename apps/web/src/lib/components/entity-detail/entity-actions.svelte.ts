@@ -252,7 +252,7 @@ export function createEntityActions(
   );
   const chooseSilhouetteAction = imageAction(
     "choose-silhouette",
-    "Choose silhouette",
+    "Choose artwork",
     "icon-[lucide--user-round]",
     "choose-silhouette-button",
     (input) => input.onChooseSilhouette,

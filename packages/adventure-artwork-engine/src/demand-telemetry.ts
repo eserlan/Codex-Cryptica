@@ -11,10 +11,12 @@ import { partitionVisualCues } from "./visual-cues";
 import { matchArtworkWithEvidence } from "./matching";
 
 import type { ArtworkAsset } from "./catalogue";
+import { ARTWORK_GENRES, genreFallbackAllows } from "./genres";
 import {
   isArtworkCue,
   isMoodCue,
   isNpcPersonCue,
+  isNpcFeatureCue,
   isNpcDemographicCue,
   isSettingCue,
   isSceneCue,
@@ -23,7 +25,9 @@ import {
 import { isCreatureAnchor, isCreatureCue } from "./creature-cues";
 
 /** Bump when matching, cue extraction or selection semantics change. */
-export const ARTWORK_MATCHER_VERSION = 8;
+export const ARTWORK_MATCHER_VERSION = 11;
+export * from "./demand-versions";
+export * from "./demand-catalogue";
 export const ARTWORK_DEMAND_PROTOCOL = 2;
 export const ARTWORK_DEMAND_TYPES = [
   "location",
@@ -32,13 +36,7 @@ export const ARTWORK_DEMAND_TYPES = [
   "atmosphere",
   "monster",
 ] as const;
-export const ARTWORK_DEMAND_GENRES = [
-  "neutral",
-  "fantasy",
-  "contemporary",
-  "science-fiction",
-  "horror",
-] as const;
+export const ARTWORK_DEMAND_GENRES = ARTWORK_GENRES;
 export const ARTWORK_DEMAND_STATUSES = [
   "catalogue-match",
   "no-match",
@@ -55,9 +53,13 @@ export type ArtworkCatalogueReadiness =
       catalogueVersion: string;
       publicAssetIds: ReadonlySet<string>;
       publicAssets?: ReadonlyMap<string, ArtworkAsset>;
+      /** Fingerprint of the non-bundled vocabulary in use. Absent means bundled. */
+      vocabularyVersion?: string;
     };
 
 export interface VersionedArtworkDemand {
+  /** Fingerprint of the non-bundled vocabulary the cues came from. Absent means bundled. */
+  vocabularyVersion?: string;
   type: ArtworkDemandType;
   genre: ArtworkDemandGenre;
   knownCues: string[];
@@ -139,46 +141,6 @@ export function validPublicDemandSelection(
     : knownCues.length + demographicCues.length > 0;
 }
 
-export function publicArtworkIds(
-  assets: readonly ArtworkAsset[],
-): ReadonlySet<string> {
-  return new Set(
-    assets
-      .filter((asset) => !asset.withdrawn && asset.review.status === "approved")
-      .map((asset) => asset.id),
-  );
-}
-
-/** A deterministic fingerprint of public metadata, not user/vault state. */
-export async function readyArtworkCatalogue(
-  assets: readonly ArtworkAsset[],
-): Promise<ArtworkCatalogueReadiness> {
-  const sorted = [...assets].sort((a, b) =>
-    a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
-  );
-  const bytes = new Uint8Array(
-    await crypto.subtle.digest(
-      "SHA-256",
-      new TextEncoder().encode(JSON.stringify(sorted)),
-    ),
-  );
-  const catalogueVersion = Array.from(bytes, (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-  return {
-    status: "ready",
-    catalogueVersion,
-    publicAssetIds: publicArtworkIds(assets),
-    publicAssets: new Map(
-      assets
-        .filter(
-          (asset) => !asset.withdrawn && asset.review.status === "approved",
-        )
-        .map((asset) => [asset.id, asset]),
-    ),
-  };
-}
-
 /** v2 remains an effective-selection protocol. v3 records quality explicitly. */
 export const CLASSIFIED_DEMAND_PROTOCOL = 3;
 export type ClassifiedArtworkDemand = VersionedArtworkDemand &
@@ -232,7 +194,7 @@ export function classifiedPublicCues(
         isSettingCue(cue) ||
         isMoodCue(cue) ||
         isTimeCue(cue) ||
-        (type === "npc" && isNpcPersonCue(cue)) ||
+        (type === "npc" && (isNpcPersonCue(cue) || isNpcFeatureCue(cue))) ||
         (type === "scene" && isSceneCue(cue)),
     ),
     false,
@@ -276,10 +238,12 @@ function compatibleAssetType(
 function compatibleAssetGenre(
   genre: ArtworkDemandGenre,
   asset: ArtworkAsset,
+  type: ArtworkDemandType,
 ): boolean {
   return (
     asset.genres.includes(genre) ||
-    (asset.type === "atmosphere" && asset.genres.includes("neutral"))
+    (asset.type === "atmosphere" && asset.genres.includes("neutral")) ||
+    genreFallbackAllows(genre, asset.genres, type)
   );
 }
 
@@ -309,7 +273,7 @@ function compatiblePublicAsset(
     return payload.type === "location" && asset.type === "location";
   return (
     compatibleAssetType(payload.type, asset.type) &&
-    compatibleAssetGenre(payload.genre, asset)
+    compatibleAssetGenre(payload.genre, asset, payload.type)
   );
 }
 
@@ -486,3 +450,4 @@ export function validClassifiedDemand(
     validQuality(payload, asset)
   );
 }
+export * from "./demand-origin";

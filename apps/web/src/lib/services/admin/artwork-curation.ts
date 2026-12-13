@@ -192,12 +192,68 @@ export function base64ToBlob(base64: string, type = "image/png"): Blob {
   return new Blob([bytes], { type });
 }
 
+/** Server totals over every stored row, before the export bound. */
+export interface ArtworkDemandTotals {
+  generated: number;
+  encountered: number;
+  unknown: number;
+  attributed: number;
+  /** Attributed image loads/failures, outside the demand counts. Absent from older Workers. */
+  delivered?: number;
+}
+
+export type CandidateView = "open" | "ignored" | "added";
+export type CandidateEnvironment = "all" | "production" | "staging";
+export type CandidateDecision = "ignored" | "added" | null;
+
+export interface CandidateWord {
+  word: string;
+  runs: number;
+  days: number;
+  firstSeenDay: string;
+  lastSeenDay: string;
+  decision: CandidateDecision;
+  slices: {
+    type: string;
+    genre: string;
+    environment: string;
+    runs: number;
+  }[];
+}
+
+export interface CandidateWordsResponse {
+  threshold: { minRuns: number; minDays: number };
+  retentionDays: number;
+  items: CandidateWord[];
+  truncated: boolean;
+}
+
 export class ArtworkCurationService extends AdminConsoleService {
-  demand(token: string) {
-    return this.call<{ items: unknown[]; truncated: boolean }>(
-      "/api/admin/artwork/demand",
+  candidates(
+    token: string,
+    options: { view: CandidateView; environment: CandidateEnvironment },
+  ) {
+    const query = new URLSearchParams(options).toString();
+    return this.call<CandidateWordsResponse>(
+      `/api/admin/artwork/candidates?${query}`,
       token,
     );
+  }
+
+  decideCandidate(token: string, word: string, decision: CandidateDecision) {
+    return this.call<{ word: string; decision: CandidateDecision } & Audited>(
+      "/api/admin/artwork/candidates/decision",
+      token,
+      { method: "PUT", body: { word, decision } },
+    );
+  }
+
+  demand(token: string) {
+    return this.call<{
+      items: unknown[];
+      truncated: boolean;
+      totals?: ArtworkDemandTotals;
+    }>("/api/admin/artwork/demand", token);
   }
 
   reviews(token: string) {

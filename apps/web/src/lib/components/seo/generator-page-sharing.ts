@@ -1,4 +1,5 @@
-import { resolveEntitySilhouette } from "@codex/adventure-artwork-engine/silhouettes";
+import { resolveLibraryArt } from "#lib/services/library-artwork";
+
 import type { SessionEntity } from "generator-engine/session-hub-helpers";
 import type {
   CreatedGeneratorShare,
@@ -38,16 +39,15 @@ export function createGeneratorPageSharing(deps: GeneratorPageSharingDeps) {
   ) {
     const generatorType = deps.getGeneratorType();
     const worldTheme = deps.getTheme() || deps.getWorldTheme();
-    const silhouette = resolveEntitySilhouette(
+    const { asset, glyph } = await resolveLibraryArt(
       {
         type: document.type || generatorType,
         title: document.title,
         labels: document.labels,
-        content: document.content,
-        lore: document.lore,
       },
-      { worldTheme },
-    ).id;
+      worldTheme,
+      "illustrations-first",
+    );
     const share = await deps.createShare({
       generatorId: generatorType,
       title: document.title,
@@ -65,7 +65,8 @@ export function createGeneratorPageSharing(deps: GeneratorPageSharingDeps) {
         imageUrl: deps.getOgImage().startsWith("https://")
           ? deps.getOgImage()
           : undefined,
-        silhouette,
+        silhouette: glyph?.id,
+        ...(asset ? { illustrationId: asset.id } : {}),
       },
     });
     deps.onShareCreated({ generatorType, source });

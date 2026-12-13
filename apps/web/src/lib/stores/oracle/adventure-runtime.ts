@@ -207,9 +207,12 @@ export class AdventureRuntime {
             request.session.vaultId,
             request.session,
           );
+        const esserContext =
+          request.esserContext ?? deps.esser.promptContext(request.session);
         return groundedGeneration.generate(
           {
             ...request,
+            ...(esserContext ? { esserContext } : {}),
             executeVaultTool,
             onToolStatus:
               request.onToolStatus ??
@@ -544,8 +547,14 @@ export class AdventureRuntime {
       playerAction,
       now: this.deps.now(),
       ...this.packageMetadata(),
+      ...this.esserMetadata(),
       ...(enriched ? { generation: enriched } : {}),
     };
+  }
+
+  /** ESSER vaults honour ESSER checks and Strike declarations; others ignore them. */
+  esserMetadata(): Pick<CommitMetadata, "esserEnabled"> {
+    return this.deps.esser.isActive() ? { esserEnabled: true } : {};
   }
 
   rollMetadata(
@@ -558,6 +567,7 @@ export class AdventureRuntime {
       inputId,
       now: this.deps.now(),
       ...this.packageMetadata(),
+      ...this.esserMetadata(),
       ...(enriched ? { generation: enriched } : {}),
     };
   }

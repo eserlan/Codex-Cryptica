@@ -140,6 +140,55 @@ describe("parseNpcResponse", () => {
     expect(out.labels).toEqual(["mage"]);
   });
 
+  it("keeps bounded visual cues and asks both modes for them", () => {
+    const json = JSON.stringify({
+      title: "Sora",
+      content: "x",
+      lore: "y",
+      labels: ["mage"],
+      visualCues: [
+        " Female ",
+        "elderly",
+        "female",
+        "Sora of the Ninth Gate",
+        7,
+        "x".repeat(30),
+        "dragonborn",
+      ],
+    });
+    const out = parseNpcResponse(json, { role: "Mage" }, resolved);
+    expect(out.visualCues).toEqual(["female", "elderly", "dragonborn"]);
+    // Visual cues never leak into vault labels.
+    expect(out.labels).toEqual(["mage"]);
+    for (const mode of ["dossier", "table-card"] as const)
+      expect(
+        buildNpcPrompt({ role: "Mage", mode }, "", seededRng(3))
+          .systemInstruction,
+      ).toContain('"visualCues"');
+  });
+
+  it("omits visual cues when the model sends none or only invalid ones", () => {
+    for (const visualCues of [
+      undefined,
+      "female",
+      [],
+      [42, "a name with: punctuation"],
+    ]) {
+      const out = parseNpcResponse(
+        JSON.stringify({
+          title: "Sora",
+          content: "x",
+          lore: "y",
+          labels: [],
+          visualCues,
+        }),
+        { role: "Mage" },
+        resolved,
+      );
+      expect(out).not.toHaveProperty("visualCues");
+    }
+  });
+
   it("injects quick stats into parsed lore when requested", () => {
     const json =
       '{"title":"Sora","summary":"x","content":"y","lore":"### At a Glance\\n- **Role**: Mage","labels":[]}';

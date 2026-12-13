@@ -15,3 +15,20 @@ export {
 } from "./curation-proposals";
 export { parseDemandReplayExport } from "./demand-replay";
 export { readyArtworkCatalogue } from "./demand-telemetry";
+export {
+  DEFAULT_DEFICIENCY_FACTORS,
+  DEFAULT_DEMAND_WEIGHTS,
+  DEMAND_WEIGHT_RATIONALE,
+  MAX_DEMAND_WEIGHT,
+  type DemandOpportunity,
+  type DemandWeights,
+  type DeficiencyFactors,
+  type UnmetQuality,
+} from "./demand-priority";
+export {
+  DEMAND_DIAGNOSTICS,
+  prepareArtworkDemand,
+  rankPreparedDemand,
+  type DemandOrigin,
+  type DemandPriorityFilters,
+} from "./demand-priority-rows";

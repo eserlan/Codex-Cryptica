@@ -2,6 +2,36 @@
 
 The backlog is a read-only developer tool over reviewed anonymous demand, not a generator, a live dashboard or a popularity ranking. It does not use AI, fetch images, call a worker, write observations, create issues or upload to R2.
 
+## Attributed observations and unmet-demand ranking (#5868)
+
+The Admin **Artwork → Unmet demand** view and `bun scripts/artwork-backlog.ts --priority` run the same calculation (`prioritiseArtworkDemand` in the artwork engine) over the admin export, which now contains legacy and v4 rows with `origin`, `signalKind`, `requestedGenre` and `matchedGenre`.
+
+- **Score** = observations × signal weight × match deficiency, one factor per row, summed per subject (type, requested genre and reviewed cues). Defaults: generated 1×, encountered 3×; missing 100%, generic fallback 75%, partial 50%, exact 0% (fixed).
+- **Current catalogue first.** Every row is re-evaluated against the supplied catalogue. A reviewed stand-in genre (cyberpunk → science fiction) earns at most partial. When an exact asset exists the subject leaves the queue and moves to the covered list; its observations stay in coverage.
+- **Outside the score**, shown as diagnostics: historical or unknown origin, image delivery events, private or saved choices, vocabulary or detection gaps, unsupported genre mappings, non-evaluable and invalid rows. Since #5876 every world theme has its own genre; a request in a genre without art scores as missing unless a reviewed stand-in (for example science fiction for cyberpunk NPCs and places) gives partial credit. The view lists genres with no public art. Themes without a reviewed genre never report, which is not zero demand.
+- **Raw and weighted together.** The view shows raw generated and encountered counts, the weighted contribution of each, the raw unmet top list next to the weighted top 20, generator share of the score, the largest single opportunity's share, and how the top list changes with equal weights, 2× and 5× encounters. Public generators send at most three observations per run, so a bulk generator is bounded per run and its influence stays visible.
+- Counts are observations, not people, image views or accepted images. Weights change scores only; stored counts never change.
+
+### Adjusting weights
+
+Weights are hypotheses, not evidence. Change them in the Admin view or with `--weight-generated` / `--weight-encountered` and compare the sensitivity list before acting on a new ranking. Raise the encounter weight only when approved Adventure-led briefs prove more useful than generator-led ones; lower it if a few tables dominate. Retained/exported (3×) and unmet search (5×) remain hypotheses with no weight until those signals exist and repeat observations can be distinguished, so the same observation is never counted twice when it is upgraded.
+
+```sh
+curl --fail --silent --show-error 'https://oracle-proxy.espen-erlandsen.workers.dev/api/artwork-demand/v4?limit=100' > /tmp/artwork-demand-v4.json
+bun scripts/artwork-backlog.ts /tmp/artwork-demand-v4.json --priority --format markdown
+bun scripts/artwork-backlog.ts /tmp/artwork-demand-v4.json --priority --origin adventure --weight-encountered 2
+```
+
+The public v4 GET is capped at 100 rows; the Admin view reads up to 5,000 and reports totals over every row. The default CLI output (proposals) is unchanged and ignores the extra v4 fields.
+
+### Vocabulary documents (`--vocabulary`)
+
+Exported rows may name a reviewed vocabulary document (`vocabularyVersion`). Give the documents with `--vocabulary <file>` (repeatable); each is validated like the Worker validates it (schema, rules, fingerprint, superset of the bundled vocabulary), and an invalid file stops the run. Rows are judged under the document they name. Rows naming a document you did not supply are counted under the `unknown-vocabulary` diagnostic with `--priority`, and as rejected rows in the proposal report; they never produce proposals or scores.
+
+```sh
+bun scripts/artwork-backlog.ts /tmp/artwork-demand-v4.json --priority --vocabulary ./vocabulary.json
+```
+
 ## Run a review
 
 1. Export the corrected aggregate rows using the existing anonymous GET endpoint. After the classified worker and matcher are released, for example:
@@ -25,6 +55,16 @@ The backlog is a read-only developer tool over reviewed anonymous demand, not a 
    Run with `--reviews decisions.json` to retain approval, deferral or rejection. The allowed states are `pending`, `approved`, `deferred`, and `rejected`. Approval does not generate or publish anything. Deferred/rejected proposals sort below actionable ones. A materially different set of mandatory cues has a different key and needs a fresh decision.
 
 5. Generate **only approved** briefs via the repository's existing adventure artwork workflow, review the actual art and metadata, and register the approved asset. Re-run this same tool against the updated validated catalogue: adequately covered observed demand is retired from the generation queue; the original observations are never rewritten. Check the remaining variants again rather than generating the same asset twice.
+
+## Candidate words (#5885)
+
+Admin → Vaults → Artwork → **Candidate words** lists unknown single words that models reported as visual cues. A word appears only after 5 runs on 2 or more UTC days. Environments are combined by default; use the environment filter to separate staging from production.
+
+1. Open the view and sort by runs, or by **Art in genre** to find words where matching images could plausibly exist.
+2. Judge each word. **Ignore** hides noise or anything inappropriate (use **Restore** to undo).
+3. For a word worth keeping choose **Add to vocabulary**, pick a facet and copy the snippet. It names the file (`cues.ts` or `creature-cues.ts`) and the collections to extend. Words with no facet yet produce issue text instead.
+4. Open a PR with the vocabulary change, tag catalogue assets that show it and bump `ARTWORK_MATCHER_VERSION`. Deploy the Worker before the client.
+5. Once the PR is merged, choose **Mark as added**. This only records the decision (audited); it changes no vocabulary. Showing the word in the vocabulary in one flow comes with #5884.
 
 ## Interpreting evidence and ranking
 

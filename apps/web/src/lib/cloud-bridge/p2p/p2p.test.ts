@@ -429,6 +429,64 @@ describe("P2P Services", () => {
       });
     });
 
+    describe("ending a live session", () => {
+      it("tells guests the share ended before it stops hosting", async () => {
+        await startHostingHelper(hostService);
+        const transport = (hostService as any).transport;
+        const conn = new MockConnection("guest-1");
+        (transport as any)._connections.push(conn as any);
+        const stop = vi.spyOn(transport, "stop");
+
+        await hostService.endSession(0);
+
+        expect(conn.send).toHaveBeenCalledWith({ type: "SHARE_ENDED" });
+        const sentAt = conn.send.mock.invocationCallOrder.at(-1)!;
+        expect(stop).toHaveBeenCalled();
+        expect(stop.mock.invocationCallOrder[0]).toBeGreaterThan(sentAt);
+        expect(hostService.isHosting).toBe(false);
+      });
+
+      it("stops a session that is still starting instead of letting it come up", async () => {
+        const transport = (hostService as any).transport;
+        const stop = vi.spyOn(transport, "stop");
+        const starting = hostService.startHosting();
+        const ending = hostService.endSession(0);
+
+        (transport as any).peer.emit("open", "mock-peer-id");
+        await starting;
+        await ending;
+
+        expect(stop).toHaveBeenCalled();
+        expect(hostService.isHosting).toBe(false);
+      });
+
+      it("joins a start already in flight instead of starting twice", async () => {
+        const transport = (hostService as any).transport;
+        const start = vi.spyOn(transport, "start");
+        const seen: string[] = [];
+        const first = hostService.startHosting();
+        const second = hostService.startHosting((id) => seen.push(id));
+
+        (transport as any).peer.emit("open", "mock-peer-id");
+
+        await expect(first).resolves.toBe("mock-peer-id");
+        await expect(second).resolves.toBe("mock-peer-id");
+        expect(start).toHaveBeenCalledTimes(1);
+        expect(seen).toEqual(["mock-peer-id"]);
+      });
+
+      it("does nothing when not hosting", async () => {
+        const transport = (hostService as any).transport;
+        const broadcast = vi.spyOn(transport, "broadcast");
+        const stop = vi.spyOn(transport, "stop");
+
+        await hostService.endSession(0);
+
+        expect(broadcast).not.toHaveBeenCalled();
+        expect(stop).not.toHaveBeenCalled();
+      });
+    });
+
     describe("hidden entities stay with the GM", () => {
       const sent = (conn: { send: { mock: { calls: any[][] } } }) =>
         conn.send.mock.calls.map(([message]) => message);

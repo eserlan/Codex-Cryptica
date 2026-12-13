@@ -74,19 +74,9 @@
   {/if}
 {:else}
   <p
-    class="text-sm text-theme-text font-header mb-5 flex lg:hidden items-center gap-2 leading-relaxed"
-    data-testid="generator-input-hint-mobile"
+    class="text-sm text-theme-text font-header mb-5 leading-relaxed"
+    data-testid="generator-input-hint"
   >
-    <span class="icon-[lucide--arrow-down] w-4 h-4 shrink-0" aria-hidden="true"
-    ></span>
-    Set your inputs — your draft updates below
-  </p>
-  <p
-    class="text-sm text-theme-text font-header mb-5 hidden lg:flex items-center gap-2 leading-relaxed"
-    data-testid="generator-input-hint-desktop"
-  >
-    <span class="icon-[lucide--arrow-right] w-4 h-4 shrink-0" aria-hidden="true"
-    ></span>
-    Set your inputs — your draft updates to the right
+    Choose your options, then generate a draft.
   </p>
 {/if}

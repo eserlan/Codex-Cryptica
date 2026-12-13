@@ -7,9 +7,11 @@ import {
   isNpcAgeCue,
   isNpcDemographicCue,
   isNpcGenderCue,
+  isNpcFeatureCue,
 } from "./cues";
 
 import { isCreatureCue } from "./creature-cues";
+import { ARTWORK_GENRES } from "./genres";
 import { validMonsterIdentity } from "./monster-matching";
 
 const safeUrl = z.string().refine((value) => {
@@ -57,6 +59,7 @@ function validateAssetCues(
     moodCues: readonly string[];
     timeCues: readonly string[];
     demographicCues?: readonly string[];
+    featureCues?: readonly string[];
     excludes: readonly string[];
   },
   ctx: z.RefinementCtx,
@@ -67,6 +70,7 @@ function validateAssetCues(
     ...asset.moodCues,
     ...asset.timeCues,
     ...(asset.demographicCues ?? []),
+    ...(asset.featureCues ?? []),
     ...asset.excludes,
   ];
   if (
@@ -116,6 +120,38 @@ function validateDemographics(
   }
 }
 
+/** Features belong in `featureCues` on portraits, and nowhere else. */
+function validateFeatures(
+  asset: {
+    type: string;
+    primaryCues: readonly string[];
+    settingCues: readonly string[];
+    moodCues: readonly string[];
+    timeCues: readonly string[];
+    demographicCues?: readonly string[];
+    featureCues?: readonly string[];
+    excludes: readonly string[];
+  },
+  ctx: z.RefinementCtx,
+): void {
+  const features = asset.featureCues ?? [];
+  const elsewhere = [
+    ...asset.primaryCues,
+    ...asset.settingCues,
+    ...asset.moodCues,
+    ...asset.timeCues,
+    ...(asset.demographicCues ?? []),
+    ...asset.excludes,
+  ];
+  if (
+    (asset.type !== "npc" && features.length > 0) ||
+    features.some((value) => !isNpcFeatureCue(value)) ||
+    elsewhere.some(isNpcFeatureCue)
+  ) {
+    ctx.addIssue({ code: "custom", message: "Invalid NPC feature cues" });
+  }
+}
+
 function validateAssetGenres(
   asset: { genres: readonly string[] },
   ctx: z.RefinementCtx,
@@ -159,22 +195,13 @@ const assetSchema = z
     id: identifier.max(100),
     version: z.number().int().positive(),
     type: z.enum(["location", "npc", "scene", "atmosphere", "monster"]),
-    genres: z
-      .array(
-        z.enum([
-          "neutral",
-          "fantasy",
-          "contemporary",
-          "science-fiction",
-          "horror",
-        ]),
-      )
-      .min(1),
+    genres: z.array(z.enum(ARTWORK_GENRES)).min(1),
     primaryCues: z.array(cue),
     settingCues: z.array(cue),
     moodCues: z.array(cue),
     timeCues: z.array(cue),
     demographicCues: z.array(cue).optional(),
+    featureCues: z.array(cue).max(4).optional(),
     excludes: z.array(cue),
     alt: text.max(240),
     variants: z.object({ preview: variant, display: variant }).strict(),
@@ -210,6 +237,7 @@ const assetSchema = z
   .superRefine((asset, ctx) => {
     validateAssetCues(asset, ctx);
     validateDemographics(asset, ctx);
+    validateFeatures(asset, ctx);
     validateAssetGenres(asset, ctx);
     validatePreviewVariant(asset.variants.preview, ctx);
     validateDisplayVariant(

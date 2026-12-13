@@ -14,6 +14,12 @@ const workspaces = [
     scripts: {},
     dependencies: {},
   },
+  {
+    name: "@codex/events",
+    path: "packages/events",
+    scripts: { typecheck: "tsc --noEmit" },
+    dependencies: {},
+  },
 ];
 
 describe("typecheck-changed", () => {
@@ -73,6 +79,22 @@ describe("typecheck-changed", () => {
         workspaces,
       }),
     ).toEqual([]);
+  });
+
+  test("runs declared package typecheck scripts for affected workspaces", () => {
+    expect(
+      planTypecheck({
+        changedFiles: ["packages/events/src/index.ts"],
+        workspaces,
+      }),
+    ).toEqual([
+      {
+        label: "@codex/events",
+        command: "bun",
+        args: ["run", "typecheck"],
+        cwd: "packages/events",
+      },
+    ]);
   });
 
   test("returns true when no files changed on HEAD", async () => {

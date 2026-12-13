@@ -9,6 +9,7 @@ const HANDLED = new Set([
   "ENTITY_BATCH_UPDATE",
   "ENTITY_DELETE",
   "THEME_UPDATE",
+  "SHARE_ENDED",
 ]);
 
 export class GuestVaultHandler extends BaseHandler<GuestHandlerContext> {
@@ -37,6 +38,9 @@ export class GuestVaultHandler extends BaseHandler<GuestHandlerContext> {
         return;
       case "THEME_UPDATE":
         callbacks.onThemeUpdate((message as any).payload);
+        return;
+      case "SHARE_ENDED":
+        callbacks.onShareEnded?.();
         return;
     }
   }

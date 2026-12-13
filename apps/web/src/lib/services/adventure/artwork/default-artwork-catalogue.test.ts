@@ -1,0 +1,134 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  BUNDLED_ARTWORK_VOCABULARY,
+  buildArtworkRelease,
+  compileArtworkVocabulary,
+  getBundledArtworkVocabulary,
+  resetActiveArtworkVocabulary,
+} from "@codex/adventure-artwork-engine/vocabulary";
+import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
+import { validateDemandCatalogue } from "@codex/adventure-artwork-engine/demand";
+
+const resolve = vi.hoisted(() => vi.fn());
+vi.mock("./artwork-vocabulary-loader", () => ({
+  artworkVocabularyLoader: { resolve },
+}));
+
+afterEach(() => {
+  resolve.mockReset();
+  resetActiveArtworkVocabulary();
+  vi.resetModules();
+});
+
+const guard = seedArtwork.find((a) => a.id === "npc-fantasy-guard-03")!;
+async function scarred() {
+  const { document, issues } = await buildArtworkRelease({
+    bundled: BUNDLED_ARTWORK_VOCABULARY,
+    words: [
+      {
+        word: "scarred",
+        facets: ["feature"],
+        synonyms: [],
+        status: "active",
+        origin: "admin",
+        seq: 1,
+      },
+    ],
+    tags: [
+      {
+        assetId: guard.id,
+        version: guard.version,
+        tags: { ...guard, featureCues: ["scarred"] },
+      },
+    ],
+    seed: seedArtwork,
+    release: 1,
+  });
+  expect(issues).toEqual([]);
+  return compileArtworkVocabulary(document);
+}
+
+async function load() {
+  const { defaultArtworkCatalogue } =
+    await import("./default-artwork-catalogue");
+  return defaultArtworkCatalogue;
+}
+
+describe("default artwork catalogue", () => {
+  it("carries the release's tag overrides and the seed's version", async () => {
+    const vocabulary = await scarred();
+    resolve.mockImplementation(async (options) => {
+      expect(options.validate(vocabulary)).toBe(true);
+      // Mirror the loader: the chosen release is active while the seed parses.
+      const { setActiveArtworkVocabulary } =
+        await import("@codex/adventure-artwork-engine/vocabulary");
+      setActiveArtworkVocabulary(vocabulary);
+      return { source: "remote", vocabulary };
+    });
+    const catalogue = await load();
+    const assets = await catalogue.get();
+    expect(assets?.find((a) => a.id === guard.id)?.featureCues).toEqual([
+      "scarred",
+    ]);
+    const plain = await validateDemandCatalogue(seedArtwork);
+    const ready = await catalogue.readiness();
+    if (plain.status !== "ready" || ready?.status !== "ready")
+      throw new Error("not ready");
+    expect(ready.catalogueVersion).toBe(plain.catalogueVersion);
+    expect(ready.vocabularyVersion).toBe(vocabulary.fingerprint);
+  });
+
+  it("is the bare seed under the bundled vocabulary", async () => {
+    resolve.mockResolvedValue({
+      source: "bundled",
+      vocabulary: getBundledArtworkVocabulary(),
+    });
+    const catalogue = await load();
+    const assets = await catalogue.get();
+    expect(assets?.find((a) => a.id === guard.id)?.featureCues).toBeUndefined();
+    const ready = await catalogue.readiness();
+    expect(ready?.status === "ready" && ready.vocabularyVersion).toBeFalsy();
+  });
+
+  it("asks the loader to refuse a release that does not fit the seed", async () => {
+    const vocabulary = await scarred();
+    let fits = true;
+    resolve.mockImplementation(async (options) => {
+      fits = options.validate(vocabulary);
+      return { source: "bundled", vocabulary: getBundledArtworkVocabulary() };
+    });
+    await (await load()).get();
+    expect(fits).toBe(true);
+    // A release that gives a location a feature is not a valid catalogue.
+    const location = seedArtwork.find((a) => a.type === "location")!;
+    const { document } = await buildArtworkRelease({
+      bundled: BUNDLED_ARTWORK_VOCABULARY,
+      words: [
+        {
+          word: "scarred",
+          facets: ["feature"],
+          synonyms: [],
+          status: "active",
+          origin: "admin",
+          seq: 1,
+        },
+      ],
+      tags: [
+        {
+          assetId: location.id,
+          version: location.version,
+          tags: { ...location, featureCues: ["scarred"] },
+        },
+      ],
+      seed: seedArtwork,
+      release: 2,
+    });
+    resolve.mockImplementation(async (options) => {
+      fits = options.validate(compileArtworkVocabulary(document));
+      return { source: "bundled", vocabulary: getBundledArtworkVocabulary() };
+    });
+    vi.resetModules();
+    await (await load()).get();
+    expect(fits).toBe(false);
+  });
+});

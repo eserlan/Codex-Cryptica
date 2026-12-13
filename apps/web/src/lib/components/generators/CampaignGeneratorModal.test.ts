@@ -98,6 +98,7 @@ vi.mock("#lib/stores/vault.svelte.js", () => ({
 
 vi.mock("#lib/stores/categories.svelte.js", () => ({
   categories: {
+    getCategory: (id: string) => ({ id, icon: "user" }),
     list: [
       { id: "character", label: "Character" },
       { id: "location", label: "Location" },

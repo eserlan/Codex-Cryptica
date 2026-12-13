@@ -111,4 +111,20 @@ describe("VTTMediaManager sharing reveals the entity", () => {
     expect(ctx.deps.emit).not.toHaveBeenCalled();
     expect(ctx.vault.updateEntity).not.toHaveBeenCalled();
   });
+
+  it("tracks activeSharedImagePath when sharing and clears it on reset or clear", () => {
+    expect(ctx.manager.activeSharedImagePath).toBeNull();
+    ctx.manager.showImageToPlayers("Map", "images/handout.webp");
+    expect(ctx.manager.activeSharedImagePath).toBe("images/handout.webp");
+
+    ctx.manager.showTokenImageToPlayers("t2");
+    expect(ctx.manager.activeSharedImagePath).toBe("images/rock.webp");
+
+    ctx.manager.clearSharedTokenImage();
+    expect(ctx.manager.activeSharedImagePath).toBeNull();
+
+    ctx.manager.showImageToPlayers("Map", "images/handout.webp");
+    ctx.manager.reset();
+    expect(ctx.manager.activeSharedImagePath).toBeNull();
+  });
 });

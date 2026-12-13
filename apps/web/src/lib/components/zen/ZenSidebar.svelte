@@ -135,7 +135,7 @@
     {
       id: "choose-silhouette",
       tone: "default",
-      label: "Choose silhouette",
+      label: "Choose artwork",
       icon: "icon-[lucide--user]",
       disabled: !entity,
       testId: "zen-silhouette-button",
@@ -321,7 +321,9 @@
     {:else if !vault.isGuest}
       <NoImageRow
         {entity}
-        label={entity?.silhouette ? "Custom silhouette" : "No image"}
+        label={entity?.silhouette || entity?.illustrationId
+          ? "Chosen artwork"
+          : "Automatic artwork"}
         testId="zen-silhouette-placeholder"
       >
         {@render imageMenu()}
