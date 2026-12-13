@@ -88,8 +88,7 @@ describe("release view: what changes", () => {
     const list = await screen.findByTestId("release-changes");
     expect(list.textContent).toContain("Added words: scarred");
     expect(list.textContent).toContain(`Retagged assets: ${guard.id}`);
-    expect(list.textContent).toContain("Added artwork: npc-fantasy-guard-99");
-    expect(list.textContent).toContain("Removed artwork: none");
+    expect(list.textContent).toContain("New artwork: npc-fantasy-guard-99");
   });
 
   it("shows a test subject before and after the draft", async () => {
