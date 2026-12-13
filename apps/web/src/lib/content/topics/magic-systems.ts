@@ -163,6 +163,13 @@ export const MAGIC_SYSTEMS_TOPIC_CONFIG = {
         "Check whether a magic concept generates real decisions instead of flat lore, then stress-test its rules for loopholes and examine four pressure points that often break campaigns: divination, resurrection, magic items and scaling gear.",
       links: [
         {
+          title: "How Do You Evaluate a Magic System?",
+          href: "/answers/how-do-you-evaluate-a-magic-system",
+          badge: "Evaluation Rubric",
+          description:
+            "Judge an existing draft against its intent across ten dimensions, record evidence and choose revisions by their impact.",
+        },
+        {
           title: "How Do You Find Loopholes in a Magic System?",
           href: "/answers/how-do-you-find-loopholes-in-a-magic-system",
           badge: "Rule Stress Test",
