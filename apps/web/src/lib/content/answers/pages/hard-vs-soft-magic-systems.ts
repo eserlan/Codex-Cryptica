@@ -54,20 +54,20 @@ export const hardVsSoftMagicSystems: AnswerConfigInput = {
       kind: "example",
       heading: "One harbour rescue, written both ways",
       paragraphs: [
-        "At falling tide, a fishing fleet is trapped by unnatural calm outside a reef as a storm approaches. A bell stands on the breakwater, and the crews need a way through the shoal. The bell has the same effect, duration and cost in both versions. Only what the audience knows before it rings changes.",
+        "At falling tide, a fishing fleet is trapped by unnatural calm outside a reef as a storm approaches. A bell stands on the breakwater. Its rule is fixed in both versions: three strikes at falling tide open a narrow current towards the breakwater for one song. It moves water, not boats, and the ringer loses their voice until sunrise. The audience gets different clues before the bell rings. At a table, the trigger is automatic; if crossing the shoal is uncertain, the usual navigation procedure decides which boats reach the breakwater before the current closes.",
       ],
       items: [
         {
           term: "Hard version",
-          text: "An earlier scene establishes the full rule: at falling tide, three strikes open a narrow current towards the breakwater for the length of a song. It moves water but not boats, and the ringer loses their voice for the night. Knowing the limits, the crews queue their boats and agree to row as soon as the current opens. In this worked outcome, the fleet reaches the breakwater before the current fades. The audience can follow the plan and see why timing matters.",
+          text: "An earlier scene gives readers or players the full rule and shows where the current forms. The crews stage at its entrance, put the slow heavy boat first and have the rowers ready to move together. They spend the brief opening on passage rather than finding the route. In this illustrative outcome, the fleet clears the shoal before the current closes.",
         },
         {
           term: "Soft version",
-          text: "The only clue is a harbour story: a widow struck the bell three times in fog, a current led a lost fleet home, and she was silent until sunrise. The tale may describe the bell's work or coincidence. The alternative is to row blindly through the shoal and risk grounding. Before the player chooses, the GM can say, 'If you ring it, we will use our usual uncertain-action procedure. Failure could leave the fleet in the shoal when the storm arrives. I cannot promise what the bell will do.' The player chooses to ring. The table resolves the attempt through its usual procedure, and it succeeds in this illustrative outcome. At falling tide, three strikes open the same narrow current towards the breakwater for the length of a song. It moves water but not boats, and the ringer loses their voice for the night. With no rowing order prepared, the crews choose which boats to row first; the last heavy boat misses the passage and must anchor at the reef as the storm closes in. The folklore gives them a reason to try, while the GM sets the stakes without revealing the bell's exact response.",
+          text: "The audience knows only the harbour story: a widow struck the bell three times in fog, a current led a lost fleet home, and she was silent until sunrise. It may describe magic or coincidence, but it gives the crews a reason to prepare. They put rowers at the oars, queue just outside the shoal and choose a seaworthy skiff to scout, with the others ready to follow its signal. The story gives no precise route or duration. Before they ring, the GM explains that the tale is no promise and that the storm will catch any boats left in the shoal; the players choose to repeat the widow's three strikes. The skiff finds the route, but the one-song opening closes while the last heavy boat is still at the reef. The crew had a sensible contingency; the short duration is a limit they could not infer from the folklore.",
         },
         {
           term: "What changes",
-          text: "The bell's effect, duration and cost stay fixed. Advance knowledge lets the hard-version crew prepare; in the soft version, the story informs the choice but the crew must react when the current appears. The mystery comes from what the characters can know, not from changing the magic to fit the outcome.",
+          text: "In the hard version, suspense comes from whether a prepared plan can beat a known limit. In the soft version, it comes from what a reasonable choice cannot yet reveal. The result can surprise the audience without changing the world's rule to rescue the crew.",
         },
       ],
     },
@@ -75,8 +75,7 @@ export const hardVsSoftMagicSystems: AnswerConfigInput = {
       kind: "prose",
       heading: "A hybrid can be hard in one way and soft in another",
       paragraphs: [
-        "You do not have to make a setting uniformly hard or soft. Familiar, taught magic can be dependable while an ancient place, relic or spirit remains beyond explanation. You can also make an effect reliable while keeping its source unknown, or explain where power comes from while leaving its upper limits uncertain. These mixes work when the story shows which promises hold before a character builds a plan around them.",
-        "For a GM, signal the boundary before a player commits. Keep the rules and resolution of dependable magic stable; when an effect is genuinely uncertain, state what can be known and what may be risked. That preserves room for mystery without changing the terms of a familiar ability midway through a scene.",
+        "You do not have to make a setting uniformly hard or soft. Familiar, taught magic can be dependable while an ancient place, relic or spirit remains beyond explanation. A village's healing charm might close ordinary wounds every time, while no one knows why it fails inside a ruined chapel.",
       ],
     },
     {
@@ -88,7 +87,7 @@ export const hardVsSoftMagicSystems: AnswerConfigInput = {
         "What can a reader or player predict about its likely effect, conditions and limits before it matters?",
         "Should tension come from planning with known rules, or from choosing how to face an uncertain force?",
         "If magic can resolve the central conflict, what rule, pattern, relationship or choice prepares that payoff?",
-        "If you mix approaches, how will readers or players know which workings they can rely on before they commit?",
+        "For a hybrid, choose one upcoming scene. Name one effect the audience can plan around and one uncertainty that will shape a choice, then show that boundary before anyone commits.",
       ],
     },
   ],

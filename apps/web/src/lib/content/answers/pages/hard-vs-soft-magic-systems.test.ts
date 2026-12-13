@@ -7,6 +7,15 @@ const comparison = hardVsSoftMagicSystems.sections.find(
 const example = hardVsSoftMagicSystems.sections.find(
   (section) => section.kind === "example",
 );
+if (example?.kind !== "example") {
+  throw new Error("Expected a harbour rescue example");
+}
+const intro = example.paragraphs.join(" ");
+const exampleItems = example.items ?? [];
+const hardVersion =
+  exampleItems.find((item) => item.term === "Hard version")?.text ?? "";
+const softVersion =
+  exampleItems.find((item) => item.term === "Soft version")?.text ?? "";
 const checklist = hardVsSoftMagicSystems.sections.find(
   (section) => section.kind === "checklist",
 );
@@ -41,44 +50,42 @@ describe("hard-vs-soft-magic-systems editorial consistency (#5675)", () => {
     );
   });
 
-  it("shows the same harbour danger resolved through known rules and uncertain choice", () => {
-    const intro =
-      example?.kind === "example" ? example.paragraphs.join(" ") : "";
-    const items = example?.kind === "example" ? (example.items ?? []) : [];
-    const hardVersion =
-      items.find((item) => item.term === "Hard version")?.text ?? "";
-    const softVersion =
-      items.find((item) => item.term === "Soft version")?.text ?? "";
-
+  it("keeps the bell trigger fixed while advance knowledge changes the crews' plans", () => {
     expect(intro).toContain("At falling tide");
+    expect(intro).toContain("Its rule is fixed in both versions");
     expect(intro).toContain(
-      "The bell has the same effect, duration and cost in both versions.",
+      "three strikes at falling tide open a narrow current towards the breakwater for one song",
+    );
+    expect(intro).toContain("It moves water, not boats");
+    expect(intro).toContain("the ringer loses their voice until sunrise");
+    expect(intro).toContain("the trigger is automatic");
+    expect(intro).toContain(
+      "the usual navigation procedure decides which boats reach the breakwater before the current closes",
     );
     expect(hardVersion).toContain(
-      "three strikes open a narrow current towards the breakwater for the length of a song",
+      "An earlier scene gives readers or players the full rule",
     );
-    expect(hardVersion).toContain("the ringer loses their voice for the night");
-    expect(hardVersion).toContain("the crews queue their boats");
+    expect(hardVersion).toContain("stage at its entrance");
+    expect(hardVersion).toContain("put the slow heavy boat first");
     expect(hardVersion).toContain(
-      "the fleet reaches the breakwater before the current fades",
+      "the fleet clears the shoal before the current closes",
     );
     expect(softVersion).toContain(
-      "The tale may describe the bell's work or coincidence",
-    );
-    expect(softVersion).toContain("she was silent until sunrise");
-    expect(softVersion).toContain(
-      "The alternative is to row blindly through the shoal and risk grounding",
-    );
-    expect(softVersion).toContain("our usual uncertain-action procedure");
-    expect(softVersion).toContain(
-      "Failure could leave the fleet in the shoal when the storm arrives",
+      "a current led a lost fleet home, and she was silent until sunrise",
     );
     expect(softVersion).toContain(
-      "three strikes open the same narrow current towards the breakwater for the length of a song",
+      "They put rowers at the oars, queue just outside the shoal and choose a seaworthy skiff to scout",
     );
-    expect(softVersion).toContain("the ringer loses their voice for the night");
-    expect(softVersion).toContain("The player chooses to ring");
-    expect(softVersion).toContain("the last heavy boat misses the passage");
+    expect(softVersion).toContain(
+      "the players choose to repeat the widow's three strikes",
+    );
+    expect(softVersion).toContain(
+      "the one-song opening closes while the last heavy boat is still at the reef",
+    );
+    expect(softVersion).toContain(
+      "a limit they could not infer from the folklore",
+    );
+    expect(softVersion).not.toContain("no rowing order prepared");
   });
 
   it("keeps the decision checklist and relevant next steps available", () => {
@@ -90,6 +97,9 @@ describe("hard-vs-soft-magic-systems editorial consistency (#5675)", () => {
         item.includes("If magic can resolve the central conflict"),
       ),
     ).toBe(true);
+    expect(items.at(-1)).toContain("choose one upcoming scene");
+    expect(items.at(-1)).toContain("one effect the audience can plan around");
+    expect(items.at(-1)).toContain("one uncertainty that will shape a choice");
     expect(hardVsSoftMagicSystems.relatedAnswers).toEqual(
       expect.arrayContaining([
         "how-do-you-create-a-magic-system",
