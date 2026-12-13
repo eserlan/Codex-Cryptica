@@ -5,6 +5,9 @@
    * review decisions kept in R2, and a studio for approved briefs.
    */
   import ArtworkCandidateWords from "./ArtworkCandidateWords.svelte";
+  import ArtworkCurationHeader, {
+    type ArtworkCurationView,
+  } from "./ArtworkCurationHeader.svelte";
   import ArtworkDemandPriority from "./ArtworkDemandPriority.svelte";
   import ArtworkProposalCard from "./ArtworkProposalCard.svelte";
   import ArtworkReviewerName from "./ArtworkReviewerName.svelte";
@@ -30,13 +33,17 @@
     ArtworkDemandGenre,
   } from "@codex/adventure-artwork-engine/demand";
   import { AdminConsoleError } from "#lib/services/admin/admin-console.js";
-  import type {
-    ArtworkCurationService,
-    ArtworkDemandTotals,
+  import {
+    loadVocabularyTarget,
+    resolveVocabularyTarget,
+    type ArtworkCurationService,
+    type ArtworkDemandTotals,
   } from "#lib/services/admin/artwork-curation.js";
   import {
     ArtworkVocabularyService,
     rowVocabularyVersions,
+    type EnvironmentState,
+    type VocabularyEnvironment,
   } from "#lib/services/admin/artwork-vocabulary.js";
   import { readReviewerName } from "#lib/services/admin/artwork-vocabulary-labels.js";
   import { browserStorage, type StorageLike } from "#lib/utils/runtime-deps.js";
@@ -62,14 +69,23 @@
   let rows = $state<unknown[]>([]);
   let truncated = $state(false);
   let totals = $state<ArtworkDemandTotals | undefined>();
-  let view = $state<"proposals" | "priority" | "candidates" | "vocabulary">(
-    "proposals",
-  );
-  // The production release's tags, or the built-in ones when there is none.
+  let view = $state<ArtworkCurationView>("proposals");
+  // The selected release's tags, or the built-in ones when there is none.
+  let environments = $state<EnvironmentState[]>([]);
+  let preferredEnvironment = $state<VocabularyEnvironment | null>(null);
+  let activeEnvironment = $state<VocabularyEnvironment>("prod");
+  let switchingVocabulary = $state(false);
+  let latestVocabularyRequest = 0;
+  let latestSwitchToken = 0;
   let live = $state<ArtworkVocabulary>(getBundledArtworkVocabulary());
   let named = $state<ReadonlyMap<string, ArtworkVocabulary>>(new Map());
   let liveNote = $state("");
   const liveAssets = $derived(effectiveArtworkAssets(assets, live));
+  const hasStagingRelease = $derived(
+    environments.some(
+      (env) => env.environment === "staging" && Boolean(env.fingerprint),
+    ),
+  );
   let readyCatalogue = $state<Extract<
     Awaited<ReturnType<typeof readyArtworkCatalogue>>,
     { status: "ready" }
@@ -89,31 +105,69 @@
   const failure = (cause: unknown, fallback: string) =>
     cause instanceof AdminConsoleError ? cause.message : fallback;
 
-  /** The production release, so proposals reflect the tags players see. */
+  /** Prod when healthy; staging automatically if prod is absent; else bundled. */
   async function loadLive() {
+    const request = ++latestVocabularyRequest;
     liveNote = "";
     try {
-      const { environments } = await vocabularyService.draft(token);
-      const prod = environments.find((e) => e.environment === "prod");
-      if (prod && prod.fingerprint && !prod.healthy) {
-        liveNote =
-          "The production release does not fit this catalogue, so the built-in tags are used here.";
-        live = getBundledArtworkVocabulary();
-      } else {
-        live = await vocabularyService.vocabularyFor(
-          token,
-          prod?.fingerprint ?? null,
-        );
-      }
+      const draft = await vocabularyService.draft(token);
+      if (request !== latestVocabularyRequest) return;
+      environments = draft.environments;
+      const target = resolveVocabularyTarget(
+        environments,
+        preferredEnvironment,
+      );
+      const loaded = await loadVocabularyTarget(
+        vocabularyService,
+        token,
+        target,
+      );
+      if (request !== latestVocabularyRequest) return;
+      activeEnvironment = target.environment;
+      live = loaded.vocabulary;
+      liveNote = loaded.note;
     } catch {
+      if (request !== latestVocabularyRequest) return;
+      environments = [];
+      activeEnvironment = "prod";
       live = getBundledArtworkVocabulary();
       liveNote =
         "Could not read the production release, so the built-in tags are used here.";
     }
+    if (request !== latestVocabularyRequest) return;
     named = await vocabularyService.vocabulariesFor(
       token,
       rowVocabularyVersions(rows),
     );
+  }
+
+  async function switchVocabulary(next: VocabularyEnvironment) {
+    if (next === activeEnvironment) return;
+    preferredEnvironment = next;
+    const request = ++latestVocabularyRequest;
+    const switchToken = ++latestSwitchToken;
+    switchingVocabulary = true;
+    error = "";
+    try {
+      const target = resolveVocabularyTarget(environments, next);
+      const loaded = await loadVocabularyTarget(
+        vocabularyService,
+        token,
+        target,
+      );
+      if (request !== latestVocabularyRequest) return;
+      activeEnvironment = target.environment;
+      live = loaded.vocabulary;
+      liveNote = loaded.note;
+      page = 0;
+      await rebuild();
+    } catch (cause) {
+      if (request === latestVocabularyRequest) {
+        error = failure(cause, "Could not switch the vocabulary release.");
+      }
+    } finally {
+      if (switchToken === latestSwitchToken) switchingVocabulary = false;
+    }
   }
 
   async function rebuild() {
@@ -288,39 +342,10 @@
   {/if}
 {/snippet}
 
-{#snippet viewSwitch()}
-  <div class="mb-3 flex gap-2 text-xs" role="group" aria-label="Artwork view">
-    {#each [["proposals", "Proposals"], ["priority", "Unmet demand"], ["candidates", "Candidate words"], ["vocabulary", "Vocabulary"]] as [value, label] (value)}
-      <button
-        type="button"
-        aria-pressed={view === value}
-        class="rounded border border-theme-text px-2 py-1 {view === value
-          ? 'bg-theme-primary text-theme-on-primary'
-          : 'text-theme-text hover:underline'}"
-        onclick={() => (view = value as typeof view)}>{label}</button
-      >
-    {/each}
-  </div>
-{/snippet}
-
 {#snippet proposalsView()}
   {@render filters()}
   {#if report}
     {@render summary(report)}
-  {/if}
-  {#if liveNote}
-    <p class="text-xs text-theme-text" role="status">{liveNote}</p>
-  {/if}
-  {#if studio}
-    {#key studio.key}
-      <ArtworkStudio
-        {service}
-        {token}
-        proposal={studio}
-        catalogue={assets}
-        onclose={() => (studio = null)}
-      />
-    {/key}
   {/if}
   {#if loading && !report}
     <p class="mt-4 text-theme-text">Loading…</p>
@@ -371,9 +396,29 @@
 {/snippet}
 
 <div class="mt-3" data-testid="artwork-curation">
-  {@render viewSwitch()}
+  <ArtworkCurationHeader
+    bind:view
+    {hasStagingRelease}
+    {activeEnvironment}
+    switchingDisabled={loading || switchingVocabulary}
+    onswitchvocabulary={(env) => void switchVocabulary(env)}
+  />
   {#if error}
     <p class="mt-3 text-theme-text" role="alert">{error}</p>
+  {/if}
+  {#if liveNote && (view === "proposals" || view === "priority")}
+    <p class="mb-2 text-xs text-theme-text" role="status">{liveNote}</p>
+  {/if}
+  {#if studio}
+    {#key studio.key}
+      <ArtworkStudio
+        {service}
+        {token}
+        proposal={studio}
+        catalogue={assets}
+        onclose={() => (studio = null)}
+      />
+    {/key}
   {/if}
   {#if view === "candidates" || view === "vocabulary"}
     <ArtworkReviewerName bind:name={reviewer} {storage} />
@@ -404,6 +449,7 @@
       {truncated}
       vocabulary={live}
       vocabularies={named}
+      onopenstudio={(proposal) => (studio = proposal)}
     />
   {:else}
     {@render proposalsView()}
