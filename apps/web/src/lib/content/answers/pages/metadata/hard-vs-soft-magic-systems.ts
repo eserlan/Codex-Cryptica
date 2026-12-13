@@ -7,7 +7,7 @@ import type { AnswerConfigInput, AnswerSummary } from "../../schema";
 const discovery = {
   id: "answer-hard-vs-soft-magic-systems",
   parentCluster: "worldbuilding",
-  clusters: ["worldbuilding"],
+  clusters: ["worldbuilding", "magic-systems"],
   primaryIntent: "hard vs soft magic systems which should you use",
   intentAliases: [
     "hard magic vs soft magic explained",
@@ -19,6 +19,7 @@ const discovery = {
   uniqueValue:
     "Compares hard and soft magic by predictability, mystery, conflict resolution and narrative role, then helps a writer or GM choose or combine them through one harbour premise shown both ways.",
   relatedIntents: [
+    "topic-magic-systems",
     "answer-create-magic-system",
     "answer-types-of-magic-systems",
     "answer-evaluate-magic-system",

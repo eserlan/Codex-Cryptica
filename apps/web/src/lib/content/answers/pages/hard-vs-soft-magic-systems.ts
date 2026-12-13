@@ -54,20 +54,20 @@ export const hardVsSoftMagicSystems: AnswerConfigInput = {
       kind: "example",
       heading: "One harbour rescue, written both ways",
       paragraphs: [
-        "In both versions, a fishing fleet is trapped by unnatural calm outside a reef. A storm is moving towards the harbour, and a bell stands on the breakwater. The crews need a passage through the shoal before the storm reaches them. Only what the audience knows about the bell changes.",
+        "At falling tide, a fishing fleet is trapped by unnatural calm outside a reef as a storm approaches. A bell stands on the breakwater, and the crews need a way through the shoal. The bell has the same effect, duration and cost in both versions. Only what the audience knows before it rings changes.",
       ],
       items: [
         {
           term: "Hard version",
-          text: "Show readers or players this rule in an earlier scene: at falling tide, three strikes open a narrow current towards the breakwater. It lasts for the length of a song, moves water but not boats, and the ringer loses their voice for the night. At the table, the players know these limits before they act. They send a light skiff through first to mark the safe line, then row the other boats after it. The skiff reaches harbour, but the last heavy boat misses the fading current and must anchor at the reef while the storm closes in. The magic makes a passage possible. The crews' order and the players' timing decide who gets home.",
+          text: "An earlier scene establishes the full rule: at falling tide, three strikes open a narrow current towards the breakwater for the length of a song. It moves water but not boats, and the ringer loses their voice for the night. Knowing the limits, the crews queue their boats and agree to row as soon as the current opens. In this worked outcome, the fleet reaches the breakwater before the current fades. The audience can follow the plan and see why timing matters.",
         },
         {
           term: "Soft version",
-          text: "The only account of the bell opening water is a local story: a widow rang it in fog, a current carried a lost fleet home, and afterwards she never dreamed. No one knows whether the bell caused either event or whether the same thing will happen again. The GM tells the players this history and makes clear that ringing may open a path, but neither the result nor the price is known. The crews could try the shoal under oar and risk grounding instead. The player chooses to ring. A passage opens long enough for the fleet; later, the tide-reader finds that their dreams have stopped. The intervention follows a known story and a voluntary risk, though no one can turn it into a repeatable technique.",
+          text: "The only clue is a harbour story: a widow struck the bell three times in fog, a current led a lost fleet home, and she was silent until sunrise. The tale may describe the bell's work or coincidence. The alternative is to row blindly through the shoal and risk grounding. Before the player chooses, the GM can say, 'If you ring it, we will use our usual uncertain-action procedure. Failure could leave the fleet in the shoal when the storm arrives. I cannot promise what the bell will do.' The player chooses to ring. The table resolves the attempt through its usual procedure, and it succeeds in this illustrative outcome. At falling tide, three strikes open the same narrow current towards the breakwater for the length of a song. It moves water but not boats, and the ringer loses their voice for the night. With no rowing order prepared, the crews choose which boats to row first; the last heavy boat misses the passage and must anchor at the reef as the storm closes in. The folklore gives them a reason to try, while the GM sets the stakes without revealing the bell's exact response.",
         },
         {
           term: "What changes",
-          text: "The hard version makes the rescue a plan against known limits. The soft version makes it an appeal with uncertain consequences. In each, the bell's role is prepared before the climax, so mystery can coexist with warning and choice.",
+          text: "The bell's effect, duration and cost stay fixed. Advance knowledge lets the hard-version crew prepare; in the soft version, the story informs the choice but the crew must react when the current appears. The mystery comes from what the characters can know, not from changing the magic to fit the outcome.",
         },
       ],
     },

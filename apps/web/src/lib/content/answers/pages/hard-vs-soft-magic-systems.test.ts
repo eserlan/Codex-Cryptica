@@ -50,18 +50,35 @@ describe("hard-vs-soft-magic-systems editorial consistency (#5675)", () => {
     const softVersion =
       items.find((item) => item.term === "Soft version")?.text ?? "";
 
-    expect(intro).toContain("In both versions");
+    expect(intro).toContain("At falling tide");
     expect(intro).toContain(
-      "Only what the audience knows about the bell changes.",
+      "The bell has the same effect, duration and cost in both versions.",
     );
-    expect(hardVersion).toContain("three strikes open a narrow current");
     expect(hardVersion).toContain(
-      "the last heavy boat misses the fading current",
+      "three strikes open a narrow current towards the breakwater for the length of a song",
     );
-    expect(softVersion).toContain("neither the result nor the price is known");
-    expect(softVersion).toContain("The crews could try the shoal under oar");
+    expect(hardVersion).toContain("the ringer loses their voice for the night");
+    expect(hardVersion).toContain("the crews queue their boats");
+    expect(hardVersion).toContain(
+      "the fleet reaches the breakwater before the current fades",
+    );
+    expect(softVersion).toContain(
+      "The tale may describe the bell's work or coincidence",
+    );
+    expect(softVersion).toContain("she was silent until sunrise");
+    expect(softVersion).toContain(
+      "The alternative is to row blindly through the shoal and risk grounding",
+    );
+    expect(softVersion).toContain("our usual uncertain-action procedure");
+    expect(softVersion).toContain(
+      "Failure could leave the fleet in the shoal when the storm arrives",
+    );
+    expect(softVersion).toContain(
+      "three strikes open the same narrow current towards the breakwater for the length of a song",
+    );
+    expect(softVersion).toContain("the ringer loses their voice for the night");
     expect(softVersion).toContain("The player chooses to ring");
-    expect(softVersion).toContain("their dreams have stopped");
+    expect(softVersion).toContain("the last heavy boat misses the passage");
   });
 
   it("keeps the decision checklist and relevant next steps available", () => {
@@ -83,6 +100,12 @@ describe("hard-vs-soft-magic-systems editorial consistency (#5675)", () => {
       expect.arrayContaining([
         expect.objectContaining({ href: "/topics/magic-systems" }),
       ]),
+    );
+    expect(hardVsSoftMagicSystems.discovery?.clusters).toContain(
+      "magic-systems",
+    );
+    expect(hardVsSoftMagicSystems.discovery?.relatedIntents).toContain(
+      "topic-magic-systems",
     );
   });
 });

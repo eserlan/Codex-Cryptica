@@ -2061,9 +2061,12 @@ describe("published answers", () => {
     expect(limitations.discovery?.relatedIntents).toEqual(
       expect.arrayContaining(["topic-magic-systems"]),
     );
-    expect(creationPathway?.links).toHaveLength(8);
+    expect(creationPathway?.links).toHaveLength(9);
     expect(creationPathway?.links.map((link) => link.href)).toContain(
       "/answers/how-do-you-design-limitations-for-a-magic-system",
+    );
+    expect(creationPathway?.links.map((link) => link.href)).toContain(
+      "/answers/hard-vs-soft-magic-systems",
     );
     expect(limitations.codexConnection?.href).toBe(
       "/solutions/worldbuilding-tool",
