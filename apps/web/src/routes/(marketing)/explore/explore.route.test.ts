@@ -106,6 +106,7 @@ describe("/explore route", () => {
       "/templates",
       "/biomes",
       "/silhouettes",
+      "/portraits",
     ]);
 
     const generatorsLink = createSection?.querySelector(
@@ -125,6 +126,8 @@ describe("/explore route", () => {
       'a[href="/silhouettes"]',
     );
     expect(silhouettesLink?.textContent).toContain("Vector Silhouettes");
+    const portraitsLink = createSection?.querySelector('a[href="/portraits"]');
+    expect(portraitsLink?.textContent).toContain("Character Portraits");
   });
 
   it("groups inspiration destinations under Get inspired", () => {

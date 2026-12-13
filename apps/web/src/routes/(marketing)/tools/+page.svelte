@@ -62,6 +62,13 @@
           icon: "icon-[lucide--shapes]",
         },
         {
+          href: "/portraits",
+          label: "Character & Monster Portraits",
+          summary:
+            "Browse curated first-party illustrated RPG portraits by genre, role, ancestry, and presentation with free WebP downloads.",
+          icon: "icon-[lucide--users]",
+        },
+        {
           href: "/templates",
           label: "Templates",
           summary:
