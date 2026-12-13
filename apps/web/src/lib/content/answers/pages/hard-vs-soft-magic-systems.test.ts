@@ -86,9 +86,7 @@ describe("hard-vs-soft-magic-systems editorial consistency (#5675)", () => {
     expect(softVersion).toContain(
       "After it closes, the crew strike the bell three times again; it stays silent",
     );
-    expect(softVersion).toContain(
-      "they cannot count on another opening",
-    );
+    expect(softVersion).toContain("they cannot count on another opening");
     expect(softVersion).toContain("anchor in the reef's lee and ride it out");
     expect(softVersion).toContain(
       "ask the scouting skiff to return through the shoal with a towline",
