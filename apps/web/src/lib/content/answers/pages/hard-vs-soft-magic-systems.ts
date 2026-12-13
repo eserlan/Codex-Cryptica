@@ -54,20 +54,16 @@ export const hardVsSoftMagicSystems: AnswerConfigInput = {
       kind: "example",
       heading: "One harbour rescue, written both ways",
       paragraphs: [
-        "At falling tide, a fishing fleet is trapped by unnatural calm outside a reef as a storm approaches. A bell stands on the breakwater. Its rule is fixed in both versions: three strikes at falling tide open a narrow current towards the breakwater for one song. It moves water, not boats, and the ringer loses their voice until sunrise. The audience gets different clues before the bell rings. At a table, the trigger is automatic; if crossing the shoal is uncertain, the usual navigation procedure decides which boats reach the breakwater before the current closes.",
+        "At falling tide, a fishing fleet is trapped by unnatural calm outside a reef as a storm approaches. A bell stands on the breakwater. Its rule is fixed in both versions: three strikes at falling tide open a narrow current towards the breakwater for one song, but the bell opens only once each falling tide. Further strikes before the next falling tide produce no current. It moves water, not boats, and the ringer loses their voice until sunrise when the current opens. The audience gets different clues before the bell rings. At a table, the trigger is automatic; if crossing the shoal is uncertain, the usual navigation procedure decides which boats reach the breakwater before the current closes.",
       ],
       items: [
         {
           term: "Hard version",
-          text: "An earlier scene gives readers or players the full rule and shows where the current forms. The crews stage at its entrance, put the slow heavy boat first and have the rowers ready to move together. They spend the brief opening on passage rather than finding the route. In this illustrative outcome, the fleet clears the shoal before the current closes.",
+          text: "An earlier scene gives readers or players the full rule, including the once-per-tide limit, and shows where the current forms. The crews stage at its entrance, put the slow heavy boat first and have the rowers ready to move together. They spend the brief opening on passage rather than finding the route. In this illustrative outcome, the fleet clears the shoal before the current closes.",
         },
         {
           term: "Soft version",
-          text: "The audience knows only the harbour story: a widow struck the bell three times in fog, a current led a lost fleet home, and she was silent until sunrise. It may describe magic or coincidence, but it gives the crews a reason to prepare. They put rowers at the oars, queue just outside the shoal and choose a seaworthy skiff to scout, with the others ready to follow its signal. The story gives no precise route or duration. Before they ring, the GM explains that the tale is no promise and that the storm will catch any boats left in the shoal; the players choose to repeat the widow's three strikes. The skiff finds the route, but the one-song opening closes while the last heavy boat is still at the reef. The crew had a sensible contingency; the short duration is a limit they could not infer from the folklore.",
-        },
-        {
-          term: "What changes",
-          text: "In the hard version, suspense comes from whether a prepared plan can beat a known limit. In the soft version, it comes from what a reasonable choice cannot yet reveal. The result can surprise the audience without changing the world's rule to rescue the crew.",
+          text: "The audience knows only the harbour story: a widow struck the bell three times in fog, a current led a lost fleet home, and she was silent until sunrise. It could describe magic or coincidence, but it gives the crews a reason to prepare. They put rowers at the oars, queue just outside the shoal and choose a seaworthy skiff to scout, with the others ready to follow its signal. The story reveals neither route nor duration. Before they ring, the GM explains that the tale is no promise and the storm threatens any boats still outside the reef; the players choose the three strikes. The skiff finds the route, but the current closes while the last heavy boat is still outside. After it closes, the crew strike the bell three times again; no current answers, so they learn it will not open twice on one falling tide. With the storm nearing, the stranded crew can anchor in the reef's lee and ride it out, risking the anchor dragging, or ask the scouting skiff to return through the shoal with a towline, risking both boats. The GM explains what the table's navigation procedure will decide and what failure might cost before the players choose whether to try the tow.",
         },
       ],
     },
@@ -76,6 +72,7 @@ export const hardVsSoftMagicSystems: AnswerConfigInput = {
       heading: "A hybrid can be hard in one way and soft in another",
       paragraphs: [
         "You do not have to make a setting uniformly hard or soft. Familiar, taught magic can be dependable while an ancient place, relic or spirit remains beyond explanation. A village's healing charm might close ordinary wounds every time, while no one knows why it fails inside a ruined chapel.",
+        "If you are starting a system, follow [the magic-system creation guide](/answers/how-do-you-create-a-magic-system); if you are testing a draft, use [the evaluation guide](/answers/how-do-you-evaluate-a-magic-system) or the [copyable evaluation worksheet](/resources/magic-system-evaluation-worksheet).",
       ],
     },
     {

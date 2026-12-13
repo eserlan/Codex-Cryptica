@@ -24,6 +24,7 @@ const discovery = {
     "answer-types-of-magic-systems",
     "answer-evaluate-magic-system",
     "answer-how-does-magic-change-society-in-a-fantasy-world",
+    "resource-magic-system-evaluation-worksheet",
   ],
   acknowledgedOverlap: [
     {

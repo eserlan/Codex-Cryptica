@@ -50,11 +50,15 @@ describe("hard-vs-soft-magic-systems editorial consistency (#5675)", () => {
     );
   });
 
-  it("keeps the bell trigger fixed while advance knowledge changes the crews' plans", () => {
+  it("makes the one-current-per-tide limit clear in both versions", () => {
     expect(intro).toContain("At falling tide");
     expect(intro).toContain("Its rule is fixed in both versions");
     expect(intro).toContain(
       "three strikes at falling tide open a narrow current towards the breakwater for one song",
+    );
+    expect(intro).toContain("the bell opens only once each falling tide");
+    expect(intro).toContain(
+      "Further strikes before the next falling tide produce no current",
     );
     expect(intro).toContain("It moves water, not boats");
     expect(intro).toContain("the ringer loses their voice until sunrise");
@@ -63,7 +67,7 @@ describe("hard-vs-soft-magic-systems editorial consistency (#5675)", () => {
       "the usual navigation procedure decides which boats reach the breakwater before the current closes",
     );
     expect(hardVersion).toContain(
-      "An earlier scene gives readers or players the full rule",
+      "An earlier scene gives readers or players the full rule, including the once-per-tide limit",
     );
     expect(hardVersion).toContain("stage at its entrance");
     expect(hardVersion).toContain("put the slow heavy boat first");
@@ -77,15 +81,18 @@ describe("hard-vs-soft-magic-systems editorial consistency (#5675)", () => {
       "They put rowers at the oars, queue just outside the shoal and choose a seaworthy skiff to scout",
     );
     expect(softVersion).toContain(
-      "the players choose to repeat the widow's three strikes",
+      "the current closes while the last heavy boat is still outside",
     );
     expect(softVersion).toContain(
-      "the one-song opening closes while the last heavy boat is still at the reef",
+      "After it closes, the crew strike the bell three times again; no current answers",
+    );
+    expect(softVersion).toContain("anchor in the reef's lee and ride it out");
+    expect(softVersion).toContain(
+      "ask the scouting skiff to return through the shoal with a towline",
     );
     expect(softVersion).toContain(
-      "a limit they could not infer from the folklore",
+      "The GM explains what the table's navigation procedure will decide and what failure might cost",
     );
-    expect(softVersion).not.toContain("no rowing order prepared");
   });
 
   it("keeps the decision checklist and relevant next steps available", () => {
@@ -100,6 +107,20 @@ describe("hard-vs-soft-magic-systems editorial consistency (#5675)", () => {
     expect(items.at(-1)).toContain("choose one upcoming scene");
     expect(items.at(-1)).toContain("one effect the audience can plan around");
     expect(items.at(-1)).toContain("one uncertainty that will shape a choice");
+    const nextStep = hardVsSoftMagicSystems.sections.find(
+      (section) =>
+        section.kind === "prose" &&
+        section.heading ===
+          "A hybrid can be hard in one way and soft in another",
+    );
+    const onwardText =
+      nextStep?.kind === "prose" ? nextStep.paragraphs.join(" ") : "";
+    expect(onwardText).toContain("If you are starting a system");
+    expect(onwardText).toContain("/answers/how-do-you-create-a-magic-system");
+    expect(onwardText).toContain("/answers/how-do-you-evaluate-a-magic-system");
+    expect(onwardText).toContain(
+      "/resources/magic-system-evaluation-worksheet",
+    );
     expect(hardVsSoftMagicSystems.relatedAnswers).toEqual(
       expect.arrayContaining([
         "how-do-you-create-a-magic-system",
@@ -116,6 +137,9 @@ describe("hard-vs-soft-magic-systems editorial consistency (#5675)", () => {
     );
     expect(hardVsSoftMagicSystems.discovery?.relatedIntents).toContain(
       "topic-magic-systems",
+    );
+    expect(hardVsSoftMagicSystems.discovery?.relatedIntents).toContain(
+      "resource-magic-system-evaluation-worksheet",
     );
   });
 });
