@@ -61,6 +61,11 @@ describe("hard-vs-soft-magic-systems editorial consistency (#5675)", () => {
       "Further strikes before the next falling tide produce no current",
     );
     expect(intro).toContain("It moves water, not boats");
+    expect(intro).toContain("a crew member waits at the bell");
+    expect(intro).toContain(
+      "While the water is still, boats outside the reef cannot tell which gap is safe",
+    );
+    expect(intro).toContain("the running current marks the route");
     expect(intro).toContain("the ringer loses their voice until sunrise");
     expect(intro).toContain("the trigger is automatic");
     expect(intro).toContain(
@@ -77,8 +82,12 @@ describe("hard-vs-soft-magic-systems editorial consistency (#5675)", () => {
     expect(softVersion).toContain(
       "a current led a lost fleet home, and she was silent until sunrise",
     );
+    expect(softVersion).toContain("with a seaworthy skiff ready to scout");
     expect(softVersion).toContain(
-      "With several gaps looking passable, they send a seaworthy skiff to find the safe route",
+      "Once the current opens, the skiff can see which gap it marks",
+    );
+    expect(softVersion).toContain(
+      "the fleet waits for its signal before committing to a route",
     );
     expect(softVersion).toContain(
       "waiting has used enough of the one-song opening that the trailing boat cannot cross before it closes",
