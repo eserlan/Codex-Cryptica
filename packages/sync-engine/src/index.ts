@@ -14,3 +14,5 @@ export * from "./GDriveSyncService";
 export * from "./SyncPersistence";
 export * from "./SyncPlanner";
 export * from "./hash";
+export * from "./FsaMirrorTarget";
+export * from "./WriteThroughMirrorService";

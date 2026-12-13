@@ -85,6 +85,8 @@ describe("StatSheetTemplateStore", () => {
         "builtin-tov-character",
         "builtin-tov-npc",
         "builtin-tov-monster",
+        "builtin-esser-character",
+        "builtin-esser-npc",
       ]),
     );
   });

@@ -46,10 +46,7 @@ test.describe("Campaign Date Picker E2E", () => {
 
     // 2. Open Zen Mode for the entity
     await openEntityForTest(page, "test-event");
-    await page
-      .locator(".hidden.md\\:flex")
-      .getByTestId("enter-zen-mode-button")
-      .click();
+    await page.getByTestId("enter-zen-mode-button").click();
     await expect(page.getByTestId("zen-mode-modal")).toBeVisible();
     await page.getByTestId("edit-entity-button").click();
 
@@ -99,10 +96,7 @@ test.describe("Campaign Date Picker E2E", () => {
 
     // 2. Open Zen Mode and Date Picker
     await openEntityForTest(page, "test-event");
-    await page
-      .locator(".hidden.md\\:flex")
-      .getByTestId("enter-zen-mode-button")
-      .click();
+    await page.getByTestId("enter-zen-mode-button").click();
     await expect(page.getByTestId("zen-mode-modal")).toBeVisible();
     await page.getByTestId("edit-entity-button").click({ force: true });
     await page.locator('button:has-text("No date set...")').first().click({
@@ -140,10 +134,7 @@ test.describe("Campaign Date Picker E2E", () => {
     page,
   }) => {
     await openEntityForTest(page, "test-event");
-    await page
-      .locator(".hidden.md\\:flex")
-      .getByTestId("enter-zen-mode-button")
-      .click();
+    await page.getByTestId("enter-zen-mode-button").click();
     await expect(page.getByTestId("zen-mode-modal")).toBeVisible();
     await page.getByTestId("edit-entity-button").click();
     await page
@@ -173,10 +164,7 @@ test.describe("Campaign Date Picker E2E", () => {
 
   test("should allow manual year entry via quick entry", async ({ page }) => {
     await openEntityForTest(page, "test-event");
-    await page
-      .locator(".hidden.md\\:flex")
-      .getByTestId("enter-zen-mode-button")
-      .click();
+    await page.getByTestId("enter-zen-mode-button").click();
     await expect(page.getByTestId("zen-mode-modal")).toBeVisible();
     await page.getByTestId("edit-entity-button").click();
     await page

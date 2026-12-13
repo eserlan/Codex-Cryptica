@@ -50,6 +50,25 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-rpg-should-i-use-for-tactical-combat",
+  "what-ttrpg-should-i-use-for-a-fantasy-dungeon-crawl",
+  "what-rpg-system-should-we-try-instead-of-dnd",
+  "how-do-you-run-a-mystery-without-railroading",
+  "how-do-you-run-a-conspiracy-campaign",
+  "how-do-you-generate-useful-rpg-rumours",
+  "how-do-you-create-a-secret-society-for-an-rpg-campaign",
+  "what-rpg-works-for-political-intrigue-and-faction-play",
+  "how-do-i-run-an-investigator-without-sidelining-the-party",
+  "how-do-i-run-a-journalist-or-media-character-in-an-rpg",
+  "how-do-i-write-a-good-call-of-cthulhu-one-shot",
+  "how-do-i-run-character-roles-in-an-investigative-horror-rpg",
+  "how-do-i-make-interviewing-npcs-interesting-in-an-investigation",
+  "how-do-you-handle-players-reaching-the-wrong-conclusion-in-an-rpg-mystery",
+  "how-do-i-run-a-sci-fi-horror-rpg",
+  "what-rpg-systems-work-best-for-a-gta-style-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "what-rpg-should-i-play-for-investigative-horror",
   question: "What RPG should I play for investigative horror?",
@@ -66,4 +85,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

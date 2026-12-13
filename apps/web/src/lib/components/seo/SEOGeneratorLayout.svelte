@@ -1,6 +1,7 @@
 <!-- This layout keeps route-level slots and their recovery contracts together; SEOGeneratorLayout tests cover them. -->
 <!-- fallow-ignore-file complexity -->
 <script lang="ts">
+  import LibraryPicture from "../ui/LibraryPicture.svelte";
   import { getCalendarPreviewLayout } from "./generator-calendar-twist-handoff";
   import { onMount, untrack } from "svelte";
   import type { Snippet } from "svelte";
@@ -83,6 +84,7 @@
     theme = $bindable("Classic Fantasy"),
     isThemeCustomizable = false,
     supportsStreaming = false,
+    beginDemand,
     generate,
     formFields,
     outputExtras = undefined,
@@ -153,6 +155,7 @@
     theme?: string;
     isThemeCustomizable?: boolean;
     supportsStreaming?: boolean;
+    beginDemand?: import("./layout/use-generator-session.svelte").BeginDemand;
     generate: (opts: {
       useAI: boolean;
       onPreview?: (preview: GeneratorOutput) => void;
@@ -290,10 +293,6 @@
   const columnClasses = $derived(
     getGeneratorColumnClasses(singleColumn, wideForm),
   );
-  const activeInputHint = $derived(
-    inputHint ??
-      (singleColumn ? "Set your inputs — your draft updates below" : undefined),
-  );
   const contextSelection = $derived(
     getContextSelection(sessionHubStore.entities),
   );
@@ -312,6 +311,7 @@
     getDocumentLayout: () => documentLayout,
     getContextSelection: () => contextSelection,
     getOutputCard: () => outputCard,
+    beginDemand: () => beginDemand?.(),
     generate: (opts) => generate(opts),
   });
   const effectiveUseAI = $derived(
@@ -525,7 +525,7 @@
         {introTitle}
         {introText}
         {labels}
-        inputHint={activeInputHint}
+        {inputHint}
         {backHref}
         {backLabel}
         {formFields}
@@ -558,6 +558,21 @@
       {/if}
       <!-- The scroll target after Generate: the result, not the lead. -->
       <div class="flex flex-col scroll-mt-20" bind:this={outputCard}>
+        {#if session.generatedData && !session.isExampleDraft}
+          <LibraryPicture
+            large
+            mode="illustrations-first"
+            theme={theme || worldTheme}
+            subject={{
+              type: generatorType,
+              title: session.generatedData.title,
+              labels: [
+                ...session.generatedData.labels,
+                ...(session.generatedData.visualCues ?? []),
+              ],
+            }}
+          />
+        {/if}
         {#if hasGeneratorDiagrams}
           {#key diagramsRetryAttempt}
             {#await loadGeneratorDiagrams() then { default: GeneratorDiagrams }}

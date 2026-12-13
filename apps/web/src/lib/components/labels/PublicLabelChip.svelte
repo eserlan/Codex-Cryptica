@@ -21,7 +21,7 @@
 -->
 <a
   href="{cleanBase}{labelHref(label)}"
-  class="{sizeClasses} rounded border border-theme-primary/30 bg-theme-primary/10 font-bold uppercase tracking-wider text-theme-text transition-colors hover:border-theme-primary hover:bg-theme-primary/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-accent"
+  class="{sizeClasses} rounded border border-theme-primary bg-theme-primary/10 font-bold uppercase tracking-wider text-theme-text transition-colors hover:bg-theme-primary/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
   data-testid="public-label-chip"
 >
   #{label}

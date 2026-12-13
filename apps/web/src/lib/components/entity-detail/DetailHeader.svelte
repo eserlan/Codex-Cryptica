@@ -139,6 +139,14 @@
 
   // Guests read the hierarchy but never rearrange it.
   const canEditParent = $derived(!vault.isGuest);
+
+  // A picture is much wider than a silhouette on wide panels, so the identity
+  // block claims more room and the toolbar moves actions into More instead.
+  const titleBasisClass = $derived(
+    entity.image
+      ? "@[36rem]:basis-[26rem] @[44rem]:basis-[29rem]"
+      : "@[36rem]:basis-80",
+  );
 </script>
 
 {#if isObscured}
@@ -176,23 +184,19 @@
   </div>
 {/if}
 
-{#snippet headerActions(compact = false)}
-  {#if !isEditing}
-    <EntityActionBar actions={entityActions.actions} {compact} />
-  {/if}
-{/snippet}
-
 <div
   class="@container px-4 py-2 md:p-6 border-b border-theme-border bg-theme-surface"
   style:background-color="var(--theme-panel-fill)"
   style:background-image="var(--bg-texture-overlay)"
 >
+  <!-- Wide panels: one row. Narrow ones (by container, so split panes count):
+       the action bar takes its own row under the title. -->
   <div
-    class="mb-1 min-w-0 md:mb-2 md:flex md:flex-wrap md:items-center md:justify-between"
+    class="mb-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 md:mb-2 @[36rem]:flex-nowrap"
   >
-    <!-- On phones this is the one top row: back, thumbnail, title, actions. -->
     <div
-      class="flex w-full min-w-0 items-center gap-2 md:flex-[1_1_14rem] md:gap-4"
+      class="flex min-w-0 flex-[1_1_12rem] items-center gap-2 md:gap-4 @[36rem]:shrink-0 {titleBasisClass}"
+      data-testid="detail-identity"
     >
       <button
         type="button"
@@ -222,8 +226,8 @@
           <div class="flex items-center gap-2 flex-wrap">
             <h2
               class="{isFantasyTheme
-                ? 'text-xl md:text-3xl font-header tracking-wider'
-                : 'text-xl md:text-3xl font-body tracking-wide'} max-w-full break-words whitespace-normal font-bold"
+                ? 'text-xl md:text-2xl font-header tracking-wider'
+                : 'text-xl md:text-2xl font-body tracking-wide'} max-w-full break-words whitespace-normal font-bold"
               style:color={isFantasyTheme
                 ? "var(--theme-title-ink)"
                 : undefined}
@@ -312,26 +316,25 @@
           </div>
         </div>
       {/if}
-      <div class="shrink-0 md:hidden">{@render headerActions(true)}</div>
     </div>
 
-    <div
-      class="ml-2 hidden shrink-0 flex-nowrap items-center gap-1.5 md:ml-auto md:flex md:gap-2"
+    {#if !isEditing}
+      <EntityActionBar
+        actions={entityActions.actions}
+        class="@max-[36rem]:w-full"
+      />
+    {/if}
+
+    <!-- Desktop-only close button -->
+    <button
+      type="button"
+      onclick={onClose}
+      class="hidden shrink-0 transition items-center justify-center p-1 text-[color:var(--theme-meta-text)] hover:text-[color:var(--theme-icon-active)] md:flex"
+      aria-label="Close panel"
+      title="Close"
     >
-      {@render headerActions()}
-
-      <!-- Desktop-only close button -->
-      <button
-        type="button"
-        onclick={onClose}
-        class="flex transition items-center justify-center p-1 text-[color:var(--theme-meta-text)] hover:text-[color:var(--theme-icon-active)]"
-        aria-label="Close panel"
-        title="Close"
-      >
-        <span aria-hidden="true" class="icon-[heroicons--x-mark] w-6 h-6"
-        ></span>
-      </button>
-    </div>
+      <span aria-hidden="true" class="icon-[heroicons--x-mark] w-6 h-6"></span>
+    </button>
   </div>
 
   <!-- Labels Section: chips and the add field share one row -->

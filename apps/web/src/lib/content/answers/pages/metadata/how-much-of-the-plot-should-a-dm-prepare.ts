@@ -31,6 +31,20 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "how-do-i-start-gming-for-the-first-time",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-do-i-turn-an-rpg-idea-into-an-adventure",
+  "how-do-i-prepare-an-rpg-session-step-by-step",
+  "how-do-you-track-faction-turns-between-rpg-sessions",
+  "how-do-you-manage-a-campaign-timeline-in-an-rpg",
+  "how-do-you-create-quest-hooks-without-railroading",
+  "how-do-i-plan-story-arcs-for-an-rpg-campaign",
+  "how-to-adapt-a-video-game-into-a-tabletop-rpg",
+  "how-do-i-structure-a-dnd-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-much-of-the-plot-should-a-dm-prepare",
   question: "How much of the plot should a DM prepare?",
@@ -47,4 +61,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

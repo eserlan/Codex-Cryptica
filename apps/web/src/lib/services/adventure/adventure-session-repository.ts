@@ -15,6 +15,7 @@ import {
   withAdventurePackagePinLock,
   type AdventurePackagePinLock,
 } from "./adventure-package-pin-lock.js";
+import { emitOpfsMutation } from "#lib/utils/opfs.js";
 
 export type AdventureLoadCondition =
   | "normal"
@@ -400,6 +401,32 @@ export class AdventureSessionRepository {
     }
   }
 
+  private async writeSessionJson(
+    session: AdventureSession,
+  ): Promise<{ ok: true } | { ok: false; error: Error }> {
+    const directory = await this.adventuresDirectory(session.vaultId, true);
+    const handle = await directory.getFileHandle(`${session.id}.json`, {
+      create: true,
+    });
+    const writable = await handle.createWritable();
+    try {
+      await writable.write(JSON.stringify(session));
+      await writable.close();
+      emitOpfsMutation({
+        type: "put",
+        vaultId: session.vaultId,
+        filePath: `.codex/adventures/${session.id}.json`,
+      });
+      return { ok: true };
+    } catch (cause) {
+      await writable.abort().catch(() => undefined);
+      return {
+        ok: false,
+        error: cause instanceof Error ? cause : new Error(String(cause)),
+      };
+    }
+  }
+
   async save(
     expectedRevision: number | null,
     session: AdventureSession,
@@ -435,21 +462,8 @@ export class AdventureSessionRepository {
       ) {
         return { ok: false, error: new Error("revision-conflict") };
       }
-      const directory = await this.adventuresDirectory(session.vaultId, true);
-      const handle = await directory.getFileHandle(`${session.id}.json`, {
-        create: true,
-      });
-      const writable = await handle.createWritable();
-      try {
-        await writable.write(JSON.stringify(session));
-        await writable.close();
-      } catch (cause) {
-        await writable.abort().catch(() => undefined);
-        return {
-          ok: false,
-          error: cause instanceof Error ? cause : new Error(String(cause)),
-        };
-      }
+      const writeResult = await this.writeSessionJson(session);
+      if (!writeResult.ok) return writeResult;
       await this.notifyChange(session.vaultId);
       return { ok: true, session };
     } finally {
@@ -617,6 +631,11 @@ export class AdventureSessionRepository {
     try {
       const directory = await this.adventuresDirectory(vaultId);
       await directory.removeEntry(`${sessionId}.json`);
+      emitOpfsMutation({
+        type: "delete",
+        vaultId,
+        filePath: `.codex/adventures/${sessionId}.json`,
+      });
       await this.notifyChange(vaultId);
       return { ok: true };
     } catch (cause) {

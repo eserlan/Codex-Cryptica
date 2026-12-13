@@ -2531,4 +2531,84 @@ describe("DefaultGeneratorEngine", () => {
       );
     });
   });
+
+  describe("generateMagicSystem", () => {
+    it("parses valid AI output with structured institution and resource without flagging aiFallback", async () => {
+      const mockModel = {
+        generateContent: vi.fn().mockResolvedValue({
+          response: {
+            text: () =>
+              JSON.stringify({
+                title: "Silt-Chord Canticle",
+                summary:
+                  "Bell-founders weave low tidal resonance into river lock-gates.",
+                content:
+                  "## Overview & Sensory Signature\nBrass forks ring across canal locks.",
+                lore: "### At a Glance\nGM notes.",
+                institution: {
+                  title: "Sluice Wardens",
+                  publicRole: "Inspect lock gates.",
+                  internalTension: "Auditors distrust toll farmers.",
+                  secret: "Secretly siphoned winter reserve water.",
+                  relationshipLabel: "regulated by",
+                },
+                resource: {
+                  title: "Tidal Brass Keys",
+                  entityType: "item",
+                  description: "Stamped tuning keys.",
+                  scarcityOrAccess: "Issued yearly.",
+                  gmSecret: "Older keys unlock flooded vaults.",
+                  relationshipLabel: "channels",
+                },
+                labels: ["coastal"],
+              }),
+          },
+        }),
+      };
+      mockClientManager.getModel.mockResolvedValue(mockModel);
+
+      const res = await engine.generateMagicSystem({
+        genre: "Classic Fantasy",
+        designApproach: "Hybrid (Structured Craft, Uncanny Edges)",
+        campaignContext: "Port Vesper locks",
+        useAI: true,
+      });
+
+      expect(res.title).toBe("Silt-Chord Canticle");
+      expect(res.magicSystem?.institution.title).toBe("Sluice Wardens");
+      expect(res.magicSystem?.resource.title).toBe("Tidal Brass Keys");
+      expect(res.aiFallback).toBeUndefined();
+      expectPromptToContain(mockModel.generateContent, "Port Vesper locks");
+    });
+
+    it("falls back locally with aiFallback when AI leaks a GM secret or fails", async () => {
+      const mockModel = {
+        generateContent: vi.fn().mockResolvedValue({
+          response: {
+            text: () =>
+              JSON.stringify({
+                title: "Silt-Chord Canticle",
+                content: "Secretly siphoned winter reserve water.",
+                lore: "GM notes.",
+                institution: {
+                  title: "Sluice Wardens",
+                  secret: "Secretly siphoned winter reserve water.",
+                },
+              }),
+          },
+        }),
+      };
+      mockClientManager.getModel.mockResolvedValue(mockModel);
+
+      const res = await engine.generateMagicSystem({
+        genre: "Classic Fantasy",
+        designApproach: "Soft (Mysterious, Atmospheric & Unbounded)",
+        useAI: true,
+      });
+
+      expect(res.aiFallback).toBe(true);
+      expect(res.magicSystem?.rigidity).toBe("soft");
+      expect(res.magicSystem?.hasExplicitCosts).toBe(false);
+    });
+  });
 });

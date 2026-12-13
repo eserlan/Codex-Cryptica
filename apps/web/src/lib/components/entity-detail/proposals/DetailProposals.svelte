@@ -14,6 +14,10 @@
     entityId?: string;
   } = $props();
   let showHistory = $state(false);
+  // The entry whose suggestions are expanded. Opens when proposals arrive and
+  // stays open while they are worked through, so dismissing the last one does
+  // not snap the section shut.
+  let expandedFor = $state<string | null>(null);
   let isAutoProposeSuppressed = $state(false);
   let lastEvaluatedEntityId = $state<string | null>(null);
   let hasAutoProposedForEntity = $state<string | null>(null);
@@ -24,6 +28,18 @@
   const activeHistory = $derived(
     proposerStore.getActiveHistoryForEntity(activeEntityId),
   );
+
+  const isExpanded = $derived(
+    !!activeEntityId && expandedFor === activeEntityId,
+  );
+  const handleToggle = (event: Event) => {
+    const { open } = event.currentTarget as HTMLDetailsElement;
+    expandedFor = open ? (activeEntityId ?? null) : null;
+  };
+
+  $effect(() => {
+    if (activeProposals.length > 0) expandedFor = activeEntityId ?? null;
+  });
 
   // Re-evaluate suppression and load proposals on each entity navigation.
   // Suppression is recomputed fresh per navigation; proposals load is gated to once per entity.
@@ -88,10 +104,15 @@
 </script>
 
 {#if !discoveryPolicyStore.aiDisabled && !vault.isGuest && (activeProposals.length > 0 || activeHistory.length > 0 || isAutoProposeSuppressed)}
-  <div
-    class="mt-8 border-t border-theme-border pt-6 animate-in fade-in slide-in-from-bottom-4 duration-500"
+  <details
+    class="border-t border-theme-border pt-3 animate-in fade-in slide-in-from-bottom-4 duration-500"
+    open={isExpanded}
+    ontoggle={handleToggle}
+    data-testid="oracle-suggestions"
   >
-    <div class="flex items-center justify-between mb-4">
+    <summary
+      class="touch-target flex min-h-11 md:min-h-8 cursor-pointer items-center justify-between gap-2 focus-visible:outline-2 focus-visible:outline-theme-primary"
+    >
       <h3
         class="text-theme-secondary font-body italic text-lg flex items-center gap-2"
       >
@@ -108,10 +129,10 @@
           {activeProposals.length} New
         </span>
       {/if}
-    </div>
+    </summary>
 
     {#if activeProposals.length > 0}
-      <div class="space-y-4 mb-6">
+      <div class="mt-3 space-y-4 mb-6">
         {#each activeProposals as proposal (proposal.id)}
           <div
             class="bg-theme-bg/30 border border-theme-border/50 rounded-lg p-3 hover:border-theme-primary/30 transition-colors group"
@@ -186,7 +207,7 @@
     {/if}
 
     {#if (isAutoProposeSuppressed || activeProposals.length > 4) && activeEntityId}
-      <div class="pb-6">
+      <div class="pt-3 pb-3">
         <button
           type="button"
           onclick={() =>
@@ -238,5 +259,5 @@
         {/if}
       </div>
     {/if}
-  </div>
+  </details>
 {/if}

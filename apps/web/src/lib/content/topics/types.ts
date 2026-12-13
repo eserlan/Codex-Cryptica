@@ -1,3 +1,5 @@
+import type { PublicLabel } from "../labels";
+
 export interface TopicImage {
   src: string;
   alt: string;
@@ -113,16 +115,12 @@ export interface TopicRelatedLink {
   description: string;
 }
 
-/**
- * Shape shared by every `/topics/<slug>` hub. Config objects use `satisfies`
- * against this so they keep their literal types while the shared
- * `TopicHubPage` and JSON-LD builders stay generic.
- */
-export interface TopicHubConfig {
+/** Metadata, hero, actions, tools, workflow, and related links common to topic hubs. */
+export interface TopicHubBaseConfig<Label extends string = PublicLabel> {
   slug: string;
   canonicalPath: string;
   /** Public cluster label shown as the hub's chip. */
-  label: "heist" | "puzzle" | "pirate" | "solo-rpg" | "sci-fi";
+  label: Label;
   title: string;
   metaTitle: string;
   description: string;
@@ -136,13 +134,23 @@ export interface TopicHubConfig {
     href: string;
     secondary?: { label: string; href: string };
   };
-  copy: TopicHubCopy;
   structuredData: TopicHubStructuredData;
-  thesisPoints: TopicHubThesisPoint[];
-  coreGuides: TopicGuideLink[];
-  workedExamples: TopicExampleLink[];
   inlineExample?: TopicInlineExample;
   generators: TopicToolLink[];
   workflow: TopicWorkflowStep[];
   relatedTopics: TopicRelatedLink[];
+}
+
+/**
+ * Shape shared by every standard `/topics/<slug>` hub. Config objects use `satisfies`
+ * against this so they keep their literal types while the shared
+ * `TopicHubPage` and JSON-LD builders stay generic.
+ */
+export interface TopicHubConfig extends TopicHubBaseConfig<
+  "heist" | "puzzle" | "pirate" | "solo-rpg" | "sci-fi"
+> {
+  copy: TopicHubCopy;
+  thesisPoints: TopicHubThesisPoint[];
+  coreGuides: TopicGuideLink[];
+  workedExamples: TopicExampleLink[];
 }

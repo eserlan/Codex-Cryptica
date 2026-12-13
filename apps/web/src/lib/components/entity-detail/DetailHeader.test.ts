@@ -37,6 +37,7 @@ vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
 
 vi.mock("#lib/stores/vault.svelte.js", () => ({
   vault: {
+    resolveImageUrl: vi.fn(async (path: string) => `blob:${path}`),
     isGuest: false,
     selectedEntityId: "entity-1",
     addLabel: vi.fn(),
@@ -500,5 +501,26 @@ describe("DetailHeader MonsterLabs handoff", () => {
     expect(button.getAttribute("aria-busy")).toBe("false");
 
     openSpy.mockRestore();
+  });
+});
+
+describe("DetailHeader room for the picture", () => {
+  const identity = (image?: string) =>
+    render(DetailHeader, {
+      entity: { id: "entity-1", title: "Test Entity", image } as any,
+      isEditing: false,
+      editTitle: "",
+      editAliases: [],
+      onClose: () => {},
+    }).getByTestId("detail-identity").classList;
+
+  it("gives the title more room beside a picture", () => {
+    expect(identity("images/a.png")).toContain("@[44rem]:basis-[29rem]");
+  });
+
+  it("keeps the usual width without a picture", () => {
+    const classes = identity();
+    expect(classes).toContain("@[36rem]:basis-80");
+    expect(classes).not.toContain("@[44rem]:basis-[29rem]");
   });
 });

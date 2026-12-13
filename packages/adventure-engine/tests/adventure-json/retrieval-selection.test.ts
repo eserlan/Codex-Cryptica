@@ -161,4 +161,37 @@ describe("retrieval record selection", () => {
     expect(selection.excerpts.map((e) => e.id)).toEqual(["scene"]);
     expect(selection.truncated).toBe(true);
   });
+
+  it("keeps records linked only through gm-only fieldVisibility fields out of playerSafe", () => {
+    const restricted = makePackage({
+      ...pkg,
+      scenes: [
+        {
+          ...pkg.scenes[0]!,
+          fieldVisibility: { locationId: "gm-only" },
+        },
+      ],
+      actors: [
+        {
+          ...metadata,
+          id: "actor-hidden-tie",
+          name: "Hidden Tie",
+          summary: "At hall only via hidden location tie",
+          locationId: "hall",
+          fieldVisibility: { locationId: "gm-only" },
+        },
+      ],
+    });
+    const selection = selectExcerpts(restricted, {}, "scene", 4000);
+    const playerSafeIds = selection.excerpts
+      .filter((e) => e.visibility === "player-visible")
+      .map((e) => e.id);
+    const gmOnlyIds = selection.excerpts
+      .filter((e) => e.visibility === "gm-only")
+      .map((e) => e.id);
+    expect(playerSafeIds).not.toContain("hall");
+    expect(playerSafeIds).not.toContain("actor-hidden-tie");
+    expect(gmOnlyIds).toContain("hall");
+    expect(gmOnlyIds).toContain("actor-hidden-tie");
+  });
 });

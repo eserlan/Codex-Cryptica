@@ -24,6 +24,7 @@ export const STATIC_SITEMAP_ROUTES: SitemapRoute[] = [
   { path: "/tools", changefreq: "weekly", priority: "0.9" },
   { path: "/migrations", changefreq: "weekly", priority: "0.9" },
   { path: "/adventure-import", changefreq: "monthly", priority: "0.8" },
+  { path: "/cif-import", changefreq: "monthly", priority: "0.8" },
   { path: "/generators", changefreq: "weekly", priority: "0.9" },
   {
     path: "/free-rpg-campaign-manager",
@@ -42,6 +43,11 @@ export const STATIC_SITEMAP_ROUTES: SitemapRoute[] = [
     changefreq: "monthly",
     priority: "0.6",
   },
+  {
+    path: "/resources/magic-system-evaluation-worksheet",
+    changefreq: "monthly",
+    priority: "0.7",
+  },
   { path: "/topics", changefreq: "weekly", priority: "0.8" },
   { path: "/topics/heists", changefreq: "weekly", priority: "0.8" },
   { path: "/topics/puzzles", changefreq: "weekly", priority: "0.8" },
@@ -51,6 +57,8 @@ export const STATIC_SITEMAP_ROUTES: SitemapRoute[] = [
   { path: "/topics/new-gm", changefreq: "weekly", priority: "0.8" },
   { path: "/topics/dnd-beginners", changefreq: "weekly", priority: "0.8" },
   { path: "/topics/star-systems", changefreq: "weekly", priority: "0.8" },
+  { path: "/topics/magic-systems", changefreq: "weekly", priority: "0.8" },
+  { path: "/topics/crime-campaigns", changefreq: "weekly", priority: "0.8" },
   // /tools/dnd-npc-generator and /tools/faction-generator are 301 stubs to
   // /generators/npc and /generators/faction. Static hosting prerenders them as
   // empty meta-refresh pages, so listing them handed discovery crawlers two
@@ -75,6 +83,11 @@ export const STATIC_SITEMAP_ROUTES: SitemapRoute[] = [
   { path: "/tools/idea-developer", changefreq: "monthly", priority: "0.8" },
   {
     path: "/tools/session-prep-builder",
+    changefreq: "monthly",
+    priority: "0.8",
+  },
+  {
+    path: "/tools/magic-system-evaluator",
     changefreq: "monthly",
     priority: "0.8",
   },

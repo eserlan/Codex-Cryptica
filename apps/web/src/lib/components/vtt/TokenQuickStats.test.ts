@@ -398,4 +398,81 @@ describe("TokenQuickStats", () => {
       );
     });
   });
+
+  describe("ESSER tokens (#5839)", () => {
+    const esserCharacterFields = () => [
+      { id: "agility", label: "Agility", type: "number", value: 2 },
+      {
+        id: "skills",
+        label: "Skills",
+        type: "item-table",
+        columns: [
+          { id: "skill", label: "Skill", type: "text" },
+          { id: "tier", label: "Tier bonus", type: "number" },
+          { id: "attribute", label: "Usual attribute", type: "text" },
+        ],
+        rows: [{ skill: "Stealth", tier: 3, attribute: "Agility" }],
+        linkVaultItems: false,
+      },
+      {
+        id: "strikes",
+        label: "Strikes taken",
+        type: "counter",
+        value: 1,
+        min: 0,
+        max: 3,
+      },
+    ];
+
+    beforeEach(() => {
+      vaultState.isGuest = false;
+    });
+
+    it("always shows strikes and a Check button that opens the panel", async () => {
+      render(TokenQuickStats, {
+        entity: buildEntity({
+          statSheet: {
+            templateId: "builtin-esser-character",
+            fields: esserCharacterFields(),
+          },
+        } as Partial<Entity>),
+      });
+      expect(screen.getByTestId("token-esser-strikes")).toBeTruthy();
+      const toggle = screen.getByTestId("token-esser-check-toggle");
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(screen.queryByTestId("token-esser-check")).toBeNull();
+      await fireEvent.click(toggle);
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      expect(screen.getByTestId("token-esser-check")).toBeTruthy();
+    });
+
+    it("saves a strike taken on the token", async () => {
+      render(TokenQuickStats, {
+        entity: buildEntity({
+          statSheet: {
+            templateId: "builtin-esser-npc",
+            fields: esserCharacterFields(),
+          },
+        } as Partial<Entity>),
+      });
+      await fireEvent.click(screen.getByLabelText("Take 1 Strike"));
+      const saved = updateEntity.mock.calls.at(-1)?.[1].statSheet.fields;
+      expect(saved.find((f: { id: string }) => f.id === "strikes").value).toBe(
+        2,
+      );
+    });
+
+    it("leaves other systems' tokens without strikes or Check", () => {
+      render(TokenQuickStats, {
+        entity: buildEntity({
+          statSheet: {
+            templateId: "builtin-dnd-npc",
+            fields: esserCharacterFields(),
+          },
+        } as Partial<Entity>),
+      });
+      expect(screen.queryByTestId("token-esser-strikes")).toBeNull();
+      expect(screen.queryByTestId("token-esser-check-toggle")).toBeNull();
+    });
+  });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { generateBusinessLocal } from "generator-engine/business-local";
+import { generateMagicSystemLocal } from "generator-engine/public-magic-system";
 import type { GeneratedDraft } from "generator-engine/campaign-generator-types";
 import {
   CampaignGeneratorSaver,
@@ -33,6 +34,11 @@ function setup() {
     layoutUIStore: { mainViewMode: "graph", isMobile: false },
     revisionService: { pendingDraft: null as unknown },
     saveBusinessToVault: vi.fn(async () => ({ businessId: "business" })),
+    saveMagicSystemToVault: vi.fn(async () => ({
+      systemId: "magic-system-id",
+      institutionId: "inst-id",
+      resourceId: "res-id",
+    })),
     savePointCrawlToVault: vi.fn(async () => ({ overviewNoteId: "overview" })),
     openSavedEntityInEditor: vi.fn(),
     publishGeneratedSaved: vi.fn(),
@@ -249,5 +255,53 @@ describe("campaign generator saving", () => {
     ).rejects.toThrow("write failed");
     expect(deps.vault.selectedEntityId).toBeNull();
     expect(deps.publishGeneratedSaved).not.toHaveBeenCalled();
+  });
+
+  it("saves magic-system drafts through saveMagicSystemToVault with reviewed title edits", async () => {
+    const { deps, saver, context, service } = setup();
+    const out = generateMagicSystemLocal({
+      genre: "Classic Fantasy",
+      designApproach: "Hard (Explicit Rules & Limits)",
+    });
+    context.options = {
+      magicSystemChoices: {
+        saveInstitution: true,
+        saveResource: true,
+        renames: {},
+        sourceTicked: true,
+        sourceLabel: "practised in",
+      },
+    };
+    await saver.save(
+      {
+        ...draft,
+        type: "note",
+        entityType: "note",
+        title: "Renamed Tradition",
+        labels: ["custom-magic-tag"],
+        magicSystem: out.magicSystem,
+      } as unknown as GeneratedDraft,
+      false,
+      context,
+      service,
+    );
+    expect(deps.saveMagicSystemToVault).toHaveBeenCalledWith(
+      expect.objectContaining({
+        system: expect.objectContaining({
+          title: "Renamed Tradition",
+          labels: expect.arrayContaining(["magic-system", "custom-magic-tag"]),
+        }),
+        source: expect.objectContaining({ entityId: "source" }),
+      }),
+      expect.any(Object),
+      context.options.magicSystemChoices,
+    );
+    expect(deps.vault.selectedEntityId).toBe("magic-system-id");
+    expect(deps.openSavedEntityInEditor).toHaveBeenCalledWith(
+      "magic-system-id",
+      "Renamed Tradition",
+      expect.any(Object),
+    );
+    expect(service.saveDraft).not.toHaveBeenCalled();
   });
 });

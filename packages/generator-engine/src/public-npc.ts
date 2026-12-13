@@ -346,7 +346,8 @@ OUTPUT FORMAT — return ONLY a valid JSON object, no markdown fences:
   "summary": "One sentence: who this NPC is and what makes them interesting (e.g. 'A disgraced noble archivist who sells secrets to fund a private obsession.').",
   "content": "Markdown. Use exactly these four section headers in order: '### Who they are', '### What they want', '### Why they are useful', '### How to use them at the table'. Each section: 2-4 tight sentences. Include campaign context if provided.",
   "lore": "Markdown. Use EXACTLY this structure with ### headers and '- **Label**: Value' list items:\\n### At a Glance\\n- **Ancestry**: race and background\\n- **Role**: what they do\\n- **Mannerism / Vocal Tell**: distinctive physical habit, speech cadence, or behavioral quirk\\n- **Moral Stance**: behavioral anchor\\n- **Faction Stance & Biases**: sharp, biased opinion on relevant factions, institutions, or rival groups\\n- **Leverage & Price**: what buys their cooperation vs. what pressure point breaks them\\n- **Secret**: hidden truth that would change everything\\n- **Immediate Hook**: one-sentence GM hook${isDelve ? "\\n### Alert & Lair Response\\n- **Stage 1 (Unaware)**: routine in lair\\n- **Stage 2 (Alerted)**: defensive response\\n- **Stage 3 (Lair Defense / Confrontation)**: combat or negotiation leverage" : ""}\\n### Personality\\n- two distinct personality traits as bullet points\\n### Faction Connection\\none sentence on their organisational ties or lack thereof",
-  "labels": [${isDelve ? '"delve-boss", "dungeon-npc", ' : ""}"2-4 lowercase labels describing their role and traits, plus 'rpg-character', 'npc-generator', 'imported-draft'"]
+  "labels": [${isDelve ? '"delve-boss", "dungeon-npc", ' : ""}"2-4 lowercase labels describing their role and traits, plus 'rpg-character', 'npc-generator', 'imported-draft'"],
+  "visualCues": ["3-8 short lowercase cues (one or two words each) that would help pick a portrait of this person: anything visually telling, for example presentation (female, male), apparent age (young, adult, elderly), ancestry, role, attire, or a striking feature (scarred, hooded, tattooed). Must agree with the content. No names."]
 }
 
 QUALITY RULES:
@@ -411,8 +412,27 @@ export function parseNpcResponse(
       ? injectDndNpcQuickStats(data.lore || "", role)
       : data.lore || "",
     labels,
+    ...visualCuesField(data.visualCues),
     status: "active",
   };
+}
+
+const MAX_VISUAL_CUES = 8;
+/** One- or two-word cues of up to 24 letters; anything else is dropped, not repaired. */
+function parseVisualCues(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const cues = raw.flatMap((value) => {
+    if (typeof value !== "string") return [];
+    const cue = value.trim().toLowerCase();
+    const shape = /^[a-z][a-z'-]*(?: [a-z][a-z'-]*)?$/;
+    return cue.length <= 24 && shape.test(cue) ? [cue] : [];
+  });
+  return [...new Set(cues)].slice(0, MAX_VISUAL_CUES);
+}
+
+function visualCuesField(raw: unknown): { visualCues?: string[] } {
+  const visualCues = parseVisualCues(raw);
+  return visualCues.length ? { visualCues } : {};
 }
 
 /** Local, AI-free NPC generator — the fallback when AI is unavailable. */

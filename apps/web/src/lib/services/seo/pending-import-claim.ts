@@ -1,4 +1,8 @@
-import type { StorageLike } from "#lib/utils/runtime-deps.js";
+import {
+  type IdGenerator,
+  type StorageLike,
+  systemIdGenerator,
+} from "#lib/utils/runtime-deps.js";
 
 export const PENDING_IMPORT_KEY = "__codex_pending_import";
 const PENDING_IMPORT_CLAIM_KEY = "__codex_pending_import_claim";
@@ -14,16 +18,10 @@ export interface ImportClaim {
 
 export interface PendingImportClaimOptions {
   clock?: () => number;
+  idGenerator?: IdGenerator;
   tabId?: string;
   claimTtlMs?: number;
   channelFactory?: (name: string) => BroadcastChannel | null;
-}
-
-function generateTabId(): string {
-  if (typeof globalThis.crypto?.randomUUID === "function") {
-    return globalThis.crypto.randomUUID();
-  }
-  return `tab-${Math.random().toString(36).slice(2)}-${Date.now()}`;
 }
 
 function hasRequiredClaimFields(value: unknown): value is {
@@ -112,7 +110,8 @@ export class PendingImportClaimCoordinator {
     options: PendingImportClaimOptions = {},
   ) {
     this.now = options.clock ?? (() => Date.now());
-    this.tabId = options.tabId ?? generateTabId();
+    this.tabId =
+      options.tabId ?? (options.idGenerator ?? systemIdGenerator).uuid();
     this.claimTtlMs = options.claimTtlMs ?? DEFAULT_IMPORT_CLAIM_TTL_MS;
     this.channelFactory =
       options.channelFactory ??

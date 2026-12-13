@@ -96,10 +96,9 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("ZenHeader send to shelf action", () => {
-  it("shelves the entity from the More menu and shows a check", async () => {
+  it("shelves the entity and shows a check", async () => {
     const { getByTestId } = renderHeader({});
     const item = getByTestId("zen-send-to-shelf-button");
-    expect(item.closest('[role="menu"]')).toBeTruthy();
 
     await fireEvent.click(item);
 

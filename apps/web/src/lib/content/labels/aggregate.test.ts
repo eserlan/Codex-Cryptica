@@ -32,6 +32,13 @@ describe("getPublicContentByLabel", () => {
     });
   });
 
+  it("leads the modern label with the crime campaign hub", () => {
+    expect(getPublicContentByLabel("modern")[0]).toMatchObject({
+      kind: "topic",
+      href: "/topics/crime-campaigns",
+    });
+  });
+
   it("adds no topic hub for other public labels", () => {
     const results = getPublicContentByLabel("cyberpunk");
     expect(results.some((r) => r.kind === "topic")).toBe(false);

@@ -52,6 +52,16 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-balance-rpg-combat-encounters-without-a-tpk",
+  "how-do-you-make-a-boss-fight-memorable-in-a-tabletop-rpg",
+  "how-do-i-combine-multiple-enemies-into-one-squad-in-an-rpg",
+  "how-do-i-make-combat-faster-without-making-it-less-exciting",
+  "how-do-i-track-monsters-initiative-and-hit-points-in-dnd-combat",
+  "how-do-you-make-a-single-enemy-boss-fight-interesting",
+  "how-do-i-save-my-party-from-an-overpowered-encounter",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-balance-one-powerful-enemy-against-many-weaker-enemies",
   question:
@@ -69,4 +79,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

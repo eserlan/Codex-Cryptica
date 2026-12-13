@@ -191,6 +191,13 @@ export const sharedCards = (
     icon: "icon-[lucide--book-marked]",
   },
   {
+    slug: "magic-system",
+    label: "Magic System Generator",
+    summary:
+      "Design coherent hard, soft or hybrid magic traditions with source, optional limits, failure modes and institutions.",
+    icon: "icon-[lucide--wand-sparkles]",
+  },
+  {
     slug: "constellation",
     label: "Constellation Generator",
     summary:

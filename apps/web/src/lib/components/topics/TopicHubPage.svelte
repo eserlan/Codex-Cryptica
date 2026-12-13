@@ -1,44 +1,22 @@
 <script lang="ts">
-  import { browser } from "$app/env";
   import { basePath } from "#lib/utils/base-path.js";
-  import SeoHead from "#lib/components/seo/SeoHead.svelte";
-  import { buildAbsoluteUrl } from "#lib/seo/site.js";
   import type { TopicHubConfig } from "#lib/content/topics/types.js";
   import {
     buildTopicJsonLd,
     buildTopicBreadcrumbJsonLd,
   } from "#lib/content/topics/json-ld.js";
-
-  import {
-    trackDiscoveryPageViewed,
-    classifyDiscoveryTarget,
-    createDiscoveryViewGuard,
-  } from "#lib/services/analytics/discovery-tracking.js";
+  import { classifyDiscoveryTarget } from "#lib/services/analytics/discovery-tracking.js";
   import { trackDiscoveryClick } from "#lib/actions/trackDiscoveryClick.js";
   import { TOPIC_LAYOUT } from "./topic-layout.js";
-  import TopicHubShell from "./TopicHubShell.svelte";
-  import TopicHubHeader from "./TopicHubHeader.svelte";
+  import TopicHubDocument from "./TopicHubDocument.svelte";
   import TopicInlineExampleCard from "./TopicInlineExampleCard.svelte";
-  import TopicPrimaryAction from "./TopicPrimaryAction.svelte";
-  import TopicRelatedList from "./TopicRelatedList.svelte";
+  import TopicToolsSection from "./TopicToolsSection.svelte";
+  import TopicWorkflowSection from "./TopicWorkflowSection.svelte";
 
   let { config }: { config: TopicHubConfig } = $props();
 
   // A bare "/" base would make every link protocol-relative ("//answers/...").
   const cleanBase = basePath();
-
-  const canonical = $derived(buildAbsoluteUrl(config.canonicalPath));
-
-  const seenTopic = createDiscoveryViewGuard();
-  $effect(() => {
-    if (!browser) return;
-    if (!seenTopic(config.slug)) return;
-    trackDiscoveryPageViewed({
-      sourceKind: "topic",
-      sourceId: config.slug,
-      path: config.canonicalPath,
-    });
-  });
 </script>
 
 {#snippet thesis()}
@@ -67,28 +45,11 @@
   </section>
 {/snippet}
 
-<SeoHead
-  title={config.metaTitle}
-  description={config.description}
-  canonicalUrl={canonical}
-  image={config.ogImage}
-  imageAlt={config.ogImageAlt}
-  imageWidth={config.heroImage?.width}
-  imageHeight={config.heroImage?.height}
-  type="website"
+<TopicHubDocument
+  {config}
   jsonLd={[buildTopicJsonLd(config), buildTopicBreadcrumbJsonLd(config)]}
-/>
-
-<TopicHubShell>
-  <TopicHubHeader
-    title={config.title}
-    label={config.label}
-    leadParagraph={config.leadParagraph}
-    heroImage={config.heroImage}
-  />
-
-  <TopicPrimaryAction slug={config.slug} action={config.primaryAction} />
-
+  relatedHeading={config.copy.relatedHeading}
+>
   <!-- Standalone explanatory copy: the ideas that make this topic play differently. -->
   {@render thesis()}
 
@@ -113,7 +74,7 @@
           </p>
           <a
             href="{cleanBase}{guide.href}"
-            class="font-header text-xl font-bold text-theme-text underline decoration-theme-primary/40 underline-offset-4 transition-colors hover:text-theme-primary"
+            class="font-header text-xl font-bold text-theme-text underline decoration-theme-primary/40 underline-offset-4 transition-colors hover:decoration-theme-text"
             use:trackDiscoveryClick={{
               sourceKind: "topic",
               sourceId: config.slug,
@@ -179,7 +140,7 @@
             </p>
             <a
               href="{cleanBase}{example.href}"
-              class="font-header text-xl font-bold text-theme-text underline decoration-theme-primary/40 underline-offset-4 transition-colors hover:text-theme-primary"
+              class="font-header text-xl font-bold text-theme-text underline decoration-theme-primary/40 underline-offset-4 transition-colors hover:decoration-theme-text"
               use:trackDiscoveryClick={{
                 sourceKind: "topic",
                 sourceId: config.slug,
@@ -204,116 +165,17 @@
     {/if}
   </section>
 
-  <!-- Tools: the primary generator first, supporting tools after. -->
-  <section class="mb-12" aria-labelledby="{config.slug}-tools">
-    <h2
-      id="{config.slug}-tools"
-      class="mb-2 font-mono text-xs uppercase tracking-[0.18em] text-theme-text"
-    >
-      {config.copy.toolsHeading}
-    </h2>
-    <p class="mb-6 leading-relaxed text-theme-text {TOPIC_LAYOUT.measure}">
-      {config.copy.toolsIntro}
-    </p>
-    <ul class={TOPIC_LAYOUT.cards}>
-      {#each config.generators as tool (tool.href)}
-        <li class="border border-theme-border bg-theme-surface p-6">
-          {#if tool.image}
-            <a
-              href="{cleanBase}{tool.href}"
-              class="mb-4 block overflow-hidden border border-theme-border"
-              use:trackDiscoveryClick={{
-                sourceKind: "topic",
-                sourceId: config.slug,
-                placement: "topic_tool",
-                ...classifyDiscoveryTarget(tool.href),
-              }}
-            >
-              <img
-                src={tool.image.src}
-                alt={tool.image.alt}
-                width={tool.image.width}
-                height={tool.image.height}
-                loading="lazy"
-                decoding="async"
-                class="aspect-[16/10] w-full object-cover transition-transform duration-300 hover:scale-[1.02]"
-              />
-            </a>
-          {/if}
-          {#if tool.badge}
-            <p
-              class="mb-2 font-mono text-xs uppercase tracking-[0.18em] text-theme-text"
-            >
-              {tool.badge}
-            </p>
-          {/if}
-          <a
-            href="{cleanBase}{tool.href}"
-            class="font-header text-xl font-bold text-theme-text underline decoration-theme-primary/40 underline-offset-4 transition-colors hover:text-theme-primary"
-            use:trackDiscoveryClick={{
-              sourceKind: "topic",
-              sourceId: config.slug,
-              placement: "topic_tool",
-              ...classifyDiscoveryTarget(tool.href),
-            }}>{tool.title}</a
-          >
-          <p class="mt-2 text-base leading-relaxed text-theme-text">
-            {tool.description}
-          </p>
-        </li>
-      {/each}
-    </ul>
-  </section>
-
-  <!-- Workflow: the Answer → Example → Generator path. -->
-  <section
-    class="mb-12 border border-theme-border bg-theme-surface p-6"
-    aria-labelledby="{config.slug}-workflow"
-  >
-    <h2
-      id="{config.slug}-workflow"
-      class="mb-2 font-mono text-xs uppercase tracking-[0.18em] text-theme-text"
-    >
-      {config.copy.workflowHeading}
-    </h2>
-    <p class="mb-6 leading-relaxed text-theme-text {TOPIC_LAYOUT.measure}">
-      {config.copy.workflowIntro}
-    </p>
-    <ol class="{TOPIC_LAYOUT.ruled} gap-y-6">
-      {#each config.workflow as item (item.step)}
-        <li class="flex gap-4">
-          <span
-            aria-hidden="true"
-            class="flex h-8 w-8 shrink-0 items-center justify-center border border-theme-primary font-mono text-sm text-theme-text"
-          >
-            {item.step}
-          </span>
-          <div>
-            <h3 class="font-header text-base font-bold text-theme-text">
-              {item.title}
-            </h3>
-            <p class="mt-1 text-base leading-relaxed text-theme-text">
-              {item.description}
-              <a
-                href="{cleanBase}{item.recommendedResource.href}"
-                class="font-bold text-theme-text underline decoration-theme-primary/40 underline-offset-4 transition-colors hover:text-theme-primary"
-                use:trackDiscoveryClick={{
-                  sourceKind: "topic",
-                  sourceId: config.slug,
-                  placement: "topic_workflow",
-                  ...classifyDiscoveryTarget(item.recommendedResource.href),
-                }}>{item.recommendedResource.title}</a
-              >.
-            </p>
-          </div>
-        </li>
-      {/each}
-    </ol>
-  </section>
-
-  <TopicRelatedList
+  <TopicToolsSection
     slug={config.slug}
-    heading={config.copy.relatedHeading}
-    topics={config.relatedTopics}
+    heading={config.copy.toolsHeading}
+    intro={config.copy.toolsIntro}
+    tools={config.generators}
   />
-</TopicHubShell>
+
+  <TopicWorkflowSection
+    slug={config.slug}
+    heading={config.copy.workflowHeading}
+    intro={config.copy.workflowIntro}
+    workflow={config.workflow}
+  />
+</TopicHubDocument>

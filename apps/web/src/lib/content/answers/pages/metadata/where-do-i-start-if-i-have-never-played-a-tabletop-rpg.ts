@@ -31,6 +31,24 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-should-a-new-dnd-player-learn-first",
+  "what-rpg-system-should-we-try-instead-of-dnd",
+  "how-do-i-run-a-successful-session-0",
+  "how-do-i-find-a-tabletop-rpg-group-to-play-with",
+  "how-do-i-start-gming-for-the-first-time",
+  "what-rpg-system-is-good-for-solo-play",
+  "what-rpg-feels-like-dnd-but-is-simpler",
+  "which-dice-do-i-roll-in-dnd-and-when",
+  "what-do-i-need-to-bring-to-my-first-dnd-game",
+  "what-can-i-do-on-my-turn-in-dnd-combat",
+  "what-should-a-new-dnd-player-know-before-their-first-game",
+  "how-do-i-read-a-dnd-character-sheet-as-a-beginner",
+  "how-do-i-get-my-friends-interested-in-playing-dnd",
+  "how-do-you-play-a-tabletop-rpg-by-yourself",
+  "what-are-the-classic-must-play-tabletop-rpg-adventures",
+];
+
 const summary: AnswerSummary = {
   slug: "where-do-i-start-if-i-have-never-played-a-tabletop-rpg",
   question: "Where do I start if I have never played a tabletop RPG before?",
@@ -47,4 +65,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

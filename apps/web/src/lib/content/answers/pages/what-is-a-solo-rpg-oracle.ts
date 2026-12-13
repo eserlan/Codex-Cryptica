@@ -174,6 +174,7 @@ export const whatIsASoloRpgOracle: AnswerConfigInput = {
     "how-do-you-generate-useful-rpg-rumours",
     "how-do-you-keep-a-solo-rpg-from-feeling-random",
     "how-can-i-practise-being-a-dungeon-master-without-a-group",
+    "how-do-you-run-a-solo-crime-sandbox-rpg",
   ],
   discovery: metadata.discovery,
   seo: {

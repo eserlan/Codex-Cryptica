@@ -31,6 +31,13 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-create-a-pantheon",
+  "how-do-you-create-a-believable-fictional-religion",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-i-make-different-cultures-feel-distinct-without-relying-on-stereotypes",
+];
+
 const summary: AnswerSummary = {
   slug: "can-multiple-gods-share-a-domain",
   question: "Can multiple gods or supernatural beings share the same domain?",
@@ -47,4 +54,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

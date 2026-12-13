@@ -2,6 +2,7 @@ import {
   SILHOUETTES,
   SILHOUETTE_ASSET_VERSION,
 } from "../../../../packages/schema/src/silhouettes";
+import { lookupKnownAssetDimensions } from "./asset-gallery-dimensions";
 
 /**
  * Live browsable index of the public `codex-cryptica-statics` R2 bucket,
@@ -137,9 +138,16 @@ interface GalleryItem {
   key: string;
   url: string;
   thumbUrl?: string;
+  width?: number;
+  height?: number;
   size: string;
   purpose: string;
   uploaded: string | null;
+}
+
+function attachKnownDimensions(item: GalleryItem): GalleryItem {
+  const dims = lookupKnownAssetDimensions(item.thumbUrl ?? item.url);
+  return dims ? { ...item, width: dims.width, height: dims.height } : item;
 }
 
 type ArtworkPair = {
@@ -192,14 +200,14 @@ function toAdventureGalleryItem(entry: ArtworkPair): GalleryItem | null {
   const primary = pickPrimaryArtwork(entry);
   if (!primary) return null;
   const url = ASSET_BASE + primary.key;
-  return {
+  return attachKnownDimensions({
     key: primary.key,
     url,
     ...buildThumbField(entry, url),
     size: formatBytes(primary.size),
     purpose: titleFromFilename(primary.key),
     uploaded: primary.uploaded ?? null,
-  };
+  });
 }
 
 function buildAdventureArtworkItems(items: BucketObject[]): GalleryItem[] {
@@ -237,13 +245,15 @@ function toStandardGalleryItems(rawItems: BucketObject[]): GalleryItem[] {
   return rawItems
     .slice()
     .sort((a, b) => a.key.localeCompare(b.key))
-    .map((it) => ({
-      key: it.key,
-      url: ASSET_BASE + it.key,
-      size: formatBytes(it.size),
-      purpose: titleFromFilename(it.key),
-      uploaded: it.uploaded ?? null,
-    }));
+    .map((it) =>
+      attachKnownDimensions({
+        key: it.key,
+        url: ASSET_BASE + it.key,
+        size: formatBytes(it.size),
+        purpose: titleFromFilename(it.key),
+        uploaded: it.uploaded ?? null,
+      }),
+    );
 }
 
 function buildSingleGroup(id: string, rawItems: BucketObject[]) {
@@ -410,15 +420,15 @@ function renderPage(data: {
   .group-head h2 .path { font-family: var(--font-mono); font-size: 12px; font-weight: 400; color: var(--gold-ink); letter-spacing: 0.02em; }
   .group-tally { font-family: var(--font-mono); font-size: 12px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
   .group-note { margin: 0 0 20px; max-width: 66ch; color: var(--ink-dim); font-size: 13.5px; line-height: 1.5; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 14px; align-items: start; }
   .grid.silhouette-grid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; }
   figure.tile {
     margin: 0; background: var(--parchment-deep); border: 1px solid var(--rule-soft); border-radius: 10px; overflow: hidden;
     display: flex; flex-direction: column; box-shadow: 0 1px 2px var(--shadow); transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
   }
   figure.tile:hover { transform: translateY(-2px); border-color: var(--gold); box-shadow: 0 6px 16px var(--shadow); }
-  .thumb-wrap { aspect-ratio: 4 / 3; background: var(--parchment-flat); display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; }
-  .thumb-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb-wrap { background: var(--parchment-flat); display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; }
+  .thumb-wrap img { width: 100%; height: auto; max-height: 360px; object-fit: contain; display: block; }
   .silhouette-grid .thumb-wrap { aspect-ratio: 1 / 1; background: var(--swatch); padding: 14px; }
   .silhouette-grid .thumb-wrap img { width: 100%; height: 100%; object-fit: contain; }
   figcaption { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 2px; }
@@ -561,9 +571,11 @@ function renderPage(data: {
     const safeSearch = escapeHtml((name + " " + purpose).toLowerCase());
     const safeUrl = escapeHtml(item.url);
     const safeThumbUrl = escapeHtml(isSilhouette ? item.url : (item.thumbUrl || item.url));
+    const hasDims = !isSilhouette && Number.isSafeInteger(item.width) && item.width > 0 && Number.isSafeInteger(item.height) && item.height > 0;
+    const dimsAttr = hasDims ? \` width="\${item.width}" height="\${item.height}"\` : "";
     return \`<a class="tile-link" href="\${safeUrl}" target="_blank" rel="noopener noreferrer" data-search="\${safeSearch}" data-name="\${safeName}" data-meta="\${safeMeta}" data-date="\${safeDate}" data-purpose="\${safePurpose}" data-silhouette="\${isSilhouette ? "1" : "0"}">
       <figure class="tile">
-        <div class="thumb-wrap"><img src="\${safeThumbUrl}" alt="\${safeName}" loading="lazy" decoding="async"></div>
+        <div class="thumb-wrap"><img src="\${safeThumbUrl}" alt="\${safeName}"\${dimsAttr} loading="lazy" decoding="async"></div>
         <figcaption>
           <span class="tile-name">\${safeName}</span>
           <span class="tile-meta"><span>\${safeMeta}</span>\${safeDate ? \`<span>\${safeDate}</span>\` : ""}</span>

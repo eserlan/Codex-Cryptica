@@ -39,6 +39,39 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-ttrpgs-let-you-build-and-upgrade-a-base",
+  "how-do-you-create-a-fictional-language-for-an-rpg",
+  "what-is-a-point-crawl",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-organise-rpg-campaign-notes",
+  "how-do-you-create-a-believable-fictional-religion",
+  "how-do-you-make-travel-interesting-in-a-tabletop-rpg",
+  "what-makes-a-good-random-encounter",
+  "how-to-write-an-in-world-newspaper-for-an-rpg",
+  "how-to-create-a-cyberpunk-city-district",
+  "how-do-you-run-an-rpg-campaign-in-one-city",
+  "how-do-you-create-a-fantasy-city-that-feels-alive",
+  "how-many-npcs-does-an-rpg-town-need",
+  "how-to-create-rumours-for-a-fantasy-town",
+  "how-do-you-generate-useful-rpg-rumours",
+  "how-do-i-make-a-player-base-matter-in-an-rpg-campaign",
+  "what-should-players-be-able-to-upgrade-in-an-rpg-base",
+  "how-do-i-build-a-believable-economy-for-a-fantasy-world",
+  "how-do-i-decide-what-a-settlement-produces-imports-and-exports",
+  "how-do-trade-routes-shape-cities-and-kingdoms-in-an-rpg-world",
+  "what-rpg-map-making-tool-should-i-use",
+  "how-do-i-run-exploration-in-a-huge-ruined-city",
+  "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
+  "how-do-i-run-a-campaign-where-the-players-own-a-business",
+  "how-do-i-make-rival-captains-navies-and-pirate-factions-matter",
+  "how-do-i-create-interesting-islands-and-ports-for-a-pirate-campaign",
+  "how-do-i-run-ship-to-ship-combat-without-sidelining-the-party",
+  "how-do-i-make-sea-travel-interesting-in-a-ttrpg",
+  "how-do-i-run-a-pirate-campaign-focused-on-exploration",
+  "how-do-i-design-a-geographically-realistic-town-or-village",
+];
+
 const summary: AnswerSummary = {
   slug: "what-should-an-rpg-settlement-contain",
   question: "What should an RPG settlement contain?",
@@ -55,4 +88,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

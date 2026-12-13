@@ -46,6 +46,13 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-make-roleplay-more-engaging",
+  "how-do-i-make-interviewing-npcs-interesting-in-an-investigation",
+  "how-do-i-handle-players-asking-an-npc-to-tell-us-everything-you-know",
+  "how-do-i-roleplay-npcs-if-im-not-good-at-acting",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-handle-players-discussing-plans-in-front-of-npcs",
   question: "How do I handle players discussing plans in front of NPCs?",
@@ -62,4 +69,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -55,6 +55,14 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-rpg-system-should-we-try-instead-of-dnd",
+  "what-should-an-rpg-settlement-contain",
+  "what-rpg-system-is-good-for-solo-play",
+  "how-do-i-make-a-player-base-matter-in-an-rpg-campaign",
+  "what-should-players-be-able-to-upgrade-in-an-rpg-base",
+];
+
 const summary: AnswerSummary = {
   slug: "what-ttrpgs-let-you-build-and-upgrade-a-base",
   question: "What TTRPGs let you build and upgrade a base?",
@@ -71,4 +79,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -16,7 +16,13 @@ describe("VaultHandler", () => {
             title: "Shared NPC",
             type: "character",
             content: "Known to the party.",
-            visibleToGuests: true,
+            labels: ["revealed"],
+          },
+          e2: {
+            id: "e2",
+            title: "Secret Villain",
+            type: "character",
+            content: "Not yet met.",
           },
         },
         defaultVisibility: "hidden",
@@ -84,6 +90,10 @@ describe("VaultHandler", () => {
           }),
         }),
       }),
+    );
+    // With hidden as the default, an unrevealed entity never leaves the host.
+    expect(JSON.stringify(mockConn.send.mock.calls)).not.toContain(
+      "Secret Villain",
     );
   });
 

@@ -55,6 +55,7 @@ const allExpectedSlugs: ValidSlug[] = [
   "tome",
   "point-crawl",
   "mystery-investigation",
+  "magic-system",
 ];
 
 describe("RPG NPC surrounding copy", () => {

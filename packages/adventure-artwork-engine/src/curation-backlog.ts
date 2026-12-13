@@ -6,7 +6,7 @@ import {
   type ArtworkDemandType,
   type ArtworkDemandGenre,
 } from "./demand-telemetry";
-import { replayArtworkDemand } from "./demand-replay";
+import { replayArtworkDemand, type ReplayVocabularies } from "./demand-replay";
 import {
   curationEvidence,
   type CurationEvidence,
@@ -43,6 +43,8 @@ export interface ArtworkBacklogOptions {
   genre?: ArtworkDemandGenre;
   reason?: CurationAction;
   reviews?: Readonly<Record<string, CurationReviewState>>;
+  /** Reviewed vocabulary documents that exported rows may name. */
+  vocabularies?: ReplayVocabularies;
 }
 const MAX_ROWS = 10_000;
 export function parseCurationReviews(input: unknown) {
@@ -175,11 +177,20 @@ export function buildArtworkBacklog(
   );
   const limit = boundedOption(options.limit ?? 10, 100);
   const offset = boundedOffset(options.offset ?? 0);
-  const replay = replayArtworkDemand(inputs, assets, catalogue);
+  const replay = replayArtworkDemand(
+    inputs,
+    assets,
+    catalogue,
+    undefined,
+    options.vocabularies,
+  );
+  // Rows under a vocabulary we do not hold cannot be judged: count, never propose.
+  const judged = replay.rows.filter((row) => !row.historical.unknownVocabulary);
+  const unjudged = replay.rows.length - judged.length;
   const publicAssets = assets
     .filter((asset) => catalogue.publicAssetIds.has(asset.id))
     .toSorted((a, b) => a.id.localeCompare(b.id));
-  const evidence = replay.rows.map((row) =>
+  const evidence = judged.map((row) =>
     curationEvidence(row, catalogue, publicAssets),
   );
   sumObservations(evidence); // Guard exact arithmetic before per-category totals.
@@ -201,7 +212,7 @@ export function buildArtworkBacklog(
     minObservations: minimum,
     summary: {
       acceptedSignatures: evidence.length,
-      rejectedRows: replay.rejected,
+      rejectedRows: replay.rejected + unjudged,
       ...summarize(evidence),
     },
     byTypeGenre: byTypeGenre(evidence),

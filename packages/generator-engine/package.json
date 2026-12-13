@@ -16,6 +16,7 @@
     "./public-generator-types": "./src/public-generator-types.ts",
     "./session-hub-helpers": "./src/session-hub-helpers.ts",
     "./session-prep": "./src/public-session-prep.ts",
+    "./magic-evaluator": "./src/public-magic-evaluator.ts",
     "./smart": "./src/smart/index.ts",
     "./*": "./src/*.ts"
   },

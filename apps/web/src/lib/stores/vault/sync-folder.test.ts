@@ -383,4 +383,41 @@ describe("VaultFolderSync", () => {
 
     expect(degraded).toHaveBeenCalledWith("local_sync");
   });
+
+  it("drains mirror queue before deferred/startup pull and skips pull when unresolved mirror work remains", async () => {
+    const { folder, deps, coordinator, handle } = fixture();
+    deps.getActiveFolderHandle.mockResolvedValue({
+      queryPermission: vi.fn().mockResolvedValue("granted"),
+    });
+    const order: string[] = [];
+    deps.drainMirrorBeforeSync = vi.fn(async () => {
+      order.push("drain");
+      return false;
+    });
+    deps.hasUnresolvedMirrorWork = vi.fn(async () => {
+      order.push("check");
+      return true;
+    });
+
+    await folder.runDeferred("vault-1", handle, new AbortController().signal);
+    expect(order).toEqual(["drain", "check"]);
+    expect(coordinator.syncWithLocalFolder).not.toHaveBeenCalled();
+
+    const loaded = await folder.pullBeforeLoad(
+      "vault-1",
+      handle,
+      new AbortController().signal,
+    );
+    expect(loaded).toBe(true);
+    expect(coordinator.syncWithLocalFolder).not.toHaveBeenCalled();
+
+    // Once unresolved work clears, startup pull proceeds
+    vi.mocked(deps.hasUnresolvedMirrorWork).mockResolvedValue(false);
+    await folder.pullBeforeLoad(
+      "vault-1",
+      handle,
+      new AbortController().signal,
+    );
+    expect(coordinator.syncWithLocalFolder).toHaveBeenCalledTimes(1);
+  });
 });

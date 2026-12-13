@@ -6,11 +6,11 @@
   import AdventureImportReviewCollectionSection, {
     type ReviewCollectionItem,
   } from "./AdventureImportReviewCollectionSection.svelte";
-  import AdventureReviewSourceCitation from "./AdventureReviewSourceCitation.svelte";
-  import AdventureReviewEpistemicBadge from "./AdventureReviewEpistemicBadge.svelte";
   import AdventureReviewVisibilityControl from "./AdventureReviewVisibilityControl.svelte";
   import { countUnresolvedByEntityId } from "./adventure-review-collection-helpers.js";
-  import AdventureReviewUnresolvedMarker from "./AdventureReviewUnresolvedMarker.svelte";
+  import AdventureReviewExtraGmFields from "./AdventureReviewExtraGmFields.svelte";
+  import AdventureReviewRecordBadges from "./AdventureReviewRecordBadges.svelte";
+  import AdventureReviewFieldRow from "./AdventureReviewFieldRow.svelte";
 
   let {
     draft,
@@ -46,21 +46,53 @@
   >
     {#snippet recordHeaderBadges(entry)}
       {@const faction = entry.item as AdventureJsonFaction}
-      <AdventureReviewSourceCitation sourceRef={faction.sourceRef} />
-      <AdventureReviewUnresolvedMarker
-        entityId={faction.id}
-        count={unresolvedByEntityId.get(faction.id) ?? 0}
+      <AdventureReviewRecordBadges
+        collection="factions"
+        index={entry.index}
+        record={faction}
+        unresolvedCount={unresolvedByEntityId.get(faction.id) ?? 0}
       />
-      <span
-        class="rounded-full border border-theme-border bg-theme-surface px-2 py-0.5 text-xs font-medium text-theme-text"
-      >
-        {faction.visibility === "gm-only" ? "GM-only" : "Player-visible"}
-      </span>
-      <AdventureReviewEpistemicBadge status={faction.epistemicStatus} />
     {/snippet}
     {#snippet recordBody(entry)}
       {@const faction = entry.item as AdventureJsonFaction}
-      <p class="text-sm text-theme-text">{faction.summary}</p>
+      <AdventureReviewFieldRow
+        record={faction}
+        field="summary"
+        text={faction.summary}
+        textClass="text-sm text-theme-text"
+      />
+      {#if faction.description}
+        <AdventureReviewFieldRow
+          record={faction}
+          field="description"
+          text={faction.description}
+        />
+      {/if}
+      {#if faction.goals && faction.goals.length > 0}
+        <AdventureReviewFieldRow
+          record={faction}
+          field="goals"
+          text={faction.goals.join("; ")}
+          prefix="Goals: "
+        />
+      {/if}
+      {#if faction.dispositionTowardsParty}
+        <AdventureReviewFieldRow
+          record={faction}
+          field="dispositionTowardsParty"
+          text={faction.dispositionTowardsParty}
+          prefix="Disposition: "
+        />
+      {/if}
+      <AdventureReviewExtraGmFields
+        record={faction}
+        displayedFields={[
+          "summary",
+          "description",
+          "goals",
+          "dispositionTowardsParty",
+        ]}
+      />
       <AdventureReviewVisibilityControl
         collection="factions"
         index={entry.index}

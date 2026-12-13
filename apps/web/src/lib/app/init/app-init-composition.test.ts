@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => {
     vault: register("vault"),
     backup: register("backup"),
     changes: register("changes"),
+    mirror: register("mirror"),
     flush: register("flush"),
   };
 });
@@ -51,6 +52,9 @@ vi.mock("./vault-switch", () => ({ registerVaultSwitchListener: mocks.vault }));
 vi.mock("./cloud-backup-lifecycle", () => ({
   initializeCloudBackup: mocks.backup,
   registerCloudBackupChanges: mocks.changes,
+}));
+vi.mock("./folder-mirror-lifecycle", () => ({
+  initializeFolderMirror: mocks.mirror,
 }));
 vi.mock("./flush-saves-on-hide", () => ({
   registerFlushSavesOnHide: mocks.flush,
@@ -99,12 +103,14 @@ describe("app initialization composition", () => {
       "flush",
       "backup",
       "changes",
+      "mirror",
     ]);
     cleanup();
-    expect(mocks.calls.slice(8)).toEqual([
+    expect(mocks.calls.slice(9)).toEqual([
       "-oracle",
       "-journal",
       "-flush",
+      "-mirror",
       "-changes",
       "-backup",
       "-errors",
@@ -118,6 +124,7 @@ describe("app initialization composition", () => {
     await vi.dynamicImportSettled();
     expect(mocks.backup).not.toHaveBeenCalled();
     expect(mocks.changes).not.toHaveBeenCalled();
+    expect(mocks.mirror).not.toHaveBeenCalled();
   });
 
   it("forwards save flushes to the current vault", async () => {

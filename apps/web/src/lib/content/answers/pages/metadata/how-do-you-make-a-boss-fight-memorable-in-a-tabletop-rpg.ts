@@ -36,6 +36,20 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-balance-rpg-combat-encounters-without-a-tpk",
+  "how-do-you-write-a-one-shot-adventure",
+  "how-do-you-make-a-tabletop-rpg-session-more-engaging",
+  "how-do-you-handle-character-death-in-a-tabletop-rpg",
+  "what-rpg-should-i-use-for-tactical-combat",
+  "how-do-i-run-a-large-battle-when-the-player-characters-are-part-of-an-army",
+  "how-do-i-upgrade-a-player-characters-weapon-without-replacing-it",
+  "how-do-i-combine-multiple-enemies-into-one-squad-in-an-rpg",
+  "how-do-i-balance-one-powerful-enemy-against-many-weaker-enemies",
+  "how-do-you-make-a-single-enemy-boss-fight-interesting",
+  "how-do-i-save-my-party-from-an-overpowered-encounter",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-make-a-boss-fight-memorable-in-a-tabletop-rpg",
   question: "How do you make a boss fight memorable in a tabletop RPG?",
@@ -52,4 +66,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -51,6 +51,28 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-start-a-dnd-campaign",
+  "how-do-you-prep-a-weekly-rpg-session-quickly",
+  "how-do-i-make-combat-faster-without-making-it-less-exciting",
+  "how-do-i-keep-players-engaged-during-other-players-turns-in-combat",
+  "how-do-i-prepare-an-rpg-session-step-by-step",
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "how-do-i-balance-rpg-combat-encounters-without-a-tpk",
+  "how-do-i-handle-players-asking-an-npc-to-tell-us-everything-you-know",
+  "how-do-i-turn-an-rpg-idea-into-an-adventure",
+  "how-do-i-organise-gm-notes-for-in-person-play",
+  "how-do-you-run-a-mystery-without-railroading",
+  "how-do-i-organise-a-dnd-campaign",
+  "what-should-a-new-dnd-player-know-before-their-first-game",
+  "how-do-i-plan-story-arcs-for-an-rpg-campaign",
+  "what-are-the-pros-and-cons-of-becoming-a-dungeon-master",
+  "how-do-i-track-monsters-initiative-and-hit-points-in-dnd-combat",
+  "how-do-i-run-secret-doors-in-dnd",
+  "how-can-i-practise-being-a-dungeon-master-without-a-group",
+  "how-do-i-plan-a-one-shot-rpg-session",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-prepare-a-dnd-session",
   question: "How do I prepare a D&D session?",
@@ -67,4 +89,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

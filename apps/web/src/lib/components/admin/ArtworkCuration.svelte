@@ -4,8 +4,12 @@
    * built in the browser from live demand rows and the bundled catalogue,
    * review decisions kept in R2, and a studio for approved briefs.
    */
+  import ArtworkCandidateWords from "./ArtworkCandidateWords.svelte";
+  import ArtworkDemandPriority from "./ArtworkDemandPriority.svelte";
   import ArtworkProposalCard from "./ArtworkProposalCard.svelte";
+  import ArtworkReviewerName from "./ArtworkReviewerName.svelte";
   import ArtworkStudio from "./ArtworkStudio.svelte";
+  import ArtworkVocabularyView from "./ArtworkVocabularyView.svelte";
   import { parseCatalogue } from "@codex/adventure-artwork-engine";
   import {
     buildArtworkBacklog,
@@ -15,20 +19,61 @@
     type CurationReviewState,
   } from "@codex/adventure-artwork-engine/curation";
   import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
+  import {
+    effectiveArtworkAssets,
+    getBundledArtworkVocabulary,
+    withArtworkVocabulary,
+    type ArtworkVocabulary,
+  } from "@codex/adventure-artwork-engine/vocabulary";
   import type {
     ArtworkDemandType,
     ArtworkDemandGenre,
   } from "@codex/adventure-artwork-engine/demand";
   import { AdminConsoleError } from "#lib/services/admin/admin-console.js";
-  import type { ArtworkCurationService } from "#lib/services/admin/artwork-curation.js";
+  import type {
+    ArtworkCurationService,
+    ArtworkDemandTotals,
+  } from "#lib/services/admin/artwork-curation.js";
+  import {
+    ArtworkVocabularyService,
+    rowVocabularyVersions,
+  } from "#lib/services/admin/artwork-vocabulary.js";
+  import { readReviewerName } from "#lib/services/admin/artwork-vocabulary-labels.js";
+  import { browserStorage, type StorageLike } from "#lib/utils/runtime-deps.js";
 
-  let { service, token }: { service: ArtworkCurationService; token: string } =
-    $props();
+  let {
+    service,
+    token,
+    vocabularyService = new ArtworkVocabularyService(),
+    storage = browserStorage,
+  }: {
+    service: ArtworkCurationService;
+    token: string;
+    vocabularyService?: ArtworkVocabularyService;
+    /** Where the reviewer's typed name is remembered on this device. */
+    storage?: StorageLike | null;
+  } = $props();
+
+  // svelte-ignore state_referenced_locally
+  let reviewer = $state(readReviewerName(storage));
 
   const assets = parseCatalogue(seedArtwork);
 
   let rows = $state<unknown[]>([]);
   let truncated = $state(false);
+  let totals = $state<ArtworkDemandTotals | undefined>();
+  let view = $state<"proposals" | "priority" | "candidates" | "vocabulary">(
+    "proposals",
+  );
+  // The production release's tags, or the built-in ones when there is none.
+  let live = $state<ArtworkVocabulary>(getBundledArtworkVocabulary());
+  let named = $state<ReadonlyMap<string, ArtworkVocabulary>>(new Map());
+  let liveNote = $state("");
+  const liveAssets = $derived(effectiveArtworkAssets(assets, live));
+  let readyCatalogue = $state<Extract<
+    Awaited<ReturnType<typeof readyArtworkCatalogue>>,
+    { status: "ready" }
+  > | null>(null);
   let reviews = $state<Record<string, CurationReviewState>>({});
   let reviewsDamaged = $state(false);
   let report = $state<ArtworkBacklogReport | null>(null);
@@ -44,24 +89,59 @@
   const failure = (cause: unknown, fallback: string) =>
     cause instanceof AdminConsoleError ? cause.message : fallback;
 
+  /** The production release, so proposals reflect the tags players see. */
+  async function loadLive() {
+    liveNote = "";
+    try {
+      const { environments } = await vocabularyService.draft(token);
+      const prod = environments.find((e) => e.environment === "prod");
+      if (prod && prod.fingerprint && !prod.healthy) {
+        liveNote =
+          "The production release does not fit this catalogue, so the built-in tags are used here.";
+        live = getBundledArtworkVocabulary();
+      } else {
+        live = await vocabularyService.vocabularyFor(
+          token,
+          prod?.fingerprint ?? null,
+        );
+      }
+    } catch {
+      live = getBundledArtworkVocabulary();
+      liveNote =
+        "Could not read the production release, so the built-in tags are used here.";
+    }
+    named = await vocabularyService.vocabulariesFor(
+      token,
+      rowVocabularyVersions(rows),
+    );
+  }
+
   async function rebuild() {
-    const catalogue = await readyArtworkCatalogue(assets);
+    const catalogue = await readyArtworkCatalogue(
+      liveAssets,
+      live.bundled ? null : live.fingerprint,
+      assets,
+    );
     if (catalogue.status !== "ready") {
       error = "The bundled catalogue is not usable.";
       return;
     }
+    readyCatalogue = catalogue;
     // The engine rejects anything but a positive whole number.
     if (!Number.isSafeInteger(minObservations) || minObservations < 1) {
       minObservations = 5;
     }
-    report = buildArtworkBacklog(rows, assets, catalogue, {
-      minObservations,
-      limit: 100,
-      offset: page * 100,
-      ...(typeFilter ? { type: typeFilter as ArtworkDemandType } : {}),
-      ...(genreFilter ? { genre: genreFilter as ArtworkDemandGenre } : {}),
-      reviews,
-    });
+    report = withArtworkVocabulary(live, () =>
+      buildArtworkBacklog(rows, liveAssets, catalogue, {
+        minObservations,
+        limit: 100,
+        offset: page * 100,
+        ...(typeFilter ? { type: typeFilter as ArtworkDemandType } : {}),
+        ...(genreFilter ? { genre: genreFilter as ArtworkDemandGenre } : {}),
+        reviews,
+        vocabularies: named,
+      }),
+    );
   }
 
   async function load() {
@@ -75,8 +155,10 @@
       ]);
       rows = demand.items;
       truncated = demand.truncated;
+      totals = demand.totals;
       reviews = saved.reviews;
       reviewsDamaged = saved.damaged === true;
+      await loadLive();
       await rebuild();
     } catch (cause) {
       error = failure(cause, "Could not load artwork demand.");
@@ -206,13 +288,28 @@
   {/if}
 {/snippet}
 
-<div class="mt-3" data-testid="artwork-curation">
+{#snippet viewSwitch()}
+  <div class="mb-3 flex gap-2 text-xs" role="group" aria-label="Artwork view">
+    {#each [["proposals", "Proposals"], ["priority", "Unmet demand"], ["candidates", "Candidate words"], ["vocabulary", "Vocabulary"]] as [value, label] (value)}
+      <button
+        type="button"
+        aria-pressed={view === value}
+        class="rounded border border-theme-text px-2 py-1 {view === value
+          ? 'bg-theme-primary text-theme-on-primary'
+          : 'text-theme-text hover:underline'}"
+        onclick={() => (view = value as typeof view)}>{label}</button
+      >
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet proposalsView()}
   {@render filters()}
-  {#if error}
-    <p class="mt-3 text-theme-text" role="alert">{error}</p>
-  {/if}
   {#if report}
     {@render summary(report)}
+  {/if}
+  {#if liveNote}
+    <p class="text-xs text-theme-text" role="status">{liveNote}</p>
   {/if}
   {#if studio}
     {#key studio.key}
@@ -270,5 +367,45 @@
         >Next</button
       >
     </nav>
+  {/if}
+{/snippet}
+
+<div class="mt-3" data-testid="artwork-curation">
+  {@render viewSwitch()}
+  {#if error}
+    <p class="mt-3 text-theme-text" role="alert">{error}</p>
+  {/if}
+  {#if view === "candidates" || view === "vocabulary"}
+    <ArtworkReviewerName bind:name={reviewer} {storage} />
+  {/if}
+  {#if view === "candidates"}
+    <ArtworkCandidateWords
+      {service}
+      {vocabularyService}
+      {token}
+      {assets}
+      {reviewer}
+    />
+  {:else if view === "vocabulary"}
+    <ArtworkVocabularyView
+      service={vocabularyService}
+      {token}
+      {assets}
+      {rows}
+      {reviewer}
+      onreleased={() => void load()}
+    />
+  {:else if view === "priority"}
+    <ArtworkDemandPriority
+      {rows}
+      assets={liveAssets}
+      catalogue={readyCatalogue}
+      {totals}
+      {truncated}
+      vocabulary={live}
+      vocabularies={named}
+    />
+  {:else}
+    {@render proposalsView()}
   {/if}
 </div>

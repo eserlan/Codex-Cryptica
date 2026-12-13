@@ -381,6 +381,7 @@ function isGenericStreamable(generatorId: string): boolean {
     "tome",
     "point-crawl",
     "business",
+    "magic-system",
   ].includes(generatorId);
 }
 

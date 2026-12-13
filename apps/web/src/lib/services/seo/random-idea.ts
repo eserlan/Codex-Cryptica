@@ -27,7 +27,8 @@ export interface RandomIdeaCategory {
     | "tome"
     | "point-crawl"
     | "business"
-    | "mystery-investigation";
+    | "mystery-investigation"
+    | "magic-system";
   label: string;
   generate: (
     engine: DefaultGeneratorEngine,
@@ -208,6 +209,12 @@ export const randomIdeaCategories: RandomIdeaCategory[] = [
     label: "Mystery & Investigation",
     generate: (engine, useAI, theme) =>
       engine.generateMysteryInvestigation({ genre: theme, useAI }),
+  },
+  {
+    key: "magic-system",
+    label: "Magic System",
+    generate: (engine, useAI, theme) =>
+      engine.generateMagicSystem({ genre: theme, useAI }),
   },
 ];
 

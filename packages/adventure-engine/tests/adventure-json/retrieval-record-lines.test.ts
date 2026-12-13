@@ -182,4 +182,41 @@ describe("retrieval record line projections", () => {
     };
     expect(buildText(sceneLines(scene), 10)).toHaveLength(11);
   });
+
+  it("marks lines secret when fieldVisibility designates fields gm-only", () => {
+    const scene = [
+      ...sceneLines({
+        ...metadata,
+        id: "s1",
+        title: "Public Title",
+        summary: "Public Summary",
+        body: "Hidden GM body",
+        locationId: "loc-1",
+        branches: [{ targetSceneId: "s2", description: "Hidden path" }],
+        fieldVisibility: {
+          body: "gm-only",
+          locationId: "gm-only",
+          branches: "gm-only",
+        },
+      }),
+    ];
+    expect(scene).toContainEqual(["Title", "Public Title", undefined]);
+    expect(scene).toContainEqual(["Body", "Hidden GM body", true]);
+    expect(scene).toContainEqual(["Location", "loc-1", true, ["loc-1"]]);
+    expect(scene).toContainEqual(["Branch target", "s2", true, ["s2"]]);
+    expect(scene).toContainEqual(["Branch", ["Hidden path"], true]);
+
+    const actor = actorLines({
+      ...metadata,
+      id: "a1",
+      name: "Alice",
+      summary: "Shopkeeper",
+      motivation: "Smuggling ring",
+      factionId: "f1",
+      fieldVisibility: { motivation: "gm-only", factionId: "gm-only" },
+    });
+    expect(actor).toContainEqual(["Summary", "Shopkeeper", undefined]);
+    expect(actor).toContainEqual(["Motivation", "Smuggling ring", true]);
+    expect(actor).toContainEqual(["Faction", "f1", true, ["f1"]]);
+  });
 });

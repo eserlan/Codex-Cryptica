@@ -23,6 +23,9 @@
   import PostImportNextActions from "./entity-detail/PostImportNextActions.svelte";
   import DetailFooter from "./entity-detail/DetailFooter.svelte";
   import InlinePreviewOverlay from "./ui/InlinePreviewOverlay.svelte";
+  import EntityImageDropOverlay from "./entity-detail/EntityImageDropOverlay.svelte";
+  import { createEntityImageIntakeDeps } from "./entity-detail/entity-image-intake-deps";
+  import { useEntityImageIntake } from "#lib/hooks/useEntityImageIntake.svelte.js";
   import {
     createEntityDetailTabIds,
     type EntityDetailTab,
@@ -149,6 +152,20 @@
       isEditing = false;
       previousEntityId = entity?.id;
     }
+  });
+
+  // Drop a file or web image anywhere on the panel, or paste one, to set the image.
+  let panelElement = $state<HTMLElement>();
+  const imageIntake = useEntityImageIntake({
+    getEntity: () => entity,
+    canEdit: () => !vault.isGuest,
+    getRoot: () => panelElement,
+    // Zen opens over the panel, so it takes pastes made with nothing focused.
+    ownsUnfocusedPaste: () => !modalUIStore.showZenMode,
+    onImageSet: (image, entityId) => {
+      if (isEditing && entity?.id === entityId) editImage = image;
+    },
+    deps: createEntityImageIntakeDeps(),
   });
 
   let activeTab = $state<EntityDetailTab>("overview");
@@ -420,7 +437,12 @@
 
 {#if entity && activeEntity}
   <aside
+    bind:this={panelElement}
     transition:expandFrom
+    ondragenter={imageIntake.handleDragEnter}
+    ondragover={imageIntake.handleDragOver}
+    ondragleave={imageIntake.handleDragLeave}
+    ondrop={imageIntake.handleDrop}
     class="pointer-events-auto flex flex-col border-l border-theme-border bg-theme-surface shadow-2xl font-body absolute right-0 top-0 bottom-0 max-md:top-auto max-md:h-[calc(100%-60px)] z-50 overflow-hidden"
     style:width={layoutUIStore.isMobile
       ? "100%"
@@ -641,6 +663,12 @@
 
       <InlinePreviewOverlay />
     </div>
+
+    <EntityImageDropOverlay
+      isDraggingOver={imageIntake.isDraggingOver}
+      isSaving={imageIntake.isSaving}
+      title={activeEntity.title}
+    />
   </aside>
 {/if}
 

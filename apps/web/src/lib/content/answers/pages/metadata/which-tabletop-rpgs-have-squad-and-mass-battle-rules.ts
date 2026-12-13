@@ -39,6 +39,14 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-combine-multiple-enemies-into-one-squad-in-an-rpg",
+  "how-do-i-run-a-large-battle-when-the-player-characters-are-part-of-an-army",
+  "what-rpg-should-i-use-for-tactical-combat",
+  "how-do-i-balance-rpg-combat-encounters-without-a-tpk",
+  "what-makes-a-good-random-encounter",
+];
+
 const summary: AnswerSummary = {
   slug: "which-tabletop-rpgs-have-squad-and-mass-battle-rules",
   question:
@@ -56,4 +64,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

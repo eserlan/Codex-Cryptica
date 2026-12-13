@@ -9,6 +9,7 @@ vi.mock("#lib/stores/vault.svelte.js", () => ({
     isGuest: false,
     allEntities: [{ id: "e1" }],
     vaultName: "My World",
+    activeVaultId: "vault-1" as string | null,
     status: "idle",
     errorMessage: "",
     failedFiles: [],
@@ -17,8 +18,10 @@ vi.mock("#lib/stores/vault.svelte.js", () => ({
     loadPhase: "idle",
     syncStats: { total: 0, progress: 0 },
     createEntity: vi.fn(async () => "new-id"),
+    saveToFolder: vi.fn(async () => {}),
     getActiveFolderHandle: vi.fn(async () => null),
     getActiveVaultHandle: vi.fn(async () => null),
+    folderMirror: undefined as any,
   },
 }));
 
@@ -102,6 +105,7 @@ vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
     pendingCreateDate: null,
     showVaultSwitcher: false,
     openVaultSwitcher: vi.fn(),
+    openSettings: vi.fn(),
     openGeneratorWorkflow: vi.fn(),
     openStatBlockImport: vi.fn(),
     openShare: vi.fn(),
@@ -307,4 +311,70 @@ describe("VaultControls: stat block import entry point", () => {
       }
     },
   );
+});
+
+describe("VaultControls: write-through mirror indicator states", () => {
+  beforeEach(() => {
+    guidedModeStore.setGuidedMode(false);
+    vault.status = "idle";
+    (vault as any).folderMirror = undefined;
+  });
+
+  it("shows GRANT ACCESS calling folderMirror.grantAccess when permission_required", async () => {
+    const grantAccess = vi.fn(async () => true);
+    (vault as any).folderMirror = {
+      state: "permission_required",
+      autoMirrorEnabled: true,
+      pendingCount: 2,
+      conflicts: [],
+      errors: [],
+      grantAccess,
+    };
+
+    render(VaultControls);
+    const btn = screen.getByTestId("grant-access-button");
+    await fireEvent.click(btn);
+    expect(grantAccess).toHaveBeenCalledWith("vault-1");
+  });
+
+  it("shows MIRROR PAUSED on conflict_or_error and jumps directly to local-folder-mirror settings", async () => {
+    (vault as any).folderMirror = {
+      state: "conflict_or_error",
+      autoMirrorEnabled: true,
+      pendingCount: 0,
+      conflicts: [{ filePath: "hero.md" }],
+      errors: [],
+    };
+
+    render(VaultControls);
+    const btn = screen.getByTestId("mirror-conflict-button");
+    await fireEvent.click(btn);
+    expect(modalUIStore.openSettings).toHaveBeenCalledWith(
+      "vault",
+      "local-folder-mirror",
+    );
+  });
+
+  it("shows pending and up_to_date indicators when auto-mirror is active", () => {
+    (vault as any).folderMirror = {
+      state: "pending",
+      autoMirrorEnabled: true,
+      pendingCount: 3,
+      conflicts: [],
+      errors: [],
+    };
+    const { unmount } = render(VaultControls);
+    expect(screen.getByTestId("mirror-pending-indicator")).toBeTruthy();
+    unmount();
+
+    (vault as any).folderMirror = {
+      state: "up_to_date",
+      autoMirrorEnabled: true,
+      pendingCount: 0,
+      conflicts: [],
+      errors: [],
+    };
+    render(VaultControls);
+    expect(screen.getByTestId("mirror-up-to-date-indicator")).toBeTruthy();
+  });
 });

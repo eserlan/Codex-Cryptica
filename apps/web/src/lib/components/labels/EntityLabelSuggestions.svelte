@@ -25,7 +25,9 @@
   );
   let pending = $state(false);
   let saving = $state(false);
-  let feedback = $state<{ key: string; text: string } | null>(null);
+  let feedback = $state<{ key: string; text: string; quiet?: boolean } | null>(
+    null,
+  );
   let request: AbortController | null = null;
 
   const snapshot = $derived.by(() => {
@@ -175,7 +177,12 @@
     if (!current || saving) return;
     labelSuggestionService.dismiss(current.vaultId, entityId, labels);
     dismissalRevision += 1;
-    feedback = { key: current.key, text: "Suggestions dismissed." };
+    // Announced to screen readers only: the vanished chips already show it.
+    feedback = {
+      key: current.key,
+      text: "Suggestions dismissed.",
+      quiet: true,
+    };
   }
 
   function labelsToAccept(labels: string[], latest: string[]): string[] {
@@ -212,6 +219,8 @@
     }
   }
 
+  const summaryClass =
+    "touch-target min-h-7 pointer-coarse:min-h-11 cursor-pointer py-1 text-xs font-semibold text-theme-text focus-visible:outline-2 focus-visible:outline-theme-primary";
   const buttonClass =
     "touch-target min-h-7 min-w-7 pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded px-2 py-1 text-xs text-theme-text hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-theme-primary disabled:opacity-50";
 </script>
@@ -221,19 +230,24 @@
     class="min-w-0 space-y-1.5 text-xs text-theme-text"
     data-testid="entity-label-suggestions"
   >
-    <LabelProposalList
-      {suggestions}
-      {saving}
-      onAccept={(labels) => accept(labels, snapshot!.key)}
-      onDismiss={dismiss}
-    />
+    {#if suggestions.length}
+      <details data-testid="local-label-suggestions">
+        <summary class={summaryClass}>
+          Suggested labels ({suggestions.length})
+        </summary>
+        <div class="space-y-1.5">
+          <LabelProposalList
+            {suggestions}
+            {saving}
+            onAccept={(labels) => accept(labels, snapshot!.key)}
+            onDismiss={dismiss}
+          />
+        </div>
+      </details>
+    {/if}
     {#if snapshot.canUseAI}
       <details>
-        <summary
-          class="touch-target min-h-7 pointer-coarse:min-h-11 cursor-pointer py-1 text-xs font-semibold text-theme-text focus-visible:outline-2 focus-visible:outline-theme-primary"
-        >
-          Suggest labels with AI
-        </summary>
+        <summary class={summaryClass}> Suggest labels with AI </summary>
         <p class="mt-1 text-xs text-theme-text">
           Send this entry's title, category and description, plus a limited set
           of visible vault label names, to your configured AI provider. Notes
@@ -252,7 +266,7 @@
     {/if}
     <p
       role="status"
-      class={feedback?.key === snapshot.key
+      class={feedback?.key === snapshot.key && !feedback.quiet
         ? "text-xs text-theme-text"
         : "sr-only"}
     >

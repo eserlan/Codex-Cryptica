@@ -1,4 +1,5 @@
 import { buildBusinessSavePlan } from "generator-engine/business-save";
+import { buildMagicSystemSavePlan } from "generator-engine/public-magic-system";
 import { composeDraftVaultFields } from "generator-engine/campaign-generator-service-core";
 import type { GeneratedDraft } from "generator-engine/campaign-generator-types";
 import type { CampaignGeneratorService } from "generator-engine/campaign-generator-service";
@@ -9,6 +10,10 @@ import {
   saveBusinessToVault,
   type BusinessSaveChoices,
 } from "#lib/services/generators/business-vault-save.js";
+import {
+  saveMagicSystemToVault,
+  type MagicSystemSaveChoices,
+} from "#lib/services/generators/magic-system-vault-save.js";
 import { savePointCrawlToVault } from "#lib/services/generators/point-crawl-vault-save.js";
 import { openSavedEntityInEditor } from "#lib/services/generators/generator-save-handoff.js";
 import { publishGeneratedSaved } from "#lib/services/generator-journal-capture.js";
@@ -20,6 +25,7 @@ export interface CampaignSaveOptions {
   selectedNodeIds?: string[];
   openInGraph?: boolean;
   businessChoices?: BusinessSaveChoices;
+  magicSystemChoices?: MagicSystemSaveChoices;
 }
 
 export interface CampaignSaveContext {
@@ -33,10 +39,26 @@ export interface CampaignSaveContext {
     entityId: string;
     entityType: "location" | "character" | "faction";
   };
+  magicSystemSource?: {
+    entityId: string;
+    entityType: string;
+  };
   options?: CampaignSaveOptions;
   exportStarSystem?: () => Promise<Blob | null>;
   exportConstellation?: () => Promise<Blob | null>;
   exportPointCrawl?: () => Promise<Blob | null>;
+}
+
+const BUSINESS_SOURCE_TYPES = new Set(["location", "character", "faction"]);
+
+/** Narrow a contextual vault source entity to the types accepted by business saves. */
+export function toBusinessSource(source?: {
+  entityId: string;
+  entityType: string;
+}): CampaignSaveContext["businessSource"] {
+  return source && BUSINESS_SOURCE_TYPES.has(source.entityType)
+    ? (source as NonNullable<CampaignSaveContext["businessSource"]>)
+    : undefined;
 }
 
 const defaultDeps = {
@@ -44,6 +66,7 @@ const defaultDeps = {
   layoutUIStore,
   revisionService,
   saveBusinessToVault,
+  saveMagicSystemToVault,
   savePointCrawlToVault,
   openSavedEntityInEditor,
   publishGeneratedSaved,
@@ -126,33 +149,78 @@ export class CampaignGeneratorSaver {
     }
   }
 
+  private createVaultGateway() {
+    const { vault } = this.deps;
+    return {
+      createEntity: (
+        type: Parameters<typeof vault.createEntity>[0],
+        title: string,
+        data: Parameters<typeof vault.createEntity>[2],
+      ) => vault.createEntity(type, title, data),
+      addConnection: (src: string, tgt: string, rel: string, label?: string) =>
+        vault.addConnection(src, tgt, rel, label),
+      bulkDelete: (ids: string[]) => vault.bulkDelete(ids),
+    };
+  }
+
+  private finishBatchSave(
+    primaryId: string,
+    reviewed: GeneratedDraft,
+    context: CampaignSaveContext,
+  ) {
+    this.deps.vault.selectedEntityId = primaryId;
+    this.openSaved(primaryId, reviewed.title, context.options?.openInGraph);
+  }
+
   private async saveBusiness(
     reviewed: GeneratedDraft,
     context: CampaignSaveContext,
   ) {
-    const { vault, saveBusinessToVault } = this.deps;
+    const { saveBusinessToVault } = this.deps;
     const plan = buildBusinessSavePlan(reviewed.business!, {
       existingTitles: context.businessExistingTitles,
       source: context.businessSource,
     });
     const result = await saveBusinessToVault(
       plan,
-      {
-        createEntity: (type, title, data) =>
-          vault.createEntity(type, title, data),
-        addConnection: (src, tgt, rel, label) =>
-          vault.addConnection(src, tgt, rel, label),
-        bulkDelete: (ids) => vault.bulkDelete(ids),
-      },
+      this.createVaultGateway(),
       context.options?.businessChoices,
     );
     this.recordSaved(reviewed);
-    vault.selectedEntityId = result.businessId;
-    this.openSaved(
-      result.businessId,
-      reviewed.title,
-      context.options?.openInGraph,
+    this.finishBatchSave(result.businessId, reviewed, context);
+  }
+
+  private async saveMagicSystem(
+    reviewed: GeneratedDraft,
+    context: CampaignSaveContext,
+  ) {
+    const { saveMagicSystemToVault: persistMagicSystem } = this.deps;
+    const source =
+      context.magicSystemSource ??
+      (context.workflow.sourceEntityId
+        ? {
+            entityId: context.workflow.sourceEntityId,
+            entityType: context.businessSource?.entityType ?? "note",
+          }
+        : undefined);
+    const docWithReviewEdits = {
+      ...reviewed.magicSystem!,
+      title: reviewed.title.trim() || reviewed.magicSystem!.title,
+      labels: reviewed.labels?.length
+        ? reviewed.labels
+        : reviewed.magicSystem!.labels,
+    };
+    const plan = buildMagicSystemSavePlan(docWithReviewEdits, {
+      existingTitles: context.businessExistingTitles,
+      source,
+    });
+    const result = await persistMagicSystem(
+      plan,
+      this.createVaultGateway(),
+      context.options?.magicSystemChoices,
     );
+    this.recordSaved(reviewed);
+    this.finishBatchSave(result.systemId, reviewed, context);
   }
 
   private async savePointCrawl(
@@ -160,15 +228,10 @@ export class CampaignGeneratorSaver {
     createRelationship: boolean,
     context: CampaignSaveContext,
   ) {
-    const { vault, savePointCrawlToVault } = this.deps;
+    const { savePointCrawlToVault } = this.deps;
     const result = await savePointCrawlToVault(
       reviewed.pointCrawl!,
-      {
-        createEntity: (type, title, data) =>
-          vault.createEntity(type, title, data),
-        addConnection: (src, tgt, rel, label) =>
-          vault.addConnection(src, tgt, rel, label),
-      },
+      this.createVaultGateway(),
       {
         selectedNodeIds: context.options?.selectedNodeIds,
         overviewTitle: reviewed.title,
@@ -184,12 +247,7 @@ export class CampaignGeneratorSaver {
       context.exportPointCrawl,
       "Failed to link generated point-crawl diagram:",
     );
-    vault.selectedEntityId = result.overviewNoteId;
-    this.openSaved(
-      result.overviewNoteId,
-      reviewed.title,
-      context.options?.openInGraph,
-    );
+    this.finishBatchSave(result.overviewNoteId, reviewed, context);
   }
 
   private async addSuggestedConnections(
@@ -291,6 +349,7 @@ export class CampaignGeneratorSaver {
     service: Pick<CampaignGeneratorService, "saveDraft">,
   ): Promise<void> {
     if (reviewed.business) return this.saveBusiness(reviewed, context);
+    if (reviewed.magicSystem) return this.saveMagicSystem(reviewed, context);
     if (reviewed.pointCrawl)
       return this.savePointCrawl(reviewed, createRelationship, context);
     await this.saveStandard(reviewed, createRelationship, context, service);

@@ -54,6 +54,46 @@ export function isEntityVisible(
   return settings.defaultVisibility === "visible";
 }
 
+const isHiddenMarker = (value: string) =>
+  value.trim().toLowerCase() === "hidden";
+const isRevealedMarker = (value: string) => {
+  const v = value.trim().toLowerCase();
+  return v === "revealed" || v === "visible";
+};
+
+/**
+ * The change that makes an entity visible to guests, or null when it already
+ * is or never can be (drafts and reports stay on the GM's device). Drops
+ * `hidden` from labels and legacy tags, sets a hidden `visibility` back to
+ * visible and, when entities are hidden by default, adds a `revealed` label.
+ * Matches `isPlayerSafeEntity`, which decides what a live session sends.
+ */
+export function revealEntityPatch(
+  entity: Entity,
+  defaultVisibility: VisibilitySettings["defaultVisibility"],
+): { labels: string[]; tags?: string[]; visibility?: "visible" } | null {
+  if (entity.status === "draft" || entity.kind === "report") return null;
+  if (isPlayerSafeEntity(entity, defaultVisibility)) return null;
+  const labels = (entity.labels ?? []).filter((l) => !isHiddenMarker(l));
+  if (defaultVisibility === "hidden" && !labels.some(isRevealedMarker)) {
+    labels.push("revealed");
+  }
+  const patch: { labels: string[]; tags?: string[]; visibility?: "visible" } = {
+    labels,
+  };
+  const tags = (entity as { tags?: string[] }).tags;
+  if (tags?.some(isHiddenMarker)) {
+    patch.tags = tags.filter((t) => !isHiddenMarker(t));
+  }
+  const visibility = (entity as { visibility?: string }).visibility
+    ?.trim()
+    .toLowerCase();
+  if (visibility === "hidden" || visibility === "gm-only") {
+    patch.visibility = "visible";
+  }
+  return patch;
+}
+
 function hasHiddenLabelOrTag(entity: {
   labels?: readonly string[];
   tags?: readonly string[];

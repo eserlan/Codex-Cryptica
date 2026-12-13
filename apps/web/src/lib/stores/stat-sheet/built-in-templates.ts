@@ -3,6 +3,8 @@ import {
   TOV_CHARACTER_TEMPLATE,
   TOV_NPC_TEMPLATE,
   TOV_MONSTER_TEMPLATE,
+  ESSER_CHARACTER_TEMPLATE,
+  ESSER_NPC_TEMPLATE,
 } from "@codex/stat-sheet-engine";
 import {
   DEFAULT_ITEM_TABLE_COLUMNS,
@@ -359,6 +361,8 @@ export const BUILT_IN_STAT_SHEET_TEMPLATES: StatSheetTemplate[] = [
   TOV_CHARACTER_TEMPLATE,
   TOV_NPC_TEMPLATE,
   TOV_MONSTER_TEMPLATE,
+  ESSER_CHARACTER_TEMPLATE,
+  ESSER_NPC_TEMPLATE,
   {
     id: "builtin-pathfinder-character",
     name: "Pathfinder Character",

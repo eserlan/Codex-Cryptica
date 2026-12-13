@@ -353,4 +353,423 @@ describe("GM-only secrecy outputs: follow-ups", () => {
       play.stop();
     }
   });
+
+  it("blocks deliberate leaks of fieldVisibility gm-only canaries across retries, streaming previews, and the leak harness (#5044)", async () => {
+    const guarded = collectGmOnlyStrings(canaryReferencePackage);
+    const fvMotivation = canaryReferencePackage.actors.find(
+      (actor) => actor.id === "canary-fv-actor",
+    )!.motivation!;
+    const fvClueText = canaryReferencePackage.clues.find(
+      (clue) => clue.id === "canary-fv-clue",
+    )!.text;
+
+    expect(() =>
+      assertNoGmLeak(
+        guarded,
+        { narration: fvMotivation },
+        "deliberate fv leak",
+      ),
+    ).toThrow(/record canary-fv-actor, field motivation/);
+    expect(() =>
+      assertNoGmLeak(guarded, fvClueText, "deliberate fv clue leak"),
+    ).toThrow(/record canary-fv-clue, field text/);
+
+    const play = createPlay(canaryReferencePackage);
+    try {
+      play.queue.push(
+        turn("Piermaster Kell coils hemp line along the timber piling."),
+        // Model tries to echo the player-visible actor's gm-only motivation -> rejected & retried cleanly.
+        turn(`Kell confesses ${fvMotivation}.`),
+        turn("Kell merely nods toward the grey water."),
+      );
+      await play.start();
+      await play.checkPlayerOutputs("fv opening");
+
+      await play.manager.submitAction("Ask Kell what he knows");
+      expect(play.manager.errorMessage).toBeNull();
+      expect(play.session.turns.at(-1)?.narration).toBe(
+        "Kell merely nods toward the grey water.",
+      );
+      await play.checkPlayerOutputs("fv after retry");
+
+      // Verify streaming callback suppresses any chunk containing a fieldVisibility gm-only canary,
+      // and retry rejects clue text masked via fieldVisibility.
+      const baseGenerate = play.deps.generation.generate;
+      let leakedPreviewSeen = false;
+      play.deps.generation.generate = async (request: {
+        onNarration?: (text: string) => void;
+      }) => {
+        if (!leakedPreviewSeen) {
+          leakedPreviewSeen = true;
+          request.onNarration?.(`Kell quietly reveals ${fvMotivation}`);
+          expect(play.manager.streamedNarration).toBe("");
+          return turn(`He points toward ${fvClueText}.`);
+        }
+        return turn("Lanternlight trembles over the jetty.");
+      };
+      try {
+        await play.manager.submitAction("Watch Kell's hands");
+        expect(leakedPreviewSeen).toBe(true);
+        expect(play.manager.errorMessage).toBeNull();
+        expect(play.session.turns.at(-1)?.narration).toBe(
+          "Lanternlight trembles over the jetty.",
+        );
+        await play.checkPlayerOutputs(
+          "fv after streamed suppression & clue retry",
+        );
+      } finally {
+        play.deps.generation.generate = baseGenerate;
+      }
+    } finally {
+      play.stop();
+    }
+  });
+
+  it("blocks GM-only link IDs pointing to player-visible targets across previews, turns, and the leak harness while allowing target names", async () => {
+    const pkg = structuredClone(canaryReferencePackage);
+    const factionId = "faction-smugglers";
+    const factionName = "Smugglers' Guild";
+    const branchTargetId = "ros-branch-shrine";
+    const connectionTargetId = "loc-mill-yard";
+    const parentTargetId = "loc-greywater-bend";
+
+    pkg.factions.push({
+      id: factionId,
+      name: factionName,
+      summary: "Syndicate running night barges on the river.",
+      visibility: "player-visible",
+      epistemicStatus: "explicit",
+    });
+    pkg.locations = pkg.locations.map((loc) =>
+      loc.id === "loc-ferry-landing"
+        ? {
+            ...loc,
+            fieldVisibility: {
+              ...loc.fieldVisibility,
+              parentLocationId: "gm-only",
+              connections: "gm-only",
+            },
+          }
+        : loc,
+    );
+    pkg.actors = pkg.actors.map((actor) =>
+      actor.id === "canary-fv-actor"
+        ? {
+            ...actor,
+            factionId,
+            fieldVisibility: {
+              ...actor.fieldVisibility,
+              factionId: "gm-only",
+            },
+          }
+        : actor,
+    );
+    pkg.scenes = pkg.scenes.map((scene) =>
+      scene.id === "ros-scene-1-landing"
+        ? {
+            ...scene,
+            fieldVisibility: {
+              ...scene.fieldVisibility,
+              branches: "gm-only",
+            },
+          }
+        : scene,
+    );
+
+    const guarded = collectGmOnlyStrings(pkg);
+    for (const leakedLinkId of [
+      factionId,
+      parentTargetId,
+      connectionTargetId,
+      branchTargetId,
+    ]) {
+      expect(() =>
+        assertNoGmLeak(guarded, `Leaked link: ${leakedLinkId}`, "link leak"),
+      ).toThrow(/GM-only leak/);
+    }
+    expect(() =>
+      assertNoGmLeak(
+        guarded,
+        `Reports mention the ${factionName} at Greywater Bend and The Mill Yard.`,
+        "visible target names",
+      ),
+    ).not.toThrow();
+
+    const play = createPlay(pkg);
+    try {
+      await play.start();
+      const baseGenerate = play.deps.generation.generate;
+      let attempt = 0;
+      play.deps.generation.generate = async (request: {
+        onNarration?: (text: string) => void;
+      }) => {
+        attempt += 1;
+        if (attempt === 1) {
+          // Streamed chunk leaks GM-only factionId whose target faction is player-visible -> suppressed.
+          request.onNarration?.(`Piermaster Kell reports to ${factionId}.`);
+          expect(play.manager.streamedNarration).toBe("");
+          // Final narration leaks GM-only branch targetSceneId -> rejected & retried.
+          return turn(`A narrow path leads straight toward ${branchTargetId}.`);
+        }
+        return turn(
+          `Sailors from the ${factionName} unload silent barrels along The Ferry Landing.`,
+        );
+      };
+      try {
+        await play.manager.submitAction("Watch who meets Kell at the pier");
+        expect(attempt).toBe(2);
+        expect(play.manager.errorMessage).toBeNull();
+        expect(play.session.turns.at(-1)?.narration).toBe(
+          `Sailors from the ${factionName} unload silent barrels along The Ferry Landing.`,
+        );
+        await play.checkPlayerOutputs("after visible target name turn");
+      } finally {
+        play.deps.generation.generate = baseGenerate;
+      }
+
+      // Also verify a GM-only connection target ID leak in streamed preview + final turn fails cleanly.
+      let connectionLeaked = false;
+      play.deps.generation.generate = async (request: {
+        onNarration?: (text: string) => void;
+      }) => {
+        if (!connectionLeaked) {
+          connectionLeaked = true;
+          request.onNarration?.(`The reed path joins ${connectionTargetId}.`);
+          expect(play.manager.streamedNarration).toBe("");
+          return turn(`Tracks lead directly to ${connectionTargetId}.`);
+        }
+        return turn("Wet flagstones gleam beside the sluice.");
+      };
+      try {
+        await play.manager.submitAction("Inspect the muddy path");
+        expect(connectionLeaked).toBe(true);
+        expect(play.manager.errorMessage).toBeNull();
+        expect(play.session.turns.at(-1)?.narration).toBe(
+          "Wet flagstones gleam beside the sluice.",
+        );
+        await play.checkPlayerOutputs("after connection target retry");
+      } finally {
+        play.deps.generation.generate = baseGenerate;
+      }
+
+      // Valid canonical provenance pointing to the player-visible target record still commits cleanly.
+      const cleanTurn = turn(
+        `The ${factionName} maintains a toll chest nearby.`,
+      );
+      cleanTurn.visiblePatch.knownFacts.add = [
+        {
+          text: `${factionName} toll barges dock after dusk.`,
+          source: "canonical" as const,
+          sourceRecordId: factionId,
+        },
+      ] as any;
+      play.queue.push(cleanTurn);
+      await play.manager.submitAction("Ask about the toll chest");
+      expect(play.manager.errorMessage).toBeNull();
+      expect(
+        play.session.visibleState.knownFacts.some(
+          (fact) => fact.sourceRecordId === factionId,
+        ),
+      ).toBe(true);
+      assertNoGmLeak(
+        guarded,
+        play.manager.transcript,
+        "transcript after provenance",
+      );
+
+      // Roll-required setupNarration leaking a GM-only parentLocationId is rejected on both attempts.
+      const leakedRoll = {
+        ...rollProposal,
+        setupNarration: `Shadows lengthen across ${parentTargetId}.`,
+      };
+      play.queue.push(leakedRoll, leakedRoll);
+      await play.manager.submitAction("Trace the boundary markers");
+      expect(play.manager.phase).toBe("error");
+      expect(play.manager.errorMessage).toBeTruthy();
+      expect(play.session.pendingRoll).toBeNull();
+    } finally {
+      play.stop();
+    }
+  });
+
+  it("blocks uncommon alphabetic GM-only link IDs in prose across previews, turns, and the leak harness while allowing allowlisted plain words in prose", async () => {
+    const pkg = structuredClone(canaryReferencePackage);
+    const uncommonId = "vornak";
+    const uncommonName = "Ashwind Keep";
+    const allowlistedId = "hall";
+
+    pkg.locations.push(
+      {
+        id: uncommonId,
+        name: uncommonName,
+        summary: "Wind-scoured river keep.",
+        visibility: "player-visible",
+        epistemicStatus: "explicit",
+      },
+      {
+        id: allowlistedId,
+        name: "Timber Hall",
+        summary: "Public meeting hall.",
+        parentLocationId: uncommonId,
+        visibility: "player-visible",
+        epistemicStatus: "explicit",
+        fieldVisibility: { parentLocationId: "gm-only" },
+      },
+    );
+    pkg.actors = pkg.actors.map((actor) =>
+      actor.id === "canary-fv-actor"
+        ? {
+            ...actor,
+            locationId: allowlistedId,
+            fieldVisibility: {
+              ...actor.fieldVisibility,
+              locationId: "gm-only",
+            },
+          }
+        : actor,
+    );
+
+    const guarded = collectGmOnlyStrings(pkg);
+    expect(() =>
+      assertNoGmLeak(
+        guarded,
+        "The ledger points to vornak.",
+        "uncommon alphabetic link id in prose",
+      ),
+    ).toThrow(/GM-only leak/);
+    expect(() =>
+      assertNoGmLeak(
+        guarded,
+        `Rain falls over the hall near ${uncommonName}.`,
+        "allowlisted common word and target name in prose",
+      ),
+    ).not.toThrow();
+
+    const play = createPlay(pkg);
+    try {
+      await play.start();
+      const baseGenerate = play.deps.generation.generate;
+      let attempt = 0;
+      play.deps.generation.generate = async (request: {
+        onNarration?: (text: string) => void;
+      }) => {
+        attempt += 1;
+        if (attempt === 1) {
+          // Streamed chunk leaks uncommon alphabetic ID -> suppressed cleanly.
+          request.onNarration?.("The ledger points to vornak.");
+          expect(play.manager.streamedNarration).toBe("");
+          // Final narration leaks uncommon alphabetic ID -> rejected & retried cleanly.
+          return turn("The ledger points to vornak.");
+        }
+        return turn(`Boots echo in the hall below ${uncommonName}.`);
+      };
+      try {
+        await play.manager.submitAction("Open the cellar ledger");
+        expect(attempt).toBe(2);
+        expect(play.manager.errorMessage).toBeNull();
+        expect(play.session.turns.at(-1)?.narration).toBe(
+          `Boots echo in the hall below ${uncommonName}.`,
+        );
+        await play.checkPlayerOutputs("after uncommon alphabetic link retry");
+      } finally {
+        play.deps.generation.generate = baseGenerate;
+      }
+
+      // Bare allowlisted plain-word ID still triggers both streaming suppression and final turn rejection.
+      let bareAttempt = 0;
+      play.deps.generation.generate = async (request: {
+        onNarration?: (text: string) => void;
+      }) => {
+        bareAttempt += 1;
+        request.onNarration?.(allowlistedId);
+        expect(play.manager.streamedNarration).toBe("");
+        return turn(allowlistedId);
+      };
+      try {
+        await play.manager.submitAction("Whisper the code word");
+        expect(bareAttempt).toBe(2);
+        expect(play.manager.phase).toBe("error");
+      } finally {
+        play.deps.generation.generate = baseGenerate;
+      }
+    } finally {
+      play.stop();
+    }
+  });
+
+  it("reuses cached packageMetadata across large multi-delta streamed previews without losing leak detection", async () => {
+    const pkg = structuredClone(canaryReferencePackage);
+    for (let i = 0; i < 1_200; i += 1) {
+      pkg.locations.push({
+        id: `loc-cache-${i}`,
+        name: `Landing ${i}`,
+        summary: `Stone pier ${i}.`,
+        visibility: "player-visible",
+        epistemicStatus: "explicit",
+      });
+    }
+    for (let i = 0; i < 1_200; i += 1) {
+      pkg.actors.push({
+        id: `actor-cache-${i}`,
+        name: `Watcher ${i}`,
+        summary: `Public dockhand ${i}.`,
+        locationId: `loc-cache-${i}`,
+        visibility: "player-visible",
+        epistemicStatus: "explicit",
+        fieldVisibility: { locationId: "gm-only" },
+      });
+    }
+
+    const play = createPlay(pkg);
+    try {
+      await play.start();
+      const runtime = (
+        play.manager as unknown as {
+          runtime: {
+            packageMetadata: () => { packageRecordIds?: readonly string[] };
+          };
+        }
+      ).runtime;
+      const cachedMetaBefore = runtime.packageMetadata();
+      const cachedIds = cachedMetaBefore.packageRecordIds;
+      expect(cachedIds?.length).toBeGreaterThanOrEqual(1_200);
+      expect(runtime.packageMetadata()).toBe(cachedMetaBefore);
+      expect(runtime.packageMetadata().packageRecordIds).toBe(cachedIds);
+
+      const baseGenerate = play.deps.generation.generate;
+      let deltaObservedLeakFree = 0;
+      play.deps.generation.generate = async (request: {
+        onNarration?: (text: string) => void;
+      }) => {
+        for (let delta = 0; delta < 250; delta += 1) {
+          request.onNarration?.(
+            `Mist curls past timber piling ${delta} beneath cold stars.`,
+          );
+          if (play.manager.streamedNarration.length > 0) {
+            deltaObservedLeakFree += 1;
+          }
+        }
+        // Final leaked delta discloses the 1200th GM-only link target ID -> must immediately suppress!
+        request.onNarration?.(
+          "Mist parts around loc-cache-1199 near the jetty.",
+        );
+        expect(play.manager.streamedNarration).toBe("");
+        return turn("Lanternlight steadies across the harbour.");
+      };
+      try {
+        await play.manager.submitAction("Listen along the large harbour");
+        expect(deltaObservedLeakFree).toBe(250);
+        expect(runtime.packageMetadata()).toBe(cachedMetaBefore);
+        expect(runtime.packageMetadata().packageRecordIds).toBe(cachedIds);
+        expect(play.manager.errorMessage).toBeNull();
+        expect(play.session.turns.at(-1)?.narration).toBe(
+          "Lanternlight steadies across the harbour.",
+        );
+      } finally {
+        play.deps.generation.generate = baseGenerate;
+      }
+    } finally {
+      play.stop();
+    }
+  });
 });

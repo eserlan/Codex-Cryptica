@@ -83,10 +83,25 @@ export function recordStrings(
   name: string,
   rec: Record<string, unknown>,
   push: (field: string, value: unknown) => void,
+  skipKeys?: ReadonlySet<string>,
 ): void {
   const id = typeof rec["id"] === "string" ? rec["id"] : "?";
-  for (const [key, value] of Object.entries(rec))
+  for (const [key, value] of Object.entries(rec)) {
+    if (skipKeys?.has(key)) continue;
     walkStrings(`${name} ${id}.${key}`, value, push);
+  }
+}
+
+function gmOnlyFieldSkipSet(
+  rec: Record<string, unknown>,
+): Set<string> | undefined {
+  const fv = rec["fieldVisibility"];
+  if (!fv || typeof fv !== "object") return undefined;
+  const skip = new Set<string>(["fieldVisibility"]);
+  for (const [key, value] of Object.entries(fv as Record<string, unknown>)) {
+    if (value === "gm-only") skip.add(key);
+  }
+  return skip;
 }
 
 function collectionStrings(
@@ -100,7 +115,7 @@ function collectionStrings(
       if (!item || typeof item !== "object") continue;
       const rec = item as Record<string, unknown>;
       if (rec["visibility"] === "player-visible")
-        recordStrings(name, rec, push);
+        recordStrings(name, rec, push, gmOnlyFieldSkipSet(rec));
     }
   }
 }

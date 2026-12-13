@@ -34,6 +34,17 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "is-my-rpg-campaign-idea-good",
+  "how-do-i-turn-an-rpg-idea-into-an-adventure",
+  "how-do-you-generate-useful-rpg-rumours",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-create-a-fantasy-city-that-feels-alive",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-do-i-prepare-an-rpg-session-step-by-step",
+  "how-do-i-start-a-dnd-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-expand-a-simple-rpg-campaign-idea",
   question: "How do I expand a simple RPG campaign idea?",
@@ -50,4 +61,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

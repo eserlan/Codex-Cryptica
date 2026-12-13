@@ -45,6 +45,8 @@ export type P2PMessage =
     }
   | { type: "GUEST_LEAVE"; payload: { displayName: string } }
   | { type: "GUEST_STATUS"; payload: any }
+  /** The GM ended the live share; guests drop the shared world and stop reconnecting. */
+  | { type: "SHARE_ENDED" }
   | { type: "ENTITY_UPDATE"; payload: any }
   | { type: "ENTITY_BATCH_UPDATE"; payload: Record<string, any> }
   | { type: "ENTITY_DELETE"; payload: string }

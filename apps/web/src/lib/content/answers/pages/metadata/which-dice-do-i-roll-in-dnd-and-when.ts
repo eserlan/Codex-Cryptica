@@ -55,6 +55,18 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-should-a-new-dnd-player-know-before-their-first-game",
+  "how-do-i-read-a-dnd-character-sheet-as-a-beginner",
+  "what-can-i-do-on-my-turn-in-dnd-combat",
+  "what-should-a-new-dnd-player-learn-first",
+  "how-do-i-improvise-npcs-in-dnd",
+  "how-do-i-run-a-successful-session-0",
+  "where-do-i-start-if-i-have-never-played-a-tabletop-rpg",
+  "how-do-i-introduce-children-to-dnd-without-overwhelming-them",
+  "how-can-i-practise-being-a-dungeon-master-without-a-group",
+];
+
 const summary: AnswerSummary = {
   slug: "which-dice-do-i-roll-in-dnd-and-when",
   question: "Which dice do I roll in D&D, and when?",
@@ -71,4 +83,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

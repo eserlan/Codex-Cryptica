@@ -33,6 +33,22 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-recap-a-ttrpg-session",
+  "how-do-you-keep-track-of-npcs-in-a-long-campaign",
+  "how-much-campaign-lore-should-players-be-expected-to-remember",
+  "how-do-you-run-a-campaign-when-you-only-play-once-a-month",
+  "how-do-you-organise-rpg-campaign-notes",
+  "how-do-you-track-unresolved-plot-hooks-in-an-rpg-campaign",
+  "how-do-you-make-npcs-memorable-without-lots-of-prep",
+  "how-do-you-manage-a-campaign-timeline-in-an-rpg",
+  "how-do-i-take-useful-rpg-notes-during-play",
+  "how-long-should-a-ttrpg-session-be",
+  "how-do-i-organise-a-dnd-campaign",
+  "should-i-share-worldbuilding-notes-with-my-players",
+  "how-do-i-give-players-immersive-handouts-in-an-online-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-help-players-remember-what-happened-in-a-ttrpg-campaign",
   question:
@@ -50,4 +66,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

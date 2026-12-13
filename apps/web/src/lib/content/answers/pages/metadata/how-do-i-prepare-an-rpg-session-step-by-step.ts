@@ -63,6 +63,27 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-turn-an-rpg-idea-into-an-adventure",
+  "how-do-i-expand-a-simple-rpg-campaign-idea",
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "how-do-you-prep-a-weekly-rpg-session-quickly",
+  "how-do-i-organise-gm-notes-for-in-person-play",
+  "how-do-you-write-a-one-shot-adventure",
+  "how-do-i-start-gming-for-the-first-time",
+  "how-do-you-run-a-mystery-without-railroading",
+  "how-do-you-improvise-npcs-on-the-spot",
+  "how-do-i-pace-an-rpg-one-shot",
+  "how-much-of-the-plot-should-a-dm-prepare",
+  "how-long-should-a-ttrpg-session-be",
+  "how-do-i-prepare-a-dnd-session",
+  "how-do-i-start-a-dnd-campaign",
+  "how-do-i-plan-story-arcs-for-an-rpg-campaign",
+  "how-do-i-run-my-first-online-tabletop-rpg-session",
+  "how-do-i-run-a-one-shot-rpg-session",
+  "how-do-i-plan-a-one-shot-rpg-session",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-prepare-an-rpg-session-step-by-step",
   question: "How do I prepare an RPG session step by step?",
@@ -79,4 +100,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

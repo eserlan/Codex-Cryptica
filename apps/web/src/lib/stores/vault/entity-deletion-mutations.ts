@@ -10,7 +10,6 @@ import {
   type BulkMutationItemResult,
 } from "./bulk-results";
 import { finishBulkMutation } from "./entity-mutation-effects";
-import { removeLocalEntityFile } from "./entity-local-deletion";
 import type { EntityMutationContext } from "./entity-mutation-context";
 import type { PerformanceRecorder } from "@codex/performance-observability";
 
@@ -48,7 +47,6 @@ export class EntityDeletionMutations {
 
   private async deleteFromVault(id: string): Promise<void> {
     const vaultHandle = await this.context.deps.getActiveVaultHandle();
-    const localHandle = await this.context.deps.getActiveFolderHandle();
     const vaultId = this.context.deps.activeVaultId();
     if (!vaultHandle || !vaultId) return;
     const path = this.context.entities[id]?._path || [`${id}.md`];
@@ -72,7 +70,6 @@ export class EntityDeletionMutations {
     this.scheduleModifiedEntities(modifiedIds);
     this.emitDeleted(vaultId, id);
     await this.updateEntityCount(vaultId);
-    await removeLocalEntityFile(localHandle, path);
     await cacheService.remove(`${vaultId}:${path.join("/")}`);
   }
 
@@ -106,13 +103,12 @@ export class EntityDeletionMutations {
     ) {
       return undefined;
     }
-    const localHandle = await this.context.deps.getActiveFolderHandle();
     const vaultId = this.context.deps.activeVaultId();
     if (expectedVaultId !== undefined && expectedVaultId !== vaultId) {
       return undefined;
     }
     if (!vaultHandle || !vaultId) return null;
-    return { vaultHandle, localHandle, vaultId };
+    return { vaultHandle, vaultId };
   }
 
   async bulkDelete(
@@ -142,7 +138,7 @@ export class EntityDeletionMutations {
         requestedIds.map((id) => ({ id, status: "failed" })),
       );
     }
-    const { vaultHandle, localHandle, vaultId } = capturedVault;
+    const { vaultHandle, vaultId } = capturedVault;
     const validIds = requestedIds.filter((id) => this.context.entities[id]);
     const deletedPaths = new Map(
       validIds.map((id) => [
@@ -191,12 +187,7 @@ export class EntityDeletionMutations {
           items.map((item) => ({ ...item, status: "cancelled" })),
         );
       }
-      await this.publishBulkDeletion(
-        deletedIds,
-        vaultId,
-        deletedPaths,
-        localHandle,
-      );
+      await this.publishBulkDeletion(deletedIds, vaultId, deletedPaths);
     }
     return finishBulkMutation(span, summarizeBulkMutation(requestedIds, items));
   }
@@ -280,13 +271,11 @@ export class EntityDeletionMutations {
     deletedIds: string[],
     vaultId: string,
     deletedPaths: Map<string, string[]>,
-    localHandle: FileSystemDirectoryHandle | undefined,
   ): Promise<void> {
     for (const id of deletedIds) {
       this.emitDeleted(vaultId, id);
       const path = deletedPaths.get(id) || [`${id}.md`];
       await cacheService.remove(`${vaultId}:${path.join("/")}`);
-      await removeLocalEntityFile(localHandle, path);
     }
     await updateLastInternalChange(vaultId, {
       kind: "entity",

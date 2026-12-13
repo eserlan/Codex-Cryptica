@@ -48,6 +48,14 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "stop-players-investigating-every-detail",
+  "what-can-players-actually-buy-and-sell-in-a-fantasy-settlement",
+  "how-do-i-upgrade-a-player-characters-weapon-without-replacing-it",
+  "how-common-should-magic-be-in-a-fantasy-world",
+  "how-do-i-build-a-believable-economy-for-a-fantasy-world",
+];
+
 const summary: AnswerSummary = {
   slug: "how-much-loot-and-how-many-magic-items-should-i-give-my-players",
   question: "How much loot and how many magic items should I give my players?",
@@ -64,4 +72,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -30,6 +30,23 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-keep-track-of-time-in-a-tabletop-campaign",
+  "how-do-you-organise-rpg-campaign-notes",
+  "how-do-you-track-unresolved-plot-hooks-in-an-rpg-campaign",
+  "how-do-you-organise-npc-relationships",
+  "how-do-you-track-faction-turns-between-rpg-sessions",
+  "how-do-you-help-players-remember-what-happened-in-a-ttrpg-campaign",
+  "how-do-you-recap-a-ttrpg-session",
+  "xp-leveling-vs-milestone-leveling",
+  "how-much-of-the-plot-should-a-dm-prepare",
+  "what-rpg-map-making-tool-should-i-use",
+  "how-do-i-take-useful-rpg-notes-during-play",
+  "how-do-i-make-a-campaign-threat-feel-urgent-without-railroading",
+  "how-do-i-organise-a-dnd-campaign",
+  "how-do-i-plan-story-arcs-for-an-rpg-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-manage-a-campaign-timeline-in-an-rpg",
   question: "How do you manage a campaign timeline in an RPG?",
@@ -46,4 +63,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

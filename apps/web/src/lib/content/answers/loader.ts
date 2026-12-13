@@ -3,6 +3,7 @@ import {
   type AnswerConfig,
   type AnswerConfigInput,
 } from "./schema";
+import { answerRelatedSlugs } from "./pages/related";
 
 type AnswerModule = Record<string, AnswerConfigInput | undefined>;
 
@@ -15,7 +16,9 @@ const answerPageLoaders = import.meta.glob<AnswerModule>([
   "./pages/*.ts",
   "!./pages/index.ts",
   "!./pages/metadata.ts",
+  "!./pages/related.ts",
   "!./pages/*.test.ts",
+  "!./pages/*.spec.ts",
 ]);
 
 /**
@@ -25,6 +28,7 @@ const answerPageLoaders = import.meta.glob<AnswerModule>([
 export async function loadAnswer(
   slug: string,
   loaders: Record<string, () => Promise<AnswerModule>> = answerPageLoaders,
+  relatedSlugsByAnswer: Record<string, string[]> = answerRelatedSlugs,
 ): Promise<AnswerConfig | undefined> {
   const loader = loaders[`./pages/${slug}.ts`];
   if (!loader) {
@@ -42,5 +46,18 @@ export async function loadAnswer(
       ),
   );
 
-  return candidate ? AnswerConfigSchema.parse(candidate) : undefined;
+  if (!candidate) {
+    return undefined;
+  }
+
+  const parsed = AnswerConfigSchema.parse(candidate);
+  const symmetricRelated = relatedSlugsByAnswer[slug];
+  if (!symmetricRelated) {
+    return parsed;
+  }
+
+  return {
+    ...parsed,
+    relatedAnswers: symmetricRelated,
+  };
 }

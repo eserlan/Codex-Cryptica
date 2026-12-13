@@ -40,6 +40,15 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-turn-an-rpg-idea-into-an-adventure",
+  "how-do-you-create-quest-hooks-without-railroading",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-you-generate-useful-rpg-rumours",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-do-i-expand-a-simple-rpg-campaign-idea",
+];
+
 const summary: AnswerSummary = {
   slug: "is-my-rpg-campaign-idea-good",
   question: "Is my RPG campaign idea good?",
@@ -56,4 +65,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { saveEntityImageFile } from "./entity-image-file.js";
+import {
+  saveEntityImageFile,
+  saveEntityImageFromInput,
+} from "./entity-image-file.js";
 
 vi.mock("#lib/stores/vault.svelte.js", () => ({ vault: {} }));
 vi.mock("#lib/stores/ui/notification.svelte.js", () => ({
@@ -83,5 +86,25 @@ describe("saveEntityImageFile", () => {
       deps,
     );
     expect(result.ok).toBe(false);
+  });
+});
+
+describe("saveEntityImageFromInput", () => {
+  const fakeInput = (files: File[]) =>
+    ({ files, value: "C:\\fakepath\\a" }) as unknown as HTMLInputElement;
+
+  it("checks the chosen file and clears the input so it can be chosen again", async () => {
+    const input = fakeInput([new File(["x"], "a.txt", { type: "text/plain" })]);
+    await expect(saveEntityImageFromInput("e1", input)).resolves.toEqual({
+      ok: false,
+      error: "Choose an image file to upload.",
+    });
+    expect(input.value).toBe("");
+  });
+
+  it("does nothing when the picker was cancelled", async () => {
+    const input = fakeInput([]);
+    await expect(saveEntityImageFromInput("e1", input)).resolves.toBeNull();
+    expect(input.value).toBe("");
   });
 });

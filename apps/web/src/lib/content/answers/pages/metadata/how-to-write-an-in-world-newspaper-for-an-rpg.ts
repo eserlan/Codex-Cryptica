@@ -30,6 +30,19 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-get-players-to-engage-with-my-campaign-world",
+  "how-do-you-keep-track-of-time-in-a-tabletop-campaign",
+  "how-do-you-track-unresolved-plot-hooks-in-an-rpg-campaign",
+  "how-do-you-create-a-fantasy-faction",
+  "what-should-an-rpg-settlement-contain",
+  "how-to-create-rumours-for-a-fantasy-town",
+  "how-do-you-generate-useful-rpg-rumours",
+  "how-do-you-run-character-roles-in-a-cyberpunk-rpg",
+  "how-do-i-run-a-journalist-or-media-character-in-an-rpg",
+  "how-do-i-give-players-immersive-handouts-in-an-online-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-to-write-an-in-world-newspaper-for-an-rpg",
   question: "How do you write an in-world newspaper for an RPG?",
@@ -46,4 +59,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

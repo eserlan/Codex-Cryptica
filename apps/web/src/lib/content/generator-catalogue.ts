@@ -241,6 +241,15 @@ export const GENERATOR_CATALOGUE: readonly GeneratorCatalogueEntry[] = [
     category: "culture",
     generatorId: "language",
   },
+  {
+    slug: "magic-system",
+    label: "Magic System Generator",
+    summary:
+      "Design coherent hard, soft or hybrid magic systems with optional costs, failure modes, learning paths and societal impact.",
+    icon: "icon-[lucide--wand-sparkles]",
+    category: "culture",
+    generatorId: "magic-system",
+  },
 
   // Places & Settlements
   {

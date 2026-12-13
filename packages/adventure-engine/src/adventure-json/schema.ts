@@ -3,6 +3,10 @@ import {
   AlternativeSolutionSchema,
   type AlternativeSolution,
 } from "../source-package/schema";
+import {
+  INHERENTLY_GM_ONLY_FIELDS,
+  REDACTABLE_FIELDS_BY_COLLECTION,
+} from "./reference-contract";
 
 export const ADVENTURE_JSON_V1_FORMAT_VERSION = "adventure-json/v1" as const;
 
@@ -89,6 +93,27 @@ const AdventureEntityMetadataSchema = z.object({
   labels: z.array(z.string()).optional(),
 });
 
+function createFieldVisibilitySchema<
+  const TFields extends readonly string[],
+  const TGmOnly extends readonly string[] = readonly [],
+>(fields: TFields, inherentlyGmOnly: TGmOnly = [] as unknown as TGmOnly) {
+  const gmOnlySet = new Set<string>(inherentlyGmOnly);
+  const shape = Object.fromEntries(
+    fields.map((field) => [
+      field,
+      (gmOnlySet.has(field)
+        ? z.literal("gm-only")
+        : VisibilitySchema
+      ).optional(),
+    ]),
+  ) as {
+    [K in TFields[number]]: K extends TGmOnly[number]
+      ? z.ZodOptional<z.ZodLiteral<"gm-only">>
+      : z.ZodOptional<typeof VisibilitySchema>;
+  };
+  return z.object(shape).strict();
+}
+
 export const LocationSchema = z
   .object({
     id: z.string().min(1),
@@ -99,6 +124,9 @@ export const LocationSchema = z
     parentLocationId: z.string().min(1).optional(),
     connections: z.array(LocationConnectionSchema).optional(),
     visibility: VisibilitySchema,
+    fieldVisibility: createFieldVisibilitySchema(
+      REDACTABLE_FIELDS_BY_COLLECTION.locations,
+    ).optional(),
     epistemicStatus: EpistemicStatusSchema,
     sourceRef: SourceReferenceSchema.optional(),
   })
@@ -119,6 +147,9 @@ export const ActorSchema = z
     factionId: z.string().min(1).optional(),
     locationId: z.string().min(1).optional(),
     visibility: VisibilitySchema,
+    fieldVisibility: createFieldVisibilitySchema(
+      REDACTABLE_FIELDS_BY_COLLECTION.actors,
+    ).optional(),
     epistemicStatus: EpistemicStatusSchema,
     sourceRef: SourceReferenceSchema.optional(),
   })
@@ -135,6 +166,9 @@ export const FactionSchema = z
     dispositionTowardsParty: z.string().optional(),
     ...AdventureEntityMetadataSchema.shape,
     visibility: VisibilitySchema,
+    fieldVisibility: createFieldVisibilitySchema(
+      REDACTABLE_FIELDS_BY_COLLECTION.factions,
+    ).optional(),
     epistemicStatus: EpistemicStatusSchema,
     sourceRef: SourceReferenceSchema.optional(),
   })
@@ -163,6 +197,9 @@ export const SceneSchema = z
     branches: z.array(SceneTransitionBranchSchema).optional(),
     optional: z.boolean().optional(),
     visibility: VisibilitySchema,
+    fieldVisibility: createFieldVisibilitySchema(
+      REDACTABLE_FIELDS_BY_COLLECTION.scenes,
+    ).optional(),
     epistemicStatus: EpistemicStatusSchema,
     sourceRef: SourceReferenceSchema.optional(),
   })
@@ -183,6 +220,9 @@ export const EncounterSchema = z
     actorIds: z.array(z.string().min(1)).optional(),
     alternativeSolutions: z.array(EncounterAlternativeSolutionSchema),
     visibility: VisibilitySchema,
+    fieldVisibility: createFieldVisibilitySchema(
+      REDACTABLE_FIELDS_BY_COLLECTION.encounters,
+    ).optional(),
     epistemicStatus: EpistemicStatusSchema,
     sourceRef: SourceReferenceSchema.optional(),
   })
@@ -200,6 +240,10 @@ export const ClueSchema = z
     placedSceneId: z.string().min(1).optional(),
     alternativeSourceId: z.string().min(1).optional(),
     visibility: VisibilitySchema,
+    fieldVisibility: createFieldVisibilitySchema(
+      REDACTABLE_FIELDS_BY_COLLECTION.clues,
+      INHERENTLY_GM_ONLY_FIELDS.clues,
+    ).optional(),
     epistemicStatus: EpistemicStatusSchema,
     sourceRef: SourceReferenceSchema.optional(),
   })
@@ -223,6 +267,10 @@ export const RumourSchema = z
     sourceLocationId: z.string().min(1).optional(),
     targetEntityId: z.string().min(1).optional(),
     visibility: VisibilitySchema,
+    fieldVisibility: createFieldVisibilitySchema(
+      REDACTABLE_FIELDS_BY_COLLECTION.rumours,
+      INHERENTLY_GM_ONLY_FIELDS.rumours,
+    ).optional(),
     epistemicStatus: EpistemicStatusSchema,
     sourceRef: SourceReferenceSchema.optional(),
   })
@@ -239,6 +287,9 @@ export const ItemSchema = z
     actorId: z.string().min(1).optional(),
     ...AdventureEntityMetadataSchema.shape,
     visibility: VisibilitySchema,
+    fieldVisibility: createFieldVisibilitySchema(
+      REDACTABLE_FIELDS_BY_COLLECTION.items,
+    ).optional(),
     epistemicStatus: EpistemicStatusSchema,
     sourceRef: SourceReferenceSchema.optional(),
   })
@@ -263,6 +314,9 @@ export const EndingSchema = z
     title: z.string().min(1).optional(),
     description: z.string().min(1),
     conditions: z.array(z.string()).optional(),
+    fieldVisibility: createFieldVisibilitySchema(
+      REDACTABLE_FIELDS_BY_COLLECTION.endings,
+    ).optional(),
     epistemicStatus: EpistemicStatusSchema,
     sourceRef: SourceReferenceSchema.optional(),
   })

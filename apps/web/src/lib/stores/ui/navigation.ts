@@ -100,18 +100,20 @@ export function focusEntity(
   if (vault && previouslyFocused) vault.selectedEntityId = previouslyFocused;
 }
 
-export function openImportWindow() {
-  if (typeof window === "undefined") return;
+export function openImportWindow(
+  win: Window | undefined = typeof window === "undefined" ? undefined : window,
+) {
+  if (!win) return;
 
   const width = 800;
   const height = 900;
-  const left = window.screenX + (window.outerWidth - width) / 2;
-  const top = window.screenY + (window.outerHeight - height) / 2;
+  const left = win.screenX + (win.outerWidth - width) / 2;
+  const top = win.screenY + (win.outerHeight - height) / 2;
 
-  const url = `${window.location.origin}${basePath()}/import`;
+  const url = `${win.location.origin}${basePath()}/import`;
   const features = `width=${width},height=${height},left=${left},top=${top},toolbar=0,location=0,menubar=0,noopener,noreferrer`;
 
-  const newWin = window.open(url, "CodexCrypticaImport", features);
+  const newWin = win.open(url, "CodexCrypticaImport", features);
   if (newWin) newWin.opener = null;
 }
 

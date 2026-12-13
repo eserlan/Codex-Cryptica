@@ -311,3 +311,108 @@ describe("buildCreatureProposals actor kind", () => {
     ).toContain("Wick");
   });
 });
+
+describe("fieldVisibility in creature proposals", () => {
+  it("routes gm-only actor fields and masked encounter links into lore and never content", () => {
+    const fvPkg = {
+      ...pkg,
+      actors: [
+        actor("a-harpy", "Harpy", {
+          kind: "creature",
+          summary: "Winged scavenger nesting on the cliff.",
+          description: "Prefers shiny trinkets.",
+          role: "Scout",
+          motivation: "Serves the drowned sea hag.",
+          disposition: "Hostile if the nest is touched.",
+          aliases: ["Cliff Singer", "Hag's Spy"],
+          labels: ["flying", "hag-ally"],
+          fieldVisibility: {
+            description: "gm-only",
+            motivation: "gm-only",
+            aliases: "gm-only",
+            labels: "gm-only",
+          },
+        }),
+      ],
+      encounters: [
+        encounter("e-public", ["a-harpy"], {
+          title: "Sea Cliff Crossing",
+          sourceRef: { page: 3 },
+        }),
+        encounter("e-secret-title", ["a-harpy"], {
+          title: "Ambush at the Hag's Shrine",
+          sourceRef: { page: 5 },
+          fieldVisibility: { title: "gm-only" },
+        }),
+        encounter("e-secret-actors", ["a-harpy"], {
+          title: "Tower Belfry",
+          sourceRef: { page: 7 },
+          fieldVisibility: { actorIds: "gm-only" },
+        }),
+      ],
+    } as unknown as AdventureJsonV1;
+
+    const proposals = buildCreatureProposals(fvPkg);
+    expect(proposals).toHaveLength(1);
+    const harpy = proposals[0]!;
+    expect(harpy.concealed).toBe(false);
+    expect(harpy.summary).toEqual(["Winged scavenger nesting on the cliff."]);
+    expect(harpy.description).toEqual([]);
+    expect(harpy.role).toEqual(["Scout"]);
+    expect(harpy.motivation).toEqual([]);
+    expect(harpy.disposition).toEqual(["Hostile if the nest is touched."]);
+    expect(harpy.aliases).toEqual([]);
+    expect(harpy.labels).toEqual([]);
+    expect(harpy.gmOnly).toEqual({
+      summary: [],
+      description: ["Prefers shiny trinkets."],
+      role: [],
+      motivation: ["Serves the drowned sea hag."],
+      disposition: [],
+      aliases: ["Cliff Singer", "Hag's Spy"],
+      labels: ["flying", "hag-ally"],
+    });
+    expect(harpy.encounters.map((e) => [e.id, e.visibility])).toEqual([
+      ["e-public", "player-visible"],
+      ["e-secret-title", "gm-only"],
+      ["e-secret-actors", "gm-only"],
+    ]);
+
+    const entry = buildCreatureEntryText(harpy, fvPkg.source);
+    expect(entry.content).toContain("Winged scavenger nesting on the cliff.");
+    expect(entry.content).toContain("**Role:** Scout");
+    expect(entry.content).toContain("Sea Cliff Crossing (p. 3)");
+    expect(entry.content).not.toContain("Prefers shiny trinkets.");
+    expect(entry.content).not.toContain("Serves the drowned sea hag.");
+    expect(entry.content).not.toContain("Ambush at the Hag's Shrine");
+    expect(entry.content).not.toContain("Tower Belfry");
+
+    expect(entry.lore).toContain(
+      "**Description (GM only):** Prefers shiny trinkets.",
+    );
+    expect(entry.lore).toContain(
+      "**Motivation (GM only):** Serves the drowned sea hag.",
+    );
+    expect(entry.lore).toContain(
+      "**Aliases (GM only):** Cliff Singer, Hag's Spy",
+    );
+    expect(entry.lore).toContain("**Labels (GM only):** flying, hag-ally");
+    expect(entry.lore).toContain("Ambush at the Hag's Shrine (p. 5)");
+    expect(entry.lore).toContain("Tower Belfry (p. 7)");
+  });
+
+  it("conceals a creature when actor name is marked gm-only in fieldVisibility", () => {
+    const namedHiddenPkg = {
+      ...pkg,
+      actors: [
+        actor("a-mimic", "Chest Mimic", {
+          kind: "creature",
+          fieldVisibility: { name: "gm-only" },
+        }),
+      ],
+      encounters: [],
+    } as unknown as AdventureJsonV1;
+    const proposals = buildCreatureProposals(namedHiddenPkg);
+    expect(proposals[0]!.concealed).toBe(true);
+  });
+});

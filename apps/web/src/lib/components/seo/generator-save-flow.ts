@@ -66,6 +66,44 @@ function stagePendingImport(
   }
 }
 
+type BatchDraftItem = {
+  content: string;
+  relationships?: ReadonlyArray<{ title: string }>;
+};
+
+function commitBatchSave(
+  drafts: readonly unknown[],
+  utmSource: string,
+  generatorType: string,
+  dependencies: GeneratorSaveFlowDependencies,
+  countRelated = true,
+): string {
+  stagePendingImport(
+    drafts,
+    { generatorType, isHubBatch: true, itemCount: drafts.length },
+    dependencies,
+  );
+  const relatedEntityCount = countRelated
+    ? drafts.reduce<number>((sum, item) => {
+        const draft = item as BatchDraftItem | null | undefined;
+        return typeof draft?.content === "string"
+          ? sum +
+              dependencies.countRelatedEntities(
+                draft.content,
+                draft.relationships?.map((r) => r.title),
+              )
+          : sum;
+      }, 0)
+    : 0;
+  dependencies.track({
+    generatorType,
+    isHubBatch: true,
+    itemCount: drafts.length,
+    relatedEntityCount,
+  });
+  return `?utm_source=${utmSource}&utm_medium=save-to-vault&utm_campaign=seo-funnel`;
+}
+
 /** Prepare and persist one generated result, returning its outbound URL query. */
 export async function saveGeneratorOutput(
   data: GeneratorOutput,
@@ -90,19 +128,33 @@ export async function saveGeneratorOutput(
       await import("generator-engine/business-save");
     // The public page hands over the business and its people; outside parties
     // stay in the text (no vault here to match them against).
-    const drafts = buildBusinessImportDrafts(data.business);
-    stagePendingImport(
-      drafts,
-      { generatorType, isHubBatch: true, itemCount: drafts.length },
+    return commitBatchSave(
+      buildBusinessImportDrafts(data.business),
+      "generator-business",
+      generatorType,
+      dependencies,
+      false,
+    );
+  }
+
+  if (data.magicSystem) {
+    const { buildMagicSystemImportDrafts } =
+      await import("generator-engine/public-magic-system");
+    // An accepted refinement changes the output but not the structured
+    // document inside it, so save what the page is showing.
+    return commitBatchSave(
+      buildMagicSystemImportDrafts({
+        ...data.magicSystem,
+        title: data.title,
+        summary: data.summary ?? data.magicSystem.summary,
+        content: data.content,
+        lore: data.lore ?? data.magicSystem.lore,
+        labels: data.labels ?? data.magicSystem.labels,
+      }),
+      "generator-magic-system",
+      generatorType,
       dependencies,
     );
-    dependencies.track({
-      generatorType,
-      isHubBatch: true,
-      itemCount: drafts.length,
-      relatedEntityCount: 0,
-    });
-    return `?utm_source=generator-business&utm_medium=save-to-vault&utm_campaign=seo-funnel`;
   }
 
   const pointCrawl = data.pointCrawl ?? (data.metadata?.pointCrawlState as any);
@@ -114,26 +166,12 @@ export async function saveGeneratorOutput(
       mapImageDataUrl,
       status: data.status,
     });
-    stagePendingImport(
+    return commitBatchSave(
       drafts,
-      { generatorType, isHubBatch: true, itemCount: drafts.length },
+      "generator-point-crawl",
+      generatorType,
       dependencies,
     );
-    dependencies.track({
-      generatorType,
-      isHubBatch: true,
-      itemCount: drafts.length,
-      relatedEntityCount: drafts.reduce(
-        (sum, d) =>
-          sum +
-          dependencies.countRelatedEntities(
-            d.content,
-            d.relationships?.map((r) => r.title),
-          ),
-        0,
-      ),
-    });
-    return `?utm_source=generator-point-crawl&utm_medium=save-to-vault&utm_campaign=seo-funnel`;
   }
 
   const payload = buildGeneratorSavePayload(

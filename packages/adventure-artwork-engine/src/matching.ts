@@ -4,6 +4,7 @@ import {
   isNpcAncestryCue,
   isNpcGenderCue,
   isNpcGenericRoleCue,
+  isNpcFeatureCue,
   isNpcPersonCue,
   normalizeArtworkCues,
   isDaypartCue,
@@ -12,13 +13,12 @@ import {
   isSettingCue,
 } from "./cues";
 import { partitionVisualCues } from "./visual-cues";
+import { genreFallbackAllows, type ArtworkGenreOrUnmapped } from "./genres";
 
 import { compatibleMonsterIdentity } from "./monster-matching";
+import { scoreEvidence } from "./matching-score";
 
-export type ArtworkGenre =
-  | ArtworkAsset["genres"][number]
-  | "unsupported"
-  | "unknown";
+export type ArtworkGenre = ArtworkGenreOrUnmapped;
 export interface ArtworkCues {
   type: ArtworkAsset["type"];
   genre?: ArtworkGenre;
@@ -27,6 +27,8 @@ export interface ArtworkCues {
   moodCues?: readonly string[];
   timeCues?: readonly string[];
   demographicCues?: readonly string[];
+  /** NPC visual features. A soft bonus only; never a requirement. */
+  featureCues?: readonly string[];
   /** An explicit structured person descriptor is outside the reviewed vocabulary. */
   hasUnmappedPersonCue?: boolean;
   hasUnmappedCreatureCue?: boolean;
@@ -34,7 +36,7 @@ export interface ArtworkCues {
 
 export interface ArtworkMatchEvidence {
   score: number;
-  genre: "exact" | "neutral-fallback";
+  genre: "exact" | "reviewed-fallback" | "neutral-fallback";
   /** Requested subject/context coverage, not a claim of overall visual suitability. */
   coverage: "complete" | "partial";
   matchedPrimary: readonly string[];
@@ -48,6 +50,8 @@ export interface ArtworkMatchEvidence {
   missingTime: readonly string[];
   matchedDemographic: readonly string[];
   missingDemographic: readonly string[];
+  /** Requested features the portrait carries. Features are never "missing". */
+  matchedFeature: readonly string[];
 }
 
 export interface ArtworkMatch {
@@ -104,9 +108,27 @@ function roleConflict(
   );
 }
 
+/**
+ * A portrait without an ancestry tag shows a human in practice, so it may stand
+ * in for an unspecified or human subject but never a named non-human ancestry:
+ * showing nothing (and so a silhouette) is better than the wrong people.
+ */
+function untaggedAncestryConflict(
+  query: ReadonlySet<string>,
+  asset: readonly string[],
+): boolean {
+  const requested = [...query].filter(isNpcAncestryCue);
+  return (
+    requested.length === 1 &&
+    requested[0] !== "human" &&
+    !asset.some(isNpcAncestryCue)
+  );
+}
+
 function conflictsWithNpc(asset: ArtworkAsset, sets: QuerySets): boolean {
   return (
     explicitConflict(sets.primary, asset.primaryCues, isNpcAncestryCue) ||
+    untaggedAncestryConflict(sets.primary, asset.primaryCues) ||
     roleConflict(sets.primary, asset.primaryCues) ||
     explicitConflict(
       sets.demographic,
@@ -117,9 +139,17 @@ function conflictsWithNpc(asset: ArtworkAsset, sets: QuerySets): boolean {
   );
 }
 
+const GENRE_RANK: Record<ArtworkMatchEvidence["genre"], number> = {
+  exact: 0,
+  "reviewed-fallback": 1,
+  "neutral-fallback": 2,
+};
+
 function compatibleGenre(
   asset: ArtworkAsset,
   genre: ArtworkGenre,
+  type: ArtworkAsset["type"],
+  explicit: boolean,
 ): ArtworkMatchEvidence["genre"] | null {
   if (
     genre !== "unsupported" &&
@@ -127,10 +157,25 @@ function compatibleGenre(
     asset.genres.includes(genre)
   )
     return "exact";
+  // A query that names no genre has not asked for a reviewed stand-in.
+  if (explicit && genreFallbackAllows(genre, asset.genres, type))
+    return "reviewed-fallback";
   // Only reviewed genre-neutral atmospheres are safe across styles.
   if (asset.type === "atmosphere" && asset.genres.includes("neutral"))
     return "neutral-fallback";
   return null;
+}
+
+/** NPC features the query asks for. No other subject has any. */
+function featureSet(
+  cues: ArtworkCues,
+  typed: readonly string[] | undefined,
+): Set<string> {
+  if (cues.type !== "npc") return new Set();
+  return new Set([
+    ...(typed ?? []),
+    ...normalizeArtworkCues(cues.featureCues ?? []).filter(isNpcFeatureCue),
+  ]);
 }
 
 function querySets(cues: ArtworkCues) {
@@ -152,6 +197,7 @@ function querySets(cues: ArtworkCues) {
     ...typed.demographicCues,
     ...normalizeArtworkCues(cues.demographicCues ?? []),
   ]);
+  const feature = featureSet(cues, typed.featureCues);
   if (cues.type === "atmosphere") {
     for (const cue of [...mood, ...time]) primary.add(cue);
   }
@@ -161,16 +207,11 @@ function querySets(cues: ArtworkCues) {
     mood,
     time,
     demographic,
+    feature,
     all: new Set([...primary, ...setting, ...mood, ...time, ...demographic]),
   };
 }
 type QuerySets = ReturnType<typeof querySets>;
-
-function scoreNpcPrimary(cue: string): number {
-  if (isNpcAncestryCue(cue)) return 8;
-  if (isNpcGenericRoleCue(cue)) return 64;
-  return 256;
-}
 
 function isReviewedType(
   asset: ArtworkAsset,
@@ -268,10 +309,18 @@ function eligibleGenre(
   if (!isReviewedType(asset, cues.type)) return null;
   if (asset.excludes.some((cue) => sets.all.has(cue))) return null;
   if (!compatibleSubject(asset, cues, sets)) return null;
-  return compatibleGenre(asset, cues.genre ?? "neutral");
+  return compatibleGenre(
+    asset,
+    cues.genre ?? "neutral",
+    cues.type,
+    cues.genre !== undefined,
+  );
 }
 
-type CueEvidence = Omit<ArtworkMatchEvidence, "score" | "genre" | "coverage">;
+export type CueEvidence = Omit<
+  ArtworkMatchEvidence,
+  "score" | "genre" | "coverage"
+>;
 
 function collectEvidence(
   asset: ArtworkAsset,
@@ -302,36 +351,19 @@ function collectEvidence(
     missingTime: missing(sets.time, timeEvidence),
     matchedDemographic: overlap(demographics, sets.demographic),
     missingDemographic: missing(sets.demographic, demographics),
+    matchedFeature: overlap(asset.featureCues ?? [], sets.feature),
   };
 }
 
-function scoreEvidence(asset: ArtworkAsset, evidence: CueEvidence): number {
-  const {
-    matchedPrimary,
-    matchedSetting,
-    matchedMood,
-    matchedTime,
-    matchedDemographic,
-  } = evidence;
-  const primaryScore =
-    asset.type === "npc"
-      ? matchedPrimary.reduce((total, cue) => total + scoreNpcPrimary(cue), 0)
-      : matchedPrimary.length * 16;
-  const counted = new Set(matchedPrimary);
-  const secondaryCount = (values: readonly string[]) =>
-    values.filter((cue) => !counted.has(cue)).length;
+/** Extra identity the subject did not ask for. A further reviewed role on a
+ * portrait whose requested role already matched is not a different person. */
+function hasExtraIdentity(evidence: CueEvidence): boolean {
+  const extra = evidence.additionalPrimary;
   return (
-    primaryScore +
-    secondaryCount(matchedSetting) * 4 +
-    secondaryCount(matchedMood) * 2 +
-    secondaryCount(matchedTime) * 4 +
-    matchedDemographic.length * 12 -
-    (asset.primaryCues.length - matchedPrimary.length)
+    extra.some(isNpcAncestryCue) ||
+    (extra.some(isSpecificRole) &&
+      !evidence.matchedPrimary.some(isSpecificRole))
   );
-}
-
-function isIdentityCue(cue: string): boolean {
-  return isNpcAncestryCue(cue) || isSpecificRole(cue);
 }
 
 function coverageOf(
@@ -339,7 +371,7 @@ function coverageOf(
   genre: ArtworkMatchEvidence["genre"],
   evidence: CueEvidence,
 ): ArtworkMatchEvidence["coverage"] {
-  if (genre === "neutral-fallback") return "partial";
+  if (genre !== "exact") return "partial";
   const missingDimensions = [
     evidence.missingPrimary,
     evidence.missingDemographic,
@@ -348,8 +380,7 @@ function coverageOf(
     evidence.missingTime,
   ];
   if (missingDimensions.some((dimension) => dimension.length)) return "partial";
-  if (asset.type === "npc" && evidence.additionalPrimary.some(isIdentityCue))
-    return "partial";
+  if (asset.type === "npc" && hasExtraIdentity(evidence)) return "partial";
   return "complete";
 }
 
@@ -392,6 +423,13 @@ function betterMatch(
   best: ArtworkMatch,
 ): boolean {
   const { asset, evidence } = candidate;
+  // A reviewed stand-in only fills gaps: it never displaces an exact-genre asset,
+  // whatever the atmosphere cue coverage says.
+  const standIn = [evidence.genre, best.evidence.genre].includes(
+    "reviewed-fallback",
+  );
+  if (standIn && evidence.genre !== best.evidence.genre)
+    return evidence.genre === "exact";
   if (
     type === "atmosphere" &&
     evidence.missingPrimary.length !== best.evidence.missingPrimary.length
@@ -405,7 +443,8 @@ function betterMatch(
     const difference = anchors(candidate) - anchors(best);
     if (difference !== 0) return difference > 0;
   }
-  if (evidence.genre !== best.evidence.genre) return evidence.genre === "exact";
+  if (evidence.genre !== best.evidence.genre)
+    return GENRE_RANK[evidence.genre] < GENRE_RANK[best.evidence.genre];
   return (
     evidence.score > best.evidence.score ||
     (evidence.score === best.evidence.score && asset.id < best.asset.id)

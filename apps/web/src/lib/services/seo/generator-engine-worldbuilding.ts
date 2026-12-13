@@ -80,6 +80,13 @@ import {
   generateNewsSheetLocal,
   type NewsSheetGeneratorOptions,
 } from "generator-engine/public-news-sheet";
+import {
+  buildMagicSystemPrompt,
+  extractMagicSystemNames,
+  generateMagicSystemLocal,
+  tryParseMagicSystemResponse,
+  type MagicSystemGeneratorOptions,
+} from "generator-engine/public-magic-system";
 import { type OneShotProgressStep } from "generator-engine/one-shot-staged";
 import { getSessionContext } from "./session-context";
 import {
@@ -647,6 +654,64 @@ export class GeneratorEngineWorldbuilding extends GeneratorEngineCore {
         return parseNewsSheetResponse(text);
       },
       () => generateNewsSheetLocal(sheetOptions),
+    );
+  }
+
+  /** Magic system generation delegates to generator-engine (#5694). */
+  async generateMagicSystem(
+    options: MagicSystemGeneratorOptions & {
+      useAI?: boolean;
+      signal?: AbortSignal;
+    } = {},
+  ): Promise<GeneratorOutput> {
+    const { useAI, signal, ...magicOptions } = options;
+    const recentInputs = generationInputHistoryStore.recent("magic-system");
+    const recentNames = generationNameHistoryStore.recent("magic-system");
+    const combinedAvoid = [
+      ...new Set([...(magicOptions.avoidNames ?? []), ...recentNames]),
+    ];
+
+    return this.runWithAIFallback(
+      useAI,
+      async () => {
+        const { systemInstruction, userMessage, resolved } =
+          buildMagicSystemPrompt(
+            { ...magicOptions, avoidNames: combinedAvoid },
+            getSessionContext() + formatRecentInputsNote(recentInputs),
+          );
+        generationInputHistoryStore.record(
+          "magic-system",
+          summarizeResolvedInputs(resolved),
+        );
+        const text = await this.runModel(
+          systemInstruction,
+          userMessage,
+          undefined,
+          false,
+          signal,
+        );
+        const parsed = tryParseMagicSystemResponse(text, resolved);
+        if (!parsed) {
+          throw new Error("Invalid AI magic system response");
+        }
+        generationNameHistoryStore.record(
+          "magic-system",
+          extractMagicSystemNames(parsed),
+        );
+        return parsed;
+      },
+      () => {
+        const local = generateMagicSystemLocal({
+          ...magicOptions,
+          avoidNames: combinedAvoid,
+        });
+        generationNameHistoryStore.record(
+          "magic-system",
+          extractMagicSystemNames(local),
+        );
+        return local;
+      },
+      signal,
     );
   }
 }

@@ -132,6 +132,13 @@ export const sandboxCampaigns: LandingPageConfig = {
       badge: "Example",
     },
     {
+      title: "Codex Cryptica for Crime Sandbox Campaigns",
+      description:
+        "Crews, scores and heat in a modern city? The crime sandbox guide starts there.",
+      href: "/for/crime-sandbox-campaigns",
+      badge: "Guide",
+    },
+    {
       title: "Codex Cryptica for West Marches Campaigns",
       description:
         "Running an open table with a rotating roster and player-scheduled expeditions? Start here.",

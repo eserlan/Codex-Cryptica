@@ -17,7 +17,6 @@
 </script>
 
 {#if suggestions.length}
-  <p class="font-semibold">Suggested labels</p>
   <div class="flex flex-wrap gap-1.5">
     {#each suggestions as proposal, index (proposal.label)}
       <div class="flex max-w-full items-center rounded bg-theme-bg">
@@ -36,9 +35,9 @@
           <span class="wrap-anywhere">{proposal.label}</span>
           {#if !proposal.existing}<span class="font-semibold"> · New</span>{/if}
         </button>
-        <span id={`${uid}-evidence-${index}`} class="sr-only"
-          >{proposal.evidence}</span
-        >
+        <span id={`${uid}-evidence-${index}`} class="sr-only">
+          {proposal.evidence}
+        </span>
         <button
           type="button"
           class={buttonClass}
@@ -57,14 +56,16 @@
       class={buttonClass}
       disabled={saving}
       onclick={() => onAccept(suggestions.map((proposal) => proposal.label))}
-      >Accept all</button
     >
+      Accept all
+    </button>
     <button
       type="button"
       class={buttonClass}
       disabled={saving}
       onclick={() => onDismiss(suggestions.map((proposal) => proposal.label))}
-      >Dismiss all</button
     >
+      Dismiss all
+    </button>
   </div>
 {/if}

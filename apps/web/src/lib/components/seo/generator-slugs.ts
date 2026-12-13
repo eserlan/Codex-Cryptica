@@ -51,6 +51,7 @@ export const GENERATOR_SLUGS = [
   "point-crawl",
   "business",
   "mystery-investigation",
+  "magic-system",
   "random",
 ] as const;
 

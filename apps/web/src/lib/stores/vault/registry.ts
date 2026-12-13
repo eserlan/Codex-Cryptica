@@ -1,11 +1,9 @@
 import { getDB, type VaultRecord } from "../../utils/idb";
-import { createVaultDir, deleteVaultDir, getVaultDir } from "../../utils/opfs";
+import { createVaultDir, deleteVaultDir } from "../../utils/opfs";
 import { sanitizeId } from "../../utils/markdown";
 import { debounce } from "../../utils/debounce";
 import type { PublishRegistry } from "schema";
 import { systemClock } from "#lib/utils/runtime-deps.js";
-
-export { getVaultDir, createVaultDir };
 
 export async function listVaults(): Promise<VaultRecord[]> {
   const db = await getDB();
@@ -35,6 +33,7 @@ export async function createVault(
     createdAt: systemClock.now(),
     lastOpenedAt: systemClock.now(),
     entityCount: 0,
+    artworkMode: "illustrations-first",
     lastInternalChange: systemClock.now(),
     lastSavedToFolder: 0,
     syncState: {

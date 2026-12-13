@@ -436,6 +436,28 @@ const loaders: Record<ValidSlug, LocalGeneratorLoader> = {
           ) || 8,
       } as never) as GeneratorOutput;
   },
+  "magic-system": async () => {
+    const mod = await import("generator-engine/public-magic-system");
+    return (ctx) => {
+      const recentNames = generationNameHistoryStore.recent("magic-system");
+      const ms = (ctx.magicSystem ?? {}) as Record<string, unknown>;
+      const result = mod.generateMagicSystemLocal({
+        ...ms,
+        genre: (ms.genre as string) || ctx.getActiveTheme(),
+        avoidNames: [
+          ...new Set([
+            ...collectSessionNames(ctx.getSessionEntities() as never[]),
+            ...recentNames,
+          ]),
+        ],
+      } as never) as GeneratorOutput;
+      generationNameHistoryStore.record(
+        "magic-system",
+        mod.extractMagicSystemNames(result as never),
+      );
+      return result;
+    };
+  },
 };
 
 export const LOCAL_GENERATOR_SLUGS = Object.keys(loaders) as ValidSlug[];

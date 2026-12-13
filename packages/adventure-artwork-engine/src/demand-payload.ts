@@ -80,6 +80,10 @@ function buildPayload(
     matcherVersion: ARTWORK_MATCHER_VERSION,
     resolutionStatus: effectiveResolutionStatus(matchedAssetId),
     ...assessmentFields(assessment),
+    // Only a non-bundled vocabulary is named, so bundled payloads stay as before.
+    ...(catalogue.vocabularyVersion
+      ? { vocabularyVersion: catalogue.vocabularyVersion }
+      : {}),
   };
   const asset = matchedAssetId
     ? catalogue.publicAssets?.get(matchedAssetId)

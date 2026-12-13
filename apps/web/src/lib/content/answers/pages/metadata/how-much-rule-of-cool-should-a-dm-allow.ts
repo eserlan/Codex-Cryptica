@@ -31,6 +31,13 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-handle-players-going-off-script-as-a-gm",
+  "how-do-i-run-a-successful-session-0",
+  "how-do-i-balance-rpg-combat-encounters-without-a-tpk",
+  "what-do-you-do-with-murder-hobos-in-an-rpg-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-much-rule-of-cool-should-a-dm-allow",
   question: "How much Rule of Cool should a DM allow?",
@@ -47,4 +54,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

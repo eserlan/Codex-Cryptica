@@ -45,6 +45,22 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-create-quest-hooks-without-railroading",
+  "how-do-you-write-a-one-shot-adventure",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-you-generate-useful-rpg-rumours",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "is-my-rpg-campaign-idea-good",
+  "how-do-i-expand-a-simple-rpg-campaign-idea",
+  "how-do-i-prepare-an-rpg-session-step-by-step",
+  "how-much-of-the-plot-should-a-dm-prepare",
+  "how-do-i-prepare-a-dnd-session",
+  "how-do-i-start-a-dnd-campaign",
+  "how-do-i-plan-story-arcs-for-an-rpg-campaign",
+  "what-are-the-classic-must-play-tabletop-rpg-adventures",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-turn-an-rpg-idea-into-an-adventure",
   question: "How do I turn an RPG idea into an adventure?",
@@ -61,4 +77,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

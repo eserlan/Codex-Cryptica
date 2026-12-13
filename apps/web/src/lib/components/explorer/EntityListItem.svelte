@@ -1,5 +1,6 @@
 <script lang="ts">
   import { categories } from "#lib/stores/categories.svelte.js";
+  import EntityArtThumbnail from "../ui/EntityArtThumbnail.svelte";
   import { getIconClass } from "#lib/utils/icon.js";
   import type { Entity } from "schema";
   import { explorerUIStore } from "#lib/stores/ui/explorer-ui.svelte.js";
@@ -166,16 +167,16 @@
       ? 'rounded-r-xl'
       : ''}"
   >
-    <span
-      class="{(entity as any).isVirtual
-        ? 'icon-[lucide--folder]'
-        : getIconClass(
-            cat?.icon,
-          )} h-3.5 w-3.5 shrink-0 transition-colors {typeColor
-        ? ''
-        : 'text-theme-muted group-hover:text-theme-primary'}"
-      style:color={typeColor}
-    ></span>
+    {#if (entity as any).isVirtual}
+      <span
+        class="icon-[lucide--folder] h-3.5 w-3.5 shrink-0"
+        style:color={typeColor}
+      ></span>
+    {:else}
+      <span style:color={typeColor}
+        ><EntityArtThumbnail {entity} icon={getIconClass(cat?.icon)} /></span
+      >
+    {/if}
     <div class="flex-1 min-w-0 flex flex-col gap-0.5">
       <div
         class="truncate font-header text-xs font-bold uppercase tracking-widest text-theme-text transition-colors group-hover:text-theme-primary"

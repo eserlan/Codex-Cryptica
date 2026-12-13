@@ -5,6 +5,7 @@ import type { OneShotAdventure } from "./one-shot-types";
 import type { PointCrawlNetwork } from "./point-crawl-state";
 import type { MysteryGraph } from "./mystery-graph";
 import type { StarSystemBody } from "./public-star-system";
+import type { MagicSystemDocument } from "./public-magic-system-types";
 import type {
   ConstellationPattern,
   ConstellationInterpretation,
@@ -44,6 +45,13 @@ export interface PublicGeneratorOutput {
   content: string;
   lore: string;
   labels: string[];
+  /**
+   * Short lowercase words describing how the subject looks in a portrait
+   * (presentation, apparent age, ancestry, role or attire), as the model
+   * reported them. Used to pick artwork; demand telemetry keeps only reviewed
+   * vocabulary from them. Never saved as vault labels.
+   */
+  visualCues?: string[];
   status: "active" | "draft";
   /** The model was unavailable and the engine fell back to local tables. */
   aiFallback?: boolean;
@@ -84,6 +92,8 @@ export interface PublicGeneratorOutput {
   mysteryGraph?: MysteryGraph;
   /** Structured canonical facts for tomes. */
   tomeFacts?: TomeCanonicalFacts;
+  /** Structured magic system document and linked entities. */
+  magicSystem?: MagicSystemDocument;
   /** Optional rules system id (e.g. "tales-of-the-valiant"). */
   systemId?: string;
   /** Structured game mechanics bundle for supported rules systems. */

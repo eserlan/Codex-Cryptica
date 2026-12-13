@@ -13,13 +13,191 @@ const WORD = /[\p{L}\p{N}_-]/u;
 const MAX_TRIE_TERM_LENGTH = 256;
 
 /**
- * Plain-word IDs made solely of letters (such as "a", "the", or "gate") collide
- * with ordinary prose, so free-text matching skips them while still matching
- * structured or code IDs that include digits, hyphens, or symbols (such as
- * "s2", "42", or "hidden-actor").
+ * Common English nouns, directions, labels, and structural words that collide
+ * with ordinary narration if boundary-matched inside prose when used verbatim
+ * as a record ID. Alphabetic IDs outside this allowlist (of length >= 3) are
+ * boundary-matched in free text so uncommon single-word IDs cannot leak.
+ */
+const COMMON_PLAIN_WORD_ID_ALLOWLIST = new Set<string>([
+  "the",
+  "and",
+  "for",
+  "with",
+  "from",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "old",
+  "new",
+  "dark",
+  "deep",
+  "high",
+  "low",
+  "first",
+  "second",
+  "third",
+  "last",
+  "next",
+  "other",
+  "elsewhere",
+  "unrelated",
+  "unknown",
+  "none",
+  "null",
+  "true",
+  "false",
+  "hidden",
+  "visible",
+  "public",
+  "active",
+  "open",
+  "close",
+  "start",
+  "end",
+  "entry",
+  "exit",
+  "north",
+  "south",
+  "east",
+  "west",
+  "left",
+  "right",
+  "place",
+  "location",
+  "scene",
+  "encounter",
+  "actor",
+  "faction",
+  "clue",
+  "rumour",
+  "rumor",
+  "item",
+  "secret",
+  "ending",
+  "hall",
+  "room",
+  "door",
+  "town",
+  "city",
+  "village",
+  "keep",
+  "gate",
+  "road",
+  "path",
+  "bridge",
+  "tavern",
+  "inn",
+  "crypt",
+  "vault",
+  "camp",
+  "cave",
+  "forest",
+  "woods",
+  "river",
+  "lake",
+  "sea",
+  "harbour",
+  "harbor",
+  "dock",
+  "pier",
+  "jetty",
+  "quay",
+  "mill",
+  "yard",
+  "cellar",
+  "market",
+  "square",
+  "tower",
+  "temple",
+  "shrine",
+  "church",
+  "chapel",
+  "castle",
+  "manor",
+  "house",
+  "home",
+  "shop",
+  "store",
+  "well",
+  "bell",
+  "hub",
+  "guild",
+  "watch",
+  "guard",
+  "guards",
+  "soldier",
+  "knight",
+  "king",
+  "queen",
+  "lord",
+  "lady",
+  "duke",
+  "baron",
+  "prince",
+  "princess",
+  "mayor",
+  "smith",
+  "mage",
+  "wizard",
+  "witch",
+  "priest",
+  "monk",
+  "cleric",
+  "thief",
+  "rogue",
+  "spy",
+  "scout",
+  "guide",
+  "merchant",
+  "captain",
+  "wolf",
+  "rat",
+  "dog",
+  "hound",
+  "horse",
+  "crow",
+  "raven",
+  "bear",
+  "dragon",
+  "key",
+  "ring",
+  "blade",
+  "sword",
+  "dagger",
+  "axe",
+  "bow",
+  "staff",
+  "wand",
+  "shield",
+  "coin",
+  "gold",
+  "silver",
+  "chest",
+  "map",
+  "note",
+  "book",
+  "ledger",
+  "letter",
+  "scroll",
+  "tome",
+  "test",
+  "sample",
+]);
+
+/**
+ * Skips short (< 3 char) or allowlisted common English plain-word IDs that
+ * collide with ordinary prose, while boundary-matching structured/code IDs
+ * ("s2", "42", "hidden-actor") as well as uncommon alphabetic IDs ("vornak",
+ * "xylarion").
  */
 export function isFreeTextMatchableId(id: string): boolean {
-  return id.length > 0 && !/^\p{L}+$/u.test(id);
+  if (id.length === 0) return false;
+  if (!/^\p{L}+$/u.test(id)) return true;
+  return (
+    id.length >= 3 && !COMMON_PLAIN_WORD_ID_ALLOWLIST.has(id.toLowerCase())
+  );
 }
 
 function createNode(fail: Node | null): Node {
@@ -64,7 +242,7 @@ export function createBoundaryMatcher(
   const root = createNode(null);
   const longTerms: string[] = [];
   for (const rawTerm of terms) {
-    const term = rawTerm.toLocaleLowerCase();
+    const term = rawTerm.toLowerCase();
     if (!term) continue;
     if (term.length > MAX_TRIE_TERM_LENGTH) {
       longTerms.push(term);
@@ -74,7 +252,7 @@ export function createBoundaryMatcher(
   }
   assignFailureLinks(root);
   return (rawText) => {
-    const text = rawText.toLocaleLowerCase();
+    const text = rawText.toLowerCase();
     if (hasBoundaryMatch(root, text)) return true;
     for (const term of longTerms) {
       if (hasSingleTermBoundaryMatch(text, term)) return true;

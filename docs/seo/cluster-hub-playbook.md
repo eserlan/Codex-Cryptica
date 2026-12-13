@@ -137,15 +137,18 @@ Two rules that keep this safe:
   different pages will trip `same-job-same-vocabulary`).
 - **`acknowledgedOverlap` does not need to be added in both directions**,
   but do add the reciprocal `relatedIntents` entry on the _existing_ page
-  too, and add the new slug to the existing page's `relatedAnswers` array.
+  when needed. `relatedAnswers` cross-links are symmetrized automatically at
+  registry-build time (`pages/index.ts`, `loader.ts`, and
+  `metadata-registry.ts`), so you do **not** need to edit sibling
+  `pages/<existing-slug>.ts` files solely to add reciprocal links.
 
 Run `bun scripts/discovery-audit.mjs` after adding the entry. Zero new
 warnings is the bar — if you see `same-job-same-vocabulary` naming your new
 page, reword the aliases/`uniqueValue` before shipping, don't ignore it.
 
-Then run `bun sync:answers` (if the answer file wasn't picked up
-automatically) and `bun run check:answer-mesh` to confirm the reciprocal
-link exists.
+Then run `bun sync:answers` (to validate `pages/*.ts` and generate
+`pages/metadata/<slug>.ts`) and `bun run check:answer-mesh` to confirm all links
+resolve and the cluster stays connected.
 
 ## Step 4: Worked examples, generated honestly
 
@@ -251,7 +254,8 @@ each other. Concretely:
 
 - Generator page: add each new answer/example to
   `slugMeta.<slug>.relatedLinks` in `generator-page-meta.ts`.
-- Each answer: add the sibling answer's slug to `relatedAnswers`; add the
+- Each answer: list the sibling answer's slug in `relatedAnswers` (inbound
+  reciprocity is applied automatically at registry-build time); add the
   generator and any relevant sibling tools to `relatedTools`.
 - Each example: `relatedGenerators`, `relatedAnswers` (as full `{title,
   description, href}` link objects, not slugs), and `relatedExamples` (plain
@@ -260,13 +264,12 @@ each other. Concretely:
 Verify with:
 
 ```sh
-bun run check:answer-mesh        # reciprocal answer links, no broken hrefs
+bun run check:answer-mesh        # no broken links, alias conflicts, or cluster orphans
 bun scripts/discovery-audit.mjs  # no dangling relatedIntents, no cannibalization
 ```
 
 Do not force a link that doesn't read naturally just to raise a link count —
-the mesh checker flags _missing_ reciprocity, not link density, and an
-unnatural cross-reference reads as SEO filler to both readers and crawlers.
+an unnatural cross-reference reads as SEO filler to both readers and crawlers.
 
 ## Step 6: Discovery registry entries
 
@@ -317,9 +320,9 @@ grep -c "<new-slug>" apps/web/static/sitemap.xml   # expect >= 1 per new page
 Run, in this order, before opening a PR:
 
 ```sh
-bun sync:answers                        # if a new answer wasn't auto-registered
+bun sync:answers                        # validate pages/*.ts & generate pages/metadata/<slug>.ts
 bun scripts/discovery-audit.mjs         # 0 errors; review any new warnings
-bun run check:answer-mesh               # reciprocal links, no broken hrefs
+bun run check:answer-mesh               # no broken hrefs, cluster connectivity
 cd apps/web && bunx vitest run src/lib/content src/lib/components/seo/generator-page-meta.test.ts src/routes/sitemap.xml
 bunx tsc --noEmit -p .
 ```

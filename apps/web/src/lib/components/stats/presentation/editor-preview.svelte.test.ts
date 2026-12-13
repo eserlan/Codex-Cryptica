@@ -48,6 +48,15 @@ describe("presentation editor preview", () => {
     expect(preview.context.fields[0].value).toBe(7);
   });
 
+  it("names the schema as the template, so system fields preview with their control (#5848)", () => {
+    const preview = createPresentationPreview(
+      () => "[strikes]",
+      () => ({ ...schema, id: "builtin-esser-character" }),
+    );
+    expect(preview.context.templateId).toBe("builtin-esser-character");
+    expect(preview.context.readOnly).toBe(true);
+  });
+
   it("collects nested missing references, unsupported directives, and incompatible displays", () => {
     const preview = createPresentationPreview(
       () =>

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { collectCrawlerTelemetry, type TelemetrySink } from "./collector";
+import { resolvePathCluster } from "./cluster-mapping";
 import type { AiCrawlerEvent } from "./event-model";
 
 describe("collector", () => {
@@ -20,6 +21,7 @@ describe("collector", () => {
         clientIp: "104.210.140.130", // within 104.210.140.128/28
         cf: { country: "US" },
         sinks: [mockSink],
+        resolveClusters: resolvePathCluster,
       },
     );
 
@@ -49,6 +51,7 @@ describe("collector", () => {
       {
         clientIp: "44.208.221.197", // within Perplexity-User range
         cf: { country: "US" },
+        resolveClusters: resolvePathCluster,
       },
     );
 
@@ -115,5 +118,46 @@ describe("collector", () => {
     );
 
     expect(event).not.toBeNull();
+  });
+
+  it("records empty clusters when no resolver is supplied", async () => {
+    const event = await collectCrawlerTelemetry(
+      "https://codexcryptica.com/generators/rumour",
+      "OAI-SearchBot",
+      200,
+      null,
+      { clientIp: "104.210.140.130" },
+    );
+
+    expect(event).not.toBeNull();
+    expect(event?.primaryContentCluster).toBeNull();
+    expect(event?.contentClusters).toEqual([]);
+  });
+
+  it("still records the event when the resolver throws or rejects", async () => {
+    for (const resolveClusters of [
+      () => {
+        throw new Error("boom");
+      },
+      () => Promise.reject(new Error("boom")),
+    ]) {
+      const writeDataPoint = vi.fn();
+      const event = await collectCrawlerTelemetry(
+        "https://codexcryptica.com/generators/rumour",
+        "OAI-SearchBot",
+        200,
+        null,
+        {
+          clientIp: "104.210.140.130",
+          analyticsEngine: { writeDataPoint },
+          resolveClusters,
+        },
+      );
+
+      expect(event).not.toBeNull();
+      expect(event?.primaryContentCluster).toBeNull();
+      expect(event?.contentClusters).toEqual([]);
+      expect(writeDataPoint).toHaveBeenCalledTimes(1);
+    }
   });
 });

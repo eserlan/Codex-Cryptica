@@ -8,6 +8,9 @@ import {
   gameSystemRegistry,
   resolveGameSystemProfile,
   GameSystemProfileSchema,
+  ESSER_SYSTEM_ID,
+  ESSER_SYSTEM_PROFILE,
+  defaultTemplateIdFor,
 } from "./game-system";
 import { EntitySchema } from "./entity";
 
@@ -140,6 +143,71 @@ describe("GameSystemProfile & Registry", () => {
         type: "location",
       });
       expect(parsed.systemId).toBeUndefined();
+    });
+  });
+
+  describe("ESSER profile (#5838)", () => {
+    it("registers ESSER v2.0 with pinned provenance and strikes only", () => {
+      const profile = gameSystemRegistry.get(ESSER_SYSTEM_ID);
+      expect(profile).toEqual(
+        GameSystemProfileSchema.parse(ESSER_SYSTEM_PROFILE),
+      );
+      expect(profile.id).toBe("esser");
+      expect(profile.version).toBe("2.0");
+      expect(profile.provenance?.source).toBe("https://esser.pages.dev/");
+      expect(profile.capabilities.supportedResources).toEqual(["strikes"]);
+      expect(profile.capabilities.hasLuck).toBe(false);
+      expect(profile.capabilities.hasDoom).toBe(false);
+      expect(profile.capabilities.supportedResources).not.toContain("hp");
+    });
+
+    it("lists ESSER alongside the neutral and ToV profiles, unchanged", () => {
+      const ids = gameSystemRegistry.list().map((p) => p.id);
+      expect(ids).toEqual([SYSTEM_NEUTRAL_ID, TOV_SYSTEM_ID, ESSER_SYSTEM_ID]);
+      expect(gameSystemRegistry.get(TOV_SYSTEM_ID).capabilities.hasLuck).toBe(
+        true,
+      );
+      expect(gameSystemRegistry.get(null).id).toBe(SYSTEM_NEUTRAL_ID);
+    });
+
+    it("resolves an ESSER vault but lets an entity override it", () => {
+      expect(resolveGameSystemProfile({ vaultSystemId: "esser" }).id).toBe(
+        ESSER_SYSTEM_ID,
+      );
+      expect(
+        resolveGameSystemProfile({
+          vaultSystemId: "esser",
+          entitySystemId: TOV_SYSTEM_ID,
+        }).id,
+      ).toBe(TOV_SYSTEM_ID);
+    });
+  });
+
+  describe("defaultTemplateIdFor", () => {
+    it("maps character, npc and creature to the profile's templates", () => {
+      expect(defaultTemplateIdFor(ESSER_SYSTEM_PROFILE, "character")).toBe(
+        "builtin-esser-character",
+      );
+      expect(defaultTemplateIdFor(ESSER_SYSTEM_PROFILE, " NPC ")).toBe(
+        "builtin-esser-npc",
+      );
+      expect(defaultTemplateIdFor(ESSER_SYSTEM_PROFILE, "creature")).toBe(
+        "builtin-esser-npc",
+      );
+      expect(defaultTemplateIdFor(TOV_SYSTEM_PROFILE, "creature")).toBe(
+        "builtin-tov-monster",
+      );
+    });
+
+    it("returns nothing for other categories, neutral or missing profiles", () => {
+      expect(defaultTemplateIdFor(ESSER_SYSTEM_PROFILE, "location")).toBe(
+        undefined,
+      );
+      expect(defaultTemplateIdFor(ESSER_SYSTEM_PROFILE, null)).toBe(undefined);
+      expect(defaultTemplateIdFor(SYSTEM_NEUTRAL_PROFILE, "character")).toBe(
+        undefined,
+      );
+      expect(defaultTemplateIdFor(undefined, "character")).toBe(undefined);
     });
   });
 });

@@ -131,6 +131,26 @@ describe("ADVENTURE_PREFLIGHT_HINTS", () => {
     expect(hint).toContain("optional");
     expect(hint).toContain("an unresolved entry does not clear this error");
   });
+
+  it("maps INVALID_FIELD_VISIBILITY as a schema finding with repair guidance", () => {
+    const base = JSON.parse(read(VALID[0] as string).toString("utf8"));
+    base.actors[0].visibility = "gm-only";
+    base.actors[0].fieldVisibility = { summary: "player-visible" };
+    const report = preflightAdventureJson(JSON.stringify(base));
+    expect(report.status).toBe("invalid");
+    expect(report.findings[0]).toMatchObject({
+      category: "schema",
+      code: "INVALID_FIELD_VISIBILITY",
+      path: "actors[0].fieldVisibility.summary",
+      entityId: base.actors[0].id,
+      hint: ADVENTURE_PREFLIGHT_HINTS.INVALID_FIELD_VISIBILITY,
+    });
+    const repair = buildAdventureRepairPrompt(report) as string;
+    expect(repair).toContain("INVALID_FIELD_VISIBILITY");
+    expect(repair).toContain(
+      JSON.stringify(ADVENTURE_PREFLIGHT_HINTS.INVALID_FIELD_VISIBILITY),
+    );
+  });
 });
 
 describe("buildAdventureRepairPrompt", () => {

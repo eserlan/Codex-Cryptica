@@ -36,4 +36,9 @@ export interface SyncStoreDependencies {
   ) => Promise<void>;
   updateEntityCount: (vaultId: string, count: number) => Promise<void>;
   flushPendingSaves?: (timeoutMs?: number) => Promise<void>;
+  hasUnresolvedMirrorWork?: (vaultId: string) => Promise<boolean>;
+  drainMirrorBeforeSync?: (
+    vaultId: string,
+    signal: AbortSignal,
+  ) => Promise<boolean>;
 }

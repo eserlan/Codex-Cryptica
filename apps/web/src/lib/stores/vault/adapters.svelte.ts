@@ -22,6 +22,7 @@ import type {
   IImageProcessor,
 } from "@codex/vault-engine/src/asset-manager";
 import { LocalSyncService, SyncRegistry } from "@codex/sync-engine";
+import { withVaultMirrorLock } from "@codex/runtime";
 import { getDB } from "../../utils/idb";
 import { readOpfsBlob, getDirHandle } from "../../utils/opfs";
 import { pickDirectory } from "../../utils/fs";
@@ -129,6 +130,35 @@ export const fileIOAdapter: IFileIOAdapter = {
   isNotFoundError: (err) => isNotFoundError(err),
 };
 
+async function isSameDirectoryHandle(
+  prevHandle: FileSystemDirectoryHandle | undefined,
+  nextHandle: FileSystemDirectoryHandle,
+): Promise<boolean> {
+  if (!prevHandle || typeof prevHandle.isSameEntry !== "function") {
+    return false;
+  }
+  try {
+    return await prevHandle.isSameEntry(nextHandle);
+  } catch {
+    return false;
+  }
+}
+
+async function clearVaultMirrorMetadata(
+  db: any,
+  vaultId: string,
+): Promise<void> {
+  if (db.objectStoreNames?.contains?.("mirror_pending")) {
+    await new SyncRegistry(db).clearMirrorPendingByVault(vaultId);
+  }
+  if (db.objectStoreNames?.contains?.("sync_registry")) {
+    await new SyncRegistry(db).clearVault(vaultId);
+  }
+  if (typeof db.delete === "function") {
+    await db.delete("settings", `folderBaseline_${vaultId}`);
+  }
+}
+
 export const syncIOAdapter: ISyncIOAdapter = {
   walkDirectory: walkOpfsDirectory as any,
   deleteOpfsEntry: deleteOpfsEntry as any,
@@ -151,13 +181,35 @@ export const syncIOAdapter: ISyncIOAdapter = {
     return handle;
   },
   setLocalHandle: async (vaultId, handle) => {
-    const db = await getDB();
-    await db.put("settings", handle, `folderHandle_${vaultId}`);
+    await withVaultMirrorLock(vaultId, async () => {
+      const db = await getDB();
+      const prevHandle = await db.get("settings", `folderHandle_${vaultId}`);
+      if (!(await isSameDirectoryHandle(prevHandle, handle))) {
+        const prevAuto = await db.get(
+          "settings",
+          `autoMirrorToFolder_${vaultId}`,
+        );
+        if (prevHandle || prevAuto) {
+          await db.put("settings", false, `autoMirrorToFolder_${vaultId}`);
+        }
+        await clearVaultMirrorMetadata(db, vaultId);
+      }
+
+      await db.put("settings", handle, `folderHandle_${vaultId}`);
+    });
   },
   deleteLocalHandle: async (vaultId) => {
-    const db = await getDB();
-    await db.delete("settings", `folderHandle_${vaultId}`);
-    await db.delete("settings", `syncHandle_${vaultId}`);
+    await withVaultMirrorLock(vaultId, async () => {
+      const db = await getDB();
+      if (typeof db.delete === "function") {
+        await db.delete("settings", `folderHandle_${vaultId}`);
+        await db.delete("settings", `syncHandle_${vaultId}`);
+      }
+      if (typeof db.put === "function") {
+        await db.put("settings", false, `autoMirrorToFolder_${vaultId}`);
+      }
+      await clearVaultMirrorMetadata(db, vaultId);
+    });
   },
   parseMarkdown: (text) => parseMarkdown(text) as any,
   showDirectoryPicker: async () => await pickDirectory({ mode: "readwrite" }),

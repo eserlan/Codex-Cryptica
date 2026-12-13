@@ -1,3 +1,15 @@
+import {
+  validateDemandCatalogue,
+  ARTWORK_MATCHER_VERSION,
+  RELEASED_DEMAND_VERSIONS,
+} from "@codex/adventure-artwork-engine/demand";
+import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
+import {
+  BUNDLED_ARTWORK_VOCABULARY,
+  buildArtworkRelease,
+  computeArtworkVocabularyFingerprint,
+  type ArtworkVocabularyDocument,
+} from "@codex/adventure-artwork-engine/vocabulary";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { readFileSync } from "node:fs";
@@ -529,4 +541,597 @@ it("accepts version 7 event claims without accepting location-only scene gaps", 
   expect((await post(db, { ...gap, knownCues: ["market"] }, 3))?.status).toBe(
     400,
   );
+});
+
+const current = await validateDemandCatalogue(seedArtwork);
+if (current.status !== "ready") throw Error("missing fixture");
+describe("origin demand v4", () => {
+  const path = "/api/artwork-demand/v4";
+  const origin = "https://staging.codexcryptica.com";
+  const produced = {
+    ...classified,
+    matcherVersion: ARTWORK_MATCHER_VERSION,
+    catalogueVersion: current.catalogueVersion,
+    origin: "public-generator",
+    signalKind: "generated",
+    requestedGenre: "fantasy",
+    matchedGenre: null,
+  };
+  const encounter = {
+    ...produced,
+    origin: "adventure",
+    signalKind: "encountered",
+  };
+  function setup(
+    releasedVersions?: { matcherVersion: number; catalogueVersion: string }[],
+    bucket?: unknown,
+  ) {
+    const db = createD1();
+    db.sqlite.exec(migration("0005_artwork_demand_origin.sql"));
+    db.sqlite.exec(migration("0007_artwork_demand_vocabulary.sql"));
+    const env: Env = {
+      GEMINI_API_KEY: "test",
+      BUCKET: bucket,
+      ANSWER_AGGREGATES: db,
+      PUBLISH_WRITE_RATE_LIMITER: {
+        limit: vi.fn(async () => ({ success: true })),
+      },
+    };
+    const send = async (body: unknown, from = origin) =>
+      (await handleArtworkDemandRoute(
+        new Request("https://worker.test" + path, {
+          method: "POST",
+          headers: { Origin: from },
+          body: typeof body === "string" ? body : JSON.stringify(body),
+        }),
+        env,
+        path,
+        { now, releasedVersions },
+      ))!;
+    const query = async (filter = "") =>
+      (await handleArtworkDemandRoute(
+        new Request("https://worker.test" + path + "?" + filter),
+        env,
+        path,
+      ))!;
+    return { env, db, send, query };
+  }
+  describe("vocabulary", () => {
+    async function remoteDoc(word = "kobold") {
+      const doc = structuredClone(BUNDLED_ARTWORK_VOCABULARY);
+      doc.label = word;
+      doc.entries.push({ word, facets: ["ancestry"], synonyms: [] });
+      doc.fingerprint = await computeArtworkVocabularyFingerprint(doc);
+      return doc;
+    }
+    const bucketWith = (
+      current: ArtworkVocabularyDocument,
+      previous?: { doc: ArtworkVocabularyDocument; acceptUntil: string },
+    ) => {
+      const files: Record<string, unknown> = {
+        [`artwork-vocabulary/snapshots/${current.fingerprint}.json`]: current,
+        "artwork-vocabulary/active-staging.json": {
+          fingerprint: current.fingerprint,
+          ...(previous
+            ? {
+                previous: {
+                  fingerprint: previous.doc.fingerprint,
+                  acceptUntil: previous.acceptUntil,
+                },
+              }
+            : {}),
+        },
+      };
+      if (previous)
+        files[`artwork-vocabulary/snapshots/${previous.doc.fingerprint}.json`] =
+          previous.doc;
+      return {
+        get: async (key: string) =>
+          key in files
+            ? { text: async () => JSON.stringify(files[key]) }
+            : null,
+      };
+    };
+    const npc = (cue: string) => ({
+      ...produced,
+      type: "npc",
+      knownCues: [cue],
+      demographicCues: [],
+    });
+    const stored = (db: ReturnType<typeof createD1>) =>
+      db.sqlite
+        .prepare(
+          "select vocabulary_version as v, known_cues as k, signature from artwork_cue_demand_v4",
+        )
+        .all();
+
+    it("accepts a known vocabulary, stores its fingerprint and keeps bundled rows unchanged", async () => {
+      const doc = await remoteDoc();
+      const { send, db, query } = setup([], bucketWith(doc));
+      const report = { ...npc("kobold"), vocabularyVersion: doc.fingerprint };
+      expect((await send(report)).status).toBe(200);
+      const [row] = stored(db);
+      expect(row).toMatchObject({ v: doc.fingerprint, k: '["kobold"]' });
+      expect((await (await query()).json()).items[0]).toMatchObject({
+        knownCues: ["kobold"],
+        vocabularyVersion: doc.fingerprint,
+      });
+      // A bundled report is stored with no vocabulary and the old signature.
+      const bundled = setup([]);
+      expect((await bundled.send(npc("wizard"))).status).toBe(200);
+      const [plain] = stored(bundled.db) as {
+        v: string | null;
+        signature: string;
+      }[];
+      expect(plain!.v).toBeNull();
+      const sameWithoutField = setup([], bucketWith(doc));
+      await sameWithoutField.send(npc("wizard"));
+      expect(
+        (stored(sameWithoutField.db) as { signature: string }[])[0]!.signature,
+      ).toBe(plain!.signature);
+    });
+
+    it("rejects an unknown fingerprint with a plain error", async () => {
+      const doc = await remoteDoc();
+      const { send, db } = setup([], bucketWith(doc));
+      const response = await send({
+        ...npc("kobold"),
+        vocabularyVersion: "e".repeat(64),
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({
+        error: "Unknown artwork vocabulary",
+      });
+      expect(
+        (await send({ ...npc("kobold"), vocabularyVersion: "x" })).status,
+      ).toBe(400);
+      expect(stored(db)).toEqual([]);
+    });
+
+    it("accepts the previous snapshot inside acceptUntil and rejects it after", async () => {
+      const previous = await remoteDoc("gnoll");
+      const current = await remoteDoc("kobold");
+      const report = {
+        ...npc("gnoll"),
+        vocabularyVersion: previous.fingerprint,
+      };
+      // `now` in this suite is 2026-11-24.
+      const inside = setup(
+        [],
+        bucketWith(current, {
+          doc: previous,
+          acceptUntil: "2026-11-30T00:00:00Z",
+        }),
+      );
+      expect((await inside.send(report)).status).toBe(200);
+      const expired = setup(
+        [],
+        bucketWith(current, {
+          doc: previous,
+          acceptUntil: "2026-11-23T00:00:00Z",
+        }),
+      );
+      expect((await expired.send(report)).status).toBe(400);
+      expect(stored(expired.db)).toEqual([]);
+    });
+
+    describe("claims under a release's tags", () => {
+      const guard = seedArtwork.find((a) => a.id === "npc-fantasy-guard-03")!;
+      const mood = BUNDLED_ARTWORK_VOCABULARY.entries.find(
+        (e) => e.facets.includes("mood") && !guard.moodCues.includes(e.word),
+      )!.word;
+      async function retagged() {
+        const { document, issues } = await buildArtworkRelease({
+          bundled: BUNDLED_ARTWORK_VOCABULARY,
+          words: [],
+          tags: [
+            {
+              assetId: guard.id,
+              version: guard.version,
+              tags: { ...guard, moodCues: [...guard.moodCues, mood] },
+            },
+          ],
+          seed: seedArtwork,
+          release: 1,
+        });
+        expect(issues).toEqual([]);
+        return document;
+      }
+      const claim = {
+        ...produced,
+        type: "npc",
+        knownCues: ["guard", mood],
+        demographicCues: [],
+        matchedGenre: "fantasy",
+        matchedAssetId: guard.id,
+        resolutionStatus: "catalogue-match",
+        outcome: "exact",
+        gap: "none",
+        candidateQuality: "exact",
+        selectionSource: "catalogue",
+        selectedAssetType: "npc",
+      };
+
+      it("accepts an exact claim that is only true under the release's tags", async () => {
+        const doc = await retagged();
+        const { send, db } = setup([], bucketWith(doc));
+        expect(
+          (await send({ ...claim, vocabularyVersion: doc.fingerprint })).status,
+        ).toBe(200);
+        expect(stored(db)).toHaveLength(1);
+      });
+
+      it("accepts a feature word as a known cue, only under the release that has it", async () => {
+        const { document } = await buildArtworkRelease({
+          bundled: BUNDLED_ARTWORK_VOCABULARY,
+          words: [
+            {
+              word: "scarred",
+              facets: ["feature"],
+              synonyms: [],
+              status: "active",
+              origin: "admin",
+              seq: 1,
+            },
+          ],
+          tags: [
+            {
+              assetId: guard.id,
+              version: guard.version,
+              tags: { ...guard, featureCues: ["scarred"] },
+            },
+          ],
+          seed: seedArtwork,
+          release: 1,
+        });
+        const { send, db } = setup([], bucketWith(document));
+        const report = { ...claim, knownCues: ["guard", "scarred"] };
+        expect(
+          (await send({ ...report, vocabularyVersion: document.fingerprint }))
+            .status,
+        ).toBe(200);
+        expect((await send(report)).status).toBe(400);
+        expect(stored(db)).toHaveLength(1);
+      });
+
+      it("rejects the same claim when no vocabulary is named", async () => {
+        const doc = await retagged();
+        const { send, db } = setup([], bucketWith(doc));
+        expect((await send(claim)).status).toBe(400);
+        expect(stored(db)).toEqual([]);
+      });
+    });
+
+    it("accepts three releases published inside a week and rejects an expired one", async () => {
+      const [a, b, c] = [
+        await remoteDoc("gnoll"),
+        await remoteDoc("kobold"),
+        await remoteDoc("xenomorph"),
+      ];
+      const entry = (doc: ArtworkVocabularyDocument, acceptUntil: string) => ({
+        fingerprint: doc.fingerprint,
+        acceptUntil,
+      });
+      const bucket = (untilA: string) => {
+        const files: Record<string, unknown> = {
+          "artwork-vocabulary/active-staging.json": {
+            fingerprint: c.fingerprint,
+            recent: [entry(b, "2026-11-30T00:00:00Z"), entry(a, untilA)],
+          },
+        };
+        for (const doc of [a, b, c])
+          files[`artwork-vocabulary/snapshots/${doc.fingerprint}.json`] = doc;
+        return {
+          get: async (key: string) =>
+            key in files
+              ? { text: async () => JSON.stringify(files[key]) }
+              : null,
+        };
+      };
+      const inside = setup([], bucket("2026-11-29T00:00:00Z"));
+      for (const [doc, word] of [
+        [a, "gnoll"],
+        [b, "kobold"],
+        [c, "xenomorph"],
+      ] as const)
+        expect(
+          (
+            await inside.send({
+              ...npc(word),
+              vocabularyVersion: doc.fingerprint,
+            })
+          ).status,
+        ).toBe(200);
+      const expired = setup([], bucket("2026-11-23T00:00:00Z"));
+      expect(
+        (
+          await expired.send({
+            ...npc("gnoll"),
+            vocabularyVersion: a.fingerprint,
+          })
+        ).status,
+      ).toBe(400);
+    });
+
+    it("never lets a remote word through a report that names no vocabulary", async () => {
+      const doc = await remoteDoc();
+      const { send, db } = setup([], bucketWith(doc));
+      expect((await send(npc("kobold"))).status).toBe(400);
+      // Nor a word outside the document it does name.
+      expect(
+        (
+          await send({
+            ...npc("sensitive"),
+            vocabularyVersion: doc.fingerprint,
+          })
+        ).status,
+      ).toBe(400);
+      expect(stored(db)).toEqual([]);
+    });
+  });
+  describe("release pairs", () => {
+    const released = {
+      matcherVersion: ARTWORK_MATCHER_VERSION - 2,
+      catalogueVersion: "b".repeat(64),
+    };
+    const rows = (db: ReturnType<typeof createD1>) =>
+      db.sqlite
+        .prepare("select count(*) as n from artwork_cue_demand_v4")
+        .get();
+    it("accepts the current pair", async () => {
+      const { send } = setup([]);
+      expect((await send(produced)).status).toBe(200);
+    });
+    it("accepts a released production pair and keeps its own versions", async () => {
+      const { send, db } = setup([released]);
+      const report = { ...produced, ...released };
+      expect((await send(report)).status).toBe(200);
+      expect(
+        db.sqlite
+          .prepare(
+            "select matcher_version as m, catalogue_version as c from artwork_cue_demand_v4",
+          )
+          .get(),
+      ).toEqual({ m: released.matcherVersion, c: released.catalogueVersion });
+    });
+    it("accepts the pair recorded for production by default", async () => {
+      const { send } = setup();
+      const [recorded] = RELEASED_DEMAND_VERSIONS;
+      expect((await send({ ...produced, ...recorded })).status).toBe(200);
+    });
+    it("rejects an unknown matcher or catalogue and a mixed-up pair", async () => {
+      const { send, db } = setup([released]);
+      for (const change of [
+        { matcherVersion: ARTWORK_MATCHER_VERSION + 1 },
+        { catalogueVersion: "f".repeat(64) },
+        { matcherVersion: released.matcherVersion },
+        { catalogueVersion: released.catalogueVersion },
+      ])
+        expect((await send({ ...produced, ...change })).status).toBe(400);
+      expect(rows(db)).toEqual({ n: 0 });
+    });
+  });
+  it("reconciles raw counts before limits and keeps v3 readers isolated", async () => {
+    const { db, send, query } = setup();
+    expect((await post(db, classified, 3))?.status).toBe(200);
+    expect((await post(db, produced, 3))?.status).toBe(400);
+    expect(await (await send(produced)).json()).toMatchObject({
+      ok: true,
+      protocolVersion: 4,
+    });
+    await send({ ...produced, knownCues: [...produced.knownCues].reverse() });
+    await send(encounter);
+    const delivery = {
+      ...encounter,
+      matchedAssetId: "loc-fantasy-forest-01",
+      matchedGenre: "fantasy",
+      knownCues: ["forest"],
+      resolutionStatus: "catalogue-match",
+      selectionSource: "catalogue",
+      selectedAssetType: "location",
+      outcome: "fallback",
+      displayStatus: "loaded",
+    };
+    expect((await send(delivery)).status).toBe(200);
+    const data = await (await query("limit=1")).json();
+    const loads = await (await query("displayStatus=loaded")).json();
+    expect(loads.totals).toMatchObject({ encountered: 0, delivered: 1 });
+    expect(data).toMatchObject({
+      protocolVersion: 4,
+      // The default filter leaves delivery rows out before totals are taken.
+      totals: {
+        generated: 2,
+        encountered: 1,
+        unknown: 1,
+        attributed: 3,
+        delivered: 0,
+      },
+      items: [
+        {
+          origin: "public-generator",
+          observationCount: 2,
+          effectiveQuality: "missing",
+        },
+      ],
+    });
+    expect(await (await query("origin=unknown")).json()).toMatchObject({
+      items: [
+        {
+          origin: null,
+          signalKind: null,
+          requestedGenre: null,
+          effectiveQuality: "excluded",
+        },
+      ],
+    });
+    expect(
+      await (
+        await query(
+          "signalKind=generated&requestedGenre=fantasy&matchedGenre=unknown&source=versioned",
+        )
+      ).json(),
+    ).toMatchObject({ items: [{ hitCount: 2 }] });
+    expect(
+      await (
+        await query(
+          "origin=adventure&matchedGenre=fantasy&displayStatus=loaded",
+        )
+      ).json(),
+    ).toMatchObject({ items: [{ effectiveQuality: "excluded", hitCount: 1 }] });
+    expect(await (await get(db, "status=all")).json()).toMatchObject({
+      items: [{ hitCount: 1 }],
+    });
+  });
+  it("rejects invalid tuples and filters without echoing or persisting sensitive input", async () => {
+    const { send, query, db } = setup();
+    for (const change of [
+      { origin: "adventure" },
+      { signalKind: "exported" },
+      { requestedGenre: null },
+      { requestedGenre: "western" },
+      { matchedGenre: "fantasy" },
+      { origin: "sensitive" },
+      { name: "sensitive" },
+      { knownCues: ["sensitive"] },
+      { matchedAssetId: "sensitive" },
+      { matcherVersion: 999 },
+      { catalogueVersion: "f".repeat(64) },
+      { displayStatus: "loaded" },
+    ]) {
+      const response = await send({ ...produced, ...change });
+      expect(response.status).toBe(400);
+      expect(await response.text()).not.toContain("sensitive");
+    }
+    for (const q of [
+      "origin=abc",
+      "signalKind=saved",
+      "matchedGenre=xxx",
+      "requestedGenre=xxx",
+      "origin=adventure&signalKind=generated",
+      "limit=-1",
+      "origin=unknown&origin=adventure",
+      "name=secret",
+    ])
+      expect((await query(q)).status).toBe(400);
+    expect((await send([produced])).status).toBe(400);
+    expect((await send(" ".repeat(8193))).status).toBe(413);
+    expect(
+      db.sqlite
+        .prepare("select count(*) as n from artwork_cue_demand_v4")
+        .get(),
+    ).toEqual({ n: 0 });
+  });
+  it("separates direct and broader requests for the same city", async () => {
+    const { send, query } = setup();
+    const city = {
+      ...produced,
+      genre: "science-fiction",
+      matchedGenre: "science-fiction",
+      matchedAssetId: "loc-scifi-city-01",
+      knownCues: ["city"],
+      selectionSource: "catalogue",
+      selectedAssetType: "location",
+      outcome: "exact",
+      candidateQuality: "exact",
+      gap: "none",
+      resolutionStatus: "catalogue-match",
+    };
+    // A themed request is classified under its own genre; a sci-fi stand-in is partial.
+    for (const [requestedGenre, effectiveQuality, outcome] of [
+      ["cyberpunk", "partial", "partial"],
+      ["science-fiction", "exact", "exact"],
+    ]) {
+      const row = {
+        ...city,
+        genre: requestedGenre,
+        requestedGenre,
+        outcome,
+        candidateQuality: outcome,
+        knownCues: ["city"],
+      };
+      expect((await send(row)).status).toBe(200);
+      expect(
+        await (await query("requestedGenre=" + requestedGenre)).json(),
+      ).toMatchObject({
+        items: [
+          {
+            outcome,
+            effectiveQuality,
+            requestedGenre,
+            matchedGenre: "science-fiction",
+            observationCount: 1,
+          },
+        ],
+      });
+    }
+    expect(await (await query()).json()).toMatchObject({
+      totals: { generated: 2 },
+    });
+  });
+  it("records demand under a themed genre and rejects an unknown one", async () => {
+    const { send, query } = setup();
+    for (const genre of ["steampunk", "pirate", "mecha"]) {
+      expect(
+        (await send({ ...produced, genre, requestedGenre: genre })).status,
+      ).toBe(200);
+    }
+    const response = await query("requestedGenre=steampunk");
+    expect(await response.json()).toMatchObject({
+      items: [{ genre: "steampunk", requestedGenre: "steampunk" }],
+    });
+    expect(
+      (
+        await send({
+          ...produced,
+          genre: "grimdark",
+          requestedGenre: "grimdark",
+        })
+      ).status,
+    ).toBe(400);
+  });
+  it("includes staging runs and separates their server-assigned environment", async () => {
+    const { send, query } = setup();
+    for (const from of [
+      origin,
+      "https://codexcryptica.com",
+      "https://staging.codex-cryptica.pages.dev",
+    ])
+      expect((await send(produced, from)).status).toBe(200);
+    expect(await (await query()).json()).toMatchObject({
+      totals: { generated: 3 },
+      items: [
+        { environment: "staging", hitCount: 2 },
+        { environment: "production", hitCount: 1 },
+      ],
+    });
+    expect(await (await query("environment=staging")).json()).toMatchObject({
+      totals: { generated: 2 },
+    });
+  });
+  it("fails closed on environment, rollout and limiter failures", async () => {
+    const { env, send } = setup();
+    expect(
+      (await send(encounter, "https://preview.codex-cryptica.pages.dev"))
+        .status,
+    ).toBe(403);
+    expect((await send(encounter, "http://localhost:5173")).status).toBe(403);
+    expect(
+      (await send({ ...produced, environment: "production" })).status,
+    ).toBe(400);
+    env.PUBLISH_WRITE_RATE_LIMITER = {
+      limit: async () => ({ success: false }),
+    };
+    expect((await send(encounter)).status).toBe(429);
+    env.PUBLISH_WRITE_RATE_LIMITER = {
+      limit: async () => {
+        throw Error("offline");
+      },
+    };
+    expect((await send(encounter)).status).toBe(503);
+    delete env.PUBLISH_WRITE_RATE_LIMITER;
+    expect(await (await send(encounter)).json()).toMatchObject({
+      protocolVersion: 4,
+      retryable: true,
+    });
+  });
 });

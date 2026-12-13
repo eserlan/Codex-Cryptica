@@ -12,10 +12,13 @@ const headersText = readFileSync(
   "utf8",
 );
 
+// Anchored to the start of a line, so "/*" doesn't match inside "/_internal/*".
 const noindexRule = (path: string) =>
   new RegExp(
-    path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
+    "^" +
+      path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
       "\\n\\s+X-Robots-Tag: noindex, nofollow",
+    "m",
   );
 
 describe("workspace robots policy", () => {

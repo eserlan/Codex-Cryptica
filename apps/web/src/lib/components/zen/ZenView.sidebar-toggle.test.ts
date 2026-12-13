@@ -9,7 +9,9 @@ const source = readFileSync(
 describe("ZenView sidebar toggle wiring", () => {
   it("puts an icon-only hide button beside the sidebar, with a tooltip", () => {
     const shown =
-      source.match(/\{#if !sidebarCollapsed\}[\s\S]*?\{:else\}/)?.[0] ?? "";
+      source.match(
+        /\{#if !sidebarCollapsed \|\| isMobileViewport\}[\s\S]*?\{:else\}/,
+      )?.[0] ?? "";
     expect(shown).toContain("<ZenSidebar");
     expect(shown).toContain("onclick={toggleSidebar}");
     expect(shown).toContain('title="Hide sidebar"');

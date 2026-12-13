@@ -423,4 +423,16 @@ describe("ModalUIStore: any open modal counts as open", () => {
   it("reports closed when nothing is open", () => {
     expect(new ModalUIStore().isAnyModalOpen).toBe(false);
   });
+
+  it("tracks requestedSettingsSection when opening settings and clears it on close", () => {
+    const store = new ModalUIStore();
+    expect(store.requestedSettingsSection).toBeNull();
+    store.openSettings("vault", "local-folder-mirror");
+    expect(store.showSettings).toBe(true);
+    expect(store.activeSettingsTab).toBe("vault");
+    expect(store.requestedSettingsSection).toBe("local-folder-mirror");
+    store.closeSettings();
+    expect(store.showSettings).toBe(false);
+    expect(store.requestedSettingsSection).toBeNull();
+  });
 });

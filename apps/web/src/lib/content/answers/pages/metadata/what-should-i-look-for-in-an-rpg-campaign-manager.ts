@@ -29,6 +29,16 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-organise-rpg-campaign-notes",
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "how-do-i-get-players-to-engage-with-my-campaign-world",
+  "what-rpg-system-should-we-try-instead-of-dnd",
+  "how-do-you-keep-track-of-time-in-a-tabletop-campaign",
+  "how-do-i-organise-gm-notes-for-in-person-play",
+  "how-do-i-organise-a-dnd-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "what-should-i-look-for-in-an-rpg-campaign-manager",
   question: "What should I look for in an RPG campaign manager?",
@@ -45,4 +55,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

@@ -103,6 +103,19 @@ describe("importer errors, validator and guide show the same code", () => {
       },
     ],
     [
+      "INVALID_FIELD_VISIBILITY",
+      () => {
+        const doc = baseDocument();
+        doc.actors = [
+          {
+            ...doc.actors[0]!,
+            fieldVisibility: { id: "gm-only" },
+          } as unknown as AdventureJsonV1["actors"][number],
+        ];
+        return doc;
+      },
+    ],
+    [
       "UNRESOLVED_REFERENCE",
       () => {
         const doc = baseDocument();

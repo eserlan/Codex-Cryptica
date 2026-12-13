@@ -59,6 +59,13 @@ const TOPIC_HUBS: Record<string, PublicLabelResult> = {
       "The campaign guide hub for pirate games, exploration, sea travel, ship combat, islands, ports, and factions, with a worked adventure and generators.",
     href: "/topics/pirates",
   },
+  modern: {
+    kind: "topic",
+    title: "Crime & Urban Sandbox Campaigns",
+    summary:
+      "Build a modern tabletop crime sandbox: choose a system, create a city and rival crews, run jobs, track heat, and play solo.",
+    href: "/topics/crime-campaigns",
+  },
   "sci-fi": {
     kind: "topic",
     title: "Star Systems & Sci-Fi Campaign Building",

@@ -30,6 +30,7 @@ describe("isGraphRelevantEntityChange", () => {
 
   it("catches a silhouette change, which is what a node paints without a portrait", () => {
     expect(changed({ silhouette: "gothic-vampire-female" })).toBe(true);
+    expect(changed({ illustrationId: "loc-fantasy-castle-02" })).toBe(true);
   });
 
   it("catches an image focus change, which reframes the portrait in the node", () => {

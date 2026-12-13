@@ -67,6 +67,23 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-should-a-new-dnd-player-learn-first",
+  "how-do-i-read-a-dnd-character-sheet-as-a-beginner",
+  "where-do-i-start-if-i-have-never-played-a-tabletop-rpg",
+  "how-do-i-find-a-tabletop-rpg-group-to-play-with",
+  "how-do-i-run-a-successful-session-0",
+  "how-do-i-start-a-dnd-campaign",
+  "how-do-i-prepare-a-dnd-session",
+  "how-do-i-organise-a-dnd-campaign",
+  "what-can-i-do-on-my-turn-in-dnd-combat",
+  "what-do-i-need-to-bring-to-my-first-dnd-game",
+  "which-dice-do-i-roll-in-dnd-and-when",
+  "what-are-the-pros-and-cons-of-becoming-a-dungeon-master",
+  "how-do-i-get-my-friends-interested-in-playing-dnd",
+  "how-do-i-introduce-children-to-dnd-without-overwhelming-them",
+];
+
 const summary: AnswerSummary = {
   slug: "what-should-a-new-dnd-player-know-before-their-first-game",
   question: "What should a new D&D player know before their first game?",
@@ -83,4 +100,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

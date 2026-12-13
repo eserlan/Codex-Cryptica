@@ -675,6 +675,19 @@ const GENERATOR_CONTINUATION_CONFIGS: Record<
     ctaLabel: CTA_LABEL,
     placement: "near-result",
   },
+  "magic-system": {
+    headline: "Keep this magic tradition linked in your vault",
+    summary:
+      "Save this draft as a Magic System Note alongside its linked Faction and catalyst record in your local Codex vault. Open a completed result rather than a shared text remix to bring across all three connected entries with GM secrets separated.",
+    capabilities: [
+      "Save the main Magic System Note with player-safe rules in content and loopholes, escalation and secrets in GM notes",
+      "Create the linked regulating Faction and focal Item or canon Note with relationships already wired between them",
+      "Text-only shared remixes restore into one private Note in GM notes rather than guessing split entities",
+    ],
+    localFirstNotice: LOCAL_FIRST_NOTICE,
+    ctaLabel: CTA_LABEL,
+    placement: "near-result",
+  },
 };
 
 /**

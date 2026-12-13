@@ -1,11 +1,35 @@
 <script lang="ts">
+  import { browser } from "$app/env";
   import { basePath } from "#lib/utils/base-path.js";
+  import {
+    createDiscoveryViewGuard,
+    trackDiscoveryPageViewed,
+  } from "#lib/services/analytics/discovery-tracking.js";
   import { TOPIC_LAYOUT } from "./topic-layout.js";
 
-  let { children }: { children: import("svelte").Snippet } = $props();
+  let {
+    slug,
+    canonicalPath,
+    children,
+  }: {
+    slug?: string;
+    canonicalPath?: string;
+    children: import("svelte").Snippet;
+  } = $props();
 
   // A bare "/" base would make every link protocol-relative ("//explore").
   const cleanBase = basePath();
+
+  const seenTopic = createDiscoveryViewGuard();
+  $effect(() => {
+    if (!browser || !slug || !canonicalPath) return;
+    if (!seenTopic(slug)) return;
+    trackDiscoveryPageViewed({
+      sourceKind: "topic",
+      sourceId: slug,
+      path: canonicalPath,
+    });
+  });
 </script>
 
 <!-- Page chrome shared by the topic hubs: background, wide canvas, breadcrumb. -->

@@ -141,6 +141,9 @@ function makeFakeEngine(): any {
     generateMysteryInvestigation: vi
       .fn()
       .mockResolvedValue({ type: "note", title: "mystery" }),
+    generateMagicSystem: vi
+      .fn()
+      .mockResolvedValue({ type: "note", title: "magic-system" }),
   };
   return fake;
 }
@@ -203,6 +206,7 @@ function makeBaseCtx(overrides: any) {
     constellation: { genre: "Fantasy" },
     alienRace: { genre: "Sci-Fi" },
     creature: { genre: "Fantasy" },
+    magicSystem: { genre: "Classic Fantasy" },
     getActiveTheme,
     getPlotTwistPremise: () =>
       (overrides.plotPremise as string) ?? "local premise",
@@ -246,8 +250,8 @@ describe("generator-page-generation", () => {
       expect(isStreamableSlug("settlement" as ValidSlug)).toBe(true);
     });
 
-    it("exposes exactly thirteen non-streamable slugs", () => {
-      expect(NON_STREAMABLE_SLUGS).toHaveLength(13);
+    it("exposes exactly fourteen non-streamable slugs", () => {
+      expect(NON_STREAMABLE_SLUGS).toHaveLength(14);
       expect([...NON_STREAMABLE_SLUGS].sort()).toEqual(
         [
           "adventure-generator",
@@ -259,6 +263,7 @@ describe("generator-page-generation", () => {
           "heist",
           "holiday",
           "language-generator",
+          "magic-system",
           "mystery-investigation",
           "one-shot-adventure-generator",
           "point-crawl",
@@ -303,6 +308,23 @@ describe("generator-page-generation", () => {
       expect(nextPrompt.prompt.userMessage).toContain(
         `Already used names — do not reuse: ${recordedNames.join(", ")}`,
       );
+    });
+
+    it("dispatches magic-system locally with recent-name history avoidance and keeps staged progress off", async () => {
+      const ctx = makeCtx();
+      ctx.magicSystem = {
+        genre: "Cyberpunk / Corporate",
+        designApproach: "Hard (Explicit Rules & Limits)",
+      };
+      delete ctx.engine;
+      const handlers = createGeneratorHandlers(ctx);
+      expect(showsStagedProgress("magic-system")).toBe(false);
+
+      const first = await handlers["magic-system"](false);
+      expect(first.type).toBe("note");
+      expect(first.kind).toBe("magic-system");
+      const recorded = generationNameHistoryStore.recent("magic-system");
+      expect(recorded).toContain(first.title);
     });
 
     it.each([

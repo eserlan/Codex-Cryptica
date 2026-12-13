@@ -28,6 +28,13 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-do-you-manage-a-campaign-timeline-in-an-rpg",
+  "how-do-you-keep-track-of-time-in-a-tabletop-campaign",
+  "how-do-i-structure-a-dnd-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "xp-leveling-vs-milestone-leveling",
   question: "XP vs milestone levelling: which should I use?",
@@ -44,4 +51,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

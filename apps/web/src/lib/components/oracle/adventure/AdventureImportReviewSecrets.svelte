@@ -11,6 +11,9 @@
   import AdventureReviewUnresolvedMarker from "./AdventureReviewUnresolvedMarker.svelte";
   import AdventureReviewSourceCitation from "./AdventureReviewSourceCitation.svelte";
   import AdventureReviewEpistemicBadge from "./AdventureReviewEpistemicBadge.svelte";
+  import AdventureReviewExtraGmFields from "./AdventureReviewExtraGmFields.svelte";
+  import AdventureReviewRecordBadges from "./AdventureReviewRecordBadges.svelte";
+  import AdventureReviewFieldRow from "./AdventureReviewFieldRow.svelte";
 
   let { draft }: { draft: AdventureJsonV1 } = $props();
 
@@ -81,21 +84,34 @@
   >
     {#snippet recordHeaderBadges(entry)}
       {@const ending = entry.item as AdventureJsonEnding}
-      <AdventureReviewSourceCitation sourceRef={ending.sourceRef} />
-      <AdventureReviewUnresolvedMarker
-        entityId={ending.id}
-        count={unresolvedByEntityId.get(ending.id) ?? 0}
+      <AdventureReviewRecordBadges
+        collection="endings"
+        index={entry.index}
+        record={ending}
+        unresolvedCount={unresolvedByEntityId.get(ending.id) ?? 0}
+        showVisibility={false}
       />
-      <AdventureReviewEpistemicBadge status={ending.epistemicStatus} />
     {/snippet}
     {#snippet recordBody(entry)}
       {@const ending = entry.item as AdventureJsonEnding}
-      <p class="text-sm text-theme-text">{ending.description}</p>
+      <AdventureReviewFieldRow
+        record={ending}
+        field="description"
+        text={ending.description}
+        textClass="text-sm text-theme-text"
+      />
       {#if ending.conditions && ending.conditions.length > 0}
-        <p class="text-xs text-theme-text">
-          Conditions: {ending.conditions.join("; ")}
-        </p>
+        <AdventureReviewFieldRow
+          record={ending}
+          field="conditions"
+          text={ending.conditions.join("; ")}
+          prefix="Conditions: "
+        />
       {/if}
+      <AdventureReviewExtraGmFields
+        record={ending}
+        displayedFields={["description", "conditions"]}
+      />
     {/snippet}
   </AdventureImportReviewCollectionSection>
 {/if}

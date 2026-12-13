@@ -26,6 +26,11 @@ describe("SyncRegistry", () => {
         db.createObjectStore("cloud_sync_metadata", {
           keyPath: "vaultId",
         });
+
+        const mirrorPendingStore = db.createObjectStore("mirror_pending", {
+          keyPath: ["vaultId", "filePath"],
+        });
+        mirrorPendingStore.createIndex("by-vault", "vaultId");
       },
     });
 
@@ -198,6 +203,105 @@ describe("SyncRegistry", () => {
       };
       await registry.putCloudMetadata(meta);
       expect(await registry.getCloudMetadata("v1")).toEqual(meta);
+    });
+  });
+
+  describe("Mirror Pending Queue", () => {
+    it("puts, gets, queries by vault, and deletes mirror pending entries", async () => {
+      const entry1 = {
+        vaultId: "v1",
+        filePath: "characters/hero.md",
+        op: "put" as const,
+        status: "pending" as const,
+        version: "ver-1",
+        enqueuedAt: 100,
+        updatedAt: 100,
+        attempts: 0,
+      };
+      const entry2 = {
+        vaultId: "v1",
+        filePath: "characters/villain.md",
+        op: "delete" as const,
+        status: "conflict" as const,
+        version: "ver-2",
+        enqueuedAt: 110,
+        updatedAt: 120,
+        attempts: 1,
+        conflictReason: "external_edit" as const,
+      };
+      const otherVault = {
+        vaultId: "v2",
+        filePath: "notes/other.md",
+        op: "put" as const,
+        status: "pending" as const,
+        version: "ver-3",
+        enqueuedAt: 130,
+        updatedAt: 130,
+        attempts: 0,
+      };
+
+      await registry.putMirrorPending(entry1);
+      await registry.putMirrorPending(entry2);
+      await registry.putMirrorPending(otherVault);
+
+      expect(
+        await registry.getMirrorPending("v1", "characters/hero.md"),
+      ).toEqual(entry1);
+      expect(
+        await registry.getMirrorPending("v1", "missing.md"),
+      ).toBeUndefined();
+
+      const v1Entries = await registry.getMirrorPendingByVault("v1");
+      expect(v1Entries).toHaveLength(2);
+      expect(v1Entries.map((e) => e.filePath).sort()).toEqual([
+        "characters/hero.md",
+        "characters/villain.md",
+      ]);
+
+      await registry.deleteMirrorPending("v1", "characters/hero.md");
+      expect(
+        await registry.getMirrorPending("v1", "characters/hero.md"),
+      ).toBeUndefined();
+
+      await registry.clearMirrorPendingByVault("v1");
+      expect(await registry.getMirrorPendingByVault("v1")).toHaveLength(0);
+      expect(await registry.getMirrorPendingByVault("v2")).toHaveLength(1);
+    });
+
+    it("clears mirror pending entry only when expectedVersion matches", async () => {
+      await registry.putMirrorPending({
+        vaultId: "v1",
+        filePath: "hero.md",
+        op: "put",
+        status: "pending",
+        version: "v-new",
+        enqueuedAt: 100,
+        updatedAt: 200,
+        attempts: 0,
+      });
+
+      const mismatched = await registry.deleteMirrorPendingIfVersion(
+        "v1",
+        "hero.md",
+        "v-old",
+      );
+      expect(mismatched).toBe(false);
+      expect(await registry.getMirrorPending("v1", "hero.md")).toBeDefined();
+
+      const matched = await registry.deleteMirrorPendingIfVersion(
+        "v1",
+        "hero.md",
+        "v-new",
+      );
+      expect(matched).toBe(true);
+      expect(await registry.getMirrorPending("v1", "hero.md")).toBeUndefined();
+
+      const missing = await registry.deleteMirrorPendingIfVersion(
+        "v1",
+        "hero.md",
+        "v-new",
+      );
+      expect(missing).toBe(false);
     });
   });
 });

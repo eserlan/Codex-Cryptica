@@ -44,6 +44,11 @@ vi.mock(
   () => ({ default: vi.fn() }),
 );
 
+const { policy } = vi.hoisted(() => ({ policy: { aiDisabled: false } }));
+vi.mock("#lib/stores/ui/discovery-policy.svelte.js", () => ({
+  discoveryPolicyStore: policy,
+}));
+
 vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
   modalUIStore: {
     openGeneratorWorkflowForEntity: vi.fn(),
@@ -60,11 +65,12 @@ const entity = {
   connections: [],
 } as any;
 
-const renderZen = () =>
+const renderZen = (isEditing = false) =>
   render(ZenContent, {
     entity,
-    editState: { isEditing: false } as any,
+    editState: { isEditing, content: "", lore: "" } as any,
     scrollContainer: undefined,
+    onDelete: async () => {},
   });
 
 const follows = (a: Node, b: Node) =>
@@ -73,16 +79,31 @@ const follows = (a: Node, b: Node) =>
 afterEach(() => {
   cleanup();
   (vault as any).isGuest = false;
+  policy.aiDisabled = false;
 });
 
 describe("ZenContent ordering", () => {
-  it("reads text, then GM notes, then tools for an owner with lore", () => {
+  it("reads text, revise, connections, GM notes, then tools", () => {
     renderZen();
-    const text = screen.getByTestId("entity-main-text");
-    const gmNotes = screen.getByTestId("entity-gm-notes");
-    const tools = screen.getByTestId("entity-overview-tools");
-    expect(follows(text, gmNotes)).toBe(true);
-    expect(follows(gmNotes, tools)).toBe(true);
+    const sections = [
+      screen.getByTestId("entity-main-text"),
+      screen.getByRole("button", { name: "AI Revise Chronicle and Lore" }),
+      screen.getByRole("heading", { name: "Connections" }),
+      screen.getByTestId("entity-gm-notes"),
+      screen.getByTestId("entity-overview-tools"),
+    ];
+    for (let i = 1; i < sections.length; i++) {
+      expect(follows(sections[i - 1], sections[i])).toBe(true);
+    }
+  });
+
+  it("offers no AI Revise when AI is turned off", () => {
+    policy.aiDisabled = true;
+    renderZen();
+    expect(
+      screen.queryByRole("button", { name: "AI Revise Chronicle and Lore" }),
+    ).toBeNull();
+    expect(screen.getByTestId("entity-main-text")).toBeTruthy();
   });
 
   it("puts nothing above the text and has no chronicle heading", () => {
@@ -102,5 +123,17 @@ describe("ZenContent ordering", () => {
     renderZen();
     expect(screen.queryByTestId("entity-gm-notes")).toBeNull();
     expect(screen.queryByTestId("entity-overview-tools")).toBeNull();
+  });
+
+  it("ends with the phone delete button while editing", () => {
+    renderZen(true);
+    const remove = screen.getByRole("button", { name: "DELETE ENTITY" });
+    expect(follows(screen.getByTestId("entity-main-text"), remove)).toBe(true);
+  });
+
+  it("offers a guest no delete button", () => {
+    (vault as any).isGuest = true;
+    renderZen(true);
+    expect(screen.queryByRole("button", { name: "DELETE ENTITY" })).toBeNull();
   });
 });

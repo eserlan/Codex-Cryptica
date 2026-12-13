@@ -6,21 +6,24 @@
     rollStatSheetDiceField,
     rollStatSheetDicePoolField,
   } from "#lib/utils/stat-sheet-field-actions.js";
-  import TovLuckControl from "../stats/TovLuckControl.svelte";
-  import TovDoomControl from "../stats/TovDoomControl.svelte";
-  import { isTovLuckField, isTovDoomField } from "@codex/stat-sheet-engine";
+  import { resolveSheetFieldControls } from "../stats/field-controls.js";
+  import EsserCheckPanel from "../stats/esser/EsserCheckPanel.svelte";
+  import { esserSheetActions } from "../stats/esser/esser-sheet-actions.js";
 
   let { entity }: { entity: Entity } = $props();
 
   const readOnly = $derived(vault.isGuest);
   const fields = $derived(entity.statSheet?.fields ?? []);
-  // ToV Luck and Doom are always shown so the token and the sheet never diverge.
+  // System counters (ToV Luck/Doom, ESSER Strikes) are always shown so the
+  // token and the sheet never diverge (#5839).
+  const fieldControls = $derived(
+    resolveSheetFieldControls(entity.statSheet?.templateId, fields, "token"),
+  );
   const favorited = $derived(
     fields.filter(
       (f: StatSheetField) =>
         (f.favorite && f.type !== "heading") ||
-        isTovLuckField(entity.statSheet?.templateId, f) ||
-        isTovDoomField(entity.statSheet?.templateId, f),
+        fieldControls.get(f.id)?.pinOnToken === true,
     ),
   );
 
@@ -31,6 +34,18 @@
       ),
     );
   }
+
+  // #5839: ESSER tokens can open a compact check panel.
+  const esser = $derived(
+    esserSheetActions(entity.statSheet?.templateId, fields, (fieldId, value) =>
+      persistFields(
+        fields.map((f: StatSheetField) =>
+          f.id === fieldId ? { ...f, value } : f,
+        ),
+      ),
+    ),
+  );
+  let checkOpen = $state(false);
 
   function persistFields(nextFields: StatSheetField[]) {
     if (readOnly) return;
@@ -68,19 +83,13 @@
     data-testid="token-quick-stats"
   >
     {#each favorited as field (field.id)}
-      {#if isTovLuckField(entity.statSheet?.templateId, field)}
-        <TovLuckControl
+      {#if fieldControls.get(field.id)}
+        {@const control = fieldControls.get(field.id)!}
+        <control.component
           {field}
           {readOnly}
-          onChange={(value) => setCounterValue(field, value)}
-          testIdPrefix="token-tov-luck"
-        />
-      {:else if isTovDoomField(entity.statSheet?.templateId, field)}
-        <TovDoomControl
-          {field}
-          {readOnly}
-          onChange={(value) => setCounterValue(field, value)}
-          testIdPrefix="token-tov-doom"
+          onChange={(value: number) => setCounterValue(field, value)}
+          testIdPrefix={control.testIdPrefix}
         />
       {:else if field.type === "counter"}
         <div
@@ -262,6 +271,29 @@
         </div>
       {/if}
     {/each}
+    {#if esser}
+      <button
+        type="button"
+        class="flex h-8 items-center gap-1 self-start rounded border border-theme-text/70 px-2 text-xs text-theme-text hover:border-theme-primary"
+        aria-expanded={checkOpen}
+        onclick={() => (checkOpen = !checkOpen)}
+        data-testid="token-esser-check-toggle"
+      >
+        <span class="icon-[lucide--dices] h-3.5 w-3.5" aria-hidden="true"
+        ></span>
+        Check
+      </button>
+      {#if checkOpen}
+        <EsserCheckPanel
+          {fields}
+          templateId={entity.statSheet?.templateId}
+          title={entity.title}
+          compact
+          onApplyStrike={readOnly ? undefined : esser.applyStrike}
+          testIdPrefix="token-esser-check"
+        />
+      {/if}
+    {/if}
   </div>
 {:else}
   <p class="text-micro text-theme-muted" data-testid="token-quick-stats-empty">

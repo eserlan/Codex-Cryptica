@@ -37,3 +37,8 @@
 
 **Learning:** The goal invitation is intentionally hidden while the empty-vault FrontPage is visible, so onboarding tests must clear that first-run prompt before looking for the invitation.
 **Action:** Wait for `onboardingStore`, then call `dismissFrontPage` before exercising the goal invitation or tour.
+
+## 2026-12-11 - Use exact locators for overlapping UI copy
+
+**Learning:** Playwright text and title locators match substrings by default, so responsive labels and modal close controls can make otherwise correct assertions ambiguous.
+**Action:** Use exact matches when the UI intentionally exposes longer desktop labels or distinct close-control titles.

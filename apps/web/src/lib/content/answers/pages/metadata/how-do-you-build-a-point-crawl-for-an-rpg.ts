@@ -36,6 +36,20 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-is-a-point-crawl",
+  "how-do-you-make-travel-interesting-in-a-tabletop-rpg",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "point-crawl-vs-hex-crawl",
+  "what-ttrpg-should-i-use-for-a-fantasy-dungeon-crawl",
+  "what-rpg-map-making-tool-should-i-use",
+  "how-do-i-run-exploration-in-a-huge-ruined-city",
+  "how-do-i-create-interesting-islands-and-ports-for-a-pirate-campaign",
+  "how-do-i-make-sea-travel-interesting-in-a-ttrpg",
+  "how-do-i-run-a-pirate-campaign-focused-on-exploration",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-build-a-point-crawl-for-an-rpg",
   question: "How do you build a point crawl for an RPG?",
@@ -52,4 +66,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

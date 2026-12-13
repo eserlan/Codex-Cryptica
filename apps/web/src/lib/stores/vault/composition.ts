@@ -14,6 +14,8 @@ import { EntityPersistenceService } from "./entity-persistence";
 import { EntityMutationService } from "./entity-mutations";
 import { SyncStore } from "./sync-store.svelte";
 import { SyncCoordinator } from "@codex/vault-engine";
+import { withVaultMirrorLock } from "@codex/runtime";
+import { folderMirrorStore } from "./folder-mirror.svelte";
 import {
   createSyncEngine,
   syncIOAdapter,
@@ -74,6 +76,8 @@ export function createVaultSyncStore(
           syncIOAdapter,
           engine,
           syncNotifier,
+          withVaultMirrorLock,
+          folderMirrorStore.getSyncCoordinatorHooks(),
         );
       }
       return vault.syncCoordinator;
@@ -90,6 +94,14 @@ export function createVaultSyncStore(
       vaultRegistry.updateEntityCount(vId, count),
     flushPendingSaves: (timeoutMs) =>
       vault.entityStore?.flushPendingSaves(timeoutMs),
+    hasUnresolvedMirrorWork: (vId) => folderMirrorStore.hasUnresolvedWork(vId),
+    drainMirrorBeforeSync: async (vId, signal) => {
+      const summary = await folderMirrorStore.drainVault(vId, {
+        signal,
+        includeErrors: true,
+      });
+      return summary.status === "up_to_date" || summary.status === "disabled";
+    },
   });
 }
 
@@ -168,6 +180,7 @@ export function createVaultLifecycle(
     getActiveFolderHandle: () => vault.getActiveFolderHandle(),
     loadFiles: (skipSync) => vault.loadFiles(skipSync),
     flushPendingSaves: () => vault.entityStore.flushPendingSaves(),
+    flushMirrorQueue: () => folderMirrorStore.flushAll(),
     ensureServicesInitialized: async () => {
       await vault.serviceRegistry.ensureInitialized();
     },

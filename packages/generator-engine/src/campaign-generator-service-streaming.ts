@@ -422,6 +422,9 @@ export class CampaignGeneratorStreamingService extends CampaignGeneratorAIGenera
       case "council-vote":
         yield* this.generateCouncilVoteDraftStream(request, signal);
         return;
+      case "magic-system":
+        yield* this.generateGenericDraftFallback(request, signal);
+        return;
       default:
         yield* this.generateGenericDraftStream(request, signal);
     }

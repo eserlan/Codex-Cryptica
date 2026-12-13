@@ -5,12 +5,23 @@ const readComponent = (relPath: string) =>
   readFileSync(`${process.cwd()}/src/lib/components/${relPath}`, "utf8");
 
 describe("Entity detail density, clipping, target sizes, and accessible names (#5588)", () => {
-  it("reorders ZenView overview in DOM order so body content renders above the sidebar on mobile", () => {
+  it("renders the ZenView sidebar (labels, portrait) before the text at every width (#5820)", () => {
     const zenView = readComponent("zen/ZenView.svelte");
-    expect(zenView).toContain('matchMedia("(max-width: 767px)")');
-    expect(zenView).toContain("{#if !isMobileViewport}");
-    expect(zenView).toContain("{#if isMobileViewport}");
+    const renders = zenView.match(/\{@render zenSidebarBlock\(\)\}/g) ?? [];
+
+    // One unconditional render, ahead of the content, with no CSS reordering.
+    expect(renders).toHaveLength(1);
+    expect(zenView.indexOf("{@render zenSidebarBlock()}")).toBeLessThan(
+      zenView.indexOf("<ZenContent"),
+    );
+    expect(zenView).not.toContain("{#if isMobileViewport}");
     expect(zenView).not.toContain("order-2");
+  });
+
+  it("keeps the labels and portrait on phones even when the desktop sidebar is collapsed (#5820)", () => {
+    const zenView = readComponent("zen/ZenView.svelte");
+
+    expect(zenView).toContain("{#if !sidebarCollapsed || isMobileViewport}");
   });
 
   it("keeps desktop panel header actions non-wrapping and allows tabs to wrap without clipping", () => {
@@ -20,7 +31,7 @@ describe("Entity detail density, clipping, target sizes, and accessible names (#
 
     expect(actionBar).toContain("flex-nowrap");
     expect(actionBar).not.toContain("flex-wrap");
-    expect(detailHeader).toContain("shrink-0 flex-nowrap");
+    expect(detailHeader).toContain("@[36rem]:flex-nowrap");
     expect(detailTabs).toContain("md:flex-wrap md:overflow-visible");
   });
 
@@ -58,19 +69,31 @@ describe("Entity detail density, clipping, target sizes, and accessible names (#
       'aria-label="Revise Chronicle and Lore with AI"',
     );
 
-    // Visible text is "REGENERATE"
-    expect(zenSidebar).toContain(
-      'aria-label="Regenerate: Revise Chronicle and Lore"',
-    );
-    expect(zenSidebar).not.toContain('aria-label="Revise Chronicle and Lore"');
+    // Text revision has one control, beside the text; the image menu does not
+    // repeat it (#5820).
+    expect(zenSidebar).not.toContain("openRevisionDialog");
   });
 
-  it("compacts non-Edit action labels at <= 440px so More never clips in the 384px desktop side panel (#5624)", () => {
+  it("keeps every toolbar button 44px, matching the fitting maths (#5794)", () => {
     const actionBar = readComponent("entity-detail/EntityActionBar.svelte");
     const actionMenu = readComponent("entity-detail/EntityActionMenu.svelte");
 
-    expect(actionBar).toContain("@max-[440px]:hidden");
-    expect(actionMenu).toContain("@max-[440px]:hidden");
+    for (const source of [actionBar, actionMenu]) {
+      expect(source).toContain("h-[44px] w-[44px]");
+    }
+    expect(actionBar).toContain("gap-[4px]");
+  });
+
+  it("gives the toolbar its own row on narrow detail panels (#5794)", () => {
+    const detailHeader = readComponent("entity-detail/DetailHeader.svelte");
+
+    expect(detailHeader).toContain('class="@max-[36rem]:w-full"');
+    expect(detailHeader).not.toContain("@max-[36rem]:order-last");
+
+    const toolbarIndex = detailHeader.indexOf("<EntityActionBar");
+    const closeButtonIndex = detailHeader.indexOf('aria-label="Close panel"');
+    expect(toolbarIndex).toBeGreaterThan(-1);
+    expect(closeButtonIndex).toBeGreaterThan(toolbarIndex);
   });
 
   it("provides a mobile-only horizontal scroll fade affordance on DetailTabs (#5624)", () => {

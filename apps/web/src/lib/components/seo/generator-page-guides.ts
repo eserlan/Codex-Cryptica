@@ -1855,6 +1855,59 @@ export const SLUG_GUIDES: Partial<Record<ValidSlug, GeneratorGuide>> = {
       },
     ],
   },
+  "magic-system": {
+    summary:
+      "Match your magic tradition to what the campaign actually tests at the table, whether that means codified craft, mysterious omens or something contested in between. Aligning source, failure and social pressure keeps hard limits purposeful and stops soft magic from turning vague.",
+    tips: [
+      {
+        title: "Start from how predictable the rules should feel",
+        detail:
+          "Use System Design to pick Hard (Explicit Rules & Limits), Hybrid (Structured Craft, Uncanny Edges) or Soft (Mysterious, Atmospheric & Unbounded). Hard and Hybrid pair Primary Capabilities directly with tangible costs, whereas Soft defaults Limits & Costs (Optional) to Optional / Unquantified (Mystery & Wonder) so wonder rests on restraint rather than a mana ledger.",
+      },
+      {
+        title: "Treat failure as trouble, not a wasted turn",
+        detail:
+          "Pair Source & Access with Failure Behaviour so every miscast changes the scene in front of the characters. Quiet Fizzles rewards careful scouting, Runaway Backlash turns risky bargains into shared hazards, and Uncanny Attention invites rival eyes before the party can slip away.",
+      },
+      {
+        title: "Trace who licenses or hides the craft",
+        detail:
+          "Set Learning & Progression and World Impact Focus according to who wants control over practitioners. Guild certification puts weigh-houses and licences at odds with unlicensed hedges, whereas personal ordeals keep lore scarce across isolated shrines or street crews.",
+      },
+      {
+        title: "Anchor abstract rules with one concrete scarcity",
+        detail:
+          "Use Optional Campaign Context to name a port charter, scarce alloy, temple taboo or patron already in play. Even a single named reagent or banned district turns abstract power into territory worth bargaining over at the table.",
+      },
+    ],
+    linksTitle: "Put your magic system into play",
+    links: [
+      {
+        href: "/answers/how-do-you-create-a-magic-system",
+        label: "Structure magic around limits and consequences",
+        description:
+          "See the four structural pillars that turn abstract spells into setting identity.",
+      },
+      {
+        href: "/answers/how-common-should-magic-be-in-a-fantasy-world",
+        label: "Decide how common practitioners should be",
+        description:
+          "Balance everyday utility, rarity and local institutions without breaking logistics.",
+      },
+      {
+        href: "/answers/how-does-magic-affect-politics-and-government",
+        label: "Trace how magic reshapes law and succession",
+        description:
+          "Follow licensed casters, courts and anti-magic counters from local rules to rulers.",
+      },
+      {
+        href: "/answers/how-does-magic-create-social-classes-and-inequality",
+        label: "See who profits and who is shut out",
+        description:
+          "Use training barriers and material scarcity to build lasting social friction.",
+      },
+    ],
+  },
 };
 
 export function defaultGuideForSlug(

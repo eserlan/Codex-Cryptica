@@ -43,6 +43,18 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-pace-an-rpg-one-shot",
+  "can-you-play-a-tabletop-rpg-in-30-minute-sessions",
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "how-do-you-make-a-tabletop-rpg-session-more-engaging",
+  "how-do-you-recap-a-ttrpg-session",
+  "how-do-you-run-a-campaign-when-you-only-play-once-a-month",
+  "how-do-i-prepare-an-rpg-session-step-by-step",
+  "how-do-you-help-players-remember-what-happened-in-a-ttrpg-campaign",
+  "how-do-i-enjoy-tabletop-rpgs-again",
+];
+
 const summary: AnswerSummary = {
   slug: "how-long-should-a-ttrpg-session-be",
   question: "How long should a TTRPG session be?",
@@ -59,4 +71,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

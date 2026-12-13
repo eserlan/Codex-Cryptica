@@ -13,16 +13,13 @@ import {
   type AgentClassification,
 } from "./agent-taxonomy";
 import {
-  resolvePathCluster,
-  type PathClusterMetadata,
-} from "./cluster-mapping";
-import {
   sanitizeCacheStatus,
   sanitizeCountryCode,
   toAnalyticsEngineDataPoint,
   type AiCrawlerEvent,
   type AnalyticsEngineDataPoint,
 } from "./event-model";
+import type { PathClusterMetadata } from "./route-path";
 import {
   verifyAiCrawler,
   type CloudflareCfProperties,
@@ -43,6 +40,13 @@ export interface CollectorContext {
   analyticsEngine?: AnalyticsEngineBinding | null;
   sinks?: TelemetrySink[];
   now?: () => string;
+  /**
+   * Resolves content clusters for a request URL. Optional: without it, or if
+   * it throws, the event is still recorded with empty clusters.
+   */
+  resolveClusters?: (
+    requestUrl: string,
+  ) => Promise<PathClusterMetadata> | PathClusterMetadata;
 }
 
 /**
@@ -79,7 +83,7 @@ export async function collectCrawlerTelemetry(
     );
 
     // 4. Content cluster resolution
-    const clusterMeta: PathClusterMetadata = resolvePathCluster(requestUrl);
+    const clusterMeta = await resolveClusterMeta(requestUrl, context);
 
     // 5. Extract edge metadata
     let rawCacheStatus: string | null = null;
@@ -126,6 +130,22 @@ export async function collectCrawlerTelemetry(
       console.warn("[CrawlerObservability] Fail-silent collection error:", err);
     }
     return null;
+  }
+}
+
+async function resolveClusterMeta(
+  requestUrl: string,
+  context?: CollectorContext,
+): Promise<PathClusterMetadata> {
+  const empty: PathClusterMetadata = {
+    primaryContentCluster: null,
+    contentClusters: [],
+  };
+  if (!context?.resolveClusters) return empty;
+  try {
+    return (await context.resolveClusters(requestUrl)) ?? empty;
+  } catch {
+    return empty;
   }
 }
 

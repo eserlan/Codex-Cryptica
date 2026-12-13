@@ -68,6 +68,17 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-give-specialist-characters-spotlight",
+  "how-do-i-run-spies-and-infiltrators-in-an-rpg",
+  "how-do-i-run-an-investigator-without-sidelining-the-party",
+  "how-do-i-get-my-rpg-party-to-work-together",
+  "how-do-you-run-a-heist-in-a-tabletop-rpg",
+  "how-do-i-run-hackers-or-netrunners-without-splitting-the-party",
+  "how-do-i-run-common-character-roles-in-a-fantasy-rpg",
+  "how-do-i-run-a-stealth-mission-in-a-tabletop-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-run-a-rogue-or-scout-without-splitting-the-party",
   question: "How do I run a rogue or scout without splitting the party?",
@@ -84,4 +95,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

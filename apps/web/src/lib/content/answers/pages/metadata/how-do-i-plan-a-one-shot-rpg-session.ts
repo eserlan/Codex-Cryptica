@@ -55,6 +55,17 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-run-a-one-shot-rpg-session",
+  "how-do-you-write-a-one-shot-adventure",
+  "how-do-i-pace-an-rpg-one-shot",
+  "how-do-i-prepare-an-rpg-session-step-by-step",
+  "how-do-i-run-a-successful-session-0",
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "how-do-i-prepare-a-dnd-session",
+  "how-do-i-run-my-first-online-tabletop-rpg-session",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-plan-a-one-shot-rpg-session",
   question: "How do I plan a one-shot RPG session?",
@@ -71,4 +82,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

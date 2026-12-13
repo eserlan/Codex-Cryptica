@@ -322,4 +322,53 @@ describe("importCreatures", () => {
     expect(createEntity).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ created: 1, interrupted: true });
   });
+
+  it("routes gm-only fieldVisibility fields into lore without exposing aliases or labels on visible creatures", async () => {
+    const fvPackage = {
+      ...pkg,
+      actors: [
+        {
+          id: "a-fv",
+          name: "Harpy",
+          kind: "creature",
+          summary: "Winged scavenger.",
+          motivation: "Serves the sea hag.",
+          aliases: ["Cliff Spy"],
+          labels: ["flying"],
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          fieldVisibility: {
+            motivation: "gm-only",
+            aliases: "gm-only",
+            labels: "gm-only",
+          },
+        },
+      ],
+      encounters: [
+        {
+          id: "e-fv",
+          title: "Cliff Nest",
+          description: "Perched above the surf.",
+          actorIds: ["a-fv"],
+          alternativeSolutions: [],
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+      ],
+    } as unknown as AdventureJsonV1;
+
+    const proposals = buildCreatureProposals(fvPackage);
+    const choices = initialCreatureChoices(fvPackage, proposals, []);
+    expect(choices[0]!.hidden).toBe(false);
+    const { deps, createEntity } = setup();
+    await importCreatures(fvPackage, "h".repeat(64), choices, deps);
+    const data = createEntity.mock.calls[0]![2] as Record<string, unknown>;
+    expect(data.visibility).toBeUndefined();
+    expect(data.aliases).toBeUndefined();
+    expect(data.labels).toBeUndefined();
+    expect(data.content).not.toContain("Serves the sea hag.");
+    expect(data.lore).toContain("Serves the sea hag.");
+    expect(data.lore).toContain("Cliff Spy");
+    expect(data.lore).toContain("flying");
+  });
 });

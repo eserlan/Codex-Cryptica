@@ -37,6 +37,17 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-kind-of-ship-should-a-sci-fi-rpg-party-start-with",
+  "what-should-players-be-able-to-upgrade-in-an-rpg-base",
+  "how-do-i-make-rival-captains-navies-and-pirate-factions-matter",
+  "how-do-i-create-interesting-islands-and-ports-for-a-pirate-campaign",
+  "how-do-i-run-ship-to-ship-combat-without-sidelining-the-party",
+  "how-do-i-make-sea-travel-interesting-in-a-ttrpg",
+  "how-do-i-run-a-pirate-campaign-focused-on-exploration",
+  "what-ttrpg-should-i-play-for-a-pirate-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "what-kind-of-ship-should-a-pirate-crew-start-with",
   question: "What kind of ship should a pirate crew start with?",
@@ -53,4 +64,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

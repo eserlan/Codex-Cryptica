@@ -38,6 +38,15 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-make-an-alien-species-feel-believable",
+  "how-do-you-make-travel-interesting-in-a-tabletop-rpg",
+  "how-do-you-start-worldbuilding-from-scratch",
+  "what-kind-of-ship-should-a-sci-fi-rpg-party-start-with",
+  "what-rpg-should-i-play-for-an-over-the-top-space-opera",
+  "how-do-i-run-common-character-roles-in-a-sci-fi-or-space-opera-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-to-create-a-sci-fi-star-system-for-an-rpg",
   question: "How do you create a sci-fi star system for an RPG?",
@@ -54,4 +63,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

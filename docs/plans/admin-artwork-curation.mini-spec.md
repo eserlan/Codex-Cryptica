@@ -11,7 +11,7 @@ Adventure artwork demand is already recorded in D1 (`artwork_cue_demand`), and `
 ### Scope & Boundaries
 
 - **In Scope**:
-  - Admin route that returns every `artwork_cue_demand` row (bounded) in the existing public export shape, so the browser can run `buildArtworkBacklog` against the bundled seed catalogue.
+  - Admin route that returns every `artwork_cue_demand` and `artwork_cue_demand_v4` row (bounded, with totals over all rows) in the public v4 export shape, so the browser can run `buildArtworkBacklog` and the #5868 unmet-demand ranking against the bundled seed catalogue.
   - Proposal list: type, genre, archetype, action (generate / vary / defer), coverable and remaining observations, distinct signatures, last seen, rationale, existing same-archetype assets. Filters by type and genre.
   - Review decisions (`pending`, `approved`, `deferred`, `rejected`) saved through the worker in R2 (`admin/artwork-curation/reviews.json`) and fed back into `buildArtworkBacklog`.
   - **Generate** for a proposal: an editable prompt prefilled in the house format from the skill (portrait or 16:9 wording by type) plus the engine's brief; quality `medium` or `high` (default `high`); the worker calls OpenAI `gpt-image-1` with `OPENAI_API_KEY` and returns the image. Each generation is recorded in the audit log.

@@ -19,7 +19,7 @@ export const REFERENCE_RULES = [
   `Any entity means an ID in ${ENTITY_COLLECTIONS.join(", ")}. The package ID is excluded.`,
   "Omit optional links when unsupported. Each item in a repeated field requires a target ID. No link can point to its own record.",
   "alternativeSourceId identifies an alternate source for a clue. leadTargetId is a navigable link; reveals is the proposition the clue supports. For example, leadTargetId can point to the harbour office while reveals says the ledger was altered. If a witness can also supply the clue, alternativeSourceId can identify that witness.",
-  "Use summary for concise orientation, description for fuller detail, and scene body for extended scene text. These conventions do not change validation or whole-record visibility.",
+  "Use summary for concise orientation, description for fuller detail, and scene body for extended scene text. These conventions do not change validation or record or field visibility.",
   "Use ambiguous for unclear or contradictory source material and unresolved when the source does not answer the question. unresolved.code is an open string. Examples include contradiction, unrepresentable-mechanic, unrepresentable-map, unreadable-pages, and scene-order-unknown. Keep UNKNOWN_SCENE_PROGRESSION for the recognized scene reachability exception.",
 ] as const;
 
@@ -258,6 +258,7 @@ Strict output rules:
    - For entries in "unresolved", use "ambiguous" when the source is unclear or contradictory, or "unresolved" when it does not answer the question; never use "explicit" or "inferred".
 4. Collection entry contract (? = optional; non-empty strings required for id, name, title, text, description, code, message):
    - Every collection entry requires "id" (non-empty string) and "epistemicStatus"; "sourceRef" is optional.
+   - Optional "fieldVisibility": object mapping redactable data field names of that record to "player-visible" | "gm-only" on locations, actors, factions, scenes, encounters, clues, rumours, items, and endings (not allowed on secrets or unresolved).
    - locations: required name, summary, visibility; optional description: string, parentLocationId: string, connections: LocationConnection[].
    - actors: required name, summary, visibility; optional description: string, role: string, motivation: string, disposition: string, factionId: string, locationId: string, kind: "character" | "creature".
    - Actor kind: use "character" for named or individual NPCs and "creature" for monsters, beasts and generic stat-block foes. Leave "kind" out when the source does not make the choice clear; never guess.
@@ -278,8 +279,9 @@ Strict output rules:
 5. Visibility & secrets:
    - Keep the title, hook, background, and optional description player-safe and limited to source-supported facts; do not put concealed information in these fields.
    - Require "visibility": "player-visible" | "gm-only" on locations, actors, factions, scenes, encounters, clues, rumours, items, and secrets only. Do not add visibility to endings or unresolved. Every entry in "secrets" MUST have "visibility": "gm-only".
-   - "visibility" applies to the WHOLE record, never to individual fields. Put only what players can know in a "player-visible" record, and move any concealed role, motive or detail into a separate "secrets" entry that lists the record in "relatedEntityIds". When a record cannot be split cleanly, mark it "gm-only" and add an "unresolved" entry.
-   - v1 has no field-level or "revealed later" visibility. A fact players only learn in play (where someone is, what a trigger does, a countdown, how an obstacle can be passed) goes in a "gm-only" secret, clue, scene or encounter, and the GM reveals it during play. Never put such facts in a "player-visible" summary, "conditions" or "alternativeSolutions".
+   - By default, "visibility" applies to the WHOLE record: keep only what players can know in a "player-visible" record, and move concealed roles, motives or details into a separate "secrets" entry that lists the record in "relatedEntityIds" (or mark the whole record "gm-only").
+   - Field-level overrides via optional "fieldVisibility": when a "player-visible" record (or an "endings" entry) must hold authored data fields that stay private to the GM without hiding or splitting the whole record, map only those field names to "gm-only" in "fieldVisibility" (never identity or metadata keys: id, visibility, epistemicStatus, sourceRef, or fieldVisibility). Fail-closed: never put "fieldVisibility" on secrets or unresolved, and never set "player-visible" in "fieldVisibility" on a "gm-only" record, clues[].reveals, or rumours[].truth. When a record cannot be split or guarded cleanly, mark it "gm-only" and add an "unresolved" entry.
+   - v1 has no automatic "revealed later" visibility. A fact players only learn in play (where someone is, what a trigger does, a countdown, how an obstacle can be passed) goes in a "gm-only" secret, clue, scene, encounter, or "fieldVisibility": { "motivation": "gm-only" } override, and the GM reveals it during play. Never leave unguarded hidden facts in a "player-visible" field.
    - Do not over-hide. Keep on the visible record whatever players can learn in play (a stated role, public detail, or harmless goal). Do NOT promote NPC testimony, rumours, or handouts to objective truth unless confirmed by the authored text.
    - Adding a fact to "secrets" is not enough. Check every copy of it across locations, actors, scenes, encounters, clues, summaries, and the premise. Before discovery, a hidden creature, trap, concealed access, or ambush plan must be absent from all player-visible names, text, IDs, and linked details (see the ID rule). Keep only sensory details or public facts in visible entries.
 6. Structural integrity:
@@ -305,7 +307,7 @@ Final verification checklist (check silently before you Deliver; do not output i
 - The Deliver reply follows the JSON-only rules: an attached file contains only the JSON; any accompanying status follows the applicable Outcome example. Without file support, the whole reply is only the JSON object, with no code fences or commentary.
 - All 11 collection arrays are present, every id is unique, and every cross-reference points to an existing id in the right collection.
 - Every source section or page, named actor, location, mandatory or optional scene (marked "optional"), missable clue ("alternativeSourceId"), encounter option ("alternativeSolutions") and intended ending is accounted for. Anything missing, cut or uncertain has an "unresolved" entry naming the source section.
-- Every "secrets" entry is "gm-only", and no "player-visible" record, premise field or id reveals a hidden role, motive or detail.
+- Every "secrets" entry is "gm-only", any "fieldVisibility" entries stay fail-closed (valid redactable fields only, never "player-visible" on a "gm-only" record, reveals, or truth), and no unmasked "player-visible" field, premise field or id reveals a hidden role, motive or detail.
 - Every entry has "epistemicStatus"; endings and unresolved have no "visibility".
 - Nothing outside the schema was added and nothing was invented.
 
@@ -505,5 +507,11 @@ export const TROUBLESHOOTING_ERRORS: TroubleshootingError[] = [
     codes: ["INVALID_VISIBILITY"],
     cause: 'An entry in "secrets" has a visibility other than "gm-only".',
     fix: 'Look at the secrets[i].visibility path in the error and set it to "gm-only".',
+  },
+  {
+    codes: ["INVALID_FIELD_VISIBILITY"],
+    cause:
+      'A record uses an unknown or non-redactable field name in "fieldVisibility" (such as id, visibility, epistemicStatus, sourceRef, or fieldVisibility), places "fieldVisibility" on secrets or unresolved, or sets "player-visible" on a "gm-only" record or an inherently GM-only field (clues[].reveals or rumours[].truth).',
+    fix: 'Keep only redactable data field names of that collection record in "fieldVisibility", remove "fieldVisibility" from secrets and unresolved, and never weaken a "gm-only" record, clues[].reveals, or rumours[].truth to "player-visible".',
   },
 ];

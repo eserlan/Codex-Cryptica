@@ -1,3 +1,4 @@
+import { isRecordFieldGmOnly } from "./reference-contract";
 import type {
   AdventureJsonActor,
   AdventureJsonEncounter,
@@ -14,6 +15,16 @@ export interface CreatureProposalEncounter {
   visibility: Visibility;
 }
 
+export interface CreatureProposalGmOnlyFields {
+  summary: string[];
+  description: string[];
+  role: string[];
+  motivation: string[];
+  disposition: string[];
+  aliases: string[];
+  labels: string[];
+}
+
 export interface CreatureProposal {
   key: string;
   name: string;
@@ -27,6 +38,7 @@ export interface CreatureProposal {
   disposition: string[];
   aliases: string[];
   labels: string[];
+  gmOnly?: CreatureProposalGmOnlyFields;
   encounters: CreatureProposalEncounter[];
   concealed: boolean;
 }
@@ -79,23 +91,55 @@ function pushDistinct(
 
 interface ProposalAccumulator {
   proposal: CreatureProposal;
+  gmOnly: CreatureProposalGmOnlyFields;
   sourceRefKeys: Set<string>;
   encounterIds: Set<string>;
   textValues: Map<TextField, Set<string>>;
+  gmOnlyTextValues: Map<TextField, Set<string>>;
   aliases: Set<string>;
+  gmOnlyAliases: Set<string>;
   labels: Set<string>;
+  gmOnlyLabels: Set<string>;
 }
 
 function toProposalEncounter(
   encounter: AdventureJsonEncounter,
 ): CreatureProposalEncounter {
+  const concealed =
+    encounter.visibility === "gm-only" ||
+    isRecordFieldGmOnly(encounter, "title") ||
+    isRecordFieldGmOnly(encounter, "actorIds");
   return {
     id: encounter.id,
     title: encounter.title ?? UNTITLED_ENCOUNTER,
     pages: sortedUnique(pagesOf(encounter.sourceRef)),
     ...(encounter.sourceRef ? { sourceRef: encounter.sourceRef } : {}),
-    visibility: encounter.visibility,
+    visibility: concealed ? "gm-only" : "player-visible",
   };
+}
+
+function emptyGmOnlyFields(): CreatureProposalGmOnlyFields {
+  return {
+    summary: [],
+    description: [],
+    role: [],
+    motivation: [],
+    disposition: [],
+    aliases: [],
+    labels: [],
+  };
+}
+
+function hasAnyGmOnlyField(gmOnly: CreatureProposalGmOnlyFields): boolean {
+  return (
+    gmOnly.summary.length > 0 ||
+    gmOnly.description.length > 0 ||
+    gmOnly.role.length > 0 ||
+    gmOnly.motivation.length > 0 ||
+    gmOnly.disposition.length > 0 ||
+    gmOnly.aliases.length > 0 ||
+    gmOnly.labels.length > 0
+  );
 }
 
 /**
@@ -140,18 +184,26 @@ export function buildCreatureProposals(
           encounters: [],
           concealed: false,
         },
+        gmOnly: emptyGmOnlyFields(),
         sourceRefKeys: new Set(),
         encounterIds: new Set(),
         textValues: new Map(TEXT_FIELDS.map((field) => [field, new Set()])),
+        gmOnlyTextValues: new Map(
+          TEXT_FIELDS.map((field) => [field, new Set()]),
+        ),
         aliases: new Set(),
+        gmOnlyAliases: new Set(),
         labels: new Set(),
+        gmOnlyLabels: new Set(),
       };
       proposals.set(key, accumulator);
     }
     mergeActor(accumulator, actor, linked);
   }
 
-  const ordered = [...proposals.values()].map(({ proposal }) => proposal);
+  const ordered = [...proposals.values()].map(({ proposal, gmOnly }) =>
+    hasAnyGmOnlyField(gmOnly) ? { ...proposal, gmOnly } : proposal,
+  );
   const encounterOrder = new Map(
     pkg.encounters.map((encounter, index) => [encounter.id, index]),
   );
@@ -189,22 +241,73 @@ function addProposalEncounters(
   }
 }
 
+function mergeActorTextFields(
+  accumulator: ProposalAccumulator,
+  actor: AdventureJsonActor,
+  wholeActorPlayerVisible: boolean,
+): void {
+  const { proposal, gmOnly, textValues, gmOnlyTextValues } = accumulator;
+  for (const field of TEXT_FIELDS) {
+    const hidden = wholeActorPlayerVisible && isRecordFieldGmOnly(actor, field);
+    pushDistinct(
+      hidden ? gmOnly[field] : proposal[field],
+      (hidden ? gmOnlyTextValues : textValues).get(field)!,
+      actor[field],
+    );
+  }
+}
+
+function mergeActorAliases(
+  accumulator: ProposalAccumulator,
+  actor: AdventureJsonActor,
+  wholeActorPlayerVisible: boolean,
+): void {
+  const hideAliases =
+    wholeActorPlayerVisible && isRecordFieldGmOnly(actor, "aliases");
+  for (const alias of actor.aliases ?? []) {
+    pushDistinct(
+      hideAliases ? accumulator.gmOnly.aliases : accumulator.proposal.aliases,
+      hideAliases ? accumulator.gmOnlyAliases : accumulator.aliases,
+      alias,
+    );
+  }
+}
+
+function mergeActorLabels(
+  accumulator: ProposalAccumulator,
+  actor: AdventureJsonActor,
+  wholeActorPlayerVisible: boolean,
+): void {
+  const hideLabels =
+    wholeActorPlayerVisible && isRecordFieldGmOnly(actor, "labels");
+  for (const label of actor.labels ?? []) {
+    pushDistinct(
+      hideLabels ? accumulator.gmOnly.labels : accumulator.proposal.labels,
+      hideLabels ? accumulator.gmOnlyLabels : accumulator.labels,
+      label,
+    );
+    if (hideLabels && label.toLowerCase() === "hidden") {
+      accumulator.proposal.concealed = true;
+    }
+  }
+}
+
 function mergeActor(
   accumulator: ProposalAccumulator,
   actor: AdventureJsonActor,
   linked: AdventureJsonEncounter[],
 ): void {
-  const { proposal, textValues } = accumulator;
+  const { proposal } = accumulator;
   proposal.actorIds.push(actor.id);
   proposal.pages.push(...pagesOf(actor.sourceRef));
   addProposalSourceRef(accumulator, actor.sourceRef);
-  for (const field of TEXT_FIELDS)
-    pushDistinct(proposal[field], textValues.get(field)!, actor[field]);
-  for (const alias of actor.aliases ?? [])
-    pushDistinct(proposal.aliases, accumulator.aliases, alias);
-  for (const label of actor.labels ?? [])
-    pushDistinct(proposal.labels, accumulator.labels, label);
-  if (actor.visibility === "gm-only") proposal.concealed = true;
+  const wholeActorPlayerVisible = actor.visibility === "player-visible";
+  mergeActorTextFields(accumulator, actor, wholeActorPlayerVisible);
+  mergeActorAliases(accumulator, actor, wholeActorPlayerVisible);
+  mergeActorLabels(accumulator, actor, wholeActorPlayerVisible);
+  if (actor.visibility === "gm-only" || isRecordFieldGmOnly(actor, "name")) {
+    proposal.concealed = true;
+  }
   addProposalEncounters(accumulator, linked);
 }
 
@@ -268,6 +371,46 @@ function sourceLine(
   return parts.join(". ");
 }
 
+function appendLabelledValues(
+  target: string[],
+  fields: ReadonlyArray<[string, readonly string[]]>,
+  suffix = "",
+): void {
+  for (const [label, values] of fields) {
+    for (const value of values) {
+      target.push(`**${label}${suffix}:** ${escapeEntryText(value)}`);
+    }
+  }
+}
+
+function appendGmOnlyLore(
+  loreBlocks: string[],
+  gmOnly: CreatureProposalGmOnlyFields | undefined,
+): void {
+  if (!gmOnly) return;
+  appendLabelledValues(
+    loreBlocks,
+    [
+      ["Summary", gmOnly.summary],
+      ["Description", gmOnly.description],
+      ["Role", gmOnly.role],
+      ["Motivation", gmOnly.motivation],
+      ["Disposition", gmOnly.disposition],
+    ],
+    " (GM only)",
+  );
+  if (gmOnly.aliases.length) {
+    loreBlocks.push(
+      `**Aliases (GM only):** ${gmOnly.aliases.map(escapeEntryText).join(", ")}`,
+    );
+  }
+  if (gmOnly.labels.length) {
+    loreBlocks.push(
+      `**Labels (GM only):** ${gmOnly.labels.map(escapeEntryText).join(", ")}`,
+    );
+  }
+}
+
 /** Builds the player-facing `content` and GM-only `lore` for a proposal. */
 export function buildCreatureEntryText(
   proposal: CreatureProposal,
@@ -277,15 +420,11 @@ export function buildCreatureEntryText(
   const blocks: string[] = [];
   blocks.push(...proposal.summary.map(escapeEntryText));
   blocks.push(...proposal.description.map(escapeEntryText));
-  const labelled: Array<[string, string[]]> = [
+  appendLabelledValues(blocks, [
     ["Role", proposal.role],
     ["Motivation", proposal.motivation],
     ["Disposition", proposal.disposition],
-  ];
-  for (const [label, values] of labelled) {
-    for (const value of values)
-      blocks.push(`**${label}:** ${escapeEntryText(value)}`);
-  }
+  ]);
   const visible = proposal.encounters.filter(
     (encounter) => encounter.visibility === "player-visible",
   );
@@ -294,12 +433,19 @@ export function buildCreatureEntryText(
   }
   blocks.push(`*${sourceLine(source, artCredit)}*`);
 
+  const loreBlocks: string[] = [];
+  appendGmOnlyLore(loreBlocks, proposal.gmOnly);
   const hidden = proposal.encounters.filter(
     (encounter) => encounter.visibility === "gm-only",
   );
-  const text: CreatureEntryText = { content: blocks.join("\n\n") };
   if (hidden.length) {
-    text.lore = `**Appears in (GM only)**\n${hidden.map(encounterLine).join("\n")}`;
+    loreBlocks.push(
+      `**Appears in (GM only)**\n${hidden.map(encounterLine).join("\n")}`,
+    );
+  }
+  const text: CreatureEntryText = { content: blocks.join("\n\n") };
+  if (loreBlocks.length) {
+    text.lore = loreBlocks.join("\n\n");
   }
   return text;
 }

@@ -24,6 +24,34 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-organise-a-tales-of-the-valiant-campaign",
+  "how-do-you-organise-npc-relationships",
+  "what-should-an-rpg-settlement-contain",
+  "how-do-you-run-a-conspiracy-campaign",
+  "how-do-i-get-players-to-engage-with-my-campaign-world",
+  "how-do-i-run-a-successful-session-0",
+  "how-do-you-create-a-pantheon",
+  "how-do-you-track-unresolved-plot-hooks-in-an-rpg-campaign",
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "what-is-a-point-crawl",
+  "what-should-i-look-for-in-an-rpg-campaign-manager",
+  "how-do-you-manage-a-campaign-timeline-in-an-rpg",
+  "how-do-you-keep-track-of-npcs-in-a-long-campaign",
+  "how-do-i-start-gming-for-the-first-time",
+  "how-do-you-help-players-remember-what-happened-in-a-ttrpg-campaign",
+  "how-do-you-recap-a-ttrpg-session",
+  "how-do-you-run-a-campaign-when-you-only-play-once-a-month",
+  "how-much-campaign-lore-should-players-be-expected-to-remember",
+  "how-do-i-organise-gm-notes-for-in-person-play",
+  "how-do-i-take-useful-rpg-notes-during-play",
+  "how-do-i-organise-a-dnd-campaign",
+  "how-do-i-start-a-dnd-campaign",
+  "should-i-share-worldbuilding-notes-with-my-players",
+  "how-do-you-keep-notes-for-a-solo-rpg-campaign",
+  "how-do-you-play-a-tabletop-rpg-by-yourself",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-organise-rpg-campaign-notes",
   question: "How do you organise RPG campaign notes?",
@@ -40,4 +68,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

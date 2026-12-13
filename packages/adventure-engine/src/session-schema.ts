@@ -27,6 +27,10 @@ import {
 } from "./package-progress-schemas";
 import { persistedTurnSchema } from "./turn-schemas";
 import { scenarioCollectionSchema } from "./scenario-schemas";
+import {
+  esserLedgerEntrySchema,
+  MAX_ESSER_LEDGER_ENTRIES,
+} from "./esser-adjudication";
 import { historicalAnchorSchema } from "./historical-anchor-schemas";
 
 export const CURRENT_ADVENTURE_SCHEMA_VERSION = 3;
@@ -63,7 +67,7 @@ const storySoFarSchema = z
   })
   .strict();
 
-export const emergentThreadSchema = z
+const emergentThreadSchema = z
   .object({
     id,
     title: z.string().trim().min(1).max(160),
@@ -185,5 +189,9 @@ export const adventureSessionSchema = z
       .max(20)
       .optional()
       .default([]),
+    esserLedger: z
+      .array(esserLedgerEntrySchema)
+      .max(MAX_ESSER_LEDGER_ENTRIES)
+      .optional(),
   })
   .strict();

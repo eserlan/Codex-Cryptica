@@ -19,6 +19,10 @@ import {
   persistedHiddenPatchSchema,
 } from "./state-schemas";
 import { bandSchema, outcomeSchema, resolvedRollSchema } from "./roll-schemas";
+import {
+  esserCheckRequestSchema,
+  esserStrikeDeclarationSchema,
+} from "./esser-adjudication";
 import { timeAdvanceSchema } from "./world-time-schemas";
 import { placeMoveSchema, placeCuesSchema } from "./place-schemas";
 import {
@@ -77,6 +81,7 @@ const completeProposalSchema = z.object({
   packageEvents: z.array(packageEventProposalSchema).max(8).optional(),
   actorEvents: z.array(actorEventProposalSchema).max(8).optional(),
   threadOutcomes: z.array(threadOutcomeProposalSchema).max(4).optional(),
+  esserStrikes: z.array(esserStrikeDeclarationSchema).max(4).optional(),
 });
 
 const rollProposalSchema = z.object({
@@ -90,6 +95,7 @@ const rollProposalSchema = z.object({
       outcomeBands: z.array(bandSchema).min(1).max(12),
     })
     .optional(),
+  esserCheck: esserCheckRequestSchema.optional(),
   sourceRecordIds: z.array(id),
   suggestedActions: z.array(text).length(3).optional(),
 });

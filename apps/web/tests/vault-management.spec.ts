@@ -17,16 +17,19 @@ test.describe("Vault Management", () => {
 
   test("should rename and delete a vault", async ({ page }) => {
     // 1. Create temporary vault
-    await page.getByTitle("Switch Vault").click();
+    const switchVaultButton = page.getByRole("button", {
+      name: /^Switch Vault:/,
+    });
+    await switchVaultButton.click();
     await page.getByRole("button", { name: "NEW VAULT" }).click();
     const vaultName = `Temp-${Date.now()}`;
     await page.getByPlaceholder("Vault Name...").fill(vaultName);
     await page.getByRole("button", { name: "CREATE" }).click();
 
-    await expect(page.getByTitle("Switch Vault")).toContainText(vaultName);
+    await expect(switchVaultButton).toContainText(vaultName);
 
     // 2. Switch away so we can modify it
-    await page.getByTitle("Switch Vault").click();
+    await switchVaultButton.click();
     const modal = page.getByTestId("vault-switcher-modal");
     const defaultRow = modal
       .getByRole("button", { name: /Default Vault|Local Vault/ })
@@ -34,7 +37,7 @@ test.describe("Vault Management", () => {
     await defaultRow.click();
 
     // Reopen switcher
-    await page.getByTitle("Switch Vault").click();
+    await switchVaultButton.click();
 
     // 3. Rename
     // Finds the row by text initially

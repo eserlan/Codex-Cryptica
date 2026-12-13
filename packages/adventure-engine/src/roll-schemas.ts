@@ -6,6 +6,10 @@ import {
   timestamp,
   MAX_TEXT_CHARS,
 } from "./schema-primitives";
+import {
+  esserCheckRequestSchema,
+  esserRollRecordSchema,
+} from "./esser-adjudication";
 
 const rollTracePartSchema = z.object({
   type: z.enum(["dice", "modifier"]),
@@ -21,6 +25,7 @@ export const outcomeSchema = z.object({
   label: text.optional(),
   // The rolled dice behind `value`, when there was a real roll (#3443).
   parts: z.array(rollTracePartSchema).max(50).optional(),
+  esser: esserRollRecordSchema.optional(),
 });
 
 export const bandSchema = z.object({
@@ -54,6 +59,7 @@ export const pendingRollSchema = z.object({
   dice: z
     .object({ expression: text, bands: z.array(bandSchema).min(1).max(12) })
     .optional(),
+  esserCheck: esserCheckRequestSchema.optional(),
   resolutionStatus: z.enum(["awaiting-outcome", "ready-to-resolve"]),
   suppliedOutcome: outcomeSchema.optional(),
   createdAt: timestamp,

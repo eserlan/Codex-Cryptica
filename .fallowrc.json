@@ -13,6 +13,8 @@
   ],
   "dynamicallyLoaded": [
     "factory/bin/muse_workflow.js",
+    "apps/web/src/lib/content/answers/pages/*.ts",
+    "apps/web/src/lib/content/answers/pages/metadata/*.ts",
     "apps/web/src/lib/components/settings/*.svelte",
     "apps/web/src/lib/components/dialogs/*.svelte",
     "apps/web/src/lib/components/modals/*.svelte",
@@ -96,6 +98,11 @@
         "name": "artwork-public-contract",
         "patterns": [
           "packages/adventure-artwork-engine/src/demand-telemetry.ts",
+          "packages/adventure-artwork-engine/src/demand-origin.ts",
+          "packages/adventure-artwork-engine/src/candidate-words.ts",
+          "packages/adventure-artwork-engine/src/demand-versions.ts",
+          "packages/adventure-artwork-engine/src/demand-catalogue.ts",
+          "packages/adventure-artwork-engine/src/vocabulary/**",
           "packages/adventure-artwork-engine/src/catalogue/seed.ts"
         ]
       },
@@ -107,6 +114,11 @@
           "!packages/help-engine/**",
           "!packages/onboarding-journey-engine/**",
           "!packages/adventure-artwork-engine/src/demand-telemetry.ts",
+          "!packages/adventure-artwork-engine/src/demand-origin.ts",
+          "!packages/adventure-artwork-engine/src/candidate-words.ts",
+          "!packages/adventure-artwork-engine/src/demand-versions.ts",
+          "!packages/adventure-artwork-engine/src/demand-catalogue.ts",
+          "!packages/adventure-artwork-engine/src/vocabulary/**",
           "!packages/adventure-artwork-engine/src/catalogue/seed.ts"
         ]
       },

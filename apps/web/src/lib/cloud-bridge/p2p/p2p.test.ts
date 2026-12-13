@@ -186,7 +186,7 @@ vi.mock("../../stores/vault.svelte", () => {
       entities: {
         "entity-1": { id: "entity-1", title: "Entity 1", lore: "secrets" },
       },
-      defaultVisibility: "hidden",
+      defaultVisibility: "visible",
       onEntityUpdate: null,
       onEntityDelete: null,
       onBatchUpdate: null,
@@ -412,16 +412,273 @@ describe("P2P Services", () => {
       } as any);
 
       await vi.waitFor(() => {
-        expect(mockConn.send).toHaveBeenCalledWith({
-          type: "ENTITY_UPDATE",
-          payload: { id: "entity-1", title: "Entity 1" },
-        });
-        expect(mockConn.send).toHaveBeenCalledWith({
-          type: "ENTITY_BATCH_UPDATE",
-          payload: {
-            "entity-1": { id: "entity-1", title: "Entity 1" },
+        const updates = mockConn.send.mock.calls
+          .map(([message]: any[]) => message)
+          .filter((message: any) => message.type === "ENTITY_UPDATE");
+        // The batch goes out as the entity's full current state.
+        expect(updates).toEqual([
+          {
+            type: "ENTITY_UPDATE",
+            payload: { id: "entity-1", title: "Entity 1" },
           },
+          {
+            type: "ENTITY_UPDATE",
+            payload: { id: "entity-1", title: "Entity 1" },
+          },
+        ]);
+      });
+    });
+
+    describe("ending a live session", () => {
+      it("tells guests the share ended before it stops hosting", async () => {
+        await startHostingHelper(hostService);
+        const transport = (hostService as any).transport;
+        const conn = new MockConnection("guest-1");
+        (transport as any)._connections.push(conn as any);
+        const stop = vi.spyOn(transport, "stop");
+
+        await hostService.endSession(0);
+
+        expect(conn.send).toHaveBeenCalledWith({ type: "SHARE_ENDED" });
+        const sentAt = conn.send.mock.invocationCallOrder.at(-1)!;
+        expect(stop).toHaveBeenCalled();
+        expect(stop.mock.invocationCallOrder[0]).toBeGreaterThan(sentAt);
+        expect(hostService.isHosting).toBe(false);
+      });
+
+      it("stops a session that is still starting instead of letting it come up", async () => {
+        const transport = (hostService as any).transport;
+        const stop = vi.spyOn(transport, "stop");
+        const starting = hostService.startHosting();
+        const ending = hostService.endSession(0);
+
+        (transport as any).peer.emit("open", "mock-peer-id");
+        await starting;
+        await ending;
+
+        expect(stop).toHaveBeenCalled();
+        expect(hostService.isHosting).toBe(false);
+      });
+
+      it("joins a start already in flight instead of starting twice", async () => {
+        const transport = (hostService as any).transport;
+        const start = vi.spyOn(transport, "start");
+        const seen: string[] = [];
+        const first = hostService.startHosting();
+        const second = hostService.startHosting((id) => seen.push(id));
+
+        (transport as any).peer.emit("open", "mock-peer-id");
+
+        await expect(first).resolves.toBe("mock-peer-id");
+        await expect(second).resolves.toBe("mock-peer-id");
+        expect(start).toHaveBeenCalledTimes(1);
+        expect(seen).toEqual(["mock-peer-id"]);
+      });
+
+      it("does nothing when not hosting", async () => {
+        const transport = (hostService as any).transport;
+        const broadcast = vi.spyOn(transport, "broadcast");
+        const stop = vi.spyOn(transport, "stop");
+
+        await hostService.endSession(0);
+
+        expect(broadcast).not.toHaveBeenCalled();
+        expect(stop).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("hidden entities stay with the GM", () => {
+      const sent = (conn: { send: { mock: { calls: any[][] } } }) =>
+        conn.send.mock.calls.map(([message]) => message);
+
+      const withEntities = async (
+        entities: Record<string, any>,
+        defaultVisibility: "visible" | "hidden",
+        run: (conn: any) => Promise<void>,
+      ) => {
+        const previous = { ...(vault.entities as any) };
+        const previousVisibility = vault.defaultVisibility;
+        Object.assign(vault.entities as any, entities);
+        (vault as any).defaultVisibility = defaultVisibility;
+        try {
+          await startHostingHelper(hostService);
+          const transport = (hostService as any).transport;
+          const conn = new MockConnection("guest-1");
+          (transport as any)._connections.push(conn as any);
+          await run(conn);
+        } finally {
+          for (const id of Object.keys(entities)) {
+            delete (vault.entities as any)[id];
+          }
+          Object.assign(vault.entities as any, previous);
+          (vault as any).defaultVisibility = previousVisibility;
+        }
+      };
+
+      it("sends an edit to a shared entity as a single update", async () => {
+        await withEntities(
+          { spy: { id: "spy", title: "The Spy", labels: ["revealed"] } },
+          "hidden",
+          async (conn) => {
+            await vault.onEntityUpdate?.({
+              id: "spy",
+              title: "The Spy, renamed",
+              labels: ["revealed"],
+            } as any);
+
+            await vi.waitFor(() => {
+              expect(sent(conn)).toContainEqual({
+                type: "ENTITY_UPDATE",
+                payload: expect.objectContaining({ title: "The Spy, renamed" }),
+              });
+            });
+            expect(
+              sent(conn).some((message: any) => message.type === "GRAPH_SYNC"),
+            ).toBe(false);
+          },
+        );
+      });
+
+      it("re-sends the graph with links redacted when a shared entity is hidden", async () => {
+        await withEntities(
+          {
+            spy: { id: "spy", title: "The Spy", labels: ["revealed"] },
+            tavern: {
+              id: "tavern",
+              title: "Tavern",
+              labels: ["revealed"],
+              content: "Ask for [[spy|Mira the Spy]].",
+            },
+          },
+          "hidden",
+          async (conn) => {
+            (vault.entities as any).spy = {
+              id: "spy",
+              title: "The Spy",
+              labels: [],
+            };
+            await vault.onEntityUpdate?.((vault.entities as any).spy);
+
+            await vi.waitFor(() => {
+              const graph = sent(conn).find(
+                (message: any) => message.type === "GRAPH_SYNC",
+              );
+              expect(graph?.payload.entities.spy).toBeUndefined();
+              expect(graph?.payload.entities.tavern.content).toBe(
+                "Ask for [Redacted].",
+              );
+            });
+            expect(JSON.stringify(sent(conn))).not.toContain("Mira");
+          },
+        );
+      });
+
+      it("re-sends the graph with links restored when a hidden entity is revealed", async () => {
+        await withEntities(
+          {
+            spy: { id: "spy", title: "The Spy", labels: [] },
+            tavern: {
+              id: "tavern",
+              title: "Tavern",
+              labels: ["revealed"],
+              content: "Ask for [[spy|Mira the Spy]].",
+            },
+          },
+          "hidden",
+          async (conn) => {
+            (vault.entities as any).spy = {
+              id: "spy",
+              title: "The Spy",
+              labels: ["revealed"],
+            };
+            vault.onBatchUpdate?.({ spy: { labels: ["revealed"] } } as any);
+
+            await vi.waitFor(() => {
+              const graph = sent(conn).find(
+                (message: any) => message.type === "GRAPH_SYNC",
+              );
+              expect(graph?.payload.entities.spy).toBeDefined();
+              expect(graph?.payload.entities.tavern.content).toBe(
+                "Ask for [[spy|Mira the Spy]].",
+              );
+            });
+          },
+        );
+      });
+
+      it("sends a new entity as an update without re-sending the graph", async () => {
+        await withEntities({}, "visible", async (conn) => {
+          (vault.entities as any).fresh = { id: "fresh", title: "Fresh" };
+          try {
+            await vault.onEntityUpdate?.((vault.entities as any).fresh);
+            await vi.waitFor(() => {
+              expect(sent(conn)).toContainEqual({
+                type: "ENTITY_UPDATE",
+                payload: expect.objectContaining({ id: "fresh" }),
+              });
+            });
+            expect(
+              sent(conn).some((message: any) => message.type === "GRAPH_SYNC"),
+            ).toBe(false);
+          } finally {
+            delete (vault.entities as any).fresh;
+          }
         });
+      });
+
+      it("never sends hidden entities in a batch update", async () => {
+        await withEntities(
+          {
+            villain: { id: "villain", title: "Secret Villain", labels: [] },
+            tavern: { id: "tavern", title: "Tavern", labels: ["revealed"] },
+          },
+          "hidden",
+          async (conn) => {
+            vault.onBatchUpdate?.({
+              villain: { labels: [] },
+              tavern: { labels: ["revealed"] },
+            } as any);
+
+            await vi.waitFor(() => {
+              expect(sent(conn)).toEqual(
+                expect.arrayContaining([
+                  { type: "ENTITY_DELETE", payload: "villain" },
+                  {
+                    type: "ENTITY_UPDATE",
+                    payload: expect.objectContaining({ id: "tavern" }),
+                  },
+                ]),
+              );
+            });
+            expect(JSON.stringify(sent(conn))).not.toContain("Secret Villain");
+          },
+        );
+      });
+
+      it("stops listening for visibility changes when hosting stops", async () => {
+        await startHostingHelper(hostService);
+        expect(vault.onDefaultVisibilityChange).toBeTypeOf("function");
+        hostService.stopHosting();
+        expect(vault.onDefaultVisibilityChange).toBeUndefined();
+      });
+
+      it("re-sends the shared graph when the default visibility changes", async () => {
+        await withEntities(
+          { villain: { id: "villain", title: "Secret Villain", labels: [] } },
+          "hidden",
+          async (conn) => {
+            expect(vault.onDefaultVisibilityChange).toBeTypeOf("function");
+            vault.onDefaultVisibilityChange?.("hidden");
+
+            await vi.waitFor(() => {
+              const graph = sent(conn).find(
+                (message: any) => message.type === "GRAPH_SYNC",
+              );
+              expect(graph?.payload.defaultVisibility).toBe("hidden");
+              expect(graph?.payload.entities.villain).toBeUndefined();
+            });
+          },
+        );
       });
     });
 
@@ -492,15 +749,20 @@ describe("P2P Services", () => {
         const conn = new MockConnection("guest-1");
         (transport as any)._connections.push(conn as any);
 
-        await vault.onEntityUpdate?.(shop(true) as any);
-        vault.onBatchUpdate?.({ "shop-1": shop(true) } as any);
+        (vault.entities as any)["shop-1"] = shop(true);
+        try {
+          await vault.onEntityUpdate?.(shop(true) as any);
+          vault.onBatchUpdate?.({ "shop-1": shop(true) } as any);
 
-        await vi.waitFor(() => {
-          expect(sentTo(conn, "ENTITY_UPDATE")).toHaveLength(1);
-          expect(sentTo(conn, "ENTITY_BATCH_UPDATE")).toHaveLength(1);
-        });
-        const update = sentTo(conn, "ENTITY_UPDATE")[0].payload;
-        const batch = sentTo(conn, "ENTITY_BATCH_UPDATE")[0].payload["shop-1"];
+          await vi.waitFor(() => {
+            expect(sentTo(conn, "ENTITY_UPDATE")).toHaveLength(2);
+          });
+        } finally {
+          delete (vault.entities as any)["shop-1"];
+        }
+        const [update, batch] = sentTo(conn, "ENTITY_UPDATE").map(
+          (message) => message.payload,
+        );
 
         for (const sent of [update, batch]) {
           expect(JSON.stringify(sent)).not.toContain(CANARY);

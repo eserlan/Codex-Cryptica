@@ -392,6 +392,41 @@ describe("admin console: reports and log", () => {
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
   });
 
+  it("shows who made a vocabulary change, and nothing for older entries", async () => {
+    const services = setup();
+    const at = "2026-12-07T10:00:00.000Z";
+    vi.spyOn(services.console, "listAudit").mockResolvedValue({
+      entries: [
+        {
+          schemaVersion: 1,
+          id: "1",
+          at,
+          action: "artwork.release-publish",
+          target: { kind: "artwork", id: "release:2@staging" },
+          actor: "Mira",
+        },
+        {
+          schemaVersion: 1,
+          id: "2",
+          at,
+          action: "artwork.upload",
+          target: { kind: "artwork", id: "asset:x" },
+        },
+      ],
+      cursor: null,
+    });
+    await loadConsole(services);
+    await fireEvent.click(screen.getByRole("button", { name: "Log" }));
+    const rows = await screen.findAllByTestId("audit-row");
+    expect(rows[0].textContent).toContain(
+      "Published artwork vocabulary release",
+    );
+    expect(within(rows[0]).getByTestId("audit-actor").textContent).toBe(
+      "by Mira",
+    );
+    expect(within(rows[1]).queryByTestId("audit-actor")).toBeNull();
+  });
+
   const report: AdminReport = {
     schemaVersion: 1,
     reportId: "r1",

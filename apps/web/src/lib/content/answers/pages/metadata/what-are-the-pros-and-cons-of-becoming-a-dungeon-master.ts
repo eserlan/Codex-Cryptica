@@ -48,6 +48,17 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-start-gming-for-the-first-time",
+  "how-do-i-start-a-dnd-campaign",
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "how-do-i-prepare-a-dnd-session",
+  "how-do-i-run-a-successful-session-0",
+  "can-you-play-a-tabletop-rpg-in-30-minute-sessions",
+  "how-do-i-pace-an-rpg-one-shot",
+  "what-should-a-new-dnd-player-know-before-their-first-game",
+];
+
 const summary: AnswerSummary = {
   slug: "what-are-the-pros-and-cons-of-becoming-a-dungeon-master",
   question: "What are the pros and cons of becoming a Dungeon Master?",
@@ -64,4 +75,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

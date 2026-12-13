@@ -8,6 +8,7 @@ import {
   factionConfig,
   heistConfig,
   holidayConfig,
+  MAGIC_SYSTEM_DEFAULTS,
   magicItemConfig,
   minorMagicItemConfig,
   mysteryConfig,
@@ -212,6 +213,10 @@ export function createAdventureDefaults(
       dangerLevel: "Moderate",
       secretFrequency: "Balanced",
       premise: "",
+      campaignContext: "",
+    },
+    magicSystem: {
+      ...MAGIC_SYSTEM_DEFAULTS,
       campaignContext: "",
     },
   };

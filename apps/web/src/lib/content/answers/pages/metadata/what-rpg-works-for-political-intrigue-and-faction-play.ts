@@ -53,6 +53,22 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-rpg-system-should-we-try-instead-of-dnd",
+  "how-do-i-run-political-intrigue-and-faction-play",
+  "what-rpg-should-i-play-for-investigative-horror",
+  "what-rpg-should-i-use-for-tactical-combat",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-you-track-faction-turns-between-rpg-sessions",
+  "how-do-you-run-a-conspiracy-campaign",
+  "how-do-you-create-a-secret-society-for-an-rpg-campaign",
+  "how-do-i-run-a-diplomat-noble-or-courtier-in-an-rpg",
+  "how-do-i-run-character-roles-in-a-political-intrigue-rpg",
+  "how-do-i-build-a-believable-constitutional-crisis-or-coup",
+  "what-rpg-systems-work-best-for-a-gta-style-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "what-rpg-works-for-political-intrigue-and-faction-play",
   question: "What RPG works for political intrigue and faction play?",
@@ -69,4 +85,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

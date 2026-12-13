@@ -767,14 +767,16 @@ export function findChangedAnswerSlugs(
     });
     const changed = diff
       .split("\n")
+      .map((p) => p.match(/lib\/content\/answers\/pages\/([^/]+)\.ts$/)?.[1])
       .filter(
-        (p) => p.includes("lib/content/answers/pages/") && p.endsWith(".ts"),
-      )
-      .map((p) => {
-        const name = p.split("/").pop()?.replace(".ts", "");
-        return name && name !== "index" ? name : null;
-      })
-      .filter((s): s is string => !!s);
+        (name): name is string =>
+          Boolean(name) &&
+          name !== "index" &&
+          name !== "metadata" &&
+          name !== "related" &&
+          !name!.endsWith(".test") &&
+          !name!.endsWith(".spec"),
+      );
     return Array.from(new Set(changed));
   } catch {
     return [];

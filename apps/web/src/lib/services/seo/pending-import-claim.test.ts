@@ -82,6 +82,25 @@ describe("PendingImportClaimCoordinator", () => {
     });
     expect(close).toHaveBeenCalledTimes(1);
   });
+
+  it("uses an injected ID generator for its tab identity", () => {
+    const storage = makeMemoryStorage();
+    const uuid = vi.fn(() => "tab-generated");
+    const coordinator = new PendingImportClaimCoordinator(() => storage, {
+      clock: () => 1_500,
+      idGenerator: { uuid },
+    });
+
+    expect(coordinator.tryAcquire("fp-generated")).toBe(true);
+    expect(uuid).toHaveBeenCalledTimes(1);
+    expect(coordinator.tabId).toBe("tab-generated");
+    expect(coordinator.read()).toEqual({
+      fingerprint: "fp-generated",
+      tabId: "tab-generated",
+      acquiredAt: 1_500,
+      expiresAt: 31_500,
+    });
+  });
 });
 
 describe("subscribeCrossTabPendingImportClear", () => {

@@ -4,6 +4,11 @@ import {
   ENTITY_COLLECTIONS,
 } from "./reference-contract";
 import { entrySceneId } from "./entry-scene";
+import {
+  getRawEntityId,
+  mapFieldVisibilityZodIssue,
+  validatePackageFieldVisibility,
+} from "./field-visibility-validation";
 import { UNKNOWN_SCENE_PROGRESSION } from "./unresolved-codes";
 import {
   ADVENTURE_JSON_V1_FORMAT_VERSION,
@@ -15,6 +20,7 @@ import {
 export const ADVENTURE_JSON_VALIDATION_ERROR_CODES = [
   "INVALID_FORMAT_VERSION",
   "INVALID_VISIBILITY",
+  "INVALID_FIELD_VISIBILITY",
   "SCHEMA_VALIDATION_ERROR",
   "DUPLICATE_ID",
   "UNRESOLVED_REFERENCE",
@@ -52,56 +58,67 @@ function formatPath(path: PropertyKey[]): string | undefined {
     .join("");
 }
 
-function getSecretEntityId(data: unknown, index: number): string | undefined {
-  if (!data || typeof data !== "object") return undefined;
-  const secrets = (data as Record<string, unknown>).secrets;
-  if (!Array.isArray(secrets)) return undefined;
-  const item = secrets[index];
-  if (!item || typeof item !== "object") return undefined;
-  const id = (item as Record<string, unknown>).id;
-  return typeof id === "string" ? id : undefined;
-}
-
 function mapZodIssue(
   issue: ZodIssue,
   rawData: unknown,
-): AdventureJsonValidationError {
+): AdventureJsonValidationError[] {
   const pathStr = formatPath(issue.path);
 
   if (pathStr === "formatVersion") {
-    return {
-      code: "INVALID_FORMAT_VERSION",
-      message: `Unsupported or missing formatVersion; expected "${ADVENTURE_JSON_V1_FORMAT_VERSION}".`,
-      path: pathStr,
-    };
+    return [
+      {
+        code: "INVALID_FORMAT_VERSION",
+        message: `Unsupported or missing formatVersion; expected "${ADVENTURE_JSON_V1_FORMAT_VERSION}".`,
+        path: pathStr,
+      },
+    ];
   }
 
   const secretVisibilityMatch = pathStr?.match(
     /^secrets\[(\d+)\]\.visibility$/,
   );
   if (secretVisibilityMatch) {
-    return {
-      code: "INVALID_VISIBILITY",
-      message: 'Secrets must have visibility set to "gm-only".',
-      path: pathStr,
-      entityId: getSecretEntityId(rawData, Number(secretVisibilityMatch[1])),
-    };
+    return [
+      {
+        code: "INVALID_VISIBILITY",
+        message: 'Secrets must have visibility set to "gm-only".',
+        path: pathStr,
+        entityId: getRawEntityId(
+          rawData,
+          "secrets",
+          Number(secretVisibilityMatch[1]),
+        ),
+      },
+    ];
+  }
+
+  const fieldVisibilityErrors = mapFieldVisibilityZodIssue(
+    issue,
+    pathStr,
+    rawData,
+  );
+  if (fieldVisibilityErrors) {
+    return fieldVisibilityErrors;
   }
 
   if (/^unresolved\[\d+\]\.epistemicStatus$/.test(pathStr ?? "")) {
-    return {
-      code: "SCHEMA_VALIDATION_ERROR",
-      message:
-        'For an unresolved item, choose "ambiguous" when the source is unclear or contradictory, or "unresolved" when the source does not answer it.',
-      path: pathStr,
-    };
+    return [
+      {
+        code: "SCHEMA_VALIDATION_ERROR",
+        message:
+          'For an unresolved item, choose "ambiguous" when the source is unclear or contradictory, or "unresolved" when the source does not answer it.',
+        path: pathStr,
+      },
+    ];
   }
 
-  return {
-    code: "SCHEMA_VALIDATION_ERROR",
-    message: issue.message,
-    path: pathStr,
-  };
+  return [
+    {
+      code: "SCHEMA_VALIDATION_ERROR",
+      message: issue.message,
+      path: pathStr,
+    },
+  ];
 }
 
 function validateUniqueIds(
@@ -512,13 +529,16 @@ export function validateAdventureJson(
 ): AdventureJsonValidationResult {
   const parsed = AdventureJsonV1Schema.safeParse(data);
   if (!parsed.success) {
-    const errors = parsed.error.issues.map((issue) => mapZodIssue(issue, data));
+    const errors = parsed.error.issues.flatMap((issue) =>
+      mapZodIssue(issue, data),
+    );
     return { ok: false, errors };
   }
 
   const pkg = parsed.data;
   const errors: AdventureJsonValidationError[] = [];
 
+  validatePackageFieldVisibility(pkg, errors);
   const allIds = validateUniqueIds(pkg, errors);
   validateReferences(pkg, allIds, errors);
   validateLocationHierarchyCycles(pkg, errors);

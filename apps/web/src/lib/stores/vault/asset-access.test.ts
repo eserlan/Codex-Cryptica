@@ -10,6 +10,7 @@ function setup() {
   };
   const deps = {
     isGuest: () => false,
+    isPublishedGuest: () => false,
     resolveGuestImage: vi.fn().mockReturnValue("guest-image"),
     assets: () => assets,
   };
@@ -28,9 +29,10 @@ describe("VaultAssetAccess", () => {
     expect(assets.releaseImageUrl).toHaveBeenCalledWith("image");
     expect(assets.releaseThumbnailUrl).toHaveBeenCalledWith("image");
   });
-  it("uses guest images for both sizes and leaves host thumbnail caches alone", async () => {
+  it("uses a published world's images for both sizes and leaves host thumbnail caches alone", async () => {
     const { access, assets, deps } = setup();
     deps.isGuest = () => true;
+    deps.isPublishedGuest = () => true;
     expect(await access.resolveImageUrl("image")).toBe("guest-image");
     expect(await access.resolveThumbnailUrl("image")).toBe("guest-image");
     expect(deps.resolveGuestImage).toHaveBeenCalledWith("image");
@@ -44,5 +46,19 @@ describe("VaultAssetAccess", () => {
     expect(assets.releaseThumbnailUrl).not.toHaveBeenCalled();
     // Preserve the original full-image release behavior even for guests.
     expect(assets.releaseImageUrl).toHaveBeenCalledWith("image");
+  });
+  it("fetches a live-session guest's images from the host, not a published snapshot", async () => {
+    // A live session has no published world, so the snapshot lookup finds
+    // nothing; the asset store fetches from the host instead.
+    const { access, assets, deps } = setup();
+    deps.isGuest = () => true;
+    deps.resolveGuestImage.mockReturnValue(undefined);
+    expect(await access.resolveImageUrl("images/vex.webp")).toBe("host-image");
+    expect(await access.resolveThumbnailUrl("images/vex.webp")).toBe(
+      "host-thumb",
+    );
+    expect(deps.resolveGuestImage).not.toHaveBeenCalled();
+    access.releaseThumbnailUrl("images/vex.webp");
+    expect(assets.releaseThumbnailUrl).toHaveBeenCalledWith("images/vex.webp");
   });
 });

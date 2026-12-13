@@ -190,6 +190,7 @@ export const howDoIRunASuccessfulSessionZero: AnswerConfigInput = {
     "how-to-keep-character-death-meaningful-with-resurrection",
     "how-do-i-plan-a-one-shot-rpg-session",
     "how-do-i-enjoy-tabletop-rpgs-again",
+    "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
   ],
   discovery: metadata.discovery,
 

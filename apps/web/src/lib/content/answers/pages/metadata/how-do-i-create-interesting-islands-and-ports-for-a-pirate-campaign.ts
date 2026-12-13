@@ -66,6 +66,25 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-make-rival-captains-navies-and-pirate-factions-matter",
+  "what-kind-of-ship-should-a-pirate-crew-start-with",
+  "how-do-you-make-travel-interesting-in-a-tabletop-rpg",
+  "what-should-an-rpg-settlement-contain",
+  "how-do-you-create-a-fantasy-city-that-feels-alive",
+  "how-do-you-generate-useful-rpg-rumours",
+  "how-do-trade-routes-shape-cities-and-kingdoms-in-an-rpg-world",
+  "how-do-i-decide-what-a-settlement-produces-imports-and-exports",
+  "how-do-i-build-a-believable-economy-for-a-fantasy-world",
+  "how-do-scarcity-and-shortages-affect-prices-and-conflict-in-an-rpg-world",
+  "how-do-you-build-a-point-crawl-for-an-rpg",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-i-run-ship-to-ship-combat-without-sidelining-the-party",
+  "how-do-i-make-sea-travel-interesting-in-a-ttrpg",
+  "how-do-i-run-a-pirate-campaign-focused-on-exploration",
+  "what-ttrpg-should-i-play-for-a-pirate-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-create-interesting-islands-and-ports-for-a-pirate-campaign",
   question:
@@ -83,4 +102,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

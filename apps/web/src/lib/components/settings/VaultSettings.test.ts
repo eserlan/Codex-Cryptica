@@ -61,6 +61,9 @@ vi.mock("#lib/stores/ui/notification.svelte.js", () => ({
 }));
 
 // Stub heavy child components
+vi.mock("./LocalFolderMirrorSettings.svelte", () => ({
+  default: () => ({}),
+}));
 vi.mock("./CloudDestinationSettings.svelte", () => ({
   default: () => ({}),
 }));

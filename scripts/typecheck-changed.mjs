@@ -36,11 +36,14 @@ function stepForWorkspace(workspace, { ci = Boolean(process.env.CI) } = {}) {
       cwd: "apps/web",
     };
   }
-  if (workspace.scripts?.["lint:types"]) {
+  if (workspace.scripts?.["lint:types"] || workspace.scripts?.typecheck) {
     return {
       label: workspace.name,
       command: "bun",
-      args: ["run", "lint:types"],
+      args: [
+        "run",
+        workspace.scripts["lint:types"] ? "lint:types" : "typecheck",
+      ],
       cwd: workspace.path,
     };
   }

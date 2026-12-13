@@ -38,6 +38,15 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-create-quest-hooks-without-railroading",
+  "how-do-you-handle-players-going-off-script-as-a-gm",
+  "how-do-i-make-a-campaign-threat-feel-urgent-without-railroading",
+  "how-much-of-the-plot-should-a-dm-prepare",
+  "how-do-i-plan-story-arcs-for-an-rpg-campaign",
+  "how-do-i-start-gming-for-the-first-time",
+];
+
 const summary: AnswerSummary = {
   slug: "how-to-adapt-a-video-game-into-a-tabletop-rpg",
   question:
@@ -55,4 +64,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

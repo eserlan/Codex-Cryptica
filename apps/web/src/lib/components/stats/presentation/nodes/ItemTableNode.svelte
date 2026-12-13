@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import ItemTableCell from "./ItemTableCell.svelte";
   import ItemTableToolbar from "./ItemTableToolbar.svelte";
   import ItemTableRowActions from "./ItemTableRowActions.svelte";
@@ -32,9 +32,15 @@
     field,
     context,
     catalogue = false,
+    rowAction,
+    rowActionLabel = "Row action",
   }: {
     field: StatSheetField;
     context: PresentationRenderContext;
+    /** Optional per-row control in its own column (e.g. an ESSER skill's
+     * roll shortcut, #5839). Absent means no extra column. */
+    rowAction?: Snippet<[ItemTableRow, number]>;
+    rowActionLabel?: string;
     /** Customer-facing read-only view (#3962): hides hidden lines and GM
      * notes. A presentation choice only, not access control. */
     catalogue?: boolean;
@@ -43,6 +49,9 @@
   let tableContainer: HTMLDivElement | undefined = $state();
 
   const columns = $derived(field.columns ?? DEFAULT_ITEM_TABLE_COLUMNS);
+  const spanAll = $derived(
+    columns.length + (rowAction ? 1 : 0) + (context.readOnly ? 0 : 1),
+  );
 
   let rows = $derived<Record<string, any>[]>(field.rows ?? []);
   const hasVisibleRows = $derived(
@@ -195,6 +204,11 @@
           {col.label}
         </th>
       {/each}
+      {#if rowAction}
+        <th scope="col" class="w-10 px-1 py-1 text-center">
+          <span class="sr-only">{rowActionLabel}</span>
+        </th>
+      {/if}
       {#if !context.readOnly}
         <th scope="col" class="w-12 px-1 py-1 text-center">
           <span class="sr-only">Actions</span>
@@ -207,7 +221,7 @@
 {#snippet emptyRow()}
   <tr>
     <td
-      colspan={columns.length + (context.readOnly ? 0 : 1)}
+      colspan={spanAll}
       class="px-3 py-3 text-center text-xs italic text-theme-muted"
     >
       {#if catalogue}
@@ -225,7 +239,7 @@
     {linked}
     {catalogue}
     readOnly={context.readOnly}
-    colspan={columns.length + (context.readOnly ? 0 : 1)}
+    colspan={spanAll}
     trade={tradeFor(row)}
     onPatch={(patch) => handleStockPatch(rIdx, patch)}
     onNotice={(notice) => (stockNotice = notice)}
@@ -265,6 +279,9 @@
           onRoll={(formula) => handleDiceRoll(rIdx, col.id, formula)}
         />
       {/each}
+      {#if rowAction}
+        <td class="px-1 py-1 text-center">{@render rowAction(row, rIdx)}</td>
+      {/if}
       {#if !context.readOnly}
         <ItemTableRowActions
           {row}

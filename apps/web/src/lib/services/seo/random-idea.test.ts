@@ -26,6 +26,7 @@ describe("randomIdeaCategories", () => {
       "faction",
       "heist",
       "holiday",
+      "magic-system",
       "minor-magic-item",
       "mystery-investigation",
       "nation",
@@ -75,6 +76,7 @@ describe("randomIdeaCategories", () => {
       generatePointCrawl: vi.fn().mockResolvedValue("point-crawl-result"),
       generateBusiness: vi.fn().mockResolvedValue("business-result"),
       generateMysteryInvestigation: vi.fn().mockResolvedValue("mystery-result"),
+      generateMagicSystem: vi.fn().mockResolvedValue("magic-system-result"),
     } as unknown as DefaultGeneratorEngine;
     const theme = "Cyberpunk / Corporate";
 
@@ -87,6 +89,10 @@ describe("randomIdeaCategories", () => {
       theme,
     });
     expect(engine.generateMysteryInvestigation).toHaveBeenCalledWith({
+      useAI: true,
+      genre: theme,
+    });
+    expect(engine.generateMagicSystem).toHaveBeenCalledWith({
       useAI: true,
       genre: theme,
     });

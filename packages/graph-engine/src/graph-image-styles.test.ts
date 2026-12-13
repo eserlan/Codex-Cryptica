@@ -1,3 +1,4 @@
+import cytoscape from "cytoscape";
 import { describe, expect, it } from "vitest";
 import { THEMES } from "schema";
 import { getImageStyles, getPortraitStyle } from "./graph-image-styles";
@@ -33,4 +34,20 @@ describe("graph image styles", () => {
       "background-opacity": 1,
     });
   });
+});
+
+it("crops illustrations like photos and only scales glyphs", () => {
+  const graph = cytoscape({
+    headless: true,
+    elements: [
+      "data:image/svg+xml,a",
+      "https://assets.codexcryptica.com/adventure-artwork/x.webp",
+    ].map((resolvedImage, i) => ({
+      data: { isSilhouette: true, id: String(i), resolvedImage },
+    })),
+  });
+  const [photo, glyph] = getImageStyles(THEMES.fantasy);
+  expect(graph.nodes(photo.selector).length).toBe(2);
+  expect(graph.nodes(glyph.selector).map((n) => n.id())).toEqual(["0"]);
+  graph.destroy();
 });

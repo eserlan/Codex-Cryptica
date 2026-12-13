@@ -216,6 +216,7 @@ export const whatRpgSystemIsGoodForSoloPlay: AnswerConfigInput = {
     "what-rpg-feels-like-dnd-but-is-simpler",
     "what-ttrpgs-let-you-build-and-upgrade-a-base",
     "what-are-the-best-classless-fantasy-rpgs-with-skill-based-progression",
+    "what-rpg-systems-work-best-for-a-gta-style-campaign",
   ],
   discovery: metadata.discovery,
   seo: {

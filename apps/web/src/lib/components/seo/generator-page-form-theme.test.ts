@@ -48,16 +48,19 @@ describe("generator page form theme handlers", () => {
 });
 
 describe("page genre handler assembly", () => {
-  it.each(["personality", "business", "rumour", "puzzle"] as const)(
-    "preserves known and custom %s genres",
-    (key) => {
-      const setTheme = vi.fn();
-      const handlers = createPageGenreChangeHandlers(setTheme);
-      handlers[key]("Classic Fantasy");
-      handlers[key]("My own genre");
-      expect(setTheme).toHaveBeenCalledExactlyOnceWith("Classic Fantasy");
-    },
-  );
+  it.each([
+    "personality",
+    "business",
+    "magicSystem",
+    "rumour",
+    "puzzle",
+  ] as const)("preserves known and custom %s genres", (key) => {
+    const setTheme = vi.fn();
+    const handlers = createPageGenreChangeHandlers(setTheme);
+    handlers[key]("Classic Fantasy");
+    handlers[key]("My own genre");
+    expect(setTheme).toHaveBeenCalledExactlyOnceWith("Classic Fantasy");
+  });
 
   it.each([
     ["ship", "Fantasy", "Classic Fantasy"],

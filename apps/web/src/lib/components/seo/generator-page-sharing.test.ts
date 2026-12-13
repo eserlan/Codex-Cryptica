@@ -90,3 +90,15 @@ describe("generator page sharing", () => {
     });
   });
 });
+
+it("pins the reviewed illustration id on a generator share", async () => {
+  const deps = createDeps();
+  deps.getGeneratorType = () => "tavern";
+  await createGeneratorPageSharing(deps).prepareCurrentOutputShare({
+    title: "Green Lion",
+    content: "A quiet inn.",
+  });
+  expect(deps.createShare.mock.calls[0][0].metadata.illustrationId).toMatch(
+    /^loc-/,
+  );
+});

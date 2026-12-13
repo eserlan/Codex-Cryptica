@@ -313,5 +313,72 @@ describe("approved adventure packages", () => {
       );
       expect(onStart).toHaveBeenCalledWith(pkg, hash, "alt-23");
     });
+
+    it("masks optional start scene titles and summaries when marked gm-only in fieldVisibility", () => {
+      const ref = fixture("reference-one-shot");
+      const base = {
+        epistemicStatus: ref.scenes[0].epistemicStatus,
+        sourceRef: ref.scenes[0].sourceRef,
+      };
+      const pkg = {
+        ...ref,
+        scenes: [
+          ...ref.scenes,
+          {
+            ...base,
+            id: "alt-title-hidden",
+            title: "Secret Cult Dock",
+            summary: "Public shoreline approach.",
+            optional: true,
+            visibility: "player-visible",
+            fieldVisibility: { title: "gm-only" },
+          },
+          {
+            ...base,
+            id: "alt-summary-hidden",
+            title: "Northern Pier",
+            summary: "Secret trapdoor under the planks.",
+            optional: true,
+            visibility: "player-visible",
+            fieldVisibility: { summary: "gm-only" },
+          },
+          {
+            ...base,
+            id: "alt-both-hidden",
+            title: "Masked Crypt",
+            summary: "Masked crypt ambush.",
+            optional: true,
+            visibility: "player-visible",
+            fieldVisibility: { title: "gm-only", summary: "gm-only" },
+          },
+        ],
+      } as AdventureJsonV1;
+
+      const { library, onStart } = setup(pkg);
+      const { container } = render(ApprovedAdventurePackages, {
+        library,
+        onStart,
+      });
+
+      const group = screen.getByRole("group", { name: "Starting point" });
+      expect(
+        within(group).getByText("Alternative start (title hidden)"),
+      ).toBeTruthy();
+      expect(
+        within(group).getByText("Public shoreline approach."),
+      ).toBeTruthy();
+      expect(within(group).getByText("Northern Pier")).toBeTruthy();
+      expect(
+        screen.getByLabelText("Alternative start (details hidden)"),
+      ).toBeTruthy();
+      for (const secretText of [
+        "Secret Cult Dock",
+        "Secret trapdoor under the planks.",
+        "Masked Crypt",
+        "Masked crypt ambush.",
+      ]) {
+        expect(container.innerHTML).not.toContain(secretText);
+      }
+    });
   });
 });

@@ -2,6 +2,11 @@
 /service-worker.js
   Cache-Control: no-cache, must-revalidate
 
+# Build plumbing for the crawler-observability Pages Function; not a page.
+/_internal/*
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: public, max-age=300, must-revalidate
+
 /llms.txt
   Cache-Control: public, max-age=3600, must-revalidate
 /llms-full.txt

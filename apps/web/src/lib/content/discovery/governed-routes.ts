@@ -31,6 +31,7 @@ import { GENERATOR_SLUGS } from "../../../params/generator_slug";
 const TOOL_PAGES = [
   "idea-developer",
   "session-prep-builder",
+  "magic-system-evaluator",
   "cyberpunk-nomad-clan-generator",
   "dnd-npc-generator",
   "faction-generator",
@@ -52,6 +53,7 @@ const STANDALONE_PATHS = [
   "/blog",
   "/migrations",
   "/adventure-import",
+  "/cif-import",
   "/alternatives",
   "/free-rpg-campaign-manager",
   "/worldbuilding-tool",
@@ -60,6 +62,7 @@ const STANDALONE_PATHS = [
   "/silhouettes",
   "/biomes",
   "/resources/castle-floorplans",
+  "/resources/magic-system-evaluation-worksheet",
 ] as const;
 
 /**
@@ -87,6 +90,8 @@ const TOPIC_PATHS = [
   "/topics/new-gm",
   "/topics/dnd-beginners",
   "/topics/star-systems",
+  "/topics/magic-systems",
+  "/topics/crime-campaigns",
 ] as const;
 
 export function listGovernedPaths(): string[] {

@@ -40,6 +40,16 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-make-a-player-base-matter-in-an-rpg-campaign",
+  "what-ttrpgs-let-you-build-and-upgrade-a-base",
+  "what-should-an-rpg-settlement-contain",
+  "what-kind-of-ship-should-a-sci-fi-rpg-party-start-with",
+  "what-kind-of-ship-should-a-pirate-crew-start-with",
+  "how-do-you-track-faction-turns-between-rpg-sessions",
+  "how-do-i-run-a-campaign-where-the-players-own-a-business",
+];
+
 const summary: AnswerSummary = {
   slug: "what-should-players-be-able-to-upgrade-in-an-rpg-base",
   question: "What should players be able to upgrade in an RPG base?",
@@ -56,4 +66,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

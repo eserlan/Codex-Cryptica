@@ -46,6 +46,16 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-start-worldbuilding-from-scratch",
+  "how-do-i-start-worldbuilding-for-a-novel-or-short-story",
+  "how-do-i-make-different-cultures-feel-distinct-without-relying-on-stereotypes",
+  "how-do-i-design-a-geographically-realistic-town-or-village",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-create-a-fantasy-city-that-feels-alive",
+  "should-i-develop-my-characters-or-my-world-first",
+];
+
 const summary: AnswerSummary = {
   slug: "where-do-worldbuilding-ideas-come-from",
   question:
@@ -63,4 +73,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

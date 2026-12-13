@@ -33,12 +33,25 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-run-a-heist-in-a-tabletop-rpg",
+  "can-you-play-a-tabletop-rpg-in-30-minute-sessions",
+  "how-do-you-make-travel-interesting-in-a-tabletop-rpg",
+  "how-do-i-run-ship-to-ship-combat-without-sidelining-the-party",
+  "how-do-i-make-sea-travel-interesting-in-a-ttrpg",
+  "how-do-i-run-a-pirate-campaign-focused-on-exploration",
+  "how-do-i-run-a-stealth-mission-in-a-tabletop-rpg",
+  "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
+  "how-do-you-run-a-gta-inspired-tabletop-rpg-campaign",
+  "what-rpg-systems-work-best-for-a-gta-style-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-run-a-chase-in-a-tabletop-rpg",
   question: "How do you run a chase in a tabletop RPG?",
   kind: "how-to",
   shortAnswer:
-    "Run a chase as a race to a conclusion, not as combat movement with dice: track relative progress in zones rather than feet, keep the gap visible to everyone, spend complications that force choices instead of identical checks, give every character a job, and end the chase the moment the outcome stops being in doubt. The frame below works with any system, and the system references name the two published procedures most worth borrowing from.",
+    "Run a chase as a race to a conclusion: use your game's chase rules when available, or resolve uncertain actions with the usual rules after stating how their outcomes could change the visible gap, risk or cost. Give everyone a useful role, offer routes with different consequences, and end when one side reaches its stated goal or catches the other. The examples below use an optional zone tracker; they do not replace a game's rules.",
   category: "adventure-design",
   publishedAt: "2026-09-16",
   labels: [],
@@ -49,4 +62,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

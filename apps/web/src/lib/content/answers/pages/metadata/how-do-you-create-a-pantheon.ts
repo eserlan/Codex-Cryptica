@@ -36,6 +36,17 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-is-the-difference-between-gods-and-demon-lords-in-a-fantasy-world",
+  "can-multiple-gods-share-a-domain",
+  "how-do-you-create-a-believable-fictional-religion",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-organise-rpg-campaign-notes",
+  "how-do-i-make-different-cultures-feel-distinct-without-relying-on-stereotypes",
+  "how-does-magic-affect-politics-and-government",
+  "how-should-magic-have-been-discovered-in-my-world",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-create-a-pantheon",
   question: "How do you create a pantheon?",
@@ -52,4 +63,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

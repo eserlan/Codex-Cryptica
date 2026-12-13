@@ -8,7 +8,7 @@
  */
 
 import type { AgentType, AiProvider } from "./agent-taxonomy";
-import { normalizePath } from "./cluster-mapping";
+import { normalizePath } from "./route-path";
 import type { VerificationMethod } from "./verification";
 
 export interface AiCrawlerEvent {

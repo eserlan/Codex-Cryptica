@@ -752,4 +752,61 @@ describe("formatAdventureJsonExcerpts", () => {
     const out = formatAdventureJsonExcerpts([], "none");
     expect(out).toContain('"label": "none"');
   });
+
+  it("splits fieldVisibility gm-only fields out of playerSafe and into gmOnly companions", () => {
+    const pkg = base({
+      scenes: [
+        scene("s1", {
+          title: "Dockside Arrival",
+          summary: "Lanterns sway over the pier.",
+          body: "GM-only ambush cue behind the crates.",
+          conditions: ["Party arrives before midnight"],
+          fieldVisibility: { body: "gm-only", conditions: "gm-only" },
+        }),
+      ],
+      actors: [
+        {
+          id: "a1",
+          name: "Maren Holt",
+          summary: "Ferry keeper",
+          motivation: "Protects the hidden cellar ledger",
+          locationId: "l1",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          fieldVisibility: { motivation: "gm-only" },
+        },
+      ],
+      locations: [
+        {
+          id: "l1",
+          name: "Ferry Landing",
+          summary: "Timber jetty.",
+          description: "Smuggler mark carved beneath the pilings.",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          fieldVisibility: { description: "gm-only" },
+        },
+      ],
+    });
+    const r = retrieveAdventureJsonContext(pkg, {
+      sceneId: "s1",
+      locationId: "l1",
+      actorIds: ["a1"],
+    });
+    const playerText = JSON.stringify(r.playerSafe);
+    expect(playerText).toContain("Dockside Arrival");
+    expect(playerText).toContain("Ferry keeper");
+    expect(playerText).not.toContain("GM-only ambush cue behind the crates.");
+    expect(playerText).not.toContain("Party arrives before midnight");
+    expect(playerText).not.toContain("Protects the hidden cellar ledger");
+    expect(playerText).not.toContain(
+      "Smuggler mark carved beneath the pilings.",
+    );
+
+    const gmText = JSON.stringify(r.gmOnly);
+    expect(gmText).toContain("GM-only ambush cue behind the crates.");
+    expect(gmText).toContain("Party arrives before midnight");
+    expect(gmText).toContain("Protects the hidden cellar ledger");
+    expect(gmText).toContain("Smuggler mark carved beneath the pilings.");
+  });
 });

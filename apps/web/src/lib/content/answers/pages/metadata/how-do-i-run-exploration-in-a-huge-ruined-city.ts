@@ -48,6 +48,23 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-build-a-point-crawl-for-an-rpg",
+  "what-is-a-point-crawl",
+  "point-crawl-vs-hex-crawl",
+  "how-do-you-make-travel-interesting-in-a-tabletop-rpg",
+  "how-do-you-create-a-fantasy-city-that-feels-alive",
+  "what-should-an-rpg-settlement-contain",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-do-you-run-an-rpg-campaign-in-one-city",
+  "what-rpg-map-making-tool-should-i-use",
+  "what-ttrpg-should-i-use-for-a-fantasy-dungeon-crawl",
+  "how-do-i-run-secret-doors-in-dnd",
+  "how-can-i-make-free-custom-maps-for-online-tabletop-rpgs",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-run-exploration-in-a-huge-ruined-city",
   question: "How do I run exploration in a huge ruined city?",
@@ -64,4 +81,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

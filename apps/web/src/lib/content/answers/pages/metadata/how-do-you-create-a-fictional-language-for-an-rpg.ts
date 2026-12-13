@@ -25,6 +25,13 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-create-a-believable-fictional-religion",
+  "what-should-an-rpg-settlement-contain",
+  "how-do-you-make-an-alien-species-feel-believable",
+  "how-do-i-make-different-cultures-feel-distinct-without-relying-on-stereotypes",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-create-a-fictional-language-for-an-rpg",
   question: "How do you create a fictional language for an RPG?",
@@ -41,4 +48,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

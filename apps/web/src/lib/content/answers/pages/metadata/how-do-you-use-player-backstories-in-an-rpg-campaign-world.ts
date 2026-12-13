@@ -29,6 +29,15 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-get-players-to-engage-with-my-campaign-world",
+  "how-do-you-organise-npc-relationships",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-track-unresolved-plot-hooks-in-an-rpg-campaign",
+  "how-do-i-run-a-successful-session-0",
+  "how-do-you-make-a-tabletop-rpg-session-more-engaging",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-use-player-backstories-in-an-rpg-campaign-world",
   question: "How do you use player backstories in an RPG campaign world?",
@@ -45,4 +54,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

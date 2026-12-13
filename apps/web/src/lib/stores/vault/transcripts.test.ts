@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { onOpfsMutation, type OpfsMutationEvent } from "../../utils/opfs";
 import { VaultTranscripts } from "./transcripts";
 import {
   loadTranscriptsForCharacterFromDisk,
@@ -67,19 +68,32 @@ describe("VaultTranscripts", () => {
 
   it("deletes the matching file and tolerates a missing transcript", async () => {
     const { store, handle, removeEntry } = setup();
-    await store.deleteTranscript("guest", "hero");
-    expect(handle.getDirectoryHandle).toHaveBeenNthCalledWith(1, ".codex", {
-      create: true,
-    });
-    expect(handle.getDirectoryHandle).toHaveBeenNthCalledWith(
-      2,
-      "transcripts",
-      { create: true },
-    );
-    expect(removeEntry).toHaveBeenCalledWith("guest_hero.json");
-    removeEntry.mockRejectedValueOnce(new Error("missing"));
-    await expect(
-      store.deleteTranscript("guest", "hero"),
-    ).resolves.toBeUndefined();
+    const events: OpfsMutationEvent[] = [];
+    const unsub = onOpfsMutation((e) => events.push(e));
+    try {
+      await store.deleteTranscript("guest", "hero");
+      expect(handle.getDirectoryHandle).toHaveBeenNthCalledWith(1, ".codex", {
+        create: true,
+      });
+      expect(handle.getDirectoryHandle).toHaveBeenNthCalledWith(
+        2,
+        "transcripts",
+        { create: true },
+      );
+      expect(removeEntry).toHaveBeenCalledWith("guest_hero.json");
+      expect(events).toEqual([
+        {
+          type: "delete",
+          vaultId: "vault",
+          filePath: ".codex/transcripts/guest_hero.json",
+        },
+      ]);
+      removeEntry.mockRejectedValueOnce(new Error("missing"));
+      await expect(
+        store.deleteTranscript("guest", "hero"),
+      ).resolves.toBeUndefined();
+    } finally {
+      unsub();
+    }
   });
 });

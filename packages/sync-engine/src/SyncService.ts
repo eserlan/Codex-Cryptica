@@ -69,6 +69,7 @@ export class SyncService {
       updated: [],
       created: [],
       deleted: [],
+      verified: [],
       conflicts: [],
       failed: [],
     };

@@ -35,6 +35,16 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-should-a-fantasy-adventuring-guild-handle-wages-dues-and-shared-expenses",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-i-build-a-believable-economy-for-a-fantasy-world",
+  "how-do-i-run-political-intrigue-and-faction-play",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-i-run-a-campaign-where-the-players-own-a-business",
+  "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
+];
+
 const summary: AnswerSummary = {
   slug: "how-would-a-realistic-adventurers-guild-work",
   question: "How Would a Realistic Adventurers' Guild Work?",
@@ -51,4 +61,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

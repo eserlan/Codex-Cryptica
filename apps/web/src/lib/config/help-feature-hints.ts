@@ -695,4 +695,11 @@ export const FEATURE_HINTS: Record<string, FeatureHint> = {
       "Create one commercial organisation with its owner, staff, suppliers, rivals, pressure, secret and adventure hooks. Turn on Players own this business to make the leader a manager you employ. Saving creates a Faction, its people as Characters, and links to any rivals already in your vault.",
     icon: "icon-[lucide--store]",
   },
+  "magic-system-generator": {
+    id: "magic-system-generator",
+    title: "Magic System Generator",
+    content:
+      "Design coherent hard, soft or hybrid magic traditions with source, capabilities, optional limits and costs, failure behaviour, progression and social fallout. Saving creates the Magic System Note plus its linked Faction and catalyst record.",
+    icon: "icon-[lucide--wand-sparkles]",
+  },
 };

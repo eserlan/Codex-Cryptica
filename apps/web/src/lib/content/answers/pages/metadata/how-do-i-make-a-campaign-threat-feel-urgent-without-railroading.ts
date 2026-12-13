@@ -56,6 +56,24 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-run-political-intrigue-and-faction-play",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-you-create-quest-hooks-without-railroading",
+  "how-do-you-track-faction-turns-between-rpg-sessions",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-do-you-handle-players-going-off-script-as-a-gm",
+  "how-do-you-manage-a-campaign-timeline-in-an-rpg",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-keep-track-of-npcs-in-a-long-campaign",
+  "how-do-you-run-a-conspiracy-campaign",
+  "how-do-i-improvise-npcs-in-dnd",
+  "how-do-i-handle-players-who-keep-trying-to-recruit-defeated-enemies",
+  "how-to-adapt-a-video-game-into-a-tabletop-rpg",
+  "how-do-i-structure-a-dnd-campaign",
+  "how-do-i-run-a-sci-fi-horror-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-make-a-campaign-threat-feel-urgent-without-railroading",
   question:
@@ -73,4 +91,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

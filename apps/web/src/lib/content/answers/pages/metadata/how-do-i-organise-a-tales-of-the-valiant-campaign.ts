@@ -24,6 +24,13 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-organise-a-dnd-campaign",
+  "how-do-you-organise-rpg-campaign-notes",
+  "how-do-you-keep-track-of-npcs-in-a-long-campaign",
+  "how-do-you-track-unresolved-plot-hooks-in-an-rpg-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-organise-a-tales-of-the-valiant-campaign",
   question: "How do I organise a Tales of the Valiant campaign?",
@@ -43,4 +50,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

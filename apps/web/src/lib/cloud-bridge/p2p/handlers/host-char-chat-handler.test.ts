@@ -22,6 +22,7 @@ function makeEntities(overrides: Record<string, any> = {}) {
       title: "Kardos",
       type: "character",
       content: "A wise mentor.",
+      labels: ["revealed"],
       lore: "## Personality & Voice\n- Warm and patient.\n\n## Knowledge & Expertise\n- Ancient runes.",
       guestChatConfig: {
         isEnabled: true,
@@ -101,6 +102,31 @@ describe("HostCharChatHandler.canHandle", () => {
     expect(h.canHandle({ type: "GUEST_CHAR_CHAT_CHUNK" } as any)).toBe(false);
     expect(h.canHandle({ type: "GUEST_CHAR_CHAT_DONE" } as any)).toBe(false);
     expect(h.canHandle({ type: "ENTITY_UPDATE" } as any)).toBe(false);
+  });
+});
+
+// ─── visibility ───────────────────────────────────────────────────────────────
+
+describe("HostCharChatHandler — hidden characters", () => {
+  it.each([
+    ["unrevealed under a hidden default", { labels: [] }],
+    ["labelled hidden", { labels: ["hidden", "revealed"] }],
+    ["GM-only", { visibility: "gm-only" }],
+  ])("refuses to chat as a character that is %s", async (_case, patch) => {
+    const h = new HostCharChatHandler();
+    const conn = makeConn();
+    const oracle = makeOracle();
+    const base = makeEntities()["char-1"];
+    const ctx = makeContext(oracle, { "char-1": { ...base, ...patch } });
+
+    await h.handle(makeRequest(), conn, ctx);
+
+    expect(oracle.executor.execute).not.toHaveBeenCalled();
+    expect(conn.send).toHaveBeenCalledWith({
+      type: "GUEST_CHAR_CHAT_DONE",
+      requestId: "req-1",
+      error: "Character not available for guest chat.",
+    });
   });
 });
 

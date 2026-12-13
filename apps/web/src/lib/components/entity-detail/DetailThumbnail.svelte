@@ -4,7 +4,7 @@
   import { vault } from "#lib/stores/vault.svelte.js";
   import { oracle } from "#lib/stores/oracle.svelte.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
-  import SilhouetteAvatar from "#lib/components/ui/SilhouetteAvatar.svelte";
+  import VaultArt from "../ui/VaultArt.svelte";
   import { saveEntityImageFile } from "./entity-image-file.js";
 
   // While editing, drops go to the image block, which also updates the edit form.
@@ -22,8 +22,19 @@
       }),
   );
   const showImage = $derived(isVisible && !!entity.image);
+  // A picture grows with the panel; a silhouette stays small. Container sizes
+  // refer to the panel header, so a narrow split pane keeps the small one.
+  const sizeClass = $derived(
+    showImage
+      ? "h-10 w-10 md:h-16 md:w-16 md:@[36rem]:h-32 md:@[36rem]:w-32 md:@[44rem]:h-39 md:@[44rem]:w-39"
+      : "h-10 w-10 md:h-16 md:w-16",
+  );
 
   $effect(() => {
+    if (!isVisible) {
+      resolvedImageUrl = "";
+      return;
+    }
     const imagePath = entity.image;
     const thumbnailPath = entity.thumbnail;
     let stale = false;
@@ -92,7 +103,7 @@
 </script>
 
 <div
-  class="h-10 w-10 shrink-0 md:h-16 md:w-16 overflow-hidden rounded border border-theme-border bg-theme-bg/30 {isDraggingOver
+  class="{sizeClass} shrink-0 overflow-hidden rounded border border-theme-border bg-theme-bg/30 {isDraggingOver
     ? 'ring-2 ring-oracle-primary'
     : ''}"
   data-testid="detail-thumbnail"
@@ -118,7 +129,9 @@
         />
       {/if}
     </button>
-  {:else}
-    <SilhouetteAvatar {entity} size="full" class="h-full w-full" />
+  {:else if isVisible}
+    <span class="relative flex h-full w-full items-center justify-center"
+      ><VaultArt subject={entity} /></span
+    >
   {/if}
 </div>

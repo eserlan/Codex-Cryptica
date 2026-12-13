@@ -167,4 +167,123 @@ describe("AdventureRollPrompt", () => {
     expect(input.className).toContain("text-theme-text");
     expect(input.className).not.toContain("text-theme-primary");
   });
+
+  it("shows an ESSER check and rolls it in the app", async () => {
+    const m = manager({
+      rollEsserCheck: vi.fn(),
+      esserActive: true,
+      session: {
+        pendingRoll: {
+          uncertainty: "Will Mara slip past?",
+          stakes: "Being caught",
+          suppliedOutcome: undefined,
+          esserCheck: {
+            mode: "opposed",
+            attribute: "Agility",
+            skill: "Stealth",
+            label: "Slip past the guard",
+            opponent: { name: "Guard", bonus: 3 },
+          },
+        },
+      },
+    });
+    render(AdventureRollPrompt, { props: { manager: m } });
+
+    const check = screen.getByTestId("adventure-esser-check");
+    expect(check.textContent).toContain("Opposed check: Slip past the guard");
+    expect(check.textContent).toContain("Agility + Stealth");
+    expect(check.textContent).toContain("vs Guard");
+    // No dice button: the app rolls the check, the model never does.
+    expect(screen.queryByRole("button", { name: /^Roll 1d/ })).toBeNull();
+
+    // Free-form reporting would bypass the app roll.
+    expect(screen.queryByRole("button", { name: "Report outcome" })).toBeNull();
+    expect(screen.queryByLabelText("Your outcome")).toBeNull();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Roll check" }));
+    expect(m.rollEsserCheck).toHaveBeenCalledOnce();
+  });
+
+  it("hides ESSER controls once the vault no longer plays ESSER", () => {
+    render(AdventureRollPrompt, {
+      props: {
+        manager: manager({
+          esserActive: false,
+          session: {
+            pendingRoll: {
+              uncertainty: "Will Mara slip past?",
+              stakes: "Being caught",
+              suppliedOutcome: undefined,
+              esserCheck: {
+                mode: "standard",
+                attribute: "Agility",
+                label: "Slip past",
+              },
+            },
+          },
+        }),
+      },
+    });
+    expect(screen.queryByTestId("adventure-esser-check")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Roll check" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Report outcome" })).toBeTruthy();
+  });
+
+  it("disables Roll check in a read-only session", () => {
+    render(AdventureRollPrompt, {
+      props: {
+        manager: manager({
+          esserActive: true,
+          readOnly: true,
+          session: {
+            pendingRoll: {
+              uncertainty: "Will Mara slip past?",
+              stakes: "Being caught",
+              suppliedOutcome: undefined,
+              esserCheck: {
+                mode: "standard",
+                attribute: "Agility",
+                label: "Slip past",
+              },
+            },
+          },
+        }),
+      },
+    });
+    const button = screen.getByRole("button", {
+      name: "Roll check",
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+  });
+
+  it("shows the recorded ESSER result", () => {
+    render(AdventureRollPrompt, {
+      props: {
+        manager: manager({
+          esserActive: true,
+          session: {
+            pendingRoll: {
+              uncertainty: "Will Mara slip past?",
+              stakes: "Being caught",
+              suppliedOutcome: {
+                kind: "numeric",
+                value: 5,
+                label: "Slip past: 5 vs 7 (-2), Turned",
+                esser: { mode: "opposed" },
+              },
+            },
+          },
+        }),
+      },
+    });
+    expect(screen.getByTestId("adventure-esser-result").textContent).toContain(
+      "Turned",
+    );
+  });
+
+  it("offers no ESSER controls for an ordinary roll", () => {
+    render(AdventureRollPrompt, { props: { manager: manager() } });
+    expect(screen.queryByRole("button", { name: "Roll check" })).toBeNull();
+    expect(screen.queryByTestId("adventure-esser-check")).toBeNull();
+  });
 });

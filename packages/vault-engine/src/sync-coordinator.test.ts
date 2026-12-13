@@ -343,5 +343,148 @@ describe("SyncCoordinator", () => {
         expect.objectContaining({ status: "error" }),
       );
     });
+
+    it("serializes sync via withVaultLock and invokes onBeforeSync/onAfterSync hooks", async () => {
+      const mockLocal = {
+        values: () => ({ next: vi.fn().mockResolvedValue({}) }),
+        queryPermission: vi.fn().mockResolvedValue("granted"),
+      } as any;
+      mockIO.getLocalHandle.mockResolvedValue(mockLocal);
+
+      const events: string[] = [];
+      const withVaultLock = vi.fn(
+        async (_vaultId: string, fn: () => Promise<any>) => {
+          events.push("lock:enter");
+          try {
+            return await fn();
+          } finally {
+            events.push("lock:exit");
+          }
+        },
+      );
+      const hooks = {
+        onBeforeSync: vi.fn(async () => {
+          events.push("hook:before");
+          return { snapshot: true };
+        }),
+        onAfterSync: vi.fn(async () => {
+          events.push("hook:after");
+        }),
+      };
+
+      const lockedCoordinator = new SyncCoordinator(
+        mockIO,
+        mockEngine,
+        mockNotifier,
+        withVaultLock,
+        hooks,
+      );
+      mockEngine.sync.mockImplementationOnce(async () => {
+        events.push("engine:sync");
+        return { created: ["a.md"], updated: [], deleted: [] };
+      });
+
+      await lockedCoordinator.syncWithLocalFolder(
+        "v1",
+        {} as any,
+        "push",
+        {},
+        vi.fn().mockResolvedValue(undefined),
+        vi.fn(),
+        vi.fn(),
+      );
+
+      expect(withVaultLock).toHaveBeenCalledWith("v1", expect.any(Function));
+      expect(events).toEqual([
+        "lock:enter",
+        "hook:before",
+        "engine:sync",
+        "hook:after",
+        "lock:exit",
+      ]);
+      expect(hooks.onAfterSync).toHaveBeenCalledWith(
+        "v1",
+        "push",
+        { created: ["a.md"], updated: [], deleted: [] },
+        { snapshot: true },
+      );
+    });
+
+    it("serializes cleanupConflictFiles via withVaultLock and passes undefined vaultId for localHandle", async () => {
+      const opfsHandle = { name: "opfs" } as FileSystemDirectoryHandle;
+      const localHandle = {
+        name: "local",
+        queryPermission: vi.fn().mockResolvedValue("granted"),
+      } as unknown as FileSystemDirectoryHandle;
+      mockIO.getLocalHandle.mockResolvedValue(localHandle);
+      mockIO.walkDirectory.mockImplementation(async (dir) => {
+        if (dir === opfsHandle) {
+          return [
+            {
+              path: ["hero.md"],
+              handle: {
+                getFile: vi.fn().mockResolvedValue({ lastModified: 100 }),
+              },
+            },
+            {
+              path: ["hero.conflict-1.md"],
+              handle: {
+                getFile: vi.fn().mockResolvedValue({ lastModified: 200 }),
+              },
+            },
+          ];
+        }
+        return [
+          {
+            path: ["hero.md"],
+            handle: {
+              getFile: vi.fn().mockResolvedValue({ lastModified: 100 }),
+            },
+          },
+          {
+            path: ["hero.conflict-1.md"],
+            handle: {
+              getFile: vi.fn().mockResolvedValue({ lastModified: 200 }),
+            },
+          },
+        ];
+      });
+
+      const withVaultLock = vi.fn(async (_v: string, fn: () => Promise<any>) =>
+        fn(),
+      );
+      const lockedCoordinator = new SyncCoordinator(
+        mockIO,
+        mockEngine,
+        mockNotifier,
+        withVaultLock,
+      );
+
+      await lockedCoordinator.cleanupConflictFiles(
+        "v1",
+        opfsHandle,
+        vi.fn(),
+        vi.fn(),
+      );
+
+      expect(withVaultLock).toHaveBeenCalledWith("v1", expect.any(Function));
+      expect(mockIO.writeOpfsFile).toHaveBeenCalledWith(
+        ["hero.md"],
+        expect.anything(),
+        opfsHandle,
+        "v1",
+      );
+      expect(mockIO.writeOpfsFile).toHaveBeenCalledWith(
+        ["hero.md"],
+        expect.anything(),
+        localHandle,
+        undefined,
+      );
+      expect(mockIO.deleteOpfsEntry).toHaveBeenCalledWith(
+        localHandle,
+        ["hero.conflict-1.md"],
+        undefined,
+      );
+    });
   });
 });

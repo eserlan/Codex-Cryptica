@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const SYSTEM_NEUTRAL_ID = "generic" as const;
 export const TOV_SYSTEM_ID = "tales-of-the-valiant" as const;
+export const ESSER_SYSTEM_ID = "esser" as const;
 
 export const RulesProvenanceSchema = z.object({
   source: z.string().min(1),
@@ -81,6 +82,57 @@ export const TOV_SYSTEM_PROFILE: GameSystemProfile = {
   },
 };
 
+/**
+ * Espen's Super Simple Easy RPG (ESSER) v2.0. Rules are pinned here and in
+ * `@codex/stat-sheet-engine`'s ESSER manifest; they are never fetched at
+ * runtime. Strikes are the only tracked resource: no HP, AC or spell slots.
+ */
+export const ESSER_SYSTEM_PROFILE: GameSystemProfile = {
+  id: ESSER_SYSTEM_ID,
+  label: "ESSER",
+  description:
+    "Espen's Super Simple Easy RPG v2.0: a genre-independent, narrative-first d20 system with four attributes, tiered skills and three Strikes.",
+  isDefault: false,
+  version: "2.0",
+  provenance: {
+    source: "https://esser.pages.dev/",
+    version: "2.0",
+    license: "Free to play; author's own rules (no licence stated)",
+    retrievalDate: "2026-12-11",
+    attribution: "Espen's Super Simple Easy RPG (ESSER) v2.0, April 2026.",
+  },
+  capabilities: {
+    characterTemplateId: "builtin-esser-character",
+    npcTemplateId: "builtin-esser-npc",
+    creatureTemplateId: "builtin-esser-npc",
+    supportedResources: ["strikes"],
+    hasLuck: false,
+    hasDoom: false,
+    referenceUrl: "https://esser.pages.dev/",
+  },
+};
+
+/**
+ * The sheet template a system recommends for an entity category, if any.
+ * Pure: the template picker uses it to mark and order the default.
+ */
+export function defaultTemplateIdFor(
+  profile: Pick<GameSystemProfile, "capabilities"> | null | undefined,
+  category: string | null | undefined,
+): string | undefined {
+  const caps = profile?.capabilities;
+  switch (category?.trim().toLowerCase()) {
+    case "character":
+      return caps?.characterTemplateId;
+    case "npc":
+      return caps?.npcTemplateId;
+    case "creature":
+      return caps?.creatureTemplateId;
+    default:
+      return undefined;
+  }
+}
+
 export class GameSystemRegistry {
   private profiles = new Map<string, GameSystemProfile>();
 
@@ -88,6 +140,7 @@ export class GameSystemRegistry {
     initialProfiles: GameSystemProfile[] = [
       SYSTEM_NEUTRAL_PROFILE,
       TOV_SYSTEM_PROFILE,
+      ESSER_SYSTEM_PROFILE,
     ],
   ) {
     for (const profile of initialProfiles) {

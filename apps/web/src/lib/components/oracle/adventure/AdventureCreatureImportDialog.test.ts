@@ -457,4 +457,79 @@ describe("creature import dialog", () => {
     expect(document.activeElement).toBe(opener);
     opener.remove();
   });
+
+  it("shows GM-only labels for fieldVisibility-masked actor details and writes them only into GM-only lore", async () => {
+    const fieldMaskedPkg = {
+      ...pkg,
+      actors: [
+        {
+          id: "a-masked",
+          name: "Harbour Hound",
+          summary: "Sleek mastiff patrolling the pier.",
+          motivation: "Guard the smuggler vault under the pilings.",
+          kind: "creature",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          fieldVisibility: { motivation: "gm-only" },
+        },
+      ],
+      encounters: [
+        {
+          id: "e-masked",
+          title: "Ambush at Pier Four",
+          description: "The hound snaps if approached.",
+          actorIds: ["a-masked"],
+          alternativeSolutions: [],
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          fieldVisibility: { actorIds: "gm-only" },
+        },
+      ],
+    } as unknown as AdventureJsonV1;
+
+    const createEntity = vi.fn(async () => "creature-id-1");
+    render(AdventureCreatureImportDialog, {
+      item: { ...item, package: fieldMaskedPkg },
+      environment: {
+        importDeps: {
+          getVaultId: () => "v1",
+          createEntity,
+          saveImage: vi.fn(async () => ({ ok: true as const })),
+        },
+        listCreatures: () => [],
+      },
+      onClose: vi.fn(),
+    });
+
+    const itemCard = screen.getByTestId("creature-import-item-0");
+    expect(itemCard.textContent).toContain(
+      "Sleek mastiff patrolling the pier.",
+    );
+    expect(itemCard.textContent).toContain(
+      "Guard the smuggler vault under the pilings. (GM-only)",
+    );
+    expect(itemCard.textContent).toContain("Ambush at Pier Four");
+    expect(itemCard.textContent).toContain("(GM-only)");
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Review changes" }),
+    );
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Confirm and create" }),
+    );
+    await screen.findByText(/Created 1/);
+
+    expect(createEntity).toHaveBeenCalledTimes(1);
+    const createdData = (createEntity.mock.calls[0] as unknown[])[2] as {
+      content: string;
+      lore?: string;
+    };
+    expect(createdData.content).toContain("Sleek mastiff patrolling the pier.");
+    expect(createdData.content).not.toContain("Guard the smuggler vault");
+    expect(createdData.content).not.toContain("Ambush at Pier Four");
+    expect(createdData.lore).toContain(
+      "Guard the smuggler vault under the pilings.",
+    );
+    expect(createdData.lore).toContain("Ambush at Pier Four");
+  });
 });

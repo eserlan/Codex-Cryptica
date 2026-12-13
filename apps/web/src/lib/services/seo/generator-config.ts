@@ -43,6 +43,10 @@ export {
 } from "generator-engine/smart";
 // Magic item content data now lives in the package (#1351).
 export { magicItemConfig } from "generator-engine/public-magic-item";
+export {
+  MAGIC_SYSTEM_DEFAULTS,
+  magicSystemConfig,
+} from "generator-engine/public-magic-system";
 export { minorMagicItemConfig } from "generator-engine/public-minor-magic-item";
 export { artifactConfig } from "generator-engine/public-artifact";
 export {

@@ -43,6 +43,15 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-write-a-one-shot-adventure",
+  "how-do-you-run-a-mystery-without-railroading",
+  "what-rpg-should-i-play-for-investigative-horror",
+  "how-do-i-run-an-investigator-without-sidelining-the-party",
+  "how-do-you-generate-useful-rpg-rumours",
+  "how-do-i-pace-an-rpg-one-shot",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-write-a-good-call-of-cthulhu-one-shot",
   question: "How do I write a good Call of Cthulhu one-shot?",
@@ -59,4 +68,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

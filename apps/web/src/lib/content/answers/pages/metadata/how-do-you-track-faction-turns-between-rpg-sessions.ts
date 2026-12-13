@@ -32,6 +32,28 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-manage-a-campaign-timeline-in-an-rpg",
+  "how-do-you-organise-npc-relationships",
+  "how-do-you-track-unresolved-plot-hooks-in-an-rpg-campaign",
+  "how-do-you-run-a-scene-with-multiple-npcs",
+  "what-rpg-works-for-political-intrigue-and-faction-play",
+  "how-do-i-run-political-intrigue-and-faction-play",
+  "how-do-i-build-a-believable-constitutional-crisis-or-coup",
+  "how-do-i-make-a-player-base-matter-in-an-rpg-campaign",
+  "what-should-players-be-able-to-upgrade-in-an-rpg-base",
+  "how-much-of-the-plot-should-a-dm-prepare",
+  "how-do-i-make-rival-captains-navies-and-pirate-factions-matter",
+  "how-do-i-make-a-campaign-threat-feel-urgent-without-railroading",
+  "how-do-i-organise-a-dnd-campaign",
+  "how-do-you-run-an-open-world-urban-sandbox-campaign",
+  "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
+  "how-do-you-create-memorable-criminal-factions-and-rival-gangs",
+  "how-do-you-run-a-solo-crime-sandbox-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-track-faction-turns-between-rpg-sessions",
   question: "How do you track faction turns between RPG sessions?",
@@ -48,4 +70,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

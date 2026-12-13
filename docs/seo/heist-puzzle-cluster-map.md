@@ -23,7 +23,7 @@ target/prize design), and **three worked examples** across three genres
 Links (all bidirectional):
 
 - generator → both answers, generator → all three examples (`heist.relatedLinks`)
-- each answer → generator, each answer → the other answer (`relatedAnswers`, reciprocal, verified via `bun run check:answer-mesh`)
+- each answer → generator, each answer → the other answer (`relatedAnswers`, automatically symmetrized at registry-build time and verified via `bun run check:answer-mesh`)
 - each example → generator, → both answers, and the two new examples → each other (`relatedGenerators`, `relatedAnswers`, `relatedExamples`)
 
 Hero images for the two new examples and the new answer's OG card were
@@ -62,7 +62,7 @@ three genres (Space opera, Classic Fantasy, Cyberpunk).
 Links (all bidirectional):
 
 - generator → both answers, generator → all three examples (`puzzle.relatedLinks`)
-- each answer → generator, each answer → the other answer (`relatedAnswers`, reciprocal, verified via `bun run check:answer-mesh`)
+- each answer → generator, each answer → the other answer (`relatedAnswers`, automatically symmetrized at registry-build time and verified via `bun run check:answer-mesh`)
 - each example → generator, → both answers, and the two new examples → each other and → the space-opera example (`relatedGenerators`, `relatedAnswers`, `relatedExamples`)
 
 Hero images for the two new examples and the new answer's OG card were

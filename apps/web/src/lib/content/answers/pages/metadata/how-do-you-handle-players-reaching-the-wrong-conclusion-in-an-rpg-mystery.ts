@@ -52,6 +52,18 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-run-a-mystery-without-railroading",
+  "how-do-i-run-an-investigator-without-sidelining-the-party",
+  "how-do-i-make-interviewing-npcs-interesting-in-an-investigation",
+  "how-do-i-run-character-roles-in-an-investigative-horror-rpg",
+  "what-rpg-should-i-play-for-investigative-horror",
+  "how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",
+  "how-do-you-handle-players-going-off-script-as-a-gm",
+  "how-do-i-handle-players-asking-an-npc-to-tell-us-everything-you-know",
+  "how-do-i-get-a-stalled-rpg-investigation-moving-again",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-handle-players-reaching-the-wrong-conclusion-in-an-rpg-mystery",
   question:
@@ -69,4 +81,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

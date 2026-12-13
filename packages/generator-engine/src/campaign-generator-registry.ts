@@ -181,6 +181,13 @@ import {
   mysteryConfig,
   type MysteryGeneratorOptions,
 } from "./public-mystery";
+import {
+  buildMagicSystemPrompt,
+  generateMagicSystemLocal,
+  MAGIC_SYSTEM_DEFAULTS,
+  magicSystemConfig,
+  type MagicSystemGeneratorOptions,
+} from "./public-magic-system";
 
 import {
   GENERATOR_ENTITY_TYPE,
@@ -293,6 +300,7 @@ function optionalOutputFields(output: GeneratorOutput) {
     pointCrawl: output.pointCrawl,
     mysteryGraph: output.mysteryGraph,
     business: output.business,
+    magicSystem: output.magicSystem,
   };
 }
 
@@ -2181,6 +2189,89 @@ function mysteryPrompt(request: GeneratorRunRequest): string {
   return `${systemInstruction}\n\n${userMessage}`;
 }
 
+function magicSystemOptions(
+  request: GeneratorRunRequest,
+): MagicSystemGeneratorOptions {
+  return {
+    genre: optionString(
+      request,
+      "genre",
+      request.vaultContext?.themeName ||
+        themeIdToLabel[request.themeId] ||
+        magicSystemConfig.genres[0],
+    ),
+    designApproach: optionString(
+      request,
+      "designApproach",
+      magicSystemConfig.designApproaches[0],
+    ),
+    tone: optionString(request, "tone", magicSystemConfig.tones[0]),
+    source: optionString(request, "source", magicSystemConfig.sources[0]),
+    capabilities: optionString(
+      request,
+      "capabilities",
+      magicSystemConfig.capabilityFocuses[0],
+    ),
+    limitsAndCosts: optionString(request, "limitsAndCosts", ""),
+    failureBehaviour: optionString(
+      request,
+      "failureBehaviour",
+      magicSystemConfig.failureBehaviours[0],
+    ),
+    learningProgression: optionString(
+      request,
+      "learningProgression",
+      magicSystemConfig.learningPaths[0],
+    ),
+    worldImpact: optionString(
+      request,
+      "worldImpact",
+      magicSystemConfig.worldImpacts[0],
+    ),
+    campaignContext: magicSystemCampaignContext(request),
+    avoidNames: [
+      ...(request.vaultContext?.bannedNames ?? []),
+      ...(request.vaultContext?.existingTitles ?? []),
+    ],
+  };
+}
+
+/**
+ * The user's own instructions, if any. An empty box arrives filled with the
+ * default brief, which is not setting context and must not reach the draft.
+ */
+export function magicSystemCampaignContext(
+  request: GeneratorRunRequest,
+): string | undefined {
+  const instructions = request.instructions?.trim();
+  if (!instructions || instructions === getDefaultInstruction("magic-system")) {
+    return undefined;
+  }
+  return instructions;
+}
+
+function generateMagicSystemCampaign(
+  request: GeneratorRunRequest,
+): GeneratorOutput {
+  const output = generateMagicSystemLocal(magicSystemOptions(request));
+  return {
+    title: output.title,
+    summary: output.summary ?? "",
+    content: output.content,
+    lore: output.lore,
+    labels: output.labels,
+    magicSystem: output.magicSystem,
+  };
+}
+
+function magicSystemPrompt(request: GeneratorRunRequest): string {
+  const { systemInstruction, userMessage } = buildMagicSystemPrompt(
+    magicSystemOptions(request),
+    contextChain(request),
+  );
+  return `${systemInstruction}\n\n${userMessage}`;
+}
+
 const REGISTRY: Record<GeneratorId, CampaignGeneratorDefinition> = {
   business: {
     id: "business",
@@ -2515,6 +2606,103 @@ const REGISTRY: Record<GeneratorId, CampaignGeneratorDefinition> = {
     generate: generateMagicItem,
     mapOutputToDraft: mapOutputToDraft("magic-item"),
     buildPrompt: magicItemPrompt,
+  },
+  "magic-system": {
+    id: "magic-system",
+    label: "Magic System",
+    description:
+      "Design a coherent hard, soft, or hybrid magic tradition with linked institutions, resources, and world impact.",
+    entityType: GENERATOR_ENTITY_TYPE["magic-system"],
+    defaultInstruction:
+      "Design a cohesive system-neutral magic tradition shaped by its chosen rigidity, source, capabilities, optional limits or costs, failure behaviour, learning path, and institutional world impact.",
+    icon: "lucide:wand-sparkles",
+    options: [
+      {
+        id: "genre",
+        label: "Genre / Setting",
+        control: "select",
+        choices: magicSystemConfig.genres.map((value) => ({
+          value,
+          label: value,
+        })),
+      },
+      {
+        id: "designApproach",
+        label: "System Design",
+        control: "select",
+        choices: magicSystemConfig.designApproaches.map((value) => ({
+          value,
+          label: value,
+        })),
+      },
+      {
+        id: "tone",
+        label: "Tone",
+        control: "select",
+        choices: magicSystemConfig.tones.map((value) => ({
+          value,
+          label: value,
+        })),
+      },
+      {
+        id: "source",
+        label: "Source & Access",
+        control: "select",
+        choices: magicSystemConfig.sources.map((value) => ({
+          value,
+          label: value,
+        })),
+      },
+      {
+        id: "capabilities",
+        label: "Primary Capabilities",
+        control: "select",
+        choices: magicSystemConfig.capabilityFocuses.map((value) => ({
+          value,
+          label: value,
+        })),
+      },
+      {
+        id: "limitsAndCosts",
+        label: "Limits & Costs (Optional)",
+        control: "select",
+        choices: magicSystemConfig.limitStyles.map((value) => ({
+          value,
+          label: value,
+        })),
+      },
+      {
+        id: "failureBehaviour",
+        label: "Failure Behaviour",
+        control: "select",
+        choices: magicSystemConfig.failureBehaviours.map((value) => ({
+          value,
+          label: value,
+        })),
+      },
+      {
+        id: "learningProgression",
+        label: "Learning & Progression",
+        control: "select",
+        choices: magicSystemConfig.learningPaths.map((value) => ({
+          value,
+          label: value,
+        })),
+      },
+      {
+        id: "worldImpact",
+        label: "World Impact Focus",
+        control: "select",
+        choices: magicSystemConfig.worldImpacts.map((value) => ({
+          value,
+          label: value,
+        })),
+      },
+    ],
+    defaults: { ...MAGIC_SYSTEM_DEFAULTS },
+    generate: generateMagicSystemCampaign,
+    mapOutputToDraft: mapOutputToDraft("magic-system"),
+    buildPrompt: magicSystemPrompt,
   },
   "minor-magic-item": {
     id: "minor-magic-item",

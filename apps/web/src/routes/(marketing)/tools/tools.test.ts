@@ -12,6 +12,7 @@ describe("Tools directory (/tools)", () => {
     expect(source).toContain('title: "Prep Tools"');
     expect(source).toContain('href: "/tools/idea-developer"');
     expect(source).toContain('href: "/tools/session-prep-builder"');
+    expect(source).toContain('href: "/tools/magic-system-evaluator"');
 
     expect(source).toContain('title: "Reference & Asset Utilities"');
     expect(source).toContain('href: "/biomes"');

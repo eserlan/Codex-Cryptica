@@ -40,6 +40,20 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-make-a-player-base-matter-in-an-rpg-campaign",
+  "what-should-players-be-able-to-upgrade-in-an-rpg-base",
+  "how-do-i-build-a-believable-economy-for-a-fantasy-world",
+  "how-do-i-turn-economic-pressures-into-rpg-adventure-hooks",
+  "how-do-you-create-a-fantasy-city-that-feels-alive",
+  "what-should-an-rpg-settlement-contain",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-generate-useful-rpg-rumours",
+  "how-should-a-fantasy-adventuring-guild-handle-wages-dues-and-shared-expenses",
+  "how-do-i-encourage-party-bonding-during-downtime",
+  "how-would-a-realistic-adventurers-guild-work",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-run-a-campaign-where-the-players-own-a-business",
   question: "How do I run a campaign where the players own a business?",
@@ -56,4 +70,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

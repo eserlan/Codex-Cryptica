@@ -26,6 +26,13 @@
     "report.reopen": "Reopened report",
     "artwork.generate": "Generated artwork",
     "artwork.upload": "Published artwork",
+    "artwork.candidate-ignore": "Ignored candidate word",
+    "artwork.candidate-add": "Marked candidate word as added",
+    "artwork.candidate-reset": "Restored candidate word",
+    "artwork.vocabulary-edit": "Edited artwork vocabulary",
+    "artwork.tags-edit": "Edited artwork tags",
+    "artwork.release-publish": "Published artwork vocabulary release",
+    "artwork.release-rollback": "Rolled back artwork vocabulary release",
   };
 
   async function load(next: string | null) {
@@ -69,7 +76,12 @@
             {entry.target.title ?? entry.target.id}
             <span class="text-xs text-theme-text">{entry.target.kind}</span>
           </td>
-          <td class="px-2 py-1 text-theme-text">{entry.reason ?? ""}</td>
+          <td class="px-2 py-1 text-theme-text">
+            {entry.reason ?? ""}
+            {#if entry.actor}<span data-testid="audit-actor"
+                >by {entry.actor}</span
+              >{/if}
+          </td>
         </tr>
       {/each}
     </tbody>

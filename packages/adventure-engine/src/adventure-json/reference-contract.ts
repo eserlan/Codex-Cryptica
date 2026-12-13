@@ -15,6 +15,134 @@ export const ENTITY_COLLECTIONS = [
 
 export type EntityCollectionName = (typeof ENTITY_COLLECTIONS)[number];
 
+/** Collections whose records permit an optional `fieldVisibility` map. */
+export const FIELD_VISIBILITY_COLLECTIONS = [
+  "locations",
+  "actors",
+  "factions",
+  "scenes",
+  "encounters",
+  "clues",
+  "rumours",
+  "items",
+  "endings",
+] as const;
+
+export type FieldVisibilityCollectionName =
+  (typeof FIELD_VISIBILITY_COLLECTIONS)[number];
+
+/** Structural/identity keys that can never be controlled by `fieldVisibility`. */
+export const NON_REDACTABLE_FIELD_VISIBILITY_KEYS = [
+  "id",
+  "visibility",
+  "epistemicStatus",
+  "sourceRef",
+  "fieldVisibility",
+] as const;
+
+/** Fields that are always GM-only regardless of record-level visibility. */
+export const INHERENTLY_GM_ONLY_FIELDS: Partial<
+  Record<FieldVisibilityCollectionName, readonly string[]>
+> = {
+  clues: ["reveals"],
+  rumours: ["truth"],
+};
+
+/** Content and link fields eligible for `fieldVisibility` per supported collection. */
+export const REDACTABLE_FIELDS_BY_COLLECTION = {
+  locations: [
+    "name",
+    "summary",
+    "description",
+    "aliases",
+    "labels",
+    "parentLocationId",
+    "connections",
+  ],
+  actors: [
+    "name",
+    "kind",
+    "summary",
+    "description",
+    "role",
+    "motivation",
+    "disposition",
+    "aliases",
+    "labels",
+    "factionId",
+    "locationId",
+  ],
+  factions: [
+    "name",
+    "summary",
+    "description",
+    "goals",
+    "dispositionTowardsParty",
+    "aliases",
+    "labels",
+  ],
+  scenes: [
+    "title",
+    "summary",
+    "locationId",
+    "readAloud",
+    "body",
+    "conditions",
+    "branches",
+    "optional",
+  ],
+  encounters: [
+    "title",
+    "sceneId",
+    "locationId",
+    "description",
+    "conditions",
+    "actorIds",
+    "alternativeSolutions",
+  ],
+  clues: [
+    "text",
+    "reveals",
+    "leadTargetId",
+    "placedLocationId",
+    "placedActorId",
+    "placedSceneId",
+    "alternativeSourceId",
+  ],
+  rumours: [
+    "text",
+    "truth",
+    "sourceActorId",
+    "sourceLocationId",
+    "targetEntityId",
+  ],
+  items: [
+    "name",
+    "summary",
+    "description",
+    "locationId",
+    "actorId",
+    "aliases",
+    "labels",
+  ],
+  endings: ["title", "description", "conditions"],
+} as const satisfies Record<FieldVisibilityCollectionName, readonly string[]>;
+
+export function isRecordFieldGmOnly(
+  record: {
+    visibility?: "player-visible" | "gm-only";
+    fieldVisibility?: Partial<Record<string, "player-visible" | "gm-only">>;
+  },
+  field: string,
+): boolean {
+  if (record.visibility === "gm-only") return true;
+  if (!record.fieldVisibility) return false;
+  return (
+    Object.prototype.hasOwnProperty.call(record.fieldVisibility, field) &&
+    record.fieldVisibility[field] === "gm-only"
+  );
+}
+
 type ReferenceTarget = "locations" | "actors" | "factions" | "scenes" | "any";
 
 type ReferencePath =

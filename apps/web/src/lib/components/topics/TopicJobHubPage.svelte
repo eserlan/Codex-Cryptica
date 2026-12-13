@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { browser } from "$app/env";
   import { basePath } from "#lib/utils/base-path.js";
   import SeoHead from "#lib/components/seo/SeoHead.svelte";
   import { buildAbsoluteUrl } from "#lib/seo/site.js";
@@ -9,11 +8,7 @@
     buildJobHubBreadcrumbJsonLd,
   } from "#lib/content/topics/job-hub-json-ld.js";
 
-  import {
-    trackDiscoveryPageViewed,
-    classifyDiscoveryTarget,
-    createDiscoveryViewGuard,
-  } from "#lib/services/analytics/discovery-tracking.js";
+  import { classifyDiscoveryTarget } from "#lib/services/analytics/discovery-tracking.js";
   import { trackDiscoveryClick } from "#lib/actions/trackDiscoveryClick.js";
   import { TOPIC_LAYOUT } from "./topic-layout.js";
   import TopicHubShell from "./TopicHubShell.svelte";
@@ -26,17 +21,6 @@
   const cleanBase = basePath();
 
   const canonical = $derived(buildAbsoluteUrl(config.canonicalPath));
-
-  const seenTopic = createDiscoveryViewGuard();
-  $effect(() => {
-    if (!browser) return;
-    if (!seenTopic(config.slug)) return;
-    trackDiscoveryPageViewed({
-      sourceKind: "topic",
-      sourceId: config.slug,
-      path: config.canonicalPath,
-    });
-  });
 
   const linkClass =
     "font-header text-lg font-bold text-theme-text underline decoration-theme-primary/40 underline-offset-4 transition-colors hover:text-theme-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-accent";
@@ -52,8 +36,9 @@
   jsonLd={[buildJobHubJsonLd(config), buildJobHubBreadcrumbJsonLd(config)]}
 />
 
-<TopicHubShell>
+<TopicHubShell slug={config.slug} canonicalPath={config.canonicalPath}>
   <TopicHubHeader
+    heroImage={config.heroImage}
     title={config.title}
     label={config.label}
     leadParagraph={config.leadParagraph}
@@ -76,7 +61,7 @@
     </p>
     <a
       href="{cleanBase}{config.primaryCta.action.href}"
-      class="inline-flex min-h-[44px] items-center gap-2 border border-theme-primary bg-theme-primary px-5 py-2 font-mono text-sm font-bold uppercase tracking-wider text-theme-on-primary transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-accent"
+      class="inline-flex min-h-[44px] items-center gap-2 border border-theme-primary bg-theme-primary px-5 py-2 font-mono text-sm font-bold uppercase tracking-wider text-theme-on-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
       use:trackDiscoveryClick={{
         sourceKind: "topic",
         sourceId: config.slug,
@@ -181,6 +166,27 @@
     <p class="mb-6 leading-relaxed text-theme-text {TOPIC_LAYOUT.measure}">
       {config.funnel.intro}
     </p>
+    {#if config.funnel.image}
+      <figure
+        class="mb-6 overflow-hidden border border-theme-border max-w-3xl"
+        data-testid="topic-funnel-image"
+      >
+        <img
+          src={config.funnel.image.src}
+          alt={config.funnel.image.alt}
+          width={config.funnel.image.width}
+          height={config.funnel.image.height}
+          loading="lazy"
+          decoding="async"
+          class="aspect-[16/9] w-full object-cover"
+        />
+        {#if config.funnel.image.caption}
+          <figcaption class="px-3 py-2 font-mono text-xs text-theme-text">
+            {config.funnel.image.caption}
+          </figcaption>
+        {/if}
+      </figure>
+    {/if}
     <ol class="{TOPIC_LAYOUT.ruled} gap-y-6">
       {#each config.funnel.steps as step, index (step.title)}
         <li class="flex gap-4">

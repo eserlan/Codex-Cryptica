@@ -43,6 +43,15 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-run-a-successful-session-0",
+  "how-do-you-make-a-tabletop-rpg-session-more-engaging",
+  "how-do-i-find-a-tabletop-rpg-group-to-play-with",
+  "what-rpg-system-should-we-try-instead-of-dnd",
+  "can-you-play-a-tabletop-rpg-in-30-minute-sessions",
+  "how-long-should-a-ttrpg-session-be",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-enjoy-tabletop-rpgs-again",
   question: "How do I enjoy tabletop RPGs again?",
@@ -59,4 +68,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

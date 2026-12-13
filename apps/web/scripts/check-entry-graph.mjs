@@ -40,6 +40,7 @@ export const ENTRY_GRAPH_DENYLIST = [
   "packages/ai-engine/src/client-manager.ts",
   "packages/graph-engine/src/",
   "packages/adventure-engine/src/",
+  "services/adventure/artwork/artwork-vocabulary-loader",
   "src/lib/stores/oracle/adventure-manager.svelte.ts",
   "layout.worker",
   "packages/gdrive-sync/src/",
@@ -100,7 +101,7 @@ export const MARKETING_ROUTE_CHECKS = [
 export const ROUTE_GZIP_BUDGETS_KB = {
   "/(app)": 750,
   "/(marketing)/for/[slug]": 290,
-  "/(marketing)/answers/[slug]": 550,
+  "/(marketing)/answers/[slug]": 560,
   "/(marketing)/generators/[slug=generator_slug]": 1600,
   "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]": 1600,
   "/(marketing)/tools/session-prep-builder": 620,

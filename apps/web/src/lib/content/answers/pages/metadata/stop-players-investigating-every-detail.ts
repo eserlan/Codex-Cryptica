@@ -48,6 +48,17 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-create-quest-hooks-without-railroading",
+  "how-do-you-run-a-mystery-without-railroading",
+  "how-do-you-handle-players-going-off-script-as-a-gm",
+  "how-do-you-prepare-a-sandbox-rpg-campaign",
+  "how-do-i-pace-an-rpg-one-shot",
+  "how-many-npcs-does-an-rpg-town-need",
+  "how-do-i-roleplay-npcs-if-im-not-good-at-acting",
+  "how-much-loot-and-how-many-magic-items-should-i-give-my-players",
+];
+
 const summary: AnswerSummary = {
   slug: "stop-players-investigating-every-detail",
   question: "How do I stop players from investigating every detail?",
@@ -64,4 +75,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

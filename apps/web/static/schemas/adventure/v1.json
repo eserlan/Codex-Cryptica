@@ -136,6 +136,20 @@
           "description": {
             "type": "string"
           },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "parentLocationId": {
             "type": "string",
             "minLength": 1
@@ -166,6 +180,40 @@
           "visibility": {
             "type": "string",
             "enum": ["player-visible", "gm-only"]
+          },
+          "fieldVisibility": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "summary": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "description": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "aliases": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "labels": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "parentLocationId": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "connections": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              }
+            },
+            "additionalProperties": false
           },
           "epistemicStatus": {
             "type": "string",
@@ -202,20 +250,6 @@
               }
             },
             "additionalProperties": false
-          },
-          "aliases": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "pattern": "\\S"
-            }
-          },
-          "labels": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           }
         },
         "required": ["id", "name", "summary", "visibility", "epistemicStatus"],
@@ -254,6 +288,20 @@
           "disposition": {
             "type": "string"
           },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "factionId": {
             "type": "string",
             "minLength": 1
@@ -265,6 +313,56 @@
           "visibility": {
             "type": "string",
             "enum": ["player-visible", "gm-only"]
+          },
+          "fieldVisibility": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "summary": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "description": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "role": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "motivation": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "disposition": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "aliases": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "labels": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "factionId": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "locationId": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              }
+            },
+            "additionalProperties": false
           },
           "epistemicStatus": {
             "type": "string",
@@ -301,20 +399,6 @@
               }
             },
             "additionalProperties": false
-          },
-          "aliases": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "pattern": "\\S"
-            }
-          },
-          "labels": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           }
         },
         "required": ["id", "name", "summary", "visibility", "epistemicStatus"],
@@ -349,9 +433,57 @@
           "dispositionTowardsParty": {
             "type": "string"
           },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "visibility": {
             "type": "string",
             "enum": ["player-visible", "gm-only"]
+          },
+          "fieldVisibility": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "summary": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "description": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "goals": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "dispositionTowardsParty": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "aliases": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "labels": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              }
+            },
+            "additionalProperties": false
           },
           "epistemicStatus": {
             "type": "string",
@@ -388,20 +520,6 @@
               }
             },
             "additionalProperties": false
-          },
-          "aliases": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "pattern": "\\S"
-            }
-          },
-          "labels": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           }
         },
         "required": ["id", "name", "summary", "visibility", "epistemicStatus"],
@@ -480,6 +598,44 @@
           "visibility": {
             "type": "string",
             "enum": ["player-visible", "gm-only"]
+          },
+          "fieldVisibility": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "summary": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "locationId": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "readAloud": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "body": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "conditions": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "branches": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "optional": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              }
+            },
+            "additionalProperties": false
           },
           "epistemicStatus": {
             "type": "string",
@@ -584,6 +740,40 @@
             "type": "string",
             "enum": ["player-visible", "gm-only"]
           },
+          "fieldVisibility": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "sceneId": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "locationId": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "description": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "conditions": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "actorIds": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "alternativeSolutions": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              }
+            },
+            "additionalProperties": false
+          },
           "epistemicStatus": {
             "type": "string",
             "enum": ["explicit", "inferred", "ambiguous", "unresolved"]
@@ -671,6 +861,40 @@
             "type": "string",
             "enum": ["player-visible", "gm-only"]
           },
+          "fieldVisibility": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "reveals": {
+                "type": "string",
+                "const": "gm-only"
+              },
+              "leadTargetId": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "placedLocationId": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "placedActorId": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "placedSceneId": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "alternativeSourceId": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              }
+            },
+            "additionalProperties": false
+          },
           "epistemicStatus": {
             "type": "string",
             "enum": ["explicit", "inferred", "ambiguous", "unresolved"]
@@ -745,6 +969,32 @@
             "type": "string",
             "enum": ["player-visible", "gm-only"]
           },
+          "fieldVisibility": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "truth": {
+                "type": "string",
+                "const": "gm-only"
+              },
+              "sourceActorId": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "sourceLocationId": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "targetEntityId": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              }
+            },
+            "additionalProperties": false
+          },
           "epistemicStatus": {
             "type": "string",
             "enum": ["explicit", "inferred", "ambiguous", "unresolved"]
@@ -813,9 +1063,57 @@
             "type": "string",
             "minLength": 1
           },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "visibility": {
             "type": "string",
             "enum": ["player-visible", "gm-only"]
+          },
+          "fieldVisibility": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "summary": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "description": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "locationId": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "actorId": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "aliases": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "labels": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              }
+            },
+            "additionalProperties": false
           },
           "epistemicStatus": {
             "type": "string",
@@ -852,20 +1150,6 @@
               }
             },
             "additionalProperties": false
-          },
-          "aliases": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "pattern": "\\S"
-            }
-          },
-          "labels": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           }
         },
         "required": ["id", "name", "summary", "visibility", "epistemicStatus"],
@@ -959,6 +1243,24 @@
             "items": {
               "type": "string"
             }
+          },
+          "fieldVisibility": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "description": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              },
+              "conditions": {
+                "type": "string",
+                "enum": ["player-visible", "gm-only"]
+              }
+            },
+            "additionalProperties": false
           },
           "epistemicStatus": {
             "type": "string",

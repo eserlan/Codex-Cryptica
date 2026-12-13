@@ -370,8 +370,8 @@ export abstract class MapSessionFacade {
     return this.mediaManager.showTokenImageToPlayers(tokenId);
   }
 
-  showImageToPlayers(title: string, imagePath: string) {
-    return this.mediaManager.showImageToPlayers(title, imagePath);
+  showImageToPlayers(title: string, imagePath: string, entityId?: string) {
+    return this.mediaManager.showImageToPlayers(title, imagePath, entityId);
   }
 
   createSnapshot(): EncounterSession {

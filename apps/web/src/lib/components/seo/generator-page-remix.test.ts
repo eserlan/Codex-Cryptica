@@ -339,6 +339,7 @@ describe("canonical-route text-only remix GM secrecy (#5345, #5351)", () => {
     ["/generators/dungeon-generator", "note", ["dungeon"]],
     ["/generators/point-crawl", "note", ["point-crawl"]],
     ["/generators/creature", "creature", ["creature-generator"]],
+    ["/generators/magic-system", "note", ["magic-system"]],
     ["/generators/dark-fantasy-faction", "faction", ["dark-fantasy-faction"]],
     ["/generators/god-generator", "character", ["god-generator"]],
   ] as const)(

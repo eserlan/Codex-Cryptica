@@ -54,6 +54,19 @@ export async function saveEntityImageFile(
   }
 }
 
+/** Saves the image chosen in a file input, then clears it so the same file can be chosen again. */
+export async function saveEntityImageFromInput(
+  entityId: string,
+  input: HTMLInputElement,
+): Promise<EntityImageFileResult | null> {
+  const file = input.files?.[0];
+  try {
+    return file ? await saveEntityImageFile(entityId, file) : null;
+  } finally {
+    input.value = "";
+  }
+}
+
 /** Opens the file picker and saves the chosen image on the entity. */
 export function pickEntityImage(entityId: string) {
   const input = document.createElement("input");
@@ -67,11 +80,13 @@ export function pickEntityImage(entityId: string) {
 }
 
 export function showEntityImageToGuests(entity: {
+  id: string;
   title: string;
   image?: string;
 }) {
   if (!entity.image) return;
-  if (mapSession.showImageToPlayers(entity.title, entity.image)) {
+  // Sharing also reveals the entity to guests (map session media manager).
+  if (mapSession.showImageToPlayers(entity.title, entity.image, entity.id)) {
     notificationStore.notify("Shared image with guests", "success");
   }
 }

@@ -55,6 +55,29 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-common-should-magic-be-in-a-fantasy-world",
+  "how-does-magic-create-social-classes-and-inequality",
+  "how-should-magic-have-been-discovered-in-my-world",
+  "how-does-magic-affect-politics-and-government",
+  "how-do-you-create-a-magic-system",
+  "what-happens-when-magic-fails",
+  "how-do-you-create-a-believable-fictional-religion",
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-i-build-a-believable-economy-for-a-fantasy-world",
+  "how-do-i-build-a-believable-post-scarcity-civilisation",
+  "how-does-magic-affect-a-fantasy-economy",
+  "how-does-magic-change-warfare",
+  "how-do-characters-learn-and-improve-their-magic",
+  "how-do-you-balance-a-magic-system",
+  "how-do-you-create-an-original-magic-system",
+  "what-are-interesting-costs-of-using-magic",
+  "how-do-you-design-limitations-for-a-magic-system",
+  "how-do-you-find-loopholes-in-a-magic-system",
+  "what-are-the-different-types-of-magic-systems",
+  "how-do-you-make-a-magic-system-internally-consistent",
+];
+
 const summary: AnswerSummary = {
   slug: "how-does-magic-change-society-in-a-fantasy-world",
   question: "How does magic change society in a fantasy world?",
@@ -71,4 +94,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

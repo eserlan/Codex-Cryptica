@@ -39,6 +39,20 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-rpg-system-should-we-try-instead-of-dnd",
+  "what-rpg-system-is-good-for-solo-play",
+  "how-do-you-build-a-point-crawl-for-an-rpg",
+  "how-do-you-design-rpg-puzzles-that-do-not-stall-the-game",
+  "what-rpg-feels-like-dnd-but-is-simpler",
+  "what-rpg-should-i-use-for-tactical-combat",
+  "what-rpg-should-i-play-for-investigative-horror",
+  "how-do-i-run-exploration-in-a-huge-ruined-city",
+  "what-ttrpg-should-i-play-for-a-pirate-campaign",
+  "what-are-the-best-classless-fantasy-rpgs-with-skill-based-progression",
+  "what-are-the-classic-must-play-tabletop-rpg-adventures",
+];
+
 const summary: AnswerSummary = {
   slug: "what-ttrpg-should-i-use-for-a-fantasy-dungeon-crawl",
   question: "What TTRPG should I use for a fantasy dungeon crawl?",
@@ -55,4 +69,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

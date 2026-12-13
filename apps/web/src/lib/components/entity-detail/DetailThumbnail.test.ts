@@ -30,7 +30,7 @@ vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
 vi.mock("#lib/stores/ui/notification.svelte.js", () => ({
   notificationStore: { notify: vi.fn() },
 }));
-vi.mock("#lib/components/ui/SilhouetteAvatar.svelte", async () => {
+vi.mock("#lib/components/ui/VaultArt.svelte", async () => {
   const mod = await import("./MockSilhouette.svelte");
   return { default: mod.default };
 });
@@ -65,6 +65,24 @@ describe("DetailThumbnail", () => {
     );
   });
 
+  it("grows on wide panels when there is a picture to show", () => {
+    const { getByTestId } = render(DetailThumbnail, {
+      entity: withImage as any,
+    });
+    const { classList } = getByTestId("detail-thumbnail");
+    expect(classList).toContain("md:@[36rem]:h-32");
+    expect(classList).toContain("md:@[44rem]:h-39");
+    expect(classList).toContain("md:@[44rem]:w-39");
+  });
+
+  it("stays small when there is only a silhouette", () => {
+    const { getByTestId } = render(DetailThumbnail, {
+      entity: noImage as any,
+    });
+    const { className } = getByTestId("detail-thumbnail");
+    expect(className).not.toContain("rem]:h-");
+  });
+
   it("shows the silhouette and no enlarge button without an image", () => {
     const { queryByRole, getByTestId } = render(DetailThumbnail, {
       entity: noImage as any,
@@ -73,13 +91,14 @@ describe("DetailThumbnail", () => {
     expect(getByTestId("silhouette")).toBeTruthy();
   });
 
-  it("shows the silhouette to a guest when the entity is hidden", () => {
+  it("does not resolve or reveal artwork to a guest when the entity is hidden", () => {
     (vault as any).isGuest = true;
-    const { queryByRole, getByTestId } = render(DetailThumbnail, {
+    const { queryByRole, queryByTestId } = render(DetailThumbnail, {
       entity: { ...withImage, labels: ["hidden"] } as any,
     });
     expect(queryByRole("button")).toBeNull();
-    expect(getByTestId("silhouette")).toBeTruthy();
+    expect(queryByTestId("silhouette")).toBeNull();
+    expect(vault.resolveImageUrl).not.toHaveBeenCalled();
   });
 
   it("ignores a dropped non-image file", async () => {

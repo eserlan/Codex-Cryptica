@@ -113,6 +113,24 @@ describe("getPostImportActions", () => {
     });
   });
 
+  describe("Magic System batch action", () => {
+    it("offers explore graph, connect to settlement/NPC, and create practitioner NPC", () => {
+      const actions = getPostImportActions({
+        sourceGeneratorType: "magic-system",
+        entityType: "note",
+        importedCount: 3,
+        aiDisabled: false,
+      });
+
+      expect(actions.map((a) => a.kind)).toEqual([
+        "view-graph",
+        "open-connections",
+        "create-entity",
+      ]);
+      expect(actions[0].description).toContain("3 linked");
+    });
+  });
+
   describe("Unrecognised generator fallback", () => {
     it("returns connect, view graph, and generate related when AI is enabled", () => {
       const actions = getPostImportActions({

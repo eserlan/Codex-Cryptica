@@ -263,6 +263,14 @@ export default defineConfig({
         "../../packages/random-source-engine/src",
       ),
       schema: resolve(__dirname, "../../packages/schema/src/index.ts"),
+      "#answers-pages": resolve(
+        __dirname,
+        "src/lib/content/answers/discover-pages.vite.ts",
+      ),
+      "#answers-metadata": resolve(
+        __dirname,
+        "src/lib/content/answers/discover-metadata.vite.ts",
+      ),
     },
     dedupe: ["svelte"],
   },

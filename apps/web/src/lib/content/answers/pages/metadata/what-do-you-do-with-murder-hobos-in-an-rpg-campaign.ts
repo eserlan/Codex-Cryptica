@@ -26,6 +26,13 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-run-a-successful-session-0",
+  "how-do-you-handle-players-going-off-script-as-a-gm",
+  "how-do-i-get-my-rpg-party-to-work-together",
+  "how-much-rule-of-cool-should-a-dm-allow",
+];
+
 const summary: AnswerSummary = {
   slug: "what-do-you-do-with-murder-hobos-in-an-rpg-campaign",
   question: "What do you do with murder hobos in your RPG campaign?",
@@ -42,4 +49,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

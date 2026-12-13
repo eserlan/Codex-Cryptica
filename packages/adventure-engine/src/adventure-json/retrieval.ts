@@ -17,6 +17,7 @@ export type {
 export {
   adventureJsonRecordIds,
   adventureJsonHiddenRecordIds,
+  adventureJsonGmOnlyReferenceIds,
   adventureJsonNonSecretRecordIds,
   adventureJsonPlayerVisibleRecordIds,
   adventureJsonGmOnlyText,
@@ -25,6 +26,7 @@ export {
   type AdventureJsonRevelationScope,
 } from "./retrieval-privacy";
 export { formatAdventureJsonExcerpts } from "./retrieval-format";
+export { isFreeTextMatchableId } from "./term-matcher";
 
 function resolveFocusScene(
   pkg: AdventureJsonV1,

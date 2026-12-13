@@ -132,6 +132,17 @@ export const howDoYouEvaluateAMagicSystem: AnswerConfigInput = {
       ],
     },
     {
+      kind: "prose",
+      heading: "Use the worksheet to record the critique",
+      paragraphs: [
+        "The checklist below works on paper or in a notes file, and the same ten dimensions are available as a fillable worksheet you can complete in the browser, reorder into revision priorities, and copy or print when the critique is done. Use whichever form you will actually keep beside the draft; a verdict recorded where you revise is worth more than a neater copy stored elsewhere.",
+      ],
+      cta: {
+        text: "Open the magic system evaluation worksheet",
+        href: "/resources/magic-system-evaluation-worksheet",
+      },
+    },
+    {
       kind: "checklist",
       heading: "Copyable evaluation worksheet",
       intro:
@@ -162,11 +173,11 @@ export const howDoYouEvaluateAMagicSystem: AnswerConfigInput = {
   },
   relatedAnswers: [
     "how-do-you-create-a-magic-system",
+    "how-do-you-design-limitations-for-a-magic-system",
+    "how-do-you-find-loopholes-in-a-magic-system",
+    "how-do-you-make-a-magic-system-internally-consistent",
+    "how-do-you-balance-a-magic-system",
     "how-does-magic-change-society-in-a-fantasy-world",
-    "how-common-should-magic-be-in-a-fantasy-world",
-    "how-does-magic-create-social-classes-and-inequality",
-    "how-does-magic-affect-politics-and-government",
-    "how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",
   ],
   discovery: metadata.discovery,
   seo: {

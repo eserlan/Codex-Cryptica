@@ -47,6 +47,22 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-run-a-successful-session-0",
+  "how-do-i-get-players-to-engage-with-my-campaign-world",
+  "how-do-you-make-a-tabletop-rpg-session-more-engaging",
+  "how-do-you-handle-players-going-off-script-as-a-gm",
+  "how-do-i-give-specialist-characters-spotlight",
+  "how-do-you-run-character-roles-in-a-cyberpunk-rpg",
+  "how-do-i-run-a-rogue-or-scout-without-splitting-the-party",
+  "what-do-you-do-with-murder-hobos-in-an-rpg-campaign",
+  "how-do-i-start-a-dnd-campaign",
+  "how-do-i-run-a-bard-or-face-without-sidelining-the-party",
+  "how-do-i-get-my-friends-interested-in-playing-dnd",
+  "how-do-i-encourage-party-bonding-during-downtime",
+  "does-an-rpg-party-need-balanced-roles",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-get-my-rpg-party-to-work-together",
   question: "How do I get my RPG party to work together?",
@@ -63,4 +79,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

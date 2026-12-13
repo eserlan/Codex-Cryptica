@@ -63,17 +63,17 @@ function createMemoryDirectory(name = "root") {
     },
     entries: async function* () {
       const prefix = path.length > 0 ? `${path.join("/")}/` : "";
-      for (const [filePath] of files) {
-        if (!filePath.startsWith(prefix)) continue;
-        const relative = filePath.slice(prefix.length);
-        if (!relative || relative.includes("/")) continue;
-        yield [relative, fileHandle(relative, [...path, relative])] as const;
+      const directChild = (key: string) => {
+        const rel = key.startsWith(prefix) ? key.slice(prefix.length) : "";
+        return rel && !rel.includes("/") ? rel : null;
+      };
+      for (const [key] of files) {
+        const rel = directChild(key);
+        if (rel) yield [rel, fileHandle(rel, [...path, rel])] as const;
       }
-      for (const [dirPath, dir] of directories) {
-        if (!dirPath.startsWith(prefix)) continue;
-        const relative = dirPath.slice(prefix.length);
-        if (!relative || relative.includes("/")) continue;
-        yield [relative, dir] as const;
+      for (const [key, dir] of directories) {
+        const rel = directChild(key);
+        if (rel) yield [rel, dir] as const;
       }
     },
     setFile: (pathParts: string[], content: Blob | string) => {
@@ -204,5 +204,23 @@ describe("Vault Schema Migrations", () => {
 
     const entry = await store.getEntry(5);
     expect(entry?.rollbackSnapshotId).toContain("custom-nonce-abc");
+  });
+
+  it("never emits OPFS mutations for rollback snapshots and accepts optional hook options", async () => {
+    const opfsRoot = createMemoryDirectory();
+    opfsRoot.setFile(["vaults", "main", "hero.md"], "hello");
+    const onOpfsMutation = vi.fn();
+
+    await runMigration(
+      opfsRoot,
+      store,
+      6,
+      async () => {},
+      undefined,
+      undefined,
+      { vaultId: "main", onOpfsMutation },
+    );
+
+    expect(onOpfsMutation).not.toHaveBeenCalled();
   });
 });

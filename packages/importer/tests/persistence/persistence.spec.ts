@@ -1,9 +1,10 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   generateMarkdownFile,
   getRegistry,
   markChunkComplete,
   clearRegistryEntry,
+  saveAssetToOpfs,
 } from "../../src/persistence";
 import { DiscoveredEntity } from "../../src/types";
 import "fake-indexeddb/auto";
@@ -77,6 +78,37 @@ describe("Persistence", () => {
       const record0 = await getRegistry("hash-0", "file-0.txt", 1, fakeClock);
       // If pruned, it should be a fresh record with empty indices
       expect(record0.completedIndices).toEqual([]);
+    });
+  });
+
+  describe("saveAssetToOpfs", () => {
+    it("writes asset into injected vaultDir and emits OPFS put event when vaultId is provided", async () => {
+      const write = vi.fn().mockResolvedValue(undefined);
+      const close = vi.fn().mockResolvedValue(undefined);
+      const vaultDir = {
+        getFileHandle: vi.fn().mockResolvedValue({
+          createWritable: vi.fn().mockResolvedValue({ write, close }),
+        }),
+      } as unknown as FileSystemDirectoryHandle;
+      const onOpfsMutation = vi.fn();
+
+      const saved = await saveAssetToOpfs({
+        id: "asset-1",
+        blob: new Blob(["img"]),
+        originalName: "map.png",
+        vaultId: "vault-1",
+        vaultDir,
+        onOpfsMutation,
+      });
+
+      expect(saved).toBe("map.png");
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(onOpfsMutation).toHaveBeenCalledWith({
+        type: "put",
+        vaultId: "vault-1",
+        filePath: "map.png",
+      });
     });
   });
 });

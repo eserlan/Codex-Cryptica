@@ -25,6 +25,17 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-make-npcs-memorable-without-lots-of-prep",
+  "how-do-you-prep-a-weekly-rpg-session-quickly",
+  "how-do-you-organise-npc-relationships",
+  "how-many-npcs-does-an-rpg-town-need",
+  "how-do-you-handle-players-going-off-script-as-a-gm",
+  "how-do-you-keep-track-of-npcs-in-a-long-campaign",
+  "how-do-you-run-a-scene-with-multiple-npcs",
+  "how-do-i-prepare-an-rpg-session-step-by-step",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-improvise-npcs-on-the-spot",
   question: "How do you improvise NPCs on the spot?",
@@ -41,4 +52,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

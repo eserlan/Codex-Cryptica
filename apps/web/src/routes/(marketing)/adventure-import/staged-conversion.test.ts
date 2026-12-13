@@ -15,24 +15,32 @@ import {
   validateAdventureJson,
 } from "@codex/adventure-engine";
 import {
-  reconcileManifests,
-  STAGED_ASSEMBLE_FUNCTION,
-  STAGED_ASSEMBLE_SCRIPT,
-  STAGED_CHECK_FUNCTION,
-  STAGED_CHECK_SCRIPT,
+  STAGED_INVENTORY_PROMPT,
+  STAGED_PART_INVENTORY_PROMPT,
+  STAGED_RECONCILE_INVENTORY_PROMPT,
   STAGED_CHUNK_PROMPT,
+  STAGED_SAME_CHAT_PROMPT,
+  STAGED_NEW_CHAT_PROMPT,
   STAGED_COVERAGE_INTRO,
   STAGED_COVERAGE_PROMPT,
-  STAGED_FAILURE_MODES,
-  STAGED_INVENTORY_PROMPT,
-  STAGED_MANIFEST_EXAMPLE,
-  STAGED_NEW_CHAT_PROMPT,
-  STAGED_PART_INVENTORY_PROMPT,
+} from "./staged-prompts.js";
+import {
+  STAGED_ASSEMBLE_FUNCTION,
+  STAGED_ASSEMBLE_SCRIPT,
+} from "./staged-assembly.js";
+import {
+  STAGED_CHECK_FUNCTION,
+  STAGED_CHECK_SCRIPT,
+} from "./staged-chunk-check.js";
+import {
   STAGED_RECONCILE_FUNCTION,
-  STAGED_RECONCILE_INVENTORY_PROMPT,
   STAGED_RECONCILE_SCRIPT,
-  STAGED_SAME_CHAT_PROMPT,
-} from "./staged-conversion.js";
+  reconcileManifests,
+} from "./staged-reconciliation.js";
+import {
+  STAGED_MANIFEST_EXAMPLE,
+  STAGED_FAILURE_MODES,
+} from "./staged-examples.js";
 
 type Assemble = (
   chunks: unknown[],

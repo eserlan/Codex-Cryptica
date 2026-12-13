@@ -136,7 +136,6 @@
         label: "Copy content",
         icon: isCopied ? "icon-[lucide--check]" : "icon-[lucide--copy]",
         run: async () => onCopy(),
-        placement: "menu",
         tone: "default",
         testId: "zen-copy-content-button",
         state: isCopied ? "done" : undefined,
@@ -148,7 +147,6 @@
         label: "Open in new tab",
         icon: "icon-[lucide--square-arrow-out-up-right]",
         run: async () => onPopOut(),
-        placement: "menu",
         tone: "default",
         testId: "zen-pop-out-button",
       });
@@ -174,7 +172,10 @@
   data-testid="zen-header"
 >
   <div
-    class="flex items-center gap-3 md:gap-4 flex-1 min-w-0 w-full md:w-auto order-2 md:order-1"
+    class={[
+      // ui-check-ignore: Existing phone/desktop order, unchanged by #5794.
+      "flex items-center gap-3 md:gap-4 flex-1 min-w-0 w-full md:w-auto md:flex-[1_0_16rem] order-2 md:order-1",
+    ]}
   >
     <div class="flex-1 min-w-0">
       {#if editState.isEditing}
@@ -294,7 +295,10 @@
   </div>
 
   <div
-    class="flex items-center justify-between gap-2 w-full md:w-auto shrink-0 md:ml-4 order-1 md:order-2"
+    class={[
+      // ui-check-ignore: Existing phone/desktop order, unchanged by #5794.
+      "flex min-w-0 items-center justify-between gap-2 w-full md:w-auto md:ml-4 order-1 md:order-2",
+    ]}
   >
     <button
       type="button"
@@ -306,7 +310,7 @@
       ></span>
     </button>
 
-    <div class="flex items-center gap-1.5 md:gap-3 shrink-0 ml-auto">
+    <div class="flex min-w-0 flex-1 items-center justify-end gap-1.5 md:gap-3">
       {#if !editState.isEditing}
         <EntityActionBar actions={zenActions} />
       {/if}

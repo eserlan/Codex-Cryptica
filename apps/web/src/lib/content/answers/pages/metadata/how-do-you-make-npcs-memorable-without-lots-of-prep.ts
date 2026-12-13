@@ -18,6 +18,24 @@ const discovery = {
   relatedIntents: ["generator-npc", "answer-npc-relationships"],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-organise-npc-relationships",
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "what-makes-a-good-random-encounter",
+  "how-do-you-prep-a-weekly-rpg-session-quickly",
+  "how-do-you-create-a-magic-system",
+  "how-do-you-start-worldbuilding-from-scratch",
+  "how-do-you-improvise-npcs-on-the-spot",
+  "how-many-npcs-does-an-rpg-town-need",
+  "how-do-you-keep-track-of-npcs-in-a-long-campaign",
+  "how-do-you-help-players-remember-what-happened-in-a-ttrpg-campaign",
+  "how-much-campaign-lore-should-players-be-expected-to-remember",
+  "how-do-you-run-a-scene-with-multiple-npcs",
+  "how-do-i-make-roleplay-more-engaging",
+  "how-do-i-roleplay-npcs-if-im-not-good-at-acting",
+  "how-do-i-portray-a-believable-modern-city-in-an-urban-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-make-npcs-memorable-without-lots-of-prep",
   question: "How do you make NPCs memorable without lots of prep?",
@@ -37,4 +55,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

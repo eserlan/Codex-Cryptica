@@ -626,6 +626,42 @@ export const generatorEntries: DiscoveryEntryInput[] = [
     status: "live",
   },
   {
+    id: "generator-magic-system",
+    pageKind: "generator",
+    canonicalPath: "/generators/magic-system",
+    primaryIntent: "magic system generator",
+    intentAliases: [
+      "rpg magic system generator",
+      "fantasy magic system creator",
+      "hard and soft magic generator",
+      "magic building tool for rpgs",
+    ],
+    userJob: "create",
+    uniqueValue:
+      "Builds coherent hard, soft or hybrid magic traditions with source, capabilities, optional limits, failure drift, learning paths and three linked vault entries.",
+    parentCluster: "worldbuilding",
+    relatedIntents: [
+      "answer-create-magic-system",
+      "generator-magic-item",
+      "generator-faction",
+      "answer-magic-affects-politics-and-government",
+    ],
+    acknowledgedOverlap: [
+      {
+        with: "answer-create-magic-system",
+        reason:
+          "The answer teaches the conceptual four-pillar framework for designing magic systems; this page runs an interactive generator that produces concrete traditions, optional costs, institutions and linked vault records.",
+      },
+      {
+        with: "generator-magic-item",
+        reason:
+          "The magic-item generator creates individual enchanted objects; this generator designs the underlying system of magic, its access rules, limits, failure modes and social impact.",
+      },
+    ],
+    indexable: true,
+    status: "live",
+  },
+  {
     id: "generator-minor-magic-item",
     pageKind: "generator",
     canonicalPath: "/generators/minor-magic-item",

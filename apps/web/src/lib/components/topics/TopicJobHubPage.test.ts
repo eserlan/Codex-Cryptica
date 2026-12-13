@@ -10,6 +10,14 @@ vi.mock("$app/environment", () => ({ browser: false }));
 
 import TopicJobHubPage from "./TopicJobHubPage.svelte";
 import { DND_TOPIC_CONFIG } from "#lib/content/topics/dnd.js";
+import { CRIME_CAMPAIGNS_TOPIC_CONFIG } from "#lib/content/topics/crime-campaigns.js";
+
+const image = {
+  src: "https://assets.codexcryptica.com/topics/example.jpg",
+  alt: "An example illustration",
+  width: 1600,
+  height: 900,
+};
 
 describe("TopicJobHubPage", () => {
   it("leads with the primary call to action, then the DM jobs", () => {
@@ -66,5 +74,69 @@ describe("TopicJobHubPage", () => {
         document.getElementById(`${DND_TOPIC_CONFIG.slug}-${job.id}`),
       ).toBeTruthy();
     }
+  });
+
+  it("renders the hero image when the config sets one", () => {
+    const { container } = render(TopicJobHubPage, {
+      props: { config: { ...DND_TOPIC_CONFIG, heroImage: image } },
+    });
+
+    const hero = container.querySelector("header img");
+    expect(hero?.getAttribute("src")).toBe(image.src);
+    expect(hero?.getAttribute("alt")).toBe(image.alt);
+    expect(hero?.getAttribute("width")).toBe("1600");
+  });
+
+  it("renders no hero image when the config has none", () => {
+    const { container } = render(TopicJobHubPage, {
+      props: { config: { ...DND_TOPIC_CONFIG, heroImage: undefined } },
+    });
+    expect(container.querySelector("header img")).toBeNull();
+  });
+
+  it("renders the worked-example figure when the funnel has an image", () => {
+    render(TopicJobHubPage, {
+      props: {
+        config: {
+          ...DND_TOPIC_CONFIG,
+          funnel: { ...DND_TOPIC_CONFIG.funnel, image },
+        },
+      },
+    });
+
+    const figure = screen.getByTestId("topic-funnel-image");
+    expect(figure.tagName).toBe("FIGURE");
+    const img = figure.querySelector("img");
+    expect(img?.getAttribute("src")).toBe(image.src);
+    expect(img?.getAttribute("alt")).toBe(image.alt);
+    expect(img?.getAttribute("loading")).toBe("lazy");
+  });
+
+  it("renders no worked-example figure when the funnel has no image", () => {
+    render(TopicJobHubPage, {
+      props: {
+        config: {
+          ...DND_TOPIC_CONFIG,
+          funnel: { ...DND_TOPIC_CONFIG.funnel, image: undefined },
+        },
+      },
+    });
+    expect(screen.queryByTestId("topic-funnel-image")).toBeNull();
+  });
+
+  it("shows both crime campaign illustrations", () => {
+    const { container } = render(TopicJobHubPage, {
+      props: { config: CRIME_CAMPAIGNS_TOPIC_CONFIG },
+    });
+
+    expect(container.querySelector("header img")?.getAttribute("src")).toBe(
+      CRIME_CAMPAIGNS_TOPIC_CONFIG.heroImage.src,
+    );
+    expect(
+      screen
+        .getByTestId("topic-funnel-image")
+        .querySelector("img")
+        ?.getAttribute("src"),
+    ).toBe(CRIME_CAMPAIGNS_TOPIC_CONFIG.funnel.image.src);
   });
 });

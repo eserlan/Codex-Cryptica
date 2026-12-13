@@ -203,13 +203,20 @@ export function fixMissingReciprocalLinks(
   return { fixed, modifiedFiles: Array.from(modifiedFiles) };
 }
 
-export function runCli(): void {
-  const args = process.argv.slice(2);
+export function runCli(
+  options: {
+    registry?: Record<string, AnswerConfigInput>;
+    args?: string[];
+    exit?: (code: number) => never;
+  } = {},
+): void {
+  const args = options.args ?? process.argv.slice(2);
   const shouldFix = args.includes("--fix");
   const isStrict = args.includes("--strict");
+  const exit = options.exit ?? ((code: number) => process.exit(code));
 
   console.log("🕸️  Auditing Answer Knowledge Mesh...");
-  const result = analyzeAnswerMesh();
+  const result = analyzeAnswerMesh(options.registry);
 
   console.log(
     `Analyzed ${result.totalAnswers} answers (${result.totalLinks} outbound cross-links).`,
@@ -246,7 +253,7 @@ export function runCli(): void {
 
   if (result.missingReciprocal.length > 0) {
     console.log(
-      `\nℹ ${result.missingReciprocal.length} One-Way Link(s) (Not Reciprocal):`,
+      `\nℹ ${result.missingReciprocal.length} One-Way Authored Link(s) (automatically symmetrized at registry-build time):`,
     );
     for (const item of result.missingReciprocal) {
       console.log(`  - ${item.message}`);
@@ -258,16 +265,11 @@ export function runCli(): void {
       console.log(
         `✓ Added ${fixResult.fixed} reciprocal link(s) across ${fixResult.modifiedFiles.length} file(s).`,
       );
-    } else {
-      console.log(
-        "\nTip: Run `bun run check:answer-mesh --fix` to automatically reciprocate links in the corresponding answer files.",
-      );
-      hasErrors = true;
     }
   }
 
   if (hasErrors) {
-    process.exit(1);
+    exit(1);
   }
 
   console.log("\n✨ Answer mesh health check complete!");

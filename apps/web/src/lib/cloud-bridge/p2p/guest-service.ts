@@ -160,6 +160,7 @@ export class P2PGuestService {
     onThemeUpdate: (themeId: string) => void,
     guestName?: string,
     onJoinRejectedCallback?: (reason: string, displayName: string) => void,
+    onShareEndedCallback?: () => void,
   ): Promise<void> {
     if (this.transport.connected && this.currentHostId === hostId) {
       return Promise.resolve();
@@ -198,6 +199,12 @@ export class P2PGuestService {
               onBatchUpdate,
               onThemeUpdate,
               onJoinRejected: onJoinRejectedCallback ?? null,
+              onShareEnded: () => {
+                // A share the GM ended is not coming back: stop reconnecting.
+                this.context?.mapSession.clearSession(true);
+                this.disconnect();
+                onShareEndedCallback?.();
+              },
             },
           });
 

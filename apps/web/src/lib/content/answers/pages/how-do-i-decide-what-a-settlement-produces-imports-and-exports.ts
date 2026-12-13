@@ -171,6 +171,7 @@ export const howDoIDecideWhatASettlementProducesImportsAndExports: AnswerConfigI
       "how-do-i-create-interesting-islands-and-ports-for-a-pirate-campaign",
       "how-should-a-fantasy-adventuring-guild-handle-wages-dues-and-shared-expenses",
       "how-do-i-design-a-geographically-realistic-town-or-village",
+      "how-does-magic-affect-a-fantasy-economy",
     ],
     discovery: metadata.discovery,
     seo: {

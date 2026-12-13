@@ -48,6 +48,24 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-start-worldbuilding-for-a-novel-or-short-story",
+  "how-do-you-create-a-magic-system",
+  "how-do-you-make-npcs-memorable-without-lots-of-prep",
+  "how-do-you-prep-a-weekly-rpg-session-quickly",
+  "how-do-you-keep-track-of-time-in-a-tabletop-campaign",
+  "how-do-you-make-an-alien-species-feel-believable",
+  "how-to-create-a-sci-fi-star-system-for-an-rpg",
+  "how-do-i-start-gming-for-the-first-time",
+  "how-do-i-build-a-believable-constitutional-crisis-or-coup",
+  "how-do-fantasy-cities-defend-against-flying-creatures-and-teleportation",
+  "how-should-magic-have-been-discovered-in-my-world",
+  "how-do-i-start-a-dnd-campaign",
+  "should-i-share-worldbuilding-notes-with-my-players",
+  "where-do-worldbuilding-ideas-come-from",
+  "should-i-develop-my-characters-or-my-world-first",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-start-worldbuilding-from-scratch",
   question: "How do you start worldbuilding from scratch?",
@@ -64,4 +82,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

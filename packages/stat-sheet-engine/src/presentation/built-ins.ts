@@ -4,6 +4,7 @@ import {
   getShopPresentationTemplates,
 } from "../merchant";
 import { TOV_CHARACTER_TEMPLATE_ID } from "../rules-sources/tov-templates";
+import { getEsserPresentationTemplates } from "./esser-layouts";
 
 const CREATED_AT = "2026-08-02T00:00:00.000Z";
 
@@ -274,6 +275,9 @@ export function getBuiltInPresentationTemplates(
   if (schemaTemplateId === SHOP_MERCHANT_TEMPLATE_ID) {
     return getShopPresentationTemplates();
   }
+  // ESSER sheets have none of the fields the generic layouts use (#5848).
+  const esser = getEsserPresentationTemplates(schemaTemplateId);
+  if (esser.length > 0) return esser;
   const tovSheet = builtIn(
     `builtin-presentation-tov-character-sheet-${schemaTemplateId}`,
     schemaTemplateId,

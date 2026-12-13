@@ -15,6 +15,7 @@
   import AdventureImportReviewFactions from "./AdventureImportReviewFactions.svelte";
   import AdventureImportReviewEncounter from "./AdventureImportReviewEncounter.svelte";
   import AdventureImportReviewDiff from "./AdventureImportReviewDiff.svelte";
+  import { stripPlayerVisibleFieldOverrides } from "./adventure-review-collection-helpers.js";
 
   type VisibilityCollection =
     | "locations"
@@ -86,7 +87,10 @@
       if (i !== index) return item;
       const nextVis: Visibility =
         item.visibility === "gm-only" ? "player-visible" : "gm-only";
-      return { ...item, visibility: nextVis };
+      const updated = { ...item, visibility: nextVis };
+      return nextVis === "gm-only"
+        ? stripPlayerVisibleFieldOverrides(updated)
+        : updated;
     });
     draft = { ...draft, [collection]: next };
   }

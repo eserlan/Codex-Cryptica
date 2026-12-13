@@ -25,6 +25,7 @@ const REMIX_ENTITY_TYPE_BY_SLUG: Readonly<
   item: "item",
   kingdom: "location",
   "magic-item": "item",
+  "magic-system": "note",
   "minor-magic-item": "item",
   nation: "location",
   "nomad-clan": "faction",

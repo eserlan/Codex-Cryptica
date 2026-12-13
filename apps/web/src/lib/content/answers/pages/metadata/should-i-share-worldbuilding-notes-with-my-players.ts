@@ -46,6 +46,18 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-much-campaign-lore-should-players-be-expected-to-remember",
+  "how-do-you-help-players-remember-what-happened-in-a-ttrpg-campaign",
+  "how-do-i-get-players-to-engage-with-my-campaign-world",
+  "how-do-i-run-a-successful-session-0",
+  "how-do-you-start-worldbuilding-from-scratch",
+  "how-do-you-organise-rpg-campaign-notes",
+  "how-do-you-recap-a-ttrpg-session",
+  "how-do-i-give-players-immersive-handouts-in-an-online-rpg",
+  "how-do-i-run-my-first-online-tabletop-rpg-session",
+];
+
 const summary: AnswerSummary = {
   slug: "should-i-share-worldbuilding-notes-with-my-players",
   question: "Should I share worldbuilding notes and lore with my players?",
@@ -62,4 +74,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

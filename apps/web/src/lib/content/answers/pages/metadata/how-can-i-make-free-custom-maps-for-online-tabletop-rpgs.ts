@@ -39,6 +39,13 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-rpg-map-making-tool-should-i-use",
+  "how-do-i-run-my-first-online-tabletop-rpg-session",
+  "how-do-i-give-players-immersive-handouts-in-an-online-rpg",
+  "how-do-i-run-exploration-in-a-huge-ruined-city",
+];
+
 const summary: AnswerSummary = {
   slug: "how-can-i-make-free-custom-maps-for-online-tabletop-rpgs",
   question: "How can I make free custom maps for online tabletop RPGs?",
@@ -55,4 +62,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

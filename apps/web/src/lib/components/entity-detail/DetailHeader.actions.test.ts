@@ -67,16 +67,19 @@ afterEach(() => {
 });
 
 describe("DetailHeader actions", () => {
-  it("shows Edit, Find in graph and Expand, and Expand opens Zen mode", async () => {
+  it("has one toolbar, with Edit and Expand on it, and Expand opens Zen mode", async () => {
     const onStartEdit = vi.fn();
-    const { getAllByTestId } = renderHeader({ onStartEdit });
-    expect(getAllByTestId("detail-edit-button").length).toBeGreaterThan(0);
-    expect(getAllByTestId("find-in-graph-button").length).toBeGreaterThan(0);
+    const { getByTestId, getAllByTestId } = renderHeader({ onStartEdit });
+    expect(getAllByTestId("entity-action-bar")).toHaveLength(1);
+    expect(getByTestId("find-in-graph-button")).toBeTruthy();
+    for (const id of ["detail-edit-button", "enter-zen-mode-button"]) {
+      expect(getByTestId(id).closest('[role="menu"]')).toBeNull();
+    }
 
-    await fireEvent.click(getAllByTestId("detail-edit-button")[0]);
+    await fireEvent.click(getByTestId("detail-edit-button"));
     expect(onStartEdit).toHaveBeenCalledTimes(1);
 
-    await fireEvent.click(getAllByTestId("enter-zen-mode-button")[0]);
+    await fireEvent.click(getByTestId("enter-zen-mode-button"));
     expect(modalUIStore.openZenMode).toHaveBeenCalledWith("entity-1");
   });
 
@@ -90,7 +93,7 @@ describe("DetailHeader actions", () => {
     expect(onDelete).toHaveBeenCalledTimes(1);
   });
 
-  it("lists Change image and Choose silhouette in the menu, and Choose silhouette opens the picker", async () => {
+  it("lists Change image and Choose artwork in the menu, and Choose artwork opens the picker", async () => {
     const { getAllByTestId } = renderHeader();
     const change = getAllByTestId("change-image-button")[0];
     expect(change.closest('[role="menu"]')).toBeTruthy();

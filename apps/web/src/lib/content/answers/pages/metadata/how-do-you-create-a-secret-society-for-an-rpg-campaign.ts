@@ -34,6 +34,21 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-create-a-fantasy-faction",
+  "how-do-you-run-a-conspiracy-campaign",
+  "how-do-you-run-a-mystery-without-railroading",
+  "how-do-you-organise-npc-relationships",
+  "how-do-you-create-a-believable-fictional-religion",
+  "what-rpg-should-i-play-for-investigative-horror",
+  "what-rpg-works-for-political-intrigue-and-faction-play",
+  "how-do-i-run-political-intrigue-and-faction-play",
+  "how-do-i-build-a-believable-constitutional-crisis-or-coup",
+  "how-do-i-run-character-roles-in-an-investigative-horror-rpg",
+  "how-does-magic-affect-politics-and-government",
+  "how-do-you-create-a-criminal-underworld-for-a-tabletop-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-create-a-secret-society-for-an-rpg-campaign",
   question: "How do you create a secret society for an RPG campaign?",
@@ -50,4 +65,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

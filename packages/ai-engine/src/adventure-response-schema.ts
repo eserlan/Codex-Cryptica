@@ -318,6 +318,7 @@ export const adventureTurnResponseSchema = {
         "visiblePatch",
         "provisionalFacts",
         "causalCommitments",
+        "esserStrikes",
         "sourceRecordIds",
         "suggestedActions",
       ],
@@ -463,6 +464,20 @@ export const adventureTurnResponseSchema = {
           items: newCausalCommitmentSchema,
         },
         sourceRecordIds: { type: "array", items: idSchema },
+        esserStrikes: {
+          type: "array",
+          maxItems: 4,
+          items: {
+            type: "object",
+            properties: {
+              target: { type: "string", enum: ["player", "npc"] },
+              npcName: textSchema,
+              action: { type: "string", enum: ["strike", "recover"] },
+              reason: textSchema,
+            },
+            required: ["target", "action", "reason"],
+          },
+        },
         suggestedActions: {
           type: "array",
           minItems: 3,
@@ -480,6 +495,7 @@ export const adventureTurnResponseSchema = {
         "uncertainty",
         "stakes",
         "dice",
+        "esserCheck",
         "sourceRecordIds",
         "suggestedActions",
       ],
@@ -495,6 +511,24 @@ export const adventureTurnResponseSchema = {
             outcomeBands: { type: "array", items: bandSchema },
           },
           required: ["expression", "outcomeBands"],
+        },
+        esserCheck: {
+          type: "object",
+          properties: {
+            mode: { type: "string", enum: ["standard", "opposed"] },
+            attribute: textSchema,
+            skill: textSchema,
+            label: textSchema,
+            opponent: {
+              type: "object",
+              properties: {
+                name: textSchema,
+                bonus: { type: "integer", minimum: 0, maximum: 8 },
+              },
+              required: ["bonus"],
+            },
+          },
+          required: ["mode", "attribute", "label"],
         },
         sourceRecordIds: { type: "array", items: idSchema },
         suggestedActions: {
@@ -513,6 +547,8 @@ export interface SchemaContractOptions {
   hasPackage?: boolean;
   directorEnabled?: boolean;
   hasScenariosOrThreads?: boolean;
+  /** ESSER vaults: the model may name a check and declare Strikes (#5841). */
+  esser?: boolean;
 }
 
 /** Compact TypeScript representation of `adventureTurnResponseSchema` for `systemInstruction`. */
@@ -524,6 +560,7 @@ export function formatAdventureTurnResponseSchemaContract(
     hasPackage = true,
     directorEnabled = true,
     hasScenariosOrThreads = true,
+    esser = false,
   } = options;
   const includeRoll = phase !== "roll-resolution";
   const lines = [
@@ -576,13 +613,18 @@ export function formatAdventureTurnResponseSchemaContract(
           `  causalCommitments?: Array<{ kind: "motive" | "mechanism" | "identity" | "action" | "link"; commitmentClass: "supporting-explanation" | "belief-testimony" | "speculative-plan"; subject: Str; summary: Str; actorRef?: { tier: "source-record" | "provisional-fact" | "name"; value: Str }; scenarioId?: Id; contested?: boolean }>; // <=4`,
         ]
       : []),
+    ...(esser
+      ? [
+          `  esserStrikes?: Array<{ target: "player" | "npc"; npcName?: string; action: "strike" | "recover"; reason: Str }>; // <=4`,
+        ]
+      : []),
     `  sourceRecordIds: Id[];`,
     `  suggestedActions?: [Str, Str, Str];`,
     `};`,
   ];
   if (includeRoll) {
     lines.push(
-      `type RollRequired = { kind: "roll-required"; setupNarration?: string /* <=2000 */; uncertainty: Str; stakes: Str; dice?: { expression: Str; outcomeBands: Array<{ id: Id; label: Str; minimum?: number; maximum?: number }> }; sourceRecordIds: Id[]; suggestedActions?: [Str, Str, Str] };`,
+      `type RollRequired = { kind: "roll-required"; setupNarration?: string /* <=2000 */; uncertainty: Str; stakes: Str; dice?: { expression: Str; outcomeBands: Array<{ id: Id; label: Str; minimum?: number; maximum?: number }> }; ${esser ? `esserCheck?: { mode: "standard" | "opposed"; attribute: Str; skill?: Str; label: Str; opponent?: { name?: Str; bonus: number /* int 0..8 */ } }; ` : ""}sourceRecordIds: Id[]; suggestedActions?: [Str, Str, Str] };`,
       `type Response = CompleteTurn | RollRequired;`,
     );
   } else {

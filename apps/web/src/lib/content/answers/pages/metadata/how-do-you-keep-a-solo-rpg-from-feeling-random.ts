@@ -32,6 +32,14 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-play-a-tabletop-rpg-by-yourself",
+  "what-is-a-solo-rpg-oracle",
+  "how-do-you-track-unresolved-plot-hooks-in-an-rpg-campaign",
+  "how-do-you-run-a-solo-crime-sandbox-rpg",
+  "how-do-you-handle-wanted-levels-and-heat-in-a-tabletop-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-keep-a-solo-rpg-from-feeling-random",
   question: "How do you keep a solo RPG from feeling random?",
@@ -48,4 +56,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

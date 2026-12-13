@@ -27,6 +27,19 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-build-a-believable-economy-for-a-fantasy-world",
+  "how-do-i-decide-what-a-settlement-produces-imports-and-exports",
+  "how-do-trade-routes-shape-cities-and-kingdoms-in-an-rpg-world",
+  "how-do-scarcity-and-shortages-affect-prices-and-conflict-in-an-rpg-world",
+  "how-do-you-create-quest-hooks-without-railroading",
+  "what-can-players-actually-buy-and-sell-in-a-fantasy-settlement",
+  "how-do-i-give-different-civilisations-distinct-strengths-and-weaknesses",
+  "how-do-i-make-different-cultures-feel-distinct-without-relying-on-stereotypes",
+  "how-do-i-run-a-campaign-where-the-players-own-a-business",
+  "how-should-a-fantasy-adventuring-guild-handle-wages-dues-and-shared-expenses",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-turn-economic-pressures-into-rpg-adventure-hooks",
   question: "How do I turn economic pressures into RPG adventure hooks?",
@@ -43,4 +56,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

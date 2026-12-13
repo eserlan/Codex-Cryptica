@@ -46,6 +46,62 @@ describe("GeneratorOutputCard", () => {
     },
   ];
 
+  describe("empty state (#5862)", () => {
+    const emptyProps = (
+      generatorType: string | undefined,
+      generatedData: any,
+    ) => ({
+      generatedData,
+      aiFallbackDismissed: false,
+      isBusy: false,
+      isExampleDraft: false,
+      generatorType,
+      generatedSingular: "Draft",
+      variant: "default" as const,
+      worldTheme: "Classic Fantasy",
+      documentContent: "",
+      copied: false,
+      copiedSectionId: null,
+      contextTrimmed: false,
+      documentSections: [],
+      onDismissAiFallback: vi.fn(),
+      onSaveToCodex: vi.fn(),
+      onCopyMarkdown: vi.fn(),
+      onCopySection: vi.fn(),
+      onContainerClick: vi.fn(),
+      onContainerKeydown: vi.fn(),
+      onSelectHubEntity: vi.fn(),
+      onSaveHubToCodex: vi.fn(),
+    });
+
+    it("shows the slug's copy and catalogue icon, with the icon hidden from assistive tech", () => {
+      render(GeneratorOutputCard, { props: emptyProps("kingdom", null) });
+      const empty = screen.getByTestId("generator-empty-state");
+      expect(
+        screen.getByRole("heading", {
+          name: "Build a kingdom worth exploring",
+        }),
+      ).toBeTruthy();
+      expect(empty.textContent).toContain("Create a fantasy realm");
+      expect(empty.textContent).not.toContain("No Draft Generated");
+      const icon = empty.querySelector("span");
+      expect(icon?.getAttribute("aria-hidden")).toBe("true");
+      expect(icon?.className).toContain("icon-[lucide--crown]");
+    });
+
+    it("falls back to neutral copy without a slug and hides the empty state over a result", () => {
+      const { unmount } = render(GeneratorOutputCard, {
+        props: emptyProps(undefined, null),
+      });
+      expect(screen.getByText("Your next idea starts here")).toBeTruthy();
+      unmount();
+      render(GeneratorOutputCard, {
+        props: emptyProps("kingdom", sampleData),
+      });
+      expect(screen.queryByTestId("generator-empty-state")).toBeNull();
+    });
+  });
+
   it("renders a point role as a labelled icon badge without Markdown markers", () => {
     const crawl = generatePointCrawlNetworkLocal({ pointCount: 6 });
     const node = crawl.nodes[0];

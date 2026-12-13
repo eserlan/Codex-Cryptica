@@ -33,6 +33,15 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-help-players-remember-what-happened-in-a-ttrpg-campaign",
+  "how-do-you-recap-a-ttrpg-session",
+  "how-do-you-keep-track-of-npcs-in-a-long-campaign",
+  "how-much-campaign-lore-should-players-be-expected-to-remember",
+  "how-do-you-organise-rpg-campaign-notes",
+  "how-long-should-a-ttrpg-session-be",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-run-a-campaign-when-you-only-play-once-a-month",
   question: "How do you run a campaign when you only play once a month?",
@@ -49,4 +58,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

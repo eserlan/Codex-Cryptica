@@ -39,6 +39,7 @@ function context(slug: string): GeneratorThemeSyncContext {
     artifact: state(),
     creature: state(),
     mysteryInvestigation: state(),
+    magicSystem: state(),
     themeToQuestGenre: {},
     mapSocialHubGenre: () => "Mapped Social",
     mapWorldGenre: () => "Mapped World",
@@ -96,5 +97,12 @@ describe("syncGeneratorTheme", () => {
     state.activeTheme = "Space Opera Resistance";
     syncGeneratorTheme(state);
     expect(state.mysteryInvestigation?.genre).toBe("Space Opera Resistance");
+  });
+
+  it("syncs magicSystem genre with the visible theme", () => {
+    const state = context("magic-system");
+    state.activeTheme = "Cyberpunk / Corporate";
+    syncGeneratorTheme(state);
+    expect(state.magicSystem?.genre).toBe("Cyberpunk / Corporate");
   });
 });

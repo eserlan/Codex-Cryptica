@@ -31,6 +31,32 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-organise-a-tales-of-the-valiant-campaign",
+  "how-do-you-organise-rpg-campaign-notes",
+  "how-do-you-organise-npc-relationships",
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "how-do-you-run-a-conspiracy-campaign",
+  "how-do-you-prep-a-weekly-rpg-session-quickly",
+  "how-do-you-run-a-mystery-without-railroading",
+  "how-to-write-an-in-world-newspaper-for-an-rpg",
+  "how-do-you-create-quest-hooks-without-railroading",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-you-manage-a-campaign-timeline-in-an-rpg",
+  "how-do-you-track-faction-turns-between-rpg-sessions",
+  "how-to-create-rumours-for-a-fantasy-town",
+  "how-do-you-use-player-backstories-in-an-rpg-campaign-world",
+  "how-do-you-generate-useful-rpg-rumours",
+  "how-do-you-keep-track-of-npcs-in-a-long-campaign",
+  "how-do-you-help-players-remember-what-happened-in-a-ttrpg-campaign",
+  "how-do-you-recap-a-ttrpg-session",
+  "what-rpg-system-is-good-for-solo-play",
+  "how-do-i-take-useful-rpg-notes-during-play",
+  "how-do-i-organise-a-dnd-campaign",
+  "how-do-you-keep-a-solo-rpg-from-feeling-random",
+  "how-do-you-keep-notes-for-a-solo-rpg-campaign",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-you-track-unresolved-plot-hooks-in-an-rpg-campaign",
   question: "How do you track unresolved plot hooks in an RPG campaign?",
@@ -47,4 +73,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

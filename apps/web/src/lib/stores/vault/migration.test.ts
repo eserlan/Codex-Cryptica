@@ -100,6 +100,7 @@ describe("Vault Migration", () => {
         ["test.md"],
         "content",
         expect.any(Object),
+        "default",
       );
       expect(mockOpfsRoot.removeEntry).toHaveBeenCalledWith("test.md");
       expect(mockDB.put).toHaveBeenCalledWith(

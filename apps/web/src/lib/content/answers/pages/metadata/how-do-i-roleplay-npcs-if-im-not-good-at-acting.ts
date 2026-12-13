@@ -43,6 +43,20 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-run-a-scene-with-multiple-npcs",
+  "how-do-i-make-roleplay-more-engaging",
+  "how-do-i-start-gming-for-the-first-time",
+  "how-do-i-improvise-npcs-in-dnd",
+  "how-do-you-make-npcs-memorable-without-lots-of-prep",
+  "how-do-i-handle-players-asking-an-npc-to-tell-us-everything-you-know",
+  "how-do-i-make-interviewing-npcs-interesting-in-an-investigation",
+  "how-do-i-handle-players-who-keep-trying-to-recruit-defeated-enemies",
+  "how-can-i-practise-being-a-dungeon-master-without-a-group",
+  "stop-players-investigating-every-detail",
+  "how-do-i-handle-players-discussing-plans-in-front-of-npcs",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-roleplay-npcs-if-im-not-good-at-acting",
   question: "How do I roleplay NPCs if I'm not good at acting?",
@@ -59,4 +73,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

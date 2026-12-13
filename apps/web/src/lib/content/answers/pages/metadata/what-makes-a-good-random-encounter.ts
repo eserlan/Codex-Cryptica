@@ -24,6 +24,23 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "what-is-a-point-crawl",
+  "how-do-you-design-rpg-puzzles-that-do-not-stall-the-game",
+  "what-should-an-rpg-settlement-contain",
+  "how-do-i-balance-rpg-combat-encounters-without-a-tpk",
+  "how-do-you-make-npcs-memorable-without-lots-of-prep",
+  "how-do-you-make-travel-interesting-in-a-tabletop-rpg",
+  "how-much-prep-do-you-need-for-an-rpg-session",
+  "how-do-you-run-a-heist-in-a-tabletop-rpg",
+  "how-do-you-write-a-one-shot-adventure",
+  "how-do-i-run-a-large-battle-when-the-player-characters-are-part-of-an-army",
+  "how-do-i-make-sea-travel-interesting-in-a-ttrpg",
+  "how-do-i-run-a-pirate-campaign-focused-on-exploration",
+  "which-tabletop-rpgs-have-squad-and-mass-battle-rules",
+  "how-many-random-encounters-during-rpg-travel",
+];
+
 const summary: AnswerSummary = {
   slug: "what-makes-a-good-random-encounter",
   question: "What makes a good random encounter?",
@@ -40,4 +57,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

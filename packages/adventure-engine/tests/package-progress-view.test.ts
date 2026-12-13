@@ -180,6 +180,53 @@ describe("projectPlayerPackageProgress", () => {
       empty,
     );
   });
+
+  it("redacts scene and clue fields marked gm-only in fieldVisibility from player progress", () => {
+    const maskedPkg = AdventureJsonV1Schema.parse({
+      ...structuredClone(pkg),
+      scenes: pkg.scenes.map((scene) => {
+        if (scene.id === LANDING) {
+          return {
+            ...scene,
+            fieldVisibility: { summary: "gm-only" },
+          };
+        }
+        if (scene.id === YARD) {
+          return {
+            ...scene,
+            fieldVisibility: { title: "gm-only", summary: "gm-only" },
+          };
+        }
+        return scene;
+      }),
+      clues: pkg.clues.map((clue) =>
+        clue.id === CLUE
+          ? { ...clue, fieldVisibility: { text: "gm-only" } }
+          : clue,
+      ),
+    });
+    const progress = ledger(
+      [
+        [{ recordId: LANDING, to: "active" }],
+        [
+          { recordId: LANDING, to: "resolved" },
+          { recordId: YARD, to: "active" },
+          { recordId: CLUE, to: "resolved" },
+        ],
+      ],
+      YARD,
+    );
+    const view = projectPlayerPackageProgress(maskedPkg, progress);
+    expect(view.currentScene).toBeUndefined();
+    expect(view.visitedScenes).toEqual([
+      {
+        id: LANDING,
+        title: base.scenes.find((s) => s.id === LANDING)!.title,
+        summary: "",
+      },
+    ]);
+    expect(view.foundClues).toEqual([]);
+  });
 });
 
 describe("projectPackageProgressAudit", () => {

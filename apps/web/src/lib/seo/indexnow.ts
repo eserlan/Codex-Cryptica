@@ -90,7 +90,14 @@ export function mapChangedFilesToRoutes(
     const answerMatch = file.match(
       /apps\/web\/src\/lib\/content\/answers\/pages\/([^/]+)\.ts$/,
     );
-    if (answerMatch && answerMatch[1] !== "index") {
+    if (
+      answerMatch &&
+      answerMatch[1] !== "index" &&
+      answerMatch[1] !== "metadata" &&
+      answerMatch[1] !== "related" &&
+      !answerMatch[1].endsWith(".test") &&
+      !answerMatch[1].endsWith(".spec")
+    ) {
       routes.add(`/answers/${answerMatch[1]}`);
       routes.add("/answers");
       catalogueChanged = true;

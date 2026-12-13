@@ -71,6 +71,27 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-you-run-a-mystery-without-railroading",
+  "how-do-i-run-an-investigator-without-sidelining-the-party",
+  "how-do-i-run-character-roles-in-an-investigative-horror-rpg",
+  "how-do-you-run-a-scene-with-multiple-npcs",
+  "how-do-you-run-a-conspiracy-campaign",
+  "how-do-i-give-specialist-characters-spotlight",
+  "how-do-you-design-rpg-puzzles-that-do-not-stall-the-game",
+  "how-do-you-create-quest-hooks-without-railroading",
+  "how-do-you-handle-players-going-off-script-as-a-gm",
+  "what-rpg-should-i-play-for-investigative-horror",
+  "how-do-i-handle-players-asking-an-npc-to-tell-us-everything-you-know",
+  "how-do-i-handle-divination-magic-without-letting-one-character-solve-every-mystery",
+  "how-do-i-improvise-npcs-in-dnd",
+  "how-do-i-make-roleplay-more-engaging",
+  "how-do-i-roleplay-npcs-if-im-not-good-at-acting",
+  "how-do-you-handle-players-reaching-the-wrong-conclusion-in-an-rpg-mystery",
+  "how-do-i-handle-players-discussing-plans-in-front-of-npcs",
+  "how-do-i-get-a-stalled-rpg-investigation-moving-again",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-make-interviewing-npcs-interesting-in-an-investigation",
   question: "How do I make interviewing NPCs interesting in an investigation?",
@@ -87,4 +108,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };

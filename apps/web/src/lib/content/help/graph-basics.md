@@ -68,8 +68,15 @@ The graph loads images in and near your current view. Pan or zoom towards anothe
 part of the graph to load its images. They appear together once they have loaded,
 or after about 20 seconds if some are slow. Fitting the entire graph on screen can
 take longer, because every visible image needs to load. Uploaded images use saved previews, and older local images get previews cached
-for later visits. Silhouettes appear for entities without images and when an image cannot be
-found.
+for later visits. If an entry has no image, the graph follows your artwork preference.
+
+### Automatic artwork
+
+Open **Settings → Theme → Automatic artwork** to set the order for this vault on this device. New vaults try illustrations first. Existing vaults keep silhouettes until you change the setting. **Silhouettes first** prefers a matching silhouette and tries an illustration before a generic silhouette. Choose either library alone or **Off** to hide automatic pictures.
+
+Open an entry’s **Choose artwork** menu to pick an illustration, silhouette or local image. **Automatic** clears the entry’s picture and restores the vault preference. Choosing a picture replaces the current one on that entry. Library choices save a reference. Your own images take priority.
+
+Matching runs locally using the theme and entry details. Curated AI illustrations load from Codex Cryptica when viewed. No generation credits are used. Public generators try illustrations first. Adventure Mode has separate scene controls.
 
 ### Related Blog Posts
 

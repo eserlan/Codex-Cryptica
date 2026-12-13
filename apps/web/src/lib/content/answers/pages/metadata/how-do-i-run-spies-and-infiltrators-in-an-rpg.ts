@@ -76,6 +76,21 @@ const discovery = {
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 
+const relatedAnswers: string[] = [
+  "how-do-i-give-specialist-characters-spotlight",
+  "how-do-you-run-a-heist-in-a-tabletop-rpg",
+  "how-do-i-run-political-intrigue-and-faction-play",
+  "how-do-you-run-factions-in-a-sandbox-campaign",
+  "how-do-i-run-hackers-or-netrunners-without-splitting-the-party",
+  "how-do-i-run-an-investigator-without-sidelining-the-party",
+  "how-do-i-run-a-diplomat-noble-or-courtier-in-an-rpg",
+  "how-do-i-run-character-roles-in-a-political-intrigue-rpg",
+  "how-do-i-run-a-rogue-or-scout-without-splitting-the-party",
+  "how-do-i-run-character-roles-in-an-investigative-horror-rpg",
+  "how-do-i-run-common-character-roles-in-a-fantasy-rpg",
+  "how-do-i-run-a-stealth-mission-in-a-tabletop-rpg",
+];
+
 const summary: AnswerSummary = {
   slug: "how-do-i-run-spies-and-infiltrators-in-an-rpg",
   question: "How do I run spies and infiltrators in an RPG?",
@@ -92,4 +107,4 @@ const summary: AnswerSummary = {
   },
 };
 
-export default { summary, discovery };
+export default { summary, discovery, relatedAnswers };
