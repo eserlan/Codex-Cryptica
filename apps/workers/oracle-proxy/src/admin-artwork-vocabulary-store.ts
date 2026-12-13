@@ -1,4 +1,7 @@
+import type { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import type { ArtworkVocabularyFacet } from "@codex/adventure-artwork-engine/vocabulary";
+
+type ArtworkAsset = (typeof seedArtwork)[number];
 
 /**
  * D1 storage for the editable vocabulary draft, releases and history (#5884,
@@ -61,6 +64,16 @@ export interface TagRecord {
   updatedBy: string;
 }
 
+/** A catalogue entry the studio added to the draft (migration 0009). */
+export interface AssetRecord {
+  assetId: string;
+  version: number;
+  asset: ArtworkAsset;
+  revision: number;
+  updatedAt: string;
+  updatedBy: string;
+}
+
 export interface ReleaseRecord {
   release: number;
   fingerprint: string;
@@ -113,6 +126,15 @@ interface TagRow {
   updated_by: string;
 }
 
+interface AssetRow {
+  asset_id: string;
+  asset_version: number;
+  asset: string;
+  revision: number;
+  updated_at: string;
+  updated_by: string;
+}
+
 const parseJson = <T>(text: string | null, fallback: T): T => {
   try {
     return text === null ? fallback : (JSON.parse(text) as T);
@@ -150,14 +172,30 @@ const toTag = (row: TagRow): TagRecord => ({
   updatedBy: row.updated_by,
 });
 
+/** A row whose JSON no longer parses is left out rather than breaking the draft. */
+const toAsset = (row: AssetRow): AssetRecord | null => {
+  const asset = parseJson<ArtworkAsset | null>(row.asset, null);
+  return asset
+    ? {
+        assetId: row.asset_id,
+        version: row.asset_version,
+        asset,
+        revision: row.revision,
+        updatedAt: row.updated_at,
+        updatedBy: row.updated_by,
+      }
+    : null;
+};
+
 export interface DraftRows {
   words: WordRecord[];
   tags: TagRecord[];
+  assets: AssetRecord[];
   draftRevision: number;
 }
 
 export async function readDraftRows(db: VocabularyDb): Promise<DraftRows> {
-  const [words, tags, meta] = await Promise.all([
+  const [words, tags, assets, meta] = await Promise.all([
     db
       .prepare("SELECT * FROM artwork_vocabulary_words ORDER BY seq, word")
       .bind()
@@ -169,6 +207,10 @@ export async function readDraftRows(db: VocabularyDb): Promise<DraftRows> {
       .bind()
       .all<TagRow>(),
     db
+      .prepare("SELECT * FROM artwork_catalogue_assets ORDER BY asset_id")
+      .bind()
+      .all<AssetRow>(),
+    db
       .prepare(
         "SELECT value FROM artwork_vocabulary_meta WHERE key = 'draft_revision'",
       )
@@ -178,6 +220,9 @@ export async function readDraftRows(db: VocabularyDb): Promise<DraftRows> {
   return {
     words: words.results.map(toWord),
     tags: tags.results.map(toTag),
+    assets: assets.results
+      .map(toAsset)
+      .filter((row): row is AssetRecord => row !== null),
     draftRevision: meta.results[0]?.value ?? 0,
   };
 }
@@ -301,6 +346,47 @@ function tagStatement(
     );
 }
 
+/** Adds one entry, or removes it when `next` is null. Never updates in place. */
+export interface AssetWrite {
+  previous: AssetRecord | undefined;
+  assetId: string;
+  next: ArtworkAsset | null;
+  /** Draft revision the whole-draft validation ran against. */
+  draftRevision: number;
+}
+
+const DRAFT_GUARD =
+  "(SELECT value FROM artwork_vocabulary_meta WHERE key = 'draft_revision') = ?";
+
+function assetStatement(
+  db: VocabularyDb,
+  { previous, assetId, next, draftRevision }: AssetWrite,
+  reviewer: string,
+  at: string,
+): BoundStatement {
+  if (!next)
+    return db
+      .prepare(
+        `DELETE FROM artwork_catalogue_assets WHERE asset_id = ? AND revision = ? AND ${DRAFT_GUARD}`,
+      )
+      .bind(assetId, previous?.revision ?? -1, draftRevision);
+  return db
+    .prepare(
+      `INSERT INTO artwork_catalogue_assets (asset_id, asset_version, asset, revision, updated_at, updated_by)
+ SELECT ?, ?, ?, 1, ?, ?
+ WHERE ${DRAFT_GUARD}
+ ON CONFLICT(asset_id) DO NOTHING`,
+    )
+    .bind(
+      assetId,
+      next.version,
+      JSON.stringify(next),
+      at,
+      reviewer,
+      draftRevision,
+    );
+}
+
 /** Statements that follow the guarded row write and only apply when it did. */
 function followUps(
   db: VocabularyDb,
@@ -406,6 +492,29 @@ export function writeTags(
         id: `${write.assetId}@${write.version}`,
         action: write.next ? "retag" : "reset",
         before: write.previous?.tags ?? null,
+        after: write.next,
+      },
+      reviewer,
+      at,
+    ),
+  ]);
+}
+
+export function writeAsset(
+  db: VocabularyDb,
+  write: AssetWrite,
+  reviewer: string,
+  at: string,
+): Promise<boolean> {
+  return guardedBatch(db, [
+    assetStatement(db, write, reviewer, at),
+    ...followUps(
+      db,
+      {
+        kind: "asset",
+        id: write.assetId,
+        action: write.next ? "add" : "reset",
+        before: write.previous?.asset ?? null,
         after: write.next,
       },
       reviewer,

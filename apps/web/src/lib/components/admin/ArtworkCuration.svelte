@@ -38,6 +38,7 @@
     ArtworkVocabularyService,
     rowVocabularyVersions,
   } from "#lib/services/admin/artwork-vocabulary.js";
+  import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
   import { readReviewerName } from "#lib/services/admin/artwork-vocabulary-labels.js";
   import { browserStorage, type StorageLike } from "#lib/utils/runtime-deps.js";
 
@@ -70,6 +71,13 @@
   let named = $state<ReadonlyMap<string, ArtworkVocabulary>>(new Map());
   let liveNote = $state("");
   const liveAssets = $derived(effectiveArtworkAssets(assets, live));
+  // Studio artwork waiting in the draft for the next release.
+  let draftAssets = $state<readonly ArtworkAsset[]>([]);
+  // What a new id must not clash with: the live catalogue and the draft.
+  const takenAssets = $derived([
+    ...liveAssets,
+    ...draftAssets.filter((a) => !liveAssets.some((l) => l.id === a.id)),
+  ]);
   let readyCatalogue = $state<Extract<
     Awaited<ReturnType<typeof readyArtworkCatalogue>>,
     { status: "ready" }
@@ -93,7 +101,9 @@
   async function loadLive() {
     liveNote = "";
     try {
-      const { environments } = await vocabularyService.draft(token);
+      const { environments, assets: added } =
+        await vocabularyService.draft(token);
+      draftAssets = (added ?? []).map((row) => row.asset);
       const prod = environments.find((e) => e.environment === "prod");
       if (prod && prod.fingerprint && !prod.healthy) {
         liveNote =
@@ -315,9 +325,12 @@
     {#key studio.key}
       <ArtworkStudio
         {service}
+        {vocabularyService}
         {token}
         proposal={studio}
-        catalogue={assets}
+        catalogue={takenAssets}
+        {reviewer}
+        onadded={(asset) => (draftAssets = [...draftAssets, asset])}
         onclose={() => (studio = null)}
       />
     {/key}
@@ -375,7 +388,7 @@
   {#if error}
     <p class="mt-3 text-theme-text" role="alert">{error}</p>
   {/if}
-  {#if view === "candidates" || view === "vocabulary"}
+  {#if view === "candidates" || view === "vocabulary" || (view === "proposals" && studio)}
     <ArtworkReviewerName bind:name={reviewer} {storage} />
   {/if}
   {#if view === "candidates"}

@@ -314,5 +314,66 @@ describe("describeReleaseChanges", () => {
     expect(changes.retired).toEqual(["forest"]);
     expect(changes.renamed).toEqual([{ from: "woodland", to: "wood" }]);
     expect(changes.retagged).toEqual(["npc-guard-01"]);
+    expect(changes.newArtwork).toEqual([]);
+    expect(changes.removedArtwork).toEqual([]);
+  });
+
+  it("lists artwork a release adds or no longer adds", () => {
+    const base = bundledDoc();
+    const asset = (id: string) => ({ id, version: 1 });
+    const from = compileArtworkVocabulary({
+      ...base,
+      assets: [asset("npc-fantasy-old-01")],
+    });
+    const to = compileArtworkVocabulary({
+      ...base,
+      assets: [asset("npc-fantasy-new-01")],
+    });
+    const changes = describeReleaseChanges(from, to);
+    expect(changes.newArtwork).toEqual(["npc-fantasy-new-01"]);
+    expect(changes.removedArtwork).toEqual(["npc-fantasy-old-01"]);
+  });
+});
+
+describe("catalogue asset requests", () => {
+  it("adds an entry under its own id with the reviewer", async () => {
+    const { service: s, fetchImpl } = service(() => ok());
+    const asset = { id: "npc-fantasy-rogue-02", version: 1 } as never;
+    await s.addAsset("tok", asset, { reviewer: "Mira" });
+    expect(sent(fetchImpl)).toEqual({
+      url: "https://w.test/api/admin/artwork/vocabulary/assets/npc-fantasy-rogue-02",
+      method: "PUT",
+      body: { reviewer: "Mira", asset },
+      auth: "Bearer tok",
+    });
+  });
+
+  it("removes an entry with the revision it was read at", async () => {
+    const { service: s, fetchImpl } = service(() => ok());
+    await s.removeAsset("tok", "npc-fantasy-rogue-02", {
+      reviewer: "Mira",
+      expectedRevision: 1,
+    });
+    expect(sent(fetchImpl)).toMatchObject({
+      method: "DELETE",
+      body: { reviewer: "Mira", expectedRevision: 1 },
+    });
+  });
+
+  it("turns a refused entry into the Worker's message", async () => {
+    const { service: s } = service(
+      () =>
+        new Response(
+          JSON.stringify({
+            error: { message: "The preview image has not been published" },
+          }),
+          { status: 400 },
+        ),
+    );
+    await expect(
+      s.addAsset("tok", { id: "npc-fantasy-rogue-02" } as never, {
+        reviewer: "Mira",
+      }),
+    ).rejects.toThrow("The preview image has not been published");
   });
 });

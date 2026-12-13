@@ -8,6 +8,7 @@ const TOKEN = "admin-secret";
 const MIGRATIONS = [
   "0006_artwork_candidate_words.sql",
   "0008_artwork_vocabulary_admin.sql",
+  "0009_artwork_catalogue_assets.sql",
 ];
 
 /** An R2 stand-in whose puts under a prefix can be made to fail. */

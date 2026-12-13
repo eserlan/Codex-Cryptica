@@ -15,12 +15,12 @@ import {
   bad,
   buildDraft,
   conflict,
+  draftCatalogue,
   errorsOf,
   fail,
   introducedErrors,
   issueResponse,
   readBody,
-  seedArtwork,
   writer,
   toTagRow,
   withDb,
@@ -45,6 +45,7 @@ import {
   type WordRecord,
   type WordWrite,
 } from "./admin-artwork-vocabulary-store";
+import { routeCatalogueAsset } from "./admin-artwork-catalogue-assets";
 import { json } from "./cloud-backup-http";
 import { ARTWORK_ID_PATTERN } from "../../../../packages/schema/src/admin-artwork";
 
@@ -58,6 +59,8 @@ import { ARTWORK_ID_PATTERN } from "../../../../packages/schema/src/admin-artwor
  *   POST   /words/{word}/rename|retire|reinstate
  *   PUT    /tags/{assetId}           replace one asset's tags
  *   DELETE /tags/{assetId}?version=  back to the seed tags
+ *   PUT    /assets/{assetId}         add a studio artwork to the draft
+ *   DELETE /assets/{assetId}         take it out of the draft
  *   GET    /snapshots/{fingerprint}  any stored snapshot
  *   POST   /publish, /rollback       see admin-artwork-vocabulary-publish.ts
  */
@@ -308,7 +311,9 @@ function retireWord(ctx: Ctx, word: string, body: Body) {
         `"${word}" is required by the matcher rules and cannot be retired`,
       );
     const count =
-      artworkWordUsage(seedArtwork, rows.tags.map(toTagRow)).get(word) ?? 0;
+      artworkWordUsage(draftCatalogue(rows), rows.tags.map(toTagRow)).get(
+        word,
+      ) ?? 0;
     if (count > 0 && body.confirmRemoveFrom !== count)
       return fail(
         request,
@@ -446,25 +451,26 @@ async function putTags(ctx: Ctx, assetId: string, body: Body) {
   const version = body.version;
   if (!tags || !Number.isInteger(version))
     return bad(request, "invalid-request", "Invalid tags");
-  const asset = seedArtwork.find((a) => a.id === assetId);
-  if (!asset) return fail(request, "Unknown asset", 404);
-  if (asset.version !== version)
-    return bad(
-      request,
-      "stale-override",
-      `Tags apply to version ${asset.version} of this asset`,
-    );
-  return withDb(request, db, async (db) =>
-    commitTags(
+  return withDb(request, db, async (db) => {
+    const rows = await readDraftRows(db);
+    const asset = draftCatalogue(rows).find((a) => a.id === assetId);
+    if (!asset) return fail(request, "Unknown asset", 404);
+    if (asset.version !== version)
+      return bad(
+        request,
+        "stale-override",
+        `Tags apply to version ${asset.version} of this asset`,
+      );
+    return commitTags(
       ctx,
-      await readDraftRows(db),
+      rows,
       assetId,
       asset.version,
       tags,
       reviewer,
       expected,
-    ),
-  );
+    );
+  });
 }
 
 async function resetTags(ctx: Ctx, assetId: string, body: Body) {
@@ -495,7 +501,10 @@ async function handleGet(ctx: Ctx) {
     const history = await listHistory(db);
     const next = Math.max(0, ...history.releases.map((r) => r.release)) + 1;
     const built = await buildDraft(rows, next);
-    const usage = artworkWordUsage(seedArtwork, rows.tags.map(toTagRow));
+    const usage = artworkWordUsage(
+      draftCatalogue(rows),
+      rows.tags.map(toTagRow),
+    );
     const bundledWords = new Set(
       BUNDLED_ARTWORK_VOCABULARY.entries.map((e) => e.word),
     );
@@ -503,6 +512,7 @@ async function handleGet(ctx: Ctx) {
       draftRevision: rows.draftRevision,
       words: rows.words,
       tags: rows.tags,
+      assets: rows.assets,
       entries: built.document.entries.map((entry) => ({
         ...entry,
         origin: bundledWords.has(entry.word) ? "bundled" : "admin",
@@ -561,6 +571,28 @@ function routeTags(ctx: Ctx, assetId: string) {
   return methodNotAllowed(request);
 }
 
+const ACTIONS: Record<string, (ctx: Ctx) => Promise<Response>> = {
+  publish: handlePublish,
+  rollback: handleRollback,
+};
+
+/** Routes under one keyed area: `/words/{word}[/verb]`, `/tags/{id}`, `/assets/{id}`. */
+function routeKeyed(
+  ctx: Ctx,
+  area: string,
+  key: string,
+  verb: string | undefined,
+) {
+  if (area === "words") return routeWords(ctx, key, verb);
+  if (verb !== undefined) return notFound(ctx.request);
+  if (area === "tags") return routeTags(ctx, key);
+  if (area === "assets")
+    return ARTWORK_ID_PATTERN.test(key)
+      ? routeCatalogueAsset(ctx, key)
+      : notFound(ctx.request);
+  return notFound(ctx.request);
+}
+
 export function routeArtworkVocabulary(
   request: Request,
   env: AdminArtworkEnv,
@@ -576,18 +608,13 @@ export function routeArtworkVocabulary(
   const db = vocabularyDb(env.ANSWER_AGGREGATES);
   if (!db) return fail(request, "Database unavailable", 500);
   const ctx: Ctx = { request, env, db, now };
-  const actions: Record<string, (ctx: Ctx) => Promise<Response>> = {
-    publish: handlePublish,
-    rollback: handleRollback,
-  };
   if (area === undefined)
     return get ? handleGet(ctx) : methodNotAllowed(request);
-  if (Object.hasOwn(actions, area))
+  if (Object.hasOwn(ACTIONS, area))
     return request.method === "POST"
-      ? actions[area](ctx)
+      ? ACTIONS[area](ctx)
       : methodNotAllowed(request);
-  if (area === "words" && key !== undefined) return routeWords(ctx, key, verb);
-  if (area === "tags" && key !== undefined && verb === undefined)
-    return routeTags(ctx, key);
-  return notFound(request);
+  return key === undefined
+    ? notFound(request)
+    : routeKeyed(ctx, area, key, verb);
 }

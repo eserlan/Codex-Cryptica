@@ -10,6 +10,7 @@
     ArtworkVocabularyService,
     VocabularyDraft,
   } from "#lib/services/admin/artwork-vocabulary.js";
+  import ArtworkDraftAssets from "./ArtworkDraftAssets.svelte";
   import ArtworkTagEditor from "./ArtworkTagEditor.svelte";
   import ArtworkVocabularyEditor from "./ArtworkVocabularyEditor.svelte";
   import ArtworkVocabularyRelease from "./ArtworkVocabularyRelease.svelte";
@@ -31,7 +32,7 @@
     onreleased?: () => void;
   } = $props();
 
-  let tab = $state<"words" | "tags" | "release">("words");
+  let tab = $state<"words" | "tags" | "artwork" | "release">("words");
   let draft = $state<VocabularyDraft | null>(null);
   let loading = $state(false);
   let error = $state("");
@@ -60,6 +61,10 @@
     void load();
   });
 
+  const added = $derived(draft?.assets ?? []);
+  // The tag editor can retag the draft's new artwork like any seed asset.
+  const taggable = $derived([...assets, ...added.map((row) => row.asset)]);
+
   const released = async () => {
     await load();
     onreleased?.();
@@ -79,7 +84,7 @@
     role="group"
     aria-label="Vocabulary section"
   >
-    {#each [["words", "Words"], ["tags", "Asset tags"], ["release", "Release"]] as [value, label] (value)}
+    {#each [["words", "Words"], ["tags", "Asset tags"], ["artwork", `New artwork (${added.length})`], ["release", "Release"]] as [value, label] (value)}
       <button
         type="button"
         aria-pressed={tab === value}
@@ -105,7 +110,7 @@
   {:else if draft}
     <p>
       Draft revision {draft.draftRevision}. {draft.entries.length} words, {draft
-        .tags.length} retagged assets.
+        .tags.length} retagged assets, {added.length} new artwork.
     </p>
     {#if tab === "words"}
       <ArtworkVocabularyEditor
@@ -125,12 +130,20 @@
           {service}
           {token}
           {draft}
-          {assets}
+          assets={taggable}
           {reviewer}
           onchanged={load}
           {bulkWord}
         />
       {/key}
+    {:else if tab === "artwork"}
+      <ArtworkDraftAssets
+        {service}
+        {token}
+        {draft}
+        {reviewer}
+        onchanged={load}
+      />
     {:else}
       <ArtworkVocabularyRelease
         {service}

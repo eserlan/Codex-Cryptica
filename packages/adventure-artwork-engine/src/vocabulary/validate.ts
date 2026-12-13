@@ -271,6 +271,23 @@ function releaseIssues(
   });
 }
 
+/** Added assets are named once each; their content is checked by `fitsCatalogue`. */
+function addedAssetIssues(doc: ArtworkVocabularyDocument): VocabularyIssue[] {
+  if (doc.schemaVersion !== 2 || !doc.assets) return [];
+  const seen = new Set<string>();
+  return doc.assets.flatMap(({ id }) =>
+    seen.size === seen.add(id).size
+      ? [
+          issue(
+            "asset-duplicate",
+            `asset:${id}`,
+            `Asset "${id}" is added twice`,
+          ),
+        ]
+      : [],
+  );
+}
+
 /** Coded findings the schema cannot express. An empty list means valid. */
 export function artworkVocabularyIssues(
   doc: ArtworkVocabularyDocument,
@@ -283,6 +300,7 @@ export function artworkVocabularyIssues(
     ...requiredWordIssues(doc.entries),
     ...retiredIssues(doc),
     ...tagIssues(doc),
+    ...addedAssetIssues(doc),
     ...(options.baseline ? releaseIssues(doc, options.baseline) : []),
   ];
 }
