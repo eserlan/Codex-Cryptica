@@ -2,6 +2,103 @@ import { BaseHandler, type P2PHandlerContext } from "./base-handler";
 import type { P2PMessage } from "../p2p-protocol";
 import type { P2PConnection } from "../transport/transport-interface";
 import { debugStore } from "../../../stores/debug.svelte";
+import { resolveAllowedGuestFilePaths } from "./file-access-policy";
+
+const CHUNK_SIZE = 16 * 1024;
+
+const MIME_BY_EXTENSION: Record<string, string> = {
+  ".webp": "image/webp",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".svg": "image/svg+xml",
+  ".wav": "audio/wav",
+  ".mp3": "audio/mpeg",
+  ".ogg": "audio/ogg",
+};
+
+async function openVaultFile(
+  vaultHandle: FileSystemDirectoryHandle,
+  relativePath: string,
+): Promise<FileSystemFileHandle> {
+  const parts = relativePath.split("/");
+  let currentDir = vaultHandle;
+  for (let i = 0; i < parts.length - 1; i++) {
+    currentDir = await currentDir.getDirectoryHandle(parts[i]);
+  }
+  return currentDir.getFileHandle(parts[parts.length - 1]);
+}
+
+function inferMimeType(file: File, resolvedPath: string): string {
+  if (file.type) return file.type;
+  const name = (file.name || resolvedPath).toLowerCase();
+  const dotIndex = name.lastIndexOf(".");
+  const ext = dotIndex >= 0 ? name.slice(dotIndex) : "";
+  return MIME_BY_EXTENSION[ext] ?? "application/octet-stream";
+}
+
+async function resolveFirstAllowlistedFile(
+  vaultHandle: FileSystemDirectoryHandle,
+  candidatePaths: string[],
+): Promise<{ fileHandle: FileSystemFileHandle; resolvedPath: string } | null> {
+  for (const candidatePath of candidatePaths) {
+    try {
+      const fileHandle = await openVaultFile(vaultHandle, candidatePath);
+      return { fileHandle, resolvedPath: candidatePath };
+    } catch (err) {
+      console.error(`[P2P Host] Error accessing path: ${candidatePath}`, err);
+    }
+  }
+  return null;
+}
+
+function yieldForUi(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (typeof requestAnimationFrame !== "undefined") {
+      requestAnimationFrame(() => resolve());
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
+}
+
+async function sendFilePayload(
+  connection: P2PConnection,
+  requestId: string,
+  mimeType: string,
+  arrayBuffer: ArrayBuffer,
+): Promise<void> {
+  const totalChunks = Math.ceil(arrayBuffer.byteLength / CHUNK_SIZE);
+  if (totalChunks <= 1) {
+    connection.send({
+      type: "FILE_RESPONSE",
+      requestId,
+      found: true,
+      mime: mimeType,
+      data: arrayBuffer,
+      chunkIndex: 0,
+      totalChunks: 1,
+    });
+    return;
+  }
+
+  for (let i = 0; i < totalChunks; i++) {
+    const start = i * CHUNK_SIZE;
+    const end = Math.min(start + CHUNK_SIZE, arrayBuffer.byteLength);
+    connection.send({
+      type: "FILE_RESPONSE",
+      requestId,
+      found: true,
+      mime: mimeType,
+      data: arrayBuffer.slice(start, end),
+      chunkIndex: i,
+      totalChunks,
+    });
+    if (i % 10 === 0) {
+      await yieldForUi();
+    }
+  }
+}
 
 export class FileHandler extends BaseHandler {
   canHandle(message: P2PMessage): boolean {
@@ -16,143 +113,35 @@ export class FileHandler extends BaseHandler {
     if (message.type !== "GET_FILE") return;
 
     const { path, requestId } = message;
-    const { vault } = context;
 
     try {
       debugStore.log(`[P2P Host] Handling file request for: ${path}`);
-      const vaultHandle = await vault.getActiveVaultHandle();
+      const candidatePaths = resolveAllowedGuestFilePaths(path, context);
+      if (candidatePaths.length === 0) {
+        connection.send({ type: "FILE_RESPONSE", requestId, found: false });
+        return;
+      }
 
+      const vaultHandle = await context.vault.getActiveVaultHandle();
       if (!vaultHandle) {
         console.error("[P2P Host] No active vault handle!");
         connection.send({ type: "FILE_RESPONSE", requestId, found: false });
         return;
       }
 
-      const parts = path.split("/").filter((p) => p && p !== "." && p !== "..");
-      let fileHandle: FileSystemFileHandle | undefined;
-
-      try {
-        if (parts.length === 1) {
-          fileHandle = await vaultHandle.getFileHandle(parts[0]);
-        } else if (parts[0] === "images" && parts.length === 2) {
-          let imgDir: FileSystemDirectoryHandle | undefined;
-          try {
-            imgDir = await vaultHandle.getDirectoryHandle("images");
-            fileHandle = await imgDir.getFileHandle(parts[1]);
-          } catch {
-            if (!imgDir) {
-              connection.send({
-                type: "FILE_RESPONSE",
-                requestId,
-                found: false,
-              });
-              return;
-            }
-
-            // Fuzzy match logic
-            const requestedName = parts[1];
-            if (requestedName.match(/\.(jpg|jpeg|png)$/i)) {
-              const webpName = requestedName.replace(
-                /\.(jpg|jpeg|png)$/i,
-                ".webp",
-              );
-              fileHandle = await imgDir
-                .getFileHandle(webpName)
-                .catch(() => undefined);
-            }
-
-            if (!fileHandle) {
-              const requestedBase =
-                requestedName.substring(0, requestedName.lastIndexOf(".")) ||
-                requestedName;
-              const files = [];
-              for await (const [name] of (imgDir as any).entries())
-                files.push(name);
-              const fuzzyMatch = files.find(
-                (f) =>
-                  f.startsWith(requestedBase) &&
-                  (f.endsWith(".webp") ||
-                    f.endsWith(".png") ||
-                    f.endsWith(".jpg")),
-              );
-              if (fuzzyMatch) {
-                fileHandle = await imgDir.getFileHandle(fuzzyMatch);
-              }
-            }
-          }
-        } else if (parts.length > 1) {
-          let currentDir = vaultHandle;
-          for (let i = 0; i < parts.length - 1; i++) {
-            currentDir = await currentDir.getDirectoryHandle(parts[i]);
-          }
-          fileHandle = await currentDir.getFileHandle(parts[parts.length - 1]);
-        }
-      } catch (err) {
-        console.error(`[P2P Host] Error accessing path: ${path}`, err);
-      }
-
-      if (fileHandle) {
-        const file = await fileHandle.getFile();
-        const arrayBuffer = await file.arrayBuffer();
-
-        let mimeType = file.type;
-        if (!mimeType) {
-          const name = file.name.toLowerCase();
-          if (name.endsWith(".webp")) mimeType = "image/webp";
-          else if (name.endsWith(".png")) mimeType = "image/png";
-          else if (name.endsWith(".jpg") || name.endsWith(".jpeg"))
-            mimeType = "image/jpeg";
-          else if (name.endsWith(".svg")) mimeType = "image/svg+xml";
-          else if (name.endsWith(".md")) mimeType = "text/markdown";
-          else if (name.endsWith(".json")) mimeType = "application/json";
-          else mimeType = "application/octet-stream";
-        }
-
-        // FR-007: Binary/ArrayBuffer streaming with 16KB chunk size
-        const CHUNK_SIZE = 16 * 1024;
-        const totalChunks = Math.ceil(arrayBuffer.byteLength / CHUNK_SIZE);
-
-        if (totalChunks <= 1) {
-          connection.send({
-            type: "FILE_RESPONSE",
-            requestId,
-            found: true,
-            mime: mimeType,
-            data: arrayBuffer,
-            chunkIndex: 0,
-            totalChunks: 1,
-          });
-        } else {
-          for (let i = 0; i < totalChunks; i++) {
-            const start = i * CHUNK_SIZE;
-            const end = Math.min(start + CHUNK_SIZE, arrayBuffer.byteLength);
-            const chunk = arrayBuffer.slice(start, end);
-
-            connection.send({
-              type: "FILE_RESPONSE",
-              requestId,
-              found: true,
-              mime: mimeType,
-              data: chunk,
-              chunkIndex: i,
-              totalChunks,
-            });
-
-            // Brief yield to keep UI responsive if many chunks
-            if (i % 10 === 0) {
-              await new Promise<void>((r) => {
-                if (typeof requestAnimationFrame !== "undefined") {
-                  requestAnimationFrame(() => r());
-                } else {
-                  setTimeout(r, 0);
-                }
-              });
-            }
-          }
-        }
-      } else {
+      const resolved = await resolveFirstAllowlistedFile(
+        vaultHandle,
+        candidatePaths,
+      );
+      if (!resolved) {
         connection.send({ type: "FILE_RESPONSE", requestId, found: false });
+        return;
       }
+
+      const file = await resolved.fileHandle.getFile();
+      const arrayBuffer = await file.arrayBuffer();
+      const mimeType = inferMimeType(file, resolved.resolvedPath);
+      await sendFilePayload(connection, requestId, mimeType, arrayBuffer);
     } catch (err) {
       console.error("[P2P Host] Failed to serve file:", path, err);
       connection.send({ type: "FILE_RESPONSE", requestId, found: false });
