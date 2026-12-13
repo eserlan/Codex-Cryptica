@@ -1,10 +1,22 @@
 import { mutationTestContext } from "./entity-mutation-test-helpers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EntityWriteMutations } from "./entity-write-mutations";
+import { EntityPersistenceService } from "./entity-persistence";
 import { vaultEventBus } from "./events.svelte";
+import { debugStore } from "../debug.svelte";
+import { cacheService } from "../../services/cache.svelte";
 import type { IVaultServices } from "./service-registry";
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  (debugStore as unknown as Record<string, unknown>).error ??= vi.fn();
+  (debugStore as unknown as Record<string, unknown>).log ??= vi.fn();
+  (cacheService as unknown as Record<string, unknown>).set ??= vi
+    .fn()
+    .mockResolvedValue(true);
+  (cacheService as unknown as Record<string, unknown>).invalidatePreload ??=
+    vi.fn();
+});
 describe("EntityWriteMutations", () => {
   it("creates and batches entities, marks content loaded and updates counts after saving", async () => {
     const { context, recorder, loader, persistence, deps, span } =
@@ -13,10 +25,9 @@ describe("EntityWriteMutations", () => {
     const id = await writes.createEntity("note", "New Note");
     expect(context.entities[id].title).toBe("New Note");
     expect(loader.markContentLoaded).toHaveBeenCalledWith(id);
-    expect(persistence.scheduleSave).toHaveBeenCalledWith(
-      context.entities[id],
-      { immediate: true },
-    );
+    expect(persistence.persistImmediately).toHaveBeenCalledWith([
+      { entity: context.entities[id], options: { immediate: true } },
+    ]);
     expect(deps.updateEntityCount).toHaveBeenCalledWith("vault", 3);
     await writes.batchCreateEntities([
       { type: "note", title: "Another", initialData: {} },
@@ -78,11 +89,51 @@ describe("EntityWriteMutations", () => {
     expect(span.complete).not.toHaveBeenCalled();
   });
 
-  it("rolls back created entity on save failure so retrying does not create duplicates", async () => {
+  it("rolls back created entity when real persistence returns ok: false on disk write failure", async () => {
+    const { context, recorder, repository, deps, span } = mutationTestContext();
+    const saveToDisk = vi.fn().mockRejectedValue(new Error("disk full"));
+    const realPersistence = new EntityPersistenceService({
+      repository: {
+        ...repository,
+        saveToDisk,
+      } as any,
+      activeVaultId: () => "vault",
+      isGuest: () => false,
+      getSpecificVaultHandle: vi.fn().mockResolvedValue({ name: "vault" }),
+      setStatus: vi.fn(),
+      status: vi.fn().mockReturnValue("idle" as const),
+      setErrorMessage: vi.fn(),
+      isContentLoaded: () => true,
+      loadContent: vi.fn(),
+      markContentLoaded: vi.fn(),
+    });
+    context.deps.persistence = realPersistence;
+
+    const writes = new EntityWriteMutations(context, recorder);
+
+    await expect(writes.createEntity("character", "Lyra")).rejects.toThrow(
+      "Failed to save entity to storage.",
+    );
+
+    expect(context.entities.lyra).toBeUndefined();
+    expect(deps.updateEntityCount).not.toHaveBeenCalled();
+    expect(vaultEventBus.emit).not.toHaveBeenCalled();
+    expect(span.fail).toHaveBeenCalledWith("unexpected", expect.any(Function));
+    expect(span.complete).not.toHaveBeenCalled();
+
+    saveToDisk.mockResolvedValue(undefined);
+    const retryId = await writes.createEntity("character", "Lyra");
+    expect(retryId).toBe("lyra");
+    expect(context.entities.lyra?.title).toBe("Lyra");
+  });
+
+  it("rolls back created entity when persistImmediately rejects", async () => {
     const { context, recorder, persistence, deps, span } =
       mutationTestContext();
     const writes = new EntityWriteMutations(context, recorder);
-    persistence.scheduleSave.mockRejectedValueOnce(new Error("disk full"));
+    persistence.persistImmediately.mockRejectedValueOnce(
+      new Error("disk full"),
+    );
 
     await expect(writes.createEntity("character", "Lyra")).rejects.toThrow(
       "disk full",
@@ -93,10 +144,6 @@ describe("EntityWriteMutations", () => {
     expect(vaultEventBus.emit).not.toHaveBeenCalled();
     expect(span.fail).toHaveBeenCalledWith("unexpected", expect.any(Function));
     expect(span.complete).not.toHaveBeenCalled();
-
-    const retryId = await writes.createEntity("character", "Lyra");
-    expect(retryId).toBe("lyra");
-    expect(context.entities.lyra?.title).toBe("Lyra");
   });
 
   it("still resolves created entity id if post-save updateEntityCount rejects", async () => {

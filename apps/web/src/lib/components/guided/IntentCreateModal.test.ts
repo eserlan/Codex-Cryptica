@@ -272,6 +272,34 @@ describe("IntentCreateModal", () => {
     });
   });
 
+  it("does not overwrite selection or re-close if dismissed while entity creation is pending", async () => {
+    let resolveCreate!: (id: string) => void;
+    (vault as any).selectedEntityId = "existing-1";
+    (vault as any).createEntity.mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveCreate = resolve;
+        }),
+    );
+
+    const { unmount } = render(IntentCreateModal);
+    await fireEvent.click(screen.getByTestId("intent-quick-create-toggle"));
+    await fireEvent.click(screen.getByTestId("intent-character"));
+
+    // User dismisses the modal before persistence completes and selects another entity.
+    await fireEvent.click(screen.getByLabelText("Close"));
+    expect(modalUIStore.closeIntentCreateMenu).toHaveBeenCalledTimes(1);
+    (vault as any).selectedEntityId = "user-picked-2";
+    unmount();
+
+    resolveCreate("late-char-3");
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect((vault as any).selectedEntityId).toBe("user-picked-2");
+    expect(modalUIStore.closeIntentCreateMenu).toHaveBeenCalledTimes(1);
+  });
+
   it("does not create an entity in guest mode", async () => {
     (vault as any).isGuest = true;
 

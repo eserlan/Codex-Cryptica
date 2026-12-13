@@ -4,6 +4,7 @@ import type { Entity } from "schema";
 import type { LocalEntity, BatchCreateInput } from "./types";
 import type { EntityMutationContext } from "./entity-mutation-context";
 import type { PerformanceRecorder } from "@codex/performance-observability";
+import { sessionModeStore } from "../ui/session-mode.svelte";
 import {
   hasLongFormUpdate,
   markMutationContentLoaded,
@@ -27,21 +28,17 @@ export class EntityWriteMutations {
       initialData,
       this.context.entities,
     );
-    const updatedEntities = { ...this.context.entities };
-    updatedEntities[newEntity.id] = newEntity;
-    this.context.entities = updatedEntities;
-
+    this.context.entities = {
+      ...this.context.entities,
+      [newEntity.id]: newEntity,
+    };
     this.context.deps.loader.markContentLoaded(newEntity.id);
 
     const activeVaultId = this.context.deps.activeVaultId();
     try {
-      await this.context.deps.persistence.scheduleSave(newEntity, {
-        immediate: true,
-      });
+      await this.persistCreatedEntity(newEntity, activeVaultId);
     } catch (err) {
-      const { [newEntity.id]: _removed, ...remaining } = this.context.entities;
-      this.context.entities = remaining;
-      this.context.deps.loader.unmarkContentLoaded?.(newEntity.id);
+      this.rollbackCreatedEntity(newEntity.id);
       span.fail("unexpected", () => ({
         entityCount: Object.keys(this.context.entities).length,
       }));
@@ -49,19 +46,7 @@ export class EntityWriteMutations {
     }
 
     if (activeVaultId) {
-      try {
-        await this.context.deps.updateEntityCount(
-          activeVaultId,
-          Object.keys(this.context.entities).length,
-        );
-      } catch (err) {
-        // The entity is already in vault state and persisted; keep creation
-        // successful so callers select it instead of retrying into duplicates.
-        console.warn(
-          "[Vault] Failed to update entity count after entity creation:",
-          err,
-        );
-      }
+      await this.syncEntityCountBestEffort(activeVaultId);
     }
 
     vaultEventBus.emit({
@@ -74,6 +59,52 @@ export class EntityWriteMutations {
       entityCount: Object.keys(this.context.entities).length,
     }));
     return newEntity.id;
+  }
+
+  private async persistCreatedEntity(
+    entity: LocalEntity,
+    activeVaultId: string | null,
+  ): Promise<void> {
+    const isTransient =
+      !activeVaultId ||
+      sessionModeStore.isDemoMode ||
+      this.context.deps.isGuest();
+    if (isTransient) {
+      await this.context.deps.persistence.scheduleSave(entity, {
+        immediate: true,
+      });
+      return;
+    }
+    const persisted = await this.context.deps.persistence.persistImmediately([
+      { entity, options: { immediate: true } },
+    ]);
+    if (!persisted[0]?.ok) {
+      throw persisted[0]?.error instanceof Error
+        ? persisted[0].error
+        : new Error("Failed to save entity to storage.");
+    }
+  }
+
+  private rollbackCreatedEntity(id: string): void {
+    const { [id]: _removed, ...remaining } = this.context.entities;
+    this.context.entities = remaining;
+    this.context.deps.loader.unmarkContentLoaded?.(id);
+  }
+
+  private async syncEntityCountBestEffort(vaultId: string): Promise<void> {
+    try {
+      await this.context.deps.updateEntityCount(
+        vaultId,
+        Object.keys(this.context.entities).length,
+      );
+    } catch (err) {
+      // The entity is already in vault state and persisted; keep creation
+      // successful so callers select it instead of retrying into duplicates.
+      console.warn(
+        "[Vault] Failed to update entity count after entity creation:",
+        err,
+      );
+    }
   }
 
   async updateEntity(

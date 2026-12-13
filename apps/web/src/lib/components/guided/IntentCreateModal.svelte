@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import type { IntentCategory } from "generator-engine";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { vault } from "#lib/stores/vault.svelte.js";
@@ -15,6 +16,13 @@
   let quickCreate = $state(readQuickCreatePreference());
   let isCreating = $state(false);
   let createError = $state<string | null>(null);
+  let createGeneration = 0;
+  let isUnmounted = false;
+
+  onDestroy(() => {
+    isUnmounted = true;
+    createGeneration += 1;
+  });
 
   const INTENTS: Array<{
     category: IntentCategory;
@@ -30,6 +38,7 @@
   ];
 
   function close() {
+    createGeneration += 1;
     modalUIStore.closeIntentCreateMenu();
   }
 
@@ -40,7 +49,18 @@
     writeQuickCreatePreference(quickCreate);
   }
 
+  function formatCreateError(err: unknown): string {
+    return err instanceof Error && err.message
+      ? err.message
+      : "Could not create entity.";
+  }
+
+  function isActiveCreateToken(token: number): boolean {
+    return !isUnmounted && token === createGeneration;
+  }
+
   async function createBlankEntity(category: IntentCategory) {
+    const token = ++createGeneration;
     isCreating = true;
     createError = null;
     try {
@@ -49,15 +69,16 @@
         initialPrompt,
       );
       const id = await vault.createEntity(entityType, title);
+      if (!isActiveCreateToken(token)) return;
       vault.selectedEntityId = id;
       close();
     } catch (err: unknown) {
-      createError =
-        err instanceof Error && err.message
-          ? err.message
-          : "Could not create entity.";
+      if (!isActiveCreateToken(token)) return;
+      createError = formatCreateError(err);
     } finally {
-      isCreating = false;
+      if (isActiveCreateToken(token)) {
+        isCreating = false;
+      }
     }
   }
 
