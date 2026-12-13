@@ -1,7 +1,3 @@
-import { ZodError } from "zod";
-import { parseCatalogue } from "../catalogue";
-import { withArtworkVocabulary } from "./active";
-import { compileArtworkVocabulary } from "./compile";
 import {
   ArtworkVocabularyDocumentSchema,
   CREATURE_VOCABULARY_FACETS,
@@ -134,18 +130,7 @@ function requiredWordIssues(entries: readonly Entry[]): VocabularyIssue[] {
     );
 }
 
-const tagCues = (
-  tags: Pick<
-    ArtworkAssetTagOverride,
-    | "primaryCues"
-    | "settingCues"
-    | "moodCues"
-    | "timeCues"
-    | "demographicCues"
-    | "featureCues"
-    | "excludes"
-  >,
-): string[] => [
+const tagCues = (tags: ArtworkAssetTagOverride): string[] => [
   ...tags.primaryCues,
   ...tags.settingCues,
   ...tags.moodCues,
@@ -154,16 +139,6 @@ const tagCues = (
   ...(tags.featureCues ?? []),
   ...tags.excludes,
 ];
-
-function scanRetiredWordTags(
-  doc: Extract<ArtworkVocabularyDocument, { schemaVersion: 2 }>,
-  reuse: (word: string, where: string) => void,
-) {
-  for (const tags of doc.assetTags)
-    for (const cue of tagCues(tags)) reuse(cue, `as a tag on "${tags.id}"`);
-  for (const asset of doc.assets ?? [])
-    for (const cue of tagCues(asset)) reuse(cue, `as a tag on "${asset.id}"`);
-}
 
 /** A retired word is gone: it may not come back as a word, synonym or tag. */
 function retiredIssues(doc: ArtworkVocabularyDocument): VocabularyIssue[] {
@@ -187,7 +162,9 @@ function retiredIssues(doc: ArtworkVocabularyDocument): VocabularyIssue[] {
     reuse(entry.word, "as a word");
     for (const synonym of entry.synonyms) reuse(synonym, "as a synonym");
   }
-  if (doc.schemaVersion === 2) scanRetiredWordTags(doc, reuse);
+  if (doc.schemaVersion === 2)
+    for (const tags of doc.assetTags)
+      for (const cue of tagCues(tags)) reuse(cue, `as a tag on "${tags.id}"`);
   return issues;
 }
 
@@ -212,68 +189,6 @@ function tagIssues(doc: ArtworkVocabularyDocument): VocabularyIssue[] {
         );
   }
   return issues;
-}
-
-function addedAssetTagIssues(
-  doc: Extract<ArtworkVocabularyDocument, { schemaVersion: 2 }>,
-): VocabularyIssue[] {
-  const words = new Set(doc.entries.map((e) => e.word));
-  const seenIds = new Set<string>();
-  const issues: VocabularyIssue[] = [];
-  for (const asset of doc.assets ?? []) {
-    const target = `asset:${asset.id}`;
-    if (seenIds.size === seenIds.add(asset.id).size)
-      issues.push(
-        issue("asset-duplicate", target, `Duplicate asset "${asset.id}"`),
-      );
-    for (const cue of new Set(tagCues(asset)))
-      if (!words.has(cue) && !doc.retired.includes(cue))
-        issues.push(
-          issue(
-            "tag-unknown",
-            target,
-            `Tag "${cue}" on "${asset.id}" is not a vocabulary word`,
-          ),
-        );
-  }
-  return issues;
-}
-
-function zodAssetIssue(
-  assets: readonly { id: string }[],
-  zIssue: ZodError["issues"][number],
-): VocabularyIssue {
-  const index = typeof zIssue.path[0] === "number" ? zIssue.path[0] : -1;
-  const asset = index >= 0 ? assets[index] : undefined;
-  return issue(
-    "asset-invalid",
-    asset ? `asset:${asset.id}` : "document",
-    zIssue.message,
-  );
-}
-
-function parseAddedAssetsIssues(
-  doc: Extract<ArtworkVocabularyDocument, { schemaVersion: 2 }>,
-): VocabularyIssue[] {
-  const assets = doc.assets ?? [];
-  try {
-    withArtworkVocabulary(compileArtworkVocabulary(doc), () =>
-      parseCatalogue(assets),
-    );
-    return [];
-  } catch (cause) {
-    if (cause instanceof ZodError)
-      return cause.issues.map((zIssue) => zodAssetIssue(assets, zIssue));
-    const message =
-      cause instanceof Error ? cause.message : "Invalid added assets";
-    return [issue("asset-invalid", "document", message)];
-  }
-}
-
-function assetIssues(doc: ArtworkVocabularyDocument): VocabularyIssue[] {
-  if (doc.schemaVersion !== 2 || !doc.assets?.length) return [];
-  const issues = addedAssetTagIssues(doc);
-  return issues.length ? issues : parseAddedAssetsIssues(doc);
 }
 
 const sameFacets = (a: readonly string[], b: readonly string[]) =>
@@ -356,6 +271,23 @@ function releaseIssues(
   });
 }
 
+/** Added assets are named once each; their content is checked by `fitsCatalogue`. */
+function addedAssetIssues(doc: ArtworkVocabularyDocument): VocabularyIssue[] {
+  if (doc.schemaVersion !== 2 || !doc.assets) return [];
+  const seen = new Set<string>();
+  return doc.assets.flatMap(({ id }) =>
+    seen.size === seen.add(id).size
+      ? [
+          issue(
+            "asset-duplicate",
+            `asset:${id}`,
+            `Asset "${id}" is added twice`,
+          ),
+        ]
+      : [],
+  );
+}
+
 /** Coded findings the schema cannot express. An empty list means valid. */
 export function artworkVocabularyIssues(
   doc: ArtworkVocabularyDocument,
@@ -368,7 +300,7 @@ export function artworkVocabularyIssues(
     ...requiredWordIssues(doc.entries),
     ...retiredIssues(doc),
     ...tagIssues(doc),
-    ...assetIssues(doc),
+    ...addedAssetIssues(doc),
     ...(options.baseline ? releaseIssues(doc, options.baseline) : []),
   ];
 }

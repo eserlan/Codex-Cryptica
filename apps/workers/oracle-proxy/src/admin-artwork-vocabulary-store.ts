@@ -1,7 +1,7 @@
-import type {
-  ArtworkAsset,
-  ArtworkVocabularyFacet,
-} from "@codex/adventure-artwork-engine/vocabulary";
+import type { seedArtwork } from "@codex/adventure-artwork-engine/seed";
+import type { ArtworkVocabularyFacet } from "@codex/adventure-artwork-engine/vocabulary";
+
+type ArtworkAsset = (typeof seedArtwork)[number];
 
 /**
  * D1 storage for the editable vocabulary draft, releases and history (#5884,
@@ -63,8 +63,11 @@ export interface TagRecord {
   updatedAt: string;
   updatedBy: string;
 }
+
+/** A catalogue entry the studio added to the draft (migration 0009). */
 export interface AssetRecord {
   assetId: string;
+  version: number;
   asset: ArtworkAsset;
   revision: number;
   updatedAt: string;
@@ -122,8 +125,10 @@ interface TagRow {
   updated_at: string;
   updated_by: string;
 }
+
 interface AssetRow {
   asset_id: string;
+  asset_version: number;
   asset: string;
   revision: number;
   updated_at: string;
@@ -167,13 +172,20 @@ const toTag = (row: TagRow): TagRecord => ({
   updatedBy: row.updated_by,
 });
 
-const toAsset = (row: AssetRow): AssetRecord => ({
-  assetId: row.asset_id,
-  asset: JSON.parse(row.asset) as ArtworkAsset,
-  revision: row.revision,
-  updatedAt: row.updated_at,
-  updatedBy: row.updated_by,
-});
+/** A row whose JSON no longer parses is left out rather than breaking the draft. */
+const toAsset = (row: AssetRow): AssetRecord | null => {
+  const asset = parseJson<ArtworkAsset | null>(row.asset, null);
+  return asset
+    ? {
+        assetId: row.asset_id,
+        version: row.asset_version,
+        asset,
+        revision: row.revision,
+        updatedAt: row.updated_at,
+        updatedBy: row.updated_by,
+      }
+    : null;
+};
 
 export interface DraftRows {
   words: WordRecord[];
@@ -208,7 +220,9 @@ export async function readDraftRows(db: VocabularyDb): Promise<DraftRows> {
   return {
     words: words.results.map(toWord),
     tags: tags.results.map(toTag),
-    assets: assets.results.map(toAsset),
+    assets: assets.results
+      .map(toAsset)
+      .filter((row): row is AssetRecord => row !== null),
     draftRevision: meta.results[0]?.value ?? 0,
   };
 }
@@ -228,13 +242,6 @@ export interface TagWrite {
   assetId: string;
   version: number;
   next: TagFields | null;
-  /** Draft revision the whole-draft validation ran against. */
-  draftRevision: number;
-}
-export interface AssetWrite {
-  previous: AssetRecord | undefined;
-  assetId: string;
-  next: ArtworkAsset | null;
   /** Draft revision the whole-draft validation ran against. */
   draftRevision: number;
 }
@@ -335,6 +342,47 @@ function tagStatement(
       assetId,
       version,
       previous.revision,
+      draftRevision,
+    );
+}
+
+/** Adds one entry, or removes it when `next` is null. Never updates in place. */
+export interface AssetWrite {
+  previous: AssetRecord | undefined;
+  assetId: string;
+  next: ArtworkAsset | null;
+  /** Draft revision the whole-draft validation ran against. */
+  draftRevision: number;
+}
+
+const DRAFT_GUARD =
+  "(SELECT value FROM artwork_vocabulary_meta WHERE key = 'draft_revision') = ?";
+
+function assetStatement(
+  db: VocabularyDb,
+  { previous, assetId, next, draftRevision }: AssetWrite,
+  reviewer: string,
+  at: string,
+): BoundStatement {
+  if (!next)
+    return db
+      .prepare(
+        `DELETE FROM artwork_catalogue_assets WHERE asset_id = ? AND revision = ? AND ${DRAFT_GUARD}`,
+      )
+      .bind(assetId, previous?.revision ?? -1, draftRevision);
+  return db
+    .prepare(
+      `INSERT INTO artwork_catalogue_assets (asset_id, asset_version, asset, revision, updated_at, updated_by)
+ SELECT ?, ?, ?, 1, ?, ?
+ WHERE ${DRAFT_GUARD}
+ ON CONFLICT(asset_id) DO NOTHING`,
+    )
+    .bind(
+      assetId,
+      next.version,
+      JSON.stringify(next),
+      at,
+      reviewer,
       draftRevision,
     );
 }
@@ -452,35 +500,13 @@ export function writeTags(
   ]);
 }
 
-function assetStatement(
-  db: VocabularyDb,
-  { previous, assetId, next, draftRevision }: AssetWrite,
-  reviewer: string,
-  at: string,
-): BoundStatement {
-  if (!next)
-    return db
-      .prepare(
-        "DELETE FROM artwork_catalogue_assets WHERE asset_id = ? AND revision = ? AND (SELECT value FROM artwork_vocabulary_meta WHERE key = 'draft_revision') = ?",
-      )
-      .bind(assetId, previous?.revision ?? -1, draftRevision);
-  return db
-    .prepare(
-      `INSERT INTO artwork_catalogue_assets (asset_id, asset, revision, updated_at, updated_by)
- SELECT ?, ?, 1, ?, ?
- WHERE (SELECT value FROM artwork_vocabulary_meta WHERE key = 'draft_revision') = ?
- ON CONFLICT(asset_id) DO NOTHING`,
-    )
-    .bind(assetId, JSON.stringify(next), at, reviewer, draftRevision);
-}
-
 export function writeAsset(
   db: VocabularyDb,
   write: AssetWrite,
   reviewer: string,
   at: string,
 ): Promise<boolean> {
-  const statements = [
+  return guardedBatch(db, [
     assetStatement(db, write, reviewer, at),
     ...followUps(
       db,
@@ -494,18 +520,7 @@ export function writeAsset(
       reviewer,
       at,
     ),
-  ];
-  // Removing an added asset also clears any draft tag overrides for it so no
-  // orphaned `unknown-asset` override blocks the next release.
-  if (!write.next)
-    statements.push(
-      db
-        .prepare(
-          "DELETE FROM artwork_asset_tags WHERE asset_id = ? AND changes() > 0",
-        )
-        .bind(write.assetId),
-    );
-  return guardedBatch(db, statements);
+  ]);
 }
 
 interface ReleaseRow {

@@ -2,79 +2,66 @@
   /**
    * Generate → encode → publish for one approved proposal. The generated image
    * and its variants live only in this component until they are published;
-   * closing it aborts generation and drops them.
+   * closing it aborts generation and drops them. Publishing uploads both
+   * variants and adds the catalogue entry to the vocabulary draft, so the next
+   * release ships it with no code change.
    */
-  import ArtworkReviewerName from "./ArtworkReviewerName.svelte";
   import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
   import type { ArtProposal } from "@codex/adventure-artwork-engine/curation";
-  import {
-    getBundledArtworkVocabulary,
-    withArtworkVocabulary,
-    type ArtworkVocabulary,
-  } from "@codex/adventure-artwork-engine/vocabulary";
   import { ARTWORK_ID_PATTERN } from "schema";
   import { AdminConsoleError } from "#lib/services/admin/admin-console.js";
   import {
     base64ToBlob,
-    checkSeedEntry,
+    catalogueEntry,
+    checkCatalogueEntry,
     housePrompt,
     nextFreeId,
     orientationFor,
-    seedEntry,
     suggestedAlt,
     type ArtworkCurationService,
     type ArtworkQuality,
     type PublishedVariant,
   } from "#lib/services/admin/artwork-curation.js";
-  import { ArtworkVocabularyService } from "#lib/services/admin/artwork-vocabulary.js";
-  import { isReviewerName } from "#lib/services/admin/artwork-vocabulary-labels.js";
+  import type { ArtworkVocabularyService } from "#lib/services/admin/artwork-vocabulary.js";
   import {
     encodeVariants,
     type EncodedVariant,
   } from "#lib/services/admin/webp-variants.js";
-  import type { StorageLike } from "#lib/utils/runtime-deps.js";
 
   let {
     service,
+    vocabularyService,
     token,
     proposal,
     catalogue,
-    vocabulary = getBundledArtworkVocabulary(),
-    vocabularyService = new ArtworkVocabularyService(),
-    reviewer = $bindable(""),
-    storage = null,
-    onclose,
+    reviewer,
     onadded,
+    onclose,
   }: {
     service: ArtworkCurationService;
+    vocabularyService: ArtworkVocabularyService;
     token: string;
     proposal: ArtProposal;
+    /** Every asset an id may clash with: the live catalogue and the draft's additions. */
     catalogue: readonly ArtworkAsset[];
-    vocabulary?: ArtworkVocabulary;
-    vocabularyService?: ArtworkVocabularyService;
-    reviewer?: string;
-    storage?: StorageLike | null;
+    /** Recorded on the draft change; publishing waits until it is entered. */
+    reviewer: string;
+    onadded?: (asset: ArtworkAsset) => void;
     onclose: () => void;
-    onadded?: () => void | Promise<void>;
   } = $props();
 
   const orientation = $derived(orientationFor(proposal.type));
   const existingIds = $derived(new Set(catalogue.map((asset) => asset.id)));
 
   // Seeded once from the proposal; the operator edits these freely.
-  // svelte-ignore state_referenced_locally
   let prompt = $state(housePrompt(proposal));
-  // svelte-ignore state_referenced_locally
   let id = $state(nextFreeId(proposal, new Set(catalogue.map((a) => a.id))));
-  // svelte-ignore state_referenced_locally
   let alt = $state(suggestedAlt(proposal));
   let quality = $state<ArtworkQuality>("high");
 
   let generating = $state(false);
   let publishing = $state(false);
-  let adding = $state(false);
   let error = $state("");
-  let addError = $state("");
   let warning = $state("");
   let sourceUrl = $state<string | null>(null);
   let variants = $state<Record<"preview" | "display", EncodedVariant> | null>(
@@ -87,8 +74,9 @@
     PublishedVariant
   > | null>(null);
   let publishedId = $state<string | null>(null);
-  let draftEntry = $state<ArtworkAsset | null>(null);
+  let adding = $state(false);
   let added = $state(false);
+  let addError = $state("");
   let controller: AbortController | null = null;
   let disposed = false;
 
@@ -173,7 +161,7 @@
     }
   }
 
-  const hasReviewer = $derived(isReviewerName(reviewer));
+  // Once published, the id is this artwork's own, even when the catalogue lists it.
   const idProblem = $derived(
     published
       ? ""
@@ -184,80 +172,20 @@
           : "",
   );
   const canPublish = $derived(
-    variants !== null &&
+    reviewer.trim().length > 0 &&
+      variants !== null &&
       !published &&
       !publishing &&
       !generating &&
       !idProblem &&
-      hasReviewer &&
       alt.trim().length > 0,
   );
 
-  const canAddToDraft = $derived(
-    draftEntry !== null && !adding && !added && hasReviewer,
-  );
-
-  async function addToDraft() {
-    if (!draftEntry || !canAddToDraft) return;
-    adding = true;
-    addError = "";
-    try {
-      const response = await vocabularyService.addAsset(token, draftEntry, {
-        reviewer: reviewer.trim(),
-      });
-      if (disposed) return;
-      if (response.auditFailed) {
-        warning = "Added to draft, but the audit log could not record it.";
-      }
-      added = true;
-      await onadded?.();
-    } catch (cause) {
-      if (!disposed) {
-        addError = failure(cause, "Could not add the entry to the draft.");
-      }
-    } finally {
-      if (!disposed) adding = false;
-    }
-  }
-
-  async function stagePublishedEntry(
-    publishId: string,
-    publishAlt: string,
-    publishPrompt: string,
-    uploaded: { display: PublishedVariant; preview: PublishedVariant },
-  ) {
-    const built = withArtworkVocabulary(vocabulary, () =>
-      seedEntry({
-        proposal,
-        id: publishId,
-        alt: publishAlt,
-        prompt: publishPrompt,
-        date: new Date().toISOString().slice(0, 10),
-        preview: uploaded.preview,
-        display: uploaded.display,
-      }),
-    );
-    const problem = withArtworkVocabulary(vocabulary, () =>
-      checkSeedEntry(built, catalogue),
-    );
-    publishedId = publishId;
-    published = uploaded;
-    draftEntry = built;
-    if (problem) {
-      addError = `The catalogue would reject this entry: ${problem}`;
-      return;
-    }
-    await addToDraft();
-  }
-
   async function publish() {
-    if (!canPublish || !variants || !generatedPrompt) return;
+    if (!canPublish || !variants) return;
     const publishId = id;
-    const publishAlt = alt;
-    const publishPrompt = generatedPrompt;
     publishing = true;
     error = "";
-    addError = "";
     try {
       const display = await service.upload(
         token,
@@ -271,20 +199,65 @@
         "preview",
         variants.preview.blob,
       );
-      if (disposed) return;
       if (display.auditFailed || preview.auditFailed) {
         warning = "Published, but the audit log could not record it.";
       }
-      await stagePublishedEntry(publishId, publishAlt, publishPrompt, {
-        display,
-        preview,
-      });
+      publishedId = publishId;
+      published = { display, preview };
     } catch (cause) {
-      if (!disposed) error = failure(cause, "Publishing failed.");
+      error = failure(cause, "Publishing failed.");
     } finally {
-      if (!disposed) publishing = false;
+      publishing = false;
+    }
+    if (published) await addToCatalogue();
+  }
+
+  /** Adds the published entry to the draft. A retry sends the same entry again. */
+  async function addToCatalogue() {
+    if (!entry || adding || added) return;
+    addError = "";
+    if (entryProblem) {
+      addError = `The catalogue would reject this entry: ${entryProblem}`;
+      return;
+    }
+    const asset = entry;
+    adding = true;
+    try {
+      const result = await vocabularyService.addAsset(token, asset, {
+        reviewer: reviewer.trim(),
+      });
+      if (disposed) return;
+      if (result.auditFailed)
+        warning = "Added, but the audit log could not record it.";
+      added = true;
+      onadded?.(asset);
+    } catch (cause) {
+      if (!disposed)
+        addError = failure(
+          cause,
+          "Could not add the artwork to the catalogue draft.",
+        );
+    } finally {
+      if (!disposed) adding = false;
     }
   }
+
+  const entry = $derived(
+    published && generatedPrompt
+      ? catalogueEntry({
+          proposal,
+          id: publishedId ?? id,
+          alt,
+          prompt: generatedPrompt,
+          date: new Date().toISOString().slice(0, 10),
+          preview: published.preview,
+          display: published.display,
+        })
+      : null,
+  );
+  const entryProblem = $derived(
+    entry ? checkCatalogueEntry(entry, catalogue) : null,
+  );
 
   const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`;
 </script>
@@ -379,11 +352,6 @@
       />
     </label>
   </div>
-  {#if !published && !hasReviewer}
-    <div class="mt-2">
-      <ArtworkReviewerName bind:name={reviewer} {storage} />
-    </div>
-  {/if}
   <button
     type="button"
     disabled={!canPublish}
@@ -391,8 +359,11 @@
     onclick={() => void publish()}
   >
     <span class="icon-[lucide--upload] h-3 w-3" aria-hidden="true"></span>
-    {publishing ? "Publishing…" : "Publish and add to draft"}
+    {publishing ? "Publishing…" : "Publish"}
   </button>
+  {#if !reviewer.trim() && !published}
+    <p class="mt-1 text-xs">Enter your reviewer name above to publish.</p>
+  {/if}
 {/snippet}
 
 {#snippet result(done: Record<"preview" | "display", PublishedVariant>)}
@@ -413,29 +384,24 @@
       </li>
     {/each}
   </ul>
-  {#if adding}
-    <p class="mt-2 text-xs" role="status">Adding {publishedId} to the draft…</p>
-  {:else if added}
-    <p class="mt-2 text-xs" role="status" data-testid="studio-draft-added">
-      Added <code class="font-mono">{publishedId}</code> to the vocabulary
-      draft. Publish a release under <strong>Vocabulary → Release</strong> to ship
-      it to staging and production.
+  {#if added}
+    <p class="mt-2 text-xs" role="status" data-testid="catalogue-added">
+      Added to the catalogue draft. Publish a release from Vocabulary → Release
+      to ship it, to staging first.
     </p>
+  {:else if adding}
+    <p class="mt-2 text-xs" role="status">Adding to the catalogue draft…</p>
   {:else if addError}
-    <div class="mt-2 flex flex-wrap items-center gap-2 text-xs" role="alert">
-      <span>{addError}</span>
-      {#if !hasReviewer}
-        <ArtworkReviewerName bind:name={reviewer} {storage} />
-      {/if}
+    <div class="mt-2 flex items-center gap-2 text-xs">
+      <p role="alert">{addError}</p>
       <button
         type="button"
-        disabled={adding || !hasReviewer}
-        class="inline-flex items-center gap-1 rounded border border-theme-text px-2 py-0.5 font-semibold hover:underline disabled:cursor-not-allowed disabled:opacity-50"
-        onclick={() => void addToDraft()}
+        class="ml-auto inline-flex items-center gap-1 rounded border border-theme-text px-2 py-0.5 hover:underline"
+        onclick={() => void addToCatalogue()}
       >
-        <span class="icon-[lucide--refresh-cw] h-3 w-3" aria-hidden="true"
+        <span class="icon-[lucide--rotate-ccw] h-3 w-3" aria-hidden="true"
         ></span>
-        Retry adding to draft
+        Try again
       </button>
     </div>
   {/if}

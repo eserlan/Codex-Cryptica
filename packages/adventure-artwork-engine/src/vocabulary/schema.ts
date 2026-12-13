@@ -1,11 +1,4 @@
 import { z } from "zod";
-import {
-  ArtworkAssetBaseSchema,
-  MAX_CATALOGUE_ASSETS,
-  type ArtworkAsset,
-} from "./asset-schema";
-
-export { ArtworkAssetBaseSchema, type ArtworkAsset };
 
 /**
  * The facets a vocabulary word can play. Matcher rules are written against
@@ -75,6 +68,22 @@ const tagOverride = z.strictObject({
   excludes: z.array(word).max(24),
 });
 
+/**
+ * A complete catalogue entry a release adds to the bundled seed. Only its
+ * identity is checked here; `fitsCatalogue` parses it in full under the
+ * release, and nothing reads a release that does not fit.
+ */
+const addedAsset = z.looseObject({
+  id: z
+    .string()
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+    .max(100),
+  version: z.number().int().positive(),
+});
+
+/** Most assets one release may add. */
+export const MAX_RELEASE_ASSETS = 300;
+
 const header = {
   kind: z.literal(ARTWORK_VOCABULARY_KIND),
   /** For people, for example "bundled-m10". Not part of the fingerprint. */
@@ -89,16 +98,15 @@ export const ArtworkVocabularyDocumentV1Schema = z.strictObject({
   schemaVersion: z.literal(1),
 });
 
-/** A release: the vocabulary, the words it retired, tag overrides, and optional added assets. */
-export const MAX_RELEASE_ASSETS = 300;
-
+/** A release: the vocabulary, the words it retired and the asset tag overrides. */
 export const ArtworkVocabularyDocumentV2Schema = z.strictObject({
   ...header,
   schemaVersion: z.literal(2),
   /** Words that were deliberately removed. They keep old rows readable. */
   retired: retiredWords,
-  assetTags: z.array(tagOverride).max(MAX_CATALOGUE_ASSETS),
-  assets: z.array(ArtworkAssetBaseSchema).max(MAX_RELEASE_ASSETS).optional(),
+  assetTags: z.array(tagOverride).max(200),
+  /** Catalogue entries this release adds to the seed. Absent means none. */
+  assets: z.array(addedAsset).max(MAX_RELEASE_ASSETS).optional(),
 });
 
 export const ArtworkVocabularyDocumentSchema = z.discriminatedUnion(
@@ -108,6 +116,7 @@ export const ArtworkVocabularyDocumentSchema = z.discriminatedUnion(
 
 export type ArtworkVocabularyEntry = z.infer<typeof entry>;
 export type ArtworkAssetTagOverride = z.infer<typeof tagOverride>;
+export type ArtworkReleaseAsset = z.infer<typeof addedAsset>;
 export type ArtworkVocabularyDocumentV1 = z.infer<
   typeof ArtworkVocabularyDocumentV1Schema
 >;

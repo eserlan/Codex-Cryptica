@@ -32,19 +32,11 @@
     onreleased?: () => void;
   } = $props();
 
-  let tab = $state<"words" | "assets" | "tags" | "release">("words");
+  let tab = $state<"words" | "tags" | "artwork" | "release">("words");
   let draft = $state<VocabularyDraft | null>(null);
   let loading = $state(false);
   let error = $state("");
   let bulkWord = $state("");
-
-  const taggableAssets = $derived.by(() => {
-    const ids = new Set(assets.map((asset) => asset.id));
-    const added = (draft?.assets ?? [])
-      .map((row) => row.asset)
-      .filter((asset) => !ids.has(asset.id));
-    return [...assets, ...added];
-  });
 
   let latest = 0;
   async function load() {
@@ -69,57 +61,15 @@
     void load();
   });
 
+  const added = $derived(draft?.assets ?? []);
+  // The tag editor can retag the draft's new artwork like any seed asset.
+  const taggable = $derived([...assets, ...added.map((row) => row.asset)]);
+
   const released = async () => {
     await load();
     onreleased?.();
   };
 </script>
-
-{#snippet tabPanel(current: VocabularyDraft)}
-  {#if tab === "words"}
-    <ArtworkVocabularyEditor
-      {service}
-      {token}
-      draft={current}
-      {reviewer}
-      onchanged={load}
-      ontagword={(word) => {
-        bulkWord = word;
-        tab = "tags";
-      }}
-    />
-  {:else if tab === "assets"}
-    <ArtworkDraftAssets
-      {service}
-      {token}
-      draft={current}
-      {reviewer}
-      onchanged={load}
-    />
-  {:else if tab === "tags"}
-    {#key bulkWord}
-      <ArtworkTagEditor
-        {service}
-        {token}
-        draft={current}
-        assets={taggableAssets}
-        {reviewer}
-        onchanged={load}
-        {bulkWord}
-      />
-    {/key}
-  {:else}
-    <ArtworkVocabularyRelease
-      {service}
-      {token}
-      draft={current}
-      {assets}
-      {rows}
-      {reviewer}
-      onchanged={released}
-    />
-  {/if}
-{/snippet}
 
 <div
   class="flex flex-col gap-3 text-xs text-theme-text"
@@ -134,7 +84,7 @@
     role="group"
     aria-label="Vocabulary section"
   >
-    {#each [["words", "Words"], ["assets", "Added artwork"], ["tags", "Asset tags"], ["release", "Release"]] as [value, label] (value)}
+    {#each [["words", "Words"], ["tags", "Asset tags"], ["artwork", `New artwork (${added.length})`], ["release", "Release"]] as [value, label] (value)}
       <button
         type="button"
         aria-pressed={tab === value}
@@ -160,8 +110,50 @@
   {:else if draft}
     <p>
       Draft revision {draft.draftRevision}. {draft.entries.length} words, {draft
-        .tags.length} retagged assets, {draft.assets?.length ?? 0} added.
+        .tags.length} retagged assets, {added.length} new artwork.
     </p>
-    {@render tabPanel(draft)}
+    {#if tab === "words"}
+      <ArtworkVocabularyEditor
+        {service}
+        {token}
+        {draft}
+        {reviewer}
+        onchanged={load}
+        ontagword={(word) => {
+          bulkWord = word;
+          tab = "tags";
+        }}
+      />
+    {:else if tab === "tags"}
+      {#key bulkWord}
+        <ArtworkTagEditor
+          {service}
+          {token}
+          {draft}
+          assets={taggable}
+          {reviewer}
+          onchanged={load}
+          {bulkWord}
+        />
+      {/key}
+    {:else if tab === "artwork"}
+      <ArtworkDraftAssets
+        {service}
+        {token}
+        {draft}
+        {reviewer}
+        onchanged={load}
+      />
+    {:else}
+      <ArtworkVocabularyRelease
+        {service}
+        {token}
+        {draft}
+        {assets}
+        {rows}
+        {reviewer}
+        onchanged={released}
+      />
+    {/if}
   {/if}
 </div>

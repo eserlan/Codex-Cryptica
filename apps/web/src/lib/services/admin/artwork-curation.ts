@@ -32,7 +32,8 @@ import type {
  * Operator artwork curation (docs/plans/admin-world-console.mini-spec.md and
  * docs/plans/admin-artwork-curation.mini-spec.md): the client for
  * `/api/admin/artwork/*` plus the pure helpers the studio needs — the house
- * prompt, the next free catalogue id and the `seed.ts` entry.
+ * prompt, the next free catalogue id and the catalogue entry the studio adds
+ * to the vocabulary draft.
  */
 
 export type ArtworkQuality = "medium" | "high";
@@ -121,7 +122,7 @@ export function nextFreeId(
   throw new Error("No free artwork id");
 }
 
-export interface SeedEntryInput {
+export interface CatalogueEntryInput {
   proposal: ArtProposal;
   id: string;
   alt: string;
@@ -140,7 +141,8 @@ const variantOf = (published: PublishedVariant) => ({
   sha256: published.sha256,
 });
 
-export function seedEntry(input: SeedEntryInput): ArtworkAsset {
+/** The catalogue entry for a published image, as the next release will carry it. */
+export function catalogueEntry(input: CatalogueEntryInput): ArtworkAsset {
   const { proposal } = input;
   const optional = proposal.optionalCues;
   return {
@@ -161,7 +163,7 @@ export function seedEntry(input: SeedEntryInput): ArtworkAsset {
       preview: variantOf(input.preview),
       display: variantOf(input.display),
     },
-    origin: "team-generated-ai" as const,
+    origin: "team-generated-ai",
     provenance: {
       tool: "OpenAI image generation",
       model: ARTWORK_MODEL,
@@ -173,7 +175,7 @@ export function seedEntry(input: SeedEntryInput): ArtworkAsset {
       attribution: "Codex Cryptica Team (AI-assisted)",
     },
     review: {
-      status: "approved" as const,
+      status: "approved",
       reviewer: "Codex Cryptica Team",
       date: input.date,
       notes: "Reviewed in the admin artwork console.",
@@ -183,10 +185,10 @@ export function seedEntry(input: SeedEntryInput): ArtworkAsset {
 
 /**
  * Validates the entry the way the app will: inside the whole catalogue, so a
- * clashing id or a full catalogue shows up here rather than at build time.
+ * clashing id or a full catalogue shows up before the Worker is asked.
  */
-export function checkSeedEntry(
-  entry: ReturnType<typeof seedEntry>,
+export function checkCatalogueEntry(
+  entry: ArtworkAsset,
   catalogue: readonly ArtworkAsset[],
 ): string | null {
   try {

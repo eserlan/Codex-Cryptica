@@ -1,10 +1,8 @@
 import { isCandidateWordShape } from "@codex/adventure-artwork-engine/candidate-words";
 import {
   ARTWORK_VOCABULARY_FACETS,
-  ArtworkAssetBaseSchema,
   RULE_REQUIRED_WORDS,
   artworkWordUsage,
-  type ArtworkAsset,
   type ArtworkVocabularyFacet,
 } from "@codex/adventure-artwork-engine/vocabulary";
 import { appendAuditEntry } from "./admin-audit";
@@ -17,15 +15,14 @@ import {
   bad,
   buildDraft,
   conflict,
+  draftCatalogue,
   errorsOf,
   fail,
   introducedErrors,
   issueResponse,
   readBody,
-  seedArtwork,
   writer,
   toTagRow,
-  withAsset,
   withDb,
   withTags,
   withWord,
@@ -40,17 +37,15 @@ import {
   listHistory,
   readDraftRows,
   vocabularyDb,
-  writeAsset,
   writeTags,
   writeWord,
-  type AssetRecord,
   type DraftRows,
   type TagFields,
   type TagRecord,
-  type VocabularyDb,
   type WordRecord,
   type WordWrite,
 } from "./admin-artwork-vocabulary-store";
+import { routeCatalogueAsset } from "./admin-artwork-catalogue-assets";
 import { json } from "./cloud-backup-http";
 import { ARTWORK_ID_PATTERN } from "../../../../packages/schema/src/admin-artwork";
 
@@ -64,14 +59,13 @@ import { ARTWORK_ID_PATTERN } from "../../../../packages/schema/src/admin-artwor
  *   POST   /words/{word}/rename|retire|reinstate
  *   PUT    /tags/{assetId}           replace one asset's tags
  *   DELETE /tags/{assetId}?version=  back to the seed tags
- *   PUT    /assets/{assetId}         add a published studio entry to the draft
- *   DELETE /assets/{assetId}         remove an added entry from the draft
+ *   PUT    /assets/{assetId}         add a studio artwork to the draft
+ *   DELETE /assets/{assetId}         take it out of the draft
  *   GET    /snapshots/{fingerprint}  any stored snapshot
  *   POST   /publish, /rollback       see admin-artwork-vocabulary-publish.ts
  */
 
 const MAX_EDIT_BYTES = 8 * 1024;
-const MAX_ASSET_BODY_BYTES = 16 * 1024;
 const SYNONYM_PATTERN = /^[a-z]+(?:[ -][a-z]+)*$/;
 const TAG_LIMITS = {
   primaryCues: 24,
@@ -147,30 +141,6 @@ function baseRecord(
   };
 }
 
-async function auditDraftChange(
-  ctx: Ctx,
-  draftRevision: number,
-  action:
-    | "artwork.vocabulary-edit"
-    | "artwork.tags-edit"
-    | "artwork.asset-add"
-    | "artwork.asset-remove",
-  targetId: string,
-  reviewer: string,
-  payload: Record<string, unknown>,
-) {
-  const audited = await appendAuditEntry(ctx.env, {
-    action,
-    target: { kind: "artwork", id: targetId },
-    actor: reviewer,
-  });
-  return json(ctx.request, {
-    ...payload,
-    draftRevision: draftRevision + 1,
-    ...(audited ? {} : { auditFailed: true }),
-  });
-}
-
 async function commitWord(
   ctx: Ctx,
   rows: DraftRows,
@@ -178,7 +148,7 @@ async function commitWord(
   reviewer: string,
   expected: number | undefined,
 ) {
-  const { request, db, now } = ctx;
+  const { request, env, db, now } = ctx;
   const word = (write.next ?? write.previous)!.word;
   if (write.previous?.revision !== expected) return conflict(request);
   const at = now().toISOString();
@@ -192,21 +162,25 @@ async function commitWord(
   };
   const introduced = await introducedErrors(rows, withWord(rows, next, word));
   if (introduced.length) return issueResponse(request, introduced);
-  const ok = await writeWord(
-    db,
-    { ...write, next, draftRevision: rows.draftRevision },
-    reviewer,
-    at,
-  );
-  if (!ok) return conflict(request);
-  return auditDraftChange(
-    ctx,
-    rows.draftRevision,
-    "artwork.vocabulary-edit",
-    `word:${word}`,
-    reviewer,
-    { word },
-  );
+  if (
+    !(await writeWord(
+      db,
+      { ...write, next, draftRevision: rows.draftRevision },
+      reviewer,
+      at,
+    ))
+  )
+    return conflict(request);
+  const audited = await appendAuditEntry(env, {
+    action: "artwork.vocabulary-edit",
+    target: { kind: "artwork", id: `word:${word}` },
+    actor: reviewer,
+  });
+  return json(request, {
+    word,
+    draftRevision: rows.draftRevision + 1,
+    ...(audited ? {} : { auditFailed: true }),
+  });
 }
 
 /** `fromCandidate` is true (the path word) or the candidate word itself. */
@@ -242,68 +216,51 @@ function parseWordFields(request: Request, body: Body) {
   return { synonyms, facets: facets as ArtworkVocabularyFacet[] | undefined };
 }
 
-function decideWordPut(
-  request: Request,
-  rows: DraftRows,
-  word: string,
-  fields: { synonyms: string[]; facets: ArtworkVocabularyFacet[] | undefined },
-  candidate: string | null,
-  reviewer: string,
-  at: string,
-): Omit<WordWrite, "draftRevision"> | Response {
-  const { previous, base } = baseRecord(rows, word, at, reviewer);
-  if (previous && previous.status !== "active")
-    return bad(request, "word-not-active", `"${word}" is not active`);
-  const bundled = bundledEntry(word);
-  const merged = [
-    ...new Set([...(bundled?.synonyms ?? []), ...fields.synonyms]),
-  ];
-  const next = {
-    ...(base ?? newWord(word, {}, "admin", at, reviewer)),
-    facets: fields.facets ?? base?.facets ?? [],
-    synonyms: merged,
-  };
-  if (!bundled && next.facets.length === 0)
-    return bad(request, "facet-count", `"${word}" needs a facet`);
-  // A candidate is only marked added when this write really adds it.
-  if (candidate && candidate !== word && !next.synonyms.includes(candidate))
-    return bad(
-      request,
-      "candidate-not-added",
-      `"${candidate}" is not this word or one of its synonyms`,
-    );
-  return {
-    previous,
-    next,
-    action: previous || bundled ? "update" : "add",
-    ...(candidate ? { candidate } : {}),
-  };
-}
-
 async function putWord(ctx: Ctx, word: string, body: Body) {
   const { request, db, now } = ctx;
   const who = writer(request, body);
   if (who instanceof Response) return who;
+  const { reviewer, expected } = who;
   const fields = parseWordFields(request, body);
   if (fields instanceof Response) return fields;
+  const { synonyms, facets } = fields;
   const candidate = candidateOf(body, word);
   if (candidate === "invalid")
     return bad(request, "invalid-request", "Invalid candidate word");
   const at = now().toISOString();
   return withDb(request, db, async (db) => {
     const rows = await readDraftRows(db);
-    const write = decideWordPut(
-      request,
+    const { previous, base } = baseRecord(rows, word, at, reviewer);
+    if (previous && previous.status !== "active")
+      return bad(request, "word-not-active", `"${word}" is not active`);
+    const bundled = bundledEntry(word);
+    const merged = [...new Set([...(bundled?.synonyms ?? []), ...synonyms])];
+    const next = {
+      ...(base ?? newWord(word, {}, "admin", at, reviewer)),
+      facets: facets ?? base?.facets ?? [],
+      synonyms: merged,
+    };
+    if (!bundled && next.facets.length === 0)
+      return bad(request, "facet-count", `"${word}" needs a facet`);
+    // A candidate is only marked added when this write really adds it.
+    if (candidate && candidate !== word && !next.synonyms.includes(candidate))
+      return bad(
+        request,
+        "candidate-not-added",
+        `"${candidate}" is not this word or one of its synonyms`,
+      );
+    return commitWord(
+      ctx,
       rows,
-      word,
-      fields,
-      candidate,
-      who.reviewer,
-      at,
+      {
+        previous,
+        next,
+        action: previous || bundled ? "update" : "add",
+        ...(candidate ? { candidate } : {}),
+      },
+      reviewer,
+      expected,
     );
-    return write instanceof Response
-      ? write
-      : commitWord(ctx, rows, write, who.reviewer, who.expected);
   });
 }
 
@@ -314,23 +271,6 @@ interface Edit {
 }
 type Decide = (edit: Edit) => Omit<WordWrite, "draftRevision"> | Response;
 
-async function withDraftWrite(
-  ctx: Ctx,
-  body: Body,
-  fn: (
-    db: VocabularyDb,
-    rows: DraftRows,
-    reviewer: string,
-    expected: number | undefined,
-  ) => Promise<Response>,
-): Promise<Response> {
-  const who = writer(ctx.request, body);
-  if (who instanceof Response) return who;
-  return withDb(ctx.request, ctx.db, async (db) =>
-    fn(db, await readDraftRows(db), who.reviewer, who.expected),
-  );
-}
-
 /** Reads the draft, lets `decide` choose the write, and commits it. */
 async function editWord(
   ctx: Ctx,
@@ -338,11 +278,16 @@ async function editWord(
   body: Body,
   decide: Decide,
 ): Promise<Response> {
-  return withDraftWrite(ctx, body, async (_db, rows, reviewer, expected) => {
+  const { request, db, now } = ctx;
+  const who = writer(request, body);
+  if (who instanceof Response) return who;
+  const { reviewer, expected } = who;
+  return withDb(request, db, async (db) => {
+    const rows = await readDraftRows(db);
     const { previous, base } = baseRecord(
       rows,
       word,
-      ctx.now().toISOString(),
+      now().toISOString(),
       reviewer,
     );
     const write = decide({ rows, previous, base });
@@ -366,11 +311,9 @@ function retireWord(ctx: Ctx, word: string, body: Body) {
         `"${word}" is required by the matcher rules and cannot be retired`,
       );
     const count =
-      artworkWordUsage(
-        seedArtwork,
-        rows.tags.map(toTagRow),
-        rows.assets.map((row) => row.asset),
-      ).get(word) ?? 0;
+      artworkWordUsage(draftCatalogue(rows), rows.tags.map(toTagRow)).get(
+        word,
+      ) ?? 0;
     if (count > 0 && body.confirmRemoveFrom !== count)
       return fail(
         request,
@@ -458,7 +401,7 @@ async function commitTags(
   reviewer: string,
   expected: number | undefined,
 ) {
-  const { request, db, now } = ctx;
+  const { request, env, db, now } = ctx;
   const previous = rows.tags.find(
     (row) => row.assetId === assetId && row.version === version,
   );
@@ -486,14 +429,17 @@ async function commitTags(
     at,
   );
   if (!written) return conflict(request);
-  return auditDraftChange(
-    ctx,
-    rows.draftRevision,
-    "artwork.tags-edit",
-    `asset:${assetId}`,
-    reviewer,
-    { assetId, version },
-  );
+  const audited = await appendAuditEntry(env, {
+    action: "artwork.tags-edit",
+    target: { kind: "artwork", id: `asset:${assetId}` },
+    actor: reviewer,
+  });
+  return json(request, {
+    assetId,
+    version,
+    draftRevision: rows.draftRevision + 1,
+    ...(audited ? {} : { auditFailed: true }),
+  });
 }
 
 async function putTags(ctx: Ctx, assetId: string, body: Body) {
@@ -507,9 +453,7 @@ async function putTags(ctx: Ctx, assetId: string, body: Body) {
     return bad(request, "invalid-request", "Invalid tags");
   return withDb(request, db, async (db) => {
     const rows = await readDraftRows(db);
-    const asset =
-      seedArtwork.find((a) => a.id === assetId) ??
-      rows.assets.find((row) => row.assetId === assetId)?.asset;
+    const asset = draftCatalogue(rows).find((a) => a.id === assetId);
     if (!asset) return fail(request, "Unknown asset", 404);
     if (asset.version !== version)
       return bad(
@@ -550,119 +494,6 @@ async function resetTags(ctx: Ctx, assetId: string, body: Body) {
   );
 }
 
-async function verifyR2Variants(
-  request: Request,
-  env: AdminArtworkEnv,
-  asset: ArtworkAsset,
-): Promise<Response | null> {
-  if (!env.BUCKET || typeof env.BUCKET.head !== "function") {
-    return fail(request, "Storage unavailable", 500);
-  }
-  for (const variant of ["preview", "display"] as const) {
-    const entry = asset.variants[variant];
-    const key = new URL(entry.url).pathname.slice(1);
-    const head = await env.BUCKET.head(key);
-    if (!head || head.size !== entry.bytes) {
-      return bad(
-        request,
-        "variant-missing",
-        `Published ${variant} file is missing or incomplete in R2`,
-      );
-    }
-  }
-  return null;
-}
-
-async function putAsset(ctx: Ctx, assetId: string, body: Body) {
-  const { request, env, db, now } = ctx;
-  const who = writer(request, body);
-  if (who instanceof Response) return who;
-  const { reviewer, expected } = who;
-  const parsed = ArtworkAssetBaseSchema.safeParse(body.asset);
-  if (!parsed.success)
-    return bad(request, "invalid-request", "Invalid artwork entry");
-  const asset = parsed.data;
-  if (asset.id !== assetId)
-    return bad(request, "invalid-request", "Asset id does not match URL");
-  if (seedArtwork.some((a) => a.id === assetId))
-    return bad(
-      request,
-      "asset-in-seed",
-      `"${assetId}" is already in the bundled catalogue`,
-    );
-  if (expected !== undefined) return conflict(request);
-  return withDb(request, db, async (db) => {
-    const rows = await readDraftRows(db);
-    if (rows.assets.some((row) => row.assetId === assetId))
-      return bad(
-        request,
-        "asset-duplicate",
-        `"${assetId}" is already in the draft`,
-      );
-    const at = now().toISOString();
-    const record: AssetRecord = {
-      assetId,
-      asset,
-      revision: 1,
-      updatedAt: at,
-      updatedBy: reviewer,
-    };
-    const introduced = await introducedErrors(
-      rows,
-      withAsset(rows, assetId, record),
-    );
-    if (introduced.length) return issueResponse(request, introduced);
-    const variantError = await verifyR2Variants(request, env, asset);
-    if (variantError) return variantError;
-    const written = await writeAsset(
-      db,
-      {
-        previous: undefined,
-        assetId,
-        next: asset,
-        draftRevision: rows.draftRevision,
-      },
-      reviewer,
-      at,
-    );
-    if (!written) return conflict(request);
-    return auditDraftChange(
-      ctx,
-      rows.draftRevision,
-      "artwork.asset-add",
-      assetId,
-      reviewer,
-      { assetId },
-    );
-  });
-}
-
-async function deleteAsset(ctx: Ctx, assetId: string, body: Body) {
-  const { request, now } = ctx;
-  return withDraftWrite(ctx, body, async (db, rows, reviewer, expected) => {
-    const previous = rows.assets.find((row) => row.assetId === assetId);
-    if (!previous)
-      return fail(request, "No added artwork with this id in the draft", 404);
-    if (previous.revision !== expected) return conflict(request);
-    const at = now().toISOString();
-    const written = await writeAsset(
-      db,
-      { previous, assetId, next: null, draftRevision: rows.draftRevision },
-      reviewer,
-      at,
-    );
-    if (!written) return conflict(request);
-    return auditDraftChange(
-      ctx,
-      rows.draftRevision,
-      "artwork.asset-remove",
-      assetId,
-      reviewer,
-      { assetId },
-    );
-  });
-}
-
 async function handleGet(ctx: Ctx) {
   const { request, env, db } = ctx;
   return withDb(request, db, async (db) => {
@@ -671,9 +502,8 @@ async function handleGet(ctx: Ctx) {
     const next = Math.max(0, ...history.releases.map((r) => r.release)) + 1;
     const built = await buildDraft(rows, next);
     const usage = artworkWordUsage(
-      seedArtwork,
+      draftCatalogue(rows),
       rows.tags.map(toTagRow),
-      rows.assets.map((row) => row.asset),
     );
     const bundledWords = new Set(
       BUNDLED_ARTWORK_VOCABULARY.entries.map((e) => e.word),
@@ -712,12 +542,8 @@ const WORD_ROUTES: Record<
   "POST:reinstate": reinstateWord,
 };
 
-async function withBody(
-  ctx: Ctx,
-  route: Route,
-  maximum: number = MAX_EDIT_BYTES,
-) {
-  const body = await readBody(ctx.request, maximum);
+async function withBody(ctx: Ctx, route: Route) {
+  const body = await readBody(ctx.request, MAX_EDIT_BYTES);
   return body instanceof Response ? body : route(ctx, body);
 }
 
@@ -735,64 +561,36 @@ function routeWords(ctx: Ctx, word: string, verb: string | undefined) {
     : notFound(request);
 }
 
-function routeAssetResource(
-  ctx: Ctx,
-  assetId: string,
-  onPut: (ctx: Ctx, body: Body) => Promise<Response>,
-  onDelete: (ctx: Ctx, body: Body) => Promise<Response>,
-  maxPutBytes: number = MAX_EDIT_BYTES,
-) {
+function routeTags(ctx: Ctx, assetId: string) {
   const { request } = ctx;
   if (!ARTWORK_ID_PATTERN.test(assetId)) return notFound(request);
-  if (request.method === "PUT") return withBody(ctx, onPut, maxPutBytes);
-  if (request.method === "DELETE") return withBody(ctx, onDelete);
+  if (request.method === "PUT")
+    return withBody(ctx, (c, body) => putTags(c, assetId, body));
+  if (request.method === "DELETE")
+    return withBody(ctx, (c, body) => resetTags(c, assetId, body));
   return methodNotAllowed(request);
 }
 
-function routeTags(ctx: Ctx, assetId: string) {
-  return routeAssetResource(
-    ctx,
-    assetId,
-    (c, body) => putTags(c, assetId, body),
-    (c, body) => resetTags(c, assetId, body),
-  );
-}
+const ACTIONS: Record<string, (ctx: Ctx) => Promise<Response>> = {
+  publish: handlePublish,
+  rollback: handleRollback,
+};
 
-function routeAssets(ctx: Ctx, assetId: string) {
-  return routeAssetResource(
-    ctx,
-    assetId,
-    (c, body) => putAsset(c, assetId, body),
-    (c, body) => deleteAsset(c, assetId, body),
-    MAX_ASSET_BODY_BYTES,
-  );
-}
-
-function routeDraftArea(
+/** Routes under one keyed area: `/words/{word}[/verb]`, `/tags/{id}`, `/assets/{id}`. */
+function routeKeyed(
   ctx: Ctx,
-  area: string | undefined,
-  key: string | undefined,
+  area: string,
+  key: string,
   verb: string | undefined,
 ) {
-  const { request } = ctx;
-  const actions: Record<string, (ctx: Ctx) => Promise<Response>> = {
-    publish: handlePublish,
-    rollback: handleRollback,
-  };
-  if (area === undefined)
-    return request.method === "GET"
-      ? handleGet(ctx)
-      : methodNotAllowed(request);
-  if (Object.hasOwn(actions, area))
-    return request.method === "POST"
-      ? actions[area](ctx)
-      : methodNotAllowed(request);
-  if (key === undefined) return notFound(request);
   if (area === "words") return routeWords(ctx, key, verb);
-  if (verb !== undefined) return notFound(request);
+  if (verb !== undefined) return notFound(ctx.request);
   if (area === "tags") return routeTags(ctx, key);
-  if (area === "assets") return routeAssets(ctx, key);
-  return notFound(request);
+  if (area === "assets")
+    return ARTWORK_ID_PATTERN.test(key)
+      ? routeCatalogueAsset(ctx, key)
+      : notFound(ctx.request);
+  return notFound(ctx.request);
 }
 
 export function routeArtworkVocabulary(
@@ -802,11 +600,21 @@ export function routeArtworkVocabulary(
   now: () => Date = () => new Date(),
 ): Promise<Response> | Response {
   const [area, key, verb] = rest;
+  const get = request.method === "GET";
   if (area === "snapshots" && key !== undefined && verb === undefined)
-    return request.method === "GET"
+    return get
       ? handleSnapshotRead(request, env, key)
       : methodNotAllowed(request);
   const db = vocabularyDb(env.ANSWER_AGGREGATES);
   if (!db) return fail(request, "Database unavailable", 500);
-  return routeDraftArea({ request, env, db, now }, area, key, verb);
+  const ctx: Ctx = { request, env, db, now };
+  if (area === undefined)
+    return get ? handleGet(ctx) : methodNotAllowed(request);
+  if (Object.hasOwn(ACTIONS, area))
+    return request.method === "POST"
+      ? ACTIONS[area](ctx)
+      : methodNotAllowed(request);
+  return key === undefined
+    ? notFound(request)
+    : routeKeyed(ctx, area, key, verb);
 }

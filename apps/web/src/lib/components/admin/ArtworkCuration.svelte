@@ -4,13 +4,12 @@
    * built in the browser from live demand rows and the bundled catalogue,
    * review decisions kept in R2, and a studio for approved briefs.
    */
-  import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
   import ArtworkCandidateWords from "./ArtworkCandidateWords.svelte";
   import ArtworkCurationHeader, {
     type ArtworkCurationView,
   } from "./ArtworkCurationHeader.svelte";
   import ArtworkDemandPriority from "./ArtworkDemandPriority.svelte";
-  import ArtworkProposalCard from "./ArtworkProposalCard.svelte";
+  import ArtworkProposalResults from "./ArtworkProposalResults.svelte";
   import ArtworkReviewerName from "./ArtworkReviewerName.svelte";
   import ArtworkStudio from "./ArtworkStudio.svelte";
   import ArtworkVocabularyView from "./ArtworkVocabularyView.svelte";
@@ -46,6 +45,7 @@
     type EnvironmentState,
     type VocabularyEnvironment,
   } from "#lib/services/admin/artwork-vocabulary.js";
+  import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
   import { readReviewerName } from "#lib/services/admin/artwork-vocabulary-labels.js";
   import { browserStorage, type StorageLike } from "#lib/utils/runtime-deps.js";
 
@@ -83,15 +83,14 @@
   let live = $state<ArtworkVocabulary>(getBundledArtworkVocabulary());
   let named = $state<ReadonlyMap<string, ArtworkVocabulary>>(new Map());
   let liveNote = $state("");
-  let draftAssets = $state<readonly ArtworkAsset[]>([]);
   const liveAssets = $derived(effectiveArtworkAssets(assets, live));
-  const studioCatalogue = $derived.by(() => {
-    const ids = new Set(liveAssets.map((asset) => asset.id));
-    return [
-      ...liveAssets,
-      ...draftAssets.filter((asset) => !ids.has(asset.id)),
-    ];
-  });
+  // Studio artwork waiting in the draft for the next release.
+  let draftAssets = $state<readonly ArtworkAsset[]>([]);
+  // What a new id must not clash with: the live catalogue and the draft.
+  const takenAssets = $derived([
+    ...liveAssets,
+    ...draftAssets.filter((a) => !liveAssets.some((l) => l.id === a.id)),
+  ]);
   const hasStagingRelease = $derived(
     environments.some(
       (env) => env.environment === "staging" && Boolean(env.fingerprint),
@@ -123,8 +122,8 @@
     try {
       const draft = await vocabularyService.draft(token);
       if (request !== latestVocabularyRequest) return false;
-      environments = draft.environments;
       draftAssets = (draft.assets ?? []).map((row) => row.asset);
+      environments = draft.environments;
       const target = resolveVocabularyTarget(
         environments,
         preferredEnvironment,
@@ -141,7 +140,6 @@
     } catch {
       if (request !== latestVocabularyRequest) return false;
       environments = [];
-      draftAssets = [];
       activeEnvironment = "prod";
       live = getBundledArtworkVocabulary();
       liveNote =
@@ -383,87 +381,28 @@
   {#if report}
     {@render summary(report)}
   {/if}
-  {#if loading && !report}
-    <p class="mt-4 text-theme-text">Loading…</p>
-  {:else if report && proposals.length === 0}
-    <p class="mt-4 text-theme-text">
-      No proposals: the catalogue covers what has been asked for, or nothing has
-      reached {minObservations} observations yet.
-    </p>
-  {/if}
-  <ul class="mt-3 flex flex-col gap-2">
-    {#each proposals as proposal (proposal.key)}
-      <ArtworkProposalCard
-        {proposal}
-        saving={savingKey !== null}
-        active={studio?.key === proposal.key}
-        onreview={(state) => setReview(proposal.key, state)}
-        onstudio={() => (studio = proposal)}
-      />
-    {/each}
-  </ul>
-  {#if report && report.totalProposals > 100}
-    <nav class="mt-3 flex items-center gap-3" aria-label="Proposal pages">
-      <button
-        type="button"
-        disabled={page === 0}
-        onclick={() => {
-          page -= 1;
-          void rebuild();
-        }}
-        class="rounded border border-theme-text px-2 py-1 disabled:opacity-50"
-        >Previous</button
-      >
-      <span class="text-xs text-theme-text"
-        >Showing {page * 100 + 1}–{page * 100 + proposals.length} of {report.totalProposals}</span
-      >
-      <button
-        type="button"
-        disabled={(page + 1) * 100 >= report.totalProposals}
-        onclick={() => {
-          page += 1;
-          void rebuild();
-        }}
-        class="rounded border border-theme-text px-2 py-1 disabled:opacity-50"
-        >Next</button
-      >
-    </nav>
-  {/if}
+  {@render proposalResults()}
 {/snippet}
 
-<div class="mt-3" data-testid="artwork-curation">
-  <ArtworkCurationHeader
-    bind:view
-    {hasStagingRelease}
-    {activeEnvironment}
-    switchingDisabled={loading || switchingVocabulary}
-    onswitchvocabulary={(env) => void switchVocabulary(env)}
+{#snippet proposalResults()}
+  <ArtworkProposalResults
+    {loading}
+    {report}
+    {proposals}
+    {minObservations}
+    {page}
+    saving={savingKey !== null}
+    activeKey={studio?.key ?? null}
+    onreview={(key, state) => setReview(key, state)}
+    onstudio={(proposal) => (studio = proposal)}
+    onpage={(nextPage) => {
+      page = nextPage;
+      void rebuild();
+    }}
   />
-  {#if error}
-    <p class="mt-3 text-theme-text" role="alert">{error}</p>
-  {/if}
-  {#if liveNote && (view === "proposals" || view === "priority")}
-    <p class="mb-2 text-xs text-theme-text" role="status">{liveNote}</p>
-  {/if}
-  {#if studio}
-    {#key studio.key}
-      <ArtworkStudio
-        {service}
-        {token}
-        proposal={studio}
-        catalogue={studioCatalogue}
-        vocabulary={live}
-        {vocabularyService}
-        bind:reviewer
-        {storage}
-        onclose={() => (studio = null)}
-        onadded={() => void loadLive()}
-      />
-    {/key}
-  {/if}
-  {#if view === "candidates" || view === "vocabulary"}
-    <ArtworkReviewerName bind:name={reviewer} {storage} />
-  {/if}
+{/snippet}
+
+{#snippet curationView()}
   {#if view === "candidates"}
     <ArtworkCandidateWords
       {service}
@@ -495,4 +434,38 @@
   {:else}
     {@render proposalsView()}
   {/if}
+{/snippet}
+
+<div class="mt-3" data-testid="artwork-curation">
+  <ArtworkCurationHeader
+    bind:view
+    {hasStagingRelease}
+    {activeEnvironment}
+    switchingDisabled={loading || switchingVocabulary}
+    onswitchvocabulary={(env) => void switchVocabulary(env)}
+  />
+  {#if error}
+    <p class="mt-3 text-theme-text" role="alert">{error}</p>
+  {/if}
+  {#if liveNote && (view === "proposals" || view === "priority")}
+    <p class="mb-2 text-xs text-theme-text" role="status">{liveNote}</p>
+  {/if}
+  {#if studio && (view === "proposals" || view === "priority")}
+    {#key studio.key}
+      <ArtworkStudio
+        {service}
+        {vocabularyService}
+        {token}
+        proposal={studio}
+        catalogue={takenAssets}
+        {reviewer}
+        onadded={(asset) => (draftAssets = [...draftAssets, asset])}
+        onclose={() => (studio = null)}
+      />
+    {/key}
+  {/if}
+  {#if view === "candidates" || view === "vocabulary" || ((view === "proposals" || view === "priority") && studio)}
+    <ArtworkReviewerName bind:name={reviewer} {storage} />
+  {/if}
+  {@render curationView()}
 </div>

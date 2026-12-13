@@ -24,34 +24,36 @@ type Fingerprinted = Pick<
     Pick<ArtworkVocabularyDocumentV2, "retired" | "assetTags" | "assets">
   >;
 
-const sortAssets = <T extends { id: string; version: number }>(
-  list: readonly T[],
-) =>
-  [...list].sort((a, b) =>
-    a.id < b.id ? -1 : a.id > b.id ? 1 : a.version - b.version,
-  );
+const byIdThenVersion = (
+  a: { id: string; version: number },
+  b: { id: string; version: number },
+) => (a.id < b.id ? -1 : a.id > b.id ? 1 : a.version - b.version);
 
-/** The content that names a version. Overrides and assets are sorted by id so edit order cannot change it. */
+/** The content that names a version. Overrides are sorted by id so edit order cannot change it. */
 function fingerprinted(doc: Fingerprinted) {
   const base = {
     kind: doc.kind,
     schemaVersion: doc.schemaVersion,
     entries: doc.entries,
   };
-  if (doc.schemaVersion !== 2) return base;
-  return {
-    ...base,
-    retired: doc.retired ?? [],
-    assetTags: sortAssets(doc.assetTags ?? []),
-    // Only include `assets` when non-empty so releases without added assets keep their fingerprint.
-    ...(doc.assets?.length ? { assets: sortAssets(doc.assets) } : {}),
-  };
+  return doc.schemaVersion === 2
+    ? {
+        ...base,
+        retired: doc.retired ?? [],
+        assetTags: [...(doc.assetTags ?? [])].sort(byIdThenVersion),
+        // Only when present, so releases without assets keep their fingerprints.
+        ...(doc.assets?.length
+          ? { assets: [...doc.assets].sort(byIdThenVersion) }
+          : {}),
+      }
+    : base;
 }
 
 /**
  * SHA-256 of the canonical content. Version 1 hashes the kind, schema version
- * and entries; version 2 also hashes the retired words and the tag overrides,
- * so one fingerprint names both the words and the tags. Object keys are
+ * and entries; version 2 also hashes the retired words, the tag overrides and
+ * any added assets, so one fingerprint names the words, the tags and the
+ * artwork. Object keys are
  * sorted; array order is kept because entry order defines word order. The
  * label and the fingerprint itself are excluded.
  */

@@ -1,155 +1,86 @@
-import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
-import { parseCatalogue } from "@codex/adventure-artwork-engine";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
-import ArtworkVocabularyView from "./ArtworkVocabularyView.svelte";
+import ArtworkDraftAssets from "./ArtworkDraftAssets.svelte";
 import { AdminConsoleError } from "#lib/services/admin/admin-console.js";
-import { makeDraft, makeService } from "./artwork-vocabulary-test-utils.js";
+import { ArtworkVocabularyService } from "#lib/services/admin/artwork-vocabulary.js";
+import { makeDraft } from "./artwork-vocabulary-test-utils.js";
 
-const draftAsset = {
-  id: "npc-fantasy-bard-99",
-  version: 1,
-  type: "npc" as const,
-  genres: ["fantasy" as const],
-  primaryCues: ["bard"],
-  settingCues: [],
-  moodCues: [],
-  timeCues: [],
-  demographicCues: ["female"],
-  excludes: [],
-  alt: "Portrait of a fantasy bard.",
-  variants: {
-    preview: {
-      url: "https://assets.codexcryptica.com/adventure-artwork/npc-fantasy-bard-99-preview.webp",
-      mime: "image/webp" as const,
-      width: 240,
-      height: 320,
-      bytes: 1200,
-      sha256: "a".repeat(64),
-    },
-    display: {
-      url: "https://assets.codexcryptica.com/adventure-artwork/npc-fantasy-bard-99-display.webp",
-      mime: "image/webp" as const,
-      width: 768,
-      height: 1024,
-      bytes: 2400,
-      sha256: "b".repeat(64),
-    },
-  },
-  origin: "team-generated-ai" as const,
-  provenance: {
-    tool: "OpenAI image generation",
-    model: "gpt-image-2",
-    generatedAt: "2026-12-13",
-    prompt: "Fantasy bard portrait",
-    creator: "Codex Cryptica Team",
-    distributionBasis: "First-party team-generated artwork",
-    referencePermissions: "None required",
-    attribution: "Codex Cryptica Team (AI-assisted)",
-  },
-  review: {
-    status: "approved" as const,
-    reviewer: "Codex Cryptica Team",
-    date: "2026-12-13",
-    notes: "Reviewed",
-  },
+const asset = {
+  ...structuredClone(seedArtwork.find((a) => a.type === "npc")!),
+  id: "npc-fantasy-rogue-99",
+  alt: "A dwarf rogue in a hooded cloak.",
 };
-
-describe("ArtworkVocabularyView: added artwork", () => {
-  const seed = parseCatalogue(seedArtwork);
-
-  it("lists draft additions and removes one with reviewer and revision", async () => {
-    const service = makeService();
-    const withAdded = makeDraft({
-      assets: [
-        {
-          assetId: draftAsset.id,
-          asset: draftAsset,
-          revision: 2,
-          updatedAt: "2026-12-13T20:00:00Z",
-          updatedBy: "Mira",
-        },
-      ],
-    });
-    const draftSpy = vi
-      .spyOn(service, "draft")
-      .mockResolvedValueOnce(withAdded)
-      .mockResolvedValueOnce(makeDraft({ assets: [] }));
-    const removeSpy = vi
-      .spyOn(service, "removeAsset")
-      .mockResolvedValue({ assetId: draftAsset.id, draftRevision: 4 });
-
-    render(ArtworkVocabularyView, {
-      props: {
-        service,
-        token: "admin",
-        assets: seed,
-        rows: [],
-        reviewer: "Mira",
+const draftWithAsset = () =>
+  makeDraft({
+    assets: [
+      {
+        assetId: asset.id,
+        version: 1,
+        asset,
+        revision: 2,
+        updatedAt: "2026-12-13T10:00:00.000Z",
+        updatedBy: "Mira",
       },
-    });
+    ],
+  });
 
-    await fireEvent.click(
-      await screen.findByRole("button", { name: "Added artwork" }),
-    );
-    const list = await screen.findByTestId("draft-assets");
-    const row = within(list).getByTestId("draft-asset-row");
-    expect(row.textContent).toContain(draftAsset.id);
-    expect(row.textContent).toContain("Mira");
+function setup(reviewer = "Mira", draft = draftWithAsset()) {
+  const service = new ArtworkVocabularyService(vi.fn(), "https://w.test");
+  const removeAsset = vi
+    .spyOn(service, "removeAsset")
+    .mockResolvedValue({ assetId: asset.id, draftRevision: 4 });
+  const onchanged = vi.fn();
+  render(ArtworkDraftAssets, {
+    props: { service, token: "tok", draft, reviewer, onchanged },
+  });
+  return { removeAsset, onchanged };
+}
 
-    await fireEvent.click(within(row).getByRole("button", { name: /Remove/ }));
-    expect(removeSpy).toHaveBeenCalledWith("admin", draftAsset.id, {
+describe("ArtworkDraftAssets", () => {
+  it("lists the draft's new artwork with its preview", () => {
+    setup();
+    expect(screen.getByText("npc-fantasy-rogue-99")).toBeTruthy();
+    expect(
+      screen
+        .getByAltText("A dwarf rogue in a hooded cloak.")
+        .getAttribute("src"),
+    ).toBe(asset.variants.preview.url);
+    expect(screen.getByText(/Added by Mira on 2026-12-13/)).toBeTruthy();
+  });
+
+  it("removes an entry with its revision and reloads the draft", async () => {
+    const { removeAsset, onchanged } = setup();
+    await fireEvent.click(screen.getByRole("button", { name: /Remove/ }));
+    await vi.waitFor(() => expect(onchanged).toHaveBeenCalled());
+    expect(removeAsset).toHaveBeenCalledWith("tok", asset.id, {
       reviewer: "Mira",
       expectedRevision: 2,
     });
-    await vi.waitFor(() => expect(draftSpy).toHaveBeenCalledTimes(2));
   });
 
-  it("surfaces errors when removing a draft addition fails and keeps draft additions taggable", async () => {
-    const service = makeService();
-    const withAdded = makeDraft({
-      assets: [
-        {
-          assetId: draftAsset.id,
-          asset: draftAsset,
-          revision: 1,
-          updatedAt: "2026-12-13T20:00:00Z",
-          updatedBy: "Mira",
-        },
-      ],
-    });
-    vi.spyOn(service, "draft").mockResolvedValue(withAdded);
-    vi.spyOn(service, "removeAsset").mockRejectedValue(
-      new AdminConsoleError("Storage down", 500),
+  it("shows the Worker's message when the removal is refused", async () => {
+    const { removeAsset, onchanged } = setup();
+    removeAsset.mockRejectedValue(
+      new AdminConsoleError("Someone else changed this.", 409),
     );
+    await fireEvent.click(screen.getByRole("button", { name: /Remove/ }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Someone else changed this.",
+    );
+    expect(onchanged).not.toHaveBeenCalled();
+  });
 
-    render(ArtworkVocabularyView, {
-      props: {
-        service,
-        token: "admin",
-        assets: seed,
-        rows: [],
-        reviewer: "Mira",
-      },
-    });
-
-    await fireEvent.click(
-      await screen.findByRole("button", { name: "Added artwork" }),
-    );
-    await fireEvent.click(
-      await screen.findByRole("button", { name: /Remove/ }),
-    );
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "Storage down",
-    );
-
-    await fireEvent.click(screen.getByRole("button", { name: "Asset tags" }));
-    const editor = await screen.findByTestId("tag-editor");
-    await fireEvent.input(within(editor).getByLabelText("Find asset"), {
-      target: { value: "bard-99" },
-    });
+  it("needs a reviewer name to remove", () => {
+    setup("");
     expect(
-      within(editor).getByRole("button", { name: new RegExp(draftAsset.id) }),
-    ).toBeTruthy();
+      (screen.getByRole("button", { name: /Remove/ }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+  });
+
+  it("says so when the draft adds nothing", () => {
+    setup("Mira", makeDraft());
+    expect(screen.getByText("No new artwork in this draft.")).toBeTruthy();
   });
 });

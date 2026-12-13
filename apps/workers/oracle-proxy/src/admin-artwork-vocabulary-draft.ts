@@ -125,16 +125,24 @@ export function toTagRow(record: TagRecord): ArtworkTagRow {
   };
 }
 
+type DraftParts = Pick<DraftRows, "words" | "tags"> &
+  Partial<Pick<DraftRows, "assets">>;
+
+/** The seed plus the entries the draft adds: every asset a tag edit may name. */
+export function draftCatalogue(rows: Partial<Pick<DraftRows, "assets">>) {
+  return [...seedArtwork, ...(rows.assets ?? []).map((row) => row.asset)];
+}
+
 export function buildDraft(
-  rows: Pick<DraftRows, "words" | "tags" | "assets">,
+  rows: DraftParts,
   release: number,
 ): Promise<BuiltArtworkRelease> {
   return buildArtworkRelease({
     bundled: BUNDLED_ARTWORK_VOCABULARY,
     words: rows.words.map(toWordRow),
     tags: rows.tags.map(toTagRow),
-    assets: rows.assets.map((row) => row.asset),
     seed: seedArtwork,
+    assets: (rows.assets ?? []).map((row) => row.asset),
     release,
   });
 }
@@ -150,8 +158,8 @@ const identity = (issue: Issue) =>
  * word that code later added) do not block an unrelated edit.
  */
 export async function introducedErrors(
-  before: Pick<DraftRows, "words" | "tags" | "assets">,
-  after: Pick<DraftRows, "words" | "tags" | "assets">,
+  before: DraftParts,
+  after: DraftParts,
 ): Promise<ReleaseIssue[]> {
   const [was, now] = await Promise.all([
     buildDraft(before, 0),

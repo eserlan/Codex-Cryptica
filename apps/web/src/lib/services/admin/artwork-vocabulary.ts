@@ -1,8 +1,8 @@
+import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
 import {
   compileArtworkVocabulary,
   getBundledArtworkVocabulary,
   parseArtworkVocabulary,
-  type ArtworkAsset,
   type ArtworkVocabulary,
   type ArtworkWordRow,
   type ArtworkVocabularyDocumentV2,
@@ -50,8 +50,10 @@ export interface VocabularyTagRow {
   updatedBy: string;
 }
 
+/** A studio artwork the next release adds to the catalogue. */
 export interface VocabularyAssetRow {
   assetId: string;
+  version: number;
   asset: ArtworkAsset;
   revision: number;
   updatedAt: string;
@@ -105,6 +107,7 @@ export interface VocabularyDraft {
   draftRevision: number;
   words: VocabularyWordRow[];
   tags: VocabularyTagRow[];
+  /** Absent from Workers older than the runtime catalogue. */
   assets?: VocabularyAssetRow[];
   entries: VocabularyEntryView[];
   retired: string[];
@@ -229,15 +232,18 @@ export class ArtworkVocabularyService extends AdminConsoleService {
     );
   }
 
+  /** Adds a published studio artwork to the draft. Repeating the same entry is harmless. */
   addAsset(token: string, asset: ArtworkAsset, input: WordInput) {
-    return this.call<{ assetId: string; draftRevision: number } & Audited>(
-      `${BASE}/assets/${enc(asset.id)}`,
-      token,
-      { method: "PUT", body: { ...input, asset } },
-    );
+    return this.call<
+      { assetId: string; draftRevision: number; unchanged?: true } & Audited
+    >(`${BASE}/assets/${enc(asset.id)}`, token, {
+      method: "PUT",
+      body: { ...input, asset },
+    });
   }
 
-  removeAsset(token: string, assetId: string, input: WordInput) {
+  /** Takes an artwork out of the draft; releases already published keep it. */
+  removeAsset(token: string, assetId: string, input: Required<WordInput>) {
     return this.call<{ assetId: string; draftRevision: number } & Audited>(
       `${BASE}/assets/${enc(assetId)}`,
       token,

@@ -1,370 +1,194 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { parseCatalogue, type ArtworkAsset } from "../src/catalogue";
 import { seedArtwork } from "../src/catalogue/seed";
-import { readyArtworkCatalogue } from "../src/demand-catalogue";
 import {
   BUNDLED_ARTWORK_VOCABULARY,
-  MAX_RELEASE_ASSETS,
-  MAX_VOCABULARY_DOCUMENT_BYTES,
-  artworkWordUsage,
   buildArtworkRelease,
-  compileArtworkVocabulary,
   computeArtworkVocabularyFingerprint,
   effectiveArtworkAssets,
   fitsCatalogue,
+  getBundledArtworkVocabulary,
   parseArtworkVocabulary,
-  resetActiveArtworkVocabulary,
-  type ArtworkWordRow,
+  withReleaseAssets,
 } from "../src/vocabulary";
+import { compiled, release } from "./release-fixtures";
 
-afterEach(() => resetActiveArtworkVocabulary());
-
-const bundled = BUNDLED_ARTWORK_VOCABULARY;
-
-function makeNpcAsset(
-  id: string,
-  overrides: Partial<ArtworkAsset> = {},
-): ArtworkAsset {
-  return {
-    id,
-    version: 1,
-    type: "npc",
-    genres: ["fantasy"],
-    primaryCues: ["human", "noble"],
-    settingCues: ["city"],
-    moodCues: ["ominous"],
-    timeCues: [],
-    demographicCues: ["female", "adult"],
-    excludes: [],
-    alt: "Portrait of a fantasy noble.",
-    variants: {
-      preview: {
-        url: `https://assets.codexcryptica.com/adventure-artwork/${id}-preview-1234567890ab.webp`,
-        mime: "image/webp",
-        width: 240,
-        height: 320,
-        bytes: 12000,
-        sha256: "a".repeat(64),
-      },
-      display: {
-        url: `https://assets.codexcryptica.com/adventure-artwork/${id}-display-1234567890ab.webp`,
-        mime: "image/webp",
-        width: 768,
-        height: 1024,
-        bytes: 95000,
-        sha256: "b".repeat(64),
-      },
-    },
-    origin: "team-generated-ai",
-    provenance: {
-      tool: "OpenAI image generation",
-      model: "gpt-image-2",
-      generatedAt: "2026-12-13",
-      prompt: "Painterly tabletop RPG character illustration: human noble.",
-      creator: "Codex Cryptica Team",
-      distributionBasis: "First-party team-generated artwork",
-      referencePermissions: "None required",
-      attribution: "Codex Cryptica Team (AI-assisted)",
-    },
-    review: {
-      status: "approved",
-      reviewer: "Codex Cryptica Team",
-      date: "2026-12-13",
-      notes: "Reviewed in the admin artwork console.",
-    },
-    ...overrides,
-  };
+/** A copy of a seed portrait under a new id, as the studio would add it. */
+function newAsset(id = "npc-fantasy-rogue-99"): ArtworkAsset {
+  const base = seedArtwork.find((asset) => asset.type === "npc")!;
+  return { ...structuredClone(base), id };
 }
 
-describe("runtime catalogue release assets", () => {
-  it("keeps the exact fingerprint when no assets are added", async () => {
-    const withoutAssets = await buildArtworkRelease({
-      bundled,
-      words: [],
-      tags: [],
-      seed: seedArtwork,
-      release: 1,
-    });
-    const withEmptyAssets = await buildArtworkRelease({
-      bundled,
-      words: [],
-      tags: [],
-      seed: seedArtwork,
-      assets: [],
-      release: 2,
-    });
-    expect(withoutAssets.issues).toEqual([]);
-    expect(withEmptyAssets.issues).toEqual([]);
-    expect(withoutAssets.document.assets).toBeUndefined();
-    expect(withEmptyAssets.document.assets).toBeUndefined();
-    expect(withEmptyAssets.document.fingerprint).toBe(
-      withoutAssets.document.fingerprint,
-    );
-    const sameWithEmptyArray = await computeArtworkVocabularyFingerprint({
-      ...withoutAssets.document,
-      assets: [],
-    });
-    expect(sameWithEmptyArray).toBe(withoutAssets.document.fingerprint);
+const build = (assets: ArtworkAsset[], tags: never[] = []) =>
+  buildArtworkRelease({
+    bundled: BUNDLED_ARTWORK_VOCABULARY,
+    words: [],
+    tags,
+    seed: seedArtwork,
+    assets,
+    release: 1,
   });
 
-  it("adds assets to the release, validates them with new release words, and keeps seed catalogueVersion", async () => {
-    const noble = makeNpcAsset("npc-fantasy-noble-99", {
-      featureCues: ["scarred"],
+describe("release assets", () => {
+  it("keeps the fingerprint of a release that adds no assets", async () => {
+    const plain = await release();
+    const withEmpty = await release((doc) => {
+      doc.assets = [];
     });
-    const words: ArtworkWordRow[] = [
-      {
-        word: "scarred",
-        facets: ["feature"],
-        synonyms: [],
-        status: "active",
-        origin: "admin",
-        seq: 1,
-      },
-    ];
-    const built = await buildArtworkRelease({
-      bundled,
-      words,
-      tags: [],
-      seed: seedArtwork,
-      assets: [noble],
-      release: 3,
+    expect(withEmpty.fingerprint).toBe(plain.fingerprint);
+    const { assets: _none, ...withoutField } = withEmpty;
+    expect(await computeArtworkVocabularyFingerprint(withoutField)).toBe(
+      plain.fingerprint,
+    );
+  });
+
+  it("changes the fingerprint when an asset is added", async () => {
+    const plain = await release();
+    const added = await release((doc) => {
+      doc.assets = [newAsset()];
     });
-    expect(built.issues).toEqual([]);
-    expect(built.document.assets).toHaveLength(1);
-    const parsed = await parseArtworkVocabulary(built.document, {
-      baseline: bundled,
+    expect(added.fingerprint).not.toBe(plain.fingerprint);
+  });
+
+  it("adds the release's assets to the effective catalogue", async () => {
+    const doc = await release((doc) => {
+      doc.assets = [newAsset()];
     });
+    const vocabulary = compiled(doc);
+    const assets = effectiveArtworkAssets(seedArtwork, vocabulary);
+    expect(assets).toHaveLength(seedArtwork.length + 1);
+    expect(assets.at(-1)?.id).toBe("npc-fantasy-rogue-99");
+    expect(fitsCatalogue(seedArtwork, vocabulary)).toBe(true);
+  });
+
+  it("lets the seed win when a release asset reuses a seed id", async () => {
+    const taken = seedArtwork[0]!;
+    const doc = await release((doc) => {
+      doc.assets = [{ ...structuredClone(taken), alt: "Replaced." }];
+    });
+    const assets = withReleaseAssets(seedArtwork, compiled(doc));
+    expect(assets).toHaveLength(seedArtwork.length);
+    expect(assets.find((a) => a.id === taken.id)?.alt).toBe(taken.alt);
+  });
+
+  it("never adds assets under the bundled vocabulary", () => {
+    expect(
+      effectiveArtworkAssets(seedArtwork, getBundledArtworkVocabulary()),
+    ).toBe(seedArtwork);
+  });
+
+  it("does not fit when an added asset is not a valid catalogue entry", async () => {
+    const doc = await release((doc) => {
+      doc.assets = [{ ...newAsset(), primaryCues: ["not-a-word"] }];
+    });
+    expect(fitsCatalogue(seedArtwork, compiled(doc))).toBe(false);
+  });
+
+  it("refuses a document that adds the same asset twice", async () => {
+    const doc = await release((doc) => {
+      doc.assets = [newAsset(), newAsset()];
+    });
+    const parsed = await parseArtworkVocabulary(doc, {
+      baseline: BUNDLED_ARTWORK_VOCABULARY,
+    });
+    expect(parsed).toEqual({
+      ok: false,
+      issues: ['Asset "npc-fantasy-rogue-99" is added twice'],
+    });
+  });
+
+  it("parses a signed release that adds an asset", async () => {
+    const doc = await release((doc) => {
+      doc.assets = [newAsset()];
+    });
+    const parsed = await parseArtworkVocabulary(
+      JSON.parse(JSON.stringify(doc)),
+      { baseline: BUNDLED_ARTWORK_VOCABULARY },
+    );
     expect(parsed.ok).toBe(true);
-    const compiled = compileArtworkVocabulary(built.document);
-    expect(fitsCatalogue(seedArtwork, compiled)).toBe(true);
+  });
 
-    const effective = effectiveArtworkAssets(seedArtwork, compiled);
-    expect(effective).toHaveLength(seedArtwork.length + 1);
-    expect(effective.find((a) => a.id === noble.id)?.featureCues).toEqual([
-      "scarred",
+  it("holds a seed of 138 plus a full release within the catalogue budget", () => {
+    const added = Array.from({ length: 300 }, (_, i) =>
+      newAsset(`npc-fantasy-rogue-${String(i + 100)}`),
+    );
+    expect(parseCatalogue([...seedArtwork, ...added])).toHaveLength(
+      seedArtwork.length + 300,
+    );
+  });
+});
+
+describe("buildArtworkRelease with added assets", () => {
+  it("puts the added assets in the document, sorted by id", async () => {
+    const { document, issues } = await build([
+      newAsset("npc-fantasy-rogue-99"),
+      newAsset("npc-fantasy-rogue-98"),
     ]);
-
-    const plainReady = await readyArtworkCatalogue(seedArtwork);
-    const releaseReady = await readyArtworkCatalogue(
-      effective,
-      compiled.fingerprint,
-      seedArtwork,
-    );
-    if (plainReady.status !== "ready" || releaseReady.status !== "ready")
-      throw new Error("not ready");
-    expect(releaseReady.catalogueVersion).toBe(plainReady.catalogueVersion);
-    expect(releaseReady.publicAssetIds.has(noble.id)).toBe(true);
-    expect(releaseReady.publicAssets?.get(noble.id)).toBeDefined();
+    expect(issues.filter((i) => i.severity === "error")).toEqual([]);
+    expect(document.assets?.map((a) => a.id)).toEqual([
+      "npc-fantasy-rogue-98",
+      "npc-fantasy-rogue-99",
+    ]);
   });
 
-  it("ignores a release asset whose id is now in the seed (seed wins)", async () => {
-    const existingSeed = seedArtwork.find((a) => a.type === "npc")!;
-    const shadowed = makeNpcAsset(existingSeed.id, {
-      alt: "Old runtime asset that should lose to seed.",
-    });
-    const extra = makeNpcAsset("npc-fantasy-noble-98");
-    const built = await buildArtworkRelease({
-      bundled,
-      words: [],
-      tags: [],
-      seed: seedArtwork,
-      assets: [extra],
-      release: 4,
-    });
-    expect(built.issues).toEqual([]);
-    const compiled = compileArtworkVocabulary({
-      ...built.document,
-      assets: [shadowed, extra],
-    });
-    const effective = effectiveArtworkAssets(seedArtwork, compiled);
-    expect(effective).toHaveLength(seedArtwork.length + 1);
-    expect(effective.find((a) => a.id === existingSeed.id)?.alt).toBe(
-      existingSeed.alt,
+  it("refuses more added assets than one release may carry", async () => {
+    const many = Array.from({ length: 301 }, (_, i) =>
+      newAsset(`npc-fantasy-rogue-${String(i + 100)}`),
+    );
+    const { issues } = await build(many);
+    expect(issues.map((i) => i.code)).toContain("too-large");
+  });
+
+  it("leaves the field out when nothing is added", async () => {
+    const { document } = await build([]);
+    expect("assets" in document).toBe(false);
+  });
+
+  it("refuses an id the seed already uses", async () => {
+    const { issues } = await build([newAsset(seedArtwork[0]!.id)]);
+    expect(issues.map((i) => i.code)).toContain("asset-exists");
+  });
+
+  it("names the added asset that is not a valid entry", async () => {
+    const { issues } = await build([
+      { ...newAsset(), primaryCues: ["not-a-word"] },
+    ]);
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        code: "asset-invalid",
+        target: "asset:npc-fantasy-rogue-99",
+        severity: "error",
+      }),
     );
   });
 
-  it("rejects added assets already in the seed, duplicates, invalid tags and bad variants", async () => {
-    const existingSeed = seedArtwork.find((a) => a.type === "npc")!;
-    const inSeed = await buildArtworkRelease({
-      bundled,
+  it("applies a tag override to an added asset", async () => {
+    const asset = newAsset();
+    const { document, issues } = await buildArtworkRelease({
+      bundled: BUNDLED_ARTWORK_VOCABULARY,
       words: [],
-      tags: [],
-      seed: seedArtwork,
-      assets: [makeNpcAsset(existingSeed.id)],
-      release: 1,
-    });
-    expect(inSeed.issues.map((i) => i.code)).toContain("asset-in-seed");
-
-    const dup = await buildArtworkRelease({
-      bundled,
-      words: [],
-      tags: [],
-      seed: seedArtwork,
-      assets: [
-        makeNpcAsset("npc-fantasy-noble-97"),
-        makeNpcAsset("npc-fantasy-noble-97"),
-      ],
-      release: 1,
-    });
-    expect(dup.issues.map((i) => i.code)).toContain("asset-duplicate");
-
-    const badFeature = await buildArtworkRelease({
-      bundled,
-      words: [],
-      tags: [],
-      seed: seedArtwork,
-      assets: [
-        makeNpcAsset("npc-fantasy-noble-96", {
-          featureCues: ["forest"],
-        }),
-      ],
-      release: 1,
-    });
-    expect(badFeature.issues.map((i) => i.code)).toContain("tag-field");
-
-    const badDimensions = await buildArtworkRelease({
-      bundled,
-      words: [],
-      tags: [],
-      seed: seedArtwork,
-      assets: [
-        makeNpcAsset("npc-fantasy-noble-95", {
-          variants: {
-            ...makeNpcAsset("npc-fantasy-noble-95").variants,
-            display: {
-              ...makeNpcAsset("npc-fantasy-noble-95").variants.display,
-              width: 1280,
-              height: 720,
-            },
-          },
-        }),
-      ],
-      release: 1,
-    });
-    expect(badDimensions.issues.map((i) => i.code)).toContain("asset-invalid");
-  });
-
-  it("applies tag overrides, word renames, word usage and ancestry guard to added assets", async () => {
-    const tavernSynonyms = [
-      ...(bundled.entries.find((e) => e.word === "tavern")?.synonyms ?? []),
-    ];
-    const noble = makeNpcAsset("npc-fantasy-noble-94", {
-      primaryCues: ["elf", "noble"],
-      settingCues: ["tavern"],
-    });
-    const built = await buildArtworkRelease({
-      bundled,
-      words: [
-        {
-          word: "tavern",
-          facets: ["setting"],
-          synonyms: tavernSynonyms,
-          status: "renamed",
-          renamedTo: "inn-house",
-          keepOldAsSynonym: true,
-          origin: "bundled",
-          seq: 1,
-        },
-        {
-          word: "elf",
-          facets: ["ancestry"],
-          synonyms: [],
-          status: "retired",
-          origin: "bundled",
-          seq: 2,
-        },
-      ],
       tags: [
         {
-          assetId: noble.id,
-          version: noble.version,
+          assetId: asset.id,
+          version: asset.version,
           tags: {
-            primaryCues: ["elf", "noble"],
-            settingCues: ["inn-house"],
-            moodCues: ["ominous"],
+            primaryCues: [...asset.primaryCues],
+            settingCues: [],
+            moodCues: ["quiet"],
             timeCues: [],
-            demographicCues: ["female", "adult"],
             excludes: [],
+            demographicCues: [...(asset.demographicCues ?? [])],
           },
         },
       ],
       seed: seedArtwork,
-      assets: [noble],
-      release: 5,
+      assets: [asset],
+      release: 1,
     });
-    expect(built.issues.map((i) => i.code)).toContain("ancestry-in-use");
-
-    const clean = await buildArtworkRelease({
-      bundled,
-      words: [
-        {
-          word: "tavern",
-          facets: ["setting"],
-          synonyms: tavernSynonyms,
-          status: "renamed",
-          renamedTo: "inn-house",
-          keepOldAsSynonym: true,
-          origin: "bundled",
-          seq: 1,
-        },
-      ],
-      tags: [
-        {
-          assetId: noble.id,
-          version: noble.version,
-          tags: {
-            primaryCues: ["elf", "noble"],
-            settingCues: ["inn-house"],
-            moodCues: ["ominous"],
-            timeCues: [],
-            demographicCues: ["female", "adult"],
-            excludes: [],
-          },
-        },
-      ],
-      seed: seedArtwork,
-      assets: [noble],
-      release: 6,
-    });
-    expect(clean.issues).toEqual([]);
-    const effective = effectiveArtworkAssets(
-      seedArtwork,
-      compileArtworkVocabulary(clean.document),
-    );
-    const updated = effective.find((a) => a.id === noble.id)!;
-    expect(updated.moodCues).toEqual(["ominous"]);
-    expect(updated.settingCues).toEqual(["inn-house"]);
-
-    const baseUsage = artworkWordUsage(seedArtwork, []).get("noble") ?? 0;
-    const withAddedUsage =
-      artworkWordUsage(seedArtwork, [], [noble]).get("noble") ?? 0;
-    expect(withAddedUsage).toBe(baseUsage + 1);
-  });
-
-  it("raises catalogue budget to 600 assets / 1 MiB and release budget to 640 KiB / 300 assets", async () => {
-    const many = Array.from({ length: 250 }, (_, index) =>
-      makeNpcAsset(`npc-fantasy-noble-${String(index + 100)}`),
-    );
-    expect(parseCatalogue(many)).toHaveLength(250);
-
-    const tooMany = Array.from({ length: 601 }, (_, index) =>
-      makeNpcAsset(`npc-fantasy-noble-${String(index + 100)}`),
-    );
-    expect(() => parseCatalogue(tooMany)).toThrow();
-
-    const overReleaseAssets = Array.from(
-      { length: MAX_RELEASE_ASSETS + 1 },
-      (_, index) => makeNpcAsset(`npc-fantasy-noble-${String(index + 100)}`),
-    );
-    const built = await buildArtworkRelease({
-      bundled,
-      words: [],
-      tags: [],
-      seed: seedArtwork,
-      assets: overReleaseAssets,
-      release: 7,
-    });
-    expect(built.issues.map((i) => i.code)).toContain("too-large");
-    expect(MAX_VOCABULARY_DOCUMENT_BYTES).toBe(640 * 1024);
+    expect(issues.filter((i) => i.severity === "error")).toEqual([]);
+    const effective = effectiveArtworkAssets(seedArtwork, compiled(document));
+    expect(effective.find((a) => a.id === asset.id)?.moodCues).toEqual([
+      "quiet",
+    ]);
   });
 });
