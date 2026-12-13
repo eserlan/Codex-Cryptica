@@ -4,6 +4,7 @@ import {
   ArtworkGenerateRequestSchema,
   CurationReviewsSchema,
   artworkOrientationForId,
+  normalizeAdminActor,
 } from "./admin-artwork";
 
 describe("admin artwork contract", () => {
@@ -38,13 +39,25 @@ describe("admin artwork contract", () => {
       proposalKey: "k",
     };
     expect(ArtworkGenerateRequestSchema.parse(valid).prompt).toBe("p");
+    expect(
+      ArtworkGenerateRequestSchema.parse({ ...valid, reviewer: "Mira Voss" })
+        .reviewer,
+    ).toBe("Mira Voss");
     for (const bad of [
       { ...valid, prompt: "x".repeat(4001) },
       { ...valid, orientation: "square" },
       { ...valid, quality: "low" },
+      { ...valid, reviewer: "x".repeat(201) },
       { ...valid, extra: true },
     ]) {
       expect(ArtworkGenerateRequestSchema.safeParse(bad).success).toBe(false);
     }
+  });
+
+  it("normalizes and bounds operator actor strings", () => {
+    expect(normalizeAdminActor(undefined, "", "   ")).toBeUndefined();
+    expect(normalizeAdminActor("  Mira\t\nVoss  ")).toBe("Mira Voss");
+    expect(normalizeAdminActor(`Mira ${"x".repeat(80)}`)).toHaveLength(64);
+    expect(normalizeAdminActor(null, "Fallback")).toBe("Fallback");
   });
 });

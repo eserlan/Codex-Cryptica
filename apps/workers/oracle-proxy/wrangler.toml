@@ -222,3 +222,13 @@ namespace_id = "1355"
   [ratelimits.simple]
   limit = 120
   period = 60
+
+# Admin artwork generation calls OpenAI's image endpoint. Cap bursts per IP so a
+# misbehaving client or leaked credential cannot run up image spend.
+[[ratelimits]]
+name = "ADMIN_ARTWORK_GENERATE_RATE_LIMITER"
+namespace_id = "1363"
+
+  [ratelimits.simple]
+  limit = 20
+  period = 60

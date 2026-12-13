@@ -33,10 +33,13 @@
     bulkWord?: string;
   } = $props();
 
+  const PAGE_SIZE = 60;
+
   let type = $state("");
   let genre = $state("");
   let search = $state("");
   let selectedId = $state<string | null>(null);
+  let visibleCount = $state(PAGE_SIZE);
 
   const vocabulary = $derived.by(() => {
     try {
@@ -46,16 +49,22 @@
     }
   });
   const facets = $derived(assetTypesAndGenres(assets));
-  const shown = $derived(
-    assets
-      .filter(
-        (a) =>
-          (!type || a.type === type) &&
-          (!genre || (a.genres as readonly string[]).includes(genre)) &&
-          (!search || a.id.includes(search.toLowerCase())),
-      )
-      .slice(0, 60),
+  const filtered = $derived(
+    assets.filter(
+      (a) =>
+        (!type || a.type === type) &&
+        (!genre || (a.genres as readonly string[]).includes(genre)) &&
+        (!search || a.id.includes(search.toLowerCase())),
+    ),
   );
+  const shown = $derived(filtered.slice(0, visibleCount));
+
+  $effect(() => {
+    void type;
+    void genre;
+    void search;
+    visibleCount = PAGE_SIZE;
+  });
   const selected = $derived(assets.find((a) => a.id === selectedId));
   const overrideOf = (asset: ArtworkAsset) =>
     draft.tags.find(
@@ -106,6 +115,23 @@
       </li>
     {/each}
   </ul>
+
+  {#if filtered.length > PAGE_SIZE}
+    <div class="flex flex-wrap items-center gap-2 text-xs text-theme-text">
+      <span data-testid="tag-editor-count">
+        Showing {shown.length} of {filtered.length} assets
+      </span>
+      {#if filtered.length > visibleCount}
+        <button
+          type="button"
+          class="rounded border border-theme-text px-2 py-1 hover:underline"
+          onclick={() => (visibleCount += PAGE_SIZE)}
+        >
+          Show more
+        </button>
+      {/if}
+    </div>
+  {/if}
 
   {#if !vocabulary}
     <p role="alert">The draft vocabulary could not be read.</p>

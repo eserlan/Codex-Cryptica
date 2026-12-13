@@ -8,11 +8,11 @@ import { isOriginAllowed, withAdminCors, type CorsEnv } from "./cors";
  * the same as an unknown path, so probing cannot tell that the route exists;
  * with no `CLOUD_BACKUP_ADMIN_TOKEN` configured, nothing is an admin.
  */
-export function checkAdminAccess(
+export async function checkAdminAccess(
   request: Request,
   env: CloudBackupEnv,
-): Response | null {
-  if (!isAdmin(request, env)) {
+): Promise<Response | null> {
+  if (!(await isAdmin(request, env))) {
     return json(request, { error: { message: "Not found" } }, 404);
   }
   if (!env.BUCKET) {

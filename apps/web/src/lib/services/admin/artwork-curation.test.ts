@@ -365,7 +365,36 @@ describe("ArtworkCurationService", () => {
     ]);
     for (const [, init] of fetchImpl.mock.calls) {
       expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer t");
+      expect(new Headers(init?.headers).has("X-Admin-Actor")).toBe(false);
     }
+  });
+
+  it("forwards X-Admin-Actor on generate and upload when reviewer/actor is provided", async () => {
+    const fetchImpl = vi.fn(async () => new Response("{}"));
+    const service = new ArtworkCurationService(
+      fetchImpl as unknown as typeof fetch,
+      "https://w.test",
+    );
+    await service.generate("t", {
+      prompt: "p",
+      orientation: "portrait",
+      quality: "high",
+      proposalKey: "k",
+      reviewer: "  Mira Voss  ",
+    });
+    await service.upload(
+      "t",
+      "npc-fantasy-smith-01",
+      "display",
+      new Blob(["x"], { type: "image/webp" }),
+      "  Mira Voss  ",
+    );
+    expect(
+      new Headers(fetchImpl.mock.calls[0]?.[1]?.headers).get("X-Admin-Actor"),
+    ).toBe("Mira Voss");
+    expect(
+      new Headers(fetchImpl.mock.calls[1]?.[1]?.headers).get("X-Admin-Actor"),
+    ).toBe("Mira Voss");
   });
 
   it("configures GENERATE_CLIENT_TIMEOUT_MS below Cloudflare's 100s timeout and attaches a composed signal to generate", async () => {

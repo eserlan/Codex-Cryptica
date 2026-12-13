@@ -54,8 +54,29 @@ export const ArtworkGenerateRequestSchema = z
     orientation: z.enum(["portrait", "landscape"]),
     quality: z.enum(["medium", "high"]),
     proposalKey: z.string().trim().min(1).max(512),
+    reviewer: z.string().max(200).optional(),
   })
   .strict();
 export type ArtworkGenerateRequest = z.infer<
   typeof ArtworkGenerateRequestSchema
 >;
+
+/** Normalizes an optional operator/reviewer name to a single-line <=64-char audit actor. */
+export function normalizeAdminActor(
+  ...candidates: unknown[]
+): string | undefined {
+  for (const candidate of candidates) {
+    if (typeof candidate !== "string") continue;
+    const normalized = Array.from(candidate, (ch) => {
+      const code = ch.charCodeAt(0);
+      return code < 0x20 || code === 0x7f ? " " : ch;
+    })
+      .join("")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 64)
+      .trim();
+    if (normalized.length > 0) return normalized;
+  }
+  return undefined;
+}

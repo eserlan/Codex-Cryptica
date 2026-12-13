@@ -22,18 +22,25 @@ const request = (code?: string) =>
   });
 
 describe("cloud backup credentials", () => {
-  it("supports bearer and bare tokens, while rejecting empty credentials", () => {
+  it("supports bearer and bare tokens, while rejecting empty, differing-length, and differing-byte credentials in constant time", async () => {
     expect(bearerToken(request("Bearer abc  "))).toBe("abc");
     expect(bearerToken(request("abc"))).toBe("abc");
     expect(bearerToken(request(""))).toBeNull();
     expect(bearerToken(request())).toBeNull();
+    const env = { CLOUD_BACKUP_ADMIN_TOKEN: "secret" };
+    expect(await isAdmin(request("secret"), env)).toBe(true);
+    expect(await isAdmin(request("Bearer secret"), env)).toBe(true);
+    expect(await isAdmin(request("secreu"), env)).toBe(false);
+    expect(await isAdmin(request("xecret"), env)).toBe(false);
+    expect(await isAdmin(request("sec"), env)).toBe(false);
+    expect(await isAdmin(request("secret-extra"), env)).toBe(false);
+    expect(await isAdmin(request(""), env)).toBe(false);
+    expect(await isAdmin(request("Bearer   "), env)).toBe(false);
+    expect(await isAdmin(request(), env)).toBe(false);
+    expect(await isAdmin(request("secret"), {})).toBe(false);
     expect(
-      isAdmin(request("secret"), { CLOUD_BACKUP_ADMIN_TOKEN: "secret" }),
-    ).toBe(true);
-    expect(
-      isAdmin(request("wrong"), { CLOUD_BACKUP_ADMIN_TOKEN: "secret" }),
+      await isAdmin(request("secret"), { CLOUD_BACKUP_ADMIN_TOKEN: "" }),
     ).toBe(false);
-    expect(isAdmin(request("secret"), {})).toBe(false);
   });
 
   it("generates independent owner codes and stable SHA-256 hashes", async () => {

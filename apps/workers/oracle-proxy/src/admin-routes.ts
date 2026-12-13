@@ -165,13 +165,13 @@ function routeReports(
   return notFound(request);
 }
 
-function dispatchAdminRoute(
+async function dispatchAdminRoute(
   request: Request,
   env: AdminArtworkEnv,
   pathname: string,
   deps?: AdminRouteDeps,
-): Promise<Response> | Response {
-  const denied = checkAdminAccess(request, env);
+): Promise<Response> {
+  const denied = await checkAdminAccess(request, env);
   if (denied) return denied;
 
   const [section, id, ...rest] = pathname

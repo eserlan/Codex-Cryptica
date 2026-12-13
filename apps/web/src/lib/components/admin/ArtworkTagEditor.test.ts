@@ -227,3 +227,69 @@ describe("tag editor: several assets", () => {
     );
   });
 });
+
+describe("tag editor: pagination", () => {
+  function manyAssets(count: number) {
+    return Array.from({ length: count }, (_, index) => ({
+      ...structuredClone(index % 2 === 0 ? npc : location),
+      id: `${index % 2 === 0 ? "npc" : "loc"}-fantasy-item-${String(index + 1).padStart(3, "0")}`,
+    }));
+  }
+
+  it("paginates beyond 60 assets with a count notice, load-more button, and resets on filter changes", async () => {
+    const service = makeService();
+    render(ArtworkTagEditor, {
+      props: {
+        service,
+        token: "admin",
+        draft: makeDraft(),
+        assets: manyAssets(130),
+        reviewer: "Mira",
+        onchanged: vi.fn(),
+      },
+    });
+
+    const list = () => within(screen.getByRole("list", { name: "Assets" }));
+    expect(list().getAllByRole("button")).toHaveLength(60);
+    expect(screen.getByTestId("tag-editor-count").textContent?.trim()).toBe(
+      "Showing 60 of 130 assets",
+    );
+
+    await fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    expect(list().getAllByRole("button")).toHaveLength(120);
+    expect(screen.getByTestId("tag-editor-count").textContent?.trim()).toBe(
+      "Showing 120 of 130 assets",
+    );
+
+    // Changing a filter resets visibleCount back to 60.
+    await fireEvent.change(screen.getByLabelText("Type"), {
+      target: { value: "npc" },
+    });
+    expect(list().getAllByRole("button")).toHaveLength(60);
+    expect(screen.getByTestId("tag-editor-count").textContent?.trim()).toBe(
+      "Showing 60 of 65 assets",
+    );
+
+    await fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    expect(list().getAllByRole("button")).toHaveLength(65);
+    expect(screen.getByTestId("tag-editor-count").textContent?.trim()).toBe(
+      "Showing 65 of 65 assets",
+    );
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+
+    // Filtering via search resets visibleCount and hides the notice when <= 60 match.
+    await fireEvent.input(screen.getByLabelText("Find asset"), {
+      target: { value: "001" },
+    });
+    expect(list().getAllByRole("button")).toHaveLength(1);
+    expect(screen.queryByTestId("tag-editor-count")).toBeNull();
+
+    await fireEvent.input(screen.getByLabelText("Find asset"), {
+      target: { value: "" },
+    });
+    expect(list().getAllByRole("button")).toHaveLength(60);
+    expect(screen.getByTestId("tag-editor-count").textContent?.trim()).toBe(
+      "Showing 60 of 65 assets",
+    );
+  });
+});

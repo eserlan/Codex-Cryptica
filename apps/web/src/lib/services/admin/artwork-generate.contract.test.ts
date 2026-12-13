@@ -337,4 +337,93 @@ describe("Artwork generation cross-layer contract (#5926)", () => {
     expect(error.details).toEqual({ code: "ADMIN_INTERNAL_ERROR" });
     expect(error.message).not.toContain(ADMIN_TOKEN);
   });
+
+  it("surfaces CORS-safe 429 RATE_LIMITED when ADMIN_ARTWORK_GENERATE_RATE_LIMITER denies", async () => {
+    const limit = vi.fn(async () => ({ success: false }));
+    const openAiFetch = vi.fn();
+    const env = makeEnv({
+      ADMIN_ARTWORK_GENERATE_RATE_LIMITER: { limit },
+    });
+    const service = new ArtworkCurationService(
+      browserCorsFetch("https://staging.codexcryptica.com", env, {
+        fetchImpl: openAiFetch as unknown as typeof fetch,
+      }),
+      WORKER_BASE,
+    );
+
+    const error = await service
+      .generate(ADMIN_TOKEN, { ...SAMPLE_INPUT, reviewer: "Mira" })
+      .catch((cause) => cause);
+
+    expect(error).toBeInstanceOf(AdminConsoleError);
+    expect(error.status).toBe(429);
+    expect(error.details).toEqual({ code: "RATE_LIMITED" });
+    expect(error.message).toMatch(/Too many/i);
+    expect(limit).toHaveBeenCalledTimes(1);
+    expect(openAiFetch).not.toHaveBeenCalled();
+  });
+
+  it("records actor, key, and sha256 in audit logs across generate, upload, and listAudit", async () => {
+    const env = makeEnv();
+    const openAiFetch = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ data: [{ b64_json: "AQID" }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+    const service = new ArtworkCurationService(
+      browserCorsFetch("https://staging.codexcryptica.com", env, {
+        fetchImpl: openAiFetch as unknown as typeof fetch,
+      }),
+      WORKER_BASE,
+    );
+
+    await service.generate(ADMIN_TOKEN, {
+      ...SAMPLE_INPUT,
+      reviewer: "Mira Voss",
+    });
+
+    // Minimal valid lossy VP8 WebP matching portrait display dimensions (768x1024).
+    const webp = new Uint8Array(40);
+    webp.set(new TextEncoder().encode("RIFF"), 0);
+    webp.set(new TextEncoder().encode("WEBPVP8 "), 8);
+    webp.set([32, 0, 0, 0], 4);
+    webp.set([20, 0, 0, 0], 16);
+    webp[20] = 0x30;
+    webp.set([0x9d, 0x01, 0x2a], 23);
+    webp[26] = 768 & 0xff;
+    webp[27] = (768 >> 8) & 0x3f;
+    webp[28] = 1024 & 0xff;
+    webp[29] = (1024 >> 8) & 0x3f;
+    webp[30] = 0x01;
+
+    const uploaded = await service.upload(
+      ADMIN_TOKEN,
+      "npc-pirate-official-01",
+      "display",
+      new Blob([webp], { type: "image/webp" }),
+      "Mira Voss",
+    );
+
+    const audit = await service.listAudit(ADMIN_TOKEN, null);
+    const uploadEntry = audit.entries.find(
+      (entry) => entry.action === "artwork.upload",
+    );
+    const generateEntry = audit.entries.find(
+      (entry) => entry.action === "artwork.generate",
+    );
+    expect(generateEntry).toMatchObject({
+      action: "artwork.generate",
+      target: { kind: "artwork", id: SAMPLE_INPUT.proposalKey },
+      actor: "Mira Voss",
+    });
+    expect(uploadEntry).toMatchObject({
+      action: "artwork.upload",
+      target: { kind: "artwork", id: "npc-pirate-official-01-display" },
+      actor: "Mira Voss",
+      key: uploaded.key,
+      sha256: uploaded.sha256,
+    });
+  });
 });

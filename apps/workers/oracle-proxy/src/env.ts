@@ -51,4 +51,7 @@ export interface Env extends CorsEnv {
   SHARE_CREATE_RATE_LIMITER?: {
     limit: (options: { key: string }) => Promise<{ success: boolean }>;
   };
+  ADMIN_ARTWORK_GENERATE_RATE_LIMITER?: {
+    limit: (options: { key: string }) => Promise<{ success: boolean }>;
+  };
 }

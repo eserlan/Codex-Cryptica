@@ -101,6 +101,7 @@ export interface CallOptions {
   body?: unknown;
   /** Sent as-is, for binary uploads; `body` is JSON-encoded instead. */
   raw?: Blob;
+  headers?: Record<string, string>;
   signal?: AbortSignal;
   timeoutMs?: number;
   notFound?: string;
@@ -118,6 +119,7 @@ function summariseEntities(raw: unknown): EntitySummary[] {
 
 function requestInit(credential: string, options: CallOptions): RequestInit {
   const headers: Record<string, string> = {
+    ...options.headers,
     Authorization: `Bearer ${credential}`,
   };
   const hasBody = options.body !== undefined;
