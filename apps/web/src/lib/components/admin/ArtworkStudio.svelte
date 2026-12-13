@@ -8,6 +8,7 @@
    */
   import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
   import type { ArtProposal } from "@codex/adventure-artwork-engine/curation";
+  import type { ArtworkVocabulary } from "@codex/adventure-artwork-engine/vocabulary";
   import { ARTWORK_ID_PATTERN } from "schema";
   import { AdminConsoleError } from "#lib/services/admin/admin-console.js";
   import {
@@ -34,6 +35,7 @@
     token,
     proposal,
     catalogue,
+    vocabulary,
     reviewer,
     onadded,
     onclose,
@@ -44,6 +46,8 @@
     proposal: ArtProposal;
     /** Every asset an id may clash with: the live catalogue and the draft's additions. */
     catalogue: readonly ArtworkAsset[];
+    /** Active vocabulary release for feature/custom cue extraction and validation. */
+    vocabulary?: ArtworkVocabulary;
     /** Recorded on the draft change; publishing waits until it is entered. */
     reviewer: string;
     onadded?: (asset: ArtworkAsset) => void;
@@ -68,6 +72,7 @@
     null,
   );
   let generatedPrompt = $state<string | null>(null);
+  let generatedModel = $state<string | null>(null);
   let variantUrls = $state<Record<"preview" | "display", string> | null>(null);
   let published = $state<Record<
     "preview" | "display",
@@ -98,6 +103,7 @@
     variantUrls = null;
     variants = null;
     generatedPrompt = null;
+    generatedModel = null;
   }
 
   $effect(() => {
@@ -135,6 +141,8 @@
     if (disposed) return;
     variants = encoded;
     generatedPrompt = sentPrompt;
+    generatedModel =
+      typeof result.model === "string" ? result.model.trim() || null : null;
     const previewUrl = track(encoded.preview.blob);
     const displayUrl = track(encoded.display.blob);
     if (previewUrl && displayUrl) {
@@ -249,14 +257,16 @@
           id: publishedId ?? id,
           alt,
           prompt: generatedPrompt,
+          ...(generatedModel ? { model: generatedModel } : {}),
           date: new Date().toISOString().slice(0, 10),
           preview: published.preview,
           display: published.display,
+          ...(vocabulary ? { vocabulary } : {}),
         })
       : null,
   );
   const entryProblem = $derived(
-    entry ? checkCatalogueEntry(entry, catalogue) : null,
+    entry ? checkCatalogueEntry(entry, catalogue, vocabulary) : null,
   );
 
   const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`;

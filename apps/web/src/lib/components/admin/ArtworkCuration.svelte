@@ -458,6 +458,7 @@
         {token}
         proposal={studio}
         catalogue={takenAssets}
+        vocabulary={live}
         {reviewer}
         onadded={(asset) => (draftAssets = [...draftAssets, asset])}
         onclose={() => (studio = null)}

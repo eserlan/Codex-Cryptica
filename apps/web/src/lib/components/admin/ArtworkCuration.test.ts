@@ -348,7 +348,7 @@ describe("artwork curation: studio", () => {
     expect(addAsset).toHaveBeenCalledTimes(1);
     const [, asset, input] = addAsset.mock.calls[0];
     expect(asset.id).toBe(id);
-    expect(asset.provenance.model).toBe("gpt-image-2");
+    expect(asset.provenance.model).toBe("gpt-image-1");
     expect(input).toEqual({ reviewer: "Mira" });
     expect(studio.queryByText(/seed\.ts/)).toBeNull();
     // The draft now lists this id; it is the artwork's own, not a clash.
@@ -523,6 +523,182 @@ describe("artwork curation: studio", () => {
     })) as HTMLButtonElement;
     expect(publish.disabled).toBe(true);
     expect(studio.getByText(/Enter your reviewer name above/)).toBeTruthy();
+  });
+
+  it("falls back to the default model when the Worker omits or returns a blank model", async () => {
+    const { service, addAsset } = setup();
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "   ",
+    });
+    vi.spyOn(service, "upload").mockImplementation(
+      async (_token, _id, variant) =>
+        variant === "display"
+          ? uploaded("display", 768, 1024)
+          : uploaded("preview", 240, 320),
+    );
+    const studio = await openStudio(service);
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    await fireEvent.click(
+      await studio.findByRole("button", { name: /^Publish$/ }),
+    );
+    await studio.findByTestId("catalogue-added");
+    expect(addAsset.mock.calls[0][1].provenance.model).toBe("gpt-image-2");
+  });
+
+  it("seeds Studio prompts with full-body creature framing for monster proposals", async () => {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(makeDraft());
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [
+        {
+          ...demandRow(),
+          signature: "1".repeat(64),
+          type: "monster",
+          genre: "fantasy",
+          knownCues: ["dragon"],
+          demographicCues: [],
+          observationCount: 12,
+        },
+      ],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({
+      reviews: { "monster:fantasy:dragon:dragon:any": "approved" },
+    });
+    const generate = vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-2",
+    });
+    render(ArtworkCuration, {
+      props: { service, token: "admin", vocabularyService },
+    });
+
+    const card = (await screen.findAllByTestId("artwork-proposal"))[0];
+    await fireEvent.click(
+      await within(card).findByRole("button", { name: /Studio/ }),
+    );
+    const studio = within(screen.getByTestId("artwork-studio"));
+    const promptInput = studio.getByLabelText(/Prompt/) as HTMLTextAreaElement;
+    expect(promptInput.value).toContain("clear full-body silhouette");
+    expect(promptInput.value).not.toContain("expressive bust or half-body");
+
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    expect(generate).toHaveBeenCalledWith(
+      "admin",
+      expect.objectContaining({
+        orientation: "portrait",
+        prompt: expect.stringContaining("clear full-body silhouette"),
+      }),
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("preserves NPC featureCues from the active vocabulary release through Studio publish", async () => {
+    const stagingFp = "d".repeat(64);
+    const featureVocab = compileArtworkVocabulary({
+      ...BUNDLED_ARTWORK_VOCABULARY,
+      fingerprint: stagingFp,
+      entries: [
+        ...BUNDLED_ARTWORK_VOCABULARY.entries,
+        { word: "scarred", facets: ["feature"], synonyms: [] },
+      ],
+    });
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(
+      makeDraft({
+        environments: [
+          {
+            environment: "staging",
+            fingerprint: stagingFp,
+            release: 4,
+            bundled: false,
+            recent: [],
+            healthy: true,
+          },
+          {
+            environment: "prod",
+            fingerprint: null,
+            release: null,
+            bundled: true,
+            recent: [],
+            healthy: true,
+          },
+        ],
+      }),
+    );
+    vi.spyOn(vocabularyService, "vocabularyFor").mockResolvedValue(
+      featureVocab,
+    );
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(
+      new Map([[stagingFp, featureVocab]]),
+    );
+    const addAsset = vi
+      .spyOn(vocabularyService, "addAsset")
+      .mockImplementation(async (_token, asset) => ({
+        assetId: asset.id,
+        draftRevision: 1,
+      }));
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [
+        {
+          ...demandRow(),
+          signature: "f".repeat(64),
+          vocabularyVersion: stagingFp,
+          type: "npc",
+          genre: "fantasy",
+          knownCues: ["official", "scarred"],
+          demographicCues: ["female"],
+          observationCount: 15,
+        },
+      ],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({
+      reviews: { "npc:fantasy:official:official:female": "approved" },
+    });
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-1.5",
+    });
+    vi.spyOn(service, "upload").mockImplementation(
+      async (_token, _id, variant) =>
+        variant === "display"
+          ? uploaded("display", 768, 1024)
+          : uploaded("preview", 240, 320),
+    );
+    render(ArtworkCuration, {
+      props: {
+        service,
+        token: "admin",
+        vocabularyService,
+        storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+      },
+    });
+
+    const card = (await screen.findAllByTestId("artwork-proposal"))[0];
+    await fireEvent.click(
+      await within(card).findByRole("button", { name: /Studio/ }),
+    );
+    const studio = within(screen.getByTestId("artwork-studio"));
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    await fireEvent.click(
+      await studio.findByRole("button", { name: /^Publish$/ }),
+    );
+    await studio.findByTestId("catalogue-added");
+    expect(addAsset).toHaveBeenCalledTimes(1);
+    const [, asset] = addAsset.mock.calls[0];
+    expect(asset.featureCues).toEqual(["scarred"]);
+    expect(asset.provenance.model).toBe("gpt-image-1.5");
   });
 });
 
