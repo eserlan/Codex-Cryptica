@@ -1,5 +1,6 @@
 import {
   isMoodCue,
+  isNpcFeatureCue,
   isSettingCue,
   isTimeCue,
   parseCatalogue,
@@ -93,6 +94,9 @@ export function suggestedAlt(proposal: ArtProposal): string {
 export function housePrompt(proposal: ArtProposal): string {
   const palette = `cohesive ${proposal.genre.replaceAll("-", " ")} palette`;
   const tail = `Atmospheric lighting, ${palette}. No text, watermarks, borders or UI.`;
+  if (proposal.type === "monster") {
+    return `Painterly tabletop RPG creature illustration, vertical 3:4 portrait, clear full-body silhouette: ${proposalSubject(proposal)}. ${tail}`;
+  }
   return orientationFor(proposal.type) === "portrait"
     ? `Painterly tabletop RPG character illustration, vertical 3:4 portrait, expressive bust or half-body: ${proposalSubject(proposal)}. ${tail}`
     : `Painterly tabletop RPG environment illustration, wide 16:9 scene: ${proposalSubject(proposal)}. ${tail}`;
@@ -127,9 +131,11 @@ export interface CatalogueEntryInput {
   id: string;
   alt: string;
   prompt: string;
+  model?: string;
   date: string;
   preview: PublishedVariant;
   display: PublishedVariant;
+  vocabulary?: ArtworkVocabulary;
 }
 
 const variantOf = (published: PublishedVariant) => ({
@@ -143,44 +149,58 @@ const variantOf = (published: PublishedVariant) => ({
 
 /** The catalogue entry for a published image, as the next release will carry it. */
 export function catalogueEntry(input: CatalogueEntryInput): ArtworkAsset {
-  const { proposal } = input;
-  const optional = proposal.optionalCues;
-  return {
-    id: input.id,
-    version: 1,
-    type: proposal.type,
-    genres: [proposal.genre],
-    primaryCues: [...proposal.requiredPrimary],
-    ...(proposal.type === "npc"
-      ? { demographicCues: [...proposal.requiredDemographic] }
-      : {}),
-    settingCues: optional.filter(isSettingCue),
-    moodCues: optional.filter(isMoodCue),
-    timeCues: optional.filter(isTimeCue),
-    excludes: [],
-    alt: input.alt.trim(),
-    variants: {
-      preview: variantOf(input.preview),
-      display: variantOf(input.display),
-    },
-    origin: "team-generated-ai",
-    provenance: {
-      tool: "OpenAI image generation",
-      model: ARTWORK_MODEL,
-      generatedAt: input.date,
-      prompt: input.prompt,
-      creator: "Codex Cryptica Team",
-      distributionBasis: "First-party team-generated artwork",
-      referencePermissions: "None required",
-      attribution: "Codex Cryptica Team (AI-assisted)",
-    },
-    review: {
-      status: "approved",
-      reviewer: "Codex Cryptica Team",
-      date: input.date,
-      notes: "Reviewed in the admin artwork console.",
-    },
+  const build = (): ArtworkAsset => {
+    const { proposal } = input;
+    const optional = proposal.optionalCues;
+    const featureCues =
+      proposal.type === "npc"
+        ? [...new Set(optional.filter(isNpcFeatureCue))].slice(0, 4)
+        : [];
+    const model =
+      typeof input.model === "string" && input.model.trim()
+        ? input.model.trim()
+        : ARTWORK_MODEL;
+    return {
+      id: input.id,
+      version: 1,
+      type: proposal.type,
+      genres: [proposal.genre],
+      primaryCues: [...proposal.requiredPrimary],
+      ...(proposal.type === "npc"
+        ? { demographicCues: [...proposal.requiredDemographic] }
+        : {}),
+      ...(featureCues.length ? { featureCues } : {}),
+      settingCues: optional.filter(isSettingCue),
+      moodCues: optional.filter(isMoodCue),
+      timeCues: optional.filter(isTimeCue),
+      excludes: [],
+      alt: input.alt.trim(),
+      variants: {
+        preview: variantOf(input.preview),
+        display: variantOf(input.display),
+      },
+      origin: "team-generated-ai",
+      provenance: {
+        tool: "OpenAI image generation",
+        model,
+        generatedAt: input.date,
+        prompt: input.prompt,
+        creator: "Codex Cryptica Team",
+        distributionBasis: "First-party team-generated artwork",
+        referencePermissions: "None required",
+        attribution: "Codex Cryptica Team (AI-assisted)",
+      },
+      review: {
+        status: "approved",
+        reviewer: "Codex Cryptica Team",
+        date: input.date,
+        notes: "Reviewed in the admin artwork console.",
+      },
+    };
   };
+  return input.vocabulary
+    ? withArtworkVocabulary(input.vocabulary, build)
+    : build();
 }
 
 /**
@@ -190,9 +210,12 @@ export function catalogueEntry(input: CatalogueEntryInput): ArtworkAsset {
 export function checkCatalogueEntry(
   entry: ArtworkAsset,
   catalogue: readonly ArtworkAsset[],
+  vocabulary?: ArtworkVocabulary,
 ): string | null {
   try {
-    parseCatalogue([...catalogue, entry]);
+    const validate = () => parseCatalogue([...catalogue, entry]);
+    if (vocabulary) withArtworkVocabulary(vocabulary, validate);
+    else validate();
     return null;
   } catch (cause) {
     const issues = (cause as { issues?: { message: string }[] }).issues;
@@ -484,7 +507,7 @@ export class ArtworkCurationService extends AdminConsoleService {
     },
     signal?: AbortSignal,
   ) {
-    return this.call<{ image: string; model: string } & Audited>(
+    return this.call<{ image: string; model?: string } & Audited>(
       "/api/admin/artwork/generate",
       token,
       { method: "POST", body: input, signal },
