@@ -243,6 +243,28 @@ describe("magic systems topic hub config (#5680)", () => {
     ).toContain("answer-create-original-magic-system");
   });
 
+  it("offers the hard and soft choice before the creation guide", () => {
+    const creation = CONFIG.pathways.find(
+      (pathway) => pathway.id === "creation",
+    );
+    const answerHref = "/answers/hard-vs-soft-magic-systems";
+    const answer = getAnswer("hard-vs-soft-magic-systems");
+
+    expect(creation?.links[0]).toMatchObject({
+      href: answerHref,
+      badge: "Choose an Approach",
+    });
+    expect(answer?.relatedTopics.map((topic) => topic.href)).toContain(
+      CONFIG.canonicalPath,
+    );
+    expect(answer?.discovery?.clusters).toContain("magic-systems");
+    expect(answer?.discovery?.relatedIntents).toContain("topic-magic-systems");
+    expect(
+      topicEntries.find((entry) => entry.id === "topic-magic-systems")
+        ?.relatedIntents,
+    ).toContain("answer-hard-vs-soft-magic-systems");
+  });
+
   it("registers topic-magic-systems as a live indexable hub in discovery entries", () => {
     const entry = topicEntries.find(
       (candidate) => candidate.id === "topic-magic-systems",

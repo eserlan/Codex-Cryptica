@@ -13,7 +13,11 @@ import {
   type PublishedVariant,
 } from "#lib/services/admin/artwork-curation.js";
 import { ArtworkVocabularyService } from "#lib/services/admin/artwork-vocabulary.js";
-import { getBundledArtworkVocabulary } from "@codex/adventure-artwork-engine/vocabulary";
+import {
+  BUNDLED_ARTWORK_VOCABULARY,
+  compileArtworkVocabulary,
+  getBundledArtworkVocabulary,
+} from "@codex/adventure-artwork-engine/vocabulary";
 import { makeDraft } from "./artwork-vocabulary-test-utils.js";
 
 vi.mock("#lib/services/admin/webp-variants.js", () => ({
@@ -934,5 +938,537 @@ describe("artwork curation: live release and vocabulary", () => {
       "Use 1 to 64",
     );
     expect(storage.store.has("codex-admin-reviewer-name")).toBe(false);
+  });
+});
+
+describe("artwork curation: priority open in studio and staging vocabulary", () => {
+  const prodFp = "c".repeat(64);
+  const stagingFp = "d".repeat(64);
+
+  const stagingOnlyDraft = () =>
+    makeDraft({
+      environments: [
+        {
+          environment: "staging",
+          fingerprint: stagingFp,
+          release: 4,
+          bundled: false,
+          recent: [],
+          healthy: true,
+        },
+        {
+          environment: "prod",
+          fingerprint: null,
+          release: null,
+          bundled: true,
+          recent: [],
+          healthy: true,
+        },
+      ],
+    });
+
+  const bothDraft = () =>
+    makeDraft({
+      environments: [
+        {
+          environment: "staging",
+          fingerprint: stagingFp,
+          release: 4,
+          bundled: false,
+          recent: [],
+          healthy: true,
+        },
+        {
+          environment: "prod",
+          fingerprint: prodFp,
+          release: 3,
+          bundled: false,
+          recent: [],
+          healthy: true,
+        },
+      ],
+    });
+
+  const cyberpunkStagingVocab = () =>
+    compileArtworkVocabulary({
+      ...BUNDLED_ARTWORK_VOCABULARY,
+      fingerprint: stagingFp,
+      entries: [
+        ...BUNDLED_ARTWORK_VOCABULARY.entries,
+        { word: "netrunner", facets: ["specific-role"], synonyms: [] },
+      ],
+    });
+
+  it("opens Studio directly from an actionable priority row while staying in priority view, and omits the button on unresolvable rows", async () => {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(makeDraft());
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [
+        {
+          ...demandRow(),
+          origin: "public-generator",
+          signalKind: "generated",
+          requestedGenre: "pirate",
+          matchedGenre: null,
+          observationCount: 20,
+        },
+        {
+          ...demandRow(),
+          signature: "e".repeat(64),
+          origin: "public-generator",
+          signalKind: "generated",
+          requestedGenre: "pirate",
+          matchedGenre: null,
+          knownCues: ["human", "elf", "smith"],
+          demographicCues: [],
+          observationCount: 10,
+        },
+      ],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+    render(ArtworkCuration, {
+      props: { service, token: "admin", vocabularyService },
+    });
+
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Unmet demand" }),
+    );
+    const rows = await screen.findAllByTestId("opportunity");
+    // Report has two tables (weighted + raw); pick the actionable row first.
+    const actionableRow = rows.find((row) =>
+      row.textContent?.includes("human, official"),
+    )!;
+    const unresolvableRow = rows.find((row) =>
+      row.textContent?.includes("elf, human, smith"),
+    )!;
+    expect(
+      within(unresolvableRow).queryByRole("button", {
+        name: "Open in Studio",
+      }),
+    ).toBeNull();
+
+    await fireEvent.click(
+      within(actionableRow).getByRole("button", { name: "Open in Studio" }),
+    );
+    const studio = await screen.findByTestId("artwork-studio");
+    expect(studio.textContent).toContain("npc · pirate · official");
+    expect(screen.getByTestId("artwork-demand-priority")).toBeTruthy();
+  });
+
+  it("automatically falls back to healthy staging with a clear note when prod has no release, and opens custom staging cues in Studio", async () => {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    const stagingVocab = cyberpunkStagingVocab();
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(stagingOnlyDraft());
+    vi.spyOn(vocabularyService, "vocabularyFor").mockImplementation(
+      async (_token, fp) =>
+        fp === stagingFp ? stagingVocab : getBundledArtworkVocabulary(),
+    );
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(
+      new Map([[stagingFp, stagingVocab]]),
+    );
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [
+        {
+          ...demandRow(),
+          signature: "f".repeat(64),
+          vocabularyVersion: stagingFp,
+          genre: "cyberpunk",
+          knownCues: ["netrunner"],
+          demographicCues: ["female"],
+          origin: "public-generator",
+          signalKind: "generated",
+          requestedGenre: "cyberpunk",
+          matchedGenre: null,
+          observationCount: 15,
+        },
+      ],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+    render(ArtworkCuration, {
+      props: { service, token: "admin", vocabularyService },
+    });
+
+    const card = (await screen.findAllByTestId("artwork-proposal"))[0];
+    expect(card.textContent).toContain("npc · cyberpunk · netrunner");
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "staging release",
+    );
+
+    const releaseGroup = screen.getByRole("group", {
+      name: "Vocabulary release",
+    });
+    expect(
+      within(releaseGroup)
+        .getByRole("button", { name: "Staging" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Unmet demand" }));
+    await fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Open in Studio" }))[0],
+    );
+    const studio = await screen.findByTestId("artwork-studio");
+    expect(studio.textContent).toContain("npc · cyberpunk · netrunner");
+    expect(
+      (studio.querySelector("textarea") as HTMLTextAreaElement).value,
+    ).toContain("female netrunner");
+  });
+
+  it("lets the operator switch between Prod and Staging vocabularies on the fly and hides the selector when no staging release exists", async () => {
+    const { draft } = setup();
+    draft.mockResolvedValue(
+      makeDraft({
+        environments: [
+          {
+            environment: "staging",
+            fingerprint: null,
+            release: null,
+            bundled: true,
+            recent: [],
+            healthy: true,
+          },
+          {
+            environment: "prod",
+            fingerprint: prodFp,
+            release: 3,
+            bundled: false,
+            recent: [],
+            healthy: true,
+          },
+        ],
+      }),
+    );
+    await screen.findAllByTestId("artwork-proposal");
+    expect(
+      screen.queryByRole("group", { name: "Vocabulary release" }),
+    ).toBeNull();
+
+    // Re-render with both prod and staging releases present.
+    const service2 = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocab2 = new ArtworkVocabularyService(vi.fn(), "https://w.test");
+    const stagingVocab = cyberpunkStagingVocab();
+    vi.spyOn(vocab2, "draft").mockResolvedValue(bothDraft());
+    const forRelease = vi
+      .spyOn(vocab2, "vocabularyFor")
+      .mockImplementation(async (_token, fp) =>
+        fp === stagingFp ? stagingVocab : getBundledArtworkVocabulary(),
+      );
+    vi.spyOn(vocab2, "vocabulariesFor").mockResolvedValue(
+      new Map([[stagingFp, stagingVocab]]),
+    );
+    vi.spyOn(service2, "demand").mockResolvedValue({
+      items: [
+        {
+          ...demandRow(),
+          signature: "f".repeat(64),
+          vocabularyVersion: stagingFp,
+          genre: "cyberpunk",
+          knownCues: ["netrunner"],
+          demographicCues: ["female"],
+          observationCount: 12,
+        },
+      ],
+      truncated: false,
+    });
+    vi.spyOn(service2, "reviews").mockResolvedValue({ reviews: {} });
+    const { container } = render(ArtworkCuration, {
+      props: { service: service2, token: "admin", vocabularyService: vocab2 },
+    });
+
+    const scope = within(container);
+    await scope.findByText(/No proposals/);
+    expect(forRelease).toHaveBeenCalledWith("admin", prodFp);
+
+    const switcher = scope.getByRole("group", { name: "Vocabulary release" });
+    await fireEvent.click(
+      within(switcher).getByRole("button", { name: "Staging" }),
+    );
+    await vi.waitFor(() =>
+      expect(forRelease).toHaveBeenCalledWith("admin", stagingFp),
+    );
+    const proposal = (await scope.findAllByTestId("artwork-proposal"))[0];
+    expect(proposal.textContent).toContain("npc · cyberpunk · netrunner");
+    expect((await scope.findByRole("status")).textContent).toContain(
+      "staging vocabulary release",
+    );
+
+    await fireEvent.click(
+      within(switcher).getByRole("button", { name: "Prod" }),
+    );
+    expect(await scope.findByText(/No proposals/)).toBeTruthy();
+  });
+
+  it("falls back to built-in tags with a note when staging release cannot be read", async () => {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(stagingOnlyDraft());
+    vi.spyOn(vocabularyService, "vocabularyFor").mockRejectedValue(
+      new AdminConsoleError("Snapshot missing."),
+    );
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [demandRow()],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+    render(ArtworkCuration, {
+      props: { service, token: "admin", vocabularyService },
+    });
+    expect(
+      (await screen.findAllByTestId("artwork-proposal")).length,
+    ).toBeGreaterThan(0);
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "built-in tags",
+    );
+  });
+
+  it("ignores a slow vocabulary switch superseded by a reload", async () => {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    const stagingVocab = cyberpunkStagingVocab();
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(bothDraft());
+    let resolveStaging!: (
+      value: ReturnType<typeof cyberpunkStagingVocab>,
+    ) => void;
+    let firstStaging = true;
+    vi.spyOn(vocabularyService, "vocabularyFor").mockImplementation(
+      async (_token, fp) => {
+        if (fp === stagingFp && firstStaging) {
+          firstStaging = false;
+          return new Promise((resolve) => (resolveStaging = resolve));
+        }
+        return fp === stagingFp ? stagingVocab : getBundledArtworkVocabulary();
+      },
+    );
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(
+      new Map([[stagingFp, stagingVocab]]),
+    );
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [
+        {
+          ...demandRow(),
+          signature: "f".repeat(64),
+          vocabularyVersion: stagingFp,
+          genre: "cyberpunk",
+          knownCues: ["netrunner"],
+          demographicCues: ["female"],
+          observationCount: 12,
+        },
+      ],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+    render(ArtworkCuration, {
+      props: { service, token: "admin", vocabularyService },
+    });
+
+    await screen.findByText(/No proposals/);
+    const switcher = screen.getByRole("group", { name: "Vocabulary release" });
+    await fireEvent.click(
+      within(switcher).getByRole("button", { name: "Staging" }),
+    );
+    // Reload before staging finishes; draft now reports prod-only or returns immediately.
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(
+      makeDraft({
+        environments: [
+          {
+            environment: "staging",
+            fingerprint: null,
+            release: null,
+            bundled: true,
+            recent: [],
+            healthy: true,
+          },
+          {
+            environment: "prod",
+            fingerprint: prodFp,
+            release: 3,
+            bundled: false,
+            recent: [],
+            healthy: true,
+          },
+        ],
+      }),
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    await vi.waitFor(() =>
+      expect(
+        screen.queryByRole("group", { name: "Vocabulary release" }),
+      ).toBeNull(),
+    );
+    // Now resolve the slow staging response; it must not overwrite the reloaded prod view.
+    resolveStaging(stagingVocab);
+    await tick();
+    expect(screen.queryAllByTestId("artwork-proposal")).toHaveLength(0);
+    expect(screen.getByText(/No proposals/)).toBeTruthy();
+  });
+
+  it("does not leave vocabulary buttons disabled when reload interrupts a switch", async () => {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    const stagingVocab = cyberpunkStagingVocab();
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(bothDraft());
+    let resolveStaging!: (
+      value: ReturnType<typeof cyberpunkStagingVocab>,
+    ) => void;
+    let first = true;
+    vi.spyOn(vocabularyService, "vocabularyFor").mockImplementation(
+      async (_token, fp) => {
+        if (fp === stagingFp && first) {
+          first = false;
+          return new Promise((resolve) => (resolveStaging = resolve));
+        }
+        return fp === stagingFp ? stagingVocab : getBundledArtworkVocabulary();
+      },
+    );
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+    render(ArtworkCuration, {
+      props: { service, token: "admin", vocabularyService },
+    });
+
+    await screen.findByText(/No proposals/);
+    const switcher = screen.getByRole("group", { name: "Vocabulary release" });
+    await fireEvent.click(
+      within(switcher).getByRole("button", { name: "Staging" }),
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    resolveStaging(stagingVocab);
+    await vi.waitFor(() =>
+      expect(
+        (
+          within(switcher).getByRole("button", {
+            name: "Prod",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(false),
+    );
+  });
+
+  it("drops a superseded in-flight rebuild so stale snapshot data never overwrites the latest report", async () => {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    const stagingVocab = cyberpunkStagingVocab();
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(bothDraft());
+    vi.spyOn(vocabularyService, "vocabularyFor").mockImplementation(
+      async (_token, fp) =>
+        fp === stagingFp ? stagingVocab : getBundledArtworkVocabulary(),
+    );
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(
+      new Map([[stagingFp, stagingVocab]]),
+    );
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [
+        {
+          ...demandRow(),
+          signature: "f".repeat(64),
+          vocabularyVersion: stagingFp,
+          genre: "cyberpunk",
+          knownCues: ["netrunner"],
+          demographicCues: ["female"],
+          observationCount: 12,
+        },
+      ],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+
+    const originalDigest = globalThis.crypto.subtle.digest.bind(
+      globalThis.crypto.subtle,
+    );
+    let digestCalls = 0;
+    let releaseSecondDigest!: (value: ArrayBuffer) => void;
+    const digestSpy = vi
+      .spyOn(globalThis.crypto.subtle, "digest")
+      .mockImplementation(async (algorithm, data) => {
+        digestCalls += 1;
+        if (digestCalls === 2) {
+          return new Promise<ArrayBuffer>(
+            (resolve) => (releaseSecondDigest = resolve),
+          );
+        }
+        return originalDigest(algorithm, data);
+      });
+
+    try {
+      render(ArtworkCuration, {
+        props: { service, token: "admin", vocabularyService },
+      });
+
+      await screen.findByText(/No proposals/);
+      const switcher = screen.getByRole("group", {
+        name: "Vocabulary release",
+      });
+      // Starts a Staging switch whose rebuild() pauses inside readyArtworkCatalogue().
+      await fireEvent.click(
+        within(switcher).getByRole("button", { name: "Staging" }),
+      );
+      await vi.waitFor(() => expect(digestCalls).toBe(2));
+
+      // Before the Staging rebuild resolves, Reload returns a prod-only draft and finishes fast.
+      vi.spyOn(vocabularyService, "draft").mockResolvedValue(
+        makeDraft({
+          environments: [
+            {
+              environment: "staging",
+              fingerprint: null,
+              release: null,
+              bundled: true,
+              recent: [],
+              healthy: true,
+            },
+            {
+              environment: "prod",
+              fingerprint: prodFp,
+              release: 3,
+              bundled: false,
+              recent: [],
+              healthy: true,
+            },
+          ],
+        }),
+      );
+      await fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+      await vi.waitFor(() =>
+        expect(
+          screen.queryByRole("group", { name: "Vocabulary release" }),
+        ).toBeNull(),
+      );
+
+      // Resolving the superseded Staging rebuild must NOT overwrite the reloaded Prod report.
+      releaseSecondDigest(new Uint8Array(32).buffer);
+      await tick();
+      expect(screen.queryAllByTestId("artwork-proposal")).toHaveLength(0);
+      expect(screen.getByText(/No proposals/)).toBeTruthy();
+    } finally {
+      digestSpy.mockRestore();
+    }
   });
 });

@@ -5,16 +5,26 @@ import {
   buildArtworkBacklog,
   readyArtworkCatalogue,
   type ArtProposal,
+  type DemandOpportunity,
 } from "@codex/adventure-artwork-engine/curation";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
+import {
+  BUNDLED_ARTWORK_VOCABULARY,
+  compileArtworkVocabulary,
+  getBundledArtworkVocabulary,
+} from "@codex/adventure-artwork-engine/vocabulary";
+import type { EnvironmentState } from "./artwork-vocabulary";
 import {
   ArtworkCurationService,
   base64ToBlob,
   checkCatalogueEntry,
   housePrompt,
+  loadVocabularyTarget,
   nextFreeId,
+  opportunityToProposal,
   orientationFor,
   catalogueEntry,
+  resolveVocabularyTarget,
   type PublishedVariant,
 } from "./artwork-curation";
 import {
@@ -375,5 +385,301 @@ describe("WebP variants", () => {
     const blob = base64ToBlob(btoa("PNG"));
     expect(blob.type).toBe("image/png");
     expect(await blob.text()).toBe("PNG");
+  });
+});
+
+const opportunity = (
+  overrides: Partial<DemandOpportunity> = {},
+): DemandOpportunity => ({
+  key: "npc:pirate:adult+female+human+official",
+  type: "npc",
+  requestedGenre: "pirate",
+  genre: "pirate",
+  matchedGenres: [],
+  cues: ["adult", "female", "human", "official"],
+  candidateId: null,
+  observations: { generated: 10, encountered: 2, total: 12 },
+  unmetObservations: 12,
+  byQuality: { missing: 12, fallback: 0, partial: 0, exact: 0 },
+  weighted: { generated: 10, encountered: 6, total: 16 },
+  score: 16,
+  ...overrides,
+});
+
+const customVocabulary = (
+  entries: { word: string; facets: readonly ("specific-role" | "setting")[] }[],
+) =>
+  compileArtworkVocabulary({
+    ...BUNDLED_ARTWORK_VOCABULARY,
+    entries: [
+      ...BUNDLED_ARTWORK_VOCABULARY.entries,
+      ...entries.map((entry) => ({
+        word: entry.word,
+        facets: [...entry.facets],
+        synonyms: [],
+      })),
+    ],
+  });
+
+describe("opportunityToProposal", () => {
+  it("converts an actionable opportunity into a Studio-compatible proposal", () => {
+    const converted = opportunityToProposal(opportunity());
+    expect(converted).not.toBeNull();
+    expect(converted).toMatchObject({
+      key: "npc:pirate:adult+female+human+official",
+      type: "npc",
+      genre: "pirate",
+      archetype: "official",
+      action: "generate",
+      review: "approved",
+      unmetObservations: 12,
+      coverableObservations: 12,
+      requiredPrimary: ["human", "official"],
+      requiredDemographic: ["adult", "female"],
+      optionalCues: [],
+      existingArchetypeAssetIds: [],
+    });
+    expect(housePrompt(converted!)).toContain("cohesive pirate palette");
+    expect(nextFreeId(converted!, new Set())).toBe("npc-pirate-official-01");
+  });
+
+  it("uses requestedGenre and marks existing candidateId as vary", () => {
+    const converted = opportunityToProposal(
+      opportunity({
+        key: "location:cyberpunk:neon-lit+space-station",
+        type: "location",
+        requestedGenre: "cyberpunk",
+        genre: "science-fiction",
+        cues: ["neon-lit", "space-station"],
+        candidateId: "loc-scifi-station-01",
+      }),
+    );
+    expect(converted).toMatchObject({
+      type: "location",
+      genre: "cyberpunk",
+      archetype: "space-station",
+      action: "vary",
+      requiredPrimary: ["space-station"],
+      optionalCues: ["neon-lit"],
+      existingArchetypeAssetIds: ["loc-scifi-station-01"],
+    });
+  });
+
+  it("resolves custom cyberpunk vocabulary cues when that vocabulary is supplied", () => {
+    const stagingVocab = customVocabulary([
+      { word: "netrunner", facets: ["specific-role"] },
+      { word: "neon-alley", facets: ["setting"] },
+    ]);
+    const row = opportunity({
+      key: "npc:cyberpunk:female+neon-alley+netrunner",
+      requestedGenre: "cyberpunk",
+      genre: "science-fiction",
+      cues: ["female", "neon-alley", "netrunner"],
+    });
+    expect(opportunityToProposal(row)).toBeNull();
+    const converted = opportunityToProposal(row, stagingVocab);
+    expect(converted).toMatchObject({
+      type: "npc",
+      genre: "cyberpunk",
+      archetype: "netrunner",
+      requiredPrimary: ["netrunner"],
+      requiredDemographic: ["female"],
+      optionalCues: ["neon-alley"],
+    });
+    expect(housePrompt(converted!)).toContain("female netrunner, neon alley");
+  });
+
+  it("supports monster and atmosphere opportunities and falls back to canonical key when blank", () => {
+    const monster = opportunityToProposal(
+      opportunity({
+        key: "   ",
+        type: "monster",
+        requestedGenre: "fantasy",
+        genre: "fantasy",
+        cues: ["dragon"],
+      }),
+    );
+    expect(monster).toMatchObject({
+      key: "monster:fantasy:dragon:dragon:any",
+      archetype: "dragon",
+      requiredPrimary: ["dragon"],
+    });
+    const atmo = opportunityToProposal(
+      opportunity({
+        key: "atmo:horror:dawn+quiet",
+        type: "atmosphere",
+        requestedGenre: "horror",
+        genre: "horror",
+        cues: ["dawn", "quiet"],
+      }),
+    );
+    expect(atmo).toMatchObject({
+      archetype: "quiet",
+      requiredPrimary: ["dawn", "quiet"],
+    });
+  });
+
+  it.each([
+    ["empty cues", opportunity({ cues: [] })],
+    ["ancestry-only npc", opportunity({ cues: ["human"] })],
+    [
+      "conflicting npc ancestries",
+      opportunity({ cues: ["elf", "dwarf", "smith"] }),
+    ],
+    ["day-only atmosphere", opportunity({ type: "atmosphere", cues: ["day"] })],
+    [
+      "generic creature monster",
+      opportunity({ type: "monster", cues: ["creature"] }),
+    ],
+    ["unknown type", opportunity({ type: "weapon" })],
+    [
+      "unknown genres",
+      opportunity({ requestedGenre: "unknown", genre: "also-unknown" }),
+    ],
+    ["zero unmet observations", opportunity({ unmetObservations: 0 })],
+  ])("returns null for unresolvable opportunity (%s)", (_label, row) => {
+    expect(opportunityToProposal(row)).toBeNull();
+  });
+});
+
+const envState = (
+  environment: "prod" | "staging",
+  fingerprint: string | null,
+  healthy = true,
+): EnvironmentState => ({
+  environment,
+  fingerprint,
+  release: fingerprint ? 1 : null,
+  bundled: fingerprint === null,
+  recent: [],
+  healthy,
+});
+
+describe("resolveVocabularyTarget", () => {
+  const prodFp = "c".repeat(64);
+  const stagingFp = "d".repeat(64);
+
+  it("defaults to prod when prod has a healthy published release", () => {
+    expect(
+      resolveVocabularyTarget([
+        envState("staging", stagingFp, true),
+        envState("prod", prodFp, true),
+      ]),
+    ).toEqual({
+      environment: "prod",
+      fingerprint: prodFp,
+      hasStagingRelease: true,
+      note: "",
+    });
+  });
+
+  it("automatically falls back to staging when prod has no release and staging is healthy", () => {
+    const target = resolveVocabularyTarget([
+      envState("staging", stagingFp, true),
+      envState("prod", null, true),
+    ]);
+    expect(target).toMatchObject({
+      environment: "staging",
+      fingerprint: stagingFp,
+      hasStagingRelease: true,
+    });
+    expect(target.note).toContain("staging release");
+  });
+
+  it("falls back to bundled when prod is unhealthy or when no release exists", () => {
+    const unhealthyProd = resolveVocabularyTarget([
+      envState("staging", stagingFp, true),
+      envState("prod", prodFp, false),
+    ]);
+    expect(unhealthyProd).toMatchObject({
+      environment: "prod",
+      fingerprint: null,
+      hasStagingRelease: true,
+    });
+    expect(unhealthyProd.note).toContain("built-in tags");
+
+    const unhealthyStaging = resolveVocabularyTarget([
+      envState("staging", stagingFp, false),
+      envState("prod", null, true),
+    ]);
+    expect(unhealthyStaging).toMatchObject({
+      environment: "staging",
+      fingerprint: null,
+      hasStagingRelease: true,
+    });
+    expect(unhealthyStaging.note).toContain("built-in tags");
+
+    expect(
+      resolveVocabularyTarget([
+        envState("staging", null, true),
+        envState("prod", null, true),
+      ]),
+    ).toEqual({
+      environment: "prod",
+      fingerprint: null,
+      hasStagingRelease: false,
+      note: "",
+    });
+  });
+
+  it("switches to staging or prod explicitly when requested", () => {
+    const envs = [
+      envState("staging", stagingFp, true),
+      envState("prod", prodFp, true),
+    ];
+    expect(resolveVocabularyTarget(envs, "staging")).toMatchObject({
+      environment: "staging",
+      fingerprint: stagingFp,
+      hasStagingRelease: true,
+      note: "Using the staging vocabulary release.",
+    });
+    expect(
+      resolveVocabularyTarget(
+        [envState("staging", stagingFp, true), envState("prod", null, true)],
+        "prod",
+      ),
+    ).toMatchObject({
+      environment: "prod",
+      fingerprint: null,
+      hasStagingRelease: true,
+    });
+    expect(
+      resolveVocabularyTarget(
+        [envState("staging", null, true), envState("prod", prodFp, true)],
+        "staging",
+      ),
+    ).toMatchObject({
+      environment: "prod",
+      fingerprint: prodFp,
+      hasStagingRelease: false,
+    });
+  });
+});
+
+describe("loadVocabularyTarget", () => {
+  it("returns bundled without fetching when fingerprint is null", async () => {
+    const vocabularyFor = vi.fn();
+    const result = await loadVocabularyTarget({ vocabularyFor }, "admin", {
+      environment: "prod",
+      fingerprint: null,
+      hasStagingRelease: false,
+      note: "note",
+    });
+    expect(vocabularyFor).not.toHaveBeenCalled();
+    expect(result.vocabulary).toBe(getBundledArtworkVocabulary());
+    expect(result.note).toBe("note");
+  });
+
+  it("falls back to bundled with an error note when a release cannot be read", async () => {
+    const vocabularyFor = vi.fn().mockRejectedValue(new Error("boom"));
+    const result = await loadVocabularyTarget({ vocabularyFor }, "admin", {
+      environment: "staging",
+      fingerprint: "d".repeat(64),
+      hasStagingRelease: true,
+      note: "",
+    });
+    expect(result.vocabulary).toBe(getBundledArtworkVocabulary());
+    expect(result.note).toContain("staging release");
+    expect(result.note).toContain("built-in tags");
   });
 });

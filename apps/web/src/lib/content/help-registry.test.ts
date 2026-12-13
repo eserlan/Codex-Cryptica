@@ -218,3 +218,19 @@ describe("Hex Crawl mode help article (T085, FR-044)", () => {
     );
   });
 });
+
+describe("Character Portraits help article (#5918)", () => {
+  const portraitsArticle = articles.find((a) => a.id === "character-portraits");
+
+  it("is registered with entry point, filters, download fallback, and usage terms", () => {
+    expect(portraitsArticle).toBeDefined();
+    expect(portraitsArticle?.title).toBe("Character Portraits");
+
+    const content = portraitsArticle?.content ?? "";
+    expect(content).toContain("/portraits");
+    expect(content).toContain("Download WebP");
+    expect(content).toContain("Open image in new tab");
+    expect(content).toContain("commercial resale");
+    expect(content).not.toContain("/app");
+  });
+});

@@ -20,7 +20,7 @@ The Artwork tab in **Admin → Vaults** helps an authorised operator turn anonym
 
 1. Open **Admin → Vaults → Artwork**. Proposals are ranked from the available demand rows and the bundled catalogue. Use the type and genre filters, minimum observation count, and page controls to find a proposal.
 2. Review its evidence and choose **Approved**, **Deferred**, or **Rejected**. Decisions are saved to the worker and shared across authorised operator sessions. Approving a proposal does not generate or publish an image.
-3. Open **Studio** on an approved `generate` or `vary` proposal. Edit the prompt and choose image quality, then generate. Closing the studio cancels an in-flight generation and discards unpublished images.
+3. Open **Studio** on an approved `generate` or `vary` proposal, or choose **Open in Studio** directly on an actionable row in **Unmet demand**. Edit the prompt and choose image quality, then generate. Closing the studio cancels an in-flight generation and discards unpublished images.
 4. Review the source and encoded preview/display variants. Publishing uploads the two WebP files to the public asset bucket. The worker checks the variant dimensions, size and file framing before writing.
 5. Copy the generated seed entry and public links. Review the entry as a code change, add it to the artwork catalogue seed, and run the catalogue validation before releasing it. The console does not edit, commit, or release catalogue source files.
 
@@ -61,4 +61,4 @@ Pick an image to see its built-in tags beside its draft tags. Each field only of
 
 The admin log records who made each change.
 
-The **Proposals** and **Unmet demand** views use the tags of the release live on production.
+The **Proposals** and **Unmet demand** views default to the healthy **production** vocabulary release. When no production release is published and a healthy **staging** release exists, they fall back to staging automatically (with a status note); otherwise they use the built-in vocabulary. Whenever a staging release exists, a **Prod** / **Staging** selector in the Artwork header lets you switch releases and rebuild proposals on the fly.

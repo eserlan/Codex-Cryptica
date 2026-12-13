@@ -93,8 +93,15 @@ export const MAGIC_SYSTEMS_TOPIC_CONFIG = {
       question:
         "Where does magic come from, what shapes it, and how did people learn to use it?",
       intro:
-        "Establish the source, conduit, inescapable friction and limits of magic, separate cosmological origin from human discovery, and keep your starting scope close enough to use in play.",
+        "Choose the role magic should play for its audience, then establish its source, conduit, inescapable friction and limits. Separate cosmological origin from human discovery, and keep your starting scope close enough to use in play.",
       links: [
+        {
+          title: "Hard vs Soft Magic Systems: Which Should You Use?",
+          href: "/answers/hard-vs-soft-magic-systems",
+          badge: "Choose an Approach",
+          description:
+            "Compare what readers and players can predict, where mystery belongs, and how to combine dependable craft with unknown forces.",
+        },
         {
           title: "How Do You Create a Magic System?",
           href: "/answers/how-do-you-create-a-magic-system",
@@ -162,6 +169,13 @@ export const MAGIC_SYSTEMS_TOPIC_CONFIG = {
       intro:
         "Check whether a magic concept generates real decisions instead of flat lore, then stress-test its rules for loopholes and examine four pressure points that often break campaigns: divination, resurrection, magic items and scaling gear.",
       links: [
+        {
+          title: "How Do You Evaluate a Magic System?",
+          href: "/answers/how-do-you-evaluate-a-magic-system",
+          badge: "Evaluation Rubric",
+          description:
+            "Judge an existing draft against its intent across ten dimensions, record evidence and choose revisions by their impact.",
+        },
         {
           title: "How Do You Find Loopholes in a Magic System?",
           href: "/answers/how-do-you-find-loopholes-in-a-magic-system",

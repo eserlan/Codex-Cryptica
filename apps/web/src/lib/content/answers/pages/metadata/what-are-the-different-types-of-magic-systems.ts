@@ -40,6 +40,11 @@ const discovery = {
       reason:
         "The discovery answer traces how people first learned magic and how that history shapes authority; this answer treats origin as the source axis of a classification and does not retell discovery history.",
     },
+    {
+      with: "answer-hard-vs-soft-magic-systems",
+      reason:
+        "The types answer classifies source, access, method, predictability and narrative role; the hard versus soft answer examines the predictability scale in depth to help a writer or GM choose its effect on play and plot.",
+    },
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
 

@@ -12,7 +12,6 @@ const discovery = {
     "how to design a magic system",
     "worldbuilding magic system guide",
     "creating magic rules for ttrpg",
-    "hard vs soft magic system design",
     "tabletop rpg magic system creation",
   ],
   userJob: "adopt-workflow",
@@ -50,6 +49,11 @@ const discovery = {
       with: "tools-magic-system-evaluator",
       reason:
         "This Answer teaches the step-by-step design framework; the tool provides an interactive ten-dimension self-assessment workspace for testing an existing draft against Hard, Soft, or Hybrid intent.",
+    },
+    {
+      with: "answer-hard-vs-soft-magic-systems",
+      reason:
+        "The creation answer builds a whole system from its purpose, source, capabilities and consequences; the hard versus soft answer compares how predictable magic should be and what that choice does to scenes and conflict.",
     },
   ],
 } satisfies NonNullable<AnswerConfigInput["discovery"]>;
