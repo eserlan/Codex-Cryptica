@@ -70,7 +70,7 @@
 
   let rows = $state<unknown[]>([]);
   let truncated = $state(false);
-  let unmetTruncated = $state(false);
+  let unmetTruncated = $state<boolean | undefined>(undefined);
   let totals = $state<ArtworkDemandTotals | undefined>();
   let view = $state<ArtworkCurationView>("proposals");
   // The selected release's tags, or the built-in ones when there is none.
@@ -243,7 +243,10 @@
       if (loadRequest !== latestLoadRequest) return;
       rows = demand.items;
       truncated = demand.truncated;
-      unmetTruncated = demand.unmetTruncated === true;
+      unmetTruncated =
+        typeof demand.unmetTruncated === "boolean"
+          ? demand.unmetTruncated
+          : undefined;
       totals = demand.totals;
       reviews = saved.reviews;
       reviewsDamaged = saved.damaged === true;

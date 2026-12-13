@@ -1548,6 +1548,28 @@ describe("artwork curation: demand transparency and matcher filtering", () => {
     );
   });
 
+  it("shows a generic truncation notice when an older Worker omits unmetTruncated", async () => {
+    setupDemand({
+      items: [demandRow()],
+      truncated: true,
+    });
+    await screen.findAllByTestId("artwork-proposal");
+    const notice = screen.getByTestId("demand-truncation-notice");
+    expect(notice.textContent).toContain(
+      "Only the 5,000 most observed demand rows are included.",
+    );
+    expect(notice.textContent).not.toContain("All unmet demand rows");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Unmet demand" }));
+    const priorityNotice = await screen.findByTestId(
+      "demand-truncation-notice",
+    );
+    expect(priorityNotice.textContent).toContain(
+      "Only the 5,000 most observed demand rows are ranked",
+    );
+    expect(priorityNotice.textContent).not.toContain("All unmet demand rows");
+  });
+
   it("explains stale-matcher and legacy exclusions on Proposals and zero-proposals state when all unmet demand is from older matchers", async () => {
     const olderRow = {
       ...demandRow(),

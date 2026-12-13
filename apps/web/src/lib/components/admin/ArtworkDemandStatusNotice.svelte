@@ -7,7 +7,7 @@
   let {
     mode,
     truncated = false,
-    unmetTruncated = false,
+    unmetTruncated,
     matcherVersion,
     matcherExclusion,
     matcherBreakdown,
@@ -26,13 +26,21 @@
   const truncationMessage = $derived.by(() => {
     if (!truncated) return "";
     if (mode === "proposals") {
-      return unmetTruncated
-        ? "Unmet demand rows exceed 5,000; only the 5,000 most observed unmet demand rows are included (exact matches and delivery events are omitted)."
-        : "All unmet demand rows are included; exact-match rows were truncated at the 5,000-row cap (delivery events are excluded before the cap).";
+      if (unmetTruncated === true) {
+        return "Unmet demand rows exceed 5,000; only the 5,000 most observed unmet demand rows are included (exact matches and delivery events are omitted).";
+      }
+      if (unmetTruncated === false) {
+        return "All unmet demand rows are included; exact-match rows were truncated at the 5,000-row cap (delivery events are excluded before the cap).";
+      }
+      return "Only the 5,000 most observed demand rows are included.";
     }
-    return unmetTruncated
-      ? "Unmet demand rows exceed 5,000; only the 5,000 most observed unmet demand rows are ranked (exact matches and delivery events are omitted); the totals below cover every row."
-      : "All unmet demand rows are ranked; exact-match rows were truncated at the 5,000-row cap (delivery events are excluded before the cap); the totals below cover every row.";
+    if (unmetTruncated === true) {
+      return "Unmet demand rows exceed 5,000; only the 5,000 most observed unmet demand rows are ranked (exact matches and delivery events are omitted); the totals below cover every row.";
+    }
+    if (unmetTruncated === false) {
+      return "All unmet demand rows are ranked; exact-match rows were truncated at the 5,000-row cap (delivery events are excluded before the cap); the totals below cover every row.";
+    }
+    return "Only the 5,000 most observed demand rows are ranked; the totals below cover every row.";
   });
 
   const proposalsMatcherMessage = $derived.by(() => {

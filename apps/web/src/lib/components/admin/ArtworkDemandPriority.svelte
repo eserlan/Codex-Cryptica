@@ -44,7 +44,7 @@
     catalogue,
     totals,
     truncated = false,
-    unmetTruncated = false,
+    unmetTruncated,
     vocabulary,
     vocabularies,
     onopenstudio,
