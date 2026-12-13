@@ -381,20 +381,6 @@
   {#if report}
     {@render summary(report)}
   {/if}
-  {#if studio}
-    {#key studio.key}
-      <ArtworkStudio
-        {service}
-        {vocabularyService}
-        {token}
-        proposal={studio}
-        catalogue={takenAssets}
-        {reviewer}
-        onadded={(asset) => (draftAssets = [...draftAssets, asset])}
-        onclose={() => (studio = null)}
-      />
-    {/key}
-  {/if}
   {#if loading && !report}
     <p class="mt-4 text-theme-text">Loading…</p>
   {:else if report && proposals.length === 0}
@@ -457,7 +443,21 @@
   {#if liveNote && (view === "proposals" || view === "priority")}
     <p class="mb-2 text-xs text-theme-text" role="status">{liveNote}</p>
   {/if}
-  {#if view === "candidates" || view === "vocabulary" || (view === "proposals" && studio)}
+  {#if studio && (view === "proposals" || view === "priority")}
+    {#key studio.key}
+      <ArtworkStudio
+        {service}
+        {vocabularyService}
+        {token}
+        proposal={studio}
+        catalogue={takenAssets}
+        {reviewer}
+        onadded={(asset) => (draftAssets = [...draftAssets, asset])}
+        onclose={() => (studio = null)}
+      />
+    {/key}
+  {/if}
+  {#if view === "candidates" || view === "vocabulary" || ((view === "proposals" || view === "priority") && studio)}
     <ArtworkReviewerName bind:name={reviewer} {storage} />
   {/if}
   {#if view === "candidates"}
