@@ -12,6 +12,7 @@
     prepareArtworkDemand,
     rankPreparedDemand,
     readyArtworkCatalogue,
+    type ArtProposal,
     type DemandOpportunity,
     type DemandOrigin,
     type DemandPriorityFilters,
@@ -22,7 +23,10 @@
     withArtworkVocabulary,
     type ArtworkVocabulary,
   } from "@codex/adventure-artwork-engine/vocabulary";
-  import type { ArtworkDemandTotals } from "#lib/services/admin/artwork-curation.js";
+  import {
+    opportunityToProposal,
+    type ArtworkDemandTotals,
+  } from "#lib/services/admin/artwork-curation.js";
 
   type Report = ReturnType<typeof rankPreparedDemand>;
   type ReadyCatalogue = Extract<
@@ -38,6 +42,7 @@
     truncated = false,
     vocabulary,
     vocabularies,
+    onopenstudio,
   }: {
     rows: readonly unknown[];
     assets: readonly ArtworkAsset[];
@@ -49,6 +54,8 @@
     vocabulary?: ArtworkVocabulary;
     /** Releases that demand rows name, by fingerprint. */
     vocabularies?: ReadonlyMap<string, ArtworkVocabulary>;
+    /** Opens an actionable unmet opportunity row in the Artwork Studio. */
+    onopenstudio?: (proposal: ArtProposal) => void;
   } = $props();
 
   let origin = $state<"" | DemandOrigin>("");
@@ -112,11 +119,24 @@
     }
   });
   const report = $derived(result.report);
+  const proposalsByKey = $derived.by(() => {
+    const map = new Map<string, ArtProposal | null>();
+    if (!report || !onopenstudio) return map;
+    for (const item of [...report.top, ...report.rawTop]) {
+      if (!map.has(item.key)) {
+        map.set(item.key, opportunityToProposal(item, vocabulary));
+      }
+    }
+    return map;
+  });
   const delivered = $derived(totals?.delivered ?? 0);
   const genres = $derived([
     ...new Set((report?.coverage ?? []).map((cell) => cell.requestedGenre)),
   ]);
 
+  const scoreCellClass = $derived(
+    onopenstudio ? "py-1 pr-2 text-right" : "py-1 text-right",
+  );
   const pct = (value: number | null) =>
     value === null ? "n/a" : `${Math.round(value * 100)}%`;
   const subject = (o: DemandOpportunity) => o.cues.join(", ") || "no cues";
@@ -180,6 +200,47 @@
   </div>
 {/snippet}
 
+{#snippet opportunityRow(item: DemandOpportunity, index: number)}
+  {@const proposal = onopenstudio
+    ? (proposalsByKey.get(item.key) ?? null)
+    : null}
+  <tr class="border-b border-theme-text/20" data-testid="opportunity">
+    <td class="py-1 pr-2">{index + 1}</td>
+    <td class="py-1 pr-2">
+      <span class="font-semibold">{item.type}</span>
+      · {subject(item)}
+    </td>
+    <td class="py-1 pr-2">
+      {item.requestedGenre} / {item.matchedGenres.join(", ") || "none"}
+    </td>
+    <td class="py-1 pr-2 text-right">{item.observations.generated}</td>
+    <td class="py-1 pr-2 text-right">{item.observations.encountered}</td>
+    <td class="py-1 pr-2">
+      {item.byQuality.missing} / {item.byQuality.fallback} / {item.byQuality
+        .partial}
+    </td>
+    <td class="py-1 pr-2 text-right">
+      {item.weighted.generated} + {item.weighted.encountered}
+    </td>
+    <td class="{scoreCellClass} font-semibold">{item.score}</td>
+    {#if onopenstudio}
+      <td class="py-1 pl-2 text-right">
+        {#if proposal}
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 whitespace-nowrap rounded border border-theme-text bg-theme-bg px-2 py-0.5 text-xs text-theme-text hover:underline"
+            onclick={() => onopenstudio(proposal)}
+          >
+            <span class="icon-[lucide--sparkles] h-3 w-3" aria-hidden="true"
+            ></span>
+            Open in Studio
+          </button>
+        {/if}
+      </td>
+    {/if}
+  </tr>
+{/snippet}
+
 {#snippet opportunityTable(items: readonly DemandOpportunity[], label: string)}
   {#if items.length === 0}
     <p class="text-xs text-theme-text">No unmet demand in this view.</p>
@@ -198,35 +259,15 @@
             <th class="py-1 pr-2 text-right">Encountered</th>
             <th class="py-1 pr-2">Quality (missing / fallback / partial)</th>
             <th class="py-1 pr-2 text-right">Weighted gen. + enc.</th>
-            <th class="py-1 text-right">Score</th>
+            <th class={scoreCellClass}>Score</th>
+            {#if onopenstudio}
+              <th class="py-1 pl-2 text-right">Action</th>
+            {/if}
           </tr>
         </thead>
         <tbody>
           {#each items as item, index (item.key)}
-            <tr class="border-b border-theme-text/20" data-testid="opportunity">
-              <td class="py-1 pr-2">{index + 1}</td>
-              <td class="py-1 pr-2">
-                <span class="font-semibold">{item.type}</span>
-                · {subject(item)}
-              </td>
-              <td class="py-1 pr-2">
-                {item.requestedGenre} / {item.matchedGenres.join(", ") ||
-                  "none"}
-              </td>
-              <td class="py-1 pr-2 text-right">{item.observations.generated}</td
-              >
-              <td class="py-1 pr-2 text-right"
-                >{item.observations.encountered}</td
-              >
-              <td class="py-1 pr-2">
-                {item.byQuality.missing} / {item.byQuality.fallback} / {item
-                  .byQuality.partial}
-              </td>
-              <td class="py-1 pr-2 text-right">
-                {item.weighted.generated} + {item.weighted.encountered}
-              </td>
-              <td class="py-1 text-right font-semibold">{item.score}</td>
-            </tr>
+            {@render opportunityRow(item, index)}
           {/each}
         </tbody>
       </table>
