@@ -77,6 +77,8 @@
   let switchingVocabulary = $state(false);
   let latestVocabularyRequest = 0;
   let latestSwitchToken = 0;
+  let latestRebuildRequest = 0;
+  let latestLoadRequest = 0;
   let live = $state<ArtworkVocabulary>(getBundledArtworkVocabulary());
   let named = $state<ReadonlyMap<string, ArtworkVocabulary>>(new Map());
   let liveNote = $state("");
@@ -106,12 +108,12 @@
     cause instanceof AdminConsoleError ? cause.message : fallback;
 
   /** Prod when healthy; staging automatically if prod is absent; else bundled. */
-  async function loadLive() {
+  async function loadLive(): Promise<boolean> {
     const request = ++latestVocabularyRequest;
     liveNote = "";
     try {
       const draft = await vocabularyService.draft(token);
-      if (request !== latestVocabularyRequest) return;
+      if (request !== latestVocabularyRequest) return false;
       environments = draft.environments;
       const target = resolveVocabularyTarget(
         environments,
@@ -122,23 +124,26 @@
         token,
         target,
       );
-      if (request !== latestVocabularyRequest) return;
+      if (request !== latestVocabularyRequest) return false;
       activeEnvironment = target.environment;
       live = loaded.vocabulary;
       liveNote = loaded.note;
     } catch {
-      if (request !== latestVocabularyRequest) return;
+      if (request !== latestVocabularyRequest) return false;
       environments = [];
       activeEnvironment = "prod";
       live = getBundledArtworkVocabulary();
       liveNote =
         "Could not read the production release, so the built-in tags are used here.";
     }
-    if (request !== latestVocabularyRequest) return;
-    named = await vocabularyService.vocabulariesFor(
+    if (request !== latestVocabularyRequest) return false;
+    const loadedNamed = await vocabularyService.vocabulariesFor(
       token,
       rowVocabularyVersions(rows),
     );
+    if (request !== latestVocabularyRequest) return false;
+    named = loadedNamed;
+    return true;
   }
 
   async function switchVocabulary(next: VocabularyEnvironment) {
@@ -171,34 +176,51 @@
   }
 
   async function rebuild() {
+    const request = ++latestRebuildRequest;
+    // The engine rejects anything but a positive whole number.
+    if (!Number.isSafeInteger(minObservations) || minObservations < 1) {
+      minObservations = 5;
+    }
+    const snapshotVocabulary = live;
+    const snapshotLiveAssets = liveAssets;
+    const snapshotRows = rows;
+    const snapshotReviews = reviews;
+    const snapshotNamed = named;
+    const snapshotMinObservations = minObservations;
+    const snapshotPage = page;
+    const snapshotTypeFilter = typeFilter;
+    const snapshotGenreFilter = genreFilter;
+
     const catalogue = await readyArtworkCatalogue(
-      liveAssets,
-      live.bundled ? null : live.fingerprint,
+      snapshotLiveAssets,
+      snapshotVocabulary.bundled ? null : snapshotVocabulary.fingerprint,
       assets,
     );
+    if (request !== latestRebuildRequest) return;
     if (catalogue.status !== "ready") {
       error = "The bundled catalogue is not usable.";
       return;
     }
     readyCatalogue = catalogue;
-    // The engine rejects anything but a positive whole number.
-    if (!Number.isSafeInteger(minObservations) || minObservations < 1) {
-      minObservations = 5;
-    }
-    report = withArtworkVocabulary(live, () =>
-      buildArtworkBacklog(rows, liveAssets, catalogue, {
-        minObservations,
+    report = withArtworkVocabulary(snapshotVocabulary, () =>
+      buildArtworkBacklog(snapshotRows, snapshotLiveAssets, catalogue, {
+        minObservations: snapshotMinObservations,
         limit: 100,
-        offset: page * 100,
-        ...(typeFilter ? { type: typeFilter as ArtworkDemandType } : {}),
-        ...(genreFilter ? { genre: genreFilter as ArtworkDemandGenre } : {}),
-        reviews,
-        vocabularies: named,
+        offset: snapshotPage * 100,
+        ...(snapshotTypeFilter
+          ? { type: snapshotTypeFilter as ArtworkDemandType }
+          : {}),
+        ...(snapshotGenreFilter
+          ? { genre: snapshotGenreFilter as ArtworkDemandGenre }
+          : {}),
+        reviews: snapshotReviews,
+        vocabularies: snapshotNamed,
       }),
     );
   }
 
   async function load() {
+    const loadRequest = ++latestLoadRequest;
     loading = true;
     page = 0;
     error = "";
@@ -207,17 +229,20 @@
         service.demand(token),
         service.reviews(token),
       ]);
+      if (loadRequest !== latestLoadRequest) return;
       rows = demand.items;
       truncated = demand.truncated;
       totals = demand.totals;
       reviews = saved.reviews;
       reviewsDamaged = saved.damaged === true;
-      await loadLive();
+      if (!(await loadLive()) || loadRequest !== latestLoadRequest) return;
       await rebuild();
     } catch (cause) {
-      error = failure(cause, "Could not load artwork demand.");
+      if (loadRequest === latestLoadRequest) {
+        error = failure(cause, "Could not load artwork demand.");
+      }
     } finally {
-      loading = false;
+      if (loadRequest === latestLoadRequest) loading = false;
     }
   }
 

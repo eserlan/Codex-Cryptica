@@ -1275,4 +1275,107 @@ describe("artwork curation: priority open in studio and staging vocabulary", () 
       ).toBe(false),
     );
   });
+
+  it("drops a superseded in-flight rebuild so stale snapshot data never overwrites the latest report", async () => {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    const stagingVocab = cyberpunkStagingVocab();
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(bothDraft());
+    vi.spyOn(vocabularyService, "vocabularyFor").mockImplementation(
+      async (_token, fp) =>
+        fp === stagingFp ? stagingVocab : getBundledArtworkVocabulary(),
+    );
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(
+      new Map([[stagingFp, stagingVocab]]),
+    );
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [
+        {
+          ...demandRow(),
+          signature: "f".repeat(64),
+          vocabularyVersion: stagingFp,
+          genre: "cyberpunk",
+          knownCues: ["netrunner"],
+          demographicCues: ["female"],
+          observationCount: 12,
+        },
+      ],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+
+    const originalDigest = globalThis.crypto.subtle.digest.bind(
+      globalThis.crypto.subtle,
+    );
+    let digestCalls = 0;
+    let releaseSecondDigest!: (value: ArrayBuffer) => void;
+    const digestSpy = vi
+      .spyOn(globalThis.crypto.subtle, "digest")
+      .mockImplementation(async (algorithm, data) => {
+        digestCalls += 1;
+        if (digestCalls === 2) {
+          return new Promise<ArrayBuffer>(
+            (resolve) => (releaseSecondDigest = resolve),
+          );
+        }
+        return originalDigest(algorithm, data);
+      });
+
+    try {
+      render(ArtworkCuration, {
+        props: { service, token: "admin", vocabularyService },
+      });
+
+      await screen.findByText(/No proposals/);
+      const switcher = screen.getByRole("group", {
+        name: "Vocabulary release",
+      });
+      // Starts a Staging switch whose rebuild() pauses inside readyArtworkCatalogue().
+      await fireEvent.click(
+        within(switcher).getByRole("button", { name: "Staging" }),
+      );
+      await vi.waitFor(() => expect(digestCalls).toBe(2));
+
+      // Before the Staging rebuild resolves, Reload returns a prod-only draft and finishes fast.
+      vi.spyOn(vocabularyService, "draft").mockResolvedValue(
+        makeDraft({
+          environments: [
+            {
+              environment: "staging",
+              fingerprint: null,
+              release: null,
+              bundled: true,
+              recent: [],
+              healthy: true,
+            },
+            {
+              environment: "prod",
+              fingerprint: prodFp,
+              release: 3,
+              bundled: false,
+              recent: [],
+              healthy: true,
+            },
+          ],
+        }),
+      );
+      await fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+      await vi.waitFor(() =>
+        expect(
+          screen.queryByRole("group", { name: "Vocabulary release" }),
+        ).toBeNull(),
+      );
+
+      // Resolving the superseded Staging rebuild must NOT overwrite the reloaded Prod report.
+      releaseSecondDigest(new Uint8Array(32).buffer);
+      await tick();
+      expect(screen.queryAllByTestId("artwork-proposal")).toHaveLength(0);
+      expect(screen.getByText(/No proposals/)).toBeTruthy();
+    } finally {
+      digestSpy.mockRestore();
+    }
+  });
 });
