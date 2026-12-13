@@ -20,6 +20,7 @@
     type SuspensionMode,
   } from "#lib/services/admin/admin-console.js";
   import { ArtworkCurationService } from "#lib/services/admin/artwork-curation.js";
+  import { ArtworkVocabularyService } from "#lib/services/admin/artwork-vocabulary.js";
   import {
     VaultInventoryError,
     VaultInventoryService,
@@ -33,10 +34,12 @@
     service = new VaultInventoryService(),
     consoleService = new AdminConsoleService(),
     artworkService = new ArtworkCurationService(),
+    vocabularyService = new ArtworkVocabularyService(),
   }: {
     service?: VaultInventoryService;
     consoleService?: AdminConsoleService;
     artworkService?: ArtworkCurationService;
+    vocabularyService?: ArtworkVocabularyService;
   } = $props();
 
   type Tab = VaultInventoryKind | "reports" | "artwork" | "log";
@@ -294,7 +297,11 @@
         onbusychange={setPanelBusy}
       />
     {:else if loaded && activeTab === "artwork"}
-      <ArtworkCuration service={artworkService} token={activeToken} />
+      <ArtworkCuration
+        service={artworkService}
+        {vocabularyService}
+        token={activeToken}
+      />
     {:else if loaded && activeTab === "log"}
       <AdminAuditLog service={consoleService} token={activeToken} />
     {/if}

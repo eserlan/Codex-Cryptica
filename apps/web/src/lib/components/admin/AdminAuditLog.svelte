@@ -76,7 +76,12 @@
             {entry.target.title ?? entry.target.id}
             <span class="text-xs text-theme-text">{entry.target.kind}</span>
           </td>
-          <td class="px-2 py-1 text-theme-text">{entry.reason ?? ""}</td>
+          <td class="px-2 py-1 text-theme-text">
+            {entry.reason ?? ""}
+            {#if entry.actor}<span data-testid="audit-actor"
+                >by {entry.actor}</span
+              >{/if}
+          </td>
         </tr>
       {/each}
     </tbody>

@@ -18,6 +18,10 @@
     type UnmetQuality,
   } from "@codex/adventure-artwork-engine/curation";
   import type { ArtworkDemandType } from "@codex/adventure-artwork-engine/demand";
+  import {
+    withArtworkVocabulary,
+    type ArtworkVocabulary,
+  } from "@codex/adventure-artwork-engine/vocabulary";
   import type { ArtworkDemandTotals } from "#lib/services/admin/artwork-curation.js";
 
   type Report = ReturnType<typeof rankPreparedDemand>;
@@ -32,6 +36,8 @@
     catalogue,
     totals,
     truncated = false,
+    vocabulary,
+    vocabularies,
   }: {
     rows: readonly unknown[];
     assets: readonly ArtworkAsset[];
@@ -39,6 +45,10 @@
     catalogue: ReadyCatalogue | null;
     totals?: ArtworkDemandTotals;
     truncated?: boolean;
+    /** The live release `assets` carry the tags of. Omit for the built-in one. */
+    vocabulary?: ArtworkVocabulary;
+    /** Releases that demand rows name, by fingerprint. */
+    vocabularies?: ReadonlyMap<string, ArtworkVocabulary>;
   } = $props();
 
   let origin = $state<"" | DemandOrigin>("");
@@ -60,9 +70,12 @@
   }
 
   // Matching runs once per load; weight and filter edits only re-rank.
-  const prepared = $derived(
-    catalogue ? prepareArtworkDemand(rows, assets, catalogue) : null,
-  );
+  const prepared = $derived.by(() => {
+    if (!catalogue) return null;
+    const prepare = () =>
+      prepareArtworkDemand(rows, assets, catalogue, vocabularies);
+    return vocabulary ? withArtworkVocabulary(vocabulary, prepare) : prepare();
+  });
   const invalidWeights = `Weights must be between 0 and ${MAX_DEMAND_WEIGHT}; factors between 0% and 100%.`;
   const result = $derived.by(() => {
     if (!prepared) return { report: null, error: "" };

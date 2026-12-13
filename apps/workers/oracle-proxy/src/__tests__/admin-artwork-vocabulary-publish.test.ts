@@ -389,6 +389,25 @@ describe("vocabulary rollback", () => {
 });
 
 describe("vocabulary read endpoints", () => {
+  it("lists every release an environment served, past the capped event list", async () => {
+    const f = await drafted();
+    await publish(f, "staging", "draft");
+    const insert = f.sqlite.prepare(
+      "INSERT INTO artwork_vocabulary_events (environment,action,release,replaced_fingerprint,at,by) VALUES ('staging','rollback',?,NULL,'t','x')",
+    );
+    f.sqlite
+      .prepare(
+        "INSERT INTO artwork_vocabulary_releases (release,fingerprint,matcher_version,word_count,override_count,created_at,created_by) VALUES (5,?,11,1,0,'t','x')",
+      )
+      .run("e".repeat(64));
+    insert.run(5);
+    for (let i = 0; i < 60; i++) insert.run(1);
+    const got = (await call(f.env, "GET", "")).body;
+    expect(got.events).toHaveLength(50);
+    expect(got.events.some((e: any) => e.release === 5)).toBe(false);
+    expect(got.liveReleases).toEqual({ staging: [5, 1], prod: [] });
+  });
+
   it("reports each environment, its health and the history", async () => {
     const f = await drafted();
     const staged = await publish(f, "staging", "draft");

@@ -2,7 +2,8 @@
   /**
    * Candidate words (#5885): unknown single words that models reported as
    * visual cues, shown only after the Worker's threshold. "Add to vocabulary"
-   * is a copyable snippet for a reviewed code change; nothing is applied here.
+   * puts the word into the vocabulary draft and marks it added in one step. It
+   * is not live until a release is published.
    */
   import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
   import { AdminConsoleError } from "#lib/services/admin/admin-console.js";
@@ -14,16 +15,25 @@
     CandidateWord,
     CandidateWordsResponse,
   } from "#lib/services/admin/artwork-curation.js";
+  import { candidateCanBeAdded } from "#lib/services/admin/artwork-candidates.js";
+  import type {
+    ArtworkVocabularyService,
+    VocabularyDraft,
+  } from "#lib/services/admin/artwork-vocabulary.js";
   import ArtworkCandidateAdd from "./ArtworkCandidateAdd.svelte";
 
   let {
     service,
+    vocabularyService,
     token,
     assets,
+    reviewer,
   }: {
     service: ArtworkCurationService;
+    vocabularyService: ArtworkVocabularyService;
     token: string;
     assets: readonly ArtworkAsset[];
+    reviewer: string;
   } = $props();
 
   let view = $state<CandidateView>("open");
@@ -34,6 +44,7 @@
   let saving = $state(false);
   let error = $state("");
   let adding = $state<string | null>(null);
+  let draft = $state<VocabularyDraft | null>(null);
 
   const failure = (cause: unknown, fallback: string) =>
     cause instanceof AdminConsoleError ? cause.message : fallback;
@@ -56,6 +67,19 @@
       if (request === latestRequest) loading = false;
     }
   }
+
+  async function loadDraft() {
+    try {
+      draft = await vocabularyService.draft(token);
+    } catch {
+      // The add form says the draft is missing; the list itself still works.
+      draft = null;
+    }
+  }
+
+  $effect(() => {
+    void loadDraft();
+  });
 
   $effect(() => {
     void view;
@@ -96,6 +120,11 @@
 
   function startAdd(word: string) {
     adding = adding === word ? null : word;
+  }
+
+  async function added() {
+    adding = null;
+    await Promise.all([load(), loadDraft()]);
   }
 
   const environmentsOf = (item: CandidateWord) =>
@@ -159,13 +188,22 @@
     <td>{artIn(item)}</td>
     <td class="flex flex-wrap gap-1 py-1">
       {#if item.decision === null}
-        <button
-          type="button"
-          disabled={saving}
-          class="flex items-center gap-1 rounded border border-theme-text px-2 py-1"
-          onclick={() => startAdd(item.word)}
-          ><span class="icon-[lucide--plus] h-3 w-3"></span>Add to vocabulary</button
-        >
+        {#if candidateCanBeAdded(item.word)}
+          <button
+            type="button"
+            disabled={saving}
+            class="flex items-center gap-1 rounded border border-theme-text px-2 py-1"
+            onclick={() => startAdd(item.word)}
+            ><span class="icon-[lucide--plus] h-3 w-3"></span>{adding ===
+            item.word
+              ? "Cancel adding"
+              : "Add to vocabulary"}</button
+          >
+        {:else}
+          <span data-testid="candidate-shape-note"
+            >Cannot be added: use letters and hyphens only.</span
+          >
+        {/if}
         <button
           type="button"
           disabled={saving}
@@ -174,6 +212,11 @@
           ><span class="icon-[lucide--eye-off] h-3 w-3"></span>Ignore</button
         >
       {:else}
+        {#if item.decision === "added"}
+          <span data-testid="candidate-added-note"
+            >In the vocabulary draft; live once published.</span
+          >
+        {/if}
         <button
           type="button"
           disabled={saving}
@@ -188,9 +231,11 @@
   {#if adding === item.word}
     <ArtworkCandidateAdd
       word={item.word}
-      {saving}
-      onmark={() => decide(item.word, "added")}
-      onerror={(message) => (error = message)}
+      service={vocabularyService}
+      {token}
+      {draft}
+      {reviewer}
+      onadded={added}
     />
   {/if}
 {/snippet}

@@ -534,7 +534,7 @@ export async function wasLiveIn(
 }
 
 export async function listHistory(db: VocabularyDb) {
-  const [releases, events, changes] = await Promise.all([
+  const [releases, events, changes, live] = await Promise.all([
     db
       .prepare(
         "SELECT * FROM artwork_vocabulary_releases ORDER BY release DESC LIMIT 50",
@@ -570,8 +570,24 @@ export async function listHistory(db: VocabularyDb) {
         at: string;
         by: string;
       }>(),
+    // Every release an environment has served, not capped like the event list,
+    // so an old release can still be chosen for rollback or promotion.
+    db
+      .prepare(
+        `SELECT DISTINCT environment, release FROM artwork_vocabulary_events
+ WHERE release IS NOT NULL ORDER BY release DESC`,
+      )
+      .bind()
+      .all<{ environment: VocabularyEnvironment; release: number }>(),
   ]);
+  const liveReleases: Record<VocabularyEnvironment, number[]> = {
+    staging: [],
+    prod: [],
+  };
+  for (const row of live.results)
+    liveReleases[row.environment]?.push(row.release);
   return {
+    liveReleases,
     releases: releases.results.map(toRelease),
     events: events.results.map((row): EventRecord => ({
       id: row.id,
