@@ -300,6 +300,35 @@ describe("IntentCreateModal", () => {
     expect(modalUIStore.closeIntentCreateMenu).toHaveBeenCalledTimes(1);
   });
 
+  it("does not select entity in a newly switched vault if creation resolves after vault switch", async () => {
+    let resolveCreate!: (id: string) => void;
+    (vault as any).activeVaultId = "vault-1";
+    (vault as any).selectedEntityId = "v1-entity";
+    (vault as any).createEntity.mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveCreate = resolve;
+        }),
+    );
+
+    render(IntentCreateModal);
+    await fireEvent.click(screen.getByTestId("intent-quick-create-toggle"));
+    await fireEvent.click(screen.getByTestId("intent-character"));
+
+    (vault as any).activeVaultId = "vault-2";
+    (vault as any).selectedEntityId = "v2-entity";
+
+    resolveCreate("v1-created");
+    await waitFor(() => {
+      expect(
+        (screen.getByTestId("intent-character") as HTMLButtonElement).disabled,
+      ).toBe(false);
+    });
+
+    expect((vault as any).selectedEntityId).toBe("v2-entity");
+    expect(modalUIStore.closeIntentCreateMenu).not.toHaveBeenCalled();
+  });
+
   it("does not create an entity in guest mode", async () => {
     (vault as any).isGuest = true;
 

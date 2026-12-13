@@ -165,4 +165,51 @@ describe("EntityWriteMutations", () => {
     expect(span.complete).toHaveBeenCalled();
     warnSpy.mockRestore();
   });
+
+  it("does not roll back a colliding entity in a newly switched vault when save fails", async () => {
+    const { context, recorder, persistence, deps, span } =
+      mutationTestContext();
+    let activeVaultId = "vault-1";
+    deps.activeVaultId.mockImplementation(() => activeVaultId);
+    persistence.persistImmediately.mockImplementationOnce(async () => {
+      activeVaultId = "vault-2";
+      context.entities = {
+        lyra: { id: "lyra", title: "Vault 2 Lyra" } as any,
+      };
+      return [{ id: "lyra", ok: false }];
+    });
+
+    const writes = new EntityWriteMutations(context, recorder);
+    await expect(writes.createEntity("character", "Lyra")).rejects.toThrow(
+      "Failed to save entity to storage.",
+    );
+
+    expect(context.entities.lyra?.title).toBe("Vault 2 Lyra");
+    expect(deps.updateEntityCount).not.toHaveBeenCalled();
+    expect(vaultEventBus.emit).not.toHaveBeenCalled();
+    expect(span.fail).toHaveBeenCalledWith("unexpected", expect.any(Function));
+  });
+
+  it("skips old-vault count sync and batch event when vault switches after save", async () => {
+    const { context, recorder, persistence, deps, span } =
+      mutationTestContext();
+    let activeVaultId = "vault-1";
+    deps.activeVaultId.mockImplementation(() => activeVaultId);
+    persistence.persistImmediately.mockImplementationOnce(async () => {
+      activeVaultId = "vault-2";
+      context.entities = {
+        other: { id: "other", title: "Other" } as any,
+      };
+      return [{ id: "lyra", ok: true }];
+    });
+
+    const writes = new EntityWriteMutations(context, recorder);
+    const id = await writes.createEntity("character", "Lyra");
+
+    expect(id).toBe("lyra");
+    expect(deps.updateEntityCount).not.toHaveBeenCalled();
+    expect(vaultEventBus.emit).not.toHaveBeenCalled();
+    expect(span.cancel).toHaveBeenCalled();
+    expect(span.complete).not.toHaveBeenCalled();
+  });
 });

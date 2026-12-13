@@ -38,11 +38,18 @@ export class EntityWriteMutations {
     try {
       await this.persistCreatedEntity(newEntity, activeVaultId);
     } catch (err) {
-      this.rollbackCreatedEntity(newEntity.id);
+      this.rollbackCreatedEntity(newEntity.id, newEntity, activeVaultId);
       span.fail("unexpected", () => ({
         entityCount: Object.keys(this.context.entities).length,
       }));
       throw err;
+    }
+
+    if (this.context.deps.activeVaultId() !== activeVaultId) {
+      span.cancel(() => ({
+        entityCount: Object.keys(this.context.entities).length,
+      }));
+      return newEntity.id;
     }
 
     if (activeVaultId) {
@@ -85,7 +92,19 @@ export class EntityWriteMutations {
     }
   }
 
-  private rollbackCreatedEntity(id: string): void {
+  private rollbackCreatedEntity(
+    id: string,
+    createdEntity: LocalEntity,
+    originatingVaultId: string | null,
+  ): void {
+    // Only roll back when still on the originating vault and the slot holds
+    // the exact entity we inserted; never delete a colliding entity after a switch.
+    if (
+      this.context.deps.activeVaultId() !== originatingVaultId ||
+      this.context.entities[id] !== createdEntity
+    ) {
+      return;
+    }
     const { [id]: _removed, ...remaining } = this.context.entities;
     this.context.entities = remaining;
     this.context.deps.loader.unmarkContentLoaded?.(id);

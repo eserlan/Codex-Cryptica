@@ -59,8 +59,21 @@
     return !isUnmounted && token === createGeneration;
   }
 
+  function isCurrentCreateContext(
+    token: number,
+    originatingVaultId: string | null,
+  ): boolean {
+    return (
+      isActiveCreateToken(token) &&
+      vault.activeVaultId === originatingVaultId &&
+      isVaultReadyForGenerators(vault) &&
+      !vault.isGuest
+    );
+  }
+
   async function createBlankEntity(category: IntentCategory) {
     const token = ++createGeneration;
+    const originatingVaultId = vault.activeVaultId;
     isCreating = true;
     createError = null;
     try {
@@ -69,11 +82,11 @@
         initialPrompt,
       );
       const id = await vault.createEntity(entityType, title);
-      if (!isActiveCreateToken(token)) return;
+      if (!isCurrentCreateContext(token, originatingVaultId)) return;
       vault.selectedEntityId = id;
       close();
     } catch (err: unknown) {
-      if (!isActiveCreateToken(token)) return;
+      if (!isCurrentCreateContext(token, originatingVaultId)) return;
       createError = formatCreateError(err);
     } finally {
       if (isActiveCreateToken(token)) {
