@@ -133,6 +133,7 @@ describe("campaign artwork demand cross-layer D1 contract", () => {
               "male",
               "plague doctor",
               "scarred",
+              "night",
               "lantern",
               "thornhold",
               "shadowvault",
@@ -146,7 +147,7 @@ describe("campaign artwork demand cross-layer D1 contract", () => {
       generatorId: "npc",
       themeId: "fantasy",
       useAI: true,
-      instructions: "Make an apothecary wearing a lantern cloak",
+      instructions: "Make a night apothecary wearing a lantern cloak",
       options: {
         race: "Human",
         role: "Scholar",
@@ -169,6 +170,7 @@ describe("campaign artwork demand cross-layer D1 contract", () => {
       "male",
       "plague doctor",
       "scarred",
+      "night",
       "lantern",
       "thornhold",
       "shadowvault",
@@ -197,7 +199,7 @@ describe("campaign artwork demand cross-layer D1 contract", () => {
       hit_count: 1,
     });
     expect(JSON.stringify(demandRows)).not.toMatch(
-      /Malakor|Thornhold|Shadowvault|ashford|Shadow Vault Label/i,
+      /Malakor|Thornhold|Shadowvault|ashford|Shadow Vault Label|\bnight\b/i,
     );
 
     const candidateRows = db.sqlite

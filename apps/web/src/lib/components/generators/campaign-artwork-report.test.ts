@@ -161,7 +161,8 @@ describe("captureCampaignGeneration", () => {
     const ready = await readyArtworkCatalogue(seedArtwork);
     const req = makeRequest("npc", {
       themeId: "workspace",
-      instructions: "An investigator wearing a brass mask near Blackwood",
+      instructions:
+        "An investigator wearing a brass mask at night near Blackwood",
       options: {
         race: "Shadowborn Custom",
         role: "Private Investigator",
@@ -211,6 +212,8 @@ describe("captureCampaignGeneration", () => {
         visualCues: [
           "female",
           "scholar",
+          "night",
+          "fog",
           "plague doctor",
           "brass mask",
           "blackwood",
@@ -225,8 +228,11 @@ describe("captureCampaignGeneration", () => {
     // Only "plague-doctor" survives candidate extraction; every vault, instruction,
     // custom option, and mid-sentence capitalised prose token is stripped.
     expect(batch.candidates).toEqual(["plague-doctor"]);
-    // Workspace theme resolves to neutral in generatorDemand; custom race is not in allowlist.
+    // Echoed reviewed words from user instructions or vault text ("night", "fog") are
+    // stripped from subject fields too, never reaching knownCues.
     expect(batch.subjects[0]!.fields).not.toContain("Shadowborn Custom");
+    expect(batch.subjects[0]!.fields).not.toContain("night");
+    expect(batch.subjects[0]!.fields).not.toContain("fog");
     const rows = generatorDemand(ready, batch.genre, batch.subjects);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
@@ -235,8 +241,10 @@ describe("captureCampaignGeneration", () => {
       origin: "public-generator",
       signalKind: "generated",
     });
+    expect(rows[0]!.knownCues).not.toContain("night");
+    expect(rows[0]!.knownCues).not.toContain("fog");
     expect(JSON.stringify(rows)).not.toMatch(
-      /Shadowborn|Oakhaven|Vespera|Ironspire|Ravenscroft|Blackwood|Silverkeep|Mira/i,
+      /Shadowborn|Oakhaven|Vespera|Ironspire|Ravenscroft|Blackwood|Silverkeep|Mira|\bnight\b|\bfog\b/i,
     );
   });
 

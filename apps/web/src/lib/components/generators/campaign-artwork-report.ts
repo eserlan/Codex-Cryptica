@@ -192,27 +192,80 @@ function collectVaultBlocklist(
   }
 }
 
+function collectFreeTextOptions(
+  request: GeneratorRunRequest,
+  out: string[],
+): void {
+  for (const [key, raw] of Object.entries(request.options ?? {})) {
+    const trimmed = typeof raw === "string" ? raw.trim() : undefined;
+    if (trimmed && allowlistedOption(request, key) === trimmed) continue;
+    collectOptionStrings(raw, out);
+  }
+}
+
+function collectPromptText(request: GeneratorRunRequest, out: string[]): void {
+  pushNonEmptyStrings(
+    [request.instructions, request.relationshipLabel, request.nameSuggestion],
+    out,
+  );
+  collectVaultBlocklist(request.vaultContext, out);
+}
+
 /** Collects every user-authored or vault-derived string so candidate extraction never echoes them. */
 function collectUserTextBlocklist(request: GeneratorRunRequest): string[] {
   const out: string[] = [];
-  if (typeof request.instructions === "string" && request.instructions.trim()) {
-    out.push(request.instructions);
-  }
-  if (
-    typeof request.relationshipLabel === "string" &&
-    request.relationshipLabel.trim()
-  ) {
-    out.push(request.relationshipLabel);
-  }
-  if (
-    typeof request.nameSuggestion === "string" &&
-    request.nameSuggestion.trim()
-  ) {
-    out.push(request.nameSuggestion);
-  }
+  collectPromptText(request, out);
   collectOptionStrings(request.options, out);
-  collectVaultBlocklist(request.vaultContext, out);
   return out;
+}
+
+const BLOCK_TOKEN = /[A-Za-z][A-Za-z'-]*/g;
+
+function extractBlockTokens(values: readonly string[]): Set<string> {
+  const blocked = new Set<string>();
+  for (const text of values) {
+    for (const [match] of text.matchAll(BLOCK_TOKEN)) {
+      const lower = match.toLowerCase();
+      blocked.add(lower);
+      for (const part of lower.split(/['-]/)) {
+        if (part) blocked.add(part);
+      }
+    }
+  }
+  return blocked;
+}
+
+function isCueBlocked(
+  cue: string,
+  blockedTokens: ReadonlySet<string>,
+): boolean {
+  const spaced = cue.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!spaced) return true;
+  const hyphenated = spaced.replace(/ /g, "-");
+  return (
+    blockedTokens.has(spaced) ||
+    blockedTokens.has(hyphenated) ||
+    spaced.split(/['\-\s]+/).some((part) => blockedTokens.has(part))
+  );
+}
+
+function collectEchoBlockedTokens(request: GeneratorRunRequest): Set<string> {
+  const out: string[] = [];
+  collectPromptText(request, out);
+  collectFreeTextOptions(request, out);
+  return extractBlockTokens(out);
+}
+
+function unblockedValues(
+  values: readonly unknown[],
+  blockedTokens: ReadonlySet<string>,
+): string[] {
+  return values.filter(
+    (value): value is string =>
+      typeof value === "string" &&
+      value.length <= 48 &&
+      !isCueBlocked(value, blockedTokens),
+  );
 }
 
 function projectCampaignSubjects(
@@ -220,16 +273,24 @@ function projectCampaignSubjects(
   subjectType: CandidateType,
   fields: Array<string | undefined>,
   draft: GeneratedDraft,
+  blockedTokens: ReadonlySet<string>,
 ): GeneratedSubject[] {
   if (generatorId === "business") {
     const business = draft.business;
     if (!business) return [];
     return [
-      { type: "location", fields: [business.identity.type] },
-      { type: "npc", fields: [business.leadership.role] },
+      {
+        type: "location",
+        fields: unblockedValues([business.identity.type], blockedTokens),
+      },
+      {
+        type: "npc",
+        fields: unblockedValues([business.leadership.role], blockedTokens),
+      },
     ];
   }
-  const combined = [...fields, ...(draft.visualCues ?? [])]
+  const safeVisualCues = unblockedValues(draft.visualCues ?? [], blockedTokens);
+  const combined = [...fields, ...safeVisualCues]
     .filter(
       (value): value is string =>
         typeof value === "string" && value.length <= 48,
@@ -250,6 +311,7 @@ export function captureCampaignGeneration(
   const genre = resolveCampaignGenre(request);
   const fields = allowlistedFields(request, genre);
   const userText = collectUserTextBlocklist(request);
+  const blockedTokens = collectEchoBlockedTokens(request);
 
   return (draft: GeneratedDraft) => {
     if (
@@ -263,6 +325,7 @@ export function captureCampaignGeneration(
       subjectType,
       fields,
       draft,
+      blockedTokens,
     );
     const candidates = draft.visualCues?.length
       ? extractCandidateWords({
