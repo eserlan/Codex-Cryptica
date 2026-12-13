@@ -328,5 +328,69 @@ describe(
       expect(capturedSignal?.aborted).toBe(true);
       expect(clickSpy).not.toHaveBeenCalled();
     });
+
+    it("marks the closing lightbox inert and aria-hidden during outro transitions", async () => {
+      const pendingFinishers: Array<() => void> = [];
+      const originalAnimate = Element.prototype.animate;
+      Element.prototype.animate = () => {
+        const anim = {
+          cancel() {},
+          finish() {
+            anim.onfinish?.(new Event("finish") as AnimationPlaybackEvent);
+          },
+          pause() {},
+          play() {},
+          reverse() {},
+          onfinish: null as ((ev: AnimationPlaybackEvent) => void) | null,
+          oncancel: null,
+          finished: Promise.resolve(),
+        };
+        pendingFinishers.push(() => {
+          anim.onfinish?.(new Event("finish") as AnimationPlaybackEvent);
+        });
+        return anim as unknown as Animation;
+      };
+
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+
+      try {
+        const { container } = render(Page);
+        const card = container.querySelector(
+          '[data-portrait-id="npc-fantasy-traveller-01"]',
+        ) as HTMLButtonElement;
+        await fireEvent.click(card);
+        for (const finish of pendingFinishers.splice(0)) finish();
+
+        const dialog = screen.getByRole("dialog");
+        expect(dialog.hasAttribute("inert")).toBe(false);
+        expect(dialog.getAttribute("aria-hidden")).toBeNull();
+        const downloadBtn = within(dialog).getByRole("button", {
+          name: /Download WebP/i,
+        });
+
+        await fireEvent.click(
+          screen.getByRole("button", { name: "Close portrait preview" }),
+        );
+
+        // Outro is in progress (not yet finished): dialog must be inert and hidden from AT
+        expect(dialog.hasAttribute("inert")).toBe(true);
+        expect(dialog.getAttribute("aria-hidden")).toBe("true");
+        expect(
+          within(dialog).queryByRole("button", { name: /Download WebP/i }),
+        ).toBeNull();
+
+        // Controls inside the closing dialog must not start a download
+        await fireEvent.click(downloadBtn);
+        expect(fetchMock).not.toHaveBeenCalled();
+
+        await waitFor(() => {
+          for (const finish of pendingFinishers.splice(0)) finish();
+          expect(screen.queryByRole("dialog", { hidden: true })).toBeNull();
+        });
+      } finally {
+        Element.prototype.animate = originalAnimate;
+      }
+    });
   },
 );

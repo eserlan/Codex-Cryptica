@@ -23,10 +23,12 @@
     fetchImpl?: typeof fetch;
   } = $props();
 
+  let isClosing = $state(false);
   let isDownloading = $state(false);
   let downloadError = $state<string | null>(null);
   let downloadSuccess = $state(false);
   let activeDownloadController: AbortController | null = null;
+  let dialogEl = $state<HTMLDivElement | null>(null);
 
   const cleanBase = $derived(basePath());
   const title = $derived(asset ? formatPortraitTitle(asset) : "");
@@ -45,8 +47,30 @@
     isDownloading = false;
   }
 
+  function beginClosing() {
+    isClosing = true;
+    dialogEl?.setAttribute("inert", "");
+    dialogEl?.setAttribute("aria-hidden", "true");
+    if (
+      typeof document !== "undefined" &&
+      document.activeElement instanceof HTMLElement &&
+      dialogEl?.contains(document.activeElement)
+    ) {
+      document.activeElement.blur();
+    }
+  }
+
+  function resetClosing() {
+    isClosing = false;
+    dialogEl?.removeAttribute("inert");
+    dialogEl?.removeAttribute("aria-hidden");
+  }
+
   $effect(() => {
     const _currentId = asset?.id ?? null;
+    if (_currentId) {
+      resetClosing();
+    }
     downloadError = null;
     downloadSuccess = false;
     return () => {
@@ -55,6 +79,8 @@
   });
 
   function handleClose() {
+    if (isClosing) return;
+    beginClosing();
     cancelInFlightDownload();
     downloadError = null;
     downloadSuccess = false;
@@ -62,14 +88,21 @@
   }
 
   function handleKeydown(event: KeyboardEvent) {
-    if (asset && event.key === "Escape") {
+    if (asset && !isClosing && event.key === "Escape") {
       event.preventDefault();
       handleClose();
     }
   }
 
+  function formatDownloadError(error: unknown): string {
+    if (error instanceof Error && error.message) {
+      return `Direct download failed (${error.message}). Open the full WebP image in a new tab to save it.`;
+    }
+    return "Direct download failed. Open the full WebP image in a new tab to save it.";
+  }
+
   async function handleDownload() {
-    if (!asset || isDownloading) return;
+    if (!asset || isClosing || isDownloading) return;
     cancelInFlightDownload();
     const controller = new AbortController();
     activeDownloadController = controller;
@@ -79,15 +112,11 @@
 
     try {
       await downloadPortraitAsset(asset, fetchImpl, controller.signal);
-      if (!controller.signal.aborted) {
-        downloadSuccess = true;
-      }
+      if (!controller.signal.aborted) downloadSuccess = true;
     } catch (error) {
-      if (controller.signal.aborted) return;
-      downloadError =
-        error instanceof Error && error.message
-          ? `Direct download failed (${error.message}). Open the full WebP image in a new tab to save it.`
-          : "Direct download failed. Open the full WebP image in a new tab to save it.";
+      if (!controller.signal.aborted) {
+        downloadError = formatDownloadError(error);
+      }
     } finally {
       if (activeDownloadController === controller) {
         activeDownloadController = null;
@@ -97,16 +126,37 @@
   }
 </script>
 
+{#snippet cueBadges(
+  items: readonly string[],
+  formatFn: (item: string) => string,
+  highlighted: boolean,
+)}
+  {#each items as item (item)}
+    <span
+      class="rounded-md border px-2 py-0.5 text-xs {highlighted
+        ? 'border-theme-primary/40 bg-theme-primary/15 font-medium text-theme-text'
+        : 'border-theme-border bg-theme-bg/80 text-theme-text'}"
+    >
+      {formatFn(item)}
+    </span>
+  {/each}
+{/snippet}
+
 <svelte:window onkeydown={handleKeydown} />
 
 {#if asset}
   <div
+    bind:this={dialogEl}
     use:focusTrap
     role="dialog"
     aria-modal="true"
     aria-labelledby="portrait-lightbox-title"
+    aria-hidden={isClosing ? "true" : undefined}
+    inert={isClosing}
     tabindex="-1"
     transition:fade={{ duration: 200 }}
+    onintrostart={() => resetClosing()}
+    onoutrostart={() => beginClosing()}
     class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 sm:p-6 backdrop-blur-sm overflow-y-auto outline-none"
   >
     <button
@@ -175,34 +225,14 @@
             </p>
 
             <div class="flex flex-wrap gap-1.5">
-              {#each asset.genres as genre (genre)}
-                <span
-                  class="rounded-md border border-theme-border bg-theme-bg/80 px-2 py-0.5 text-xs font-medium text-theme-text"
-                >
-                  {formatGenreLabel(genre)}
-                </span>
-              {/each}
-              {#each ancestries as ancestry (ancestry)}
-                <span
-                  class="rounded-md border border-theme-primary/40 bg-theme-primary/15 px-2 py-0.5 text-xs font-medium text-theme-text"
-                >
-                  {formatCueLabel(ancestry)}
-                </span>
-              {/each}
-              {#each roles as role (role)}
-                <span
-                  class="rounded-md border border-theme-border bg-theme-bg/80 px-2 py-0.5 text-xs text-theme-text"
-                >
-                  {formatCueLabel(role)}
-                </span>
-              {/each}
-              {#each asset.demographicCues ?? [] as cue (cue)}
-                <span
-                  class="rounded-md border border-theme-border/70 bg-theme-bg/60 px-2 py-0.5 text-xs text-theme-text"
-                >
-                  {formatCueLabel(cue)}
-                </span>
-              {/each}
+              {@render cueBadges(asset.genres, formatGenreLabel, false)}
+              {@render cueBadges(ancestries, formatCueLabel, true)}
+              {@render cueBadges(roles, formatCueLabel, false)}
+              {@render cueBadges(
+                asset.demographicCues ?? [],
+                formatCueLabel,
+                false,
+              )}
             </div>
 
             <div
