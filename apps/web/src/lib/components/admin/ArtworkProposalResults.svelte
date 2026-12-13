@@ -34,10 +34,19 @@
 {#if loading && !report}
   <p class="mt-4 text-theme-text">Loading…</p>
 {:else if report && proposals.length === 0}
-  <p class="mt-4 text-theme-text">
-    No proposals: the catalogue covers what has been asked for, or nothing has
-    reached {minObservations} observations yet.
-  </p>
+  {#if report.summary.unmetObservations === 0 && report.summary.matcherExclusion.staleMatcherRows > 0}
+    <p class="mt-4 text-theme-text" data-testid="proposals-empty-stale-matcher">
+      No proposals: no unmet demand from matcher v{report.matcherVersion} ({report
+        .summary.matcherExclusion.staleMatcherRows} rows / {report.summary
+        .matcherExclusion.staleMatcherObservations} observations from older matcher
+      versions were excluded; review them in Unmet demand).
+    </p>
+  {:else}
+    <p class="mt-4 text-theme-text">
+      No proposals: the catalogue covers what has been asked for, or nothing has
+      reached {minObservations} observations yet.
+    </p>
+  {/if}
 {/if}
 <ul class="mt-3 flex flex-col gap-2">
   {#each proposals as proposal (proposal.key)}

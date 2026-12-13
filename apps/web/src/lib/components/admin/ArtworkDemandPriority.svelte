@@ -18,7 +18,11 @@
     type DemandPriorityFilters,
     type UnmetQuality,
   } from "@codex/adventure-artwork-engine/curation";
-  import type { ArtworkDemandType } from "@codex/adventure-artwork-engine/demand";
+  import {
+    ARTWORK_MATCHER_VERSION,
+    type ArtworkDemandType,
+  } from "@codex/adventure-artwork-engine/demand";
+  import ArtworkDemandStatusNotice from "./ArtworkDemandStatusNotice.svelte";
   import {
     withArtworkVocabulary,
     type ArtworkVocabulary,
@@ -40,6 +44,7 @@
     catalogue,
     totals,
     truncated = false,
+    unmetTruncated = false,
     vocabulary,
     vocabularies,
     onopenstudio,
@@ -50,6 +55,7 @@
     catalogue: ReadyCatalogue | null;
     totals?: ArtworkDemandTotals;
     truncated?: boolean;
+    unmetTruncated?: boolean;
     /** The live release `assets` carry the tags of. Omit for the built-in one. */
     vocabulary?: ArtworkVocabulary;
     /** Releases that demand rows name, by fingerprint. */
@@ -62,6 +68,7 @@
   let type = $state("");
   let requestedGenre = $state("");
   let quality = $state<"" | UnmetQuality>("");
+  let matcherVersion = $state("");
   let generated = $state<number>(DEFAULT_DEMAND_WEIGHTS.generated);
   let encountered = $state<number>(DEFAULT_DEMAND_WEIGHTS.encountered);
   let missing = $state<number>(DEFAULT_DEFICIENCY_FACTORS.missing * 100);
@@ -100,6 +107,7 @@
           }
         : {}),
       ...(quality ? { quality } : {}),
+      ...(matcherVersion ? { matcherVersion: Number(matcherVersion) } : {}),
     };
     try {
       return {
@@ -130,6 +138,9 @@
     return map;
   });
   const delivered = $derived(totals?.delivered ?? 0);
+  const olderMatcherVersions = $derived(
+    prepared?.matcherBreakdown.olderVersions ?? [],
+  );
   const genres = $derived([
     ...new Set((report?.coverage ?? []).map((cell) => cell.requestedGenre)),
   ]);
@@ -313,6 +324,18 @@
         <option value="exact">Exact</option>
       </select>
     </label>
+    <label class="flex flex-col gap-1">
+      Matcher version
+      <select bind:value={matcherVersion} class={inputClass}>
+        <option value="">All versions</option>
+        <option value={String(ARTWORK_MATCHER_VERSION)}>
+          v{ARTWORK_MATCHER_VERSION} (current)
+        </option>
+        {#each olderMatcherVersions as version (version)}
+          <option value={String(version)}>v{version}</option>
+        {/each}
+      </select>
+    </label>
   </div>
 
   <fieldset class="flex flex-wrap items-end gap-3 text-xs text-theme-text">
@@ -386,12 +409,13 @@
     <p class="text-xs text-theme-text" role="alert">{result.error}</p>
   {/if}
 
-  {#if truncated}
-    <p class="text-xs text-theme-text">
-      Only the 5,000 most observed demand rows are ranked; the totals below
-      cover every row.
-    </p>
-  {/if}
+  <ArtworkDemandStatusNotice
+    mode="priority"
+    {truncated}
+    {unmetTruncated}
+    matcherVersion={ARTWORK_MATCHER_VERSION}
+    matcherBreakdown={report?.matcherBreakdown ?? prepared?.matcherBreakdown}
+  />
   {#if !catalogue}
     <p class="text-theme-text">Loading…</p>
   {/if}

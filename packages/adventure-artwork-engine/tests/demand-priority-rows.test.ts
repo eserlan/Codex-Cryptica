@@ -363,4 +363,59 @@ describe("prioritiseArtworkDemand", () => {
       { key: "atmosphere:fantasy:rain", matchedGenres: ["neutral"], score: 9 },
     ]);
   });
+
+  it("summarizes matcher versions and filters observations by matcherVersion without altering diagnostics", async () => {
+    const assets = [sfInnkeeper, tavern];
+    const { catalogue, items } = await rows(assets);
+    const vCurrent = items[0]!; // 40 generated, current matcher
+    const vOlder = {
+      ...(items[3] as Record<string, unknown>),
+      matcherVersion: ARTWORK_MATCHER_VERSION - 1,
+      observationCount: 5,
+    };
+    const vOlderTwo = {
+      ...(items[1] as Record<string, unknown>),
+      matcherVersion: ARTWORK_MATCHER_VERSION - 2,
+      observationCount: 12,
+    };
+    const deliveryOlder = items[6]!; // delivery diagnostic
+    const prepared = prepareArtworkDemand(
+      [vCurrent, vOlder, vOlderTwo, deliveryOlder],
+      assets,
+      catalogue,
+    );
+    expect(prepared.matcherVersions).toEqual([
+      ARTWORK_MATCHER_VERSION - 2,
+      ARTWORK_MATCHER_VERSION - 1,
+      ARTWORK_MATCHER_VERSION,
+    ]);
+    expect(prepared.matcherBreakdown).toEqual({
+      currentVersion: ARTWORK_MATCHER_VERSION,
+      currentRows: 1,
+      currentObservations: 40,
+      olderRows: 2,
+      olderObservations: 17,
+      olderVersions: [ARTWORK_MATCHER_VERSION - 2, ARTWORK_MATCHER_VERSION - 1],
+    });
+
+    const filteredCurrent = rankPreparedDemand(prepared, {
+      filters: { matcherVersion: ARTWORK_MATCHER_VERSION },
+    });
+    expect(filteredCurrent.totals.observations).toEqual({
+      generated: 40,
+      encountered: 0,
+      total: 40,
+    });
+    expect(filteredCurrent.matcherBreakdown).toEqual(prepared.matcherBreakdown);
+    expect(filteredCurrent.diagnostics.observations.delivery).toBe(9);
+
+    const filteredOlder = rankPreparedDemand(prepared, {
+      filters: { matcherVersion: ARTWORK_MATCHER_VERSION - 1 },
+    });
+    expect(filteredOlder.totals.observations).toEqual({
+      generated: 0,
+      encountered: 5,
+      total: 5,
+    });
+  });
 });
