@@ -239,6 +239,13 @@ async function putWord(ctx: Ctx, word: string, body: Body) {
     };
     if (!bundled && next.facets.length === 0)
       return bad(request, "facet-count", `"${word}" needs a facet`);
+    // A candidate is only marked added when this write really adds it.
+    if (candidate && candidate !== word && !next.synonyms.includes(candidate))
+      return bad(
+        request,
+        "candidate-not-added",
+        `"${candidate}" is not this word or one of its synonyms`,
+      );
     return commitWord(
       ctx,
       rows,

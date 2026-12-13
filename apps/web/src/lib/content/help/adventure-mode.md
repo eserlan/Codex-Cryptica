@@ -205,3 +205,15 @@ When you achieve or conclude a pursued adventure goal with committed world facts
 - **Continue exploring**: closes the panel and keeps your current adventure session active so you can follow remaining leads or explore freely.
 - **Find another adventure**: closes the current view and returns to the Adventure start and archive screen without archiving the session, so it stays active to resume later.
 - **Finish for now**: acknowledges the completion and archives the current session. You can still read or resume archived adventures from the Archive list.
+
+## ESSER checks and Strikes
+
+When the vault plays the ESSER system, the Oracle can ask for an ESSER check instead of a plain outcome. Choose **Roll check** and the app rolls the d20 for you, adds your character's bonus from their sheet and works out the result. The Oracle never chooses the dice or bonuses, and the free-text outcome box is hidden while a check is waiting.
+
+A **Strikes** panel lists any Strikes the Oracle proposes:
+
+- A Strike is applied to your sheet automatically only after you lose an opposed check.
+- Any other Strike, and any recovery, asks first. Choose **Apply to sheet** or **Dismiss**.
+- **Rest** recovers one Strike. Milestones are never awarded automatically.
+
+If a sheet update fails, the Strike stays pending so you can try again. Other game systems are unchanged.

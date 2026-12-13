@@ -57,6 +57,32 @@ describe("EsserCheckService (#5839)", () => {
     expect(deps.sendToVtt).not.toHaveBeenCalled();
   });
 
+  it("holds back recording and announcing until publish() is called", async () => {
+    rolls = [9];
+    const result = await service.run(
+      { mode: "standard", label: "Stealth", actor: { bonus: 5 } },
+      { deferPublish: true },
+    );
+    expect(result).toMatchObject({ ok: true, total: 14 });
+    expect(deps.recordRoll).not.toHaveBeenCalled();
+    expect(deps.notify).not.toHaveBeenCalled();
+    if (!result.ok || !result.publish) throw new Error("expected publish");
+    await result.publish();
+    expect(deps.recordRoll).toHaveBeenCalledOnce();
+    expect(deps.notify).toHaveBeenCalledOnce();
+  });
+
+  it("returns a warning from publish() when recording fails", async () => {
+    rolls = [9];
+    vi.mocked(deps.recordRoll).mockRejectedValueOnce(new Error("boom"));
+    const result = await service.run(
+      { mode: "standard", label: "Stealth", actor: { bonus: 5 } },
+      { deferPublish: true },
+    );
+    if (!result.ok || !result.publish) throw new Error("expected publish");
+    expect(await result.publish()).toBe(ESSER_RECORD_FAILED);
+  });
+
   it("uses a typed d20 without rolling or recording", async () => {
     const result = await service.run({
       mode: "standard",

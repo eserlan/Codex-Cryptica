@@ -60,6 +60,11 @@ export interface AdventurePromptInput {
   correction?: string;
   /** Scene-context excerpts of the pinned adventure package; absent on other sessions. */
   adventurePackage?: PromptAdventurePackage;
+  /**
+   * ESSER vaults only: compact, versioned rules plus the player's sheet state
+   * (#5841). Absent elsewhere, which leaves the prompt unchanged.
+   */
+  esserContext?: string;
   /** QA-only treatment switch; production callers leave Director guidance enabled. */
   directorEnabled?: boolean;
 }
@@ -373,6 +378,7 @@ function buildPromptBehavior(
     "Narration up to 2,000 characters; all other text fields 600 or fewer.",
     'Include exactly three concise suggestedActions tailored to the playerCharacter\'s personality, traits, and situation: distinct approaches (physical inspection, another lead/location, intervening, conversing, waiting, or walking away)—no rephrasings or recursive "ask them again" prompts; never decided by you.',
     ...packageBehavior(input.adventurePackage),
+    ...(input.esserContext ? [input.esserContext] : []),
     "Return only the requested structured schema.",
   ].join(" ");
 }

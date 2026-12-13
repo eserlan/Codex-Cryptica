@@ -267,6 +267,63 @@ export interface SuppliedRollOutcome {
    * view never has to reconstruct a roll from its total (#3443).
    */
   parts?: RollTracePart[];
+  /** ESSER checks only: the app's deterministic result (#5841). */
+  esser?: EsserRollRecord;
+}
+
+/** What the AI GM may ask for in an ESSER vault. No dice, bonuses or totals. */
+export interface EsserCheckRequest {
+  mode: "standard" | "opposed";
+  attribute: string;
+  skill?: string;
+  label: string;
+  opponent?: { name?: string; bonus: number };
+}
+
+export interface EsserRollRecord {
+  mode: "standard" | "opposed";
+  label: string;
+  attribute: string;
+  skill: string;
+  roll: number;
+  bonus: number;
+  total: number;
+  band?: "failure" | "cost" | "full" | "epic";
+  outcome?: "decisive" | "partial" | "stalemate" | "turned";
+  outcomeLabel: string;
+  opponentName?: string;
+  opponentTotal?: number;
+  margin?: number;
+  strikeRisk: boolean;
+  mayInflictStrike: boolean;
+}
+
+export interface EsserStrikeDeclaration {
+  target: "player" | "npc";
+  npcName?: string;
+  action: "strike" | "recover";
+  reason: string;
+}
+
+export type EsserLedgerStatus =
+  | "pending"
+  | "needs-confirmation"
+  | "applied"
+  | "dismissed"
+  | "skipped";
+
+export interface EsserLedgerEntry {
+  id: string;
+  turnId: string;
+  target: "player" | "npc";
+  npcName?: string;
+  action: "strike" | "recover";
+  reason: string;
+  source: "gm" | "player";
+  status: EsserLedgerStatus;
+  note?: string;
+  createdAt: string;
+  resolvedAt?: string;
 }
 
 export interface OutcomeBand {
@@ -284,6 +341,8 @@ export interface PendingRoll {
   uncertainty: string;
   stakes: string;
   dice?: { expression: string; bands: OutcomeBand[] };
+  /** ESSER vaults: the check to resolve in the app instead of dice. */
+  esserCheck?: EsserCheckRequest;
   resolutionStatus: RollResolutionStatus;
   suppliedOutcome?: SuppliedRollOutcome;
   createdAt: string;
@@ -781,6 +840,8 @@ export interface AdventureSession {
   dicePresets: DicePreset[];
   /** Phase 2, additive. Absent/empty on a schemaVersion 1 document. */
   resourceCounters: ResourceCounter[];
+  /** ESSER vaults, additive: Strike changes, each settled exactly once (#5841). */
+  esserLedger?: EsserLedgerEntry[];
 }
 
 export interface ScenarioElaborationProposal {
@@ -836,6 +897,8 @@ export interface CompletedTurnProposal {
   actorEvents?: ActorEventProposal[];
   /** Structured goal-aware outcomes for emergent threads or scenarios. */
   threadOutcomes?: ThreadOutcomeProposal[];
+  /** ESSER vaults only; ignored elsewhere. Strikes the GM declares this turn. */
+  esserStrikes?: EsserStrikeDeclaration[];
 }
 
 export interface RollRequiredProposal {
@@ -844,6 +907,8 @@ export interface RollRequiredProposal {
   uncertainty: string;
   stakes: string;
   dice?: { expression: string; outcomeBands: OutcomeBand[] };
+  /** ESSER vaults only; ignored elsewhere. Replaces dice when present. */
+  esserCheck?: EsserCheckRequest;
   sourceRecordIds: string[];
   suggestedActions?: string[];
 }
@@ -916,6 +981,10 @@ export interface PackageProgress {
 
 export interface CommitMetadata {
   turnId: string;
+  /** The vault plays ESSER: ESSER checks and Strike declarations are honoured. */
+  esserEnabled?: boolean;
+  /** This turn resolves a lost check, so a declared player Strike may apply. */
+  esserStrikeRisk?: boolean;
   inputId: string;
   now: string;
   playerAction?: string;

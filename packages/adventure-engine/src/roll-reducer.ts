@@ -56,6 +56,7 @@ export function applyRollRequest(
     );
   }
   const candidate = structuredClone(session);
+  const esserCheck = meta.esserEnabled ? proposal.esserCheck : undefined;
   const pending: PendingRoll = {
     id: meta.turnId,
     inputId: meta.inputId,
@@ -63,12 +64,16 @@ export function applyRollRequest(
     setupNarration: proposal.setupNarration,
     uncertainty: proposal.uncertainty,
     stakes: proposal.stakes,
-    dice: proposal.dice
-      ? {
-          expression: proposal.dice.expression,
-          bands: proposal.dice.outcomeBands,
-        }
-      : undefined,
+    // An ESSER check is resolved by the app, so any dice the model also sent
+    // are ignored; outside ESSER vaults the check is dropped and dice stand.
+    ...(esserCheck ? { esserCheck } : {}),
+    dice:
+      proposal.dice && !esserCheck
+        ? {
+            expression: proposal.dice.expression,
+            bands: proposal.dice.outcomeBands,
+          }
+        : undefined,
     resolutionStatus: "awaiting-outcome",
     createdAt: meta.now,
     suggestedActions: proposal.suggestedActions,
@@ -130,7 +135,10 @@ export function resolveRecordedRoll(
   const result = applyCompletedTurn(
     { ...session, pendingRoll: null },
     proposalInput,
-    meta,
+    {
+      ...meta,
+      esserStrikeRisk: Boolean(pendingRoll.suppliedOutcome?.esser?.strikeRisk),
+    },
   );
   if (!result.ok) return result;
   const candidate = result.value;
