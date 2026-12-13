@@ -17,7 +17,7 @@ export const howDoYouEvaluateAMagicSystem: AnswerConfigInput = {
       paragraphs: [
         "A draft magic system rarely fails because it lacks more spells. It fails because a reader or player cannot tell what it is for, because one ability quietly solves every problem, or because the world carries on as if the magic were not there. Evaluation starts by naming the intent in one sentence, for example: this magic should feel dangerous and half understood, or this magic should reward careful planning at the table. Every verdict that follows is a judgement about fit to that sentence.",
         "Hard, soft and hybrid describe how much of the system the audience is allowed to reason from, and none of them is better by default. In a hard system, readers or players know the rules well enough to predict outcomes and solve problems with them. In a soft system, magic keeps an unknown edge: the audience sees effects and prices more clearly than mechanisms, which suits wonder, dread or faith. A hybrid system makes its everyday core predictable and leaves its oldest or strongest workings obscure. Write down which one you intended before you score anything, because the same vagueness that weakens a hard system can be the point of a soft one.",
-        "For each dimension below, give one of three verdicts: strong, workable, or needs revision. Tie every verdict to evidence you can point to: a quoted rule, a scene, a price, or a moment in play. An opinion without evidence is hard to act on and easy to argue with. A verdict with a line reference turns into a revision the writer can actually make.",
+        "For each dimension below, choose the worksheet status that fits: Fit, Needs revision, Untested, or N/A. Use Fit when the dimension serves your stated intent; your evidence can note whether that fit is strong or merely workable. Choose Untested when you have not tried it in a scene or session, and N/A when the dimension is intentionally outside the system's aims. Tie every status to evidence you can point to: a quoted rule, a scene, a price, or a moment in play. An opinion without evidence is hard to act on and easy to argue with. A status with a line reference turns into a revision the writer can actually make.",
       ],
     },
     {
@@ -100,10 +100,10 @@ export const howDoYouEvaluateAMagicSystem: AnswerConfigInput = {
     },
     {
       kind: "prose",
-      heading: "Turn verdicts into revision priorities",
+      heading: "Turn statuses into revision priorities",
       paragraphs: [
         "Fix in this order, and stop to retest after each tier rather than rewriting everything at once. First, contradictions and unclear basics: if two passages disagree about what magic can do, or a test reader cannot explain a typical working, no other polish will hold. Second, dominant exploits and absent limits: one trick that bypasses travel, danger and investigation at once will quietly set the shape of every future scene or session. Third, missing world consequences for the effects people meet most often, because readers notice a world that ignores its own magic. Identity, progression and finer points of access usually come last; they matter, but they are easier to strengthen once the load-bearing rules are stable.",
-        "Phrase every revision as an action tied to evidence. 'Make the cost clearer' gives a writer nothing to do. 'State that each tideworking costs a memory of water, and show the ferryman refusing a second crossing because she can no longer recall the far bank' can be written, read back and checked. Keep the intent sentence at the top of your notes while you work, and re-score only the dimensions you changed. A draft that moves two dimensions from needs revision to workable is in better shape than one that gains three new pages of spells.",
+        "Phrase every revision as an action tied to evidence. 'Make the cost clearer' gives a writer nothing to do. 'State that each tideworking costs a memory of water, and show the ferryman refusing a second crossing because she can no longer recall the far bank' can be written, read back and checked. Keep the intent sentence at the top of your notes while you work, and re-score only the dimensions you changed. A draft that moves two dimensions from Needs revision to Fit is in better shape than one that gains three new pages of spells.",
       ],
     },
     {
@@ -115,7 +115,7 @@ export const howDoYouEvaluateAMagicSystem: AnswerConfigInput = {
       items: [
         {
           term: "Before: where the evidence fails",
-          text: "Identity is workable: speech to water and harbour families give the draft a clear mood. Consistency and limits need revision, because 'in need' has no boundary and the parted river is far beyond calming water, with no explanation. Cost needs revision: 'a growing chill' is never collected in the scene, so the caravan crossing is free. Exploits need revision: if parting a river is available, the toll bridge, ferry trade and flood defences all stop making sense, and the clever move in every scene is to ask the caller first. Access is workable on talent but silent on training. Clarity needs revision: a test reader could not say whether a caller moves water, persuades it, or commands it, and each reading implies a different system.",
+          text: "Identity is Fit, though only just: speech to water and harbour families give the draft a clear mood. Consistency and limits need revision, because 'in need' has no boundary and the parted river is far beyond calming water, with no explanation. Cost needs revision: 'a growing chill' is never collected in the scene, so the caravan crossing is free. Exploits need revision: if parting a river is available, the toll bridge, ferry trade and flood defences all stop making sense, and the clever move in every scene is to ask the caller first. Access is Fit on talent but silent on training. Clarity needs revision: a test reader could not say whether a caller moves water, persuades it, or commands it, and each reading implies a different system.",
         },
         {
           term: "After: the revised rules",
@@ -127,7 +127,7 @@ export const howDoYouEvaluateAMagicSystem: AnswerConfigInput = {
         },
         {
           term: "Revision priorities recorded",
-          text: "Must fix: state the volume limit and collect the memory cost in the crossing scene. Should fix: add the tide post and licence so that access matches the harbour guild already in the draft. Polish later: name two more effects of spent water memories on senior callers' family life. Identity and narrative purpose were already workable, so the revision spent no words adding new powers.",
+          text: "Must fix: state the volume limit and collect the memory cost in the crossing scene. Should fix: add the tide post and licence so that access matches the harbour guild already in the draft. Polish later: name two more effects of spent water memories on senior callers' family life. Identity and narrative purpose both fit the intent, so the revision spent no words adding new powers.",
         },
       ],
     },
@@ -135,7 +135,7 @@ export const howDoYouEvaluateAMagicSystem: AnswerConfigInput = {
       kind: "prose",
       heading: "Use the worksheet to record the critique",
       paragraphs: [
-        "The checklist below works on paper or in a notes file, and the same ten dimensions are available as a fillable worksheet you can complete in the browser, reorder into revision priorities, and copy or print when the critique is done. Use whichever form you will actually keep beside the draft; a verdict recorded where you revise is worth more than a neater copy stored elsewhere.",
+        "The checklist below works on paper or in a notes file, and the same ten dimensions are available as a fillable worksheet you can complete in the browser, reorder into revision priorities, and copy or print when the critique is done. Record Fit, Needs revision, Untested, or N/A to match the worksheet; in your evidence, you can still distinguish a strong fit from a workable one. Use whichever form you will actually keep beside the draft; a status recorded where you revise is worth more than a neater copy stored elsewhere.",
       ],
       cta: {
         text: "Open the magic system evaluation worksheet",
@@ -146,19 +146,19 @@ export const howDoYouEvaluateAMagicSystem: AnswerConfigInput = {
       kind: "checklist",
       heading: "Copyable evaluation worksheet",
       intro:
-        "Copy these lines into your notes, one block per system or per major tradition within it. Fill in the evidence column before you write any verdict, and keep the intent sentence visible while you score.",
+        "Copy these lines into your notes, one block per system or per major tradition within it. Fill in the evidence column before you choose a status: Fit, Needs revision, Untested, or N/A. Keep the intent sentence visible while you score.",
       items: [
         "Intent: this magic should feel ___ (hard, soft or hybrid), and it exists in the work to ___.",
-        "Identity: verdict ___; evidence (scene or line) ___; revision ___.",
-        "Consistency: verdict ___; evidence ___; revision ___.",
-        "Limits: verdict ___; evidence ___; revision ___.",
-        "Cost: verdict ___; evidence ___; revision ___.",
-        "Exploits: the trick a clever user would repeat is ___; verdict ___; revision ___.",
-        "Access: who can use it, who controls learning, and who is shut out ___; verdict ___; revision ___.",
-        "Progression: a beginner can ___ while a master can ___; verdict ___; revision ___.",
-        "World consequences: the three most common effects change these prices, laws or customs ___; verdict ___; revision ___.",
-        "Narrative purpose: the choices or scenes this magic makes possible are ___; verdict ___; revision ___.",
-        "Clarity: a first-time reader stated the basics back as ___; verdict ___; revision ___.",
+        "Identity: status ___; evidence (scene or line) ___; revision ___.",
+        "Consistency: status ___; evidence ___; revision ___.",
+        "Limits: status ___; evidence ___; revision ___.",
+        "Cost: status ___; evidence ___; revision ___.",
+        "Exploits: the trick a clever user would repeat is ___; status ___; revision ___.",
+        "Access: who can use it, who controls learning, and who is shut out ___; status ___; revision ___.",
+        "Progression: a beginner can ___ while a master can ___; status ___; revision ___.",
+        "World consequences: the three most common effects change these prices, laws or customs ___; status ___; revision ___.",
+        "Narrative purpose: the choices or scenes this magic makes possible are ___; status ___; revision ___.",
+        "Clarity: a first-time reader stated the basics back as ___; status ___; revision ___.",
         "Priorities: must fix ___; should fix ___; polish later ___. Retest date or session ___.",
       ],
     },
@@ -166,7 +166,7 @@ export const howDoYouEvaluateAMagicSystem: AnswerConfigInput = {
   codexConnection: {
     heading: "Keep the evaluation with the system it judges",
     paragraphs: [
-      "Store the intent sentence and the ten verdicts alongside the traditions, guilds and places they describe, so a later draft can be scored against the same evidence rather than from memory. When a revision changes a limit or a cost, the linked records show which settlements, factions and characters the change touches.",
+      "Store the intent sentence and the ten statuses alongside the traditions, guilds and places they describe, so a later draft can be scored against the same evidence rather than from memory. When a revision changes a limit or a cost, the linked records show which settlements, factions and characters the change touches.",
     ],
     linkText: "Explore the worldbuilding tool",
     href: "/solutions/worldbuilding-tool",
