@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ADMIN_VAULT_PAGE_SIZE, handleAdminVaultRoutes } from "../admin-vaults";
 import { getManifestKey, type CloudBackupEnv } from "../cloud-backup";
+import { CORS_ALLOW_HEADERS, CORS_ALLOW_METHODS } from "../cors";
 import { writeSuspensionMarker } from "../suspension";
 import { Bucket } from "./r2-memory-bucket";
 
@@ -95,6 +96,76 @@ describe("admin vault inventory: access", () => {
     );
     expect(post?.status).toBe(405);
     expect((await call(env, "/api/admin/vaults/everything")).status).toBe(404);
+  });
+
+  it("enforces cors.ts allowlist, rejects disallowed origins with 403, and returns CORS-safe 500 JSON on unhandled exceptions", async () => {
+    const env = {
+      ...makeEnv(),
+      ALLOWED_ORIGINS: "https://staging.codexcryptica.com",
+    };
+
+    const disallowed = await handleAdminVaultRoutes(
+      new Request("https://example.test/api/admin/vaults/backups", {
+        headers: {
+          Authorization: `Bearer ${ADMIN_TOKEN}`,
+          Origin: "https://evil.example",
+        },
+      }),
+      env,
+      "/api/admin/vaults/backups",
+    );
+    expect(disallowed?.status).toBe(403);
+    expect(disallowed?.headers.has("Access-Control-Allow-Origin")).toBe(false);
+    expect(disallowed?.headers.get("Vary")).toBe("Origin");
+
+    const allowed = await handleAdminVaultRoutes(
+      new Request("https://example.test/api/admin/vaults/backups", {
+        headers: {
+          Authorization: `Bearer ${ADMIN_TOKEN}`,
+          Origin: "https://staging.codexcryptica.com",
+        },
+      }),
+      env,
+      "/api/admin/vaults/backups",
+    );
+    expect(allowed?.status).toBe(200);
+    expect(allowed?.headers.get("Access-Control-Allow-Origin")).toBe(
+      "https://staging.codexcryptica.com",
+    );
+    expect(allowed?.headers.get("Access-Control-Allow-Headers")).toBe(
+      CORS_ALLOW_HEADERS,
+    );
+    expect(allowed?.headers.get("Access-Control-Allow-Methods")).toBe(
+      CORS_ALLOW_METHODS,
+    );
+    expect(allowed?.headers.get("Vary")).toBe("Origin");
+
+    const crashed = await handleAdminVaultRoutes(
+      new Request("https://example.test/api/admin/vaults/backups", {
+        headers: {
+          Authorization: `Bearer ${ADMIN_TOKEN}`,
+          Origin: "https://staging.codexcryptica.com",
+        },
+      }),
+      {
+        ...env,
+        BUCKET: {
+          list: async () => {
+            throw new Error(`secret ${ADMIN_TOKEN}`);
+          },
+        },
+      },
+      "/api/admin/vaults/backups",
+    );
+    expect(crashed?.status).toBe(500);
+    expect(crashed?.headers.get("Access-Control-Allow-Origin")).toBe(
+      "https://staging.codexcryptica.com",
+    );
+    const crashText = await crashed?.text();
+    expect(crashText).not.toContain(ADMIN_TOKEN);
+    expect(JSON.parse(crashText!)).toEqual({
+      error: { message: "Internal error", code: "ADMIN_INTERNAL_ERROR" },
+    });
   });
 });
 

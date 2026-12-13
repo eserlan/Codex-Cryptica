@@ -17,6 +17,7 @@ import {
 import type { EnvironmentState } from "./artwork-vocabulary";
 import {
   ArtworkCurationService,
+  GENERATE_CLIENT_TIMEOUT_MS,
   base64ToBlob,
   checkCatalogueEntry,
   housePrompt,
@@ -365,6 +366,35 @@ describe("ArtworkCurationService", () => {
     for (const [, init] of fetchImpl.mock.calls) {
       expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer t");
     }
+  });
+
+  it("configures GENERATE_CLIENT_TIMEOUT_MS below Cloudflare's 100s timeout and attaches a composed signal to generate", async () => {
+    expect(GENERATE_CLIENT_TIMEOUT_MS).toBe(95_000);
+    expect(GENERATE_CLIENT_TIMEOUT_MS).toBeLessThan(100_000);
+
+    let receivedSignal: AbortSignal | undefined;
+    const controller = new AbortController();
+    const service = new ArtworkCurationService(
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        receivedSignal = init?.signal ?? undefined;
+        return new Response(
+          JSON.stringify({ image: "AAAA", model: "gpt-image-2" }),
+        );
+      }) as unknown as typeof fetch,
+      "https://w.test",
+    );
+    await service.generate(
+      "t",
+      {
+        prompt: "p",
+        orientation: "portrait",
+        quality: "high",
+        proposalKey: "k",
+      },
+      controller.signal,
+    );
+    expect(receivedSignal).toBeInstanceOf(AbortSignal);
+    expect(receivedSignal).not.toBe(controller.signal);
   });
 
   it("surfaces the worker's message on a failed generation", async () => {

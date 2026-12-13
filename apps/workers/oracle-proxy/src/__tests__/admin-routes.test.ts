@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CORS_ALLOW_HEADERS, CORS_ALLOW_METHODS } from "../cors";
 import {
   ADMIN_REPORT_PAGE_SIZE,
   BACKFILL_BATCH_LIMIT,
@@ -192,6 +193,88 @@ describe("admin routes: access", () => {
   it("refuses a wrong method", async () => {
     const env = makeEnv();
     expect((await call(env, "POST", "/api/admin/audit")).status).toBe(405);
+  });
+
+  it("enforces cors.ts allowlist, rejects disallowed origins with 403, and wraps unhandled errors with CORS-safe 500 JSON", async () => {
+    const env = {
+      ...makeEnv(),
+      ALLOWED_ORIGINS: "https://staging.codexcryptica.com",
+    };
+
+    const allowed = await handleAdminRoutes(
+      new Request("https://example.test/api/admin/audit", {
+        headers: {
+          Authorization: `Bearer ${ADMIN_TOKEN}`,
+          Origin: "https://staging.codexcryptica.com",
+        },
+      }),
+      env,
+      "/api/admin/audit",
+    );
+    expect(allowed?.status).toBe(200);
+    expect(allowed?.headers.get("Access-Control-Allow-Origin")).toBe(
+      "https://staging.codexcryptica.com",
+    );
+    expect(allowed?.headers.get("Access-Control-Allow-Headers")).toBe(
+      CORS_ALLOW_HEADERS,
+    );
+    expect(allowed?.headers.get("Access-Control-Allow-Methods")).toBe(
+      CORS_ALLOW_METHODS,
+    );
+    expect(allowed?.headers.get("Vary")).toBe("Origin");
+
+    const disallowed = await handleAdminRoutes(
+      new Request("https://example.test/api/admin/audit", {
+        headers: {
+          Authorization: `Bearer ${ADMIN_TOKEN}`,
+          Origin: "https://evil.example",
+        },
+      }),
+      env,
+      "/api/admin/audit",
+    );
+    expect(disallowed?.status).toBe(403);
+    expect(disallowed?.headers.has("Access-Control-Allow-Origin")).toBe(false);
+    expect(disallowed?.headers.get("Vary")).toBe("Origin");
+
+    const originless = await handleAdminRoutes(
+      new Request("https://example.test/api/admin/audit", {
+        headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+      }),
+      env,
+      "/api/admin/audit",
+    );
+    expect(originless?.status).toBe(200);
+    expect(originless?.headers.has("Access-Control-Allow-Origin")).toBe(false);
+
+    const explodingEnv = {
+      ...env,
+      BUCKET: {
+        list: async () => {
+          throw new Error(`secret leak ${ADMIN_TOKEN}`);
+        },
+      },
+    };
+    const crashed = await handleAdminRoutes(
+      new Request("https://example.test/api/admin/audit", {
+        headers: {
+          Authorization: `Bearer ${ADMIN_TOKEN}`,
+          Origin: "https://staging.codexcryptica.com",
+        },
+      }),
+      explodingEnv,
+      "/api/admin/audit",
+    );
+    expect(crashed?.status).toBe(500);
+    expect(crashed?.headers.get("Access-Control-Allow-Origin")).toBe(
+      "https://staging.codexcryptica.com",
+    );
+    expect(crashed?.headers.get("Vary")).toBe("Origin");
+    const crashBody = await crashed?.text();
+    expect(crashBody).not.toContain(ADMIN_TOKEN);
+    expect(JSON.parse(crashBody!)).toEqual({
+      error: { message: "Internal error", code: "ADMIN_INTERNAL_ERROR" },
+    });
   });
 });
 

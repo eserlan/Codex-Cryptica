@@ -241,7 +241,7 @@ export async function handleGetCloudBackupAsset(
   return new Response(object.body, {
     status: 200,
     headers: {
-      ...cors(request),
+      ...cors(request, env),
       "Content-Type":
         object.httpMetadata?.contentType || "application/octet-stream",
     },
