@@ -14,6 +14,7 @@ import {
   type ArtworkCatalogueReadiness,
 } from "./demand-telemetry";
 import { matchArtworkWithEvidence, type ArtworkCues } from "./matching";
+import { npcIdentityQueryFromDemand } from "./identity-matching";
 import { partitionVisualCues } from "./visual-cues";
 import type { ArtworkAsset } from "./catalogue";
 import type { NpcIdentityDemand } from "./vocabulary/identity-demand";
@@ -52,10 +53,34 @@ function selectedMatch(
   const subject = display.subject;
   if (subject.image || subject.illustrationId || subject.silhouette)
     return undefined;
-  const actual = selectIllustration(assets, subject, display.theme);
+  const actual = selectIllustration(
+    assets,
+    query.npcIdentity
+      ? { ...subject, npcIdentity: query.npcIdentity }
+      : subject,
+    display.theme,
+  );
   if (actual) return matchArtworkWithEvidence([actual], query) ?? undefined;
   return matchArtworkWithEvidence(assets, query) ? undefined : null;
 }
+function subjectQuery(
+  type: GeneratedSubject["type"],
+  genre: ArtworkDemandGenre,
+  cues: ReturnType<typeof partitionVisualCues>,
+  subject: GeneratedSubject,
+) {
+  const npcIdentity =
+    type === "npc"
+      ? npcIdentityQueryFromDemand(subject.npcIdentity)
+      : undefined;
+  return {
+    type,
+    genre,
+    ...cues,
+    ...(npcIdentity ? { npcIdentity } : {}),
+  };
+}
+
 function project(
   catalogue: ReadyArtworkCatalogue,
   requestedGenre: ArtworkDemandGenre,
@@ -70,7 +95,7 @@ function project(
       ? { ...partitioned, moodCues: [], timeCues: [] }
       : partitioned;
   if (!hasAnchor(type, cues.primaryCues)) return null;
-  const query = { type, genre, ...cues };
+  const query = subjectQuery(type, genre, cues, subject);
   const hit = selectedMatch(assets, query, display);
   if (hit === undefined) return null;
   const slot = assessedSlot(

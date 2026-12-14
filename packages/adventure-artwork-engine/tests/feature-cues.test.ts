@@ -95,7 +95,7 @@ describe("the feature facet", () => {
     ]);
   });
 
-  it("is matcher version 11", () => expect(ARTWORK_MATCHER_VERSION).toBe(11));
+  it("is matcher version 12", () => expect(ARTWORK_MATCHER_VERSION).toBe(12));
 });
 
 describe("catalogue featureCues", () => {

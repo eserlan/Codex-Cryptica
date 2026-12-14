@@ -16,6 +16,11 @@ export const RELEASED_DEMAND_VERSIONS: readonly DemandVersionPair[] = [
     catalogueVersion:
       "3a6d1c9bb3ec55c242ad04c282029f9926f95837946963992aa8845f933bfbf4",
   },
+  {
+    matcherVersion: 11,
+    catalogueVersion:
+      "3a6d1c9bb3ec55c242ad04c282029f9926f95837946963992aa8845f933bfbf4",
+  },
 ];
 
 export const MAX_RELEASED_DEMAND_VERSIONS = 3;

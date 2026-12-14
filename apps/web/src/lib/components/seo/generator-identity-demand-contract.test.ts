@@ -14,10 +14,24 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { buildNpcPrompt, parseNpcResponse } from "generator-engine/public-npc";
-import { parseCatalogue } from "@codex/adventure-artwork-engine";
-import { validateDemandCatalogue } from "@codex/adventure-artwork-engine/demand";
+import {
+  parseCatalogue,
+  type ArtworkAsset,
+} from "@codex/adventure-artwork-engine";
+import {
+  BUNDLED_ARTWORK_VOCABULARY,
+  buildArtworkRelease,
+} from "@codex/adventure-artwork-engine/vocabulary";
+import {
+  ARTWORK_MATCHER_VERSION,
+  RELEASED_DEMAND_VERSIONS,
+  publicArtworkIds,
+  validateDemandCatalogue,
+} from "@codex/adventure-artwork-engine/demand";
+import { evaluateIdentityDemandCoverage } from "@codex/adventure-artwork-engine/curation";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import { replayArtworkDemand } from "../../../../../../packages/adventure-artwork-engine/src/demand-replay";
+import { selectPresentNpcPortrait } from "#lib/services/adventure/artwork/npc-portrait-selection";
 import { handleAdminRoutes } from "../../../../../workers/oracle-proxy/src/admin-routes";
 import type { AdminArtworkEnv } from "../../../../../workers/oracle-proxy/src/admin-artwork";
 import { handleArtworkDemandRoute } from "../../../../../workers/oracle-proxy/src/artwork-demand";
@@ -583,5 +597,263 @@ describe("public generator identity demand cross-layer D1 contract", () => {
       .get() as { total: number };
     // 16 public NPC observations persisted across all four generators.
     expect(dbTotalHits.total).toBe(16);
+  });
+
+  it("wires v12 identity-aware matching through D1 admin coverage, accepts v11 production pairs, and preserves private Vault portrait precedence", async () => {
+    const baseGuard = seedArtwork.find((a) => a.id === "npc-fantasy-guard-01")!;
+    const filipinoGuard: ArtworkAsset = {
+      ...structuredClone(baseGuard),
+      id: "npc-fantasy-guard-filipino-01",
+      primaryCues: ["human", "guard"],
+      demographicCues: ["female", "adult"],
+      provenance: {
+        ...baseGuard.provenance,
+        intendedIdentity: {
+          version: 1,
+          variantMode: "requested-identity",
+          signalOrigin: "public-generator",
+          representativeVariantSuggested: false,
+          nonDeterministicContext: true,
+          facets: {
+            nationality: {
+              requirement: "requested",
+              status: "explicit",
+              values: ["filipino"],
+            },
+          },
+        },
+      },
+      review: {
+        ...baseGuard.review,
+        identityReview: {
+          schemaVersion: 1,
+          reviewState: "approved",
+          visibleFeatures: {
+            complexion: "medium-brown",
+            hairColour: "black",
+            hairTexture: "wavy",
+          },
+        },
+      },
+    };
+    const extendedCatalogue = parseCatalogue([...seedArtwork, filipinoGuard]);
+    const { document: fullDoc } = await buildArtworkRelease({
+      bundled: BUNDLED_ARTWORK_VOCABULARY,
+      words: [],
+      tags: [],
+      seed: seedArtwork,
+      catalogue: extendedCatalogue,
+      release: 1,
+    });
+    const extendedReady = {
+      status: "ready" as const,
+      catalogueVersion: fullDoc.fingerprint,
+      vocabularyVersion: fullDoc.fingerprint,
+      publicAssetIds: publicArtworkIds(extendedCatalogue),
+      publicAssets: new Map(
+        extendedCatalogue
+          .filter((a) => !a.withdrawn && a.review.status === "approved")
+          .map((a) => [a.id, a]),
+      ),
+    };
+
+    let currentTime = "2026-12-10T10:00:00.000Z";
+    const db = createMigratedD1();
+    const bucket = new Bucket();
+    await bucket.put(
+      "artwork-vocabulary/active-prod.json",
+      JSON.stringify({ fingerprint: fullDoc.fingerprint, recent: [] }),
+    );
+    await bucket.put(
+      `artwork-vocabulary/snapshots/${fullDoc.fingerprint}.json`,
+      JSON.stringify(fullDoc),
+    );
+    const env = {
+      GEMINI_API_KEY: "test",
+      BUCKET: bucket,
+      CLOUD_BACKUP_ADMIN_TOKEN: ADMIN_TOKEN,
+      ANSWER_AGGREGATES: db,
+      PUBLISH_WRITE_RATE_LIMITER: {
+        limit: vi.fn(async () => ({ success: true })),
+      },
+    } as unknown as Env & AdminArtworkEnv;
+
+    const reporter = new GeneratorArtworkReporter({
+      enabled: async () => true,
+      identityEnabled: async () => true,
+      catalogue: async () => extendedCatalogue,
+      readiness: async () => extendedReady,
+      url: () => "https://worker.test",
+      wait: async () => {},
+      post: async (url, init) => {
+        const pathname = new URL(url).pathname;
+        const response = await handleArtworkDemandRoute(
+          new Request(url, {
+            method: init.method,
+            headers: {
+              ...(init.headers as Record<string, string>),
+              Origin: ORIGIN,
+            },
+            body: init.body,
+          }),
+          env,
+          pathname,
+          { now: () => currentTime },
+        );
+        return response ?? new Response("Not found", { status: 404 });
+      },
+    });
+
+    const emitFilGuard = () =>
+      buildParsedNpc({
+        theme: "Classic Fantasy",
+        role: "Guard",
+        ancestry: "Human",
+        nationality: "Filipino",
+        npcIdentity: {
+          visualAppearance: {
+            complexion: "medium-brown",
+            hairColour: "black",
+            hairTexture: "wavy",
+          },
+        },
+      });
+
+    for (let i = 0; i < 3; i += 1) {
+      const fg = emitFilGuard();
+      await reporter.report(fg.output, fg.batch, new AbortController().signal);
+    }
+    currentTime = "2026-12-11T10:00:00.000Z";
+    for (let i = 0; i < 2; i += 1) {
+      const fg = emitFilGuard();
+      await reporter.report(fg.output, fg.batch, new AbortController().signal);
+    }
+
+    // Worker accepts production's recorded v11 pair alongside current v12.
+    const seedReady = await validateDemandCatalogue(seedArtwork);
+    if (seedReady.status !== "ready") throw new Error("expected seed ready");
+    expect(RELEASED_DEMAND_VERSIONS.some((p) => p.matcherVersion === 11)).toBe(
+      true,
+    );
+    const v11Res = await handleArtworkDemandRoute(
+      new Request("https://worker.test/api/artwork-demand/v4", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: ORIGIN,
+        },
+        body: JSON.stringify({
+          type: "npc",
+          genre: "fantasy",
+          knownCues: ["guard"],
+          demographicCues: [],
+          unmappedCues: [],
+          matchedAssetId: "npc-fantasy-guard-01",
+          catalogueVersion: seedReady.catalogueVersion,
+          matcherVersion: 11,
+          resolutionStatus: "catalogue-match",
+          outcome: "exact",
+          gap: "none",
+          candidateQuality: "exact",
+          selectionSource: "catalogue",
+          selectedAssetType: "npc",
+          displayStatus: "not-observed",
+          origin: "public-generator",
+          signalKind: "generated",
+          requestedGenre: "fantasy",
+          matchedGenre: "fantasy",
+        }),
+      }),
+      env,
+      "/api/artwork-demand/v4",
+      { now: () => currentTime },
+    );
+    expect(v11Res?.status).toBe(200);
+
+    const adminFetch: typeof fetch = async (input, init) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      const url = new URL(req.url);
+      const res = await handleAdminRoutes(req, env, url.pathname, {
+        now: () => new Date("2026-12-14T00:00:00.000Z"),
+      });
+      return res ?? new Response("Not found", { status: 404 });
+    };
+    const curationService = new ArtworkCurationService(
+      adminFetch,
+      "https://worker.test",
+    );
+    const identityExport = await curationService.identityDemand(ADMIN_TOKEN);
+
+    const v12Rows = db.sqlite
+      .prepare(
+        "SELECT matched_asset_id, matcher_version, outcome FROM artwork_cue_demand_v4 WHERE matcher_version = ?",
+      )
+      .all(ARTWORK_MATCHER_VERSION) as Array<{
+      matched_asset_id: string | null;
+      matcher_version: number;
+      outcome: string;
+    }>;
+    expect(v12Rows).toHaveLength(1);
+    expect(v12Rows[0]!.matched_asset_id).toBe(filipinoGuard.id);
+
+    // Against extended catalogue -> matchedIdentity; against frozen seed -> genericFallback.
+    const covered = evaluateIdentityDemandCoverage(
+      identityExport,
+      extendedCatalogue,
+      extendedReady,
+    )!;
+    expect(covered.byFacet.nationality.matchedIdentity).toBe(5);
+    expect(covered.byFacet.complexion.matchedIdentity).toBe(5);
+
+    const legacy = evaluateIdentityDemandCoverage(
+      identityExport,
+      seedArtwork,
+      seedReady,
+    )!;
+    expect(legacy.byFacet.nationality.matchedIdentity).toBe(0);
+    expect(legacy.byFacet.nationality.genericFallback).toBe(5);
+
+    // Private Vault entity.image strictly outranks identity-reviewed catalogue portraits.
+    const privatePortrait = selectPresentNpcPortrait(
+      {
+        vaultId: "v1",
+        people: [
+          {
+            id: "p1",
+            name: "Apolonia Dizon",
+            aliases: [],
+            linkedFactIds: ["f1"],
+            sourceRecordId: "e1",
+          },
+        ],
+        visibleState: {
+          activeCharacters: [
+            {
+              id: "f1",
+              source: "canonical",
+              text: "Apolonia Dizon, a human guard",
+              cues: ["human", "guard"],
+              sourceRecordId: "e1",
+            },
+          ],
+        },
+      },
+      "v1",
+      {
+        e1: {
+          id: "e1",
+          title: "Apolonia Dizon",
+          type: "npc",
+          image: "images/apolonia-vault.webp",
+        },
+      },
+      true,
+      "fantasy",
+      extendedCatalogue,
+    );
+    expect(privatePortrait).toMatchObject({
+      kind: "vault",
+      image: "images/apolonia-vault.webp",
+    });
   });
 });

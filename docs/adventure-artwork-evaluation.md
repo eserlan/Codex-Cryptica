@@ -166,3 +166,46 @@ The released seed remains 138 reviewed assets, including zero monsters. Against 
 ## Follow-up: demand-ranked curation (#5399)
 
 The same 138 reviewed assets and 40 synthetic fixtures retain 39/40 correct selection decisions, 16/16 direct asset reuse, 0/21 hard-conflict selections and 40/40 correct gap classifications. See [the curation workflow and anonymous legacy sample baseline](adventure-artwork-backlog.md). Curation introduces no matching or generation-time changes; the tool converts corrected observations into reviewable briefs, not automatic art generation. Staging real-play verification and a classified aggregate sample remain release follow-ups.
+
+## Follow-up: identity-aware matching and end-to-end representation coverage (#5964)
+
+Matcher version `12` extends NPC matching (`packages/adventure-artwork-engine/src/identity-matching.ts`, `matching.ts`, `matching-score.ts`, `demand-replay.ts`, and `identity-demand-replay.ts`) to consume approved/adjusted `#5963` identity metadata (`provenance.intendedIdentity` for explicit fictional `nationality`/`culturalHeritage` and `review.identityReview.visibleFeatures` for reviewed `complexion`/`hairColour`/`hairTexture`), while keeping the `138` frozen `seedArtwork` assets unchanged (`73` NPC portraits, all `unlabelled` for `identityReview`).
+
+### Bounded offline reproduction
+
+```sh
+bun scripts/artwork-identity-eval.ts > /tmp/artwork-identity-evaluation.json
+bun test scripts/artwork-identity-eval.test.ts
+```
+
+Optional flags `--identity-export <path>` and `--catalogue <path>` evaluate an approved admin D1 identity export (`GET /api/admin/artwork/demand/identity`) and reviewed catalogue JSON completely offline. Zero live synthetic telemetry is transmitted and zero images are generated.
+
+### Before / after comparison (baseline vs. `#5955` generic diversity vs. `#5964`)
+
+| Dimension                                                                                   | `#5399` / `#5955` baseline (`v11`)                                                                       | `#5964` identity-aware (`v12`)                                                                                                                            |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Existing 40-case seed baseline (`evaluateArtworkCorpus`)                                    | `37/40` selection decisions, `16/16` direct reuse, `0/23` hard conflicts                                 | `37/40` selection decisions, `16/16` direct reuse, `0/23` hard conflicts (no regression)                                                                  |
+| Synthetic E2E identity suite (`7` fixtures across `6` scenarios)                            | `3/7` parity only (ignored `intendedIdentity` and `visibleFeatures`; claimed exact on unlabelled legacy) | `7/7` pass, `0` hard conflicts, `0` PII leaks                                                                                                             |
+| Explicit visual feature conflict (e.g. `dark-brown`/`coily` vs. reviewed `pale`/`straight`) | Selected contradictory portrait or broke ties by asset ID                                                | Excludes explicit reviewed contradiction; selects compatible portrait or abstains (`null` → silhouette)                                                   |
+| Cultural context (`nationality` / `culturalHeritage`) vs. appearance                        | Discarded after `#5963` curation                                                                         | `intendedIdentity` ranks matching context (`+5`) ahead of unlabelled (`0`) and mismatched (`-2`) without ever hard-rejecting                              |
+| Unlabelled legacy NPCs under explicit identity requests                                     | Claimed `"complete"` / `"exact"` coverage                                                                | Remain usable as `"partial"` fallback (`identityCoverage: "unlabelled"`), never claiming `"exact"` identity coverage                                      |
+| `#5955` generic facial diversity vs. demand-driven `#5964`                                  | Varied faces across generic portraits without tracking unmet identity demand                             | Preserves requested cultural/visual identity through `#5959`→`#5960`→`#5961`→`#5963`→`#5964` while keeping generic diversity when demand is `unspecified` |
+
+### Failure cases & epistemic guardrails
+
+- **Visual review cannot verify nationality or ethnicity**: Human `identityReview` verifies only observable `visibleFeatures` (`complexion`, `hairColour`, `hairTexture`, `apparentAge`, `presentation`). Fictional `nationality` and `culturalHeritage` live strictly in `provenance.intendedIdentity` and never infer or conflict with skin/hair features.
+- **Abstention over misrepresentation**: When only reviewed portraits with explicitly incompatible `visibleFeatures` exist for an explicit visual request (for example `pale`/`straight` vs. `dark-brown`/`coily`), v12 abstains (`null` → silhouette) rather than displaying a contradictory face.
+- **Unverified or prose-only records**: `reviewState === "unverified"` and `provenance.visualIdentity` LLM prose are ignored by `readApprovedAssetIdentity`; those assets remain usable as unlabelled fallbacks until reviewed.
+- **Hard-facet precedence**: `specificRole`, `genericRole`, `fantasyAncestry` (including `orc`/`dwarf` non-human abstention), `gender`, and `age` always outrank all identity bonuses. Private `entity.image` and saved `ArtworkAssociation` overrides remain untouched.
+
+### Go / no-go recommendation
+
+**Go (conditional on human `identityReview` gating for new releases):** Ship `ARTWORK_MATCHER_VERSION = 12` (recording production's `v11` pair in `RELEASED_DEMAND_VERSIONS`). Existing unlabelled seed assets suffer zero regressions and now report honest `"partial"` coverage under explicit identity requests, while new D1 Studio portraits gain identity-aware ranking and visual-contradiction protection once their `review.identityReview` is marked `"approved"` or `"adjusted"`. Do **not** auto-mark `identityReview` from LLM output (`provenance.visualIdentity`).
+
+### Documented remaining gaps
+
+1. **Individual NPC portrait fidelity**: Catalogue matching selects reusable archetype and reviewed visual-trait bands, not bespoke individual likenesses, specific scar/eye/outfit combinations, or cross-scene continuity (which remain private Vault image / snapshot workflows).
+2. **Legacy unreviewed seed (`73` NPC portraits)**: All `73` NPC portraits in the `138`-asset frozen seed lack `intendedIdentity` and `identityReview`, so they serve as `"partial"` generic fallbacks (`identityCoverage: "unlabelled"`) until reviewed in D1.
+3. **Suppressed & excluded demand**: `#5960` suppresses rare cells (`< 5` observations or `< 2` UTC days) and excludes Solo Adventure, Vault, and in-app campaign generation; zero D1 rows do not imply zero demand.
+4. **Unbundled specific roles**: Specific roles outside `BUNDLED_ARTWORK_VOCABULARY` (such as `forensic-accountant`) require candidate promotion into a dynamic vocabulary release and tagged assets before direct role matching resolves without fallback.
+5. **Multi-facet intersectionality**: Single-facet D1 aggregation (`artwork_identity_demand`) prevents re-identification, leaving multi-facet cross-tabs (`age` × `complexion` × `hairTexture` × `nationality`) verified via synthetic fixtures and operator review rather than D1 cross-tabs.

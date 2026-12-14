@@ -53,6 +53,12 @@ export {
   parseDemandReplayExport,
   replayArtworkDemand,
 } from "./demand-replay";
+export {
+  evaluateIdentityDemandCoverage,
+  type EvaluatedIdentityDemandItem,
+  type FacetCoverageSummary,
+  type IdentityDemandCoverageReport,
+} from "./identity-demand-replay";
 export { readyArtworkCatalogue } from "./demand-telemetry";
 export {
   DEFAULT_DEFICIENCY_FACTORS,

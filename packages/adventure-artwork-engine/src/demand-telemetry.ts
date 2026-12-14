@@ -26,7 +26,7 @@ import {
 import { isCreatureAnchor, isCreatureCue } from "./creature-cues";
 
 /** Bump when matching, cue extraction or selection semantics change. */
-export const ARTWORK_MATCHER_VERSION = 11;
+export const ARTWORK_MATCHER_VERSION = 12;
 export * from "./demand-versions";
 export * from "./demand-catalogue";
 export const ARTWORK_DEMAND_PROTOCOL = 2;
