@@ -251,8 +251,11 @@ export function checkCatalogueEntry(
   catalogue: readonly ArtworkAsset[],
   vocabulary?: ArtworkVocabulary,
 ): string | null {
+  if (catalogue.some((asset) => asset.id === entry.id)) {
+    return `Duplicate artwork asset id: ${entry.id}`;
+  }
   try {
-    const validate = () => parseCatalogue([...catalogue, entry]);
+    const validate = () => parseCatalogue([entry]);
     if (vocabulary) withArtworkVocabulary(vocabulary, validate);
     else validate();
     return null;
