@@ -1243,4 +1243,278 @@ describe("origin demand v4", () => {
       retryable: true,
     });
   });
+
+  describe("identity demand v4 persistence and privacy", () => {
+    function setupIdentity() {
+      const db = createD1();
+      db.sqlite.exec(migration("0005_artwork_demand_origin.sql"));
+      db.sqlite.exec(migration("0006_artwork_candidate_words.sql"));
+      db.sqlite.exec(migration("0007_artwork_demand_vocabulary.sql"));
+      db.sqlite.exec(migration("0011_artwork_candidate_source.sql"));
+      db.sqlite.exec(migration("0012_artwork_identity_demand.sql"));
+      const batchDb: D1DatabaseLike & { sqlite: DatabaseSync } = {
+        sqlite: db.sqlite,
+        prepare(query) {
+          const stmt = db.sqlite.prepare(query);
+          return {
+            bind(...values) {
+              const exec = () => {
+                stmt.run(...(values as SQLInputValue[]));
+                return { success: true };
+              };
+              return {
+                exec,
+                async run() {
+                  return exec();
+                },
+                async all<T>() {
+                  return {
+                    results: stmt.all(...(values as SQLInputValue[])) as T[],
+                  };
+                },
+              } as unknown as ReturnType<D1DatabaseLike["prepare"]> extends {
+                bind(...args: unknown[]): infer R;
+              }
+                ? R
+                : never;
+            },
+          };
+        },
+        async batch(statements) {
+          db.sqlite.exec("BEGIN");
+          try {
+            const results = statements.map((statement) =>
+              (statement as unknown as { exec: () => unknown }).exec(),
+            );
+            db.sqlite.exec("COMMIT");
+            return results;
+          } catch (error) {
+            db.sqlite.exec("ROLLBACK");
+            throw error;
+          }
+        },
+      };
+      const env: Env = {
+        GEMINI_API_KEY: "test",
+        ANSWER_AGGREGATES: batchDb,
+        PUBLISH_WRITE_RATE_LIMITER: {
+          limit: vi.fn(async () => ({ success: true })),
+        },
+      };
+      let currentNow = "2026-12-10T08:00:00.000Z";
+      const send = async (body: unknown, from = origin) =>
+        (await handleArtworkDemandRoute(
+          new Request("https://worker.test" + path, {
+            method: "POST",
+            headers: { Origin: from },
+            body: JSON.stringify(body),
+          }),
+          env,
+          path,
+          { now: () => currentNow },
+        ))!;
+      const query = async (filter = "") =>
+        (await handleArtworkDemandRoute(
+          new Request("https://worker.test" + path + "?" + filter),
+          env,
+          path,
+        ))!;
+      return {
+        db: batchDb,
+        env,
+        send,
+        query,
+        setNow: (iso: string) => {
+          currentNow = iso;
+        },
+      };
+    }
+
+    const baseNpc = {
+      ...produced,
+      type: "npc",
+      knownCues: ["guard", "human"],
+      demographicCues: ["adult", "female"],
+    };
+
+    const sampleIdentity = {
+      version: 1 as const,
+      nationality: {
+        status: "explicit" as const,
+        values: ["korean", "filipino"],
+      },
+      culturalHeritage: { status: "ambiguous" as const, values: [] },
+      complexion: { status: "explicit" as const, value: "olive" },
+      hairColour: { status: "unspecified" as const, values: [] },
+      hairTexture: { status: "contradictory" as const, value: null },
+    };
+
+    it("keeps artwork_cue_demand_v4 signature identical and persists identity rows and coverage atomically", async () => {
+      const { db, send, query } = setupIdentity();
+      // 1. Report without npcIdentity.
+      expect((await send(baseNpc)).status).toBe(200);
+      // 2. Report identical baseNpc WITH npcIdentity: must increment the same v4 signature row.
+      expect(
+        (await send({ ...baseNpc, npcIdentity: sampleIdentity })).status,
+      ).toBe(200);
+
+      const v4Rows = db.sqlite
+        .prepare("SELECT signature, hit_count FROM artwork_cue_demand_v4")
+        .all() as Array<{ signature: string; hit_count: number }>;
+      expect(v4Rows).toHaveLength(1);
+      expect(v4Rows[0]!.hit_count).toBe(2);
+
+      // Unspecified hairColour is omitted from artwork_identity_demand; multi-value nationality produces 2 canonical rows.
+      const identityRows = db.sqlite
+        .prepare(
+          "SELECT day, environment, requested_genre, role_cue, outcome_bucket, facet, resolution, value, hit_count FROM artwork_identity_demand ORDER BY facet, resolution, value",
+        )
+        .all();
+      expect(identityRows).toEqual([
+        {
+          day: "2026-12-10",
+          environment: "staging",
+          requested_genre: "fantasy",
+          role_cue: "guard",
+          outcome_bucket: "missing",
+          facet: "complexion",
+          resolution: "explicit",
+          value: "olive",
+          hit_count: 1,
+        },
+        {
+          day: "2026-12-10",
+          environment: "staging",
+          requested_genre: "fantasy",
+          role_cue: "guard",
+          outcome_bucket: "missing",
+          facet: "culturalHeritage",
+          resolution: "ambiguous",
+          value: "",
+          hit_count: 1,
+        },
+        {
+          day: "2026-12-10",
+          environment: "staging",
+          requested_genre: "fantasy",
+          role_cue: "guard",
+          outcome_bucket: "missing",
+          facet: "hairTexture",
+          resolution: "contradictory",
+          value: "",
+          hit_count: 1,
+        },
+        {
+          day: "2026-12-10",
+          environment: "staging",
+          requested_genre: "fantasy",
+          role_cue: "guard",
+          outcome_bucket: "missing",
+          facet: "nationality",
+          resolution: "explicit",
+          value: "filipino",
+          hit_count: 1,
+        },
+        {
+          day: "2026-12-10",
+          environment: "staging",
+          requested_genre: "fantasy",
+          role_cue: "guard",
+          outcome_bucket: "missing",
+          facet: "nationality",
+          resolution: "explicit",
+          value: "korean",
+          hit_count: 1,
+        },
+      ]);
+
+      const coverageRows = db.sqlite
+        .prepare("SELECT status, hit_count FROM artwork_identity_coverage")
+        .all();
+      expect(coverageRows).toEqual([{ status: "explicit", hit_count: 1 }]);
+
+      // Public GET exposes zero identity fields and rejects identity query filters.
+      const publicBody = await (await query()).text();
+      expect(publicBody).not.toMatch(
+        /filipino|korean|olive|identityDemand|npcIdentity/i,
+      );
+      expect((await query("facet=nationality")).status).toBe(400);
+    });
+
+    it("rejects unknown terms, ineligible origins/types, and malformed npcIdentity with 400 without writing demand or candidates", async () => {
+      const { db, send } = setupIdentity();
+      for (const badPayload of [
+        {
+          ...baseNpc,
+          npcIdentity: {
+            ...sampleIdentity,
+            nationality: { status: "explicit", values: ["vulcan"] },
+          },
+        },
+        {
+          ...baseNpc,
+          npcIdentity: {
+            ...sampleIdentity,
+            culturalHeritage: { status: "explicit", values: ["elf"] },
+          },
+        },
+        {
+          ...baseNpc,
+          origin: "adventure",
+          signalKind: "encountered",
+          requestedGenre: null,
+          npcIdentity: sampleIdentity,
+        },
+        {
+          ...produced,
+          type: "location",
+          knownCues: ["tavern"],
+          npcIdentity: sampleIdentity,
+        },
+        {
+          ...baseNpc,
+          matchedAssetId: "npc-fantasy-guard-01",
+          matchedGenre: "fantasy",
+          resolutionStatus: "catalogue-match",
+          selectionSource: "catalogue",
+          selectedAssetType: "npc",
+          outcome: "exact",
+          gap: "none",
+          candidateQuality: "exact",
+          displayStatus: "loaded",
+          npcIdentity: sampleIdentity,
+        },
+      ]) {
+        const res = await send(badPayload);
+        expect(res.status).toBe(400);
+      }
+
+      expect(
+        db.sqlite.prepare("SELECT * FROM artwork_cue_demand_v4").all(),
+      ).toEqual([]);
+      expect(
+        db.sqlite.prepare("SELECT * FROM artwork_identity_demand").all(),
+      ).toEqual([]);
+      expect(
+        db.sqlite.prepare("SELECT * FROM artwork_identity_coverage").all(),
+      ).toEqual([]);
+      expect(
+        db.sqlite.prepare("SELECT * FROM artwork_candidate_words").all(),
+      ).toEqual([]);
+    });
+
+    it("rolls back v4 write when atomic batch fails on identity tables", async () => {
+      const { db, send } = setupIdentity();
+      // Drop artwork_identity_coverage to force batch failure after v4 statement runs.
+      db.sqlite.exec("DROP TABLE artwork_identity_coverage");
+      const res = await send({ ...baseNpc, npcIdentity: sampleIdentity });
+      expect(res.status).toBe(500);
+      expect(
+        db.sqlite.prepare("SELECT * FROM artwork_cue_demand_v4").all(),
+      ).toEqual([]);
+      expect(
+        db.sqlite.prepare("SELECT * FROM artwork_identity_demand").all(),
+      ).toEqual([]);
+    });
+  });
 });

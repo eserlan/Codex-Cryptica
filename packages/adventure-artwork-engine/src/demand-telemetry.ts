@@ -9,6 +9,7 @@ import {
 } from "./artwork-outcomes";
 import { partitionVisualCues } from "./visual-cues";
 import { matchArtworkWithEvidence } from "./matching";
+import type { NpcIdentityDemand } from "./vocabulary/identity-demand";
 
 import type { ArtworkAsset } from "./catalogue";
 import { ARTWORK_GENRES, genreFallbackAllows } from "./genres";
@@ -152,7 +153,9 @@ export type ClassifiedArtworkDemand = VersionedArtworkDemand &
     | "selectionSource"
     | "selectedAssetType"
     | "displayStatus"
-  >;
+  > & {
+    npcIdentity?: NpcIdentityDemand;
+  };
 export const CLASSIFIED_DEMAND_KEYS = [
   "outcome",
   "gap",

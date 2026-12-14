@@ -178,4 +178,43 @@ describe("FeatureFlagsStore", () => {
     await expect(store.refresh(controller.signal)).resolves.toBe(false);
     expect(store.isEnabled("adventureArtwork")).toBe(false);
   });
+
+  it("defaults identityDemandTelemetry to false and supports build env and URL overrides", async () => {
+    const storage = createMemoryStorage();
+    const buildEnv = { buildIdentity: undefined as string | undefined };
+    const store = new FeatureFlagsStore({
+      fetchFn: vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              flags: {
+                artworkDemandTelemetry: true,
+                identityDemandTelemetry: false,
+              },
+            }),
+            { status: 200 },
+          ),
+      ),
+      storage,
+      resolveProxyUrl: () => "https://proxy.test",
+      isStaging: () => true,
+      isOnline: () => true,
+      readBuildEnv: (key) =>
+        key === "VITE_IDENTITY_DEMAND_TELEMETRY"
+          ? buildEnv.buildIdentity
+          : undefined,
+    });
+
+    expect(DEFAULT_FEATURE_FLAGS.identityDemandTelemetry).toBe(false);
+    expect(store.isEnabled("identityDemandTelemetry")).toBe(false);
+
+    await store.refresh();
+    expect(store.isEnabled("identityDemandTelemetry")).toBe(false);
+
+    store.applyUrlOverrides("?flag=identityDemandTelemetry:1");
+    expect(store.isEnabled("identityDemandTelemetry")).toBe(true);
+
+    buildEnv.buildIdentity = "false";
+    expect(store.isEnabled("identityDemandTelemetry")).toBe(false);
+  });
 });

@@ -10,7 +10,7 @@ import {
 } from "@codex/adventure-artwork-engine/curation";
 import { ARTWORK_MATCHER_VERSION } from "@codex/adventure-artwork-engine/demand";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
-import { handleAdminArtworkDemand } from "../../../../../workers/oracle-proxy/src/admin-artwork";
+import { handleAdminArtworkDemand } from "../../../../../workers/oracle-proxy/src/admin-artwork-demand";
 import { ArtworkCurationService } from "./artwork-curation";
 
 const MIGRATIONS = [

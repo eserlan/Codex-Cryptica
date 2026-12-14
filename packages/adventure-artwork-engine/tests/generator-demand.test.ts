@@ -190,3 +190,29 @@ it("resolves theme ids including workspace and preserves moodCues/timeCues throu
   expect(monReplay.rejected).toBe(0);
   expect(monReplay.rows[0]?.current.candidateQuality).toBe("exact");
 });
+
+it("preserves npcIdentity on npc subjects, strips it from location/monster, and distinguishes distinct identities", async () => {
+  const ready = await readyArtworkCatalogue([]);
+  const idA = {
+    version: 1 as const,
+    nationality: { status: "explicit" as const, values: ["filipino"] },
+    culturalHeritage: { status: "unspecified" as const, values: [] },
+    complexion: { status: "unspecified" as const, value: null },
+    hairColour: { status: "unspecified" as const, values: [] },
+    hairTexture: { status: "unspecified" as const, value: null },
+  };
+  const idB = {
+    ...idA,
+    nationality: { status: "explicit" as const, values: ["korean"] },
+  };
+  const rows = generatorDemand(ready, "Fantasy", [
+    { type: "npc", fields: ["guard"], npcIdentity: idA },
+    { type: "npc", fields: ["guard"], npcIdentity: idB },
+    { type: "location", fields: ["tavern"], npcIdentity: idA },
+    { type: "monster", fields: ["wolf"], npcIdentity: idA },
+  ]);
+  expect(rows).toHaveLength(3);
+  expect(rows.find((r) => r.type === "npc")?.npcIdentity).toEqual(idA);
+  expect(rows.find((r) => r.type === "location")?.npcIdentity).toBeUndefined();
+  expect(rows.find((r) => r.type === "monster")?.npcIdentity).toBeUndefined();
+});

@@ -682,3 +682,106 @@ it("extracts structured NPC slices for one-shot and business while dropping role
     values: [],
   });
 });
+
+it("attaches canonical NpcIdentityDemand onto eligible NPC subjects in captureGenerator without changing return keys", () => {
+  const npcBatch = captureGenerator(
+    "npc",
+    {
+      ...forms,
+      npc: {
+        theme: "Modern Conspiracy",
+        role: "Guard",
+        nationality: "Filipino",
+        location: "Manila",
+        campaignContext: "Secret Korean contact",
+      },
+      curatedSelections: { npc: { role: true, nationality: true } },
+    } as never,
+    "Modern Conspiracy",
+  )!({
+    ...result,
+    title: "Apolonia Dizon",
+    content: "Guards the archive.",
+    npcIdentity: {
+      culturalHeritage: ["Irish", "Korean"],
+      visualAppearance: {
+        complexion: "olive",
+        hairColour: ["white", "black"],
+        hairTexture: "coily",
+      },
+    },
+  } as unknown as GeneratorOutput)!;
+
+  expect(Object.keys(npcBatch).sort()).toEqual([
+    "candidateBatches",
+    "candidateEntries",
+    "candidateType",
+    "candidates",
+    "genre",
+    "subjects",
+  ]);
+  // Korean was echoed from userText ("Secret Korean contact") so it stays omitted.
+  expect(npcBatch.subjects[0]!.npcIdentity).toEqual({
+    version: 1,
+    nationality: { status: "explicit", values: ["filipino"] },
+    culturalHeritage: { status: "explicit", values: ["irish"] },
+    complexion: { status: "explicit", value: "olive" },
+    hairColour: { status: "explicit", values: ["black", "white"] },
+    hairTexture: { status: "explicit", value: "coily" },
+  });
+
+  const bizBatch = captureGenerator(
+    "business",
+    {
+      ...forms,
+      business: { genre: "Fantasy", location: "Oakhaven" },
+    } as never,
+    "Fantasy",
+  )!({
+    ...result,
+    title: "Guild",
+    content: "Guildhall",
+    business: {
+      identity: { name: "Iron Guild", type: "Tavern" },
+      leadership: {
+        name: "Sora",
+        role: "Guard",
+        npcIdentity: { nationality: "Japanese" },
+      },
+    },
+  } as unknown as GeneratorOutput)!;
+  expect(bizBatch.subjects[0]!.type).toBe("location");
+  expect(bizBatch.subjects[0]!.npcIdentity).toBeUndefined();
+  expect(bizBatch.subjects[1]!.type).toBe("npc");
+  expect(bizBatch.subjects[1]!.npcIdentity?.nationality).toEqual({
+    status: "explicit",
+    values: ["japanese"],
+  });
+
+  const oneShotBatch = captureGenerator(
+    "one-shot-adventure-generator",
+    {
+      ...forms,
+      oneShot: { genre: "Fantasy" },
+    } as never,
+    "Fantasy",
+  )!({
+    ...result,
+    title: "Dockside",
+    content: "Harbour watch",
+    oneShot: {
+      npcs: [
+        { role: "Guard", npcIdentity: { nationality: "Kenyan" } },
+        { role: "Merchant" },
+      ],
+    },
+  } as unknown as GeneratorOutput)!;
+  expect(oneShotBatch.subjects[0]!.npcIdentity?.nationality).toEqual({
+    status: "explicit",
+    values: ["kenyan"],
+  });
+  expect(oneShotBatch.subjects[1]!.npcIdentity?.nationality).toEqual({
+    status: "unspecified",
+    values: [],
+  });
+});

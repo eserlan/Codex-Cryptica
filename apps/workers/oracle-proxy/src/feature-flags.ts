@@ -8,11 +8,12 @@ export interface KVNamespaceLike {
 export const DEFAULT_FEATURE_FLAGS = {
   adventureArtwork: false,
   artworkDemandTelemetry: false,
+  identityDemandTelemetry: false,
 } as const;
 
-export type FeatureFlagName = keyof typeof DEFAULT_FEATURE_FLAGS;
-export type FeatureFlags = Record<FeatureFlagName, boolean>;
-export type FeatureFlagEnvironment = "prod" | "staging";
+type FeatureFlagName = keyof typeof DEFAULT_FEATURE_FLAGS;
+type FeatureFlags = Record<FeatureFlagName, boolean>;
+type FeatureFlagEnvironment = "prod" | "staging";
 
 const ALLOWED_ENVIRONMENTS = new Set<FeatureFlagEnvironment>([
   "prod",

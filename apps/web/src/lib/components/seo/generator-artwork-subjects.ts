@@ -3,6 +3,8 @@ import {
   type CandidateEntry,
   type GeneratedSubject,
 } from "@codex/adventure-artwork-engine";
+import { toNpcIdentityDemand } from "@codex/adventure-artwork-engine/demand-identity";
+import type { ApprovedNpcIdentityHandoff } from "@codex/adventure-artwork-engine/npc-identity";
 import {
   isHumanOnlyNpcTheme,
   npcConfig,
@@ -12,6 +14,7 @@ import { villainConfig } from "generator-engine/public-villain";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
 import {
   buildPublicNpcIdentityCapture,
+  type PublicNpcGeneratorOutput,
   type PublicNpcIdentityForms,
 } from "./generator-npc-identity";
 import type { ValidSlug } from "./generator-slugs";
@@ -359,6 +362,59 @@ export function capturePublicNpcIdentity(
   return buildPublicNpcIdentityCapture(slug, forms, userText);
 }
 
+function attachIdentityDemand(
+  subjects: GeneratedSubject[],
+  handoffs: readonly ApprovedNpcIdentityHandoff[] | undefined,
+): GeneratedSubject[] {
+  if (!handoffs?.length) return subjects;
+  let npcIndex = 0;
+  return subjects.map((subject) => {
+    if (subject.type !== "npc") return subject;
+    const handoff = handoffs[npcIndex++];
+    const npcIdentity = handoff ? toNpcIdentityDemand(handoff) : null;
+    return npcIdentity ? { ...subject, npcIdentity } : subject;
+  });
+}
+
+function resolveCandidateState(
+  slug: ValidSlug,
+  output: GeneratorOutput,
+  curated: CuratedFormSelections,
+  type: SubjectType,
+  userText: readonly string[],
+) {
+  const structured = structuredOutputFields(slug, output, curated);
+  const hasCandidateInputs =
+    Boolean(output.visualCues?.length) ||
+    structured.roles.length > 0 ||
+    structured.curatedRoles.length > 0 ||
+    structured.curatedAncestries.length > 0;
+  const candidateEntries = hasCandidateInputs
+    ? extractCandidateEntries({
+        visualCues: output.visualCues,
+        roles: structured.roles,
+        curatedRoles: structured.curatedRoles,
+        curatedAncestries: structured.curatedAncestries,
+        blockedNames: structured.blockedNames,
+        title: output.title,
+        generatedText: [
+          output.title,
+          output.summary,
+          output.content,
+          output.lore,
+        ],
+        userText,
+      })
+    : [];
+  const candidateBatches = buildCandidateBatches(candidateEntries, type);
+  return {
+    candidates: candidateEntries.map((entry) => entry.word),
+    candidateEntries,
+    candidateBatches,
+    candidateType: candidateBatches[0]?.type ?? type,
+  };
+}
+
 export function captureGenerator(slug: ValidSlug, forms: Forms, theme: string) {
   if (!Object.hasOwn(adapters, slug)) return;
   const { genre, type, fields } = adapters[slug as keyof typeof adapters](
@@ -368,42 +424,25 @@ export function captureGenerator(slug: ValidSlug, forms: Forms, theme: string) {
   if (typeof genre !== "string") return;
   const curated = curatedFormSelections(slug, forms);
   const userText = typedText(slug, forms, curated.skipKeys);
+  const projectIdentity = capturePublicNpcIdentity(
+    slug,
+    forms as PublicNpcIdentityForms,
+    theme,
+  );
   return (output: GeneratorOutput) => {
     if (!output.title?.trim() || !output.content?.trim()) return;
-    const subjects = projectOutput(slug, type, fields, theme, output);
-    const structured = structuredOutputFields(slug, output, curated);
-    const hasCandidateInputs =
-      Boolean(output.visualCues?.length) ||
-      structured.roles.length > 0 ||
-      structured.curatedRoles.length > 0 ||
-      structured.curatedAncestries.length > 0;
-    const candidateEntries = hasCandidateInputs
-      ? extractCandidateEntries({
-          visualCues: output.visualCues,
-          roles: structured.roles,
-          curatedRoles: structured.curatedRoles,
-          curatedAncestries: structured.curatedAncestries,
-          blockedNames: structured.blockedNames,
-          title: output.title,
-          generatedText: [
-            output.title,
-            output.summary,
-            output.content,
-            output.lore,
-          ],
-          userText,
-        })
-      : [];
-    const candidateBatches = buildCandidateBatches(candidateEntries, type);
-    const candidates = candidateEntries.map((entry) => entry.word);
-    const candidateType: SubjectType = candidateBatches[0]?.type ?? type;
+    const rawSubjects = projectOutput(slug, type, fields, theme, output);
+    const identityProjection = projectIdentity?.(
+      output as PublicNpcGeneratorOutput,
+    );
+    const subjects = attachIdentityDemand(
+      rawSubjects,
+      identityProjection?.handoffs,
+    );
     return {
       genre,
       subjects,
-      candidates,
-      candidateEntries,
-      candidateBatches,
-      candidateType,
+      ...resolveCandidateState(slug, output, curated, type, userText),
     };
   };
 }

@@ -1,10 +1,10 @@
 import type { ArtworkDemandType } from "./demand-telemetry";
+import { roleCueFromKnownCues } from "./vocabulary/identity-demand";
 import { partitionVisualCues } from "./visual-cues";
 import {
   isNpcAgeCue,
   isNpcAncestryCue,
   isNpcGenderCue,
-  isNpcGenericRoleCue,
   isWeatherCue,
   isLightingCue,
   isMoodCue,
@@ -29,10 +29,7 @@ function npcArchetype(
     )
   )
     return null;
-  const roles = primary.filter((cue) => !isNpcAncestryCue(cue));
-  const specific = roles.filter((cue) => !isNpcGenericRoleCue(cue));
-  const anchors = specific.length ? specific : roles;
-  return anchors.length === 1 ? anchors[0]! : null;
+  return roleCueFromKnownCues(primary) || null;
 }
 
 function monsterArchetype(primary: readonly string[]): string | null {

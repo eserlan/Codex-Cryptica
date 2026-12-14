@@ -379,3 +379,77 @@ it("never posts character names leaked into one-shot or business role fields", a
   );
   expect(candidateCalls(post)).toHaveLength(0);
 });
+
+it("gates npcIdentity behind identityEnabled and strips it when disabled or revoked before retry", async () => {
+  const npcIdentityProject = captureGenerator(
+    "npc",
+    {
+      npc: {
+        theme: "Fantasy",
+        role: "Guard",
+        nationality: "Filipino",
+      },
+      curatedSelections: { npc: { role: true, nationality: true } },
+    } as never,
+    "Fantasy",
+  )!;
+  const batch = npcIdentityProject(npcOutput)!;
+
+  // 1. Default (identityEnabled omitted -> false): demand sends without npcIdentity.
+  const defaultBase = setup();
+  const defaultReporter = new GeneratorArtworkReporter({
+    post: defaultBase.post,
+    enabled: defaultBase.enabled,
+    catalogue: defaultBase.catalogue,
+    wait: defaultBase.wait,
+    url: () => "https://worker.test",
+  });
+  await defaultReporter.report({}, batch, defaultBase.controller.signal);
+  const v4CallsDefault = defaultBase.post.mock.calls.filter(([url]) =>
+    String(url).endsWith("/v4"),
+  );
+  expect(v4CallsDefault).toHaveLength(1);
+  expect(JSON.parse(String(v4CallsDefault[0]![1].body))).not.toHaveProperty(
+    "npcIdentity",
+  );
+
+  // 2. identityEnabled=true includes npcIdentity, and revocation before retry strips it.
+  let allowIdentity = true;
+  let v4Attempts = 0;
+  const gatedPost = vi.fn(async (url: string, _init: RequestInit) => {
+    if (String(url).endsWith("/v4") && v4Attempts++ === 0) {
+      return Response.json(
+        { protocolVersion: 4, retryable: true },
+        { status: 503 },
+      );
+    }
+    return Response.json({ ok: true, protocolVersion: 4 });
+  });
+  const gatedWait = vi.fn(async () => {
+    allowIdentity = false;
+  });
+  const gatedReporter = new GeneratorArtworkReporter({
+    post: gatedPost,
+    enabled: async () => true,
+    identityEnabled: async () => allowIdentity,
+    catalogue: async () => [],
+    wait: gatedWait,
+    url: () => "https://worker.test",
+  });
+  await gatedReporter.report({}, batch, new AbortController().signal);
+  const v4Retries = gatedPost.mock.calls.filter(([url]) =>
+    String(url).endsWith("/v4"),
+  );
+  expect(v4Retries).toHaveLength(2);
+  expect(JSON.parse(String(v4Retries[0]![1].body)).npcIdentity).toEqual({
+    version: 1,
+    nationality: { status: "explicit", values: ["filipino"] },
+    culturalHeritage: { status: "unspecified", values: [] },
+    complexion: { status: "unspecified", value: null },
+    hairColour: { status: "unspecified", values: [] },
+    hairTexture: { status: "unspecified", value: null },
+  });
+  expect(JSON.parse(String(v4Retries[1]![1].body))).not.toHaveProperty(
+    "npcIdentity",
+  );
+});

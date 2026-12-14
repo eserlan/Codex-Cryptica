@@ -16,6 +16,7 @@ import {
 import { matchArtworkWithEvidence, type ArtworkCues } from "./matching";
 import { partitionVisualCues } from "./visual-cues";
 import type { ArtworkAsset } from "./catalogue";
+import type { NpcIdentityDemand } from "./vocabulary/identity-demand";
 import { selectIllustration, type LibrarySubject } from "./library";
 
 export interface GeneratedSubject {
@@ -23,6 +24,7 @@ export interface GeneratedSubject {
   fields: readonly unknown[];
   /** Verify the actual selection locally. Title words never become telemetry cues. */
   display?: { subject: LibrarySubject; theme: string };
+  npcIdentity?: NpcIdentityDemand;
 }
 function reviewedFields(fields: readonly unknown[]) {
   return fields.slice(0, 24).flatMap((raw) => {
@@ -71,7 +73,11 @@ function project(
   const query = { type, genre, ...cues };
   const hit = selectedMatch(assets, query, display);
   if (hit === undefined) return null;
-  const slot = assessedSlot(query, hit);
+  const slot = assessedSlot(
+    query,
+    hit,
+    type === "npc" ? subject.npcIdentity : undefined,
+  );
   const [base] = collectArtworkDemandPayloads(
     {
       genre,
@@ -121,6 +127,7 @@ function assessedSlot(
     genre: OriginDemand["genre"];
   },
   hit: ReturnType<typeof matchArtworkWithEvidence>,
+  npcIdentity?: NpcIdentityDemand,
 ) {
   const { type } = query;
   const assessment = classifyArtworkOutcome({
@@ -144,5 +151,6 @@ function assessedSlot(
     timeCues: query.timeCues,
     demographicCues: query.demographicCues,
     match: hit?.asset.id ?? null,
+    ...(npcIdentity ? { npcIdentity } : {}),
   };
 }
