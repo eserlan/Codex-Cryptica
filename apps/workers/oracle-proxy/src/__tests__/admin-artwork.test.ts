@@ -11,6 +11,7 @@ import {
 import { readAdminOriginRows } from "../artwork-demand-origin-query";
 import { handleArtworkDemandGet } from "../artwork-demand-query";
 import { handleAdminRoutes } from "../admin-routes";
+import { handleAdminArtworkDemandIdentity } from "../admin-artwork-demand";
 import { webpDimensions } from "../webp-dimensions";
 import { Bucket } from "./r2-memory-bucket";
 
@@ -235,6 +236,7 @@ describe("admin artwork: access", () => {
     const env = makeEnv({ ANSWER_AGGREGATES: fakeD1([]).db as any });
     for (const [method, path] of [
       ["GET", "/api/admin/artwork/demand"],
+      ["GET", "/api/admin/artwork/demand/identity"],
       ["GET", "/api/admin/artwork/reviews"],
       ["POST", "/api/admin/artwork/generate"],
       ["PUT", "/api/admin/artwork/assets/npc-fantasy-smith-03/display"],
@@ -1428,5 +1430,431 @@ describe("admin artwork: upload", () => {
       expect(result.status).toBe(400);
     }
     expect(env.BUCKET.store.size).toBe(0);
+  });
+});
+
+describe("admin artwork: identity demand", () => {
+  function setupIdentityDb() {
+    const sqlite = new DatabaseSync(":memory:");
+    for (const name of [
+      "0002_artwork_cue_demand.sql",
+      "0003_artwork_demand_versions.sql",
+      "0004_artwork_demand_outcomes.sql",
+      "0005_artwork_demand_origin.sql",
+      "0007_artwork_demand_vocabulary.sql",
+      "0012_artwork_identity_demand.sql",
+    ]) {
+      sqlite.exec(
+        readFileSync(
+          new URL(`../../migrations/${name}`, import.meta.url),
+          "utf8",
+        ),
+      );
+    }
+    const db = {
+      prepare: (query: string) => ({
+        bind: (...values: unknown[]) => ({
+          run: async () => {
+            sqlite.prepare(query).run(...(values as SQLInputValue[]));
+            return { success: true };
+          },
+          all: async <T>() => ({
+            results: sqlite
+              .prepare(query)
+              .all(...(values as SQLInputValue[])) as T[],
+          }),
+        }),
+      }),
+    };
+    return { sqlite, db };
+  }
+
+  it("enforces thresholds, differencing-safe residual coarseItems, coverage units, 180-day purge, and filters", async () => {
+    const { sqlite, db } = setupIdentityDb();
+    try {
+      const insertDemand = sqlite.prepare(
+        `INSERT INTO artwork_identity_demand (day,environment,requested_genre,role_cue,outcome_bucket,facet,resolution,value,hit_count)
+         VALUES (?,?,?,?,?,?,?,?,?)`,
+      );
+      const insertCoverage = sqlite.prepare(
+        `INSERT INTO artwork_identity_coverage (day,environment,requested_genre,outcome_bucket,status,hit_count)
+         VALUES (?,?,?,?,?,?)`,
+      );
+      const insertV4 = sqlite.prepare(
+        `INSERT INTO artwork_cue_demand_v4 (
+          signature,type,genre,known_cues,unmapped_cues,demographic_cues,matched_asset_id,
+          hit_count,last_seen_at,catalogue_version,matcher_version,resolution_status,
+          outcome,gap,candidate_quality,selection_source,selected_asset_type,display_status,
+          origin,signal_kind,requested_genre,matched_genre,environment
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      );
+
+      // Expired rows (> 180 days before 2026-12-14 -> cutoff is 2026-06-17).
+      insertDemand.run(
+        "2026-06-01",
+        "production",
+        "fantasy",
+        "guard",
+        "missing",
+        "nationality",
+        "explicit",
+        "mexican",
+        20,
+      );
+      insertCoverage.run(
+        "2026-06-01",
+        "production",
+        "fantasy",
+        "missing",
+        "explicit",
+        20,
+      );
+
+      // 1. Fine cell meeting >= 5 obs across >= 2 distinct days -> surfaced in `items`, EXCLUDED from `coarseItems`.
+      insertDemand.run(
+        "2026-12-10",
+        "production",
+        "fantasy",
+        "guard",
+        "missing",
+        "nationality",
+        "explicit",
+        "filipino",
+        3,
+      );
+      insertDemand.run(
+        "2026-12-11",
+        "production",
+        "fantasy",
+        "guard",
+        "missing",
+        "nationality",
+        "explicit",
+        "filipino",
+        2,
+      );
+
+      // 2. Residual fine cells for the same (nationality, filipino) below 5/2 -> rolled up in `coarseItems` (total 5 across 2 days, NOT 10!).
+      insertDemand.run(
+        "2026-12-10",
+        "production",
+        "horror",
+        "merchant",
+        "partial",
+        "nationality",
+        "explicit",
+        "filipino",
+        3,
+      );
+      insertDemand.run(
+        "2026-12-11",
+        "production",
+        "cyberpunk",
+        "spy",
+        "missing",
+        "nationality",
+        "explicit",
+        "filipino",
+        2,
+      );
+
+      // 3. Residual fine cells for (complexion, olive) below 5/2 even after coarse rollup (1 day, 4 obs) -> suppressed!
+      insertDemand.run(
+        "2026-12-11",
+        "production",
+        "fantasy",
+        "guard",
+        "missing",
+        "complexion",
+        "explicit",
+        "olive",
+        4,
+      );
+
+      // 4. Status rows: ambiguous hairColour meets (5, 2) -> statusSummary; contradictory hairTexture (1, 1) -> suppressed!
+      insertDemand.run(
+        "2026-12-10",
+        "production",
+        "fantasy",
+        "guard",
+        "missing",
+        "hairColour",
+        "ambiguous",
+        "",
+        2,
+      );
+      insertDemand.run(
+        "2026-12-11",
+        "production",
+        "fantasy",
+        "guard",
+        "missing",
+        "hairColour",
+        "ambiguous",
+        "",
+        3,
+      );
+      insertDemand.run(
+        "2026-12-11",
+        "production",
+        "fantasy",
+        "guard",
+        "missing",
+        "hairTexture",
+        "contradictory",
+        "",
+        1,
+      );
+
+      // Coverage rows (in observations) + historical public NPCs in v4 (say 25 total -> 10 explicit + 3 unspecified + 5 ambiguous + 1 contradictory = 19 -> 6 historicalUnknown).
+      insertCoverage.run(
+        "2026-12-11",
+        "production",
+        "fantasy",
+        "missing",
+        "explicit",
+        5,
+      );
+      insertCoverage.run(
+        "2026-12-11",
+        "production",
+        "horror",
+        "partial",
+        "explicit",
+        3,
+      );
+      insertCoverage.run(
+        "2026-12-11",
+        "production",
+        "cyberpunk",
+        "missing",
+        "explicit",
+        2,
+      );
+      insertCoverage.run(
+        "2026-12-11",
+        "production",
+        "fantasy",
+        "missing",
+        "unspecified",
+        3,
+      );
+      insertCoverage.run(
+        "2026-12-11",
+        "production",
+        "fantasy",
+        "missing",
+        "ambiguous",
+        5,
+      );
+      insertCoverage.run(
+        "2026-12-11",
+        "production",
+        "fantasy",
+        "missing",
+        "contradictory",
+        1,
+      );
+
+      insertV4.run(
+        "a".repeat(64),
+        "npc",
+        "fantasy",
+        JSON.stringify(["guard", "human"]),
+        "[]",
+        "[]",
+        null,
+        20,
+        "2026-12-11T10:00:00.000Z",
+        "c".repeat(64),
+        11,
+        "no-match",
+        "catalogue-gap",
+        "catalogue-gap",
+        "none",
+        "none",
+        null,
+        "not-observed",
+        "public-generator",
+        "generated",
+        "fantasy",
+        null,
+        "production",
+      );
+      insertV4.run(
+        "b".repeat(64),
+        "npc",
+        "horror",
+        JSON.stringify(["merchant", "human"]),
+        "[]",
+        "[]",
+        null,
+        3,
+        "2026-12-11T10:00:00.000Z",
+        "c".repeat(64),
+        11,
+        "no-match",
+        "catalogue-gap",
+        "partial",
+        "none",
+        "none",
+        null,
+        "not-observed",
+        "public-generator",
+        "generated",
+        "horror",
+        null,
+        "production",
+      );
+      insertV4.run(
+        "d".repeat(64),
+        "npc",
+        "cyberpunk",
+        JSON.stringify(["spy", "human"]),
+        "[]",
+        "[]",
+        null,
+        2,
+        "2026-12-11T10:00:00.000Z",
+        "c".repeat(64),
+        11,
+        "no-match",
+        "catalogue-gap",
+        "catalogue-gap",
+        "none",
+        "none",
+        null,
+        "not-observed",
+        "public-generator",
+        "generated",
+        "cyberpunk",
+        null,
+        "production",
+      );
+
+      const env = makeEnv({ ANSWER_AGGREGATES: db as any });
+      const res = await handleAdminArtworkDemandIdentity(
+        new Request("https://example.test/api/admin/artwork/demand/identity"),
+        env,
+        () => new Date("2026-12-14T00:00:00.000Z"),
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json();
+
+      expect(body).toEqual({
+        protocolVersion: 1,
+        countUnit: "facet-observations",
+        coverageCountUnit: "observations",
+        thresholds: { minObservations: 5, minDays: 2 },
+        retentionDays: 180,
+        coverage: {
+          explicit: 10,
+          unspecified: 3,
+          ambiguous: 5,
+          contradictory: 1,
+          historicalUnknown: 6,
+        },
+        items: [
+          {
+            requestedGenre: "fantasy",
+            roleCue: "guard",
+            facet: "nationality",
+            value: "filipino",
+            outcomeBucket: "missing",
+            observationCount: 5,
+            distinctDays: 2,
+          },
+        ],
+        coarseItems: [
+          {
+            facet: "nationality",
+            value: "filipino",
+            observationCount: 5,
+            distinctDays: 2,
+          },
+        ],
+        statusSummary: [
+          {
+            facet: "hairColour",
+            resolution: "ambiguous",
+            observationCount: 5,
+            distinctDays: 2,
+          },
+        ],
+        suppressed: {
+          cells: 2,
+          observations: 5,
+        },
+        truncated: false,
+      });
+
+      // Expired rows older than 180 days must have been purged from SQLite.
+      expect(
+        sqlite
+          .prepare(
+            "SELECT * FROM artwork_identity_demand WHERE day = '2026-06-01'",
+          )
+          .all(),
+      ).toEqual([]);
+
+      // Filtering via route & query params.
+      const stagingRes = await call(
+        env,
+        "GET",
+        "/api/admin/artwork/demand/identity?environment=staging",
+      );
+      expect(stagingRes.status).toBe(200);
+      expect(stagingRes.body.items).toEqual([]);
+      expect(stagingRes.body.suppressed).toEqual({ cells: 0, observations: 0 });
+
+      const adventureRes = await call(
+        env,
+        "GET",
+        "/api/admin/artwork/demand/identity?origin=adventure",
+      );
+      expect(adventureRes.status).toBe(200);
+      expect(adventureRes.body.items).toEqual([]);
+
+      // Invalid filter values and unsupported methods fail closed.
+      for (const badPath of [
+        "/api/admin/artwork/demand/identity?environment=dev",
+        "/api/admin/artwork/demand/identity?requestedGenre=invalid",
+        "/api/admin/artwork/demand/identity?facet=ancestry",
+        "/api/admin/artwork/demand/identity?outcomeBucket=bad",
+        "/api/admin/artwork/demand/identity?unknown=1",
+        "/api/admin/artwork/demand/identity?origin=public-generator&signalKind=encountered",
+      ]) {
+        expect((await call(env, "GET", badPath)).status).toBe(400);
+      }
+      expect(
+        (await call(env, "POST", "/api/admin/artwork/demand/identity")).status,
+      ).toBe(405);
+
+      // Combined GET /api/admin/artwork/demand also includes identityDemand when 0012 exists.
+      const combinedRes = await call(env, "GET", "/api/admin/artwork/demand");
+      expect(combinedRes.status).toBe(200);
+      expect(combinedRes.body.identityDemand).toBeDefined();
+      expect(combinedRes.body.identityDemand.items).toHaveLength(1);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("returns 500 on /demand/identity when migration 0012 is absent or D1 is missing", async () => {
+    const noDbEnv = makeEnv({ ANSWER_AGGREGATES: undefined });
+    const noDbRes = await call(
+      noDbEnv,
+      "GET",
+      "/api/admin/artwork/demand/identity",
+    );
+    expect(noDbRes.status).toBe(500);
+
+    const legacyEnv = makeEnv({ ANSWER_AGGREGATES: fakeD1([]).db as any });
+    const missingTableRes = await call(
+      legacyEnv,
+      "GET",
+      "/api/admin/artwork/demand/identity",
+    );
+    expect(missingTableRes.status).toBe(500);
   });
 });

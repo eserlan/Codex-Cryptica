@@ -22,7 +22,13 @@ import {
 import {
   isDemandGenre,
   isDemandType,
+  type ArtworkDemandGenre,
 } from "@codex/adventure-artwork-engine/demand";
+import type {
+  IdentityDemandExport,
+  IdentityDemandFacet,
+  IdentityDemandOutcomeBucket,
+} from "@codex/adventure-artwork-engine/demand-identity";
 import {
   withArtworkVocabulary,
   type ArtworkVocabulary,
@@ -415,7 +421,37 @@ export class ArtworkCurationService extends AdminConsoleService {
       truncated: boolean;
       unmetTruncated?: boolean;
       totals?: ArtworkDemandTotals;
+      identityDemand?: IdentityDemandExport;
     }>("/api/admin/artwork/demand", token);
+  }
+
+  identityDemand(
+    token: string,
+    options: {
+      environment?: "all" | "production" | "staging";
+      requestedGenre?: "all" | ArtworkDemandGenre;
+      facet?: "all" | IdentityDemandFacet;
+      outcomeBucket?: "all" | IdentityDemandOutcomeBucket;
+    } = {},
+  ) {
+    const params = new URLSearchParams();
+    if (options.environment && options.environment !== "all") {
+      params.set("environment", options.environment);
+    }
+    if (options.requestedGenre && options.requestedGenre !== "all") {
+      params.set("requestedGenre", options.requestedGenre);
+    }
+    if (options.facet && options.facet !== "all") {
+      params.set("facet", options.facet);
+    }
+    if (options.outcomeBucket && options.outcomeBucket !== "all") {
+      params.set("outcomeBucket", options.outcomeBucket);
+    }
+    const query = params.toString();
+    return this.call<IdentityDemandExport>(
+      `/api/admin/artwork/demand/identity${query ? `?${query}` : ""}`,
+      token,
+    );
   }
 
   reviews(token: string) {

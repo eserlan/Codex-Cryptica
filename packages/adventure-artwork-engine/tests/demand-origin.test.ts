@@ -132,3 +132,30 @@ it("never guesses a genre from the order of tags or ranks private and delivery s
     }),
   ).toBeNull();
 });
+
+it("preserves npcIdentity only for eligible public-generator NPC observations and strips it from adventure", () => {
+  const npcIdentity = {
+    version: 1 as const,
+    nationality: { status: "explicit" as const, values: ["filipino"] },
+    culturalHeritage: { status: "unspecified" as const, values: [] },
+    complexion: { status: "unspecified" as const, value: null },
+    hairColour: { status: "unspecified" as const, values: [] },
+    hairTexture: { status: "unspecified" as const, value: null },
+  };
+  const withIdentity = { ...sample, npcIdentity };
+  expect(
+    attributeDemand(withIdentity, portrait, {
+      origin: "public-generator",
+      signalKind: "generated",
+      requestedGenre: "science-fiction",
+    })?.npcIdentity,
+  ).toEqual(npcIdentity);
+
+  const adventureRow = attributeDemand(withIdentity, portrait, {
+    origin: "adventure",
+    signalKind: "encountered",
+    requestedGenre: null,
+  });
+  expect(adventureRow).not.toBeNull();
+  expect(adventureRow?.npcIdentity).toBeUndefined();
+});

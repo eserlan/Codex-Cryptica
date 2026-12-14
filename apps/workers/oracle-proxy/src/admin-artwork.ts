@@ -1,4 +1,3 @@
-import { ORIGIN_DEMAND_PROTOCOL } from "@codex/adventure-artwork-engine/demand";
 import {
   assemblePortraitFromClauses,
   buildNpcSubjectText,
@@ -16,12 +15,6 @@ import {
   type AdminArtworkEnv,
 } from "./admin-artwork-http";
 import { appendAuditEntry } from "./admin-audit";
-import {
-  dimensions,
-  isUnmetOriginRow,
-  readAdminOriginRows,
-} from "./artwork-demand-origin-query";
-import { registryForRows, summarizeRows } from "./artwork-demand-query";
 import { json } from "./cloud-backup-http";
 import {
   ARTWORK_ID_PATTERN,
@@ -60,7 +53,6 @@ export const ARTWORK_IMAGE_MODEL = "gpt-image-2";
 /** Keep below Cloudflare's ~100 s edge response timeout so timeouts return CORS JSON instead of a 524 page. */
 export const GENERATE_TIMEOUT_MS = 85_000;
 const IMMUTABLE = "public, max-age=31536000, immutable";
-const MAX_DEMAND_ROWS = 5000;
 const REVIEWS_KEY = "admin/artwork-curation/reviews.json";
 const MAX_REVIEWS_BYTES = 256 * 1024;
 const MAX_REVIEW_BODY_BYTES = MAX_REVIEWS_BYTES + 16 * 1024;
@@ -134,52 +126,6 @@ async function saveReviewChanges(
     if (saved) return { kind: "saved", reviews: merged };
   }
   return { kind: "conflict" };
-}
-
-/**
- * GET /api/admin/artwork/demand — legacy and attributed (v4) aggregate rows in
- * the public v4 export shape. Totals cover every row, before the bound.
- */
-export async function handleAdminArtworkDemand(
-  request: Request,
-  env: AdminArtworkEnv,
-): Promise<Response> {
-  if (!env.ANSWER_AGGREGATES) {
-    return fail(request, "Database unavailable", 500, env);
-  }
-  try {
-    const { results, totals } = await readAdminOriginRows(
-      env.ANSWER_AGGREGATES,
-      MAX_DEMAND_ROWS + 1,
-    );
-    const truncated = results.length > MAX_DEMAND_ROWS;
-    const unmetTruncated =
-      truncated && isUnmetOriginRow(results[MAX_DEMAND_ROWS]!);
-    const rows = results.slice(0, MAX_DEMAND_ROWS);
-    const summary = summarizeRows(
-      rows,
-      ORIGIN_DEMAND_PROTOCOL,
-      await registryForRows(env, rows),
-    );
-    return json(
-      request,
-      {
-        ...summary,
-        items: summary.items.map((item, index) => ({
-          ...item,
-          ...dimensions(rows[index]!),
-        })),
-        totals,
-        truncated,
-        unmetTruncated,
-      },
-      200,
-      {},
-      env,
-    );
-  } catch {
-    return fail(request, "Artwork demand unavailable", 500, env);
-  }
 }
 
 /** GET /api/admin/artwork/reviews */

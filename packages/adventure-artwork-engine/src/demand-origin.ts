@@ -63,7 +63,21 @@ export function attributeDemand(
   const matchedGenre = selectedGenre(base, asset);
   if (base.selectionSource === "catalogue" && !matchedGenre) return null;
   const { origin, signalKind, requestedGenre } = context;
-  return { ...base, origin, signalKind, requestedGenre, matchedGenre };
+  const { npcIdentity, ...classifiedBase } = base;
+  const preserveIdentity =
+    npcIdentity !== undefined &&
+    origin === "public-generator" &&
+    signalKind === "generated" &&
+    classifiedBase.type === "npc" &&
+    classifiedBase.displayStatus === "not-observed";
+  return {
+    ...classifiedBase,
+    origin,
+    signalKind,
+    requestedGenre,
+    matchedGenre,
+    ...(preserveIdentity ? { npcIdentity } : {}),
+  };
 }
 
 type Assessment = Pick<

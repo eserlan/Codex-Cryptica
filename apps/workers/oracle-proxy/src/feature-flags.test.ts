@@ -141,6 +141,32 @@ describe("feature flags worker endpoint (/api/flags)", () => {
     });
   });
 
+  it("defaults identityDemandTelemetry to false and ignores malformed KV values", async () => {
+    expect(DEFAULT_FEATURE_FLAGS.identityDemandTelemetry).toBe(false);
+    const resp = await handleFeatureFlagsRequest(
+      new Request("https://oracle-proxy.test/api/flags?env=staging"),
+      makeEnv({
+        FEATURE_FLAGS: {
+          get: async () =>
+            JSON.stringify({
+              artworkDemandTelemetry: true,
+              identityDemandTelemetry: true,
+            }),
+        },
+      }),
+    );
+    expect(resp.status).toBe(200);
+    expect(await resp.json()).toEqual({
+      env: "staging",
+      flags: {
+        ...DEFAULT_FEATURE_FLAGS,
+        artworkDemandTelemetry: true,
+        identityDemandTelemetry: true,
+      },
+      source: "kv",
+    });
+  });
+
   it("rejects unsupported env query values with 400 and non-GET methods with 405", async () => {
     const badEnv = await handleFeatureFlagsRequest(
       new Request("https://oracle-proxy.test/api/flags?env=preview"),
