@@ -34,8 +34,6 @@ function setup(events: Event[] = [{ type: "draft", draft }]) {
       }),
     },
     publishGeneratedCapture: vi.fn(),
-    captureArtworkDemand: vi.fn(() => undefined as never),
-    reportArtworkDemand: vi.fn(async () => {}),
     clock: { now: () => 123 },
   };
   const state = new CampaignGeneration(
@@ -165,63 +163,5 @@ describe("campaign generation lifecycle", () => {
     await current;
     expect(state.stage).toBe("configure");
     expect(state.draft).toBeNull();
-  });
-
-  it("reports artwork demand on completion with abort signal, never on restoreDraft or cancel", async () => {
-    const batch = {
-      genre: "fantasy",
-      subjects: [{ type: "location" as const, fields: ["town"] }],
-      candidates: ["cobblestone"],
-      candidateType: "location" as const,
-    };
-    const project = vi.fn(() => batch);
-    const { state, deps } = setup();
-    deps.captureArtworkDemand.mockImplementation(() => project as never);
-
-    // Completion reports once with the run's AbortSignal.
-    await state.generate(request, null, policy);
-    expect(deps.captureArtworkDemand).toHaveBeenCalledOnce();
-    expect(project).toHaveBeenCalledWith(draft);
-    expect(deps.reportArtworkDemand).toHaveBeenCalledOnce();
-    const [, reportedBatch, signal] = deps.reportArtworkDemand.mock.calls[0]!;
-    expect(reportedBatch).toEqual(batch);
-    expect(signal).toBeInstanceOf(AbortSignal);
-    expect(signal.aborted).toBe(false);
-
-    // restoreDraft never captures or reports.
-    state.restoreDraft(draft);
-    expect(deps.captureArtworkDemand).toHaveBeenCalledOnce();
-    expect(deps.reportArtworkDemand).toHaveBeenCalledOnce();
-
-    // Cancelled runs never report even if a late draft yields.
-    let release!: () => void;
-    const wait = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    deps.service.generateDraftStream.mockImplementation(async function* () {
-      await wait;
-      yield { type: "draft", draft };
-    });
-    const pending = state.generate(request, null, policy);
-    await vi.waitFor(() =>
-      expect(deps.captureArtworkDemand).toHaveBeenCalledTimes(2),
-    );
-    state.cancel();
-    release();
-    await pending;
-    expect(deps.reportArtworkDemand).toHaveBeenCalledOnce();
-  });
-
-  it("reaches review even if artwork demand reporting rejects", async () => {
-    const { state, deps } = setup();
-    deps.captureArtworkDemand.mockImplementation((() => () => ({
-      genre: "fantasy",
-      subjects: [],
-      candidates: ["cobblestone"],
-      candidateType: "location" as const,
-    })) as never);
-    deps.reportArtworkDemand.mockRejectedValueOnce(new Error("network down"));
-    await state.generate(request, null, policy);
-    expect(state.stage).toBe("review");
   });
 });

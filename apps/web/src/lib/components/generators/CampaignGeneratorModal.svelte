@@ -1,9 +1,5 @@
 <script lang="ts">
   import { CampaignGeneration } from "./campaign-generation.svelte.js";
-  import {
-    captureCampaignGeneration,
-    reportCampaignArtworkDemand,
-  } from "./campaign-artwork-report.js";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
@@ -153,8 +149,6 @@
     service: svc,
     requestBuilder: campaignGeneratorRequestBuilder,
     publishGeneratedCapture,
-    captureArtworkDemand: captureCampaignGeneration,
-    reportArtworkDemand: reportCampaignArtworkDemand,
     clock: systemClock,
     idGenerator: () => crypto.randomUUID(),
   });

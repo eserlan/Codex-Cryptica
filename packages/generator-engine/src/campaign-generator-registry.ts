@@ -194,7 +194,6 @@ import {
   FALLBACK_CATEGORY,
   resolveEntityType,
 } from "./generator-entity-types";
-import { visualCuesField } from "./visual-cues-field";
 
 // Re-export them so we don't break existing imports
 export { GENERATOR_ENTITY_TYPE, FALLBACK_CATEGORY, resolveEntityType };
@@ -302,7 +301,6 @@ function optionalOutputFields(output: GeneratorOutput) {
     mysteryGraph: output.mysteryGraph,
     business: output.business,
     magicSystem: output.magicSystem,
-    ...visualCuesField(output.visualCues),
   };
 }
 
@@ -374,19 +372,6 @@ const OUTPUT_SCHEMA = `{
     { "targetTitle": "string — EXACT title of an entity from the world context above", "relationship": "string — short label, e.g. ally, rival, member of, located in, caused by" }
   ]
 }`;
-
-function outputSchemaWithVisualCues(visualCueGuidance: string): string {
-  return `{
-  "title": "string — the entity's name",
-  "summary": "string — one vivid sentence",
-  "lore": "string — markdown using the requested section headings",
-  "labels": ["string — short thematic tags"],
-  "visualCues": ["3-8 short lowercase cues (one or two words each, max 24 chars): ${visualCueGuidance}. No names."],
-  "connections": [
-    { "targetTitle": "string — EXACT title of an entity from the world context above", "relationship": "string — short label, e.g. ally, rival, member of, located in, caused by" }
-  ]
-}`;
-}
 
 /**
  * The world's theme as the model sees it. A theme name alone ("Galactic
@@ -760,7 +745,7 @@ function npcPrompt(request: GeneratorRunRequest): string {
   return `${contextChain(request)}
 
 Generate a campaign NPC. Return ONLY a JSON object matching this schema:
-${outputSchemaWithVisualCues("presentation (female, male), apparent age (young, adult, elderly), ancestry, role, attire, or striking visual feature (scarred, hooded, tattooed)")}
+${OUTPUT_SCHEMA}
 ${exemplarBlock(request, "npc")}${groundingNote(request)}
 ${syntheticAdaptationNote(request)}
 ${loreGuidance(request, "who they are, what they want, a secret, and a first-scene hook")}${tovInstructions}`;
@@ -779,7 +764,7 @@ function settlementPrompt(request: GeneratorRunRequest): string {
   return `${contextChain(request)}
 
 Generate a campaign settlement or location. Return ONLY a JSON object matching this schema:
-${outputSchemaWithVisualCues("terrain, architecture, climate, lighting, or mood (e.g. walled, cliffside, misty, neon, harbour)")}
+${OUTPUT_SCHEMA}
 ${exemplarBlock(request, "settlement")}${groundingNote(request)}
 ${loreGuidance(request, "points of interest, power structure, notable rumours, and a hook for the players")}`;
 }
@@ -813,7 +798,7 @@ function shipPrompt(request: GeneratorRunRequest): string {
   return `${contextChain(request)}
 
 Generate a campaign ship — a traversable vehicle that functions as location, faction asset, and adventure seed. Return ONLY a JSON object matching this schema:
-${outputSchemaWithVisualCues("hull silhouette, vessel type, condition, propulsion, or environment (e.g. starship, scarred, sleek, rusty, orbital)")}
+${OUTPUT_SCHEMA}
 ${exemplarBlock(request, "ship")}${groundingNote(request)}
 ${loreGuidance(request, "the ship's role and condition, its owner and current mission, its dominant complication, its secret, its key zones, and at least two adventure hooks")}`;
 }
@@ -1898,7 +1883,7 @@ function creaturePrompt(request: GeneratorRunRequest): string {
 ${buildCreaturePrompt(creatureOptions(request)).userMessage}
 
 Return ONLY a JSON object matching this shared schema:
-${outputSchemaWithVisualCues("body plan, size, species or family, habitat, or striking visual traits (e.g. horned, bioluminescent, chitinous, aquatic)")}
+${OUTPUT_SCHEMA}
 ${exemplarBlock(request, "creature")}${groundingNote(request)}
 ${loreGuidance(
   request,

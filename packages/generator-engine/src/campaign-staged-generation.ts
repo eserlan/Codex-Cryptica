@@ -28,7 +28,6 @@ import type {
   GeneratedDraft,
   GeneratorRunRequest,
 } from "./campaign-generator-types";
-import { visualCuesField } from "./visual-cues-field";
 
 /** What every staged generator hands back. */
 interface StagedOutput {
@@ -37,7 +36,6 @@ interface StagedOutput {
   content: string;
   lore: string;
   labels: string[];
-  visualCues?: string[];
 }
 
 /**
@@ -62,7 +60,6 @@ async function runStaged(
         content: output.content,
         lore: output.lore,
         labels: output.labels,
-        ...visualCuesField(output.visualCues),
       },
       request,
     );
