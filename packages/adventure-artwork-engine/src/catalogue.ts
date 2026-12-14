@@ -190,6 +190,40 @@ function validateDisplayVariant(
   }
 }
 
+export const IntendedPortraitCompositionSchema = z
+  .object({
+    pose: cue.optional(),
+    framing: cue.optional(),
+    cameraAngle: cue.optional(),
+    expression: cue.optional(),
+    age: cue.optional(),
+    physique: cue.optional(),
+    genderPresentation: cue.optional(),
+    lightingMood: cue.optional(),
+  })
+  .strict();
+export type IntendedPortraitComposition = z.infer<
+  typeof IntendedPortraitCompositionSchema
+>;
+
+function validateIntendedComposition(
+  asset: {
+    type: string;
+    provenance: { intendedComposition?: IntendedPortraitComposition };
+  },
+  ctx: z.RefinementCtx,
+): void {
+  if (
+    asset.type !== "npc" &&
+    asset.provenance.intendedComposition !== undefined
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Intended portrait composition is only valid for NPC assets",
+    });
+  }
+}
+
 const assetSchema = z
   .object({
     id: identifier.max(100),
@@ -220,6 +254,7 @@ const assetSchema = z
         distributionBasis: text,
         referencePermissions: text,
         attribution: text,
+        intendedComposition: IntendedPortraitCompositionSchema.optional(),
       })
       .strict(),
     review: z
@@ -245,6 +280,7 @@ const assetSchema = z
       asset.type === "npc" || asset.type === "monster",
       ctx,
     );
+    validateIntendedComposition(asset, ctx);
   });
 export type ArtworkAsset = z.infer<typeof assetSchema>;
 /** The bundled seed plus what releases add stays within these. */

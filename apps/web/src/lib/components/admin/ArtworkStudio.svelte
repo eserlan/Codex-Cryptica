@@ -6,11 +6,18 @@
    * variants and adds the catalogue entry to the vocabulary draft, so the next
    * release ships it with no code change.
    */
-  import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
-  import type { ArtProposal } from "@codex/adventure-artwork-engine/curation";
+  import type {
+    ArtworkAsset,
+    IntendedPortraitComposition,
+  } from "@codex/adventure-artwork-engine";
+  import type {
+    ArtProposal,
+    PortraitCompositionChip,
+  } from "@codex/adventure-artwork-engine/curation";
   import type { ArtworkVocabulary } from "@codex/adventure-artwork-engine/vocabulary";
   import { ARTWORK_ID_PATTERN } from "schema";
-  import { AdminConsoleError } from "#lib/services/admin/admin-console.js";
+  import ArtworkPortraitComposition from "./ArtworkPortraitComposition.svelte";
+  import ArtworkStudioResult from "./ArtworkStudioResult.svelte";
   import {
     base64ToBlob,
     catalogueEntry,
@@ -18,11 +25,16 @@
     housePrompt,
     nextFreeId,
     orientationFor,
+    planNpcHousePrompt,
     suggestedAlt,
     type ArtworkCurationService,
     type ArtworkQuality,
     type PublishedVariant,
   } from "#lib/services/admin/artwork-curation.js";
+  import {
+    formatAdminFailure,
+    formatGenerationFailure,
+  } from "#lib/services/admin/artwork-studio-errors.js";
   import type { ArtworkVocabularyService } from "#lib/services/admin/artwork-vocabulary.js";
   import {
     encodeVariants,
@@ -57,9 +69,23 @@
   const orientation = $derived(orientationFor(proposal.type));
   const existingIds = $derived(new Set(catalogue.map((asset) => asset.id)));
 
+  let variantIndex = $state(0);
+  const npcPlan = $derived(
+    proposal.type === "npc"
+      ? planNpcHousePrompt(proposal, { catalogue, variantIndex })
+      : null,
+  );
+
   // Seeded once from the proposal; the operator edits these freely.
-  let prompt = $state(housePrompt(proposal));
+  // svelte-ignore state_referenced_locally
+  let prompt = $state(
+    proposal.type === "npc"
+      ? planNpcHousePrompt(proposal, { catalogue, variantIndex: 0 }).prompt
+      : housePrompt(proposal),
+  );
+  // svelte-ignore state_referenced_locally
   let id = $state(nextFreeId(proposal, new Set(catalogue.map((a) => a.id))));
+  // svelte-ignore state_referenced_locally
   let alt = $state(suggestedAlt(proposal));
   let quality = $state<ArtworkQuality>("high");
 
@@ -73,6 +99,8 @@
   );
   let generatedPrompt = $state<string | null>(null);
   let generatedModel = $state<string | null>(null);
+  let generatedComposition = $state<IntendedPortraitComposition | null>(null);
+  let generatedChips = $state<readonly PortraitCompositionChip[] | null>(null);
   let variantUrls = $state<Record<"preview" | "display", string> | null>(null);
   let published = $state<Record<
     "preview" | "display",
@@ -96,72 +124,60 @@
     return url;
   }
 
-  function discardGeneration() {
+  function revokeAll() {
     objectUrls.forEach((url) => URL.revokeObjectURL(url));
     objectUrls = [];
+  }
+
+  function discardGeneration() {
+    revokeAll();
     sourceUrl = null;
     variantUrls = null;
     variants = null;
     generatedPrompt = null;
     generatedModel = null;
+    generatedComposition = null;
+    generatedChips = null;
   }
 
-  $effect(() => {
-    return () => {
-      disposed = true;
-      controller?.abort();
-      objectUrls.forEach((url) => URL.revokeObjectURL(url));
-      objectUrls = [];
-    };
+  function varyComposition() {
+    if (generating || publishing || published || proposal.type !== "npc")
+      return;
+    variantIndex += 1;
+    prompt = planNpcHousePrompt(proposal, { catalogue, variantIndex }).prompt;
+  }
+
+  $effect(() => () => {
+    disposed = true;
+    controller?.abort();
+    revokeAll();
   });
 
-  const failure = (cause: unknown, fallback: string) =>
-    cause instanceof AdminConsoleError || cause instanceof Error
-      ? cause.message
-      : fallback;
-
-  const GENERATION_CODE_MESSAGES: Record<string, string> = {
-    GENERATION_CANCELLED:
-      "Image generation was cancelled before finishing. Try again.",
-    UPSTREAM_TIMEOUT:
-      "Image generation timed out. Try again or switch quality to medium.",
-    CLIENT_TIMEOUT:
-      "Image generation timed out. Try again or switch quality to medium.",
-    NETWORK_ERROR:
-      "Could not reach the worker due to a network error. Check your connection and try again.",
-  };
-
-  const GENERATION_STATUS_CODES: Record<number, string> = {
-    499: "GENERATION_CANCELLED",
-    504: "UPSTREAM_TIMEOUT",
-    524: "UPSTREAM_TIMEOUT",
-  };
-
-  function generationFailure(cause: unknown): string {
-    if (cause instanceof AdminConsoleError) {
-      const code =
-        cause.details?.code ?? GENERATION_STATUS_CODES[cause.status ?? 0];
-      if (code && code in GENERATION_CODE_MESSAGES) {
-        return GENERATION_CODE_MESSAGES[code];
-      }
-      if (cause.status === 502 || code === "UPSTREAM_ERROR") {
-        return cause.message || "The image service returned an error.";
-      }
-      return cause.message;
+  function recordEncodedGeneration(
+    encoded: Record<"preview" | "display", EncodedVariant>,
+    sentPrompt: string,
+    sentComposition: IntendedPortraitComposition | null,
+    sentChips: readonly PortraitCompositionChip[] | null,
+    modelValue: string | undefined,
+  ) {
+    variants = encoded;
+    generatedPrompt = sentPrompt;
+    generatedComposition = sentComposition;
+    generatedChips = sentChips;
+    generatedModel =
+      typeof modelValue === "string" ? modelValue.trim() || null : null;
+    const previewUrl = track(encoded.preview.blob);
+    const displayUrl = track(encoded.display.blob);
+    if (previewUrl && displayUrl) {
+      variantUrls = { preview: previewUrl, display: displayUrl };
     }
-    if (cause instanceof Error) {
-      if (cause.name === "AbortError") {
-        return GENERATION_CODE_MESSAGES.GENERATION_CANCELLED;
-      }
-      if (cause.name === "TimeoutError") {
-        return GENERATION_CODE_MESSAGES.CLIENT_TIMEOUT;
-      }
-      return cause.message;
-    }
-    return "Generation failed.";
   }
 
-  async function generateAndEncode(signal: AbortSignal): Promise<void> {
+  async function generateAndEncode(
+    signal: AbortSignal,
+    sentComposition: IntendedPortraitComposition | null,
+    sentChips: readonly PortraitCompositionChip[] | null,
+  ): Promise<void> {
     const sentPrompt = prompt.trim();
     const actor = reviewer.trim();
     const result = await service.generate(
@@ -182,29 +198,31 @@
     if (!sourceUrl) return;
     const encoded = await encodeVariants(source, orientation);
     if (disposed) return;
-    variants = encoded;
-    generatedPrompt = sentPrompt;
-    generatedModel =
-      typeof result.model === "string" ? result.model.trim() || null : null;
-    const previewUrl = track(encoded.preview.blob);
-    const displayUrl = track(encoded.display.blob);
-    if (previewUrl && displayUrl) {
-      variantUrls = { preview: previewUrl, display: displayUrl };
-    }
+    recordEncodedGeneration(
+      encoded,
+      sentPrompt,
+      sentComposition,
+      sentChips,
+      result.model,
+    );
   }
 
   async function generate() {
     if (generating || publishing || published || !prompt.trim()) return;
+    const sentComposition = npcPlan
+      ? $state.snapshot(npcPlan.plan.composition)
+      : null;
+    const sentChips = npcPlan ? $state.snapshot(npcPlan.plan.chips) : null;
     discardGeneration();
     generating = true;
     error = "";
     warning = "";
     controller = new AbortController();
     try {
-      await generateAndEncode(controller.signal);
+      await generateAndEncode(controller.signal, sentComposition, sentChips);
     } catch (cause) {
       if (!disposed && !controller.signal.aborted) {
-        error = generationFailure(cause);
+        error = formatGenerationFailure(cause);
       }
     } finally {
       if (!disposed) generating = false;
@@ -259,7 +277,7 @@
       publishedId = publishId;
       published = { display, preview };
     } catch (cause) {
-      error = failure(cause, "Publishing failed.");
+      error = formatAdminFailure(cause, "Publishing failed.");
     } finally {
       publishing = false;
     }
@@ -287,7 +305,7 @@
       onadded?.(asset);
     } catch (cause) {
       if (!disposed)
-        addError = failure(
+        addError = formatAdminFailure(
           cause,
           "Could not add the artwork to the catalogue draft.",
         );
@@ -304,6 +322,9 @@
           alt,
           prompt: generatedPrompt,
           ...(generatedModel ? { model: generatedModel } : {}),
+          ...(generatedComposition
+            ? { intendedComposition: generatedComposition }
+            : {}),
           date: new Date().toISOString().slice(0, 10),
           preview: published.preview,
           display: published.display,
@@ -319,6 +340,13 @@
 </script>
 
 {#snippet promptForm()}
+  {#if npcPlan}
+    <ArtworkPortraitComposition
+      chips={published && generatedChips ? generatedChips : npcPlan.plan.chips}
+      disabled={generating || publishing || !!published}
+      onvary={varyComposition}
+    />
+  {/if}
   <label class="mt-3 flex flex-col gap-1 text-xs">
     Prompt
     <textarea
@@ -422,47 +450,6 @@
   {/if}
 {/snippet}
 
-{#snippet result(done: Record<"preview" | "display", PublishedVariant>)}
-  <ul class="mt-3 text-xs" data-testid="artwork-links">
-    {#each ["display", "preview"] as const as name (name)}
-      <li>
-        <a
-          href={done[name].url}
-          target="_blank"
-          rel="noopener noreferrer"
-          class="inline-flex items-center gap-1 break-all underline"
-        >
-          <span class="icon-[lucide--external-link] h-3 w-3" aria-hidden="true"
-          ></span>
-          {done[name].url}
-        </a>
-        {done[name].existed ? " (already there)" : ""}
-      </li>
-    {/each}
-  </ul>
-  {#if added}
-    <p class="mt-2 text-xs" role="status" data-testid="catalogue-added">
-      Added to the catalogue draft. Publish a release from Vocabulary → Release
-      to ship it, to staging first.
-    </p>
-  {:else if adding}
-    <p class="mt-2 text-xs" role="status">Adding to the catalogue draft…</p>
-  {:else if addError}
-    <div class="mt-2 flex items-center gap-2 text-xs">
-      <p role="alert">{addError}</p>
-      <button
-        type="button"
-        class="ml-auto inline-flex items-center gap-1 rounded border border-theme-text px-2 py-0.5 hover:underline"
-        onclick={() => void addToCatalogue()}
-      >
-        <span class="icon-[lucide--rotate-ccw] h-3 w-3" aria-hidden="true"
-        ></span>
-        Try again
-      </button>
-    </div>
-  {/if}
-{/snippet}
-
 <section
   class="mt-3 rounded border border-theme-text p-3"
   aria-label="Artwork studio"
@@ -494,6 +481,12 @@
     {@render publishForm()}
   {/if}
   {#if published}
-    {@render result(published)}
+    <ArtworkStudioResult
+      done={published}
+      {added}
+      {adding}
+      {addError}
+      onretry={() => void addToCatalogue()}
+    />
   {/if}
 </section>
