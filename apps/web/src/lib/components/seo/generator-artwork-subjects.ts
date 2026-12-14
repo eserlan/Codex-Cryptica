@@ -197,33 +197,61 @@ function typedText(
   return out;
 }
 
+interface StructuredOutputFields {
+  roles: unknown[];
+  curatedRoles: unknown[];
+  curatedAncestries: unknown[];
+  blockedNames: unknown[];
+}
+
+function businessStructuredFields(
+  business: GeneratorOutput["business"],
+): StructuredOutputFields {
+  if (!business) {
+    return {
+      roles: [],
+      curatedRoles: [],
+      curatedAncestries: [],
+      blockedNames: [],
+    };
+  }
+  const staff = (business.staff ?? []).slice(0, 24);
+  const relationships = (business.relationships ?? []).slice(0, 24);
+  return {
+    roles: [business.leadership?.role, ...staff.map((member) => member?.role)],
+    curatedRoles: [],
+    curatedAncestries: [],
+    blockedNames: [
+      business.identity?.name,
+      business.leadership?.name,
+      ...staff.map((member) => member?.name),
+      ...relationships.map((rel) => rel?.name),
+    ],
+  };
+}
+
 function structuredOutputFields(
   slug: ValidSlug,
   output: GeneratorOutput,
   curated: CuratedFormSelections,
-): { roles: unknown[]; ancestries: unknown[] } {
+): StructuredOutputFields {
   if (slug === "one-shot-adventure-generator") {
+    const npcs = output.oneShot?.npcs?.slice(0, 24) ?? [];
     return {
-      roles: output.oneShot?.npcs.slice(0, 24).map((npc) => npc.role) ?? [],
-      ancestries: [],
+      roles: npcs.map((npc) => npc?.role),
+      curatedRoles: [],
+      curatedAncestries: [],
+      blockedNames: npcs.map((npc) => npc?.name),
     };
   }
   if (slug === "business") {
-    return {
-      roles: output.business
-        ? [
-            output.business.leadership.role,
-            ...(output.business.staff ?? [])
-              .slice(0, 24)
-              .map((member) => member.role),
-          ]
-        : [],
-      ancestries: [],
-    };
+    return businessStructuredFields(output.business);
   }
   return {
-    roles: curated.roles,
-    ancestries: curated.ancestries,
+    roles: [],
+    curatedRoles: curated.roles,
+    curatedAncestries: curated.ancestries,
+    blockedNames: [],
   };
 }
 
@@ -259,12 +287,15 @@ export function captureGenerator(slug: ValidSlug, forms: Forms, theme: string) {
     const hasCandidateInputs =
       Boolean(output.visualCues?.length) ||
       structured.roles.length > 0 ||
-      structured.ancestries.length > 0;
+      structured.curatedRoles.length > 0 ||
+      structured.curatedAncestries.length > 0;
     const candidateEntries = hasCandidateInputs
       ? extractCandidateEntries({
           visualCues: output.visualCues,
           roles: structured.roles,
-          ancestries: structured.ancestries,
+          curatedRoles: structured.curatedRoles,
+          curatedAncestries: structured.curatedAncestries,
+          blockedNames: structured.blockedNames,
           title: output.title,
           generatedText: [
             output.title,

@@ -149,28 +149,36 @@ describe("extractCandidateEntries", () => {
     ]);
   });
 
-  test("does not block structured roles that appear title-cased after a name in generatedText", () => {
+  test("blocks generated-name tokens in model structured roles/ancestries while keeping curated selections", () => {
     expect(
       extractCandidateEntries({
-        roles: ["Auditor", "Executive"],
+        roles: ["Auditor", "Mira", "Vesper", "Executive"],
+        ancestries: ["Thorne"],
+        curatedRoles: ["Netrunner"],
+        curatedAncestries: ["Synthetic Android"],
+        blockedNames: ["Mira Vance"],
+        title: "Ledger of Thorne",
         generatedText: [
-          "**Vesper Vance** (Executive)\n- **Sable**, Auditor",
-          "### Thorne — Auditor",
+          "They met Vesper at the docks.\n**Vesper** (executive) spoke.\n### Mira — auditor",
+          "They met Netrunner and Synthetic Android at dusk.",
         ],
         visualCues: ["scarred"],
       }),
     ).toEqual([
+      { word: "netrunner", source: "role" },
       { word: "auditor", source: "role" },
       { word: "executive", source: "role" },
-      { word: "scarred", source: "visual-cue" },
+      { word: "synthetic-android", source: "ancestry" },
     ]);
   });
 
   test("blocks structured roles and ancestries that appear in userText (custom inputs / campaignContext)", () => {
     expect(
       extractCandidateEntries({
-        roles: ["Auditor", "Netrunner"],
-        ancestries: ["Aasimar", "Goliath"],
+        roles: ["Auditor"],
+        curatedRoles: ["Netrunner"],
+        ancestries: ["Goliath"],
+        curatedAncestries: ["Aasimar"],
         userText: ["audit a netrunner guild", "aasimar envoy"],
         visualCues: ["hooded"],
       }),

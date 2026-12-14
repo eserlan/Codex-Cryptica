@@ -124,6 +124,9 @@ export interface CandidateWordInput {
   visualCues?: readonly unknown[] | undefined;
   roles?: readonly unknown[];
   ancestries?: readonly unknown[];
+  curatedRoles?: readonly unknown[];
+  curatedAncestries?: readonly unknown[];
+  blockedNames?: readonly unknown[];
   title?: unknown;
   generatedText?: readonly unknown[];
   userText?: readonly unknown[];
@@ -156,6 +159,7 @@ export function extractCandidateEntries(
   const userBlocked = new Set<string>((input.userText ?? []).flatMap(tokens));
   const visualBlocked = new Set<string>([
     ...tokens(input.title),
+    ...(input.blockedNames ?? []).flatMap(tokens),
     ...(input.generatedText ?? []).flatMap(capitalisedNameTokens),
     ...userBlocked,
   ]);
@@ -177,8 +181,10 @@ export function extractCandidateEntries(
     }
   };
 
-  pushBucket(input.roles, "role", userBlocked, true);
-  pushBucket(input.ancestries, "ancestry", userBlocked, true);
+  pushBucket(input.curatedRoles, "role", userBlocked, true);
+  pushBucket(input.roles, "role", visualBlocked, true);
+  pushBucket(input.curatedAncestries, "ancestry", userBlocked, true);
+  pushBucket(input.ancestries, "ancestry", visualBlocked, true);
   pushBucket(input.visualCues, "visual-cue", visualBlocked, false);
   return entries;
 }

@@ -346,3 +346,36 @@ it("splits mixed structured npc and location visual-cue candidate batches into d
     },
   ]);
 });
+
+it("never posts character names leaked into one-shot or business role fields", async () => {
+  const { post, enabled, catalogue, wait, controller } = setup();
+  const oneShotProject = captureGenerator(
+    "one-shot-adventure-generator",
+    { oneShot: { genre: "Fantasy" } } as never,
+    "Fantasy",
+  )!;
+  const reporter = new GeneratorArtworkReporter({
+    post,
+    enabled,
+    catalogue,
+    wait,
+    url: () => "https://worker.test",
+  });
+  await reporter.report(
+    {},
+    oneShotProject({
+      ...npcOutput,
+      labels: [],
+      visualCues: [],
+      content: "They spoke to Kestrel before entering.",
+      oneShot: {
+        npcs: [
+          { name: "Mira", role: "Mira" },
+          { name: "Dorian", role: "Kestrel" },
+        ],
+      },
+    } as never)!,
+    controller.signal,
+  );
+  expect(candidateCalls(post)).toHaveLength(0);
+});

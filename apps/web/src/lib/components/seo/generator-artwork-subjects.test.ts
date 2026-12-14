@@ -345,3 +345,51 @@ it("captures curated NPC/D&D/BBEG dropdown selections while blocking custom Own 
   )!;
   expect(villainRandom(npcOut())?.candidateEntries).toEqual([]);
 });
+
+it("drops generated character names leaked into one-shot and business model roles", () => {
+  const oneShot = captureGenerator(
+    "one-shot-adventure-generator",
+    { ...forms, oneShot: { genre: "Fantasy" } } as never,
+    "Fantasy",
+  )!;
+  const oneShotBatch = oneShot({
+    ...result,
+    title: "Shadow over Valen",
+    content: "They met Kestrel by the docks.\n### Mira — auditor",
+    oneShot: {
+      npcs: [
+        { name: "Mira Vance", role: "Mira" },
+        { name: "Dorian", role: "Kestrel" },
+        { name: "Valen", role: "Valen" },
+        { name: "Thorne", role: "auditor" },
+      ],
+    },
+    visualCues: ["scarred"],
+  } as unknown as GeneratorOutput)!;
+  expect(oneShotBatch.candidateEntries).toEqual([
+    { word: "auditor", source: "role" },
+    { word: "scarred", source: "visual-cue" },
+  ]);
+
+  const biz = captureGenerator(
+    "business",
+    { ...forms, business: { genre: "Fantasy" } } as never,
+    "Fantasy",
+  )!;
+  const bizBatch = biz({
+    ...result,
+    content: "They asked Orin for credit.\n**Mira** (executive)",
+    business: {
+      identity: { name: "Sable Ledger", type: "Guildhall" },
+      leadership: { name: "Mira", role: "Mira" },
+      staff: [
+        { name: "Orin", role: "Orin" },
+        { name: "Vance", role: "executive" },
+      ],
+      relationships: [{ name: "Corvus", role: "broker" }],
+    },
+  } as unknown as GeneratorOutput)!;
+  expect(bizBatch.candidateEntries).toEqual([
+    { word: "executive", source: "role" },
+  ]);
+});

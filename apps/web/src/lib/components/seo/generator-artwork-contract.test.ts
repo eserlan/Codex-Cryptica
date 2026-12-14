@@ -551,9 +551,14 @@ describe("public generator artwork demand cross-layer D1 contract", () => {
         title: "Ledger of Ashes",
         summary: "An audit.",
         lore: "",
-        content: "### Thorne — Auditor\nInspects the vault.",
+        content: "### Thorne — auditor\nInspects the vault.",
         labels: [],
-        oneShot: { npcs: [{ role: "Auditor" }] },
+        oneShot: {
+          npcs: [
+            { name: "Mira", role: "Mira" },
+            { name: "Thorne", role: "auditor" },
+          ],
+        },
         visualCues: auditorVisual,
       } as unknown as GeneratorOutput)!;
 
@@ -566,11 +571,11 @@ describe("public generator artwork demand cross-layer D1 contract", () => {
         title: "Iron Guild",
         summary: "A guild.",
         lore: "",
-        content: "**Vesper** (Executive)",
+        content: "**Vesper** (executive)",
         labels: [],
         business: {
-          identity: { type: "Guildhall" },
-          leadership: { role: "Executive" },
+          identity: { name: "Iron Guild", type: "Guildhall" },
+          leadership: { name: "Vesper", role: "executive" },
         },
       } as unknown as GeneratorOutput)!;
 
