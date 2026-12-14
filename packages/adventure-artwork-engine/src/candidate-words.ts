@@ -19,14 +19,28 @@ export function isCandidateWordShape(word: unknown): word is string {
   return typeof word === "string" && SHAPE.test(word) && !STOPLIST.has(word);
 }
 
-/** The single vocabulary seam. Everything that asks "do we know this word?" comes here. */
-export function isKnownArtworkWord(word: string): boolean {
-  const lower = word.trim().toLowerCase();
+function isKnownForm(lower: string): boolean {
   return (
     normalizeArtworkCue(lower) !== undefined ||
     normalizeCreatureCue(lower).length > 0 ||
-    (!lower.includes(" ") && GENERATOR_FIELD_ALIASES.has(lower))
+    GENERATOR_FIELD_ALIASES.has(lower)
   );
+}
+
+/** The single vocabulary seam. Everything that asks "do we know this word?" comes here. */
+export function isKnownArtworkWord(word: string): boolean {
+  const spaced = word.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!spaced) return false;
+  if (isKnownForm(spaced)) return true;
+  if (spaced.includes(" ")) {
+    const hyphenated = spaced.replace(/ /g, "-");
+    if (isKnownForm(hyphenated)) return true;
+  }
+  if (spaced.includes("-")) {
+    const unhyphenated = spaced.replace(/-/g, " ");
+    if (isKnownForm(unhyphenated)) return true;
+  }
+  return false;
 }
 
 const WORD = /[A-Za-z][A-Za-z'-]*/g;
@@ -77,7 +91,21 @@ export interface CandidateWordInput {
   userText?: readonly unknown[];
 }
 
-/** Unknown single words the model reported, minus anything that could be a name or typed text. */
+function normalizeCandidateCue(
+  raw: unknown,
+  blocked: ReadonlySet<string>,
+): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const spaced = raw.trim().replace(/\s+/g, " ");
+  const word = spaced.replace(/ /g, "-");
+  if (!isCandidateWordShape(word)) return undefined;
+  if (isKnownArtworkWord(spaced) || isKnownArtworkWord(word)) return undefined;
+  const isBlocked =
+    blocked.has(word) || word.split(/['-]/).some((part) => blocked.has(part));
+  return isBlocked ? undefined : word;
+}
+
+/** Unknown words or short concepts the model reported, minus anything that could be a name or typed text. */
 export function extractCandidateWords(input: CandidateWordInput): string[] {
   const blocked = new Set<string>([
     ...tokens(input.title),
@@ -86,10 +114,8 @@ export function extractCandidateWords(input: CandidateWordInput): string[] {
   ]);
   const words: string[] = [];
   for (const raw of input.visualCues ?? []) {
-    if (typeof raw !== "string" || raw.includes(" ")) continue;
-    const word = raw.trim();
-    if (!isCandidateWordShape(word) || isKnownArtworkWord(word)) continue;
-    if (blocked.has(word) || words.includes(word)) continue;
+    const word = normalizeCandidateCue(raw, blocked);
+    if (!word || words.includes(word)) continue;
     words.push(word);
     if (words.length === MAX_CANDIDATE_WORDS) break;
   }

@@ -253,4 +253,22 @@ describe("parseShipResponse", () => {
     );
     expect(result.title).toBe(resolved.name);
   });
+
+  it("asks for and validates bounded visualCues on AI responses while omitting locally", () => {
+    const prompt = buildShipPrompt({ genre: "Sci-Fi" }, "", seededRng(1));
+    expect(prompt.userMessage).toContain('"visualCues"');
+    const parsed = parseShipResponse(
+      JSON.stringify({
+        title: "ISS Horizon",
+        content: "x",
+        lore: "y",
+        visualCues: [" Starship ", "orbital", "starship", "123invalid"],
+      }),
+      prompt.resolved,
+    );
+    expect(parsed.visualCues).toEqual(["starship", "orbital"]);
+    expect(
+      generateShipLocal({ genre: "Sci-Fi" }, seededRng(1)),
+    ).not.toHaveProperty("visualCues");
+  });
 });

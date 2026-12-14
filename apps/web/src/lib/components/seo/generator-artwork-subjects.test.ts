@@ -119,7 +119,7 @@ it("collects candidates only from the model's visual cues", () => {
   expect(
     capture(npcOut({ visualCues: ["female", "scarred", "long hair"] }))
       ?.candidates,
-  ).toEqual(["scarred"]);
+  ).toEqual(["scarred", "long-hair"]);
   // A word that only appears in labels or prose is never a candidate.
   expect(
     capture(npcOut({ labels: ["scarred"], content: "A scarred guard." }))

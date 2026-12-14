@@ -14,6 +14,7 @@ import type { PublicGeneratorOutput } from "./public-generator-types";
 import { NAME_BAN_PROMPT } from "./public-npc";
 import { type Rng, defaultRng, pickFrom } from "./random-utils";
 import { parseFencedJson } from "./llm-response-utils";
+import { visualCuesField } from "./visual-cues-field";
 import { settlementConfig } from "./public-settlement-constants";
 import { settlementSchema } from "./public-settlement-schema";
 import {
@@ -190,7 +191,8 @@ Return a valid JSON object matching this structure exactly:
   "summary": "One sentence: what this settlement is and what makes it interesting (e.g. 'A sunbaked salt-mining town built into a dormant volcano, ruled by a cartel of water-merchants.').",
   "content": "Prose description (markdown). Include these sections in order:\\n## Core Concept\\n[What makes this place distinct — 2-3 sentences answering why it exists]\\n\\n## First Impression\\n[What visitors notice first — sensory, atmospheric, genre-appropriate]\\n\\n## Inhabitants\\n[Approximate population and its broad occupational/economic composition, scaled to a ${size} — believable approximations, not a census; mention seasonal or transient population only where it fits; mention species/ancestry/cultural demographics only where the setting and concept make it relevant]\\n\\n## Life Here\\n[4-5 bullet points of concrete everyday-life detail — livelihoods, local custom, recreation, a common complaint, something locals discuss, something outsiders misunderstand — independent of the current tension]\\n\\n## History\\n[How the settlement came to be and what shaped it — 2-3 sentences, not solely in service of the current tension]",
   "lore": "Structured GM reference (markdown). Use EXACTLY this structure and order:\\n### Current Tension\\n[2-3 sentences on the dominant tension and what makes it escalate. Name real people or groups involved. This is one important thing happening, not the explanation for the rest of the settlement.]\\n\\n### Points of Interest\\n- **📍 Location Name**: one-line purpose or detail (exactly ${pointsOfInterestCount} items, spanning distinct purposes — government/authority, trade/craft/market, social/communal, religious/cultural, an unusual landmark, and a dangerous/forbidden/secret location — not all tied to the current tension)\\n\\n### Notable Inhabitants\\n- **Name** (Role): one concise sentence on personality, relevance, knowledge or a distinctive trait (exactly ${scale.notableInhabitants} people; at most 1-2 are authority or faction figures, the rest are working professions, socially useful roles like an innkeeper or healer, an ordinary resident with a distinctive viewpoint, and optionally one memorable eccentric)\\n\\n### Controlling / Important Factions\\n- **👥 Faction Name**: one-line motivation (${scale.factions} factions, each with an independent purpose — political, economic, or cultural/religious/environmental/historical — not all restatements of the same dispute; each should still make sense if the current tension vanished tomorrow)\\n\\n### Adventure Hooks\\n- [One hook tied to the current tension]\\n- [One hook from ordinary settlement life — trade, work, crime, relationships, a shortage or an accident — independent of the tension]\\n- [One hook involving exploration, the surrounding region, history, or another independent mystery]\\n\\n### GM Reference Information\\n- **Scale**: ${size} (${population})\\n- **Genre / Setting**: ${genre}\\n- **Environment**: ${environment}\\n- **Primary Function**: ${primaryFunction}\\n- **Official Authority**: ${authorityType}\\n- **Tone**: ${tone}",
-  "labels": ["rpg-location", "imported-draft"]
+  "labels": ["rpg-location", "imported-draft"],
+  "visualCues": ["3-8 short lowercase cues (one or two words each) describing how this settlement looks: terrain, architecture, climate, lighting, or mood (e.g. walled, cliffside, misty, neon, harbour). Must agree with the content. No names."]
 }
 ${NAME_BAN_PROMPT}
 ${sessionContext}
@@ -219,6 +221,7 @@ export function parseSettlementResponse(
     labels: Array.isArray(data.labels)
       ? data.labels
       : ["rpg-location", "imported-draft"],
+    ...visualCuesField(data.visualCues),
     status: "active",
   };
 }

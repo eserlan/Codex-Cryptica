@@ -198,5 +198,59 @@ describe("Public Creature generator", () => {
     );
     expect(output.type).toBe("creature");
     expect(output.content).toBeTruthy();
+    expect(output).not.toHaveProperty("visualCues");
+  });
+
+  it("asks for and validates bounded visualCues on AI responses while omitting invalid ones", () => {
+    const prompt = buildCreaturePrompt({}, "", fixedRng);
+    expect(prompt.userMessage).toContain('"visualCues"');
+    const resolved = prompt.resolved;
+    const valid = parseCreatureResponse(
+      JSON.stringify({
+        title: "Silk-Stalker",
+        summary: "A cave arachnid.",
+        content: "### At a Glance\nChitinous.",
+        lore: "### True Origin\nAncient.",
+        labels: ["beast"],
+        visualCues: [
+          " Chitinous ",
+          "bioluminescent",
+          "chitinous",
+          "too many words in cue",
+          "x".repeat(25),
+          42,
+          "cave",
+          "horned",
+          "multi-limbed",
+          "giant",
+          "aquatic",
+          "blind",
+          "extra-ninth",
+        ],
+      }),
+      resolved,
+    );
+    expect(valid.visualCues).toEqual([
+      "chitinous",
+      "bioluminescent",
+      "cave",
+      "horned",
+      "multi-limbed",
+      "giant",
+      "aquatic",
+      "blind",
+    ]);
+    expect(valid.labels).toEqual(["creature", "beast", "monster-generator"]);
+
+    const invalidOnly = parseCreatureResponse(
+      JSON.stringify({
+        title: "Silk-Stalker",
+        content: "x",
+        lore: "y",
+        visualCues: ["too many words here", 123, "bad:punct"],
+      }),
+      resolved,
+    );
+    expect(invalidOnly).not.toHaveProperty("visualCues");
   });
 });

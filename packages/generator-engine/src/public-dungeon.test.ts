@@ -2314,4 +2314,52 @@ describe("dungeon campaign context", () => {
       "[HIGHEST PRIORITY — Campaign context",
     );
   });
+
+  it("asks for and validates visualCues on one-pass dungeon responses while omitting locally", () => {
+    const prompt = buildDungeonPrompt({ genre: "Fantasy" });
+    expect(prompt.userMessage).toContain('"visualCues"');
+    const parsed = parseDungeonResponseDetailed(
+      JSON.stringify({
+        title: "Sunken Vault",
+        summary: "Flooded crypt.",
+        throughline: "Built by monks, flooded by a river.",
+        ...NARRATIVE,
+        sectors: prompt.resolved.sectors.map((s, i) => ({
+          id: s.id,
+          name: `Chamber ${i + 1}`,
+          description: "Wet stone.",
+          stockType: s.stockType,
+          stockDetail: `Detail ${i + 1}`,
+        })),
+        factions: [
+          {
+            name: "Gloom Divers",
+            virtue: "Brave",
+            vice: "Reckless",
+            ...FACTION_FIELDS,
+            drive: prompt.resolved.factions[0].drive,
+            territorySectorIds: [prompt.resolved.sectors[0].id],
+          },
+          {
+            name: "Silt Wardens",
+            virtue: "Cautious",
+            vice: "Greedy",
+            ...FACTION_FIELDS,
+            drive: prompt.resolved.factions[1].drive,
+            goal: "Seal the vault",
+            territorySectorIds: [prompt.resolved.sectors[1].id],
+          },
+        ],
+        visualCues: [" Flooded ", "catacomb", "flooded", "bad:token"],
+      }),
+      { genre: "Fantasy" },
+      seededRng(1),
+      prompt.resolved,
+    );
+    expect(parsed.output.visualCues).toEqual(["flooded", "catacomb"]);
+    expect(parsed.structured?.visualCues).toEqual(["flooded", "catacomb"]);
+    expect(
+      generateDungeonLocal({ genre: "Fantasy" }, seededRng(1)),
+    ).not.toHaveProperty("visualCues");
+  });
 });

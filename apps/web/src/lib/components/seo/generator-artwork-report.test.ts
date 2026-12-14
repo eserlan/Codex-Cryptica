@@ -169,7 +169,7 @@ it("posts one candidate report with only the allowed keys, no credentials", asyn
     protocol: 1,
     type: "npc",
     requestedGenre: "fantasy",
-    words: ["scarred", "hooded"],
+    words: ["scarred", "hooded", "long-hair"],
   });
   expect(init).toMatchObject({
     credentials: "omit",
@@ -196,7 +196,7 @@ it("sends no candidates when disabled, aborted or the word was typed by the user
   expect(aborted.post).not.toHaveBeenCalled();
 
   const echoed = candidateSetup({
-    campaignContext: "A scarred hooded veteran",
+    campaignContext: "A scarred hooded veteran with long hair",
   });
   await echoed.sendNpc();
   expect(candidateCalls(echoed.post)).toHaveLength(0);

@@ -14,6 +14,7 @@ export interface ArtworkDemandReporterDeps {
   resolveProxyUrl?: () => string;
   isOnline?: () => boolean;
   isEnabled?: () => boolean;
+  isAllowed?: () => boolean;
   now?: () => number;
 }
 
@@ -67,6 +68,7 @@ export class ArtworkDemandReporter {
   private readonly resolveProxyUrl: () => string;
   private readonly isOnline: () => boolean;
   private readonly isEnabled: () => boolean;
+  private readonly isAllowed: () => boolean;
   private readonly now: () => number;
 
   constructor(deps: ArtworkDemandReporterDeps = {}) {
@@ -78,6 +80,13 @@ export class ArtworkDemandReporter {
     this.isEnabled =
       deps.isEnabled ??
       (() => featureFlags.isEnabled("artworkDemandTelemetry"));
+    this.isAllowed =
+      deps.isAllowed ??
+      (() =>
+        typeof navigator === "undefined" ||
+        (!navigator.webdriver &&
+          !(navigator as Navigator & { globalPrivacyControl?: boolean })
+            .globalPrivacyControl));
     this.now = deps.now ?? Date.now;
   }
 
@@ -149,7 +158,7 @@ export class ArtworkDemandReporter {
 
   private reportingUrl(disabled?: boolean): string | null {
     try {
-      if (disabled || !this.isEnabled()) {
+      if (disabled || !this.isEnabled() || !this.isAllowed()) {
         this.suspend();
         return null;
       }
@@ -184,6 +193,10 @@ export class ArtworkDemandReporter {
     baseUrl: string,
   ): Promise<void> {
     try {
+      if (!this.isAllowed() || !this.isEnabled()) {
+        this.suspend();
+        return;
+      }
       const response = await this.fetchFn(`${baseUrl}/api/artwork-demand/v4`, {
         method: "POST",
         signal: entry.controller?.signal,

@@ -24,6 +24,8 @@ type ReportSlot = {
   match: string | null;
   candidateId?: string | null;
   settingCues?: readonly string[];
+  moodCues?: readonly string[];
+  timeCues?: readonly string[];
   assessment?: ArtworkAssessment;
 };
 
@@ -63,6 +65,8 @@ function buildPayload(
   const knownCues = classifiedPublicCues(type, [
     ...slot.cues,
     ...(slot.settingCues ?? []),
+    ...(slot.moodCues ?? []),
+    ...(slot.timeCues ?? []),
   ]);
   const demographicCues = classifiedPublicCues(
     type,
