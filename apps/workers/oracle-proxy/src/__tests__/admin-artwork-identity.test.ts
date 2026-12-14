@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AdminArtworkEnv } from "../admin-artwork";
+import { NPC_VISUAL_IDENTITY_PROMPT_VERSION } from "../../../../../packages/schema/src/admin-artwork";
 import {
   IDENTITY_PRIMARY_TIMEOUT_MS,
   IDENTITY_TIMEOUT_MS,
@@ -107,7 +108,7 @@ describe("admin artwork identity enrichment", () => {
       identity: VALID_IDENTITY,
       meta: {
         schemaVersion: 1,
-        promptVersion: 1,
+        promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
         source: "llm",
         model: "luna-fast",
       },
@@ -143,7 +144,7 @@ describe("admin artwork identity enrichment", () => {
     expect(result.status).toBe("ready");
     expect(result.meta).toEqual({
       schemaVersion: 1,
-      promptVersion: 1,
+      promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
       source: "llm",
       model: "luna-fast",
     });
@@ -172,7 +173,7 @@ describe("admin artwork identity enrichment", () => {
       identity: VALID_IDENTITY,
       meta: {
         schemaVersion: 1,
-        promptVersion: 1,
+        promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
         source: "llm",
         model: "gemini-flash-lite",
       },
@@ -219,7 +220,7 @@ describe("admin artwork identity enrichment", () => {
         identity: VALID_IDENTITY,
         meta: {
           schemaVersion: 1,
-          promptVersion: 1,
+          promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
           source: "llm",
           model: "gemini-flash-lite",
         },
@@ -256,7 +257,7 @@ describe("admin artwork identity enrichment", () => {
         identity: VALID_IDENTITY,
         meta: {
           schemaVersion: 1,
-          promptVersion: 1,
+          promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
           source: "llm",
           model: "luna-fast",
         },
@@ -304,7 +305,7 @@ describe("admin artwork identity enrichment", () => {
         identity: null,
         meta: {
           schemaVersion: 1,
-          promptVersion: 1,
+          promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
           source: "fallback",
           fallbackReason: "timeout",
         },
@@ -338,7 +339,7 @@ describe("admin artwork identity enrichment", () => {
       identity: null,
       meta: {
         schemaVersion: 1,
-        promptVersion: 1,
+        promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
         source: "fallback",
         fallbackReason: "unconfigured",
       },
@@ -388,7 +389,7 @@ describe("admin artwork identity enrichment", () => {
       identity: null,
       meta: {
         schemaVersion: 1,
-        promptVersion: 1,
+        promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
         source: "fallback",
         fallbackReason: "validation-failed",
       },
@@ -448,5 +449,144 @@ describe("admin artwork identity enrichment", () => {
       "/api/admin/artwork/identity",
     );
     expect(limited?.status).toBe(429);
+  });
+
+  it("forwards identityContext for Apolonia, repairs explicit appearance overrides, and rejects PII/malformed identityContext (#5963)", async () => {
+    const unspecifiedList = {
+      requirement: "unknown" as const,
+      values: [],
+      status: "unspecified" as const,
+    };
+    const unspecifiedSingle = {
+      requirement: "unknown" as const,
+      value: null,
+      status: "unspecified" as const,
+    };
+    const apoloniaCandidate = {
+      proposal: {
+        key: "npc:contemporary:forensic-accountant:nationality:filipino",
+        genre: "contemporary",
+        archetype: "forensic-accountant",
+        requiredPrimary: ["forensic-accountant"],
+        requiredDemographic: ["adult", "female"],
+        optionalCues: [],
+        identityContext: {
+          version: 1 as const,
+          variantMode: "requested-identity" as const,
+          signalOrigin: "public-generator" as const,
+          representativeVariantSuggested: false,
+          nonDeterministicContext: true as const,
+          facets: {
+            nationality: {
+              requirement: "requested" as const,
+              values: ["filipino"],
+              status: "explicit" as const,
+            },
+            culturalHeritage: unspecifiedList,
+            complexion: unspecifiedSingle,
+            hairColour: unspecifiedList,
+            hairTexture: unspecifiedSingle,
+          },
+        },
+      },
+      composition: {
+        ...CANDIDATE.composition,
+        age: "adult",
+        physique: "lean-wiry",
+      },
+    };
+    const apoloniaIdentity = {
+      ...VALID_IDENTITY,
+      apparentAge: "early thirties",
+      physique: "lean, poised build",
+      complexionAndMarks: "olive-tan skin with faint laugh lines",
+      hairAndGrooming: "wavy dark-brown hair in a low clip",
+      attireAndAccessories:
+        "tailored charcoal blazer with forensic audit badge",
+    };
+
+    const env = makeEnv();
+    const fetchImpl = vi.fn(async () => openAiJsonResponse(apoloniaIdentity));
+    const res = await handleAdminArtworkIdentity(
+      new Request("https://example.test/api/admin/artwork/identity", {
+        method: "POST",
+        body: JSON.stringify(apoloniaCandidate),
+      }),
+      env,
+      fetchImpl as unknown as typeof fetch,
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.status).toBe("ready");
+    expect(body.meta.promptVersion).toBe(NPC_VISUAL_IDENTITY_PROMPT_VERSION);
+
+    const sentBody = JSON.parse(
+      String((fetchImpl.mock.calls[0] as [unknown, RequestInit])[1].body),
+    );
+    expect(sentBody.messages[1].content).toContain("nationality=filipino");
+    expect(sentBody.messages[0].content).toContain("Never stereotype");
+
+    // Explicit appearance override triggers repair retry and validation-failed fallback if repeated
+    const explicitCandidate = {
+      ...apoloniaCandidate,
+      proposal: {
+        ...apoloniaCandidate.proposal,
+        identityContext: {
+          ...apoloniaCandidate.proposal.identityContext,
+          facets: {
+            ...apoloniaCandidate.proposal.identityContext.facets,
+            complexion: {
+              requirement: "requested" as const,
+              value: "dark-brown",
+              status: "explicit" as const,
+            },
+          },
+        },
+      },
+    };
+    const overrideFetch = vi.fn(async () =>
+      openAiJsonResponse({
+        ...apoloniaIdentity,
+        complexionAndMarks: "pale porcelain skin",
+      }),
+    );
+    const fallbackRes = await enrichNpcVisualIdentity(
+      explicitCandidate,
+      makeEnv(),
+      { fetchImpl: overrideFetch as unknown as typeof fetch },
+    );
+    expect(fallbackRes.status).toBe("fallback");
+    expect(fallbackRes.meta.fallbackReason).toBe("validation-failed");
+    expect(overrideFetch).toHaveBeenCalledTimes(MAX_IDENTITY_ATTEMPTS);
+
+    // Rejects PII/prose in identityContext with 400 INVALID_REQUEST
+    const piiRes = await handleAdminArtworkIdentity(
+      new Request("https://example.test/api/admin/artwork/identity", {
+        method: "POST",
+        body: JSON.stringify({
+          ...apoloniaCandidate,
+          proposal: {
+            ...apoloniaCandidate.proposal,
+            identityContext: {
+              ...apoloniaCandidate.proposal.identityContext,
+              facets: {
+                ...apoloniaCandidate.proposal.identityContext.facets,
+                nationality: {
+                  requirement: "requested",
+                  values: ["Apolonia from Manila"],
+                  status: "explicit",
+                },
+              },
+            },
+          },
+        }),
+      }),
+      makeEnv(),
+      vi.fn() as unknown as typeof fetch,
+    );
+    expect(piiRes.status).toBe(400);
+    expect(await piiRes.json()).toMatchObject({
+      error: { code: "INVALID_REQUEST" },
+    });
   });
 });

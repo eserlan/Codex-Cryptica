@@ -1,7 +1,9 @@
 import type {
   ArtworkAsset,
   IntendedPortraitComposition,
+  IntendedPortraitIdentity,
   NpcVisualIdentityProvenance,
+  ReviewedPortraitIdentity,
 } from "@codex/adventure-artwork-engine";
 import type {
   ArtProposal,
@@ -25,10 +27,13 @@ import {
 } from "./artwork-curation.js";
 import {
   clearStoredStudioIdentity,
+  defaultIdentityReview,
+  toIntendedIdentityProvenance,
   toNpcIdentityCandidate,
   toVisualIdentityProvenance,
   writeStoredStudioIdentity,
 } from "./artwork-studio-identity.js";
+import { formatAdminFailure } from "./artwork-studio-errors.js";
 import type { ArtworkVocabularyService } from "./artwork-vocabulary.js";
 import { encodeVariants, type EncodedVariant } from "./webp-variants.js";
 import type { StorageLike } from "#lib/utils/runtime-deps.js";
@@ -91,6 +96,7 @@ export interface StudioGenerationOutcome {
     readonly meta: AdminNpcVisualIdentityMeta;
     readonly status: "ready" | "fallback";
   };
+  readonly defaultReview: ReviewedPortraitIdentity | null;
   readonly updatedPrompt?: string;
   readonly sourceUrl: string;
   readonly variants: Record<"preview" | "display", EncodedVariant>;
@@ -106,11 +112,17 @@ function syncReturnedIdentity(
   const nextIdentity = result.visualIdentity ?? null;
   const nextStatus =
     result.identityMeta.source === "llm" ? "ready" : "fallback";
-  writeStoredStudioIdentity(opts.storage, opts.proposal.key, opts.composition, {
-    status: nextStatus,
-    identity: nextIdentity,
-    meta: result.identityMeta,
-  });
+  writeStoredStudioIdentity(
+    opts.storage,
+    opts.proposal.key,
+    opts.composition,
+    {
+      status: nextStatus,
+      identity: nextIdentity,
+      meta: result.identityMeta,
+    },
+    opts.proposal.identityContext,
+  );
   return {
     identity: nextIdentity,
     meta: result.identityMeta,
@@ -166,9 +178,20 @@ export async function executeStudioGeneration(
     result.visualIdentity !== undefined ? result.visualIdentity : opts.identity;
   const effectiveMeta = result.identityMeta ?? opts.identityMeta;
 
+  const resolvedIdentity = syncReturnedIdentity(opts, result);
+  const defaultReview =
+    opts.proposal.type === "npc"
+      ? defaultIdentityReview(
+          effectiveIdentity ?? null,
+          opts.composition,
+          opts.promptDirty,
+        )
+      : null;
+
   return {
     auditFailed: Boolean(result.auditFailed),
-    resolvedIdentity: syncReturnedIdentity(opts, result),
+    resolvedIdentity,
+    defaultReview,
     updatedPrompt,
     sourceUrl,
     variants,
@@ -181,11 +204,16 @@ export async function executeStudioGeneration(
       chips: opts.chips,
       visualIdentity:
         toVisualIdentityProvenance(effectiveIdentity, effectiveMeta) ?? null,
+      intendedIdentity:
+        opts.proposal.type === "npc"
+          ? (toIntendedIdentityProvenance(opts.proposal.identityContext) ??
+            null)
+          : null,
     },
   };
 }
 
-export async function commitStudioCatalogueAsset(options: {
+async function commitStudioCatalogueAsset(options: {
   readonly vocabularyService: Pick<ArtworkVocabularyService, "addAsset">;
   readonly identityStorage: StorageLike | null | undefined;
   readonly token: string;
@@ -204,9 +232,35 @@ export async function commitStudioCatalogueAsset(options: {
       options.identityStorage,
       options.proposal.key,
       options.generatedComposition as Required<IntendedPortraitComposition>,
+      options.proposal.identityContext,
     );
   }
   return { auditFailed: Boolean(result.auditFailed) };
+}
+
+export async function attemptStudioCommit(options: {
+  readonly vocabularyService: Pick<ArtworkVocabularyService, "addAsset">;
+  readonly identityStorage: StorageLike | null | undefined;
+  readonly token: string;
+  readonly proposal: ArtProposal;
+  readonly asset: ArtworkAsset;
+  readonly reviewer: string;
+  readonly generatedComposition: IntendedPortraitComposition | null;
+}): Promise<
+  { ok: true; auditFailed: boolean } | { ok: false; message: string }
+> {
+  try {
+    const result = await commitStudioCatalogueAsset(options);
+    return { ok: true, auditFailed: result.auditFailed };
+  } catch (cause) {
+    return {
+      ok: false,
+      message: formatAdminFailure(
+        cause,
+        "Could not add the artwork to the catalogue draft.",
+      ),
+    };
+  }
 }
 
 export async function uploadStudioVariants(
@@ -297,6 +351,7 @@ export interface StudioGeneratedMeta {
   readonly composition: Required<IntendedPortraitComposition> | null;
   readonly chips: readonly PortraitCompositionChip[] | null;
   readonly visualIdentity: NpcVisualIdentityProvenance | null;
+  readonly intendedIdentity: IntendedPortraitIdentity | null;
 }
 
 export function buildStudioGenerateContext(options: {
@@ -349,6 +404,7 @@ export function buildStudioCatalogueEntry(options: {
   readonly id: string;
   readonly alt: string;
   readonly meta: StudioGeneratedMeta;
+  readonly identityReview?: ReviewedPortraitIdentity | null;
   readonly published: Record<"preview" | "display", PublishedVariant>;
   readonly vocabulary?: import("@codex/adventure-artwork-engine/vocabulary").ArtworkVocabulary;
 }): ArtworkAsset {
@@ -361,8 +417,14 @@ export function buildStudioCatalogueEntry(options: {
     ...(options.meta.composition
       ? { intendedComposition: options.meta.composition }
       : {}),
+    ...(options.meta.intendedIdentity
+      ? { intendedIdentity: options.meta.intendedIdentity }
+      : {}),
     ...(options.meta.visualIdentity
       ? { visualIdentity: options.meta.visualIdentity }
+      : {}),
+    ...(options.identityReview
+      ? { identityReview: options.identityReview }
       : {}),
     date: new Date().toISOString().slice(0, 10),
     preview: options.published.preview,

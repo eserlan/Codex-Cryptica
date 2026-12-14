@@ -1,12 +1,4 @@
-import {
-  assemblePortraitFromClauses,
-  buildNpcSubjectText,
-  validateNpcVisualIdentity,
-} from "../../../../packages/schema/src/npc-portrait-identity";
-import {
-  IDENTITY_TIMEOUT_MS,
-  enrichNpcVisualIdentity,
-} from "./admin-artwork-identity";
+import { resolveGenerateIdentity } from "./admin-artwork-generate-identity";
 import {
   fail,
   readBoundedBody,
@@ -21,10 +13,6 @@ import {
   ARTWORK_VARIANT_SIZES,
   ArtworkGenerateRequestSchema,
   CurationReviewsSchema,
-  NPC_VISUAL_IDENTITY_PROMPT_VERSION,
-  NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
-  type AdminNpcVisualIdentity,
-  type AdminNpcVisualIdentityMeta,
   type CurationReviewState,
   type ArtworkGenerateRequest,
   artworkOrientationForId,
@@ -357,112 +345,6 @@ async function generatedImage(
       "UPSTREAM_ERROR",
     );
   return image;
-}
-
-async function resolveGenerateIdentity(
-  request: Request,
-  env: AdminArtworkEnv,
-  input: ArtworkGenerateRequest,
-  fetchImpl: typeof fetch,
-  timeoutMs: number,
-): Promise<
-  | {
-      readonly prompt: string;
-      readonly visualIdentity?: AdminNpcVisualIdentity | null;
-      readonly identityMeta?: AdminNpcVisualIdentityMeta;
-      readonly promptOverridden: boolean;
-      readonly remainingTimeoutMs: number;
-    }
-  | { readonly error: Response }
-> {
-  if (input.visualIdentity) {
-    if (input.npcCandidate) {
-      const validation = validateNpcVisualIdentity(
-        input.visualIdentity,
-        input.npcCandidate.proposal,
-        { composition: input.npcCandidate.composition },
-      );
-      if (!validation.ok) {
-        return {
-          error: fail(
-            request,
-            "The supplied visual identity conflicts with the NPC proposal or composition.",
-            400,
-            env,
-            "INVALID_VISUAL_IDENTITY",
-          ),
-        };
-      }
-    }
-    return {
-      prompt: input.prompt,
-      visualIdentity: input.visualIdentity,
-      identityMeta: input.visualIdentityMeta ?? {
-        schemaVersion: NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
-        promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
-        source: "llm",
-        model: "luna-fast",
-      },
-      promptOverridden: false,
-      remainingTimeoutMs: timeoutMs,
-    };
-  }
-  if (input.visualIdentityMeta?.source === "fallback") {
-    return {
-      prompt: input.prompt,
-      identityMeta: input.visualIdentityMeta,
-      promptOverridden: false,
-      remainingTimeoutMs: timeoutMs,
-    };
-  }
-  if (!input.npcCandidate) {
-    return {
-      prompt: input.prompt,
-      promptOverridden: false,
-      remainingTimeoutMs: timeoutMs,
-    };
-  }
-
-  const startedAt = Date.now();
-  const enrichment = await enrichNpcVisualIdentity(input.npcCandidate, env, {
-    fetchImpl,
-    signal: request.signal,
-    timeoutMs: Math.min(IDENTITY_TIMEOUT_MS, timeoutMs),
-  });
-  if (enrichment.status === "aborted") {
-    return {
-      error: fail(
-        request,
-        "Generation cancelled",
-        499,
-        env,
-        "GENERATION_CANCELLED",
-      ),
-    };
-  }
-  const remainingTimeoutMs = Math.max(1, timeoutMs - (Date.now() - startedAt));
-  if (enrichment.status === "ready") {
-    const prompt = assemblePortraitFromClauses(
-      input.npcCandidate.proposal,
-      buildNpcSubjectText(input.npcCandidate.proposal),
-      enrichment.identity,
-      input.npcCandidate.clauses ?? null,
-    );
-    return {
-      prompt,
-      visualIdentity: enrichment.identity,
-      identityMeta: enrichment.meta,
-      promptOverridden: true,
-      remainingTimeoutMs,
-    };
-  }
-  return {
-    prompt: input.prompt,
-    visualIdentity: null,
-    identityMeta: enrichment.meta,
-    promptOverridden: true,
-    remainingTimeoutMs,
-  };
 }
 
 async function parseGenerateRequest(
