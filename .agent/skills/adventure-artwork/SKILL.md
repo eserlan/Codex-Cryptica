@@ -40,9 +40,10 @@ Defined in `packages/adventure-artwork-engine/src/catalogue.ts`:
 Use `codex exec --skip-git-repo-check -C <scratch-dir> -s workspace-write` (OpenAI `gpt-image-1` house style, matching `merchant-01`/`worker-01`) or the `image-generator` subagent as fallback, saving into a scratch folder outside tracked repo paths and deleting before commit:
 
 - **Aspect ratio**: `16:9` for `location` / `scene` / `atmosphere`; `3:4` for `portrait` (`npc`).
-- **Exact Codex Prompt Format** (keep the subject concise, ~10–18 words, and include a **4–6 word pose/action cue** on portraits so subjects don't all default to the same arms-crossed/chin-up stance):
+- **Portrait diversity & root cause of repetition**: Earlier prompts hardcoded `"expressive bust or half-body"` and omitted guidance across the 8 composition axes (`pose`, `framing`, `cameraAngle`, `expression`, `age`, `physique`, `genderPresentation`, `lightingMood`), causing portraits to converge on identical frontal chest-up adults. Use `planNpcPortraitComposition()` / Artwork Studio's **Vary composition** control so each `npc` brief picks role-compatible, genre-appropriate, underrepresented combinations from the existing catalogue (and legacy `seedArtwork` heuristics) while preserving explicit proposal cues (`elder`, `dwarf`, `sunlit`, `exterior`, `neon-lit`, etc.).
+- **Exact Codex Prompt Format** (keep the subject concise, ~10–18 words, and include explicit pose/action, framing, angle, expression, build, and lighting mood on portraits):
   - **Portraits (`npc`)**:
-    `Painterly tabletop RPG character illustration, vertical 3:4 portrait, expressive bust or half-body: <concise subject + pose/action + setting>. Atmospheric lighting, cohesive fantasy palette. No text, watermarks, borders or UI.`
+    `Painterly tabletop RPG character illustration, vertical 3:4 portrait: <concise subject, age/presentation/build if unspecified, expression, pose/action, framing, camera angle>. <Lighting mood>, cohesive <genre> palette. No text, watermarks, borders or UI.`
   - **Environments (`location` / `scene` / `atmosphere`)**:
     `Painterly tabletop RPG environment illustration, wide 16:9 scene: <concise setting + mood/time>. Atmospheric lighting, cohesive fantasy palette. No text, watermarks, borders or UI.`
 - **Quota handling**: If `gemini-3.1-flash-image` returns `429 RESOURCE_EXHAUSTED`, record which IDs succeeded vs remain and stop retrying generation until the quota window resets.
@@ -94,7 +95,7 @@ Add the `ArtworkAsset` record to `packages/adventure-artwork-engine/src/catalogu
 
 - `id`, `version: 1`, `type`, `genres`, `primaryCues`, `settingCues`, `moodCues`, `timeCues`, `excludes`, `alt`
 - `variants.preview` and `variants.display` (`url`, `mime: "image/webp"`, `width`, `height`, `bytes`, `sha256`)
-- `origin: "team-generated-ai"`, `provenance` (`tool`, `model`, `generatedAt`, `prompt`, `creator`, `distributionBasis`, `referencePermissions`, `attribution`), and `review` (`status: "approved"`, `reviewer`, `date`, `notes`)
+- `origin: "team-generated-ai"`, `provenance` (`tool`, `model`, `generatedAt`, `prompt`, `creator`, `distributionBasis`, `referencePermissions`, `attribution`, and optional `intendedComposition` on `npc` assets to support coverage analysis without assuming prompt compliance), and `review` (`status: "approved"`, `reviewer`, `date`, `notes`)
 
 If adding to an offline pack, update `packages/adventure-artwork-engine/src/collections.ts` as well.
 

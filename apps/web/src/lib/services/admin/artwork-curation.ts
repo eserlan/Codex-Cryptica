@@ -5,12 +5,15 @@ import {
   isTimeCue,
   parseCatalogue,
   type ArtworkAsset,
+  type IntendedPortraitComposition,
 } from "@codex/adventure-artwork-engine";
 import {
   curationIdentity,
+  formatNpcPortraitPrompt,
   type ArtProposal,
   type CurationReviewState,
   type DemandOpportunity,
+  type PortraitCompositionPlan,
 } from "@codex/adventure-artwork-engine/curation";
 import {
   isDemandGenre,
@@ -90,16 +93,34 @@ export function suggestedAlt(proposal: ArtProposal): string {
   return `${prefix} ${body}.`;
 }
 
+export interface HousePromptOptions {
+  readonly catalogue?: readonly ArtworkAsset[];
+  readonly variantIndex?: number;
+  readonly seed?: string;
+}
+
+/** Plans an NPC house prompt together with its intended 8-axis composition. */
+export function planNpcHousePrompt(
+  proposal: ArtProposal,
+  options: HousePromptOptions = {},
+): { prompt: string; plan: PortraitCompositionPlan } {
+  return formatNpcPortraitPrompt(proposal, proposalSubject(proposal), options);
+}
+
 /** The house prompt format from `.agent/skills/adventure-artwork/SKILL.md`. */
-export function housePrompt(proposal: ArtProposal): string {
+export function housePrompt(
+  proposal: ArtProposal,
+  options: HousePromptOptions = {},
+): string {
+  if (proposal.type === "npc") {
+    return planNpcHousePrompt(proposal, options).prompt;
+  }
   const palette = `cohesive ${proposal.genre.replaceAll("-", " ")} palette`;
   const tail = `Atmospheric lighting, ${palette}. No text, watermarks, borders or UI.`;
   if (proposal.type === "monster") {
     return `Painterly tabletop RPG creature illustration, vertical 3:4 portrait, clear full-body silhouette: ${proposalSubject(proposal)}. ${tail}`;
   }
-  return orientationFor(proposal.type) === "portrait"
-    ? `Painterly tabletop RPG character illustration, vertical 3:4 portrait, expressive bust or half-body: ${proposalSubject(proposal)}. ${tail}`
-    : `Painterly tabletop RPG environment illustration, wide 16:9 scene: ${proposalSubject(proposal)}. ${tail}`;
+  return `Painterly tabletop RPG environment illustration, wide 16:9 scene: ${proposalSubject(proposal)}. ${tail}`;
 }
 
 function slug(value: string): string {
@@ -132,6 +153,7 @@ export interface CatalogueEntryInput {
   alt: string;
   prompt: string;
   model?: string;
+  intendedComposition?: IntendedPortraitComposition;
   date: string;
   preview: PublishedVariant;
   display: PublishedVariant;
@@ -156,6 +178,8 @@ export function catalogueEntry(input: CatalogueEntryInput): ArtworkAsset {
       proposal.type === "npc"
         ? [...new Set(optional.filter(isNpcFeatureCue))].slice(0, 4)
         : [];
+    const intendedComposition =
+      proposal.type === "npc" ? input.intendedComposition : undefined;
     const model =
       typeof input.model === "string" && input.model.trim()
         ? input.model.trim()
@@ -189,6 +213,7 @@ export function catalogueEntry(input: CatalogueEntryInput): ArtworkAsset {
         distributionBasis: "First-party team-generated artwork",
         referencePermissions: "None required",
         attribution: "Codex Cryptica Team (AI-assisted)",
+        ...(intendedComposition ? { intendedComposition } : {}),
       },
       review: {
         status: "approved",
