@@ -131,10 +131,10 @@
   title="Illustrated RPG Character & Monster Portraits | Codex Cryptica"
   description={`Browse ${allPortraits.length}+ curated, first-party illustrated RPG character portraits in WebP format. Filter by genre, role, ancestry, and presentation with free downloads.`}
   canonicalUrl={buildAbsoluteUrl("/portraits")}
-  image="https://assets.codexcryptica.com/screenshots/feature-connect.jpg"
-  imageAlt="Codex Cryptica character portrait gallery and worldbuilding tools"
-  imageWidth={1600}
-  imageHeight={1000}
+  image="https://assets.codexcryptica.com/og/portraits.jpg"
+  imageAlt="Codex Cryptica illustrated tabletop character and monster portrait gallery"
+  imageWidth={1200}
+  imageHeight={630}
   keywords={[
     "rpg character portraits",
     "tabletop npc portraits",
