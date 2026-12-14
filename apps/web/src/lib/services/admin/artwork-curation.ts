@@ -361,6 +361,7 @@ export interface CandidateWord {
 
 export interface CandidateWordsResponse {
   threshold: { minRuns: number; minDays: number };
+  structuredThreshold?: { minRuns: number; minDays: number };
   retentionDays: number;
   items: CandidateWord[];
   truncated: boolean;

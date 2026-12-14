@@ -28,7 +28,7 @@ The demand endpoint includes at most the 5,000 most observed rows; the tab repor
 
 ## Candidate words
 
-The **Candidate words** view lists unknown single concepts collected from public generator telemetry: structured `Role` and `Ancestry` picks from public NPC, villain, business, and one-shot generators alongside AI `Visual cue` words (and `Legacy` rows recorded before origin tagging). A word shows up only after it has been counted 5 times on at least 2 different days.
+The **Candidate words** view lists unknown single concepts collected from public generator telemetry: structured `Role` and `Ancestry` picks from public NPC, villain, business, and one-shot generators alongside AI `Visual cue` words (and `Legacy` rows recorded before origin tagging). Structured `Role` and `Ancestry` picks surface after 1 run on 1 day; `Visual cue` and `Legacy` words show up only after they have been counted 5 times on at least 2 distinct UTC days.
 
 - **Prioritisation and filtering.** Structured **Roles & ancestries** are listed ahead of **Visual cues** and **Legacy** rows by default so missing roles are never buried under visual-cue noise. Use the **Origin** and **Environment** filters to narrow the list.
 - **Quick add** promotes a candidate into the vocabulary draft in one click using its suggested facet (`Specific role (NPC)` for `Role`, `Ancestry (NPC)` for `Ancestry`, or the top slice's default facet for visual cues) and marks the row **Added**. Nothing is live until you publish a release.

@@ -765,4 +765,111 @@ describe("public generator artwork demand cross-layer D1 contract", () => {
       draftAfter.entries.find((e) => e.word === "auditor")?.facets,
     ).toEqual(["specific-role"]);
   });
+
+  it("surfaces a single-day structured role candidate in GET /api/admin/artwork/candidates while keeping a single-day visual-cue hidden", async () => {
+    const adminToken = "admin-single-day-token";
+    const db = createMigratedD1();
+    const bucket = new Bucket();
+    const env = {
+      GEMINI_API_KEY: "test",
+      BUCKET: bucket,
+      CLOUD_BACKUP_ADMIN_TOKEN: adminToken,
+      ANSWER_AGGREGATES: db,
+      PUBLISH_WRITE_RATE_LIMITER: {
+        limit: vi.fn(async () => ({ success: true })),
+      },
+    } as unknown as Env & AdminArtworkEnv;
+
+    const reporter = new GeneratorArtworkReporter({
+      enabled: async () => true,
+      catalogue: async () => parseCatalogue(seedArtwork),
+      readiness: () => validateDemandCatalogue(seedArtwork),
+      url: () => "https://worker.test",
+      wait: async () => {},
+      post: async (url, init) => {
+        const pathname = new URL(url).pathname;
+        const response = await handleArtworkDemandRoute(
+          new Request(url, {
+            method: init.method,
+            headers: {
+              ...(init.headers as Record<string, string>),
+              Origin: ORIGIN,
+            },
+            body: init.body,
+          }),
+          env,
+          pathname,
+          { now: () => NOW },
+        );
+        return response ?? new Response("Not found", { status: 404 });
+      },
+    });
+
+    const singleDayBatch = captureGenerator(
+      "one-shot-adventure-generator",
+      makeForms({ oneShot: { genre: "Fantasy" } }),
+      "Fantasy",
+    )!({
+      title: "Debt of Ashes",
+      summary: "A reading dispute.",
+      lore: "",
+      content: "### Thorne — cartomancer\nDraws every card.",
+      labels: [],
+      oneShot: {
+        npcs: [{ name: "Thorne", role: "cartomancer" }],
+      },
+      visualCues: ["frostbitten"],
+    } as unknown as GeneratorOutput)!;
+
+    await reporter.report({}, singleDayBatch, new AbortController().signal);
+
+    // Both candidates are persisted on the single UTC day.
+    const stored = db.sqlite
+      .prepare(
+        "SELECT word, source, run_count FROM artwork_candidate_words ORDER BY word",
+      )
+      .all() as Array<Record<string, unknown>>;
+    expect(stored).toEqual([
+      { word: "cartomancer", source: "role", run_count: 1 },
+      { word: "frostbitten", source: "visual-cue", run_count: 1 },
+    ]);
+
+    const res = await handleAdminRoutes(
+      new Request("https://worker.test/api/admin/artwork/candidates", {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      }),
+      env,
+      "/api/admin/artwork/candidates",
+    );
+    expect(res!.status).toBe(200);
+    const body = (await res!.json()) as {
+      threshold: { minRuns: number; minDays: number };
+      structuredThreshold: { minRuns: number; minDays: number };
+      items: CandidateWord[];
+    };
+    expect(body.structuredThreshold).toEqual({ minRuns: 1, minDays: 1 });
+    expect(body.threshold).toEqual({ minRuns: 5, minDays: 2 });
+    expect(
+      body.items.map((item) => ({
+        word: item.word,
+        source: item.source,
+        runs: item.runs,
+        days: item.days,
+      })),
+    ).toEqual([{ word: "cartomancer", source: "role", runs: 1, days: 1 }]);
+
+    const visualRes = await handleAdminRoutes(
+      new Request(
+        "https://worker.test/api/admin/artwork/candidates?source=visual-cue",
+        {
+          headers: { Authorization: `Bearer ${adminToken}` },
+        },
+      ),
+      env,
+      "/api/admin/artwork/candidates",
+    );
+    expect(visualRes!.status).toBe(200);
+    const visualBody = (await visualRes!.json()) as { items: CandidateWord[] };
+    expect(visualBody.items).toEqual([]);
+  });
 });
