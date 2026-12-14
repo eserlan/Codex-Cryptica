@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  isAllowedLegacyShareImageUrl,
+  isAllowedPortraitAssetUrl,
+  isAllowedPublicAssetUrl,
+} from "./generator-share-og";
 
 /** Limits for anonymous, text-only generator result sharing. */
 export const GENERATOR_SHARE_LIMITS = {
@@ -12,6 +17,8 @@ export const GENERATOR_SHARE_LIMITS = {
   maxThemeLength: 80,
   maxPathLength: 200,
   maxImageUrlLength: 500,
+  maxPortraitAltLength: 240,
+  maxImageDimension: 4096,
 } as const;
 
 const safeGeneratorId = z
@@ -28,11 +35,35 @@ const safeRootRelativePath = z
   .max(GENERATOR_SHARE_LIMITS.maxPathLength)
   .regex(/^\/(?:generators|tools)\/[a-z0-9][a-z0-9-]*(?:\?.*)?$/);
 
-const safeImageUrl = z
+const safePublicImageUrl = z
   .string()
-  .url()
   .max(GENERATOR_SHARE_LIMITS.maxImageUrlLength)
-  .refine((value) => value.startsWith("https://"), "Image URL must be HTTPS");
+  .refine(
+    (value) => isAllowedPublicAssetUrl(value),
+    "Image URL must be an allowlisted Codex Cryptica public asset",
+  );
+
+const safeReadImageUrl = z
+  .string()
+  .max(GENERATOR_SHARE_LIMITS.maxImageUrlLength)
+  .refine(
+    (value) => isAllowedLegacyShareImageUrl(value),
+    "Image URL must be an allowlisted Codex Cryptica asset",
+  );
+
+const safePortraitUrl = z
+  .string()
+  .max(GENERATOR_SHARE_LIMITS.maxImageUrlLength)
+  .refine(
+    (value) => isAllowedPortraitAssetUrl(value),
+    "Portrait URL must be an allowlisted Codex Cryptica portrait asset",
+  );
+
+const safeImageDimension = z
+  .number()
+  .int()
+  .min(1)
+  .max(GENERATOR_SHARE_LIMITS.maxImageDimension);
 
 const safeSilhouetteId = z
   .string()
@@ -41,40 +72,57 @@ const safeSilhouetteId = z
   .max(80)
   .regex(/^[a-z0-9][a-z0-9-]*$/);
 
-export const GeneratorShareMetadataSchema = z
-  .object({
-    description: z
-      .string()
-      .trim()
-      .max(GENERATOR_SHARE_LIMITS.maxDescriptionLength)
-      .optional(),
-    theme: z
-      .string()
-      .trim()
-      .max(GENERATOR_SHARE_LIMITS.maxThemeLength)
-      .optional(),
-    labels: z
-      .array(
-        z.string().trim().min(1).max(GENERATOR_SHARE_LIMITS.maxLabelLength),
-      )
-      .max(GENERATOR_SHARE_LIMITS.maxLabels)
-      .optional(),
-    generatorPath: safeRootRelativePath,
-    imageUrl: safeImageUrl.optional(),
-    /**
-     * Catalog id from `SILHOUETTES` (see silhouettes.ts), resolved at share
-     * creation time via `resolveEntitySilhouette` so the share page can show
-     * matching artwork without re-deriving it (and without ever inlining the
-     * SVG itself into the share payload).
-     */
-    silhouette: safeSilhouetteId.optional(),
-    illustrationId: z
-      .string()
-      .max(100)
-      .regex(/^[a-z0-9][a-z0-9-]*$/)
-      .optional(),
-  })
-  .strict();
+function buildGeneratorShareMetadataSchema(imageSchema: z.ZodType<string>) {
+  return z
+    .object({
+      description: z
+        .string()
+        .trim()
+        .max(GENERATOR_SHARE_LIMITS.maxDescriptionLength)
+        .optional(),
+      theme: z
+        .string()
+        .trim()
+        .max(GENERATOR_SHARE_LIMITS.maxThemeLength)
+        .optional(),
+      labels: z
+        .array(
+          z.string().trim().min(1).max(GENERATOR_SHARE_LIMITS.maxLabelLength),
+        )
+        .max(GENERATOR_SHARE_LIMITS.maxLabels)
+        .optional(),
+      generatorPath: safeRootRelativePath,
+      imageUrl: imageSchema.optional(),
+      portraitUrl: safePortraitUrl.optional(),
+      portraitAlt: z
+        .string()
+        .trim()
+        .min(1)
+        .max(GENERATOR_SHARE_LIMITS.maxPortraitAltLength)
+        .optional(),
+      imageWidth: safeImageDimension.optional(),
+      imageHeight: safeImageDimension.optional(),
+      /**
+       * Catalog id from `SILHOUETTES` (see silhouettes.ts), resolved at share
+       * creation time via `resolveEntitySilhouette` so the share page can show
+       * matching artwork without re-deriving it (and without ever inlining the
+       * SVG itself into the share payload).
+       */
+      silhouette: safeSilhouetteId.optional(),
+      illustrationId: z
+        .string()
+        .max(100)
+        .regex(/^[a-z0-9][a-z0-9-]*$/)
+        .optional(),
+    })
+    .strict();
+}
+
+export const GeneratorShareMetadataSchema =
+  buildGeneratorShareMetadataSchema(safePublicImageUrl);
+
+const GeneratorShareReadMetadataSchema =
+  buildGeneratorShareMetadataSchema(safeReadImageUrl);
 
 export const GeneratorShareCreateSchema = z
   .object({
@@ -98,7 +146,7 @@ export const GeneratorShareSchema = z
     generatorId: safeGeneratorId,
     title: z.string().trim().min(1).max(GENERATOR_SHARE_LIMITS.maxTitleLength),
     content: z.string().min(1).max(GENERATOR_SHARE_LIMITS.maxContentLength),
-    metadata: GeneratorShareMetadataSchema,
+    metadata: GeneratorShareReadMetadataSchema,
     createdAt: z.string().datetime(),
   })
   .strict();

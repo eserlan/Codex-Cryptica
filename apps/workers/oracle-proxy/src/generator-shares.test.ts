@@ -155,4 +155,121 @@ describe("generator share worker handlers", () => {
     expect(deleted.status).toBe(200);
     expect(env.BUCKET.objects.has(getGeneratorShareKey(shareId))).toBe(false);
   });
+
+  it("persists and returns allowlisted NPC portrait metadata and dimensions", async () => {
+    const env = { BUCKET: bucket() };
+    const portraitUrl =
+      "https://assets.codexcryptica.com/adventure-artwork/npc-fantasy-traveller-02-display-ebc65926c657.webp";
+    const created = await handleCreateGeneratorShare(
+      request("POST", "/api/generator-shares", {
+        ...payload,
+        metadata: {
+          ...payload.metadata,
+          imageUrl: portraitUrl,
+          portraitUrl,
+          portraitAlt: "Young ranger-scout in forest-green tunic.",
+          imageWidth: 768,
+          imageHeight: 1024,
+          illustrationId: "npc-fantasy-traveller-02",
+          silhouette: "character",
+        },
+      }),
+      env,
+    );
+
+    expect(created.status).toBe(201);
+    const createdBody = await created.json();
+    expect(createdBody.share.metadata).toMatchObject({
+      imageUrl: portraitUrl,
+      portraitUrl,
+      portraitAlt: "Young ranger-scout in forest-green tunic.",
+      imageWidth: 768,
+      imageHeight: 1024,
+    });
+
+    const read = await handleGetGeneratorShare(
+      request("GET", `/api/generator-shares/${createdBody.share.shareId}`),
+      env,
+      createdBody.share.shareId,
+    );
+    expect(read.status).toBe(200);
+    expect((await read.json()).metadata.portraitUrl).toBe(portraitUrl);
+  });
+
+  it.each([
+    {
+      name: "external portraitUrl",
+      patch: { portraitUrl: "https://evil.example/adventure-artwork/npc.webp" },
+    },
+    {
+      name: "non-portrait screenshot as portraitUrl",
+      patch: {
+        portraitUrl:
+          "https://assets.codexcryptica.com/screenshots/generator-npc.jpg",
+      },
+    },
+    {
+      name: "non-webp adventure-artwork file as portraitUrl",
+      patch: {
+        portraitUrl:
+          "https://assets.codexcryptica.com/adventure-artwork/npc.png",
+      },
+    },
+    {
+      name: "unlisted domain as imageUrl",
+      patch: { imageUrl: "https://evil.example/og.jpg" },
+    },
+    {
+      name: "non-asset codexcryptica.com imageUrl on create",
+      patch: { imageUrl: "https://codexcryptica.com/og-image.png" },
+    },
+  ])(
+    "rejects untrusted $name with 400 and writes nothing to R2",
+    async ({ patch }) => {
+      const env = { BUCKET: bucket() };
+      const response = await handleCreateGeneratorShare(
+        request("POST", "/api/generator-shares", {
+          ...payload,
+          metadata: {
+            ...payload.metadata,
+            ...patch,
+          },
+        }),
+        env,
+      );
+
+      expect(response.status).toBe(400);
+      expect(env.BUCKET.objects.size).toBe(0);
+    },
+  );
+
+  it("continues reading pre-allowlist codexcryptica.com imageUrl snapshots from R2", async () => {
+    const env = { BUCKET: bucket() };
+    const shareId = "npc-legacy-abc123";
+    await env.BUCKET.put(
+      getGeneratorShareKey(shareId),
+      JSON.stringify({
+        shareId,
+        generatorId: "npc",
+        title: "Legacy NPC",
+        content: "A guide.",
+        createdAt: "2026-10-01T00:00:00.000Z",
+        metadata: {
+          generatorPath: "/generators/npc",
+          imageUrl: "https://codexcryptica.com/og-image.png",
+        },
+      }),
+      { customMetadata: { managementTokenHash: "legacy-hash" } },
+    );
+
+    const read = await handleGetGeneratorShare(
+      request("GET", `/api/generator-shares/${shareId}`),
+      env,
+      shareId,
+    );
+    expect(read.status).toBe(200);
+    expect((await read.json()).metadata.imageUrl).toBe(
+      "https://codexcryptica.com/og-image.png",
+    );
+  });
 });

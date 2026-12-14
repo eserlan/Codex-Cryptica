@@ -1,12 +1,17 @@
 <script lang="ts">
-  import LibraryPicture from "#lib/components/ui/LibraryPicture.svelte";
   import "#lib/components/seo/seo-markdown.css";
-  import { onMount } from "svelte";
   import { basePath } from "#lib/utils/base-path.js";
+  import {
+    DEFAULT_SHARE_OG_IMAGE,
+    DEFAULT_SHARE_OG_IMAGE_ALT,
+    DEFAULT_SHARE_OG_IMAGE_HEIGHT,
+    DEFAULT_SHARE_OG_IMAGE_WIDTH,
+    resolveShareOgMetadata,
+  } from "schema";
   import SeoHead from "#lib/components/seo/SeoHead.svelte";
   import PublicLabelChip from "#lib/components/labels/PublicLabelChip.svelte";
   import ShareButton from "#lib/components/ShareButton.svelte";
-  import SilhouetteGlyph from "#lib/components/ui/SilhouetteGlyph.svelte";
+  import ShareArtwork from "./ShareArtwork.svelte";
   import { renderGeneratorMarkdown } from "#lib/components/seo/markdown-renderers.js";
   import { parseGeneratorShareMarkdown } from "#lib/components/seo/generator-copy.js";
   import { buildAbsoluteUrl } from "#lib/seo/site.js";
@@ -35,6 +40,19 @@
   const cleanBase = basePath();
 
   const shareUrl = $derived(buildAbsoluteUrl(`/share/${data.shareId}`));
+  const seoMeta = $derived(
+    share
+      ? resolveShareOgMetadata(share)
+      : {
+          title: "Shared RPG Result | Codex Cryptica",
+          description: "A shared RPG result created with Codex Cryptica.",
+          image: DEFAULT_SHARE_OG_IMAGE,
+          imageAlt: DEFAULT_SHARE_OG_IMAGE_ALT,
+          imageWidth: DEFAULT_SHARE_OG_IMAGE_WIDTH,
+          imageHeight: DEFAULT_SHARE_OG_IMAGE_HEIGHT,
+          publishedTime: undefined,
+        },
+  );
   const generatorUrl = $derived(
     share
       ? `${cleanBase}${share.metadata.generatorPath}`
@@ -65,10 +83,15 @@
       : "",
   );
 
-  onMount(() => {
+  $effect(() => {
+    const shareId = data.shareId;
     let active = true;
+    loading = true;
+    errorMessage = null;
+    revoked = false;
+    share = null;
     void generatorShareService
-      .get(data.shareId)
+      .get(shareId)
       .then((result) => {
         if (!active) return;
         share = result;
@@ -109,19 +132,16 @@
 </script>
 
 <SeoHead
-  title={share
-    ? `${share.title} | Codex Cryptica`
-    : "Shared RPG Result | Codex Cryptica"}
-  description={share?.metadata.description ??
-    "A shared RPG result created with Codex Cryptica."}
+  title={seoMeta.title}
+  description={seoMeta.description}
   canonicalUrl={shareUrl}
-  image={share?.metadata.imageUrl ?? buildAbsoluteUrl("/og-image.png")}
-  imageAlt={share
-    ? `${share.title} — shared RPG result`
-    : "Codex Cryptica shared RPG result"}
+  image={seoMeta.image}
+  imageAlt={seoMeta.imageAlt}
+  imageWidth={seoMeta.imageWidth}
+  imageHeight={seoMeta.imageHeight}
   robots="noindex, follow"
   type="article"
-  publishedTime={share?.createdAt}
+  publishedTime={seoMeta.publishedTime}
   jsonLd={[]}
 />
 
@@ -161,25 +181,7 @@
     {:else if share}
       <header class="mb-10">
         <div class="flex items-start gap-5">
-          {#if share.metadata.illustrationId}
-            <LibraryPicture
-              large
-              mode="silhouettes-only"
-              theme={share.metadata.theme ?? "workspace"}
-              subject={{
-                illustrationId: share.metadata.illustrationId,
-                type: share.generatorId,
-                title: share.title,
-                labels: share.metadata.labels,
-              }}
-            />
-          {:else if silhouette}
-            <div
-              class="hidden h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-theme-border bg-theme-surface p-3 text-theme-primary shadow-sm sm:flex"
-            >
-              <SilhouetteGlyph {silhouette} eager />
-            </div>
-          {/if}
+          <ShareArtwork {share} portraitAlt={seoMeta.imageAlt} {silhouette} />
           <div class="min-w-0 flex-1">
             <p
               class="mb-3 font-mono text-xs uppercase tracking-[0.18em] text-theme-primary"

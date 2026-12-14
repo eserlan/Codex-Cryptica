@@ -19,14 +19,27 @@ type DocumentLayout = ReturnType<typeof getGeneratorDocumentLayout>;
 type ContextSelection = ReturnType<typeof getContextSelection>;
 type RefinementOrigin = "current_output" | "session_hub";
 
+function resolveVisualCues(
+  base: GeneratorOutput | null,
+  fallback?: string[],
+): { visualCues?: string[] } {
+  const cues = base?.visualCues;
+  if (cues && cues.length > 0) return { visualCues: cues };
+  if (fallback && fallback.length > 0) return { visualCues: fallback };
+  return {};
+}
+
 function buildAcceptedOutput(
   document: RefinementDocument,
   base: GeneratorOutput | null,
+  fallbackVisualCues?: string[],
 ): GeneratorOutput {
+  const baseFields = base ?? ({} as Partial<GeneratorOutput>);
   return {
-    ...(base ?? {}),
+    ...baseFields,
     type: document.type as GeneratorOutput["type"],
     ...(document.kind ? { kind: document.kind } : {}),
+    ...resolveVisualCues(base, fallbackVisualCues),
     title: document.title,
     summary: document.summary ?? "",
     content: document.content,
@@ -53,19 +66,24 @@ export function useGeneratorRefinement(deps: {
   let origin = $state<RefinementOrigin | null>(null);
   let sourceId = $state<string | undefined>(undefined);
   let sourceDocument = $state<RefinementDocument | null>(null);
+  let sourceVisualCues: string[] | undefined = undefined;
 
   function reset() {
     open = false;
     origin = null;
     sourceId = undefined;
     sourceDocument = null;
+    sourceVisualCues = undefined;
   }
 
   function start(
-    source: Parameters<typeof service.start>[0],
+    source: Parameters<typeof service.start>[0] & { visualCues?: string[] },
     from: RefinementOrigin,
     fromId?: string,
   ) {
+    sourceVisualCues = source.visualCues?.length
+      ? [...source.visualCues]
+      : undefined;
     sourceDocument = service.start(source);
     origin = from;
     sourceId = fromId;
@@ -152,6 +170,7 @@ export function useGeneratorRefinement(deps: {
     const draft = buildAcceptedOutput(
       document,
       acceptedOrigin === "current_output" ? generatedData : null,
+      sourceVisualCues,
     );
     // A refinement may repeat the Table Card's secret in its body. Apply
     // the same handoff boundary before recording it in the Session Hub.

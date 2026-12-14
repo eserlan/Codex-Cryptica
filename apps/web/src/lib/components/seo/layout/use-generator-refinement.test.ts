@@ -263,4 +263,52 @@ describe("useGeneratorRefinement", () => {
       expect.objectContaining({ lore: "merged lore" }),
     );
   });
+
+  it("preserves visualCues when refining from both current output and session hub", async () => {
+    const withCues = { ...current, visualCues: ["female", "ranger"] };
+    const applyRefinedOutput = vi.fn();
+    const currentRefinement = useGeneratorRefinement({
+      getGeneratorType: () => "npc",
+      getGeneratedData: () => withCues as never,
+      getDocumentLayout: () => ({ content: "Body", lore: "old lore" }),
+      getCurrentEntityId: () => "entity-0",
+      getContextSelection: () => ({ entities: [], trimmed: false }) as never,
+      canRefineCurrentOutput: () => true,
+      applyRefinedOutput,
+      onOpenFromHub: vi.fn(),
+    });
+    currentRefinement.openForCurrentOutput();
+    await currentRefinement.accept(proposal);
+    expect(hub.addEntity).toHaveBeenCalledWith(
+      expect.objectContaining({ visualCues: ["female", "ranger"] }),
+    );
+    expect(applyRefinedOutput).toHaveBeenCalledWith(
+      expect.objectContaining({ visualCues: ["female", "ranger"] }),
+      "derived-1",
+    );
+
+    vi.clearAllMocks();
+    const hubCtx = setup();
+    hubCtx.refinement.openForHubEntity({
+      id: "hub-1",
+      type: "character",
+      title: "Mira",
+      content: "Body",
+      lore: "old lore",
+      labels: [],
+      visualCues: ["male", "traveller"],
+      status: "draft",
+      reuseEnabled: true,
+      pinned: false,
+      createdOrder: 1,
+    });
+    await hubCtx.refinement.accept(proposal);
+    expect(hub.addEntity).toHaveBeenCalledWith(
+      expect.objectContaining({ visualCues: ["male", "traveller"] }),
+    );
+    expect(hubCtx.applyRefinedOutput).toHaveBeenCalledWith(
+      expect.objectContaining({ visualCues: ["male", "traveller"] }),
+      "derived-1",
+    );
+  });
 });
