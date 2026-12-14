@@ -3,6 +3,8 @@ import {
   adventureConfig,
   dungeonConfig,
   getVillainThreatScales,
+  npcConfig,
+  npcThemeConfig,
   worldConfig,
 } from "generator-engine";
 import { getGenerator } from "generator-engine/campaign-registry";
@@ -40,6 +42,9 @@ describe("generator option rules", () => {
   it("offers theme-specific choices and uses the supplied genre for villains and worlds", () => {
     const choices = getThemedChoices("western", { genre: "Lancer" });
     expect(choices["npc:race"]).not.toContain("Elf");
+    expect(choices["npc:background"]).toEqual(
+      npcThemeConfig.backgrounds["Western / Frontier"],
+    );
     expect(choices["npc:role"]).toContain("Gunslinger");
     expect(choices["world:campaignPressure"]).toEqual(
       worldConfig.lancerConflicts,
@@ -173,5 +178,63 @@ describe("generator option rules", () => {
         { genre: "Lancer" },
       ),
     ).toBe(false);
+  });
+
+  it("hides npc Race on human-only themeIds and reconciles stale known choices while preserving custom values", () => {
+    const raceOption = getGenerator("npc").options.find(
+      (o) => o.id === "race",
+    )!;
+    const backgroundOption = getGenerator("npc").options.find(
+      (o) => o.id === "background",
+    )!;
+    for (const themeId of [
+      "modern",
+      "modern_dark",
+      "western",
+      "pirate",
+      "cosmic_horror",
+    ]) {
+      expect(
+        isOptionVisible(raceOption, {}, { generatorId: "npc", themeId }),
+      ).toBe(false);
+      expect(
+        isOptionVisible(backgroundOption, {}, { generatorId: "npc", themeId }),
+      ).toBe(true);
+    }
+    expect(
+      isOptionVisible(raceOption, {}, { generatorId: "npc", themeId: "scifi" }),
+    ).toBe(true);
+
+    const staleFantasy = {
+      race: npcConfig.races[0], // "Human" — also hidden under human-only themes
+      background: "Acolyte",
+      role: "Guard",
+    };
+    expect(
+      reconcileOptionValues(
+        "npc",
+        staleFantasy,
+        getThemedChoices("western", staleFantasy),
+        "western",
+      ),
+    ).toEqual({
+      race: "",
+      background: "",
+      role: "",
+    });
+
+    const custom = {
+      race: "Clockwork pilgrim",
+      background: "Shipwrecked Astrologer",
+      role: "Sky-captain",
+    };
+    expect(
+      reconcileOptionValues(
+        "npc",
+        custom,
+        getThemedChoices("scifi", custom),
+        "scifi",
+      ),
+    ).toBe(custom);
   });
 });

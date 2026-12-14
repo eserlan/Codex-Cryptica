@@ -1,7 +1,12 @@
 // NPC content data now lives in the generator-engine package (#1351); re-export
 // it here so existing SEO consumers (form fields, random-idea) keep importing
 // from this module.
-export { npcConfig, npcThemeConfig } from "generator-engine/public-npc";
+export {
+  HUMAN_ONLY_NPC_THEMES,
+  isHumanOnlyNpcTheme,
+  npcConfig,
+  npcThemeConfig,
+} from "generator-engine/public-npc";
 export { holidayConfig } from "generator-engine/public-holiday";
 export {
   factionConfig,

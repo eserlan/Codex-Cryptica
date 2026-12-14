@@ -26,7 +26,7 @@ export const slugMeta: Record<ValidSlug, SlugMetaEntry> = {
     introTitle: "RPG NPC Generator",
     eyebrow: "RPG NPC Generator",
     introText:
-      "Need someone to bargain with, question or revisit? Choose a genre, ancestry, role and moral stance, then generate a quick Table Card or a Full Dossier for a recurring character. No account required.",
+      "Need someone to bargain with, question or revisit? Choose a genre, background, role and moral stance, plus ancestry on multi-species settings, then generate a quick Table Card or a Full Dossier for a recurring character. No account required.",
     canonicalPath: "/generators/npc",
     ogImage: "https://assets.codexcryptica.com/screenshots/generator-npc.jpg",
     ogImageAlt:
@@ -47,7 +47,7 @@ export const slugMeta: Record<ValidSlug, SlugMetaEntry> = {
       {
         question: "Can I use this outside D&D?",
         answer:
-          "Yes. Choose a vibe to change the available ancestries, roles and moral stances. The result is system-neutral character and roleplaying material, not a combat stat block.",
+          "Yes. Choose a vibe to update the available backgrounds, roles and moral stances, as well as ancestries for multi-species genres (grounded human-only settings omit ancestry altogether). The result is system-neutral character and roleplaying material, not a combat stat block.",
       },
       {
         question: "Does campaign context work in both modes?",
@@ -1156,11 +1156,11 @@ export const slugMeta: Record<ValidSlug, SlugMetaEntry> = {
     pageTitle:
       "D&D NPC Generator | Free Fantasy Character Creator | Codex Cryptica",
     metaDescription:
-      "Create a fantasy NPC with ancestry, role, personality, secret, faction tie, and plot hook. Works without login. Save into your Codex Cryptica campaign vault.",
+      "Create a fantasy NPC with ancestry, background, role, personality, secret, faction tie, and plot hook. Works without login. Save into your Codex Cryptica campaign vault.",
     introTitle: "D&D NPC Generator",
     eyebrow: "D&D NPC Generator",
     introText:
-      "Create a fantasy NPC with ancestry, role, personality traits, a hidden secret, and a table-ready GM hook. Works without login, then imports into your local vault.",
+      "Create a fantasy NPC with ancestry, background, role, personality traits, a hidden secret, and a table-ready GM hook. Works without login, then imports into your local vault.",
     canonicalPath: "/generators/dnd-npc",
     labels: ["fantasy"],
     ogImage:

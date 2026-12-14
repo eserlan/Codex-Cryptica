@@ -8,8 +8,11 @@ import {
 } from "./random-idea";
 import type { DefaultGeneratorEngine } from "./generator-engine";
 import { factionConfig } from "generator-engine";
-import { npcConfig } from "generator-engine";
-import { npcThemeConfig } from "generator-engine";
+import {
+  HUMAN_ONLY_NPC_THEMES,
+  npcConfig,
+  npcThemeConfig,
+} from "generator-engine";
 import { socialHubConfig } from "generator-engine";
 import { nationConfig } from "generator-engine";
 
@@ -194,10 +197,26 @@ describe("randomIdeaCategories", () => {
     const options = (engine.generateNPC as ReturnType<typeof vi.fn>).mock
       .calls[0][0];
     expect(npcThemeConfig.ancestries[theme]).toContain(options.ancestry);
+    expect(npcThemeConfig.backgrounds[theme]).toContain(options.background);
     expect(npcThemeConfig.roles[theme]).toContain(options.role);
     expect(npcThemeConfig.moralities[theme].map((m) => m.id)).toContain(
       options.alignment,
     );
+  });
+
+  it("omits ancestry and includes a themed background for human-only NPC themes", async () => {
+    const npc = randomIdeaCategories.find((c) => c.key === "npc")!;
+    for (const theme of HUMAN_ONLY_NPC_THEMES) {
+      const engine = {
+        generateNPC: vi.fn().mockResolvedValue("npc-result"),
+      } as unknown as DefaultGeneratorEngine;
+      await npc.generate(engine, false, theme);
+      const options = (engine.generateNPC as ReturnType<typeof vi.fn>).mock
+        .calls[0][0];
+      expect(options).not.toHaveProperty("ancestry");
+      expect(npcThemeConfig.backgrounds[theme]).toContain(options.background);
+      expect(npcThemeConfig.roles[theme]).toContain(options.role);
+    }
   });
 
   it("keeps the NPC roll usable for canonical themes without NPC-specific pools", async () => {
@@ -211,6 +230,7 @@ describe("randomIdeaCategories", () => {
     const options = (engine.generateNPC as ReturnType<typeof vi.fn>).mock
       .calls[0][0];
     expect(npcConfig.races).toContain(options.ancestry);
+    expect(npcConfig.backgrounds).toContain(options.background);
     expect(npcConfig.roles).toContain(options.role);
     expect(npcConfig.alignments).toContain(options.alignment);
   });

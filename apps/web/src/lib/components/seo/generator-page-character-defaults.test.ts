@@ -14,12 +14,16 @@ describe("character form defaults", () => {
     expect(forms.npc).toMatchObject({
       theme: factionConfig.themes[0],
       ancestry: npcThemeConfig.ancestries[factionConfig.themes[0]][0],
+      background: "",
       campaignContext: handoff.npcContext,
       mode: "table-card",
     });
     expect(forms.factionRoster.factionContext).toBe(handoff.factionContext);
     expect(forms.faction.campaignContext).toBe("");
-    expect(forms.dndNpc.mode).toBe("table-card");
+    expect(forms.dndNpc).toMatchObject({
+      background: "",
+      mode: "table-card",
+    });
   });
 
   it("selects pantheon mode only on the pantheon route", () => {

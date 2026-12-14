@@ -6,6 +6,7 @@ import {
   collectSessionTraits,
 } from "generator-engine/public-dungeon";
 import { BANNED_NAMES } from "generator-engine/naming-policy";
+import { isHumanOnlyNpcTheme } from "generator-engine/public-npc-constants";
 import {
   generationNameHistoryStore,
   summarizeResolvedInputs,
@@ -16,6 +17,16 @@ import {
 } from "#lib/services/seo/tome-generation-history.js";
 import { villainDomainHistoryStore } from "#lib/services/seo/villain-domain-history.js";
 import { prepareMysteryGeneration } from "#lib/services/seo/mystery-generation-inputs.js";
+
+export function sanitizePublicNpcOptions(
+  npc: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!isHumanOnlyNpcTheme(String(npc.theme ?? ""))) {
+    return npc;
+  }
+  const { ancestry: _ancestry, race: _race, ...rest } = npc;
+  return rest;
+}
 
 type LocalGenerator = (
   context: GenerationContext,
@@ -35,7 +46,10 @@ async function loadAdventureLocalHandler(): Promise<LocalGenerator> {
 const loaders: Record<ValidSlug, LocalGeneratorLoader> = {
   npc: async () => {
     const mod = await import("generator-engine/public-npc");
-    return (ctx) => mod.generateNpcLocal(ctx.npc as never) as GeneratorOutput;
+    return (ctx) =>
+      mod.generateNpcLocal(
+        sanitizePublicNpcOptions(ctx.npc) as never,
+      ) as GeneratorOutput;
   },
   "dnd-npc": async () => {
     const mod = await import("generator-engine/public-npc");

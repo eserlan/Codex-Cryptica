@@ -109,4 +109,23 @@ describe("SelectWithCustomOption", () => {
     expect(customInput.value).toBe("");
     expect(select.value).toBe("__custom__");
   });
+
+  it("exits Own option mode when the bound value is programmatically changed to a built-in choice", async () => {
+    const { rerender } = render(SelectWithCustomOption, {
+      props: {
+        id: "ancestry",
+        label: "Ancestry",
+        value: "Human",
+        choices,
+      },
+    });
+
+    const select = screen.getByLabelText("Ancestry") as HTMLSelectElement;
+    await fireEvent.change(select, { target: { value: "__custom__" } });
+    expect(screen.getByLabelText("Ancestry (Own option)")).toBeTruthy();
+
+    await rerender({ value: "Elf" });
+    expect(screen.queryByLabelText("Ancestry (Own option)")).toBeNull();
+    expect(select.value).toBe("Elf");
+  });
 });

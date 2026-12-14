@@ -733,22 +733,38 @@ export function contextChain(
   return `${instructionsBlock(request)}${optionsBlock(request)}${conceptBlock(request, rng)}${vaultContextBlock(request)}${worldBlock(request)}${bannedNamesBlock(request)}${namingBlock(request)}${templateBlock(request)}`;
 }
 
+function effectiveNpcRequest(
+  request: GeneratorRunRequest,
+): GeneratorRunRequest {
+  const themeId = request.themeId || "workspace";
+  if (request.generatorId !== "npc" || !isHumanOnlyNpcThemeId(themeId)) {
+    return request;
+  }
+  const rest = Object.fromEntries(
+    Object.entries(request.options ?? {}).filter(
+      ([k]) => k !== "race" && k !== "species",
+    ),
+  );
+  return { ...request, options: rest };
+}
+
 function npcPrompt(request: GeneratorRunRequest): string {
-  const gameSystem = request.options?.gameSystem;
+  const effective = effectiveNpcRequest(request);
+  const gameSystem = effective.options?.gameSystem;
   let tovInstructions = "";
   if (gameSystem === "tales-of-the-valiant") {
     const detail =
-      request.options?.npcDetail === "leveled" ? "npc-leveled" : "npc-quick";
+      effective.options?.npcDetail === "leveled" ? "npc-leveled" : "npc-quick";
     tovInstructions = `\n\n${buildTovPromptInstructions(detail)}`;
   }
 
-  return `${contextChain(request)}
+  return `${contextChain(effective)}
 
 Generate a campaign NPC. Return ONLY a JSON object matching this schema:
 ${OUTPUT_SCHEMA}
-${exemplarBlock(request, "npc")}${groundingNote(request)}
-${syntheticAdaptationNote(request)}
-${loreGuidance(request, "who they are, what they want, a secret, and a first-scene hook")}${tovInstructions}`;
+${exemplarBlock(effective, "npc")}${groundingNote(effective)}
+${syntheticAdaptationNote(effective)}
+${loreGuidance(effective, "who they are, what they want, a secret, and a first-scene hook")}${tovInstructions}`;
 }
 
 function factionPrompt(request: GeneratorRunRequest): string {
@@ -854,11 +870,14 @@ ${loreGuidance(request, "a numbered list of distinct thematic entries with detai
  * offer "Elf" here any more than it does there.
  */
 import {
+  isHumanOnlyNpcThemeId,
   npcRacesForTheme,
+  npcBackgroundsForTheme,
   npcRolesForTheme,
   adventureArchetypesForTheme,
   adventureTonesForTheme,
   NPC_RACES,
+  NPC_BACKGROUNDS,
   NPC_ROLES,
   NPC_TRAITS,
   factionTypesForTheme,
@@ -883,7 +902,9 @@ import {
 } from "./campaign-generator-local-constants";
 
 export {
+  isHumanOnlyNpcThemeId,
   npcRacesForTheme,
+  npcBackgroundsForTheme,
   npcRolesForTheme,
   adventureArchetypesForTheme,
   adventureTonesForTheme,
@@ -909,14 +930,30 @@ function generateName(): string {
 function generateNpc(request: GeneratorRunRequest): GeneratorOutput {
   const name = generateName();
   const themeId = request.themeId || "workspace";
-  const race = optionString(request, "race", pick(npcRacesForTheme(themeId)));
+  const isHumanOnly = isHumanOnlyNpcThemeId(themeId);
+  const race = isHumanOnly
+    ? undefined
+    : optionString(request, "race", pick(npcRacesForTheme(themeId)));
+  const background = optionString(
+    request,
+    "background",
+    pick(npcBackgroundsForTheme(themeId)),
+  );
   const role = optionString(request, "role", pick(npcRolesForTheme(themeId)));
   const trait = pick(NPC_TRAITS);
+  if (isHumanOnly) {
+    return {
+      title: name,
+      summary: `${name}, a ${role.toLowerCase()} with a ${background.toLowerCase()} background.`,
+      lore: `${name} is a ${role} with a ${background} background who ${trait}.`,
+      labels: [role, background],
+    };
+  }
   return {
     title: name,
-    summary: `${name}, a ${race.toLowerCase()} ${role.toLowerCase()}.`,
-    lore: `${name} is a ${race} ${role} who ${trait}.`,
-    labels: [race, role],
+    summary: `${name}, a ${race!.toLowerCase()} ${role.toLowerCase()} with a ${background.toLowerCase()} background.`,
+    lore: `${name} is a ${race} ${role} with a ${background} background who ${trait}.`,
+    labels: [race!, role, background],
   };
 }
 
@@ -2440,13 +2477,28 @@ const REGISTRY: Record<GeneratorId, CampaignGeneratorDefinition> = {
         id: "race",
         label: "Race",
         control: "select",
-        choices: NPC_RACES.map((r) => ({ value: r, label: r })),
+        choices: [
+          { value: "", label: "Random / Any" },
+          ...NPC_RACES.map((r) => ({ value: r, label: r })),
+        ],
+      },
+      {
+        id: "background",
+        label: "Background",
+        control: "select",
+        choices: [
+          { value: "", label: "Random / Any" },
+          ...NPC_BACKGROUNDS.map((b) => ({ value: b, label: b })),
+        ],
       },
       {
         id: "role",
         label: "Role",
         control: "select",
-        choices: NPC_ROLES.map((r) => ({ value: r, label: r })),
+        choices: [
+          { value: "", label: "Random / Any" },
+          ...NPC_ROLES.map((r) => ({ value: r, label: r })),
+        ],
       },
       {
         id: "gameSystem",
@@ -2475,6 +2527,7 @@ const REGISTRY: Record<GeneratorId, CampaignGeneratorDefinition> = {
     ],
     defaults: {
       race: "",
+      background: "",
       role: "",
       gameSystem: "system-neutral",
       npcDetail: "quick",
