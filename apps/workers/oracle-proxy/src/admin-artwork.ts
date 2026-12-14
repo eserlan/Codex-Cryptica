@@ -2,6 +2,7 @@ import { ORIGIN_DEMAND_PROTOCOL } from "@codex/adventure-artwork-engine/demand";
 import {
   assemblePortraitFromClauses,
   buildNpcSubjectText,
+  validateNpcVisualIdentity,
 } from "../../../../packages/schema/src/npc-portrait-identity";
 import {
   IDENTITY_TIMEOUT_MS,
@@ -429,6 +430,24 @@ async function resolveGenerateIdentity(
   | { readonly error: Response }
 > {
   if (input.visualIdentity) {
+    if (input.npcCandidate) {
+      const validation = validateNpcVisualIdentity(
+        input.visualIdentity,
+        input.npcCandidate.proposal,
+        { composition: input.npcCandidate.composition },
+      );
+      if (!validation.ok) {
+        return {
+          error: fail(
+            request,
+            "The supplied visual identity conflicts with the NPC proposal or composition.",
+            400,
+            env,
+            "INVALID_VISUAL_IDENTITY",
+          ),
+        };
+      }
+    }
     return {
       prompt: input.prompt,
       visualIdentity: input.visualIdentity,
@@ -477,17 +496,9 @@ async function resolveGenerateIdentity(
   }
   const remainingTimeoutMs = Math.max(1, timeoutMs - (Date.now() - startedAt));
   if (enrichment.status === "ready") {
-    const proposal = {
-      type: "npc",
-      genre: input.npcCandidate.proposal.genre,
-      archetype: input.npcCandidate.proposal.archetype,
-      requiredPrimary: input.npcCandidate.proposal.requiredPrimary,
-      requiredDemographic: input.npcCandidate.proposal.requiredDemographic,
-      optionalCues: input.npcCandidate.proposal.optionalCues,
-    };
     const prompt = assemblePortraitFromClauses(
-      proposal,
-      buildNpcSubjectText(proposal),
+      input.npcCandidate.proposal,
+      buildNpcSubjectText(input.npcCandidate.proposal),
       enrichment.identity,
       input.npcCandidate.clauses ?? null,
     );
