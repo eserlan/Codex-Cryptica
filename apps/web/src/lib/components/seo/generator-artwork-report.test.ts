@@ -170,6 +170,7 @@ it("posts one candidate report with only the allowed keys, no credentials", asyn
     type: "npc",
     requestedGenre: "fantasy",
     words: ["scarred", "hooded", "long-hair"],
+    sources: ["visual-cue", "visual-cue", "visual-cue"],
   });
   expect(init).toMatchObject({
     credentials: "omit",
@@ -267,4 +268,33 @@ it("never rejects when the readiness cannot be read", async () => {
     reporter.report({}, project(fake)!, new AbortController().signal),
   ).resolves.toBeUndefined();
   expect(post).not.toHaveBeenCalled();
+});
+
+it("omits sources for legacy callers passing candidates without candidateEntries", async () => {
+  const { post, enabled, catalogue, wait, controller } = setup();
+  const reporter = new GeneratorArtworkReporter({
+    post,
+    enabled,
+    catalogue,
+    wait,
+    url: () => "https://worker.test",
+  });
+  await reporter.report(
+    {},
+    {
+      genre: "Fantasy",
+      subjects: [],
+      candidates: ["scarred"],
+      candidateType: "npc",
+    },
+    controller.signal,
+  );
+  const calls = candidateCalls(post);
+  expect(calls).toHaveLength(1);
+  expect(JSON.parse(String(calls[0][1].body))).toEqual({
+    protocol: 1,
+    type: "npc",
+    requestedGenre: "fantasy",
+    words: ["scarred"],
+  });
 });

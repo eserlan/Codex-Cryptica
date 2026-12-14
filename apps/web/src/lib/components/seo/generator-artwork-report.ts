@@ -4,6 +4,7 @@ import {
   CANDIDATE_WORD_PROTOCOL,
   MAX_CANDIDATE_WORDS,
   generatorDemand,
+  type CandidateEntry,
   type GeneratedSubject,
   type ArtworkAsset,
 } from "@codex/adventure-artwork-engine";
@@ -36,26 +37,43 @@ async function retryable(response: Response) {
   );
 }
 
+interface CandidateReportBatch {
+  genre: string;
+  candidates?: string[];
+  candidateEntries?: CandidateEntry[];
+  candidateType?: "npc" | "monster" | "location";
+}
+
+function resolveCandidatePayload(batch: CandidateReportBatch) {
+  const resolvedGenre = artworkGenreForTheme(batch.genre);
+  if (!isArtworkGenre(resolvedGenre)) return null;
+
+  const entries = batch.candidateEntries?.slice(0, MAX_CANDIDATE_WORDS);
+  const words = entries
+    ? entries.map((entry) => entry.word)
+    : (batch.candidates?.slice(0, MAX_CANDIDATE_WORDS) ?? []);
+  if (!words.length) return null;
+
+  const base = {
+    protocol: CANDIDATE_WORD_PROTOCOL,
+    type: batch.candidateType ?? "npc",
+    requestedGenre: resolvedGenre,
+    words,
+  };
+  return entries
+    ? { ...base, sources: entries.map((entry) => entry.source) }
+    : base;
+}
+
 export class GeneratorArtworkReporter {
   private readonly runs = new WeakSet<object>();
   constructor(private readonly deps: Dependencies) {}
   async report(
     run: object,
-    batch: {
-      genre: string;
-      subjects: GeneratedSubject[];
-      candidates?: string[];
-      candidateType?: "npc" | "monster" | "location";
-    },
+    batch: CandidateReportBatch & { subjects: GeneratedSubject[] },
     signal: AbortSignal,
   ) {
-    const candidates = batch.candidates ?? [];
-    if (
-      this.runs.has(run) ||
-      signal.aborted ||
-      (!batch.subjects.length && !candidates.length)
-    )
-      return;
+    if (!this.canStartReport(run, batch, signal)) return;
     this.runs.add(run);
     try {
       if (!(await this.deps.enabled(signal))) return;
@@ -66,6 +84,19 @@ export class GeneratorArtworkReporter {
     } catch {
       /* Reporting must never affect the generated document. */
     }
+  }
+  private canStartReport(
+    run: object,
+    batch: CandidateReportBatch & { subjects: GeneratedSubject[] },
+    signal: AbortSignal,
+  ): boolean {
+    const candidateCount =
+      batch.candidateEntries?.length ?? batch.candidates?.length ?? 0;
+    return (
+      !this.runs.has(run) &&
+      !signal.aborted &&
+      (batch.subjects.length > 0 || candidateCount > 0)
+    );
   }
   private async reportDemand(
     batch: { genre: string; subjects: GeneratedSubject[] },
@@ -84,28 +115,17 @@ export class GeneratorArtworkReporter {
    * any response is ignored: losing a count is better than counting twice.
    */
   private async reportCandidates(
-    batch: {
-      genre: string;
-      candidates?: string[];
-      candidateType?: "npc" | "monster" | "location";
-    },
+    batch: CandidateReportBatch,
     signal: AbortSignal,
   ) {
-    const words = batch.candidates?.slice(0, MAX_CANDIDATE_WORDS) ?? [];
-    const resolvedGenre = artworkGenreForTheme(batch.genre);
-    const requestedGenre = isArtworkGenre(resolvedGenre) ? resolvedGenre : null;
-    if (!words.length || !requestedGenre || signal.aborted) return;
+    const payload = resolveCandidatePayload(batch);
+    if (!payload || signal.aborted) return;
     if (!(await this.deps.enabled(signal)) || signal.aborted) return;
     await this.deps.post(
       this.deps.url().replace(/\/+$/, "") + "/api/artwork-demand/candidates",
       {
         method: "POST",
-        body: JSON.stringify({
-          protocol: CANDIDATE_WORD_PROTOCOL,
-          type: batch.candidateType ?? "npc",
-          requestedGenre,
-          words,
-        }),
+        body: JSON.stringify(payload),
         headers: { "Content-Type": "application/json" },
         credentials: "omit",
         referrerPolicy: "no-referrer",

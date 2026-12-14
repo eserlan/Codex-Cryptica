@@ -84,6 +84,7 @@ function createD1(): D1DatabaseLike & {
     "0008_artwork_vocabulary_admin.sql",
     "0009_artwork_catalogue_assets.sql",
     "0010_artwork_catalogue_source.sql",
+    "0011_artwork_candidate_source.sql",
   ]) {
     sqlite.exec(migration(file));
   }

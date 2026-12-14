@@ -1,8 +1,13 @@
 import {
-  extractCandidateWords,
+  extractCandidateEntries,
   type GeneratedSubject,
 } from "@codex/adventure-artwork-engine";
-import { isHumanOnlyNpcTheme } from "generator-engine/public-npc-constants";
+import {
+  isHumanOnlyNpcTheme,
+  npcConfig,
+  npcThemeConfig,
+} from "generator-engine/public-npc-constants";
+import { villainConfig } from "generator-engine/public-villain";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
 import type { ValidSlug } from "./generator-slugs";
 import type { GenerationContext } from "./generator-page-generation";
@@ -73,20 +78,152 @@ const adapters = {
   Record<ValidSlug, (forms: Forms, theme: string) => ReturnType<typeof single>>
 >;
 
+const SLUG_FORM_KEY: Partial<Record<ValidSlug, keyof Forms>> = {
+  npc: "npc",
+  "dnd-npc": "dndNpc",
+  settlement: "settlement",
+  "social-hub": "socialHub",
+  creature: "creature",
+  "dungeon-generator": "dungeon",
+  "bbeg-generator": "villain",
+  "ship-generator": "ship",
+  business: "business",
+  "one-shot-adventure-generator": "oneShot",
+};
+
+const VILLAIN_CURATED_ARCHETYPES = villainConfig.archetypes.filter(
+  (archetype) => archetype !== "Random",
+);
+
+interface CuratedFormSelections {
+  roles: string[];
+  ancestries: string[];
+  skipKeys: Set<string>;
+}
+
+function pickCurated(
+  value: unknown,
+  allowed: readonly string[],
+  key: string,
+  out: string[],
+  skipKeys: Set<string>,
+) {
+  if (typeof value === "string" && allowed.includes(value)) {
+    out.push(value);
+    skipKeys.add(key);
+  }
+}
+
+function curatedNpcSelections(
+  form: NonNullable<Forms["npc"]>,
+  roles: string[],
+  ancestries: string[],
+  skipKeys: Set<string>,
+) {
+  const theme = String(form.theme ?? "");
+  const allowedRoles = npcThemeConfig.roles[theme] ?? npcConfig.roles;
+  const allowedAncestries = isHumanOnlyNpcTheme(theme)
+    ? []
+    : (npcThemeConfig.ancestries[theme] ?? npcConfig.races);
+  pickCurated(form.role, allowedRoles, "role", roles, skipKeys);
+  pickCurated(
+    form.ancestry,
+    allowedAncestries,
+    "ancestry",
+    ancestries,
+    skipKeys,
+  );
+}
+
+function curatedDndNpcSelections(
+  form: NonNullable<Forms["dndNpc"]>,
+  roles: string[],
+  ancestries: string[],
+  skipKeys: Set<string>,
+) {
+  pickCurated(form.role, npcConfig.roles, "role", roles, skipKeys);
+  pickCurated(form.race, npcConfig.races, "race", ancestries, skipKeys);
+}
+
+function curatedFormSelections(
+  slug: ValidSlug,
+  forms: Forms,
+): CuratedFormSelections {
+  const roles: string[] = [];
+  const ancestries: string[] = [];
+  const skipKeys = new Set<string>();
+
+  if (slug === "npc" && forms.npc) {
+    curatedNpcSelections(forms.npc, roles, ancestries, skipKeys);
+  } else if (slug === "dnd-npc" && forms.dndNpc) {
+    curatedDndNpcSelections(forms.dndNpc, roles, ancestries, skipKeys);
+  } else if (slug === "bbeg-generator" && forms.villain) {
+    pickCurated(
+      forms.villain.archetype,
+      VILLAIN_CURATED_ARCHETYPES,
+      "archetype",
+      roles,
+      skipKeys,
+    );
+  }
+
+  return { roles, ancestries, skipKeys };
+}
+
 /**
- * Every string the visitor could have typed or picked, two levels deep. Used
- * only to remove words, never as a source of candidates. Read at begin time so
- * edits made while the model is running are not missed.
+ * Every string the visitor could have typed or picked in the active form, two
+ * levels deep, excluding curated non-custom role/ancestry dropdown picks so
+ * curated unmapped values can still surface as structured candidates.
  */
-function typedText(forms: Forms): string[] {
+function typedText(
+  slug: ValidSlug,
+  forms: Forms,
+  skipKeys: ReadonlySet<string>,
+): string[] {
+  const formKey = SLUG_FORM_KEY[slug];
+  if (!formKey) return [];
+  const activeForm = forms[formKey];
+  if (!activeForm || typeof activeForm !== "object") return [];
   const out: string[] = [];
-  const visit = (value: unknown, depth: number) => {
+  const visit = (value: unknown, depth: number, key?: string) => {
+    if (depth === 1 && key && skipKeys.has(key)) return;
     if (typeof value === "string") out.push(value);
     else if (depth < 2 && value && typeof value === "object")
-      for (const inner of Object.values(value)) visit(inner, depth + 1);
+      for (const [innerKey, inner] of Object.entries(value))
+        visit(inner, depth + 1, innerKey);
   };
-  for (const form of Object.values(forms)) visit(form, 0);
+  visit(activeForm, 0);
   return out;
+}
+
+function structuredOutputFields(
+  slug: ValidSlug,
+  output: GeneratorOutput,
+  curated: CuratedFormSelections,
+): { roles: unknown[]; ancestries: unknown[] } {
+  if (slug === "one-shot-adventure-generator") {
+    return {
+      roles: output.oneShot?.npcs.slice(0, 24).map((npc) => npc.role) ?? [],
+      ancestries: [],
+    };
+  }
+  if (slug === "business") {
+    return {
+      roles: output.business
+        ? [
+            output.business.leadership.role,
+            ...(output.business.staff ?? [])
+              .slice(0, 24)
+              .map((member) => member.role),
+          ]
+        : [],
+      ancestries: [],
+    };
+  }
+  return {
+    roles: curated.roles,
+    ancestries: curated.ancestries,
+  };
 }
 
 export function captureGenerator(slug: ValidSlug, forms: Forms, theme: string) {
@@ -96,15 +233,21 @@ export function captureGenerator(slug: ValidSlug, forms: Forms, theme: string) {
     theme,
   );
   if (typeof genre !== "string") return;
-  const userText = typedText(forms);
+  const curated = curatedFormSelections(slug, forms);
+  const userText = typedText(slug, forms, curated.skipKeys);
   return (output: GeneratorOutput) => {
     if (!output.title?.trim() || !output.content?.trim()) return;
     const subjects = projectOutput(slug, type, fields, theme, output);
-    // Candidates come only from the model's own visual cues. Labels, form
-    // values and prose are never a source; they can only remove a word.
-    const candidates = output.visualCues?.length
-      ? extractCandidateWords({
+    const structured = structuredOutputFields(slug, output, curated);
+    const hasCandidateInputs =
+      Boolean(output.visualCues?.length) ||
+      structured.roles.length > 0 ||
+      structured.ancestries.length > 0;
+    const candidateEntries = hasCandidateInputs
+      ? extractCandidateEntries({
           visualCues: output.visualCues,
+          roles: structured.roles,
+          ancestries: structured.ancestries,
           title: output.title,
           generatedText: [
             output.title,
@@ -115,7 +258,19 @@ export function captureGenerator(slug: ValidSlug, forms: Forms, theme: string) {
           userText,
         })
       : [];
-    return { genre, subjects, candidates, candidateType: type };
+    const candidates = candidateEntries.map((entry) => entry.word);
+    const candidateType: SubjectType = candidateEntries.some(
+      (entry) => entry.source === "role" || entry.source === "ancestry",
+    )
+      ? "npc"
+      : type;
+    return {
+      genre,
+      subjects,
+      candidates,
+      candidateEntries,
+      candidateType,
+    };
   };
 }
 

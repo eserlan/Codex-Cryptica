@@ -1,12 +1,14 @@
 <script lang="ts">
   /**
-   * One-step "Add to vocabulary" for a candidate word (#5884): a new word with
-   * one facet, or a synonym of an existing word. One request adds it to the
+   * One-step "Add to vocabulary" for a candidate word (#5884, #5949): a new
+   * word with a pre-filled suggested facet, or a synonym of an existing word
+   * with facet-prioritised and searchable targets. One request adds it to the
    * draft and marks the candidate as added. It is not live until published.
    */
   import type { ArtworkVocabularyFacet } from "@codex/adventure-artwork-engine/vocabulary";
   import {
     candidateAddRequest,
+    rankSynonymTargets,
     type CandidateChoice,
   } from "#lib/services/admin/artwork-candidates.js";
   import type {
@@ -23,6 +25,7 @@
 
   let {
     word,
+    defaultFacet = "feature",
     service,
     token,
     draft,
@@ -30,6 +33,7 @@
     onadded,
   }: {
     word: string;
+    defaultFacet?: ArtworkVocabularyFacet;
     service: ArtworkVocabularyService;
     token: string;
     draft: VocabularyDraft | null;
@@ -37,13 +41,18 @@
     onadded: () => void | Promise<void>;
   } = $props();
 
-  let kind = $state<ArtworkVocabularyFacet | "synonym-of">("feature");
+  let selectedKind = $state<ArtworkVocabularyFacet | "synonym-of" | null>(null);
   let base = $state("");
+  let synonymQuery = $state("");
   let synonymText = $state("");
   let saving = $state(false);
   let error = $state("");
 
+  const kind = $derived(selectedKind ?? defaultFacet);
   const synonyms = $derived(parseSynonyms(synonymText));
+  const synonymGroups = $derived(
+    rankSynonymTargets(draft?.entries ?? [], defaultFacet, synonymQuery),
+  );
   const choice = $derived<CandidateChoice>(
     kind === "synonym-of"
       ? { kind: "synonym", base }
@@ -58,6 +67,10 @@
   );
   const request = $derived(
     draft ? candidateAddRequest(word, choice, draft) : null,
+  );
+
+  const otherGroupLabel = $derived(
+    synonymGroups.suggested.length > 0 ? "All other words" : "Existing words",
   );
 
   async function add() {
@@ -79,8 +92,43 @@
   }
 </script>
 
+{#snippet synonymPicker()}
+  <label class="flex items-center gap-1"
+    >Filter existing words
+    <input
+      type="search"
+      bind:value={synonymQuery}
+      placeholder="Search words or synonyms…"
+      class="rounded border border-theme-text bg-theme-surface px-1 py-1"
+    />
+  </label>
+  <label class="flex items-center gap-1"
+    >Existing word
+    <select
+      bind:value={base}
+      class="rounded border border-theme-text bg-theme-surface px-1 py-1"
+    >
+      <option value="">Choose a word…</option>
+      {#if synonymGroups.suggested.length > 0}
+        <optgroup label="Suggested ({FACET_LABELS[defaultFacet]})">
+          {#each synonymGroups.suggested as entry (entry.word)}
+            <option value={entry.word}>{entry.word}</option>
+          {/each}
+        </optgroup>
+      {/if}
+      {#if synonymGroups.others.length > 0}
+        <optgroup label={otherGroupLabel}>
+          {#each synonymGroups.others as entry (entry.word)}
+            <option value={entry.word}>{entry.word}</option>
+          {/each}
+        </optgroup>
+      {/if}
+    </select>
+  </label>
+{/snippet}
+
 <tr class="border-b border-theme-border">
-  <td colspan="8" class="flex flex-col gap-2 bg-theme-surface p-2">
+  <td colspan="9" class="flex flex-col gap-2 bg-theme-surface p-2">
     {#if !draft}
       <p role="alert">
         The vocabulary draft is not available. Reload this tab and try again.
@@ -89,7 +137,10 @@
     <label class="flex items-center gap-1"
       >Kind of word
       <select
-        bind:value={kind}
+        value={kind}
+        onchange={(event) =>
+          (selectedKind = event.currentTarget.value as
+            ArtworkVocabularyFacet | "synonym-of")}
         class="rounded border border-theme-text bg-theme-surface px-1 py-1"
       >
         {#each FACET_IDS as id (id)}
@@ -99,18 +150,7 @@
       </select>
     </label>
     {#if kind === "synonym-of"}
-      <label class="flex items-center gap-1"
-        >Existing word
-        <select
-          bind:value={base}
-          class="rounded border border-theme-text bg-theme-surface px-1 py-1"
-        >
-          <option value="">Choose a word…</option>
-          {#each draft?.entries ?? [] as entry (entry.word)}
-            <option value={entry.word}>{entry.word}</option>
-          {/each}
-        </select>
-      </label>
+      {@render synonymPicker()}
     {:else}
       <label class="flex items-center gap-1"
         >Synonyms (optional, separate with commas)

@@ -1,17 +1,19 @@
 import {
   CANDIDATE_RETENTION_DAYS,
+  CANDIDATE_SOURCES,
   MIN_CANDIDATE_DAYS,
   MIN_CANDIDATE_RUNS,
   isCandidateWordShape,
+  type CandidateSource,
 } from "@codex/adventure-artwork-engine/candidate-words";
 import { appendAuditEntry } from "./admin-audit";
 import { readJson, type AdminArtworkEnv } from "./admin-artwork";
 import { json } from "./cloud-backup-http";
 
 /**
- * Operator view of candidate words (#5885).
+ * Operator view of candidate words (#5885, #5949).
  *
- *   GET /api/admin/artwork/candidates?view=open|ignored|added&environment=all|production|staging
+ *   GET /api/admin/artwork/candidates?view=open|ignored|added&environment=all|production|staging&source=all|structured|role|ancestry|visual-cue|unknown
  *   PUT /api/admin/artwork/candidates/decision   { word, decision: "ignored" | "added" | null }
  *
  * A word is returned only after MIN_CANDIDATE_RUNS runs on MIN_CANDIDATE_DAYS
@@ -28,6 +30,28 @@ const VIEWS = {
   added: "d.decision = 'added'",
 } as const;
 const ENVIRONMENTS = ["production", "staging"] as const;
+const SOURCE_FILTERS = ["all", "structured", ...CANDIDATE_SOURCES] as const;
+const SOURCE_HAVING: Readonly<Record<(typeof SOURCE_FILTERS)[number], string>> =
+  {
+    all: "",
+    structured: " AND source_rank <= 1",
+    role: " AND source_rank = 0",
+    ancestry: " AND source_rank = 1",
+    "visual-cue": " AND source_rank = 2",
+    unknown: " AND source_rank = 3",
+  };
+const SOURCE_BY_RANK: readonly CandidateSource[] = [
+  "role",
+  "ancestry",
+  "visual-cue",
+  "unknown",
+];
+const SOURCE_RANK_SQL = `MIN(CASE w.source
+ WHEN 'role' THEN 0
+ WHEN 'ancestry' THEN 1
+ WHEN 'visual-cue' THEN 2
+ ELSE 3
+END)`;
 const AUDIT_ACTIONS = {
   ignored: "artwork.candidate-ignore",
   added: "artwork.candidate-add",
@@ -41,14 +65,19 @@ interface WordRow {
   first_seen: string;
   last_seen: string;
   decision: "ignored" | "added" | null;
+  source_rank: number;
 }
 interface SliceRow {
   word: string;
   type: string;
   genre: string;
   environment: string;
+  source_rank: number;
   runs: number;
 }
+
+const sourceFromRank = (rank: number): CandidateSource =>
+  SOURCE_BY_RANK[rank] ?? "unknown";
 
 const fail = (request: Request, message: string, status: number) =>
   json(request, { error: { message } }, status);
@@ -63,9 +92,12 @@ export async function handleAdminArtworkCandidates(
   const params = new URL(request.url).searchParams;
   const view = params.get("view") ?? "open";
   const environment = params.get("environment") ?? "all";
+  const source = params.get("source") ?? "all";
   if (!(view in VIEWS)) return fail(request, "Invalid view", 400);
   if (environment !== "all" && !ENVIRONMENTS.some((e) => e === environment))
     return fail(request, "Invalid environment", 400);
+  if (!SOURCE_FILTERS.some((s) => s === source))
+    return fail(request, "Invalid source", 400);
   // The threshold always counts every environment; the filter only picks which
   // qualified words to show and which slices to break them down by.
   const environmentFilter =
@@ -75,6 +107,7 @@ export async function handleAdminArtworkCandidates(
       ? ""
       : " AND SUM(CASE WHEN w.environment = ? THEN 1 ELSE 0 END) > 0";
   const environmentBinds = environment === "all" ? [] : [environment];
+  const sourceHaving = SOURCE_HAVING[source as (typeof SOURCE_FILTERS)[number]];
   const cutoff = new Date(now().getTime() - CANDIDATE_RETENTION_DAYS * DAY_MS)
     .toISOString()
     .slice(0, 10);
@@ -87,13 +120,14 @@ export async function handleAdminArtworkCandidates(
       await db
         .prepare(
           `SELECT w.word AS word, SUM(w.run_count) AS runs, COUNT(DISTINCT w.day) AS days,
- MIN(w.day) AS first_seen, MAX(w.day) AS last_seen, d.decision AS decision
+ MIN(w.day) AS first_seen, MAX(w.day) AS last_seen, d.decision AS decision,
+ ${SOURCE_RANK_SQL} AS source_rank
  FROM artwork_candidate_words w
  LEFT JOIN artwork_candidate_word_decisions d ON d.word = w.word
  WHERE ${VIEWS[view as keyof typeof VIEWS]}
  GROUP BY w.word
- HAVING runs >= ? AND days >= ?${environmentHaving}
- ORDER BY runs DESC, days DESC, w.word ASC
+ HAVING runs >= ? AND days >= ?${environmentHaving}${sourceHaving}
+ ORDER BY CASE WHEN source_rank <= 1 THEN 0 ELSE 1 END ASC, runs DESC, source_rank ASC, days DESC, w.word ASC
  LIMIT ?`,
         )
         .bind(
@@ -110,11 +144,11 @@ export async function handleAdminArtworkCandidates(
           await db
             .prepare(
               `SELECT w.word AS word, w.type AS type, w.genre AS genre,
- w.environment AS environment, SUM(w.run_count) AS runs
+ w.environment AS environment, ${SOURCE_RANK_SQL} AS source_rank, SUM(w.run_count) AS runs
  FROM artwork_candidate_words w
  WHERE w.word IN (SELECT value FROM json_each(?))${environmentFilter}
  GROUP BY w.word, w.type, w.genre, w.environment
- ORDER BY runs DESC`,
+ ORDER BY runs DESC, source_rank ASC`,
             )
             .bind(
               JSON.stringify(page.map((row) => row.word)),
@@ -129,6 +163,7 @@ export async function handleAdminArtworkCandidates(
       retentionDays: CANDIDATE_RETENTION_DAYS,
       items: page.map((row) => ({
         word: row.word,
+        source: sourceFromRank(row.source_rank),
         runs: row.runs,
         days: row.days,
         firstSeenDay: row.first_seen,
@@ -136,10 +171,11 @@ export async function handleAdminArtworkCandidates(
         decision: row.decision,
         slices: slices
           .filter((slice) => slice.word === row.word)
-          .map(({ type, genre, environment: env, runs }) => ({
+          .map(({ type, genre, environment: env, source_rank, runs }) => ({
             type,
             genre,
             environment: env,
+            source: sourceFromRank(source_rank),
             runs,
           })),
       })),

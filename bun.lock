@@ -40,7 +40,7 @@
     },
     "apps/web": {
       "name": "web",
-      "version": "0.38.6",
+      "version": "0.38.11",
       "dependencies": {
         "@capacitor/app": "^8.1.2",
         "@capacitor/core": "^8.6.2",
@@ -452,6 +452,7 @@
         "zod": "^4.6.7",
       },
       "devDependencies": {
+        "@codex/adventure-artwork-engine": "workspace:*",
         "@vitest/coverage-v8": "^5.1.1",
         "typescript": "^6.0.3",
         "vitest": "^5.1.1",

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   capitalisedNameTokens,
+  extractCandidateEntries,
   extractCandidateWords,
   isCandidateWordShape,
   isKnownArtworkWord,
@@ -120,6 +121,81 @@ describe("extractCandidateWords", () => {
   });
 });
 
+describe("extractCandidateEntries", () => {
+  test("tags roles and ancestries, lowercases structured values, and prioritises ahead of visual cues", () => {
+    expect(
+      extractCandidateEntries({
+        roles: ["Auditor", "Street Fixer"],
+        ancestries: ["Aasimar"],
+        visualCues: ["scarred", "hooded", "tapping-teeth"],
+      }),
+    ).toEqual([
+      { word: "auditor", source: "role" },
+      { word: "street-fixer", source: "role" },
+      { word: "aasimar", source: "ancestry" },
+      { word: "scarred", source: "visual-cue" },
+    ]);
+  });
+
+  test("keeps rejecting uppercase tokens in visualCues while allowing mixed-case structured inputs", () => {
+    expect(
+      extractCandidateEntries({
+        roles: ["Netrunner"],
+        visualCues: ["Vess", "Scarred", "hooded"],
+      }),
+    ).toEqual([
+      { word: "netrunner", source: "role" },
+      { word: "hooded", source: "visual-cue" },
+    ]);
+  });
+
+  test("does not block structured roles that appear title-cased after a name in generatedText", () => {
+    expect(
+      extractCandidateEntries({
+        roles: ["Auditor", "Executive"],
+        generatedText: [
+          "**Vesper Vance** (Executive)\n- **Sable**, Auditor",
+          "### Thorne — Auditor",
+        ],
+        visualCues: ["scarred"],
+      }),
+    ).toEqual([
+      { word: "auditor", source: "role" },
+      { word: "executive", source: "role" },
+      { word: "scarred", source: "visual-cue" },
+    ]);
+  });
+
+  test("blocks structured roles and ancestries that appear in userText (custom inputs / campaignContext)", () => {
+    expect(
+      extractCandidateEntries({
+        roles: ["Auditor", "Netrunner"],
+        ancestries: ["Aasimar", "Goliath"],
+        userText: ["audit a netrunner guild", "aasimar envoy"],
+        visualCues: ["hooded"],
+      }),
+    ).toEqual([
+      { word: "auditor", source: "role" },
+      { word: "goliath", source: "ancestry" },
+      { word: "hooded", source: "visual-cue" },
+    ]);
+  });
+
+  test("deduplicates across buckets in priority order and drops known or invalid-shape entries", () => {
+    expect(
+      extractCandidateEntries({
+        roles: ["Merchant", "Comp/Con Handler", "Executive"],
+        ancestries: ["Executive", "Human (United Earth)", "Elf", "Goliath"],
+        visualCues: ["executive", "goliath", "scarred"],
+      }),
+    ).toEqual([
+      { word: "executive", source: "role" },
+      { word: "goliath", source: "ancestry" },
+      { word: "scarred", source: "visual-cue" },
+    ]);
+  });
+});
+
 describe("parseCandidateReport", () => {
   const ok = {
     protocol: 1,
@@ -127,10 +203,29 @@ describe("parseCandidateReport", () => {
     requestedGenre: "fantasy",
     words: ["scarred", "scarred", "hooded"],
   };
-  test("parses and deduplicates", () => {
-    expect(parseCandidateReport(ok)?.words).toEqual(["scarred", "hooded"]);
+  test("parses legacy payloads without sources as unknown and deduplicates", () => {
+    const parsed = parseCandidateReport(ok);
+    expect(parsed?.words).toEqual(["scarred", "hooded"]);
+    expect(parsed?.entries).toEqual([
+      { word: "scarred", source: "unknown" },
+      { word: "hooded", source: "unknown" },
+    ]);
   });
-  test("rejects extra keys, bad protocol, genre, type, count and element types", () => {
+  test("parses tagged payloads with sources and resolves duplicates by priority", () => {
+    const parsed = parseCandidateReport({
+      protocol: 1,
+      type: "npc",
+      requestedGenre: "science-fiction",
+      words: ["auditor", "aasimar", "auditor", "elderly"],
+      sources: ["visual-cue", "ancestry", "role", "role"],
+    });
+    expect(parsed?.words).toEqual(["auditor", "aasimar"]);
+    expect(parsed?.entries).toEqual([
+      { word: "auditor", source: "role" },
+      { word: "aasimar", source: "ancestry" },
+    ]);
+  });
+  test("rejects extra keys, bad protocol, genre, type, count, sources mismatch and element types", () => {
     for (const bad of [
       { ...ok, extra: 1 },
       { ...ok, protocol: 2 },
@@ -140,14 +235,22 @@ describe("parseCandidateReport", () => {
       { ...ok, words: [] },
       { ...ok, words: [1] },
       { ...ok, words: ["Bad Word"] },
+      { ...ok, sources: ["role", "visual-cue"] },
+      { ...ok, sources: ["role", "bogus", "visual-cue"] },
+      { ...ok, sources: "role" },
+      { ...ok, sources: undefined },
       null,
       [],
     ])
       expect(parseCandidateReport(bad)).toBeNull();
   });
   test("filters known words, which can leave an empty valid report", () => {
-    expect(parseCandidateReport({ ...ok, words: ["elderly"] })?.words).toEqual(
-      [],
-    );
+    const parsed = parseCandidateReport({
+      ...ok,
+      words: ["elderly"],
+      sources: ["visual-cue"],
+    });
+    expect(parsed?.words).toEqual([]);
+    expect(parsed?.entries).toEqual([]);
   });
 });

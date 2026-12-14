@@ -177,3 +177,141 @@ it("handles omitted ancestry on human-only themes cleanly and keeps custom backg
   const seedDemand = generatorDemand(seedReady, batch.genre, batch.subjects);
   expect(JSON.stringify(seedDemand)).not.toContain("whistleblower");
 });
+
+it("extracts tagged structured roles from one-shot and business outputs and switches business candidateType to npc", () => {
+  const oneShot = captureGenerator(
+    "one-shot-adventure-generator",
+    {
+      ...forms,
+      oneShot: { genre: "Fantasy", premise: "avoiding tax collector" },
+    } as never,
+    "Fantasy",
+  )!;
+  const oneShotBatch = oneShot({
+    ...result,
+    oneShot: {
+      npcs: [{ role: "Guard" }, { role: "Auditor" }, { role: "Executive" }],
+    },
+    visualCues: ["scarred", "hooded", "tapping-teeth"],
+  } as unknown as GeneratorOutput)!;
+  expect(oneShotBatch.candidateType).toBe("npc");
+  expect(oneShotBatch.candidateEntries).toEqual([
+    { word: "auditor", source: "role" },
+    { word: "executive", source: "role" },
+    { word: "scarred", source: "visual-cue" },
+    { word: "hooded", source: "visual-cue" },
+  ]);
+
+  const biz = captureGenerator(
+    "business",
+    { ...forms, business: { genre: "Fantasy" } } as never,
+    "Fantasy",
+  )!;
+  const bizRoleBatch = biz({
+    ...result,
+    business: {
+      identity: { type: "Guildhall" },
+      leadership: { role: "Auditor" },
+      staff: [{ role: "Guard" }, { role: "Steward" }],
+    },
+    visualCues: ["candlelit"],
+  } as unknown as GeneratorOutput)!;
+  expect(bizRoleBatch.candidateType).toBe("npc");
+  expect(bizRoleBatch.candidateEntries[0]).toEqual({
+    word: "auditor",
+    source: "role",
+  });
+
+  const bizCueOnly = biz({
+    ...result,
+    business: {
+      identity: { type: "Inn" },
+      leadership: { role: "Guard" },
+    },
+    visualCues: ["obsidian"],
+  } as unknown as GeneratorOutput)!;
+  expect(bizCueOnly.candidateType).toBe("location");
+  expect(bizCueOnly.candidateEntries).toEqual([
+    { word: "obsidian", source: "visual-cue" },
+  ]);
+});
+
+it("captures curated NPC/D&D/BBEG dropdown selections while blocking custom Own option and campaignContext", () => {
+  const curatedNpc = captureGenerator(
+    "npc",
+    {
+      ...forms,
+      npc: {
+        theme: "Cyberpunk / Corporate",
+        role: "Netrunner",
+        ancestry: "Synthetic Android",
+      },
+    } as never,
+    "Cyberpunk / Corporate",
+  )!;
+  expect(curatedNpc(npcOut())?.candidateEntries).toEqual([
+    { word: "netrunner", source: "role" },
+    { word: "synthetic-android", source: "ancestry" },
+  ]);
+
+  const customNpc = captureGenerator(
+    "npc",
+    {
+      ...forms,
+      npc: {
+        theme: "Cyberpunk / Corporate",
+        role: "Shadow Auditor",
+        ancestry: "Starborn",
+      },
+    } as never,
+    "Cyberpunk / Corporate",
+  )!;
+  expect(
+    customNpc(npcOut({ visualCues: ["shadow-auditor", "starborn", "hooded"] }))
+      ?.candidateEntries,
+  ).toEqual([{ word: "hooded", source: "visual-cue" }]);
+
+  const dndCurated = captureGenerator(
+    "dnd-npc",
+    {
+      ...forms,
+      dndNpc: { role: "Guard", race: "Aasimar", campaignContext: "aasimar" },
+    } as never,
+    "Fantasy",
+  )!;
+  expect(dndCurated(npcOut())?.candidateEntries).toEqual([]);
+
+  const dndUncapturedContext = captureGenerator(
+    "dnd-npc",
+    {
+      ...forms,
+      dndNpc: { role: "Guard", race: "Aasimar" },
+    } as never,
+    "Fantasy",
+  )!;
+  expect(dndUncapturedContext(npcOut())?.candidateEntries).toEqual([
+    { word: "aasimar", source: "ancestry" },
+  ]);
+
+  const villainCurated = captureGenerator(
+    "bbeg-generator",
+    {
+      ...forms,
+      villain: { archetype: "Crime Lord" },
+    } as never,
+    "Fantasy",
+  )!;
+  expect(villainCurated(npcOut())?.candidateEntries).toEqual([
+    { word: "crime-lord", source: "role" },
+  ]);
+
+  const villainRandom = captureGenerator(
+    "bbeg-generator",
+    {
+      ...forms,
+      villain: { archetype: "Random" },
+    } as never,
+    "Fantasy",
+  )!;
+  expect(villainRandom(npcOut())?.candidateEntries).toEqual([]);
+});
