@@ -25,6 +25,7 @@ import {
 } from "./public-dungeon";
 import type { Rng } from "./random-utils";
 import type { DungeonStagedDeps, RunState } from "./dungeon-staged-types";
+import { parseVisualCues } from "./visual-cues-field";
 
 /** Deterministic problems in an assembled delve. */
 function issuesOf(d: DungeonJson, resolved: ResolvedDungeon): string[] {
@@ -73,7 +74,7 @@ async function reviewCoherence(
   return [];
 }
 
-/** Keep each sector's presence and visualCues when the repair answer leaves them out. */
+/** Keep each sector's presence and valid visualCues when the repair answer drops or invalidates them. */
 function keepPresence(reply: string, before: DungeonJson): string {
   let parsed: unknown;
   try {
@@ -90,7 +91,10 @@ function keepPresence(reply: string, before: DungeonJson): string {
       ? { ...sector, presence }
       : sector;
   });
-  if (!Array.isArray(d.visualCues) && before.visualCues?.length) {
+  const repairCues = parseVisualCues(d.visualCues);
+  if (repairCues.length) {
+    d.visualCues = repairCues;
+  } else if (before.visualCues?.length) {
     d.visualCues = before.visualCues;
   }
   return JSON.stringify(d);

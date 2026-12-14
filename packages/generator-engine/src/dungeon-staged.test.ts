@@ -566,36 +566,45 @@ describe("stage checks", () => {
   });
 
   it("carries validated visualCues from staged foundation through coherence repair", async () => {
-    const resolved = setup();
-    const s = script({
-      foundation: () => ({
-        ...foundation(resolved),
-        visualCues: [
-          " Flooded ",
-          "obsidian",
-          "flooded",
-          "not valid cue text here",
-        ],
-      }),
-      sectors: () => sectors(resolved),
-      factions: () =>
-        factions(resolved, {
-          goal: "Break into the Obsidian Vault beneath the furnace",
+    for (const repairVisualCues of [undefined, [], ["bad:token", 123]]) {
+      const resolved = setup();
+      const s = script({
+        foundation: () => ({
+          ...foundation(resolved),
+          visualCues: [
+            " Flooded ",
+            "obsidian",
+            "flooded",
+            "not valid cue text here",
+          ],
         }),
-      repair: () => {
-        const fixed = factions(resolved);
-        fixed.factions.forEach(
-          (f, i) => (f.drive = resolved.factions[i].drive),
-        );
-        return { ...foundation(resolved), ...sectors(resolved), ...fixed };
-      },
-    });
-    expect(s.calls.length).toBe(0);
-    const result = await generateDungeonStaged(resolved, OPTIONS, {
-      complete: s.complete,
-    });
-    expect(s.calls[0]).toContain('"visualCues"');
-    expect(result!.output.visualCues).toEqual(["flooded", "obsidian"]);
-    expect(result!.structured.visualCues).toEqual(["flooded", "obsidian"]);
+        sectors: () => sectors(resolved),
+        factions: () =>
+          factions(resolved, {
+            goal: "Break into the Obsidian Vault beneath the furnace",
+          }),
+        repair: () => {
+          const fixed = factions(resolved);
+          fixed.factions.forEach(
+            (f, i) => (f.drive = resolved.factions[i].drive),
+          );
+          return {
+            ...foundation(resolved),
+            ...sectors(resolved),
+            ...fixed,
+            ...(repairVisualCues !== undefined
+              ? { visualCues: repairVisualCues }
+              : {}),
+          };
+        },
+      });
+      expect(s.calls.length).toBe(0);
+      const result = await generateDungeonStaged(resolved, OPTIONS, {
+        complete: s.complete,
+      });
+      expect(s.calls[0]).toContain('"visualCues"');
+      expect(result!.output.visualCues).toEqual(["flooded", "obsidian"]);
+      expect(result!.structured.visualCues).toEqual(["flooded", "obsidian"]);
+    }
   });
 });
