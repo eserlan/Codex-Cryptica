@@ -2,23 +2,31 @@ import {
   NpcVisualIdentityProvenanceSchema,
   NpcVisualIdentitySchema,
   type IntendedPortraitComposition,
+  type IntendedPortraitIdentity,
+  type ReviewedPortraitIdentity,
 } from "@codex/adventure-artwork-engine";
-import type {
-  ArtProposal,
-  NpcVisualIdentity,
-  NpcVisualIdentityProvenance,
-  PortraitCompositionPlan,
+import {
+  toIntendedPortraitIdentity,
+  type ArtProposal,
+  type NpcVisualIdentity,
+  type NpcVisualIdentityProvenance,
+  type PortraitCompositionPlan,
+  type ProposalIdentityContext,
 } from "@codex/adventure-artwork-engine/curation";
 import {
   AdminNpcVisualIdentityMetaSchema,
+  NPC_VISUAL_IDENTITY_PROMPT_VERSION,
+  NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
+  ProposalIdentityContextSchema,
   type AdminNpcVisualIdentityMeta,
   type NpcIdentityCandidateInput,
 } from "schema";
 import type { StorageLike } from "#lib/utils/runtime-deps.js";
 
 /**
- * Session persistence and candidate-mapping helpers for NPC visual identity in
- * ArtworkStudio, kept outside the Svelte component to preserve Constitution XIV bounds.
+ * Session persistence, candidate-mapping, and review-default helpers for NPC
+ * visual identity in ArtworkStudio, kept outside the Svelte component to
+ * preserve Constitution XIV bounds.
  */
 
 const IDENTITY_STORAGE_PREFIX = "codex-admin-studio-identity:";
@@ -27,6 +35,22 @@ export interface StoredStudioIdentity {
   readonly status: "ready" | "fallback";
   readonly identity: NpcVisualIdentity | null;
   readonly meta: AdminNpcVisualIdentityMeta;
+}
+
+function digestDjb2Hex(value: string): string {
+  let hash = 5381;
+  for (let i = 0; i < value.length; i += 1) {
+    hash = Math.imul(hash, 33) ^ value.charCodeAt(i);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+export function identityContextDigest(
+  identityContext: ProposalIdentityContext | undefined,
+): string {
+  return identityContext
+    ? digestDjb2Hex(JSON.stringify(identityContext))
+    : "none";
 }
 
 function compositionKey(
@@ -47,17 +71,21 @@ function compositionKey(
 function identityStorageKey(
   proposalKey: string,
   composition: Required<IntendedPortraitComposition>,
+  identityContext?: ProposalIdentityContext,
 ): string {
-  return `${IDENTITY_STORAGE_PREFIX}${proposalKey}:${compositionKey(composition)}`;
+  return `${IDENTITY_STORAGE_PREFIX}${proposalKey}:${compositionKey(composition)}:${identityContextDigest(identityContext)}`;
 }
 
 export function readStoredStudioIdentity(
   storage: StorageLike | null | undefined,
   proposalKey: string,
   composition: Required<IntendedPortraitComposition>,
+  identityContext?: ProposalIdentityContext,
 ): StoredStudioIdentity | null {
   if (!storage) return null;
-  const raw = storage.getItem(identityStorageKey(proposalKey, composition));
+  const raw = storage.getItem(
+    identityStorageKey(proposalKey, composition, identityContext),
+  );
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as {
@@ -83,10 +111,11 @@ export function writeStoredStudioIdentity(
   proposalKey: string,
   composition: Required<IntendedPortraitComposition>,
   value: StoredStudioIdentity,
+  identityContext?: ProposalIdentityContext,
 ): void {
   if (!storage) return;
   storage.setItem(
-    identityStorageKey(proposalKey, composition),
+    identityStorageKey(proposalKey, composition, identityContext),
     JSON.stringify(value),
   );
 }
@@ -95,12 +124,15 @@ export function clearStoredStudioIdentity(
   storage: StorageLike | null | undefined,
   proposalKey: string,
   composition: Required<IntendedPortraitComposition>,
+  identityContext?: ProposalIdentityContext,
 ): void {
   if (!storage) return;
-  storage.removeItem(identityStorageKey(proposalKey, composition));
+  storage.removeItem(
+    identityStorageKey(proposalKey, composition, identityContext),
+  );
 }
 
-/** Extracts ONLY controlled candidate cues and composition axes (zero vault/campaign/operator text). */
+/** Extracts ONLY controlled candidate cues, identityContext, and composition axes (zero vault/campaign/operator text). */
 export function toNpcIdentityCandidate(
   proposal: Pick<
     ArtProposal,
@@ -110,10 +142,14 @@ export function toNpcIdentityCandidate(
     | "requiredPrimary"
     | "requiredDemographic"
     | "optionalCues"
+    | "identityContext"
   >,
   composition: Required<IntendedPortraitComposition>,
   clauses?: PortraitCompositionPlan["clauses"] | null,
 ): NpcIdentityCandidateInput {
+  const validatedContext = proposal.identityContext
+    ? ProposalIdentityContextSchema.safeParse(proposal.identityContext)
+    : null;
   return {
     proposal: {
       key: proposal.key,
@@ -122,6 +158,9 @@ export function toNpcIdentityCandidate(
       requiredPrimary: [...proposal.requiredPrimary],
       requiredDemographic: [...proposal.requiredDemographic],
       optionalCues: [...proposal.optionalCues],
+      ...(validatedContext?.success
+        ? { identityContext: validatedContext.data }
+        : {}),
     },
     composition: { ...composition },
     ...(clauses?.pose &&
@@ -138,6 +177,46 @@ export function toNpcIdentityCandidate(
           },
         }
       : {}),
+  };
+}
+
+export function toIntendedIdentityProvenance(
+  identityContext: ProposalIdentityContext | undefined,
+): IntendedPortraitIdentity | undefined {
+  return toIntendedPortraitIdentity(identityContext);
+}
+
+/** Builds pre-publish observable review metadata; never asserts nationality or ethnicity. */
+export function defaultIdentityReview(
+  identity: NpcVisualIdentity | null,
+  composition: Required<IntendedPortraitComposition> | null,
+  promptDirty: boolean,
+  existing?: ReviewedPortraitIdentity | null,
+): ReviewedPortraitIdentity {
+  const apparentAge =
+    existing?.visibleFeatures.apparentAge ??
+    (identity?.apparentAge.slice(0, 60) || composition?.age);
+  const presentation =
+    existing?.visibleFeatures.presentation ??
+    (identity?.presentation.slice(0, 60) || composition?.genderPresentation);
+  return {
+    schemaVersion: 1,
+    reviewState:
+      existing?.reviewState ?? (promptDirty ? "adjusted" : "approved"),
+    visibleFeatures: {
+      ...(apparentAge ? { apparentAge } : {}),
+      ...(presentation ? { presentation } : {}),
+      ...(existing?.visibleFeatures.complexion
+        ? { complexion: existing.visibleFeatures.complexion }
+        : {}),
+      ...(existing?.visibleFeatures.hairColour
+        ? { hairColour: existing.visibleFeatures.hairColour }
+        : {}),
+      ...(existing?.visibleFeatures.hairTexture
+        ? { hairTexture: existing.visibleFeatures.hairTexture }
+        : {}),
+    },
+    ...(existing?.notes ? { notes: existing.notes } : {}),
   };
 }
 
@@ -180,6 +259,7 @@ export interface ResolveStudioIdentityOptions {
     | "requiredPrimary"
     | "requiredDemographic"
     | "optionalCues"
+    | "identityContext"
   >;
   readonly composition: Required<IntendedPortraitComposition>;
   readonly reviewer?: string;
@@ -196,6 +276,7 @@ export async function resolveStudioIdentity(
       options.storage,
       options.proposal.key,
       options.composition,
+      options.proposal.identityContext,
     );
     if (cached) return cached;
   }
@@ -223,6 +304,7 @@ export async function resolveStudioIdentity(
       options.proposal.key,
       options.composition,
       resolved,
+      options.proposal.identityContext,
     );
     return resolved;
   } catch {
@@ -231,8 +313,8 @@ export async function resolveStudioIdentity(
       status: "fallback",
       identity: null,
       meta: {
-        schemaVersion: 1,
-        promptVersion: 1,
+        schemaVersion: NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
+        promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
         source: "fallback",
         fallbackReason: "upstream-error",
       },

@@ -13,15 +13,15 @@
  */
 
 export const MIN_PUBLIC_YES = 10;
-export const DEFAULT_TOP_LIMIT = 6;
-export const MAX_TOP_LIMIT = 10;
-export const MAX_BY_SLUGS = 10;
+const DEFAULT_TOP_LIMIT = 6;
+const MAX_TOP_LIMIT = 10;
+const MAX_BY_SLUGS = 10;
 
 const PUBLIC_CACHE_CONTROL = "public, max-age=300";
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const MAX_SLUG_LENGTH = 120;
 
-export type VoteValue = "yes" | "no";
+type VoteValue = "yes" | "no";
 
 export interface AggregateRow {
   slug: string;
@@ -29,20 +29,23 @@ export interface AggregateRow {
   no: number;
 }
 
-export interface AggregateItem {
+interface AggregateItem {
   slug: string;
   yes: number;
 }
 
+export interface D1BoundStatementLike {
+  all<T>(): Promise<{ results: T[] }>;
+  run(): Promise<unknown>;
+}
+
 export interface D1StatementLike {
-  bind(...values: unknown[]): {
-    all<T>(): Promise<{ results: T[] }>;
-    run(): Promise<unknown>;
-  };
+  bind(...values: unknown[]): D1BoundStatementLike;
 }
 
 export interface D1DatabaseLike {
   prepare(query: string): D1StatementLike;
+  batch?(statements: D1BoundStatementLike[]): Promise<unknown[]>;
 }
 
 export interface AnswerAggregateEnv {
@@ -57,7 +60,7 @@ export interface AnswerAggregateDeps {
 }
 
 /** yes-ratio for ordering tie-breaks. */
-export function helpfulnessRatio(yes: number, no: number): number {
+function helpfulnessRatio(yes: number, no: number): number {
   const total = yes + no;
   return total <= 0 ? 0 : yes / total;
 }

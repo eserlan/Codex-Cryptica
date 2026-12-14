@@ -1,16 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
+  INTENDED_IDENTITY_MAX_BYTES,
+  IntendedPortraitIdentitySchema,
   NPC_VISUAL_IDENTITY_MAX_BYTES,
   NPC_VISUAL_IDENTITY_PROMPT_VERSION,
   NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
   NpcVisualIdentityProvenanceSchema,
   NpcVisualIdentitySchema,
+  REVIEWED_IDENTITY_MAX_BYTES,
+  ReviewedPortraitIdentitySchema,
   assembleNpcPortraitPrompt,
+  buildNpcSubjectText,
   buildNpcVisualIdentityMessages,
   formatNpcPortraitPrompt,
   getNpcVisualIdentityJsonSchema,
   planNpcPortraitComposition,
+  requestedIdentityContext,
   summarizeNpcVisualIdentity,
+  toIntendedPortraitIdentity,
   validateNpcVisualIdentity,
   type NpcVisualIdentity,
   type PortraitProposalInput,
@@ -371,5 +378,117 @@ describe("buildNpcVisualIdentityMessages & assembleNpcPortraitPrompt", () => {
     expect(first.prompt).toContain(first.plan.clauses.pose);
     expect(first.prompt).toContain(first.plan.clauses.framing);
     expect(first.prompt).toContain(first.plan.clauses.cameraAngle);
+  });
+
+  it("preserves Apolonia Filipino context and specific role in both enriched and fallback prompts without leaking PII", () => {
+    const apoloniaContext = requestedIdentityContext("nationality", "filipino");
+    const apoloniaProposal = makeProposal({
+      key: "npc:contemporary:forensic-accountant:nationality:filipino",
+      genre: "contemporary",
+      archetype: "forensic-accountant",
+      requiredPrimary: ["forensic-accountant"],
+      requiredDemographic: ["adult", "female"],
+      identityContext: apoloniaContext,
+    });
+
+    const subject = buildNpcSubjectText(apoloniaProposal);
+    expect(subject).toBe("adult female Filipino forensic accountant");
+
+    const fallbackPrompt = assembleNpcPortraitPrompt(
+      apoloniaProposal,
+      subject,
+      {
+        variantIndex: 0,
+        identity: null,
+      },
+    );
+    expect(fallbackPrompt.prompt).toContain("Filipino forensic accountant");
+    expect(fallbackPrompt.prompt).not.toMatch(/apolonia|dizon|manila/i);
+
+    const directFallback = formatNpcPortraitPrompt(
+      apoloniaProposal,
+      "adult female forensic accountant",
+      { variantIndex: 0 },
+    );
+    expect(directFallback.prompt).toContain("Filipino");
+
+    const identity = makeIdentity({
+      complexionAndMarks: "olive skin with subtle under-eye shadows",
+      hairAndGrooming: "short wavy auburn hair pinned to one side",
+      attireAndAccessories: "tailored charcoal blazer with lanyard badge",
+    });
+    const enrichedPrompt = assembleNpcPortraitPrompt(
+      apoloniaProposal,
+      subject,
+      {
+        variantIndex: 0,
+        identity,
+      },
+    );
+    expect(enrichedPrompt.prompt).toContain("Filipino forensic accountant");
+    expect(enrichedPrompt.prompt).toContain("olive skin");
+    expect(enrichedPrompt.prompt).not.toMatch(/apolonia|dizon|manila/i);
+  });
+
+  it("compacts intendedIdentity and rejects ethnicity/nationality on ReviewedPortraitIdentitySchema", () => {
+    const apoloniaContext = requestedIdentityContext("nationality", "filipino");
+    const intended = toIntendedPortraitIdentity(apoloniaContext)!;
+    expect(IntendedPortraitIdentitySchema.parse(intended)).toEqual(intended);
+    expect(Object.keys(intended.facets)).toEqual(["nationality"]);
+    expect(
+      new TextEncoder().encode(JSON.stringify(intended)).length,
+    ).toBeLessThanOrEqual(INTENDED_IDENTITY_MAX_BYTES);
+
+    const reviewed = {
+      schemaVersion: 1 as const,
+      reviewState: "approved" as const,
+      visibleFeatures: {
+        apparentAge: "mid thirties",
+        presentation: "female",
+        complexion: "medium-brown",
+        hairColour: "black",
+        hairTexture: "wavy",
+      },
+      notes: "Confirmed visible lighting and hair cues.",
+    };
+    expect(ReviewedPortraitIdentitySchema.parse(reviewed)).toEqual(reviewed);
+    expect(
+      new TextEncoder().encode(JSON.stringify(reviewed)).length,
+    ).toBeLessThanOrEqual(REVIEWED_IDENTITY_MAX_BYTES);
+
+    // Structurally forbids ethnicity/nationality/culturalHeritage on human review
+    for (const forbidden of [
+      { ...reviewed, nationality: ["filipino"] },
+      { ...reviewed, ethnicity: "filipino" },
+      {
+        ...reviewed,
+        visibleFeatures: {
+          ...reviewed.visibleFeatures,
+          nationality: "filipino",
+        },
+      },
+      {
+        ...reviewed,
+        visibleFeatures: {
+          ...reviewed.visibleFeatures,
+          culturalHeritage: "filipino",
+        },
+      },
+    ]) {
+      expect(ReviewedPortraitIdentitySchema.safeParse(forbidden).success).toBe(
+        false,
+      );
+    }
+
+    // Accepts legacy promptVersion 1 alongside promptVersion 2
+    expect(
+      NpcVisualIdentityProvenanceSchema.parse({
+        schemaVersion: 1,
+        promptVersion: 1,
+        source: "llm",
+        model: "luna-fast",
+        identity: makeIdentity(),
+      }).promptVersion,
+    ).toBe(1);
   });
 });

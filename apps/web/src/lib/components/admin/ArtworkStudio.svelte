@@ -5,7 +5,10 @@
    * closing it aborts generation and drops them.
    */
   import { untrack } from "svelte";
-  import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
+  import type {
+    ArtworkAsset,
+    ReviewedPortraitIdentity,
+  } from "@codex/adventure-artwork-engine";
   import {
     summarizeNpcVisualIdentity,
     type ArtProposal,
@@ -31,10 +34,10 @@
     type PublishedVariant,
   } from "#lib/services/admin/artwork-curation.js";
   import {
+    attemptStudioCommit,
     buildStudioCatalogueEntry,
     buildStudioGenerateContext,
     canPublishStudioAsset,
-    commitStudioCatalogueAsset,
     computeStudioIdProblem,
     createObjectUrlTracker,
     executeStudioGeneration,
@@ -136,6 +139,7 @@
     null,
   );
   let generatedMeta = $state<StudioGeneratedMeta | null>(null);
+  let identityReview = $state<ReviewedPortraitIdentity | null>(null);
   let variantUrls = $state<Record<"preview" | "display", string> | null>(null);
   let published = $state<Record<
     "preview" | "display",
@@ -157,6 +161,7 @@
     variantUrls = null;
     variants = null;
     generatedMeta = null;
+    identityReview = null;
   }
 
   function syncPromptForIdentity(nextIdentity: NpcVisualIdentity | null) {
@@ -170,10 +175,18 @@
     syncPromptForIdentity(acceptedIdentity);
   }
 
-  function applyIdentitySnapshot(resolved: StoredStudioIdentity) {
+  function applyIdentitySnapshot(
+    resolved: StoredStudioIdentity,
+    syncPrompt = false,
+  ) {
     acceptedIdentity = resolved.identity;
     identityMeta = resolved.meta;
     identityState = resolved.status === "ready" ? "ready" : "fallback";
+    if (syncPrompt) syncPromptForIdentity(resolved.identity);
+  }
+
+  function isStaleRoll(signal: AbortSignal, rollId: number): boolean {
+    return disposed || signal.aborted || rollId !== activeIdentityRoll;
   }
 
   async function loadOrRollIdentity(
@@ -185,12 +198,13 @@
     const composition = $state.snapshot(npcPlan.plan.composition);
     const cached = options.forceRoll
       ? null
-      : readStoredStudioIdentity(identityStorage, proposal.key, composition);
-    if (cached) {
-      applyIdentitySnapshot(cached);
-      syncPromptForIdentity(cached.identity);
-      return;
-    }
+      : readStoredStudioIdentity(
+          identityStorage,
+          proposal.key,
+          composition,
+          proposal.identityContext,
+        );
+    if (cached) return applyIdentitySnapshot(cached, true);
     const reqController = new AbortController();
     identityController = reqController;
     acceptedIdentity = null;
@@ -208,11 +222,8 @@
       signal: reqController.signal,
     });
     if (identityController === reqController) identityController = null;
-    const stale =
-      disposed || reqController.signal.aborted || rollId !== activeIdentityRoll;
-    if (!resolved || stale) return;
-    applyIdentitySnapshot(resolved);
-    syncPromptForIdentity(resolved.identity);
+    if (!resolved || isStaleRoll(reqController.signal, rollId)) return;
+    applyIdentitySnapshot(resolved, true);
   }
 
   function rollNewIdentity() {
@@ -273,16 +284,23 @@
     if (outcome.resolvedIdentity)
       applyIdentitySnapshot(outcome.resolvedIdentity);
     if (outcome.updatedPrompt) prompt = outcome.updatedPrompt;
-    sourceUrl = outcome.sourceUrl;
-    variants = outcome.variants;
-    variantUrls = outcome.variantUrls;
-    generatedMeta = outcome.meta;
+    ({
+      sourceUrl,
+      variants,
+      variantUrls,
+      meta: generatedMeta,
+      defaultReview: identityReview,
+    } = outcome);
   }
 
-  async function runGenerationAttempt(
-    ctx: ReturnType<typeof captureGenerateContext>,
-    signal: AbortSignal,
-  ) {
+  async function generate() {
+    if (generating || publishing || published || !prompt.trim()) return;
+    const ctx = captureGenerateContext();
+    discardGeneration();
+    generating = true;
+    error = "";
+    warning = "";
+    const req = (controller = new AbortController());
     try {
       const outcome = await executeStudioGeneration({
         service,
@@ -297,13 +315,12 @@
         prompt,
         promptDirty,
         ...ctx,
-        signal,
+        signal: req.signal,
       });
       if (outcome) applyGenerationOutcome(outcome);
     } catch (cause) {
-      if (!disposed && !signal.aborted) {
+      if (!disposed && !req.signal.aborted)
         error = formatGenerationFailure(cause);
-      }
     } finally {
       if (!disposed) {
         generating = false;
@@ -312,17 +329,6 @@
       }
       controller = null;
     }
-  }
-
-  async function generate() {
-    if (generating || publishing || published || !prompt.trim()) return;
-    const ctx = captureGenerateContext();
-    discardGeneration();
-    generating = true;
-    error = "";
-    warning = "";
-    controller = new AbortController();
-    await runGenerationAttempt(ctx, controller.signal);
   }
 
   const idProblem = $derived(
@@ -365,36 +371,6 @@
     if (published) await addToCatalogue();
   }
 
-  async function commitAssetToDraft(asset: ArtworkAsset) {
-    adding = true;
-    try {
-      const result = await commitStudioCatalogueAsset({
-        vocabularyService,
-        identityStorage,
-        token,
-        proposal,
-        asset,
-        reviewer,
-        generatedComposition: generatedMeta?.composition ?? null,
-      });
-      if (disposed) return;
-      if (result.auditFailed) {
-        warning = "Added, but the audit log could not record it.";
-      }
-      added = true;
-      onadded?.(asset);
-    } catch (cause) {
-      if (!disposed) {
-        addError = formatAdminFailure(
-          cause,
-          "Could not add the artwork to the catalogue draft.",
-        );
-      }
-    } finally {
-      if (!disposed) adding = false;
-    }
-  }
-
   async function addToCatalogue() {
     if (!entry || adding || added) return;
     addError = "";
@@ -402,7 +378,26 @@
       addError = `The catalogue would reject this entry: ${entryProblem}`;
       return;
     }
-    await commitAssetToDraft(entry);
+    adding = true;
+    const outcome = await attemptStudioCommit({
+      vocabularyService,
+      identityStorage,
+      token,
+      proposal,
+      asset: entry,
+      reviewer,
+      generatedComposition: generatedMeta?.composition ?? null,
+    });
+    if (disposed) return;
+    adding = false;
+    if (!outcome.ok) {
+      addError = outcome.message;
+      return;
+    }
+    if (outcome.auditFailed)
+      warning = "Added, but the audit log could not record it.";
+    added = true;
+    onadded?.(entry);
   }
 
   const entry = $derived(
@@ -412,6 +407,9 @@
           id: publishedId ?? id,
           alt,
           meta: generatedMeta,
+          identityReview: identityReview
+            ? $state.snapshot(identityReview)
+            : null,
           published,
           vocabulary,
         })
@@ -450,6 +448,7 @@
       {identityState}
       identity={acceptedIdentity}
       meta={identityMeta}
+      identityContext={proposal.identityContext}
       {promptMode}
       {promptDirty}
       showCompare={showPromptCompare}
@@ -481,6 +480,10 @@
     {variantUrls}
     bind:id
     bind:alt
+    bind:identityReview
+    {proposal}
+    {generatedMeta}
+    visualIdentity={acceptedIdentity}
     {idProblem}
     {publishing}
     {published}

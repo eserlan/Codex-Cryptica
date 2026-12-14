@@ -8,6 +8,8 @@ export interface SessionEntity {
   content: string;
   lore?: string;
   labels: string[];
+  /** Ephemeral visual cues used for share portrait matching, never saved as Vault tags. */
+  visualCues?: string[];
   status: "active" | "draft";
   reuseEnabled: boolean;
   pinned: boolean;

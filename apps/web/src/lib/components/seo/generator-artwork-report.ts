@@ -20,6 +20,8 @@ import { featureFlags } from "#lib/stores/feature-flags.svelte";
 
 interface Dependencies {
   enabled: (signal: AbortSignal) => Promise<boolean>;
+  /** Explicit gate for preserving `npcIdentity` on outgoing v4 NPC payloads; defaults to `false`. */
+  identityEnabled?: (signal: AbortSignal) => Promise<boolean> | boolean;
   catalogue: () => Promise<readonly ArtworkAsset[] | null>;
   /** The catalogue's readiness, with the seed's version. Defaults to hashing the assets. */
   readiness?: () => Promise<ArtworkCatalogueReadiness | null>;
@@ -192,8 +194,16 @@ export class GeneratorArtworkReporter {
       (await this.deps.readiness?.()) ?? (await readyArtworkCatalogue(assets))
     );
   }
+  private async preparePayload(
+    row: OriginDemand,
+    signal: AbortSignal,
+  ): Promise<string> {
+    if (row.npcIdentity === undefined) return JSON.stringify(row);
+    if (await this.deps.identityEnabled?.(signal)) return JSON.stringify(row);
+    const { npcIdentity: _ignored, ...stripped } = row;
+    return JSON.stringify(stripped);
+  }
   private async send(row: OriginDemand, signal: AbortSignal) {
-    const body = JSON.stringify(row);
     for (let attempt = 1; attempt <= 3; attempt++) {
       if (
         signal.aborted ||
@@ -201,6 +211,8 @@ export class GeneratorArtworkReporter {
         signal.aborted
       )
         return;
+      const body = await this.preparePayload(row, signal);
+      if (signal.aborted) return;
       const response = await this.deps.post(
         this.deps.url().replace(/\/+$/, "") + "/api/artwork-demand/v4",
         {
@@ -260,18 +272,25 @@ function eligible() {
 export function browserReporter() {
   let refreshedAt = 0;
   let pending: Promise<boolean> | undefined;
+  const ensureFlags = async (signal: AbortSignal) => {
+    if (!eligible()) return false;
+    if (Date.now() - refreshedAt >= 60000) {
+      pending ??= featureFlags.refresh(signal).finally(() => {
+        pending = undefined;
+      });
+      if (!(await pending)) return false;
+      refreshedAt = Date.now();
+    }
+    return eligible();
+  };
   return new GeneratorArtworkReporter({
-    enabled: async (signal) => {
-      if (!eligible()) return false;
-      if (Date.now() - refreshedAt >= 60000) {
-        pending ??= featureFlags.refresh(signal).finally(() => {
-          pending = undefined;
-        });
-        if (!(await pending)) return false;
-        refreshedAt = Date.now();
-      }
-      return eligible() && featureFlags.isEnabled("artworkDemandTelemetry");
-    },
+    enabled: async (signal) =>
+      (await ensureFlags(signal)) &&
+      featureFlags.isEnabled("artworkDemandTelemetry"),
+    identityEnabled: async (signal) =>
+      (await ensureFlags(signal)) &&
+      featureFlags.isEnabled("artworkDemandTelemetry") &&
+      featureFlags.isEnabled("identityDemandTelemetry"),
     catalogue: () => defaultArtworkCatalogue.get(),
     readiness: () => defaultArtworkCatalogue.readiness(),
     url: resolveOracleProxyUrl,

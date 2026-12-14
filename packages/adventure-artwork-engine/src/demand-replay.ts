@@ -18,6 +18,11 @@ import {
 } from "./demand-telemetry";
 import type { ReadyArtworkCatalogue } from "./demand-payload";
 import { matchArtworkWithEvidence } from "./matching";
+import { npcIdentityQueryFromDemand } from "./identity-matching";
+import {
+  parseNpcIdentityDemand,
+  type NpcIdentityDemand,
+} from "./vocabulary/identity-demand";
 import {
   getActiveArtworkVocabulary,
   getBundledArtworkVocabulary,
@@ -69,6 +74,7 @@ const historicalSchema = z.object({
     .transform((value) => new Date(value).toISOString())
     .nullish()
     .default(null),
+  npcIdentity: z.unknown().optional(),
 });
 type HistoricalInput = z.infer<typeof historicalSchema>;
 
@@ -77,8 +83,24 @@ const exportSchema = z.object({
   countUnit: z.literal("observations").optional(),
 });
 
+const demandExportSchema = z.object({
+  items: z.array(z.unknown()),
+  countUnit: z.literal("observations").optional(),
+  identityDemand: z.unknown().optional(),
+});
+
 export function parseDemandReplayExport(input: unknown): unknown[] {
   return exportSchema.parse(input).items;
+}
+
+export function parseDemandExport(input: unknown): {
+  items: unknown[];
+  identityDemand?: unknown;
+} {
+  const parsed = demandExportSchema.parse(input);
+  return parsed.identityDemand !== undefined
+    ? { items: parsed.items, identityDemand: parsed.identityDemand }
+    : { items: parsed.items };
 }
 
 function validHistoricalCues(
@@ -172,6 +194,7 @@ function projectHistorical(
   count: number,
   verified: boolean,
   unknownVocabulary: boolean,
+  npcIdentity?: NpcIdentityDemand,
 ) {
   // Historical IDs may have disappeared from the current catalogue. Withhold an
   // unverifiable ID rather than exposing a private identifier or losing its count.
@@ -198,6 +221,7 @@ function projectHistorical(
     displayStatus: row.displayStatus,
     observationCount: count,
     lastSeenAt: row.lastSeenAt,
+    ...(npcIdentity ? { npcIdentity } : {}),
   };
 }
 
@@ -234,11 +258,19 @@ function parseHistorical(
           getBundledArtworkVocabulary())
         : getBundledArtworkVocabulary();
   if (count === undefined || !validHistoricalRow(row, vocabulary)) return null;
+  let npcIdentity: NpcIdentityDemand | undefined;
+  if (row.npcIdentity !== undefined && row.npcIdentity !== null) {
+    if (row.type !== "npc") return null;
+    const parsedIdentity = parseNpcIdentityDemand(row.npcIdentity);
+    if (!parsedIdentity) return null;
+    npcIdentity = parsedIdentity;
+  }
   return projectHistorical(
     row,
     count,
     verifiedHistoricalId(row, knownAssetIds),
     vocabulary === undefined,
+    npcIdentity,
   );
 }
 
@@ -263,11 +295,16 @@ function replayCandidate(
   catalogue: ReadyArtworkCatalogue,
 ) {
   const retiredCues = retiredCuesOf(historical);
+  const npcIdentity =
+    historical.type === "npc" && historical.npcIdentity
+      ? npcIdentityQueryFromDemand(historical.npcIdentity)
+      : undefined;
   const candidate = matchArtworkWithEvidence(assets, {
     type: historical.type,
     genre: historical.genre,
     primaryCues: historical.knownCues,
     demographicCues: historical.demographicCues,
+    ...(npcIdentity ? { npcIdentity } : {}),
   });
   return {
     historical,
@@ -280,6 +317,12 @@ function replayCandidate(
           ? candidate.asset.id
           : null,
       candidateQuality: qualityOfEvidence(candidate?.evidence),
+      ...(npcIdentity
+        ? {
+            identityCoverage:
+              candidate?.evidence.identityCoverage ?? ("unmatched" as const),
+          }
+        : {}),
       ...(retiredCues.length ? { retiredCues } : {}),
     },
   };

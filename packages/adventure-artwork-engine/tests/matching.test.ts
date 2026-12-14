@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { matchArtwork, matchArtworkWithEvidence } from "../src/matching";
+import { readApprovedAssetIdentity } from "../src/identity-matching";
+import { applyArtworkTagOverrides } from "../src/vocabulary/tags";
+import {
+  BUNDLED_ARTWORK_VOCABULARY,
+  compileArtworkVocabulary,
+} from "../src/vocabulary";
 import type { ArtworkAsset } from "../src/catalogue";
 import { seedArtwork } from "../src/catalogue/seed";
 const asset = (
@@ -806,4 +812,463 @@ it("abstains from ancestry-only NPC substitution when an explicit structured cue
       hasUnmappedPersonCue: true,
     })?.id,
   ).toBe("npc-fantasy-worker-01");
+});
+
+it("keeps matchArtwork and matchArtworkWithEvidence invariant when NPC metadata layers are added (#5963)", () => {
+  const baseNpc: ArtworkAsset = {
+    ...asset("npc-contemporary-official-01", {
+      type: "npc",
+      genres: ["contemporary"],
+      primaryCues: ["official"],
+      moodCues: [],
+      demographicCues: ["adult", "female"],
+    }),
+  };
+  const enrichedNpc: ArtworkAsset = {
+    ...baseNpc,
+    provenance: {
+      ...baseNpc.provenance,
+      intendedIdentity: {
+        version: 1,
+        variantMode: "requested-identity",
+        signalOrigin: "public-generator",
+        representativeVariantSuggested: false,
+        nonDeterministicContext: true,
+        facets: {
+          nationality: {
+            requirement: "requested",
+            status: "explicit",
+            values: ["filipino"],
+          },
+        },
+      },
+      visualIdentity: {
+        schemaVersion: 1,
+        promptVersion: 2,
+        source: "llm",
+        model: "luna-fast",
+        identity: {
+          apparentAge: "mid thirties",
+          physique: "lean build",
+          presentation: "female",
+          faceMorphology: "oval face, dark eyes",
+          hairAndGrooming: "wavy black hair",
+          complexionAndMarks: "medium-brown skin",
+          attireAndAccessories: "charcoal blazer",
+        },
+      },
+    },
+    review: {
+      ...baseNpc.review,
+      identityReview: {
+        schemaVersion: 1,
+        reviewState: "approved",
+        visibleFeatures: {
+          complexion: "medium-brown",
+          hairColour: "black",
+          hairTexture: "wavy",
+        },
+      },
+    },
+  };
+
+  const query = {
+    type: "npc" as const,
+    genre: "contemporary" as const,
+    primaryCues: ["official"],
+    demographicCues: ["adult", "female"],
+  };
+  expect(matchArtwork([enrichedNpc], query)?.id).toBe(
+    matchArtwork([baseNpc], query)?.id,
+  );
+  expect(matchArtworkWithEvidence([enrichedNpc], query)?.evidence).toEqual(
+    matchArtworkWithEvidence([baseNpc], query)?.evidence,
+  );
+});
+
+describe("identity-aware matching (#5964)", () => {
+  const makeReviewedNpc = (
+    id: string,
+    opts: {
+      primaryCues?: string[];
+      demographicCues?: string[];
+      genres?: ArtworkAsset["genres"];
+      reviewState?: "approved" | "adjusted" | "unverified";
+      visibleFeatures?: {
+        complexion?: string;
+        hairColour?: string;
+        hairTexture?: string;
+      };
+      nationality?: string[];
+      culturalHeritage?: string[];
+      withdrawn?: boolean;
+    } = {},
+  ): ArtworkAsset => {
+    const base = asset(id, {
+      type: "npc",
+      genres: opts.genres ?? ["fantasy"],
+      primaryCues: opts.primaryCues ?? ["guard"],
+      moodCues: [],
+      demographicCues: opts.demographicCues ?? ["female", "adult"],
+      withdrawn: opts.withdrawn,
+    });
+    return {
+      ...base,
+      provenance: {
+        ...base.provenance,
+        ...(opts.nationality || opts.culturalHeritage
+          ? {
+              intendedIdentity: {
+                version: 1,
+                variantMode: "requested-identity",
+                signalOrigin: "public-generator",
+                representativeVariantSuggested: false,
+                nonDeterministicContext: true,
+                facets: {
+                  ...(opts.nationality
+                    ? {
+                        nationality: {
+                          requirement: "requested" as const,
+                          status: "explicit" as const,
+                          values: opts.nationality,
+                        },
+                      }
+                    : {}),
+                  ...(opts.culturalHeritage
+                    ? {
+                        culturalHeritage: {
+                          requirement: "requested" as const,
+                          status: "explicit" as const,
+                          values: opts.culturalHeritage,
+                        },
+                      }
+                    : {}),
+                },
+              },
+            }
+          : {}),
+        visualIdentity: {
+          schemaVersion: 1,
+          promptVersion: 2,
+          source: "llm",
+          model: "luna-fast",
+          identity: {
+            apparentAge: "adult",
+            physique: "athletic",
+            presentation: "female",
+            faceMorphology: "unparsed prose",
+            hairAndGrooming: "bright blonde straight hair in prose",
+            complexionAndMarks: "pale porcelain skin in prose",
+            attireAndAccessories: "cloak",
+          },
+        },
+      },
+      review: {
+        ...base.review,
+        ...(opts.reviewState
+          ? {
+              identityReview: {
+                schemaVersion: 1,
+                reviewState: opts.reviewState,
+                visibleFeatures: opts.visibleFeatures ?? {},
+              },
+            }
+          : {}),
+      },
+    };
+  };
+
+  it("reads only approved/adjusted identityReview and ignores unverified, withdrawn, and visualIdentity prose", () => {
+    const unverified = makeReviewedNpc("npc-unverified", {
+      reviewState: "unverified",
+      nationality: ["filipino"],
+      visibleFeatures: { complexion: "medium-brown", hairColour: "black" },
+    });
+    const withdrawn = makeReviewedNpc("npc-withdrawn", {
+      reviewState: "approved",
+      withdrawn: true,
+      visibleFeatures: { complexion: "medium-brown" },
+    });
+    const adjusted = makeReviewedNpc("npc-adjusted", {
+      reviewState: "adjusted",
+      nationality: ["filipino"],
+      culturalHeritage: ["southeast-asian"],
+      visibleFeatures: {
+        complexion: "medium-brown",
+        hairColour: "black",
+        hairTexture: "wavy",
+      },
+    });
+    const place = asset("loc-1", { type: "location" });
+
+    expect(readApprovedAssetIdentity(unverified)).toBeNull();
+    expect(readApprovedAssetIdentity(withdrawn)).toBeNull();
+    expect(readApprovedAssetIdentity(place)).toBeNull();
+    expect(readApprovedAssetIdentity(adjusted)).toEqual({
+      reviewState: "adjusted",
+      nationality: ["filipino"],
+      culturalHeritage: ["southeast-asian"],
+      complexion: "medium-brown",
+      hairColour: ["black"],
+      hairTexture: "wavy",
+    });
+  });
+
+  it("elevates compatible reviewed visual features and excludes explicit visual contradictions", () => {
+    const unlabelled = asset("npc-guard-legacy", {
+      type: "npc",
+      primaryCues: ["guard"],
+      moodCues: [],
+      demographicCues: ["female", "adult"],
+    });
+    const paleStraight = makeReviewedNpc("npc-guard-pale", {
+      reviewState: "approved",
+      visibleFeatures: {
+        complexion: "pale",
+        hairColour: "blonde",
+        hairTexture: "straight",
+      },
+    });
+    const adjacent = makeReviewedNpc("npc-guard-adjacent", {
+      reviewState: "approved",
+      visibleFeatures: {
+        complexion: "tan",
+        hairColour: "dark-brown",
+        hairTexture: "curly",
+      },
+    });
+    const exact = makeReviewedNpc("npc-guard-exact", {
+      reviewState: "adjusted",
+      visibleFeatures: {
+        complexion: "medium-brown",
+        hairColour: "black",
+        hairTexture: "wavy",
+      },
+    });
+
+    const query = {
+      type: "npc" as const,
+      genre: "fantasy" as const,
+      primaryCues: ["guard"],
+      demographicCues: ["female", "adult"],
+      npcIdentity: {
+        complexionStatus: "explicit" as const,
+        complexion: "medium-brown",
+        hairColourStatus: "explicit" as const,
+        hairColour: ["black"],
+        hairTextureStatus: "explicit" as const,
+        hairTexture: "wavy",
+      },
+    };
+
+    // Exact beats adjacent, unlabelled, and incompatible pale/straight.
+    const best = matchArtworkWithEvidence(
+      [unlabelled, paleStraight, adjacent, exact],
+      query,
+    );
+    expect(best?.asset.id).toBe("npc-guard-exact");
+    expect(best?.evidence.coverage).toBe("complete");
+    expect(best?.evidence.identityCoverage).toBe("complete");
+
+    // Adjacent beats unlabelled, with partial identity coverage.
+    const next = matchArtworkWithEvidence([unlabelled, adjacent], query);
+    expect(next?.asset.id).toBe("npc-guard-adjacent");
+    expect(next?.evidence.coverage).toBe("partial");
+    expect(next?.evidence.identityCoverage).toBe("partial");
+
+    // Unlabelled remains usable with partial coverage (never exact/complete).
+    const legacy = matchArtworkWithEvidence([unlabelled], query);
+    expect(legacy?.asset.id).toBe("npc-guard-legacy");
+    expect(legacy?.evidence.coverage).toBe("partial");
+    expect(legacy?.evidence.identityCoverage).toBe("unlabelled");
+
+    // Only contradictory reviewed portrait exists -> abstain cleanly (null).
+    expect(matchArtworkWithEvidence([paleStraight], query)).toBeNull();
+  });
+
+  it("never hard-rejects on nationality or culturalHeritage and never infers complexion from them", () => {
+    const koreanPortrait = makeReviewedNpc("npc-korean", {
+      reviewState: "approved",
+      nationality: ["korean"],
+      visibleFeatures: { complexion: "fair" },
+    });
+    const unlabelledPortrait = asset("npc-unlabelled", {
+      type: "npc",
+      primaryCues: ["guard"],
+      moodCues: [],
+      demographicCues: ["female", "adult"],
+    });
+
+    const filipinoQuery = {
+      type: "npc" as const,
+      genre: "fantasy" as const,
+      primaryCues: ["guard"],
+      demographicCues: ["female", "adult"],
+      npcIdentity: {
+        nationalityStatus: "explicit" as const,
+        nationality: ["filipino"],
+      },
+    };
+
+    // Korean portrait is not hard-rejected when it is the only option,
+    // though an unlabelled portrait ranks ahead of a mismatched nationality (-2 vs 0).
+    expect(matchArtwork([koreanPortrait], filipinoQuery)?.id).toBe(
+      "npc-korean",
+    );
+    expect(
+      matchArtwork([koreanPortrait, unlabelledPortrait], filipinoQuery)?.id,
+    ).toBe("npc-unlabelled");
+
+    // Distinct nationality + culturalHeritage (British + West-African + dark-brown):
+    // British never rejects or conflicts with dark-brown complexion.
+    const britishWestAfrican = makeReviewedNpc("npc-british-wa", {
+      reviewState: "approved",
+      nationality: ["british"],
+      culturalHeritage: ["west-african"],
+      visibleFeatures: { complexion: "dark-brown", hairTexture: "coily" },
+    });
+    const match = matchArtworkWithEvidence([britishWestAfrican], {
+      type: "npc",
+      genre: "fantasy",
+      primaryCues: ["guard"],
+      demographicCues: ["female", "adult"],
+      npcIdentity: {
+        nationalityStatus: "explicit",
+        nationality: ["british"],
+        culturalHeritageStatus: "explicit",
+        culturalHeritage: ["west-african"],
+        complexionStatus: "explicit",
+        complexion: "dark-brown",
+        hairTextureStatus: "explicit",
+        hairTexture: "coily",
+      },
+    });
+    expect(match?.asset.id).toBe("npc-british-wa");
+    expect(match?.evidence.identityCoverage).toBe("complete");
+    expect(match?.evidence.coverage).toBe("complete");
+  });
+
+  it("keeps role, ancestry, gender, and age strictly ahead of all identity bonuses", () => {
+    const matchingDemographicsOnly = asset("npc-guard-female-aged", {
+      type: "npc",
+      primaryCues: ["guard"],
+      moodCues: [],
+      demographicCues: ["female", "aged"],
+    });
+    const missingAgeFullIdentity = makeReviewedNpc("npc-guard-female-no-age", {
+      reviewState: "approved",
+      nationality: ["filipino"],
+      culturalHeritage: ["filipino"],
+      demographicCues: ["female"],
+      visibleFeatures: {
+        complexion: "medium-brown",
+        hairColour: "black",
+        hairTexture: "wavy",
+      },
+    });
+    const nonHumanHumanMismatch = makeReviewedNpc("npc-human-matching-skin", {
+      reviewState: "approved",
+      primaryCues: ["human", "wizard"],
+      demographicCues: ["female", "adult"],
+      visibleFeatures: { complexion: "medium-brown" },
+    });
+
+    // Core demographic (aged) outranks all 5 matching identity facets.
+    expect(
+      matchArtwork([missingAgeFullIdentity, matchingDemographicsOnly], {
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: ["guard"],
+        demographicCues: ["female", "aged"],
+        npcIdentity: {
+          nationalityStatus: "explicit",
+          nationality: ["filipino"],
+          culturalHeritageStatus: "explicit",
+          culturalHeritage: ["filipino"],
+          complexionStatus: "explicit",
+          complexion: "medium-brown",
+          hairColourStatus: "explicit",
+          hairColour: ["black"],
+          hairTextureStatus: "explicit",
+          hairTexture: "wavy",
+        },
+      })?.id,
+    ).toBe("npc-guard-female-aged");
+
+    // Fantasy ancestry conflict still abstains even when complexion matches.
+    expect(
+      matchArtwork([nonHumanHumanMismatch], {
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: ["orc", "wizard"],
+        demographicCues: ["female", "adult"],
+        npcIdentity: {
+          complexionStatus: "explicit",
+          complexion: "medium-brown",
+        },
+      }),
+    ).toBeNull();
+  });
+
+  it("ignores ambiguous/contradictory query facets and non-NPC npcIdentity, and preserves metadata across tag overrides", () => {
+    const palePortrait = makeReviewedNpc("npc-pale", {
+      reviewState: "approved",
+      visibleFeatures: { complexion: "pale" },
+    });
+    // Ambiguous complexion does not trigger exclusion against pale.
+    const match = matchArtworkWithEvidence([palePortrait], {
+      type: "npc",
+      genre: "fantasy",
+      primaryCues: ["guard"],
+      demographicCues: ["female", "adult"],
+      npcIdentity: {
+        complexionStatus: "ambiguous",
+        complexion: "dark-brown",
+        nationalityStatus: "contradictory",
+        nationality: ["filipino"],
+      },
+    });
+    expect(match?.asset.id).toBe("npc-pale");
+    expect(match?.evidence.identityCoverage).toBe("not-requested");
+    expect(match?.evidence.coverage).toBe("complete");
+
+    // Non-NPC subjects ignore npcIdentity.
+    const loc = asset("loc-forest", { type: "location" });
+    expect(
+      matchArtworkWithEvidence([loc], {
+        type: "location",
+        genre: "fantasy",
+        primaryCues: ["forest"],
+        npcIdentity: {
+          complexionStatus: "explicit",
+          complexion: "dark-brown",
+        },
+      })?.evidence.identityCoverage,
+    ).toBe("not-requested");
+
+    // Vocabulary tag overrides preserve intendedIdentity and identityReview.
+    const vocab = compileArtworkVocabulary(BUNDLED_ARTWORK_VOCABULARY);
+    const tagged = applyArtworkTagOverrides([palePortrait], {
+      ...vocab,
+      bundled: false,
+      assetTags: new Map([
+        [
+          `${palePortrait.id}@${palePortrait.version}`,
+          {
+            id: palePortrait.id,
+            version: palePortrait.version,
+            primaryCues: ["guard"],
+            settingCues: [],
+            moodCues: [],
+            timeCues: [],
+            demographicCues: ["female", "adult"],
+            excludes: [],
+          },
+        ],
+      ]),
+    });
+    expect(tagged.assets[0]?.review.identityReview).toEqual(
+      palePortrait.review.identityReview,
+    );
+  });
 });

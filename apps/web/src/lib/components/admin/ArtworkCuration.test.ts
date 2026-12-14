@@ -1098,6 +1098,277 @@ describe("artwork curation: studio", () => {
     expect(generateSpy.mock.calls[0]?.[1].npcCandidate).toBeUndefined();
     expect(studio.queryByText("Rolling visual identity…")).toBeNull();
   });
+
+  it("renders requested context and pre-publish observable metadata review for identity-aware NPC proposals (#5963)", async () => {
+    sessionStorage.clear();
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(makeDraft());
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+    const addAsset = vi
+      .spyOn(vocabularyService, "addAsset")
+      .mockImplementation(async (_token, asset) => ({
+        assetId: asset.id,
+        draftRevision: 1,
+      }));
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+    vi.spyOn(service, "saveReviews").mockImplementation(
+      async (_token, next) => ({
+        reviews: next,
+      }),
+    );
+    const identityDemandExport = {
+      protocolVersion: 1 as const,
+      countUnit: "facet-observations" as const,
+      coverageCountUnit: "observations" as const,
+      thresholds: { minObservations: 5, minDays: 2 },
+      retentionDays: 180,
+      coverage: {
+        explicit: 10,
+        unspecified: 0,
+        ambiguous: 0,
+        contradictory: 0,
+        historicalUnknown: 0,
+      },
+      items: [
+        {
+          requestedGenre: "contemporary" as const,
+          roleCue: "official",
+          facet: "nationality" as const,
+          value: "filipino",
+          outcomeBucket: "missing" as const,
+          observationCount: 10,
+          distinctDays: 3,
+        },
+      ],
+      coarseItems: [],
+      statusSummary: [],
+      suppressed: { cells: 0, observations: 0 },
+      truncated: false,
+    };
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [],
+      truncated: false,
+      identityDemand: identityDemandExport,
+    });
+
+    const filipinoIdentity = {
+      apparentAge: "early thirties",
+      physique: "lean, poised build",
+      presentation: "female",
+      faceMorphology: "oval face, warm dark eyes, defined cheekbones",
+      hairAndGrooming: "wavy black hair pinned at the nape",
+      complexionAndMarks: "medium-brown skin with a faint chin mole",
+      attireAndAccessories: "tailored charcoal blazer over crisp collar",
+    };
+    const enrichSpy = vi.spyOn(service, "enrichIdentity").mockResolvedValue({
+      status: "ready",
+      identity: filipinoIdentity,
+      meta: {
+        schemaVersion: 1,
+        promptVersion: 2,
+        source: "llm",
+        model: "luna-fast",
+      },
+    });
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-2",
+      visualIdentity: filipinoIdentity,
+      identityMeta: {
+        schemaVersion: 1,
+        promptVersion: 2,
+        source: "llm",
+        model: "luna-fast",
+      },
+    });
+    vi.spyOn(service, "upload").mockImplementation(
+      async (_token, _id, variant) =>
+        variant === "display"
+          ? uploaded("display", 768, 1024)
+          : uploaded("preview", 240, 320),
+    );
+
+    render(ArtworkCuration, {
+      props: {
+        service,
+        token: "admin",
+        vocabularyService,
+        storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+      },
+    });
+
+    const studio = await openStudio(service);
+    const requestedBlock = await studio.findByTestId(
+      "portrait-requested-context",
+    );
+    expect(requestedBlock.textContent).toContain("nationality: filipino");
+    expect(
+      enrichSpy.mock.calls[0]?.[1].proposal.identityContext?.facets.nationality
+        ?.values,
+    ).toEqual(["filipino"]);
+
+    const promptInput = studio.getByLabelText(/Prompt/) as HTMLTextAreaElement;
+    expect(promptInput.value).toContain("Filipino official");
+
+    await fireEvent.click(studio.getByRole("button", { name: /^Generate$/ }));
+    const reviewPanel = await studio.findByTestId("portrait-metadata-review");
+    expect(reviewPanel.textContent!.replace(/\s+/g, " ")).toContain(
+      "never ethnicity or nationality",
+    );
+
+    // Operator edits observable complexion and review state before publishing
+    const stateSelect = studio.getByLabelText("Identity review state");
+    await fireEvent.change(stateSelect, { target: { value: "adjusted" } });
+    const complexionInput = studio.getByLabelText("Observed complexion");
+    await fireEvent.input(complexionInput, {
+      target: { value: "medium-brown" },
+    });
+    const notesInput = studio.getByLabelText("Review notes");
+    await fireEvent.input(notesInput, {
+      target: { value: "Verified crisp lighting." },
+    });
+
+    await fireEvent.click(
+      await studio.findByRole("button", { name: /^Publish$/ }),
+    );
+    await studio.findByTestId("catalogue-added");
+    const addedAsset = addAsset.mock.calls[0][1];
+    expect(
+      addedAsset.provenance.intendedIdentity?.facets.nationality?.values,
+    ).toEqual(["filipino"]);
+    expect(addedAsset.review.identityReview).toEqual({
+      schemaVersion: 1,
+      reviewState: "adjusted",
+      visibleFeatures: {
+        apparentAge: "early thirties",
+        presentation: "female",
+        complexion: "medium-brown",
+      },
+      notes: "Verified crisp lighting.",
+    });
+  });
+
+  it("defaults identityReview to adjusted after manual prompt edit and preserves requested nationality cue on identity fallback (#5963)", async () => {
+    sessionStorage.clear();
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(makeDraft());
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+    const addAsset = vi
+      .spyOn(vocabularyService, "addAsset")
+      .mockImplementation(async (_token, asset) => ({
+        assetId: asset.id,
+        draftRevision: 1,
+      }));
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+    vi.spyOn(service, "saveReviews").mockImplementation(
+      async (_token, next) => ({
+        reviews: next,
+      }),
+    );
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [],
+      truncated: false,
+      identityDemand: {
+        protocolVersion: 1,
+        countUnit: "facet-observations",
+        coverageCountUnit: "observations",
+        thresholds: { minObservations: 5, minDays: 2 },
+        retentionDays: 180,
+        coverage: {
+          explicit: 8,
+          unspecified: 0,
+          ambiguous: 0,
+          contradictory: 0,
+          historicalUnknown: 0,
+        },
+        items: [
+          {
+            requestedGenre: "contemporary",
+            roleCue: "official",
+            facet: "nationality",
+            value: "filipino",
+            outcomeBucket: "missing",
+            observationCount: 8,
+            distinctDays: 3,
+          },
+        ],
+        coarseItems: [],
+        statusSummary: [],
+        suppressed: { cells: 0, observations: 0 },
+        truncated: false,
+      },
+    });
+    vi.spyOn(service, "enrichIdentity").mockResolvedValue({
+      status: "fallback",
+      identity: null,
+      meta: {
+        schemaVersion: 1,
+        promptVersion: 2,
+        source: "fallback",
+        fallbackReason: "upstream-502",
+      },
+    });
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-2",
+      visualIdentity: null,
+      identityMeta: {
+        schemaVersion: 1,
+        promptVersion: 2,
+        source: "fallback",
+        fallbackReason: "upstream-502",
+      },
+    });
+    vi.spyOn(service, "upload").mockImplementation(
+      async (_token, _id, variant) =>
+        variant === "display"
+          ? uploaded("display", 768, 1024)
+          : uploaded("preview", 240, 320),
+    );
+
+    render(ArtworkCuration, {
+      props: {
+        service,
+        token: "admin",
+        vocabularyService,
+        storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+      },
+    });
+
+    const studio = await openStudio(service);
+    const promptInput = studio.getByLabelText(/Prompt/) as HTMLTextAreaElement;
+    expect(promptInput.value).toContain("Filipino official");
+
+    await fireEvent.input(promptInput, {
+      target: {
+        value: `${promptInput.value} Soft rain-streaked glass behind.`,
+      },
+    });
+    await fireEvent.click(studio.getByRole("button", { name: /^Generate$/ }));
+    const reviewPanel = await studio.findByTestId("portrait-metadata-review");
+    expect(
+      (reviewPanel.querySelector("select") as HTMLSelectElement).value,
+    ).toBe("adjusted");
+
+    await fireEvent.click(
+      await studio.findByRole("button", { name: /^Publish$/ }),
+    );
+    await studio.findByTestId("catalogue-added");
+    const addedAsset = addAsset.mock.calls[0][1];
+    expect(addedAsset.provenance.visualIdentity).toBeUndefined();
+    expect(
+      addedAsset.provenance.intendedIdentity?.facets.nationality?.values,
+    ).toEqual(["filipino"]);
+    expect(addedAsset.review.identityReview?.reviewState).toBe("adjusted");
+  });
 });
 
 describe("artwork curation: unmet demand", () => {
@@ -3135,5 +3406,178 @@ describe("artwork curation: one-click publish to prod", () => {
         "Release 3",
       );
     });
+  });
+});
+
+describe("artwork curation: identity-aware backlog & demand priority (#5961)", () => {
+  it("surfaces requested identity proposals, origin/thresholds, suppressed aggregate counts, and Open-in-Studio without leaking suppressed values", async () => {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(makeDraft());
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [
+        {
+          ...demandRow(),
+          genre: "cyberpunk",
+          requestedGenre: "cyberpunk",
+          origin: "public-generator",
+          signalKind: "generated",
+          knownCues: ["human", "official"],
+          demographicCues: ["adult", "female"],
+          observationCount: 10,
+        },
+      ],
+      truncated: false,
+      identityDemand: {
+        protocolVersion: 1,
+        countUnit: "facet-observations",
+        coverageCountUnit: "observations",
+        thresholds: { minObservations: 5, minDays: 2 },
+        retentionDays: 180,
+        coverage: {
+          explicit: 7,
+          unspecified: 3,
+          ambiguous: 1,
+          contradictory: 0,
+          historicalUnknown: 4,
+        },
+        items: [
+          {
+            requestedGenre: "cyberpunk",
+            roleCue: "official",
+            facet: "nationality",
+            value: "filipino",
+            outcomeBucket: "missing",
+            observationCount: 7,
+            distinctDays: 3,
+          },
+        ],
+        coarseItems: [
+          {
+            facet: "complexion",
+            value: "medium-brown",
+            observationCount: 6,
+            distinctDays: 2,
+          },
+        ],
+        statusSummary: [
+          {
+            facet: "nationality",
+            resolution: "ambiguous",
+            observationCount: 5,
+            distinctDays: 2,
+          },
+        ],
+        suppressed: { cells: 3, observations: 8 },
+        truncated: false,
+      },
+    });
+
+    render(ArtworkCuration, {
+      props: {
+        service,
+        token: "admin",
+        vocabularyService,
+        storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+      },
+    });
+
+    const proposals = await screen.findAllByTestId("artwork-proposal");
+    const requestedCard = proposals.find((card) =>
+      card.textContent?.includes("Requested identity variant"),
+    );
+    const representativeCard = proposals.find((card) =>
+      card.textContent?.includes("Representative diversity"),
+    );
+    expect(requestedCard).toBeDefined();
+    expect(representativeCard).toBeDefined();
+    expect(requestedCard!.textContent).toContain("7 facet-observations");
+    expect(requestedCard!.textContent).toContain("3+ days");
+    expect(requestedCard!.textContent).toContain("origin: public-generator");
+    expect(requestedCard!.textContent).toContain("nationality: filipino");
+    expect(representativeCard!.textContent).toContain(
+      "Nationality & cultural heritage remain unknown (never invented)",
+    );
+
+    // Switch to Unmet demand tab to inspect ArtworkIdentityDemandPanel
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Unmet demand" }),
+    );
+    const panel = await screen.findByTestId("identity-demand-panel");
+    expect(panel.textContent).toContain("7 explicit");
+    expect(panel.textContent).toContain("3 unspecified");
+    expect(panel.textContent).toContain("4 historical-unknown");
+    expect(panel.textContent).toContain("Origin: public-generator only");
+    expect(panel.textContent).toContain(
+      ">= 5 observations across >= 2 UTC days",
+    );
+    expect(panel.textContent!.replace(/\s+/g, " ")).toContain(
+      "3 cells (8 facet-observations",
+    );
+    expect(panel.textContent).toContain("complexion: medium-brown");
+    expect(panel.textContent).toContain("nationality (ambiguous): 5");
+
+    const gapRow = await screen.findByTestId("identity-gap-row");
+    expect(gapRow.textContent).toContain("cyberpunk · official");
+    expect(gapRow.textContent).toContain("nationality: filipino");
+
+    // Open in Studio from the identity gap row
+    await fireEvent.click(
+      within(gapRow).getByRole("button", { name: /Open in Studio/ }),
+    );
+    expect(await screen.findByTestId("artwork-studio")).toBeTruthy();
+
+    // Filtering Origin to Adventure hides public-generator identity gaps and explains why
+    const originSelect = screen.getByLabelText("Origin");
+    await fireEvent.change(originSelect, { target: { value: "adventure" } });
+    expect(
+      (await screen.findByTestId("identity-adventure-notice")).textContent,
+    ).toContain("Adventure and in-app generators never emit cultural identity");
+    expect(screen.queryByTestId("identity-gap-row")).toBeNull();
+  });
+
+  it("displays a clear notice when identityDemand is malformed without breaking v4 priority", async () => {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(makeDraft());
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [
+        {
+          ...demandRow(),
+          origin: "public-generator",
+          signalKind: "generated",
+          requestedGenre: "pirate",
+        },
+      ],
+      truncated: false,
+      identityDemand: { protocolVersion: 99 } as never,
+    });
+
+    render(ArtworkCuration, {
+      props: {
+        service,
+        token: "admin",
+        vocabularyService,
+        storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+      },
+    });
+
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Unmet demand" }),
+    );
+    expect(
+      (await screen.findByTestId("identity-demand-rejected")).textContent,
+    ).toContain("failed validation and was ignored safely");
+    expect(await screen.findAllByTestId("opportunity")).toHaveLength(2);
   });
 });

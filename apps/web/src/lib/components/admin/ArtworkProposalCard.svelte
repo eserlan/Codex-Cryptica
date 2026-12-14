@@ -5,6 +5,7 @@
     type ArtProposal,
     type CurationReviewState,
   } from "@codex/adventure-artwork-engine/curation";
+  import { formatIdentityContextLines } from "#lib/services/admin/artwork-identity-curation.js";
 
   let {
     proposal,
@@ -29,25 +30,57 @@
   const canGenerate = $derived(
     proposal.review === "approved" && proposal.action !== "defer",
   );
-  const facets = $derived(
-    [...proposal.requiredDemographic, ...proposal.requiredPrimary].join(", "),
+  const facetsText = $derived(
+    [...proposal.requiredDemographic, ...proposal.requiredPrimary].join(", ") ||
+      "—",
+  );
+  const metricsText = $derived.by(() => {
+    if (
+      proposal.countUnit === "facet-observations" &&
+      proposal.identityDemand
+    ) {
+      return `${proposal.coverableObservations} facet-observations · ${proposal.identityDemand.distinctDaysAtLeast}+ days · origin: ${proposal.identityDemand.origin}`;
+    }
+    const lastSuffix = proposal.lastSeenAt
+      ? ` · last ${proposal.lastSeenAt.slice(0, 10)}`
+      : "";
+    return `${proposal.coverableObservations} observations · ${proposal.distinctSignatures} signatures${lastSuffix}`;
+  });
+  const identityText = $derived.by(() => {
+    if (proposal.type !== "npc" || !proposal.identityContext) return "";
+    const lines = formatIdentityContextLines(proposal.identityContext);
+    return lines.length ? `Identity: ${lines.join(" — ")}` : "";
+  });
+  const existingCoverageText = $derived.by(() => {
+    if (proposal.identityContext?.variantMode === "requested-identity") {
+      const generic = proposal.existingArchetypeAssetIds.join(", ") || "none";
+      const identity = proposal.existingIdentityAssetIds?.length
+        ? proposal.existingIdentityAssetIds.join(", ")
+        : "none";
+      return `Existing generic role: ${generic} · Existing identity coverage: ${identity}`;
+    }
+    if (proposal.existingArchetypeAssetIds.length) {
+      return `Existing: ${proposal.existingArchetypeAssetIds.join(", ")}`;
+    }
+    return "";
+  });
+  const cardBorderClass = $derived(
+    active ? "border-theme-primary" : "border-theme-border",
+  );
+  const needsApprovalHint = $derived(
+    !canGenerate && proposal.action !== "defer",
   );
 </script>
 
 <li
-  class="rounded border px-3 py-2 {active
-    ? 'border-theme-primary'
-    : 'border-theme-border'}"
+  class="rounded border px-3 py-2 {cardBorderClass}"
   data-testid="artwork-proposal"
 >
   <div class="flex flex-wrap items-center gap-2">
     <span class="font-bold">{actionLabel[proposal.action]}</span>
     <span>{proposal.type} · {proposal.genre} · {proposal.archetype}</span>
-    <span class="text-xs text-theme-text">
-      {proposal.coverableObservations} observations · {proposal.distinctSignatures}
-      signatures{proposal.lastSeenAt
-        ? ` · last ${proposal.lastSeenAt.slice(0, 10)}`
-        : ""}
+    <span class="text-xs text-theme-text" data-testid="proposal-metrics">
+      {metricsText}
     </span>
     <label class="ml-auto inline-flex items-center gap-1 text-xs">
       <span class="sr-only">Review for {proposal.archetype}</span>
@@ -78,19 +111,24 @@
       </button>
     {/if}
   </div>
-  <p class="mt-1 text-xs">Must show: {facets || "—"}</p>
+  <p class="mt-1 text-xs">Must show: {facetsText}</p>
+  {#if identityText}
+    <p class="text-xs text-theme-text" data-testid="proposal-identity-context">
+      {identityText}
+    </p>
+  {/if}
   {#if proposal.optionalCues.length}
     <p class="text-xs">Context: {proposal.optionalCues.join(", ")}</p>
   {/if}
   {#if proposal.brief}
     <p class="text-xs">{proposal.brief.rationale}</p>
   {/if}
-  {#if proposal.existingArchetypeAssetIds.length}
-    <p class="text-xs">
-      Existing: {proposal.existingArchetypeAssetIds.join(", ")}
+  {#if existingCoverageText}
+    <p class="text-xs" data-testid="proposal-existing-coverage">
+      {existingCoverageText}
     </p>
   {/if}
-  {#if !canGenerate && proposal.action !== "defer"}
+  {#if needsApprovalHint}
     <p class="text-xs">Approve to open the studio.</p>
   {/if}
 </li>

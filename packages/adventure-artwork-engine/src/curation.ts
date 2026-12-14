@@ -4,18 +4,61 @@
  * so the play-time bundle does not carry it.
  */
 export {
+  CURATION_ACTIONS,
   buildArtworkBacklog,
   parseCurationReviews,
+  type ArtworkBacklogOptions,
   type ArtworkBacklogReport,
+  type CurationAction,
   type CurationMatcherExclusion,
 } from "./curation-backlog";
 export {
   CURATION_REVIEW_STATES,
+  identityGapToProposal,
   type ArtProposal,
   type CurationReviewState,
+  type ProposalIdentityEvidenceSummary,
 } from "./curation-proposals";
-export { curationIdentity, type CurationIdentity } from "./curation-identity";
-export { parseDemandReplayExport, replayArtworkDemand } from "./demand-replay";
+export {
+  assetReviewedIdentity,
+  buildIdentityContextSummary,
+  curationIdentity,
+  legacyUnknownIdentityContext,
+  representativeIdentityContext,
+  requestedIdentityContext,
+  type CurationIdentity,
+  type ProposalIdentityAppearanceHint,
+  type ProposalIdentityContext,
+  type ProposalIdentityFacetList,
+  type ProposalIdentityFacetSingle,
+  type ProposalIdentityFacetStatus,
+  type ProposalIdentityRequirement,
+  type ProposalIdentityVariantMode,
+  type ReviewedAssetIdentity,
+} from "./curation-identity";
+export {
+  FACET_LABELS,
+  curationIdentityEvidence,
+  identityProposalKey,
+  replayIdentityDemand,
+  type AdminIdentityDemandExport,
+  type IdentityCurationDisposition,
+  type IdentityCurationEvidence,
+  type IdentityDemandGap,
+  type IdentityDemandGapReport,
+  type IdentityDemandSummary,
+} from "./curation-identity-demand";
+export {
+  parseDemandExport,
+  parseDemandReplayExport,
+  replayArtworkDemand,
+} from "./demand-replay";
+export {
+  evaluateIdentityDemandCoverage,
+  type EvaluatedIdentityDemandItem,
+  type FacetCoverageSummary,
+  type IdentityDemandCoverageReport,
+} from "./identity-demand-replay";
 export { readyArtworkCatalogue } from "./demand-telemetry";
 export {
   DEFAULT_DEFICIENCY_FACTORS,
@@ -62,25 +105,39 @@ export {
   type PortraitProposalInput,
 } from "./portrait-diversity";
 export {
+  INTENDED_IDENTITY_MAX_BYTES,
+  IntendedPortraitIdentitySchema,
   NPC_VISUAL_IDENTITY_FALLBACK_REASONS,
   NPC_VISUAL_IDENTITY_MAX_BYTES,
   NPC_VISUAL_IDENTITY_PROMPT_VERSION,
   NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
   NPC_VISUAL_IDENTITY_SOURCES,
+  NPC_VISUAL_IDENTITY_SUPPORTED_PROMPT_VERSIONS,
   NpcVisualIdentityProvenanceSchema,
   NpcVisualIdentitySchema,
+  REVIEWED_IDENTITY_MAX_BYTES,
+  REVIEWED_IDENTITY_STATES,
+  ReviewedIdentityVisibleFeaturesSchema,
+  ReviewedPortraitIdentitySchema,
   assembleNpcPortraitPrompt,
   buildNpcSubjectText,
   buildNpcVisualIdentityMessages,
   getNpcVisualIdentityJsonSchema,
   summarizeNpcVisualIdentity,
+  toIntendedPortraitIdentity,
   validateNpcVisualIdentity,
   type AssembleNpcPortraitOptions,
+  type BuildNpcSubjectTextOptions,
+  type IntendedPortraitIdentity,
   type NpcIdentityCandidate,
   type NpcIdentityLlmMessage,
   type NpcVisualIdentity,
   type NpcVisualIdentityFallbackReason,
+  type NpcVisualIdentityPromptVersion,
   type NpcVisualIdentityProvenance,
   type NpcVisualIdentitySource,
   type NpcVisualIdentityValidationResult,
+  type ReviewedIdentityState,
+  type ReviewedIdentityVisibleFeatures,
+  type ReviewedPortraitIdentity,
 } from "./portrait-identity";

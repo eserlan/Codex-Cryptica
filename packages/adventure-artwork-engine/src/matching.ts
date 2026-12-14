@@ -17,6 +17,14 @@ import { genreFallbackAllows, type ArtworkGenreOrUnmapped } from "./genres";
 
 import { compatibleMonsterIdentity } from "./monster-matching";
 import { scoreEvidence } from "./matching-score";
+import {
+  evaluateNpcIdentity,
+  npcCoreSatisfactionComparison,
+  type EvaluatedNpcIdentity,
+  type IdentityCoverageStatus,
+  type NpcIdentityQuery,
+} from "./identity-matching";
+export type { IdentityCoverageStatus, NpcIdentityQuery };
 
 export type ArtworkGenre = ArtworkGenreOrUnmapped;
 export interface ArtworkCues {
@@ -29,6 +37,8 @@ export interface ArtworkCues {
   demographicCues?: readonly string[];
   /** NPC visual features. A soft bonus only; never a requirement. */
   featureCues?: readonly string[];
+  /** Explicit fictional NPC identity & appearance facets (#5964). */
+  npcIdentity?: NpcIdentityQuery;
   /** An explicit structured person descriptor is outside the reviewed vocabulary. */
   hasUnmappedPersonCue?: boolean;
   hasUnmappedCreatureCue?: boolean;
@@ -52,6 +62,11 @@ export interface ArtworkMatchEvidence {
   missingDemographic: readonly string[];
   /** Requested features the portrait carries. Features are never "missing". */
   matchedFeature: readonly string[];
+  matchedVisualIdentity: readonly string[];
+  missingVisualIdentity: readonly string[];
+  matchedCulturalContext: readonly string[];
+  missingCulturalContext: readonly string[];
+  identityCoverage: IdentityCoverageStatus;
 }
 
 export interface ArtworkMatch {
@@ -126,16 +141,13 @@ function untaggedAncestryConflict(
 }
 
 function conflictsWithNpc(asset: ArtworkAsset, sets: QuerySets): boolean {
+  const demographics = asset.demographicCues ?? [];
   return (
     explicitConflict(sets.primary, asset.primaryCues, isNpcAncestryCue) ||
     untaggedAncestryConflict(sets.primary, asset.primaryCues) ||
     roleConflict(sets.primary, asset.primaryCues) ||
-    explicitConflict(
-      sets.demographic,
-      asset.demographicCues ?? [],
-      isNpcGenderCue,
-    ) ||
-    explicitConflict(sets.demographic, asset.demographicCues ?? [], isNpcAgeCue)
+    explicitConflict(sets.demographic, demographics, isNpcGenderCue) ||
+    explicitConflict(sets.demographic, demographics, isNpcAgeCue)
   );
 }
 
@@ -326,6 +338,7 @@ function collectEvidence(
   asset: ArtworkAsset,
   sets: QuerySets,
   matchedPrimary: string[],
+  identity?: EvaluatedNpcIdentity,
 ): CueEvidence {
   const primaryEvidence =
     asset.type === "atmosphere"
@@ -352,6 +365,11 @@ function collectEvidence(
     matchedDemographic: overlap(demographics, sets.demographic),
     missingDemographic: missing(sets.demographic, demographics),
     matchedFeature: overlap(asset.featureCues ?? [], sets.feature),
+    matchedVisualIdentity: identity?.matchedVisualIdentity ?? [],
+    missingVisualIdentity: identity?.missingVisualIdentity ?? [],
+    matchedCulturalContext: identity?.matchedCulturalContext ?? [],
+    missingCulturalContext: identity?.missingCulturalContext ?? [],
+    identityCoverage: identity?.identityCoverage ?? "not-requested",
   };
 }
 
@@ -378,9 +396,17 @@ function coverageOf(
     evidence.missingSetting,
     evidence.missingMood,
     evidence.missingTime,
+    evidence.missingVisualIdentity,
+    evidence.missingCulturalContext,
   ];
   if (missingDimensions.some((dimension) => dimension.length)) return "partial";
-  if (asset.type === "npc" && hasExtraIdentity(evidence)) return "partial";
+  if (
+    asset.type === "npc" &&
+    (hasExtraIdentity(evidence) ||
+      evidence.identityCoverage === "partial" ||
+      evidence.identityCoverage === "unlabelled")
+  )
+    return "partial";
   return "complete";
 }
 
@@ -389,6 +415,11 @@ function evaluateCandidate(
   cues: ArtworkCues,
   sets: QuerySets,
 ): ArtworkMatchEvidence | null {
+  const identity =
+    cues.type === "npc"
+      ? evaluateNpcIdentity(asset, cues.npcIdentity)
+      : undefined;
+  if (identity?.conflict) return null;
   const genre = eligibleGenre(asset, cues, sets);
   if (!genre) return null;
   const primary =
@@ -408,9 +439,9 @@ function evaluateCandidate(
       matchedPrimary.every((cue) => cue === "day"))
   )
     return null;
-  const evidence = collectEvidence(asset, sets, matchedPrimary);
+  const evidence = collectEvidence(asset, sets, matchedPrimary, identity);
   return {
-    score: scoreEvidence(asset, evidence),
+    score: scoreEvidence(asset, evidence, identity?.bonus ?? 0),
     genre,
     coverage: coverageOf(asset, genre, evidence),
     ...evidence,
@@ -445,6 +476,8 @@ function betterMatch(
   }
   if (evidence.genre !== best.evidence.genre)
     return GENRE_RANK[evidence.genre] < GENRE_RANK[best.evidence.genre];
+  const core = npcCoreSatisfactionComparison(type, evidence, best.evidence);
+  if (core !== null) return core;
   return (
     evidence.score > best.evidence.score ||
     (evidence.score === best.evidence.score && asset.id < best.asset.id)

@@ -3,8 +3,15 @@
    * Variant preview figures, catalogue ID/alt inputs, and Publish action
    * for ArtworkStudio.
    */
+  import type { ReviewedPortraitIdentity } from "@codex/adventure-artwork-engine";
+  import type {
+    ArtProposal,
+    NpcVisualIdentity,
+  } from "@codex/adventure-artwork-engine/curation";
   import type { PublishedVariant } from "#lib/services/admin/artwork-curation.js";
+  import type { StudioGeneratedMeta } from "#lib/services/admin/artwork-studio-actions.js";
   import type { EncodedVariant } from "#lib/services/admin/webp-variants.js";
+  import ArtworkPortraitMetadataReview from "./ArtworkPortraitMetadataReview.svelte";
   import ArtworkStudioResult from "./ArtworkStudioResult.svelte";
   import ArtworkStudioVariants from "./ArtworkStudioVariants.svelte";
 
@@ -14,6 +21,10 @@
     variantUrls,
     id = $bindable(),
     alt = $bindable(),
+    identityReview = $bindable<ReviewedPortraitIdentity | null>(null),
+    proposal = null,
+    generatedMeta = null,
+    visualIdentity = null,
     idProblem,
     publishing,
     published,
@@ -30,6 +41,10 @@
     variantUrls: Record<"preview" | "display", string> | null;
     id: string;
     alt: string;
+    identityReview?: ReviewedPortraitIdentity | null;
+    proposal?: ArtProposal | null;
+    generatedMeta?: StudioGeneratedMeta | null;
+    visualIdentity?: NpcVisualIdentity | null;
     idProblem: string;
     publishing: boolean;
     published: Record<"preview" | "display", PublishedVariant> | null;
@@ -48,6 +63,15 @@
 <ArtworkStudioVariants {sourceUrl} {variants} {variantUrls} />
 
 {#if variants}
+  {#if proposal?.type === "npc" && generatedMeta}
+    <ArtworkPortraitMetadataReview
+      {proposal}
+      {generatedMeta}
+      {visualIdentity}
+      bind:identityReview
+      disabled={publishing || isPublished}
+    />
+  {/if}
   <div class="mt-3 grid gap-2 text-xs sm:grid-cols-2">
     <label class="flex flex-col gap-1">
       Catalogue id

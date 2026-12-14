@@ -1,4 +1,7 @@
-import { assemblePortraitPromptText } from "../../schema/src/npc-portrait-identity";
+import {
+  assemblePortraitPromptText,
+  preserveRequestedContextInSubject,
+} from "../../schema/src/npc-portrait-identity";
 import type { ArtworkAsset, IntendedPortraitComposition } from "./catalogue";
 import {
   inspectPortraitCollectionCoverage,
@@ -485,10 +488,11 @@ export function formatNpcPortraitPrompt(
   options: PortraitCompositionOptions = {},
 ): { prompt: string; plan: PortraitCompositionPlan } {
   const plan = planNpcPortraitComposition(proposal, options);
-  const subject =
+  const baseSubject =
     subjectText.trim() ||
     proposal.archetype.replaceAll("+", " ").replaceAll("-", " ") ||
     "character";
+  const subject = preserveRequestedContextInSubject(proposal, baseSubject);
 
   const ageClause =
     plan.clauses.age && !SUBJECT_AGE_WORD_RE.test(subject)

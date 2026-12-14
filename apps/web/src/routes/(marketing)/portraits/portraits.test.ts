@@ -118,9 +118,7 @@ describe(
       const ogImage = document
         .querySelector('meta[property="og:image"]')
         ?.getAttribute("content");
-      expect(ogImage).toBe(
-        "https://assets.codexcryptica.com/screenshots/feature-connect.jpg",
-      );
+      expect(ogImage).toBe("https://assets.codexcryptica.com/og/portraits.jpg");
       expect(ogImage).not.toBe("https://codexcryptica.com/og-image.png");
       expect(ogImage).not.toBe("");
     });

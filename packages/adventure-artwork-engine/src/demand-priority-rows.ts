@@ -28,6 +28,8 @@ import {
   type PriorityOptions,
   type UnmetQuality,
 } from "./demand-priority";
+import { replayIdentityDemand } from "./curation-identity-demand";
+import type { CompiledNpcIdentityVocabulary } from "./npc-identity-vocabulary";
 
 /**
  * Turns anonymous v4 export rows into scored observations (#5868). Every row is
@@ -300,6 +302,8 @@ function coverage(
 
 export interface DemandPriorityOptions extends PriorityOptions {
   filters?: DemandPriorityFilters;
+  identityDemand?: unknown;
+  identityVocabulary?: CompiledNpcIdentityVocabulary;
 }
 
 export interface DemandMatcherBreakdown {
@@ -351,6 +355,8 @@ export function prepareArtworkDemand(
   assets: readonly ArtworkAsset[],
   catalogue: ReadyArtworkCatalogue,
   vocabularies?: ReplayVocabularies,
+  identityDemand?: unknown,
+  identityVocabulary?: CompiledNpcIdentityVocabulary,
 ) {
   const attribution = attributions(inputs);
   const replay = replayArtworkDemand(
@@ -385,6 +391,9 @@ export function prepareArtworkDemand(
             asset.genres.includes(genre),
         ),
     ),
+    identityReport: replayIdentityDemand(identityDemand, assets, {
+      identityVocabulary,
+    }),
   };
 }
 export type PreparedArtworkDemand = ReturnType<typeof prepareArtworkDemand>;
@@ -394,7 +403,12 @@ export function rankPreparedDemand(
   prepared: PreparedArtworkDemand,
   options: DemandPriorityOptions = {},
 ) {
-  const { filters = {}, ...priority } = options;
+  const {
+    filters = {},
+    identityDemand: _ignoredIdentity,
+    identityVocabulary: _ignoredVocab,
+    ...priority
+  } = options;
   return {
     version: 1,
     catalogueVersion: prepared.catalogueVersion,
@@ -412,6 +426,7 @@ export function rankPreparedDemand(
     /** Genres with no public art in the supplied catalogue: a request is at best a reviewed stand-in. */
     genresWithoutArt: prepared.genresWithoutArt,
     subjectTypes: ARTWORK_DEMAND_TYPES,
+    identityReport: prepared.identityReport,
   };
 }
 
@@ -424,7 +439,14 @@ export function prioritiseArtworkDemand(
   vocabularies?: ReplayVocabularies,
 ) {
   return rankPreparedDemand(
-    prepareArtworkDemand(inputs, assets, catalogue, vocabularies),
+    prepareArtworkDemand(
+      inputs,
+      assets,
+      catalogue,
+      vocabularies,
+      options.identityDemand,
+      options.identityVocabulary,
+    ),
     options,
   );
 }

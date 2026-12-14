@@ -55,4 +55,26 @@ describe("recordGeneratedEntity", () => {
       }),
     );
   });
+
+  it("preserves non-empty visualCues and omits empty ones", () => {
+    const hub = makeHub();
+    recordGeneratedEntity(hub as never, context, {
+      ...(base as object),
+      visualCues: ["female", "ranger"],
+    } as never);
+    expect(hub.addEntity).toHaveBeenCalledWith(
+      expect.objectContaining({
+        visualCues: ["female", "ranger"],
+      }),
+    );
+
+    const hubEmpty = makeHub();
+    recordGeneratedEntity(hubEmpty as never, context, {
+      ...(base as object),
+      visualCues: [],
+    } as never);
+    expect(hubEmpty.addEntity.mock.calls[0][0]).not.toHaveProperty(
+      "visualCues",
+    );
+  });
 });

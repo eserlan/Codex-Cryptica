@@ -52,8 +52,10 @@ export function useGeneratorSharing(deps: {
       title: generatedData.title,
       summary: generatedData.summary,
       labels: generatedData.labels,
+      visualCues: generatedData.visualCues,
       content: documentLayout.content,
       lore: documentLayout.lore,
+      type: generatedData.type === "character" ? "character" : undefined,
     });
   }
 

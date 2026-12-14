@@ -1,13 +1,4 @@
-import { ORIGIN_DEMAND_PROTOCOL } from "@codex/adventure-artwork-engine/demand";
-import {
-  assemblePortraitFromClauses,
-  buildNpcSubjectText,
-  validateNpcVisualIdentity,
-} from "../../../../packages/schema/src/npc-portrait-identity";
-import {
-  IDENTITY_TIMEOUT_MS,
-  enrichNpcVisualIdentity,
-} from "./admin-artwork-identity";
+import { resolveGenerateIdentity } from "./admin-artwork-generate-identity";
 import {
   fail,
   readBoundedBody,
@@ -16,22 +7,12 @@ import {
   type AdminArtworkEnv,
 } from "./admin-artwork-http";
 import { appendAuditEntry } from "./admin-audit";
-import {
-  dimensions,
-  isUnmetOriginRow,
-  readAdminOriginRows,
-} from "./artwork-demand-origin-query";
-import { registryForRows, summarizeRows } from "./artwork-demand-query";
 import { json } from "./cloud-backup-http";
 import {
   ARTWORK_ID_PATTERN,
   ARTWORK_VARIANT_SIZES,
   ArtworkGenerateRequestSchema,
   CurationReviewsSchema,
-  NPC_VISUAL_IDENTITY_PROMPT_VERSION,
-  NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
-  type AdminNpcVisualIdentity,
-  type AdminNpcVisualIdentityMeta,
   type CurationReviewState,
   type ArtworkGenerateRequest,
   artworkOrientationForId,
@@ -60,7 +41,6 @@ export const ARTWORK_IMAGE_MODEL = "gpt-image-2";
 /** Keep below Cloudflare's ~100 s edge response timeout so timeouts return CORS JSON instead of a 524 page. */
 export const GENERATE_TIMEOUT_MS = 85_000;
 const IMMUTABLE = "public, max-age=31536000, immutable";
-const MAX_DEMAND_ROWS = 5000;
 const REVIEWS_KEY = "admin/artwork-curation/reviews.json";
 const MAX_REVIEWS_BYTES = 256 * 1024;
 const MAX_REVIEW_BODY_BYTES = MAX_REVIEWS_BYTES + 16 * 1024;
@@ -134,52 +114,6 @@ async function saveReviewChanges(
     if (saved) return { kind: "saved", reviews: merged };
   }
   return { kind: "conflict" };
-}
-
-/**
- * GET /api/admin/artwork/demand — legacy and attributed (v4) aggregate rows in
- * the public v4 export shape. Totals cover every row, before the bound.
- */
-export async function handleAdminArtworkDemand(
-  request: Request,
-  env: AdminArtworkEnv,
-): Promise<Response> {
-  if (!env.ANSWER_AGGREGATES) {
-    return fail(request, "Database unavailable", 500, env);
-  }
-  try {
-    const { results, totals } = await readAdminOriginRows(
-      env.ANSWER_AGGREGATES,
-      MAX_DEMAND_ROWS + 1,
-    );
-    const truncated = results.length > MAX_DEMAND_ROWS;
-    const unmetTruncated =
-      truncated && isUnmetOriginRow(results[MAX_DEMAND_ROWS]!);
-    const rows = results.slice(0, MAX_DEMAND_ROWS);
-    const summary = summarizeRows(
-      rows,
-      ORIGIN_DEMAND_PROTOCOL,
-      await registryForRows(env, rows),
-    );
-    return json(
-      request,
-      {
-        ...summary,
-        items: summary.items.map((item, index) => ({
-          ...item,
-          ...dimensions(rows[index]!),
-        })),
-        totals,
-        truncated,
-        unmetTruncated,
-      },
-      200,
-      {},
-      env,
-    );
-  } catch {
-    return fail(request, "Artwork demand unavailable", 500, env);
-  }
 }
 
 /** GET /api/admin/artwork/reviews */
@@ -411,112 +345,6 @@ async function generatedImage(
       "UPSTREAM_ERROR",
     );
   return image;
-}
-
-async function resolveGenerateIdentity(
-  request: Request,
-  env: AdminArtworkEnv,
-  input: ArtworkGenerateRequest,
-  fetchImpl: typeof fetch,
-  timeoutMs: number,
-): Promise<
-  | {
-      readonly prompt: string;
-      readonly visualIdentity?: AdminNpcVisualIdentity | null;
-      readonly identityMeta?: AdminNpcVisualIdentityMeta;
-      readonly promptOverridden: boolean;
-      readonly remainingTimeoutMs: number;
-    }
-  | { readonly error: Response }
-> {
-  if (input.visualIdentity) {
-    if (input.npcCandidate) {
-      const validation = validateNpcVisualIdentity(
-        input.visualIdentity,
-        input.npcCandidate.proposal,
-        { composition: input.npcCandidate.composition },
-      );
-      if (!validation.ok) {
-        return {
-          error: fail(
-            request,
-            "The supplied visual identity conflicts with the NPC proposal or composition.",
-            400,
-            env,
-            "INVALID_VISUAL_IDENTITY",
-          ),
-        };
-      }
-    }
-    return {
-      prompt: input.prompt,
-      visualIdentity: input.visualIdentity,
-      identityMeta: input.visualIdentityMeta ?? {
-        schemaVersion: NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
-        promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
-        source: "llm",
-        model: "luna-fast",
-      },
-      promptOverridden: false,
-      remainingTimeoutMs: timeoutMs,
-    };
-  }
-  if (input.visualIdentityMeta?.source === "fallback") {
-    return {
-      prompt: input.prompt,
-      identityMeta: input.visualIdentityMeta,
-      promptOverridden: false,
-      remainingTimeoutMs: timeoutMs,
-    };
-  }
-  if (!input.npcCandidate) {
-    return {
-      prompt: input.prompt,
-      promptOverridden: false,
-      remainingTimeoutMs: timeoutMs,
-    };
-  }
-
-  const startedAt = Date.now();
-  const enrichment = await enrichNpcVisualIdentity(input.npcCandidate, env, {
-    fetchImpl,
-    signal: request.signal,
-    timeoutMs: Math.min(IDENTITY_TIMEOUT_MS, timeoutMs),
-  });
-  if (enrichment.status === "aborted") {
-    return {
-      error: fail(
-        request,
-        "Generation cancelled",
-        499,
-        env,
-        "GENERATION_CANCELLED",
-      ),
-    };
-  }
-  const remainingTimeoutMs = Math.max(1, timeoutMs - (Date.now() - startedAt));
-  if (enrichment.status === "ready") {
-    const prompt = assemblePortraitFromClauses(
-      input.npcCandidate.proposal,
-      buildNpcSubjectText(input.npcCandidate.proposal),
-      enrichment.identity,
-      input.npcCandidate.clauses ?? null,
-    );
-    return {
-      prompt,
-      visualIdentity: enrichment.identity,
-      identityMeta: enrichment.meta,
-      promptOverridden: true,
-      remainingTimeoutMs,
-    };
-  }
-  return {
-    prompt: input.prompt,
-    visualIdentity: null,
-    identityMeta: enrichment.meta,
-    promptOverridden: true,
-    remainingTimeoutMs,
-  };
 }
 
 async function parseGenerateRequest(

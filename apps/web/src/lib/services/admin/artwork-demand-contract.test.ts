@@ -4,14 +4,18 @@ import { describe, expect, it } from "vitest";
 import { parseCatalogue } from "@codex/adventure-artwork-engine";
 import {
   buildArtworkBacklog,
+  planNpcPortraitComposition,
   prepareArtworkDemand,
   rankPreparedDemand,
   readyArtworkCatalogue,
 } from "@codex/adventure-artwork-engine/curation";
 import { ARTWORK_MATCHER_VERSION } from "@codex/adventure-artwork-engine/demand";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
-import { handleAdminArtworkDemand } from "../../../../../workers/oracle-proxy/src/admin-artwork";
+import { NpcIdentityCandidateSchema } from "schema";
+import { handleAdminArtworkDemand } from "../../../../../workers/oracle-proxy/src/admin-artwork-demand";
 import { ArtworkCurationService } from "./artwork-curation";
+import { identityGapToProposal } from "./artwork-identity-curation";
+import { toNpcIdentityCandidate } from "./artwork-studio-identity";
 
 const MIGRATIONS = [
   "0002_artwork_cue_demand.sql",
@@ -19,6 +23,7 @@ const MIGRATIONS = [
   "0004_artwork_demand_outcomes.sql",
   "0005_artwork_demand_origin.sql",
   "0007_artwork_demand_vocabulary.sql",
+  "0012_artwork_identity_demand.sql",
 ] as const;
 
 function createSqliteD1() {
@@ -336,6 +341,222 @@ describe("artwork demand cross-layer contract (D1 -> Worker -> Client Service ->
       expect(
         (demand.items[0] as { observationCount: number }).observationCount,
       ).toBe(5003);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("flows approved identityDemand across D1 (0012) -> Worker -> Service -> Backlog & Priority -> identityGapToProposal -> #5955 candidate without leaking suppressed cells", async () => {
+    const assets = parseCatalogue(seedArtwork);
+    const catalogue = await readyArtworkCatalogue(assets);
+    if (catalogue.status !== "ready") throw new Error("catalogue");
+
+    const { sqlite, db } = createSqliteD1();
+    try {
+      const insertV4 = sqlite.prepare(
+        `INSERT INTO artwork_cue_demand_v4 (
+          signature,type,genre,known_cues,unmapped_cues,demographic_cues,matched_asset_id,
+          hit_count,last_seen_at,catalogue_version,matcher_version,resolution_status,
+          outcome,gap,candidate_quality,selection_source,selected_asset_type,display_status,
+          origin,signal_kind,requested_genre,matched_genre,environment
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      );
+      const insertIdentity = sqlite.prepare(
+        `INSERT INTO artwork_identity_demand (
+          day,environment,requested_genre,role_cue,outcome_bucket,facet,resolution,value,hit_count
+        ) VALUES (?,?,?,?,?,?,?,?,?)`,
+      );
+      const insertCoverage = sqlite.prepare(
+        `INSERT INTO artwork_identity_coverage (
+          day,environment,requested_genre,outcome_bucket,status,hit_count
+        ) VALUES (?,?,?,?,?,?)`,
+      );
+
+      const today = new Date().toISOString().slice(0, 10);
+      const yesterday = new Date(Date.now() - 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+
+      sqlite.exec("BEGIN");
+      try {
+        // Explicit Filipino pirate official + generic unspecified pirate official in v4
+        insertV4.run(
+          "a".repeat(64),
+          "npc",
+          "pirate",
+          JSON.stringify(["human", "official"]),
+          "[]",
+          JSON.stringify(["adult", "female"]),
+          null,
+          12,
+          `${today}T10:00:00.000Z`,
+          catalogue.catalogueVersion,
+          ARTWORK_MATCHER_VERSION,
+          "no-match",
+          "catalogue-gap",
+          "catalogue-gap",
+          "none",
+          "none",
+          null,
+          "not-observed",
+          "public-generator",
+          "generated",
+          "pirate",
+          null,
+          "production",
+        );
+        insertCoverage.run(
+          yesterday,
+          "production",
+          "pirate",
+          "missing",
+          "explicit",
+          3,
+        );
+        insertCoverage.run(
+          today,
+          "production",
+          "pirate",
+          "missing",
+          "explicit",
+          4,
+        );
+        insertCoverage.run(
+          today,
+          "production",
+          "pirate",
+          "missing",
+          "unspecified",
+          5,
+        );
+
+        // Threshold-meeting explicit Filipino pirate official across 2 UTC days (3+4 = 7)
+        insertIdentity.run(
+          yesterday,
+          "production",
+          "pirate",
+          "official",
+          "missing",
+          "nationality",
+          "explicit",
+          "filipino",
+          3,
+        );
+        insertIdentity.run(
+          today,
+          "production",
+          "pirate",
+          "official",
+          "missing",
+          "nationality",
+          "explicit",
+          "filipino",
+          4,
+        );
+        // Below-threshold rare cell (only 2 obs on 1 day) -> must be suppressed
+        insertIdentity.run(
+          today,
+          "production",
+          "horror",
+          "scholar",
+          "missing",
+          "nationality",
+          "explicit",
+          "romani",
+          2,
+        );
+        // Ambiguous signal meeting threshold -> diagnostic only
+        insertIdentity.run(
+          yesterday,
+          "production",
+          "pirate",
+          "official",
+          "missing",
+          "nationality",
+          "ambiguous",
+          "",
+          3,
+        );
+        insertIdentity.run(
+          today,
+          "production",
+          "pirate",
+          "official",
+          "missing",
+          "nationality",
+          "ambiguous",
+          "",
+          3,
+        );
+        sqlite.exec("COMMIT");
+      } catch (cause) {
+        sqlite.exec("ROLLBACK");
+        throw cause;
+      }
+
+      const service = createContractService(db);
+      const demand = await service.demand("admin");
+      expect(demand.identityDemand).toBeDefined();
+      expect(JSON.stringify(demand.identityDemand)).not.toContain("romani");
+      expect(demand.identityDemand?.suppressed).toEqual({
+        cells: 1,
+        observations: 2,
+      });
+
+      const backlog = buildArtworkBacklog(demand.items, assets, catalogue, {
+        identityDemand: demand.identityDemand,
+      });
+      // v4 totals stay strictly in observations (12), never mixed with facet-observations
+      expect(backlog.summary.eligibleObservations).toBe(12);
+      const requested = backlog.proposals.find(
+        (p) =>
+          p.key === "npc:pirate:official:official:any:id-nationality-filipino",
+      );
+      const generic = backlog.proposals.find(
+        (p) =>
+          p.identityContext?.variantMode === "representative-diversity" &&
+          p.archetype === "official",
+      );
+      expect(requested).toMatchObject({
+        action: "generate",
+        countUnit: "facet-observations",
+        coverableObservations: 7,
+      });
+      expect(requested?.identityContext?.facets.nationality).toEqual({
+        requirement: "requested",
+        values: ["filipino"],
+        status: "explicit",
+      });
+      expect(generic?.identityContext?.facets.nationality.requirement).toBe(
+        "unknown",
+      );
+      expect(backlog.reviews.map((r) => r.action)).toContain(
+        "review-identity-signal",
+      );
+
+      // Priority + Studio handoff contract check
+      const prepared = prepareArtworkDemand(
+        demand.items,
+        assets,
+        catalogue,
+        undefined,
+        demand.identityDemand,
+      );
+      const priority = rankPreparedDemand(prepared);
+      expect(priority.totals.observations.generated).toBe(12);
+      expect(priority.identityReport?.gaps).toHaveLength(1);
+
+      const studioProposal = identityGapToProposal(
+        priority.identityReport!.gaps[0]!,
+      );
+      expect(studioProposal).not.toBeNull();
+      const composition = planNpcPortraitComposition(
+        studioProposal!,
+      ).composition;
+      const candidate = toNpcIdentityCandidate(studioProposal!, composition);
+      expect(NpcIdentityCandidateSchema.safeParse(candidate).success).toBe(
+        true,
+      );
     } finally {
       sqlite.close();
     }

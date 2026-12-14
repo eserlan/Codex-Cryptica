@@ -15,6 +15,7 @@ function scoreNpcPrimary(cue: string): number {
 export function scoreEvidence(
   asset: ArtworkAsset,
   evidence: CueEvidence,
+  identityBonus = 0,
 ): number {
   const {
     matchedPrimary,
@@ -37,7 +38,8 @@ export function scoreEvidence(
     secondaryCount(matchedMood) * 2 +
     secondaryCount(matchedTime) * 4 +
     matchedDemographic.length * 12 +
-    matchedFeature.length * FEATURE_SCORE -
+    matchedFeature.length * FEATURE_SCORE +
+    identityBonus -
     (asset.primaryCues.length - matchedPrimary.length)
   );
 }

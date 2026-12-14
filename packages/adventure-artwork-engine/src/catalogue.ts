@@ -14,31 +14,55 @@ import { isCreatureCue } from "./creature-cues";
 import { ARTWORK_GENRES } from "./genres";
 import { validMonsterIdentity } from "./monster-matching";
 import {
+  INTENDED_IDENTITY_MAX_BYTES,
+  IntendedPortraitIdentitySchema,
   NPC_VISUAL_IDENTITY_FALLBACK_REASONS,
   NPC_VISUAL_IDENTITY_MAX_BYTES,
   NPC_VISUAL_IDENTITY_PROMPT_VERSION,
   NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
   NPC_VISUAL_IDENTITY_SOURCES,
+  NPC_VISUAL_IDENTITY_SUPPORTED_PROMPT_VERSIONS,
   NpcVisualIdentityProvenanceSchema,
   NpcVisualIdentitySchema,
+  REVIEWED_IDENTITY_MAX_BYTES,
+  REVIEWED_IDENTITY_STATES,
+  ReviewedIdentityVisibleFeaturesSchema,
+  ReviewedPortraitIdentitySchema,
+  type IntendedPortraitIdentity,
   type NpcVisualIdentity,
   type NpcVisualIdentityFallbackReason,
+  type NpcVisualIdentityPromptVersion,
   type NpcVisualIdentityProvenance,
   type NpcVisualIdentitySource,
+  type ReviewedIdentityState,
+  type ReviewedIdentityVisibleFeatures,
+  type ReviewedPortraitIdentity,
 } from "./portrait-identity-schema";
 
 export {
+  INTENDED_IDENTITY_MAX_BYTES,
+  IntendedPortraitIdentitySchema,
   NPC_VISUAL_IDENTITY_FALLBACK_REASONS,
   NPC_VISUAL_IDENTITY_MAX_BYTES,
   NPC_VISUAL_IDENTITY_PROMPT_VERSION,
   NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
   NPC_VISUAL_IDENTITY_SOURCES,
+  NPC_VISUAL_IDENTITY_SUPPORTED_PROMPT_VERSIONS,
   NpcVisualIdentityProvenanceSchema,
   NpcVisualIdentitySchema,
+  REVIEWED_IDENTITY_MAX_BYTES,
+  REVIEWED_IDENTITY_STATES,
+  ReviewedIdentityVisibleFeaturesSchema,
+  ReviewedPortraitIdentitySchema,
+  type IntendedPortraitIdentity,
   type NpcVisualIdentity,
   type NpcVisualIdentityFallbackReason,
+  type NpcVisualIdentityPromptVersion,
   type NpcVisualIdentityProvenance,
   type NpcVisualIdentitySource,
+  type ReviewedIdentityState,
+  type ReviewedIdentityVisibleFeatures,
+  type ReviewedPortraitIdentity,
 };
 
 const safeUrl = z.string().refine((value) => {
@@ -233,29 +257,43 @@ export type IntendedPortraitComposition = z.infer<
   typeof IntendedPortraitCompositionSchema
 >;
 
-function validateIntendedComposition(
+function validateNpcIdentityMetadata(
   asset: {
     type: string;
     provenance: {
       intendedComposition?: IntendedPortraitComposition;
+      intendedIdentity?: IntendedPortraitIdentity;
       visualIdentity?: NpcVisualIdentityProvenance;
+    };
+    review: {
+      identityReview?: ReviewedPortraitIdentity;
     };
   },
   ctx: z.RefinementCtx,
 ): void {
-  if (
-    asset.type !== "npc" &&
-    asset.provenance.intendedComposition !== undefined
-  ) {
+  if (asset.type === "npc") return;
+  if (asset.provenance.intendedComposition !== undefined) {
     ctx.addIssue({
       code: "custom",
       message: "Intended portrait composition is only valid for NPC assets",
     });
   }
-  if (asset.type !== "npc" && asset.provenance.visualIdentity !== undefined) {
+  if (asset.provenance.intendedIdentity !== undefined) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Intended portrait identity is only valid for NPC assets",
+    });
+  }
+  if (asset.provenance.visualIdentity !== undefined) {
     ctx.addIssue({
       code: "custom",
       message: "Visual identity provenance is only valid for NPC assets",
+    });
+  }
+  if (asset.review.identityReview !== undefined) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Portrait identity review is only valid for NPC assets",
     });
   }
 }
@@ -291,6 +329,7 @@ const assetSchema = z
         referencePermissions: text,
         attribution: text,
         intendedComposition: IntendedPortraitCompositionSchema.optional(),
+        intendedIdentity: IntendedPortraitIdentitySchema.optional(),
         visualIdentity: NpcVisualIdentityProvenanceSchema.optional(),
       })
       .strict(),
@@ -300,6 +339,7 @@ const assetSchema = z
         reviewer: text,
         date: text,
         notes: text,
+        identityReview: ReviewedPortraitIdentitySchema.optional(),
       })
       .strict(),
     withdrawn: z.boolean().optional(),
@@ -317,7 +357,7 @@ const assetSchema = z
       asset.type === "npc" || asset.type === "monster",
       ctx,
     );
-    validateIntendedComposition(asset, ctx);
+    validateNpcIdentityMetadata(asset, ctx);
   });
 export type ArtworkAsset = z.infer<typeof assetSchema>;
 /** The bundled seed plus what releases add stays within these. */

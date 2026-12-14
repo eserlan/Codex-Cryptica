@@ -3,10 +3,19 @@ import { parseCatalogue } from "@codex/adventure-artwork-engine";
 import { ARTWORK_MATCHER_VERSION } from "@codex/adventure-artwork-engine/demand";
 import {
   buildArtworkBacklog,
+  legacyUnknownIdentityContext,
   readyArtworkCatalogue,
+  representativeIdentityContext,
+  requestedIdentityContext,
   type ArtProposal,
   type DemandOpportunity,
+  type IdentityDemandGap,
 } from "@codex/adventure-artwork-engine/curation";
+import { NpcIdentityCandidateSchema } from "schema";
+import {
+  formatIdentityContextLines,
+  identityGapToProposal,
+} from "./artwork-identity-curation";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import {
   BUNDLED_ARTWORK_VOCABULARY,
@@ -18,6 +27,7 @@ import type { EnvironmentState } from "./artwork-vocabulary";
 import {
   ArtworkCurationService,
   GENERATE_CLIENT_TIMEOUT_MS,
+  IDENTITY_CLIENT_TIMEOUT_MS,
   base64ToBlob,
   checkCatalogueEntry,
   housePrompt,
@@ -32,7 +42,10 @@ import {
 } from "./artwork-curation";
 import {
   clearStoredStudioIdentity,
+  defaultIdentityReview,
+  identityContextDigest,
   readStoredStudioIdentity,
+  toIntendedIdentityProvenance,
   toNpcIdentityCandidate,
   toVisualIdentityProvenance,
   writeStoredStudioIdentity,
@@ -1058,9 +1071,16 @@ describe("visual identity curation & studio persistence", () => {
   });
 
   it("calls POST /api/admin/artwork/identity and returns identity + meta", async () => {
+    expect(IDENTITY_CLIENT_TIMEOUT_MS).toBe(35_000);
+    expect(IDENTITY_CLIENT_TIMEOUT_MS).toBeGreaterThan(30_000);
+    expect(IDENTITY_CLIENT_TIMEOUT_MS).toBeLessThan(100_000);
+
+    let receivedSignal: AbortSignal | undefined;
+    const controller = new AbortController();
     const fetchMock = vi.fn(
-      async () =>
-        new Response(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        receivedSignal = init?.signal ?? undefined;
+        return new Response(
           JSON.stringify({
             status: "ready",
             identity: sampleIdentity,
@@ -1072,7 +1092,8 @@ describe("visual identity curation & studio persistence", () => {
             },
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
+        );
+      },
     );
     const service = new ArtworkCurationService(
       fetchMock as unknown as typeof fetch,
@@ -1080,17 +1101,239 @@ describe("visual identity curation & studio persistence", () => {
     );
     const npcProposal = proposal();
     const plan = planNpcHousePrompt(npcProposal).plan;
-    const res = await service.enrichIdentity("admin-token", {
-      ...toNpcIdentityCandidate(npcProposal, plan.composition),
-      reviewer: "Mira Voss",
-    });
+    const res = await service.enrichIdentity(
+      "admin-token",
+      {
+        ...toNpcIdentityCandidate(npcProposal, plan.composition),
+        reviewer: "Mira Voss",
+      },
+      controller.signal,
+    );
     expect(res.status).toBe("ready");
     expect(res.identity).toEqual(sampleIdentity);
+    expect(receivedSignal).toBeInstanceOf(AbortSignal);
+    expect(receivedSignal).not.toBe(controller.signal);
     expect(fetchMock).toHaveBeenCalledWith(
       "https://w.test/api/admin/artwork/identity",
       expect.objectContaining({
         method: "POST",
       }),
+    );
+  });
+});
+
+describe("identity-aware curation helpers (#5961)", () => {
+  const baseGap: IdentityDemandGap = {
+    key: "npc:cyberpunk:official:official:any:id-nationality-filipino",
+    requestedGenre: "cyberpunk",
+    roleCue: "official",
+    facet: "nationality",
+    value: "filipino",
+    observations: 9,
+    evaluableObservations: 9,
+    byOutcome: { missing: 5, fallback: 0, partial: 0, exact: 4, excluded: 0 },
+    distinctDaysAtLeast: 3,
+    mergedBuckets: 2,
+    thresholdMet: true,
+    origin: "public-generator",
+    countUnit: "facet-observations",
+    disposition: "identity-variant-gap",
+    existingArchetypeAssetIds: ["npc-scifi-official-01"],
+    existingIdentityAssetIds: [],
+  };
+
+  it("converts actionable identity gaps into approved ArtProposals compatible with #5955 toNpcIdentityCandidate", () => {
+    const converted = identityGapToProposal(baseGap);
+    expect(converted).not.toBeNull();
+    expect(converted!.review).toBe("approved");
+    expect(converted!.action).toBe("vary");
+    expect(converted!.requiredPrimary).toEqual(["official"]);
+    expect(converted!.requiredDemographic).toEqual([]);
+    expect(converted!.identityContext?.facets.nationality).toEqual({
+      requirement: "requested",
+      values: ["filipino"],
+      status: "explicit",
+    });
+
+    const plan = planNpcHousePrompt(converted!).plan;
+    const candidate = toNpcIdentityCandidate(converted!, plan.composition);
+    expect(NpcIdentityCandidateSchema.safeParse(candidate).success).toBe(true);
+
+    // Covered, roleless, or signal-review gaps return null
+    expect(
+      identityGapToProposal({ ...baseGap, disposition: "identity-covered" }),
+    ).toBeNull();
+    expect(
+      identityGapToProposal({
+        ...baseGap,
+        roleCue: "",
+        disposition: "identity-unanchored-role",
+      }),
+    ).toBeNull();
+    expect(
+      identityGapToProposal({
+        ...baseGap,
+        disposition: "identity-signal-review",
+      }),
+    ).toBeNull();
+  });
+
+  it("formats requested, representative-diversity, and legacy-unknown identity context lines clearly", () => {
+    const reqLines = formatIdentityContextLines(
+      requestedIdentityContext("nationality", "filipino", {
+        representativeVariantSuggested: true,
+      }),
+    );
+    expect(reqLines[0]).toContain("Requested identity variant");
+    expect(reqLines[1]).toContain("nationality: filipino");
+    expect(reqLines[2]).toContain("Multiple identities");
+
+    const repLines = formatIdentityContextLines(
+      representativeIdentityContext({
+        hints: [{ facet: "complexion", value: "medium-brown" }],
+      }),
+    );
+    expect(repLines[0]).toContain("Representative diversity");
+    expect(repLines[1]).toContain("never invented");
+    expect(repLines[1]).toContain("complexion=medium-brown");
+
+    const legacyLines = formatIdentityContextLines(
+      legacyUnknownIdentityContext("historical-unknown"),
+    );
+    expect(legacyLines[0]).toContain("Legacy / unknown identity");
+    expect(legacyLines[1]).toContain("historical-unknown");
+  });
+
+  it("forwards identityContext cleanly, separates session cache keys by digest, defaults identityReview, and persists 3-layer NPC metadata (#5963)", () => {
+    const sampleIdentity = {
+      apparentAge: "late thirties",
+      physique: "broad-shouldered, sturdy build",
+      presentation: "female",
+      faceMorphology: "square jaw, warm hazel eyes, short nose",
+      hairAndGrooming: "thick chestnut braid with an iron pin",
+      complexionAndMarks: "medium-brown skin with a faint chin mole",
+      attireAndAccessories: "tailored charcoal blazer over crisp collar",
+    };
+    const apoloniaContext = requestedIdentityContext("nationality", "filipino");
+    const apoloniaProposal = proposal({
+      key: "npc:contemporary:forensic-accountant:nationality:filipino",
+      genre: "contemporary",
+      archetype: "forensic-accountant",
+      requiredPrimary: ["forensic-accountant"],
+      requiredDemographic: ["adult", "female"],
+      optionalCues: [],
+      identityContext: apoloniaContext,
+    });
+    const plan = planNpcHousePrompt(apoloniaProposal, { variantIndex: 0 });
+    expect(plan.prompt).toContain("Filipino forensic accountant");
+
+    const candidate = toNpcIdentityCandidate(
+      apoloniaProposal,
+      plan.plan.composition,
+    );
+    expect(candidate.proposal.identityContext).toEqual(apoloniaContext);
+    expect(JSON.stringify(candidate)).not.toMatch(/apolonia|manila/i);
+
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+      get length() {
+        return store.size;
+      },
+      key: () => null,
+    };
+    const storedRecord = {
+      status: "ready" as const,
+      identity: sampleIdentity,
+      meta: {
+        schemaVersion: 1 as const,
+        promptVersion: 2 as const,
+        source: "llm" as const,
+        model: "luna-fast",
+      },
+    };
+    const otherContext = requestedIdentityContext("nationality", "nigerian");
+    expect(identityContextDigest(apoloniaContext)).not.toBe(
+      identityContextDigest(otherContext),
+    );
+    writeStoredStudioIdentity(
+      storage,
+      apoloniaProposal.key,
+      plan.plan.composition,
+      storedRecord,
+      apoloniaContext,
+    );
+    expect(
+      readStoredStudioIdentity(
+        storage,
+        apoloniaProposal.key,
+        plan.plan.composition,
+        apoloniaContext,
+      ),
+    ).toEqual(storedRecord);
+    expect(
+      readStoredStudioIdentity(
+        storage,
+        apoloniaProposal.key,
+        plan.plan.composition,
+        otherContext,
+      ),
+    ).toBeNull();
+    clearStoredStudioIdentity(
+      storage,
+      apoloniaProposal.key,
+      plan.plan.composition,
+      apoloniaContext,
+    );
+    expect(
+      readStoredStudioIdentity(
+        storage,
+        apoloniaProposal.key,
+        plan.plan.composition,
+        apoloniaContext,
+      ),
+    ).toBeNull();
+
+    const defaultReview = defaultIdentityReview(
+      sampleIdentity,
+      plan.plan.composition,
+      true,
+    );
+    expect(defaultReview.reviewState).toBe("adjusted");
+    expect(defaultReview.visibleFeatures).toEqual({
+      apparentAge: "late thirties",
+      presentation: "female",
+    });
+
+    const intendedIdentity = toIntendedIdentityProvenance(apoloniaContext);
+    const asset = catalogueEntry({
+      proposal: apoloniaProposal,
+      id: "npc-contemporary-forensic-accountant-01",
+      alt: "Filipino forensic accountant.",
+      prompt: plan.prompt,
+      intendedComposition: plan.plan.composition,
+      intendedIdentity,
+      identityReview: {
+        ...defaultReview,
+        reviewState: "approved",
+        visibleFeatures: {
+          ...defaultReview.visibleFeatures,
+          complexion: "medium-brown",
+          hairColour: "black",
+          hairTexture: "wavy",
+        },
+      },
+      date: "2026-12-14",
+      preview: published("preview", 240, 320),
+      display: published("display", 768, 1024),
+    });
+    expect(
+      asset.provenance.intendedIdentity?.facets.nationality?.values,
+    ).toEqual(["filipino"]);
+    expect(asset.review.identityReview?.visibleFeatures.complexion).toBe(
+      "medium-brown",
     );
   });
 });

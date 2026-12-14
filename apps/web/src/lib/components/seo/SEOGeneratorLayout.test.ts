@@ -2202,5 +2202,39 @@ describe("SEOGeneratorLayout Theming Sync", () => {
         setItemSpy.mockRestore();
       }
     });
+
+    it("resolves character portraits using type='character' for non-npc character generators (#5966)", async () => {
+      render(SEOGeneratorLayout, {
+        props: {
+          canonicalPath: "/generators/bbeg-generator",
+          theme: "Classic Fantasy",
+          generate: vi.fn().mockResolvedValue({
+            type: "character" as const,
+            title: "Lady Vespera",
+            summary: "A relentless hunter.",
+            content: "Tracks her foes.",
+            lore: "",
+            labels: ["bbeg"],
+            visualCues: ["female", "ranger", "young"],
+            status: "draft" as const,
+          }),
+          formFields: noopSnippet,
+        },
+      });
+
+      await vi.waitFor(() => {
+        expect(
+          document.querySelector("#generate-button")?.hasAttribute("disabled"),
+        ).toBe(false);
+      });
+      await fireEvent.click(document.querySelector("#generate-button")!);
+
+      await vi.waitFor(() => {
+        const img = document.querySelector("img");
+        expect(img?.getAttribute("src")).toContain(
+          "https://assets.codexcryptica.com/adventure-artwork/npc-fantasy-traveller-02-display-ebc65926c657.webp",
+        );
+      });
+    });
   });
 });

@@ -370,3 +370,93 @@ it("accepts provenance.visualIdentity on NPC assets and rejects it on non-NPC as
     ]),
   ).toThrow();
 });
+
+it("accepts separated intendedIdentity and identityReview on NPC assets and rejects them on non-NPCs", () => {
+  const validNpc = {
+    ...asset,
+    id: "npc-contemporary-official-01",
+    type: "npc",
+    genres: ["contemporary"],
+    primaryCues: ["official"],
+    variants: {
+      preview: { ...variant, width: 240, height: 320 },
+      display: { ...variant, width: 768, height: 1024 },
+    },
+    provenance: {
+      ...asset.provenance,
+      intendedIdentity: {
+        version: 1,
+        variantMode: "requested-identity",
+        signalOrigin: "public-generator",
+        representativeVariantSuggested: false,
+        nonDeterministicContext: true,
+        facets: {
+          nationality: {
+            requirement: "requested",
+            status: "explicit",
+            values: ["filipino"],
+          },
+        },
+      },
+      visualIdentity: {
+        schemaVersion: 1,
+        promptVersion: 2,
+        source: "llm",
+        model: "luna-fast",
+        identity: {
+          apparentAge: "mid thirties",
+          physique: "lean build",
+          presentation: "female",
+          faceMorphology: "oval face, warm dark eyes",
+          hairAndGrooming: "wavy black hair in a low knot",
+          complexionAndMarks: "medium-brown skin",
+          attireAndAccessories: "tailored charcoal blazer",
+        },
+      },
+    },
+    review: {
+      ...asset.review,
+      identityReview: {
+        schemaVersion: 1,
+        reviewState: "approved",
+        visibleFeatures: {
+          apparentAge: "mid thirties",
+          presentation: "female",
+          complexion: "medium-brown",
+          hairColour: "black",
+          hairTexture: "wavy",
+        },
+      },
+    },
+  };
+
+  const parsed = parseCatalogue([validNpc]);
+  expect(
+    parsed[0]?.provenance.intendedIdentity?.facets.nationality?.values,
+  ).toEqual(["filipino"]);
+  expect(parsed[0]?.review.identityReview?.reviewState).toBe("approved");
+
+  expect(() =>
+    parseCatalogue([
+      {
+        ...asset,
+        provenance: {
+          ...asset.provenance,
+          intendedIdentity: validNpc.provenance.intendedIdentity,
+        },
+      },
+    ]),
+  ).toThrow();
+
+  expect(() =>
+    parseCatalogue([
+      {
+        ...asset,
+        review: {
+          ...asset.review,
+          identityReview: validNpc.review.identityReview,
+        },
+      },
+    ]),
+  ).toThrow();
+});

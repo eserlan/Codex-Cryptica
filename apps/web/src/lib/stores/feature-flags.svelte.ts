@@ -4,16 +4,18 @@ import { resolveOracleProxyUrl } from "#lib/config/oracle-proxy.js";
 export const DEFAULT_FEATURE_FLAGS = {
   adventureArtwork: false,
   artworkDemandTelemetry: false,
+  identityDemandTelemetry: false,
 } as const;
 
 export type FeatureFlagName = keyof typeof DEFAULT_FEATURE_FLAGS;
-export type FeatureFlags = Record<FeatureFlagName, boolean>;
+type FeatureFlags = Record<FeatureFlagName, boolean>;
 
 const KNOWN_FLAG_KEYS = Object.keys(DEFAULT_FEATURE_FLAGS) as FeatureFlagName[];
 
 const BUILD_ENV_MAP: Record<FeatureFlagName, string> = {
   adventureArtwork: "VITE_ADVENTURE_ARTWORK",
   artworkDemandTelemetry: "VITE_ARTWORK_DEMAND_TELEMETRY",
+  identityDemandTelemetry: "VITE_IDENTITY_DEMAND_TELEMETRY",
 };
 
 const CACHE_KEY_PREFIX = "codex-feature-flags-cache:";

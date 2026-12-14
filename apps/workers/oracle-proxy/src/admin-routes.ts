@@ -4,13 +4,16 @@ import {
 } from "./admin-artwork-candidates";
 import { checkAdminAccess, runAdminHandler } from "./admin-access";
 import {
-  handleAdminArtworkDemand,
   handleAdminArtworkGenerate,
   handleAdminArtworkReviewsGet,
   handleAdminArtworkReviewsPut,
   handleAdminArtworkUpload,
   type AdminArtworkEnv,
 } from "./admin-artwork";
+import {
+  handleAdminArtworkDemand,
+  handleAdminArtworkDemandIdentity,
+} from "./admin-artwork-demand";
 import { handleAdminArtworkIdentity } from "./admin-artwork-identity";
 import { routeArtworkVocabulary } from "./admin-artwork-vocabulary";
 import { handleAdminAuditList } from "./admin-audit";
@@ -108,6 +111,20 @@ export interface AdminRouteDeps {
   identityTimeoutMs?: number;
 }
 
+function routeDemand(request: Request, env: AdminArtworkEnv, rest: string[]) {
+  if (rest.length === 0) {
+    return byMethod(request, {
+      GET: () => handleAdminArtworkDemand(request, env),
+    });
+  }
+  if (rest.length === 1 && rest[0] === "identity") {
+    return byMethod(request, {
+      GET: () => handleAdminArtworkDemandIdentity(request, env),
+    });
+  }
+  return notFound(request);
+}
+
 function routeArtwork(
   request: Request,
   env: AdminArtworkEnv,
@@ -117,17 +134,13 @@ function routeArtwork(
 ) {
   if (id === "candidates") return routeCandidates(request, env, rest);
   if (id === "vocabulary") return routeArtworkVocabulary(request, env, rest);
+  if (id === "demand") return routeDemand(request, env, rest);
   if (id === "assets" && rest.length === 2) {
     return byMethod(request, {
       PUT: () => handleAdminArtworkUpload(request, env, rest[0], rest[1]),
     });
   }
   if (rest.length !== 0) return notFound(request);
-  if (id === "demand") {
-    return byMethod(request, {
-      GET: () => handleAdminArtworkDemand(request, env),
-    });
-  }
   if (id === "reviews") {
     return byMethod(request, {
       GET: () => handleAdminArtworkReviewsGet(request, env),

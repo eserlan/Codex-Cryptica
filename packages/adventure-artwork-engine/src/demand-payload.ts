@@ -1,4 +1,5 @@
 import type { ArtworkAssessment } from "./artwork-outcomes";
+import type { NpcIdentityDemand } from "./vocabulary/identity-demand";
 import {
   ARTWORK_MATCHER_VERSION,
   effectiveResolutionStatus,
@@ -27,6 +28,7 @@ type ReportSlot = {
   moodCues?: readonly string[];
   timeCues?: readonly string[];
   assessment?: ArtworkAssessment;
+  npcIdentity?: NpcIdentityDemand;
 };
 
 interface ArtworkDemandSummary {
@@ -49,6 +51,16 @@ function normalizeMatch(
     return "vault-custom";
   if (catalogue.publicAssetIds.has(match)) return match;
   return undefined; // Invalid/private ID: abstain, do not transform it into a miss.
+}
+
+function optionalSlotNpcIdentity(
+  type: ClassifiedArtworkDemand["type"],
+  displayStatus: ArtworkAssessment["displayStatus"],
+  slot: ReportSlot,
+) {
+  return type === "npc" && displayStatus === "not-observed" && slot.npcIdentity
+    ? { npcIdentity: slot.npcIdentity }
+    : {};
 }
 
 function buildPayload(
@@ -88,6 +100,7 @@ function buildPayload(
     ...(catalogue.vocabularyVersion
       ? { vocabularyVersion: catalogue.vocabularyVersion }
       : {}),
+    ...optionalSlotNpcIdentity(type, assessment.displayStatus, slot),
   };
   const asset = matchedAssetId
     ? catalogue.publicAssets?.get(matchedAssetId)

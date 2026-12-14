@@ -7,9 +7,11 @@ import {
   type AdminNpcVisualIdentityMeta,
   type NpcIdentityCandidateInput,
   type NpcVisualIdentityFallbackReason,
+  type ProposalIdentityContextData,
 } from "../../../../packages/schema/src/admin-artwork";
 import {
   buildNpcVisualIdentityMessages,
+  extractExplicitAncestry,
   getNpcVisualIdentityJsonSchema,
   validateNpcVisualIdentity,
   type IdentityValidationContext,
@@ -26,10 +28,22 @@ import { createProviderResolver } from "./llm/provider-resolver";
 import type { LlmMessage } from "./llm/types";
 import { enforceAdminArtworkGenerateRateLimit } from "./rate-limiting";
 
-export const IDENTITY_TIMEOUT_MS = 12_000;
+export const IDENTITY_TIMEOUT_MS = 30_000;
+export const IDENTITY_PRIMARY_TIMEOUT_MS = 20_000;
 export const MAX_IDENTITY_ATTEMPTS = 2;
 const MAX_IDENTITY_BODY_BYTES = 8 * 1024;
 const MIN_REPAIR_BUDGET_MS = 150;
+
+function providerAttemptTimeoutMs(
+  remainingMs: number,
+  hasBothProviders: boolean,
+): number {
+  if (!hasBothProviders) return Math.max(1, remainingMs);
+  return Math.max(
+    1,
+    Math.min(IDENTITY_PRIMARY_TIMEOUT_MS, Math.floor((remainingMs * 2) / 3)),
+  );
+}
 
 export type EnrichNpcIdentityResult =
   | {
@@ -115,6 +129,9 @@ function toProposalInput(candidate: NpcIdentityCandidateData) {
     requiredPrimary: candidate.requiredPrimary,
     requiredDemographic: candidate.requiredDemographic,
     optionalCues: candidate.optionalCues,
+    ...(candidate.identityContext
+      ? { identityContext: candidate.identityContext }
+      : {}),
   };
 }
 
@@ -125,6 +142,7 @@ function toEngineCandidate(candidate: {
     requiredPrimary: string[];
     requiredDemographic: string[];
     optionalCues: string[];
+    identityContext?: ProposalIdentityContextData;
   };
   composition: NpcIdentityCandidateInput["composition"];
   previousIdentitySummary?: string;
@@ -135,6 +153,9 @@ function toEngineCandidate(candidate: {
     requiredPrimary: candidate.proposal.requiredPrimary,
     requiredDemographic: candidate.proposal.requiredDemographic,
     optionalCues: candidate.proposal.optionalCues,
+    ...(candidate.proposal.identityContext
+      ? { identityContext: candidate.proposal.identityContext }
+      : {}),
     composition: candidate.composition,
   };
 }
@@ -185,7 +206,7 @@ async function attemptIdentityResolution(options: {
   readonly combinedSignal: AbortSignal;
   readonly callerSignal: AbortSignal | undefined;
   readonly timeoutSignal: AbortSignal;
-  readonly remainingMs: number;
+  readonly attemptTimeoutMs: number;
   readonly proposal: ReturnType<typeof toProposalInput>;
   readonly validationContext: IdentityValidationContext;
 }): Promise<
@@ -198,7 +219,7 @@ async function attemptIdentityResolution(options: {
       messages: options.messages,
       schema: options.schema,
       signal: options.combinedSignal,
-      timeoutMs: options.remainingMs,
+      timeoutMs: options.attemptTimeoutMs,
     },
     "admin",
   );
@@ -252,6 +273,7 @@ async function runIdentityAttempts(options: {
   readonly timeoutSignal: AbortSignal;
   readonly deadline: number;
   readonly now: () => number;
+  readonly hasBothProviders: boolean;
   readonly proposal: ReturnType<typeof toProposalInput>;
   readonly validationContext: IdentityValidationContext;
 }): Promise<EnrichNpcIdentityResult> {
@@ -270,7 +292,10 @@ async function runIdentityAttempts(options: {
       combinedSignal: options.combinedSignal,
       callerSignal: options.callerSignal,
       timeoutSignal: options.timeoutSignal,
-      remainingMs,
+      attemptTimeoutMs: providerAttemptTimeoutMs(
+        remainingMs,
+        options.hasBothProviders,
+      ),
       proposal: options.proposal,
       validationContext: options.validationContext,
     });
@@ -288,8 +313,9 @@ async function runIdentityAttempts(options: {
 
 /**
  * Generates and semantically validates an NPC visual identity using the worker LLM
- * pipeline (`luna-fast` primary, `gemini-flash-lite` fallback) with at most one
- * targeted repair retry within a strict 12 s budget, falling back cleanly on failure.
+ * pipeline (`luna-fast` primary with a 20 s cap, `gemini-flash-lite` fallback
+ * in the remaining budget) with at most one targeted repair retry within a 30 s
+ * total budget, falling back cleanly on failure.
  */
 export async function enrichNpcVisualIdentity(
   rawCandidate: Parameters<typeof toEngineCandidate>[0],
@@ -328,8 +354,17 @@ export async function enrichNpcVisualIdentity(
       timeoutSignal: timeoutController.signal,
       deadline: now() + totalBudgetMs,
       now,
+      hasBothProviders: Boolean(env.OPENAI_API_KEY && env.GEMINI_API_KEY),
       proposal,
-      validationContext: { composition: candidate.composition },
+      validationContext: {
+        composition: candidate.composition,
+        explicit: {
+          ancestry: extractExplicitAncestry(proposal),
+          ...(candidate.identityContext
+            ? { identityContext: candidate.identityContext }
+            : {}),
+        },
+      },
     });
   } finally {
     clearTimeout(budgetTimer);

@@ -5,6 +5,7 @@
   import type {
     NpcVisualIdentity,
     PortraitCompositionChip,
+    ProposalIdentityContext,
   } from "@codex/adventure-artwork-engine/curation";
   import type { AdminNpcVisualIdentityMeta } from "schema";
   import ArtworkPortraitComposition from "./ArtworkPortraitComposition.svelte";
@@ -18,6 +19,7 @@
     identityState,
     identity,
     meta,
+    identityContext,
     promptMode,
     promptDirty,
     showCompare,
@@ -33,6 +35,7 @@
     identityState: StudioIdentityState;
     identity: NpcVisualIdentity | null;
     meta: AdminNpcVisualIdentityMeta | null;
+    identityContext?: ProposalIdentityContext;
     promptMode: StudioPromptMode;
     promptDirty: boolean;
     showCompare: boolean;
@@ -51,6 +54,7 @@
   {identityState}
   {identity}
   {meta}
+  {identityContext}
   {promptMode}
   {promptDirty}
   {showCompare}

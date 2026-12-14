@@ -9,6 +9,7 @@ import {
 } from "./artwork-outcomes";
 import { partitionVisualCues } from "./visual-cues";
 import { matchArtworkWithEvidence } from "./matching";
+import type { NpcIdentityDemand } from "./vocabulary/identity-demand";
 
 import type { ArtworkAsset } from "./catalogue";
 import { ARTWORK_GENRES, genreFallbackAllows } from "./genres";
@@ -25,7 +26,7 @@ import {
 import { isCreatureAnchor, isCreatureCue } from "./creature-cues";
 
 /** Bump when matching, cue extraction or selection semantics change. */
-export const ARTWORK_MATCHER_VERSION = 11;
+export const ARTWORK_MATCHER_VERSION = 12;
 export * from "./demand-versions";
 export * from "./demand-catalogue";
 export const ARTWORK_DEMAND_PROTOCOL = 2;
@@ -152,7 +153,9 @@ export type ClassifiedArtworkDemand = VersionedArtworkDemand &
     | "selectionSource"
     | "selectedAssetType"
     | "displayStatus"
-  >;
+  > & {
+    npcIdentity?: NpcIdentityDemand;
+  };
 export const CLASSIFIED_DEMAND_KEYS = [
   "outcome",
   "gap",

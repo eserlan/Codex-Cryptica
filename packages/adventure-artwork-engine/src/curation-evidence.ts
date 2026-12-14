@@ -11,6 +11,7 @@ import {
 import { curationIdentity, type CurationIdentity } from "./curation-identity";
 import { isNpcAncestryCue } from "./cues";
 import { qualityOfEvidence } from "./artwork-outcomes";
+import { readApprovedAssetIdentity } from "./identity-matching";
 import { matchArtworkWithEvidence } from "./matching";
 
 const CURATION_DISPOSITIONS = [
@@ -133,16 +134,41 @@ function metadataMissing(
   );
 }
 
+function hasReviewedVisibleFeatures(asset: ArtworkAsset | undefined): boolean {
+  const approved = asset ? readApprovedAssetIdentity(asset) : null;
+  if (!approved) return false;
+  return (
+    approved.complexion !== null ||
+    approved.hairColour.length > 0 ||
+    approved.hairTexture !== null
+  );
+}
+
+function isIdentityFilteredGap(
+  row: ArtworkDemandReplayRow,
+  candidate: ArtworkAsset | undefined,
+): boolean {
+  return (
+    row.historical.type === "npc" &&
+    (row.historical.matcherVersion ?? 0) >= 12 &&
+    hasReviewedVisibleFeatures(candidate)
+  );
+}
+
 function suitableDisposition(
   row: ArtworkDemandReplayRow,
   catalogue: ReadyArtworkCatalogue,
 ): CurationDisposition {
   if (row.historical.gap !== "catalogue-gap") return "covered";
-  // With an unchanged catalogue a suitable direct candidate that wasn't
-  // selected indicates a resolver/provenance discrepancy, not new art demand.
-  return row.historical.catalogueVersion === catalogue.catalogueVersion
-    ? "resolver-review"
-    : "resolved";
+  if (row.historical.catalogueVersion !== catalogue.catalogueVersion) {
+    return "resolved";
+  }
+  const candidate = row.current.candidateId
+    ? catalogue.publicAssets?.get(row.current.candidateId)
+    : undefined;
+  // v4 rows intentionally omit npcIdentity (#5960), so a matcher >= 12 client may
+  // have rejected a reviewed visibleFeatures portrait that unfiltered replay selects.
+  return isIdentityFilteredGap(row, candidate) ? "art-gap" : "resolver-review";
 }
 
 function assessCatalogue(
@@ -205,10 +231,13 @@ function alternateSuitable(
   row: ArtworkDemandReplayRow,
   assets: readonly ArtworkAsset[],
 ): string | null {
-  const { type, genre, knownCues, demographicCues } = row.historical;
+  const { type, genre, knownCues, demographicCues, matcherVersion } =
+    row.historical;
+  const skipIdentityReviewed = type === "npc" && (matcherVersion ?? 0) >= 12;
   const request = { type, genre, primaryCues: knownCues, demographicCues };
   for (const asset of assets) {
     if (asset.type !== type || !asset.genres.includes(genre)) continue;
+    if (skipIdentityReviewed && hasReviewedVisibleFeatures(asset)) continue;
     const quality = qualityOfEvidence(
       matchArtworkWithEvidence([asset], request)?.evidence,
     );
