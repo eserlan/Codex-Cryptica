@@ -5,7 +5,10 @@ import { generatorDemand } from "@codex/adventure-artwork-engine";
 import { readyArtworkCatalogue } from "@codex/adventure-artwork-engine/demand";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import { GENERATOR_SLUGS } from "./generator-slugs";
-import { captureGenerator } from "./generator-artwork-subjects";
+import {
+  captureGenerator,
+  capturePublicNpcIdentity,
+} from "./generator-artwork-subjects";
 import {
   isStreamableSlug,
   showsStagedProgress,
@@ -435,4 +438,247 @@ it("drops generated character names leaked into one-shot and business model role
   expect(bizBatch.candidateEntries).toEqual([
     { word: "executive", source: "role" },
   ]);
+});
+
+it("projects local-only approved NPC identity handoffs for eligible public routes without altering captureGenerator or leaking PII", () => {
+  for (const excludedSlug of [
+    "settlement",
+    "creature",
+    "faction-roster",
+    "personality",
+    "origin-generator",
+    "names",
+    "fantasy-names",
+    "adventure-generator",
+  ] as const) {
+    expect(
+      capturePublicNpcIdentity(excludedSlug, forms as never, "Fantasy"),
+    ).toBeUndefined();
+  }
+
+  const captureIdentity = capturePublicNpcIdentity(
+    "npc",
+    {
+      ...forms,
+      npc: {
+        theme: "Modern Conspiracy",
+        background: "Forensic Accountant",
+        nationality: "Filipino",
+        location: "Manila",
+        campaignContext: "corporate audit whistleblower",
+      },
+      curatedSelections: {
+        npc: { background: true, nationality: true },
+      },
+    } as never,
+    "Modern Conspiracy",
+  )!;
+  expect(captureIdentity).toBeDefined();
+
+  const apoloniaOutput = {
+    ...npcOut({
+      title: "Apolonia Dizon",
+      summary: "Raised in Manila, Apolonia audits offshore ledgers.",
+      content:
+        "Apolonia Dizon is a Filipino corporate forensic accountant from Manila.",
+      visualCues: ["female", "adult"],
+    }),
+  };
+
+  const projection = captureIdentity(apoloniaOutput)!;
+  expect(projection.handoffs).toHaveLength(1);
+  expect(projection.handoffs[0]!).toEqual({
+    protocolVersion: 1,
+    origin: "public-npc",
+    nationality: { status: "explicit", values: ["filipino"] },
+    culturalHeritage: { status: "unspecified", values: [] },
+    visualAppearance: {
+      complexion: { status: "unspecified", value: null },
+      hairColour: { status: "unspecified", values: [] },
+      hairTexture: { status: "unspecified", value: null },
+    },
+    fantasyAncestry: { status: "explicit", value: "human" },
+    age: { status: "explicit", value: "adult" },
+    genderPresentation: { status: "explicit", value: "female" },
+    specificRole: { status: "unspecified", value: null },
+    roleCandidates: [{ word: "forensic-accountant", source: "role" }],
+    hasExcludedLocationContext: true,
+  });
+  expect(JSON.stringify(projection)).not.toMatch(
+    /apolonia|dizon|manila|whistleblower/i,
+  );
+
+  // captureGenerator remains identical for existing telemetry callers.
+  const legacyBatch = captureGenerator(
+    "npc",
+    {
+      ...forms,
+      npc: { theme: "Modern Conspiracy", role: "Guard", ancestry: "Elf" },
+      curatedSelections: { npc: { role: true, ancestry: true } },
+    } as never,
+    "Modern Conspiracy",
+  )!(apoloniaOutput)!;
+  expect(Object.keys(legacyBatch).sort()).toEqual([
+    "candidateBatches",
+    "candidateEntries",
+    "candidateType",
+    "candidates",
+    "genre",
+    "subjects",
+  ]);
+});
+
+it("extracts structured NPC slices for one-shot and business while dropping roleplay prose, names, and custom userText", () => {
+  const oneShotIdentity = capturePublicNpcIdentity(
+    "one-shot-adventure-generator",
+    {
+      ...forms,
+      oneShot: { genre: "Fantasy", premise: "korean spy" },
+    } as never,
+    "Fantasy",
+  )!;
+  const oneShotProjection = oneShotIdentity({
+    ...result,
+    title: "Storm over Oakhaven",
+    content: "They met two figures at the docks.",
+    oneShot: {
+      npcs: [
+        {
+          id: "n1",
+          name: "Sora Kim",
+          role: "Auditor",
+          motivation: "Survive",
+          knows: "Secret ledger",
+          reaction: "Guarded",
+          cues: "Japanese noble with pale complexion and braided silver hair",
+          npcIdentity: {
+            nationality: "Korean",
+            culturalHeritage: ["Filipino", "Irish"],
+            visualAppearance: {
+              complexion: "olive",
+              hairColour: ["black"],
+              hairTexture: "wavy",
+            },
+          },
+        },
+      ],
+    },
+  } as unknown as GeneratorOutput)!;
+
+  expect(oneShotProjection.handoffs).toHaveLength(1);
+  // "Korean" was in userText ("korean spy") so it is blocked; prose in `cues` is ignored.
+  expect(oneShotProjection.handoffs[0]!.nationality).toEqual({
+    status: "unspecified",
+    values: [],
+  });
+  expect(oneShotProjection.handoffs[0]!.culturalHeritage).toEqual({
+    status: "explicit",
+    values: ["filipino", "irish"],
+  });
+  expect(oneShotProjection.handoffs[0]!.visualAppearance).toEqual({
+    complexion: { status: "explicit", value: "olive" },
+    hairColour: { status: "explicit", values: ["black"] },
+    hairTexture: { status: "explicit", value: "wavy" },
+  });
+  expect(oneShotProjection.handoffs[0]!.roleCandidates).toEqual([
+    { word: "auditor", source: "role" },
+  ]);
+  expect(JSON.stringify(oneShotProjection)).not.toMatch(
+    /sora|kim|japanese|braided|silver/i,
+  );
+
+  const bizIdentity = capturePublicNpcIdentity(
+    "business",
+    {
+      ...forms,
+      business: { genre: "Modern Conspiracy", location: "Manila" },
+    } as never,
+    "Modern Conspiracy",
+  )!;
+  const bizProjection = bizIdentity({
+    ...result,
+    title: "Dizon Holdings",
+    content: "Corporate office.",
+    business: {
+      identity: { name: "Dizon Holdings", type: "Office" },
+      leadership: {
+        name: "Apolonia Dizon",
+        role: "Forensic Accountant",
+        trait: "Japanese-trained, curly red hair",
+        npcIdentity: {
+          nationality: "Filipino",
+        },
+      },
+      staff: [{ name: "Marco", role: "Guard" }],
+    },
+  } as unknown as GeneratorOutput)!;
+
+  expect(bizProjection.handoffs).toHaveLength(2);
+  expect(bizProjection.handoffs[0]!.nationality).toEqual({
+    status: "explicit",
+    values: ["filipino"],
+  });
+  expect(bizProjection.handoffs[0]!.roleCandidates).toEqual([
+    { word: "forensic-accountant", source: "role" },
+  ]);
+  expect(bizProjection.handoffs[0]!.hasExcludedLocationContext).toBe(true);
+  expect(bizProjection.handoffs[1]!.specificRole).toEqual({
+    status: "explicit",
+    value: "guard",
+  });
+  expect(JSON.stringify(bizProjection)).not.toMatch(
+    /apolonia|dizon|manila|marco|japanese|curly/i,
+  );
+
+  const dndIdentity = capturePublicNpcIdentity(
+    "dnd-npc",
+    {
+      ...forms,
+      npc: { ...forms.npc, location: "Manila" },
+      dndNpc: {
+        role: "Guard",
+        race: "Elf",
+        culturalHeritage: ["Celtic", "Nordic"],
+      },
+      curatedSelections: {
+        dndNpc: { role: true, race: true, culturalHeritage: true },
+      },
+    } as never,
+    "Fantasy",
+  )!;
+  const dndProjection = dndIdentity(npcOut())!;
+  expect(dndProjection.handoffs[0]!.hasExcludedLocationContext).toBe(false);
+  expect(dndProjection.handoffs[0]!.fantasyAncestry).toEqual({
+    status: "explicit",
+    value: "elf",
+  });
+  expect(dndProjection.handoffs[0]!.culturalHeritage).toEqual({
+    status: "explicit",
+    values: ["celtic", "nordic"],
+  });
+  expect(dndProjection.handoffs[0]!.nationality).toEqual({
+    status: "unspecified",
+    values: [],
+  });
+
+  const bbegIdentity = capturePublicNpcIdentity(
+    "bbeg-generator",
+    {
+      ...forms,
+      villain: { archetype: "Crime Lord", nationality: "Italian" },
+      curatedSelections: {
+        villain: { archetype: true, nationality: false },
+      },
+    } as never,
+    "Modern Conspiracy",
+  )!;
+  const bbegProjection = bbegIdentity(npcOut())!;
+  expect(bbegProjection.handoffs[0]!.roleCandidates).toEqual([
+    { word: "crime-lord", source: "role" },
+  ]);
+  // Custom Own option nationality must stay blocked.
+  expect(bbegProjection.handoffs[0]!.nationality).toEqual({
+    status: "unspecified",
+    values: [],
+  });
 });

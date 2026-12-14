@@ -10,6 +10,10 @@ import {
 } from "generator-engine/public-npc-constants";
 import { villainConfig } from "generator-engine/public-villain";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
+import {
+  buildPublicNpcIdentityCapture,
+  type PublicNpcIdentityForms,
+} from "./generator-npc-identity";
 import type { ValidSlug } from "./generator-slugs";
 import type { GenerationContext } from "./generator-page-generation";
 import type { CuratedSelectionProvenance } from "./generator-page-form-props";
@@ -180,7 +184,7 @@ function curatedDndNpcSelections(
 
 function curatedFormSelections(
   slug: ValidSlug,
-  forms: Forms,
+  forms: Pick<Forms, "npc" | "dndNpc" | "villain" | "curatedSelections">,
 ): CuratedFormSelections {
   const roles: string[] = [];
   const ancestries: string[] = [];
@@ -223,7 +227,7 @@ function curatedFormSelections(
  */
 function typedText(
   slug: ValidSlug,
-  forms: Forms,
+  forms: Partial<Forms>,
   skipKeys: ReadonlySet<string>,
 ): string[] {
   const formKey = SLUG_FORM_KEY[slug];
@@ -314,6 +318,45 @@ function buildCandidateBatches(
   if (structured.length) batches.push({ type: "npc", entries: structured });
   if (visual.length) batches.push({ type: visualType, entries: visual });
   return batches;
+}
+
+const IDENTITY_PROVENANCE_KEYS: Partial<
+  Record<
+    ValidSlug,
+    readonly [
+      keyof NonNullable<PublicNpcIdentityForms["curatedSelections"]>,
+      readonly string[],
+    ]
+  >
+> = {
+  npc: ["npc", ["nationality", "culturalHeritage", "background"]],
+  "dnd-npc": ["dndNpc", ["nationality", "culturalHeritage"]],
+  "bbeg-generator": ["villain", ["nationality", "culturalHeritage"]],
+};
+
+/**
+ * Local-only identity projection for eligible public NPC generators (#5959).
+ * Returned exclusively for local testing and #5960 handoff readiness; never
+ * queued to `GeneratorArtworkReporter`.
+ */
+export function capturePublicNpcIdentity(
+  slug: ValidSlug,
+  forms: PublicNpcIdentityForms,
+  _theme: string,
+) {
+  const curated = curatedFormSelections(slug, forms);
+  const identitySkipKeys = new Set(curated.skipKeys);
+  const entry = IDENTITY_PROVENANCE_KEYS[slug];
+  if (entry) {
+    const prov = forms.curatedSelections?.[entry[0]] as
+      | Record<string, boolean | undefined>
+      | undefined;
+    for (const key of entry[1]) {
+      if (prov?.[key] === true) identitySkipKeys.add(key);
+    }
+  }
+  const userText = typedText(slug, forms, identitySkipKeys);
+  return buildPublicNpcIdentityCapture(slug, forms, userText);
 }
 
 export function captureGenerator(slug: ValidSlug, forms: Forms, theme: string) {

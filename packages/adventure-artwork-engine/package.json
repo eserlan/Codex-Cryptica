@@ -29,6 +29,7 @@
     "./cues": "./src/cues.ts",
     "./vocabulary": "./src/vocabulary/index.ts",
     "./silhouettes": "./src/silhouettes.ts",
-    "./entity-classification": "./src/entity-classification.ts"
+    "./entity-classification": "./src/entity-classification.ts",
+    "./npc-identity": "./src/npc-identity.ts"
   }
 }
