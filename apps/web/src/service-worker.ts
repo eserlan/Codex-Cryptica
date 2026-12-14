@@ -13,7 +13,7 @@ import {
   shouldHandleVaultRequest,
 } from "#lib/service-worker/lifecycle.js";
 
-const CACHE_VERSION = "771";
+const CACHE_VERSION = "772";
 const appVersion =
   typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "dev";
 const CACHE = `cache-${appVersion}-${CACHE_VERSION}`;
