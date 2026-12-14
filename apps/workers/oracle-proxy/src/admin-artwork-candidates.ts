@@ -3,6 +3,8 @@ import {
   CANDIDATE_SOURCES,
   MIN_CANDIDATE_DAYS,
   MIN_CANDIDATE_RUNS,
+  MIN_STRUCTURED_CANDIDATE_DAYS,
+  MIN_STRUCTURED_CANDIDATE_RUNS,
   isCandidateWordShape,
   type CandidateSource,
 } from "@codex/adventure-artwork-engine/candidate-words";
@@ -16,8 +18,11 @@ import { json } from "./cloud-backup-http";
  *   GET /api/admin/artwork/candidates?view=open|ignored|added&environment=all|production|staging&source=all|structured|role|ancestry|visual-cue|unknown
  *   PUT /api/admin/artwork/candidates/decision   { word, decision: "ignored" | "added" | null }
  *
- * A word is returned only after MIN_CANDIDATE_RUNS runs on MIN_CANDIDATE_DAYS
- * distinct UTC days. The threshold is enforced in SQL, so a sub-threshold word
+ * Structured candidates (`role`, `ancestry`) surface after
+ * MIN_STRUCTURED_CANDIDATE_RUNS runs on MIN_STRUCTURED_CANDIDATE_DAYS distinct
+ * UTC days (1 run, 1 day); `visual-cue` and `unknown` candidates surface after
+ * MIN_CANDIDATE_RUNS runs on MIN_CANDIDATE_DAYS distinct UTC days (5 runs, 2
+ * distinct UTC days). The threshold is enforced in SQL, so a sub-threshold word
  * never reaches this code.
  */
 
@@ -126,11 +131,14 @@ export async function handleAdminArtworkCandidates(
  LEFT JOIN artwork_candidate_word_decisions d ON d.word = w.word
  WHERE ${VIEWS[view as keyof typeof VIEWS]}
  GROUP BY w.word
- HAVING runs >= ? AND days >= ?${environmentHaving}${sourceHaving}
+ HAVING ((source_rank <= 1 AND runs >= ? AND days >= ?)
+  OR (source_rank > 1 AND runs >= ? AND days >= ?))${environmentHaving}${sourceHaving}
  ORDER BY CASE WHEN source_rank <= 1 THEN 0 ELSE 1 END ASC, runs DESC, source_rank ASC, days DESC, w.word ASC
  LIMIT ?`,
         )
         .bind(
+          MIN_STRUCTURED_CANDIDATE_RUNS,
+          MIN_STRUCTURED_CANDIDATE_DAYS,
           MIN_CANDIDATE_RUNS,
           MIN_CANDIDATE_DAYS,
           ...environmentBinds,
@@ -160,6 +168,10 @@ export async function handleAdminArtworkCandidates(
     return json(request, {
       protocol: 1,
       threshold: { minRuns: MIN_CANDIDATE_RUNS, minDays: MIN_CANDIDATE_DAYS },
+      structuredThreshold: {
+        minRuns: MIN_STRUCTURED_CANDIDATE_RUNS,
+        minDays: MIN_STRUCTURED_CANDIDATE_DAYS,
+      },
       retentionDays: CANDIDATE_RETENTION_DAYS,
       items: page.map((row) => ({
         word: row.word,

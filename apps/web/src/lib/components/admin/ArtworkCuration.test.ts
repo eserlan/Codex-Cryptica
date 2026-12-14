@@ -1029,6 +1029,7 @@ describe("artwork curation: candidate words", () => {
   });
   const response = (items: CandidateWord[]) => ({
     threshold: { minRuns: 5, minDays: 2 },
+    structuredThreshold: { minRuns: 1, minDays: 1 },
     retentionDays: 180,
     items,
     truncated: false,
@@ -1052,6 +1053,11 @@ describe("artwork curation: candidate words", () => {
     const row = await screen.findByTestId("candidate-row");
     expect(row.textContent).toContain("scarred");
     expect(row.textContent).toContain("production");
+    expect(
+      screen.getByText(
+        /Roles and ancestries surface after 1 run on 1 day; visual cues and legacy words after 5 runs on 2 distinct UTC days\./,
+      ),
+    ).toBeTruthy();
     await fireEvent.click(within(row).getByRole("button", { name: /Ignore/ }));
     expect(decide).toHaveBeenCalledWith("admin", "scarred", "ignored");
     expect(candidates).toHaveBeenCalledTimes(2);
@@ -1248,7 +1254,9 @@ describe("artwork curation: candidate words", () => {
       await screen.findByRole("button", { name: "Candidate words" }),
     );
     expect(
-      await screen.findByText(/No word has reached 5 runs on 2/),
+      await screen.findByText(
+        /1 run on 1 day \(roles and ancestries\) or 5 runs on 2 distinct UTC days \(visual cues and legacy\)/,
+      ),
     ).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Ignored" }));
     expect((await screen.findByRole("alert")).textContent).toBe(

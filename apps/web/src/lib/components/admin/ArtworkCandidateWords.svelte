@@ -6,6 +6,10 @@
    * one-click promotion and pre-filled facet/synonym suggestions. Nothing is
    * live until a release is published.
    */
+  import {
+    MIN_STRUCTURED_CANDIDATE_DAYS,
+    MIN_STRUCTURED_CANDIDATE_RUNS,
+  } from "@codex/adventure-artwork-engine/candidate-words";
   import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
   import { AdminConsoleError } from "#lib/services/admin/admin-console.js";
   import type {
@@ -122,6 +126,19 @@
   }
 
   const items = $derived(sortCandidateWords(data?.items ?? [], sort, artIn));
+  const countLabel = (count: number, singular: string, plural: string) =>
+    `${count} ${count === 1 ? singular : plural}`;
+  const structuredThresholdText = $derived.by(() => {
+    const t = data?.structuredThreshold ?? {
+      minRuns: MIN_STRUCTURED_CANDIDATE_RUNS,
+      minDays: MIN_STRUCTURED_CANDIDATE_DAYS,
+    };
+    return `${countLabel(t.minRuns, "run", "runs")} on ${countLabel(t.minDays, "day", "days")}`;
+  });
+  const defaultThresholdText = $derived.by(() => {
+    if (!data) return "";
+    return `${countLabel(data.threshold.minRuns, "run", "runs")} on ${countLabel(data.threshold.minDays, "distinct UTC day", "distinct UTC days")}`;
+  });
 
   async function decide(word: string, decision: CandidateDecision) {
     saving = true;
@@ -366,9 +383,8 @@
   {:else if data && items.length === 0}
     <p>
       {#if view === "open"}
-        No word has reached {data.threshold.minRuns} runs on {data.threshold
-          .minDays}
-        days yet.
+        No word has reached {structuredThresholdText} (roles and ancestries) or {defaultThresholdText}
+        (visual cues and legacy) yet.
       {:else}
         Nothing here yet.
       {/if}
@@ -398,8 +414,9 @@
       <p>Only the top 200 words are shown.</p>
     {/if}
     <p>
-      Shown after {data.threshold.minRuns} runs on {data.threshold.minDays} days.
-      Rows are deleted after {data.retentionDays} days.
+      Roles and ancestries surface after {structuredThresholdText}; visual cues
+      and legacy words after {defaultThresholdText}. Rows are deleted after {data.retentionDays}
+      days.
     </p>
   {/if}
 </div>

@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+  MIN_CANDIDATE_DAYS,
+  MIN_CANDIDATE_RUNS,
+  MIN_STRUCTURED_CANDIDATE_DAYS,
+  MIN_STRUCTURED_CANDIDATE_RUNS,
   capitalisedNameTokens,
   extractCandidateEntries,
   extractCandidateWords,
@@ -260,5 +264,14 @@ describe("parseCandidateReport", () => {
     });
     expect(parsed?.words).toEqual([]);
     expect(parsed?.entries).toEqual([]);
+  });
+});
+
+describe("candidate surfacing thresholds", () => {
+  test("relaxes structured thresholds to 1 run on 1 day while keeping default at 5 runs on 2 days", () => {
+    expect(MIN_STRUCTURED_CANDIDATE_RUNS).toBe(1);
+    expect(MIN_STRUCTURED_CANDIDATE_DAYS).toBe(1);
+    expect(MIN_CANDIDATE_RUNS).toBe(5);
+    expect(MIN_CANDIDATE_DAYS).toBe(2);
   });
 });

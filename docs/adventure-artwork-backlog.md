@@ -58,7 +58,7 @@ bun scripts/artwork-backlog.ts /tmp/artwork-demand-v4.json --priority --vocabula
 
 ## Candidate words (#5885)
 
-Admin → Vaults → Artwork → **Candidate words** lists unknown single words that models reported as visual cues. A word appears only after 5 runs on 2 or more UTC days. Environments are combined by default; use the environment filter to separate staging from production.
+Admin → Vaults → Artwork → **Candidate words** lists unknown structured concepts (`Role` and `Ancestry`) and AI `Visual cue` words. Structured `Role` and `Ancestry` candidates appear after 1 run on 1 UTC day; `Visual cue` and `Legacy` words appear only after 5 runs on 2 or more distinct UTC days. Environments are combined by default; use the environment filter to separate staging from production.
 
 1. Open the view and sort by runs, or by **Art in genre** to find words where matching images could plausibly exist.
 2. Judge each word. **Ignore** hides noise or anything inappropriate (use **Restore** to undo).
