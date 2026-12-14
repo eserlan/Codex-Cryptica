@@ -14,6 +14,7 @@ export interface GeneratedEntityFields {
   content: string;
   lore?: string;
   labels: SessionEntity["labels"];
+  visualCues?: SessionEntity["visualCues"];
   status: SessionEntity["status"];
 }
 
@@ -41,6 +42,7 @@ export function recordGeneratedEntity(
     content,
     lore: fields.lore,
     labels: fields.labels,
+    ...(fields.visualCues?.length ? { visualCues: fields.visualCues } : {}),
     status: fields.status,
     reuseEnabled: true,
     pinned: false,

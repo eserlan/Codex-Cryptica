@@ -94,3 +94,95 @@ it("accepts illustration references and rejects arbitrary image addresses", () =
   expect(share("loc-fantasy-castle-02").success).toBe(true);
   expect(share("https://example.org/image").success).toBe(false);
 });
+
+describe("portrait and public asset allowlist validation", () => {
+  const portraitUrl =
+    "https://assets.codexcryptica.com/adventure-artwork/npc-fantasy-traveller-01-display-719b03cc0e1a.webp";
+  const screenshotUrl =
+    "https://assets.codexcryptica.com/screenshots/generator-npc.jpg";
+
+  it("accepts allowlisted portrait metadata on create and read schemas", () => {
+    const metadata = {
+      ...valid.metadata,
+      imageUrl: portraitUrl,
+      portraitUrl,
+      portraitAlt: "Hooded wayfarer in wool cloak.",
+      imageWidth: 768,
+      imageHeight: 1024,
+      illustrationId: "npc-fantasy-traveller-01",
+    };
+    expect(
+      GeneratorShareCreateSchema.safeParse({ ...valid, metadata }).success,
+    ).toBe(true);
+    expect(
+      GeneratorShareSchema.safeParse({
+        ...valid,
+        metadata,
+        shareId: "npc-mara-venn-a1b2c3",
+        createdAt: "2026-12-14T12:00:00Z",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("rejects non-allowlisted imageUrl and portraitUrl on create", () => {
+    for (const bad of [
+      "https://example.org/portrait.webp",
+      "https://codexcryptica.com/og-image.png",
+      "http://assets.codexcryptica.com/screenshots/generator-npc.jpg",
+      "blob:https://codexcryptica.com/123",
+      "data:image/webp;base64,AAAA",
+      "/local/portrait.webp",
+    ]) {
+      expect(
+        GeneratorShareCreateSchema.safeParse({
+          ...valid,
+          metadata: { ...valid.metadata, imageUrl: bad },
+        }).success,
+      ).toBe(false);
+      expect(
+        GeneratorShareCreateSchema.safeParse({
+          ...valid,
+          metadata: { ...valid.metadata, portraitUrl: bad },
+        }).success,
+      ).toBe(false);
+    }
+
+    expect(
+      GeneratorShareCreateSchema.safeParse({
+        ...valid,
+        metadata: { ...valid.metadata, portraitUrl: screenshotUrl },
+      }).success,
+    ).toBe(false);
+    expect(
+      GeneratorShareCreateSchema.safeParse({
+        ...valid,
+        metadata: { ...valid.metadata, imageWidth: 0, imageHeight: 5000 },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("keeps reading legacy codexcryptica.com imageUrl snapshots while keeping portraitUrl strict", () => {
+    expect(
+      GeneratorShareSchema.safeParse({
+        ...valid,
+        shareId: "npc-legacy-a1b2c3",
+        createdAt: "2026-09-13T12:00:00Z",
+        metadata: {
+          ...valid.metadata,
+          imageUrl: "https://codexcryptica.com/og-image.png",
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      GeneratorShareSchema.safeParse({
+        ...valid,
+        shareId: "npc-legacy-a1b2c3",
+        createdAt: "2026-09-13T12:00:00Z",
+        metadata: {
+          ...valid.metadata,
+          portraitUrl: "https://codexcryptica.com/og-image.png",
+        },
+      }).success,
+    ).toBe(false);
+  });
+});

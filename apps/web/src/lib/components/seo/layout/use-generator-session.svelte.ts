@@ -188,6 +188,7 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
         content: documentLayout.content,
         lore: documentLayout.lore,
         labels: output.labels,
+        visualCues: output.visualCues,
         status: output.status,
       },
     );

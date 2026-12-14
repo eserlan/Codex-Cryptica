@@ -553,6 +553,24 @@ describe("useGeneratorSession", () => {
 
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
+  it("records visualCues on character outputs in the Session Hub", async () => {
+    const npcWithCues = {
+      ...output,
+      visualCues: ["female", "ranger", "young"],
+    };
+    const ctx = setup({
+      generate: vi.fn(async () => npcWithCues),
+      generatorType: "npc",
+    });
+    cleanup = ctx.cleanup;
+    await ctx.session.handleGenerate();
+    expect(hub.addEntity).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "character",
+        visualCues: ["female", "ranger", "young"],
+      }),
+    );
+  });
 });
 
 it("reports only final explicit results and isolates observer failures", async () => {

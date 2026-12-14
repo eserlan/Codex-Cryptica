@@ -92,6 +92,7 @@ const NODE_TEST_EXCLUDES = [
   "src/lib/services/publishing/turnstile.test.ts",
   "src/lib/services/seo/faction-generation.test.ts",
   "src/lib/services/seo/import-handler.test.ts",
+  "src/lib/services/sharing/generator-share-portrait.contract.test.ts",
 ];
 
 const NODE_TEST_GLOBS = NODE_TEST_PREFIXES.map((pattern) =>

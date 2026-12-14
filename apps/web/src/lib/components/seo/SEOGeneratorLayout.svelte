@@ -564,7 +564,10 @@
             mode="illustrations-first"
             theme={theme || worldTheme}
             subject={{
-              type: generatorType,
+              type:
+                session.generatedData.type === "character"
+                  ? "character"
+                  : generatorType,
               title: session.generatedData.title,
               labels: [
                 ...session.generatedData.labels,

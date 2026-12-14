@@ -1,4 +1,5 @@
 import { resolveLibraryArt } from "#lib/services/library-artwork";
+import { isAllowedPortraitAssetUrl, isAllowedPublicAssetUrl } from "schema";
 
 import type { SessionEntity } from "generator-engine/session-hub-helpers";
 import type {
@@ -12,8 +13,10 @@ import {
 import type { GeneratorShareSource } from "#lib/services/sharing/generator-share-tracking.js";
 
 export type GeneratorShareDocument = GeneratorCopyDocument & {
-  /** Entity type used to select the share preview silhouette. */
+  /** Entity type used to select the share preview silhouette or portrait. */
   type?: string;
+  /** Ephemeral visual cues used for character portrait matching only. */
+  visualCues?: string[];
 };
 
 export interface GeneratorPageSharingDeps {
@@ -32,6 +35,48 @@ export interface GeneratorPageSharingDeps {
   }) => void;
 }
 
+function validDimension(value: number): number | undefined {
+  return Number.isInteger(value) && value >= 1 && value <= 4096
+    ? value
+    : undefined;
+}
+
+function resolvePortraitShareFields(
+  asset: Awaited<ReturnType<typeof resolveLibraryArt>>["asset"],
+  rawOgImage: string,
+): Partial<GeneratorShareCreateInput["metadata"]> {
+  const safeOgImage = isAllowedPublicAssetUrl(rawOgImage)
+    ? rawOgImage
+    : undefined;
+  const variant =
+    asset?.type === "npc" &&
+    isAllowedPortraitAssetUrl(asset.variants.display.url)
+      ? asset.variants.display
+      : undefined;
+  if (!variant) return { imageUrl: safeOgImage };
+
+  const portraitAlt = asset?.alt.trim().slice(0, 240);
+  const imageWidth = validDimension(variant.width);
+  const imageHeight = validDimension(variant.height);
+  return {
+    imageUrl: variant.url,
+    portraitUrl: variant.url,
+    ...(portraitAlt ? { portraitAlt } : {}),
+    ...(imageWidth ? { imageWidth } : {}),
+    ...(imageHeight ? { imageHeight } : {}),
+  };
+}
+
+function buildShareDescription(document: GeneratorShareDocument): string {
+  return (
+    document.summary ||
+    document.content
+      .replace(/[#*_\n]/g, " ")
+      .trim()
+      .slice(0, 280)
+  );
+}
+
 export function createGeneratorPageSharing(deps: GeneratorPageSharingDeps) {
   async function prepareShare(
     source: GeneratorShareSource,
@@ -39,11 +84,14 @@ export function createGeneratorPageSharing(deps: GeneratorPageSharingDeps) {
   ) {
     const generatorType = deps.getGeneratorType();
     const worldTheme = deps.getTheme() || deps.getWorldTheme();
+    const subjectLabels = [
+      ...new Set([...(document.labels ?? []), ...(document.visualCues ?? [])]),
+    ];
     const { asset, glyph } = await resolveLibraryArt(
       {
         type: document.type || generatorType,
         title: document.title,
-        labels: document.labels,
+        labels: subjectLabels,
       },
       worldTheme,
       "illustrations-first",
@@ -53,18 +101,11 @@ export function createGeneratorPageSharing(deps: GeneratorPageSharingDeps) {
       title: document.title,
       content: buildGeneratorMarkdown(document),
       metadata: {
-        description:
-          document.summary ||
-          document.content
-            .replace(/[#*_\n]/g, " ")
-            .trim()
-            .slice(0, 280),
+        description: buildShareDescription(document),
         theme: worldTheme,
         labels: document.labels?.slice(0, 8),
         generatorPath: deps.getCanonicalPath() || "/generators",
-        imageUrl: deps.getOgImage().startsWith("https://")
-          ? deps.getOgImage()
-          : undefined,
+        ...resolvePortraitShareFields(asset, deps.getOgImage()),
         silhouette: glyph?.id,
         ...(asset ? { illustrationId: asset.id } : {}),
       },
@@ -86,6 +127,7 @@ export function createGeneratorPageSharing(deps: GeneratorPageSharingDeps) {
         title: entity.title,
         summary: entity.summary,
         labels: entity.labels,
+        visualCues: entity.visualCues,
         content: entity.content,
         lore: entity.lore,
         type: entity.type,
