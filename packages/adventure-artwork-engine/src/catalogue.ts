@@ -124,16 +124,22 @@ function validateAssetCues(
     ...(asset.featureCues ?? []),
     ...asset.excludes,
   ];
+  const badCues = cues.filter(
+    (value) =>
+      !isArtworkCue(value) &&
+      !(asset.type === "monster" && isCreatureCue(value)),
+  );
   if (
     cues.length > 24 ||
     new Set(cues).size !== cues.length ||
-    cues.some(
-      (value) =>
-        !isArtworkCue(value) &&
-        !(asset.type === "monster" && isCreatureCue(value)),
-    )
+    badCues.length > 0
   ) {
-    ctx.addIssue({ code: "custom", message: "Invalid cues" });
+    const detail = badCues.length
+      ? `: ${[...new Set(badCues)].join(", ")}`
+      : new Set(cues).size !== cues.length
+        ? " (duplicate cue)"
+        : " (too many cues)";
+    ctx.addIssue({ code: "custom", message: `Invalid cues${detail}` });
   }
   if (asset.type === "monster" && !validMonsterMetadata(asset)) {
     ctx.addIssue({ code: "custom", message: "Invalid monster metadata" });
