@@ -576,6 +576,35 @@ export function environmentState(
   );
 }
 
+/**
+ * True when the draft holds changes not yet served by production.
+ * When production still uses the built-in vocabulary (`fingerprint === null`),
+ * an untouched draft with no edits counts as up to date.
+ */
+export function hasUnpublishedDraftChanges(
+  draft: Pick<
+    VocabularyDraft,
+    | "draftRevision"
+    | "fingerprint"
+    | "environments"
+    | "words"
+    | "tags"
+    | "assets"
+    | "seedImported"
+  > | null,
+): boolean {
+  if (!draft) return false;
+  const prod = environmentState(draft, "prod");
+  if (prod.fingerprint !== null) return prod.fingerprint !== draft.fingerprint;
+  return (
+    draft.draftRevision > 0 ||
+    draft.words.length > 0 ||
+    draft.tags.length > 0 ||
+    (draft.assets?.length ?? 0) > 0 ||
+    Boolean(draft.seedImported)
+  );
+}
+
 /** The number the draft would publish as: its own if already released, else the next. */
 export function nextReleaseNumber(
   draft: Pick<VocabularyDraft, "releases" | "fingerprint">,

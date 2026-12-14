@@ -21,15 +21,21 @@
     assets,
     rows,
     reviewer,
+    syncVersion = 0,
     onreleased,
+    ondraftloaded,
   }: {
     service: ArtworkVocabularyService;
     token: string;
     assets: readonly ArtworkAsset[];
     rows: readonly unknown[];
     reviewer: string;
+    /** Incremented by the parent after an external publish so this tab reloads its draft. */
+    syncVersion?: number;
     /** Called after a publish or rollback, so other views use the new live release. */
     onreleased?: () => void;
+    /** Called whenever this view loads an updated draft, keeping parent banners in sync. */
+    ondraftloaded?: (draft: VocabularyDraft) => void;
   } = $props();
 
   let tab = $state<"words" | "tags" | "artwork" | "release">("words");
@@ -45,7 +51,10 @@
     error = "";
     try {
       const result = await service.draft(token);
-      if (request === latest) draft = result;
+      if (request === latest) {
+        draft = result;
+        ondraftloaded?.(result);
+      }
     } catch (cause) {
       if (request === latest)
         error =
@@ -58,6 +67,7 @@
   }
 
   $effect(() => {
+    void syncVersion;
     void load();
   });
 
