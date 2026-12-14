@@ -915,6 +915,188 @@ describe("artwork curation: studio", () => {
     expect(
       addAsset.mock.calls[0][1].provenance.intendedComposition,
     ).toBeUndefined();
+    expect(addAsset.mock.calls[0][1].provenance.visualIdentity).toBeUndefined();
+    expect(studio.queryByTestId("portrait-identity")).toBeNull();
+  });
+
+  it("rolls NPC visual identity, reuses it across 504 retry, supports New identity & prompt comparison, preserves manual edits, and publishes provenance.visualIdentity", async () => {
+    sessionStorage.clear();
+    const { service, addAsset } = setup();
+    const identityA = {
+      apparentAge: "mid thirties",
+      physique: "lean, wiry build",
+      presentation: "female",
+      faceMorphology: "sharp cheekbones, flinty grey eyes, narrow nose",
+      hairAndGrooming: "auburn hair cropped asymmetrically",
+      complexionAndMarks: "wind-tanned skin with a crescent eyebrow scar",
+      attireAndAccessories:
+        "salt-stained navy coat with brass harbour insignia",
+    };
+    const identityB = {
+      ...identityA,
+      faceMorphology: "broad jaw, amber eyes, crooked bridge",
+      hairAndGrooming: "braided jet-black hair tucked behind one ear",
+    };
+
+    const enrichIdentity = vi
+      .spyOn(service, "enrichIdentity")
+      .mockResolvedValueOnce({
+        status: "ready",
+        identity: identityA,
+        meta: {
+          schemaVersion: 1,
+          promptVersion: 1,
+          source: "llm",
+          model: "luna-fast",
+        },
+      })
+      .mockResolvedValueOnce({
+        status: "ready",
+        identity: identityB,
+        meta: {
+          schemaVersion: 1,
+          promptVersion: 1,
+          source: "llm",
+          model: "luna-fast",
+        },
+      });
+
+    const generate = vi
+      .spyOn(service, "generate")
+      .mockRejectedValueOnce(
+        new AdminConsoleError("The image service timed out.", 504, {
+          code: "UPSTREAM_TIMEOUT",
+        }),
+      )
+      .mockImplementation(async (_token, input) => ({
+        image: btoa("png"),
+        model: "gpt-image-2",
+        visualIdentity: input.visualIdentity ?? identityA,
+        identityMeta: input.visualIdentityMeta ?? {
+          schemaVersion: 1,
+          promptVersion: 1,
+          source: "llm",
+          model: "luna-fast",
+        },
+      }));
+    vi.spyOn(service, "upload").mockImplementation(
+      async (_token, _id, variant) =>
+        variant === "display"
+          ? uploaded("display", 768, 1024)
+          : uploaded("preview", 240, 320),
+    );
+
+    const studio = await openStudio(service);
+    const identityPanel = await studio.findByTestId("portrait-identity");
+    expect(identityPanel.textContent).toContain("sharp cheekbones");
+    expect(identityPanel.textContent).toContain("luna-fast");
+    expect(enrichIdentity).toHaveBeenCalledTimes(1);
+
+    const promptInput = studio.getByLabelText(/Prompt/) as HTMLTextAreaElement;
+    expect(promptInput.value).toContain("sharp cheekbones");
+
+    // Toggle procedural vs enriched prompt comparison
+    await fireEvent.click(
+      studio.getByRole("button", { name: /Compare prompts/ }),
+    );
+    expect(studio.getByTestId("portrait-prompt-compare")).toBeTruthy();
+
+    // Retry after 504 reuses the exact same identity without re-calling enrichIdentity
+    await fireEvent.click(studio.getByRole("button", { name: /^Generate$/ }));
+    await studio.findByRole("alert");
+    await fireEvent.click(studio.getByRole("button", { name: /^Generate$/ }));
+    await studio.findByAltText("preview variant");
+    expect(enrichIdentity).toHaveBeenCalledTimes(1);
+    expect(generate.mock.calls[0][1]).toMatchObject({
+      visualIdentity: identityA,
+      visualIdentityMeta: { source: "llm", model: "luna-fast" },
+    });
+    expect(generate.mock.calls[1][1]).toMatchObject({
+      visualIdentity: identityA,
+      visualIdentityMeta: { source: "llm", model: "luna-fast" },
+    });
+
+    // Manual edit sets promptDirty so rolling a New identity does not clobber operator text
+    await fireEvent.input(promptInput, {
+      target: { value: "Operator custom prompt override." },
+    });
+    await fireEvent.click(studio.getByRole("button", { name: /New identity/ }));
+    await vi.waitFor(() =>
+      expect(studio.getByTestId("portrait-identity").textContent).toContain(
+        "broad jaw",
+      ),
+    );
+    expect(enrichIdentity).toHaveBeenCalledTimes(2);
+    expect(enrichIdentity.mock.calls[1][1].previousIdentitySummary).toContain(
+      "sharp cheekbones",
+    );
+    expect(promptInput.value).toBe("Operator custom prompt override.");
+
+    // Applying enriched mode updates prompt explicitly; publishing stores snapshot
+    await fireEvent.click(
+      studio.getByRole("button", { name: /Apply enriched/ }),
+    );
+    expect(promptInput.value).toContain("broad jaw");
+
+    await fireEvent.click(studio.getByRole("button", { name: /^Generate/ }));
+    await studio.findByAltText("preview variant");
+    await fireEvent.click(
+      await studio.findByRole("button", { name: /^Publish$/ }),
+    );
+    await studio.findByTestId("catalogue-added");
+    expect(addAsset.mock.calls[0][1].provenance.visualIdentity).toEqual({
+      schemaVersion: 1,
+      promptVersion: 1,
+      source: "llm",
+      model: "luna-fast",
+      identity: identityB,
+    });
+  });
+
+  it("displays procedural fallback banner when identity enrichment falls back", async () => {
+    sessionStorage.clear();
+    const { service } = setup();
+    vi.spyOn(service, "enrichIdentity").mockResolvedValue({
+      status: "fallback",
+      identity: null,
+      meta: {
+        schemaVersion: 1,
+        promptVersion: 1,
+        source: "fallback",
+        fallbackReason: "timeout",
+      },
+    });
+    const studio = await openStudio(service);
+    const panel = await studio.findByTestId("portrait-identity");
+    expect(panel.textContent).toMatch(/fallback/i);
+    expect(panel.textContent).toContain("timeout");
+  });
+
+  it("clears pending identity roll without sending npcCandidate when procedural mode is active and generate runs", async () => {
+    sessionStorage.clear();
+    const { service } = setup();
+    vi.spyOn(service, "enrichIdentity").mockImplementation(
+      () => new Promise(() => {}),
+    );
+    const generateSpy = vi
+      .spyOn(service, "generate")
+      .mockRejectedValue(new Error("boom"));
+
+    const studio = await openStudio(service);
+    await studio.findByText("Rolling visual identity…");
+    await fireEvent.click(
+      studio.getByRole("button", { name: "Compare prompts" }),
+    );
+    await fireEvent.click(
+      studio.getByRole("button", { name: "Use procedural" }),
+    );
+    await fireEvent.click(studio.getByRole("button", { name: "Generate" }));
+
+    await vi.waitFor(() => {
+      expect(generateSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(generateSpy.mock.calls[0]?.[1].npcCandidate).toBeUndefined();
+    expect(studio.queryByText("Rolling visual identity…")).toBeNull();
   });
 });
 

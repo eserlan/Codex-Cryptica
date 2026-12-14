@@ -2,27 +2,26 @@
   /**
    * Generate → encode → publish for one approved proposal. The generated image
    * and its variants live only in this component until they are published;
-   * closing it aborts generation and drops them. Publishing uploads both
-   * variants and adds the catalogue entry to the vocabulary draft, so the next
-   * release ships it with no code change.
+   * closing it aborts generation and drops them.
    */
-  import type {
-    ArtworkAsset,
-    IntendedPortraitComposition,
-  } from "@codex/adventure-artwork-engine";
-  import type {
-    ArtProposal,
-    PortraitCompositionChip,
+  import { untrack } from "svelte";
+  import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
+  import {
+    summarizeNpcVisualIdentity,
+    type ArtProposal,
+    type NpcVisualIdentity,
   } from "@codex/adventure-artwork-engine/curation";
   import type { ArtworkVocabulary } from "@codex/adventure-artwork-engine/vocabulary";
-  import { ARTWORK_ID_PATTERN } from "schema";
-  import ArtworkPortraitComposition from "./ArtworkPortraitComposition.svelte";
-  import ArtworkStudioResult from "./ArtworkStudioResult.svelte";
+  import type { AdminNpcVisualIdentityMeta } from "schema";
+  import ArtworkPortraitControls from "./ArtworkPortraitControls.svelte";
+  import type {
+    StudioIdentityState,
+    StudioPromptMode,
+  } from "./ArtworkPortraitIdentity.svelte";
+  import ArtworkStudioPromptControls from "./ArtworkStudioPromptControls.svelte";
+  import ArtworkStudioPublish from "./ArtworkStudioPublish.svelte";
   import {
-    base64ToBlob,
-    catalogueEntry,
     checkCatalogueEntry,
-    housePrompt,
     nextFreeId,
     orientationFor,
     planNpcHousePrompt,
@@ -32,14 +31,34 @@
     type PublishedVariant,
   } from "#lib/services/admin/artwork-curation.js";
   import {
+    buildStudioCatalogueEntry,
+    buildStudioGenerateContext,
+    canPublishStudioAsset,
+    commitStudioCatalogueAsset,
+    computeStudioIdProblem,
+    createObjectUrlTracker,
+    executeStudioGeneration,
+    initialStudioPrompt,
+    resolveStudioNpcPrompt,
+    uploadStudioVariants,
+    type StudioGeneratedMeta,
+    type StudioGenerationOutcome,
+  } from "#lib/services/admin/artwork-studio-actions.js";
+  import {
     formatAdminFailure,
     formatGenerationFailure,
   } from "#lib/services/admin/artwork-studio-errors.js";
-  import type { ArtworkVocabularyService } from "#lib/services/admin/artwork-vocabulary.js";
   import {
-    encodeVariants,
-    type EncodedVariant,
-  } from "#lib/services/admin/webp-variants.js";
+    readStoredStudioIdentity,
+    resolveStudioIdentity,
+    type StoredStudioIdentity,
+  } from "#lib/services/admin/artwork-studio-identity.js";
+  import type { ArtworkVocabularyService } from "#lib/services/admin/artwork-vocabulary.js";
+  import type { EncodedVariant } from "#lib/services/admin/webp-variants.js";
+  import {
+    browserSessionStorage,
+    type StorageLike,
+  } from "#lib/utils/runtime-deps.js";
 
   let {
     service,
@@ -49,6 +68,7 @@
     catalogue,
     vocabulary,
     reviewer,
+    identityStorage = browserSessionStorage,
     onadded,
     onclose,
   }: {
@@ -56,12 +76,10 @@
     vocabularyService: ArtworkVocabularyService;
     token: string;
     proposal: ArtProposal;
-    /** Every asset an id may clash with: the live catalogue and the draft's additions. */
     catalogue: readonly ArtworkAsset[];
-    /** Active vocabulary release for feature/custom cue extraction and validation. */
     vocabulary?: ArtworkVocabulary;
-    /** Recorded on the draft change; publishing waits until it is entered. */
     reviewer: string;
+    identityStorage?: StorageLike | null;
     onadded?: (asset: ArtworkAsset) => void;
     onclose: () => void;
   } = $props();
@@ -76,18 +94,38 @@
       : null,
   );
 
-  // Seeded once from the proposal; the operator edits these freely.
   // svelte-ignore state_referenced_locally
-  let prompt = $state(
-    proposal.type === "npc"
-      ? planNpcHousePrompt(proposal, { catalogue, variantIndex: 0 }).prompt
-      : housePrompt(proposal),
-  );
+  let prompt = $state(initialStudioPrompt(proposal, catalogue));
   // svelte-ignore state_referenced_locally
   let id = $state(nextFreeId(proposal, new Set(catalogue.map((a) => a.id))));
   // svelte-ignore state_referenced_locally
   let alt = $state(suggestedAlt(proposal));
   let quality = $state<ArtworkQuality>("high");
+
+  let identityState = $state<StudioIdentityState>("idle");
+  let acceptedIdentity = $state<NpcVisualIdentity | null>(null);
+  let identityMeta = $state<AdminNpcVisualIdentityMeta | null>(null);
+  let promptMode = $state<StudioPromptMode>("enriched");
+  let promptDirty = $state(false);
+  let showPromptCompare = $state(false);
+
+  const proceduralPrompt = $derived(npcPlan?.prompt ?? prompt);
+  const npcPromptFor = (
+    identity: NpcVisualIdentity | null,
+    mode: StudioPromptMode,
+  ) =>
+    npcPlan
+      ? resolveStudioNpcPrompt({
+          proposal,
+          catalogue,
+          variantIndex,
+          composition: npcPlan.plan.composition,
+          identity,
+          proceduralPrompt: npcPlan.prompt,
+          mode,
+        })
+      : prompt;
+  const enrichedPrompt = $derived(npcPromptFor(acceptedIdentity, "enriched"));
 
   let generating = $state(false);
   let publishing = $state(false);
@@ -97,10 +135,7 @@
   let variants = $state<Record<"preview" | "display", EncodedVariant> | null>(
     null,
   );
-  let generatedPrompt = $state<string | null>(null);
-  let generatedModel = $state<string | null>(null);
-  let generatedComposition = $state<IntendedPortraitComposition | null>(null);
-  let generatedChips = $state<readonly PortraitCompositionChip[] | null>(null);
+  let generatedMeta = $state<StudioGeneratedMeta | null>(null);
   let variantUrls = $state<Record<"preview" | "display", string> | null>(null);
   let published = $state<Record<
     "preview" | "display",
@@ -111,143 +146,202 @@
   let added = $state(false);
   let addError = $state("");
   let controller: AbortController | null = null;
+  let identityController: AbortController | null = null;
+  let activeIdentityRoll = 0;
   let disposed = false;
-
-  let objectUrls: string[] = [];
-  function track(blob: Blob) {
-    const url = URL.createObjectURL(blob);
-    if (disposed) {
-      URL.revokeObjectURL(url);
-      return null;
-    }
-    objectUrls.push(url);
-    return url;
-  }
-
-  function revokeAll() {
-    objectUrls.forEach((url) => URL.revokeObjectURL(url));
-    objectUrls = [];
-  }
+  const tracker = createObjectUrlTracker(() => disposed);
 
   function discardGeneration() {
-    revokeAll();
+    tracker.revokeAll();
     sourceUrl = null;
     variantUrls = null;
     variants = null;
-    generatedPrompt = null;
-    generatedModel = null;
-    generatedComposition = null;
-    generatedChips = null;
+    generatedMeta = null;
+  }
+
+  function syncPromptForIdentity(nextIdentity: NpcVisualIdentity | null) {
+    if (!promptDirty && npcPlan)
+      prompt = npcPromptFor(nextIdentity, promptMode);
+  }
+
+  function applyPromptMode(mode: StudioPromptMode) {
+    promptMode = mode;
+    promptDirty = false;
+    syncPromptForIdentity(acceptedIdentity);
+  }
+
+  function applyIdentitySnapshot(resolved: StoredStudioIdentity) {
+    acceptedIdentity = resolved.identity;
+    identityMeta = resolved.meta;
+    identityState = resolved.status === "ready" ? "ready" : "fallback";
+  }
+
+  async function loadOrRollIdentity(
+    options: { forceRoll?: boolean; previousSummary?: string } = {},
+  ) {
+    if (proposal.type !== "npc" || !npcPlan) return;
+    const rollId = ++activeIdentityRoll;
+    identityController?.abort();
+    const composition = $state.snapshot(npcPlan.plan.composition);
+    const cached = options.forceRoll
+      ? null
+      : readStoredStudioIdentity(identityStorage, proposal.key, composition);
+    if (cached) {
+      applyIdentitySnapshot(cached);
+      syncPromptForIdentity(cached.identity);
+      return;
+    }
+    const reqController = new AbortController();
+    identityController = reqController;
+    acceptedIdentity = null;
+    identityMeta = null;
+    identityState = "loading";
+    const resolved = await resolveStudioIdentity({
+      service,
+      storage: identityStorage,
+      token,
+      proposal,
+      composition,
+      reviewer,
+      forceRoll: true,
+      previousSummary: options.previousSummary,
+      signal: reqController.signal,
+    });
+    if (identityController === reqController) identityController = null;
+    const stale =
+      disposed || reqController.signal.aborted || rollId !== activeIdentityRoll;
+    if (!resolved || stale) return;
+    applyIdentitySnapshot(resolved);
+    syncPromptForIdentity(resolved.identity);
+  }
+
+  function rollNewIdentity() {
+    if (generating || publishing || published || proposal.type !== "npc")
+      return;
+    const previousSummary = acceptedIdentity
+      ? summarizeNpcVisualIdentity(acceptedIdentity)
+      : undefined;
+    void loadOrRollIdentity({ forceRoll: true, previousSummary });
   }
 
   function varyComposition() {
     if (generating || publishing || published || proposal.type !== "npc")
       return;
     variantIndex += 1;
-    prompt = planNpcHousePrompt(proposal, { catalogue, variantIndex }).prompt;
+    if (!promptDirty) {
+      prompt = planNpcHousePrompt(proposal, { catalogue, variantIndex }).prompt;
+    }
   }
+
+  $effect(() => {
+    if (proposal.type !== "npc") return;
+    void variantIndex;
+    untrack(() => void loadOrRollIdentity());
+  });
 
   $effect(() => () => {
     disposed = true;
     controller?.abort();
-    revokeAll();
+    identityController?.abort();
+    tracker.revokeAll();
   });
 
-  function recordEncodedGeneration(
-    encoded: Record<"preview" | "display", EncodedVariant>,
-    sentPrompt: string,
-    sentComposition: IntendedPortraitComposition | null,
-    sentChips: readonly PortraitCompositionChip[] | null,
-    modelValue: string | undefined,
-  ) {
-    variants = encoded;
-    generatedPrompt = sentPrompt;
-    generatedComposition = sentComposition;
-    generatedChips = sentChips;
-    generatedModel =
-      typeof modelValue === "string" ? modelValue.trim() || null : null;
-    const previewUrl = track(encoded.preview.blob);
-    const displayUrl = track(encoded.display.blob);
-    if (previewUrl && displayUrl) {
-      variantUrls = { preview: previewUrl, display: displayUrl };
+  function captureGenerateContext() {
+    const composition = npcPlan
+      ? $state.snapshot(npcPlan.plan.composition)
+      : null;
+    const identityLoading = Boolean(composition && identityState === "loading");
+    if (identityLoading) {
+      identityController?.abort();
+      identityController = null;
+      activeIdentityRoll += 1;
     }
+    const ctx = buildStudioGenerateContext({
+      proposal,
+      composition,
+      chips: npcPlan ? $state.snapshot(npcPlan.plan.chips) : null,
+      identityLoading,
+      promptDirty,
+      promptMode,
+      identity: acceptedIdentity ? $state.snapshot(acceptedIdentity) : null,
+      identityMeta: identityMeta ? $state.snapshot(identityMeta) : null,
+    });
+    if (identityLoading && !ctx.inlineCandidate) {
+      identityState = acceptedIdentity ? "ready" : "idle";
+    }
+    return ctx;
   }
 
-  async function generateAndEncode(
+  function applyGenerationOutcome(outcome: StudioGenerationOutcome) {
+    if (outcome.auditFailed) warning = "The audit log could not record it.";
+    if (outcome.resolvedIdentity)
+      applyIdentitySnapshot(outcome.resolvedIdentity);
+    if (outcome.updatedPrompt) prompt = outcome.updatedPrompt;
+    sourceUrl = outcome.sourceUrl;
+    variants = outcome.variants;
+    variantUrls = outcome.variantUrls;
+    generatedMeta = outcome.meta;
+  }
+
+  async function runGenerationAttempt(
+    ctx: ReturnType<typeof captureGenerateContext>,
     signal: AbortSignal,
-    sentComposition: IntendedPortraitComposition | null,
-    sentChips: readonly PortraitCompositionChip[] | null,
-  ): Promise<void> {
-    const sentPrompt = prompt.trim();
-    const actor = reviewer.trim();
-    const result = await service.generate(
-      token,
-      {
-        prompt: sentPrompt,
+  ) {
+    try {
+      const outcome = await executeStudioGeneration({
+        service,
+        storage: identityStorage,
+        tracker,
+        isDisposed: () => disposed,
+        token,
+        proposal,
         orientation,
         quality,
-        proposalKey: proposal.key,
-        ...(actor ? { reviewer: actor } : {}),
-      },
-      signal,
-    );
-    if (disposed) return;
-    if (result.auditFailed) warning = "The audit log could not record it.";
-    const source = base64ToBlob(result.image);
-    sourceUrl = track(source);
-    if (!sourceUrl) return;
-    const encoded = await encodeVariants(source, orientation);
-    if (disposed) return;
-    recordEncodedGeneration(
-      encoded,
-      sentPrompt,
-      sentComposition,
-      sentChips,
-      result.model,
-    );
+        reviewer,
+        prompt,
+        promptDirty,
+        ...ctx,
+        signal,
+      });
+      if (outcome) applyGenerationOutcome(outcome);
+    } catch (cause) {
+      if (!disposed && !signal.aborted) {
+        error = formatGenerationFailure(cause);
+      }
+    } finally {
+      if (!disposed) {
+        generating = false;
+        if (identityState === "loading")
+          identityState = acceptedIdentity ? "ready" : "idle";
+      }
+      controller = null;
+    }
   }
 
   async function generate() {
     if (generating || publishing || published || !prompt.trim()) return;
-    const sentComposition = npcPlan
-      ? $state.snapshot(npcPlan.plan.composition)
-      : null;
-    const sentChips = npcPlan ? $state.snapshot(npcPlan.plan.chips) : null;
+    const ctx = captureGenerateContext();
     discardGeneration();
     generating = true;
     error = "";
     warning = "";
     controller = new AbortController();
-    try {
-      await generateAndEncode(controller.signal, sentComposition, sentChips);
-    } catch (cause) {
-      if (!disposed && !controller.signal.aborted) {
-        error = formatGenerationFailure(cause);
-      }
-    } finally {
-      if (!disposed) generating = false;
-      controller = null;
-    }
+    await runGenerationAttempt(ctx, controller.signal);
   }
 
-  // Once published, the id is this artwork's own, even when the catalogue lists it.
   const idProblem = $derived(
-    published
-      ? ""
-      : !ARTWORK_ID_PATTERN.test(id)
-        ? "Use <prefix>-<genre>-<name>-NN, lower case."
-        : existingIds.has(id)
-          ? "That id is already in the catalogue."
-          : "",
+    computeStudioIdProblem(id, !!published, existingIds),
   );
   const canPublish = $derived(
-    reviewer.trim().length > 0 &&
-      variants !== null &&
-      !published &&
-      !publishing &&
-      !generating &&
-      !idProblem &&
-      alt.trim().length > 0,
+    canPublishStudioAsset({
+      reviewer,
+      hasVariants: variants !== null,
+      published: !!published,
+      publishing,
+      generating,
+      idProblem,
+      alt,
+    }),
   );
 
   async function publish() {
@@ -256,26 +350,17 @@
     publishing = true;
     error = "";
     try {
-      const actor = reviewer.trim() || undefined;
-      const display = await service.upload(
+      const uploaded = await uploadStudioVariants(
+        service,
         token,
         publishId,
-        "display",
-        variants.display.blob,
-        actor,
+        variants,
+        reviewer.trim() || undefined,
       );
-      const preview = await service.upload(
-        token,
-        publishId,
-        "preview",
-        variants.preview.blob,
-        actor,
-      );
-      if (display.auditFailed || preview.auditFailed) {
+      if (uploaded.auditFailed)
         warning = "Published, but the audit log could not record it.";
-      }
       publishedId = publishId;
-      published = { display, preview };
+      published = uploaded.published;
     } catch (cause) {
       error = formatAdminFailure(cause, "Publishing failed.");
     } finally {
@@ -284,7 +369,36 @@
     if (published) await addToCatalogue();
   }
 
-  /** Adds the published entry to the draft. A retry sends the same entry again. */
+  async function commitAssetToDraft(asset: ArtworkAsset) {
+    adding = true;
+    try {
+      const result = await commitStudioCatalogueAsset({
+        vocabularyService,
+        identityStorage,
+        token,
+        proposal,
+        asset,
+        reviewer,
+        generatedComposition: generatedMeta?.composition ?? null,
+      });
+      if (disposed) return;
+      if (result.auditFailed) {
+        warning = "Added, but the audit log could not record it.";
+      }
+      added = true;
+      onadded?.(asset);
+    } catch (cause) {
+      if (!disposed) {
+        addError = formatAdminFailure(
+          cause,
+          "Could not add the artwork to the catalogue draft.",
+        );
+      }
+    } finally {
+      if (!disposed) adding = false;
+    }
+  }
+
   async function addToCatalogue() {
     if (!entry || adding || added) return;
     addError = "";
@@ -292,163 +406,26 @@
       addError = `The catalogue would reject this entry: ${entryProblem}`;
       return;
     }
-    const asset = entry;
-    adding = true;
-    try {
-      const result = await vocabularyService.addAsset(token, asset, {
-        reviewer: reviewer.trim(),
-      });
-      if (disposed) return;
-      if (result.auditFailed)
-        warning = "Added, but the audit log could not record it.";
-      added = true;
-      onadded?.(asset);
-    } catch (cause) {
-      if (!disposed)
-        addError = formatAdminFailure(
-          cause,
-          "Could not add the artwork to the catalogue draft.",
-        );
-    } finally {
-      if (!disposed) adding = false;
-    }
+    await commitAssetToDraft(entry);
   }
 
   const entry = $derived(
-    published && generatedPrompt
-      ? catalogueEntry({
+    published && generatedMeta
+      ? buildStudioCatalogueEntry({
           proposal,
           id: publishedId ?? id,
           alt,
-          prompt: generatedPrompt,
-          ...(generatedModel ? { model: generatedModel } : {}),
-          ...(generatedComposition
-            ? { intendedComposition: generatedComposition }
-            : {}),
-          date: new Date().toISOString().slice(0, 10),
-          preview: published.preview,
-          display: published.display,
-          ...(vocabulary ? { vocabulary } : {}),
+          meta: generatedMeta,
+          published,
+          vocabulary,
         })
       : null,
   );
   const entryProblem = $derived(
     entry ? checkCatalogueEntry(entry, catalogue, vocabulary) : null,
   );
-
-  const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`;
+  const studioClosed = $derived(generating || publishing || !!published);
 </script>
-
-{#snippet promptForm()}
-  {#if npcPlan}
-    <ArtworkPortraitComposition
-      chips={published && generatedChips ? generatedChips : npcPlan.plan.chips}
-      disabled={generating || publishing || !!published}
-      onvary={varyComposition}
-    />
-  {/if}
-  <label class="mt-3 flex flex-col gap-1 text-xs">
-    Prompt
-    <textarea
-      bind:value={prompt}
-      rows="5"
-      maxlength="4000"
-      disabled={generating}
-      class="rounded border border-theme-text bg-theme-bg p-2 text-theme-text"
-    ></textarea>
-  </label>
-  <div class="mt-2 flex flex-wrap items-center gap-3 text-xs">
-    <label class="inline-flex items-center gap-1">
-      Quality
-      <select
-        bind:value={quality}
-        disabled={generating}
-        class="rounded border border-theme-text bg-theme-bg px-2 py-0.5 text-theme-text"
-      >
-        <option value="high">high</option>
-        <option value="medium">medium</option>
-      </select>
-    </label>
-    <span
-      >{orientation === "portrait"
-        ? "1024×1536 → 3:4"
-        : "1536×1024 → 16:9"}</span
-    >
-    <button
-      type="button"
-      disabled={generating || publishing || !!published || !prompt.trim()}
-      class="inline-flex items-center gap-1 rounded bg-theme-primary px-3 py-1 font-bold text-theme-on-primary disabled:cursor-not-allowed"
-      onclick={() => void generate()}
-    >
-      <span class="icon-[lucide--sparkles] h-3 w-3" aria-hidden="true"></span>
-      {generating ? "Generating…" : variants ? "Generate again" : "Generate"}
-    </button>
-  </div>
-{/snippet}
-
-{#snippet images()}
-  <div class="mt-3 flex flex-wrap items-start gap-3 text-xs">
-    {#if sourceUrl}
-      <figure>
-        <img src={sourceUrl} alt="Generated source" class="max-h-64 rounded" />
-        <figcaption>Source</figcaption>
-      </figure>
-    {/if}
-    {#if variants && variantUrls}
-      {#each ["display", "preview"] as const as name (name)}
-        <figure>
-          <img
-            src={variantUrls[name]}
-            alt="{name} variant"
-            class="max-h-64 rounded"
-          />
-          <figcaption>
-            {name}
-            {variants[name].width}×{variants[name].height} · {kb(
-              variants[name].bytes,
-            )}
-          </figcaption>
-        </figure>
-      {/each}
-    {/if}
-  </div>
-{/snippet}
-
-{#snippet publishForm()}
-  <div class="mt-3 grid gap-2 text-xs sm:grid-cols-2">
-    <label class="flex flex-col gap-1">
-      Catalogue id
-      <input
-        bind:value={id}
-        disabled={publishing || !!published}
-        class="rounded border border-theme-text bg-theme-bg px-2 py-1 text-theme-text"
-      />
-      {#if idProblem}<span>{idProblem}</span>{/if}
-    </label>
-    <label class="flex flex-col gap-1">
-      Alt text
-      <input
-        bind:value={alt}
-        maxlength="240"
-        disabled={publishing || !!published}
-        placeholder="What the picture shows"
-        class="rounded border border-theme-text bg-theme-bg px-2 py-1 text-theme-text placeholder-theme-muted"
-      />
-    </label>
-  </div>
-  <button
-    type="button"
-    disabled={!canPublish}
-    class="mt-2 inline-flex items-center gap-1 rounded border border-theme-text px-3 py-1 text-xs font-bold hover:underline disabled:cursor-not-allowed disabled:border-dashed"
-    onclick={() => void publish()}
-  >
-    <span class="icon-[lucide--upload] h-3 w-3" aria-hidden="true"></span>
-    {publishing ? "Publishing…" : "Publish"}
-  </button>
-  {#if !reviewer.trim() && !published}
-    <p class="mt-1 text-xs">Enter your reviewer name above to publish.</p>
-  {/if}
-{/snippet}
 
 <section
   class="mt-3 rounded border border-theme-text p-3"
@@ -469,24 +446,54 @@
       <span class="icon-[lucide--x] h-4 w-4" aria-hidden="true"></span>
     </button>
   </div>
-  {@render promptForm()}
-  {#if error}
-    <p class="mt-2 text-theme-text" role="alert">{error}</p>
-  {/if}
-  {#if warning}
-    <p class="mt-2 text-xs" role="status">{warning}</p>
-  {/if}
-  {@render images()}
-  {#if variants}
-    {@render publishForm()}
-  {/if}
-  {#if published}
-    <ArtworkStudioResult
-      done={published}
-      {added}
-      {adding}
-      {addError}
-      onretry={() => void addToCatalogue()}
+  {#if npcPlan}
+    <ArtworkPortraitControls
+      chips={published && generatedMeta?.chips
+        ? generatedMeta.chips
+        : npcPlan.plan.chips}
+      {identityState}
+      identity={acceptedIdentity}
+      meta={identityMeta}
+      {promptMode}
+      {promptDirty}
+      showCompare={showPromptCompare}
+      {enrichedPrompt}
+      {proceduralPrompt}
+      disabled={studioClosed}
+      onvary={varyComposition}
+      onnewidentity={rollNewIdentity}
+      ontogglecompare={() => (showPromptCompare = !showPromptCompare)}
+      onapplymode={applyPromptMode}
     />
   {/if}
+  <ArtworkStudioPromptControls
+    bind:prompt
+    bind:quality
+    {orientation}
+    {generating}
+    {publishing}
+    published={!!published}
+    hasVariants={!!variants}
+    onpromptinput={() => (promptDirty = true)}
+    ongenerate={() => void generate()}
+  />
+  {#if error}<p class="mt-2 text-theme-text" role="alert">{error}</p>{/if}
+  {#if warning}<p class="mt-2 text-xs" role="status">{warning}</p>{/if}
+  <ArtworkStudioPublish
+    {sourceUrl}
+    {variants}
+    {variantUrls}
+    bind:id
+    bind:alt
+    {idProblem}
+    {publishing}
+    {published}
+    {canPublish}
+    {reviewer}
+    {added}
+    {adding}
+    {addError}
+    onpublish={() => void publish()}
+    onretryadd={() => void addToCatalogue()}
+  />
 </section>

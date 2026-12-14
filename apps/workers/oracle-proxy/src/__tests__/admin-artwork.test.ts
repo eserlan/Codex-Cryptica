@@ -1128,6 +1128,150 @@ describe("admin artwork: generate", () => {
       actor: "Alex Rowan",
     });
   });
+
+  it("reuses supplied visualIdentity without calling the text LLM, or enriches npcCandidate inline with fallback", async () => {
+    const npcCandidate = {
+      proposal: {
+        key: "npc:fantasy:smith:smith:female",
+        genre: "fantasy",
+        archetype: "smith",
+        requiredPrimary: ["smith"],
+        requiredDemographic: ["female"],
+        optionalCues: [],
+      },
+      composition: {
+        pose: "side-tinkering",
+        framing: "three-quarter",
+        cameraAngle: "low-angle",
+        expression: "focused-calm",
+        age: "middle-aged",
+        physique: "broad-stocky",
+        genderPresentation: "female",
+        lightingMood: "warm-ambient",
+      },
+    };
+    const suppliedIdentity = {
+      apparentAge: "late forties",
+      physique: "broad-shouldered, sturdy build",
+      presentation: "female",
+      faceMorphology: "square jaw, warm hazel eyes",
+      hairAndGrooming: "chestnut braid with an iron pin",
+      complexionAndMarks: "soot-smudged olive skin",
+      attireAndAccessories: "waxed leather apron over rolled linen tunic",
+    };
+
+    // 1. Supplied visualIdentity -> only calls images/generations (no chat/completions call)
+    const reuseEnv = makeEnv();
+    const reuseFetch = vi.fn(async (url: RequestInfo | URL) => {
+      expect(String(url)).toContain("/v1/images/generations");
+      return new Response(JSON.stringify({ data: [{ b64_json: "AQID" }] }));
+    });
+    const reuseRes = await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        body: JSON.stringify({
+          ...valid,
+          npcCandidate,
+          visualIdentity: suppliedIdentity,
+          visualIdentityMeta: {
+            schemaVersion: 1,
+            promptVersion: 1,
+            source: "llm",
+            model: "luna-fast",
+          },
+        }),
+      }),
+      reuseEnv,
+      reuseFetch as unknown as typeof fetch,
+    );
+    expect(reuseRes.status).toBe(200);
+    expect(await reuseRes.json()).toEqual({
+      image: "AQID",
+      model: ARTWORK_IMAGE_MODEL,
+      visualIdentity: suppliedIdentity,
+      identityMeta: {
+        schemaVersion: 1,
+        promptVersion: 1,
+        source: "llm",
+        model: "luna-fast",
+      },
+    });
+    expect(reuseFetch).toHaveBeenCalledTimes(1);
+
+    // 2. npcCandidate without visualIdentity -> enriches inline via chat/completions then generates image
+    const inlineEnv = makeEnv();
+    const inlineFetch = vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url).includes("/v1/chat/completions")) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              { message: { content: JSON.stringify(suppliedIdentity) } },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ data: [{ b64_json: "BAUG" }] }));
+    });
+    const inlineRes = await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        body: JSON.stringify({
+          ...valid,
+          npcCandidate,
+        }),
+      }),
+      inlineEnv,
+      inlineFetch as unknown as typeof fetch,
+    );
+    expect(inlineRes.status).toBe(200);
+    const inlineBody = await inlineRes.json();
+    expect(inlineBody.image).toBe("BAUG");
+    expect(inlineBody.visualIdentity).toEqual(suppliedIdentity);
+    expect(inlineBody.identityMeta).toEqual({
+      schemaVersion: 1,
+      promptVersion: 1,
+      source: "llm",
+      model: "luna-fast",
+    });
+    expect(inlineBody.prompt).toContain("square jaw, warm hazel eyes");
+    expect(inlineFetch).toHaveBeenCalledTimes(2);
+    // Audit entry still omits identity/prompt prose
+    expect(JSON.stringify(auditActions(inlineEnv))).not.toContain("square jaw");
+
+    // 3. Inline enrichment failure never blocks gpt-image-2
+    const fallbackEnv = makeEnv();
+    const fallbackFetch = vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url).includes("/v1/chat/completions")) {
+        return new Response("down", { status: 502 });
+      }
+      return new Response(JSON.stringify({ data: [{ b64_json: "BwgJ" }] }));
+    });
+    const fallbackRes = await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        body: JSON.stringify({
+          ...valid,
+          npcCandidate,
+        }),
+      }),
+      fallbackEnv,
+      fallbackFetch as unknown as typeof fetch,
+    );
+    expect(fallbackRes.status).toBe(200);
+    expect(await fallbackRes.json()).toEqual({
+      image: "BwgJ",
+      model: ARTWORK_IMAGE_MODEL,
+      visualIdentity: null,
+      identityMeta: {
+        schemaVersion: 1,
+        promptVersion: 1,
+        source: "fallback",
+        fallbackReason: "upstream-error",
+      },
+      prompt: valid.prompt,
+    });
+  });
 });
 
 describe("admin artwork: upload", () => {

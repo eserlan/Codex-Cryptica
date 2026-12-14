@@ -102,6 +102,9 @@
           "packages/adventure-artwork-engine/src/candidate-words.ts",
           "packages/adventure-artwork-engine/src/demand-versions.ts",
           "packages/adventure-artwork-engine/src/demand-catalogue.ts",
+          "packages/adventure-artwork-engine/src/portrait-diversity*.ts",
+          "packages/adventure-artwork-engine/src/portrait-identity.ts",
+          "packages/adventure-artwork-engine/src/portrait-identity-schema.ts",
           "packages/adventure-artwork-engine/src/vocabulary/**",
           "packages/adventure-artwork-engine/src/catalogue/seed.ts"
         ]
@@ -118,6 +121,9 @@
           "!packages/adventure-artwork-engine/src/candidate-words.ts",
           "!packages/adventure-artwork-engine/src/demand-versions.ts",
           "!packages/adventure-artwork-engine/src/demand-catalogue.ts",
+          "!packages/adventure-artwork-engine/src/portrait-diversity*.ts",
+          "!packages/adventure-artwork-engine/src/portrait-identity.ts",
+          "!packages/adventure-artwork-engine/src/portrait-identity-schema.ts",
           "!packages/adventure-artwork-engine/src/vocabulary/**",
           "!packages/adventure-artwork-engine/src/catalogue/seed.ts"
         ]

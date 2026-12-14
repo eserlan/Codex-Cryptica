@@ -155,37 +155,48 @@ export function createResolver(deps: ResolverDeps) {
     };
   }
 
+  function resolvePrimaryKey(
+    request: LlmRequest,
+    defaults: ReturnType<ResolverDeps["getOperationDefaults"]>,
+    context: LlmContext,
+  ): string | undefined {
+    if (request.modelKeyOverride) {
+      const overrideModel = deps.getModel(request.modelKeyOverride);
+      if (isViable(overrideModel, request, context)) {
+        return request.modelKeyOverride;
+      }
+    }
+    return defaults?.defaultModelKey;
+  }
+
+  async function resolvePrimaryAttempt(
+    request: LlmRequest,
+    primaryModel: LlmModelDefinition,
+  ) {
+    let result = await callModel(request, primaryModel);
+    let retryCount = 0;
+    if (!result.ok && result.structuredOutputValidationFailed) {
+      result = await callModel(request, primaryModel);
+      retryCount = 1;
+    }
+    return { result, retryCount };
+  }
+
   async function resolve(
     rawRequest: LlmRequest,
     context: LlmContext,
   ): Promise<ResolveOutcome> {
     const defaults = deps.getOperationDefaults(rawRequest.operation, context);
-
-    // Merge in the operation's configured reasoning depth — never override
-    // a caller-supplied value, matching how temperature/maxOutputTokens
-    // already let a caller override a model/operation default.
     const request: LlmRequest = {
       ...rawRequest,
       reasoningEffort: rawRequest.reasoningEffort ?? defaults?.reasoningEffort,
     };
 
-    let primaryKey: string | undefined;
-    if (request.modelKeyOverride) {
-      const overrideModel = deps.getModel(request.modelKeyOverride);
-      if (isViable(overrideModel, request, context)) {
-        primaryKey = request.modelKeyOverride;
-      }
-    }
-    if (!primaryKey) {
-      primaryKey = defaults?.defaultModelKey;
-    }
-
+    const primaryKey = resolvePrimaryKey(request, defaults, context);
     const primaryModel = primaryKey ? deps.getModel(primaryKey) : undefined;
 
     if (!isViable(primaryModel, request, context)) {
       if (!primaryKey) {
-        // No override, and no configured default for this operation/context
-        // at all (e.g. "revision" this slice, or an unwired context).
         return {
           result: { ok: false, reason: "no-model-available" },
           retryCount: 0,
@@ -204,14 +215,10 @@ export function createResolver(deps: ResolverDeps) {
       );
     }
 
-    let result = await callModel(request, primaryModel);
-    let retryCount = 0;
-
-    if (!result.ok && result.structuredOutputValidationFailed) {
-      result = await callModel(request, primaryModel);
-      retryCount = 1;
-    }
-
+    const { result, retryCount } = await resolvePrimaryAttempt(
+      request,
+      primaryModel,
+    );
     if (result.ok) {
       return {
         result,
@@ -219,6 +226,17 @@ export function createResolver(deps: ResolverDeps) {
         provider: primaryModel.provider,
         retryCount,
         outcome: "success",
+      };
+    }
+
+    if (request.signal?.aborted || result.reason === "aborted") {
+      return {
+        result,
+        intendedModelKey: primaryModel.key,
+        provider: primaryModel.provider,
+        retryCount,
+        outcome: "failure",
+        fallbackReason: result.reason,
       };
     }
 

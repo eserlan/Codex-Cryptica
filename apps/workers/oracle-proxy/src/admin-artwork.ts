@@ -1,6 +1,22 @@
+import {
+  NPC_VISUAL_IDENTITY_PROMPT_VERSION,
+  NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
+  assembleNpcPortraitPrompt,
+  buildNpcSubjectText,
+} from "@codex/adventure-artwork-engine/portrait-identity";
 import { ORIGIN_DEMAND_PROTOCOL } from "@codex/adventure-artwork-engine/demand";
+import {
+  IDENTITY_TIMEOUT_MS,
+  enrichNpcVisualIdentity,
+} from "./admin-artwork-identity";
+import {
+  fail,
+  readBoundedBody,
+  readJson,
+  withAudit,
+  type AdminArtworkEnv,
+} from "./admin-artwork-http";
 import { appendAuditEntry } from "./admin-audit";
-import type { D1DatabaseLike } from "./answer-aggregates";
 import {
   dimensions,
   isUnmetOriginRow,
@@ -8,23 +24,23 @@ import {
 } from "./artwork-demand-origin-query";
 import { registryForRows, summarizeRows } from "./artwork-demand-query";
 import { json } from "./cloud-backup-http";
-import type { CloudBackupEnv } from "./cloud-backup-storage";
 import {
   ARTWORK_ID_PATTERN,
   ARTWORK_VARIANT_SIZES,
   ArtworkGenerateRequestSchema,
   CurationReviewsSchema,
+  type AdminNpcVisualIdentity,
+  type AdminNpcVisualIdentityMeta,
   type CurationReviewState,
   type ArtworkGenerateRequest,
   artworkOrientationForId,
   normalizeAdminActor,
   type ArtworkVariantName,
 } from "../../../../packages/schema/src/admin-artwork";
-import {
-  enforceAdminArtworkGenerateRateLimit,
-  type RateLimiterBinding,
-} from "./rate-limiting";
+import { enforceAdminArtworkGenerateRateLimit } from "./rate-limiting";
 import { webpDimensions } from "./webp-dimensions";
+
+export { readJson, type AdminArtworkEnv };
 
 /**
  * Operator artwork curation (docs/plans/admin-artwork-curation.mini-spec.md).
@@ -39,12 +55,10 @@ import { webpDimensions } from "./webp-dimensions";
  * stored here: only a published, validated variant reaches R2.
  */
 
-export interface AdminArtworkEnv extends CloudBackupEnv {
-  OPENAI_API_KEY?: string;
-  ANSWER_AGGREGATES?: D1DatabaseLike;
-  ADMIN_ARTWORK_GENERATE_RATE_LIMITER?: RateLimiterBinding;
-}
-
+export const ARTWORK_IMAGE_MODEL = "gpt-image-2";
+/** Keep below Cloudflare's ~100 s edge response timeout so timeouts return CORS JSON instead of a 524 page. */
+export const GENERATE_TIMEOUT_MS = 85_000;
+const IMMUTABLE = "public, max-age=31536000, immutable";
 const MAX_DEMAND_ROWS = 5000;
 const REVIEWS_KEY = "admin/artwork-curation/reviews.json";
 const MAX_REVIEWS_BYTES = 256 * 1024;
@@ -52,112 +66,6 @@ const MAX_REVIEW_BODY_BYTES = MAX_REVIEWS_BYTES + 16 * 1024;
 const MAX_GENERATE_BODY_BYTES = 16 * 1024;
 const MAX_REVIEW_WRITE_ATTEMPTS = 5;
 const OPENAI_IMAGES_URL = "https://api.openai.com/v1/images/generations";
-export const ARTWORK_IMAGE_MODEL = "gpt-image-2";
-/** Keep below Cloudflare's ~100 s edge response timeout so timeouts return CORS JSON instead of a 524 page. */
-export const GENERATE_TIMEOUT_MS = 85_000;
-const IMMUTABLE = "public, max-age=31536000, immutable";
-
-function fail(
-  request: Request,
-  message: string,
-  status: number,
-  env: AdminArtworkEnv = {},
-  code?: string,
-) {
-  return json(
-    request,
-    { error: { message, ...(code ? { code } : {}) } },
-    status,
-    {},
-    env,
-  );
-}
-
-function withAudit(
-  request: Request,
-  body: object,
-  audited: boolean,
-  env: AdminArtworkEnv = {},
-) {
-  return json(
-    request,
-    audited ? body : { ...body, auditFailed: true },
-    200,
-    {},
-    env,
-  );
-}
-
-async function readBoundedBody(
-  request: Request,
-  maximum: number,
-): Promise<{ bytes: Uint8Array } | { error: "too-large" | "invalid" }> {
-  const declaredError = contentLengthError(request, maximum);
-  if (declaredError) return { error: declaredError };
-  if (!request.body) return { bytes: new Uint8Array() };
-  const read = await readBodyChunks(request.body.getReader(), maximum);
-  if ("error" in read) return read;
-  return { bytes: joinBodyChunks(read.chunks, read.length) };
-}
-
-function contentLengthError(
-  request: Request,
-  maximum: number,
-): "too-large" | "invalid" | null {
-  const rawLength = request.headers.get("Content-Length");
-  if (rawLength === null) return null;
-  const declared = Number(rawLength);
-  if (!Number.isSafeInteger(declared) || declared < 0) return "invalid";
-  return declared > maximum ? "too-large" : null;
-}
-
-async function readBodyChunks(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  maximum: number,
-): Promise<
-  { chunks: Uint8Array[]; length: number } | { error: "too-large" | "invalid" }
-> {
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      length += value.byteLength;
-      if (length > maximum) {
-        await reader.cancel();
-        return { error: "too-large" };
-      }
-      chunks.push(value);
-    }
-  } catch {
-    return { error: "invalid" };
-  }
-  return { chunks, length };
-}
-
-function joinBodyChunks(chunks: Uint8Array[], length: number): Uint8Array {
-  const bytes = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
-}
-
-export async function readJson(
-  request: Request,
-  maximum: number,
-): Promise<{ value: unknown } | { error: "too-large" | "invalid" }> {
-  const body = await readBoundedBody(request, maximum);
-  if ("error" in body) return body;
-  try {
-    return { value: JSON.parse(new TextDecoder().decode(body.bytes)) };
-  } catch {
-    return { error: "invalid" };
-  }
-}
 
 type ReviewMap = Record<string, CurationReviewState>;
 
@@ -504,6 +412,152 @@ async function generatedImage(
   return image;
 }
 
+async function resolveGenerateIdentity(
+  request: Request,
+  env: AdminArtworkEnv,
+  input: ArtworkGenerateRequest,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+): Promise<
+  | {
+      readonly prompt: string;
+      readonly visualIdentity?: AdminNpcVisualIdentity | null;
+      readonly identityMeta?: AdminNpcVisualIdentityMeta;
+      readonly promptOverridden: boolean;
+      readonly remainingTimeoutMs: number;
+    }
+  | { readonly error: Response }
+> {
+  if (input.visualIdentity) {
+    return {
+      prompt: input.prompt,
+      visualIdentity: input.visualIdentity,
+      identityMeta: input.visualIdentityMeta ?? {
+        schemaVersion: NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
+        promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
+        source: "llm",
+        model: "luna-fast",
+      },
+      promptOverridden: false,
+      remainingTimeoutMs: timeoutMs,
+    };
+  }
+  if (input.visualIdentityMeta?.source === "fallback") {
+    return {
+      prompt: input.prompt,
+      identityMeta: input.visualIdentityMeta,
+      promptOverridden: false,
+      remainingTimeoutMs: timeoutMs,
+    };
+  }
+  if (!input.npcCandidate) {
+    return {
+      prompt: input.prompt,
+      promptOverridden: false,
+      remainingTimeoutMs: timeoutMs,
+    };
+  }
+
+  const startedAt = Date.now();
+  const enrichment = await enrichNpcVisualIdentity(input.npcCandidate, env, {
+    fetchImpl,
+    signal: request.signal,
+    timeoutMs: Math.min(IDENTITY_TIMEOUT_MS, timeoutMs),
+  });
+  if (enrichment.status === "aborted") {
+    return {
+      error: fail(
+        request,
+        "Generation cancelled",
+        499,
+        env,
+        "GENERATION_CANCELLED",
+      ),
+    };
+  }
+  const remainingTimeoutMs = Math.max(1, timeoutMs - (Date.now() - startedAt));
+  if (enrichment.status === "ready") {
+    const proposal = {
+      type: "npc",
+      genre: input.npcCandidate.proposal.genre,
+      archetype: input.npcCandidate.proposal.archetype,
+      requiredPrimary: input.npcCandidate.proposal.requiredPrimary,
+      requiredDemographic: input.npcCandidate.proposal.requiredDemographic,
+      optionalCues: input.npcCandidate.proposal.optionalCues,
+    };
+    const assembled = assembleNpcPortraitPrompt(
+      proposal,
+      buildNpcSubjectText(proposal),
+      {
+        identity: enrichment.identity,
+        composition: input.npcCandidate.composition,
+      },
+    );
+    return {
+      prompt: assembled.prompt,
+      visualIdentity: enrichment.identity,
+      identityMeta: enrichment.meta,
+      promptOverridden: true,
+      remainingTimeoutMs,
+    };
+  }
+  return {
+    prompt: input.prompt,
+    visualIdentity: null,
+    identityMeta: enrichment.meta,
+    promptOverridden: true,
+    remainingTimeoutMs,
+  };
+}
+
+async function parseGenerateRequest(
+  request: Request,
+  env: AdminArtworkEnv,
+): Promise<
+  { readonly input: ArtworkGenerateRequest } | { readonly error: Response }
+> {
+  if (!env.OPENAI_API_KEY) {
+    return {
+      error: fail(
+        request,
+        "Image generation is not configured.",
+        503,
+        env,
+        "IMAGE_GENERATION_UNCONFIGURED",
+      ),
+    };
+  }
+  const parsedBody = await readJson(request, MAX_GENERATE_BODY_BYTES);
+  if ("error" in parsedBody) {
+    return {
+      error: fail(
+        request,
+        parsedBody.error === "too-large"
+          ? "Generation request too large"
+          : "Invalid generation request",
+        parsedBody.error === "too-large" ? 413 : 400,
+        env,
+        parsedBody.error === "too-large"
+          ? "PAYLOAD_TOO_LARGE"
+          : "INVALID_REQUEST",
+      ),
+    };
+  }
+  const parsed = ArtworkGenerateRequestSchema.safeParse(parsedBody.value);
+  if (!parsed.success) {
+    return {
+      error: fail(
+        request,
+        "Invalid generation request",
+        400,
+        env,
+        "INVALID_REQUEST",
+      ),
+    };
+  }
+  return { input: parsed.data };
+}
+
 /** POST /api/admin/artwork/generate */
 export async function handleAdminArtworkGenerate(
   request: Request,
@@ -514,45 +568,28 @@ export async function handleAdminArtworkGenerate(
   const limited = await enforceAdminArtworkGenerateRateLimit(request, env);
   if (limited) return limited;
 
-  if (!env.OPENAI_API_KEY) {
-    return fail(
-      request,
-      "Image generation is not configured.",
-      503,
-      env,
-      "IMAGE_GENERATION_UNCONFIGURED",
-    );
-  }
-  const parsedBody = await readJson(request, MAX_GENERATE_BODY_BYTES);
-  if ("error" in parsedBody)
-    return fail(
-      request,
-      parsedBody.error === "too-large"
-        ? "Generation request too large"
-        : "Invalid generation request",
-      parsedBody.error === "too-large" ? 413 : 400,
-      env,
-      parsedBody.error === "too-large"
-        ? "PAYLOAD_TOO_LARGE"
-        : "INVALID_REQUEST",
-    );
-  const parsed = ArtworkGenerateRequestSchema.safeParse(parsedBody.value);
-  if (!parsed.success) {
-    return fail(
-      request,
-      "Invalid generation request",
-      400,
-      env,
-      "INVALID_REQUEST",
-    );
-  }
-  const input = parsed.data;
-  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const parsedInput = await parseGenerateRequest(request, env);
+  if ("error" in parsedInput) return parsedInput.error;
+  const { input } = parsedInput;
+
+  const resolved = await resolveGenerateIdentity(
+    request,
+    env,
+    input,
+    fetchImpl,
+    timeoutMs,
+  );
+  if ("error" in resolved) return resolved.error;
+  const effectiveInput: ArtworkGenerateRequest = {
+    ...input,
+    prompt: resolved.prompt,
+  };
+  const timeoutSignal = AbortSignal.timeout(resolved.remainingTimeoutMs);
   const signal = AbortSignal.any([request.signal, timeoutSignal]);
   const provider = await requestGeneratedImage(
     request,
     env,
-    input,
+    effectiveInput,
     fetchImpl,
     signal,
     timeoutSignal,
@@ -577,7 +614,15 @@ export async function handleAdminArtworkGenerate(
   });
   return withAudit(
     request,
-    { image, model: ARTWORK_IMAGE_MODEL },
+    {
+      image,
+      model: ARTWORK_IMAGE_MODEL,
+      ...(resolved.visualIdentity !== undefined
+        ? { visualIdentity: resolved.visualIdentity }
+        : {}),
+      ...(resolved.identityMeta ? { identityMeta: resolved.identityMeta } : {}),
+      ...(resolved.promptOverridden ? { prompt: resolved.prompt } : {}),
+    },
     audited,
     env,
   );

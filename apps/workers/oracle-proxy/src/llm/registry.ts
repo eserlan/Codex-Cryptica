@@ -141,6 +141,15 @@ export const OPERATION_DEFAULTS: OperationDefaults[] = [
     fallbackModelKey: "gemini-flash-lite",
     reasoningEffort: "low",
   },
+  {
+    // Admin Artwork Studio NPC visual identity enrichment (#5955). Internal to
+    // admin artwork routes in the "admin" context; never selectable publicly.
+    operation: "artwork-identity",
+    context: "admin",
+    defaultModelKey: "luna-fast",
+    fallbackModelKey: "gemini-flash-lite",
+    reasoningEffort: "low",
+  },
   // "revision" intentionally has no default yet — no caller uses it this
   // slice (spec Scope §4, out of scope).
 ];

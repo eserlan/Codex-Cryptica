@@ -48,6 +48,105 @@ export function artworkOrientationForId(id: string): ArtworkOrientation {
     : "landscape";
 }
 
+const cue = z
+  .string()
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+  .max(64);
+export const NPC_VISUAL_IDENTITY_SCHEMA_VERSION = 1 as const;
+export const NPC_VISUAL_IDENTITY_PROMPT_VERSION = 1 as const;
+export const NPC_VISUAL_IDENTITY_MAX_BYTES = 1200;
+export const NPC_VISUAL_IDENTITY_SOURCES = ["llm", "fallback"] as const;
+export const NPC_VISUAL_IDENTITY_FALLBACK_REASONS = [
+  "unconfigured",
+  "timeout",
+  "upstream-error",
+  "validation-failed",
+] as const;
+
+const identityField = (max: number) => z.string().trim().min(1).max(max);
+
+export const AdminNpcVisualIdentitySchema = z
+  .object({
+    apparentAge: identityField(60),
+    physique: identityField(80),
+    presentation: identityField(60),
+    faceMorphology: identityField(160),
+    hairAndGrooming: identityField(140),
+    complexionAndMarks: identityField(140),
+    attireAndAccessories: identityField(180),
+    speciesTraits: identityField(120).optional(),
+  })
+  .strict()
+  .superRefine((identity, ctx) => {
+    if (
+      new TextEncoder().encode(JSON.stringify(identity)).length >
+      NPC_VISUAL_IDENTITY_MAX_BYTES
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Visual identity exceeds ${NPC_VISUAL_IDENTITY_MAX_BYTES}-byte JSON budget`,
+      });
+    }
+  });
+export type AdminNpcVisualIdentity = z.infer<
+  typeof AdminNpcVisualIdentitySchema
+>;
+
+export const AdminNpcVisualIdentityMetaSchema = z
+  .object({
+    schemaVersion: z.literal(NPC_VISUAL_IDENTITY_SCHEMA_VERSION),
+    promptVersion: z.literal(NPC_VISUAL_IDENTITY_PROMPT_VERSION),
+    source: z.enum(NPC_VISUAL_IDENTITY_SOURCES),
+    model: z.string().trim().min(1).max(120).optional(),
+    fallbackReason: z.enum(NPC_VISUAL_IDENTITY_FALLBACK_REASONS).optional(),
+  })
+  .strict();
+export type AdminNpcVisualIdentityMeta = z.infer<
+  typeof AdminNpcVisualIdentityMetaSchema
+>;
+
+export const NpcIdentityCompositionSchema = z
+  .object({
+    pose: cue,
+    framing: cue,
+    cameraAngle: cue,
+    expression: cue,
+    age: cue,
+    physique: cue,
+    genderPresentation: cue,
+    lightingMood: cue,
+  })
+  .strict();
+
+export const NpcIdentityProposalSchema = z
+  .object({
+    key: z.string().regex(/^[a-z0-9:+_-]{1,512}$/),
+    genre: cue,
+    archetype: z.string().regex(/^[a-z0-9+-]{1,128}$/),
+    requiredPrimary: z.array(cue).max(8),
+    requiredDemographic: z.array(cue).max(4),
+    optionalCues: z.array(cue).max(16),
+  })
+  .strict();
+
+export const NpcIdentityCandidateSchema = z
+  .object({
+    proposal: NpcIdentityProposalSchema,
+    composition: NpcIdentityCompositionSchema,
+    previousIdentitySummary: z.string().trim().min(1).max(200).optional(),
+  })
+  .strict();
+export type NpcIdentityCandidateInput = z.infer<
+  typeof NpcIdentityCandidateSchema
+>;
+
+export const ArtworkIdentityRequestSchema = NpcIdentityCandidateSchema.extend({
+  reviewer: z.string().max(200).optional(),
+}).strict();
+export type ArtworkIdentityRequest = z.infer<
+  typeof ArtworkIdentityRequestSchema
+>;
+
 export const ArtworkGenerateRequestSchema = z
   .object({
     prompt: z.string().trim().min(1).max(4000),
@@ -55,6 +154,9 @@ export const ArtworkGenerateRequestSchema = z
     quality: z.enum(["medium", "high"]),
     proposalKey: z.string().trim().min(1).max(512),
     reviewer: z.string().max(200).optional(),
+    npcCandidate: NpcIdentityCandidateSchema.optional(),
+    visualIdentity: AdminNpcVisualIdentitySchema.optional(),
+    visualIdentityMeta: AdminNpcVisualIdentityMetaSchema.optional(),
   })
   .strict();
 export type ArtworkGenerateRequest = z.infer<
