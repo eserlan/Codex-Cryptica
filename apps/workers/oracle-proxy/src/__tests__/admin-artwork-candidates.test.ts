@@ -13,15 +13,17 @@ afterEach(() => open.splice(0).forEach((db) => db.close()));
 function setup() {
   const sqlite = new DatabaseSync(":memory:");
   open.push(sqlite);
-  sqlite.exec(
-    readFileSync(
-      new URL(
-        "../../migrations/0006_artwork_candidate_words.sql",
-        import.meta.url,
+  for (const name of [
+    "0006_artwork_candidate_words.sql",
+    "0011_artwork_candidate_source.sql",
+  ]) {
+    sqlite.exec(
+      readFileSync(
+        new URL(`../../migrations/${name}`, import.meta.url),
+        "utf8",
       ),
-      "utf8",
-    ),
-  );
+    );
+  }
   const db = {
     prepare: (query: string) => {
       const stmt = sqlite.prepare(query);
@@ -47,11 +49,16 @@ function setup() {
     word: string,
     day: string,
     runs: number,
-    extra: { type?: string; genre?: string; environment?: string } = {},
+    extra: {
+      type?: string;
+      genre?: string;
+      environment?: string;
+      source?: string;
+    } = {},
   ) =>
     sqlite
       .prepare(
-        "INSERT INTO artwork_candidate_words (word,type,genre,environment,day,run_count) VALUES (?,?,?,?,?,?)",
+        "INSERT INTO artwork_candidate_words (word,type,genre,environment,day,run_count,source) VALUES (?,?,?,?,?,?,?)",
       )
       .run(
         word,
@@ -60,6 +67,7 @@ function setup() {
         extra.environment ?? "production",
         day,
         runs,
+        extra.source ?? "unknown",
       );
   return { sqlite, env, seed };
 }
@@ -126,7 +134,13 @@ describe("admin artwork candidates: threshold", () => {
     expect(body.items.map((item: any) => item.word)).toEqual(["scarred"]);
     expect(body.items[0]).toMatchObject({ runs: 5, days: 2 });
     expect(body.items[0].slices).toEqual([
-      { type: "monster", genre: "horror", environment: "staging", runs: 3 },
+      {
+        type: "monster",
+        genre: "horror",
+        environment: "staging",
+        source: "unknown",
+        runs: 3,
+      },
     ]);
     seed("veiled", yesterday, 2, { environment: "staging" });
     seed("veiled", today, 3, { environment: "staging" });
@@ -176,6 +190,66 @@ describe("admin artwork candidates: threshold", () => {
     expect(body.items.every((item: any) => item.slices.length === 1)).toBe(
       true,
     );
+  });
+
+  it("prioritises structured roles and ancestries before LIMIT 201 and filters by source", async () => {
+    const { env, seed } = setup();
+    for (let i = 0; i < 205; i += 1) {
+      const word =
+        "v" +
+        String.fromCharCode(97 + (i % 26)) +
+        String.fromCharCode(97 + Math.floor(i / 26)) +
+        "q";
+      seed(word, yesterday, 50, { source: "visual-cue" });
+      seed(word, today, 49, { source: "visual-cue" });
+    }
+    seed("auditor", yesterday, 2, { source: "role" });
+    seed("auditor", today, 3, { source: "unknown" });
+    seed("aasimar", yesterday, 3, { source: "ancestry" });
+    seed("aasimar", today, 3, { source: "ancestry" });
+    seed("legacy", yesterday, 4, { source: "unknown" });
+    seed("legacy", today, 4, { source: "unknown" });
+
+    const all = await list(env);
+    expect(all.status).toBe(200);
+    expect(all.body.truncated).toBe(true);
+    expect(all.body.items[0]).toMatchObject({
+      word: "aasimar",
+      source: "ancestry",
+      runs: 6,
+    });
+    expect(all.body.items[1]).toMatchObject({
+      word: "auditor",
+      source: "role",
+      runs: 5,
+    });
+    expect(all.body.items[0].slices[0].source).toBe("ancestry");
+    expect(all.body.items[1].slices[0].source).toBe("role");
+
+    expect(
+      (await list(env, "?source=structured")).body.items.map(
+        (item: any) => item.word,
+      ),
+    ).toEqual(["aasimar", "auditor"]);
+    expect(
+      (await list(env, "?source=role")).body.items.map(
+        (item: any) => item.word,
+      ),
+    ).toEqual(["auditor"]);
+    expect(
+      (await list(env, "?source=ancestry")).body.items.map(
+        (item: any) => item.word,
+      ),
+    ).toEqual(["aasimar"]);
+    expect(
+      (await list(env, "?source=unknown")).body.items.map(
+        (item: any) => item.word,
+      ),
+    ).toEqual(["legacy"]);
+    expect((await list(env, "?source=visual-cue")).body.items).toHaveLength(
+      200,
+    );
+    expect((await list(env, "?source=bogus")).status).toBe(400);
   });
 });
 

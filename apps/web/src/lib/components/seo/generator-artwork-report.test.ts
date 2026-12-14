@@ -170,6 +170,7 @@ it("posts one candidate report with only the allowed keys, no credentials", asyn
     type: "npc",
     requestedGenre: "fantasy",
     words: ["scarred", "hooded", "long-hair"],
+    sources: ["visual-cue", "visual-cue", "visual-cue"],
   });
   expect(init).toMatchObject({
     credentials: "omit",
@@ -267,4 +268,114 @@ it("never rejects when the readiness cannot be read", async () => {
     reporter.report({}, project(fake)!, new AbortController().signal),
   ).resolves.toBeUndefined();
   expect(post).not.toHaveBeenCalled();
+});
+
+it("omits sources for legacy callers passing candidates without candidateEntries", async () => {
+  const { post, enabled, catalogue, wait, controller } = setup();
+  const reporter = new GeneratorArtworkReporter({
+    post,
+    enabled,
+    catalogue,
+    wait,
+    url: () => "https://worker.test",
+  });
+  await reporter.report(
+    {},
+    {
+      genre: "Fantasy",
+      subjects: [],
+      candidates: ["scarred"],
+      candidateType: "npc",
+    },
+    controller.signal,
+  );
+  const calls = candidateCalls(post);
+  expect(calls).toHaveLength(1);
+  expect(JSON.parse(String(calls[0][1].body))).toEqual({
+    protocol: 1,
+    type: "npc",
+    requestedGenre: "fantasy",
+    words: ["scarred"],
+  });
+});
+
+it("splits mixed structured npc and location visual-cue candidate batches into distinct subject posts", async () => {
+  const { post, enabled, catalogue, wait, controller } = setup();
+  const bizProject = captureGenerator(
+    "business",
+    { business: { genre: "Fantasy" } } as never,
+    "Fantasy",
+  )!;
+  const reporter = new GeneratorArtworkReporter({
+    post,
+    enabled,
+    catalogue,
+    wait,
+    url: () => "https://worker.test",
+  });
+  await reporter.report(
+    {},
+    bizProject({
+      ...npcOutput,
+      labels: [],
+      business: {
+        identity: { type: "Guildhall" },
+        leadership: { role: "Auditor" },
+      },
+      visualCues: ["obsidian"],
+    } as never)!,
+    controller.signal,
+  );
+  const payloads = candidateCalls(post).map(([, init]) =>
+    JSON.parse(String(init.body)),
+  );
+  expect(payloads).toEqual([
+    {
+      protocol: 1,
+      type: "npc",
+      requestedGenre: "fantasy",
+      words: ["auditor"],
+      sources: ["role"],
+    },
+    {
+      protocol: 1,
+      type: "location",
+      requestedGenre: "fantasy",
+      words: ["obsidian"],
+      sources: ["visual-cue"],
+    },
+  ]);
+});
+
+it("never posts character names leaked into one-shot or business role fields", async () => {
+  const { post, enabled, catalogue, wait, controller } = setup();
+  const oneShotProject = captureGenerator(
+    "one-shot-adventure-generator",
+    { oneShot: { genre: "Fantasy" } } as never,
+    "Fantasy",
+  )!;
+  const reporter = new GeneratorArtworkReporter({
+    post,
+    enabled,
+    catalogue,
+    wait,
+    url: () => "https://worker.test",
+  });
+  await reporter.report(
+    {},
+    oneShotProject({
+      ...npcOutput,
+      labels: [],
+      visualCues: [],
+      content: "They spoke to Kestrel before entering.",
+      oneShot: {
+        npcs: [
+          { name: "Mira", role: "Mira" },
+          { name: "Dorian", role: "Kestrel" },
+        ],
+      },
+    } as never)!,
+    controller.signal,
+  );
+  expect(candidateCalls(post)).toHaveLength(0);
 });

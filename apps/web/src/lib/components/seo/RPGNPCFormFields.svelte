@@ -16,6 +16,8 @@
     campaignContext = $bindable(""),
     mode = $bindable("table-card"),
     onSurprise = undefined,
+    onAncestryCustomChange = undefined,
+    onRoleCustomChange = undefined,
   }: {
     theme: string;
     ancestry: string;
@@ -25,6 +27,8 @@
     campaignContext: string;
     mode?: "dossier" | "table-card";
     onSurprise?: () => void;
+    onAncestryCustomChange?: (isCustom: boolean) => void;
+    onRoleCustomChange?: (isCustom: boolean) => void;
   } = $props();
 
   const selectClass =
@@ -155,6 +159,7 @@
     {labelClass}
     inputClass={selectClass}
     customPlaceholder="Enter a custom ancestry"
+    oncustomchange={onAncestryCustomChange}
   />
 {/if}
 
@@ -183,6 +188,7 @@
   {labelClass}
   inputClass={selectClass}
   customPlaceholder="Enter a custom role"
+  oncustomchange={onRoleCustomChange}
 />
 
 <SelectWithCustomOption

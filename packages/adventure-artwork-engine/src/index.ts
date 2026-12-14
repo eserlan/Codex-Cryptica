@@ -19,3 +19,4 @@ export * from "./library";
 export * from "./generator-demand";
 export * from "./candidate-words";
 export * from "./generator-aliases";
+export * from "./generator-vocab-drift";

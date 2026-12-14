@@ -10,6 +10,7 @@ import { encodeVariants } from "#lib/services/admin/webp-variants.js";
 import { AdminConsoleError } from "#lib/services/admin/admin-console.js";
 import {
   ArtworkCurationService,
+  type CandidateWord,
   type PublishedVariant,
 } from "#lib/services/admin/artwork-curation.js";
 import { ArtworkVocabularyService } from "#lib/services/admin/artwork-vocabulary.js";
@@ -1013,7 +1014,9 @@ describe("artwork curation: unmet demand", () => {
 });
 
 describe("artwork curation: candidate words", () => {
-  const candidate = (decision: "ignored" | "added" | null = null) => ({
+  const candidate = (
+    decision: "ignored" | "added" | null = null,
+  ): CandidateWord => ({
     word: "scarred",
     runs: 7,
     days: 3,
@@ -1024,7 +1027,7 @@ describe("artwork curation: candidate words", () => {
       { type: "npc", genre: "fantasy", environment: "production", runs: 7 },
     ],
   });
-  const response = (items: ReturnType<typeof candidate>[]) => ({
+  const response = (items: CandidateWord[]) => ({
     threshold: { minRuns: 5, minDays: 2 },
     retentionDays: 180,
     items,
@@ -1251,6 +1254,170 @@ describe("artwork curation: candidate words", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Candidates down",
     );
+  });
+
+  it("shows origin badges, prioritises structured rows, filters by origin, and quick-promotes in one click", async () => {
+    const roleItem = {
+      ...candidate(),
+      word: "auditor",
+      source: "role" as const,
+      runs: 5,
+    };
+    const ancestryItem = {
+      ...candidate(),
+      word: "aasimar",
+      source: "ancestry" as const,
+      runs: 6,
+    };
+    const visualItem = {
+      ...candidate(),
+      word: "scarred",
+      source: "visual-cue" as const,
+      runs: 40,
+    };
+    const { service, vocabularyService, candidates } = await openCandidates([
+      visualItem,
+      roleItem,
+      ancestryItem,
+    ]);
+    await screen.findAllByTestId("candidate-row");
+
+    const rows = screen.getAllByTestId("candidate-row");
+    expect(
+      rows.map((r) =>
+        within(r).getByTestId("candidate-source-badge").textContent?.trim(),
+      ),
+    ).toEqual(["Ancestry", "Role", "Visual cue"]);
+    expect(rows[0].textContent).toContain("aasimar");
+    expect(rows[1].textContent).toContain("auditor");
+    expect(rows[2].textContent).toContain("scarred");
+
+    await fireEvent.change(screen.getByLabelText("Origin"), {
+      target: { value: "structured" },
+    });
+    expect(candidates).toHaveBeenLastCalledWith("admin", {
+      view: "open",
+      environment: "all",
+      source: "structured",
+    });
+
+    await fireEvent.change(screen.getByLabelText("Origin"), {
+      target: { value: "all" },
+    });
+    expect(candidates).toHaveBeenLastCalledWith("admin", {
+      view: "open",
+      environment: "all",
+    });
+
+    let resolveSave!: (value: { word: string; draftRevision: number }) => void;
+    const saveWord = vi.spyOn(vocabularyService, "saveWord").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+    const decide = vi.spyOn(service, "decideCandidate");
+
+    const roleRow = screen
+      .getAllByTestId("candidate-row")
+      .find((r) => r.textContent?.includes("auditor"))!;
+    const quickButton = within(roleRow).getByRole("button", {
+      name: /Quick add: Specific role \(NPC\)/,
+    }) as HTMLButtonElement;
+    await fireEvent.click(quickButton);
+    await fireEvent.click(quickButton);
+    expect(saveWord).toHaveBeenCalledTimes(1);
+    expect(saveWord).toHaveBeenCalledWith("admin", "auditor", {
+      facets: ["specific-role"],
+      synonyms: [],
+      fromCandidate: true,
+      reviewer: "Mira",
+    });
+    expect(decide).not.toHaveBeenCalled();
+
+    candidates.mockResolvedValue(response([ancestryItem, visualItem]));
+    resolveSave({ word: "auditor", draftRevision: 9 });
+    await vi.waitFor(() =>
+      expect(screen.getAllByTestId("candidate-row")).toHaveLength(2),
+    );
+  });
+
+  it("keeps the row and shows an alert when quick-add fails", async () => {
+    const roleItem = {
+      ...candidate(),
+      word: "auditor",
+      source: "role" as const,
+    };
+    const { vocabularyService } = await openCandidates([roleItem]);
+    vi.spyOn(vocabularyService, "saveWord").mockRejectedValue(
+      new AdminConsoleError("Already taken", 409),
+    );
+    await fireEvent.click(
+      await screen.findByRole("button", {
+        name: /Quick add: Specific role \(NPC\)/,
+      }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Already taken",
+    );
+    expect(screen.getAllByTestId("candidate-row")).toHaveLength(1);
+  });
+
+  it("pre-fills role/ancestry facet and suggests matching synonym targets with live search", async () => {
+    const { service, draft } = setup();
+    draft.mockResolvedValue(
+      makeDraft({
+        entries: [
+          {
+            word: "aged",
+            facets: ["age"],
+            synonyms: ["old"],
+            origin: "bundled",
+            usage: 2,
+          },
+          {
+            word: "merchant",
+            facets: ["specific-role"],
+            synonyms: ["trader"],
+            origin: "bundled",
+            usage: 4,
+          },
+        ],
+      }),
+    );
+    vi.spyOn(service, "candidates").mockResolvedValue(
+      response([{ ...candidate(), word: "auditor", source: "role" as const }]),
+    );
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Candidate words" }),
+    );
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /Add to vocabulary/ }),
+    );
+    const kindSelect = screen.getByLabelText(
+      "Kind of word",
+    ) as HTMLSelectElement;
+    expect(kindSelect.value).toBe("specific-role");
+
+    await fireEvent.change(kindSelect, { target: { value: "synonym-of" } });
+    const existingSelect = screen.getByLabelText("Existing word");
+    await vi.waitFor(() => {
+      const groups = [...existingSelect.querySelectorAll("optgroup")].map(
+        (group) => group.getAttribute("label"),
+      );
+      expect(groups).toEqual([
+        "Suggested (Specific role (NPC))",
+        "All other words",
+      ]);
+    });
+
+    await fireEvent.input(screen.getByLabelText("Filter existing words"), {
+      target: { value: "trader" },
+    });
+    const optionValues = [...existingSelect.querySelectorAll("option")].map(
+      (opt) => (opt as HTMLOptionElement).value,
+    );
+    expect(optionValues).toEqual(["", "merchant"]);
   });
 
   it("refreshes ArtworkCuration vocabulary state when a candidate word is added so Proposals reflects it", async () => {
