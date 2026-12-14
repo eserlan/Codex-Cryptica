@@ -7,6 +7,7 @@ import type {
   ArtProposal,
   NpcVisualIdentity,
   PortraitCompositionChip,
+  PortraitCompositionPlan,
 } from "@codex/adventure-artwork-engine/curation";
 import {
   ARTWORK_ID_PATTERN,
@@ -300,29 +301,34 @@ export interface StudioGeneratedMeta {
 
 export function buildStudioGenerateContext(options: {
   readonly proposal: ArtProposal;
-  readonly composition: Required<IntendedPortraitComposition> | null;
-  readonly chips: readonly PortraitCompositionChip[] | null;
+  readonly plan: PortraitCompositionPlan | null;
   readonly identityLoading: boolean;
   readonly promptDirty: boolean;
   readonly promptMode: "enriched" | "procedural";
   readonly identity: NpcVisualIdentity | null;
   readonly identityMeta: AdminNpcVisualIdentityMeta | null;
 }) {
-  if (options.composition && options.identityLoading) {
+  const composition = options.plan?.composition ?? null;
+  const chips = options.plan?.chips ?? null;
+  if (composition && options.identityLoading) {
     return {
-      composition: options.composition,
-      chips: options.chips,
+      composition,
+      chips,
       identity: null,
       identityMeta: null,
       inlineCandidate:
         options.promptDirty || options.promptMode === "procedural"
           ? null
-          : toNpcIdentityCandidate(options.proposal, options.composition),
+          : toNpcIdentityCandidate(
+              options.proposal,
+              composition,
+              options.plan?.clauses,
+            ),
     };
   }
   return {
-    composition: options.composition,
-    chips: options.chips,
+    composition,
+    chips,
     identity: options.identity,
     identityMeta: options.identityMeta,
     inlineCandidate: null,

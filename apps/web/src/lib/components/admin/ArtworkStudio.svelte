@@ -247,10 +247,8 @@
   });
 
   function captureGenerateContext() {
-    const composition = npcPlan
-      ? $state.snapshot(npcPlan.plan.composition)
-      : null;
-    const identityLoading = Boolean(composition && identityState === "loading");
+    const plan = npcPlan ? $state.snapshot(npcPlan.plan) : null;
+    const identityLoading = Boolean(plan && identityState === "loading");
     if (identityLoading) {
       identityController?.abort();
       identityController = null;
@@ -258,17 +256,15 @@
     }
     const ctx = buildStudioGenerateContext({
       proposal,
-      composition,
-      chips: npcPlan ? $state.snapshot(npcPlan.plan.chips) : null,
+      plan,
       identityLoading,
       promptDirty,
       promptMode,
       identity: acceptedIdentity ? $state.snapshot(acceptedIdentity) : null,
       identityMeta: identityMeta ? $state.snapshot(identityMeta) : null,
     });
-    if (identityLoading && !ctx.inlineCandidate) {
+    if (identityLoading && !ctx.inlineCandidate)
       identityState = acceptedIdentity ? "ready" : "idle";
-    }
     return ctx;
   }
 

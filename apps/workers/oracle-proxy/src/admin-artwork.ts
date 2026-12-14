@@ -1,10 +1,8 @@
-import {
-  NPC_VISUAL_IDENTITY_PROMPT_VERSION,
-  NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
-  assembleNpcPortraitPrompt,
-  buildNpcSubjectText,
-} from "@codex/adventure-artwork-engine/portrait-identity";
 import { ORIGIN_DEMAND_PROTOCOL } from "@codex/adventure-artwork-engine/demand";
+import {
+  assemblePortraitFromClauses,
+  buildNpcSubjectText,
+} from "../../../../packages/schema/src/npc-portrait-identity";
 import {
   IDENTITY_TIMEOUT_MS,
   enrichNpcVisualIdentity,
@@ -29,6 +27,8 @@ import {
   ARTWORK_VARIANT_SIZES,
   ArtworkGenerateRequestSchema,
   CurationReviewsSchema,
+  NPC_VISUAL_IDENTITY_PROMPT_VERSION,
+  NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
   type AdminNpcVisualIdentity,
   type AdminNpcVisualIdentityMeta,
   type CurationReviewState,
@@ -485,16 +485,14 @@ async function resolveGenerateIdentity(
       requiredDemographic: input.npcCandidate.proposal.requiredDemographic,
       optionalCues: input.npcCandidate.proposal.optionalCues,
     };
-    const assembled = assembleNpcPortraitPrompt(
+    const prompt = assemblePortraitFromClauses(
       proposal,
       buildNpcSubjectText(proposal),
-      {
-        identity: enrichment.identity,
-        composition: input.npcCandidate.composition,
-      },
+      enrichment.identity,
+      input.npcCandidate.clauses ?? null,
     );
     return {
-      prompt: assembled.prompt,
+      prompt,
       visualIdentity: enrichment.identity,
       identityMeta: enrichment.meta,
       promptOverridden: true,

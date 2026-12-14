@@ -12,6 +12,7 @@ import {
   AdminNpcVisualIdentityMetaSchema,
   type AdminNpcVisualIdentityMeta,
   type NpcIdentityCandidateInput,
+  type PortraitPromptClauses,
 } from "schema";
 import type { StorageLike } from "#lib/utils/runtime-deps.js";
 
@@ -111,6 +112,7 @@ export function toNpcIdentityCandidate(
     | "optionalCues"
   >,
   composition: Required<IntendedPortraitComposition>,
+  clauses?: PortraitPromptClauses | null,
 ): NpcIdentityCandidateInput {
   return {
     proposal: {
@@ -122,6 +124,20 @@ export function toNpcIdentityCandidate(
       optionalCues: [...proposal.optionalCues],
     },
     composition: { ...composition },
+    ...(clauses?.pose &&
+    clauses?.framing &&
+    clauses?.cameraAngle &&
+    clauses?.expression
+      ? {
+          clauses: {
+            pose: clauses.pose,
+            framing: clauses.framing,
+            cameraAngle: clauses.cameraAngle,
+            expression: clauses.expression,
+            lightingMood: clauses.lightingMood?.trim() || null,
+          },
+        }
+      : {}),
   };
 }
 

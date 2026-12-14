@@ -56,12 +56,16 @@ export const NPC_VISUAL_IDENTITY_SCHEMA_VERSION = 1 as const;
 export const NPC_VISUAL_IDENTITY_PROMPT_VERSION = 1 as const;
 export const NPC_VISUAL_IDENTITY_MAX_BYTES = 1200;
 export const NPC_VISUAL_IDENTITY_SOURCES = ["llm", "fallback"] as const;
+export type NpcVisualIdentitySource =
+  (typeof NPC_VISUAL_IDENTITY_SOURCES)[number];
 export const NPC_VISUAL_IDENTITY_FALLBACK_REASONS = [
   "unconfigured",
   "timeout",
   "upstream-error",
   "validation-failed",
 ] as const;
+export type NpcVisualIdentityFallbackReason =
+  (typeof NPC_VISUAL_IDENTITY_FALLBACK_REASONS)[number];
 
 const identityField = (max: number) => z.string().trim().min(1).max(max);
 
@@ -129,10 +133,21 @@ export const NpcIdentityProposalSchema = z
   })
   .strict();
 
+export const NpcIdentityClausesSchema = z
+  .object({
+    pose: identityField(240),
+    framing: identityField(160),
+    cameraAngle: identityField(160),
+    expression: identityField(160),
+    lightingMood: identityField(160).nullable().optional(),
+  })
+  .strict();
+
 export const NpcIdentityCandidateSchema = z
   .object({
     proposal: NpcIdentityProposalSchema,
     composition: NpcIdentityCompositionSchema,
+    clauses: NpcIdentityClausesSchema.optional(),
     previousIdentitySummary: z.string().trim().min(1).max(200).optional(),
   })
   .strict();

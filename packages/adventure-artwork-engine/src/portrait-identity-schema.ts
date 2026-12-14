@@ -7,6 +7,8 @@ import {
   NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
   NPC_VISUAL_IDENTITY_SOURCES,
   type AdminNpcVisualIdentity,
+  type NpcVisualIdentityFallbackReason,
+  type NpcVisualIdentitySource,
 } from "schema";
 import { z } from "zod";
 
@@ -16,12 +18,9 @@ export {
   NPC_VISUAL_IDENTITY_PROMPT_VERSION,
   NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
   NPC_VISUAL_IDENTITY_SOURCES,
+  type NpcVisualIdentityFallbackReason,
+  type NpcVisualIdentitySource,
 };
-
-export type NpcVisualIdentitySource =
-  (typeof NPC_VISUAL_IDENTITY_SOURCES)[number];
-export type NpcVisualIdentityFallbackReason =
-  (typeof NPC_VISUAL_IDENTITY_FALLBACK_REASONS)[number];
 
 export const NpcVisualIdentitySchema = AdminNpcVisualIdentitySchema;
 export type NpcVisualIdentity = AdminNpcVisualIdentity;

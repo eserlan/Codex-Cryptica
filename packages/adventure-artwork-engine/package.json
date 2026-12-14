@@ -23,7 +23,6 @@
     ".": "./src/index.ts",
     "./seed": "./src/catalogue/seed.ts",
     "./curation": "./src/curation.ts",
-    "./portrait-identity": "./src/portrait-identity.ts",
     "./demand": "./src/demand-telemetry.ts",
     "./candidate-words": "./src/candidate-words.ts",
     "./generator-vocab-drift": "./src/generator-vocab-drift.ts",

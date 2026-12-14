@@ -1,3 +1,4 @@
+import { assemblePortraitPromptText } from "schema";
 import type { ArtworkAsset, IntendedPortraitComposition } from "./catalogue";
 import {
   inspectPortraitCollectionCoverage,
@@ -472,32 +473,10 @@ export function planNpcPortraitComposition(
   };
 }
 
-function capitalize(value: string): string {
-  return value.length > 0
-    ? `${value.charAt(0).toUpperCase()}${value.slice(1)}`
-    : value;
-}
-
 const SUBJECT_AGE_WORD_RE =
   /\b(young|adult|aged|elder|elderly|middle[- ]aged)\b/i;
 const SUBJECT_GENDER_WORD_RE =
   /\b(female|male|androgynous|woman|man|non[- ]?binary)\b/i;
-
-/** Joins non-empty portrait clauses with house lighting, genre palette, and negative constraints. */
-export function assemblePortraitPromptText(
-  genre: string,
-  lightingMood: string | null,
-  detailParts: readonly (string | null | undefined)[],
-): string {
-  const details = detailParts.filter((part): part is string =>
-    Boolean(part && part.trim()),
-  );
-  const lightingClause = lightingMood
-    ? capitalize(lightingMood)
-    : "Consistent scene lighting";
-  const palette = `cohesive ${genre.replaceAll("-", " ")} palette`;
-  return `Painterly tabletop RPG character illustration, vertical 3:4 portrait: ${details.join(", ")}. ${lightingClause}, ${palette}. No text, watermarks, borders or UI.`;
-}
 
 /** Formats an NPC portrait prompt from a proposal, subject line and diversity plan without duplicating explicit cues. */
 export function formatNpcPortraitPrompt(

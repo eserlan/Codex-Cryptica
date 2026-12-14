@@ -274,6 +274,7 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
     const candidate = toNpcIdentityCandidate(
       PIRATE_PROPOSAL,
       planned.plan.composition,
+      planned.plan.clauses,
     );
 
     const enriched = await curation.enrichIdentity(ADMIN_TOKEN, {
@@ -508,6 +509,7 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
     const candidate = toNpcIdentityCandidate(
       PIRATE_PROPOSAL,
       planned.plan.composition,
+      planned.plan.clauses,
     );
 
     // Direct inline /generate on first attempt when image fails with 502
@@ -571,6 +573,7 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
     const candidate = toNpcIdentityCandidate(
       PIRATE_PROPOSAL,
       planned.plan.composition,
+      planned.plan.clauses,
     );
 
     const directResponse = await handleAdminRoutes(

@@ -8,6 +8,10 @@ import {
   artworkOrientationForId,
   normalizeAdminActor,
 } from "./admin-artwork";
+import {
+  assemblePortraitFromClauses,
+  buildNpcSubjectText,
+} from "./npc-portrait-identity";
 
 describe("admin artwork contract", () => {
   it("accepts review maps keyed by proposal key", () => {
@@ -126,5 +130,35 @@ describe("admin artwork contract", () => {
       ArtworkGenerateRequestSchema.parse(withVisualIdentity).visualIdentityMeta
         ?.source,
     ).toBe("llm");
+
+    const withClauses = {
+      ...candidate,
+      clauses: {
+        pose: "side angle working at an anvil",
+        framing: "three-quarter waist-up framing",
+        cameraAngle: "low camera angle",
+        expression: "focused calm expression",
+        lightingMood: null,
+      },
+    };
+    expect(NpcIdentityCandidateSchema.parse(withClauses).clauses?.pose).toBe(
+      "side angle working at an anvil",
+    );
+    expect(
+      assemblePortraitFromClauses(
+        candidate.proposal,
+        buildNpcSubjectText(candidate.proposal),
+        withVisualIdentity.visualIdentity,
+        withClauses.clauses,
+      ),
+    ).toContain("side angle working at an anvil");
+    expect(
+      assemblePortraitFromClauses(
+        candidate.proposal,
+        buildNpcSubjectText(candidate.proposal),
+        withVisualIdentity.visualIdentity,
+        null,
+      ),
+    ).toContain("Consistent scene lighting, cohesive fantasy palette.");
   });
 });

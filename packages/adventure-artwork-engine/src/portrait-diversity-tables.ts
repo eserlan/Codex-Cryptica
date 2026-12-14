@@ -1,4 +1,5 @@
-export type GenreStyleBucket = "tech" | "historical";
+import { genreStyleBucket, type GenreStyleBucket } from "schema";
+export { genreStyleBucket, type GenreStyleBucket };
 
 export interface PortraitAxisOption<TPrompt = string> {
   readonly id: string;
@@ -20,21 +21,6 @@ export interface PortraitLightingOption extends PortraitAxisOption<
   readonly nightCompatible?: boolean;
   readonly interiorOnly?: boolean;
   readonly exteriorOnly?: boolean;
-}
-
-const TECH_GENRES = new Set([
-  "cyberpunk",
-  "science-fiction",
-  "contemporary",
-  "mecha",
-  "space-western",
-  "superhero",
-  "post-apocalyptic",
-]);
-
-/** Maps a demand genre slug to its tech-vs-historical phrasing bucket. */
-export function genreStyleBucket(genre: string): GenreStyleBucket {
-  return TECH_GENRES.has(genre.trim().toLowerCase()) ? "tech" : "historical";
 }
 
 export const PORTRAIT_POSES: readonly PortraitPoseOption[] = [

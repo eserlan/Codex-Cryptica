@@ -1,19 +1,20 @@
 import {
+  ArtworkIdentityRequestSchema,
   NPC_VISUAL_IDENTITY_PROMPT_VERSION,
   NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
+  normalizeAdminActor,
+  type AdminNpcVisualIdentity,
+  type AdminNpcVisualIdentityMeta,
+  type NpcIdentityCandidateInput,
+  type NpcVisualIdentityFallbackReason,
+} from "../../../../packages/schema/src/admin-artwork";
+import {
   buildNpcVisualIdentityMessages,
   getNpcVisualIdentityJsonSchema,
-  planForNpcComposition,
   validateNpcVisualIdentity,
-  type NpcIdentityCandidate,
-  type NpcVisualIdentity,
-  type NpcVisualIdentityFallbackReason,
-} from "@codex/adventure-artwork-engine/portrait-identity";
-import {
-  ArtworkIdentityRequestSchema,
-  normalizeAdminActor,
-  type AdminNpcVisualIdentityMeta,
-} from "../../../../packages/schema/src/admin-artwork";
+  type IdentityValidationContext,
+  type NpcIdentityCandidateData,
+} from "../../../../packages/schema/src/npc-portrait-identity";
 import { appendAuditEntry } from "./admin-audit";
 import {
   fail,
@@ -33,7 +34,7 @@ const MIN_REPAIR_BUDGET_MS = 150;
 export type EnrichNpcIdentityResult =
   | {
       readonly status: "ready";
-      readonly identity: NpcVisualIdentity;
+      readonly identity: AdminNpcVisualIdentity;
       readonly meta: AdminNpcVisualIdentityMeta;
     }
   | {
@@ -106,7 +107,7 @@ function classifyOutcomeFailure(
   return classifySingleReason(reason);
 }
 
-function toProposalInput(candidate: NpcIdentityCandidate) {
+function toProposalInput(candidate: NpcIdentityCandidateData) {
   return {
     type: "npc",
     genre: candidate.genre,
@@ -125,9 +126,9 @@ function toEngineCandidate(candidate: {
     requiredDemographic: string[];
     optionalCues: string[];
   };
-  composition: NpcIdentityCandidate["composition"];
+  composition: NpcIdentityCandidateInput["composition"];
   previousIdentitySummary?: string;
-}): NpcIdentityCandidate {
+}): NpcIdentityCandidateData {
   return {
     genre: candidate.proposal.genre,
     archetype: candidate.proposal.archetype,
@@ -186,7 +187,7 @@ async function attemptIdentityResolution(options: {
   readonly timeoutSignal: AbortSignal;
   readonly remainingMs: number;
   readonly proposal: ReturnType<typeof toProposalInput>;
-  readonly plan: ReturnType<typeof planForNpcComposition>;
+  readonly validationContext: IdentityValidationContext;
 }): Promise<
   | { readonly kind: "done"; readonly result: EnrichNpcIdentityResult }
   | { readonly kind: "retry"; readonly repairMessages: LlmMessage[] }
@@ -215,7 +216,7 @@ async function attemptIdentityResolution(options: {
   const validation = validateNpcVisualIdentity(
     outcome.result.response.content,
     options.proposal,
-    options.plan,
+    options.validationContext,
   );
   if (validation.ok) {
     return {
@@ -252,7 +253,7 @@ async function runIdentityAttempts(options: {
   readonly deadline: number;
   readonly now: () => number;
   readonly proposal: ReturnType<typeof toProposalInput>;
-  readonly plan: ReturnType<typeof planForNpcComposition>;
+  readonly validationContext: IdentityValidationContext;
 }): Promise<EnrichNpcIdentityResult> {
   let messages = options.initialMessages;
   for (let attempt = 1; attempt <= MAX_IDENTITY_ATTEMPTS; attempt += 1) {
@@ -271,7 +272,7 @@ async function runIdentityAttempts(options: {
       timeoutSignal: options.timeoutSignal,
       remainingMs,
       proposal: options.proposal,
-      plan: options.plan,
+      validationContext: options.validationContext,
     });
     if (step.kind === "done") return step.result;
     if (
@@ -328,7 +329,7 @@ export async function enrichNpcVisualIdentity(
       deadline: now() + totalBudgetMs,
       now,
       proposal,
-      plan: planForNpcComposition(proposal, candidate.composition),
+      validationContext: { composition: candidate.composition },
     });
   } finally {
     clearTimeout(budgetTimer);
