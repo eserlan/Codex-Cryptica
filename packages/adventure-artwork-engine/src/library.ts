@@ -3,7 +3,11 @@ import { isCreatureAnchor, normalizeCreatureCue } from "./creature-cues";
 import { normalizeArtworkCue } from "./cues";
 import { GENERATOR_FIELD_ALIASES } from "./generator-aliases";
 import { artworkGenreForTheme } from "./genres";
-import { matchArtwork, type ArtworkGenre } from "./matching";
+import {
+  matchArtwork,
+  type ArtworkGenre,
+  type NpcIdentityQuery,
+} from "./matching";
 import { projectPersonVisualCues } from "./person-visual-cues";
 import { extractVisualCueTokens, partitionVisualCues } from "./visual-cues";
 
@@ -15,6 +19,7 @@ export interface LibrarySubject {
   illustrationId?: string;
   silhouette?: string;
   image?: string;
+  npcIdentity?: NpcIdentityQuery;
 }
 
 /** Library surfaces pass a theme id, a theme display name or the bare `default` (neutral workspace). */
@@ -58,6 +63,7 @@ export function selectIllustration(
       type: "npc",
       genre,
       ...projectPersonVisualCues({ structuredCues, labels, names: [title] }),
+      ...(subject.npcIdentity ? { npcIdentity: subject.npcIdentity } : {}),
     });
   }
   if (["creature", "monster", "alien-race"].includes(type)) {

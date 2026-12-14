@@ -68,6 +68,8 @@ describe("vocabulary document", () => {
       10: "7978b55d1c32cf5db7fa5834a334d81225d29d2fa25f267d5536436d59bba59a",
       // 11 added the `feature` facet. The bundled document itself is unchanged.
       11: "7978b55d1c32cf5db7fa5834a334d81225d29d2fa25f267d5536436d59bba59a",
+      // 12 added identity-aware matching (#5964). The bundled document itself is unchanged.
+      12: "7978b55d1c32cf5db7fa5834a334d81225d29d2fa25f267d5536436d59bba59a",
     };
     expect(PINNED[ARTWORK_MATCHER_VERSION]).toBe(
       BUNDLED_ARTWORK_VOCABULARY_FINGERPRINT,
