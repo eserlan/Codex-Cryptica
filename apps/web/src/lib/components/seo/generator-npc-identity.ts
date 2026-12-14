@@ -310,7 +310,12 @@ export function buildPublicNpcIdentityCapture(
     oneShot: { ...forms.oneShot },
     business: forms.business ? { ...forms.business } : forms.business,
     curatedSelections: forms.curatedSelections
-      ? structuredClone(forms.curatedSelections)
+      ? Object.fromEntries(
+          Object.entries(forms.curatedSelections).map(([group, fields]) => [
+            group,
+            fields && typeof fields === "object" ? { ...fields } : fields,
+          ]),
+        )
       : undefined,
   };
   const capturedUserText = [...userText];

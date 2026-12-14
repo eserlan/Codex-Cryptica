@@ -482,7 +482,14 @@
   {generationSetupError}
   onRetryGenerationSetup={reloadAfterGeneratorSetupFailure}
   beginDemand={() =>
-    demand.begin(slug, { ...forms, curatedSelections }, activeTheme)}
+    demand.begin(
+      slug,
+      {
+        ...$state.snapshot(forms),
+        curatedSelections: $state.snapshot(curatedSelections),
+      },
+      activeTheme,
+    )}
   {generate}
   progressSteps={showsStagedProgress(slug) ? oneShotProgress : null}
   {initialDraft}
