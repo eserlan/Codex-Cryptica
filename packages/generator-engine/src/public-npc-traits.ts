@@ -93,9 +93,12 @@ export const NPC_ANCESTRY_TRAITS: TraitMap = {
   Halfling: ["commoner", "social", "affable"],
   Tiefling: ["outcast", "esoteric", "guarded"],
   "Half-Orc": ["outcast", "martial", "rough"],
+  "Half-Elf": ["commoner", "social", "affable"],
   Orc: ["outcast", "martial", "rough", "tribal"],
   Gnome: ["scholarly", "technical", "eccentric"],
   Dragonborn: ["noble", "martial", "honourable", "formal"],
+  Aasimar: ["noble", "faith", "formal", "altruistic"],
+  Goliath: ["frontier", "martial", "stoic", "tribal"],
 
   // Pirate
   "Coastal Human": ["maritime", "commoner", "rough"],
