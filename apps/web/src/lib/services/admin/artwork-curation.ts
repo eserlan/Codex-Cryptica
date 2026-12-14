@@ -60,8 +60,8 @@ export interface PublishedVariant {
 const ARTWORK_MODEL = "gpt-image-2";
 /** Exceeds the Worker's 85 s upstream timeout so Worker 504 JSON wins normally, while bounding stalled fetches below Cloudflare's ~100 s cut-off. */
 export const GENERATE_CLIENT_TIMEOUT_MS = 95_000;
-/** Exceeds the Worker's 12 s identity timeout so Worker 200 fallback JSON wins cleanly. */
-const IDENTITY_CLIENT_TIMEOUT_MS = 15_000;
+/** Exceeds the Worker's 30 s identity timeout so Worker 200 fallback JSON wins cleanly. */
+export const IDENTITY_CLIENT_TIMEOUT_MS = 35_000;
 
 const ID_PREFIX: Record<ArtProposal["type"], string> = {
   npc: "npc",

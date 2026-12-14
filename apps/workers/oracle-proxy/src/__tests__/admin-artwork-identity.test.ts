@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AdminArtworkEnv } from "../admin-artwork";
 import {
+  IDENTITY_PRIMARY_TIMEOUT_MS,
   IDENTITY_TIMEOUT_MS,
   MAX_IDENTITY_ATTEMPTS,
   enrichNpcVisualIdentity,
@@ -178,8 +179,144 @@ describe("admin artwork identity enrichment", () => {
     });
   });
 
+  it("falls back from luna-fast to gemini-flash-lite when primary times out within the 30 s budget", async () => {
+    vi.useFakeTimers();
+    try {
+      const env = makeEnv();
+      const fetchImpl = vi.fn(
+        (url: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>((resolve, reject) => {
+            if (String(url).includes("openai.com")) {
+              init?.signal?.addEventListener("abort", () => {
+                reject(
+                  init.signal?.reason ??
+                    new DOMException("Timeout", "TimeoutError"),
+                );
+              });
+              return;
+            }
+            resolve(geminiJsonResponse(VALID_IDENTITY));
+          }),
+      );
+
+      const pending = enrichNpcVisualIdentity(CANDIDATE, env, {
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+
+      await vi.advanceTimersByTimeAsync(IDENTITY_PRIMARY_TIMEOUT_MS - 1);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(1);
+      const result = await pending;
+
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      expect(String(fetchImpl.mock.calls[0]?.[0])).toContain("openai.com");
+      expect(String(fetchImpl.mock.calls[1]?.[0])).toContain(
+        "generativelanguage.googleapis.com",
+      );
+      expect(result).toEqual({
+        status: "ready",
+        identity: VALID_IDENTITY,
+        meta: {
+          schemaVersion: 1,
+          promptVersion: 1,
+          source: "llm",
+          model: "gemini-flash-lite",
+        },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("allows luna-fast the full 30 s budget when Gemini fallback is unconfigured", async () => {
+    vi.useFakeTimers();
+    try {
+      const env = makeEnv({ GEMINI_API_KEY: undefined });
+      const fetchImpl = vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            setTimeout(
+              () => resolve(openAiJsonResponse(VALID_IDENTITY)),
+              25_000,
+            );
+          }),
+      );
+
+      const pending = enrichNpcVisualIdentity(CANDIDATE, env, {
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+
+      await vi.advanceTimersByTimeAsync(25_000);
+      const result = await pending;
+
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(result).toEqual({
+        status: "ready",
+        identity: VALID_IDENTITY,
+        meta: {
+          schemaVersion: 1,
+          promptVersion: 1,
+          source: "llm",
+          model: "luna-fast",
+        },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("returns 200 fallback with fallbackReason timeout when both providers exceed the 30 s total budget", async () => {
+    vi.useFakeTimers();
+    try {
+      const env = makeEnv();
+      const stalledFetch = vi.fn(
+        (_url: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              reject(
+                init.signal?.reason ??
+                  new DOMException("Timeout", "TimeoutError"),
+              );
+            });
+          }),
+      );
+
+      const resPromise = handleAdminArtworkIdentity(
+        new Request("https://example.test/api/admin/artwork/identity", {
+          method: "POST",
+          body: JSON.stringify(CANDIDATE),
+        }),
+        env,
+        stalledFetch as unknown as typeof fetch,
+      );
+
+      await vi.advanceTimersByTimeAsync(IDENTITY_PRIMARY_TIMEOUT_MS);
+      expect(stalledFetch).toHaveBeenCalledTimes(2);
+
+      await vi.advanceTimersByTimeAsync(
+        IDENTITY_TIMEOUT_MS - IDENTITY_PRIMARY_TIMEOUT_MS,
+      );
+      const res = await resPromise;
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        status: "fallback",
+        identity: null,
+        meta: {
+          schemaVersion: 1,
+          promptVersion: 1,
+          source: "fallback",
+          fallbackReason: "timeout",
+        },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("returns 200 fallback when unconfigured, timed out, or exhausted validation retries", async () => {
-    expect(IDENTITY_TIMEOUT_MS).toBe(12_000);
+    expect(IDENTITY_TIMEOUT_MS).toBe(30_000);
+    expect(IDENTITY_PRIMARY_TIMEOUT_MS).toBe(20_000);
 
     // 1. Unconfigured
     const unconfiguredEnv = makeEnv({
