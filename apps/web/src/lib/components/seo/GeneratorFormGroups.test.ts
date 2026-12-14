@@ -9,7 +9,12 @@ import GeneratorSocialFormFields from "./GeneratorSocialFormFields.svelte";
 import GeneratorIdentityFormFields from "./GeneratorIdentityFormFields.svelte";
 import GeneratorStoryFormFields from "./GeneratorStoryFormFields.svelte";
 import GeneratorWorldFormFields from "./GeneratorWorldFormFields.svelte";
-import type { GeneratorPageFormProps } from "./generator-page-form-props";
+import type {
+  CuratedSelectionProvenance,
+  GeneratorPageFormProps,
+} from "./generator-page-form-props";
+import { captureGenerator } from "./generator-artwork-subjects";
+import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
 import { createCharacterDefaults } from "./generator-page-character-defaults";
 import { createSettingDefaults } from "./generator-page-setting-defaults";
 import { createAdventureDefaults } from "./generator-page-adventure-defaults";
@@ -293,5 +298,72 @@ describe("generator form composition", () => {
     expect(button.disabled).toBe(true);
     await fireEvent.click(button);
     expect(props.trigger).not.toHaveBeenCalled();
+  });
+
+  it("reports custom vs built-in provenance for npc selections even when custom text matches a built-in role", async () => {
+    const props = createProps("npc");
+    props.activeTheme = "Cyberpunk / Corporate";
+    props.npc.theme = "Cyberpunk / Corporate";
+    const curatedSelections: CuratedSelectionProvenance = {
+      npc: { role: false, ancestry: false },
+    };
+    props.onCustomSelectionChange = (group, field, isCustom) => {
+      if (group === "npc" && (field === "role" || field === "ancestry")) {
+        curatedSelections.npc = {
+          ...curatedSelections.npc,
+          [field]: !isCustom,
+        };
+      }
+    };
+    render(GeneratorFormThemeHarness, { props: { formProps: props } });
+
+    const roleSelect = screen.getByLabelText(
+      "Choose their role",
+    ) as HTMLSelectElement;
+    await fireEvent.change(roleSelect, { target: { value: "Netrunner" } });
+    expect(curatedSelections.npc?.role).toBe(true);
+    expect(screen.getByLabelText("NPC role").textContent).toBe("Netrunner");
+
+    const output = {
+      title: "Zero",
+      summary: "Runner.",
+      lore: "",
+      content: "Zero enters the grid.",
+      labels: [],
+      visualCues: ["hooded"],
+    } as unknown as GeneratorOutput;
+    const projectCurated = captureGenerator(
+      "npc",
+      {
+        ...props,
+        npc: { ...props.npc, role: "Netrunner" },
+        curatedSelections,
+      } as never,
+      "Cyberpunk / Corporate",
+    )!;
+    expect(projectCurated(output)?.candidates).toContain("netrunner");
+
+    await fireEvent.change(roleSelect, { target: { value: "__custom__" } });
+    const customInput = screen.getByLabelText(
+      "Choose their role (Own option)",
+    ) as HTMLInputElement;
+    await fireEvent.input(customInput, { target: { value: "Netrunner" } });
+    expect(curatedSelections.npc?.role).toBe(false);
+
+    const projectCustom = captureGenerator(
+      "npc",
+      {
+        ...props,
+        npc: { ...props.npc, role: "Netrunner" },
+        curatedSelections,
+      } as never,
+      "Cyberpunk / Corporate",
+    )!;
+    expect(
+      projectCustom({
+        ...output,
+        visualCues: ["netrunner", "hooded"],
+      } as GeneratorOutput)?.candidates,
+    ).toEqual(["hooded"]);
   });
 });

@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { render, screen, fireEvent } from "@testing-library/svelte";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import SelectWithCustomOption from "./SelectWithCustomOption.svelte";
 
 describe("SelectWithCustomOption", () => {
@@ -127,5 +127,33 @@ describe("SelectWithCustomOption", () => {
     await rerender({ value: "Elf" });
     expect(screen.queryByLabelText("Ancestry (Own option)")).toBeNull();
     expect(select.value).toBe("Elf");
+  });
+
+  it("keeps custom provenance true even when the typed custom value matches a built-in choice", async () => {
+    const oncustomchange = vi.fn();
+    render(SelectWithCustomOption, {
+      props: {
+        id: "ancestry",
+        label: "Ancestry",
+        value: "Human",
+        choices,
+        oncustomchange,
+      },
+    });
+    expect(oncustomchange).toHaveBeenLastCalledWith(false);
+
+    const select = screen.getByLabelText("Ancestry") as HTMLSelectElement;
+    await fireEvent.change(select, { target: { value: "__custom__" } });
+    expect(oncustomchange).toHaveBeenLastCalledWith(true);
+
+    const customInput = screen.getByLabelText(
+      "Ancestry (Own option)",
+    ) as HTMLInputElement;
+    await fireEvent.input(customInput, { target: { value: "Elf" } });
+    expect(oncustomchange).toHaveBeenLastCalledWith(true);
+    expect(screen.getByLabelText("Ancestry (Own option)")).toBeTruthy();
+
+    await fireEvent.change(select, { target: { value: "Elf" } });
+    expect(oncustomchange).toHaveBeenLastCalledWith(false);
   });
 });

@@ -16,6 +16,7 @@
     worldRelation = $bindable(villainConfig.worldRelations[0]),
     campaignContext = $bindable(""),
     onSurprise = undefined,
+    onArchetypeCustomChange = undefined,
   }: {
     theme: string;
     tone: string;
@@ -25,6 +26,7 @@
     worldRelation: string;
     campaignContext: string;
     onSurprise?: () => void;
+    onArchetypeCustomChange?: (isCustom: boolean) => void;
   } = $props();
 
   const selectClass =
@@ -102,6 +104,7 @@
   {labelClass}
   inputClass={selectClass}
   customPlaceholder="Enter a custom archetype"
+  oncustomchange={onArchetypeCustomChange}
 />
 
 <SelectWithCustomOption

@@ -69,6 +69,9 @@
     draft ? candidateAddRequest(word, choice, draft) : null,
   );
 
+  const suggestedGroupLabel = $derived(
+    `Suggested (${FACET_LABELS[defaultFacet]})`,
+  );
   const otherGroupLabel = $derived(
     synonymGroups.suggested.length > 0 ? "All other words" : "Existing words",
   );
@@ -110,7 +113,7 @@
     >
       <option value="">Choose a word…</option>
       {#if synonymGroups.suggested.length > 0}
-        <optgroup label="Suggested ({FACET_LABELS[defaultFacet]})">
+        <optgroup label={suggestedGroupLabel}>
           {#each synonymGroups.suggested as entry (entry.word)}
             <option value={entry.word}>{entry.word}</option>
           {/each}

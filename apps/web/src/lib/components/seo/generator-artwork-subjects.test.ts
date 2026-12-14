@@ -276,6 +276,7 @@ it("captures curated NPC/D&D/BBEG dropdown selections while blocking custom Own 
         role: "Netrunner",
         ancestry: "Synthetic Android",
       },
+      curatedSelections: { npc: { role: true, ancestry: true } },
     } as never,
     "Cyberpunk / Corporate",
   )!;
@@ -283,6 +284,44 @@ it("captures curated NPC/D&D/BBEG dropdown selections while blocking custom Own 
     { word: "netrunner", source: "role" },
     { word: "synthetic-android", source: "ancestry" },
   ]);
+
+  const customMatchingBuiltIn = captureGenerator(
+    "npc",
+    {
+      ...forms,
+      npc: {
+        theme: "Cyberpunk / Corporate",
+        role: "Netrunner",
+        ancestry: "Synthetic Android",
+      },
+      curatedSelections: { npc: { role: false, ancestry: true } },
+    } as never,
+    "Cyberpunk / Corporate",
+  )!;
+  expect(
+    customMatchingBuiltIn(npcOut({ visualCues: ["netrunner", "hooded"] }))
+      ?.candidateEntries,
+  ).toEqual([
+    { word: "synthetic-android", source: "ancestry" },
+    { word: "hooded", source: "visual-cue" },
+  ]);
+
+  const unconfirmedProvenance = captureGenerator(
+    "npc",
+    {
+      ...forms,
+      npc: {
+        theme: "Cyberpunk / Corporate",
+        role: "Netrunner",
+        ancestry: "Synthetic Android",
+      },
+    } as never,
+    "Cyberpunk / Corporate",
+  )!;
+  expect(
+    unconfirmedProvenance(npcOut({ visualCues: ["netrunner", "hooded"] }))
+      ?.candidateEntries,
+  ).toEqual([{ word: "hooded", source: "visual-cue" }]);
 
   const customNpc = captureGenerator(
     "npc",
@@ -293,6 +332,7 @@ it("captures curated NPC/D&D/BBEG dropdown selections while blocking custom Own 
         role: "Shadow Auditor",
         ancestry: "Starborn",
       },
+      curatedSelections: { npc: { role: false, ancestry: false } },
     } as never,
     "Cyberpunk / Corporate",
   )!;
@@ -306,6 +346,7 @@ it("captures curated NPC/D&D/BBEG dropdown selections while blocking custom Own 
     {
       ...forms,
       dndNpc: { role: "Guard", race: "Aasimar", campaignContext: "aasimar" },
+      curatedSelections: { dndNpc: { role: true, race: true } },
     } as never,
     "Fantasy",
   )!;
@@ -316,6 +357,7 @@ it("captures curated NPC/D&D/BBEG dropdown selections while blocking custom Own 
     {
       ...forms,
       dndNpc: { role: "Guard", race: "Aasimar" },
+      curatedSelections: { dndNpc: { role: true, race: true } },
     } as never,
     "Fantasy",
   )!;
@@ -328,6 +370,7 @@ it("captures curated NPC/D&D/BBEG dropdown selections while blocking custom Own 
     {
       ...forms,
       villain: { archetype: "Crime Lord" },
+      curatedSelections: { villain: { archetype: true } },
     } as never,
     "Fantasy",
   )!;

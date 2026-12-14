@@ -12,6 +12,7 @@ import { villainConfig } from "generator-engine/public-villain";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
 import type { ValidSlug } from "./generator-slugs";
 import type { GenerationContext } from "./generator-page-generation";
+import type { CuratedSelectionProvenance } from "./generator-page-form-props";
 
 type Forms = Pick<
   GenerationContext,
@@ -25,7 +26,9 @@ type Forms = Pick<
   | "villain"
   | "oneShot"
   | "business"
->;
+> & {
+  curatedSelections?: CuratedSelectionProvenance;
+};
 type SubjectType = GeneratedSubject["type"];
 function single(genre: unknown, type: SubjectType, ...fields: unknown[]) {
   return { genre, type, fields };
@@ -106,10 +109,15 @@ function pickCurated(
   value: unknown,
   allowed: readonly string[],
   key: string,
+  confirmedBuiltIn: boolean | undefined,
   out: string[],
   skipKeys: Set<string>,
 ) {
-  if (typeof value === "string" && allowed.includes(value)) {
+  if (
+    confirmedBuiltIn === true &&
+    typeof value === "string" &&
+    allowed.includes(value)
+  ) {
     out.push(value);
     skipKeys.add(key);
   }
@@ -117,6 +125,7 @@ function pickCurated(
 
 function curatedNpcSelections(
   form: NonNullable<Forms["npc"]>,
+  provenance: CuratedSelectionProvenance["npc"],
   roles: string[],
   ancestries: string[],
   skipKeys: Set<string>,
@@ -126,11 +135,19 @@ function curatedNpcSelections(
   const allowedAncestries = isHumanOnlyNpcTheme(theme)
     ? []
     : (npcThemeConfig.ancestries[theme] ?? npcConfig.races);
-  pickCurated(form.role, allowedRoles, "role", roles, skipKeys);
+  pickCurated(
+    form.role,
+    allowedRoles,
+    "role",
+    provenance?.role,
+    roles,
+    skipKeys,
+  );
   pickCurated(
     form.ancestry,
     allowedAncestries,
     "ancestry",
+    provenance?.ancestry,
     ancestries,
     skipKeys,
   );
@@ -138,12 +155,27 @@ function curatedNpcSelections(
 
 function curatedDndNpcSelections(
   form: NonNullable<Forms["dndNpc"]>,
+  provenance: CuratedSelectionProvenance["dndNpc"],
   roles: string[],
   ancestries: string[],
   skipKeys: Set<string>,
 ) {
-  pickCurated(form.role, npcConfig.roles, "role", roles, skipKeys);
-  pickCurated(form.race, npcConfig.races, "race", ancestries, skipKeys);
+  pickCurated(
+    form.role,
+    npcConfig.roles,
+    "role",
+    provenance?.role,
+    roles,
+    skipKeys,
+  );
+  pickCurated(
+    form.race,
+    npcConfig.races,
+    "race",
+    provenance?.race,
+    ancestries,
+    skipKeys,
+  );
 }
 
 function curatedFormSelections(
@@ -155,14 +187,27 @@ function curatedFormSelections(
   const skipKeys = new Set<string>();
 
   if (slug === "npc" && forms.npc) {
-    curatedNpcSelections(forms.npc, roles, ancestries, skipKeys);
+    curatedNpcSelections(
+      forms.npc,
+      forms.curatedSelections?.npc,
+      roles,
+      ancestries,
+      skipKeys,
+    );
   } else if (slug === "dnd-npc" && forms.dndNpc) {
-    curatedDndNpcSelections(forms.dndNpc, roles, ancestries, skipKeys);
+    curatedDndNpcSelections(
+      forms.dndNpc,
+      forms.curatedSelections?.dndNpc,
+      roles,
+      ancestries,
+      skipKeys,
+    );
   } else if (slug === "bbeg-generator" && forms.villain) {
     pickCurated(
       forms.villain.archetype,
       VILLAIN_CURATED_ARCHETYPES,
       "archetype",
+      forms.curatedSelections?.villain?.archetype,
       roles,
       skipKeys,
     );

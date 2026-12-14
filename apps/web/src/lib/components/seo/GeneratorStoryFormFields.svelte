@@ -26,6 +26,7 @@
     business = $bindable(),
     mysteryInvestigation = $bindable(),
     onBusinessGenreChange,
+    onCustomSelectionChange,
   }: Pick<
     GeneratorPageFormProps,
     | "slug"
@@ -42,6 +43,7 @@
     | "business"
     | "mysteryInvestigation"
     | "onBusinessGenreChange"
+    | "onCustomSelectionChange"
   > = $props();
 </script>
 
@@ -77,6 +79,8 @@
     bind:worldRelation={villain.worldRelation}
     bind:campaignContext={villain.campaignContext}
     onSurprise={trigger}
+    onArchetypeCustomChange={(isCustom) =>
+      onCustomSelectionChange?.("villain", "archetype", isCustom)}
   />
 {:else if slug === "comic-book-event-generator"}
   <ComicBookEventFormFields

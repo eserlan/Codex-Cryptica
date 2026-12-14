@@ -588,7 +588,8 @@ describe("public generator artwork demand cross-layer D1 contract", () => {
             role: "Netrunner",
             ancestry: "Human",
           },
-        }),
+          curatedSelections: { npc: { role: true, ancestry: true } },
+        } as never),
         "Cyberpunk / Corporate",
       )!({
         title: "Zero",
@@ -607,7 +608,8 @@ describe("public generator artwork demand cross-layer D1 contract", () => {
           ancestry: "Human",
           campaignContext: "netrunner",
         },
-      }),
+        curatedSelections: { npc: { role: false, ancestry: true } },
+      } as never),
       "Cyberpunk / Corporate",
     )!({
       title: "Custom",
@@ -619,12 +621,34 @@ describe("public generator artwork demand cross-layer D1 contract", () => {
     } as unknown as GeneratorOutput)!;
     expect(customOwnOptionBatch.candidates).toEqual(["hooded"]);
 
+    const customMatchingBuiltInBatch = captureGenerator(
+      "npc",
+      makeForms({
+        npc: {
+          theme: "Cyberpunk / Corporate",
+          role: "Netrunner",
+          ancestry: "Human",
+        },
+        curatedSelections: { npc: { role: false, ancestry: true } },
+      } as never),
+      "Cyberpunk / Corporate",
+    )!({
+      title: "Custom Builtin",
+      summary: "Custom.",
+      lore: "",
+      content: "Custom text.",
+      labels: [],
+      visualCues: ["netrunner", "hooded"],
+    } as unknown as GeneratorOutput)!;
+    expect(customMatchingBuiltInBatch.candidates).toEqual(["hooded"]);
+
     const emitDndNpc = () =>
       captureGenerator(
         "dnd-npc",
         makeForms({
           dndNpc: { role: "Guard", race: "Aasimar" },
-        }),
+          curatedSelections: { dndNpc: { role: true, race: true } },
+        } as never),
         "Fantasy",
       )!({
         title: "Seraph",
