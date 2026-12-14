@@ -42,7 +42,10 @@ import {
 } from "./artwork-curation";
 import {
   clearStoredStudioIdentity,
+  defaultIdentityReview,
+  identityContextDigest,
   readStoredStudioIdentity,
+  toIntendedIdentityProvenance,
   toNpcIdentityCandidate,
   toVisualIdentityProvenance,
   writeStoredStudioIdentity,
@@ -1199,5 +1202,138 @@ describe("identity-aware curation helpers (#5961)", () => {
     );
     expect(legacyLines[0]).toContain("Legacy / unknown identity");
     expect(legacyLines[1]).toContain("historical-unknown");
+  });
+
+  it("forwards identityContext cleanly, separates session cache keys by digest, defaults identityReview, and persists 3-layer NPC metadata (#5963)", () => {
+    const sampleIdentity = {
+      apparentAge: "late thirties",
+      physique: "broad-shouldered, sturdy build",
+      presentation: "female",
+      faceMorphology: "square jaw, warm hazel eyes, short nose",
+      hairAndGrooming: "thick chestnut braid with an iron pin",
+      complexionAndMarks: "medium-brown skin with a faint chin mole",
+      attireAndAccessories: "tailored charcoal blazer over crisp collar",
+    };
+    const apoloniaContext = requestedIdentityContext("nationality", "filipino");
+    const apoloniaProposal = proposal({
+      key: "npc:contemporary:forensic-accountant:nationality:filipino",
+      genre: "contemporary",
+      archetype: "forensic-accountant",
+      requiredPrimary: ["forensic-accountant"],
+      requiredDemographic: ["adult", "female"],
+      optionalCues: [],
+      identityContext: apoloniaContext,
+    });
+    const plan = planNpcHousePrompt(apoloniaProposal, { variantIndex: 0 });
+    expect(plan.prompt).toContain("Filipino forensic accountant");
+
+    const candidate = toNpcIdentityCandidate(
+      apoloniaProposal,
+      plan.plan.composition,
+    );
+    expect(candidate.proposal.identityContext).toEqual(apoloniaContext);
+    expect(JSON.stringify(candidate)).not.toMatch(/apolonia|manila/i);
+
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+      get length() {
+        return store.size;
+      },
+      key: () => null,
+    };
+    const storedRecord = {
+      status: "ready" as const,
+      identity: sampleIdentity,
+      meta: {
+        schemaVersion: 1 as const,
+        promptVersion: 2 as const,
+        source: "llm" as const,
+        model: "luna-fast",
+      },
+    };
+    const otherContext = requestedIdentityContext("nationality", "nigerian");
+    expect(identityContextDigest(apoloniaContext)).not.toBe(
+      identityContextDigest(otherContext),
+    );
+    writeStoredStudioIdentity(
+      storage,
+      apoloniaProposal.key,
+      plan.plan.composition,
+      storedRecord,
+      apoloniaContext,
+    );
+    expect(
+      readStoredStudioIdentity(
+        storage,
+        apoloniaProposal.key,
+        plan.plan.composition,
+        apoloniaContext,
+      ),
+    ).toEqual(storedRecord);
+    expect(
+      readStoredStudioIdentity(
+        storage,
+        apoloniaProposal.key,
+        plan.plan.composition,
+        otherContext,
+      ),
+    ).toBeNull();
+    clearStoredStudioIdentity(
+      storage,
+      apoloniaProposal.key,
+      plan.plan.composition,
+      apoloniaContext,
+    );
+    expect(
+      readStoredStudioIdentity(
+        storage,
+        apoloniaProposal.key,
+        plan.plan.composition,
+        apoloniaContext,
+      ),
+    ).toBeNull();
+
+    const defaultReview = defaultIdentityReview(
+      sampleIdentity,
+      plan.plan.composition,
+      true,
+    );
+    expect(defaultReview.reviewState).toBe("adjusted");
+    expect(defaultReview.visibleFeatures).toEqual({
+      apparentAge: "late thirties",
+      presentation: "female",
+    });
+
+    const intendedIdentity = toIntendedIdentityProvenance(apoloniaContext);
+    const asset = catalogueEntry({
+      proposal: apoloniaProposal,
+      id: "npc-contemporary-forensic-accountant-01",
+      alt: "Filipino forensic accountant.",
+      prompt: plan.prompt,
+      intendedComposition: plan.plan.composition,
+      intendedIdentity,
+      identityReview: {
+        ...defaultReview,
+        reviewState: "approved",
+        visibleFeatures: {
+          ...defaultReview.visibleFeatures,
+          complexion: "medium-brown",
+          hairColour: "black",
+          hairTexture: "wavy",
+        },
+      },
+      date: "2026-12-14",
+      preview: published("preview", 240, 320),
+      display: published("display", 768, 1024),
+    });
+    expect(
+      asset.provenance.intendedIdentity?.facets.nationality?.values,
+    ).toEqual(["filipino"]);
+    expect(asset.review.identityReview?.visibleFeatures.complexion).toBe(
+      "medium-brown",
+    );
   });
 });

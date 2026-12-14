@@ -1,3 +1,4 @@
+import type { ProposalIdentityContextData } from "schema";
 import {
   extractExplicitAncestry,
   PORTRAIT_ANCESTRY_TOKENS as ANCESTRY_TOKENS,
@@ -11,6 +12,7 @@ export interface PortraitProposalInput {
   readonly requiredPrimary: readonly string[];
   readonly requiredDemographic: readonly string[];
   readonly optionalCues: readonly string[];
+  readonly identityContext?: ProposalIdentityContextData;
 }
 
 export interface ExplicitPortraitConstraints {

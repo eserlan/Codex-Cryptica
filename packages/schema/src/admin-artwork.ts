@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { ProposalIdentityContextSchema } from "./proposal-identity-context";
+
+export * from "./proposal-identity-context";
 
 /**
  * Contract shared by the admin artwork routes (oracle-proxy) and the operator
@@ -53,7 +56,10 @@ const cue = z
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
   .max(64);
 export const NPC_VISUAL_IDENTITY_SCHEMA_VERSION = 1 as const;
-export const NPC_VISUAL_IDENTITY_PROMPT_VERSION = 1 as const;
+export const NPC_VISUAL_IDENTITY_SUPPORTED_PROMPT_VERSIONS = [1, 2] as const;
+export const NPC_VISUAL_IDENTITY_PROMPT_VERSION = 2 as const;
+export type NpcVisualIdentityPromptVersion =
+  (typeof NPC_VISUAL_IDENTITY_SUPPORTED_PROMPT_VERSIONS)[number];
 export const NPC_VISUAL_IDENTITY_MAX_BYTES = 1200;
 export const NPC_VISUAL_IDENTITY_SOURCES = ["llm", "fallback"] as const;
 export type NpcVisualIdentitySource =
@@ -99,7 +105,7 @@ export type AdminNpcVisualIdentity = z.infer<
 export const AdminNpcVisualIdentityMetaSchema = z
   .object({
     schemaVersion: z.literal(NPC_VISUAL_IDENTITY_SCHEMA_VERSION),
-    promptVersion: z.literal(NPC_VISUAL_IDENTITY_PROMPT_VERSION),
+    promptVersion: z.union([z.literal(1), z.literal(2)]),
     source: z.enum(NPC_VISUAL_IDENTITY_SOURCES),
     model: z.string().trim().min(1).max(120).optional(),
     fallbackReason: z.enum(NPC_VISUAL_IDENTITY_FALLBACK_REASONS).optional(),
@@ -130,6 +136,7 @@ export const NpcIdentityProposalSchema = z
     requiredPrimary: z.array(cue).max(8),
     requiredDemographic: z.array(cue).max(4),
     optionalCues: z.array(cue).max(16),
+    identityContext: ProposalIdentityContextSchema.optional(),
   })
   .strict();
 

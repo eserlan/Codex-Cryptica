@@ -1254,7 +1254,7 @@ describe("admin artwork: generate", () => {
     expect(inlineBody.visualIdentity).toEqual(suppliedIdentity);
     expect(inlineBody.identityMeta).toEqual({
       schemaVersion: 1,
-      promptVersion: 1,
+      promptVersion: 2,
       source: "llm",
       model: "luna-fast",
     });
@@ -1289,12 +1289,115 @@ describe("admin artwork: generate", () => {
       visualIdentity: null,
       identityMeta: {
         schemaVersion: 1,
-        promptVersion: 1,
+        promptVersion: 2,
         source: "fallback",
         fallbackReason: "upstream-error",
       },
       prompt: valid.prompt,
     });
+
+    // 4. Apolonia identityContext preserved in both inline enrichment and inline fallback, and explicit conflict returns 400
+    const apoloniaCandidate = {
+      proposal: {
+        key: "npc:contemporary:forensic-accountant:nationality:filipino",
+        genre: "contemporary",
+        archetype: "forensic-accountant",
+        requiredPrimary: ["forensic-accountant"],
+        requiredDemographic: ["adult", "female"],
+        optionalCues: [],
+        identityContext: {
+          version: 1 as const,
+          variantMode: "requested-identity" as const,
+          signalOrigin: "public-generator" as const,
+          representativeVariantSuggested: false,
+          nonDeterministicContext: true as const,
+          facets: {
+            nationality: {
+              requirement: "requested" as const,
+              values: ["filipino"],
+              status: "explicit" as const,
+            },
+            culturalHeritage: {
+              requirement: "unknown" as const,
+              values: [],
+              status: "unspecified" as const,
+            },
+            complexion: {
+              requirement: "requested" as const,
+              value: "dark-brown",
+              status: "explicit" as const,
+            },
+            hairColour: {
+              requirement: "unknown" as const,
+              values: [],
+              status: "unspecified" as const,
+            },
+            hairTexture: {
+              requirement: "unknown" as const,
+              value: null,
+              status: "unspecified" as const,
+            },
+          },
+        },
+      },
+      composition: {
+        ...npcCandidate.composition,
+        age: "adult",
+        physique: "lean-wiry",
+      },
+    };
+    const conflictRes = await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        body: JSON.stringify({
+          ...valid,
+          npcCandidate: apoloniaCandidate,
+          visualIdentity: {
+            ...suppliedIdentity,
+            apparentAge: "early thirties",
+            physique: "lean build",
+            complexionAndMarks: "pale porcelain skin",
+          },
+        }),
+      }),
+      makeEnv(),
+      vi.fn() as unknown as typeof fetch,
+    );
+    expect(conflictRes.status).toBe(400);
+    expect(await conflictRes.json()).toMatchObject({
+      error: { code: "INVALID_VISUAL_IDENTITY" },
+    });
+
+    const apoloniaFallbackEnv = makeEnv();
+    const apoloniaFallbackFetch = vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url).includes("/v1/chat/completions")) {
+        return new Response("down", { status: 502 });
+      }
+      return new Response(JSON.stringify({ data: [{ b64_json: "CwsM" }] }));
+    });
+    const apoloniaFallbackRes = await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        body: JSON.stringify({
+          ...valid,
+          prompt:
+            "Painterly tabletop RPG character illustration, vertical 3:4 portrait: forensic accountant.",
+          npcCandidate: apoloniaCandidate,
+        }),
+      }),
+      apoloniaFallbackEnv,
+      apoloniaFallbackFetch as unknown as typeof fetch,
+    );
+    expect(apoloniaFallbackRes.status).toBe(200);
+    const apoloniaFallbackBody = await apoloniaFallbackRes.json();
+    expect(apoloniaFallbackBody.identityMeta.source).toBe("fallback");
+    expect(apoloniaFallbackBody.prompt).toContain(
+      "Filipino forensic accountant",
+    );
+    expect(apoloniaFallbackBody.prompt).toContain("dark brown complexion");
+    expect(JSON.stringify(auditActions(apoloniaFallbackEnv))).not.toContain(
+      "dark brown complexion",
+    );
   });
 });
 

@@ -3,10 +3,14 @@
    * LLM visual identity panel, fallback notice, and procedural-vs-enriched
    * prompt comparison for NPC proposals in ArtworkStudio.
    */
-  import type { NpcVisualIdentity } from "@codex/adventure-artwork-engine/curation";
+  import type {
+    NpcVisualIdentity,
+    ProposalIdentityContext,
+  } from "@codex/adventure-artwork-engine/curation";
   import type { AdminNpcVisualIdentityMeta } from "schema";
   import ArtworkPortraitCompareCard from "./ArtworkPortraitCompareCard.svelte";
   import ArtworkPortraitDirtyBanner from "./ArtworkPortraitDirtyBanner.svelte";
+  import ArtworkPortraitRequestedContext from "./ArtworkPortraitRequestedContext.svelte";
 
   export type StudioIdentityState = "idle" | "loading" | "ready" | "fallback";
   export type StudioPromptMode = "enriched" | "procedural";
@@ -15,6 +19,7 @@
     identityState,
     identity,
     meta,
+    identityContext,
     promptMode,
     promptDirty,
     showCompare,
@@ -28,6 +33,7 @@
     identityState: StudioIdentityState;
     identity: NpcVisualIdentity | null;
     meta: AdminNpcVisualIdentityMeta | null;
+    identityContext?: ProposalIdentityContext;
     promptMode: StudioPromptMode;
     promptDirty: boolean;
     showCompare: boolean;
@@ -110,15 +116,20 @@
     </div>
   </div>
 
+  <ArtworkPortraitRequestedContext {identityContext} />
+
   {#if traits.length > 0}
-    <dl class="mt-2 grid gap-x-3 gap-y-1 sm:grid-cols-2">
-      {#each traits as [label, value] (label)}
-        <div>
-          <dt class="inline font-medium text-theme-text">{label}:</dt>
-          <dd class="inline text-theme-text">{value}</dd>
-        </div>
-      {/each}
-    </dl>
+    <div class="mt-2" data-testid="portrait-generated-traits">
+      <p class="font-medium text-theme-text">Generated visual traits</p>
+      <dl class="mt-1 grid gap-x-3 gap-y-1 sm:grid-cols-2">
+        {#each traits as [label, value] (label)}
+          <div>
+            <dt class="inline font-medium text-theme-text">{label}:</dt>
+            <dd class="inline text-theme-text">{value}</dd>
+          </div>
+        {/each}
+      </dl>
+    </div>
   {/if}
 
   {#if promptDirty}

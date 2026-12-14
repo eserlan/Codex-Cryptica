@@ -807,3 +807,75 @@ it("abstains from ancestry-only NPC substitution when an explicit structured cue
     })?.id,
   ).toBe("npc-fantasy-worker-01");
 });
+
+it("keeps matchArtwork and matchArtworkWithEvidence invariant when NPC metadata layers are added (#5963)", () => {
+  const baseNpc: ArtworkAsset = {
+    ...asset("npc-contemporary-official-01", {
+      type: "npc",
+      genres: ["contemporary"],
+      primaryCues: ["official"],
+      moodCues: [],
+      demographicCues: ["adult", "female"],
+    }),
+  };
+  const enrichedNpc: ArtworkAsset = {
+    ...baseNpc,
+    provenance: {
+      ...baseNpc.provenance,
+      intendedIdentity: {
+        version: 1,
+        variantMode: "requested-identity",
+        signalOrigin: "public-generator",
+        representativeVariantSuggested: false,
+        nonDeterministicContext: true,
+        facets: {
+          nationality: {
+            requirement: "requested",
+            status: "explicit",
+            values: ["filipino"],
+          },
+        },
+      },
+      visualIdentity: {
+        schemaVersion: 1,
+        promptVersion: 2,
+        source: "llm",
+        model: "luna-fast",
+        identity: {
+          apparentAge: "mid thirties",
+          physique: "lean build",
+          presentation: "female",
+          faceMorphology: "oval face, dark eyes",
+          hairAndGrooming: "wavy black hair",
+          complexionAndMarks: "medium-brown skin",
+          attireAndAccessories: "charcoal blazer",
+        },
+      },
+    },
+    review: {
+      ...baseNpc.review,
+      identityReview: {
+        schemaVersion: 1,
+        reviewState: "approved",
+        visibleFeatures: {
+          complexion: "medium-brown",
+          hairColour: "black",
+          hairTexture: "wavy",
+        },
+      },
+    },
+  };
+
+  const query = {
+    type: "npc" as const,
+    genre: "contemporary" as const,
+    primaryCues: ["official"],
+    demographicCues: ["adult", "female"],
+  };
+  expect(matchArtwork([enrichedNpc], query)?.id).toBe(
+    matchArtwork([baseNpc], query)?.id,
+  );
+  expect(matchArtworkWithEvidence([enrichedNpc], query)?.evidence).toEqual(
+    matchArtworkWithEvidence([baseNpc], query)?.evidence,
+  );
+});

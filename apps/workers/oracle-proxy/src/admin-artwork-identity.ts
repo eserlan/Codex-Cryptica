@@ -7,9 +7,11 @@ import {
   type AdminNpcVisualIdentityMeta,
   type NpcIdentityCandidateInput,
   type NpcVisualIdentityFallbackReason,
+  type ProposalIdentityContextData,
 } from "../../../../packages/schema/src/admin-artwork";
 import {
   buildNpcVisualIdentityMessages,
+  extractExplicitAncestry,
   getNpcVisualIdentityJsonSchema,
   validateNpcVisualIdentity,
   type IdentityValidationContext,
@@ -127,6 +129,9 @@ function toProposalInput(candidate: NpcIdentityCandidateData) {
     requiredPrimary: candidate.requiredPrimary,
     requiredDemographic: candidate.requiredDemographic,
     optionalCues: candidate.optionalCues,
+    ...(candidate.identityContext
+      ? { identityContext: candidate.identityContext }
+      : {}),
   };
 }
 
@@ -137,6 +142,7 @@ function toEngineCandidate(candidate: {
     requiredPrimary: string[];
     requiredDemographic: string[];
     optionalCues: string[];
+    identityContext?: ProposalIdentityContextData;
   };
   composition: NpcIdentityCandidateInput["composition"];
   previousIdentitySummary?: string;
@@ -147,6 +153,9 @@ function toEngineCandidate(candidate: {
     requiredPrimary: candidate.proposal.requiredPrimary,
     requiredDemographic: candidate.proposal.requiredDemographic,
     optionalCues: candidate.proposal.optionalCues,
+    ...(candidate.proposal.identityContext
+      ? { identityContext: candidate.proposal.identityContext }
+      : {}),
     composition: candidate.composition,
   };
 }
@@ -347,7 +356,15 @@ export async function enrichNpcVisualIdentity(
       now,
       hasBothProviders: Boolean(env.OPENAI_API_KEY && env.GEMINI_API_KEY),
       proposal,
-      validationContext: { composition: candidate.composition },
+      validationContext: {
+        composition: candidate.composition,
+        explicit: {
+          ancestry: extractExplicitAncestry(proposal),
+          ...(candidate.identityContext
+            ? { identityContext: candidate.identityContext }
+            : {}),
+        },
+      },
     });
   } finally {
     clearTimeout(budgetTimer);

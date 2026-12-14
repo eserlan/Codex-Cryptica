@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   ARTWORK_ID_PATTERN,
+  AdminNpcVisualIdentityMetaSchema,
   ArtworkGenerateRequestSchema,
   ArtworkIdentityRequestSchema,
   CurationReviewsSchema,
+  NPC_VISUAL_IDENTITY_PROMPT_VERSION,
   NpcIdentityCandidateSchema,
+  ProposalIdentityContextSchema,
   artworkOrientationForId,
   normalizeAdminActor,
 } from "./admin-artwork";
@@ -160,5 +163,88 @@ describe("admin artwork contract", () => {
         null,
       ),
     ).toContain("Consistent scene lighting, cohesive fantasy palette.");
+  });
+
+  it("validates ProposalIdentityContextSchema, promptVersion 1 | 2, and rejects PII/contradictions", () => {
+    const unspecifiedList = {
+      requirement: "unknown" as const,
+      values: [],
+      status: "unspecified" as const,
+    };
+    const unspecifiedSingle = {
+      requirement: "unknown" as const,
+      value: null,
+      status: "unspecified" as const,
+    };
+    const apoloniaContext = {
+      version: 1 as const,
+      variantMode: "requested-identity" as const,
+      signalOrigin: "public-generator" as const,
+      representativeVariantSuggested: false,
+      nonDeterministicContext: true as const,
+      facets: {
+        nationality: {
+          requirement: "requested" as const,
+          values: ["filipino"],
+          status: "explicit" as const,
+        },
+        culturalHeritage: unspecifiedList,
+        complexion: unspecifiedSingle,
+        hairColour: unspecifiedList,
+        hairTexture: unspecifiedSingle,
+      },
+    };
+    expect(ProposalIdentityContextSchema.parse(apoloniaContext)).toEqual(
+      apoloniaContext,
+    );
+
+    expect(
+      AdminNpcVisualIdentityMetaSchema.parse({
+        schemaVersion: 1,
+        promptVersion: 1,
+        source: "llm",
+        model: "luna-fast",
+      }).promptVersion,
+    ).toBe(1);
+    expect(
+      AdminNpcVisualIdentityMetaSchema.parse({
+        schemaVersion: 1,
+        promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
+        source: "llm",
+        model: "luna-fast",
+      }).promptVersion,
+    ).toBe(2);
+
+    // Rejects contradictory requirement + status
+    expect(
+      ProposalIdentityContextSchema.safeParse({
+        ...apoloniaContext,
+        facets: {
+          ...apoloniaContext.facets,
+          nationality: {
+            requirement: "requested",
+            values: [],
+            status: "unspecified",
+          },
+        },
+      }).success,
+    ).toBe(false);
+
+    // Rejects uppercase/PII/prose in cues
+    for (const badCue of ["Apolonia", "Manila", "filipino accountant"]) {
+      expect(
+        ProposalIdentityContextSchema.safeParse({
+          ...apoloniaContext,
+          facets: {
+            ...apoloniaContext.facets,
+            nationality: {
+              requirement: "requested",
+              values: [badCue],
+              status: "explicit",
+            },
+          },
+        }).success,
+      ).toBe(false);
+    }
   });
 });

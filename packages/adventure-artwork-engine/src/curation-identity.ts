@@ -242,48 +242,13 @@ function readSingleReviewedFacet(
     : null;
 }
 
-/**
- * Strict structural reader for optional reviewed identity metadata on an asset
- * (prepared for #5963). Never scrapes `alt`, `prompt`, `visualIdentity` prose,
- * or fantasy ancestry / demographic tags.
- */
-export function assetReviewedIdentity(
-  asset: ArtworkAsset,
-  vocab: CompiledNpcIdentityVocabulary = BUNDLED_COMPILED_NPC_IDENTITY_VOCABULARY,
+function compactReviewedIdentity(
+  nationality: readonly string[],
+  culturalHeritage: readonly string[],
+  complexion: string | null,
+  hairColour: readonly string[],
+  hairTexture: string | null,
 ): ReviewedAssetIdentity | null {
-  if (asset.type !== "npc") return null;
-  const candidate =
-    (asset as { reviewedIdentity?: unknown }).reviewedIdentity ??
-    (asset.provenance as { reviewedIdentity?: unknown }).reviewedIdentity;
-  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
-    return null;
-  }
-  const record = candidate as Record<string, unknown>;
-  const nationality = readMultiReviewedFacet(
-    record.nationality,
-    "nationality",
-    vocab,
-  );
-  const culturalHeritage = readMultiReviewedFacet(
-    record.culturalHeritage,
-    "culturalHeritage",
-    vocab,
-  );
-  const complexion = readSingleReviewedFacet(
-    record.complexion,
-    "complexion",
-    vocab,
-  );
-  const hairColour = readMultiReviewedFacet(
-    record.hairColour,
-    "hairColour",
-    vocab,
-  );
-  const hairTexture = readSingleReviewedFacet(
-    record.hairTexture,
-    "hairTexture",
-    vocab,
-  );
   if (
     !nationality.length &&
     !culturalHeritage.length &&
@@ -300,6 +265,104 @@ export function assetReviewedIdentity(
     hairColour,
     hairTexture,
   };
+}
+
+function readLegacyReviewedRecord(
+  record: Record<string, unknown>,
+  vocab: CompiledNpcIdentityVocabulary,
+): ReviewedAssetIdentity | null {
+  return compactReviewedIdentity(
+    readMultiReviewedFacet(record.nationality, "nationality", vocab),
+    readMultiReviewedFacet(record.culturalHeritage, "culturalHeritage", vocab),
+    readSingleReviewedFacet(record.complexion, "complexion", vocab),
+    readMultiReviewedFacet(record.hairColour, "hairColour", vocab),
+    readSingleReviewedFacet(record.hairTexture, "hairTexture", vocab),
+  );
+}
+
+function readExplicitRequestedList(
+  facet:
+    | {
+        readonly requirement: string;
+        readonly status: string;
+        readonly values: readonly string[];
+      }
+    | undefined,
+  key: "nationality" | "culturalHeritage",
+  vocab: CompiledNpcIdentityVocabulary,
+): readonly string[] {
+  if (
+    !facet ||
+    facet.requirement !== "requested" ||
+    facet.status !== "explicit"
+  ) {
+    return [];
+  }
+  return readMultiReviewedFacet(facet, key, vocab);
+}
+
+function readOptionalVisibleSingle(
+  raw: string | undefined,
+  key: "complexion" | "hairTexture",
+  vocab: CompiledNpcIdentityVocabulary,
+): string | null {
+  return raw ? readSingleReviewedFacet(raw, key, vocab) : null;
+}
+
+function readThreeLayerReviewedIdentity(
+  asset: ArtworkAsset,
+  vocab: CompiledNpcIdentityVocabulary,
+): ReviewedAssetIdentity | null {
+  const identityReview = asset.review.identityReview;
+  const intendedIdentity = asset.provenance.intendedIdentity;
+  if (
+    (!identityReview && !intendedIdentity) ||
+    identityReview?.reviewState === "unverified"
+  ) {
+    return null;
+  }
+  const visible = identityReview?.visibleFeatures;
+  return compactReviewedIdentity(
+    readExplicitRequestedList(
+      intendedIdentity?.facets.nationality,
+      "nationality",
+      vocab,
+    ),
+    readExplicitRequestedList(
+      intendedIdentity?.facets.culturalHeritage,
+      "culturalHeritage",
+      vocab,
+    ),
+    readOptionalVisibleSingle(visible?.complexion, "complexion", vocab),
+    visible?.hairColour
+      ? readMultiReviewedFacet([visible.hairColour], "hairColour", vocab)
+      : [],
+    readOptionalVisibleSingle(visible?.hairTexture, "hairTexture", vocab),
+  );
+}
+
+/**
+ * Strict structural reader for optional reviewed identity metadata on an asset.
+ * Reads legacy `reviewedIdentity` or separated `#5963` `provenance.intendedIdentity`
+ * + `review.identityReview.visibleFeatures`. Never scrapes `alt`, `prompt`,
+ * `visualIdentity` prose, or fantasy ancestry / demographic tags.
+ */
+export function assetReviewedIdentity(
+  asset: ArtworkAsset,
+  vocab: CompiledNpcIdentityVocabulary = BUNDLED_COMPILED_NPC_IDENTITY_VOCABULARY,
+): ReviewedAssetIdentity | null {
+  if (asset.type !== "npc") return null;
+  const legacy =
+    (asset as { reviewedIdentity?: unknown }).reviewedIdentity ??
+    (asset.provenance as { reviewedIdentity?: unknown }).reviewedIdentity;
+  if (legacy && typeof legacy === "object" && !Array.isArray(legacy)) {
+    const parsed = readLegacyReviewedRecord(
+      legacy as Record<string, unknown>,
+      vocab,
+    );
+    if (parsed) return parsed;
+  }
+  return readThreeLayerReviewedIdentity(asset, vocab);
 }
 
 function baseFacets(

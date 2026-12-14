@@ -7,7 +7,10 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
-import { parseCatalogue } from "@codex/adventure-artwork-engine";
+import {
+  NPC_VISUAL_IDENTITY_PROMPT_VERSION,
+  parseCatalogue,
+} from "@codex/adventure-artwork-engine";
 import type { ArtProposal } from "@codex/adventure-artwork-engine/curation";
 import {
   handleAdminRoutes,
@@ -286,7 +289,7 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
       identity: VALID_IDENTITY,
       meta: {
         schemaVersion: 1,
-        promptVersion: 1,
+        promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
         source: "llm",
         model: "luna-fast",
       },
@@ -365,7 +368,7 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
     const storedAsset = JSON.parse(row.asset);
     expect(storedAsset.provenance.visualIdentity).toEqual({
       schemaVersion: 1,
-      promptVersion: 1,
+      promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
       source: "llm",
       model: "luna-fast",
       identity: VALID_IDENTITY,
@@ -459,7 +462,7 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
     const storedAsset = JSON.parse(row.asset);
     expect(storedAsset.provenance.visualIdentity).toEqual({
       schemaVersion: 1,
-      promptVersion: 1,
+      promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
       source: "fallback",
       fallbackReason: "upstream-error",
     });
