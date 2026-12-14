@@ -359,6 +359,15 @@
       {/await}
     {/if}
 
+    <!-- Portrait Picker Modal -->
+    {#if modalUIStore.portraitPickerState?.open}
+      {#await loadModal(() => import("./PortraitPickerModal.svelte"), "PortraitPickerModal") then PortraitPickerModal}
+        {#if PortraitPickerModal}
+          <PortraitPickerModal />
+        {/if}
+      {/await}
+    {/if}
+
     <!-- Guest Character Chat Modal -->
     {#if guestChatStore.showChatModal}
       {#await loadModal(() => import("#lib/components/modals/GuestChatModal.svelte"), "GuestChatModal") then GuestChatModal}

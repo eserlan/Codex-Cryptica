@@ -18,6 +18,7 @@
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 
   import { saveEntityImageFromInput } from "#lib/components/entity-detail/entity-image-file.js";
+  import { isPortraitEntity } from "#lib/services/portraits/vault-portrait-snapshot.js";
 
   let {
     entity,
@@ -132,6 +133,20 @@
       icon: "icon-[lucide--upload]",
       run: async () => fileInput?.click(),
     },
+    ...(entity && isPortraitEntity(entity)
+      ? [
+          {
+            id: "pick-portrait",
+            tone: "default" as const,
+            label: "Pick portrait",
+            icon: "icon-[lucide--images]",
+            testId: "zen-pick-portrait-button",
+            run: async () => {
+              if (entity) modalUIStore.openPortraitPicker(entity);
+            },
+          },
+        ]
+      : []),
     {
       id: "choose-silhouette",
       tone: "default",

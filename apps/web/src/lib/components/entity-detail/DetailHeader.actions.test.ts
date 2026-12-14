@@ -13,6 +13,7 @@ vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
     openZenMode: vi.fn(),
     openParentPicker: vi.fn(),
     openSilhouettePicker: vi.fn(),
+    openPortraitPicker: vi.fn(),
     openLightbox: vi.fn(),
   },
 }));
@@ -109,6 +110,17 @@ describe("DetailHeader actions", () => {
     const { queryByTestId } = renderHeader();
     expect(queryByTestId("change-image-button")).toBeNull();
     expect(queryByTestId("choose-silhouette-button")).toBeNull();
+    expect(queryByTestId("pick-portrait-button")).toBeNull();
+  });
+
+  it("offers Pick portrait in the menu for NPC and Creature entities only", async () => {
+    expect(renderHeader().queryByTestId("pick-portrait-button")).toBeNull();
+    cleanup();
+    const npcEntity = { id: "npc-1", title: "Lyra", type: "npc" } as any;
+    const { getAllByTestId } = renderHeader({ entity: npcEntity });
+    const pick = getAllByTestId("pick-portrait-button")[0];
+    await fireEvent.click(pick);
+    expect(modalUIStore.openPortraitPicker).toHaveBeenCalledWith(npcEntity);
   });
 
   it("offers no Edit or Delete without the callbacks", () => {

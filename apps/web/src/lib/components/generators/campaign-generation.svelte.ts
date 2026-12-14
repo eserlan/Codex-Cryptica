@@ -14,6 +14,13 @@ import {
 } from "./campaign-generator-request.js";
 
 type Stage = "configure" | "generating" | "review" | "saving" | "error";
+
+export interface CampaignRunContext {
+  generatorId: string;
+  themeId?: string;
+  options: Record<string, unknown>;
+}
+
 const defaultDeps = {
   service: campaignGeneratorService as Pick<
     CampaignGeneratorService,
@@ -29,11 +36,13 @@ const defaultDeps = {
 export class CampaignGeneration {
   stage = $state<Stage>("configure");
   draft = $state<GeneratedDraft | null>(null);
+  lastRunContext = $state<CampaignRunContext | null>(null);
   streamedFields = $state<Record<string, string>>({});
   streamedJson = $state("");
   currentPhase = $state<string | null>(null);
   errorMsg = $state<string | null>(null);
   private abortController: AbortController | null = null;
+  private pendingRunContext: CampaignRunContext | null = null;
 
   constructor(private readonly deps = defaultDeps) {}
 
@@ -46,6 +55,8 @@ export class CampaignGeneration {
   configure() {
     this.stage = "configure";
     this.errorMsg = null;
+    this.lastRunContext = null;
+    this.pendingRunContext = null;
   }
 
   cancel() {
@@ -58,12 +69,15 @@ export class CampaignGeneration {
   reset() {
     this.cancel();
     this.draft = null;
+    this.lastRunContext = null;
+    this.pendingRunContext = null;
   }
 
   /** Show a previously generated draft again, without re-publishing it. */
   restoreDraft(draft: GeneratedDraft) {
     this.cancel();
     this.draft = this.withRumourBatchId(draft);
+    this.lastRunContext = null;
     this.errorMsg = null;
     this.stage = "review";
   }
@@ -71,6 +85,8 @@ export class CampaignGeneration {
   private receiveDraft(draft: GeneratedDraft) {
     // A final draft supersedes non-terminal errors (the engine falls back locally).
     this.draft = this.withRumourBatchId(draft);
+    this.lastRunContext = this.pendingRunContext;
+    this.pendingRunContext = null;
     this.errorMsg = null;
     this.stage = "review";
     try {
@@ -160,10 +176,17 @@ export class CampaignGeneration {
     req: CampaignGenerateInput,
     sourceEntityId: string | null,
     getAIPolicy: () => { isEnabled: boolean; isAvailable: boolean },
+    themeId?: string,
   ) {
     if (this.stage === "generating" || this.stage === "saving") return;
     this.stage = "generating";
     this.errorMsg = null;
+    this.lastRunContext = null;
+    this.pendingRunContext = {
+      generatorId: req.generatorId,
+      themeId,
+      options: { ...(req.options ?? {}) },
+    };
     this.clearPreview();
     const controller = new AbortController();
     this.abortController = controller;
@@ -182,6 +205,8 @@ export class CampaignGeneration {
       await this.consumeStream(runRequest, controller.signal);
     } catch (err) {
       if (controller.signal.aborted) return;
+      this.pendingRunContext = null;
+      this.lastRunContext = null;
       this.errorMsg = err instanceof Error ? err.message : String(err);
       this.stage = "error";
     } finally {

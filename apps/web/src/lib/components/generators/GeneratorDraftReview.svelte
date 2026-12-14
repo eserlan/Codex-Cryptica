@@ -63,6 +63,8 @@
     };
     /** Whether the refine panel may use AI (AI Disabled turns it off). */
     businessUseAI?: boolean;
+    /** Structured visible generator option cues for local portrait preview. */
+    portraitCues?: readonly string[];
   }
 
   let {
@@ -81,6 +83,7 @@
     businessSource = undefined,
     magicSystemSource = undefined,
     businessUseAI = false,
+    portraitCues = [],
   }: Props = $props();
 
   const businessPlan = $derived(
@@ -327,6 +330,7 @@
       title,
       type: entityType,
       labels: labelsRaw.split(",").map((value) => value.trim()),
+      ...(portraitCues.length ? { cues: portraitCues } : {}),
     }}
   />
   <DraftBody {draft} {spoilerShield} />

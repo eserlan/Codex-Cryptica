@@ -20,6 +20,12 @@ import { publishGeneratedSaved } from "#lib/services/generator-journal-capture.j
 import { systemClock } from "#lib/utils/runtime-deps.js";
 import { blobToFile } from "#lib/utils/svg-export.js";
 import { entityMapLinkingService } from "#lib/services/entity-map-linking.js";
+import { themeStore } from "#lib/stores/theme.svelte.js";
+import {
+  isPortraitGenerator,
+  vaultPortraitSnapshotService,
+  type AutoAttachPortraitInput,
+} from "#lib/services/portraits/vault-portrait-snapshot.js";
 
 export interface CampaignSaveOptions {
   selectedNodeIds?: string[];
@@ -44,6 +50,8 @@ export interface CampaignSaveContext {
     entityType: string;
   };
   options?: CampaignSaveOptions;
+  themeId?: string;
+  generatorOptions?: Record<string, unknown>;
   exportStarSystem?: () => Promise<Blob | null>;
   exportConstellation?: () => Promise<Blob | null>;
   exportPointCrawl?: () => Promise<Blob | null>;
@@ -73,11 +81,26 @@ const defaultDeps = {
   systemClock,
   blobToFile,
   entityMapLinkingService,
+  themeStore,
+  autoAttachGeneratedPortrait: (input: AutoAttachPortraitInput) =>
+    vaultPortraitSnapshotService.autoAttachGeneratedPortrait(input),
+};
+
+export type CampaignGeneratorSaverDeps = Omit<
+  typeof defaultDeps,
+  "themeStore" | "autoAttachGeneratedPortrait"
+> & {
+  themeStore?: { worldThemeId?: string | null };
+  autoAttachGeneratedPortrait?: (
+    input: AutoAttachPortraitInput,
+  ) => Promise<unknown>;
 };
 
 /** Persist a reviewed generator result and hand it to the appropriate editor. */
 export class CampaignGeneratorSaver {
-  constructor(private readonly deps = defaultDeps) {}
+  constructor(
+    private readonly deps: CampaignGeneratorSaverDeps = defaultDeps,
+  ) {}
 
   private recordSaved(reviewed: GeneratedDraft) {
     try {
@@ -332,6 +355,27 @@ export class CampaignGeneratorSaver {
         : {}),
     });
     this.recordSaved(reviewed);
+    if (
+      this.deps.autoAttachGeneratedPortrait &&
+      isPortraitGenerator(reviewed.sourceGeneratorId, reviewed.entityType)
+    ) {
+      try {
+        await this.deps.autoAttachGeneratedPortrait({
+          entityId: result.entityId,
+          title: reviewed.title,
+          entityType: reviewed.entityType,
+          labels: reviewed.labels,
+          sourceGeneratorId: reviewed.sourceGeneratorId,
+          themeId:
+            context.themeId ??
+            this.deps.themeStore?.worldThemeId ??
+            "workspace",
+          options: context.generatorOptions,
+        });
+      } catch {
+        // Portrait auto-matching is best-effort and must never fail or stall saving.
+      }
+    }
     await this.linkStandardDiagram(reviewed, result.entityId, context);
     await this.addSuggestedConnections(
       reviewed,

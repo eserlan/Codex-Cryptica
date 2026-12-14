@@ -53,6 +53,7 @@ vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
   modalUIStore: {
     openLightbox: vi.fn(),
     openSilhouettePicker: vi.fn(),
+    openPortraitPicker: vi.fn(),
   },
 }));
 
@@ -285,13 +286,30 @@ describe("DetailImage without artwork (#5820)", () => {
     discoveryPolicyStore.aiDisabled = false;
   });
 
-  it("offers a copy action instead of generation when AI is turned off", () => {
+  it("opens the portrait picker from edit mode for portrait entities", async () => {
+    const { getByTestId } = render(DetailImage, {
+      entity,
+      isEditing: true,
+      editImage: "",
+    });
+    await fireEvent.click(getByTestId("detail-edit-pick-portrait"));
+    const { modalUIStore } = await import("#lib/stores/ui/modal-ui.svelte.js");
+    expect(modalUIStore.openPortraitPicker).toHaveBeenCalledWith(
+      entity,
+      expect.any(Function),
+    );
+  });
+
+  it("offers a copy action instead of generation when AI is turned off, while keeping Pick portrait", async () => {
     discoveryPolicyStore.aiDisabled = true;
 
-    const { getByRole, queryByText } = render(DetailImage, props);
+    const { getByRole, getByTestId, queryByText } = render(DetailImage, props);
 
     expect(getByRole("button", { name: "Copy image prompt" })).toBeTruthy();
     expect(queryByText("GENERATE AI ART")).toBeNull();
+    await fireEvent.click(getByTestId("detail-pick-portrait-button"));
+    const { modalUIStore } = await import("#lib/stores/ui/modal-ui.svelte.js");
+    expect(modalUIStore.openPortraitPicker).toHaveBeenCalledWith(entity);
   });
 
   it("shows a guest nothing", () => {
