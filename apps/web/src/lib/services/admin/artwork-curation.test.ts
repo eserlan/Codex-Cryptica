@@ -18,6 +18,7 @@ import type { EnvironmentState } from "./artwork-vocabulary";
 import {
   ArtworkCurationService,
   GENERATE_CLIENT_TIMEOUT_MS,
+  IDENTITY_CLIENT_TIMEOUT_MS,
   base64ToBlob,
   checkCatalogueEntry,
   housePrompt,
@@ -1058,9 +1059,16 @@ describe("visual identity curation & studio persistence", () => {
   });
 
   it("calls POST /api/admin/artwork/identity and returns identity + meta", async () => {
+    expect(IDENTITY_CLIENT_TIMEOUT_MS).toBe(35_000);
+    expect(IDENTITY_CLIENT_TIMEOUT_MS).toBeGreaterThan(30_000);
+    expect(IDENTITY_CLIENT_TIMEOUT_MS).toBeLessThan(100_000);
+
+    let receivedSignal: AbortSignal | undefined;
+    const controller = new AbortController();
     const fetchMock = vi.fn(
-      async () =>
-        new Response(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        receivedSignal = init?.signal ?? undefined;
+        return new Response(
           JSON.stringify({
             status: "ready",
             identity: sampleIdentity,
@@ -1072,7 +1080,8 @@ describe("visual identity curation & studio persistence", () => {
             },
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
+        );
+      },
     );
     const service = new ArtworkCurationService(
       fetchMock as unknown as typeof fetch,
@@ -1080,12 +1089,18 @@ describe("visual identity curation & studio persistence", () => {
     );
     const npcProposal = proposal();
     const plan = planNpcHousePrompt(npcProposal).plan;
-    const res = await service.enrichIdentity("admin-token", {
-      ...toNpcIdentityCandidate(npcProposal, plan.composition),
-      reviewer: "Mira Voss",
-    });
+    const res = await service.enrichIdentity(
+      "admin-token",
+      {
+        ...toNpcIdentityCandidate(npcProposal, plan.composition),
+        reviewer: "Mira Voss",
+      },
+      controller.signal,
+    );
     expect(res.status).toBe("ready");
     expect(res.identity).toEqual(sampleIdentity);
+    expect(receivedSignal).toBeInstanceOf(AbortSignal);
+    expect(receivedSignal).not.toBe(controller.signal);
     expect(fetchMock).toHaveBeenCalledWith(
       "https://w.test/api/admin/artwork/identity",
       expect.objectContaining({
