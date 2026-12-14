@@ -21,6 +21,11 @@ import {
   sumObservations,
   type CurationReviewState,
 } from "./curation-proposals";
+import {
+  replayIdentityDemand,
+  type IdentityDemandGapReport,
+} from "./curation-identity-demand";
+import type { CompiledNpcIdentityVocabulary } from "./npc-identity-vocabulary";
 
 export const CURATION_ACTIONS = [
   "generate",
@@ -28,6 +33,7 @@ export const CURATION_ACTIONS = [
   "defer",
   "review-metadata",
   "review-vocabulary",
+  "review-identity-signal",
   "investigate-detection",
   "improve-resolver",
   "historical-review",
@@ -47,6 +53,10 @@ export interface ArtworkBacklogOptions {
   reviews?: Readonly<Record<string, CurationReviewState>>;
   /** Reviewed vocabulary documents that exported rows may name. */
   vocabularies?: ReplayVocabularies;
+  /** Optional `#5960` aggregate identity-demand export (admin-only). */
+  identityDemand?: unknown;
+  /** Optional reviewed NPC identity lexicon overlay. */
+  identityVocabulary?: CompiledNpcIdentityVocabulary;
 }
 const MAX_ROWS = 10_000;
 export function parseCurationReviews(input: unknown) {
@@ -208,6 +218,54 @@ function boundedOffset(value: number): number {
   return value;
 }
 
+function identityReviewFindings(
+  identityReport: IdentityDemandGapReport | null,
+) {
+  if (!identityReport) return [];
+  const findings: ReturnType<typeof reviewFindings> = [];
+  if (identityReport.rejected) {
+    findings.push({
+      key: "npc:neutral:invalid-evidence:identity-demand",
+      type: "npc",
+      genre: "neutral",
+      action: "invalid-evidence",
+      archetype: "identity-demand",
+      observations: identityReport.summary.rejectedRows,
+      distinctSignatures: 1,
+      lastSeenAt: null,
+      evidenceSignatures: [],
+    });
+    return findings;
+  }
+  for (const diag of identityReport.statusSummary) {
+    findings.push({
+      key: `npc:neutral:review-identity-signal:${diag.facet}-${diag.resolution}`,
+      type: "npc",
+      genre: "neutral",
+      action: "review-identity-signal",
+      archetype: `${diag.facet}-${diag.resolution}`,
+      observations: diag.observationCount,
+      distinctSignatures: diag.distinctDays,
+      lastSeenAt: null,
+      evidenceSignatures: [],
+    });
+  }
+  if (identityReport.summary.unknownVocabularyRows > 0) {
+    findings.push({
+      key: "npc:neutral:review-vocabulary:identity-vocabulary",
+      type: "npc",
+      genre: "neutral",
+      action: "review-vocabulary",
+      archetype: "identity-vocabulary",
+      observations: identityReport.summary.unknownVocabularyObservations,
+      distinctSignatures: identityReport.summary.unknownVocabularyRows,
+      lastSeenAt: null,
+      evidenceSignatures: [],
+    });
+  }
+  return findings;
+}
+
 /** Read-only curation from anonymous, bounded observations. No new reports,
  * historical count writes, image generation or guessed raw vocabulary. */
 export function buildArtworkBacklog(
@@ -231,6 +289,9 @@ export function buildArtworkBacklog(
     undefined,
     options.vocabularies,
   );
+  const identityReport = replayIdentityDemand(options.identityDemand, assets, {
+    identityVocabulary: options.identityVocabulary,
+  });
   // Rows under a vocabulary we do not hold cannot be judged: count, never propose.
   const judged = replay.rows.filter((row) => !row.historical.unknownVocabulary);
   const unjudged = replay.rows.length - judged.length;
@@ -265,10 +326,19 @@ export function buildArtworkBacklog(
     assets,
     minimum,
     options.reviews ?? {},
+    identityReport,
   ).filter((item) => includesFilter(item, options));
-  const reviews = reviewFindings(evidence).filter((item) =>
-    includesFilter(item, options),
-  );
+  const reviews = [
+    ...reviewFindings(evidence),
+    ...identityReviewFindings(identityReport),
+  ].filter((item) => includesFilter(item, options));
+  const filteredIdentityGaps = identityReport
+    ? identityReport.gaps.filter(
+        (gap) =>
+          (!options.type || options.type === "npc") &&
+          (!options.genre || gap.requestedGenre === options.genre),
+      )
+    : undefined;
   return {
     version: 1,
     catalogueVersion: catalogue.catalogueVersion,
@@ -286,6 +356,12 @@ export function buildArtworkBacklog(
     proposals: proposals.slice(offset, offset + limit),
     reviews,
     evidence,
+    ...(identityReport
+      ? {
+          identitySummary: identityReport.summary,
+          identityGaps: filteredIdentityGaps ?? [],
+        }
+      : {}),
   };
 }
 

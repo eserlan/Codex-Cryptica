@@ -24,7 +24,7 @@ import { artworkPriorityMarkdown } from "./artwork-priority-markdown";
 import {
   loadArtworkCatalogue,
   loadArtworkVocabularies,
-  readArtworkDemandRows,
+  readArtworkDemandExport,
   readArtworkJson,
 } from "./artwork-demand-files";
 
@@ -174,12 +174,13 @@ function priorityOutput(
   rows: unknown[],
   loaded: Catalogue,
   vocabularies: ReplayVocabularies,
+  identityDemand?: unknown,
 ) {
   const report = prioritiseArtworkDemand(
     rows,
     loaded.assets,
     loaded.catalogue,
-    parsed.priority!,
+    { ...parsed.priority!, identityDemand },
     vocabularies,
   );
   return parsed.format === "markdown"
@@ -192,12 +193,14 @@ async function backlogOutput(
   rows: unknown[],
   loaded: Catalogue,
   vocabularies: ReplayVocabularies,
+  identityDemand?: unknown,
 ) {
   const reviews = await readReviews(parsed.reviews);
   const report = buildArtworkBacklog(rows, loaded.assets, loaded.catalogue, {
     ...parsed.options,
     reviews,
     vocabularies,
+    identityDemand,
   });
   return parsed.format === "markdown"
     ? artworkBacklogMarkdown(report)
@@ -211,12 +214,27 @@ async function main(args: readonly string[]) {
     return;
   }
   const loaded = await loadArtworkCatalogue(parsed.catalogue);
-  const rows = await readArtworkDemandRows(parsed.files);
+  const demandExport = await readArtworkDemandExport(parsed.files);
+  if (demandExport.identityDemandWarning) {
+    console.error(demandExport.identityDemandWarning);
+  }
   const vocabularies = await loadArtworkVocabularies(parsed.vocabularies);
   console.log(
     parsed.priority
-      ? priorityOutput(parsed, rows, loaded, vocabularies)
-      : await backlogOutput(parsed, rows, loaded, vocabularies),
+      ? priorityOutput(
+          parsed,
+          demandExport.rows,
+          loaded,
+          vocabularies,
+          demandExport.identityDemand,
+        )
+      : await backlogOutput(
+          parsed,
+          demandExport.rows,
+          loaded,
+          vocabularies,
+          demandExport.identityDemand,
+        ),
   );
 }
 

@@ -77,8 +77,24 @@ const exportSchema = z.object({
   countUnit: z.literal("observations").optional(),
 });
 
+const demandExportSchema = z.object({
+  items: z.array(z.unknown()),
+  countUnit: z.literal("observations").optional(),
+  identityDemand: z.unknown().optional(),
+});
+
 export function parseDemandReplayExport(input: unknown): unknown[] {
   return exportSchema.parse(input).items;
+}
+
+export function parseDemandExport(input: unknown): {
+  items: unknown[];
+  identityDemand?: unknown;
+} {
+  const parsed = demandExportSchema.parse(input);
+  return parsed.identityDemand !== undefined
+    ? { items: parsed.items, identityDemand: parsed.identityDemand }
+    : { items: parsed.items };
 }
 
 function validHistoricalCues(

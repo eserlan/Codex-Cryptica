@@ -3,6 +3,7 @@ import { parseCatalogue } from "../packages/adventure-artwork-engine/src/catalog
 import { seedArtwork } from "../packages/adventure-artwork-engine/src/catalogue/seed";
 import { readyArtworkCatalogue } from "../packages/adventure-artwork-engine/src/demand-telemetry";
 import {
+  parseDemandExport,
   parseDemandReplayExport,
   type ReplayVocabularies,
 } from "../packages/adventure-artwork-engine/src/demand-replay";
@@ -33,6 +34,52 @@ export async function readArtworkDemandRows(
     rows.push(...items);
   }
   return rows;
+}
+
+function identitySelectionForFiles(
+  fileCount: number,
+  singleIdentityDemand: unknown,
+  sawIdentityDemand: boolean,
+): { identityDemand?: unknown; identityDemandWarning?: string } {
+  if (!sawIdentityDemand) return {};
+  if (fileCount > 1) {
+    return {
+      identityDemandWarning:
+        "Multiple demand exports supplied; identityDemand is omitted to prevent double-counting overlapping 180-day UTC snapshots.",
+    };
+  }
+  return { identityDemand: singleIdentityDemand };
+}
+
+export async function readArtworkDemandExport(
+  files: readonly string[],
+): Promise<{
+  rows: unknown[];
+  identityDemand?: unknown;
+  identityDemandWarning?: string;
+}> {
+  const rows: unknown[] = [];
+  let singleIdentityDemand: unknown;
+  let sawIdentityDemand = false;
+  for (const file of files) {
+    const parsed = parseDemandExport(await readArtworkJson(file));
+    if (rows.length + parsed.items.length > MAX_REPLAY_ROWS) {
+      throw new Error("Replay input exceeds row limit");
+    }
+    rows.push(...parsed.items);
+    if (parsed.identityDemand !== undefined) {
+      sawIdentityDemand = true;
+      singleIdentityDemand = parsed.identityDemand;
+    }
+  }
+  return {
+    rows,
+    ...identitySelectionForFiles(
+      files.length,
+      singleIdentityDemand,
+      sawIdentityDemand,
+    ),
+  };
 }
 
 export async function loadArtworkCatalogue(file?: string) {

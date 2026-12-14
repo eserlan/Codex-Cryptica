@@ -34,6 +34,7 @@
     ArtworkDemandType,
     ArtworkDemandGenre,
   } from "@codex/adventure-artwork-engine/demand";
+  import type { IdentityDemandExport } from "@codex/adventure-artwork-engine/demand-identity";
   import { AdminConsoleError } from "#lib/services/admin/admin-console.js";
   import {
     loadVocabularyTarget,
@@ -75,6 +76,7 @@
   const assets = parseCatalogue(seedArtwork);
 
   let rows = $state<unknown[]>([]);
+  let identityDemand = $state<IdentityDemandExport | undefined>(undefined);
   let truncated = $state(false);
   let unmetTruncated = $state<boolean | undefined>(undefined);
   let totals = $state<ArtworkDemandTotals | undefined>();
@@ -214,6 +216,7 @@
     const snapshotVocabulary = live;
     const snapshotLiveAssets = liveAssets;
     const snapshotRows = rows;
+    const snapshotIdentityDemand = identityDemand;
     const snapshotReviews = reviews;
     const snapshotNamed = named;
     const snapshotMinObservations = minObservations;
@@ -248,6 +251,7 @@
           : {}),
         reviews: snapshotReviews,
         vocabularies: snapshotNamed,
+        identityDemand: snapshotIdentityDemand,
       }),
     );
   }
@@ -264,6 +268,7 @@
       ]);
       if (loadRequest !== latestLoadRequest) return;
       rows = demand.items;
+      identityDemand = demand.identityDemand;
       truncated = demand.truncated;
       unmetTruncated =
         typeof demand.unmetTruncated === "boolean"
@@ -351,7 +356,10 @@
     ...new Set((report?.byTypeGenre ?? []).map((item) => item.type)),
   ]);
   const genres = $derived([
-    ...new Set((report?.byTypeGenre ?? []).map((item) => item.genre)),
+    ...new Set([
+      ...(report?.byTypeGenre ?? []).map((item) => item.genre),
+      ...(report?.identitySummary?.genres ?? []),
+    ]),
   ]);
 </script>
 
@@ -494,6 +502,7 @@
       {unmetTruncated}
       vocabulary={live}
       vocabularies={named}
+      {identityDemand}
       onopenstudio={(proposal) => (studio = proposal)}
     />
   {:else}

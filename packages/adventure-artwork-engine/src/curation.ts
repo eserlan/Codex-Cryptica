@@ -4,18 +4,55 @@
  * so the play-time bundle does not carry it.
  */
 export {
+  CURATION_ACTIONS,
   buildArtworkBacklog,
   parseCurationReviews,
+  type ArtworkBacklogOptions,
   type ArtworkBacklogReport,
+  type CurationAction,
   type CurationMatcherExclusion,
 } from "./curation-backlog";
 export {
   CURATION_REVIEW_STATES,
+  identityGapToProposal,
   type ArtProposal,
   type CurationReviewState,
+  type ProposalIdentityEvidenceSummary,
 } from "./curation-proposals";
-export { curationIdentity, type CurationIdentity } from "./curation-identity";
-export { parseDemandReplayExport, replayArtworkDemand } from "./demand-replay";
+export {
+  assetReviewedIdentity,
+  buildIdentityContextSummary,
+  curationIdentity,
+  legacyUnknownIdentityContext,
+  representativeIdentityContext,
+  requestedIdentityContext,
+  type CurationIdentity,
+  type ProposalIdentityAppearanceHint,
+  type ProposalIdentityContext,
+  type ProposalIdentityFacetList,
+  type ProposalIdentityFacetSingle,
+  type ProposalIdentityFacetStatus,
+  type ProposalIdentityRequirement,
+  type ProposalIdentityVariantMode,
+  type ReviewedAssetIdentity,
+} from "./curation-identity";
+export {
+  FACET_LABELS,
+  curationIdentityEvidence,
+  identityProposalKey,
+  replayIdentityDemand,
+  type AdminIdentityDemandExport,
+  type IdentityCurationDisposition,
+  type IdentityCurationEvidence,
+  type IdentityDemandGap,
+  type IdentityDemandGapReport,
+  type IdentityDemandSummary,
+} from "./curation-identity-demand";
+export {
+  parseDemandExport,
+  parseDemandReplayExport,
+  replayArtworkDemand,
+} from "./demand-replay";
 export { readyArtworkCatalogue } from "./demand-telemetry";
 export {
   DEFAULT_DEFICIENCY_FACTORS,
