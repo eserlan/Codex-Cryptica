@@ -58,8 +58,13 @@ export function checkReleasedPair(
   pair: DemandVersionPair,
   released: readonly DemandVersionPair[],
   ref: string,
+  current?: DemandVersionPair,
 ): { ok: true } | { ok: false; message: string } {
-  if (released.some((entry) => same(entry, pair))) return { ok: true };
+  if (
+    (current && same(current, pair)) ||
+    released.some((entry) => same(entry, pair))
+  )
+    return { ok: true };
   return {
     ok: false,
     message:
@@ -137,6 +142,23 @@ export function recordReleasedPair(pair: DemandVersionPair) {
   return `Recorded ${pair.matcherVersion}:${pair.catalogueVersion} (keeping the newest ${MAX_RELEASED_DEMAND_VERSIONS}).`;
 }
 
+async function verifyPair(
+  pair: DemandVersionPair,
+  ref: string,
+): Promise<number> {
+  const current = await readEnginePair(join(root, ENGINE_PATH));
+  const result = checkReleasedPair(
+    pair,
+    RELEASED_DEMAND_VERSIONS,
+    ref,
+    current,
+  );
+  if (result.ok)
+    console.log(`Released pair ${pair.matcherVersion} is recorded.`);
+  else console.error(result.message);
+  return result.ok ? 0 : 1;
+}
+
 async function main(argv: string[]) {
   const options = parseCliArgs(argv);
   if (!options) {
@@ -150,11 +172,7 @@ async function main(argv: string[]) {
     console.log(recordReleasedPair(pair));
     return 0;
   }
-  const result = checkReleasedPair(pair, RELEASED_DEMAND_VERSIONS, options.ref);
-  if (result.ok)
-    console.log(`Released pair ${pair.matcherVersion} is recorded.`);
-  else console.error(result.message);
-  return result.ok ? 0 : 1;
+  return verifyPair(pair, options.ref);
 }
 
 if (import.meta.main) process.exit(await main(process.argv.slice(2)));

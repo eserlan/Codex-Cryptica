@@ -4,6 +4,7 @@ import { compileArtworkVocabulary } from "./compile";
 import { computeArtworkVocabularyFingerprint } from "./fingerprint";
 import {
   ARTWORK_VOCABULARY_KIND,
+  MAX_CATALOGUE_RELEASE_ASSETS,
   MAX_RELEASE_ASSETS,
   MAX_VOCABULARY_DOCUMENT_BYTES,
   type ArtworkAssetTagOverride,
@@ -329,7 +330,9 @@ function catalogueIssues(
       parseCatalogue(effective);
       return [];
     } catch {
-      const added = new Set(compiled.assets.map((asset) => asset.id));
+      const added = new Set(
+        (compiled.catalogue ?? compiled.assets).map((asset) => asset.id),
+      );
       const named = effective.flatMap((asset) => {
         const problem = added.has(asset.id) ? artworkAssetProblem(asset) : null;
         return problem
@@ -357,10 +360,17 @@ function catalogueIssues(
 
 function sizeIssues(document: ArtworkVocabularyDocumentV2): ReleaseIssue[] {
   const bytes = new TextEncoder().encode(JSON.stringify(document)).length;
-  return document.entries.length > 1000 ||
-    document.assetTags.length > 200 ||
-    (document.assets?.length ?? 0) > MAX_RELEASE_ASSETS ||
-    bytes > MAX_VOCABULARY_DOCUMENT_BYTES
+  const limits: readonly [number, number][] = [
+    [document.entries.length, 1000],
+    [document.assetTags.length, MAX_CATALOGUE_RELEASE_ASSETS],
+    [document.assets ? document.assets.length : 0, MAX_RELEASE_ASSETS],
+    [
+      document.catalogue ? document.catalogue.length : 0,
+      MAX_CATALOGUE_RELEASE_ASSETS,
+    ],
+    [bytes, MAX_VOCABULARY_DOCUMENT_BYTES],
+  ];
+  return limits.some(([actual, max]) => actual > max)
     ? [error("too-large", "document", "The release is too large to publish")]
     : [];
 }
@@ -403,13 +413,17 @@ export async function buildArtworkRelease(input: {
   words: readonly ArtworkWordRow[];
   tags: readonly ArtworkTagRow[];
   seed: readonly ArtworkAsset[];
-  /** Catalogue entries the release adds to the seed. */
+  /** Catalogue entries the release adds to the seed (#5923 delta). */
   assets?: readonly ArtworkAsset[];
+  /** Complete catalogue shipped in the release (#5924). Mutually exclusive with `assets`. */
+  catalogue?: readonly ArtworkAsset[];
   release: number;
 }): Promise<BuiltArtworkRelease> {
   const { bundled, words, tags, seed, release } = input;
+  const fullCatalogue =
+    input.catalogue !== undefined ? sortById([...input.catalogue]) : undefined;
   const added = sortById([...(input.assets ?? [])]);
-  const catalogue = [...seed, ...added];
+  const catalogue = fullCatalogue ?? [...seed, ...added];
   const draft: Draft = {
     entries: [],
     retired: new Set(),
@@ -429,6 +443,7 @@ export async function buildArtworkRelease(input: {
     entries: draft.entries,
     retired,
     assetTags,
+    ...(fullCatalogue !== undefined ? { catalogue: fullCatalogue } : {}),
     ...(added.length ? { assets: added } : {}),
   };
   const document: ArtworkVocabularyDocumentV2 = {
@@ -440,7 +455,7 @@ export async function buildArtworkRelease(input: {
       (i): ReleaseIssue => ({ ...i, severity: "error" }),
     ),
     ...ancestryInUse(draft, facets, artworkWordUsage(catalogue, tags)),
-    ...addedAssetIssues(seed, added),
+    ...(fullCatalogue === undefined ? addedAssetIssues(seed, added) : []),
     ...sizeIssues(document),
   );
   if (!draft.issues.some((i) => i.severity === "error"))

@@ -34,6 +34,9 @@
     "artwork.release-publish": "Published artwork vocabulary release",
     "artwork.release-rollback": "Rolled back artwork vocabulary release",
     "artwork.catalogue-add": "Added artwork to the catalogue draft",
+    "artwork.catalogue-update": "Updated artwork in the catalogue draft",
+    "artwork.catalogue-withdraw": "Withdrew artwork in the catalogue draft",
+    "artwork.catalogue-reinstate": "Reinstated artwork in the catalogue draft",
     "artwork.catalogue-remove": "Removed artwork from the catalogue draft",
   };
 

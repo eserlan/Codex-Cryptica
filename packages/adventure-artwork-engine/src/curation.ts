@@ -15,7 +15,7 @@ export {
   type CurationReviewState,
 } from "./curation-proposals";
 export { curationIdentity, type CurationIdentity } from "./curation-identity";
-export { parseDemandReplayExport } from "./demand-replay";
+export { parseDemandReplayExport, replayArtworkDemand } from "./demand-replay";
 export { readyArtworkCatalogue } from "./demand-telemetry";
 export {
   DEFAULT_DEFICIENCY_FACTORS,

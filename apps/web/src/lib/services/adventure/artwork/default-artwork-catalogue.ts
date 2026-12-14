@@ -16,8 +16,13 @@ export const defaultArtworkCatalogue = new ArtworkCatalogueService(async () => {
   const { vocabulary } = await artworkVocabularyLoader.resolve({
     validate: (candidate) => fitsCatalogue(seedArtwork, candidate),
   });
-  return {
-    assets: effectiveArtworkAssets(seedArtwork, vocabulary),
-    fingerprintAssets: seedArtwork,
-  };
+  return vocabulary.catalogue !== null
+    ? {
+        assets: effectiveArtworkAssets(seedArtwork, vocabulary),
+        catalogueVersion: vocabulary.fingerprint,
+      }
+    : {
+        assets: effectiveArtworkAssets(seedArtwork, vocabulary),
+        fingerprintAssets: seedArtwork,
+      };
 });

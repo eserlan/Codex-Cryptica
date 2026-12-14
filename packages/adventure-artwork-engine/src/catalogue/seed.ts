@@ -7061,3 +7061,12 @@ export const seedArtwork: readonly ArtworkAsset[] = [
     },
   },
 ];
+
+/**
+ * Frozen count and SHA-256 fingerprint (`readyArtworkCatalogue(seedArtwork)`)
+ * of `seedArtwork`. `seedArtwork` is frozen as the offline/uncached bundled
+ * fallback; new catalogue edits and additions belong in D1 releases (#5924).
+ */
+export const FROZEN_SEED_COUNT = 138;
+export const FROZEN_SEED_FINGERPRINT =
+  "3a6d1c9bb3ec55c242ad04c282029f9926f95837946963992aa8845f933bfbf4";

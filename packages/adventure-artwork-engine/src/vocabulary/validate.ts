@@ -271,21 +271,38 @@ function releaseIssues(
   });
 }
 
-/** Added assets are named once each; their content is checked by `fitsCatalogue`. */
-function addedAssetIssues(doc: ArtworkVocabularyDocument): VocabularyIssue[] {
-  if (doc.schemaVersion !== 2 || !doc.assets) return [];
+function duplicateAssetIssues(
+  list: readonly { id: string }[] | undefined,
+  message: (id: string) => string,
+): VocabularyIssue[] {
+  if (!list) return [];
   const seen = new Set<string>();
-  return doc.assets.flatMap(({ id }) =>
+  return list.flatMap(({ id }) =>
     seen.size === seen.add(id).size
-      ? [
-          issue(
-            "asset-duplicate",
-            `asset:${id}`,
-            `Asset "${id}" is added twice`,
-          ),
-        ]
+      ? [issue("asset-duplicate", `asset:${id}`, message(id))]
       : [],
   );
+}
+
+/** Release assets are unique per list, and `catalogue` cannot coexist with `assets`. */
+function releaseAssetIssues(doc: ArtworkVocabularyDocument): VocabularyIssue[] {
+  if (doc.schemaVersion !== 2) return [];
+  return [
+    ...(doc.catalogue !== undefined && doc.assets !== undefined
+      ? [
+          issue(
+            "catalogue-assets-conflict",
+            "document",
+            "Release cannot carry both catalogue and assets",
+          ),
+        ]
+      : []),
+    ...duplicateAssetIssues(doc.assets, (id) => `Asset "${id}" is added twice`),
+    ...duplicateAssetIssues(
+      doc.catalogue,
+      (id) => `Catalogue asset "${id}" is listed twice`,
+    ),
+  ];
 }
 
 /** Coded findings the schema cannot express. An empty list means valid. */
@@ -300,7 +317,7 @@ export function artworkVocabularyIssues(
     ...requiredWordIssues(doc.entries),
     ...retiredIssues(doc),
     ...tagIssues(doc),
-    ...addedAssetIssues(doc),
+    ...releaseAssetIssues(doc),
     ...(options.baseline ? releaseIssues(doc, options.baseline) : []),
   ];
 }

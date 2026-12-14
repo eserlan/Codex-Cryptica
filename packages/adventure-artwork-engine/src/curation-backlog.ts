@@ -7,6 +7,8 @@ import {
   type ArtworkDemandGenre,
 } from "./demand-telemetry";
 import { replayArtworkDemand, type ReplayVocabularies } from "./demand-replay";
+import { withArtworkVocabulary } from "./vocabulary/active";
+import { effectiveArtworkAssets } from "./vocabulary/tags";
 import {
   curationEvidence,
   type CurationEvidence,
@@ -235,8 +237,27 @@ export function buildArtworkBacklog(
   const publicAssets = assets
     .filter((asset) => catalogue.publicAssetIds.has(asset.id))
     .toSorted((a, b) => a.id.localeCompare(b.id));
+  const historicalAssetsByVersion = new Map<
+    string,
+    ReadonlyMap<string, ArtworkAsset>
+  >();
+  for (const [version, vocab] of options.vocabularies ?? []) {
+    const effective = withArtworkVocabulary(vocab, () =>
+      effectiveArtworkAssets(assets, vocab),
+    );
+    historicalAssetsByVersion.set(
+      version,
+      new Map(
+        effective
+          .filter(
+            (asset) => !asset.withdrawn && asset.review.status === "approved",
+          )
+          .map((asset) => [asset.id, asset]),
+      ),
+    );
+  }
   const evidence = judged.map((row) =>
-    curationEvidence(row, catalogue, publicAssets),
+    curationEvidence(row, catalogue, publicAssets, historicalAssetsByVersion),
   );
   sumObservations(evidence); // Guard exact arithmetic before per-category totals.
   const proposals = artworkProposals(
