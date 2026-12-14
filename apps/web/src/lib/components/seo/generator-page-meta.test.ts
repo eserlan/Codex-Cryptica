@@ -94,6 +94,7 @@ describe("RPG NPC surrounding copy", () => {
       expect(draft.content).toContain(`**${field}**`);
     expect(draft.content).toContain("### Table Delivery");
     expect(draft.lore).toContain("### At a Glance");
+    expect(draft.lore).toContain("- **Background**: Soldier");
     expect(draft.lore).toContain("### Faction Connection");
     expect(draft.lore).toContain("second manifest in her boot");
   });

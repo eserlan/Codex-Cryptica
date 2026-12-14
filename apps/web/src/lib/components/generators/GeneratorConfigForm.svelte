@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { listGenerators } from "generator-engine/campaign-registry";
+  import {
+    getGenerator,
+    listGenerators,
+  } from "generator-engine/campaign-registry";
   import type {
     AIPolicy,
     GeneratorId,
@@ -12,6 +15,7 @@
   import {
     getNextOptionValues,
     getThemedChoices,
+    isOptionVisible,
     reconcileOptionValues,
     stringOptionValue,
     updateOptionValues,
@@ -88,6 +92,7 @@
       selectedId,
       optionValues,
       getThemedChoices(themeId, optionValues),
+      themeId,
     );
   });
 
@@ -104,9 +109,27 @@
   function handleSubmit(e: SubmitEvent) {
     e.preventDefault();
     generatorId = selectedId;
+    const hiddenOptionIds = new Set(
+      getGenerator(selectedId)
+        .options.filter(
+          (option) =>
+            !isOptionVisible(option, optionValues, {
+              generatorId: selectedId,
+              themeId,
+            }),
+        )
+        .map((option) => option.id),
+    );
+    const options = hiddenOptionIds.size
+      ? Object.fromEntries(
+          Object.entries(optionValues).filter(
+            ([key]) => !hiddenOptionIds.has(key),
+          ),
+        )
+      : optionValues;
     onsubmit({
       generatorId: selectedId,
-      options: optionValues,
+      options,
       useAI: aiAvailable && useAI,
       instructions: instructions.trim() || undefined,
       primaryLanguageId:

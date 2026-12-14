@@ -139,3 +139,300 @@ it("drops cue words that match the title or text the visitor typed", () => {
     typed(npcOut({ visualCues: ["scarred", "hooded", "mara"] }))?.candidates,
   ).toEqual(["hooded"]);
 });
+
+it("handles omitted ancestry on human-only themes cleanly and keeps custom background out of demand and candidates", async () => {
+  const emptyReady = await readyArtworkCatalogue([]);
+  const seedReady = await readyArtworkCatalogue(seedArtwork);
+  const capture = captureGenerator(
+    "npc",
+    {
+      npc: {
+        theme: "Modern Conspiracy",
+        role: "Guard",
+        ancestry: "Elf",
+        background: "bearded weathered whistleblower",
+      },
+    } as never,
+    "Modern Conspiracy",
+  )!;
+  const batch = capture(
+    npcOut({
+      labels: ["guard", "elderly"],
+      visualCues: ["bearded", "hooded"],
+    }),
+  )!;
+  // Stale ancestry from another theme is ignored on human-only themes, and
+  // custom background text never leaks into fields, knownCues or candidates.
+  expect(batch.subjects[0]!.fields).not.toContain("Elf");
+  expect(batch.subjects[0]!.fields).not.toContain(
+    "bearded weathered whistleblower",
+  );
+  expect(batch.candidates).toEqual(["hooded"]);
+  const demand = generatorDemand(emptyReady, batch.genre, batch.subjects);
+  expect(demand).toHaveLength(1);
+  expect(demand[0]!.knownCues).toContain("guard");
+  expect(demand[0]!.knownCues).not.toContain("elf");
+  expect(demand[0]!.knownCues).not.toContain("bearded");
+  expect(JSON.stringify(demand)).not.toContain("whistleblower");
+  const seedDemand = generatorDemand(seedReady, batch.genre, batch.subjects);
+  expect(JSON.stringify(seedDemand)).not.toContain("whistleblower");
+});
+
+it("extracts tagged structured roles from one-shot and business outputs while preserving location type for visual cues", () => {
+  const oneShot = captureGenerator(
+    "one-shot-adventure-generator",
+    {
+      ...forms,
+      oneShot: { genre: "Fantasy", premise: "avoiding tax collector" },
+    } as never,
+    "Fantasy",
+  )!;
+  const oneShotBatch = oneShot({
+    ...result,
+    oneShot: {
+      npcs: [{ role: "Guard" }, { role: "Auditor" }, { role: "Executive" }],
+    },
+    visualCues: ["scarred", "hooded", "tapping-teeth"],
+  } as unknown as GeneratorOutput)!;
+  expect(oneShotBatch.candidateType).toBe("npc");
+  expect(oneShotBatch.candidateEntries).toEqual([
+    { word: "auditor", source: "role" },
+    { word: "executive", source: "role" },
+    { word: "scarred", source: "visual-cue" },
+    { word: "hooded", source: "visual-cue" },
+  ]);
+  expect(oneShotBatch.candidateBatches).toEqual([
+    {
+      type: "npc",
+      entries: [
+        { word: "auditor", source: "role" },
+        { word: "executive", source: "role" },
+        { word: "scarred", source: "visual-cue" },
+        { word: "hooded", source: "visual-cue" },
+      ],
+    },
+  ]);
+
+  const biz = captureGenerator(
+    "business",
+    { ...forms, business: { genre: "Fantasy" } } as never,
+    "Fantasy",
+  )!;
+  const bizRoleBatch = biz({
+    ...result,
+    business: {
+      identity: { type: "Guildhall" },
+      leadership: { role: "Auditor" },
+      staff: [{ role: "Guard" }, { role: "Steward" }],
+    },
+    visualCues: ["obsidian"],
+  } as unknown as GeneratorOutput)!;
+  expect(bizRoleBatch.candidateType).toBe("npc");
+  expect(bizRoleBatch.candidateEntries[0]).toEqual({
+    word: "auditor",
+    source: "role",
+  });
+  expect(bizRoleBatch.candidateBatches).toEqual([
+    {
+      type: "npc",
+      entries: [
+        { word: "auditor", source: "role" },
+        { word: "steward", source: "role" },
+      ],
+    },
+    {
+      type: "location",
+      entries: [{ word: "obsidian", source: "visual-cue" }],
+    },
+  ]);
+
+  const bizCueOnly = biz({
+    ...result,
+    business: {
+      identity: { type: "Inn" },
+      leadership: { role: "Guard" },
+    },
+    visualCues: ["obsidian"],
+  } as unknown as GeneratorOutput)!;
+  expect(bizCueOnly.candidateType).toBe("location");
+  expect(bizCueOnly.candidateEntries).toEqual([
+    { word: "obsidian", source: "visual-cue" },
+  ]);
+  expect(bizCueOnly.candidateBatches).toEqual([
+    {
+      type: "location",
+      entries: [{ word: "obsidian", source: "visual-cue" }],
+    },
+  ]);
+});
+
+it("captures curated NPC/D&D/BBEG dropdown selections while blocking custom Own option and campaignContext", () => {
+  const curatedNpc = captureGenerator(
+    "npc",
+    {
+      ...forms,
+      npc: {
+        theme: "Cyberpunk / Corporate",
+        role: "Netrunner",
+        ancestry: "Synthetic Android",
+      },
+      curatedSelections: { npc: { role: true, ancestry: true } },
+    } as never,
+    "Cyberpunk / Corporate",
+  )!;
+  expect(curatedNpc(npcOut())?.candidateEntries).toEqual([
+    { word: "netrunner", source: "role" },
+    { word: "synthetic-android", source: "ancestry" },
+  ]);
+
+  const customMatchingBuiltIn = captureGenerator(
+    "npc",
+    {
+      ...forms,
+      npc: {
+        theme: "Cyberpunk / Corporate",
+        role: "Netrunner",
+        ancestry: "Synthetic Android",
+      },
+      curatedSelections: { npc: { role: false, ancestry: true } },
+    } as never,
+    "Cyberpunk / Corporate",
+  )!;
+  expect(
+    customMatchingBuiltIn(npcOut({ visualCues: ["netrunner", "hooded"] }))
+      ?.candidateEntries,
+  ).toEqual([
+    { word: "synthetic-android", source: "ancestry" },
+    { word: "hooded", source: "visual-cue" },
+  ]);
+
+  const unconfirmedProvenance = captureGenerator(
+    "npc",
+    {
+      ...forms,
+      npc: {
+        theme: "Cyberpunk / Corporate",
+        role: "Netrunner",
+        ancestry: "Synthetic Android",
+      },
+    } as never,
+    "Cyberpunk / Corporate",
+  )!;
+  expect(
+    unconfirmedProvenance(npcOut({ visualCues: ["netrunner", "hooded"] }))
+      ?.candidateEntries,
+  ).toEqual([{ word: "hooded", source: "visual-cue" }]);
+
+  const customNpc = captureGenerator(
+    "npc",
+    {
+      ...forms,
+      npc: {
+        theme: "Cyberpunk / Corporate",
+        role: "Shadow Auditor",
+        ancestry: "Starborn",
+      },
+      curatedSelections: { npc: { role: false, ancestry: false } },
+    } as never,
+    "Cyberpunk / Corporate",
+  )!;
+  expect(
+    customNpc(npcOut({ visualCues: ["shadow-auditor", "starborn", "hooded"] }))
+      ?.candidateEntries,
+  ).toEqual([{ word: "hooded", source: "visual-cue" }]);
+
+  const dndCurated = captureGenerator(
+    "dnd-npc",
+    {
+      ...forms,
+      dndNpc: { role: "Guard", race: "Aasimar", campaignContext: "aasimar" },
+      curatedSelections: { dndNpc: { role: true, race: true } },
+    } as never,
+    "Fantasy",
+  )!;
+  expect(dndCurated(npcOut())?.candidateEntries).toEqual([]);
+
+  const dndUncapturedContext = captureGenerator(
+    "dnd-npc",
+    {
+      ...forms,
+      dndNpc: { role: "Guard", race: "Aasimar" },
+      curatedSelections: { dndNpc: { role: true, race: true } },
+    } as never,
+    "Fantasy",
+  )!;
+  expect(dndUncapturedContext(npcOut())?.candidateEntries).toEqual([
+    { word: "aasimar", source: "ancestry" },
+  ]);
+
+  const villainCurated = captureGenerator(
+    "bbeg-generator",
+    {
+      ...forms,
+      villain: { archetype: "Crime Lord" },
+      curatedSelections: { villain: { archetype: true } },
+    } as never,
+    "Fantasy",
+  )!;
+  expect(villainCurated(npcOut())?.candidateEntries).toEqual([
+    { word: "crime-lord", source: "role" },
+  ]);
+
+  const villainRandom = captureGenerator(
+    "bbeg-generator",
+    {
+      ...forms,
+      villain: { archetype: "Random" },
+    } as never,
+    "Fantasy",
+  )!;
+  expect(villainRandom(npcOut())?.candidateEntries).toEqual([]);
+});
+
+it("drops generated character names leaked into one-shot and business model roles", () => {
+  const oneShot = captureGenerator(
+    "one-shot-adventure-generator",
+    { ...forms, oneShot: { genre: "Fantasy" } } as never,
+    "Fantasy",
+  )!;
+  const oneShotBatch = oneShot({
+    ...result,
+    title: "Shadow over Valen",
+    content: "They met Kestrel by the docks.\n### Mira — auditor",
+    oneShot: {
+      npcs: [
+        { name: "Mira Vance", role: "Mira" },
+        { name: "Dorian", role: "Kestrel" },
+        { name: "Valen", role: "Valen" },
+        { name: "Thorne", role: "auditor" },
+      ],
+    },
+    visualCues: ["scarred"],
+  } as unknown as GeneratorOutput)!;
+  expect(oneShotBatch.candidateEntries).toEqual([
+    { word: "auditor", source: "role" },
+    { word: "scarred", source: "visual-cue" },
+  ]);
+
+  const biz = captureGenerator(
+    "business",
+    { ...forms, business: { genre: "Fantasy" } } as never,
+    "Fantasy",
+  )!;
+  const bizBatch = biz({
+    ...result,
+    content: "They asked Orin for credit.\n**Mira** (executive)",
+    business: {
+      identity: { name: "Sable Ledger", type: "Guildhall" },
+      leadership: { name: "Mira", role: "Mira" },
+      staff: [
+        { name: "Orin", role: "Orin" },
+        { name: "Vance", role: "executive" },
+      ],
+      relationships: [{ name: "Corvus", role: "broker" }],
+    },
+  } as unknown as GeneratorOutput)!;
+  expect(bizBatch.candidateEntries).toEqual([
+    { word: "executive", source: "role" },
+  ]);
+});

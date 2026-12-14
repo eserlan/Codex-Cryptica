@@ -54,6 +54,14 @@ type MysteryInvestigationState = {
   campaignContext: string;
 };
 
+export interface CuratedSelectionProvenance {
+  npc?: Partial<Record<"role" | "ancestry", boolean>>;
+  dndNpc?: Partial<Record<"role" | "race", boolean>>;
+  villain?: Partial<Record<"archetype", boolean>>;
+}
+
+export type CustomSelectionGroup = keyof CuratedSelectionProvenance;
+
 export interface GeneratorPageFormProps {
   slug: string;
   activeTheme: string;
@@ -118,4 +126,9 @@ export interface GeneratorPageFormProps {
   onStarSystemGenreChange: (genre: string) => void;
   onAlienRaceGenreChange: (genre: string) => void;
   onCreatureGenreChange: (genre: string) => void;
+  onCustomSelectionChange?: (
+    group: CustomSelectionGroup,
+    field: string,
+    isCustom: boolean,
+  ) => void;
 }

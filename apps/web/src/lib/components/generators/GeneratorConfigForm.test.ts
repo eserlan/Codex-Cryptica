@@ -129,26 +129,114 @@ describe("GeneratorConfigForm", { timeout: 20000 }, () => {
     ).toBeNull();
   });
 
-  it("only offers theme-appropriate NPC race and role choices", async () => {
-    render(GeneratorConfigForm, {
+  it("only offers theme-appropriate NPC race, background and role choices", async () => {
+    const { unmount } = render(GeneratorConfigForm, {
       props: {
         generatorId: "npc",
-        themeId: "western",
+        themeId: "scifi",
         onsubmit: vi.fn(),
         aiPolicy: { isEnabled: true, isAvailable: true },
       },
     });
 
     const raceSelect = screen.getByLabelText("Race");
-    expect(screen.getByRole("option", { name: "Human" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Android" })).toBeTruthy();
     expect(screen.queryByRole("option", { name: "Elf" })).toBeNull();
 
+    const backgroundSelect = screen.getByLabelText(
+      "Background",
+    ) as HTMLSelectElement;
+    expect(backgroundSelect.value).toBe("");
+    expect(screen.getByRole("option", { name: "Colony-Born" })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: "Acolyte" })).toBeNull();
+
     const roleSelect = screen.getByLabelText("Role");
-    expect(screen.getByRole("option", { name: "Gunslinger" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Free Trader" })).toBeTruthy();
     expect(screen.queryByRole("option", { name: "Mage" })).toBeNull();
 
     expect(raceSelect).toBeTruthy();
     expect(roleSelect).toBeTruthy();
+    unmount();
+
+    const onsubmit = vi.fn();
+    render(GeneratorConfigForm, {
+      props: {
+        generatorId: "npc",
+        themeId: "western",
+        onsubmit,
+        aiPolicy: { isEnabled: true, isAvailable: true },
+      },
+    });
+
+    expect(screen.queryByLabelText("Race")).toBeNull();
+    const westernBg = screen.getByLabelText("Background") as HTMLSelectElement;
+    expect(westernBg.value).toBe("");
+    expect(
+      screen.getByRole("option", { name: "Frontier Pioneer" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Gunslinger" })).toBeTruthy();
+
+    await fireEvent.change(westernBg, {
+      target: { value: "Frontier Pioneer" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    const submitted = onsubmit.mock.calls[0][0].options;
+    expect(submitted).not.toHaveProperty("race");
+    expect(submitted.background).toBe("Frontier Pioneer");
+  });
+
+  it("reconciles stale known npc choices on theme change while omitting hidden race under human-only themes", async () => {
+    const onsubmit = vi.fn();
+    const { rerender } = render(GeneratorConfigForm, {
+      props: {
+        generatorId: "npc",
+        themeId: "fantasy",
+        onsubmit,
+        aiPolicy: { isEnabled: true, isAvailable: true },
+      },
+    });
+
+    await fireEvent.change(screen.getByLabelText("Race"), {
+      target: { value: "Elf" },
+    });
+    await fireEvent.change(screen.getByLabelText("Background"), {
+      target: { value: "Acolyte" },
+    });
+    await fireEvent.change(screen.getByLabelText("Role"), {
+      target: { value: "Guard" },
+    });
+
+    await rerender({ themeId: "scifi" });
+    await waitFor(() => {
+      expect((screen.getByLabelText("Race") as HTMLSelectElement).value).toBe(
+        "",
+      );
+    });
+    expect(
+      (screen.getByLabelText("Background") as HTMLSelectElement).value,
+    ).toBe("");
+    expect((screen.getByLabelText("Role") as HTMLSelectElement).value).toBe("");
+
+    await fireEvent.change(screen.getByLabelText("Background"), {
+      target: { value: "__custom__" },
+    });
+    await fireEvent.input(screen.getByLabelText("Background (Own option)"), {
+      target: { value: "Exiled Signal Tech" },
+    });
+
+    await rerender({ themeId: "modern" });
+    await waitFor(() => {
+      expect(screen.queryByLabelText("Race")).toBeNull();
+    });
+    expect(
+      (screen.getByLabelText("Background (Own option)") as HTMLInputElement)
+        .value,
+    ).toBe("Exiled Signal Tech");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    const submitted = onsubmit.mock.calls[0][0].options;
+    expect(submitted).not.toHaveProperty("race");
+    expect(submitted.background).toBe("Exiled Signal Tech");
   });
 
   it("only offers theme-appropriate faction and settlement type choices", async () => {

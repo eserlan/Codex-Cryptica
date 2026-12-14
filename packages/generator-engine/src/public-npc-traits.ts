@@ -100,12 +100,8 @@ export const NPC_ANCESTRY_TRAITS: TraitMap = {
   Aasimar: ["noble", "faith", "formal", "altruistic"],
   Goliath: ["frontier", "martial", "stoic", "tribal"],
 
-  // Pirate
-  "Coastal Human": ["maritime", "commoner", "rough"],
-  "Island Native": ["maritime", "tribal", "survival"],
-  "Sea-Touched Human": ["maritime", "esoteric", "outcast"],
-  "Ship-Born Wanderer": ["maritime", "survival", "cynical"],
-  "Cursed Survivor": ["maritime", "outcast", "curse", "weary"],
+  // Pirate / Cosmic Horror / Modern Conspiracy / Western / Frontier (human-only)
+  // Covered by Human above.
 
   // Cyberpunk / Corporate
   "Street-Modified Human": ["underclass", "technical", "rough"],
@@ -119,55 +115,35 @@ export const NPC_ANCESTRY_TRAITS: TraitMap = {
   "Changed Mortal": ["underclass", "esoteric", "guarded"],
   Witchblood: ["esoteric", "arcane", "outcast"],
 
-  // Cosmic Horror
-  "Dream-Touched Human": ["esoteric", "eccentric", "guarded"],
-  "Expedition-Born Survivor": ["frontier", "survival", "weary"],
-  "Altered Witness": ["outcast", "paranoid", "weary"],
-  "Unreliable Returnee": ["outcast", "guarded", "paranoid"],
-
   // Sci-Fi / Space Opera
   Android: ["synthetic", "technical", "stoic"],
-  "Colony-Born": ["frontier", "survival", "labor"],
-  "Alien Citizen": ["alien", "social", "formal"],
-  "Augmented Pilot": ["technical", "military", "intense"],
-
-  // Modern Conspiracy
-  "Off-Grid Survivor": ["frontier", "survival", "paranoid"],
-  "Enhanced Operative": ["military", "covert", "ruthless", "stoic"],
-  Whistleblower: ["academic", "corporate", "guilt", "paranoid"],
+  Alien: ["alien", "social", "formal"],
+  Cyborg: ["technical", "military", "intense"],
+  "Gene-Modded Human": ["corporate", "academic", "guarded"],
 
   // Post-Apocalyptic
-  "Survivor Human": ["survival", "rough", "pragmatic"],
   Mutant: ["outcast", "underclass", "rough"],
-  "Scavenger-Born": ["survival", "underclass", "cynical"],
-  "Vault Dweller": ["academic", "formal", "guarded"],
-  "Wasteland Nomad": ["tribal", "frontier", "survival", "rough"],
-
-  // Western / Frontier
-  "Frontier Pioneer": ["frontier", "survival", "labor"],
-  "Outlaw Scout": ["frontier", "criminal", "covert", "cynical"],
-  "Town Native": ["commoner", "mercantile", "social"],
-  Homesteader: ["frontier", "labor", "family"],
+  "Irradiated Human": ["survival", "outcast", "weary"],
+  "Pre-War Synth": ["synthetic", "technical", "stoic"],
+  "Gene-Altered": ["survival", "frontier", "pragmatic"],
 
   // Steampunk
   "Clockwork Augmented": ["technical", "synthetic", "stoic"],
   "Aetheric Sensitive": ["arcane", "esoteric", "eccentric"],
   "Engineered Homunculus": ["synthetic", "outcast", "labor"],
-  "Colonial Expatriate": ["noble", "formal", "mercantile"],
+  "Steam-Forged Automaton": ["synthetic", "labor", "stoic"],
 
   // Lancer
   Khalida: ["tribal", "survival", "stoic"],
   Karrakin: ["noble", "formal", "leadership"],
-  "Baronic Adherent": ["noble", "military", "formal"],
-  "Long-Rim Born": ["frontier", "survival", "cynical"],
-  Ungrateful: ["underclass", "rebellious", "rough"],
+  Cosmopolitan: ["academic", "mercantile", "formal"],
+  "Flash-Clone": ["synthetic", "military", "weary"],
+  "Gene-Modded": ["frontier", "technical", "pragmatic"],
 
   // Space Opera Resistance
-  "Alien Smuggler": ["alien", "criminal", "mercantile", "cynical"],
-  "Frontier Native": ["alien", "frontier", "survival"],
+  "Humanoid Alien": ["alien", "social", "pragmatic"],
+  "Reptilian Alien": ["alien", "martial", "stoic"],
   "Liberated Android": ["synthetic", "rebellious", "altruistic"],
-  "Imperial Defector": ["military", "guilt", "guarded"],
-  "Ancient Mystic": ["esoteric", "arcane", "stoic"],
 
   // Optimistic Exploration Sci-Fi
   "Human (United Earth)": ["academic", "altruistic", "formal"],
@@ -175,15 +151,165 @@ export const NPC_ANCESTRY_TRAITS: TraitMap = {
   "Amorphous energy being": ["alien", "esoteric", "eccentric"],
   "Symbiotic species": ["alien", "social", "altruistic"],
   "Cybernetic collective escapee": ["synthetic", "paranoid", "guarded"],
-  "Avian academic": ["alien", "scholarly", "formal"],
-  "Amphibious diplomat": ["alien", "social", "formal", "affable"],
+  "Avian alien": ["alien", "scholarly", "formal"],
+  "Amphibious alien": ["alien", "social", "formal", "affable"],
 
   // Space Western
-  "Frontier Drifter": ["frontier", "survival", "rough", "cynical"],
-  "Asteroid Belter": ["frontier", "labor", "rough", "survival"],
   "Scrap-Cyborg": ["synthetic", "technical", "underclass"],
+  "Gene-Tailored Spacer": ["frontier", "technical", "pragmatic"],
+  "Alien Outworlder": ["alien", "frontier", "guarded"],
+  Synthetic: ["synthetic", "technical", "stoic"],
+};
+
+// ---------------------------------------------------------------------------
+// Background Traits
+// ---------------------------------------------------------------------------
+
+export const NPC_BACKGROUND_TRAITS: TraitMap = {
+  // Classic Fantasy (D&D 2024 core, role-disjoint)
+  Acolyte: ["faith", "religious", "scholarly"],
+  Artisan: ["labor", "mercantile", "pragmatic"],
+  Charlatan: ["covert", "social", "cynical"],
+  Criminal: ["criminal", "covert", "cynical"],
+  Entertainer: ["social", "affable", "reputation"],
+  Farmer: ["commoner", "labor", "family"],
+  Guide: ["frontier", "survival", "pragmatic"],
+  Hermit: ["outcast", "esoteric", "guarded"],
+  Sage: ["scholarly", "academic", "esoteric"],
+  Sailor: ["maritime", "labor", "survival"],
+  Scribe: ["scholarly", "academic", "lawful"],
+  Soldier: ["military", "martial", "loyalty"],
+  Wayfarer: ["outcast", "survival", "cynical"],
+
+  // Pirate
+  "Pressed Sailor": ["maritime", "military", "weary"],
+  "Port Orphan": ["maritime", "survival", "guarded"],
+  "Disgraced Naval Officer": ["maritime", "military", "reputation"],
+  "Island Fisher": ["maritime", "commoner", "labor"],
+  "Dockside Labourer": ["maritime", "labor", "commoner"],
+  "Shipwreck Survivor": ["maritime", "survival", "paranoid"],
+  "Cartographer's Apprentice": ["maritime", "scholarly", "technical"],
+  "Runaway Indentured": ["maritime", "rebellious", "guarded"],
+
+  // Cyberpunk / Corporate
+  "Arcology Dropout": ["corporate", "outcast", "rebellious"],
+  "Nomad Convoy Kid": ["frontier", "survival", "loyalty"],
+  "Lab Test Subject": ["corporate", "outcast", "paranoid"],
+  "Disgraced Auditor": ["corporate", "reputation", "cynical"],
+  "Underground Courier": ["covert", "survival", "transactional"],
+  "Factory Line Worker": ["labor", "commoner", "weary"],
+  "Ex-Corp Security": ["corporate", "military", "guarded"],
+  "Data-Slum Scavenger": ["technical", "survival", "cynical"],
+
+  // Vampire / Gothic Noir
+  "Cemetery Sexton": ["commoner", "esoteric", "weary"],
+  "Disowned Aristocrat": ["outcast", "reputation", "cynical"],
+  "Street Urchin": ["commoner", "survival", "covert"],
+  "War Widow": ["commoner", "family", "weary"],
+  "Cathedral Choir": ["faith", "religious", "guarded"],
+  "Apothecary's Assistant": ["medical", "scholarly", "pragmatic"],
+  "Debt-Prison Survivor": ["debt", "outcast", "guarded"],
+  "Travelling Player": ["social", "affable", "cynical"],
+
+  // Cosmic Horror
+  "Lighthouse Keeper": ["maritime", "outcast", "paranoid"],
+  "Polar Expeditioner": ["frontier", "survival", "weary"],
+  "Asylum Orderly": ["medical", "guarded", "weary"],
+  "Coastguard Veteran": ["maritime", "military", "guarded"],
+  "Rare-Book Restorer": ["scholarly", "esoteric", "guarded"],
+  "Whaling Crew": ["maritime", "labor", "pragmatic"],
+  "Telegraph Clerk": ["technical", "commoner", "paranoid"],
+  "Mining Surveyor": ["frontier", "labor", "technical"],
+
+  // Sci-Fi / Space Opera
+  "Colony-Born": ["frontier", "survival", "labor"],
+  "Void-Station Hauler": ["labor", "technical", "pragmatic"],
+  "Academy Washout": ["military", "outcast", "cynical"],
+  "Terraforming Crew": ["frontier", "labor", "survival"],
+  "Refugee Convoy Survivor": ["outcast", "survival", "weary"],
+  "Orbital Dockworker": ["labor", "commoner", "pragmatic"],
+  "Mining Belt Prospector": ["frontier", "labor", "greed"],
+  "Corporate Archivist": ["corporate", "scholarly", "guarded"],
+
+  // Modern Conspiracy
+  Whistleblower: ["corporate", "guilt", "paranoid"],
+  "Off-Grid Prepper": ["frontier", "survival", "paranoid"],
+  "Signal Analyst": ["technical", "covert", "guarded"],
+  "Former Diplomat": ["social", "reputation", "guarded"],
+  Paramedic: ["medical", "altruistic", "weary"],
+  "Forensic Accountant": ["scholarly", "lawful", "transactional"],
+  "Decommissioned Soldier": ["military", "weary", "guarded"],
+  "Academic Archivist": ["scholarly", "academic", "guarded"],
+
+  // Post-Apocalyptic
+  "Vault Dweller": ["technical", "guarded", "pragmatic"],
+  "Wasteland Nomad": ["tribal", "frontier", "survival"],
+  "Pre-War Cryo Survivor": ["outcast", "weary", "guarded"],
+  "Caravan Guard": ["martial", "mercantile", "pragmatic"],
+  "Water-Farm Hand": ["commoner", "labor", "survival"],
+  "Bunker Archivist": ["scholarly", "guarded", "survival"],
+  "Slag-Heap Miner": ["labor", "survival", "weary"],
+  "Ex-Raider": ["outcast", "guilt", "survival"],
+
+  // Western / Frontier
+  "Frontier Pioneer": ["frontier", "survival", "labor"],
+  "Civil War Deserter": ["military", "guilt", "weary"],
+  "Ranch Hand": ["frontier", "labor", "loyalty"],
+  "Stagecoach Driver": ["frontier", "pragmatic", "guarded"],
+  "Telegraph Operator": ["technical", "commoner", "guarded"],
+  "Circuit Preacher": ["faith", "religious", "frontier"],
+  "Riverboat Gambler": ["social", "transactional", "cynical"],
+  "Surveyor's Aid": ["frontier", "technical", "pragmatic"],
+
+  // Steampunk
+  "Colonial Expatriate": ["mercantile", "reputation", "weary"],
+  "Coal-Pit Stoker": ["labor", "commoner", "weary"],
+  "Disgraced Aristocrat": ["outcast", "reputation", "cynical"],
+  "Orphanage Apprentice": ["commoner", "labor", "guarded"],
+  "Railway Navvy": ["labor", "commoner", "pragmatic"],
+  "Patent-Office Clerk": ["technical", "lawful", "cynical"],
+  "Canal Bargee": ["maritime", "labor", "pragmatic"],
+  "Street Broadsheet Hawker": ["social", "commoner", "rebellious"],
+
+  // Lancer
+  "Long-Rim Born": ["frontier", "survival", "cynical"],
+  "Baronic Adherent": ["military", "loyalty", "pragmatic"],
+  Ungrateful: ["rebellious", "outcast", "survival"],
+  "Cosmopolitan Spacer": ["technical", "mercantile", "pragmatic"],
+  "Cradle Refugee": ["outcast", "weary", "survival"],
+  "Mining-Rig Hand": ["labor", "technical", "pragmatic"],
+  "Discharged Trooper": ["military", "martial", "weary"],
+  "Archive Clerk": ["scholarly", "lawful", "guarded"],
+
+  // Space Opera Resistance
+  "Imperial Defector": ["military", "guilt", "guarded"],
+  "Moisture Farmer": ["frontier", "commoner", "labor"],
+  "Frontier Native": ["frontier", "survival", "loyalty"],
+  "Shipyard Labourer": ["labor", "technical", "pragmatic"],
+  "Displaced Noble": ["outcast", "reputation", "guarded"],
+  "Cantina Musician": ["social", "affable", "cynical"],
+  "Academy Cadet": ["military", "rebellious", "altruistic"],
+  "Scrap-Yard Salvager": ["technical", "survival", "pragmatic"],
+
+  // Optimistic Exploration Sci-Fi
+  "Colony Botanist": ["scholarly", "frontier", "altruistic"],
+  "Academy Graduate": ["scholarly", "altruistic", "loyalty"],
+  "Orbital Cartographer": ["scholarly", "technical", "pragmatic"],
+  "Exchange Scholar": ["scholarly", "social", "affable"],
+  "Deep-Space Miner": ["frontier", "labor", "pragmatic"],
+  "Merchant Freighter Crew": ["mercantile", "technical", "pragmatic"],
+  "Terraforming Engineer": ["technical", "frontier", "altruistic"],
+  "Cultural Liaison": ["social", "altruistic", "affable"],
+
+  // Space Western
+  "Asteroid Belter": ["frontier", "labor", "survival"],
   "Displaced Colonist": ["frontier", "survival", "weary"],
   "Desert Moon Native": ["frontier", "tribal", "survival"],
+  "Terraformer Crew": ["frontier", "labor", "pragmatic"],
+  "Core-World Runaway": ["outcast", "reputation", "guarded"],
+  "Freighter Steward": ["mercantile", "social", "pragmatic"],
+  "Salvage Rig Hand": ["technical", "labor", "pragmatic"],
+  "Preacher's Ward": ["faith", "outcast", "guarded"],
 };
 
 // ---------------------------------------------------------------------------

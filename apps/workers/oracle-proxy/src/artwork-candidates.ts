@@ -40,8 +40,8 @@ export async function postArtworkCandidates(
       { error: "Invalid candidate report" },
       400,
     );
-  const { words, type, requestedGenre } = report;
-  if (!words.length)
+  const { entries, type, requestedGenre } = report;
+  if (!entries.length)
     return jsonResponse(request, env, {
       ok: true,
       protocol: PROTOCOL,
@@ -51,17 +51,25 @@ export async function postArtworkCandidates(
   try {
     const result = await db
       .prepare(
-        `INSERT INTO artwork_candidate_words (word,type,genre,environment,day,run_count)
- VALUES ${words.map(() => "(?,?,?,?,?,1)").join(",")}
- ON CONFLICT(word,type,genre,environment,day) DO UPDATE SET run_count = run_count + 1`,
+        `INSERT INTO artwork_candidate_words (word,type,genre,environment,day,run_count,source)
+ VALUES ${entries.map(() => "(?,?,?,?,?,1,?)").join(",")}
+ ON CONFLICT(word,type,genre,environment,day) DO UPDATE SET
+  run_count = run_count + 1,
+  source = CASE
+    WHEN excluded.source = 'role' OR artwork_candidate_words.source = 'role' THEN 'role'
+    WHEN excluded.source = 'ancestry' OR artwork_candidate_words.source = 'ancestry' THEN 'ancestry'
+    WHEN excluded.source = 'visual-cue' OR artwork_candidate_words.source = 'visual-cue' THEN 'visual-cue'
+    ELSE 'unknown'
+  END`,
       )
       .bind(
-        ...words.flatMap((word) => [
+        ...entries.flatMap(({ word, source }) => [
           word,
           type,
           requestedGenre,
           environment,
           day,
+          source,
         ]),
       )
       .run();
@@ -74,7 +82,7 @@ export async function postArtworkCandidates(
       return jsonResponse(request, env, {
         ok: true,
         protocol: PROTOCOL,
-        accepted: words.length,
+        accepted: entries.length,
       });
   } catch {
     /* fall through */

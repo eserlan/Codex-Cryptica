@@ -3,7 +3,9 @@ import {
   buildNpcPrompt,
   parseNpcResponse,
   generateNpcLocal,
+  HUMAN_ONLY_NPC_THEMES,
   injectDndNpcQuickStats,
+  isHumanOnlyNpcTheme,
   npcConfig,
   npcThemeConfig,
   NAME_BAN_PROMPT,
@@ -465,5 +467,143 @@ describe("Table Card (6-Element) NPC mode", () => {
         /^(?:A|An)\s+(?:ruthless mercenary|austere inquisitor|terrifying underworld|burly town blacksmith|haughty elven scholar|greedy moneylender|reclusive hedge wizard|grim cemetery keeper|paranoid smuggler|veteran city watch|aristocratic magistrate|zealous temple priest)\b/i,
       );
     }
+  });
+});
+
+describe("NPC background field and theme-aware ancestry (Option B)", () => {
+  it("resolves explicit or themed background and ignores ancestry on human-only themes", () => {
+    const fantasy = resolveNpc(
+      {
+        theme: "Classic Fantasy",
+        ancestry: "Elf",
+        background: "Hermit",
+        role: "Scholar",
+      },
+      seededRng(11),
+    );
+    expect(fantasy.isHumanOnly).toBe(false);
+    expect(fantasy.race).toBe("Elf");
+    expect(fantasy.background).toBe("Hermit");
+
+    for (const theme of HUMAN_ONLY_NPC_THEMES) {
+      expect(isHumanOnlyNpcTheme(theme)).toBe(true);
+      const resolved = resolveNpc(
+        {
+          theme,
+          ancestry: "Elf",
+          race: "Dwarf",
+          background: "Custom Drifter",
+        },
+        seededRng(12),
+      );
+      expect(resolved.isHumanOnly).toBe(true);
+      expect(resolved.race).toBe("Human");
+      expect(resolved.background).toBe("Custom Drifter");
+    }
+  });
+
+  it("omits Ancestry and includes Background on human-only themes across prompts and both local modes", () => {
+    for (const theme of HUMAN_ONLY_NPC_THEMES) {
+      const bg = npcThemeConfig.backgrounds[theme][0];
+      for (const mode of ["dossier", "table-card"] as const) {
+        const prompt = buildNpcPrompt(
+          {
+            theme,
+            ancestry: "Elf",
+            race: "Dwarf",
+            background: bg,
+            mode,
+          },
+          "",
+          seededRng(7),
+        );
+        expect(prompt.userMessage).not.toContain("Ancestry");
+        expect(prompt.systemInstruction).not.toContain("- **Ancestry**:");
+        expect(prompt.userMessage).toContain(`- Background: ${bg}`);
+        expect(prompt.systemInstruction).toContain("- **Background**:");
+
+        const local = generateNpcLocal(
+          {
+            theme,
+            ancestry: "Elf",
+            race: "Dwarf",
+            background: bg,
+            mode,
+          },
+          seededRng(7),
+        );
+        expect(local.lore).not.toContain("- **Ancestry**:");
+        expect(local.lore).toContain(`- **Background**: ${bg}`);
+        const summary = (local.summary ?? "").toLowerCase();
+        expect(summary).not.toContain("elf");
+        expect(summary).not.toContain("dwarf");
+        expect(summary).toContain(bg.toLowerCase());
+      }
+    }
+  });
+
+  it("includes both Ancestry and Background on multi-species themes and custom backgrounds", () => {
+    for (const mode of ["dossier", "table-card"] as const) {
+      const prompt = buildNpcPrompt(
+        {
+          theme: "Sci-Fi / Space Opera",
+          ancestry: "Android",
+          background: "Shipwrecked Astrologer",
+          role: "Free Trader",
+          mode,
+        },
+        "",
+        seededRng(9),
+      );
+      expect(prompt.userMessage).toContain("- Ancestry/Race: Android");
+      expect(prompt.userMessage).toContain(
+        "- Background: Shipwrecked Astrologer",
+      );
+      expect(prompt.systemInstruction).toContain("- **Ancestry**:");
+      expect(prompt.systemInstruction).toContain("- **Background**:");
+
+      const local = generateNpcLocal(
+        {
+          theme: "Sci-Fi / Space Opera",
+          ancestry: "Android",
+          background: "Shipwrecked Astrologer",
+          role: "Free Trader",
+          mode,
+        },
+        seededRng(9),
+      );
+      expect(local.lore).toContain("- **Ancestry**: Android");
+      expect(local.lore).toContain("- **Background**: Shipwrecked Astrologer");
+      const summary = (local.summary ?? "").toLowerCase();
+      expect(summary).toContain("android");
+      expect(summary).toContain("shipwrecked astrologer");
+    }
+  });
+
+  it("omits race from parseNpcResponse fallback summary on human-only themes", () => {
+    const { resolved } = buildNpcPrompt(
+      {
+        theme: "Modern Conspiracy",
+        background: "Whistleblower",
+        role: "Journalist",
+      },
+      "",
+      seededRng(3),
+    );
+    const out = parseNpcResponse(
+      JSON.stringify({
+        title: "Vera Cole",
+        content: "### Who they are\nVera watches the wire.",
+        lore: "### At a Glance\n- **Background**: Whistleblower",
+        labels: ["journalist"],
+      }),
+      { theme: "Modern Conspiracy" },
+      resolved,
+    );
+    expect(out.title).toBe("Vera Cole");
+    const summary = (out.summary ?? "").toLowerCase();
+    expect(summary).not.toContain("human");
+    expect(summary).toContain("journalist");
+    expect(summary).toContain("whistleblower");
   });
 });

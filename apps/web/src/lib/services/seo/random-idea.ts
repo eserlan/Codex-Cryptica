@@ -1,7 +1,11 @@
 import type { DefaultGeneratorEngine } from "./generator-engine";
 import { pickFrom, type GeneratorOutput } from "./generator-helpers";
 import { factionConfig } from "generator-engine/public-faction";
-import { npcConfig, npcThemeConfig } from "generator-engine/public-npc";
+import {
+  isHumanOnlyNpcTheme,
+  npcConfig,
+  npcThemeConfig,
+} from "generator-engine/public-npc";
 import { themeToQuestGenre } from "generator-engine/public-quest";
 
 export interface RandomIdeaCategory {
@@ -89,7 +93,16 @@ export const randomIdeaCategories: RandomIdeaCategory[] = [
     generate: (engine, useAI, theme) =>
       engine.generateNPC({
         theme,
-        ancestry: pickFrom(npcThemeConfig.ancestries[theme] ?? npcConfig.races),
+        ...(isHumanOnlyNpcTheme(theme)
+          ? {}
+          : {
+              ancestry: pickFrom(
+                npcThemeConfig.ancestries[theme] ?? npcConfig.races,
+              ),
+            }),
+        background: pickFrom(
+          npcThemeConfig.backgrounds[theme] ?? npcConfig.backgrounds,
+        ),
         role: pickFrom(npcThemeConfig.roles[theme] ?? npcConfig.roles),
         alignment: npcThemeConfig.moralities[theme]
           ? pickFrom(npcThemeConfig.moralities[theme]).id

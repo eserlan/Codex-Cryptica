@@ -16,6 +16,7 @@ function createD1(fail = false): D1DatabaseLike & { sqlite: DatabaseSync } {
   const sqlite = new DatabaseSync(":memory:");
   databases.push(sqlite);
   sqlite.exec(migration("0006_artwork_candidate_words.sql"));
+  sqlite.exec(migration("0011_artwork_candidate_source.sql"));
   return {
     sqlite,
     prepare(query) {
@@ -100,11 +101,85 @@ describe("artwork candidate words endpoint", () => {
         day: "2026-12-01",
         run_count: 1,
         environment: "staging",
+        source: "unknown",
       },
-      { word: "scarred", day: "2026-12-01", run_count: 2, genre: "fantasy" },
-      { word: "scarred", day: "2026-12-02", run_count: 1 },
+      {
+        word: "scarred",
+        day: "2026-12-01",
+        run_count: 2,
+        genre: "fantasy",
+        source: "unknown",
+      },
+      { word: "scarred", day: "2026-12-02", run_count: 1, source: "unknown" },
     ]);
     today = "2026-12-01T10:00:00.000Z";
+  });
+
+  it("persists tagged sources and upgrades source monotonically without downgrading", async () => {
+    const { send, rows } = setup();
+    await send({ ...report, words: ["auditor"] });
+    await send({
+      ...report,
+      words: ["auditor", "aasimar"],
+      sources: ["visual-cue", "ancestry"],
+    });
+    await send({
+      ...report,
+      words: ["auditor", "aasimar"],
+      sources: ["role", "visual-cue"],
+    });
+    await send({
+      ...report,
+      words: ["auditor", "aasimar"],
+    });
+    expect(rows()).toMatchObject([
+      { word: "aasimar", run_count: 3, source: "ancestry" },
+      { word: "auditor", run_count: 4, source: "role" },
+    ]);
+  });
+
+  it("upgrades existing 0006 rows safely when 0011 migration is applied", async () => {
+    const sqlite = new DatabaseSync(":memory:");
+    databases.push(sqlite);
+    sqlite.exec(migration("0006_artwork_candidate_words.sql"));
+    sqlite
+      .prepare(
+        "INSERT INTO artwork_candidate_words (word,type,genre,environment,day,run_count) VALUES (?,?,?,?,?,?)",
+      )
+      .run("auditor", "npc", "fantasy", "staging", "2026-12-01", 2);
+    sqlite.exec(migration("0011_artwork_candidate_source.sql"));
+    const before = sqlite
+      .prepare("select word, run_count, source from artwork_candidate_words")
+      .all();
+    expect(before).toEqual([
+      { word: "auditor", run_count: 2, source: "unknown" },
+    ]);
+    const db: D1DatabaseLike = {
+      prepare(query) {
+        const stmt = sqlite.prepare(query);
+        return {
+          bind(...values) {
+            return {
+              async run() {
+                stmt.run(...(values as SQLInputValue[]));
+                return { success: true };
+              },
+              async all<T>() {
+                return {
+                  results: stmt.all(...(values as SQLInputValue[])) as T[],
+                };
+              },
+            };
+          },
+        };
+      },
+    };
+    const { send } = setup(db as D1DatabaseLike & { sqlite: DatabaseSync });
+    await send({ ...report, words: ["auditor"], sources: ["role"] });
+    const after = sqlite
+      .prepare("select word, run_count, source from artwork_candidate_words")
+      .all();
+    expect(after).toEqual([{ word: "auditor", run_count: 3, source: "role" }]);
   });
 
   it("drops known words silently and writes nothing for an empty report", async () => {
@@ -126,6 +201,8 @@ describe("artwork candidate words endpoint", () => {
     for (const bad of [
       { ...report, extra: 1 },
       { ...report, words: ["Bad Word"] },
+      { ...report, sources: ["role"] },
+      { ...report, sources: ["role", "bogus"] },
       { ...report, words: ["aaa", "bbb", "ccc", "ddd", "eee"] },
       { ...report, requestedGenre: "grimdark" },
       "not json",

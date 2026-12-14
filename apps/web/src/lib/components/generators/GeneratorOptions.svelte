@@ -26,16 +26,19 @@
   } = $props();
   const visibleOptions = $derived(
     getGenerator(generatorId).options.filter((option) =>
-      isOptionVisible(option, optionValues),
+      isOptionVisible(option, optionValues, { generatorId, themeId }),
     ),
   );
   const themedChoices = $derived(getThemedChoices(themeId, optionValues));
 
   function choicesForOption(option: GeneratorOptionDefinition) {
     const themed = themedChoices[`${generatorId}:${option.id}`];
-    return themed
-      ? themed.map((value) => ({ value, label: value }))
-      : (option.choices ?? []);
+    if (!themed) return option.choices ?? [];
+    const emptyChoice = (option.choices ?? []).find(
+      (choice) => choice.value === "",
+    );
+    const mapped = themed.map((value) => ({ value, label: value }));
+    return emptyChoice ? [emptyChoice, ...mapped] : mapped;
   }
   function stringValue(id: string) {
     return stringOptionValue(optionValues, id);

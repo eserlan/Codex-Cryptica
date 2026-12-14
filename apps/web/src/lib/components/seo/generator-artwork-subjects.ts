@@ -1,10 +1,18 @@
 import {
-  extractCandidateWords,
+  extractCandidateEntries,
+  type CandidateEntry,
   type GeneratedSubject,
 } from "@codex/adventure-artwork-engine";
+import {
+  isHumanOnlyNpcTheme,
+  npcConfig,
+  npcThemeConfig,
+} from "generator-engine/public-npc-constants";
+import { villainConfig } from "generator-engine/public-villain";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
 import type { ValidSlug } from "./generator-slugs";
 import type { GenerationContext } from "./generator-page-generation";
+import type { CuratedSelectionProvenance } from "./generator-page-form-props";
 
 type Forms = Pick<
   GenerationContext,
@@ -18,14 +26,24 @@ type Forms = Pick<
   | "villain"
   | "oneShot"
   | "business"
->;
+> & {
+  curatedSelections?: CuratedSelectionProvenance;
+};
 type SubjectType = GeneratedSubject["type"];
 function single(genre: unknown, type: SubjectType, ...fields: unknown[]) {
   return { genre, type, fields };
 }
 // Only capture fields read by the generator. Some form choices map to the same UI theme.
 const adapters = {
-  npc: (f: Forms) => single(f.npc.theme, "npc", f.npc.role, f.npc.ancestry),
+  npc: (f: Forms) =>
+    single(
+      f.npc.theme,
+      "npc",
+      f.npc.role,
+      isHumanOnlyNpcTheme(String(f.npc.theme ?? ""))
+        ? undefined
+        : f.npc.ancestry,
+    ),
   "dnd-npc": (f: Forms) =>
     single("Fantasy", "npc", f.dndNpc.role, f.dndNpc.race),
   settlement: (f: Forms) =>
@@ -64,20 +82,238 @@ const adapters = {
   Record<ValidSlug, (forms: Forms, theme: string) => ReturnType<typeof single>>
 >;
 
+const SLUG_FORM_KEY: Partial<Record<ValidSlug, keyof Forms>> = {
+  npc: "npc",
+  "dnd-npc": "dndNpc",
+  settlement: "settlement",
+  "social-hub": "socialHub",
+  creature: "creature",
+  "dungeon-generator": "dungeon",
+  "bbeg-generator": "villain",
+  "ship-generator": "ship",
+  business: "business",
+  "one-shot-adventure-generator": "oneShot",
+};
+
+const VILLAIN_CURATED_ARCHETYPES = villainConfig.archetypes.filter(
+  (archetype) => archetype !== "Random",
+);
+
+interface CuratedFormSelections {
+  roles: string[];
+  ancestries: string[];
+  skipKeys: Set<string>;
+}
+
+function pickCurated(
+  value: unknown,
+  allowed: readonly string[],
+  key: string,
+  confirmedBuiltIn: boolean | undefined,
+  out: string[],
+  skipKeys: Set<string>,
+) {
+  if (
+    confirmedBuiltIn === true &&
+    typeof value === "string" &&
+    allowed.includes(value)
+  ) {
+    out.push(value);
+    skipKeys.add(key);
+  }
+}
+
+function curatedNpcSelections(
+  form: NonNullable<Forms["npc"]>,
+  provenance: CuratedSelectionProvenance["npc"],
+  roles: string[],
+  ancestries: string[],
+  skipKeys: Set<string>,
+) {
+  const theme = String(form.theme ?? "");
+  const allowedRoles = npcThemeConfig.roles[theme] ?? npcConfig.roles;
+  const allowedAncestries = isHumanOnlyNpcTheme(theme)
+    ? []
+    : (npcThemeConfig.ancestries[theme] ?? npcConfig.races);
+  pickCurated(
+    form.role,
+    allowedRoles,
+    "role",
+    provenance?.role,
+    roles,
+    skipKeys,
+  );
+  pickCurated(
+    form.ancestry,
+    allowedAncestries,
+    "ancestry",
+    provenance?.ancestry,
+    ancestries,
+    skipKeys,
+  );
+}
+
+function curatedDndNpcSelections(
+  form: NonNullable<Forms["dndNpc"]>,
+  provenance: CuratedSelectionProvenance["dndNpc"],
+  roles: string[],
+  ancestries: string[],
+  skipKeys: Set<string>,
+) {
+  pickCurated(
+    form.role,
+    npcConfig.roles,
+    "role",
+    provenance?.role,
+    roles,
+    skipKeys,
+  );
+  pickCurated(
+    form.race,
+    npcConfig.races,
+    "race",
+    provenance?.race,
+    ancestries,
+    skipKeys,
+  );
+}
+
+function curatedFormSelections(
+  slug: ValidSlug,
+  forms: Forms,
+): CuratedFormSelections {
+  const roles: string[] = [];
+  const ancestries: string[] = [];
+  const skipKeys = new Set<string>();
+
+  if (slug === "npc" && forms.npc) {
+    curatedNpcSelections(
+      forms.npc,
+      forms.curatedSelections?.npc,
+      roles,
+      ancestries,
+      skipKeys,
+    );
+  } else if (slug === "dnd-npc" && forms.dndNpc) {
+    curatedDndNpcSelections(
+      forms.dndNpc,
+      forms.curatedSelections?.dndNpc,
+      roles,
+      ancestries,
+      skipKeys,
+    );
+  } else if (slug === "bbeg-generator" && forms.villain) {
+    pickCurated(
+      forms.villain.archetype,
+      VILLAIN_CURATED_ARCHETYPES,
+      "archetype",
+      forms.curatedSelections?.villain?.archetype,
+      roles,
+      skipKeys,
+    );
+  }
+
+  return { roles, ancestries, skipKeys };
+}
+
 /**
- * Every string the visitor could have typed or picked, two levels deep. Used
- * only to remove words, never as a source of candidates. Read at begin time so
- * edits made while the model is running are not missed.
+ * Every string the visitor could have typed or picked in the active form, two
+ * levels deep, excluding curated non-custom role/ancestry dropdown picks so
+ * curated unmapped values can still surface as structured candidates.
  */
-function typedText(forms: Forms): string[] {
+function typedText(
+  slug: ValidSlug,
+  forms: Forms,
+  skipKeys: ReadonlySet<string>,
+): string[] {
+  const formKey = SLUG_FORM_KEY[slug];
+  if (!formKey) return [];
+  const activeForm = forms[formKey];
+  if (!activeForm || typeof activeForm !== "object") return [];
   const out: string[] = [];
-  const visit = (value: unknown, depth: number) => {
+  const visit = (value: unknown, depth: number, key?: string) => {
+    if (depth === 1 && key && skipKeys.has(key)) return;
     if (typeof value === "string") out.push(value);
     else if (depth < 2 && value && typeof value === "object")
-      for (const inner of Object.values(value)) visit(inner, depth + 1);
+      for (const [innerKey, inner] of Object.entries(value))
+        visit(inner, depth + 1, innerKey);
   };
-  for (const form of Object.values(forms)) visit(form, 0);
+  visit(activeForm, 0);
   return out;
+}
+
+interface StructuredOutputFields {
+  roles: unknown[];
+  curatedRoles: unknown[];
+  curatedAncestries: unknown[];
+  blockedNames: unknown[];
+}
+
+function businessStructuredFields(
+  business: GeneratorOutput["business"],
+): StructuredOutputFields {
+  if (!business) {
+    return {
+      roles: [],
+      curatedRoles: [],
+      curatedAncestries: [],
+      blockedNames: [],
+    };
+  }
+  const staff = (business.staff ?? []).slice(0, 24);
+  const relationships = (business.relationships ?? []).slice(0, 24);
+  return {
+    roles: [business.leadership?.role, ...staff.map((member) => member?.role)],
+    curatedRoles: [],
+    curatedAncestries: [],
+    blockedNames: [
+      business.identity?.name,
+      business.leadership?.name,
+      ...staff.map((member) => member?.name),
+      ...relationships.map((rel) => rel?.name),
+    ],
+  };
+}
+
+function structuredOutputFields(
+  slug: ValidSlug,
+  output: GeneratorOutput,
+  curated: CuratedFormSelections,
+): StructuredOutputFields {
+  if (slug === "one-shot-adventure-generator") {
+    const npcs = output.oneShot?.npcs?.slice(0, 24) ?? [];
+    return {
+      roles: npcs.map((npc) => npc?.role),
+      curatedRoles: [],
+      curatedAncestries: [],
+      blockedNames: npcs.map((npc) => npc?.name),
+    };
+  }
+  if (slug === "business") {
+    return businessStructuredFields(output.business);
+  }
+  return {
+    roles: [],
+    curatedRoles: curated.roles,
+    curatedAncestries: curated.ancestries,
+    blockedNames: [],
+  };
+}
+
+function buildCandidateBatches(
+  entries: readonly CandidateEntry[],
+  visualType: SubjectType,
+): Array<{ type: SubjectType; entries: CandidateEntry[] }> {
+  if (!entries.length) return [];
+  if (visualType === "npc") return [{ type: "npc", entries: [...entries] }];
+  const structured = entries.filter(
+    (entry) => entry.source === "role" || entry.source === "ancestry",
+  );
+  const visual = entries.filter((entry) => entry.source === "visual-cue");
+  const batches: Array<{ type: SubjectType; entries: CandidateEntry[] }> = [];
+  if (structured.length) batches.push({ type: "npc", entries: structured });
+  if (visual.length) batches.push({ type: visualType, entries: visual });
+  return batches;
 }
 
 export function captureGenerator(slug: ValidSlug, forms: Forms, theme: string) {
@@ -87,15 +323,24 @@ export function captureGenerator(slug: ValidSlug, forms: Forms, theme: string) {
     theme,
   );
   if (typeof genre !== "string") return;
-  const userText = typedText(forms);
+  const curated = curatedFormSelections(slug, forms);
+  const userText = typedText(slug, forms, curated.skipKeys);
   return (output: GeneratorOutput) => {
     if (!output.title?.trim() || !output.content?.trim()) return;
     const subjects = projectOutput(slug, type, fields, theme, output);
-    // Candidates come only from the model's own visual cues. Labels, form
-    // values and prose are never a source; they can only remove a word.
-    const candidates = output.visualCues?.length
-      ? extractCandidateWords({
+    const structured = structuredOutputFields(slug, output, curated);
+    const hasCandidateInputs =
+      Boolean(output.visualCues?.length) ||
+      structured.roles.length > 0 ||
+      structured.curatedRoles.length > 0 ||
+      structured.curatedAncestries.length > 0;
+    const candidateEntries = hasCandidateInputs
+      ? extractCandidateEntries({
           visualCues: output.visualCues,
+          roles: structured.roles,
+          curatedRoles: structured.curatedRoles,
+          curatedAncestries: structured.curatedAncestries,
+          blockedNames: structured.blockedNames,
           title: output.title,
           generatedText: [
             output.title,
@@ -106,7 +351,17 @@ export function captureGenerator(slug: ValidSlug, forms: Forms, theme: string) {
           userText,
         })
       : [];
-    return { genre, subjects, candidates, candidateType: type };
+    const candidateBatches = buildCandidateBatches(candidateEntries, type);
+    const candidates = candidateEntries.map((entry) => entry.word);
+    const candidateType: SubjectType = candidateBatches[0]?.type ?? type;
+    return {
+      genre,
+      subjects,
+      candidates,
+      candidateEntries,
+      candidateBatches,
+      candidateType,
+    };
   };
 }
 

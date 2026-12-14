@@ -82,4 +82,24 @@ describe("GeneratorOptions", () => {
     for (const input of screen.getAllByRole("combobox") as HTMLSelectElement[])
       expect(input.disabled).toBe(true);
   });
+
+  it("shows Random / Any on Race, Background and Role for multi-species themes and hides Race on human-only themes", async () => {
+    const { rerender } = render(GeneratorOptions, {
+      generatorId: "npc",
+      themeId: "fantasy",
+      optionValues: { race: "", background: "", role: "" },
+      onvaluechange: vi.fn(),
+    });
+    for (const label of ["Race", "Background", "Role"]) {
+      const select = screen.getByLabelText(label) as HTMLSelectElement;
+      expect(select.options[0].value).toBe("");
+      expect(select.options[0].textContent).toBe("Random / Any");
+    }
+
+    await rerender({ themeId: "modern" });
+    expect(screen.queryByLabelText("Race")).toBeNull();
+    expect(screen.getByLabelText("Background")).toBeTruthy();
+    expect(screen.getByLabelText("Role")).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Whistleblower" })).toBeTruthy();
+  });
 });

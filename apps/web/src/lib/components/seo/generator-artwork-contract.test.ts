@@ -27,9 +27,18 @@ import { parseCatalogue } from "@codex/adventure-artwork-engine";
 import { validateDemandCatalogue } from "@codex/adventure-artwork-engine/demand";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import { replayArtworkDemand } from "../../../../../../packages/adventure-artwork-engine/src/demand-replay";
+import { handleAdminRoutes } from "../../../../../workers/oracle-proxy/src/admin-routes";
+import type { AdminArtworkEnv } from "../../../../../workers/oracle-proxy/src/admin-artwork";
 import { handleArtworkDemandRoute } from "../../../../../workers/oracle-proxy/src/artwork-demand";
+import { Bucket } from "../../../../../workers/oracle-proxy/src/__tests__/r2-memory-bucket";
 import type { D1DatabaseLike } from "../../../../../workers/oracle-proxy/src/answer-aggregates";
 import type { Env } from "../../../../../workers/oracle-proxy/src/env";
+import {
+  ArtworkCurationService,
+  type CandidateWord,
+} from "#lib/services/admin/artwork-curation";
+import { ArtworkVocabularyService } from "#lib/services/admin/artwork-vocabulary";
+import { quickPromoteCandidateRequest } from "#lib/services/admin/artwork-candidates";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
 import { captureGenerator } from "./generator-artwork-subjects";
 import {
@@ -49,17 +58,26 @@ const migration = (name: string) =>
 const databases: DatabaseSync[] = [];
 afterEach(() => databases.splice(0).forEach((db) => db.close()));
 
-function createMigratedD1(): D1DatabaseLike & { sqlite: DatabaseSync } {
-  const sqlite = new DatabaseSync(":memory:");
-  databases.push(sqlite);
-  for (const file of [
+function createMigratedD1(
+  files = [
     "0002_artwork_cue_demand.sql",
     "0003_artwork_demand_versions.sql",
     "0004_artwork_demand_outcomes.sql",
     "0005_artwork_demand_origin.sql",
     "0006_artwork_candidate_words.sql",
     "0007_artwork_demand_vocabulary.sql",
-  ]) {
+    "0008_artwork_vocabulary_admin.sql",
+    "0009_artwork_catalogue_assets.sql",
+    "0010_artwork_catalogue_source.sql",
+    "0011_artwork_candidate_source.sql",
+  ],
+): D1DatabaseLike & {
+  sqlite: DatabaseSync;
+  batch: (statements: { exec: () => unknown }[]) => Promise<unknown[]>;
+} {
+  const sqlite = new DatabaseSync(":memory:");
+  databases.push(sqlite);
+  for (const file of files) {
     sqlite.exec(migration(file));
   }
   return {
@@ -68,10 +86,14 @@ function createMigratedD1(): D1DatabaseLike & { sqlite: DatabaseSync } {
       const stmt = sqlite.prepare(query);
       return {
         bind(...values) {
+          const exec = () => {
+            const result = stmt.run(...(values as SQLInputValue[]));
+            return { success: true, meta: { changes: Number(result.changes) } };
+          };
           return {
+            exec,
             async run() {
-              stmt.run(...(values as SQLInputValue[]));
-              return { success: true };
+              return exec();
             },
             async all<T>() {
               return {
@@ -81,6 +103,17 @@ function createMigratedD1(): D1DatabaseLike & { sqlite: DatabaseSync } {
           };
         },
       };
+    },
+    async batch(statements: { exec: () => unknown }[]) {
+      sqlite.exec("BEGIN");
+      try {
+        const results = statements.map((statement) => statement.exec());
+        sqlite.exec("COMMIT");
+        return results;
+      } catch (error) {
+        sqlite.exec("ROLLBACK");
+        throw error;
+      }
     },
   };
 }
@@ -96,7 +129,7 @@ function seededRng(seed = 7): () => number {
 const ORIGIN = "https://staging.codexcryptica.com";
 const NOW = "2026-12-14T02:00:00.000Z";
 
-function createHarness(allowed = true) {
+function createHarness(allowed = true, clock: () => string = () => NOW) {
   const db = createMigratedD1();
   const env: Env = {
     GEMINI_API_KEY: "test",
@@ -130,7 +163,7 @@ function createHarness(allowed = true) {
         }),
         env,
         pathname,
-        { now: () => NOW },
+        { now: clock },
       );
       return response ?? new Response("Not found", { status: 404 });
     },
@@ -440,5 +473,296 @@ describe("public generator artwork demand cross-layer D1 contract", () => {
     expect(
       db.sqlite.prepare("SELECT * FROM artwork_candidate_words").all(),
     ).toEqual([]);
+  });
+
+  it("propagates tagged role/ancestry candidates from generators through 0011 migration, Admin query, and one-click vocabulary promote", async () => {
+    const adminToken = "admin-contract-token";
+    const db = createMigratedD1([
+      "0002_artwork_cue_demand.sql",
+      "0003_artwork_demand_versions.sql",
+      "0004_artwork_demand_outcomes.sql",
+      "0005_artwork_demand_origin.sql",
+      "0006_artwork_candidate_words.sql",
+      "0007_artwork_demand_vocabulary.sql",
+      "0008_artwork_vocabulary_admin.sql",
+      "0009_artwork_catalogue_assets.sql",
+      "0010_artwork_catalogue_source.sql",
+    ]);
+    db.sqlite
+      .prepare(
+        "INSERT INTO artwork_candidate_words (word,type,genre,environment,day,run_count) VALUES (?,?,?,?,?,?)",
+      )
+      .run("scarred", "npc", "fantasy", "staging", "2026-12-12", 10);
+    db.sqlite
+      .prepare(
+        "INSERT INTO artwork_candidate_words (word,type,genre,environment,day,run_count) VALUES (?,?,?,?,?,?)",
+      )
+      .run("weathered", "npc", "fantasy", "staging", "2026-12-12", 4);
+    db.sqlite
+      .prepare(
+        "INSERT INTO artwork_candidate_words (word,type,genre,environment,day,run_count) VALUES (?,?,?,?,?,?)",
+      )
+      .run("weathered", "npc", "fantasy", "staging", "2026-12-13", 4);
+    db.sqlite.exec(migration("0011_artwork_candidate_source.sql"));
+
+    const bucket = new Bucket();
+    let currentTime = "2026-12-13T10:00:00.000Z";
+    const env = {
+      GEMINI_API_KEY: "test",
+      BUCKET: bucket,
+      CLOUD_BACKUP_ADMIN_TOKEN: adminToken,
+      ANSWER_AGGREGATES: db,
+      PUBLISH_WRITE_RATE_LIMITER: {
+        limit: vi.fn(async () => ({ success: true })),
+      },
+    } as unknown as Env & AdminArtworkEnv;
+
+    const reporter = new GeneratorArtworkReporter({
+      enabled: async () => true,
+      catalogue: async () => parseCatalogue(seedArtwork),
+      readiness: () => validateDemandCatalogue(seedArtwork),
+      url: () => "https://worker.test",
+      wait: async () => {},
+      post: async (url, init) => {
+        const pathname = new URL(url).pathname;
+        const response = await handleArtworkDemandRoute(
+          new Request(url, {
+            method: init.method,
+            headers: {
+              ...(init.headers as Record<string, string>),
+              Origin: ORIGIN,
+            },
+            body: init.body,
+          }),
+          env,
+          pathname,
+          { now: () => currentTime },
+        );
+        return response ?? new Response("Not found", { status: 404 });
+      },
+    });
+
+    const emitOneShot = (auditorVisual: string[]) =>
+      captureGenerator(
+        "one-shot-adventure-generator",
+        makeForms({ oneShot: { genre: "Fantasy" } }),
+        "Fantasy",
+      )!({
+        title: "Ledger of Ashes",
+        summary: "An audit.",
+        lore: "",
+        content: "### Thorne — auditor\nInspects the vault.",
+        labels: [],
+        oneShot: {
+          npcs: [
+            { name: "Mira", role: "Mira" },
+            { name: "Thorne", role: "auditor" },
+          ],
+        },
+        visualCues: auditorVisual,
+      } as unknown as GeneratorOutput)!;
+
+    const emitBusiness = () =>
+      captureGenerator(
+        "business",
+        makeForms({ business: { genre: "Fantasy" } }),
+        "Fantasy",
+      )!({
+        title: "Iron Guild",
+        summary: "A guild.",
+        lore: "",
+        content: "**Vesper** (executive)",
+        labels: [],
+        business: {
+          identity: { name: "Iron Guild", type: "Guildhall" },
+          leadership: { name: "Vesper", role: "executive" },
+        },
+      } as unknown as GeneratorOutput)!;
+
+    const emitCuratedNpc = () =>
+      captureGenerator(
+        "npc",
+        makeForms({
+          npc: {
+            theme: "Cyberpunk / Corporate",
+            role: "Netrunner",
+            ancestry: "Human",
+          },
+          curatedSelections: { npc: { role: true, ancestry: true } },
+        } as never),
+        "Cyberpunk / Corporate",
+      )!({
+        title: "Zero",
+        summary: "Runner.",
+        lore: "",
+        content: "Zero jacks into the grid.",
+        labels: [],
+      } as unknown as GeneratorOutput)!;
+
+    const customOwnOptionBatch = captureGenerator(
+      "npc",
+      makeForms({
+        npc: {
+          theme: "Cyberpunk / Corporate",
+          role: "Vaultbreaker",
+          ancestry: "Human",
+          campaignContext: "netrunner",
+        },
+        curatedSelections: { npc: { role: false, ancestry: true } },
+      } as never),
+      "Cyberpunk / Corporate",
+    )!({
+      title: "Custom",
+      summary: "Custom.",
+      lore: "",
+      content: "Custom text.",
+      labels: [],
+      visualCues: ["vaultbreaker", "netrunner", "hooded"],
+    } as unknown as GeneratorOutput)!;
+    expect(customOwnOptionBatch.candidates).toEqual(["hooded"]);
+
+    const customMatchingBuiltInBatch = captureGenerator(
+      "npc",
+      makeForms({
+        npc: {
+          theme: "Cyberpunk / Corporate",
+          role: "Netrunner",
+          ancestry: "Human",
+        },
+        curatedSelections: { npc: { role: false, ancestry: true } },
+      } as never),
+      "Cyberpunk / Corporate",
+    )!({
+      title: "Custom Builtin",
+      summary: "Custom.",
+      lore: "",
+      content: "Custom text.",
+      labels: [],
+      visualCues: ["netrunner", "hooded"],
+    } as unknown as GeneratorOutput)!;
+    expect(customMatchingBuiltInBatch.candidates).toEqual(["hooded"]);
+
+    const emitDndNpc = () =>
+      captureGenerator(
+        "dnd-npc",
+        makeForms({
+          dndNpc: { role: "Guard", race: "Aasimar" },
+          curatedSelections: { dndNpc: { role: true, race: true } },
+        } as never),
+        "Fantasy",
+      )!({
+        title: "Seraph",
+        summary: "An aasimar guard.",
+        lore: "",
+        content: "Seraph stands watch.",
+        labels: [],
+      } as unknown as GeneratorOutput)!;
+
+    // Day 1 & Day 2 runs to cross MIN_CANDIDATE_RUNS (5) and MIN_CANDIDATE_DAYS (2).
+    for (let i = 0; i < 3; i += 1) {
+      await reporter.report(
+        {},
+        emitOneShot(["scarred"]),
+        new AbortController().signal,
+      );
+      await reporter.report({}, emitBusiness(), new AbortController().signal);
+      await reporter.report({}, emitCuratedNpc(), new AbortController().signal);
+      await reporter.report({}, emitDndNpc(), new AbortController().signal);
+    }
+    currentTime = "2026-12-14T10:00:00.000Z";
+    for (let i = 0; i < 2; i += 1) {
+      await reporter.report(
+        {},
+        emitOneShot(["scarred"]),
+        new AbortController().signal,
+      );
+      await reporter.report({}, emitBusiness(), new AbortController().signal);
+      await reporter.report({}, emitCuratedNpc(), new AbortController().signal);
+      await reporter.report({}, emitDndNpc(), new AbortController().signal);
+    }
+
+    // Legacy client omitting `sources` reports "auditor" without downgrading its 'role' origin.
+    await reporter.report(
+      {},
+      {
+        genre: "Fantasy",
+        subjects: [],
+        candidates: ["auditor"],
+        candidateType: "npc",
+      },
+      new AbortController().signal,
+    );
+
+    const adminFetch: typeof fetch = async (input, init) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      const url = new URL(req.url);
+      const res = await handleAdminRoutes(req, env, url.pathname);
+      return res ?? new Response("Not found", { status: 404 });
+    };
+    const curationService = new ArtworkCurationService(
+      adminFetch,
+      "https://worker.test",
+    );
+    const vocabularyService = new ArtworkVocabularyService(
+      adminFetch,
+      "https://worker.test",
+    );
+
+    const allCandidates = await curationService.candidates(adminToken, {
+      view: "open",
+      environment: "all",
+    });
+    expect(allCandidates.items.map((item) => [item.word, item.source])).toEqual(
+      [
+        ["auditor", "role"],
+        ["executive", "role"],
+        ["netrunner", "role"],
+        ["aasimar", "ancestry"],
+        ["scarred", "visual-cue"],
+        ["weathered", "unknown"],
+      ],
+    );
+
+    const structuredOnly = await curationService.candidates(adminToken, {
+      view: "open",
+      environment: "all",
+      source: "structured",
+    });
+    expect(structuredOnly.items.map((item) => item.word)).toEqual([
+      "auditor",
+      "executive",
+      "netrunner",
+      "aasimar",
+    ]);
+
+    const draft = await vocabularyService.draft(adminToken);
+    const auditorItem = allCandidates.items.find(
+      (item): item is CandidateWord => item.word === "auditor",
+    )!;
+    const plan = quickPromoteCandidateRequest(auditorItem, draft);
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) throw new Error("Expected valid quick-promote plan");
+    expect(plan.facet).toBe("specific-role");
+
+    await vocabularyService.saveWord(adminToken, plan.request.word, {
+      ...plan.request.input,
+      reviewer: "Mira Voss",
+    });
+
+    const openAfter = await curationService.candidates(adminToken, {
+      view: "open",
+      environment: "all",
+    });
+    expect(openAfter.items.map((item) => item.word)).not.toContain("auditor");
+
+    const addedAfter = await curationService.candidates(adminToken, {
+      view: "added",
+      environment: "all",
+    });
+    expect(addedAfter.items.map((item) => item.word)).toContain("auditor");
+    const draftAfter = await vocabularyService.draft(adminToken);
+    expect(
+      draftAfter.entries.find((e) => e.word === "auditor")?.facets,
+    ).toEqual(["specific-role"]);
   });
 });

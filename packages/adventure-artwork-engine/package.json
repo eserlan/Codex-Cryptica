@@ -25,6 +25,7 @@
     "./curation": "./src/curation.ts",
     "./demand": "./src/demand-telemetry.ts",
     "./candidate-words": "./src/candidate-words.ts",
+    "./generator-vocab-drift": "./src/generator-vocab-drift.ts",
     "./cues": "./src/cues.ts",
     "./vocabulary": "./src/vocabulary/index.ts",
     "./silhouettes": "./src/silhouettes.ts",

@@ -1,13 +1,21 @@
 import { forGenre } from "./public-dungeon-constants";
 import { themeIdToLabel, factionConfig } from "./public-faction-constants";
-import { npcThemeConfig } from "./public-npc-constants";
+import { isHumanOnlyNpcTheme, npcThemeConfig } from "./public-npc-constants";
 import { settlementConfig } from "./public-settlement-constants";
 import { forAdventureGenre, adventureConfig } from "./public-adventure";
 import { councilVoteConfig } from "./public-council-vote-constants";
 
+export function isHumanOnlyNpcThemeId(themeId: string): boolean {
+  const genre = themeIdToLabel[themeId] ?? "Classic Fantasy";
+  return isHumanOnlyNpcTheme(genre);
+}
 export function npcRacesForTheme(themeId: string): string[] {
   const genre = themeIdToLabel[themeId] ?? "Classic Fantasy";
   return forGenre(npcThemeConfig.ancestries, genre);
+}
+export function npcBackgroundsForTheme(themeId: string): string[] {
+  const genre = themeIdToLabel[themeId] ?? "Classic Fantasy";
+  return forGenre(npcThemeConfig.backgrounds, genre);
 }
 export function npcRolesForTheme(themeId: string): string[] {
   const genre = themeIdToLabel[themeId] ?? "Classic Fantasy";
@@ -22,6 +30,7 @@ export function adventureTonesForTheme(themeId: string): string[] {
   return forAdventureGenre(adventureConfig.tonesByGenre, genre);
 }
 export const NPC_RACES = npcRacesForTheme("workspace");
+export const NPC_BACKGROUNDS = npcBackgroundsForTheme("workspace");
 export const NPC_ROLES = npcRolesForTheme("workspace");
 export const NPC_TRAITS = [
   "speaks in measured, deliberate sentences",

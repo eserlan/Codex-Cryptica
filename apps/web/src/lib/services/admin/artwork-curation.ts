@@ -5,6 +5,7 @@ import {
   isTimeCue,
   parseCatalogue,
   type ArtworkAsset,
+  type CandidateSource,
   type IntendedPortraitComposition,
 } from "@codex/adventure-artwork-engine";
 import {
@@ -338,10 +339,12 @@ export interface ArtworkDemandTotals {
 
 export type CandidateView = "open" | "ignored" | "added";
 export type CandidateEnvironment = "all" | "production" | "staging";
+export type CandidateSourceFilter = "all" | "structured" | CandidateSource;
 export type CandidateDecision = "ignored" | "added" | null;
 
 export interface CandidateWord {
   word: string;
+  source?: CandidateSource;
   runs: number;
   days: number;
   firstSeenDay: string;
@@ -351,6 +354,7 @@ export interface CandidateWord {
     type: string;
     genre: string;
     environment: string;
+    source?: CandidateSource;
     runs: number;
   }[];
 }
@@ -370,11 +374,21 @@ function actorHeaders(actor?: string): Record<string, string> | undefined {
 export class ArtworkCurationService extends AdminConsoleService {
   candidates(
     token: string,
-    options: { view: CandidateView; environment: CandidateEnvironment },
+    options: {
+      view: CandidateView;
+      environment: CandidateEnvironment;
+      source?: CandidateSourceFilter;
+    },
   ) {
-    const query = new URLSearchParams(options).toString();
+    const params = new URLSearchParams({
+      view: options.view,
+      environment: options.environment,
+    });
+    if (options.source && options.source !== "all") {
+      params.set("source", options.source);
+    }
     return this.call<CandidateWordsResponse>(
-      `/api/admin/artwork/candidates?${query}`,
+      `/api/admin/artwork/candidates?${params.toString()}`,
       token,
     );
   }

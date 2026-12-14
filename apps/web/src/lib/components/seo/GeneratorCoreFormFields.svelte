@@ -28,6 +28,7 @@
     tome = $bindable(),
     magicSystem = $bindable(),
     onMagicSystemGenreChange,
+    onCustomSelectionChange,
   }: Pick<
     GeneratorPageFormProps,
     | "slug"
@@ -45,6 +46,7 @@
     | "tome"
     | "magicSystem"
     | "onMagicSystemGenreChange"
+    | "onCustomSelectionChange"
   > = $props();
 </script>
 
@@ -52,11 +54,16 @@
   <RPGNPCFormFields
     bind:theme={activeTheme}
     bind:ancestry={npc.ancestry}
+    bind:background={npc.background}
     bind:role={npc.role}
     bind:alignment={npc.alignment}
     bind:campaignContext={npc.campaignContext}
     bind:mode={npc.mode}
     onSurprise={trigger}
+    onAncestryCustomChange={(isCustom) =>
+      onCustomSelectionChange?.("npc", "ancestry", isCustom)}
+    onRoleCustomChange={(isCustom) =>
+      onCustomSelectionChange?.("npc", "role", isCustom)}
   />
 {:else if slug === "settlement"}
   <SettlementFormFields

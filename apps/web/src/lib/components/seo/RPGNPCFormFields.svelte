@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     factionConfig,
+    isHumanOnlyNpcTheme,
     npcThemeConfig,
     npcConfig,
   } from "#lib/services/seo/generator-config.js";
@@ -9,19 +10,25 @@
   let {
     theme = $bindable(factionConfig.themes[0]),
     ancestry = $bindable(""),
+    background = $bindable(""),
     role = $bindable(""),
     alignment = $bindable(""),
     campaignContext = $bindable(""),
     mode = $bindable("table-card"),
     onSurprise = undefined,
+    onAncestryCustomChange = undefined,
+    onRoleCustomChange = undefined,
   }: {
     theme: string;
     ancestry: string;
+    background?: string;
     role: string;
     alignment: string;
     campaignContext: string;
     mode?: "dossier" | "table-card";
     onSurprise?: () => void;
+    onAncestryCustomChange?: (isCustom: boolean) => void;
+    onRoleCustomChange?: (isCustom: boolean) => void;
   } = $props();
 
   const selectClass =
@@ -30,8 +37,12 @@
     "text-micro font-bold uppercase tracking-wider text-theme-text/80";
   type MoralityOption = { id: string; label: string };
 
+  const isHumanOnly = $derived(isHumanOnlyNpcTheme(theme));
   const availableAncestries = $derived(
     npcThemeConfig.ancestries[theme] ?? npcConfig.races,
+  );
+  const availableBackgrounds = $derived(
+    npcThemeConfig.backgrounds[theme] ?? npcConfig.backgrounds,
   );
   const availableRoles = $derived(
     npcThemeConfig.roles[theme] ?? npcConfig.roles,
@@ -45,6 +56,14 @@
       new Set([
         ...npcConfig.races,
         ...(Object.values(npcThemeConfig.ancestries) as string[][]).flat(),
+      ]),
+    ),
+  );
+  const knownBackgrounds = $derived(
+    Array.from(
+      new Set([
+        ...npcConfig.backgrounds,
+        ...(Object.values(npcThemeConfig.backgrounds) as string[][]).flat(),
       ]),
     ),
   );
@@ -69,12 +88,26 @@
   );
 
   $effect(() => {
+    if (isHumanOnly) {
+      if (ancestry) ancestry = "";
+      return;
+    }
     if (
       ancestry &&
       knownAncestries.includes(ancestry) &&
       !availableAncestries.includes(ancestry)
     ) {
-      ancestry = availableAncestries[0];
+      ancestry = "";
+    }
+  });
+
+  $effect(() => {
+    if (
+      background &&
+      knownBackgrounds.includes(background) &&
+      !availableBackgrounds.includes(background)
+    ) {
+      background = "";
     }
   });
 
@@ -94,6 +127,10 @@
       alignment = ids[0] ?? "";
     }
   });
+  const vibeChoices = factionConfig.themes.map((t: string) => ({
+    value: t,
+    label: t,
+  }));
 </script>
 
 <SelectWithCustomOption
@@ -101,23 +138,44 @@
   name="npc_theme"
   label="Choose a vibe"
   bind:value={theme}
-  choices={factionConfig.themes.map((t: string) => ({ value: t, label: t }))}
+  choices={vibeChoices}
   className="flex flex-col gap-1.5"
   {labelClass}
   inputClass={selectClass}
   customPlaceholder="Enter a custom vibe"
 />
 
+{#if !isHumanOnly}
+  <SelectWithCustomOption
+    id="rpgnpc-ancestry-select"
+    name="npc_ancestry"
+    label="Choose their ancestry"
+    bind:value={ancestry}
+    choices={[
+      { value: "", label: "Random / Any" },
+      ...availableAncestries.map((a: string) => ({ value: a, label: a })),
+    ]}
+    className="flex flex-col gap-1.5"
+    {labelClass}
+    inputClass={selectClass}
+    customPlaceholder="Enter a custom ancestry"
+    oncustomchange={onAncestryCustomChange}
+  />
+{/if}
+
 <SelectWithCustomOption
-  id="rpgnpc-ancestry-select"
-  name="npc_ancestry"
-  label="Choose their ancestry"
-  bind:value={ancestry}
-  choices={availableAncestries.map((a: string) => ({ value: a, label: a }))}
+  id="rpgnpc-background-select"
+  name="npc_background"
+  label="Choose their background"
+  bind:value={background}
+  choices={[
+    { value: "", label: "Random / Any" },
+    ...availableBackgrounds.map((b: string) => ({ value: b, label: b })),
+  ]}
   className="flex flex-col gap-1.5"
   {labelClass}
   inputClass={selectClass}
-  customPlaceholder="Enter a custom ancestry"
+  customPlaceholder="Enter a custom background"
 />
 
 <SelectWithCustomOption
@@ -130,6 +188,7 @@
   {labelClass}
   inputClass={selectClass}
   customPlaceholder="Enter a custom role"
+  oncustomchange={onRoleCustomChange}
 />
 
 <SelectWithCustomOption
@@ -191,9 +250,14 @@
   <button
     type="button"
     onclick={() => {
-      ancestry =
-        availableAncestries[
-          Math.floor(Math.random() * availableAncestries.length)
+      ancestry = isHumanOnly
+        ? ""
+        : availableAncestries[
+            Math.floor(Math.random() * availableAncestries.length)
+          ];
+      background =
+        availableBackgrounds[
+          Math.floor(Math.random() * availableBackgrounds.length)
         ];
       role = availableRoles[Math.floor(Math.random() * availableRoles.length)];
       if (availableMoralities.length) {

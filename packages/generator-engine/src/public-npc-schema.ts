@@ -4,7 +4,7 @@
  * Builds a `SmartGeneratorSchema` from `npcConfig` and `npcThemeConfig`
  * plus trait annotations. Causal axis order:
  *
- *   ancestry -> role -> alignment -> motive -> mannerism -> secret -> faction -> factionStance -> leverage -> plotHook
+ *   ancestry -> background -> role -> alignment -> motive -> mannerism -> secret -> faction -> factionStance -> leverage -> plotHook
  *
  * An NPC has an origin/ancestry, which shapes what role they adopt, which colours
  * their moral posture and personal motive, which informs their tangible mannerisms,
@@ -14,6 +14,7 @@
 import { npcConfig, npcThemeConfig, DELVE_ROLES } from "./public-npc-constants";
 import {
   NPC_ANCESTRY_TRAITS,
+  NPC_BACKGROUND_TRAITS,
   NPC_ROLE_TRAITS,
   NPC_ALIGNMENT_TRAITS,
   NPC_MANNERISM_TRAITS,
@@ -206,6 +207,16 @@ export function buildNpcSchema(isDelve = false): SmartGeneratorSchema {
             (ctx.genre && npcThemeConfig.ancestries[ctx.genre]) ||
             npcConfig.races;
           return list.map((v) => annotate(v, NPC_ANCESTRY_TRAITS));
+        },
+      },
+      {
+        id: "background",
+        label: "Background",
+        pool: (ctx) => {
+          const list =
+            (ctx.genre && npcThemeConfig.backgrounds[ctx.genre]) ||
+            npcConfig.backgrounds;
+          return list.map((v) => annotate(v, NPC_BACKGROUND_TRAITS));
         },
       },
       {

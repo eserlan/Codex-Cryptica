@@ -26,6 +26,7 @@ export function createCharacterDefaults(
     npc: {
       theme: factionConfig.themes[0],
       ancestry: npcThemeConfig.ancestries[factionConfig.themes[0]][0],
+      background: "",
       role: npcThemeConfig.roles[factionConfig.themes[0]][0],
       alignment: npcThemeConfig.moralities[factionConfig.themes[0]][0].id,
       campaignContext: handoff.npcContext,
@@ -98,6 +99,7 @@ export function createCharacterDefaults(
     },
     dndNpc: {
       race: npcConfig.races[0],
+      background: "",
       role: npcConfig.roles[0],
       alignment: npcConfig.alignments[0],
       campaignContext: "",

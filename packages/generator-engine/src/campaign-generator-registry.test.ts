@@ -2088,3 +2088,70 @@ describe("rumourGroundingRule", () => {
     expect(prompt).toContain("- Saltmere Harbour (location)");
   });
 });
+
+describe("in-app NPC background and human-only race omission", () => {
+  it("exposes background with Random / Any on the npc generator definition", () => {
+    const npc = getGenerator("npc");
+    expect(npc.defaults.background).toBe("");
+    for (const optionId of ["race", "background", "role"] as const) {
+      const option = npc.options.find((o) => o.id === optionId);
+      expect(option?.choices?.[0]).toEqual({
+        value: "",
+        label: "Random / Any",
+      });
+    }
+  });
+
+  it("omits race from npcPrompt and generate on human-only themeIds even if stale race is passed", () => {
+    const npc = getGenerator("npc");
+    for (const themeId of [
+      "modern",
+      "modern_dark",
+      "western",
+      "pirate",
+      "cosmic_horror",
+    ]) {
+      const request = run("npc", {
+        themeId,
+        options: {
+          race: "Android",
+          background: "Whistleblower",
+          role: "Investigator",
+        },
+      });
+      const prompt = npc.buildPrompt(request);
+      expect(prompt).not.toContain("- race:");
+      expect(prompt).not.toContain("synthetic/mechanical being");
+      expect(prompt).toContain("- background: Whistleblower");
+
+      const local = npc.generate(request);
+      expect(local.summary.toLowerCase()).not.toContain("android");
+      expect(local.summary.toLowerCase()).not.toContain("human");
+      expect(local.summary.toLowerCase()).toContain("whistleblower");
+      expect(local.lore.toLowerCase()).not.toContain("android");
+      expect(local.lore).toContain("Whistleblower");
+      expect(local.labels).toEqual(["Investigator", "Whistleblower"]);
+    }
+  });
+
+  it("includes race, role, and background on multi-species themeIds", () => {
+    const npc = getGenerator("npc");
+    const request = run("npc", {
+      themeId: "scifi",
+      options: {
+        race: "Android",
+        background: "Colony-Born",
+        role: "Free Trader",
+      },
+    });
+    const prompt = npc.buildPrompt(request);
+    expect(prompt).toContain("- race: Android");
+    expect(prompt).toContain("- background: Colony-Born");
+    expect(prompt).toContain("synthetic/mechanical being");
+
+    const local = npc.generate(request);
+    expect(local.summary.toLowerCase()).toContain("android");
+    expect(local.summary.toLowerCase()).toContain("colony-born");
+    expect(local.labels).toEqual(["Android", "Free Trader", "Colony-Born"]);
+  });
+});

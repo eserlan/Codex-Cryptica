@@ -70,6 +70,7 @@
     onStarSystemGenreChange,
     onAlienRaceGenreChange,
     onCreatureGenreChange,
+    onCustomSelectionChange,
   }: GeneratorPageFormProps = $props();
 
   const coreSlugs = new Set([
@@ -153,6 +154,7 @@
     bind:tome
     bind:magicSystem
     {onMagicSystemGenreChange}
+    {onCustomSelectionChange}
   />
 {:else if socialSlugs.has(slug)}
   <GeneratorSocialFormFields
@@ -193,6 +195,7 @@
     bind:newsSheet
     bind:dungeon
     {onShipGenreChange}
+    {onCustomSelectionChange}
   />
 {:else if storySlugs.has(slug)}
   <GeneratorStoryFormFields
@@ -210,6 +213,7 @@
     bind:business
     bind:mysteryInvestigation
     {onBusinessGenreChange}
+    {onCustomSelectionChange}
   />
 {:else if worldSlugs.has(slug)}
   <GeneratorWorldFormFields

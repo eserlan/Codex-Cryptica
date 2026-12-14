@@ -167,6 +167,20 @@
     ...createSettingDefaults(initialHubGenre),
     ...createAdventureDefaults(_initialHandoff),
   });
+  const curatedSelections = $state({
+    npc: { role: false, ancestry: false },
+    dndNpc: { role: false, race: false },
+    villain: { archetype: false },
+  });
+
+  function handleCustomSelectionChange(
+    group: "npc" | "dndNpc" | "villain",
+    field: string,
+    isCustom: boolean,
+  ): void {
+    const target = curatedSelections[group] as Record<string, boolean>;
+    target[field] = !isCustom;
+  }
 
   let seoLayoutRef = $state<ReturnType<typeof SEOGeneratorLayout> | null>(null);
   let remixDraft = $state<GeneratorOutput | null>(null);
@@ -467,7 +481,8 @@
   {generationReady}
   {generationSetupError}
   onRetryGenerationSetup={reloadAfterGeneratorSetupFailure}
-  beginDemand={() => demand.begin(slug, forms, activeTheme)}
+  beginDemand={() =>
+    demand.begin(slug, { ...forms, curatedSelections }, activeTheme)}
   {generate}
   progressSteps={showsStagedProgress(slug) ? oneShotProgress : null}
   {initialDraft}
@@ -567,6 +582,7 @@
       onStarSystemGenreChange={genreHandlers.starSystem}
       onAlienRaceGenreChange={genreHandlers.alienRace}
       onCreatureGenreChange={genreHandlers.creature}
+      onCustomSelectionChange={handleCustomSelectionChange}
     />
   {/snippet}
 </SEOGeneratorLayout>

@@ -22,6 +22,7 @@
     newsSheet = $bindable(),
     dungeon = $bindable(),
     onShipGenreChange,
+    onCustomSelectionChange,
   }: Pick<
     GeneratorPageFormProps,
     | "slug"
@@ -36,6 +37,7 @@
     | "newsSheet"
     | "dungeon"
     | "onShipGenreChange"
+    | "onCustomSelectionChange"
   > = $props();
 </script>
 
@@ -55,11 +57,16 @@
 {:else if slug === "dnd-npc"}
   <NPCFormFields
     bind:race={dndNpc.race}
+    bind:background={dndNpc.background}
     bind:role={dndNpc.role}
     bind:alignment={dndNpc.alignment}
     bind:campaignContext={dndNpc.campaignContext}
     bind:mode={dndNpc.mode}
     onSurprise={trigger}
+    onRaceCustomChange={(isCustom) =>
+      onCustomSelectionChange?.("dndNpc", "race", isCustom)}
+    onRoleCustomChange={(isCustom) =>
+      onCustomSelectionChange?.("dndNpc", "role", isCustom)}
   />
 {:else if slug === "pantheon-generator" || slug === "god-generator"}
   <PantheonFormFields

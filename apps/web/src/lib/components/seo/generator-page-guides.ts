@@ -488,7 +488,7 @@ export const SLUG_GUIDES: Partial<Record<ValidSlug, GeneratorGuide>> = {
       {
         title: "Choose the person who controls the next step",
         detail:
-          "In Choose their role, a Classic Fantasy Guard can refuse passage while a Merchant can withhold supplies. Pick Common Good under Choose their moral stance if harm to innocent people should change their mind, or Mercenary Instinct if a better bargain should sway them.",
+          "Use Choose their background to set where they came from before this scene, then pair it with Choose their role: a Classic Fantasy Guard can refuse passage while a Merchant can withhold supplies. Multi-species vibes also expose Choose their ancestry, whereas grounded human-only vibes keep the focus on origin and role. Pick Common Good under Choose their moral stance if harm to innocent people should change their mind, or Mercenary Instinct if a better bargain should sway them.",
       },
       {
         title: "Give the first conversation a decision",
@@ -1588,9 +1588,9 @@ export const SLUG_GUIDES: Partial<Record<ValidSlug, GeneratorGuide>> = {
           "Leave Prep style on Table Card (6-Element 60-Second Prep) when you need an Immediate Want, Sharp Contradiction, Sensory Tag, and Table Delivery on the spot. Switch to Full Dossier (Detailed Background) for recurring contacts who need Faction Stance & Biases, Leverage & Price, and a deeper Secret.",
       },
       {
-        title: "Use role and morality to set stakes",
+        title: "Use role, background and morality to set stakes",
         detail:
-          "Choose their role sets the Class / Archetype and Table Rating at the top of At a Glance, from CR 1/2 merchants to CR 3 mages and priests, or Level 3 and CR 1 for custom entries. Pair that with Choose their ancestry and Choose their morality to anchor how they negotiate or push back.",
+          "Choose their role sets the Class / Archetype and Table Rating at the top of At a Glance, from CR 1/2 merchants to CR 3 mages and priests, or Level 3 and CR 1 for custom entries. Pair that with Choose their ancestry, Choose their background and Choose their morality to anchor who they were before, what they protect now, and how they negotiate or push back.",
       },
       {
         title: "Name a dungeon in campaign context",

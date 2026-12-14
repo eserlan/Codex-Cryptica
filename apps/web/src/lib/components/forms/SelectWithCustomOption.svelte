@@ -22,6 +22,7 @@
     maxCustomLength?: number;
     describedBy?: string;
     onvaluechange?: (value: string) => void;
+    oncustomchange?: (isCustom: boolean) => void;
   }
 
   const CUSTOM_VALUE = "__custom__";
@@ -42,6 +43,7 @@
     maxCustomLength = DEFAULT_MAX_CUSTOM_LENGTH,
     describedBy,
     onvaluechange,
+    oncustomchange,
   }: Props = $props();
 
   const builtInValues = $derived(choices.map((choice) => choice.value));
@@ -50,6 +52,21 @@
   const isCustom = $derived(
     customSelected || (value.length > 0 && !builtInValues.includes(value)),
   );
+
+  $effect(() => {
+    if (
+      customSelected &&
+      value !== lastAcceptedCustomValue &&
+      builtInValues.includes(value)
+    ) {
+      customSelected = false;
+      lastAcceptedCustomValue = value;
+    }
+  });
+
+  $effect(() => {
+    oncustomchange?.(isCustom);
+  });
 
   const selectValue = $derived(
     isCustom ? CUSTOM_VALUE : builtInValues.includes(value) ? value : "",
