@@ -38,6 +38,7 @@ vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
   modalUIStore: {
     openRevisionDialog: vi.fn(),
     openSilhouettePicker: vi.fn(),
+    openPortraitPicker: vi.fn(),
   },
 }));
 const { policy } = vi.hoisted(() => ({ policy: { aiDisabled: false } }));
@@ -233,6 +234,7 @@ describe("ZenSidebar overview order and image states (#5820)", () => {
       .map((item) => item.textContent?.trim());
     expect(names).toEqual([
       "Choose image",
+      "Pick portrait",
       "Choose artwork",
       "Generate image prompt",
     ]);
@@ -261,9 +263,14 @@ describe("ZenSidebar overview order and image states (#5820)", () => {
       .map((item) => item.textContent?.trim());
     expect(names).toEqual([
       "Choose image",
+      "Pick portrait",
       "Choose artwork",
       "Copy image prompt",
     ]);
+    await fireEvent.click(view.getByTestId("zen-pick-portrait-button"));
+    expect(modalUIStore.openPortraitPicker).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "entity-1" }),
+    );
   });
 
   it("shows a guest no placeholder or image actions without artwork", () => {

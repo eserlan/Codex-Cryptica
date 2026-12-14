@@ -57,6 +57,7 @@
   import CampaignGeneratorReview from "./CampaignGeneratorReview.svelte";
   import CampaignGenerationProgress from "./CampaignGenerationProgress.svelte";
   import { soloSessionStore } from "#lib/stores/solo-session-instance.js";
+  import { extractPortraitOptionCues } from "#lib/services/portraits/vault-portrait-snapshot.js";
 
   // Generators whose output is a plot the player will go on to play. During a
   // solo session or from the Adventure surface these open with the spoilers hidden.
@@ -195,7 +196,12 @@
   }
 
   function onGenerate(req: CampaignGenerateInput) {
-    return generation.generate(req, workflow.sourceEntityId, () => aiPolicy);
+    return generation.generate(
+      req,
+      workflow.sourceEntityId,
+      () => aiPolicy,
+      themeId,
+    );
   }
 
   function requirePlayContext(
@@ -288,6 +294,8 @@
           businessSource,
           magicSystemSource,
           options,
+          themeId,
+          generatorOptions: generation.lastRunContext?.options,
           ...exports,
         },
         svc,
@@ -433,6 +441,9 @@
         categories={categories.list}
         saving={generation.stage === "saving"}
         {themeId}
+        portraitCues={extractPortraitOptionCues(
+          generation.lastRunContext?.options,
+        )}
         {showRelationshipToggle}
         backLabel={workflow.autoGenerate ? "Customize" : "Back"}
         spoilerShield={shouldShieldSpoilers(generation.draft.sourceGeneratorId)}

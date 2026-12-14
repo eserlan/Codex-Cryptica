@@ -630,4 +630,33 @@ describe("CampaignGeneratorModal", () => {
       }
     });
   });
+
+  it("passes themeId and generatorOptions through to campaignGeneratorSaver on save", async () => {
+    const { campaignGeneratorSaver } =
+      await import("./campaign-generator-save.js");
+    const saveSpy = vi.spyOn(campaignGeneratorSaver, "save");
+    store._workflow.generatorId = "npc";
+    Object.assign(draftOverrides, {
+      title: "Bram",
+      entityType: "character",
+      sourceGeneratorId: "npc",
+      labels: ["innkeeper"],
+    });
+    render(CampaignGeneratorModal);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    await screen.findByRole("button", { name: "Open in Editor" });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open in Editor" }),
+    );
+
+    await vi.waitFor(() => expect(saveSpy).toHaveBeenCalledOnce());
+    expect(saveSpy.mock.calls[0]?.[2]).toEqual(
+      expect.objectContaining({
+        themeId: expect.any(String),
+        generatorOptions: expect.any(Object),
+      }),
+    );
+    saveSpy.mockRestore();
+  });
 });

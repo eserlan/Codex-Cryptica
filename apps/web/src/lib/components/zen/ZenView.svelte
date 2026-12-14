@@ -274,6 +274,8 @@
 
   // Handle keyboard shortcuts
   const handleKeydown = async (e: KeyboardEvent) => {
+    if (modalUIStore.portraitPickerState?.open) return;
+
     if (modalUIStore.lightbox.show) {
       if (e.key === "Escape") {
         e.preventDefault();

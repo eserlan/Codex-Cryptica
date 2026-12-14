@@ -5,11 +5,11 @@
   import { isEntityVisible, composeImagePrompt } from "schema";
   import { themeStore } from "#lib/stores/theme.svelte.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
-  import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
-  import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
   import PortraitImage from "./PortraitImage.svelte";
   import NoImageRow from "./NoImageRow.svelte";
+  import DetailNoImageActions from "./DetailNoImageActions.svelte";
   import { saveEntityImageFromInput } from "./entity-image-file.js";
+  import { isPortraitEntity } from "#lib/services/portraits/vault-portrait-snapshot.js";
 
   let {
     entity,
@@ -100,6 +100,36 @@
   const compactActionClass =
     "touch-target flex min-h-11 md:min-h-8 items-center gap-1.5 rounded border border-theme-border bg-theme-surface px-2.5 py-1 text-xs font-semibold text-theme-text transition hover:border-theme-primary hover:bg-theme-primary/10 disabled:cursor-not-allowed disabled:opacity-60";
 
+  const editImageActions = $derived([
+    {
+      label: "Change image",
+      icon: "icon-[lucide--image-up] text-theme-primary",
+      testId: undefined,
+      onclick: () => fileInput?.click(),
+    },
+    {
+      label: "Choose artwork",
+      icon: "icon-[lucide--user-round] text-theme-text",
+      testId: undefined,
+      onclick: () =>
+        modalUIStore.openSilhouettePicker(entity, (path) => (editImage = path)),
+    },
+    ...(isPortraitEntity(entity)
+      ? [
+          {
+            label: "Pick portrait",
+            icon: "icon-[lucide--images] text-theme-primary",
+            testId: "detail-edit-pick-portrait",
+            onclick: () =>
+              modalUIStore.openPortraitPicker(
+                entity,
+                (path) => (editImage = path),
+              ),
+          },
+        ]
+      : []),
+  ]);
+
   const canGenerateImage = $derived.by(() => {
     const provider = oracle.settings?.imageProvider || "cloudflare";
     if (provider === "cloudflare") return true;
@@ -121,33 +151,21 @@
           aria-hidden="true"
           tabindex="-1"
         />
-        <div class="mb-3 flex items-stretch gap-2">
-          <button
-            type="button"
-            onclick={() => fileInput?.click()}
-            class="touch-target flex flex-1 items-center justify-center gap-1.5 text-center rounded border border-theme-border bg-theme-surface px-3 py-2 text-micro font-bold uppercase tracking-widest text-theme-text transition hover:border-theme-primary hover:bg-theme-bg/50"
-          >
-            <span
-              class="icon-[lucide--image-up] inline-block h-4 w-4 shrink-0 text-theme-primary"
-              aria-hidden="true"
-            ></span>
-            Change image
-          </button>
-          <button
-            type="button"
-            onclick={() =>
-              modalUIStore.openSilhouettePicker(
-                entity,
-                (path) => (editImage = path),
-              )}
-            class="touch-target flex flex-1 items-center justify-center gap-1.5 text-center rounded border border-theme-border bg-theme-surface px-3 py-2 text-micro font-bold uppercase tracking-widest text-theme-text transition hover:border-theme-primary hover:bg-theme-bg/50"
-          >
-            <span
-              class="icon-[lucide--user-round] inline-block h-4 w-4 shrink-0 text-theme-text"
-              aria-hidden="true"
-            ></span>
-            Choose artwork
-          </button>
+        <div class="mb-3 flex flex-wrap items-stretch gap-2">
+          {#each editImageActions as action (action.label)}
+            <button
+              type="button"
+              onclick={action.onclick}
+              data-testid={action.testId}
+              class="touch-target flex flex-1 items-center justify-center gap-1.5 text-center rounded border border-theme-text/75 bg-theme-surface px-3 py-2 text-micro font-bold uppercase tracking-widest text-theme-text transition hover:border-theme-primary hover:bg-theme-bg/50"
+            >
+              <span
+                class="{action.icon} inline-block h-4 w-4 shrink-0"
+                aria-hidden="true"
+              ></span>
+              {action.label}
+            </button>
+          {/each}
         </div>
       {/if}
       <label
@@ -218,53 +236,13 @@
           ? "Chosen artwork"
           : "Automatic artwork"}
       >
-        {#if discoveryPolicyStore.aiDisabled}
-          <button
-            type="button"
-            onclick={async () => {
-              await navigator.clipboard.writeText(artDirectionPrompt);
-              notificationStore.notify(
-                "Copied image prompt to clipboard",
-                "success",
-              );
-            }}
-            class={compactActionClass}
-            title={artDirectionPrompt}
-          >
-            <span aria-hidden="true" class="icon-[lucide--copy] h-3.5 w-3.5"
-            ></span>
-            Copy image prompt
-          </button>
-        {:else}
-          <button
-            type="button"
-            onclick={() => oracle.drawEntity(entity.id)}
-            disabled={isVisualizing}
-            class={compactActionClass}
-            aria-label={canGenerateImage
-              ? `Generate image for ${entity.title}`
-              : `Generate image prompt for ${entity.title}`}
-            aria-busy={isVisualizing}
-          >
-            <span
-              aria-hidden="true"
-              class="{isVisualizing
-                ? 'icon-[lucide--loader-2] animate-spin'
-                : 'icon-[lucide--palette]'} h-3.5 w-3.5"
-            ></span>
-            {#if isVisualizing}
-              <span aria-live="polite">
-                {#if oracle.activeStyleTitle}
-                  STYLE: {oracle.activeStyleTitle.toUpperCase()}
-                {:else}
-                  {canGenerateImage ? "VISUALIZING..." : "GENERATING..."}
-                {/if}
-              </span>
-            {:else}
-              {canGenerateImage ? "GENERATE AI ART" : "GENERATE PROMPT"}
-            {/if}
-          </button>
-        {/if}
+        <DetailNoImageActions
+          {entity}
+          {artDirectionPrompt}
+          {isVisualizing}
+          {canGenerateImage}
+          {compactActionClass}
+        />
       </NoImageRow>
     </div>
   {/if}

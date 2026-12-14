@@ -163,5 +163,43 @@ describe("campaign generation lifecycle", () => {
     await current;
     expect(state.stage).toBe("configure");
     expect(state.draft).toBeNull();
+    expect(state.lastRunContext).toBeNull();
+  });
+
+  it("retains lastRunContext for the active draft and clears it on configure or reset", async () => {
+    const { state } = setup();
+    await state.generate(
+      {
+        generatorId: "npc",
+        options: { race: "Elf", role: "Merchant" },
+        useAI: false,
+      },
+      null,
+      policy,
+      "fantasy",
+    );
+    expect(state.lastRunContext).toEqual({
+      generatorId: "npc",
+      themeId: "fantasy",
+      options: { race: "Elf", role: "Merchant" },
+    });
+
+    state.configure();
+    expect(state.lastRunContext).toBeNull();
+
+    await state.generate(
+      { generatorId: "creature", options: { category: "Beast" }, useAI: false },
+      null,
+      policy,
+      "horror",
+    );
+    expect(state.lastRunContext).toEqual({
+      generatorId: "creature",
+      themeId: "horror",
+      options: { category: "Beast" },
+    });
+
+    state.reset();
+    expect(state.lastRunContext).toBeNull();
   });
 });
