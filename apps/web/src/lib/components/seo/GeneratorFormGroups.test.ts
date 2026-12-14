@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
-import type { ComponentProps } from "svelte";
+import type { Component, ComponentProps } from "svelte";
 import GeneratorFormThemeHarness from "./test-fixtures/GeneratorFormThemeHarness.svelte";
 import GeneratorPageFormFields from "./GeneratorPageFormFields.svelte";
 import GeneratorCoreFormFields from "./GeneratorCoreFormFields.svelte";
@@ -73,7 +73,7 @@ for (const { name, component, slug, state } of groups) {
   describe(`${name} form group`, () => {
     it("binds edited context and forwards Surprise Me", async () => {
       const props = createProps(slug);
-      render(component, { props });
+      render<Component<GeneratorPageFormProps>>(component, { props });
       await fireEvent.input(
         screen.getByRole("textbox", { name: /(campaign|world) context/i }),
         {
@@ -88,9 +88,12 @@ for (const { name, component, slug, state } of groups) {
     });
 
     it("renders nothing for a slug outside its responsibility", () => {
-      const { container } = render(component, {
-        props: createProps("unknown"),
-      });
+      const { container } = render<Component<GeneratorPageFormProps>>(
+        component,
+        {
+          props: createProps("unknown"),
+        },
+      );
       expect(
         container.querySelector("input, select, textarea, button"),
       ).toBeNull();
@@ -191,20 +194,45 @@ describe("generator form composition", () => {
     ).toBeNull();
   });
 
-  it("forwards genre changes through the group boundary", async () => {
-    const props = createProps("creature");
-    render(GeneratorPageFormFields, { props });
-    await fireEvent.change(
-      screen.getByRole("combobox", { name: "Genre / Theme" }),
-      {
-        target: { value: "Cyberpunk / Corporate" },
-      },
-    );
-    expect(props.creature.genre).toBe("Cyberpunk / Corporate");
-    expect(props.onCreatureGenreChange).toHaveBeenCalledWith(
-      "Cyberpunk / Corporate",
-    );
-  });
+  it.each([
+    [
+      "magic-system",
+      "magicSystem",
+      "onMagicSystemGenreChange",
+      "Choose a vibe",
+    ],
+    ["personality", "personality", "onPersonalityGenreChange", "Choose a vibe"],
+    ["rumour", "rumour", "onRumourGenreChange", "Genre"],
+    ["puzzle", "puzzle", "onPuzzleGenreChange", "Genre"],
+    ["business", "business", "onBusinessGenreChange", "Genre / Setting"],
+    ["ship-generator", "ship", "onShipGenreChange", "Genre"],
+    ["world", "world", "onWorldGenreChange", "Genre / Tone"],
+    ["star-system", "starSystem", "onStarSystemGenreChange", "Genre"],
+    ["alien-race", "alienRace", "onAlienRaceGenreChange", "Genre"],
+    ["creature", "creature", "onCreatureGenreChange", "Genre / Theme"],
+  ] as const)(
+    "forwards %s genre edits to its state and callback only",
+    async (slug, state, callback, label) => {
+      const props = createProps(slug);
+      render(GeneratorPageFormFields, { props });
+      const select = screen.getByRole("combobox", {
+        name: label,
+      }) as HTMLSelectElement;
+      const nextGenre = Array.from(select.options).find(
+        (option) => option.value !== select.value && option.value !== "custom",
+      )!.value;
+      await fireEvent.change(select, { target: { value: nextGenre } });
+      expect(props[state]!.genre).toBe(nextGenre);
+      expect(props[callback]).toHaveBeenCalledExactlyOnceWith(nextGenre);
+      for (const key of Object.keys(
+        props,
+      ) as (keyof GeneratorPageFormProps)[]) {
+        if (/^on[A-Z]/.test(key) && key !== callback) {
+          expect(props[key]).not.toHaveBeenCalled();
+        }
+      }
+    },
+  );
 
   it.each([
     "faction",
