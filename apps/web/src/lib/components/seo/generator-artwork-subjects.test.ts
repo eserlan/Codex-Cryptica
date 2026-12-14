@@ -785,3 +785,34 @@ it("attaches canonical NpcIdentityDemand onto eligible NPC subjects in captureGe
     values: [],
   });
 });
+
+it("handles Svelte-style Proxy objects in curatedSelections without throwing DataCloneError", () => {
+  const proxiedSelections = new Proxy(
+    {
+      npc: new Proxy({ role: true, ancestry: true }, {}),
+      dndNpc: new Proxy({ role: false, race: false }, {}),
+    },
+    {},
+  );
+  const project = captureGenerator(
+    "npc",
+    {
+      ...forms,
+      npc: new Proxy(
+        { theme: "Fantasy", role: "Guard", ancestry: "Half-Elf" },
+        {},
+      ),
+      curatedSelections: proxiedSelections,
+    } as never,
+    "Fantasy",
+  );
+  expect(project).toBeTypeOf("function");
+  const batch = project!({
+    ...result,
+    title: "Neri",
+    content: "A soft-spoken half-elf guard.",
+    labels: ["guard"],
+    visualCues: ["woman", "adult", "half-elf", "guard"],
+  });
+  expect(batch?.subjects).toHaveLength(1);
+});
