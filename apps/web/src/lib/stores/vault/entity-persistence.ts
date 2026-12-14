@@ -58,6 +58,8 @@ export interface ScheduleSaveOptions {
 export interface ImmediateSaveEntry {
   entity: LocalEntity;
   options?: ScheduleSaveOptions;
+  /** Notify `onEntityUpdate` (e.g. P2P host broadcast) once persisted on the originating vault. */
+  notifyOnUpdate?: boolean;
 }
 
 export interface ImmediateSaveResult {
@@ -238,6 +240,13 @@ export class EntityPersistenceService {
                 false,
               ),
           );
+          if (
+            ok &&
+            entry.notifyOnUpdate &&
+            this.deps.activeVaultId() === vaultId
+          ) {
+            this.deps.onEntityUpdate?.(entry.entity);
+          }
           return { id: entry.entity.id, ok };
         } catch (error) {
           return { id: entry.entity.id, ok: false, error };

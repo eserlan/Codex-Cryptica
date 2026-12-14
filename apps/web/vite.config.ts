@@ -74,6 +74,7 @@ const NODE_TEST_PREFIXES = [
   "src/lib/components/map/map-fog-painter*",
   "src/lib/components/map/map-page-actions*",
   "src/lib/components/map/vtt-ui*",
+  "src/lib/components/seo/generator-artwork-contract",
   "src/lib/components/oracle/chat-message*",
   "src/lib/components/search/search-focus*",
   "src/lib/components/zen/ZenContent*",

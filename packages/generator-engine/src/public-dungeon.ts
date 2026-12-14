@@ -24,6 +24,7 @@ import {
   generatePlaceholderName,
 } from "./random-utils";
 import { parseFencedJson } from "./llm-response-utils";
+import { visualCuesField } from "./visual-cues-field";
 import { themeIdToLabel } from "./public-faction-constants";
 import {
   dungeonConfig,
@@ -1117,7 +1118,8 @@ function formatDungeonJsonSchema(dungeon: ResolvedDungeon): string {
     { "name": "An invented name for this faction — never a placeholder like 'Faction A' or 'First Faction'.", "identity": "What these people are, in plain language — one sentence, no proper names besides the faction's own.", "virtue": "One-word virtue", "vice": "One-word vice", "goal": "Concrete, present-tense: what they are trying to accomplish inside this dungeon right now, achievable using only the sectors, hazards, treasures, and secret already established above.", "drive": "${dungeon.factions[0]?.drive ?? "Survival"}", "obstacle": "The immediate pressure stopping them — draw this from an established sector, hazard, treasure, or the other faction, never a new threat or power invented for the occasion. A deadline, shortage, injury, or standoff, whatever fits. One sentence.", "origin": "Why this faction exists and how it became connected to this specific dungeon — tied to the history/current state above.", "belief": "What it believes about the dungeon, interpreting facts already established above — not unrelated lore.", "territorySectorIds": ["sector-1"], "strength": "Its real strategic advantage — not just numbers, and not the territory itself: could be position, knowledge, equipment, legitimacy, mobility, access.", "leader": { "name": "Character name", "description": "One concise sentence on who they are and why they lead." }, "notable": { "name": "A different character name than the leader", "description": "One concise sentence on their role." }, "relationship": "This faction's own strategy, attitude, or planned response to the standoff in factionSituation — stalling, striking first, seeking a deal, gathering intelligence, refusing to engage, whatever fits. Not a repeat of what it needs from the other faction." },
     { "name": "An invented name for this faction — never a placeholder like 'Faction B' or 'Second Faction'.", "identity": "What these people are, in plain language — one sentence, no proper names besides the faction's own.", "virtue": "One-word virtue", "vice": "One-word vice", "goal": "Concrete, present-tense: what they are trying to accomplish inside this dungeon right now, achievable using only the sectors, hazards, treasures, and secret already established above.", "drive": "${dungeon.factions[1]?.drive ?? "Dominion"}", "obstacle": "The immediate pressure stopping them — draw this from an established sector, hazard, treasure, or the other faction, never a new threat or power invented for the occasion. A deadline, shortage, injury, or standoff, whatever fits. One sentence.", "origin": "Why this faction exists and how it became connected to this specific dungeon — tied to the history/current state above.", "belief": "What it believes about the dungeon, interpreting facts already established above — not unrelated lore.", "territorySectorIds": ["sector-2"], "strength": "Its real strategic advantage — not just numbers, and not the territory itself: could be position, knowledge, equipment, legitimacy, mobility, access.", "leader": { "name": "Character name", "description": "One concise sentence on who they are and why they lead." }, "notable": { "name": "A different character name than the leader", "description": "One concise sentence on their role." }, "relationship": "This faction's own strategy, attitude, or planned response to the standoff in factionSituation — stalling, striking first, seeking a deal, gathering intelligence, refusing to engage, whatever fits. Not a repeat of what it needs from the other faction." }
   ],
-  "hooks": ["2-3 reasons a party would come here or rumours about it, one per entry"]
+  "hooks": ["2-3 reasons a party would come here or rumours about it, one per entry"],
+  "visualCues": ["3-8 short lowercase cues (one or two words each) describing the dungeon's visual character: architecture, environment, lighting, atmosphere, or striking feature (e.g. flooded, catacomb, obsidian, bioluminescent, ruined). Must agree with the content. No names."]
 }`;
 }
 
@@ -1272,6 +1274,7 @@ export interface DungeonJson {
   hazards: string[];
   treasures: string[];
   hooks: string[];
+  visualCues?: string[];
 }
 
 /**
@@ -1685,6 +1688,7 @@ export function parseDungeonResponseDetailed(
 
     const themeId = options.themeId || "fantasy";
     const genre = options.genre || themeIdToLabel[themeId] || "Classic Fantasy";
+    const visualCuesProp = visualCuesField(parsed.visualCues);
 
     return {
       output: {
@@ -1699,6 +1703,7 @@ export function parseDungeonResponseDetailed(
           "location",
           genre.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
         ],
+        ...visualCuesProp,
         status: "active",
       },
       problems: contentGaps,
@@ -1716,6 +1721,7 @@ export function parseDungeonResponseDetailed(
         hazards,
         treasures,
         hooks,
+        ...visualCuesProp,
       },
     };
   } catch {

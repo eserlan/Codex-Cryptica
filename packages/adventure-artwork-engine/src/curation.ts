@@ -7,6 +7,7 @@ export {
   buildArtworkBacklog,
   parseCurationReviews,
   type ArtworkBacklogReport,
+  type CurationMatcherExclusion,
 } from "./curation-backlog";
 export {
   CURATION_REVIEW_STATES,
@@ -30,6 +31,7 @@ export {
   DEMAND_DIAGNOSTICS,
   prepareArtworkDemand,
   rankPreparedDemand,
+  type DemandMatcherBreakdown,
   type DemandOrigin,
   type DemandPriorityFilters,
 } from "./demand-priority-rows";

@@ -13,6 +13,7 @@ import type { PublicGeneratorOutput } from "./public-generator-types";
 import { NAME_BAN_PROMPT } from "./public-npc";
 import { type Rng, defaultRng, pickFrom } from "./random-utils";
 import { parseFencedJson } from "./llm-response-utils";
+import { visualCuesField } from "./visual-cues-field";
 import {
   avoidNamesExcludingContext,
   formatCampaignContextBlock,
@@ -342,7 +343,8 @@ Return a JSON object with:
       ? ", '### Secret Motives & Hidden Society' (true allegiances, covert hierarchy, bargaining leverage, secret taboos)"
       : ""
   }.",
-  "labels": ["creature", "monster-generator"]
+  "labels": ["creature", "monster-generator"],
+  "visualCues": ["3-8 short lowercase cues (one or two words each) describing how this creature looks: body plan, size, species or family, habitat, or striking visual traits (e.g. horned, bioluminescent, chitinous, aquatic). Must agree with the content. No names."]
 }
 ${CONSISTENCY_PASS}
 ${NAME_BAN_PROMPT}
@@ -397,6 +399,7 @@ export function parseCreatureResponse(
     content,
     lore,
     labels,
+    ...visualCuesField(data.visualCues),
     status: "active",
   };
 }

@@ -9,6 +9,17 @@ const rendererSource = readFileSync(
   ),
   "utf8",
 );
+const groupSources = ["Core", "Social", "Identity", "Story", "World"]
+  .map((group) =>
+    readFileSync(
+      resolve(
+        process.cwd(),
+        `src/lib/components/seo/Generator${group}FormFields.svelte`,
+      ),
+      "utf8",
+    ),
+  )
+  .join("\n");
 const pageSource = readFileSync(
   resolve(process.cwd(), "src/lib/components/seo/GeneratorPageContent.svelte"),
   "utf8",
@@ -37,7 +48,7 @@ describe("GeneratorPageFormFields extraction", () => {
     ];
 
     for (const branch of expectedBranches) {
-      expect(rendererSource).toContain(branch);
+      expect(groupSources).toContain(branch);
     }
 
     expect(rendererSource).not.toContain("handlePersonalityGenreChange");
@@ -63,15 +74,9 @@ describe("GeneratorPageFormFields extraction", () => {
     expect(rendererSource).toContain("{isBusy}");
   });
 
-  it("dispatches each form group through a dedicated snippet", () => {
-    for (const snippet of [
-      "coreFormFields",
-      "socialFormFields",
-      "identityFormFields",
-      "storyFormFields",
-      "worldFormFields",
-    ]) {
-      expect(rendererSource).toContain(`{@render ${snippet}()}`);
+  it("dispatches each form group through a dedicated component", () => {
+    for (const group of ["Core", "Social", "Identity", "Story", "World"]) {
+      expect(rendererSource).toContain(`<Generator${group}FormFields`);
     }
   });
 });

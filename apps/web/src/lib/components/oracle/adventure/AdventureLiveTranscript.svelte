@@ -45,11 +45,18 @@
       artworkDisplay = null;
     };
   });
-  let catalogue = $state<readonly ArtworkAsset[]>(
-    defaultArtworkCatalogue.peek() ?? [],
-  );
+  let catalogue = $state.raw<readonly ArtworkAsset[] | undefined>(undefined);
   $effect(() => {
-    if (!artworkEnabled || catalogue.length > 0) return;
+    if (!artworkEnabled) {
+      catalogue = undefined;
+      return;
+    }
+    const peeked = defaultArtworkCatalogue.peek();
+    if (peeked !== null) {
+      catalogue = peeked;
+      return;
+    }
+    if (catalogue !== undefined) return;
     let cancelled = false;
     void defaultArtworkCatalogue
       .get()
@@ -71,7 +78,7 @@
           entities: vault.entities,
           enabled: artworkEnabled,
           theme: themeStore.worldThemeId,
-          catalogue,
+          catalogue: catalogue ?? [],
         })
       : new Map(),
   );

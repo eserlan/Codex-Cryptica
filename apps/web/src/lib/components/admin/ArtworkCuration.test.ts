@@ -116,6 +116,12 @@ function setup(
     .spyOn(vocabularyService, "draft")
     .mockResolvedValue(makeDraft());
   vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+  const addAsset = vi
+    .spyOn(vocabularyService, "addAsset")
+    .mockImplementation(async (_token, asset) => ({
+      assetId: asset.id,
+      draftRevision: 1,
+    }));
   vi.spyOn(service, "demand").mockResolvedValue({
     items: [
       demandRow(),
@@ -139,7 +145,7 @@ function setup(
   render(ArtworkCuration, {
     props: { service, token: "admin", vocabularyService, storage },
   });
-  return { service, saveReviews, vocabularyService, draft, storage };
+  return { service, saveReviews, vocabularyService, draft, storage, addAsset };
 }
 
 async function approveFirst() {
@@ -291,8 +297,8 @@ describe("artwork curation: studio", () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 
-  it("generates once, publishes both variants and offers a valid seed entry", async () => {
-    const { service } = setup();
+  it("generates once, publishes both variants and adds the entry to the catalogue draft", async () => {
+    const { service, addAsset } = setup();
     let resolve!: (value: { image: string; model: string }) => void;
     const generate = vi
       .spyOn(service, "generate")
@@ -316,7 +322,7 @@ describe("artwork curation: studio", () => {
     resolve({ image: btoa("png"), model: "gpt-image-1" });
 
     const publish = (await studio.findByRole("button", {
-      name: /Publish to R2/,
+      name: /^Publish$/,
     })) as HTMLButtonElement;
     // Alt text is pre-filled from the proposal so publish is ready; clearing it disables publish.
     const altInput = studio.getByLabelText(/Alt text/) as HTMLInputElement;
@@ -334,13 +340,23 @@ describe("artwork curation: studio", () => {
     });
     await fireEvent.click(publish);
 
-    const snippet = await studio.findByTestId("seed-snippet");
+    await studio.findByTestId("catalogue-added");
     expect(upload.mock.calls.map((call) => call[2])).toEqual([
       "display",
       "preview",
     ]);
-    expect(snippet.textContent).toContain(`id: "${id}"`);
-    expect(snippet.textContent).toContain('model: "gpt-image-2"');
+    expect(upload.mock.calls[0][4]).toBe("Mira");
+    expect(upload.mock.calls[1][4]).toBe("Mira");
+    expect(addAsset).toHaveBeenCalledTimes(1);
+    const [, asset, input] = addAsset.mock.calls[0];
+    expect(asset.id).toBe(id);
+    expect(asset.provenance.model).toBe("gpt-image-1");
+    expect(input).toEqual({ reviewer: "Mira" });
+    expect(studio.queryByText(/seed\.ts/)).toBeNull();
+    // The draft now lists this id; it is the artwork's own, not a clash.
+    expect(
+      studio.queryByText("That id is already in the catalogue."),
+    ).toBeNull();
     expect(
       studio
         .getAllByRole("link")
@@ -348,11 +364,48 @@ describe("artwork curation: studio", () => {
         .every((href) => href?.startsWith("https://assets.codexcryptica.com/")),
     ).toBe(true);
     expect(studio.queryByText(/would reject/)).toBeNull();
-    // Generating again would lose the links and entry before they are copied.
+    // Generating again would replace an image that is already published.
     expect(
       (studio.getByRole("button", { name: /Generate/ }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
+  });
+
+  it("refreshes reviews and draft state after Studio publishes an artwork", async () => {
+    const { service, vocabularyService, draft } = setup();
+    const reviewsSpy = vi.spyOn(service, "reviews");
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-2",
+    });
+    vi.spyOn(service, "upload").mockImplementation(
+      async (_token, _id, variant) =>
+        variant === "display"
+          ? uploaded("display", 768, 1024)
+          : uploaded("preview", 240, 320),
+    );
+    const studio = await openStudio(service);
+    const draftCallsBefore = draft.mock.calls.length;
+    const reviewCallsBefore = reviewsSpy.mock.calls.length;
+
+    reviewsSpy.mockResolvedValue({
+      reviews: {
+        "npc:pirate:official:human+official:adult+female": "approved",
+        "atmo:pirate:dawn+interior+quiet+town:dawn+interior+quiet+town:any":
+          "deferred",
+      },
+    });
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    await fireEvent.click(
+      await studio.findByRole("button", { name: /^Publish$/ }),
+    );
+    await studio.findByTestId("catalogue-added");
+
+    await vi.waitFor(() => {
+      expect(reviewCallsBefore).toBeLessThan(reviewsSpy.mock.calls.length);
+      expect(draftCallsBefore).toBeLessThan(draft.mock.calls.length);
+    });
+    expect(vocabularyService.draft).toHaveBeenCalled();
   });
 
   it("shows the worker's error and publishes nothing", async () => {
@@ -370,6 +423,75 @@ describe("artwork curation: studio", () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
+  it("stays silent when closed while generating, and distinguishes timeout, 502, 499, and network errors", async () => {
+    const { service } = setup();
+
+    // 1. Timeout (504 / 524 / CLIENT_TIMEOUT) mentions retrying or switching quality to medium
+    vi.spyOn(service, "generate").mockRejectedValueOnce(
+      new AdminConsoleError("The image service timed out.", 504, {
+        code: "UPSTREAM_TIMEOUT",
+      }),
+    );
+    const studio = await openStudio(service);
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    const timeoutAlert = (await studio.findByRole("alert")).textContent ?? "";
+    expect(timeoutAlert).toMatch(/timed out/i);
+    expect(timeoutAlert).toMatch(/medium/);
+
+    // 2. Upstream 502 preserves the Worker's real upstream error message
+    vi.spyOn(service, "generate").mockRejectedValueOnce(
+      new AdminConsoleError(
+        "Image generation failed: Your prompt was rejected.",
+        502,
+        { code: "UPSTREAM_ERROR" },
+      ),
+    );
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    expect((await studio.findByRole("alert")).textContent).toBe(
+      "Image generation failed: Your prompt was rejected.",
+    );
+
+    // 3. Unexpected 499/abort while studio stays open
+    vi.spyOn(service, "generate").mockRejectedValueOnce(
+      new AdminConsoleError("Generation cancelled", 499, {
+        code: "GENERATION_CANCELLED",
+      }),
+    );
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    expect((await studio.findByRole("alert")).textContent).toMatch(
+      /cancelled/i,
+    );
+
+    // 4. Genuine network failure
+    vi.spyOn(service, "generate").mockRejectedValueOnce(
+      new AdminConsoleError("Could not reach the worker.", undefined, {
+        code: "NETWORK_ERROR",
+      }),
+    );
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    expect((await studio.findByRole("alert")).textContent).toMatch(
+      /network error/i,
+    );
+
+    // 5. Closing the studio aborts the in-flight request silently with no alert
+    let capturedSignal: AbortSignal | undefined;
+    vi.spyOn(service, "generate").mockImplementationOnce(
+      (_token, _input, signal) =>
+        new Promise((_resolve, reject) => {
+          capturedSignal = signal;
+          signal?.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          );
+        }),
+    );
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    expect(capturedSignal?.aborted).toBe(false);
+    await fireEvent.click(studio.getByRole("button", { name: /Close/ }));
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(screen.queryByTestId("artwork-studio")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("refuses an id already in the catalogue", async () => {
     const { service } = setup();
     vi.spyOn(service, "generate").mockResolvedValue({
@@ -378,7 +500,7 @@ describe("artwork curation: studio", () => {
     });
     const studio = await openStudio(service);
     await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
-    await studio.findByRole("button", { name: /Publish to R2/ });
+    await studio.findByRole("button", { name: /^Publish$/ });
     await fireEvent.input(studio.getByLabelText(/Catalogue id/), {
       target: { value: seedArtwork.find((a) => a.type === "npc")!.id },
     });
@@ -391,14 +513,14 @@ describe("artwork curation: studio", () => {
     expect(
       (
         studio.getByRole("button", {
-          name: /Publish to R2/,
+          name: /^Publish$/,
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
   });
 
-  it("keeps the prompt sent to generate in the seed snippet even if the prompt is edited afterwards", async () => {
-    const { service } = setup();
+  it("keeps the prompt sent to generate in the entry even if the prompt is edited afterwards", async () => {
+    const { service, addAsset } = setup();
     vi.spyOn(service, "generate").mockResolvedValue({
       image: btoa("png"),
       model: "gpt-image-1",
@@ -424,12 +546,267 @@ describe("artwork curation: studio", () => {
     await fireEvent.input(studio.getByLabelText(/Alt text/), {
       target: { value: "A portrait." },
     });
-    await fireEvent.click(
-      studio.getByRole("button", { name: /Publish to R2/ }),
+    await fireEvent.click(studio.getByRole("button", { name: /^Publish$/ }));
+    await studio.findByTestId("catalogue-added");
+    expect(addAsset.mock.calls[0][1].provenance.prompt).toBe(
+      "Original generated prompt.",
     );
-    const snippet = await studio.findByTestId("seed-snippet");
-    expect(snippet.textContent).toContain("Original generated prompt.");
-    expect(snippet.textContent).not.toContain("Edited prompt never sent.");
+  });
+
+  it("offers a retry that adds the entry without uploading again", async () => {
+    const { service, addAsset } = setup();
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-1",
+    });
+    const upload = vi
+      .spyOn(service, "upload")
+      .mockImplementation(async (_token, _id, variant) =>
+        variant === "display"
+          ? uploaded("display", 768, 1024)
+          : uploaded("preview", 240, 320),
+      );
+    addAsset.mockRejectedValueOnce(
+      new AdminConsoleError("Database unavailable", 500),
+    );
+    const studio = await openStudio(service);
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    await fireEvent.click(
+      await studio.findByRole("button", { name: /^Publish$/ }),
+    );
+    expect((await studio.findByRole("alert")).textContent).toBe(
+      "Database unavailable",
+    );
+    expect(studio.queryByTestId("catalogue-added")).toBeNull();
+
+    await fireEvent.click(studio.getByRole("button", { name: /Try again/ }));
+    await studio.findByTestId("catalogue-added");
+    expect(addAsset).toHaveBeenCalledTimes(2);
+    expect(addAsset.mock.calls[1][1]).toEqual(addAsset.mock.calls[0][1]);
+    expect(upload).toHaveBeenCalledTimes(2);
+  });
+
+  it("suggests an id that is not already waiting in the draft", async () => {
+    const { service, draft } = setup();
+    const taken = {
+      ...structuredClone(seedArtwork.find((a) => a.type === "npc")!),
+      id: "npc-pirate-official-01",
+    };
+    draft.mockResolvedValue(
+      makeDraft({
+        assets: [
+          {
+            assetId: taken.id,
+            version: 1,
+            asset: taken,
+            revision: 1,
+            updatedAt: "2026-12-13T10:00:00.000Z",
+            updatedBy: "Mira",
+          },
+        ],
+      }),
+    );
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-1",
+    });
+    const studio = await openStudio(service);
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    await studio.findByRole("button", { name: /^Publish$/ });
+    expect(
+      (studio.getByLabelText(/Catalogue id/) as HTMLInputElement).value,
+    ).toBe("npc-pirate-official-02");
+  });
+
+  it("waits for a reviewer name before publishing", async () => {
+    const { service } = setup({}, memoryStorage());
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-1",
+    });
+    const studio = await openStudio(service);
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    const publish = (await studio.findByRole("button", {
+      name: /^Publish$/,
+    })) as HTMLButtonElement;
+    expect(publish.disabled).toBe(true);
+    expect(studio.getByText(/Enter your reviewer name above/)).toBeTruthy();
+  });
+
+  it("falls back to the default model when the Worker omits or returns a blank model", async () => {
+    const { service, addAsset } = setup();
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "   ",
+    });
+    vi.spyOn(service, "upload").mockImplementation(
+      async (_token, _id, variant) =>
+        variant === "display"
+          ? uploaded("display", 768, 1024)
+          : uploaded("preview", 240, 320),
+    );
+    const studio = await openStudio(service);
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    await fireEvent.click(
+      await studio.findByRole("button", { name: /^Publish$/ }),
+    );
+    await studio.findByTestId("catalogue-added");
+    expect(addAsset.mock.calls[0][1].provenance.model).toBe("gpt-image-2");
+  });
+
+  it("seeds Studio prompts with full-body creature framing for monster proposals", async () => {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(makeDraft());
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [
+        {
+          ...demandRow(),
+          signature: "1".repeat(64),
+          type: "monster",
+          genre: "fantasy",
+          knownCues: ["dragon"],
+          demographicCues: [],
+          observationCount: 12,
+        },
+      ],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({
+      reviews: { "monster:fantasy:dragon:dragon:any": "approved" },
+    });
+    const generate = vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-2",
+    });
+    render(ArtworkCuration, {
+      props: { service, token: "admin", vocabularyService },
+    });
+
+    const card = (await screen.findAllByTestId("artwork-proposal"))[0];
+    await fireEvent.click(
+      await within(card).findByRole("button", { name: /Studio/ }),
+    );
+    const studio = within(screen.getByTestId("artwork-studio"));
+    const promptInput = studio.getByLabelText(/Prompt/) as HTMLTextAreaElement;
+    expect(promptInput.value).toContain("clear full-body silhouette");
+    expect(promptInput.value).not.toContain("expressive bust or half-body");
+
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    expect(generate).toHaveBeenCalledWith(
+      "admin",
+      expect.objectContaining({
+        orientation: "portrait",
+        prompt: expect.stringContaining("clear full-body silhouette"),
+      }),
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("preserves NPC featureCues from the active vocabulary release through Studio publish", async () => {
+    const stagingFp = "d".repeat(64);
+    const featureVocab = compileArtworkVocabulary({
+      ...BUNDLED_ARTWORK_VOCABULARY,
+      fingerprint: stagingFp,
+      entries: [
+        ...BUNDLED_ARTWORK_VOCABULARY.entries,
+        { word: "scarred", facets: ["feature"], synonyms: [] },
+      ],
+    });
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(
+      makeDraft({
+        environments: [
+          {
+            environment: "staging",
+            fingerprint: stagingFp,
+            release: 4,
+            bundled: false,
+            recent: [],
+            healthy: true,
+          },
+          {
+            environment: "prod",
+            fingerprint: null,
+            release: null,
+            bundled: true,
+            recent: [],
+            healthy: true,
+          },
+        ],
+      }),
+    );
+    vi.spyOn(vocabularyService, "vocabularyFor").mockResolvedValue(
+      featureVocab,
+    );
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(
+      new Map([[stagingFp, featureVocab]]),
+    );
+    const addAsset = vi
+      .spyOn(vocabularyService, "addAsset")
+      .mockImplementation(async (_token, asset) => ({
+        assetId: asset.id,
+        draftRevision: 1,
+      }));
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [
+        {
+          ...demandRow(),
+          signature: "f".repeat(64),
+          vocabularyVersion: stagingFp,
+          type: "npc",
+          genre: "fantasy",
+          knownCues: ["official", "scarred"],
+          demographicCues: ["female"],
+          observationCount: 15,
+        },
+      ],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({
+      reviews: { "npc:fantasy:official:official:female": "approved" },
+    });
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-1.5",
+    });
+    vi.spyOn(service, "upload").mockImplementation(
+      async (_token, _id, variant) =>
+        variant === "display"
+          ? uploaded("display", 768, 1024)
+          : uploaded("preview", 240, 320),
+    );
+    render(ArtworkCuration, {
+      props: {
+        service,
+        token: "admin",
+        vocabularyService,
+        storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+      },
+    });
+
+    const card = (await screen.findAllByTestId("artwork-proposal"))[0];
+    await fireEvent.click(
+      await within(card).findByRole("button", { name: /Studio/ }),
+    );
+    const studio = within(screen.getByTestId("artwork-studio"));
+    await fireEvent.click(studio.getByRole("button", { name: /Generate/ }));
+    await fireEvent.click(
+      await studio.findByRole("button", { name: /^Publish$/ }),
+    );
+    await studio.findByTestId("catalogue-added");
+    expect(addAsset).toHaveBeenCalledTimes(1);
+    const [, asset] = addAsset.mock.calls[0];
+    expect(asset.featureCues).toEqual(["scarred"]);
+    expect(asset.provenance.model).toBe("gpt-image-1.5");
   });
 });
 
@@ -767,6 +1144,86 @@ describe("artwork curation: candidate words", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Candidates down",
     );
+  });
+
+  it("refreshes ArtworkCuration vocabulary state when a candidate word is added so Proposals reflects it", async () => {
+    const stagingFp = "e".repeat(64);
+    const initialDraft = makeDraft({
+      environments: [
+        {
+          environment: "staging",
+          fingerprint: stagingFp,
+          release: 1,
+          bundled: false,
+          recent: [],
+          healthy: true,
+        },
+        {
+          environment: "prod",
+          fingerprint: null,
+          release: null,
+          bundled: true,
+          recent: [],
+          healthy: true,
+        },
+      ],
+    });
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    const draftSpy = vi
+      .spyOn(vocabularyService, "draft")
+      .mockResolvedValue(initialDraft);
+    vi.spyOn(vocabularyService, "vocabularyFor").mockResolvedValue(
+      getBundledArtworkVocabulary(),
+    );
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+    const demandSpy = vi.spyOn(service, "demand").mockResolvedValue({
+      items: [demandRow()],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+    vi.spyOn(service, "candidates").mockResolvedValue(response([candidate()]));
+    vi.spyOn(vocabularyService, "saveWord").mockResolvedValue({
+      word: "scarred",
+      draftRevision: 4,
+    });
+
+    render(ArtworkCuration, {
+      props: {
+        service,
+        token: "admin",
+        vocabularyService,
+        storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+      },
+    });
+
+    await screen.findAllByTestId("artwork-proposal");
+    const initialDraftCalls = draftSpy.mock.calls.length;
+    const initialDemandCalls = demandSpy.mock.calls.length;
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Candidate words" }),
+    );
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /Add to vocabulary/ }),
+    );
+    await fireEvent.change(screen.getByLabelText("Kind of word"), {
+      target: { value: "feature" },
+    });
+    await fireEvent.click(
+      within(screen.getByRole("cell", { name: /Kind of word/ })).getByRole(
+        "button",
+        { name: "Add to vocabulary" },
+      ),
+    );
+
+    await vi.waitFor(() => {
+      expect(draftSpy.mock.calls.length).toBeGreaterThan(initialDraftCalls);
+      expect(demandSpy.mock.calls.length).toBeGreaterThan(initialDemandCalls);
+    });
   });
 });
 
@@ -1377,5 +1834,230 @@ describe("artwork curation: priority open in studio and staging vocabulary", () 
     } finally {
       digestSpy.mockRestore();
     }
+  });
+});
+
+describe("artwork curation: demand transparency and matcher filtering", () => {
+  function setupDemand(payload: {
+    items: unknown[];
+    truncated: boolean;
+    unmetTruncated?: boolean;
+    totals?: {
+      generated: number;
+      encountered: number;
+      unknown: number;
+      attributed: number;
+      delivered?: number;
+    };
+  }) {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(makeDraft());
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+    vi.spyOn(service, "demand").mockResolvedValue(payload);
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+    render(ArtworkCuration, {
+      props: { service, token: "admin", vocabularyService },
+    });
+  }
+
+  it("distinguishes exact-row truncation from unmet-row truncation and excludes notices from role='status'", async () => {
+    setupDemand({
+      items: [demandRow()],
+      truncated: true,
+      unmetTruncated: false,
+    });
+    await screen.findAllByTestId("artwork-proposal");
+    const notice = screen.getByTestId("demand-truncation-notice");
+    expect(notice.textContent).toContain("All unmet demand rows are included");
+    expect(notice.textContent).toContain("exact-match rows were truncated");
+    expect(notice.getAttribute("role")).toBeNull();
+    expect(screen.queryAllByRole("status")).toHaveLength(0);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Unmet demand" }));
+    const priorityNotice = await screen.findByTestId(
+      "demand-truncation-notice",
+    );
+    expect(priorityNotice.textContent).toContain(
+      "All unmet demand rows are ranked",
+    );
+    expect(priorityNotice.textContent).toContain(
+      "totals below cover every row",
+    );
+  });
+
+  it("surfaces unmet-row truncation when unmet rows themselves exceed 5,000", async () => {
+    setupDemand({
+      items: [demandRow()],
+      truncated: true,
+      unmetTruncated: true,
+    });
+    await screen.findAllByTestId("artwork-proposal");
+    const notice = screen.getByTestId("demand-truncation-notice");
+    expect(notice.textContent).toContain("Unmet demand rows exceed 5,000");
+    expect(notice.textContent).toContain("5,000 most observed unmet demand");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Unmet demand" }));
+    const priorityNotice = await screen.findByTestId(
+      "demand-truncation-notice",
+    );
+    expect(priorityNotice.textContent).toContain(
+      "Unmet demand rows exceed 5,000",
+    );
+    expect(priorityNotice.textContent).toContain(
+      "totals below cover every row",
+    );
+  });
+
+  it("shows a generic truncation notice when an older Worker omits unmetTruncated", async () => {
+    setupDemand({
+      items: [demandRow()],
+      truncated: true,
+    });
+    await screen.findAllByTestId("artwork-proposal");
+    const notice = screen.getByTestId("demand-truncation-notice");
+    expect(notice.textContent).toContain(
+      "Only the 5,000 most observed demand rows are included.",
+    );
+    expect(notice.textContent).not.toContain("All unmet demand rows");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Unmet demand" }));
+    const priorityNotice = await screen.findByTestId(
+      "demand-truncation-notice",
+    );
+    expect(priorityNotice.textContent).toContain(
+      "Only the 5,000 most observed demand rows are ranked",
+    );
+    expect(priorityNotice.textContent).not.toContain("All unmet demand rows");
+  });
+
+  it("explains stale-matcher and legacy exclusions on Proposals and zero-proposals state when all unmet demand is from older matchers", async () => {
+    const olderRow = {
+      ...demandRow(),
+      signature: "b".repeat(64),
+      matcherVersion: ARTWORK_MATCHER_VERSION - 1,
+      origin: "public-generator",
+      signalKind: "generated",
+      requestedGenre: "pirate",
+      matchedGenre: null,
+      observationCount: 12,
+    };
+    const legacyRow = {
+      ...demandRow(),
+      signature: "c".repeat(64),
+      catalogueVersion: null,
+      matcherVersion: null,
+      resolutionStatus: "legacy",
+      outcome: "unclassified",
+      gap: null,
+      candidateQuality: null,
+      selectionSource: null,
+      displayStatus: null,
+      observationCount: 9,
+    };
+    setupDemand({
+      items: [olderRow, legacyRow],
+      truncated: false,
+      unmetTruncated: false,
+    });
+
+    const emptyNotice = await screen.findByTestId(
+      "proposals-empty-stale-matcher",
+    );
+    expect(emptyNotice.textContent).toContain(
+      `no unmet demand from matcher v${ARTWORK_MATCHER_VERSION}`,
+    );
+    expect(emptyNotice.textContent).toContain("1 rows / 12 observations");
+    expect(emptyNotice.textContent).toContain("Unmet demand");
+
+    const matcherNotice = screen.getByTestId("proposals-matcher-notice");
+    expect(matcherNotice.textContent).toContain(
+      `1 rows (12 observations) from older matcher versions (v${ARTWORK_MATCHER_VERSION - 1})`,
+    );
+    expect(matcherNotice.textContent).toContain(
+      "1 legacy unclassified rows (9 observations)",
+    );
+    expect(matcherNotice.getAttribute("role")).toBeNull();
+  });
+
+  it("notes cross-version evaluation on Unmet demand and filters by Matcher version without changing totals", async () => {
+    const currentRow = {
+      ...demandRow(),
+      signature: "a".repeat(64),
+      matcherVersion: ARTWORK_MATCHER_VERSION,
+      origin: "public-generator",
+      signalKind: "generated",
+      requestedGenre: "pirate",
+      matchedGenre: null,
+      observationCount: 20,
+    };
+    const olderRow = {
+      ...demandRow(),
+      signature: "b".repeat(64),
+      knownCues: ["human", "merchant"],
+      matcherVersion: ARTWORK_MATCHER_VERSION - 1,
+      origin: "adventure",
+      signalKind: "encountered",
+      requestedGenre: "pirate",
+      matchedGenre: null,
+      observationCount: 5,
+    };
+    setupDemand({
+      items: [currentRow, olderRow],
+      truncated: false,
+      unmetTruncated: false,
+      totals: {
+        generated: 20,
+        encountered: 5,
+        unknown: 0,
+        attributed: 25,
+        delivered: 3,
+      },
+    });
+
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Unmet demand" }),
+    );
+    const notice = await screen.findByTestId("priority-matcher-notice");
+    expect(notice.textContent).toContain(
+      `1 rows (20 observations) on v${ARTWORK_MATCHER_VERSION}`,
+    );
+    expect(notice.textContent).toContain(
+      `1 rows (5 observations) on older versions (v${ARTWORK_MATCHER_VERSION - 1})`,
+    );
+    expect(notice.textContent).toContain(
+      "Proposals excludes older matcher versions",
+    );
+
+    const select = screen.getByLabelText(
+      "Matcher version",
+    ) as HTMLSelectElement;
+    expect(select.value).toBe("");
+    expect(
+      [...select.options].map((option) => option.textContent?.trim()),
+    ).toEqual([
+      "All versions",
+      `v${ARTWORK_MATCHER_VERSION} (current)`,
+      `v${ARTWORK_MATCHER_VERSION - 1}`,
+    ]);
+    const summaryText = () =>
+      screen.getByTestId("priority-summary").textContent!.replace(/\s+/g, " ");
+    expect(summaryText()).toContain("20 generated · 5 encountered");
+
+    await fireEvent.change(select, {
+      target: { value: String(ARTWORK_MATCHER_VERSION) },
+    });
+    expect(summaryText()).toContain("20 generated · 0 encountered");
+    expect(
+      screen.getByTestId("demand-totals").textContent!.replace(/\s+/g, " "),
+    ).toContain("20 generated and 5 encountered");
+
+    await fireEvent.change(select, {
+      target: { value: String(ARTWORK_MATCHER_VERSION - 1) },
+    });
+    expect(summaryText()).toContain("0 generated · 5 encountered");
   });
 });

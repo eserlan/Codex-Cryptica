@@ -66,11 +66,24 @@ describe("GET /api/artwork-vocabulary", () => {
     expect(await response.json()).toEqual(doc);
     expect(response.headers.get("Cache-Control")).toBe("public, max-age=300");
     expect(response.headers.get("ETag")).toBe(`"${doc.fingerprint}"`);
+    expect(response.headers.get("Access-Control-Expose-Headers")).toBe("ETag");
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe(origin);
-    const again = await get(env, "env=staging", {
-      "If-None-Match": `"${doc.fingerprint}"`,
+    for (const ifNoneMatch of [
+      `"${doc.fingerprint}"`,
+      `W/"${doc.fingerprint}"`,
+      `"other", W/"${doc.fingerprint}"`,
+    ]) {
+      const again = await get(env, "env=staging", {
+        "If-None-Match": ifNoneMatch,
+      });
+      expect(again.status).toBe(304);
+      expect(again.headers.get("Access-Control-Expose-Headers")).toBe("ETag");
+      expect(again.headers.get("ETag")).toBe(`"${doc.fingerprint}"`);
+    }
+    const mismatch = await get(env, "env=staging", {
+      "If-None-Match": `"${"0".repeat(64)}"`,
     });
-    expect(again.status).toBe(304);
+    expect(mismatch.status).toBe(200);
   });
 
   it("keeps the environments apart", async () => {
@@ -312,7 +325,7 @@ describe("release documents (schema version 2)", () => {
     expect(legacy.has(a.fingerprint)).toBe(true);
   });
 
-  it("leaves out a release whose tags do not fit this Worker's seed", async () => {
+  it("leaves out a release whose tags do not fit this Worker's seed and serves 404 even on If-None-Match", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const doc = await scarred();
     const location = seedArtwork.find((a) => a.type === "location")!;
@@ -325,6 +338,15 @@ describe("release documents (schema version 2)", () => {
     expect((await loadVocabularyRegistry(env, T0)).has(doc.fingerprint)).toBe(
       false,
     );
+    const uncached = await get(env);
+    expect(uncached.status).toBe(404);
+    expect(await uncached.json()).toEqual({ bundled: true });
+    const conditional = await get(env, "env=staging", {
+      "If-None-Match": `"${doc.fingerprint}"`,
+    });
+    expect(conditional.status).toBe(404);
+    expect(await conditional.json()).toEqual({ bundled: true });
+    expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });
 });

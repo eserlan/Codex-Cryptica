@@ -93,16 +93,128 @@ describe("AdminConsoleService: admin routes", () => {
     expect(error.status).toBe(503);
   });
 
-  it("reports an unreachable worker", async () => {
+  it("reports an unreachable worker with NETWORK_ERROR code", async () => {
     const service = new AdminConsoleService(
       vi.fn(async () => {
         throw new TypeError("offline");
       }) as typeof fetch,
       BASE,
     );
-    await expect(service.listReports("t", null)).rejects.toThrow(
-      "Could not reach the worker.",
+    const error = await service.listReports("t", null).catch((cause) => cause);
+    expect(error).toBeInstanceOf(AdminConsoleError);
+    expect(error.message).toBe("Could not reach the worker.");
+    expect(error.status).toBeUndefined();
+    expect(error.details).toEqual({ code: "NETWORK_ERROR" });
+  });
+
+  it("classifies client timeouts, TimeoutError, and non-JSON 504/524/502/503/499 responses", async () => {
+    class TestConsole extends AdminConsoleService {
+      post(
+        path: string,
+        options: { signal?: AbortSignal; timeoutMs?: number },
+      ) {
+        return this.call(path, "t", { method: "POST", ...options });
+      }
+    }
+
+    // 1. Client-side timeoutMs firing
+    const hangingService = new TestConsole(
+      vi.fn(
+        async (_input: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(new DOMException("Aborted", "AbortError")),
+            );
+          }),
+      ) as typeof fetch,
+      BASE,
     );
+    const clientTimeout = await hangingService
+      .post("/api/admin/artwork/generate", { timeoutMs: 10 })
+      .catch((cause) => cause);
+    expect(clientTimeout).toBeInstanceOf(AdminConsoleError);
+    expect(clientTimeout.status).toBe(504);
+    expect(clientTimeout.details).toEqual({ code: "CLIENT_TIMEOUT" });
+
+    // 2. Direct TimeoutError from fetch
+    const timeoutErrorService = new TestConsole(
+      vi.fn(async () => {
+        throw new DOMException("timed out", "TimeoutError");
+      }) as typeof fetch,
+      BASE,
+    );
+    const directTimeout = await timeoutErrorService
+      .post("/api/admin/artwork/generate", {})
+      .catch((cause) => cause);
+    expect(directTimeout).toBeInstanceOf(AdminConsoleError);
+    expect(directTimeout.status).toBe(504);
+    expect(directTimeout.details).toEqual({ code: "CLIENT_TIMEOUT" });
+
+    // 3. Caller abort rethrows AbortError even when timeoutMs is also passed
+    const callerController = new AbortController();
+    const abortingCall = hangingService.post("/api/admin/artwork/generate", {
+      signal: callerController.signal,
+      timeoutMs: 1_000,
+    });
+    callerController.abort();
+    await expect(abortingCall).rejects.toMatchObject({ name: "AbortError" });
+
+    // 3b. Client timeout & caller abort also cover stalled 200 and error response body reads
+    const stalledBodyService = new TestConsole(
+      vi.fn(async () => {
+        const stream = new ReadableStream<Uint8Array>({ start() {} });
+        return new Response(stream, {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }) as typeof fetch,
+      BASE,
+    );
+    const stalledBodyTimeout = await stalledBodyService
+      .post("/api/admin/artwork/generate", { timeoutMs: 15 })
+      .catch((cause) => cause);
+    expect(stalledBodyTimeout).toBeInstanceOf(AdminConsoleError);
+    expect(stalledBodyTimeout.status).toBe(504);
+    expect(stalledBodyTimeout.details).toEqual({ code: "CLIENT_TIMEOUT" });
+
+    const bodyAbortController = new AbortController();
+    const stalledErrorBodyService = new TestConsole(
+      vi.fn(async () => {
+        const stream = new ReadableStream<Uint8Array>({ start() {} });
+        return new Response(stream, {
+          status: 502,
+          headers: { "Content-Type": "application/json" },
+        });
+      }) as typeof fetch,
+      BASE,
+    );
+    const abortDuringBody = stalledErrorBodyService.post(
+      "/api/admin/artwork/generate",
+      { signal: bodyAbortController.signal, timeoutMs: 1_000 },
+    );
+    setTimeout(() => bodyAbortController.abort(), 5);
+    await expect(abortDuringBody).rejects.toMatchObject({ name: "AbortError" });
+
+    // 4. Non-JSON proxy/edge statuses
+    for (const [status, expectedCode] of [
+      [504, "UPSTREAM_TIMEOUT"],
+      [524, "UPSTREAM_TIMEOUT"],
+      [502, "UPSTREAM_ERROR"],
+      [503, "SERVICE_UNAVAILABLE"],
+      [499, "GENERATION_CANCELLED"],
+    ] as const) {
+      const { service } = serviceWith(
+        () =>
+          new Response(`<html>${status}</html>`, {
+            status,
+            headers: { "Content-Type": "text/html" },
+          }),
+      );
+      const err = await service.listReports("t", null).catch((cause) => cause);
+      expect(err).toBeInstanceOf(AdminConsoleError);
+      expect(err.status).toBe(status);
+      expect(err.details).toEqual({ code: expectedCode });
+    }
   });
 });
 

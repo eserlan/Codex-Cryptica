@@ -34,6 +34,17 @@ export interface PortraitGalleryFilters {
   demographic?: string;
 }
 
+export type AncestryCuePredicate = (cue: string) => boolean;
+
+export interface ActivePortraitFilters {
+  searchQuery: string;
+  type: ArtworkAssetType | "all";
+  genre: string;
+  role: string;
+  ancestry: string;
+  demographic: string;
+}
+
 const TYPE_LABELS: Record<ArtworkAssetType, string> = {
   npc: "Characters",
   monster: "Monsters",
@@ -81,9 +92,12 @@ export function formatTypeLabel(type: ArtworkAssetType): string {
 }
 
 /** Builds a concise, human-readable title from an asset's primary cues. */
-export function formatPortraitTitle(asset: ArtworkAsset): string {
-  const ancestries = asset.primaryCues.filter(isNpcAncestryCue);
-  const roles = asset.primaryCues.filter((cue) => !isNpcAncestryCue(cue));
+export function formatPortraitTitle(
+  asset: ArtworkAsset,
+  isAncestryCue: AncestryCuePredicate = isNpcAncestryCue,
+): string {
+  const ancestries = asset.primaryCues.filter(isAncestryCue);
+  const roles = asset.primaryCues.filter((cue) => !isAncestryCue(cue));
   const ordered = [...ancestries, ...roles];
   if (ordered.length > 0) {
     return ordered.map(formatCueLabel).join(" ");
@@ -127,6 +141,7 @@ function incrementCount(map: Map<string, number>, key: string): void {
 /** Derives dynamic filter facets from the available gallery assets. */
 export function extractGalleryFacets(
   assets: readonly ArtworkAsset[],
+  isAncestryCue: AncestryCuePredicate = isNpcAncestryCue,
 ): GalleryFacets {
   const typeCounts = new Map<ArtworkAssetType, number>();
   const genreCounts = new Map<string, number>();
@@ -141,7 +156,7 @@ export function extractGalleryFacets(
       incrementCount(genreCounts, genre);
     }
     for (const cue of asset.primaryCues) {
-      if (isNpcAncestryCue(cue)) {
+      if (isAncestryCue(cue)) {
         incrementCount(ancestryCounts, cue);
       } else {
         incrementCount(roleCounts, cue);
@@ -166,12 +181,16 @@ export function extractGalleryFacets(
   };
 }
 
-function matchesSearchQuery(asset: ArtworkAsset, query: string): boolean {
+function matchesSearchQuery(
+  asset: ArtworkAsset,
+  query: string,
+  isAncestryCue: AncestryCuePredicate,
+): boolean {
   if (!query) return true;
   const haystacks = [
     asset.id,
     asset.alt,
-    formatPortraitTitle(asset),
+    formatPortraitTitle(asset, isAncestryCue),
     ...asset.genres,
     ...asset.genres.map(formatGenreLabel),
     ...asset.primaryCues,
@@ -212,6 +231,7 @@ function matchesFacetValue(
 function matchesPortraitFilters(
   asset: ArtworkAsset,
   filters: NormalizedPortraitFilters,
+  isAncestryCue: AncestryCuePredicate,
 ): boolean {
   if (filters.type !== "all" && asset.type !== filters.type) return false;
   return (
@@ -220,10 +240,10 @@ function matchesPortraitFilters(
     matchesFacetCue(
       asset.primaryCues,
       filters.role,
-      (c) => !isNpcAncestryCue(c),
+      (c) => !isAncestryCue(c),
     ) &&
-    matchesFacetCue(asset.primaryCues, filters.ancestry, isNpcAncestryCue) &&
-    matchesSearchQuery(asset, filters.query)
+    matchesFacetCue(asset.primaryCues, filters.ancestry, isAncestryCue) &&
+    matchesSearchQuery(asset, filters.query, isAncestryCue)
   );
 }
 
@@ -231,6 +251,7 @@ function matchesPortraitFilters(
 export function filterGalleryAssets(
   assets: readonly ArtworkAsset[],
   filters: PortraitGalleryFilters,
+  isAncestryCue: AncestryCuePredicate = isNpcAncestryCue,
 ): ArtworkAsset[] {
   const normalized: NormalizedPortraitFilters = {
     query: (filters.searchQuery ?? "").trim().toLowerCase(),
@@ -240,7 +261,43 @@ export function filterGalleryAssets(
     ancestry: filters.ancestry ?? "all",
     demographic: filters.demographic ?? "all",
   };
-  return assets.filter((asset) => matchesPortraitFilters(asset, normalized));
+  return assets.filter((asset) =>
+    matchesPortraitFilters(asset, normalized, isAncestryCue),
+  );
+}
+
+function hasFacetOption(
+  options: readonly GalleryFacetOption[],
+  selected: string,
+): boolean {
+  return (
+    selected === "all" || options.some((option) => option.value === selected)
+  );
+}
+
+/**
+ * Preserves valid user filter selections when the runtime catalogue resolves
+ * and safely resets any selection whose facet option no longer exists.
+ */
+export function reconcileGalleryFilters(
+  filters: ActivePortraitFilters,
+  facets: GalleryFacets,
+): ActivePortraitFilters {
+  return {
+    searchQuery: filters.searchQuery,
+    type:
+      facets.showTypeFilter && hasFacetOption(facets.types, filters.type)
+        ? filters.type
+        : "all",
+    genre: hasFacetOption(facets.genres, filters.genre) ? filters.genre : "all",
+    role: hasFacetOption(facets.roles, filters.role) ? filters.role : "all",
+    ancestry: hasFacetOption(facets.ancestries, filters.ancestry)
+      ? filters.ancestry
+      : "all",
+    demographic: hasFacetOption(facets.demographics, filters.demographic)
+      ? filters.demographic
+      : "all",
+  };
 }
 
 /**

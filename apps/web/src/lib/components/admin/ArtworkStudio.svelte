@@ -2,24 +2,28 @@
   /**
    * Generate → encode → publish for one approved proposal. The generated image
    * and its variants live only in this component until they are published;
-   * closing it aborts generation and drops them.
+   * closing it aborts generation and drops them. Publishing uploads both
+   * variants and adds the catalogue entry to the vocabulary draft, so the next
+   * release ships it with no code change.
    */
   import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
   import type { ArtProposal } from "@codex/adventure-artwork-engine/curation";
+  import type { ArtworkVocabulary } from "@codex/adventure-artwork-engine/vocabulary";
   import { ARTWORK_ID_PATTERN } from "schema";
   import { AdminConsoleError } from "#lib/services/admin/admin-console.js";
   import {
     base64ToBlob,
-    checkSeedEntry,
+    catalogueEntry,
+    checkCatalogueEntry,
     housePrompt,
     nextFreeId,
     orientationFor,
-    seedEntry,
     suggestedAlt,
     type ArtworkCurationService,
     type ArtworkQuality,
     type PublishedVariant,
   } from "#lib/services/admin/artwork-curation.js";
+  import type { ArtworkVocabularyService } from "#lib/services/admin/artwork-vocabulary.js";
   import {
     encodeVariants,
     type EncodedVariant,
@@ -27,15 +31,26 @@
 
   let {
     service,
+    vocabularyService,
     token,
     proposal,
     catalogue,
+    vocabulary,
+    reviewer,
+    onadded,
     onclose,
   }: {
     service: ArtworkCurationService;
+    vocabularyService: ArtworkVocabularyService;
     token: string;
     proposal: ArtProposal;
+    /** Every asset an id may clash with: the live catalogue and the draft's additions. */
     catalogue: readonly ArtworkAsset[];
+    /** Active vocabulary release for feature/custom cue extraction and validation. */
+    vocabulary?: ArtworkVocabulary;
+    /** Recorded on the draft change; publishing waits until it is entered. */
+    reviewer: string;
+    onadded?: (asset: ArtworkAsset) => void;
     onclose: () => void;
   } = $props();
 
@@ -57,15 +72,17 @@
     null,
   );
   let generatedPrompt = $state<string | null>(null);
+  let generatedModel = $state<string | null>(null);
   let variantUrls = $state<Record<"preview" | "display", string> | null>(null);
   let published = $state<Record<
     "preview" | "display",
     PublishedVariant
   > | null>(null);
   let publishedId = $state<string | null>(null);
-  let copied = $state(false);
+  let adding = $state(false);
+  let added = $state(false);
+  let addError = $state("");
   let controller: AbortController | null = null;
-  let copyTimer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
 
   let objectUrls: string[] = [];
@@ -86,13 +103,13 @@
     variantUrls = null;
     variants = null;
     generatedPrompt = null;
+    generatedModel = null;
   }
 
   $effect(() => {
     return () => {
       disposed = true;
       controller?.abort();
-      clearTimeout(copyTimer);
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
       objectUrls = [];
     };
@@ -103,8 +120,50 @@
       ? cause.message
       : fallback;
 
+  const GENERATION_CODE_MESSAGES: Record<string, string> = {
+    GENERATION_CANCELLED:
+      "Image generation was cancelled before finishing. Try again.",
+    UPSTREAM_TIMEOUT:
+      "Image generation timed out. Try again or switch quality to medium.",
+    CLIENT_TIMEOUT:
+      "Image generation timed out. Try again or switch quality to medium.",
+    NETWORK_ERROR:
+      "Could not reach the worker due to a network error. Check your connection and try again.",
+  };
+
+  const GENERATION_STATUS_CODES: Record<number, string> = {
+    499: "GENERATION_CANCELLED",
+    504: "UPSTREAM_TIMEOUT",
+    524: "UPSTREAM_TIMEOUT",
+  };
+
+  function generationFailure(cause: unknown): string {
+    if (cause instanceof AdminConsoleError) {
+      const code =
+        cause.details?.code ?? GENERATION_STATUS_CODES[cause.status ?? 0];
+      if (code && code in GENERATION_CODE_MESSAGES) {
+        return GENERATION_CODE_MESSAGES[code];
+      }
+      if (cause.status === 502 || code === "UPSTREAM_ERROR") {
+        return cause.message || "The image service returned an error.";
+      }
+      return cause.message;
+    }
+    if (cause instanceof Error) {
+      if (cause.name === "AbortError") {
+        return GENERATION_CODE_MESSAGES.GENERATION_CANCELLED;
+      }
+      if (cause.name === "TimeoutError") {
+        return GENERATION_CODE_MESSAGES.CLIENT_TIMEOUT;
+      }
+      return cause.message;
+    }
+    return "Generation failed.";
+  }
+
   async function generateAndEncode(signal: AbortSignal): Promise<void> {
     const sentPrompt = prompt.trim();
+    const actor = reviewer.trim();
     const result = await service.generate(
       token,
       {
@@ -112,6 +171,7 @@
         orientation,
         quality,
         proposalKey: proposal.key,
+        ...(actor ? { reviewer: actor } : {}),
       },
       signal,
     );
@@ -124,6 +184,8 @@
     if (disposed) return;
     variants = encoded;
     generatedPrompt = sentPrompt;
+    generatedModel =
+      typeof result.model === "string" ? result.model.trim() || null : null;
     const previewUrl = track(encoded.preview.blob);
     const displayUrl = track(encoded.display.blob);
     if (previewUrl && displayUrl) {
@@ -142,7 +204,7 @@
       await generateAndEncode(controller.signal);
     } catch (cause) {
       if (!disposed && !controller.signal.aborted) {
-        error = failure(cause, "Generation failed.");
+        error = generationFailure(cause);
       }
     } finally {
       if (!disposed) generating = false;
@@ -150,15 +212,19 @@
     }
   }
 
+  // Once published, the id is this artwork's own, even when the catalogue lists it.
   const idProblem = $derived(
-    !ARTWORK_ID_PATTERN.test(id)
-      ? "Use <prefix>-<genre>-<name>-NN, lower case."
-      : existingIds.has(id)
-        ? "That id is already in the catalogue."
-        : "",
+    published
+      ? ""
+      : !ARTWORK_ID_PATTERN.test(id)
+        ? "Use <prefix>-<genre>-<name>-NN, lower case."
+        : existingIds.has(id)
+          ? "That id is already in the catalogue."
+          : "",
   );
   const canPublish = $derived(
-    variants !== null &&
+    reviewer.trim().length > 0 &&
+      variants !== null &&
       !published &&
       !publishing &&
       !generating &&
@@ -172,17 +238,20 @@
     publishing = true;
     error = "";
     try {
+      const actor = reviewer.trim() || undefined;
       const display = await service.upload(
         token,
         publishId,
         "display",
         variants.display.blob,
+        actor,
       );
       const preview = await service.upload(
         token,
         publishId,
         "preview",
         variants.preview.blob,
+        actor,
       );
       if (display.auditFailed || preview.auditFailed) {
         warning = "Published, but the audit log could not record it.";
@@ -194,40 +263,57 @@
     } finally {
       publishing = false;
     }
+    if (published) await addToCatalogue();
+  }
+
+  /** Adds the published entry to the draft. A retry sends the same entry again. */
+  async function addToCatalogue() {
+    if (!entry || adding || added) return;
+    addError = "";
+    if (entryProblem) {
+      addError = `The catalogue would reject this entry: ${entryProblem}`;
+      return;
+    }
+    const asset = entry;
+    adding = true;
+    try {
+      const result = await vocabularyService.addAsset(token, asset, {
+        reviewer: reviewer.trim(),
+      });
+      if (disposed) return;
+      if (result.auditFailed)
+        warning = "Added, but the audit log could not record it.";
+      added = true;
+      onadded?.(asset);
+    } catch (cause) {
+      if (!disposed)
+        addError = failure(
+          cause,
+          "Could not add the artwork to the catalogue draft.",
+        );
+    } finally {
+      if (!disposed) adding = false;
+    }
   }
 
   const entry = $derived(
     published && generatedPrompt
-      ? seedEntry({
+      ? catalogueEntry({
           proposal,
           id: publishedId ?? id,
           alt,
           prompt: generatedPrompt,
+          ...(generatedModel ? { model: generatedModel } : {}),
           date: new Date().toISOString().slice(0, 10),
           preview: published.preview,
           display: published.display,
+          ...(vocabulary ? { vocabulary } : {}),
         })
       : null,
   );
   const entryProblem = $derived(
-    entry ? checkSeedEntry(entry, catalogue) : null,
+    entry ? checkCatalogueEntry(entry, catalogue, vocabulary) : null,
   );
-  const snippet = $derived(
-    entry
-      ? `${JSON.stringify(entry, null, 2).replace(/^(\s*)"([A-Za-z]\w*)":/gm, "$1$2:")},`
-      : "",
-  );
-
-  async function copySnippet() {
-    try {
-      await navigator.clipboard.writeText(snippet);
-      copied = true;
-      clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => (copied = false), 2000);
-    } catch {
-      error = "Could not copy; select the text instead.";
-    }
-  }
 
   const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`;
 </script>
@@ -329,8 +415,11 @@
     onclick={() => void publish()}
   >
     <span class="icon-[lucide--upload] h-3 w-3" aria-hidden="true"></span>
-    {publishing ? "Publishing…" : "Publish to R2"}
+    {publishing ? "Publishing…" : "Publish"}
   </button>
+  {#if !reviewer.trim() && !published}
+    <p class="mt-1 text-xs">Enter your reviewer name above to publish.</p>
+  {/if}
 {/snippet}
 
 {#snippet result(done: Record<"preview" | "display", PublishedVariant>)}
@@ -351,29 +440,27 @@
       </li>
     {/each}
   </ul>
-  {#if entryProblem}
-    <p class="mt-2 text-xs" role="alert">
-      The catalogue would reject this entry: {entryProblem}
+  {#if added}
+    <p class="mt-2 text-xs" role="status" data-testid="catalogue-added">
+      Added to the catalogue draft. Publish a release from Vocabulary → Release
+      to ship it, to staging first.
     </p>
+  {:else if adding}
+    <p class="mt-2 text-xs" role="status">Adding to the catalogue draft…</p>
+  {:else if addError}
+    <div class="mt-2 flex items-center gap-2 text-xs">
+      <p role="alert">{addError}</p>
+      <button
+        type="button"
+        class="ml-auto inline-flex items-center gap-1 rounded border border-theme-text px-2 py-0.5 hover:underline"
+        onclick={() => void addToCatalogue()}
+      >
+        <span class="icon-[lucide--rotate-ccw] h-3 w-3" aria-hidden="true"
+        ></span>
+        Try again
+      </button>
+    </div>
   {/if}
-  <div class="mt-2 flex items-center gap-2 text-xs">
-    <span
-      >Paste into <code
-        >packages/adventure-artwork-engine/src/catalogue/seed.ts</code
-      ></span
-    >
-    <button
-      type="button"
-      class="ml-auto inline-flex items-center gap-1 rounded border border-theme-text px-2 py-0.5 hover:underline"
-      onclick={() => void copySnippet()}
-    >
-      <span class="icon-[lucide--copy] h-3 w-3" aria-hidden="true"></span>
-      {copied ? "Copied" : "Copy"}
-    </button>
-  </div>
-  <pre
-    class="mt-1 max-h-80 overflow-auto rounded border border-theme-border p-2 text-xs"
-    data-testid="seed-snippet">{snippet}</pre>
 {/snippet}
 
 <section

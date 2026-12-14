@@ -1,5 +1,36 @@
 import type { Env } from "./env";
-import { getCorsHeaders } from "./cors";
+import { getCorsHeaders, type CorsEnv } from "./cors";
+import { json } from "./cloud-backup-http";
+
+export interface RateLimiterBinding {
+  limit: (options: { key: string }) => Promise<{ success: boolean }>;
+}
+
+export async function enforceAdminArtworkGenerateRateLimit(
+  request: Request,
+  env: CorsEnv & { ADMIN_ARTWORK_GENERATE_RATE_LIMITER?: RateLimiterBinding },
+): Promise<Response | null> {
+  const limiter = env.ADMIN_ARTWORK_GENERATE_RATE_LIMITER;
+  if (!limiter) return null;
+
+  const ip = request.headers.get("CF-Connecting-IP") || "anonymous";
+  const { success } = await limiter.limit({ key: ip });
+  if (success) return null;
+
+  return json(
+    request,
+    {
+      error: {
+        message:
+          "Too many artwork generation requests. Please try again later.",
+        code: "RATE_LIMITED",
+      },
+    },
+    429,
+    { "Retry-After": "60" },
+    env,
+  );
+}
 
 export async function enforcePublishRateLimit(
   request: Request,

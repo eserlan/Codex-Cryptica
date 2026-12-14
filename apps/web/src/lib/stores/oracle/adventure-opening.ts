@@ -101,6 +101,11 @@ export class AdventureOpening {
     const validated = this.validatedNewSession(sessionInput);
     this.state.starting = true;
     try {
+      try {
+        this.runtime.deps.warmArtworkCatalogue();
+      } catch {
+        // Artwork warming is optional and non-blocking.
+      }
       const created = await this.withStartScene(validated, startSceneId);
       this.runtime.activeRestoreRequest += 1;
       this.state.composerMode = "play";

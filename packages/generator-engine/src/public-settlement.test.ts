@@ -305,6 +305,33 @@ describe("parseSettlementResponse", () => {
   it("throws on malformed JSON", () => {
     expect(() => parseSettlementResponse("nope", resolved)).toThrow();
   });
+
+  it("asks for and validates bounded visualCues on AI responses while omitting them locally", () => {
+    expect(buildSettlementPrompt({}, "", seededRng(1)).userMessage).toContain(
+      '"visualCues"',
+    );
+    const out = parseSettlementResponse(
+      JSON.stringify({
+        title: "Saltmere",
+        content: "x",
+        lore: "y",
+        labels: ["rpg-location"],
+        visualCues: [
+          " Walled ",
+          "cliffside",
+          "walled",
+          "too many words here",
+          7,
+        ],
+      }),
+      resolved,
+    );
+    expect(out.visualCues).toEqual(["walled", "cliffside"]);
+    expect(out.labels).toEqual(["rpg-location"]);
+    expect(generateSettlementLocal({}, seededRng(1))).not.toHaveProperty(
+      "visualCues",
+    );
+  });
 });
 
 describe("generateSettlementLocal — scale-aware prose (#2536 refinement)", () => {

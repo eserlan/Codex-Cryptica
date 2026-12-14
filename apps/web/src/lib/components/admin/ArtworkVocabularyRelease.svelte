@@ -114,6 +114,10 @@
         </li>
         <li>Retired words: {changes.retired.join(", ") || "none"}</li>
         <li>Retagged assets: {changes.retagged.join(", ") || "none"}</li>
+        <li>New artwork: {changes.newArtwork.join(", ") || "none"}</li>
+        {#if changes.removedArtwork.length}
+          <li>Removed artwork: {changes.removedArtwork.join(", ")}</li>
+        {/if}
       </ul>
     {/if}
   </section>

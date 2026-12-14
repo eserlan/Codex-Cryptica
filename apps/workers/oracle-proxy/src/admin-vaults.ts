@@ -1,3 +1,4 @@
+import { runAdminHandler } from "./admin-access";
 import { readSuspensionMarker } from "./suspension";
 import {
   PREFIX as BACKUP_PREFIX,
@@ -20,7 +21,7 @@ const PUBLISHED_PREFIX = "published/";
 /** Keeps each request to ~150 R2 operations, well inside a Worker's budget. */
 export const ADMIN_VAULT_PAGE_SIZE = 50;
 
-export interface AdminVaultRow {
+interface AdminVaultRow {
   id: string;
   title: string;
   sizeBytes: number;
@@ -127,6 +128,56 @@ async function loadPage(
   };
 }
 
+async function dispatchAdminVaultRoute(
+  request: Request,
+  env: CloudBackupEnv,
+  pathname: string,
+): Promise<Response> {
+  // Same answer for a wrong token and an unknown path, as on the other admin
+  // routes, so probing learns nothing.
+  if (!(await isAdmin(request, env))) {
+    return json(request, { error: { message: "Not found" } }, 404, {}, env);
+  }
+  if (request.method !== "GET") {
+    return json(
+      request,
+      { error: { message: "Method not allowed" } },
+      405,
+      {},
+      env,
+    );
+  }
+  if (!env.BUCKET) {
+    return json(
+      request,
+      { error: { message: "Storage unavailable" } },
+      500,
+      {},
+      env,
+    );
+  }
+  const cursor = new URL(request.url).searchParams.get("cursor") || undefined;
+  if (pathname === "/api/admin/vaults/backups") {
+    return json(
+      request,
+      await loadPage(env, BACKUP_PREFIX, cursor, backupRow),
+      200,
+      {},
+      env,
+    );
+  }
+  if (pathname === "/api/admin/vaults/published") {
+    return json(
+      request,
+      await loadPage(env, PUBLISHED_PREFIX, cursor, publishedRow),
+      200,
+      {},
+      env,
+    );
+  }
+  return json(request, { error: { message: "Not found" } }, 404, {}, env);
+}
+
 /** GET /api/admin/vaults/{backups|published}?cursor= */
 export async function handleAdminVaultRoutes(
   request: Request,
@@ -134,26 +185,7 @@ export async function handleAdminVaultRoutes(
   pathname: string,
 ): Promise<Response | null> {
   if (!pathname.startsWith("/api/admin/vaults/")) return null;
-  // Same answer for a wrong token and an unknown path, as on the other admin
-  // routes, so probing learns nothing.
-  if (!isAdmin(request, env)) {
-    return json(request, { error: { message: "Not found" } }, 404);
-  }
-  if (request.method !== "GET") {
-    return json(request, { error: { message: "Method not allowed" } }, 405);
-  }
-  if (!env.BUCKET) {
-    return json(request, { error: { message: "Storage unavailable" } }, 500);
-  }
-  const cursor = new URL(request.url).searchParams.get("cursor") || undefined;
-  if (pathname === "/api/admin/vaults/backups") {
-    return json(request, await loadPage(env, BACKUP_PREFIX, cursor, backupRow));
-  }
-  if (pathname === "/api/admin/vaults/published") {
-    return json(
-      request,
-      await loadPage(env, PUBLISHED_PREFIX, cursor, publishedRow),
-    );
-  }
-  return json(request, { error: { message: "Not found" } }, 404);
+  return runAdminHandler(request, env, () =>
+    dispatchAdminVaultRoute(request, env, pathname),
+  );
 }

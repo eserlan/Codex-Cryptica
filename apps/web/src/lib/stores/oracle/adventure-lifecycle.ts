@@ -50,6 +50,11 @@ export class AdventureLifecycle {
     if (!isRequestCurrent()) return;
     const readOnly = isReadOnlyLoad(loaded);
     if (await this.openUnavailable(loaded.session, isRequestCurrent)) return;
+    try {
+      this.runtime.deps.warmArtworkCatalogue();
+    } catch {
+      // Artwork warming is optional and non-blocking.
+    }
     const opened = await this.acquireAndRefreshOpenedSession(
       vaultId,
       sessionId,

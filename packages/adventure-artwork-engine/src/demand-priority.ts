@@ -55,6 +55,7 @@ export interface PriorityObservation {
   quality: UnmetQuality;
   observations: number;
   candidateId?: string | null;
+  matcherVersion?: number | null;
 }
 
 export interface PriorityOptions {

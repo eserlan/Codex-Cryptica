@@ -16,6 +16,9 @@ describe("artwork controls", () => {
         restore: vi.fn(),
       },
     });
+    expect(
+      screen.getByRole("group", { name: "Location illustration controls" }),
+    ).toBeTruthy();
     await fireEvent.click(
       screen.getByRole("button", { name: "Choose another" }),
     );

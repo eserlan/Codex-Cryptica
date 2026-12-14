@@ -1,3 +1,4 @@
+import type { ArtworkAsset } from "../catalogue";
 import {
   ARTWORK_VOCABULARY_FACETS,
   type ArtworkAssetTagOverride,
@@ -26,6 +27,11 @@ export interface ArtworkVocabulary {
   };
   /** Tag overrides by `id@version`. Empty unless the document is a release. */
   readonly assetTags: ReadonlyMap<string, ArtworkAssetTagOverride>;
+  /**
+   * Catalogue entries the release adds to the seed, unparsed. Read them only
+   * through `effectiveArtworkAssets` after `fitsCatalogue` accepted the release.
+   */
+  readonly assets: readonly ArtworkAsset[];
   /** Words a release removed on purpose. */
   readonly retired: ReadonlySet<string>;
   readonly artworkSynonyms: ReadonlyMap<string, string>;
@@ -132,6 +138,11 @@ export function compileArtworkVocabulary(
       (doc.schemaVersion === 2 ? doc.assetTags : []).map(
         (tags) => [`${tags.id}@${tags.version}`, tags] as const,
       ),
+    ),
+    assets: Object.freeze(
+      doc.schemaVersion === 2
+        ? ([...(doc.assets ?? [])] as unknown as ArtworkAsset[])
+        : [],
     ),
     retired: new Set(doc.schemaVersion === 2 ? doc.retired : []),
     artworkSynonyms,

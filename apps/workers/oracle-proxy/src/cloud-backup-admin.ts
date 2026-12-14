@@ -36,7 +36,7 @@ export async function handleCloudBackupAdminDelete(
   env: CloudBackupEnv,
   backupId: string,
 ): Promise<Response> {
-  const authError = checkAdminAccess(request, env);
+  const authError = await checkAdminAccess(request, env);
   if (authError) return authError;
 
   const record = await readManifest(env, backupId);
@@ -75,7 +75,7 @@ export async function handleCloudBackupAdminLookup(
   request: Request,
   env: CloudBackupEnv,
 ): Promise<Response> {
-  const authError = checkAdminAccess(request, env);
+  const authError = await checkAdminAccess(request, env);
   if (authError) return authError;
 
   let body: any;
@@ -153,7 +153,7 @@ export async function handleCloudBackupAdminStats(
   request: Request,
   env: CloudBackupEnv,
 ): Promise<Response> {
-  const authError = checkAdminAccess(request, env);
+  const authError = await checkAdminAccess(request, env);
   if (authError) return authError;
 
   const stats: StatsAccumulator = {
@@ -249,7 +249,7 @@ export async function handleCloudBackupReissueCode(
   env: CloudBackupEnv,
   backupId: string,
 ): Promise<Response> {
-  const authError = checkAdminAccess(request, env);
+  const authError = await checkAdminAccess(request, env);
   if (authError) return authError;
 
   const ownerCode = generateOwnerCode();

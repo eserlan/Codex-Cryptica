@@ -51,6 +51,8 @@ export interface ComputeTurnArtworkRevealsOptions {
   theme?: string;
   catalogue?: readonly ArtworkAsset[];
   reintroduceAfterTurns?: number;
+  /** Invoked when `catalogue` is omitted, `peek()` is null, and `get()` settles with assets. */
+  onCatalogueReady?: (assets: readonly ArtworkAsset[]) => void;
 }
 
 function escapeRegExp(value: string): string {
@@ -379,6 +381,24 @@ function partitionCharacterReveals(
   return { npcs, ...(monsters.length ? { monsters } : {}) };
 }
 
+function resolveSyncCatalogue(
+  explicitCatalogue: readonly ArtworkAsset[] | undefined,
+  onCatalogueReady?: (assets: readonly ArtworkAsset[]) => void,
+): readonly ArtworkAsset[] {
+  if (explicitCatalogue !== undefined) return explicitCatalogue;
+  const peeked = defaultArtworkCatalogue.peek();
+  if (peeked !== null) return peeked;
+  if (onCatalogueReady) {
+    void defaultArtworkCatalogue
+      .get()
+      .then((assets) => {
+        if (assets) onCatalogueReady(assets);
+      })
+      .catch(() => {});
+  }
+  return [];
+}
+
 export function computeTurnArtworkReveals(
   options: ComputeTurnArtworkRevealsOptions,
 ): Map<number, TurnArtworkReveal> {
@@ -389,8 +409,9 @@ export function computeTurnArtworkReveals(
     entities,
     enabled,
     theme,
-    catalogue = defaultArtworkCatalogue.peek() ?? [],
+    catalogue: explicitCatalogue,
     reintroduceAfterTurns = DEFAULT_REINTRODUCE_NPC_AFTER_TURNS,
+    onCatalogueReady,
   } = options;
 
   if (!enabled || !session || session.vaultId !== activeVaultId) {
@@ -401,6 +422,8 @@ export function computeTurnArtworkReveals(
     (a, b) => a.sequence - b.sequence,
   );
   if (turns.length === 0) return reveals;
+
+  const catalogue = resolveSyncCatalogue(explicitCatalogue, onCatalogueReady);
 
   const activeChars = seedInitialActiveChars(session, turns);
   const ctx: TurnNpcResolutionContext = {
@@ -451,4 +474,26 @@ export function computeTurnArtworkReveals(
   }
 
   return reveals;
+}
+
+/** Async sibling that awaits `defaultArtworkCatalogue.get()` once when enabled and unloaded. */
+export async function resolveTurnArtworkReveals(
+  options: Omit<ComputeTurnArtworkRevealsOptions, "onCatalogueReady">,
+): Promise<Map<number, TurnArtworkReveal>> {
+  const { enabled, session, activeVaultId } = options;
+  if (!enabled || !session || session.vaultId !== activeVaultId) {
+    return new Map();
+  }
+  if ((session.turns ?? []).length === 0) {
+    return new Map();
+  }
+  const catalogue =
+    options.catalogue ??
+    defaultArtworkCatalogue.peek() ??
+    (await defaultArtworkCatalogue.get().catch(() => null)) ??
+    [];
+  return computeTurnArtworkReveals({
+    ...options,
+    catalogue,
+  });
 }

@@ -3,10 +3,13 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import {
   ARTWORK_IMAGE_MODEL,
+  GENERATE_TIMEOUT_MS,
   handleAdminArtworkGenerate,
   variantProblem,
   type AdminArtworkEnv,
 } from "../admin-artwork";
+import { readAdminOriginRows } from "../artwork-demand-origin-query";
+import { handleArtworkDemandGet } from "../artwork-demand-query";
 import { handleAdminRoutes } from "../admin-routes";
 import { webpDimensions } from "../webp-dimensions";
 import { Bucket } from "./r2-memory-bucket";
@@ -342,7 +345,12 @@ describe("admin artwork: demand", () => {
       attributed: 42,
       delivered: 9,
     });
-    expect(body.items).toHaveLength(4);
+    expect(body.items).toHaveLength(3);
+    expect(body.truncated).toBe(false);
+    expect(body.unmetTruncated).toBe(false);
+    expect(
+      body.items.some((item: any) => item.displayStatus === "failed"),
+    ).toBe(false);
     expect(body.items[0]).toMatchObject({
       observationCount: 40,
       origin: "public-generator",
@@ -354,6 +362,317 @@ describe("admin artwork: demand", () => {
       observationCount: 4,
       signalKind: null,
     });
+  });
+
+  it("rejects invalid demand row limits in readAdminOriginRows", async () => {
+    const d1 = fakeD1([]);
+    for (const bad of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      await expect(readAdminOriginRows(d1.db as any, bad)).rejects.toThrow(
+        "Invalid demand row limit",
+      );
+    }
+  });
+
+  it("prioritizes unmet demand and cross-genre exact rows before exact matches under the 5,000-row cap while keeping full totals", async () => {
+    const sqlite = new DatabaseSync(":memory:");
+    for (const name of [
+      "0002_artwork_cue_demand.sql",
+      "0003_artwork_demand_versions.sql",
+      "0004_artwork_demand_outcomes.sql",
+      "0005_artwork_demand_origin.sql",
+      "0007_artwork_demand_vocabulary.sql",
+    ]) {
+      sqlite.exec(
+        readFileSync(
+          new URL(`../../migrations/${name}`, import.meta.url),
+          "utf8",
+        ),
+      );
+    }
+    const insertV4 = sqlite.prepare(
+      `INSERT INTO artwork_cue_demand_v4 (
+        signature,type,genre,known_cues,unmapped_cues,demographic_cues,matched_asset_id,
+        hit_count,last_seen_at,catalogue_version,matcher_version,resolution_status,
+        outcome,gap,candidate_quality,selection_source,selected_asset_type,display_status,
+        origin,signal_kind,requested_genre,matched_genre,environment
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    );
+    const cat = "a".repeat(64);
+    const sig = (prefix: string, i: number) =>
+      `${prefix}${i.toString(16).padStart(64 - prefix.length, "0")}`;
+
+    sqlite.exec("BEGIN");
+    try {
+      // 5,010 high-hit same-genre exact rows that previously starved unmet demand.
+      for (let i = 0; i < 5010; i++) {
+        insertV4.run(
+          sig("1", i),
+          "npc",
+          "fantasy",
+          '["smith"]',
+          "[]",
+          "[]",
+          "npc-fantasy-smith-01",
+          500 + (i % 10),
+          "2026-12-01T10:00:00.000Z",
+          cat,
+          11,
+          "catalogue-match",
+          "exact",
+          "none",
+          "exact",
+          "catalogue",
+          "npc",
+          "not-observed",
+          "public-generator",
+          "generated",
+          "fantasy",
+          "fantasy",
+          "production",
+        );
+      }
+      // High-hit delivery rows (loaded + failed) excluded from items, counted in totals.delivered.
+      insertV4.run(
+        sig("2", 1),
+        "npc",
+        "fantasy",
+        '["smith"]',
+        "[]",
+        "[]",
+        "npc-fantasy-smith-01",
+        9000,
+        "2026-12-01T10:00:00.000Z",
+        cat,
+        11,
+        "catalogue-match",
+        "exact",
+        "none",
+        "exact",
+        "catalogue",
+        "npc",
+        "loaded",
+        "adventure",
+        "encountered",
+        "fantasy",
+        "fantasy",
+        "production",
+      );
+      insertV4.run(
+        sig("2", 2),
+        "npc",
+        "fantasy",
+        '["smith"]',
+        "[]",
+        "[]",
+        "npc-fantasy-smith-01",
+        8000,
+        "2026-12-01T10:00:00.000Z",
+        cat,
+        11,
+        "catalogue-match",
+        "exact",
+        "none",
+        "exact",
+        "catalogue",
+        "npc",
+        "failed",
+        "adventure",
+        "encountered",
+        "fantasy",
+        "fantasy",
+        "production",
+      );
+      // Low-hit unmet rows + cross-genre exact row that MUST survive the 5,000-row cap.
+      insertV4.run(
+        sig("3", 1),
+        "npc",
+        "fantasy",
+        '["smith"]',
+        "[]",
+        "[]",
+        null,
+        2,
+        "2026-12-01T10:00:00.000Z",
+        cat,
+        11,
+        "no-match",
+        "catalogue-gap",
+        "catalogue-gap",
+        "none",
+        "none",
+        null,
+        "not-observed",
+        "adventure",
+        "encountered",
+        "fantasy",
+        null,
+        "production",
+      );
+      insertV4.run(
+        sig("3", 2),
+        "npc",
+        "science-fiction",
+        '["innkeeper"]',
+        "[]",
+        "[]",
+        "npc-sf-innkeeper-01",
+        1,
+        "2026-12-01T10:00:00.000Z",
+        cat,
+        11,
+        "catalogue-match",
+        "exact",
+        "none",
+        "exact",
+        "catalogue",
+        "npc",
+        "not-observed",
+        "public-generator",
+        "generated",
+        "cyberpunk",
+        "science-fiction",
+        "production",
+      );
+      sqlite.exec("COMMIT");
+    } catch (cause) {
+      sqlite.exec("ROLLBACK");
+      throw cause;
+    }
+
+    const db = {
+      prepare: (query: string) => ({
+        bind: (...values: unknown[]) => ({
+          run: async () => ({ success: true }),
+          all: async <T>() => ({
+            results: sqlite
+              .prepare(query)
+              .all(...(values as SQLInputValue[])) as T[],
+          }),
+        }),
+      }),
+    };
+    const env = makeEnv({ ANSWER_AGGREGATES: db as any });
+    const { status, body } = await call(
+      env,
+      "GET",
+      "/api/admin/artwork/demand",
+    );
+    // Public /api/artwork-demand/v4 stays unchanged.
+    const publicResp = await handleArtworkDemandGet(
+      new Request("https://example.test/api/artwork-demand/v4?limit=5"),
+      env as any,
+    );
+    const publicBody = (await publicResp.json()) as { items: any[] };
+    sqlite.close();
+
+    expect(status).toBe(200);
+    expect(body.items).toHaveLength(5000);
+    expect(body.truncated).toBe(true);
+    expect(body.unmetTruncated).toBe(false);
+    expect(
+      body.items.some(
+        (i: any) =>
+          i.displayStatus === "loaded" || i.displayStatus === "failed",
+      ),
+    ).toBe(false);
+    const returnedSignatures = new Set(body.items.map((i: any) => i.signature));
+    expect(returnedSignatures.has(sig("3", 1))).toBe(true);
+    expect(returnedSignatures.has(sig("3", 2))).toBe(true);
+    expect(body.totals.delivered).toBe(17000);
+    expect(body.totals.encountered).toBe(2);
+    expect(body.totals.generated).toBeGreaterThan(2_500_000);
+    // Public v4 endpoint still returns top hit_count first (no unmet-tier sorting).
+    expect(publicResp.status).toBe(200);
+    expect(publicBody.items[0].signature.startsWith("1")).toBe(true);
+  });
+
+  it("sets unmetTruncated=true and returns top 5,000 unmet rows when unmet demand exceeds 5,000", async () => {
+    const sqlite = new DatabaseSync(":memory:");
+    for (const name of [
+      "0002_artwork_cue_demand.sql",
+      "0003_artwork_demand_versions.sql",
+      "0004_artwork_demand_outcomes.sql",
+      "0005_artwork_demand_origin.sql",
+      "0007_artwork_demand_vocabulary.sql",
+    ]) {
+      sqlite.exec(
+        readFileSync(
+          new URL(`../../migrations/${name}`, import.meta.url),
+          "utf8",
+        ),
+      );
+    }
+    const insertV4 = sqlite.prepare(
+      `INSERT INTO artwork_cue_demand_v4 (
+        signature,type,genre,known_cues,unmapped_cues,demographic_cues,matched_asset_id,
+        hit_count,last_seen_at,catalogue_version,matcher_version,resolution_status,
+        outcome,gap,candidate_quality,selection_source,selected_asset_type,display_status,
+        origin,signal_kind,requested_genre,matched_genre,environment
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    );
+    const cat = "a".repeat(64);
+    const sig = (i: number) => i.toString(16).padStart(64, "0");
+
+    sqlite.exec("BEGIN");
+    try {
+      for (let i = 1; i <= 5005; i++) {
+        insertV4.run(
+          sig(i),
+          "npc",
+          "fantasy",
+          '["smith"]',
+          "[]",
+          "[]",
+          null,
+          i,
+          "2026-12-01T10:00:00.000Z",
+          cat,
+          11,
+          "no-match",
+          "catalogue-gap",
+          "catalogue-gap",
+          "none",
+          "none",
+          null,
+          "not-observed",
+          "public-generator",
+          "generated",
+          "fantasy",
+          null,
+          "production",
+        );
+      }
+      sqlite.exec("COMMIT");
+    } catch (cause) {
+      sqlite.exec("ROLLBACK");
+      throw cause;
+    }
+
+    const db = {
+      prepare: (query: string) => ({
+        bind: (...values: unknown[]) => ({
+          run: async () => ({ success: true }),
+          all: async <T>() => ({
+            results: sqlite
+              .prepare(query)
+              .all(...(values as SQLInputValue[])) as T[],
+          }),
+        }),
+      }),
+    };
+    const { status, body } = await call(
+      makeEnv({ ANSWER_AGGREGATES: db as any }),
+      "GET",
+      "/api/admin/artwork/demand",
+    );
+    sqlite.close();
+
+    expect(status).toBe(200);
+    expect(body.items).toHaveLength(5000);
+    expect(body.truncated).toBe(true);
+    expect(body.unmetTruncated).toBe(true);
+    expect(body.items[0].observationCount).toBe(5005);
+    expect(body.items[4999].observationCount).toBe(6);
   });
 
   it("reports a missing database", async () => {
@@ -612,8 +931,202 @@ describe("admin artwork: generate", () => {
       fetchImpl as unknown as typeof fetch,
     );
     expect(response.status).toBe(499);
+    expect(await response.json()).toEqual({
+      error: { message: "Generation cancelled", code: "GENERATION_CANCELLED" },
+    });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(auditActions(env)).toEqual([]);
+  });
+
+  it("keeps GENERATE_TIMEOUT_MS below Cloudflare's 100s edge timeout and times out stalled fetches and JSON body reads with 504 UPSTREAM_TIMEOUT", async () => {
+    expect(GENERATE_TIMEOUT_MS).toBe(85_000);
+    expect(GENERATE_TIMEOUT_MS).toBeLessThan(100_000);
+
+    const env = makeEnv();
+    const stalledFetch = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () => {
+            reject(
+              init.signal?.reason ?? new DOMException("aborted", "AbortError"),
+            );
+          });
+        }),
+    );
+    const headerTimeout = await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        headers: { Origin: "https://staging.codexcryptica.com" },
+        body: JSON.stringify(valid),
+      }),
+      env,
+      stalledFetch as unknown as typeof fetch,
+      15,
+    );
+    expect(headerTimeout.status).toBe(504);
+    expect(headerTimeout.headers.get("Access-Control-Allow-Origin")).toBe(
+      "https://staging.codexcryptica.com",
+    );
+    expect(await headerTimeout.json()).toEqual({
+      error: {
+        message: "The image service timed out.",
+        code: "UPSTREAM_TIMEOUT",
+      },
+    });
+
+    const stalledBodyFetch = vi.fn(async () => {
+      const stream = new ReadableStream<Uint8Array>({
+        start() {},
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    const bodyTimeout = await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        headers: { Origin: "https://staging.codexcryptica.com" },
+        body: JSON.stringify(valid),
+      }),
+      env,
+      stalledBodyFetch as unknown as typeof fetch,
+      15,
+    );
+    expect(bodyTimeout.status).toBe(504);
+    expect(await bodyTimeout.json()).toEqual({
+      error: {
+        message: "The image service timed out.",
+        code: "UPSTREAM_TIMEOUT",
+      },
+    });
+
+    const controller = new AbortController();
+    const cancelDuringBodyFetch = vi.fn(async () => {
+      const stream = new ReadableStream<Uint8Array>({
+        start() {
+          setTimeout(() => controller.abort(), 5);
+        },
+      });
+      return new Response(stream, { status: 200 });
+    });
+    const bodyCancelled = await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        body: JSON.stringify(valid),
+        signal: controller.signal,
+      }),
+      env,
+      cancelDuringBodyFetch as unknown as typeof fetch,
+      1_000,
+    );
+    expect(bodyCancelled.status).toBe(499);
+    expect(await bodyCancelled.json()).toEqual({
+      error: { message: "Generation cancelled", code: "GENERATION_CANCELLED" },
+    });
+    expect(auditActions(env)).toEqual([]);
+  });
+
+  it("enforces ADMIN_ARTWORK_GENERATE_RATE_LIMITER with CORS-safe 429 RATE_LIMITED and runs auth before rate limiting", async () => {
+    const limit = vi.fn(async () => ({ success: false }));
+    const fetchImpl = vi.fn();
+    const env = makeEnv({
+      ALLOWED_ORIGINS: "https://staging.codexcryptica.com",
+      ADMIN_ARTWORK_GENERATE_RATE_LIMITER: { limit },
+    });
+
+    // Unauthenticated callers still receive 404 before rate limiting runs.
+    const unauth = await handleAdminRoutes(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer wrong",
+          Origin: "https://staging.codexcryptica.com",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(valid),
+      }),
+      env,
+      "/api/admin/artwork/generate",
+      { fetchImpl: fetchImpl as unknown as typeof fetch },
+    );
+    expect(unauth?.status).toBe(404);
+    expect(limit).not.toHaveBeenCalled();
+
+    // Authenticated requests hitting the limiter get CORS-safe 429 RATE_LIMITED.
+    const limited = await handleAdminRoutes(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${ADMIN_TOKEN}`,
+          Origin: "https://staging.codexcryptica.com",
+          "CF-Connecting-IP": "203.0.113.10",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(valid),
+      }),
+      env,
+      "/api/admin/artwork/generate",
+      { fetchImpl: fetchImpl as unknown as typeof fetch },
+    );
+    expect(limited?.status).toBe(429);
+    expect(limited?.headers.get("Access-Control-Allow-Origin")).toBe(
+      "https://staging.codexcryptica.com",
+    );
+    expect(limited?.headers.get("Retry-After")).toBe("60");
+    expect(await limited?.json()).toEqual({
+      error: {
+        message:
+          "Too many artwork generation requests. Please try again later.",
+        code: "RATE_LIMITED",
+      },
+    });
+    expect(limit).toHaveBeenCalledWith({ key: "203.0.113.10" });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(auditActions(env)).toEqual([]);
+  });
+
+  it("records normalized, bounded actor from body reviewer or X-Admin-Actor header on artwork.generate", async () => {
+    const env = makeEnv();
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ data: [{ b64_json: "AAAA" }] })),
+    );
+
+    await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        headers: { "X-Admin-Actor": "Header Operator" },
+        body: JSON.stringify({
+          ...valid,
+          reviewer: `  Mira\nVoss   ${"x".repeat(80)}`,
+        }),
+      }),
+      env,
+      fetchImpl as unknown as typeof fetch,
+    );
+
+    await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        headers: { "X-Admin-Actor": "  Alex\tRowan  " },
+        body: JSON.stringify(valid),
+      }),
+      env,
+      fetchImpl as unknown as typeof fetch,
+    );
+
+    const entries = auditActions(env);
+    expect(entries).toHaveLength(2);
+    const bodyActorEntry = entries.find((e) =>
+      String(e.actor ?? "").startsWith("Mira Voss"),
+    );
+    const headerActorEntry = entries.find((e) => e.actor === "Alex Rowan");
+    expect(bodyActorEntry?.actor).toHaveLength(64);
+    expect(headerActorEntry).toMatchObject({
+      action: "artwork.generate",
+      actor: "Alex Rowan",
+    });
   });
 });
 
@@ -645,6 +1158,43 @@ describe("admin artwork: upload", () => {
     expect(auditActions(env).map((entry) => entry.action)).toEqual([
       "artwork.upload",
     ]);
+    expect(auditActions(env)[0]).toMatchObject({
+      action: "artwork.upload",
+      target: { kind: "artwork", id: "npc-fantasy-smith-03-display" },
+      key: body.key,
+      sha256: body.sha256,
+    });
+    expect(auditActions(env)[0]).not.toHaveProperty("actor");
+  });
+
+  it("records normalized actor from X-Admin-Actor on artwork.upload", async () => {
+    const env = makeEnv();
+    const bytes = webp(768, 1024);
+    const response = await handleAdminRoutes(
+      new Request(
+        "https://example.test/api/admin/artwork/assets/npc-fantasy-smith-04/display",
+        {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${ADMIN_TOKEN}`,
+            "X-Admin-Actor": "  Mira\tVoss  ",
+          },
+          body: bytes,
+        },
+      ),
+      env,
+      "/api/admin/artwork/assets/npc-fantasy-smith-04/display",
+    );
+    expect(response?.status).toBe(200);
+    const payload = (await response?.json()) as { key: string; sha256: string };
+    const [entry] = auditActions(env);
+    expect(entry).toMatchObject({
+      action: "artwork.upload",
+      target: { kind: "artwork", id: "npc-fantasy-smith-04-display" },
+      actor: "Mira Voss",
+      key: payload.key,
+      sha256: payload.sha256,
+    });
   });
 
   it("is idempotent for identical bytes", async () => {

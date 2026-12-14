@@ -1,7 +1,11 @@
 import { ORIGIN_DEMAND_PROTOCOL } from "@codex/adventure-artwork-engine/demand";
 import { appendAuditEntry } from "./admin-audit";
 import type { D1DatabaseLike } from "./answer-aggregates";
-import { dimensions, readOriginRows } from "./artwork-demand-origin-query";
+import {
+  dimensions,
+  isUnmetOriginRow,
+  readAdminOriginRows,
+} from "./artwork-demand-origin-query";
 import { registryForRows, summarizeRows } from "./artwork-demand-query";
 import { json } from "./cloud-backup-http";
 import type { CloudBackupEnv } from "./cloud-backup-storage";
@@ -13,8 +17,13 @@ import {
   type CurationReviewState,
   type ArtworkGenerateRequest,
   artworkOrientationForId,
+  normalizeAdminActor,
   type ArtworkVariantName,
 } from "../../../../packages/schema/src/admin-artwork";
+import {
+  enforceAdminArtworkGenerateRateLimit,
+  type RateLimiterBinding,
+} from "./rate-limiting";
 import { webpDimensions } from "./webp-dimensions";
 
 /**
@@ -33,6 +42,7 @@ import { webpDimensions } from "./webp-dimensions";
 export interface AdminArtworkEnv extends CloudBackupEnv {
   OPENAI_API_KEY?: string;
   ANSWER_AGGREGATES?: D1DatabaseLike;
+  ADMIN_ARTWORK_GENERATE_RATE_LIMITER?: RateLimiterBinding;
 }
 
 const MAX_DEMAND_ROWS = 5000;
@@ -43,16 +53,39 @@ const MAX_GENERATE_BODY_BYTES = 16 * 1024;
 const MAX_REVIEW_WRITE_ATTEMPTS = 5;
 const OPENAI_IMAGES_URL = "https://api.openai.com/v1/images/generations";
 export const ARTWORK_IMAGE_MODEL = "gpt-image-2";
-/** High-quality portraits can take over a minute. */
-const GENERATE_TIMEOUT_MS = 180_000;
+/** Keep below Cloudflare's ~100 s edge response timeout so timeouts return CORS JSON instead of a 524 page. */
+export const GENERATE_TIMEOUT_MS = 85_000;
 const IMMUTABLE = "public, max-age=31536000, immutable";
 
-function fail(request: Request, message: string, status: number) {
-  return json(request, { error: { message } }, status);
+function fail(
+  request: Request,
+  message: string,
+  status: number,
+  env: AdminArtworkEnv = {},
+  code?: string,
+) {
+  return json(
+    request,
+    { error: { message, ...(code ? { code } : {}) } },
+    status,
+    {},
+    env,
+  );
 }
 
-function withAudit(request: Request, body: object, audited: boolean) {
-  return json(request, audited ? body : { ...body, auditFailed: true });
+function withAudit(
+  request: Request,
+  body: object,
+  audited: boolean,
+  env: AdminArtworkEnv = {},
+) {
+  return json(
+    request,
+    audited ? body : { ...body, auditFailed: true },
+    200,
+    {},
+    env,
+  );
 }
 
 async function readBoundedBody(
@@ -202,31 +235,41 @@ export async function handleAdminArtworkDemand(
   request: Request,
   env: AdminArtworkEnv,
 ): Promise<Response> {
-  if (!env.ANSWER_AGGREGATES) return fail(request, "Database unavailable", 500);
+  if (!env.ANSWER_AGGREGATES) {
+    return fail(request, "Database unavailable", 500, env);
+  }
   try {
-    const { results, totals } = await readOriginRows(
+    const { results, totals } = await readAdminOriginRows(
       env.ANSWER_AGGREGATES,
-      "",
-      [],
       MAX_DEMAND_ROWS + 1,
     );
+    const truncated = results.length > MAX_DEMAND_ROWS;
+    const unmetTruncated =
+      truncated && isUnmetOriginRow(results[MAX_DEMAND_ROWS]!);
     const rows = results.slice(0, MAX_DEMAND_ROWS);
     const summary = summarizeRows(
       rows,
       ORIGIN_DEMAND_PROTOCOL,
       await registryForRows(env, rows),
     );
-    return json(request, {
-      ...summary,
-      items: summary.items.map((item, index) => ({
-        ...item,
-        ...dimensions(rows[index]!),
-      })),
-      totals,
-      truncated: results.length > MAX_DEMAND_ROWS,
-    });
+    return json(
+      request,
+      {
+        ...summary,
+        items: summary.items.map((item, index) => ({
+          ...item,
+          ...dimensions(rows[index]!),
+        })),
+        totals,
+        truncated,
+        unmetTruncated,
+      },
+      200,
+      {},
+      env,
+    );
   } catch {
-    return fail(request, "Artwork demand unavailable", 500);
+    return fail(request, "Artwork demand unavailable", 500, env);
   }
 }
 
@@ -236,14 +279,20 @@ export async function handleAdminArtworkReviewsGet(
   env: AdminArtworkEnv,
 ): Promise<Response> {
   const object = await env.BUCKET.get(REVIEWS_KEY);
-  if (!object) return json(request, { reviews: {} });
+  if (!object) return json(request, { reviews: {} }, 200, {}, env);
   try {
-    return json(request, {
-      reviews: CurationReviewsSchema.parse(JSON.parse(await object.text())),
-    });
+    return json(
+      request,
+      {
+        reviews: CurationReviewsSchema.parse(JSON.parse(await object.text())),
+      },
+      200,
+      {},
+      env,
+    );
   } catch {
     // A damaged file must not block curation; it is replaced on next save.
-    return json(request, { reviews: {}, damaged: true });
+    return json(request, { reviews: {}, damaged: true }, 200, {}, env);
   }
 }
 
@@ -258,6 +307,7 @@ export async function handleAdminArtworkReviewsPut(
       request,
       body.error === "too-large" ? "Review body too large" : "Invalid reviews",
       body.error === "too-large" ? 413 : 400,
+      env,
     );
   }
   const input = body.value as
@@ -265,22 +315,59 @@ export async function handleAdminArtworkReviewsPut(
     | undefined;
   const requested = parseReviewMap(input?.reviews);
   const base = parseReviewMap(input?.baseReviews ?? {});
-  if (!requested || !base) return fail(request, "Invalid reviews", 400);
+  if (!requested || !base) return fail(request, "Invalid reviews", 400, env);
   const result = await saveReviewChanges(env, reviewChanges(base, requested));
   if (result.kind === "saved")
-    return json(request, { reviews: result.reviews });
-  if (result.kind === "too-many") return fail(request, "Too many reviews", 400);
-  if (result.kind === "invalid") return fail(request, "Invalid reviews", 400);
+    return json(request, { reviews: result.reviews }, 200, {}, env);
+  if (result.kind === "too-many")
+    return fail(request, "Too many reviews", 400, env);
+  if (result.kind === "invalid")
+    return fail(request, "Invalid reviews", 400, env);
   return fail(
     request,
     "Review changed concurrently; reload and try again",
     409,
+    env,
   );
 }
 
-async function openAiError(response: Response): Promise<string> {
-  const message = await response
-    .json()
+function isTimeoutFailure(timeoutSignal: AbortSignal, cause: unknown): boolean {
+  return (
+    timeoutSignal.aborted ||
+    (cause as { name?: string } | null)?.name === "TimeoutError"
+  );
+}
+
+async function readJsonResponse(
+  response: Response,
+  signal: AbortSignal,
+): Promise<unknown> {
+  if (signal.aborted) throw signal.reason;
+  const jsonPromise = response.json();
+  // Prevent unhandled rejection if abort wins the race and body cancellation rejects later.
+  jsonPromise.catch(() => {});
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([jsonPromise, aborted]);
+  } catch (cause) {
+    if (signal.aborted) {
+      await response.body?.cancel().catch(() => {});
+    }
+    throw cause;
+  } finally {
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+  }
+}
+
+async function openAiError(
+  response: Response,
+  signal: AbortSignal,
+): Promise<string> {
+  const message = await readJsonResponse(response, signal)
     .then((body: any) => body?.error?.message)
     .catch(() => undefined);
   return typeof message === "string" && message
@@ -288,11 +375,40 @@ async function openAiError(response: Response): Promise<string> {
     : `Image generation failed (${response.status}).`;
 }
 
+function generationAbortOrTimeout(
+  request: Request,
+  env: AdminArtworkEnv,
+  timeoutSignal: AbortSignal,
+  cause?: unknown,
+): Response | null {
+  if (request.signal.aborted) {
+    return fail(
+      request,
+      "Generation cancelled",
+      499,
+      env,
+      "GENERATION_CANCELLED",
+    );
+  }
+  if (isTimeoutFailure(timeoutSignal, cause)) {
+    return fail(
+      request,
+      "The image service timed out.",
+      504,
+      env,
+      "UPSTREAM_TIMEOUT",
+    );
+  }
+  return null;
+}
+
 async function requestGeneratedImage(
   request: Request,
   env: AdminArtworkEnv,
   input: ArtworkGenerateRequest,
   fetchImpl: typeof fetch,
+  signal: AbortSignal,
+  timeoutSignal: AbortSignal,
 ): Promise<{ response: Response } | { error: Response }> {
   try {
     const response = await fetchImpl(OPENAI_IMAGES_URL, {
@@ -308,34 +424,83 @@ async function requestGeneratedImage(
         quality: input.quality,
         n: 1,
       }),
-      signal: AbortSignal.any([
-        request.signal,
-        AbortSignal.timeout(GENERATE_TIMEOUT_MS),
-      ]),
+      signal,
     });
     return { response };
   } catch (cause) {
-    if (request.signal.aborted)
-      return { error: fail(request, "Generation cancelled", 499) };
-    const timedOut = (cause as Error)?.name === "TimeoutError";
-    const error = timedOut
-      ? fail(request, "The image service timed out.", 504)
-      : fail(request, "Could not reach the image service.", 502);
-    return { error };
+    const aborted = generationAbortOrTimeout(
+      request,
+      env,
+      timeoutSignal,
+      cause,
+    );
+    return {
+      error:
+        aborted ??
+        fail(
+          request,
+          "Could not reach the image service.",
+          502,
+          env,
+          "UPSTREAM_ERROR",
+        ),
+    };
+  }
+}
+
+async function readGeneratedBody(
+  request: Request,
+  env: AdminArtworkEnv,
+  response: Response,
+  signal: AbortSignal,
+  timeoutSignal: AbortSignal,
+): Promise<{ body: any } | { error: Response }> {
+  try {
+    const body = await readJsonResponse(response, signal);
+    const aborted = generationAbortOrTimeout(request, env, timeoutSignal);
+    return aborted ? { error: aborted } : { body };
+  } catch (cause) {
+    const aborted = generationAbortOrTimeout(
+      request,
+      env,
+      timeoutSignal,
+      cause,
+    );
+    return aborted ? { error: aborted } : { body: null };
   }
 }
 
 async function generatedImage(
   request: Request,
+  env: AdminArtworkEnv,
   response: Response,
+  signal: AbortSignal,
+  timeoutSignal: AbortSignal,
 ): Promise<string | Response> {
-  if (request.signal.aborted) return fail(request, "Generation cancelled", 499);
-  if (!response.ok) return fail(request, await openAiError(response), 502);
-  const body = (await response.json().catch(() => null)) as any;
-  if (request.signal.aborted) return fail(request, "Generation cancelled", 499);
-  const image = body?.data?.[0]?.b64_json;
+  const preCheck = generationAbortOrTimeout(request, env, timeoutSignal);
+  if (preCheck) return preCheck;
+  if (!response.ok) {
+    const errorMessage = await openAiError(response, signal);
+    const aborted = generationAbortOrTimeout(request, env, timeoutSignal);
+    return aborted ?? fail(request, errorMessage, 502, env, "UPSTREAM_ERROR");
+  }
+  const parsed = await readGeneratedBody(
+    request,
+    env,
+    response,
+    signal,
+    timeoutSignal,
+  );
+  if ("error" in parsed) return parsed.error;
+  const image = parsed.body?.data?.[0]?.b64_json;
   if (typeof image !== "string" || !image)
-    return fail(request, "The image service returned no image.", 502);
+    return fail(
+      request,
+      "The image service returned no image.",
+      502,
+      env,
+      "UPSTREAM_ERROR",
+    );
   return image;
 }
 
@@ -344,9 +509,19 @@ export async function handleAdminArtworkGenerate(
   request: Request,
   env: AdminArtworkEnv,
   fetchImpl: typeof fetch = fetch,
+  timeoutMs = GENERATE_TIMEOUT_MS,
 ): Promise<Response> {
+  const limited = await enforceAdminArtworkGenerateRateLimit(request, env);
+  if (limited) return limited;
+
   if (!env.OPENAI_API_KEY) {
-    return fail(request, "Image generation is not configured.", 503);
+    return fail(
+      request,
+      "Image generation is not configured.",
+      503,
+      env,
+      "IMAGE_GENERATION_UNCONFIGURED",
+    );
   }
   const parsedBody = await readJson(request, MAX_GENERATE_BODY_BYTES);
   if ("error" in parsedBody)
@@ -356,19 +531,56 @@ export async function handleAdminArtworkGenerate(
         ? "Generation request too large"
         : "Invalid generation request",
       parsedBody.error === "too-large" ? 413 : 400,
+      env,
+      parsedBody.error === "too-large"
+        ? "PAYLOAD_TOO_LARGE"
+        : "INVALID_REQUEST",
     );
   const parsed = ArtworkGenerateRequestSchema.safeParse(parsedBody.value);
-  if (!parsed.success) return fail(request, "Invalid generation request", 400);
+  if (!parsed.success) {
+    return fail(
+      request,
+      "Invalid generation request",
+      400,
+      env,
+      "INVALID_REQUEST",
+    );
+  }
   const input = parsed.data;
-  const provider = await requestGeneratedImage(request, env, input, fetchImpl);
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const signal = AbortSignal.any([request.signal, timeoutSignal]);
+  const provider = await requestGeneratedImage(
+    request,
+    env,
+    input,
+    fetchImpl,
+    signal,
+    timeoutSignal,
+  );
   if ("error" in provider) return provider.error;
-  const image = await generatedImage(request, provider.response);
+  const image = await generatedImage(
+    request,
+    env,
+    provider.response,
+    signal,
+    timeoutSignal,
+  );
   if (image instanceof Response) return image;
+  const actor = normalizeAdminActor(
+    input.reviewer,
+    request.headers.get("X-Admin-Actor"),
+  );
   const audited = await appendAuditEntry(env, {
     action: "artwork.generate",
     target: { kind: "artwork", id: input.proposalKey.slice(0, 200) },
+    ...(actor ? { actor } : {}),
   });
-  return withAudit(request, { image, model: ARTWORK_IMAGE_MODEL }, audited);
+  return withAudit(
+    request,
+    { image, model: ARTWORK_IMAGE_MODEL },
+    audited,
+    env,
+  );
 }
 
 function hex(buffer: ArrayBuffer): string {
@@ -402,9 +614,9 @@ export async function handleAdminArtworkUpload(
   variant: string,
 ): Promise<Response> {
   if (!ARTWORK_ID_PATTERN.test(id))
-    return fail(request, "Invalid artwork id", 400);
+    return fail(request, "Invalid artwork id", 400, env);
   if (variant !== "preview" && variant !== "display") {
-    return fail(request, "Invalid variant", 400);
+    return fail(request, "Invalid variant", 400, env);
   }
   const rule = ARTWORK_VARIANT_SIZES[artworkOrientationForId(id)][variant];
   const maxBytes = rule.bytes;
@@ -414,13 +626,14 @@ export async function handleAdminArtworkUpload(
       request,
       body.error === "too-large" ? "Upload too large" : "Invalid upload body",
       body.error === "too-large" ? 413 : 400,
+      env,
     );
   }
   const bytes = body.bytes;
   const buffer = new ArrayBuffer(bytes.byteLength);
   new Uint8Array(buffer).set(bytes);
   const problem = variantProblem(id, variant, bytes);
-  if (problem) return fail(request, problem, 400);
+  if (problem) return fail(request, problem, 400, env);
 
   const sha256 = hex(await crypto.subtle.digest("SHA-256", buffer));
   const key = `adventure-artwork/${id}-${variant}-${sha256.slice(0, 12)}.webp`;
@@ -436,14 +649,18 @@ export async function handleAdminArtworkUpload(
   // Content-addressed: the same bytes always land on the same key, so an
   // existing object is this image and is never overwritten.
   if (await env.BUCKET.head(key)) {
-    return json(request, { ...result, existed: true });
+    return json(request, { ...result, existed: true }, 200, {}, env);
   }
   await env.BUCKET.put(key, buffer, {
     httpMetadata: { contentType: "image/webp", cacheControl: IMMUTABLE },
   });
+  const actor = normalizeAdminActor(request.headers.get("X-Admin-Actor"));
   const audited = await appendAuditEntry(env, {
     action: "artwork.upload",
     target: { kind: "artwork", id: `${id}-${variant}` },
+    key,
+    sha256,
+    ...(actor ? { actor } : {}),
   });
-  return withAudit(request, { ...result, existed: false }, audited);
+  return withAudit(request, { ...result, existed: false }, audited, env);
 }

@@ -29,6 +29,10 @@ const DEFAULT_ALLOWED_ORIGINS = [
   "http://127.0.0.1",
 ];
 
+export const CORS_ALLOW_HEADERS =
+  "Content-Type, Authorization, X-Requested-With, X-Turnstile-Token, X-Filename, X-Codex-Automation-Key, X-Codex-Device-Id, X-Admin-Actor, If-None-Match";
+export const CORS_ALLOW_METHODS = "GET, POST, PUT, DELETE, OPTIONS";
+
 export function handleCorsPreflight(request: Request, env: CorsEnv): Response {
   const headers = new Headers();
   const origin = request.headers.get("Origin") || "";
@@ -36,15 +40,10 @@ export function handleCorsPreflight(request: Request, env: CorsEnv): Response {
     headers.set("Access-Control-Allow-Origin", origin);
   }
 
-  headers.set(
-    "Access-Control-Allow-Headers",
-    "Content-Type, Authorization, X-Requested-With, X-Turnstile-Token, X-Filename, X-Codex-Automation-Key, X-Codex-Device-Id",
-  );
-  headers.set(
-    "Access-Control-Allow-Methods",
-    "GET, POST, PUT, DELETE, OPTIONS",
-  );
+  headers.set("Access-Control-Allow-Headers", CORS_ALLOW_HEADERS);
+  headers.set("Access-Control-Allow-Methods", CORS_ALLOW_METHODS);
   headers.set("Access-Control-Max-Age", "86400");
+  headers.set("Vary", "Origin");
 
   return new Response(null, { status: 204, headers });
 }
@@ -59,18 +58,65 @@ export function getCorsHeaders(
     : {};
 }
 
+function ensureVaryOrigin(headers: Headers): void {
+  const existing = headers.get("Vary");
+  if (!existing) {
+    headers.set("Vary", "Origin");
+    return;
+  }
+  const tokens = existing.split(",").map((part) => part.trim().toLowerCase());
+  if (!tokens.includes("origin")) {
+    headers.append("Vary", "Origin");
+  }
+}
+
+function applyCorsMutation(
+  request: Request,
+  env: CorsEnv,
+  response: Response,
+  extra?: (headers: Headers) => void,
+): Response {
+  const origin = request.headers.get("Origin") || "";
+  const mutate = (headers: Headers) => {
+    if (isOriginAllowed(origin, env)) {
+      headers.set("Access-Control-Allow-Origin", origin);
+    } else {
+      headers.delete("Access-Control-Allow-Origin");
+    }
+    extra?.(headers);
+    ensureVaryOrigin(headers);
+  };
+  try {
+    mutate(response.headers);
+    return response;
+  } catch {
+    const headers = new Headers(response.headers);
+    mutate(headers);
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  }
+}
+
 export function withCorsHeaders(
   request: Request,
   env: CorsEnv,
   response: Response,
 ): Response {
-  for (const [name, value] of Object.entries(
-    getCorsHeaders(request.headers, env),
-  )) {
-    response.headers.set(name, value);
-  }
-  response.headers.append("Vary", "Origin");
-  return response;
+  return applyCorsMutation(request, env, response);
+}
+
+export function withAdminCors(
+  request: Request,
+  env: CorsEnv,
+  response: Response,
+): Response {
+  return applyCorsMutation(request, env, response, (headers) => {
+    headers.set("Access-Control-Allow-Headers", CORS_ALLOW_HEADERS);
+    headers.set("Access-Control-Allow-Methods", CORS_ALLOW_METHODS);
+  });
 }
 
 export function isOriginAllowed(origin: string, env: CorsEnv): boolean {

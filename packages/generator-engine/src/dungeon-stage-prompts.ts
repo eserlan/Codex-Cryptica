@@ -88,7 +88,8 @@ Required JSON schema:
   "sectorBriefs": [
     // EXACTLY ${plan.length} entries, ids copied exactly, in this order: ${plan.join(", ")}
     { "id": "sector-1", "brief": "One sentence: this area's role in the delve and how it connects to the history or secret." }
-  ]
+  ],
+  "visualCues": ["3-8 short lowercase cues (one or two words each) describing the dungeon's visual character: architecture, environment, lighting, atmosphere, or striking feature (e.g. flooded, catacomb, obsidian, bioluminescent, ruined). Must agree with the content. No names."]
 }`;
 }
 

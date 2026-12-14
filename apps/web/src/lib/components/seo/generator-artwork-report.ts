@@ -1,5 +1,6 @@
 import {
-  artworkGenreForLabel,
+  artworkGenreForTheme,
+  isArtworkGenre,
   CANDIDATE_WORD_PROTOCOL,
   MAX_CANDIDATE_WORDS,
   generatorDemand,
@@ -91,7 +92,8 @@ export class GeneratorArtworkReporter {
     signal: AbortSignal,
   ) {
     const words = batch.candidates?.slice(0, MAX_CANDIDATE_WORDS) ?? [];
-    const requestedGenre = artworkGenreForLabel(batch.genre);
+    const resolvedGenre = artworkGenreForTheme(batch.genre);
+    const requestedGenre = isArtworkGenre(resolvedGenre) ? resolvedGenre : null;
     if (!words.length || !requestedGenre || signal.aborted) return;
     if (!(await this.deps.enabled(signal)) || signal.aborted) return;
     await this.deps.post(

@@ -6,7 +6,9 @@ import type {
   AdventureVaultToolExecutor,
 } from "@codex/ai-engine";
 import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
+import { artworkPreferences } from "#lib/services/adventure/artwork/artwork-preferences.js";
 import { defaultArtworkCatalogue } from "#lib/services/adventure/artwork/default-artwork-catalogue.js";
+import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
 import {
   adventureControlAuthority,
   type AdventureControlAuthority,
@@ -61,8 +63,12 @@ export interface AdventureManagerDependencies {
   now?: () => string;
   dice?: Pick<typeof defaultDiceEngine, "evaluate">;
   idGenerator?: () => string;
-  /** Already-loaded public metadata; turn commits never wait for a catalogue fetch. */
-  artworkCatalogue?: () => readonly ArtworkAsset[];
+  /** Public metadata for turn commits; waits briefly when artwork is enabled and still warming. */
+  artworkCatalogue?: () =>
+    | readonly ArtworkAsset[]
+    | Promise<readonly ArtworkAsset[]>;
+  /** Non-blocking warm-up called when an adventure opens or starts. */
+  warmArtworkCatalogue?: () => void;
   /** Optional read-only local vault tool executor for AI GM turns. */
   executeVaultTool?: AdventureVaultToolExecutor;
   /** Creates a vault-bound tool executor scoped to the active turn session's vault and period. */
@@ -89,6 +95,75 @@ function defaultSubscribeVaultSwitch(listener: (vaultId: string) => void) {
   }, `adventure-runtime-vault-switch-${vaultSwitchSubscriptionSeq}`);
 }
 
+export const DEFAULT_CATALOGUE_COMMIT_WAIT_MS = 250;
+
+export interface ArtworkCatalogueResolverDeps {
+  catalogue?: Pick<typeof defaultArtworkCatalogue, "peek" | "get">;
+  isFlagEnabled?: () => boolean;
+  isArtworkEnabled?: () => boolean;
+  waitMs?: number;
+}
+
+async function waitForArtworkCatalogue(
+  catalogue: Pick<typeof defaultArtworkCatalogue, "get">,
+  waitMs: number,
+): Promise<readonly ArtworkAsset[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), waitMs);
+    });
+    const assets = await Promise.race([
+      catalogue.get().catch(() => null),
+      timeout,
+    ]);
+    return assets ?? [];
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+/**
+ * Returns already-loaded catalogue assets synchronously, skips loading when
+ * artwork is flagged off or disabled, and otherwise bounds cold-start waits.
+ */
+export function createDefaultArtworkCatalogueResolver(
+  deps: ArtworkCatalogueResolverDeps = {},
+): () => readonly ArtworkAsset[] | Promise<readonly ArtworkAsset[]> {
+  const catalogue = deps.catalogue ?? defaultArtworkCatalogue;
+  const isFlagEnabled =
+    deps.isFlagEnabled ?? (() => featureFlags.isEnabled("adventureArtwork"));
+  const isArtworkEnabled =
+    deps.isArtworkEnabled ?? (() => artworkPreferences.enabled);
+  const waitMs = deps.waitMs ?? DEFAULT_CATALOGUE_COMMIT_WAIT_MS;
+
+  return () => {
+    const peeked = catalogue.peek();
+    if (peeked !== null) return peeked;
+    if (!isFlagEnabled() || !isArtworkEnabled()) return [];
+    return waitForArtworkCatalogue(catalogue, waitMs);
+  };
+}
+
+function createDefaultArtworkCatalogueWarmer(
+  deps: Pick<
+    ArtworkCatalogueResolverDeps,
+    "catalogue" | "isFlagEnabled" | "isArtworkEnabled"
+  > = {},
+): () => void {
+  const catalogue = deps.catalogue ?? defaultArtworkCatalogue;
+  const isFlagEnabled =
+    deps.isFlagEnabled ?? (() => featureFlags.isEnabled("adventureArtwork"));
+  const isArtworkEnabled =
+    deps.isArtworkEnabled ?? (() => artworkPreferences.enabled);
+
+  return () => {
+    if (catalogue.peek() !== null) return;
+    if (!isFlagEnabled() || !isArtworkEnabled()) return;
+    void catalogue.get().catch(() => {});
+  };
+}
+
 export function resolveAdventureDependencies(
   dependencies: AdventureManagerDependencies = {},
 ): Required<AdventureManagerDependencies> {
@@ -106,7 +181,10 @@ export function resolveAdventureDependencies(
     now = () => new Date().toISOString(),
     dice = defaultDiceEngine,
     idGenerator = systemIdGenerator.uuid,
-    artworkCatalogue = () => defaultArtworkCatalogue.peek() ?? [],
+    artworkCatalogue = createDefaultArtworkCatalogueResolver(),
+    warmArtworkCatalogue = dependencies.artworkCatalogue
+      ? () => {}
+      : createDefaultArtworkCatalogueWarmer(),
     executeVaultTool = defaultExecuteVaultTool(),
     createVaultToolExecutor = dependencies.executeVaultTool
       ? () => dependencies.executeVaultTool!
@@ -131,6 +209,7 @@ export function resolveAdventureDependencies(
     dice,
     idGenerator,
     artworkCatalogue,
+    warmArtworkCatalogue,
     executeVaultTool,
     createVaultToolExecutor,
     subscribeVaultSwitch,

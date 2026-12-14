@@ -1,5 +1,6 @@
 import {
   isMoodCue,
+  isNpcFeatureCue,
   isSettingCue,
   isTimeCue,
   parseCatalogue,
@@ -16,23 +17,22 @@ import {
   isDemandType,
 } from "@codex/adventure-artwork-engine/demand";
 import {
-  getBundledArtworkVocabulary,
   withArtworkVocabulary,
   type ArtworkVocabulary,
 } from "@codex/adventure-artwork-engine/vocabulary";
-import type { ArtworkOrientation, ArtworkVariantName } from "schema";
+import {
+  normalizeAdminActor,
+  type ArtworkOrientation,
+  type ArtworkVariantName,
+} from "schema";
 import { AdminConsoleService, type Audited } from "./admin-console";
-import type {
-  ArtworkVocabularyService,
-  EnvironmentState,
-  VocabularyEnvironment,
-} from "./artwork-vocabulary";
 
 /**
  * Operator artwork curation (docs/plans/admin-world-console.mini-spec.md and
  * docs/plans/admin-artwork-curation.mini-spec.md): the client for
  * `/api/admin/artwork/*` plus the pure helpers the studio needs — the house
- * prompt, the next free catalogue id and the `seed.ts` entry.
+ * prompt, the next free catalogue id and the catalogue entry the studio adds
+ * to the vocabulary draft.
  */
 
 export type ArtworkQuality = "medium" | "high";
@@ -48,6 +48,8 @@ export interface PublishedVariant {
 }
 
 const ARTWORK_MODEL = "gpt-image-2";
+/** Exceeds the Worker's 85 s upstream timeout so Worker 504 JSON wins normally, while bounding stalled fetches below Cloudflare's ~100 s cut-off. */
+export const GENERATE_CLIENT_TIMEOUT_MS = 95_000;
 
 const ID_PREFIX: Record<ArtProposal["type"], string> = {
   npc: "npc",
@@ -92,6 +94,9 @@ export function suggestedAlt(proposal: ArtProposal): string {
 export function housePrompt(proposal: ArtProposal): string {
   const palette = `cohesive ${proposal.genre.replaceAll("-", " ")} palette`;
   const tail = `Atmospheric lighting, ${palette}. No text, watermarks, borders or UI.`;
+  if (proposal.type === "monster") {
+    return `Painterly tabletop RPG creature illustration, vertical 3:4 portrait, clear full-body silhouette: ${proposalSubject(proposal)}. ${tail}`;
+  }
   return orientationFor(proposal.type) === "portrait"
     ? `Painterly tabletop RPG character illustration, vertical 3:4 portrait, expressive bust or half-body: ${proposalSubject(proposal)}. ${tail}`
     : `Painterly tabletop RPG environment illustration, wide 16:9 scene: ${proposalSubject(proposal)}. ${tail}`;
@@ -121,14 +126,16 @@ export function nextFreeId(
   throw new Error("No free artwork id");
 }
 
-export interface SeedEntryInput {
+export interface CatalogueEntryInput {
   proposal: ArtProposal;
   id: string;
   alt: string;
   prompt: string;
+  model?: string;
   date: string;
   preview: PublishedVariant;
   display: PublishedVariant;
+  vocabulary?: ArtworkVocabulary;
 }
 
 const variantOf = (published: PublishedVariant) => ({
@@ -140,57 +147,75 @@ const variantOf = (published: PublishedVariant) => ({
   sha256: published.sha256,
 });
 
-export function seedEntry(input: SeedEntryInput) {
-  const { proposal } = input;
-  const optional = proposal.optionalCues;
-  return {
-    id: input.id,
-    version: 1,
-    type: proposal.type,
-    genres: [proposal.genre],
-    primaryCues: [...proposal.requiredPrimary],
-    ...(proposal.type === "npc"
-      ? { demographicCues: [...proposal.requiredDemographic] }
-      : {}),
-    settingCues: optional.filter(isSettingCue),
-    moodCues: optional.filter(isMoodCue),
-    timeCues: optional.filter(isTimeCue),
-    excludes: [],
-    alt: input.alt.trim(),
-    variants: {
-      preview: variantOf(input.preview),
-      display: variantOf(input.display),
-    },
-    origin: "team-generated-ai",
-    provenance: {
-      tool: "OpenAI image generation",
-      model: ARTWORK_MODEL,
-      generatedAt: input.date,
-      prompt: input.prompt,
-      creator: "Codex Cryptica Team",
-      distributionBasis: "First-party team-generated artwork",
-      referencePermissions: "None required",
-      attribution: "Codex Cryptica Team (AI-assisted)",
-    },
-    review: {
-      status: "approved",
-      reviewer: "Codex Cryptica Team",
-      date: input.date,
-      notes: "Reviewed in the admin artwork console.",
-    },
+/** The catalogue entry for a published image, as the next release will carry it. */
+export function catalogueEntry(input: CatalogueEntryInput): ArtworkAsset {
+  const build = (): ArtworkAsset => {
+    const { proposal } = input;
+    const optional = proposal.optionalCues;
+    const featureCues =
+      proposal.type === "npc"
+        ? [...new Set(optional.filter(isNpcFeatureCue))].slice(0, 4)
+        : [];
+    const model =
+      typeof input.model === "string" && input.model.trim()
+        ? input.model.trim()
+        : ARTWORK_MODEL;
+    return {
+      id: input.id,
+      version: 1,
+      type: proposal.type,
+      genres: [proposal.genre],
+      primaryCues: [...proposal.requiredPrimary],
+      ...(proposal.type === "npc"
+        ? { demographicCues: [...proposal.requiredDemographic] }
+        : {}),
+      ...(featureCues.length ? { featureCues } : {}),
+      settingCues: optional.filter(isSettingCue),
+      moodCues: optional.filter(isMoodCue),
+      timeCues: optional.filter(isTimeCue),
+      excludes: [],
+      alt: input.alt.trim(),
+      variants: {
+        preview: variantOf(input.preview),
+        display: variantOf(input.display),
+      },
+      origin: "team-generated-ai",
+      provenance: {
+        tool: "OpenAI image generation",
+        model,
+        generatedAt: input.date,
+        prompt: input.prompt,
+        creator: "Codex Cryptica Team",
+        distributionBasis: "First-party team-generated artwork",
+        referencePermissions: "None required",
+        attribution: "Codex Cryptica Team (AI-assisted)",
+      },
+      review: {
+        status: "approved",
+        reviewer: "Codex Cryptica Team",
+        date: input.date,
+        notes: "Reviewed in the admin artwork console.",
+      },
+    };
   };
+  return input.vocabulary
+    ? withArtworkVocabulary(input.vocabulary, build)
+    : build();
 }
 
 /**
  * Validates the entry the way the app will: inside the whole catalogue, so a
- * clashing id or a full catalogue shows up here rather than at build time.
+ * clashing id or a full catalogue shows up before the Worker is asked.
  */
-export function checkSeedEntry(
-  entry: ReturnType<typeof seedEntry>,
+export function checkCatalogueEntry(
+  entry: ArtworkAsset,
   catalogue: readonly ArtworkAsset[],
+  vocabulary?: ArtworkVocabulary,
 ): string | null {
   try {
-    parseCatalogue([...catalogue, entry]);
+    const validate = () => parseCatalogue([...catalogue, entry]);
+    if (vocabulary) withArtworkVocabulary(vocabulary, validate);
+    else validate();
     return null;
   } catch (cause) {
     const issues = (cause as { issues?: { message: string }[] }).issues;
@@ -271,123 +296,10 @@ export function opportunityToProposal(
   };
 }
 
-export interface VocabularyTarget {
-  environment: VocabularyEnvironment;
-  fingerprint: string | null;
-  hasStagingRelease: boolean;
-  note: string;
-}
-
-const releaseNotes = {
-  stagingFallback:
-    "No production release is published, so the staging release is used here.",
-  stagingManual: "Using the staging vocabulary release.",
-  prodMissing:
-    "No production release is published, so the built-in tags are used here.",
-  unhealthyProd:
-    "The production release does not fit this catalogue, so the built-in tags are used here.",
-  unhealthyStaging:
-    "The staging release does not fit this catalogue, so the built-in tags are used here.",
-  unreadableProd:
-    "Could not read the production release, so the built-in tags are used here.",
-  unreadableStaging:
-    "Could not read the staging release, so the built-in tags are used here.",
-} as const;
-
-function targetForEnvironment(
-  environment: VocabularyEnvironment,
-  state: EnvironmentState | undefined,
-  hasStagingRelease: boolean,
-  noteWhenHealthy: string,
-  noteWhenMissing: string,
-  noteWhenUnhealthy: string,
-): VocabularyTarget {
-  if (!state?.fingerprint) {
-    return {
-      environment,
-      fingerprint: null,
-      hasStagingRelease,
-      note: noteWhenMissing,
-    };
-  }
-  return {
-    environment,
-    fingerprint: state.healthy ? state.fingerprint : null,
-    hasStagingRelease,
-    note: state.healthy ? noteWhenHealthy : noteWhenUnhealthy,
-  };
-}
-
-/**
- * Picks which vocabulary snapshot `ArtworkCuration` evaluates against:
- * `prod` when healthy; `staging` automatically when `prod` has no release
- * and `staging` is healthy; otherwise bundled.
- */
-export function resolveVocabularyTarget(
-  environments: readonly EnvironmentState[],
-  preferred: VocabularyEnvironment | null = null,
-): VocabularyTarget {
-  const prod = environments.find((e) => e.environment === "prod");
-  const staging = environments.find((e) => e.environment === "staging");
-  const hasProd = Boolean(prod?.fingerprint);
-  const hasStaging = Boolean(staging?.fingerprint);
-
-  const stagingTarget = () =>
-    targetForEnvironment(
-      "staging",
-      staging,
-      true,
-      hasProd ? releaseNotes.stagingManual : releaseNotes.stagingFallback,
-      "",
-      releaseNotes.unhealthyStaging,
-    );
-  const prodTarget = (noteWhenMissing: string) =>
-    targetForEnvironment(
-      "prod",
-      prod,
-      hasStaging,
-      "",
-      noteWhenMissing,
-      releaseNotes.unhealthyProd,
-    );
-
-  if (preferred === "staging" && hasStaging) return stagingTarget();
-  if (preferred === "prod") return prodTarget(releaseNotes.prodMissing);
-  if (prod?.fingerprint && prod.healthy) return prodTarget("");
-  if (!hasProd && staging?.fingerprint && staging.healthy)
-    return stagingTarget();
-  if (hasProd) return prodTarget("");
-  if (hasStaging) return stagingTarget();
-  return prodTarget("");
-}
-
-/** Loads the resolved vocabulary target, falling back to bundled on read failure. */
-export async function loadVocabularyTarget(
-  vocabularyService: Pick<ArtworkVocabularyService, "vocabularyFor">,
-  token: string,
-  target: VocabularyTarget,
-): Promise<{ vocabulary: ArtworkVocabulary; note: string }> {
-  if (target.fingerprint === null) {
-    return { vocabulary: getBundledArtworkVocabulary(), note: target.note };
-  }
-  try {
-    return {
-      vocabulary: await vocabularyService.vocabularyFor(
-        token,
-        target.fingerprint,
-      ),
-      note: target.note,
-    };
-  } catch {
-    return {
-      vocabulary: getBundledArtworkVocabulary(),
-      note:
-        target.environment === "staging"
-          ? releaseNotes.unreadableStaging
-          : releaseNotes.unreadableProd,
-    };
-  }
-}
+export {
+  loadVocabularyTarget,
+  resolveVocabularyTarget,
+} from "./artwork-vocabulary-target";
 
 /** Server totals over every stored row, before the export bound. */
 export interface ArtworkDemandTotals {
@@ -425,6 +337,11 @@ export interface CandidateWordsResponse {
   truncated: boolean;
 }
 
+function actorHeaders(actor?: string): Record<string, string> | undefined {
+  const normalized = normalizeAdminActor(actor);
+  return normalized ? { "X-Admin-Actor": normalized } : undefined;
+}
+
 export class ArtworkCurationService extends AdminConsoleService {
   candidates(
     token: string,
@@ -449,6 +366,7 @@ export class ArtworkCurationService extends AdminConsoleService {
     return this.call<{
       items: unknown[];
       truncated: boolean;
+      unmetTruncated?: boolean;
       totals?: ArtworkDemandTotals;
     }>("/api/admin/artwork/demand", token);
   }
@@ -479,21 +397,37 @@ export class ArtworkCurationService extends AdminConsoleService {
       orientation: ArtworkOrientation;
       quality: ArtworkQuality;
       proposalKey: string;
+      reviewer?: string;
     },
     signal?: AbortSignal,
+    actor?: string,
   ) {
-    return this.call<{ image: string; model: string } & Audited>(
+    const headers = actorHeaders(actor ?? input.reviewer);
+    return this.call<{ image: string; model?: string } & Audited>(
       "/api/admin/artwork/generate",
       token,
-      { method: "POST", body: input, signal },
+      {
+        method: "POST",
+        body: input,
+        ...(headers ? { headers } : {}),
+        signal,
+        timeoutMs: GENERATE_CLIENT_TIMEOUT_MS,
+      },
     );
   }
 
-  upload(token: string, id: string, variant: ArtworkVariantName, blob: Blob) {
+  upload(
+    token: string,
+    id: string,
+    variant: ArtworkVariantName,
+    blob: Blob,
+    actor?: string,
+  ) {
+    const headers = actorHeaders(actor);
     return this.call<PublishedVariant & Audited>(
       `/api/admin/artwork/assets/${encodeURIComponent(id)}/${variant}`,
       token,
-      { method: "PUT", raw: blob },
+      { method: "PUT", raw: blob, ...(headers ? { headers } : {}) },
     );
   }
 }

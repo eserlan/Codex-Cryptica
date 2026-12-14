@@ -1,10 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import type {
   AdventureSession,
   CommittedAdventureTurn,
 } from "@codex/adventure-engine";
-import { computeTurnArtworkReveals } from "./turn-artwork-reveals.js";
+import { defaultArtworkCatalogue } from "./default-artwork-catalogue.js";
+import {
+  computeTurnArtworkReveals,
+  resolveTurnArtworkReveals,
+} from "./turn-artwork-reveals.js";
+
+afterEach(() => vi.restoreAllMocks());
 
 function emptyPatch() {
   return {
@@ -607,4 +613,109 @@ it("reveals a creature once by stable identity, not from later or absent facts",
     subjectType: "monster",
   });
   expect(reveals.get(2)?.monsters).toBeUndefined();
+});
+
+describe("guard checks and async reveal resolution", () => {
+  it("never touches defaultArtworkCatalogue when disabled, empty, or given an explicit catalogue", async () => {
+    const peek = vi.spyOn(defaultArtworkCatalogue, "peek");
+    const get = vi.spyOn(defaultArtworkCatalogue, "get");
+    const onCatalogueReady = vi.fn();
+
+    computeTurnArtworkReveals({
+      session: makeSession([makeTurn(0)]),
+      activeVaultId: "vault-1",
+      entities: {},
+      enabled: false,
+      theme: "fantasy",
+      onCatalogueReady,
+    });
+    computeTurnArtworkReveals({
+      session: makeSession([]),
+      activeVaultId: "vault-1",
+      entities: {},
+      enabled: true,
+      theme: "fantasy",
+      onCatalogueReady,
+    });
+    computeTurnArtworkReveals({
+      session: makeSession([makeTurn(0)]),
+      activeVaultId: "other-vault",
+      entities: {},
+      enabled: true,
+      theme: "fantasy",
+      onCatalogueReady,
+    });
+    computeTurnArtworkReveals({
+      session: makeSession([makeTurn(0)]),
+      activeVaultId: "vault-1",
+      entities: {},
+      enabled: true,
+      theme: "fantasy",
+      catalogue: [],
+      onCatalogueReady,
+    });
+
+    await resolveTurnArtworkReveals({
+      session: makeSession([makeTurn(0)]),
+      activeVaultId: "vault-1",
+      entities: {},
+      enabled: false,
+      theme: "fantasy",
+    });
+    await resolveTurnArtworkReveals({
+      session: makeSession([]),
+      activeVaultId: "vault-1",
+      entities: {},
+      enabled: true,
+      theme: "fantasy",
+    });
+
+    expect(peek).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
+    expect(onCatalogueReady).not.toHaveBeenCalled();
+  });
+
+  it("notifies onCatalogueReady once when peek() is null and resolves async reveals", async () => {
+    const peek = vi
+      .spyOn(defaultArtworkCatalogue, "peek")
+      .mockReturnValue(null);
+    const get = vi
+      .spyOn(defaultArtworkCatalogue, "get")
+      .mockResolvedValue(seedArtwork);
+    const onCatalogueReady = vi.fn();
+
+    const syncReveals = computeTurnArtworkReveals({
+      session: makeSession([makeTurn(0)]),
+      activeVaultId: "vault-1",
+      entities: {},
+      enabled: true,
+      theme: "fantasy",
+      onCatalogueReady,
+    });
+    expect(syncReveals.size).toBe(0);
+    await vi.waitFor(() =>
+      expect(onCatalogueReady).toHaveBeenCalledWith(seedArtwork),
+    );
+    expect(peek).toHaveBeenCalledOnce();
+    expect(get).toHaveBeenCalledOnce();
+
+    const asyncReveals = await resolveTurnArtworkReveals({
+      session: makeSession([makeTurn(0)]),
+      activeVaultId: "vault-1",
+      entities: {},
+      enabled: true,
+      theme: "fantasy",
+    });
+    expect(asyncReveals.get(0)?.location?.name).toBe("Kettleford");
+
+    get.mockRejectedValueOnce(new Error("unavailable"));
+    const fallbackReveals = await resolveTurnArtworkReveals({
+      session: makeSession([makeTurn(0)]),
+      activeVaultId: "vault-1",
+      entities: {},
+      enabled: true,
+      theme: "fantasy",
+    });
+    expect(fallbackReveals.size).toBe(0);
+  });
 });

@@ -20,7 +20,14 @@ type Fingerprinted = Pick<
   ArtworkVocabularyDocument,
   "kind" | "schemaVersion" | "entries"
 > &
-  Partial<Pick<ArtworkVocabularyDocumentV2, "retired" | "assetTags">>;
+  Partial<
+    Pick<ArtworkVocabularyDocumentV2, "retired" | "assetTags" | "assets">
+  >;
+
+const byIdThenVersion = (
+  a: { id: string; version: number },
+  b: { id: string; version: number },
+) => (a.id < b.id ? -1 : a.id > b.id ? 1 : a.version - b.version);
 
 /** The content that names a version. Overrides are sorted by id so edit order cannot change it. */
 function fingerprinted(doc: Fingerprinted) {
@@ -33,17 +40,20 @@ function fingerprinted(doc: Fingerprinted) {
     ? {
         ...base,
         retired: doc.retired ?? [],
-        assetTags: [...(doc.assetTags ?? [])].sort((a, b) =>
-          a.id < b.id ? -1 : a.id > b.id ? 1 : a.version - b.version,
-        ),
+        assetTags: [...(doc.assetTags ?? [])].sort(byIdThenVersion),
+        // Only when present, so releases without assets keep their fingerprints.
+        ...(doc.assets?.length
+          ? { assets: [...doc.assets].sort(byIdThenVersion) }
+          : {}),
       }
     : base;
 }
 
 /**
  * SHA-256 of the canonical content. Version 1 hashes the kind, schema version
- * and entries; version 2 also hashes the retired words and the tag overrides,
- * so one fingerprint names both the words and the tags. Object keys are
+ * and entries; version 2 also hashes the retired words, the tag overrides and
+ * any added assets, so one fingerprint names the words, the tags and the
+ * artwork. Object keys are
  * sorted; array order is kept because entry order defines word order. The
  * label and the fingerprint itself are excluded.
  */

@@ -20,6 +20,7 @@ import {
   pickRandomItems as getRandomItems,
 } from "./random-utils";
 import { parseFencedJson } from "./llm-response-utils";
+import { visualCuesField } from "./visual-cues-field";
 import { shipConfig } from "./public-ship-constants";
 export { shipConfig };
 
@@ -264,7 +265,8 @@ Return a valid JSON object matching this structure exactly:
   "title": "A single string for the ship name",
   "content": "Prose description (markdown). Include these sections:\\n## Core Concept\\n[What makes this ship distinct — 2–3 sentences on its role, character, and current state]\\n\\n## First Look\\n[What visitors notice when approaching or boarding — sensory, atmospheric, genre-appropriate]\\n\\n## History\\n[How the ship came to be in its current state — 2–3 sentences]",
   "lore": "Structured GM reference (markdown). Use EXACTLY this structure:\\n### Ship Profile\\n- **Class**: [role and scale]\\n- **Condition**: [condition]\\n- **Owner / Affiliation**: [affiliation]\\n- **Current Mission**: [what the ship is doing right now — one concrete sentence]\\n- **Crew Complement**: [size and type]\\n- **Tone**: [tone]${commandLoreSection}\\n\\n### Key Zones\\n- **🚀 ${zones[0]}**: [one-line purpose or detail]\\n- **🚀 ${zones[1] ?? zones[0]}**: [one-line purpose or detail]\\n- **🚀 ${zones[2] ?? zones[0]}**: [one-line purpose or detail]\\n\\n### Complication\\n[2–3 sentences on the dominant problem — name real people, systems, or factions involved]\\n\\n### Secret\\n[What the ship hides — 1–2 sentences that a player could discover through investigation]\\n\\n### Adventure Hooks\\n- [Hook tied to the complication]\\n- [Hook tied to the secret]\\n- [Hook tied to the ship's role or affiliation]",
-  "labels": ["rpg-ship", "imported-draft"]
+  "labels": ["rpg-ship", "imported-draft"],
+  "visualCues": ["3-8 short lowercase cues (one or two words each) describing how this ship looks: hull silhouette, vessel type, condition, propulsion, or environment (e.g. starship, scarred, sleek, rusty, orbital). Must agree with the content. No names."]
 }
 ${NAME_BAN_PROMPT}
 ${sessionContext}
@@ -297,6 +299,7 @@ export function parseShipResponse(
     labels: Array.isArray(data.labels)
       ? data.labels
       : ["rpg-ship", "imported-draft"],
+    ...visualCuesField(data.visualCues),
     status: "active",
   };
 }

@@ -12,19 +12,21 @@ import {
   BUNDLED_ARTWORK_VOCABULARY,
   compileArtworkVocabulary,
   getBundledArtworkVocabulary,
+  type ArtworkVocabularyFacet,
 } from "@codex/adventure-artwork-engine/vocabulary";
 import type { EnvironmentState } from "./artwork-vocabulary";
 import {
   ArtworkCurationService,
+  GENERATE_CLIENT_TIMEOUT_MS,
   base64ToBlob,
-  checkSeedEntry,
+  checkCatalogueEntry,
   housePrompt,
   loadVocabularyTarget,
   nextFreeId,
   opportunityToProposal,
   orientationFor,
+  catalogueEntry,
   resolveVocabularyTarget,
-  seedEntry,
   type PublishedVariant,
 } from "./artwork-curation";
 import {
@@ -71,10 +73,26 @@ const published = (
 });
 
 describe("house prompt", () => {
-  it("uses the portrait format for people and creatures", () => {
+  it("uses the portrait format for NPCs", () => {
     expect(housePrompt(proposal())).toBe(
       "Painterly tabletop RPG character illustration, vertical 3:4 portrait, expressive bust or half-body: female smith. Atmospheric lighting, cohesive fantasy palette. No text, watermarks, borders or UI.",
     );
+  });
+
+  it("uses full-body creature framing for monsters instead of NPC bust copy", () => {
+    const prompt = housePrompt(
+      proposal({
+        type: "monster",
+        archetype: "dragon",
+        requiredPrimary: ["dragon"],
+        requiredDemographic: [],
+        optionalCues: ["cave"],
+      }),
+    );
+    expect(prompt).toBe(
+      "Painterly tabletop RPG creature illustration, vertical 3:4 portrait, clear full-body silhouette: dragon, cave. Atmospheric lighting, cohesive fantasy palette. No text, watermarks, borders or UI.",
+    );
+    expect(prompt).not.toContain("expressive bust or half-body");
     expect(orientationFor("monster")).toBe("portrait");
   });
 
@@ -119,7 +137,7 @@ describe("nextFreeId", () => {
 
 describe("seed entry", () => {
   const entryFor = (id = "npc-fantasy-smith-01") =>
-    seedEntry({
+    catalogueEntry({
       proposal: proposal(),
       id,
       alt: " Broad-shouldered smith at a glowing anvil. ",
@@ -131,7 +149,7 @@ describe("seed entry", () => {
 
   it("builds an entry the catalogue accepts", () => {
     const entry = entryFor();
-    expect(checkSeedEntry(entry, seedArtwork)).toBeNull();
+    expect(checkCatalogueEntry(entry, seedArtwork)).toBeNull();
     expect(entry).toMatchObject({
       alt: "Broad-shouldered smith at a glowing anvil.",
       demographicCues: ["female"],
@@ -141,12 +159,101 @@ describe("seed entry", () => {
 
   it("reports a clash with an existing catalogue id", () => {
     const existing = seedArtwork[0].id;
-    expect(checkSeedEntry(entryFor(existing), seedArtwork)).toMatch(/./);
+    expect(checkCatalogueEntry(entryFor(existing), seedArtwork)).toMatch(/./);
   });
 
   it("reports an entry the catalogue would reject", () => {
     const entry = { ...entryFor(), alt: "" };
-    expect(checkSeedEntry(entry, [])).not.toBeNull();
+    expect(checkCatalogueEntry(entry, [])).not.toBeNull();
+  });
+
+  it("preserves NPC featureCues (capped at 4) and omits featureCues when empty or non-NPC", () => {
+    const vocab = customVocabulary([
+      { word: "scarred", facets: ["feature"] },
+      { word: "bearded", facets: ["feature"] },
+      { word: "tattooed", facets: ["feature"] },
+      { word: "eyepatch", facets: ["feature"] },
+      { word: "freckled", facets: ["feature"] },
+    ]);
+    const npcEntry = catalogueEntry({
+      proposal: proposal({
+        optionalCues: [
+          "town",
+          "scarred",
+          "bearded",
+          "scarred",
+          "tattooed",
+          "eyepatch",
+          "freckled",
+          "night",
+        ],
+      }),
+      id: "npc-fantasy-smith-01",
+      alt: "Scarred smith.",
+      prompt: "the prompt",
+      date: "2026-12-07",
+      preview: published("preview", 240, 320),
+      display: published("display", 768, 1024),
+      vocabulary: vocab,
+    });
+    expect(npcEntry.featureCues).toEqual([
+      "scarred",
+      "bearded",
+      "tattooed",
+      "eyepatch",
+    ]);
+    expect(npcEntry.settingCues).toEqual(["town"]);
+    expect(npcEntry.timeCues).toEqual(["night"]);
+    expect(checkCatalogueEntry(npcEntry, seedArtwork, vocab)).toBeNull();
+
+    expect(entryFor().featureCues).toBeUndefined();
+
+    const monsterEntry = catalogueEntry({
+      proposal: proposal({
+        type: "monster",
+        archetype: "dragon",
+        requiredPrimary: ["dragon"],
+        requiredDemographic: [],
+        optionalCues: ["cave", "scarred"],
+      }),
+      id: "monster-fantasy-dragon-01",
+      alt: "Cave dragon.",
+      prompt: "the prompt",
+      date: "2026-12-07",
+      preview: published("preview", 240, 320),
+      display: published("display", 768, 1024),
+      vocabulary: vocab,
+    });
+    expect(monsterEntry.featureCues).toBeUndefined();
+    expect(monsterEntry.settingCues).toEqual(["cave"]);
+  });
+
+  it("records the provided model in provenance and falls back when omitted or blank", () => {
+    const customModel = catalogueEntry({
+      proposal: proposal(),
+      id: "npc-fantasy-smith-01",
+      alt: "Smith.",
+      prompt: "the prompt",
+      model: "  gpt-image-1.5  ",
+      date: "2026-12-07",
+      preview: published("preview", 240, 320),
+      display: published("display", 768, 1024),
+    });
+    expect(customModel.provenance.model).toBe("gpt-image-1.5");
+
+    for (const model of [undefined, "", "   "]) {
+      const fallback = catalogueEntry({
+        proposal: proposal(),
+        id: "npc-fantasy-smith-01",
+        alt: "Smith.",
+        prompt: "the prompt",
+        model,
+        date: "2026-12-07",
+        preview: published("preview", 240, 320),
+        display: published("display", 768, 1024),
+      });
+      expect(fallback.provenance.model).toBe("gpt-image-2");
+    }
   });
 
   it("turns live backlog proposals into valid entries", async () => {
@@ -197,7 +304,7 @@ describe("seed entry", () => {
     const ids = new Set(seedArtwork.map((asset) => asset.id));
     for (const proposal of ready) {
       const portrait = orientationFor(proposal.type) === "portrait";
-      const entry = seedEntry({
+      const entry = catalogueEntry({
         proposal,
         id: nextFreeId(proposal, ids),
         alt: "Generated artwork.",
@@ -214,7 +321,7 @@ describe("seed entry", () => {
           portrait ? 1024 : 720,
         ),
       });
-      expect(checkSeedEntry(entry, seedArtwork)).toBeNull();
+      expect(checkCatalogueEntry(entry, seedArtwork)).toBeNull();
     }
   });
 });
@@ -258,7 +365,65 @@ describe("ArtworkCurationService", () => {
     ]);
     for (const [, init] of fetchImpl.mock.calls) {
       expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer t");
+      expect(new Headers(init?.headers).has("X-Admin-Actor")).toBe(false);
     }
+  });
+
+  it("forwards X-Admin-Actor on generate and upload when reviewer/actor is provided", async () => {
+    const fetchImpl = vi.fn(async () => new Response("{}"));
+    const service = new ArtworkCurationService(
+      fetchImpl as unknown as typeof fetch,
+      "https://w.test",
+    );
+    await service.generate("t", {
+      prompt: "p",
+      orientation: "portrait",
+      quality: "high",
+      proposalKey: "k",
+      reviewer: "  Mira Voss  ",
+    });
+    await service.upload(
+      "t",
+      "npc-fantasy-smith-01",
+      "display",
+      new Blob(["x"], { type: "image/webp" }),
+      "  Mira Voss  ",
+    );
+    expect(
+      new Headers(fetchImpl.mock.calls[0]?.[1]?.headers).get("X-Admin-Actor"),
+    ).toBe("Mira Voss");
+    expect(
+      new Headers(fetchImpl.mock.calls[1]?.[1]?.headers).get("X-Admin-Actor"),
+    ).toBe("Mira Voss");
+  });
+
+  it("configures GENERATE_CLIENT_TIMEOUT_MS below Cloudflare's 100s timeout and attaches a composed signal to generate", async () => {
+    expect(GENERATE_CLIENT_TIMEOUT_MS).toBe(95_000);
+    expect(GENERATE_CLIENT_TIMEOUT_MS).toBeLessThan(100_000);
+
+    let receivedSignal: AbortSignal | undefined;
+    const controller = new AbortController();
+    const service = new ArtworkCurationService(
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        receivedSignal = init?.signal ?? undefined;
+        return new Response(
+          JSON.stringify({ image: "AAAA", model: "gpt-image-2" }),
+        );
+      }) as unknown as typeof fetch,
+      "https://w.test",
+    );
+    await service.generate(
+      "t",
+      {
+        prompt: "p",
+        orientation: "portrait",
+        quality: "high",
+        proposalKey: "k",
+      },
+      controller.signal,
+    );
+    expect(receivedSignal).toBeInstanceOf(AbortSignal);
+    expect(receivedSignal).not.toBe(controller.signal);
   });
 
   it("surfaces the worker's message on a failed generation", async () => {
@@ -407,7 +572,7 @@ const opportunity = (
 });
 
 const customVocabulary = (
-  entries: { word: string; facets: readonly ("specific-role" | "setting")[] }[],
+  entries: { word: string; facets: readonly ArtworkVocabularyFacet[] }[],
 ) =>
   compileArtworkVocabulary({
     ...BUNDLED_ARTWORK_VOCABULARY,
@@ -504,6 +669,8 @@ describe("opportunityToProposal", () => {
       archetype: "dragon",
       requiredPrimary: ["dragon"],
     });
+    expect(housePrompt(monster!)).toContain("clear full-body silhouette");
+    expect(housePrompt(monster!)).not.toContain("expressive bust or half-body");
     const atmo = opportunityToProposal(
       opportunity({
         key: "atmo:horror:dawn+quiet",

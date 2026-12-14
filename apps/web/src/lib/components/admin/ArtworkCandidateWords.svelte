@@ -28,12 +28,14 @@
     token,
     assets,
     reviewer,
+    onchanged,
   }: {
     service: ArtworkCurationService;
     vocabularyService: ArtworkVocabularyService;
     token: string;
     assets: readonly ArtworkAsset[];
     reviewer: string;
+    onchanged?: () => void | Promise<void>;
   } = $props();
 
   let view = $state<CandidateView>("open");
@@ -125,6 +127,7 @@
   async function added() {
     adding = null;
     await Promise.all([load(), loadDraft()]);
+    await onchanged?.();
   }
 
   const environmentsOf = (item: CandidateWord) =>

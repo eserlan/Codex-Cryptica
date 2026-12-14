@@ -9,7 +9,8 @@
     type ArtworkCurationView,
   } from "./ArtworkCurationHeader.svelte";
   import ArtworkDemandPriority from "./ArtworkDemandPriority.svelte";
-  import ArtworkProposalCard from "./ArtworkProposalCard.svelte";
+  import ArtworkDemandStatusNotice from "./ArtworkDemandStatusNotice.svelte";
+  import ArtworkProposalResults from "./ArtworkProposalResults.svelte";
   import ArtworkReviewerName from "./ArtworkReviewerName.svelte";
   import ArtworkStudio from "./ArtworkStudio.svelte";
   import ArtworkVocabularyView from "./ArtworkVocabularyView.svelte";
@@ -45,6 +46,7 @@
     type EnvironmentState,
     type VocabularyEnvironment,
   } from "#lib/services/admin/artwork-vocabulary.js";
+  import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
   import { readReviewerName } from "#lib/services/admin/artwork-vocabulary-labels.js";
   import { browserStorage, type StorageLike } from "#lib/utils/runtime-deps.js";
 
@@ -68,6 +70,7 @@
 
   let rows = $state<unknown[]>([]);
   let truncated = $state(false);
+  let unmetTruncated = $state<boolean | undefined>(undefined);
   let totals = $state<ArtworkDemandTotals | undefined>();
   let view = $state<ArtworkCurationView>("proposals");
   // The selected release's tags, or the built-in ones when there is none.
@@ -83,6 +86,13 @@
   let named = $state<ReadonlyMap<string, ArtworkVocabulary>>(new Map());
   let liveNote = $state("");
   const liveAssets = $derived(effectiveArtworkAssets(assets, live));
+  // Studio artwork waiting in the draft for the next release.
+  let draftAssets = $state<readonly ArtworkAsset[]>([]);
+  // What a new id must not clash with: the live catalogue and the draft.
+  const takenAssets = $derived([
+    ...liveAssets,
+    ...draftAssets.filter((a) => !liveAssets.some((l) => l.id === a.id)),
+  ]);
   const hasStagingRelease = $derived(
     environments.some(
       (env) => env.environment === "staging" && Boolean(env.fingerprint),
@@ -114,6 +124,7 @@
     try {
       const draft = await vocabularyService.draft(token);
       if (request !== latestVocabularyRequest) return false;
+      draftAssets = (draft.assets ?? []).map((row) => row.asset);
       environments = draft.environments;
       const target = resolveVocabularyTarget(
         environments,
@@ -232,6 +243,10 @@
       if (loadRequest !== latestLoadRequest) return;
       rows = demand.items;
       truncated = demand.truncated;
+      unmetTruncated =
+        typeof demand.unmetTruncated === "boolean"
+          ? demand.unmetTruncated
+          : undefined;
       totals = demand.totals;
       reviews = saved.reviews;
       reviewsDamaged = saved.damaged === true;
@@ -243,6 +258,26 @@
       }
     } finally {
       if (loadRequest === latestLoadRequest) loading = false;
+    }
+  }
+
+  async function refreshAfterStudioAdd(asset: ArtworkAsset) {
+    if (!draftAssets.some((a) => a.id === asset.id)) {
+      draftAssets = [...draftAssets, asset];
+    }
+    const loadRequest = ++latestLoadRequest;
+    try {
+      const saved = await service.reviews(token);
+      if (loadRequest !== latestLoadRequest) return;
+      reviews = saved.reviews;
+      reviewsDamaged = saved.damaged === true;
+      if (!(await loadLive()) || loadRequest !== latestLoadRequest) return;
+      if (!draftAssets.some((a) => a.id === asset.id)) {
+        draftAssets = [...draftAssets, asset];
+      }
+      await rebuild();
+    } catch {
+      // Keep the locally added draft asset even if background refresh fails.
     }
   }
 
@@ -354,11 +389,13 @@
     {current.totalProposals} proposals · catalogue
     {current.catalogueVersion.slice(0, 12)} · matcher {current.matcherVersion}
   </p>
-  {#if truncated}
-    <p class="text-xs text-theme-text">
-      Only the 5,000 most observed demand rows are included.
-    </p>
-  {/if}
+  <ArtworkDemandStatusNotice
+    mode="proposals"
+    {truncated}
+    {unmetTruncated}
+    matcherVersion={current.matcherVersion}
+    matcherExclusion={current.summary.matcherExclusion}
+  />
   {#if reviewsDamaged}
     <p class="text-xs text-theme-text" role="status">
       The saved review file could not be read; reviews start empty and the next
@@ -372,82 +409,28 @@
   {#if report}
     {@render summary(report)}
   {/if}
-  {#if loading && !report}
-    <p class="mt-4 text-theme-text">Loading…</p>
-  {:else if report && proposals.length === 0}
-    <p class="mt-4 text-theme-text">
-      No proposals: the catalogue covers what has been asked for, or nothing has
-      reached {minObservations} observations yet.
-    </p>
-  {/if}
-  <ul class="mt-3 flex flex-col gap-2">
-    {#each proposals as proposal (proposal.key)}
-      <ArtworkProposalCard
-        {proposal}
-        saving={savingKey !== null}
-        active={studio?.key === proposal.key}
-        onreview={(state) => setReview(proposal.key, state)}
-        onstudio={() => (studio = proposal)}
-      />
-    {/each}
-  </ul>
-  {#if report && report.totalProposals > 100}
-    <nav class="mt-3 flex items-center gap-3" aria-label="Proposal pages">
-      <button
-        type="button"
-        disabled={page === 0}
-        onclick={() => {
-          page -= 1;
-          void rebuild();
-        }}
-        class="rounded border border-theme-text px-2 py-1 disabled:opacity-50"
-        >Previous</button
-      >
-      <span class="text-xs text-theme-text"
-        >Showing {page * 100 + 1}–{page * 100 + proposals.length} of {report.totalProposals}</span
-      >
-      <button
-        type="button"
-        disabled={(page + 1) * 100 >= report.totalProposals}
-        onclick={() => {
-          page += 1;
-          void rebuild();
-        }}
-        class="rounded border border-theme-text px-2 py-1 disabled:opacity-50"
-        >Next</button
-      >
-    </nav>
-  {/if}
+  {@render proposalResults()}
 {/snippet}
 
-<div class="mt-3" data-testid="artwork-curation">
-  <ArtworkCurationHeader
-    bind:view
-    {hasStagingRelease}
-    {activeEnvironment}
-    switchingDisabled={loading || switchingVocabulary}
-    onswitchvocabulary={(env) => void switchVocabulary(env)}
+{#snippet proposalResults()}
+  <ArtworkProposalResults
+    {loading}
+    {report}
+    {proposals}
+    {minObservations}
+    {page}
+    saving={savingKey !== null}
+    activeKey={studio?.key ?? null}
+    onreview={(key, state) => setReview(key, state)}
+    onstudio={(proposal) => (studio = proposal)}
+    onpage={(nextPage) => {
+      page = nextPage;
+      void rebuild();
+    }}
   />
-  {#if error}
-    <p class="mt-3 text-theme-text" role="alert">{error}</p>
-  {/if}
-  {#if liveNote && (view === "proposals" || view === "priority")}
-    <p class="mb-2 text-xs text-theme-text" role="status">{liveNote}</p>
-  {/if}
-  {#if studio}
-    {#key studio.key}
-      <ArtworkStudio
-        {service}
-        {token}
-        proposal={studio}
-        catalogue={assets}
-        onclose={() => (studio = null)}
-      />
-    {/key}
-  {/if}
-  {#if view === "candidates" || view === "vocabulary"}
-    <ArtworkReviewerName bind:name={reviewer} {storage} />
-  {/if}
+{/snippet}
+
+{#snippet curationView()}
   {#if view === "candidates"}
     <ArtworkCandidateWords
       {service}
@@ -455,6 +438,7 @@
       {token}
       {assets}
       {reviewer}
+      onchanged={() => void load()}
     />
   {:else if view === "vocabulary"}
     <ArtworkVocabularyView
@@ -472,6 +456,7 @@
       catalogue={readyCatalogue}
       {totals}
       {truncated}
+      {unmetTruncated}
       vocabulary={live}
       vocabularies={named}
       onopenstudio={(proposal) => (studio = proposal)}
@@ -479,4 +464,39 @@
   {:else}
     {@render proposalsView()}
   {/if}
+{/snippet}
+
+<div class="mt-3" data-testid="artwork-curation">
+  <ArtworkCurationHeader
+    bind:view
+    {hasStagingRelease}
+    {activeEnvironment}
+    switchingDisabled={loading || switchingVocabulary}
+    onswitchvocabulary={(env) => void switchVocabulary(env)}
+  />
+  {#if error}
+    <p class="mt-3 text-theme-text" role="alert">{error}</p>
+  {/if}
+  {#if liveNote && (view === "proposals" || view === "priority")}
+    <p class="mb-2 text-xs text-theme-text" role="status">{liveNote}</p>
+  {/if}
+  {#if studio && (view === "proposals" || view === "priority")}
+    {#key studio.key}
+      <ArtworkStudio
+        {service}
+        {vocabularyService}
+        {token}
+        proposal={studio}
+        catalogue={takenAssets}
+        vocabulary={live}
+        {reviewer}
+        onadded={(asset) => void refreshAfterStudioAdd(asset)}
+        onclose={() => (studio = null)}
+      />
+    {/key}
+  {/if}
+  {#if view === "candidates" || view === "vocabulary" || ((view === "proposals" || view === "priority") && studio)}
+    <ArtworkReviewerName bind:name={reviewer} {storage} />
+  {/if}
+  {@render curationView()}
 </div>
