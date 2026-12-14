@@ -62,8 +62,26 @@
   });
 
   const added = $derived(draft?.assets ?? []);
-  // The tag editor can retag the draft's new artwork like any seed asset.
-  const taggable = $derived([...assets, ...added.map((row) => row.asset)]);
+  // When seed_imported is active, draft.assets holds the entire editable D1 catalogue.
+  const taggable = $derived(
+    draft?.seedImported
+      ? added.map((row) => row.asset)
+      : [...assets, ...added.map((row) => row.asset)],
+  );
+  const sectionTabs = $derived([
+    ["words", "Words"],
+    ["tags", "Asset tags"],
+    [
+      "artwork",
+      draft?.seedImported
+        ? `Catalogue (${added.length})`
+        : `New artwork (${added.length})`,
+    ],
+    ["release", "Release"],
+  ] as const);
+  const assetSummaryNoun = $derived(
+    draft?.seedImported ? "catalogue assets" : "new artwork",
+  );
 
   const released = async () => {
     await load();
@@ -84,7 +102,7 @@
     role="group"
     aria-label="Vocabulary section"
   >
-    {#each [["words", "Words"], ["tags", "Asset tags"], ["artwork", `New artwork (${added.length})`], ["release", "Release"]] as [value, label] (value)}
+    {#each sectionTabs as [value, label] (value)}
       <button
         type="button"
         aria-pressed={tab === value}
@@ -110,7 +128,8 @@
   {:else if draft}
     <p>
       Draft revision {draft.draftRevision}. {draft.entries.length} words, {draft
-        .tags.length} retagged assets, {added.length} new artwork.
+        .tags.length} retagged assets, {added.length}
+      {assetSummaryNoun}.
     </p>
     {#if tab === "words"}
       <ArtworkVocabularyEditor

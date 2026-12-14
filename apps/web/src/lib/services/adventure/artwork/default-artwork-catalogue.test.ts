@@ -170,4 +170,39 @@ describe("default artwork catalogue", () => {
     await (await load()).get();
     expect(fits).toBe(false);
   });
+
+  it("uses vocabulary.catalogue and sets catalogueVersion to vocabulary.fingerprint for full-catalogue releases", async () => {
+    const customCatalogue = seedArtwork
+      .slice(0, 5)
+      .map((asset, index) =>
+        index === 0
+          ? { ...structuredClone(asset), alt: "Custom release alt text." }
+          : structuredClone(asset),
+      );
+    const { document, issues } = await buildArtworkRelease({
+      bundled: BUNDLED_ARTWORK_VOCABULARY,
+      words: [],
+      tags: [],
+      seed: seedArtwork,
+      catalogue: customCatalogue,
+      release: 3,
+    });
+    expect(issues).toEqual([]);
+    const vocabulary = compileArtworkVocabulary(document);
+    resolve.mockImplementation(async (options) => {
+      expect(options.validate(vocabulary)).toBe(true);
+      const { setActiveArtworkVocabulary } =
+        await import("@codex/adventure-artwork-engine/vocabulary");
+      setActiveArtworkVocabulary(vocabulary);
+      return { source: "remote", vocabulary };
+    });
+    const catalogue = await load();
+    const assets = await catalogue.get();
+    expect(assets).toHaveLength(5);
+    expect(assets?.[0]?.alt).toBe("Custom release alt text.");
+    const ready = await catalogue.readiness();
+    if (ready?.status !== "ready") throw new Error("not ready");
+    expect(ready.catalogueVersion).toBe(vocabulary.fingerprint);
+    expect(ready.vocabularyVersion).toBe(vocabulary.fingerprint);
+  });
 });

@@ -6,6 +6,11 @@ import {
 import { seedArtwork } from "../src/catalogue/seed";
 import type { ArtworkAsset } from "../src/catalogue";
 import { buildArtworkBacklog } from "../src/curation-backlog";
+import {
+  BUNDLED_ARTWORK_VOCABULARY,
+  compileArtworkVocabulary,
+  computeArtworkVocabularyFingerprint,
+} from "../src/vocabulary";
 
 const empty = await readyArtworkCatalogue([]);
 if (empty.status !== "ready") throw new Error("fixture");
@@ -575,4 +580,87 @@ it("reports stale matcher and legacy unclassified exclusions in summary.matcherE
     legacyRows: 0,
     legacyObservations: 0,
   });
+});
+
+it("verifies historical full-catalogue matches across removed/withdrawn assets and rejects redacted IDs cleanly", async () => {
+  const historicalSmith = portrait("npc-fantasy-smith-hist", [
+    "human",
+    "smith",
+  ]);
+  const v1Base = {
+    ...structuredClone(BUNDLED_ARTWORK_VOCABULARY),
+    schemaVersion: 2 as const,
+    label: "admin-r1",
+    retired: [] as string[],
+    assetTags: [] as never[],
+    catalogue: [historicalSmith],
+    fingerprint: "",
+  };
+  v1Base.fingerprint = await computeArtworkVocabularyFingerprint(v1Base);
+  const v1 = compileArtworkVocabulary(v1Base);
+
+  const v2Base = {
+    ...v1Base,
+    label: "admin-r2",
+    catalogue: [{ ...historicalSmith, withdrawn: true }],
+    fingerprint: "",
+  };
+  v2Base.fingerprint = await computeArtworkVocabularyFingerprint(v2Base);
+  const v2 = compileArtworkVocabulary(v2Base);
+
+  const currentCatalogue = await readyArtworkCatalogue(
+    v2Base.catalogue,
+    v2.fingerprint,
+    v2Base.catalogue,
+    v2.fingerprint,
+  );
+  if (currentCatalogue.status !== "ready") throw new Error("fixture");
+
+  const validHistorical = row(1, {
+    vocabularyVersion: v1.fingerprint,
+    catalogueVersion: v1.fingerprint,
+    knownCues: ["human", "smith"],
+    matchedAssetId: historicalSmith.id,
+    resolutionStatus: "catalogue-match",
+    outcome: "exact",
+    gap: "none",
+    candidateQuality: "exact",
+    selectionSource: "catalogue",
+    selectedAssetType: "npc",
+  });
+  const redactedRow = row(2, {
+    vocabularyVersion: v1.fingerprint,
+    catalogueVersion: v1.fingerprint,
+    knownCues: ["human", "smith"],
+    matchedAssetId: null,
+    resolutionStatus: "catalogue-match",
+    outcome: "exact",
+    gap: "none",
+    candidateQuality: "exact",
+    selectionSource: "catalogue",
+    selectedAssetType: "npc",
+  });
+
+  const backlog = buildArtworkBacklog(
+    [validHistorical, redactedRow],
+    v2Base.catalogue,
+    currentCatalogue,
+    {
+      vocabularies: new Map([
+        [v1.fingerprint, v1],
+        [v2.fingerprint, v2],
+      ]),
+    },
+  );
+  const bySig = new Map(
+    backlog.evidence.map((e) => [e.historical.signature, e]),
+  );
+  expect(bySig.get(signature(1))?.historical.matchedAssetId).toBe(
+    historicalSmith.id,
+  );
+  // Historical evidence from R1 is valid (not invalid-evidence) even though R2 withdrew it.
+  expect(bySig.get(signature(1))?.disposition).toBe("resolver-review");
+  // Redacted ID stays null and does not validate as catalogue evidence.
+  expect(bySig.get(signature(2))?.historical.matchedAssetId).toBeNull();
+  expect(bySig.get(signature(2))?.disposition).toBe("historical-review");
 });

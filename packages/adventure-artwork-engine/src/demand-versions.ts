@@ -38,6 +38,20 @@ export function isAcceptedDemandVersion(
   return accepted.has(key(payload));
 }
 
+/**
+ * Matcher versions accepted when a `#5924` full-catalogue release is active:
+ * the Worker's current matcher plus any matcher version recorded from production.
+ */
+export function acceptedMatcherVersions(
+  currentMatcher: number,
+  released: readonly DemandVersionPair[] = RELEASED_DEMAND_VERSIONS,
+): ReadonlySet<number> {
+  return new Set([
+    currentMatcher,
+    ...released.map((entry) => entry.matcherVersion),
+  ]);
+}
+
 /** The list with `pair` appended (when new), trimmed to the newest entries. */
 export function withReleasedDemandVersion(
   released: readonly DemandVersionPair[],

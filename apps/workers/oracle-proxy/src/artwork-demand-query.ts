@@ -4,6 +4,7 @@ import {
   readOriginRows,
 } from "./artwork-demand-origin-query";
 import { ORIGIN_DEMAND_PROTOCOL } from "@codex/adventure-artwork-engine/demand";
+import { FROZEN_SEED_FINGERPRINT } from "@codex/adventure-artwork-engine/seed";
 import {
   getBundledArtworkVocabulary,
   withArtworkVocabulary,
@@ -58,15 +59,18 @@ export interface ArtworkDemandRow {
 
 type VocabularyRegistry = ReadonlyMap<string, ArtworkVocabulary>;
 
-/** Cues are read under the row's own vocabulary, whatever its age (at most
- * 32 snapshots); an unknown one reads as bundled. */
+/** Cues are read under the row's own vocabulary (named by vocabularyVersion or full-catalogue catalogueVersion), whatever its age (at most 32 snapshots); an unknown one reads as bundled. */
 export async function registryForRows(
   env: Pick<Env, "BUCKET">,
   rows: readonly ArtworkDemandRow[],
 ): Promise<VocabularyRegistry | undefined> {
-  const named = rows.flatMap((row) =>
-    row.vocabulary_version ? [row.vocabulary_version] : [],
-  );
+  const named = rows.flatMap((row) => [
+    ...(row.vocabulary_version ? [row.vocabulary_version] : []),
+    ...(row.catalogue_version &&
+    row.catalogue_version !== FROZEN_SEED_FINGERPRINT
+      ? [row.catalogue_version]
+      : []),
+  ]);
   return named.length ? loadHistoricalVocabularies(env, named) : undefined;
 }
 
@@ -216,6 +220,7 @@ export function summarizeRows(
   const items = rows.map((row) =>
     withArtworkVocabulary(
       (row.vocabulary_version && registry?.get(row.vocabulary_version)) ||
+        (row.catalogue_version && registry?.get(row.catalogue_version)) ||
         getBundledArtworkVocabulary(),
       () => summarizeRow(row),
     ),
@@ -319,7 +324,11 @@ export async function handleArtworkDemandGet(
       new URL(request.url).pathname === "/api/artwork-demand/v3"
         ? CLASSIFIED_DEMAND_PROTOCOL
         : ARTWORK_DEMAND_PROTOCOL;
-    return jsonResponse(request, env, summarizeRows(results, protocol));
+    return jsonResponse(
+      request,
+      env,
+      summarizeRows(results, protocol, await registryForRows(env, results)),
+    );
   } catch {
     return jsonResponse(
       request,

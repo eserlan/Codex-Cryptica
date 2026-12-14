@@ -97,10 +97,11 @@ jobs:
           bun install --frozen-lockfile
           bun run --cwd packages/help-engine bundle
 
-      # The shared Worker also admits reports from the matcher and catalogue
-      # pair production runs (RELEASED_DEMAND_VERSIONS). Fail here, before
-      # wrangler, if production's pair from main is not recorded; the message
-      # prints the command that records it. A main-ref deploy is its own pair.
+      # The shared Worker admits reports from the Worker's current bundled
+      # matcher+seed pair as well as RELEASED_DEMAND_VERSIONS (including #5924
+      # full-catalogue releases across accepted matcher versions). Fail here,
+      # before wrangler, if production's pair from main matches neither; the
+      # message prints the command that records it. A main-ref deploy is its own pair.
       - name: Check production's artwork demand pair is accepted
         if: steps.guard.outputs.skip != 'true' && github.ref_name != 'main' && github.ref_name != 'master'
         run: |

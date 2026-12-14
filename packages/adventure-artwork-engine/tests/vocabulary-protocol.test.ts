@@ -157,4 +157,82 @@ describe("replay with vocabularies", () => {
     const report = prioritiseArtworkDemand([item], [npc], catalogue);
     expect("unknown-vocabulary" in report.diagnostics.observations).toBe(false);
   });
+
+  it("resolves catalogueVersion through vocabularies, verifies historical IDs, and keeps redacted IDs unverified", async () => {
+    const historicalNpc: ArtworkAsset = { ...npc, id: "npc-historical-01" };
+    const doc = structuredClone(BUNDLED_ARTWORK_VOCABULARY);
+    const v2Doc = {
+      ...doc,
+      schemaVersion: 2 as const,
+      label: "historical-r1",
+      retired: [],
+      assetTags: [],
+      catalogue: [historicalNpc],
+      entries: [
+        ...doc.entries,
+        { word: "kobold", facets: ["ancestry" as const], synonyms: [] },
+      ],
+      fingerprint: "",
+    };
+    v2Doc.fingerprint = await computeArtworkVocabularyFingerprint(v2Doc);
+    const historicalVocab = compileArtworkVocabulary(v2Doc);
+    const currentCatalogue = await readyArtworkCatalogue(
+      [npc],
+      historicalVocab.fingerprint,
+      [npc],
+      historicalVocab.fingerprint,
+    );
+    if (currentCatalogue.status !== "ready") throw new Error("fixture");
+    expect(currentCatalogue.catalogueVersion).toBe(historicalVocab.fingerprint);
+    expect(currentCatalogue.vocabularyVersion).toBe(
+      historicalVocab.fingerprint,
+    );
+
+    // Row 1: names catalogueVersion without vocabularyVersion, matched a now-removed historical asset.
+    const matchedRemovedRow = {
+      ...(await row(undefined, "kobold")).item,
+      signature: "2".repeat(64),
+      matchedAssetId: "npc-historical-01",
+      catalogueVersion: historicalVocab.fingerprint,
+      resolutionStatus: "catalogue-match",
+      outcome: "exact",
+      gap: "none",
+      candidateQuality: "exact",
+      selectionSource: "catalogue",
+      selectedAssetType: "npc",
+    };
+    // Row 2: redacted ID (matchedAssetId: null with resolutionStatus: "catalogue-match")
+    const redactedRow = {
+      ...(await row(historicalVocab.fingerprint, "kobold")).item,
+      signature: "3".repeat(64),
+      matchedAssetId: null,
+      catalogueVersion: historicalVocab.fingerprint,
+      resolutionStatus: "catalogue-match",
+      outcome: "exact",
+      gap: "none",
+      candidateQuality: "exact",
+      selectionSource: "catalogue",
+      selectedAssetType: "npc",
+    };
+
+    const result = replayArtworkDemand(
+      [matchedRemovedRow, redactedRow],
+      [npc],
+      currentCatalogue,
+      new Set(),
+      new Map([[historicalVocab.fingerprint, historicalVocab]]),
+    );
+    expect(result.rejected).toBe(0);
+    const row1 = result.rows.find(
+      (r) => r.historical.signature === "2".repeat(64),
+    );
+    const row2 = result.rows.find(
+      (r) => r.historical.signature === "3".repeat(64),
+    );
+    expect(row1?.historical.matchedAssetId).toBe("npc-historical-01");
+    expect(row1?.historical.historicalIdUnverified).toBeUndefined();
+    expect(row1?.historical.unknownVocabulary).toBeUndefined();
+    expect(row2?.historical.matchedAssetId).toBeNull();
+    expect(row2?.historical.historicalIdUnverified).toBe(true);
+  });
 });

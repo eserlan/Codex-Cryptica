@@ -65,4 +65,15 @@ describe("readiness", () => {
     const failing = new ArtworkCatalogueService(async () => [{ id: "x" }]);
     expect(await failing.readiness()).toBeNull();
   });
+
+  it("uses an explicit catalogueVersion when provided by a full-catalogue release", async () => {
+    const releaseFp = "a".repeat(64);
+    const service = new ArtworkCatalogueService(async () => ({
+      assets: seedArtwork,
+      catalogueVersion: releaseFp,
+    }));
+    const ready = await service.readiness();
+    if (ready?.status !== "ready") throw new Error("not ready");
+    expect(ready.catalogueVersion).toBe(releaseFp);
+  });
 });

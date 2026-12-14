@@ -49,7 +49,19 @@
       : (draft.environments.find((e) => e.environment === choice)
           ?.fingerprint ?? null);
   const changes = $derived(
-    from && to ? describeReleaseChanges(from, to) : null,
+    from && to ? describeReleaseChanges(from, to, assets) : null,
+  );
+  const extraArtworkLines = $derived(
+    changes
+      ? (
+          [
+            ["Edited artwork", changes.editedArtwork],
+            ["Withdrawn artwork", changes.withdrawnArtwork],
+            ["Reinstated artwork", changes.reinstatedArtwork],
+            ["Removed artwork", changes.removedArtwork],
+          ] as const
+        ).filter(([, ids]) => ids.length > 0)
+      : [],
   );
 
   let latest = 0;
@@ -115,9 +127,9 @@
         <li>Retired words: {changes.retired.join(", ") || "none"}</li>
         <li>Retagged assets: {changes.retagged.join(", ") || "none"}</li>
         <li>New artwork: {changes.newArtwork.join(", ") || "none"}</li>
-        {#if changes.removedArtwork.length}
-          <li>Removed artwork: {changes.removedArtwork.join(", ")}</li>
-        {/if}
+        {#each extraArtworkLines as [heading, ids] (heading)}
+          <li>{heading}: {ids.join(", ")}</li>
+        {/each}
       </ul>
     {/if}
   </section>

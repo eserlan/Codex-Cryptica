@@ -81,8 +81,10 @@ const addedAsset = z.looseObject({
   version: z.number().int().positive(),
 });
 
-/** Most assets one release may add. */
+/** Most assets one release may add in delta mode (#5923). */
 export const MAX_RELEASE_ASSETS = 300;
+/** Most assets one full-catalogue release may carry (#5924). */
+export const MAX_CATALOGUE_RELEASE_ASSETS = 600;
 
 const header = {
   kind: z.literal(ARTWORK_VOCABULARY_KIND),
@@ -104,9 +106,11 @@ export const ArtworkVocabularyDocumentV2Schema = z.strictObject({
   schemaVersion: z.literal(2),
   /** Words that were deliberately removed. They keep old rows readable. */
   retired: retiredWords,
-  assetTags: z.array(tagOverride).max(200),
-  /** Catalogue entries this release adds to the seed. Absent means none. */
+  assetTags: z.array(tagOverride).max(MAX_CATALOGUE_RELEASE_ASSETS),
+  /** Catalogue entries this release adds to the seed (#5923 delta). Absent means none. */
   assets: z.array(addedAsset).max(MAX_RELEASE_ASSETS).optional(),
+  /** Full catalogue shipped in this release (#5924). Mutually exclusive with `assets`. */
+  catalogue: z.array(addedAsset).max(MAX_CATALOGUE_RELEASE_ASSETS).optional(),
 });
 
 export const ArtworkVocabularyDocumentSchema = z.discriminatedUnion(
@@ -128,7 +132,7 @@ export type ArtworkVocabularyDocument =
   | ArtworkVocabularyDocumentV2;
 
 /** A serialised release is at most this many bytes. Checked before the schema. */
-export const MAX_VOCABULARY_DOCUMENT_BYTES = 640 * 1024;
+export const MAX_VOCABULARY_DOCUMENT_BYTES = 1280 * 1024;
 
 export function getArtworkVocabularyJsonSchema() {
   return z.toJSONSchema(ArtworkVocabularyDocumentV1Schema);

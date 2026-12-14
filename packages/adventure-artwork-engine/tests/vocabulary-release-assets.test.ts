@@ -3,7 +3,9 @@ import { parseCatalogue, type ArtworkAsset } from "../src/catalogue";
 import { seedArtwork } from "../src/catalogue/seed";
 import {
   BUNDLED_ARTWORK_VOCABULARY,
+  MAX_CATALOGUE_RELEASE_ASSETS,
   buildArtworkRelease,
+  compileArtworkVocabulary,
   computeArtworkVocabularyFingerprint,
   effectiveArtworkAssets,
   fitsCatalogue,
@@ -190,5 +192,114 @@ describe("buildArtworkRelease with added assets", () => {
     expect(effective.find((a) => a.id === asset.id)?.moodCues).toEqual([
       "quiet",
     ]);
+  });
+});
+
+describe("buildArtworkRelease with full catalogue (#5924)", () => {
+  it("ships document.catalogue without assets, allows edited/removed seed entries and tag overrides", async () => {
+    const editedSeed = structuredClone(seedArtwork.slice(0, 3));
+    editedSeed[0]!.alt = "Updated great hall description.";
+    const added = newAsset("npc-fantasy-rogue-99");
+    const { document, issues } = await buildArtworkRelease({
+      bundled: BUNDLED_ARTWORK_VOCABULARY,
+      words: [],
+      tags: [
+        {
+          assetId: added.id,
+          version: added.version,
+          tags: {
+            primaryCues: [...added.primaryCues],
+            settingCues: [],
+            moodCues: ["ominous"],
+            timeCues: [],
+            excludes: [],
+            demographicCues: [...(added.demographicCues ?? [])],
+          },
+        },
+      ],
+      seed: seedArtwork,
+      catalogue: [added, ...editedSeed],
+      release: 4,
+    });
+    expect(issues.filter((i) => i.severity === "error")).toEqual([]);
+    expect("assets" in document).toBe(false);
+    expect(document.catalogue).toHaveLength(4);
+    const vocab = compileArtworkVocabulary(document);
+    const effective = effectiveArtworkAssets(seedArtwork, vocab);
+    expect(effective).toHaveLength(4);
+    expect(effective.find((a) => a.id === editedSeed[0]!.id)?.alt).toBe(
+      "Updated great hall description.",
+    );
+    expect(effective.find((a) => a.id === added.id)?.moodCues).toEqual([
+      "ominous",
+    ]);
+    // Memoised independent of seed array identity when vocabulary.catalogue is set.
+    expect(effectiveArtworkAssets([], vocab)).toBe(effective);
+    expect(fitsCatalogue(seedArtwork, vocab)).toBe(true);
+  });
+
+  it("rejects both catalogue and assets, duplicate catalogue IDs, and over-limit catalogues", async () => {
+    const conflict = await release((doc) => {
+      doc.assets = [newAsset("npc-fantasy-rogue-98")];
+      doc.catalogue = [newAsset("npc-fantasy-rogue-99")];
+    });
+    expect(
+      await parseArtworkVocabulary(conflict, {
+        baseline: BUNDLED_ARTWORK_VOCABULARY,
+      }),
+    ).toEqual({
+      ok: false,
+      issues: ["Release cannot carry both catalogue and assets"],
+    });
+
+    const dup = await release((doc) => {
+      doc.catalogue = [newAsset(), newAsset()];
+    });
+    expect(
+      await parseArtworkVocabulary(dup, {
+        baseline: BUNDLED_ARTWORK_VOCABULARY,
+      }),
+    ).toEqual({
+      ok: false,
+      issues: ['Catalogue asset "npc-fantasy-rogue-99" is listed twice'],
+    });
+
+    const emptyCatalogue = await release((doc) => {
+      doc.catalogue = [];
+    });
+    const plain = await release();
+    expect(emptyCatalogue.fingerprint).not.toBe(plain.fingerprint);
+
+    const tooMany = Array.from(
+      { length: MAX_CATALOGUE_RELEASE_ASSETS + 1 },
+      (_, i) => newAsset(`npc-fantasy-rogue-${String(i + 100)}`),
+    );
+    const built = await buildArtworkRelease({
+      bundled: BUNDLED_ARTWORK_VOCABULARY,
+      words: [],
+      tags: [],
+      seed: seedArtwork,
+      catalogue: tooMany,
+      release: 5,
+    });
+    expect(built.issues.map((i) => i.code)).toContain("too-large");
+  });
+
+  it("names an invalid entry inside document.catalogue", async () => {
+    const built = await buildArtworkRelease({
+      bundled: BUNDLED_ARTWORK_VOCABULARY,
+      words: [],
+      tags: [],
+      seed: seedArtwork,
+      catalogue: [{ ...newAsset(), primaryCues: ["not-a-word"] }],
+      release: 6,
+    });
+    expect(built.issues).toContainEqual(
+      expect.objectContaining({
+        code: "asset-invalid",
+        target: "asset:npc-fantasy-rogue-99",
+        severity: "error",
+      }),
+    );
   });
 });

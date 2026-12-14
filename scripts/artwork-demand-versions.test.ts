@@ -58,6 +58,15 @@ it("passes a recorded pair and fails an unrecorded one with the fix command", ()
   }
   // A pair never matches by matcher version alone.
   expect(checkReleasedPair(pair(8, "b"), [pair(8)], "r").ok).toBe(false);
+  // Passes when origin/main matches the Worker's current bundled matcher+seed pair.
+  expect(
+    checkReleasedPair(pair(11), [pair(8)], "origin/main", pair(11)),
+  ).toEqual({
+    ok: true,
+  });
+  expect(
+    checkReleasedPair(pair(9), [pair(8)], "origin/main", pair(11)).ok,
+  ).toBe(false);
 });
 
 it("rewrites only the released list in the source file", () => {

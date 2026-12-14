@@ -32,6 +32,11 @@ export interface ArtworkVocabulary {
    * through `effectiveArtworkAssets` after `fitsCatalogue` accepted the release.
    */
   readonly assets: readonly ArtworkAsset[];
+  /**
+   * Complete catalogue shipped by a `#5924` release, unparsed, or `null` for
+   * bundled / `#5923` delta releases.
+   */
+  readonly catalogue: readonly ArtworkAsset[] | null;
   /** Words a release removed on purpose. */
   readonly retired: ReadonlySet<string>;
   readonly artworkSynonyms: ReadonlyMap<string, string>;
@@ -144,6 +149,10 @@ export function compileArtworkVocabulary(
         ? ([...(doc.assets ?? [])] as unknown as ArtworkAsset[])
         : [],
     ),
+    catalogue:
+      doc.schemaVersion === 2 && doc.catalogue !== undefined
+        ? Object.freeze([...(doc.catalogue as unknown as ArtworkAsset[])])
+        : null,
     retired: new Set(doc.schemaVersion === 2 ? doc.retired : []),
     artworkSynonyms,
     creatureAliases,

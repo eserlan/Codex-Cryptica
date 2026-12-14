@@ -206,6 +206,9 @@
       snapshotLiveAssets,
       snapshotVocabulary.bundled ? null : snapshotVocabulary.fingerprint,
       assets,
+      snapshotVocabulary.catalogue !== null
+        ? snapshotVocabulary.fingerprint
+        : undefined,
     );
     if (request !== latestRebuildRequest) return;
     if (catalogue.status !== "ready") {

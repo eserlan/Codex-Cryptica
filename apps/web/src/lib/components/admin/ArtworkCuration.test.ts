@@ -15,6 +15,7 @@ import {
 import { ArtworkVocabularyService } from "#lib/services/admin/artwork-vocabulary.js";
 import {
   BUNDLED_ARTWORK_VOCABULARY,
+  buildArtworkRelease,
   compileArtworkVocabulary,
   getBundledArtworkVocabulary,
 } from "@codex/adventure-artwork-engine/vocabulary";
@@ -2059,5 +2060,90 @@ describe("artwork curation: demand transparency and matcher filtering", () => {
       target: { value: String(ARTWORK_MATCHER_VERSION - 1) },
     });
     expect(summaryText()).toContain("0 generated · 5 encountered");
+  });
+
+  it("uses vocabulary.catalogue and release fingerprint for #5924 full-catalogue releases", async () => {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    const guard = structuredClone(
+      parseCatalogue(seedArtwork).find((a) => a.id === "npc-fantasy-guard-01")!,
+    );
+    const { document } = await buildArtworkRelease({
+      bundled: BUNDLED_ARTWORK_VOCABULARY,
+      words: [
+        {
+          word: "netrunner",
+          facets: ["specific-role"],
+          synonyms: [],
+          status: "active",
+          origin: "admin",
+          seq: 1,
+        },
+      ],
+      tags: [],
+      seed: seedArtwork,
+      catalogue: [guard],
+      release: 4,
+    });
+    const fullVocab = compileArtworkVocabulary(document);
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(
+      makeDraft({
+        seedImported: true,
+        environments: [
+          {
+            environment: "staging",
+            fingerprint: null,
+            release: null,
+            bundled: true,
+            recent: [],
+            healthy: true,
+          },
+          {
+            environment: "prod",
+            fingerprint: fullVocab.fingerprint,
+            release: 4,
+            bundled: false,
+            recent: [],
+            healthy: true,
+          },
+        ],
+      }),
+    );
+    const forRelease = vi
+      .spyOn(vocabularyService, "vocabularyFor")
+      .mockResolvedValue(fullVocab);
+    const vocabulariesFor = vi
+      .spyOn(vocabularyService, "vocabulariesFor")
+      .mockResolvedValue(new Map([[fullVocab.fingerprint, fullVocab]]));
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [
+        {
+          ...demandRow(),
+          signature: "e".repeat(64),
+          vocabularyVersion: fullVocab.fingerprint,
+          catalogueVersion: fullVocab.fingerprint,
+          genre: "cyberpunk",
+          knownCues: ["netrunner"],
+          demographicCues: ["female"],
+          observationCount: 15,
+        },
+      ],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+
+    render(ArtworkCuration, {
+      props: { service, token: "admin", vocabularyService },
+    });
+
+    const card = (await screen.findAllByTestId("artwork-proposal"))[0];
+    expect(card.textContent).toContain("npc · cyberpunk · netrunner");
+    expect(forRelease).toHaveBeenCalledWith("admin", fullVocab.fingerprint);
+    expect(vocabulariesFor).toHaveBeenCalledWith("admin", [
+      fullVocab.fingerprint,
+    ]);
   });
 });

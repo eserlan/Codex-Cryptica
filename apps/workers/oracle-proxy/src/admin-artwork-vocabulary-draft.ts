@@ -126,23 +126,27 @@ export function toTagRow(record: TagRecord): ArtworkTagRow {
 }
 
 type DraftParts = Pick<DraftRows, "words" | "tags"> &
-  Partial<Pick<DraftRows, "assets">>;
+  Partial<Pick<DraftRows, "assets" | "seedImported">>;
 
-/** The seed plus the entries the draft adds: every asset a tag edit may name. */
-export function draftCatalogue(rows: Partial<Pick<DraftRows, "assets">>) {
-  return [...seedArtwork, ...(rows.assets ?? []).map((row) => row.asset)];
+/** The entries a tag edit may name: D1 full catalogue after import, else seed + additions. */
+export function draftCatalogue(
+  rows: Partial<Pick<DraftRows, "assets" | "seedImported">>,
+) {
+  const assets = (rows.assets ?? []).map((row) => row.asset);
+  return rows.seedImported ? assets : [...seedArtwork, ...assets];
 }
 
 export function buildDraft(
   rows: DraftParts,
   release: number,
 ): Promise<BuiltArtworkRelease> {
+  const assets = (rows.assets ?? []).map((row) => row.asset);
   return buildArtworkRelease({
     bundled: BUNDLED_ARTWORK_VOCABULARY,
     words: rows.words.map(toWordRow),
     tags: rows.tags.map(toTagRow),
     seed: seedArtwork,
-    assets: (rows.assets ?? []).map((row) => row.asset),
+    ...(rows.seedImported ? { catalogue: assets } : { assets }),
     release,
   });
 }
@@ -197,7 +201,11 @@ export function withAsset(
   next: AssetRecord | null,
 ): DraftRows {
   const others = rows.assets.filter((row) => row.assetId !== assetId);
-  return { ...rows, assets: next ? [...others, next] : others };
+  return {
+    ...rows,
+    assets: next ? [...others, next] : others,
+    tags: next ? rows.tags : rows.tags.filter((row) => row.assetId !== assetId),
+  };
 }
 
 export async function withDb<T>(

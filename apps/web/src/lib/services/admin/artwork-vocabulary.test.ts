@@ -11,6 +11,10 @@ import {
   saveReviewerName,
   wordsForField,
 } from "./artwork-vocabulary-labels";
+import {
+  FROZEN_SEED_FINGERPRINT,
+  seedArtwork,
+} from "@codex/adventure-artwork-engine/seed";
 import { getBundledArtworkVocabulary } from "@codex/adventure-artwork-engine/vocabulary";
 
 function service(response: () => Response) {
@@ -184,15 +188,17 @@ describe("ArtworkVocabularyService errors", () => {
 });
 
 describe("helpers", () => {
-  it("lists the fingerprints rows name", () => {
+  it("lists the fingerprints rows name, including non-seed catalogueVersion", () => {
     expect(
       rowVocabularyVersions([
         { vocabularyVersion: "a" },
         { vocabularyVersion: "a" },
         { vocabularyVersion: null },
+        { catalogueVersion: FROZEN_SEED_FINGERPRINT },
+        { catalogueVersion: "b".repeat(64) },
         {},
       ]),
-    ).toEqual(["a"]);
+    ).toEqual(["a", "b".repeat(64)]);
   });
 
   it("accepts the names the Worker accepts and refuses the rest", () => {
@@ -333,6 +339,31 @@ describe("describeReleaseChanges", () => {
     expect(changes.newArtwork).toEqual(["npc-fantasy-new-01"]);
     expect(changes.removedArtwork).toEqual(["npc-fantasy-old-01"]);
   });
+
+  it("diffs full-catalogue (#5924) releases for edited, withdrawn, reinstated, added, and removed assets", () => {
+    const base = bundledDoc();
+    const first = structuredClone(seedArtwork[0]!);
+    const second = structuredClone(seedArtwork[1]!);
+    const third = structuredClone(seedArtwork[2]!);
+    const from = compileArtworkVocabulary({
+      ...base,
+      catalogue: [first, { ...second, withdrawn: true }],
+    });
+    const to = compileArtworkVocabulary({
+      ...base,
+      catalogue: [
+        { ...first, alt: "Updated alt description.", withdrawn: true },
+        second,
+        third,
+      ],
+    });
+    const changes = describeReleaseChanges(from, to);
+    expect(changes.newArtwork).toEqual([third.id]);
+    expect(changes.removedArtwork).toEqual([]);
+    expect(changes.editedArtwork).toEqual([first.id]);
+    expect(changes.withdrawnArtwork).toEqual([first.id]);
+    expect(changes.reinstatedArtwork).toEqual([second.id]);
+  });
 });
 
 describe("catalogue asset requests", () => {
@@ -346,6 +377,52 @@ describe("catalogue asset requests", () => {
       body: { reviewer: "Mira", asset },
       auth: "Bearer tok",
     });
+  });
+
+  it("updates, withdraws, and reinstates a catalogue asset with expectedRevision", async () => {
+    const calls: { url: string; method: string; body: unknown }[] = [];
+    const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
+      calls.push({
+        url: url.replace("https://w.test/api/admin/artwork/vocabulary", ""),
+        method: init.method ?? "GET",
+        body: init.body ? JSON.parse(String(init.body)) : undefined,
+      });
+      return ok({ assetId: "npc-fantasy-guard-01", draftRevision: 5 });
+    });
+    const s = new ArtworkVocabularyService(
+      fetchImpl as unknown as typeof fetch,
+      "https://w.test",
+    );
+    const asset = { id: "npc-fantasy-guard-01", version: 1 } as never;
+    await s.updateAsset("tok", asset, {
+      reviewer: "Mira",
+      expectedRevision: 3,
+    });
+    await s.withdrawAsset("tok", "npc-fantasy-guard-01", {
+      reviewer: "Mira",
+      expectedRevision: 4,
+    });
+    await s.reinstateAsset("tok", "npc-fantasy-guard-01", {
+      reviewer: "Mira",
+      expectedRevision: 5,
+    });
+    expect(calls).toEqual([
+      {
+        url: "/assets/npc-fantasy-guard-01",
+        method: "PUT",
+        body: { reviewer: "Mira", expectedRevision: 3, asset },
+      },
+      {
+        url: "/assets/npc-fantasy-guard-01/withdraw",
+        method: "POST",
+        body: { reviewer: "Mira", expectedRevision: 4 },
+      },
+      {
+        url: "/assets/npc-fantasy-guard-01/reinstate",
+        method: "POST",
+        body: { reviewer: "Mira", expectedRevision: 5 },
+      },
+    ]);
   });
 
   it("removes an entry with the revision it was read at", async () => {

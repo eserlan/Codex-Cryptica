@@ -45,6 +45,7 @@ async function replayUnder(
     assets,
     vocabulary.bundled ? null : vocabulary.fingerprint,
     seed,
+    vocabulary.catalogue !== null ? vocabulary.fingerprint : undefined,
   );
   if (catalogue.status !== "ready") return [];
   return withArtworkVocabulary(

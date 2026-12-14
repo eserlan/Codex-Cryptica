@@ -455,4 +455,52 @@ describe("a release that must fit this build", () => {
       expect(result.source).toBe("bundled");
     }
   });
+
+  it("fetches, caches, and activates full-catalogue (#5924) snapshots offline and falls back to bundled when uncached/unhealthy", async () => {
+    const { seedArtwork } =
+      await import("@codex/adventure-artwork-engine/seed");
+    const remote = await doc("kobold", (d) => {
+      (d as unknown as { schemaVersion: number }).schemaVersion = 2;
+      const modified = structuredClone(seedArtwork.slice(0, 4));
+      modified[0] = { ...modified[0]!, alt: "Full catalogue cached alt." };
+      Object.assign(d, {
+        retired: [],
+        assetTags: [],
+        catalogue: modified,
+      });
+    });
+    const storage = memoryStorage();
+    const first = await make(
+      vi.fn(async () => ok(remote)) as unknown as typeof fetch,
+      storage,
+    ).resolve();
+    expect(first.source).toBe("remote");
+    expect(first.vocabulary.catalogue).toHaveLength(4);
+    expect(first.vocabulary.catalogue?.[0]?.alt).toBe(
+      "Full catalogue cached alt.",
+    );
+
+    // Offline with a fresh cache: activates cached full-catalogue snapshot.
+    resetActiveArtworkVocabulary();
+    const cachedOffline = await make(
+      (async () => {
+        throw new TypeError("offline");
+      }) as unknown as typeof fetch,
+      storage,
+    ).resolve();
+    expect(cachedOffline.source).toBe("cached");
+    expect(cachedOffline.vocabulary.fingerprint).toBe(remote.fingerprint);
+    expect(cachedOffline.vocabulary.catalogue).toHaveLength(4);
+
+    // Offline without cache: falls back to bundled.
+    resetActiveArtworkVocabulary();
+    const uncachedOffline = await make(
+      (async () => {
+        throw new TypeError("offline");
+      }) as unknown as typeof fetch,
+      memoryStorage(),
+    ).resolve();
+    expect(uncachedOffline.source).toBe("bundled");
+    expect(uncachedOffline.vocabulary.catalogue).toBeNull();
+  });
 });

@@ -85,6 +85,81 @@ describe("release view: what changes", () => {
     expect(list.textContent).toContain(`Retagged assets: ${guard.id}`);
   });
 
+  it("shows edited, withdrawn, and reinstated artwork for #5924 full-catalogue drafts", async () => {
+    const edited = { ...structuredClone(guard), alt: "Revised guard alt." };
+    const other = structuredClone(assets.find((a) => a.id !== guard.id)!);
+    const liveCatalogue = assets.map((asset) =>
+      asset.id === other.id
+        ? { ...structuredClone(asset), withdrawn: true }
+        : asset,
+    );
+    const draftCatalogue = assets.map((asset) =>
+      asset.id === guard.id
+        ? { ...edited, withdrawn: true }
+        : asset.id === other.id
+          ? other
+          : asset,
+    );
+    const { document: liveDoc } = await engine.buildArtworkRelease({
+      bundled: engine.BUNDLED_ARTWORK_VOCABULARY,
+      words: [],
+      tags: [],
+      seed: assets,
+      catalogue: liveCatalogue,
+      release: 1,
+    });
+    const { document: draftDoc } = await engine.buildArtworkRelease({
+      bundled: engine.BUNDLED_ARTWORK_VOCABULARY,
+      words: [],
+      tags: [],
+      seed: assets,
+      catalogue: draftCatalogue,
+      release: 2,
+    });
+    const draft = makeDraft({
+      seedImported: true,
+      document: draftDoc,
+      fingerprint: draftDoc.fingerprint,
+      environments: [
+        {
+          environment: "staging",
+          fingerprint: liveDoc.fingerprint,
+          release: 1,
+          bundled: false,
+          recent: [],
+          healthy: true,
+        },
+        {
+          environment: "prod",
+          fingerprint: null,
+          release: null,
+          bundled: true,
+          recent: [],
+          healthy: true,
+        },
+      ],
+    });
+    const service = makeService();
+    vi.spyOn(service, "vocabularyFor").mockResolvedValue(
+      engine.compileArtworkVocabulary(liveDoc),
+    );
+    render(ArtworkVocabularyRelease, {
+      props: {
+        service,
+        token: "admin",
+        draft,
+        assets,
+        rows: [],
+        reviewer: "Mira",
+        onchanged: vi.fn(),
+      },
+    });
+    const list = await screen.findByTestId("release-changes");
+    expect(list.textContent).toContain(`Edited artwork: ${guard.id}`);
+    expect(list.textContent).toContain(`Withdrawn artwork: ${guard.id}`);
+    expect(list.textContent).toContain(`Reinstated artwork: ${other.id}`);
+  });
+
   it("shows a test subject before and after the draft", async () => {
     setup(scarredDraft());
     await fireEvent.input(screen.getByLabelText(/Subject cues/), {
