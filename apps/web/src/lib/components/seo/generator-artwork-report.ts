@@ -37,32 +37,74 @@ async function retryable(response: Response) {
   );
 }
 
+interface CandidateBatchGroup {
+  type: "npc" | "monster" | "location";
+  entries: readonly CandidateEntry[];
+}
+
 interface CandidateReportBatch {
   genre: string;
   candidates?: string[];
   candidateEntries?: CandidateEntry[];
+  candidateBatches?: readonly CandidateBatchGroup[];
   candidateType?: "npc" | "monster" | "location";
 }
 
-function resolveCandidatePayload(batch: CandidateReportBatch) {
+function buildEntryPayload(
+  type: "npc" | "monster" | "location",
+  requestedGenre: ReturnType<typeof artworkGenreForTheme>,
+  entries: readonly CandidateEntry[],
+) {
+  return {
+    protocol: CANDIDATE_WORD_PROTOCOL,
+    type,
+    requestedGenre,
+    words: entries.map((entry) => entry.word),
+    sources: entries.map((entry) => entry.source),
+  };
+}
+
+function resolveGroupedPayloads(
+  groups: readonly CandidateBatchGroup[],
+  requestedGenre: ReturnType<typeof artworkGenreForTheme>,
+) {
+  let remaining = MAX_CANDIDATE_WORDS;
+  const payloads = [];
+  for (const group of groups) {
+    if (remaining <= 0) break;
+    const sliced = group.entries.slice(0, remaining);
+    if (!sliced.length) continue;
+    remaining -= sliced.length;
+    payloads.push(buildEntryPayload(group.type, requestedGenre, sliced));
+  }
+  return payloads;
+}
+
+function resolveCandidatePayloads(batch: CandidateReportBatch) {
   const resolvedGenre = artworkGenreForTheme(batch.genre);
-  if (!isArtworkGenre(resolvedGenre)) return null;
+  if (!isArtworkGenre(resolvedGenre)) return [];
+
+  if (batch.candidateBatches?.length) {
+    return resolveGroupedPayloads(batch.candidateBatches, resolvedGenre);
+  }
 
   const entries = batch.candidateEntries?.slice(0, MAX_CANDIDATE_WORDS);
-  const words = entries
-    ? entries.map((entry) => entry.word)
-    : (batch.candidates?.slice(0, MAX_CANDIDATE_WORDS) ?? []);
-  if (!words.length) return null;
+  if (entries?.length) {
+    return [
+      buildEntryPayload(batch.candidateType ?? "npc", resolvedGenre, entries),
+    ];
+  }
 
-  const base = {
-    protocol: CANDIDATE_WORD_PROTOCOL,
-    type: batch.candidateType ?? "npc",
-    requestedGenre: resolvedGenre,
-    words,
-  };
-  return entries
-    ? { ...base, sources: entries.map((entry) => entry.source) }
-    : base;
+  const words = batch.candidates?.slice(0, MAX_CANDIDATE_WORDS) ?? [];
+  if (!words.length) return [];
+  return [
+    {
+      protocol: CANDIDATE_WORD_PROTOCOL,
+      type: batch.candidateType ?? "npc",
+      requestedGenre: resolvedGenre,
+      words,
+    },
+  ];
 }
 
 export class GeneratorArtworkReporter {
@@ -91,7 +133,13 @@ export class GeneratorArtworkReporter {
     signal: AbortSignal,
   ): boolean {
     const candidateCount =
-      batch.candidateEntries?.length ?? batch.candidates?.length ?? 0;
+      batch.candidateBatches?.reduce(
+        (sum, group) => sum + group.entries.length,
+        0,
+      ) ??
+      batch.candidateEntries?.length ??
+      batch.candidates?.length ??
+      0;
     return (
       !this.runs.has(run) &&
       !signal.aborted &&
@@ -111,26 +159,30 @@ export class GeneratorArtworkReporter {
     await Promise.allSettled(rows.map((row) => this.send(row, signal)));
   }
   /**
-   * Unknown single words from the model's own cues. One attempt, no retry, and
-   * any response is ignored: losing a count is better than counting twice.
+   * Unknown single words from the model's own cues or curated generator picks.
+   * One attempt per subject batch, no retry, and any response is ignored:
+   * losing a count is better than counting twice.
    */
   private async reportCandidates(
     batch: CandidateReportBatch,
     signal: AbortSignal,
   ) {
-    const payload = resolveCandidatePayload(batch);
-    if (!payload || signal.aborted) return;
+    const payloads = resolveCandidatePayloads(batch);
+    if (!payloads.length || signal.aborted) return;
     if (!(await this.deps.enabled(signal)) || signal.aborted) return;
-    await this.deps.post(
-      this.deps.url().replace(/\/+$/, "") + "/api/artwork-demand/candidates",
-      {
-        method: "POST",
-        body: JSON.stringify(payload),
-        headers: { "Content-Type": "application/json" },
-        credentials: "omit",
-        referrerPolicy: "no-referrer",
-        signal,
-      },
+    const endpoint =
+      this.deps.url().replace(/\/+$/, "") + "/api/artwork-demand/candidates";
+    await Promise.allSettled(
+      payloads.map((payload) =>
+        this.deps.post(endpoint, {
+          method: "POST",
+          body: JSON.stringify(payload),
+          headers: { "Content-Type": "application/json" },
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
+          signal,
+        }),
+      ),
     );
   }
   private async readiness(

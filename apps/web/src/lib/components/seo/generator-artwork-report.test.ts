@@ -298,3 +298,51 @@ it("omits sources for legacy callers passing candidates without candidateEntries
     words: ["scarred"],
   });
 });
+
+it("splits mixed structured npc and location visual-cue candidate batches into distinct subject posts", async () => {
+  const { post, enabled, catalogue, wait, controller } = setup();
+  const bizProject = captureGenerator(
+    "business",
+    { business: { genre: "Fantasy" } } as never,
+    "Fantasy",
+  )!;
+  const reporter = new GeneratorArtworkReporter({
+    post,
+    enabled,
+    catalogue,
+    wait,
+    url: () => "https://worker.test",
+  });
+  await reporter.report(
+    {},
+    bizProject({
+      ...npcOutput,
+      labels: [],
+      business: {
+        identity: { type: "Guildhall" },
+        leadership: { role: "Auditor" },
+      },
+      visualCues: ["obsidian"],
+    } as never)!,
+    controller.signal,
+  );
+  const payloads = candidateCalls(post).map(([, init]) =>
+    JSON.parse(String(init.body)),
+  );
+  expect(payloads).toEqual([
+    {
+      protocol: 1,
+      type: "npc",
+      requestedGenre: "fantasy",
+      words: ["auditor"],
+      sources: ["role"],
+    },
+    {
+      protocol: 1,
+      type: "location",
+      requestedGenre: "fantasy",
+      words: ["obsidian"],
+      sources: ["visual-cue"],
+    },
+  ]);
+});

@@ -178,7 +178,7 @@ it("handles omitted ancestry on human-only themes cleanly and keeps custom backg
   expect(JSON.stringify(seedDemand)).not.toContain("whistleblower");
 });
 
-it("extracts tagged structured roles from one-shot and business outputs and switches business candidateType to npc", () => {
+it("extracts tagged structured roles from one-shot and business outputs while preserving location type for visual cues", () => {
   const oneShot = captureGenerator(
     "one-shot-adventure-generator",
     {
@@ -201,6 +201,17 @@ it("extracts tagged structured roles from one-shot and business outputs and swit
     { word: "scarred", source: "visual-cue" },
     { word: "hooded", source: "visual-cue" },
   ]);
+  expect(oneShotBatch.candidateBatches).toEqual([
+    {
+      type: "npc",
+      entries: [
+        { word: "auditor", source: "role" },
+        { word: "executive", source: "role" },
+        { word: "scarred", source: "visual-cue" },
+        { word: "hooded", source: "visual-cue" },
+      ],
+    },
+  ]);
 
   const biz = captureGenerator(
     "business",
@@ -214,13 +225,26 @@ it("extracts tagged structured roles from one-shot and business outputs and swit
       leadership: { role: "Auditor" },
       staff: [{ role: "Guard" }, { role: "Steward" }],
     },
-    visualCues: ["candlelit"],
+    visualCues: ["obsidian"],
   } as unknown as GeneratorOutput)!;
   expect(bizRoleBatch.candidateType).toBe("npc");
   expect(bizRoleBatch.candidateEntries[0]).toEqual({
     word: "auditor",
     source: "role",
   });
+  expect(bizRoleBatch.candidateBatches).toEqual([
+    {
+      type: "npc",
+      entries: [
+        { word: "auditor", source: "role" },
+        { word: "steward", source: "role" },
+      ],
+    },
+    {
+      type: "location",
+      entries: [{ word: "obsidian", source: "visual-cue" }],
+    },
+  ]);
 
   const bizCueOnly = biz({
     ...result,
@@ -233,6 +257,12 @@ it("extracts tagged structured roles from one-shot and business outputs and swit
   expect(bizCueOnly.candidateType).toBe("location");
   expect(bizCueOnly.candidateEntries).toEqual([
     { word: "obsidian", source: "visual-cue" },
+  ]);
+  expect(bizCueOnly.candidateBatches).toEqual([
+    {
+      type: "location",
+      entries: [{ word: "obsidian", source: "visual-cue" }],
+    },
   ]);
 });
 

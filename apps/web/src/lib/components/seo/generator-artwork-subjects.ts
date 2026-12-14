@@ -1,5 +1,6 @@
 import {
   extractCandidateEntries,
+  type CandidateEntry,
   type GeneratedSubject,
 } from "@codex/adventure-artwork-engine";
 import {
@@ -226,6 +227,22 @@ function structuredOutputFields(
   };
 }
 
+function buildCandidateBatches(
+  entries: readonly CandidateEntry[],
+  visualType: SubjectType,
+): Array<{ type: SubjectType; entries: CandidateEntry[] }> {
+  if (!entries.length) return [];
+  if (visualType === "npc") return [{ type: "npc", entries: [...entries] }];
+  const structured = entries.filter(
+    (entry) => entry.source === "role" || entry.source === "ancestry",
+  );
+  const visual = entries.filter((entry) => entry.source === "visual-cue");
+  const batches: Array<{ type: SubjectType; entries: CandidateEntry[] }> = [];
+  if (structured.length) batches.push({ type: "npc", entries: structured });
+  if (visual.length) batches.push({ type: visualType, entries: visual });
+  return batches;
+}
+
 export function captureGenerator(slug: ValidSlug, forms: Forms, theme: string) {
   if (!Object.hasOwn(adapters, slug)) return;
   const { genre, type, fields } = adapters[slug as keyof typeof adapters](
@@ -258,17 +275,15 @@ export function captureGenerator(slug: ValidSlug, forms: Forms, theme: string) {
           userText,
         })
       : [];
+    const candidateBatches = buildCandidateBatches(candidateEntries, type);
     const candidates = candidateEntries.map((entry) => entry.word);
-    const candidateType: SubjectType = candidateEntries.some(
-      (entry) => entry.source === "role" || entry.source === "ancestry",
-    )
-      ? "npc"
-      : type;
+    const candidateType: SubjectType = candidateBatches[0]?.type ?? type;
     return {
       genre,
       subjects,
       candidates,
       candidateEntries,
+      candidateBatches,
       candidateType,
     };
   };
