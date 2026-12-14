@@ -1,0 +1,269 @@
+/** @vitest-environment jsdom */
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
+import type { ComponentProps } from "svelte";
+import GeneratorFormThemeHarness from "./test-fixtures/GeneratorFormThemeHarness.svelte";
+import GeneratorPageFormFields from "./GeneratorPageFormFields.svelte";
+import GeneratorCoreFormFields from "./GeneratorCoreFormFields.svelte";
+import GeneratorSocialFormFields from "./GeneratorSocialFormFields.svelte";
+import GeneratorIdentityFormFields from "./GeneratorIdentityFormFields.svelte";
+import GeneratorStoryFormFields from "./GeneratorStoryFormFields.svelte";
+import GeneratorWorldFormFields from "./GeneratorWorldFormFields.svelte";
+import type { GeneratorPageFormProps } from "./generator-page-form-props";
+import { createCharacterDefaults } from "./generator-page-character-defaults";
+import { createSettingDefaults } from "./generator-page-setting-defaults";
+import { createAdventureDefaults } from "./generator-page-adventure-defaults";
+
+function createProps(slug: string): GeneratorPageFormProps {
+  return {
+    ...createCharacterDefaults(slug, { npcContext: "", factionContext: "" }),
+    ...createSettingDefaults(null),
+    ...createAdventureDefaults({ questPremise: "" }),
+    slug,
+    activeTheme: "Classic Fantasy",
+    isBusy: false,
+    trigger: vi.fn(),
+    onPersonalityGenreChange: vi.fn(),
+    onBusinessGenreChange: vi.fn(),
+    onMagicSystemGenreChange: vi.fn(),
+    onRumourGenreChange: vi.fn(),
+    onPuzzleGenreChange: vi.fn(),
+    onShipGenreChange: vi.fn(),
+    onWorldGenreChange: vi.fn(),
+    onStarSystemGenreChange: vi.fn(),
+    onAlienRaceGenreChange: vi.fn(),
+    onCreatureGenreChange: vi.fn(),
+  };
+}
+
+const groups = [
+  {
+    name: "core",
+    component: GeneratorCoreFormFields,
+    slug: "faction",
+    state: "faction",
+  },
+  {
+    name: "social",
+    component: GeneratorSocialFormFields,
+    slug: "rumour",
+    state: "rumour",
+  },
+  {
+    name: "identity",
+    component: GeneratorIdentityFormFields,
+    slug: "ship-generator",
+    state: "ship",
+  },
+  {
+    name: "story",
+    component: GeneratorStoryFormFields,
+    slug: "adventure-generator",
+    state: "adventure",
+  },
+  {
+    name: "world",
+    component: GeneratorWorldFormFields,
+    slug: "creature",
+    state: "creature",
+  },
+] as const;
+
+for (const { name, component, slug, state } of groups) {
+  describe(`${name} form group`, () => {
+    it("binds edited context and forwards Surprise Me", async () => {
+      const props = createProps(slug);
+      render(component, { props });
+      await fireEvent.input(
+        screen.getByRole("textbox", { name: /(campaign|world) context/i }),
+        {
+          target: { value: "The old harbour" },
+        },
+      );
+      expect(props[state].campaignContext).toBe("The old harbour");
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Surprise Me" }),
+      );
+      expect(props.trigger).toHaveBeenCalledOnce();
+    });
+
+    it("renders nothing for a slug outside its responsibility", () => {
+      const { container } = render(component, {
+        props: createProps("unknown"),
+      });
+      expect(
+        container.querySelector("input, select, textarea, button"),
+      ).toBeNull();
+    });
+  });
+}
+
+describe("generator form composition", () => {
+  it("retains the shared public prop contract", () => {
+    expectTypeOf<
+      ComponentProps<typeof GeneratorPageFormFields>
+    >().toEqualTypeOf<GeneratorPageFormProps>();
+  });
+
+  it.each([
+    "npc",
+    "settlement",
+    "magic-item",
+    "item",
+    "minor-magic-item",
+    "artifact-generator",
+    "magic-system",
+    "faction",
+    "faction-roster",
+    "quest",
+    "holiday",
+    "tome",
+    "personality",
+    "rumour",
+    "encounter",
+    "puzzle",
+    "council-vote",
+    "heist",
+    "secret-society",
+    "kingdom",
+    "nation",
+    "social-hub",
+    "tavern",
+    "vampire-clan",
+    "nomad-clan",
+    "dark-fantasy-faction",
+    "urban-fantasy-faction",
+    "names",
+    "fantasy-names",
+    "dnd-npc",
+    "pantheon-generator",
+    "god-generator",
+    "ship-generator",
+    "language-generator",
+    "news-sheet-generator",
+    "dungeon-generator",
+    "adventure-generator",
+    "adventure-idea-generator",
+    "one-shot-adventure-generator",
+    "point-crawl",
+    "business",
+    "plot-twist-generator",
+    "bbeg-generator",
+    "comic-book-event-generator",
+    "origin-generator",
+    "villain-scheme-generator",
+    "mystery-investigation",
+    "world",
+    "star-system",
+    "constellation",
+    "alien-race",
+    "creature",
+  ])("renders controls for %s", (slug) => {
+    const { container } = render(GeneratorPageFormFields, {
+      props: createProps(slug),
+    });
+    expect(container.querySelector("select, input, textarea")).toBeTruthy();
+  });
+
+  it.each([
+    ["tome", "tome"],
+    ["magic-system", "magicSystem"],
+    ["point-crawl", "pointCrawl"],
+    ["business", "business"],
+  ] as const)(
+    "renders nothing when optional %s state is missing",
+    (slug, key) => {
+      const props = createProps(slug);
+      props[key] = undefined;
+      const { container } = render(GeneratorPageFormFields, { props });
+      expect(
+        container.querySelector("input, select, textarea, button"),
+      ).toBeNull();
+    },
+  );
+
+  it("renders nothing for an unknown slug", () => {
+    const { container } = render(GeneratorPageFormFields, {
+      props: createProps("unknown"),
+    });
+    expect(
+      container.querySelector("input, select, textarea, button"),
+    ).toBeNull();
+  });
+
+  it("forwards genre changes through the group boundary", async () => {
+    const props = createProps("creature");
+    render(GeneratorPageFormFields, { props });
+    await fireEvent.change(
+      screen.getByRole("combobox", { name: "Genre / Theme" }),
+      {
+        target: { value: "Cyberpunk / Corporate" },
+      },
+    );
+    expect(props.creature.genre).toBe("Cyberpunk / Corporate");
+    expect(props.onCreatureGenreChange).toHaveBeenCalledWith(
+      "Cyberpunk / Corporate",
+    );
+  });
+
+  it.each([
+    "faction",
+    "encounter",
+    "names",
+    "adventure-generator",
+    "constellation",
+  ])("binds the %s theme back to the caller", async (slug) => {
+    render(GeneratorFormThemeHarness, {
+      props: { formProps: createProps(slug) },
+    });
+    await fireEvent.change(
+      screen.getByRole("combobox", {
+        name: slug === "constellation" ? "Genre" : "Choose a vibe",
+      }),
+      {
+        target: { value: "Cyberpunk / Corporate" },
+      },
+    );
+    expect(screen.getByLabelText("Active theme").textContent).toBe(
+      "Cyberpunk / Corporate",
+    );
+  });
+
+  it("preserves the fixed fantasy theme and resets name-form disclosure on route changes", async () => {
+    const formProps = createProps("names");
+    const view = render(GeneratorPageFormFields, { props: formProps });
+    expect(
+      screen.getByRole("combobox", { name: "Choose a vibe" }),
+    ).toBeTruthy();
+    await view.rerender({ ...formProps, slug: "fantasy-names" });
+    expect(
+      screen.queryByRole("combobox", { name: "Choose a vibe" }),
+    ).toBeNull();
+    const cultures = Array.from(
+      (
+        screen.getByRole("combobox", {
+          name: "Culture / Style",
+        }) as HTMLSelectElement
+      ).options,
+    ).map((option) => option.value);
+    expect(cultures).toContain("High Elf");
+    expect(cultures).not.toContain("Sailor's Nickname");
+    const details = view.container.querySelector("details")!;
+    details.open = true;
+    await view.rerender({ ...formProps, slug: "names" });
+    await view.rerender({ ...formProps, slug: "fantasy-names" });
+    expect(view.container.querySelector("details")!.open).toBe(false);
+  });
+
+  it("keeps Surprise Me disabled while the social form is busy", async () => {
+    const props = createProps("urban-fantasy-faction");
+    props.isBusy = true;
+    render(GeneratorPageFormFields, { props });
+    const button = screen.getByRole("button", {
+      name: "Surprise Me",
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    await fireEvent.click(button);
+    expect(props.trigger).not.toHaveBeenCalled();
+  });
+});
