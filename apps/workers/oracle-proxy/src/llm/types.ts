@@ -11,7 +11,9 @@ export type LlmOperation =
   | "utility"
   // Server-internal: only the contextual help route calls it, so it is not in
   // the public operation list in handle-operation-request.ts (#3427).
-  | "help-answer";
+  | "help-answer"
+  // Server-internal: only admin artwork identity enrichment calls it (#5955).
+  | "artwork-identity";
 
 export type LlmProvider = "gemini" | "openai";
 
@@ -97,6 +99,10 @@ export interface LlmRequest {
   /** Caller-supplied override; the resolver fills this from the resolved
    * operation's default when the caller doesn't set one. */
   reasoningEffort?: ReasoningEffort;
+  /** Optional caller cancellation signal forwarded to the provider adaptor. */
+  signal?: AbortSignal;
+  /** Optional per-call timeout override (ms) forwarded to the provider adaptor. */
+  timeoutMs?: number;
 }
 
 export interface LlmUsage {
@@ -149,6 +155,7 @@ export type GenerationEvent =
     }
   | { type: "error"; error: string };
 
+// fallow-ignore-next-line unused-type -- Pre-existing streaming adaptor type exported alongside LlmAdaptorFn.
 export type LlmStreamingAdaptorFn = (
   request: LlmRequest,
   model: LlmModelDefinition,

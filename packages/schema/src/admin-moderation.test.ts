@@ -16,7 +16,8 @@ const entry = {
 };
 
 describe("AdminAuditEntrySchema", () => {
-  it("accepts every known action", () => {
+  it("accepts every known action including artwork.identity", () => {
+    expect(ADMIN_AUDIT_ACTIONS).toContain("artwork.identity");
     for (const action of ADMIN_AUDIT_ACTIONS) {
       expect(
         AdminAuditEntrySchema.safeParse({ ...entry, action }).success,

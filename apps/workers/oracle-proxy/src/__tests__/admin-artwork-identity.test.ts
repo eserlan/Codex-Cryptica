@@ -1,0 +1,315 @@
+import { describe, expect, it, vi } from "vitest";
+import type { AdminArtworkEnv } from "../admin-artwork";
+import {
+  IDENTITY_TIMEOUT_MS,
+  MAX_IDENTITY_ATTEMPTS,
+  enrichNpcVisualIdentity,
+  handleAdminArtworkIdentity,
+} from "../admin-artwork-identity";
+import { handleAdminRoutes } from "../admin-routes";
+import { Bucket } from "./r2-memory-bucket";
+
+const ADMIN_TOKEN = "admin-secret";
+const OPENAI_KEY = "sk-test-openai";
+const GEMINI_KEY = "gemini-test-key";
+
+const CANDIDATE = {
+  proposal: {
+    key: "npc:fantasy:smith:smith:female",
+    genre: "fantasy",
+    archetype: "smith",
+    requiredPrimary: ["smith"],
+    requiredDemographic: ["female"],
+    optionalCues: [],
+  },
+  composition: {
+    pose: "side-tinkering",
+    framing: "three-quarter",
+    cameraAngle: "low-angle",
+    expression: "focused-calm",
+    age: "middle-aged",
+    physique: "broad-stocky",
+    genderPresentation: "female",
+    lightingMood: "warm-ambient",
+  },
+};
+
+const VALID_IDENTITY = {
+  apparentAge: "late forties",
+  physique: "broad-shouldered, sturdy build",
+  presentation: "female",
+  faceMorphology: "square jaw, prominent brow, warm hazel eyes, short nose",
+  hairAndGrooming: "thick chestnut braid pinned with an iron bodkin",
+  complexionAndMarks: "soot-smudged olive skin with faint forearm burn scars",
+  attireAndAccessories: "heavy waxed leather apron over a rolled linen tunic",
+};
+
+function makeEnv(overrides: Partial<AdminArtworkEnv> = {}) {
+  return {
+    BUCKET: new Bucket(),
+    CLOUD_BACKUP_ADMIN_TOKEN: ADMIN_TOKEN,
+    OPENAI_API_KEY: OPENAI_KEY,
+    GEMINI_API_KEY: GEMINI_KEY,
+    ...overrides,
+  } as AdminArtworkEnv & { BUCKET: Bucket };
+}
+
+function openAiJsonResponse(content: unknown, status = 200) {
+  return new Response(
+    JSON.stringify({
+      choices: [{ message: { content: JSON.stringify(content) } }],
+      usage: { prompt_tokens: 10, completion_tokens: 20 },
+    }),
+    { status, headers: { "Content-Type": "application/json" } },
+  );
+}
+
+function geminiJsonResponse(content: unknown, status = 200) {
+  return new Response(
+    JSON.stringify({
+      candidates: [{ content: { parts: [{ text: JSON.stringify(content) }] } }],
+      usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 20 },
+    }),
+    { status, headers: { "Content-Type": "application/json" } },
+  );
+}
+
+function auditActions(env: { BUCKET: Bucket }) {
+  return [...env.BUCKET.store.entries()]
+    .filter(([key]) => key.startsWith("moderation/audit/"))
+    .map(([, entry]) => JSON.parse(entry.body));
+}
+
+describe("admin artwork identity enrichment", () => {
+  it("enriches a valid identity via luna-fast and records metadata-only audit entry", async () => {
+    const env = makeEnv();
+    const fetchImpl = vi.fn(async () => openAiJsonResponse(VALID_IDENTITY));
+
+    const res = await handleAdminRoutes(
+      new Request("https://example.test/api/admin/artwork/identity", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${ADMIN_TOKEN}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ...CANDIDATE, reviewer: "Mira Voss" }),
+      }),
+      env,
+      "/api/admin/artwork/identity",
+      { fetchImpl: fetchImpl as unknown as typeof fetch },
+    );
+
+    expect(res?.status).toBe(200);
+    const body = await res?.json();
+    expect(body).toEqual({
+      status: "ready",
+      identity: VALID_IDENTITY,
+      meta: {
+        schemaVersion: 1,
+        promptVersion: 1,
+        source: "llm",
+        model: "luna-fast",
+      },
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    const entries = auditActions(env);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      action: "artwork.identity",
+      target: { kind: "artwork", id: CANDIDATE.proposal.key },
+      actor: "Mira Voss",
+    });
+    expect(JSON.stringify(entries[0])).not.toContain("square jaw");
+    expect(JSON.stringify(entries[0])).not.toContain("leather apron");
+  });
+
+  it("performs at most 1 targeted semantic repair retry when LLM output contradicts constraints", async () => {
+    const env = makeEnv();
+    const contradictory = {
+      ...VALID_IDENTITY,
+      apparentAge: "youthful early twenties", // contradicts middle-aged
+    };
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(openAiJsonResponse(contradictory))
+      .mockResolvedValueOnce(openAiJsonResponse(VALID_IDENTITY));
+
+    const result = await enrichNpcVisualIdentity(CANDIDATE, env, {
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    expect(result.status).toBe("ready");
+    expect(result.meta).toEqual({
+      schemaVersion: 1,
+      promptVersion: 1,
+      source: "llm",
+      model: "luna-fast",
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(MAX_IDENTITY_ATTEMPTS);
+    const secondCallBody = JSON.parse(
+      String((fetchImpl.mock.calls[1] as [unknown, RequestInit])[1].body),
+    );
+    expect(JSON.stringify(secondCallBody.messages)).toMatch(/age/i);
+  });
+
+  it("falls back from luna-fast to gemini-flash-lite on primary upstream failure", async () => {
+    const env = makeEnv();
+    const fetchImpl = vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url).includes("openai.com")) {
+        return new Response("upstream error", { status: 502 });
+      }
+      return geminiJsonResponse(VALID_IDENTITY);
+    });
+
+    const result = await enrichNpcVisualIdentity(CANDIDATE, env, {
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    expect(result).toEqual({
+      status: "ready",
+      identity: VALID_IDENTITY,
+      meta: {
+        schemaVersion: 1,
+        promptVersion: 1,
+        source: "llm",
+        model: "gemini-flash-lite",
+      },
+    });
+  });
+
+  it("returns 200 fallback when unconfigured, timed out, or exhausted validation retries", async () => {
+    expect(IDENTITY_TIMEOUT_MS).toBe(12_000);
+
+    // 1. Unconfigured
+    const unconfiguredEnv = makeEnv({
+      OPENAI_API_KEY: undefined,
+      GEMINI_API_KEY: undefined,
+    });
+    const fetchUnconfigured = vi.fn();
+    const unconfiguredRes = await handleAdminArtworkIdentity(
+      new Request("https://example.test/api/admin/artwork/identity", {
+        method: "POST",
+        body: JSON.stringify(CANDIDATE),
+      }),
+      unconfiguredEnv,
+      fetchUnconfigured as unknown as typeof fetch,
+    );
+    expect(unconfiguredRes.status).toBe(200);
+    expect(await unconfiguredRes.json()).toEqual({
+      status: "fallback",
+      identity: null,
+      meta: {
+        schemaVersion: 1,
+        promptVersion: 1,
+        source: "fallback",
+        fallbackReason: "unconfigured",
+      },
+    });
+    expect(fetchUnconfigured).not.toHaveBeenCalled();
+
+    // 2. Timeout
+    const stalledFetch = vi.fn(
+      (_url: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(
+              init.signal?.reason ??
+                new DOMException("Timeout", "TimeoutError"),
+            );
+          });
+        }),
+    );
+    const timeoutRes = await handleAdminArtworkIdentity(
+      new Request("https://example.test/api/admin/artwork/identity", {
+        method: "POST",
+        body: JSON.stringify(CANDIDATE),
+      }),
+      makeEnv(),
+      stalledFetch as unknown as typeof fetch,
+      20,
+    );
+    expect(timeoutRes.status).toBe(200);
+    expect(await timeoutRes.json()).toMatchObject({
+      status: "fallback",
+      identity: null,
+      meta: { source: "fallback", fallbackReason: "timeout" },
+    });
+
+    // 3. Exhausted semantic retries -> validation-failed
+    const badFetch = vi.fn(async () =>
+      openAiJsonResponse({
+        ...VALID_IDENTITY,
+        apparentAge: "youthful twenties",
+      }),
+    );
+    const exhaustedRes = await enrichNpcVisualIdentity(CANDIDATE, makeEnv(), {
+      fetchImpl: badFetch as unknown as typeof fetch,
+    });
+    expect(exhaustedRes).toEqual({
+      status: "fallback",
+      identity: null,
+      meta: {
+        schemaVersion: 1,
+        promptVersion: 1,
+        source: "fallback",
+        fallbackReason: "validation-failed",
+      },
+    });
+    expect(badFetch).toHaveBeenCalledTimes(MAX_IDENTITY_ATTEMPTS);
+  });
+
+  it("returns 499 GENERATION_CANCELLED without audit log on caller abort, and enforces rate limits & auth", async () => {
+    const env = makeEnv();
+    const controller = new AbortController();
+    const abortingFetch = vi.fn(
+      (_url: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+          controller.abort();
+        }),
+    );
+
+    const abortedRes = await handleAdminArtworkIdentity(
+      new Request("https://example.test/api/admin/artwork/identity", {
+        method: "POST",
+        body: JSON.stringify(CANDIDATE),
+        signal: controller.signal,
+      }),
+      env,
+      abortingFetch as unknown as typeof fetch,
+    );
+    expect(abortedRes.status).toBe(499);
+    expect(await abortedRes.json()).toEqual({
+      error: { message: "Generation cancelled", code: "GENERATION_CANCELLED" },
+    });
+    expect(auditActions(env)).toEqual([]);
+
+    // Wrong admin token -> 404
+    const unauth = await handleAdminRoutes(
+      new Request("https://example.test/api/admin/artwork/identity", {
+        method: "POST",
+        headers: { Authorization: "Bearer wrong" },
+        body: JSON.stringify(CANDIDATE),
+      }),
+      env,
+      "/api/admin/artwork/identity",
+    );
+    expect(unauth?.status).toBe(404);
+
+    // Rate limiter -> 429
+    const limit = vi.fn(async () => ({ success: false }));
+    const limited = await handleAdminRoutes(
+      new Request("https://example.test/api/admin/artwork/identity", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+        body: JSON.stringify(CANDIDATE),
+      }),
+      makeEnv({ ADMIN_ARTWORK_GENERATE_RATE_LIMITER: { limit } }),
+      "/api/admin/artwork/identity",
+    );
+    expect(limited?.status).toBe(429);
+  });
+});

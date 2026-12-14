@@ -8,17 +8,25 @@ import { getModel, getOperationDefaults } from "./registry";
 import { createResolver } from "./resolver";
 
 export interface ProviderEnv {
-  GEMINI_API_KEY: string;
+  GEMINI_API_KEY?: string;
   OPENAI_API_KEY?: string;
 }
 
-export function createProviderResolver(env: ProviderEnv) {
+export interface ProviderResolverOptions {
+  fetcher?: typeof fetch;
+}
+
+export function createProviderResolver(
+  env: ProviderEnv,
+  options?: ProviderResolverOptions,
+) {
+  const fetcher = options?.fetcher ?? fetch;
   return createResolver({
     getModel,
     getOperationDefaults,
     adaptors: {
-      gemini: (req, model) => callGemini(req, model, env),
-      openai: (req, model) => callOpenAi(req, model, env),
+      gemini: (req, model) => callGemini(req, model, env, fetcher),
+      openai: (req, model) => callOpenAi(req, model, env, fetcher),
     },
   });
 }

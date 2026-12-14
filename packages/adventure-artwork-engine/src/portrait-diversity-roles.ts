@@ -1,3 +1,8 @@
+import {
+  extractExplicitAncestry,
+  PORTRAIT_ANCESTRY_TOKENS as ANCESTRY_TOKENS,
+} from "../../schema/src/npc-portrait-identity";
+
 export interface PortraitProposalInput {
   readonly key?: string;
   readonly type?: string;
@@ -286,19 +291,6 @@ export const ROLE_POSE_POOL: Readonly<Record<string, readonly string[]>> = {
 
 export const AGE_TOKENS = new Set(["young", "adult", "middle-aged", "aged"]);
 export const GENDER_TOKENS = new Set(["female", "male", "androgynous"]);
-const ANCESTRY_TOKENS = new Set([
-  "human",
-  "elf",
-  "dwarf",
-  "halfling",
-  "half-elf",
-  "half-orc",
-  "orc",
-  "tiefling",
-  "dragonborn",
-  "gnome",
-  "goblin",
-]);
 const EXTERIOR_SETTINGS = new Set([
   "exterior",
   "forest",
@@ -408,7 +400,7 @@ export function extractExplicitPortraitConstraints(
     age,
     genderPresentation:
       tokens.find((token) => GENDER_TOKENS.has(token)) ?? null,
-    ancestry: tokens.find((token) => ANCESTRY_TOKENS.has(token)) ?? null,
+    ancestry: extractExplicitAncestry(proposal),
     roles: tokens.filter((token) => Object.hasOwn(ROLE_POSE_POOL, token)),
     setting: resolveExplicitSetting(tokens),
     lighting: tokens.find((token) => LIGHTING_TOKENS.has(token)) ?? null,

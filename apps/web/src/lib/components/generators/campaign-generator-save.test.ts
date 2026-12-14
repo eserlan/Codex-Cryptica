@@ -45,6 +45,11 @@ function setup() {
     systemClock: { now: () => 123 },
     blobToFile: vi.fn(() => new File([], "map.png")),
     entityMapLinkingService: { linkImageToEntity: vi.fn(async () => {}) },
+    themeStore: { worldThemeId: "workspace" },
+    autoAttachGeneratedPortrait: vi.fn(async () => ({
+      attached: false,
+      reason: "unsupported-generator",
+    })),
   };
   const service = {
     saveDraft: vi.fn(async () => ({
@@ -303,5 +308,46 @@ describe("campaign generator saving", () => {
       expect.any(Object),
     );
     expect(service.saveDraft).not.toHaveBeenCalled();
+  });
+
+  it("invokes autoAttachGeneratedPortrait on standard save and never fails if portrait matching rejects", async () => {
+    const { deps, saver, context, service } = setup();
+    const npcDraft: GeneratedDraft = {
+      title: "Kaelen",
+      summary: "An elf merchant",
+      content: "Body",
+      lore: "Secret",
+      labels: ["merchant"],
+      entityType: "character",
+      sourceGeneratorId: "npc",
+      templateApplied: false,
+    };
+
+    await saver.save(
+      npcDraft,
+      false,
+      {
+        ...context,
+        themeId: "fantasy",
+        generatorOptions: { race: "Elf", role: "Merchant" },
+      },
+      service,
+    );
+
+    expect(deps.autoAttachGeneratedPortrait).toHaveBeenCalledWith({
+      entityId: "saved",
+      title: "Kaelen",
+      entityType: "character",
+      labels: ["merchant"],
+      sourceGeneratorId: "npc",
+      themeId: "fantasy",
+      options: { race: "Elf", role: "Merchant" },
+    });
+
+    deps.autoAttachGeneratedPortrait.mockRejectedValueOnce(new Error("boom"));
+    await expect(
+      saver.save(npcDraft, false, context, service),
+    ).resolves.toBeUndefined();
+    expect(deps.openSavedEntityInEditor).toHaveBeenCalledTimes(2);
   });
 });

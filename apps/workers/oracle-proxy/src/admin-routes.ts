@@ -11,6 +11,7 @@ import {
   handleAdminArtworkUpload,
   type AdminArtworkEnv,
 } from "./admin-artwork";
+import { handleAdminArtworkIdentity } from "./admin-artwork-identity";
 import { routeArtworkVocabulary } from "./admin-artwork-vocabulary";
 import { handleAdminAuditList } from "./admin-audit";
 import {
@@ -104,6 +105,7 @@ function routeCandidates(
 export interface AdminRouteDeps {
   fetchImpl?: typeof fetch;
   generateTimeoutMs?: number;
+  identityTimeoutMs?: number;
 }
 
 function routeArtwork(
@@ -130,6 +132,17 @@ function routeArtwork(
     return byMethod(request, {
       GET: () => handleAdminArtworkReviewsGet(request, env),
       PUT: () => handleAdminArtworkReviewsPut(request, env),
+    });
+  }
+  if (id === "identity") {
+    return byMethod(request, {
+      POST: () =>
+        handleAdminArtworkIdentity(
+          request,
+          env,
+          deps?.fetchImpl,
+          deps?.identityTimeoutMs,
+        ),
     });
   }
   if (id === "generate") {

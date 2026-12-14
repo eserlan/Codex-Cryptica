@@ -13,6 +13,33 @@ import {
 import { isCreatureCue } from "./creature-cues";
 import { ARTWORK_GENRES } from "./genres";
 import { validMonsterIdentity } from "./monster-matching";
+import {
+  NPC_VISUAL_IDENTITY_FALLBACK_REASONS,
+  NPC_VISUAL_IDENTITY_MAX_BYTES,
+  NPC_VISUAL_IDENTITY_PROMPT_VERSION,
+  NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
+  NPC_VISUAL_IDENTITY_SOURCES,
+  NpcVisualIdentityProvenanceSchema,
+  NpcVisualIdentitySchema,
+  type NpcVisualIdentity,
+  type NpcVisualIdentityFallbackReason,
+  type NpcVisualIdentityProvenance,
+  type NpcVisualIdentitySource,
+} from "./portrait-identity-schema";
+
+export {
+  NPC_VISUAL_IDENTITY_FALLBACK_REASONS,
+  NPC_VISUAL_IDENTITY_MAX_BYTES,
+  NPC_VISUAL_IDENTITY_PROMPT_VERSION,
+  NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
+  NPC_VISUAL_IDENTITY_SOURCES,
+  NpcVisualIdentityProvenanceSchema,
+  NpcVisualIdentitySchema,
+  type NpcVisualIdentity,
+  type NpcVisualIdentityFallbackReason,
+  type NpcVisualIdentityProvenance,
+  type NpcVisualIdentitySource,
+};
 
 const safeUrl = z.string().refine((value) => {
   try {
@@ -209,7 +236,10 @@ export type IntendedPortraitComposition = z.infer<
 function validateIntendedComposition(
   asset: {
     type: string;
-    provenance: { intendedComposition?: IntendedPortraitComposition };
+    provenance: {
+      intendedComposition?: IntendedPortraitComposition;
+      visualIdentity?: NpcVisualIdentityProvenance;
+    };
   },
   ctx: z.RefinementCtx,
 ): void {
@@ -220,6 +250,12 @@ function validateIntendedComposition(
     ctx.addIssue({
       code: "custom",
       message: "Intended portrait composition is only valid for NPC assets",
+    });
+  }
+  if (asset.type !== "npc" && asset.provenance.visualIdentity !== undefined) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Visual identity provenance is only valid for NPC assets",
     });
   }
 }
@@ -255,6 +291,7 @@ const assetSchema = z
         referencePermissions: text,
         attribution: text,
         intendedComposition: IntendedPortraitCompositionSchema.optional(),
+        visualIdentity: NpcVisualIdentityProvenanceSchema.optional(),
       })
       .strict(),
     review: z

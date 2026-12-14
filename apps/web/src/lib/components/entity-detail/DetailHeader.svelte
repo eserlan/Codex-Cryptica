@@ -26,6 +26,7 @@
     pickEntityImage,
     showEntityImageToGuests,
   } from "./entity-image-file.js";
+  import { isPortraitEntity } from "#lib/services/portraits/vault-portrait-snapshot.js";
   import { p2pHost } from "#lib/cloud-bridge/p2p/host-service.svelte.js";
 
   let {
@@ -75,6 +76,9 @@
     onDelete,
     onChangeImage: () => pickEntityImage(entity.id),
     onChooseSilhouette: () => modalUIStore.openSilhouettePicker(entity),
+    onPickPortrait: isPortraitEntity(entity)
+      ? () => modalUIStore.openPortraitPicker(entity)
+      : undefined,
     onShowToGuests:
       p2pHost.isHosting && entity.image
         ? () => showEntityImageToGuests(entity)

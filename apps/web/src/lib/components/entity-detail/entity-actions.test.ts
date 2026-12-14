@@ -117,6 +117,7 @@ describe("createEntityActions", () => {
         ownerInput({
           onChangeImage: vi.fn(),
           onChooseSilhouette: vi.fn(),
+          onPickPortrait: vi.fn(),
           onShowToGuests: vi.fn(),
         }),
       makeDeps(),
@@ -241,12 +242,28 @@ describe("createEntityActions", () => {
         isGuest: true,
         onChangeImage: vi.fn(),
         onChooseSilhouette: vi.fn(),
+        onPickPortrait: vi.fn(),
         onShowToGuests: vi.fn(),
       }),
     );
     expect(list).not.toContain("change-image");
     expect(list).not.toContain("choose-silhouette");
+    expect(list).not.toContain("pick-portrait");
     expect(list).not.toContain("show-image-to-guests");
+  });
+
+  it("exposes pick-portrait only when onPickPortrait is provided", async () => {
+    const onPickPortrait = vi.fn();
+    const actions = createEntityActions(
+      () => ownerInput({ onPickPortrait }, { type: "npc" }),
+      makeDeps(),
+    ).actions;
+    const item = actions.find((a) => a.id === "pick-portrait");
+    expect(item?.label).toBe("Pick portrait");
+    expect(item?.icon).toBe("icon-[lucide--images]");
+    await item?.run();
+    expect(onPickPortrait).toHaveBeenCalledTimes(1);
+    expect(ids(ownerInput())).not.toContain("pick-portrait");
   });
 
   it("leaves out Show image to guests without its callback", () => {

@@ -178,6 +178,15 @@ export class ModalUIStore {
     entity: null,
   });
 
+  portraitPickerState = $state<{
+    onImageChange?: (path: string) => void;
+    open: boolean;
+    entity: Entity | null;
+  }>({
+    open: false,
+    entity: null,
+  });
+
   // Derived properties for backwards compatibility
   get readModeNodeId() {
     return this.zenModeEntityId;
@@ -542,6 +551,21 @@ export class ModalUIStore {
     };
   }
 
+  openPortraitPicker(entity: Entity, onImageChange?: (path: string) => void) {
+    this.portraitPickerState = {
+      open: true,
+      onImageChange,
+      entity,
+    };
+  }
+
+  closePortraitPicker() {
+    this.portraitPickerState = {
+      open: false,
+      entity: null,
+    };
+  }
+
   /** Overlays that take over the screen (the first group of open-state checks). */
   get overlayDialogOpen(): boolean {
     return [
@@ -574,6 +598,7 @@ export class ModalUIStore {
       this.showPrepare,
       this.showQuickStartModal,
       this.silhouettePickerState.open,
+      this.portraitPickerState.open,
     ].some(Boolean);
   }
 
@@ -587,7 +612,7 @@ export class ModalUIStore {
 // cached instance that predates the current class definition — which would
 // cause new properties to be undefined and their reactive assignments to be
 // silently dropped.
-const KEY = "__codex_modal_ui_store__v18__";
+const KEY = "__codex_modal_ui_store__v19__";
 export const modalUIStore: ModalUIStore =
   (globalThis as any)[KEY] ??
   ((globalThis as any)[KEY] = new ModalUIStore(lightboxStore));

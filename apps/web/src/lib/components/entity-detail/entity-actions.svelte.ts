@@ -60,6 +60,7 @@ export interface EntityActionsInput {
   onExpand?: () => void;
   onChangeImage?: () => void;
   onChooseSilhouette?: () => void;
+  onPickPortrait?: () => void;
   onShowToGuests?: () => void;
   onMonsterLabs?: () => void;
   monsterLabsOpen?: boolean;
@@ -257,6 +258,13 @@ export function createEntityActions(
     "choose-silhouette-button",
     (input) => input.onChooseSilhouette,
   );
+  const pickPortraitAction = imageAction(
+    "pick-portrait",
+    "Pick portrait",
+    "icon-[lucide--images]",
+    "pick-portrait-button",
+    (input) => input.onPickPortrait,
+  );
   const showToGuestsAction = imageAction(
     "show-image-to-guests",
     "Show image to guests",
@@ -378,6 +386,7 @@ export function createEntityActions(
     reviseAction,
     changeImageAction,
     chooseSilhouetteAction,
+    pickPortraitAction,
     showToGuestsAction,
     chatAction,
     soundBiteAction,

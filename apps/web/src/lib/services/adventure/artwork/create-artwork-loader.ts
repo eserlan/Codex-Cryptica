@@ -52,7 +52,9 @@ export function readProtectedArtworkUrls(
 }
 
 /** Construct lazily in a browser so server rendering never touches DOM globals. */
-export function createBrowserArtworkLoader(): ArtworkCache {
+export function createBrowserArtworkLoader(
+  overrides: Partial<ArtworkLoaderDependencies> = {},
+): ArtworkCache {
   return createArtworkLoader({
     open: (name) => caches.open(name),
     locks: navigator.locks,
@@ -72,5 +74,6 @@ export function createBrowserArtworkLoader(): ArtworkCache {
         image.close();
       }
     },
+    ...overrides,
   });
 }
