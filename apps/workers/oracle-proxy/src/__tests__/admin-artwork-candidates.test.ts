@@ -112,10 +112,67 @@ describe("admin artwork candidates: threshold", () => {
     const { status, body } = await list(env);
     expect(status).toBe(200);
     expect(body.threshold).toEqual({ minRuns: 5, minDays: 2 });
+    expect(body.structuredThreshold).toEqual({ minRuns: 1, minDays: 1 });
     expect(body.items.map((item: any) => item.word)).toEqual(["scarred"]);
     expect(body.items[0]).toMatchObject({ runs: 5, days: 2, decision: null });
     expect(JSON.stringify(body)).not.toContain("hooded");
     expect(JSON.stringify(body)).not.toContain("tattooed");
+  });
+
+  it("surfaces 1-run/1-day role and ancestry candidates while hiding sub-threshold visual-cue and unknown candidates", async () => {
+    const { env, seed } = setup();
+    seed("quartermaster", today, 1, {
+      source: "role",
+      environment: "staging",
+    });
+    seed("genasi", today, 1, { source: "ancestry" });
+    seed("frostbitten", today, 1, { source: "visual-cue" });
+    seed("tarnished", yesterday, 1, { source: "visual-cue" });
+    seed("tarnished", today, 3, { source: "visual-cue" }); // 4 runs on 2 days
+    seed("runed", today, 5, { source: "visual-cue" }); // 5 runs on 1 day
+    seed("legacied", today, 1, { source: "unknown" });
+    seed("legacied-four", yesterday, 2, { source: "unknown" });
+    seed("legacied-four", today, 2, { source: "unknown" }); // 4 runs on 2 days
+    seed("legacied-oneday", today, 5, { source: "unknown" }); // 5 runs on 1 day
+
+    const all = await list(env);
+    expect(all.status).toBe(200);
+    expect(all.body.structuredThreshold).toEqual({ minRuns: 1, minDays: 1 });
+    expect(all.body.threshold).toEqual({ minRuns: 5, minDays: 2 });
+    expect(
+      all.body.items.map((item: any) => ({
+        word: item.word,
+        source: item.source,
+        runs: item.runs,
+        days: item.days,
+      })),
+    ).toEqual([
+      { word: "quartermaster", source: "role", runs: 1, days: 1 },
+      { word: "genasi", source: "ancestry", runs: 1, days: 1 },
+    ]);
+
+    expect(
+      (await list(env, "?source=role")).body.items.map(
+        (item: any) => item.word,
+      ),
+    ).toEqual(["quartermaster"]);
+    expect(
+      (await list(env, "?source=ancestry")).body.items.map(
+        (item: any) => item.word,
+      ),
+    ).toEqual(["genasi"]);
+    expect(
+      (await list(env, "?source=structured")).body.items.map(
+        (item: any) => item.word,
+      ),
+    ).toEqual(["quartermaster", "genasi"]);
+    expect((await list(env, "?source=visual-cue")).body.items).toEqual([]);
+    expect((await list(env, "?source=unknown")).body.items).toEqual([]);
+    expect(
+      (await list(env, "?environment=staging")).body.items.map(
+        (item: any) => item.word,
+      ),
+    ).toEqual(["quartermaster"]);
   });
 
   it("sums across type, genre and environment and filters by environment", async () => {
