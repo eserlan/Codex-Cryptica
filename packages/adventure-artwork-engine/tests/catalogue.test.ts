@@ -230,3 +230,80 @@ it("rejects contradictory or misplaced NPC demographic metadata while accepting 
     parseCatalogue([{ ...asset, demographicCues: ["adult"] }]),
   ).toThrow();
 });
+
+it("keeps seedArtwork valid and strictly validates provenance.intendedComposition for NPCs only", () => {
+  expect(parseCatalogue(seedArtwork).length).toBe(seedArtwork.length);
+
+  const validNpc = {
+    ...asset,
+    id: "npc-cyberpunk-hacker-01",
+    type: "npc",
+    genres: ["cyberpunk"],
+    primaryCues: ["scholar"],
+    variants: {
+      preview: { ...variant, width: 240, height: 320 },
+      display: { ...variant, width: 768, height: 1024 },
+    },
+    provenance: {
+      ...asset.provenance,
+      intendedComposition: {
+        pose: "hunched-study",
+        framing: "environmental-medium",
+        cameraAngle: "low-angle",
+        expression: "focused-calm",
+        age: "young",
+        physique: "lean-wiry",
+        genderPresentation: "androgynous",
+        lightingMood: "underlit-glow",
+      },
+    },
+  };
+  const parsed = parseCatalogue([validNpc]);
+  expect(parsed[0]?.provenance.intendedComposition).toEqual(
+    validNpc.provenance.intendedComposition,
+  );
+
+  // Rejects unknown properties in intendedComposition (.strict())
+  expect(() =>
+    parseCatalogue([
+      {
+        ...validNpc,
+        provenance: {
+          ...validNpc.provenance,
+          intendedComposition: {
+            pose: "hunched-study",
+            extraAxis: "invalid",
+          },
+        },
+      },
+    ]),
+  ).toThrow();
+
+  // Rejects non-cue syntax in intendedComposition
+  expect(() =>
+    parseCatalogue([
+      {
+        ...validNpc,
+        provenance: {
+          ...validNpc.provenance,
+          intendedComposition: {
+            pose: "Hunched Study",
+          },
+        },
+      },
+    ]),
+  ).toThrow();
+
+  // Rejects intendedComposition on non-NPC assets
+  expect(() =>
+    parseCatalogue([
+      {
+        ...asset,
+        provenance: {
+          ...asset.provenance,
+          intendedComposition: { pose: "seated-command" },
+        },
+      },
+    ]),
+  ).toThrow();
+});

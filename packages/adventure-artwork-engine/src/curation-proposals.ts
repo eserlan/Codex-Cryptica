@@ -176,7 +176,7 @@ function reviewedArchetypes(
 }
 
 const style: Record<ArtworkDemandType, string> = {
-  npc: "painterly tabletop RPG character portrait, expressive bust or half-body, vertical 3:4",
+  npc: "painterly tabletop RPG character portrait, vertical 3:4",
   monster:
     "painterly tabletop RPG creature illustration, clear full-body silhouette, vertical 3:4",
   location: "painterly tabletop RPG environment, wide landscape 16:9",
