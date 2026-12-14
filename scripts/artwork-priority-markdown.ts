@@ -1,5 +1,6 @@
 import type { ArtworkDemandPriorityReport } from "../packages/adventure-artwork-engine/src/demand-priority-rows";
 import type { DemandOpportunity } from "../packages/adventure-artwork-engine/src/demand-priority";
+import { FACET_LABELS } from "../packages/adventure-artwork-engine/src/curation-identity-demand";
 
 const pct = (value: number | null) =>
   value === null ? "n/a" : `${(value * 100).toFixed(1)}%`;
@@ -15,6 +16,38 @@ function table(rows: readonly DemandOpportunity[]): string[] {
       (o, i) =>
         `| ${i + 1} | ${subject(o)} | ${o.matchedGenres.join(", ") || "none"} | ${o.observations.generated} | ${o.observations.encountered} | ${o.byQuality.missing} / ${o.byQuality.fallback} / ${o.byQuality.partial} | ${o.score} |`,
     ),
+  ];
+}
+
+function identitySection(r: ArtworkDemandPriorityReport): string[] {
+  const id = r.identityReport;
+  if (!id) return [];
+  if (id.rejected) {
+    return [
+      "",
+      "## Identity demand (public-generator only)",
+      "",
+      "- Identity demand export failed validation and was ignored safely.",
+    ];
+  }
+  const s = id.summary;
+  const c = s.coverage;
+  return [
+    "",
+    "## Identity demand (public-generator only)",
+    "",
+    `Coverage (${s.coverageCountUnit}): ${c.explicit} explicit, ${c.unspecified} unspecified, ${c.ambiguous} ambiguous, ${c.contradictory} contradictory, ${c.historicalUnknown} historical-unknown. Thresholds: >= ${s.thresholds.minObservations} obs across >= ${s.thresholds.minDays} days; suppressed rare cells: ${s.suppressed.cells} (${s.suppressed.observations} facet-observations). Counts use non-additive facet-observations.`,
+    ...(id.gaps.length
+      ? [
+          "",
+          "| Genre | Role | Facet | Approved cue | Facet-obs | Days | Disposition |",
+          "|---|---|---|---|---:|---:|---|",
+          ...id.gaps.map(
+            (g) =>
+              `| ${g.requestedGenre} | ${g.roleCue} | ${FACET_LABELS[g.facet]} | ${g.value} | ${g.observations} | ${g.distinctDaysAtLeast}+ | ${g.disposition} |`,
+          ),
+        ]
+      : ["", "_No joint identity representation gaps._"]),
   ];
 }
 
@@ -44,6 +77,7 @@ export function artworkPriorityMarkdown(r: ArtworkDemandPriorityReport) {
       (s) =>
         `- ${s.label}: entered ${s.entered.join(", ") || "none"}; left ${s.left.join(", ") || "none"}.`,
     ),
+    ...identitySection(r),
     "",
     `Weights are hypotheses: ${r.rationale.generated} ${r.rationale.encountered} ${r.rationale.deferred}`,
   ].join("\n");

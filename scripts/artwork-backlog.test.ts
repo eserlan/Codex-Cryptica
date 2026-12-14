@@ -253,3 +253,121 @@ it("ranks unmet demand from a v4 export with --priority and adjustable weights",
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+it("renders identityDemand in CLI JSON and markdown, and omits identityDemand with warning when combining multiple files", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "artwork-identity-cli-"));
+  try {
+    const catalogue = await readyArtworkCatalogue([]);
+    if (catalogue.status !== "ready") throw new Error("fixture");
+    const export1 = join(dir, "export-1.json");
+    const export2 = join(dir, "export-2.json");
+    const catalogueFile = join(dir, "catalogue.json");
+    await writeFile(catalogueFile, "[]");
+    const payload = {
+      items: [
+        {
+          signature: "c".repeat(64),
+          type: "npc",
+          genre: "cyberpunk",
+          knownCues: ["human", "official"],
+          demographicCues: [],
+          unmappedCues: [],
+          matchedAssetId: null,
+          catalogueVersion: catalogue.catalogueVersion,
+          matcherVersion: ARTWORK_MATCHER_VERSION,
+          resolutionStatus: "no-match",
+          outcome: "catalogue-gap",
+          gap: "catalogue-gap",
+          candidateQuality: "none",
+          selectionSource: "none",
+          selectedAssetType: null,
+          displayStatus: "not-observed",
+          observationCount: 8,
+          lastSeenAt: "2026-12-10T12:00:00.000Z",
+          origin: "public-generator",
+          signalKind: "generated",
+          requestedGenre: "cyberpunk",
+          matchedGenre: null,
+        },
+      ],
+      identityDemand: {
+        protocolVersion: 1,
+        countUnit: "facet-observations",
+        coverageCountUnit: "observations",
+        thresholds: { minObservations: 5, minDays: 2 },
+        retentionDays: 180,
+        coverage: {
+          explicit: 7,
+          unspecified: 8,
+          ambiguous: 0,
+          contradictory: 0,
+          historicalUnknown: 0,
+        },
+        items: [
+          {
+            requestedGenre: "cyberpunk",
+            roleCue: "official",
+            facet: "nationality",
+            value: "filipino",
+            outcomeBucket: "missing",
+            observationCount: 7,
+            distinctDays: 2,
+          },
+        ],
+        coarseItems: [],
+        statusSummary: [],
+        suppressed: { cells: 2, observations: 5 },
+        truncated: false,
+      },
+    };
+    await writeFile(export1, JSON.stringify(payload));
+    await writeFile(export2, JSON.stringify(payload));
+
+    const singleMd = Bun.spawnSync([
+      process.execPath,
+      join(import.meta.dir, "artwork-backlog.ts"),
+      "--catalogue",
+      catalogueFile,
+      "--format",
+      "markdown",
+      export1,
+    ]);
+    expect(singleMd.exitCode).toBe(0);
+    const mdText = singleMd.stdout.toString();
+    expect(mdText).toContain("Identity demand summary");
+    expect(mdText).toContain("nationality: filipino");
+    expect(mdText).toContain("facet-observations");
+
+    const singlePriority = Bun.spawnSync([
+      process.execPath,
+      join(import.meta.dir, "artwork-backlog.ts"),
+      "--catalogue",
+      catalogueFile,
+      "--priority",
+      "--format",
+      "markdown",
+      export1,
+    ]);
+    expect(singlePriority.exitCode).toBe(0);
+    expect(singlePriority.stdout.toString()).toContain(
+      "Identity demand (public-generator only)",
+    );
+
+    const multiJson = Bun.spawnSync([
+      process.execPath,
+      join(import.meta.dir, "artwork-backlog.ts"),
+      "--catalogue",
+      catalogueFile,
+      export1,
+      export2,
+    ]);
+    expect(multiJson.exitCode).toBe(0);
+    const multiReport = JSON.parse(multiJson.stdout.toString());
+    expect(multiReport.identitySummary).toBeUndefined();
+    expect(multiJson.stderr.toString()).toContain(
+      "identityDemand is omitted to prevent double-counting",
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

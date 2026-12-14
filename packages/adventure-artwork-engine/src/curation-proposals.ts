@@ -6,13 +6,36 @@ import {
   coversIdentity,
   curationIdentity,
   type CurationIdentity,
+  type ProposalIdentityContext,
 } from "./curation-identity";
+import type { IdentityDemandGapReport } from "./curation-identity-demand";
+import {
+  identityGapToProposal,
+  identityProposalsFromReport,
+  v4ProposalIdentityContext,
+} from "./curation-identity-proposals";
+import type {
+  IdentityDemandFacet,
+  IdentityDemandOutcomeBucket,
+} from "./vocabulary/identity-demand";
 
 import type { CurationReviewState } from "schema";
 export { CURATION_REVIEW_STATES, type CurationReviewState } from "schema";
+export { identityGapToProposal };
 
 type ArtAction = "generate" | "vary" | "defer";
 type GapEvidence = CurationEvidence & { identity: CurationIdentity };
+
+export interface ProposalIdentityEvidenceSummary {
+  readonly countUnit: "facet-observations";
+  readonly origin: "public-generator";
+  readonly facet: IdentityDemandFacet;
+  readonly value: string;
+  readonly distinctDaysAtLeast: number;
+  readonly thresholdMet: boolean;
+  readonly byOutcome: Readonly<Record<IdentityDemandOutcomeBucket, number>>;
+}
+
 export interface ArtProposal {
   key: string;
   type: ArtworkDemandType;
@@ -32,6 +55,10 @@ export interface ArtProposal {
   existingArchetypeAssetIds: string[];
   variantSearchLimited: boolean;
   brief: { prompt: string; rationale: string } | null;
+  countUnit?: "observations" | "facet-observations";
+  existingIdentityAssetIds?: string[];
+  identityContext?: ProposalIdentityContext;
+  identityDemand?: ProposalIdentityEvidenceSummary;
 }
 
 /** At most 32 observed variants tested per archetype, even for a huge export. */
@@ -225,6 +252,7 @@ function createProposal(
   archetypes: ReadonlyMap<string, string[]>,
   minimum: number,
   reviews: Readonly<Record<string, CurationReviewState>>,
+  identityReport: IdentityDemandGapReport | null,
 ): ArtProposal {
   const first = group[0]!;
   const { type, genre } = first.historical;
@@ -241,6 +269,12 @@ function createProposal(
     existingArchetypeAssetIds.length > 0,
   );
   const optionalCues = sharedOptional(covered, variant.identity);
+  const identityContext = v4ProposalIdentityContext(
+    type,
+    genre,
+    archetype,
+    identityReport,
+  );
   return {
     key,
     type,
@@ -260,6 +294,8 @@ function createProposal(
     existingArchetypeAssetIds,
     variantSearchLimited: options.length > MAX_VARIANTS,
     brief: artBrief(type, genre, variant.identity, optionalCues, action),
+    countUnit: "observations",
+    identityContext,
   };
 }
 
@@ -270,9 +306,18 @@ function actionable(proposal: ArtProposal): number {
     : 0;
 }
 
+function hasUnmetOrPartial(proposal: ArtProposal): number {
+  if (proposal.countUnit !== "facet-observations" || !proposal.identityDemand) {
+    return 1;
+  }
+  const { missing, fallback, partial } = proposal.identityDemand.byOutcome;
+  return missing + fallback + partial > 0 ? 1 : 0;
+}
+
 function rank(a: ArtProposal, b: ArtProposal): number {
   return (
     actionable(b) - actionable(a) ||
+    hasUnmetOrPartial(b) - hasUnmetOrPartial(a) ||
     b.coverableObservations - a.coverableObservations ||
     b.distinctSignatures - a.distinctSignatures ||
     (b.lastSeenAt ?? "").localeCompare(a.lastSeenAt ?? "") ||
@@ -285,6 +330,7 @@ export function artworkProposals(
   assets: readonly ArtworkAsset[],
   minimum: number,
   reviews: Readonly<Record<string, CurationReviewState>>,
+  identityReport: IdentityDemandGapReport | null = null,
 ): ArtProposal[] {
   const gaps = evidence.filter(
     (row): row is GapEvidence =>
@@ -295,7 +341,13 @@ export function artworkProposals(
       (asset) => !asset.withdrawn && asset.review.status === "approved",
     ),
   );
-  return [...groupBy(gaps, groupKey).values()]
-    .map((group) => createProposal(group, archetypes, minimum, reviews))
-    .sort(rank);
+  const v4Proposals = [...groupBy(gaps, groupKey).values()].map((group) =>
+    createProposal(group, archetypes, minimum, reviews, identityReport),
+  );
+  const identityProposals = identityProposalsFromReport(
+    identityReport,
+    minimum,
+    reviews,
+  );
+  return [...v4Proposals, ...identityProposals].sort(rank);
 }

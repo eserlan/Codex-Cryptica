@@ -23,6 +23,7 @@
     type ArtworkDemandType,
   } from "@codex/adventure-artwork-engine/demand";
   import ArtworkDemandStatusNotice from "./ArtworkDemandStatusNotice.svelte";
+  import ArtworkIdentityDemandPanel from "./ArtworkIdentityDemandPanel.svelte";
   import {
     withArtworkVocabulary,
     type ArtworkVocabulary,
@@ -47,6 +48,7 @@
     unmetTruncated,
     vocabulary,
     vocabularies,
+    identityDemand,
     onopenstudio,
   }: {
     rows: readonly unknown[];
@@ -60,6 +62,8 @@
     vocabulary?: ArtworkVocabulary;
     /** Releases that demand rows name, by fingerprint. */
     vocabularies?: ReadonlyMap<string, ArtworkVocabulary>;
+    /** Optional `#5960` aggregate identity-demand export. */
+    identityDemand?: unknown;
     /** Opens an actionable unmet opportunity row in the Artwork Studio. */
     onopenstudio?: (proposal: ArtProposal) => void;
   } = $props();
@@ -87,7 +91,13 @@
   const prepared = $derived.by(() => {
     if (!catalogue) return null;
     const prepare = () =>
-      prepareArtworkDemand(rows, assets, catalogue, vocabularies);
+      prepareArtworkDemand(
+        rows,
+        assets,
+        catalogue,
+        vocabularies,
+        identityDemand,
+      );
     return vocabulary ? withArtworkVocabulary(vocabulary, prepare) : prepare();
   });
   const invalidWeights = `Weights must be between 0 and ${MAX_DEMAND_WEIGHT}; factors between 0% and 100%.`;
@@ -142,7 +152,10 @@
     prepared?.matcherBreakdown.olderVersions ?? [],
   );
   const genres = $derived([
-    ...new Set((report?.coverage ?? []).map((cell) => cell.requestedGenre)),
+    ...new Set([
+      ...(report?.coverage ?? []).map((cell) => cell.requestedGenre),
+      ...(report?.identityReport?.summary.genres ?? []),
+    ]),
   ]);
 
   const scoreCellClass = $derived(
@@ -479,5 +492,13 @@
     </div>
 
     {@render diagnosticsAndCoverage(report)}
+
+    <ArtworkIdentityDemandPanel
+      report={report.identityReport ?? null}
+      originFilter={origin}
+      genreFilter={requestedGenre}
+      {vocabulary}
+      {onopenstudio}
+    />
   {/if}
 </section>

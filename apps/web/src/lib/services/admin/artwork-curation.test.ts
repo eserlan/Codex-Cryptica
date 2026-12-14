@@ -3,10 +3,19 @@ import { parseCatalogue } from "@codex/adventure-artwork-engine";
 import { ARTWORK_MATCHER_VERSION } from "@codex/adventure-artwork-engine/demand";
 import {
   buildArtworkBacklog,
+  legacyUnknownIdentityContext,
   readyArtworkCatalogue,
+  representativeIdentityContext,
+  requestedIdentityContext,
   type ArtProposal,
   type DemandOpportunity,
+  type IdentityDemandGap,
 } from "@codex/adventure-artwork-engine/curation";
+import { NpcIdentityCandidateSchema } from "schema";
+import {
+  formatIdentityContextLines,
+  identityGapToProposal,
+} from "./artwork-identity-curation";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import {
   BUNDLED_ARTWORK_VOCABULARY,
@@ -1107,5 +1116,88 @@ describe("visual identity curation & studio persistence", () => {
         method: "POST",
       }),
     );
+  });
+});
+
+describe("identity-aware curation helpers (#5961)", () => {
+  const baseGap: IdentityDemandGap = {
+    key: "npc:cyberpunk:official:official:any:id-nationality-filipino",
+    requestedGenre: "cyberpunk",
+    roleCue: "official",
+    facet: "nationality",
+    value: "filipino",
+    observations: 9,
+    evaluableObservations: 9,
+    byOutcome: { missing: 5, fallback: 0, partial: 0, exact: 4, excluded: 0 },
+    distinctDaysAtLeast: 3,
+    mergedBuckets: 2,
+    thresholdMet: true,
+    origin: "public-generator",
+    countUnit: "facet-observations",
+    disposition: "identity-variant-gap",
+    existingArchetypeAssetIds: ["npc-scifi-official-01"],
+    existingIdentityAssetIds: [],
+  };
+
+  it("converts actionable identity gaps into approved ArtProposals compatible with #5955 toNpcIdentityCandidate", () => {
+    const converted = identityGapToProposal(baseGap);
+    expect(converted).not.toBeNull();
+    expect(converted!.review).toBe("approved");
+    expect(converted!.action).toBe("vary");
+    expect(converted!.requiredPrimary).toEqual(["official"]);
+    expect(converted!.requiredDemographic).toEqual([]);
+    expect(converted!.identityContext?.facets.nationality).toEqual({
+      requirement: "requested",
+      values: ["filipino"],
+      status: "explicit",
+    });
+
+    const plan = planNpcHousePrompt(converted!).plan;
+    const candidate = toNpcIdentityCandidate(converted!, plan.composition);
+    expect(NpcIdentityCandidateSchema.safeParse(candidate).success).toBe(true);
+
+    // Covered, roleless, or signal-review gaps return null
+    expect(
+      identityGapToProposal({ ...baseGap, disposition: "identity-covered" }),
+    ).toBeNull();
+    expect(
+      identityGapToProposal({
+        ...baseGap,
+        roleCue: "",
+        disposition: "identity-unanchored-role",
+      }),
+    ).toBeNull();
+    expect(
+      identityGapToProposal({
+        ...baseGap,
+        disposition: "identity-signal-review",
+      }),
+    ).toBeNull();
+  });
+
+  it("formats requested, representative-diversity, and legacy-unknown identity context lines clearly", () => {
+    const reqLines = formatIdentityContextLines(
+      requestedIdentityContext("nationality", "filipino", {
+        representativeVariantSuggested: true,
+      }),
+    );
+    expect(reqLines[0]).toContain("Requested identity variant");
+    expect(reqLines[1]).toContain("nationality: filipino");
+    expect(reqLines[2]).toContain("Multiple identities");
+
+    const repLines = formatIdentityContextLines(
+      representativeIdentityContext({
+        hints: [{ facet: "complexion", value: "medium-brown" }],
+      }),
+    );
+    expect(repLines[0]).toContain("Representative diversity");
+    expect(repLines[1]).toContain("never invented");
+    expect(repLines[1]).toContain("complexion=medium-brown");
+
+    const legacyLines = formatIdentityContextLines(
+      legacyUnknownIdentityContext("historical-unknown"),
+    );
+    expect(legacyLines[0]).toContain("Legacy / unknown identity");
+    expect(legacyLines[1]).toContain("historical-unknown");
   });
 });
