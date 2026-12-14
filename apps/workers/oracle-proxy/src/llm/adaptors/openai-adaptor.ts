@@ -18,6 +18,7 @@ import {
   wantsStructuredOutput,
 } from "../schema-validation";
 import { readSseData } from "../sse";
+import { createAdaptorSignal } from "./abort-signal";
 
 /** See the matching constant in gemini-adaptor.ts. */
 const PROVIDER_TIMEOUT_MS = 120_000;
@@ -278,11 +279,16 @@ export async function callOpenAi(
   if (!env.OPENAI_API_KEY) {
     return { ok: false, reason: "missing-openai-api-key" };
   }
+  if (request.signal?.aborted) {
+    return { ok: false, reason: "aborted" };
+  }
 
   const body = buildChatCompletionsBody(request, model);
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
+  const signalHandle = createAdaptorSignal(
+    request.signal,
+    request.timeoutMs ?? PROVIDER_TIMEOUT_MS,
+  );
 
   let response: Response;
   try {
@@ -293,17 +299,12 @@ export async function callOpenAi(
         Authorization: `Bearer ${env.OPENAI_API_KEY}`,
       },
       body: JSON.stringify(body),
-      signal: controller.signal,
+      signal: signalHandle.signal,
     });
   } catch (err) {
-    // In Workers, an aborted fetch typically rejects with a DOMException,
-    // not an Error, so check `.name` directly rather than gating on
-    // `instanceof Error` first.
-    const isTimeout =
-      (err as { name?: string } | undefined)?.name === "AbortError";
-    return { ok: false, reason: isTimeout ? "timeout" : "transport-error" };
+    return { ok: false, reason: signalHandle.classifyError(err) };
   } finally {
-    clearTimeout(timeout);
+    signalHandle.cleanup();
   }
 
   if (!response.ok) {

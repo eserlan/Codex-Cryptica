@@ -24,6 +24,7 @@
     "published.delete": "Deleted world",
     "report.resolve": "Resolved report",
     "report.reopen": "Reopened report",
+    "artwork.identity": "Enriched portrait identity",
     "artwork.generate": "Generated artwork",
     "artwork.upload": "Published artwork",
     "artwork.candidate-ignore": "Ignored candidate word",

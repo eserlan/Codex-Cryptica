@@ -7,13 +7,16 @@ import {
   type ArtworkAsset,
   type CandidateSource,
   type IntendedPortraitComposition,
+  type NpcVisualIdentityProvenance,
 } from "@codex/adventure-artwork-engine";
 import {
+  assembleNpcPortraitPrompt,
+  buildNpcSubjectText,
   curationIdentity,
-  formatNpcPortraitPrompt,
   type ArtProposal,
   type CurationReviewState,
   type DemandOpportunity,
+  type NpcVisualIdentity,
   type PortraitCompositionPlan,
 } from "@codex/adventure-artwork-engine/curation";
 import {
@@ -26,8 +29,11 @@ import {
 } from "@codex/adventure-artwork-engine/vocabulary";
 import {
   normalizeAdminActor,
+  type AdminNpcVisualIdentityMeta,
+  type ArtworkIdentityRequest,
   type ArtworkOrientation,
   type ArtworkVariantName,
+  type NpcIdentityCandidateInput,
 } from "schema";
 import { AdminConsoleService, type Audited } from "./admin-console";
 
@@ -54,6 +60,8 @@ export interface PublishedVariant {
 const ARTWORK_MODEL = "gpt-image-2";
 /** Exceeds the Worker's 85 s upstream timeout so Worker 504 JSON wins normally, while bounding stalled fetches below Cloudflare's ~100 s cut-off. */
 export const GENERATE_CLIENT_TIMEOUT_MS = 95_000;
+/** Exceeds the Worker's 12 s identity timeout so Worker 200 fallback JSON wins cleanly. */
+const IDENTITY_CLIENT_TIMEOUT_MS = 15_000;
 
 const ID_PREFIX: Record<ArtProposal["type"], string> = {
   npc: "npc",
@@ -67,20 +75,9 @@ export function orientationFor(type: ArtProposal["type"]): ArtworkOrientation {
   return type === "npc" || type === "monster" ? "portrait" : "landscape";
 }
 
-const words = (values: readonly string[]) =>
-  values.map((value) => value.replaceAll("-", " "));
-
 /** The subject line: required facets first, then the common context. */
 function proposalSubject(proposal: ArtProposal): string {
-  const required = [
-    ...new Set(
-      words([...proposal.requiredDemographic, ...proposal.requiredPrimary]),
-    ),
-  ];
-  const context = words(proposal.optionalCues);
-  return context.length
-    ? `${required.join(" ")}, ${context.join(", ")}`
-    : required.join(" ");
+  return buildNpcSubjectText(proposal);
 }
 
 /** Concise default alt text seeded from the proposal; the operator can edit it freely. */
@@ -98,14 +95,20 @@ export interface HousePromptOptions {
   readonly catalogue?: readonly ArtworkAsset[];
   readonly variantIndex?: number;
   readonly seed?: string;
+  readonly identity?: NpcVisualIdentity | null;
+  readonly composition?: Required<IntendedPortraitComposition>;
 }
 
-/** Plans an NPC house prompt together with its intended 8-axis composition. */
+/** Plans an NPC house prompt together with its intended 8-axis composition and optional visual identity. */
 export function planNpcHousePrompt(
   proposal: ArtProposal,
   options: HousePromptOptions = {},
 ): { prompt: string; plan: PortraitCompositionPlan } {
-  return formatNpcPortraitPrompt(proposal, proposalSubject(proposal), options);
+  return assembleNpcPortraitPrompt(
+    proposal,
+    proposalSubject(proposal),
+    options,
+  );
 }
 
 /** The house prompt format from `.agent/skills/adventure-artwork/SKILL.md`. */
@@ -155,6 +158,7 @@ export interface CatalogueEntryInput {
   prompt: string;
   model?: string;
   intendedComposition?: IntendedPortraitComposition;
+  visualIdentity?: NpcVisualIdentityProvenance;
   date: string;
   preview: PublishedVariant;
   display: PublishedVariant;
@@ -181,6 +185,8 @@ export function catalogueEntry(input: CatalogueEntryInput): ArtworkAsset {
         : [];
     const intendedComposition =
       proposal.type === "npc" ? input.intendedComposition : undefined;
+    const visualIdentity =
+      proposal.type === "npc" ? input.visualIdentity : undefined;
     const model =
       typeof input.model === "string" && input.model.trim()
         ? input.model.trim()
@@ -215,6 +221,7 @@ export function catalogueEntry(input: CatalogueEntryInput): ArtworkAsset {
         referencePermissions: "None required",
         attribution: "Codex Cryptica Team (AI-assisted)",
         ...(intendedComposition ? { intendedComposition } : {}),
+        ...(visualIdentity ? { visualIdentity } : {}),
       },
       review: {
         status: "approved",
@@ -430,6 +437,28 @@ export class ArtworkCurationService extends AdminConsoleService {
     );
   }
 
+  enrichIdentity(
+    token: string,
+    input: ArtworkIdentityRequest,
+    signal?: AbortSignal,
+    actor?: string,
+  ) {
+    const headers = actorHeaders(actor ?? input.reviewer);
+    return this.call<
+      {
+        status: "ready" | "fallback";
+        identity: NpcVisualIdentity | null;
+        meta: AdminNpcVisualIdentityMeta;
+      } & Audited
+    >("/api/admin/artwork/identity", token, {
+      method: "POST",
+      body: input,
+      ...(headers ? { headers } : {}),
+      signal,
+      timeoutMs: IDENTITY_CLIENT_TIMEOUT_MS,
+    });
+  }
+
   generate(
     token: string,
     input: {
@@ -438,22 +467,29 @@ export class ArtworkCurationService extends AdminConsoleService {
       quality: ArtworkQuality;
       proposalKey: string;
       reviewer?: string;
+      npcCandidate?: NpcIdentityCandidateInput;
+      visualIdentity?: NpcVisualIdentity;
+      visualIdentityMeta?: AdminNpcVisualIdentityMeta;
     },
     signal?: AbortSignal,
     actor?: string,
   ) {
     const headers = actorHeaders(actor ?? input.reviewer);
-    return this.call<{ image: string; model?: string } & Audited>(
-      "/api/admin/artwork/generate",
-      token,
+    return this.call<
       {
-        method: "POST",
-        body: input,
-        ...(headers ? { headers } : {}),
-        signal,
-        timeoutMs: GENERATE_CLIENT_TIMEOUT_MS,
-      },
-    );
+        image: string;
+        model?: string;
+        visualIdentity?: NpcVisualIdentity | null;
+        identityMeta?: AdminNpcVisualIdentityMeta;
+        prompt?: string;
+      } & Audited
+    >("/api/admin/artwork/generate", token, {
+      method: "POST",
+      body: input,
+      ...(headers ? { headers } : {}),
+      signal,
+      timeoutMs: GENERATE_CLIENT_TIMEOUT_MS,
+    });
   }
 
   upload(

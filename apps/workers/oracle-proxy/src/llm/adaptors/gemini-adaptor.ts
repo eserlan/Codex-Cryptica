@@ -30,6 +30,7 @@ import {
 } from "../schema-validation";
 import { readSseData } from "../sse";
 import { getModel } from "../registry";
+import { createAdaptorSignal } from "./abort-signal";
 
 /**
  * Longest a buffered (non-streaming) provider call may take. A long structured
@@ -39,7 +40,7 @@ import { getModel } from "../registry";
 const PROVIDER_TIMEOUT_MS = 120_000;
 
 interface GeminiEnv {
-  GEMINI_API_KEY: string;
+  GEMINI_API_KEY?: string;
 }
 
 /**
@@ -299,6 +300,12 @@ export async function callGemini(
   env: GeminiEnv,
   fetcher: typeof fetch = fetch,
 ): Promise<LlmAdaptorResult> {
+  if (!env.GEMINI_API_KEY) {
+    return { ok: false, reason: "missing-gemini-api-key" };
+  }
+  if (request.signal?.aborted) {
+    return { ok: false, reason: "aborted" };
+  }
   const systemMessages = request.messages.filter((m) => m.role === "system");
   const conversational = request.messages.filter((m) => m.role !== "system");
 
@@ -340,8 +347,10 @@ export async function callGemini(
     payload.tool_config = request.toolConfig;
   }
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
+  const signalHandle = createAdaptorSignal(
+    request.signal,
+    request.timeoutMs ?? PROVIDER_TIMEOUT_MS,
+  );
 
   let response: Response;
   try {
@@ -350,20 +359,12 @@ export async function callGemini(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-      signal: controller.signal,
+      signal: signalHandle.signal,
     });
   } catch (err) {
-    // In Workers, an aborted fetch typically rejects with a DOMException,
-    // not an Error, so check `.name` directly rather than gating on
-    // `instanceof Error` first.
-    const isTimeout =
-      (err as { name?: string } | undefined)?.name === "AbortError";
-    return {
-      ok: false,
-      reason: isTimeout ? "timeout" : "transport-error",
-    };
+    return { ok: false, reason: signalHandle.classifyError(err) };
   } finally {
-    clearTimeout(timeout);
+    signalHandle.cleanup();
   }
 
   if (!response.ok) {

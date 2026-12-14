@@ -30,6 +30,13 @@ import {
   resolveVocabularyTarget,
   type PublishedVariant,
 } from "./artwork-curation";
+import {
+  clearStoredStudioIdentity,
+  readStoredStudioIdentity,
+  toNpcIdentityCandidate,
+  toVisualIdentityProvenance,
+  writeStoredStudioIdentity,
+} from "./artwork-studio-identity";
 import { AdminConsoleError } from "./admin-console";
 import {
   formatAdminFailure,
@@ -931,5 +938,159 @@ describe("loadVocabularyTarget", () => {
     expect(result.vocabulary).toBe(getBundledArtworkVocabulary());
     expect(result.note).toContain("staging release");
     expect(result.note).toContain("built-in tags");
+  });
+});
+
+describe("visual identity curation & studio persistence", () => {
+  const sampleIdentity = {
+    apparentAge: "late thirties",
+    physique: "broad-shouldered, sturdy build",
+    presentation: "female",
+    faceMorphology: "square jaw, warm hazel eyes, short nose",
+    hairAndGrooming: "thick chestnut braid with an iron pin",
+    complexionAndMarks: "soot-smudged olive skin with faint forearm burn scars",
+    attireAndAccessories: "heavy waxed leather apron over rolled linen sleeves",
+  };
+
+  it("integrates validated identity into planNpcHousePrompt and catalogueEntry for NPCs only", () => {
+    const npcProposal = proposal();
+    const enriched = planNpcHousePrompt(npcProposal, {
+      catalogue: seedArtwork,
+      variantIndex: 0,
+      identity: sampleIdentity,
+    });
+    expect(enriched.prompt).toContain("square jaw, warm hazel eyes");
+    expect(enriched.prompt).toContain("heavy waxed leather apron");
+
+    const visualIdentity = toVisualIdentityProvenance(sampleIdentity, {
+      schemaVersion: 1,
+      promptVersion: 1,
+      source: "llm",
+      model: "luna-fast",
+    });
+    expect(visualIdentity).toBeDefined();
+
+    const npcAsset = catalogueEntry({
+      proposal: npcProposal,
+      id: "npc-fantasy-smith-01",
+      alt: "Chestnut-braided smith at the forge.",
+      prompt: enriched.prompt,
+      intendedComposition: enriched.plan.composition,
+      visualIdentity,
+      date: "2026-12-14",
+      preview: published("preview", 240, 320),
+      display: published("display", 768, 1024),
+    });
+    expect(npcAsset.provenance.visualIdentity).toEqual(visualIdentity);
+    expect(checkCatalogueEntry(npcAsset, seedArtwork)).toBeNull();
+
+    const monsterAsset = catalogueEntry({
+      proposal: proposal({
+        type: "monster",
+        archetype: "dragon",
+        requiredPrimary: ["dragon"],
+        requiredDemographic: [],
+      }),
+      id: "monster-fantasy-dragon-01",
+      alt: "Cave dragon.",
+      prompt: "dragon prompt",
+      visualIdentity,
+      date: "2026-12-14",
+      preview: published("preview", 240, 320),
+      display: published("display", 768, 1024),
+    });
+    expect(monsterAsset.provenance.visualIdentity).toBeUndefined();
+  });
+
+  it("persists and clears studio identity by (proposalKey, compositionKey) and strips non-candidate fields", () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+      get length() {
+        return store.size;
+      },
+      key: () => null,
+    };
+    const npcProposal = proposal();
+    const plan0 = planNpcHousePrompt(npcProposal, { variantIndex: 0 }).plan;
+    const plan1 = planNpcHousePrompt(npcProposal, { variantIndex: 1 }).plan;
+
+    const candidate = toNpcIdentityCandidate(npcProposal, plan0.composition);
+    expect(Object.keys(candidate)).toEqual(["proposal", "composition"]);
+    expect(Object.keys(candidate.proposal)).toEqual([
+      "key",
+      "genre",
+      "archetype",
+      "requiredPrimary",
+      "requiredDemographic",
+      "optionalCues",
+    ]);
+
+    const record = {
+      status: "ready" as const,
+      identity: sampleIdentity,
+      meta: {
+        schemaVersion: 1 as const,
+        promptVersion: 1 as const,
+        source: "llm" as const,
+        model: "luna-fast",
+      },
+    };
+    writeStoredStudioIdentity(
+      storage,
+      npcProposal.key,
+      plan0.composition,
+      record,
+    );
+    expect(
+      readStoredStudioIdentity(storage, npcProposal.key, plan0.composition),
+    ).toEqual(record);
+    expect(
+      readStoredStudioIdentity(storage, npcProposal.key, plan1.composition),
+    ).toBeNull();
+
+    clearStoredStudioIdentity(storage, npcProposal.key, plan0.composition);
+    expect(
+      readStoredStudioIdentity(storage, npcProposal.key, plan0.composition),
+    ).toBeNull();
+  });
+
+  it("calls POST /api/admin/artwork/identity and returns identity + meta", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            status: "ready",
+            identity: sampleIdentity,
+            meta: {
+              schemaVersion: 1,
+              promptVersion: 1,
+              source: "llm",
+              model: "luna-fast",
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    );
+    const service = new ArtworkCurationService(
+      fetchMock as unknown as typeof fetch,
+      "https://w.test",
+    );
+    const npcProposal = proposal();
+    const plan = planNpcHousePrompt(npcProposal).plan;
+    const res = await service.enrichIdentity("admin-token", {
+      ...toNpcIdentityCandidate(npcProposal, plan.composition),
+      reviewer: "Mira Voss",
+    });
+    expect(res.status).toBe("ready");
+    expect(res.identity).toEqual(sampleIdentity);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://w.test/api/admin/artwork/identity",
+      expect.objectContaining({
+        method: "POST",
+      }),
+    );
   });
 });

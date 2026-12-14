@@ -1,0 +1,412 @@
+import {
+  ArtworkIdentityRequestSchema,
+  NPC_VISUAL_IDENTITY_PROMPT_VERSION,
+  NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
+  normalizeAdminActor,
+  type AdminNpcVisualIdentity,
+  type AdminNpcVisualIdentityMeta,
+  type NpcIdentityCandidateInput,
+  type NpcVisualIdentityFallbackReason,
+} from "../../../../packages/schema/src/admin-artwork";
+import {
+  buildNpcVisualIdentityMessages,
+  getNpcVisualIdentityJsonSchema,
+  validateNpcVisualIdentity,
+  type IdentityValidationContext,
+  type NpcIdentityCandidateData,
+} from "../../../../packages/schema/src/npc-portrait-identity";
+import { appendAuditEntry } from "./admin-audit";
+import {
+  fail,
+  readJson,
+  withAudit,
+  type AdminArtworkEnv,
+} from "./admin-artwork-http";
+import { createProviderResolver } from "./llm/provider-resolver";
+import type { LlmMessage } from "./llm/types";
+import { enforceAdminArtworkGenerateRateLimit } from "./rate-limiting";
+
+export const IDENTITY_TIMEOUT_MS = 12_000;
+export const MAX_IDENTITY_ATTEMPTS = 2;
+const MAX_IDENTITY_BODY_BYTES = 8 * 1024;
+const MIN_REPAIR_BUDGET_MS = 150;
+
+export type EnrichNpcIdentityResult =
+  | {
+      readonly status: "ready";
+      readonly identity: AdminNpcVisualIdentity;
+      readonly meta: AdminNpcVisualIdentityMeta;
+    }
+  | {
+      readonly status: "fallback";
+      readonly identity: null;
+      readonly meta: AdminNpcVisualIdentityMeta;
+    }
+  | {
+      readonly status: "aborted";
+    };
+
+export interface EnrichNpcIdentityDeps {
+  readonly fetchImpl?: typeof fetch;
+  readonly signal?: AbortSignal;
+  readonly timeoutMs?: number;
+  readonly now?: () => number;
+}
+
+function fallbackResult(
+  fallbackReason: NpcVisualIdentityFallbackReason,
+): EnrichNpcIdentityResult {
+  return {
+    status: "fallback",
+    identity: null,
+    meta: {
+      schemaVersion: NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
+      promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
+      source: "fallback",
+      fallbackReason,
+    },
+  };
+}
+
+const UNCONFIGURED_REASONS = new Set([
+  "missing-openai-api-key",
+  "missing-gemini-api-key",
+  "no-model-available",
+  "primary-unavailable-or-incapable",
+]);
+
+function classifySingleReason(
+  reason: string | undefined,
+): NpcVisualIdentityFallbackReason {
+  if (reason === "timeout") return "timeout";
+  if (UNCONFIGURED_REASONS.has(reason ?? "")) return "unconfigured";
+  if (
+    reason === "structured-output-invalid" ||
+    reason === "structured-output-schema-mismatch"
+  ) {
+    return "validation-failed";
+  }
+  return "upstream-error";
+}
+
+function classifyOutcomeFailure(
+  reason: string | undefined,
+  fallbackReason: string | undefined,
+  timeoutAborted: boolean,
+): NpcVisualIdentityFallbackReason {
+  if (timeoutAborted || reason === "timeout" || fallbackReason === "timeout") {
+    return "timeout";
+  }
+  if (
+    UNCONFIGURED_REASONS.has(reason ?? "") &&
+    fallbackReason &&
+    !UNCONFIGURED_REASONS.has(fallbackReason)
+  ) {
+    return classifySingleReason(fallbackReason);
+  }
+  return classifySingleReason(reason);
+}
+
+function toProposalInput(candidate: NpcIdentityCandidateData) {
+  return {
+    type: "npc",
+    genre: candidate.genre,
+    archetype: candidate.archetype,
+    requiredPrimary: candidate.requiredPrimary,
+    requiredDemographic: candidate.requiredDemographic,
+    optionalCues: candidate.optionalCues,
+  };
+}
+
+function toEngineCandidate(candidate: {
+  proposal: {
+    genre: string;
+    archetype: string;
+    requiredPrimary: string[];
+    requiredDemographic: string[];
+    optionalCues: string[];
+  };
+  composition: NpcIdentityCandidateInput["composition"];
+  previousIdentitySummary?: string;
+}): NpcIdentityCandidateData {
+  return {
+    genre: candidate.proposal.genre,
+    archetype: candidate.proposal.archetype,
+    requiredPrimary: candidate.proposal.requiredPrimary,
+    requiredDemographic: candidate.proposal.requiredDemographic,
+    optionalCues: candidate.proposal.optionalCues,
+    composition: candidate.composition,
+  };
+}
+
+function buildRepairMessages(
+  messages: LlmMessage[],
+  content: unknown,
+  issues: readonly string[],
+): LlmMessage[] {
+  return [
+    ...messages,
+    {
+      role: "assistant",
+      content: JSON.stringify(content).slice(0, 1400),
+    },
+    {
+      role: "user",
+      content: `Your previous JSON failed visual-identity validation: ${issues.join("; ")}. Return a corrected JSON object matching all constraints and under 1,200 bytes.`,
+    },
+  ];
+}
+
+type FailedAdaptorResult = Extract<
+  Awaited<
+    ReturnType<ReturnType<typeof createProviderResolver>["resolve"]>
+  >["result"],
+  { ok: false }
+>;
+
+function outcomeFailureResult(
+  result: FailedAdaptorResult,
+  fallbackReason: string | undefined,
+  callerAborted: boolean,
+  timeoutAborted: boolean,
+): EnrichNpcIdentityResult {
+  if (callerAborted) return { status: "aborted" };
+  if (timeoutAborted) return fallbackResult("timeout");
+  if (result.reason === "aborted") return { status: "aborted" };
+  return fallbackResult(
+    classifyOutcomeFailure(result.reason, fallbackReason, false),
+  );
+}
+
+async function attemptIdentityResolution(options: {
+  readonly resolver: ReturnType<typeof createProviderResolver>;
+  readonly messages: LlmMessage[];
+  readonly schema: Record<string, unknown>;
+  readonly combinedSignal: AbortSignal;
+  readonly callerSignal: AbortSignal | undefined;
+  readonly timeoutSignal: AbortSignal;
+  readonly remainingMs: number;
+  readonly proposal: ReturnType<typeof toProposalInput>;
+  readonly validationContext: IdentityValidationContext;
+}): Promise<
+  | { readonly kind: "done"; readonly result: EnrichNpcIdentityResult }
+  | { readonly kind: "retry"; readonly repairMessages: LlmMessage[] }
+> {
+  const outcome = await options.resolver.resolve(
+    {
+      operation: "artwork-identity",
+      messages: options.messages,
+      schema: options.schema,
+      signal: options.combinedSignal,
+      timeoutMs: options.remainingMs,
+    },
+    "admin",
+  );
+  if (!outcome.result.ok) {
+    return {
+      kind: "done",
+      result: outcomeFailureResult(
+        outcome.result,
+        outcome.fallbackReason,
+        Boolean(options.callerSignal?.aborted),
+        options.timeoutSignal.aborted,
+      ),
+    };
+  }
+  const validation = validateNpcVisualIdentity(
+    outcome.result.response.content,
+    options.proposal,
+    options.validationContext,
+  );
+  if (validation.ok) {
+    return {
+      kind: "done",
+      result: {
+        status: "ready",
+        identity: validation.value,
+        meta: {
+          schemaVersion: NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
+          promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
+          source: "llm",
+          model: outcome.modelKey ?? outcome.result.response.modelKey,
+        },
+      },
+    };
+  }
+  return {
+    kind: "retry",
+    repairMessages: buildRepairMessages(
+      options.messages,
+      outcome.result.response.content,
+      validation.issues,
+    ),
+  };
+}
+
+async function runIdentityAttempts(options: {
+  readonly resolver: ReturnType<typeof createProviderResolver>;
+  readonly initialMessages: LlmMessage[];
+  readonly schema: Record<string, unknown>;
+  readonly combinedSignal: AbortSignal;
+  readonly callerSignal: AbortSignal | undefined;
+  readonly timeoutSignal: AbortSignal;
+  readonly deadline: number;
+  readonly now: () => number;
+  readonly proposal: ReturnType<typeof toProposalInput>;
+  readonly validationContext: IdentityValidationContext;
+}): Promise<EnrichNpcIdentityResult> {
+  let messages = options.initialMessages;
+  for (let attempt = 1; attempt <= MAX_IDENTITY_ATTEMPTS; attempt += 1) {
+    const remainingMs = options.deadline - options.now();
+    if (options.callerSignal?.aborted) return { status: "aborted" };
+    if (options.timeoutSignal.aborted || remainingMs <= 0) {
+      return fallbackResult("timeout");
+    }
+
+    const step = await attemptIdentityResolution({
+      resolver: options.resolver,
+      messages,
+      schema: options.schema,
+      combinedSignal: options.combinedSignal,
+      callerSignal: options.callerSignal,
+      timeoutSignal: options.timeoutSignal,
+      remainingMs,
+      proposal: options.proposal,
+      validationContext: options.validationContext,
+    });
+    if (step.kind === "done") return step.result;
+    if (
+      attempt >= MAX_IDENTITY_ATTEMPTS ||
+      options.deadline - options.now() <= MIN_REPAIR_BUDGET_MS
+    ) {
+      return fallbackResult("validation-failed");
+    }
+    messages = step.repairMessages;
+  }
+  return fallbackResult("validation-failed");
+}
+
+/**
+ * Generates and semantically validates an NPC visual identity using the worker LLM
+ * pipeline (`luna-fast` primary, `gemini-flash-lite` fallback) with at most one
+ * targeted repair retry within a strict 12 s budget, falling back cleanly on failure.
+ */
+export async function enrichNpcVisualIdentity(
+  rawCandidate: Parameters<typeof toEngineCandidate>[0],
+  env: AdminArtworkEnv,
+  deps: EnrichNpcIdentityDeps = {},
+): Promise<EnrichNpcIdentityResult> {
+  if (deps.signal?.aborted) return { status: "aborted" };
+  if (!env.OPENAI_API_KEY && !env.GEMINI_API_KEY) {
+    return fallbackResult("unconfigured");
+  }
+
+  const now = deps.now ?? Date.now;
+  const totalBudgetMs = Math.max(1, deps.timeoutMs ?? IDENTITY_TIMEOUT_MS);
+  const timeoutController = new AbortController();
+  const budgetTimer = setTimeout(() => {
+    timeoutController.abort(new DOMException("Timeout", "TimeoutError"));
+  }, totalBudgetMs);
+  const combinedSignal = deps.signal
+    ? AbortSignal.any([deps.signal, timeoutController.signal])
+    : timeoutController.signal;
+
+  const candidate = toEngineCandidate(rawCandidate);
+  const proposal = toProposalInput(candidate);
+  try {
+    return await runIdentityAttempts({
+      resolver: createProviderResolver(env, {
+        fetcher: deps.fetchImpl ?? fetch,
+      }),
+      initialMessages: buildNpcVisualIdentityMessages(
+        candidate,
+        rawCandidate.previousIdentitySummary,
+      ),
+      schema: getNpcVisualIdentityJsonSchema(),
+      combinedSignal,
+      callerSignal: deps.signal,
+      timeoutSignal: timeoutController.signal,
+      deadline: now() + totalBudgetMs,
+      now,
+      proposal,
+      validationContext: { composition: candidate.composition },
+    });
+  } finally {
+    clearTimeout(budgetTimer);
+  }
+}
+
+/** POST /api/admin/artwork/identity */
+export async function handleAdminArtworkIdentity(
+  request: Request,
+  env: AdminArtworkEnv,
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs = IDENTITY_TIMEOUT_MS,
+): Promise<Response> {
+  const limited = await enforceAdminArtworkGenerateRateLimit(request, env);
+  if (limited) return limited;
+
+  const parsedBody = await readJson(request, MAX_IDENTITY_BODY_BYTES);
+  if ("error" in parsedBody) {
+    return fail(
+      request,
+      parsedBody.error === "too-large"
+        ? "Identity request too large"
+        : "Invalid identity request",
+      parsedBody.error === "too-large" ? 413 : 400,
+      env,
+      parsedBody.error === "too-large"
+        ? "PAYLOAD_TOO_LARGE"
+        : "INVALID_REQUEST",
+    );
+  }
+
+  const parsed = ArtworkIdentityRequestSchema.safeParse(parsedBody.value);
+  if (!parsed.success) {
+    return fail(
+      request,
+      "Invalid identity request",
+      400,
+      env,
+      "INVALID_REQUEST",
+    );
+  }
+
+  const input = parsed.data;
+  const result = await enrichNpcVisualIdentity(input, env, {
+    fetchImpl,
+    signal: request.signal,
+    timeoutMs,
+  });
+
+  if (result.status === "aborted") {
+    return fail(
+      request,
+      "Generation cancelled",
+      499,
+      env,
+      "GENERATION_CANCELLED",
+    );
+  }
+
+  const actor = normalizeAdminActor(
+    input.reviewer,
+    request.headers.get("X-Admin-Actor"),
+  );
+  const audited = await appendAuditEntry(env, {
+    action: "artwork.identity",
+    target: { kind: "artwork", id: input.proposal.key.slice(0, 200) },
+    ...(actor ? { actor } : {}),
+  });
+
+  return withAudit(
+    request,
+    {
+      status: result.status,
+      identity: result.identity,
+      meta: result.meta,
+    },
+    audited,
+    env,
+  );
+}

@@ -1,3 +1,4 @@
+import { assemblePortraitPromptText } from "../../schema/src/npc-portrait-identity";
 import type { ArtworkAsset, IntendedPortraitComposition } from "./catalogue";
 import {
   inspectPortraitCollectionCoverage,
@@ -270,6 +271,64 @@ function selectLighting(
   };
 }
 
+function resolvePromptClause(
+  options: readonly { id: string; prompt: string }[],
+  id: string,
+): string {
+  return (
+    options.find((item) => item.id === id)?.prompt ?? id.replaceAll("-", " ")
+  );
+}
+
+/** Builds a `PortraitCompositionPlan` directly from an explicit 8-axis composition and proposal. */
+export function planForNpcComposition(
+  proposal: PortraitProposalInput,
+  composition: Required<IntendedPortraitComposition>,
+): PortraitCompositionPlan {
+  const genreBucket = genreStyleBucket(proposal.genre);
+  const explicit = extractExplicitPortraitConstraints(proposal);
+  const pose = PORTRAIT_POSES.find((item) => item.id === composition.pose);
+  const lightingOption = PORTRAIT_LIGHTING_MOODS.find(
+    (item) => item.id === composition.lightingMood,
+  );
+  const lightingLabel =
+    lightingOption?.label ??
+    LIGHTING_LABELS[composition.lightingMood] ??
+    composition.lightingMood.replaceAll("-", " ");
+
+  return {
+    composition,
+    genreBucket,
+    explicit,
+    clauses: {
+      pose: pose?.prompt[genreBucket] ?? composition.pose.replaceAll("-", " "),
+      framing: resolvePromptClause(PORTRAIT_FRAMINGS, composition.framing),
+      cameraAngle: resolvePromptClause(
+        PORTRAIT_CAMERA_ANGLES,
+        composition.cameraAngle,
+      ),
+      expression: resolvePromptClause(
+        PORTRAIT_EXPRESSIONS,
+        composition.expression,
+      ),
+      age: explicit.age
+        ? null
+        : resolvePromptClause(PORTRAIT_AGES, composition.age),
+      physique: resolvePromptClause(PORTRAIT_PHYSIQUES, composition.physique),
+      genderPresentation: explicit.genderPresentation
+        ? null
+        : resolvePromptClause(
+            PORTRAIT_GENDER_PRESENTATIONS,
+            composition.genderPresentation,
+          ),
+      lightingMood: explicit.lighting
+        ? null
+        : (lightingOption?.prompt[genreBucket] ?? null),
+    },
+    chips: buildChips(composition, lightingLabel),
+  };
+}
+
 /** Plans a deterministic, role-compatible, genre-appropriate and collection-aware composition across all 8 portrait axes. */
 export function planNpcPortraitComposition(
   proposal: PortraitProposalInput,
@@ -414,12 +473,6 @@ export function planNpcPortraitComposition(
   };
 }
 
-function capitalize(value: string): string {
-  return value.length > 0
-    ? `${value.charAt(0).toUpperCase()}${value.slice(1)}`
-    : value;
-}
-
 const SUBJECT_AGE_WORD_RE =
   /\b(young|adult|aged|elder|elderly|middle[- ]aged)\b/i;
 const SUBJECT_GENDER_WORD_RE =
@@ -447,22 +500,19 @@ export function formatNpcPortraitPrompt(
       ? plan.clauses.genderPresentation
       : null;
 
-  const details = [
-    subject,
-    ageClause,
-    genderClause,
-    plan.clauses.physique,
-    plan.clauses.expression,
-    plan.clauses.pose,
-    plan.clauses.framing,
-    plan.clauses.cameraAngle,
-  ].filter((part): part is string => Boolean(part && part.trim()));
-
-  const lightingClause = plan.clauses.lightingMood
-    ? capitalize(plan.clauses.lightingMood)
-    : "Consistent scene lighting";
-  const palette = `cohesive ${proposal.genre.replaceAll("-", " ")} palette`;
-
-  const prompt = `Painterly tabletop RPG character illustration, vertical 3:4 portrait: ${details.join(", ")}. ${lightingClause}, ${palette}. No text, watermarks, borders or UI.`;
+  const prompt = assemblePortraitPromptText(
+    proposal.genre,
+    plan.clauses.lightingMood,
+    [
+      subject,
+      ageClause,
+      genderClause,
+      plan.clauses.physique,
+      plan.clauses.expression,
+      plan.clauses.pose,
+      plan.clauses.framing,
+      plan.clauses.cameraAngle,
+    ],
+  );
   return { prompt, plan };
 }

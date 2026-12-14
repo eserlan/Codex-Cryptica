@@ -307,3 +307,66 @@ it("keeps seedArtwork valid and strictly validates provenance.intendedCompositio
     ]),
   ).toThrow();
 });
+
+it("accepts provenance.visualIdentity on NPC assets and rejects it on non-NPC assets", () => {
+  const validNpc = {
+    ...asset,
+    id: "npc-fantasy-smith-01",
+    type: "npc",
+    genres: ["fantasy"],
+    primaryCues: ["smith"],
+    variants: {
+      preview: { ...variant, width: 240, height: 320 },
+      display: { ...variant, width: 768, height: 1024 },
+    },
+    provenance: {
+      ...asset.provenance,
+      visualIdentity: {
+        schemaVersion: 1,
+        promptVersion: 1,
+        source: "llm",
+        model: "luna-fast",
+        identity: {
+          apparentAge: "mid thirties",
+          physique: "broad-shouldered, sturdy build",
+          presentation: "female",
+          faceMorphology: "square jaw, warm hazel eyes, short nose",
+          hairAndGrooming: "chestnut braid with an iron pin",
+          complexionAndMarks: "olive skin with faint forearm burn scars",
+          attireAndAccessories: "waxed leather apron over rolled linen sleeves",
+        },
+      },
+    },
+  };
+  expect(parseCatalogue([validNpc])[0]?.provenance.visualIdentity?.source).toBe(
+    "llm",
+  );
+
+  const fallbackNpc = {
+    ...validNpc,
+    provenance: {
+      ...asset.provenance,
+      visualIdentity: {
+        schemaVersion: 1,
+        promptVersion: 1,
+        source: "fallback",
+        fallbackReason: "timeout",
+      },
+    },
+  };
+  expect(
+    parseCatalogue([fallbackNpc])[0]?.provenance.visualIdentity?.fallbackReason,
+  ).toBe("timeout");
+
+  expect(() =>
+    parseCatalogue([
+      {
+        ...asset,
+        provenance: {
+          ...asset.provenance,
+          visualIdentity: fallbackNpc.provenance.visualIdentity,
+        },
+      },
+    ]),
+  ).toThrow();
+});
