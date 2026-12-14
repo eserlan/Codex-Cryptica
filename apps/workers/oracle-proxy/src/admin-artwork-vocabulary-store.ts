@@ -64,11 +64,14 @@ export interface TagRecord {
   updatedBy: string;
 }
 
-/** A catalogue entry the studio added to the draft (migration 0009). */
+export type AssetSource = "seed" | "studio";
+
+/** A catalogue entry in the draft (seed or studio, migration 0009/0010). */
 export interface AssetRecord {
   assetId: string;
   version: number;
   asset: ArtworkAsset;
+  source: AssetSource;
   revision: number;
   updatedAt: string;
   updatedBy: string;
@@ -130,6 +133,7 @@ interface AssetRow {
   asset_id: string;
   asset_version: number;
   asset: string;
+  source?: AssetSource | null;
   revision: number;
   updated_at: string;
   updated_by: string;
@@ -180,6 +184,7 @@ const toAsset = (row: AssetRow): AssetRecord | null => {
         assetId: row.asset_id,
         version: row.asset_version,
         asset,
+        source: row.source === "seed" ? "seed" : "studio",
         revision: row.revision,
         updatedAt: row.updated_at,
         updatedBy: row.updated_by,
@@ -192,6 +197,7 @@ export interface DraftRows {
   tags: TagRecord[];
   assets: AssetRecord[];
   draftRevision: number;
+  seedImported: boolean;
 }
 
 export async function readDraftRows(db: VocabularyDb): Promise<DraftRows> {
@@ -212,18 +218,20 @@ export async function readDraftRows(db: VocabularyDb): Promise<DraftRows> {
       .all<AssetRow>(),
     db
       .prepare(
-        "SELECT value FROM artwork_vocabulary_meta WHERE key = 'draft_revision'",
+        "SELECT key, value FROM artwork_vocabulary_meta WHERE key IN ('draft_revision', 'seed_imported')",
       )
       .bind()
-      .all<{ value: number }>(),
+      .all<{ key: string; value: number }>(),
   ]);
+  const metaMap = new Map(meta.results.map((row) => [row.key, row.value]));
   return {
     words: words.results.map(toWord),
     tags: tags.results.map(toTag),
     assets: assets.results
       .map(toAsset)
       .filter((row): row is AssetRecord => row !== null),
-    draftRevision: meta.results[0]?.value ?? 0,
+    draftRevision: metaMap.get("draft_revision") ?? 0,
+    seedImported: metaMap.get("seed_imported") === 1,
   };
 }
 
@@ -346,11 +354,13 @@ function tagStatement(
     );
 }
 
-/** Adds one entry, or removes it when `next` is null. Never updates in place. */
+/** Adds, updates, or removes one catalogue entry with optimistic revision locking. */
 export interface AssetWrite {
   previous: AssetRecord | undefined;
   assetId: string;
   next: ArtworkAsset | null;
+  source?: AssetSource;
+  action?: "add" | "update" | "retire" | "reinstate" | "reset";
   /** Draft revision the whole-draft validation ran against. */
   draftRevision: number;
 }
@@ -360,7 +370,7 @@ const DRAFT_GUARD =
 
 function assetStatement(
   db: VocabularyDb,
-  { previous, assetId, next, draftRevision }: AssetWrite,
+  { previous, assetId, next, source, draftRevision }: AssetWrite,
   reviewer: string,
   at: string,
 ): BoundStatement {
@@ -370,10 +380,26 @@ function assetStatement(
         `DELETE FROM artwork_catalogue_assets WHERE asset_id = ? AND revision = ? AND ${DRAFT_GUARD}`,
       )
       .bind(assetId, previous?.revision ?? -1, draftRevision);
+  if (previous)
+    return db
+      .prepare(
+        `UPDATE artwork_catalogue_assets
+ SET asset_version = ?, asset = ?, revision = revision + 1, updated_at = ?, updated_by = ?
+ WHERE asset_id = ? AND revision = ? AND ${DRAFT_GUARD}`,
+      )
+      .bind(
+        next.version,
+        JSON.stringify(next),
+        at,
+        reviewer,
+        assetId,
+        previous.revision,
+        draftRevision,
+      );
   return db
     .prepare(
-      `INSERT INTO artwork_catalogue_assets (asset_id, asset_version, asset, revision, updated_at, updated_by)
- SELECT ?, ?, ?, 1, ?, ?
+      `INSERT INTO artwork_catalogue_assets (asset_id, asset_version, asset, source, revision, updated_at, updated_by)
+ SELECT ?, ?, ?, ?, 1, ?, ?
  WHERE ${DRAFT_GUARD}
  ON CONFLICT(asset_id) DO NOTHING`,
     )
@@ -381,6 +407,7 @@ function assetStatement(
       assetId,
       next.version,
       JSON.stringify(next),
+      source ?? "studio",
       at,
       reviewer,
       draftRevision,
@@ -506,21 +533,35 @@ export function writeAsset(
   reviewer: string,
   at: string,
 ): Promise<boolean> {
-  return guardedBatch(db, [
+  const action =
+    write.action ??
+    (write.next ? (write.previous ? "update" : "add") : "reset");
+  const statements = [
     assetStatement(db, write, reviewer, at),
     ...followUps(
       db,
       {
         kind: "asset",
         id: write.assetId,
-        action: write.next ? "add" : "reset",
+        action,
         before: write.previous?.asset ?? null,
         after: write.next,
       },
       reviewer,
       at,
     ),
-  ]);
+  ];
+  // Run after followUps so an asset with no tag overrides does not reset changes() to 0.
+  if (!write.next) {
+    statements.push(
+      db
+        .prepare(
+          "DELETE FROM artwork_asset_tags WHERE asset_id = ? AND changes() > 0",
+        )
+        .bind(write.assetId),
+    );
+  }
+  return guardedBatch(db, statements);
 }
 
 interface ReleaseRow {

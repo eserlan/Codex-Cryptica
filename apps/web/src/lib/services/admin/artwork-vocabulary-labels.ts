@@ -1,8 +1,10 @@
 import type { StorageLike } from "#lib/utils/runtime-deps.js";
 import { AdminConsoleError } from "./admin-console";
+import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
 import {
   BUNDLED_ARTWORK_VOCABULARY,
   artworkVocabularyIssues,
+  withReleaseAssets,
   type ArtworkVocabulary,
   type ArtworkVocabularyFacet,
 } from "@codex/adventure-artwork-engine/vocabulary";
@@ -208,14 +210,210 @@ export interface ReleaseChanges {
   retagged: string[];
   /** Artwork the release adds to the catalogue that the other did not. */
   newArtwork: string[];
-  /** Artwork the other release added that this one no longer does. */
+  /** Artwork the other release had that this one no longer does. */
   removedArtwork: string[];
+  /** Artwork whose alt, genres, crop or variants changed. */
+  editedArtwork: string[];
+  /** Artwork newly marked withdrawn in this release. */
+  withdrawnArtwork: string[];
+  /** Artwork reinstated in this release. */
+  reinstatedArtwork: string[];
 }
 
-/** What changes between two vocabularies, in words a reviewer can scan. */
+const ALL_TAG_FIELDS: readonly TagField[] = [
+  "primaryCues",
+  "settingCues",
+  "moodCues",
+  "timeCues",
+  "demographicCues",
+  "featureCues",
+  "excludes",
+];
+
+function normalizeTagSnapshot(
+  asset: ArtworkAsset,
+  override?: Partial<Record<TagField, readonly string[]>>,
+): Record<TagField, readonly string[]> {
+  const out = {} as Record<TagField, readonly string[]>;
+  for (const field of ALL_TAG_FIELDS) {
+    const picked = override ? override[field] : undefined;
+    out[field] = picked !== undefined ? picked : (asset[field] ?? []);
+  }
+  return out;
+}
+
+function catalogueMetadataChanged(
+  before: ArtworkAsset,
+  after: ArtworkAsset,
+): boolean {
+  return (
+    before.alt !== after.alt ||
+    JSON.stringify(before.genres) !== JSON.stringify(after.genres) ||
+    JSON.stringify(before.crop ?? null) !==
+      JSON.stringify(after.crop ?? null) ||
+    JSON.stringify(before.variants) !== JSON.stringify(after.variants)
+  );
+}
+
+type CatalogueDiff = Pick<
+  ReleaseChanges,
+  | "retagged"
+  | "newArtwork"
+  | "removedArtwork"
+  | "editedArtwork"
+  | "withdrawnArtwork"
+  | "reinstatedArtwork"
+>;
+
+function describeLegacyDeltaDiff(
+  from: ArtworkVocabulary,
+  to: ArtworkVocabulary,
+): CatalogueDiff {
+  const tagKeys = new Set([...from.assetTags.keys(), ...to.assetTags.keys()]);
+  const fromArtwork = new Set(from.assets.map((asset) => asset.id));
+  const toArtwork = new Set(to.assets.map((asset) => asset.id));
+  return {
+    retagged: [...tagKeys]
+      .filter(
+        (key) =>
+          JSON.stringify(from.assetTags.get(key)) !==
+          JSON.stringify(to.assetTags.get(key)),
+      )
+      .map((key) => key.split("@")[0])
+      .sort(),
+    newArtwork: [...toArtwork].filter((id) => !fromArtwork.has(id)).sort(),
+    removedArtwork: [...fromArtwork].filter((id) => !toArtwork.has(id)).sort(),
+    editedArtwork: [],
+    withdrawnArtwork: [],
+    reinstatedArtwork: [],
+  };
+}
+
+function recordAssetPairDiff(
+  before: ArtworkAsset,
+  after: ArtworkAsset,
+  from: ArtworkVocabulary,
+  to: ArtworkVocabulary,
+  acc: Pick<
+    CatalogueDiff,
+    "retagged" | "editedArtwork" | "withdrawnArtwork" | "reinstatedArtwork"
+  >,
+) {
+  const beforeTags = normalizeTagSnapshot(
+    before,
+    from.assetTags.get(`${before.id}@${before.version}`),
+  );
+  const afterTags = normalizeTagSnapshot(
+    after,
+    to.assetTags.get(`${after.id}@${after.version}`),
+  );
+  if (JSON.stringify(beforeTags) !== JSON.stringify(afterTags)) {
+    acc.retagged.push(after.id);
+  }
+  if (!before.withdrawn && after.withdrawn) acc.withdrawnArtwork.push(after.id);
+  else if (before.withdrawn && !after.withdrawn) {
+    acc.reinstatedArtwork.push(after.id);
+  }
+  if (catalogueMetadataChanged(before, after)) acc.editedArtwork.push(after.id);
+}
+
+function describeFullCatalogueDiff(
+  from: ArtworkVocabulary,
+  to: ArtworkVocabulary,
+  seed: readonly ArtworkAsset[],
+): CatalogueDiff {
+  const fromMap = new Map(
+    (from.catalogue ?? withReleaseAssets(seed, from)).map((a) => [a.id, a]),
+  );
+  const toMap = new Map(
+    (to.catalogue ?? withReleaseAssets(seed, to)).map((a) => [a.id, a]),
+  );
+  const acc = {
+    retagged: [] as string[],
+    editedArtwork: [] as string[],
+    withdrawnArtwork: [] as string[],
+    reinstatedArtwork: [] as string[],
+  };
+  for (const [id, after] of toMap) {
+    const before = fromMap.get(id);
+    if (before) recordAssetPairDiff(before, after, from, to, acc);
+  }
+  return {
+    retagged: acc.retagged.sort(),
+    newArtwork: [...toMap.keys()].filter((id) => !fromMap.has(id)).sort(),
+    removedArtwork: [...fromMap.keys()].filter((id) => !toMap.has(id)).sort(),
+    editedArtwork: acc.editedArtwork.sort(),
+    withdrawnArtwork: acc.withdrawnArtwork.sort(),
+    reinstatedArtwork: acc.reinstatedArtwork.sort(),
+  };
+}
+
+function describeCatalogueDiff(
+  from: ArtworkVocabulary,
+  to: ArtworkVocabulary,
+  seed: readonly ArtworkAsset[],
+): CatalogueDiff {
+  return from.catalogue === null && to.catalogue === null
+    ? describeLegacyDeltaDiff(from, to)
+    : describeFullCatalogueDiff(from, to, seed);
+}
+
+export interface DraftAssetFilterState {
+  query: string;
+  type: string;
+  genre: string;
+  source: "" | "seed" | "studio";
+  status: "" | "active" | "withdrawn";
+}
+
+export function matchesDraftAssetFilter(
+  row: { assetId: string; source?: "seed" | "studio"; asset: ArtworkAsset },
+  filter: DraftAssetFilterState,
+): boolean {
+  const q = filter.query.trim().toLowerCase();
+  if (
+    q &&
+    !row.assetId.toLowerCase().includes(q) &&
+    !row.asset.alt.toLowerCase().includes(q)
+  ) {
+    return false;
+  }
+  if (filter.type && row.asset.type !== filter.type) return false;
+  if (filter.genre && !row.asset.genres.includes(filter.genre as never))
+    return false;
+  if (filter.source && (row.source ?? "studio") !== filter.source) return false;
+  if (filter.status === "active") return !row.asset.withdrawn;
+  if (filter.status === "withdrawn") return Boolean(row.asset.withdrawn);
+  return true;
+}
+
+function inUnitInterval(raw: string): number | null {
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 && value <= 1 ? value : null;
+}
+
+export function parseFocalCrop(
+  rawX: string | number | null | undefined,
+  rawY: string | number | null | undefined,
+): { crop?: { x: number; y: number }; error?: string } {
+  const xText = String(rawX ?? "").trim();
+  const yText = String(rawY ?? "").trim();
+  if (!xText && !yText) return {};
+  const x = xText ? inUnitInterval(xText) : null;
+  const y = yText ? inUnitInterval(yText) : null;
+  if (x === null || y === null) {
+    return {
+      error: "Focal crop coordinates must both be numbers between 0 and 1.",
+    };
+  }
+  return { crop: { x, y } };
+}
+
+/** What changes between two vocabularies, in words and catalogue assets a reviewer can scan. */
 export function describeReleaseChanges(
   from: ArtworkVocabulary,
   to: ArtworkVocabulary,
+  seed: readonly ArtworkAsset[] = [],
 ): ReleaseChanges {
   const before = allWords(from);
   const after = allWords(to);
@@ -228,23 +426,11 @@ export function describeReleaseChanges(
   });
   const renamedFrom = new Set(renamed.map((r) => r.from));
   const renamedTo = new Set(renamed.map((r) => r.to));
-  const tagKeys = new Set([...from.assetTags.keys(), ...to.assetTags.keys()]);
-  const fromArtwork = new Set(from.assets.map((asset) => asset.id));
-  const toArtwork = new Set(to.assets.map((asset) => asset.id));
   return {
     added: [...after].filter((w) => !before.has(w) && !renamedTo.has(w)).sort(),
     renamed,
     retired: gone.filter((word) => !renamedFrom.has(word)).sort(),
-    retagged: [...tagKeys]
-      .filter(
-        (key) =>
-          JSON.stringify(from.assetTags.get(key)) !==
-          JSON.stringify(to.assetTags.get(key)),
-      )
-      .map((key) => key.split("@")[0])
-      .sort(),
-    newArtwork: [...toArtwork].filter((id) => !fromArtwork.has(id)).sort(),
-    removedArtwork: [...fromArtwork].filter((id) => !toArtwork.has(id)).sort(),
+    ...describeCatalogueDiff(from, to, seed),
   };
 }
 

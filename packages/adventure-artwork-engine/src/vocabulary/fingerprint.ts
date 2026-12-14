@@ -21,7 +21,10 @@ type Fingerprinted = Pick<
   "kind" | "schemaVersion" | "entries"
 > &
   Partial<
-    Pick<ArtworkVocabularyDocumentV2, "retired" | "assetTags" | "assets">
+    Pick<
+      ArtworkVocabularyDocumentV2,
+      "retired" | "assetTags" | "assets" | "catalogue"
+    >
   >;
 
 const byIdThenVersion = (
@@ -44,6 +47,10 @@ function fingerprinted(doc: Fingerprinted) {
         // Only when present, so releases without assets keep their fingerprints.
         ...(doc.assets?.length
           ? { assets: [...doc.assets].sort(byIdThenVersion) }
+          : {}),
+        // Full-catalogue releases (#5924) always fingerprint `catalogue` when defined.
+        ...(doc.catalogue !== undefined
+          ? { catalogue: [...doc.catalogue].sort(byIdThenVersion) }
           : {}),
       }
     : base;

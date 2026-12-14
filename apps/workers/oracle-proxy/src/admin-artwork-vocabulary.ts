@@ -510,6 +510,7 @@ async function handleGet(ctx: Ctx) {
     );
     return json(request, {
       draftRevision: rows.draftRevision,
+      seedImported: rows.seedImported,
       words: rows.words,
       tags: rows.tags,
       assets: rows.assets,
@@ -576,7 +577,7 @@ const ACTIONS: Record<string, (ctx: Ctx) => Promise<Response>> = {
   rollback: handleRollback,
 };
 
-/** Routes under one keyed area: `/words/{word}[/verb]`, `/tags/{id}`, `/assets/{id}`. */
+/** Routes under one keyed area: `/words/{word}[/verb]`, `/tags/{id}`, `/assets/{id}[/verb]`. */
 function routeKeyed(
   ctx: Ctx,
   area: string,
@@ -584,12 +585,12 @@ function routeKeyed(
   verb: string | undefined,
 ) {
   if (area === "words") return routeWords(ctx, key, verb);
-  if (verb !== undefined) return notFound(ctx.request);
-  if (area === "tags") return routeTags(ctx, key);
   if (area === "assets")
     return ARTWORK_ID_PATTERN.test(key)
-      ? routeCatalogueAsset(ctx, key)
+      ? routeCatalogueAsset(ctx, key, verb)
       : notFound(ctx.request);
+  if (verb !== undefined) return notFound(ctx.request);
+  if (area === "tags") return routeTags(ctx, key);
   return notFound(ctx.request);
 }
 

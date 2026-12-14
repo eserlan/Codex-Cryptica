@@ -5,6 +5,7 @@ import {
   MAX_RELEASED_DEMAND_VERSIONS,
   RELEASED_DEMAND_VERSIONS,
   acceptedDemandVersions,
+  acceptedMatcherVersions,
   isAcceptedDemandVersion,
   validateDemandCatalogue,
   withReleasedDemandVersion,
@@ -56,5 +57,16 @@ describe("released demand versions", () => {
       catalogueVersion: ready.catalogueVersion,
     });
     expect(accepted.size).toBeGreaterThan(1);
+  });
+
+  it("collects accepted matcher versions for #5924 full-catalogue admission", () => {
+    const matchers = acceptedMatcherVersions(ARTWORK_MATCHER_VERSION, [
+      pair(8, "b"),
+      pair(10, "c"),
+    ]);
+    expect(matchers.has(ARTWORK_MATCHER_VERSION)).toBe(true);
+    expect(matchers.has(8)).toBe(true);
+    expect(matchers.has(10)).toBe(true);
+    expect(matchers.has(9)).toBe(false);
   });
 });

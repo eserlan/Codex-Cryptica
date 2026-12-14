@@ -53,7 +53,8 @@ function changesCatalogue(vocabulary: ArtworkVocabulary): boolean {
     (vocabulary.assetTags.size > 0 ||
       vocabulary.retired.size > 0 ||
       vocabulary.artworkSynonyms.size > 0 ||
-      vocabulary.assets.length > 0)
+      vocabulary.assets.length > 0 ||
+      vocabulary.catalogue !== null)
   );
 }
 
@@ -103,7 +104,8 @@ export function applyArtworkTagOverrides(
 ): { assets: ArtworkAsset[]; stale: StaleOverride[] } {
   if (!changesCatalogue(vocabulary)) return { assets: [...seed], stale: [] };
   const used = new Set<string>();
-  const assets = withReleaseAssets(seed, vocabulary).map((asset) => {
+  const base = vocabulary.catalogue ?? withReleaseAssets(seed, vocabulary);
+  const assets = base.map((asset) => {
     const key = `${asset.id}@${asset.version}`;
     const override: ArtworkAssetTagOverride | undefined =
       vocabulary.assetTags.get(key);
@@ -136,16 +138,26 @@ const memo = new WeakMap<
   ArtworkVocabulary,
   WeakMap<readonly ArtworkAsset[], ArtworkAsset[]>
 >();
+const catalogueMemo = new WeakMap<ArtworkVocabulary, ArtworkAsset[]>();
 
 /**
- * The catalogue a client shows under a release: the seed plus the release's
- * added assets, with overrides applied, memoised.
+ * The catalogue a client shows under a release: the release's full catalogue
+ * (when present) or the seed plus added assets, with overrides applied, memoised.
  */
 export function effectiveArtworkAssets(
   seed: readonly ArtworkAsset[],
   vocabulary: ArtworkVocabulary,
 ): readonly ArtworkAsset[] {
   if (!changesCatalogue(vocabulary)) return seed;
+  if (vocabulary.catalogue !== null) {
+    let assets = catalogueMemo.get(vocabulary);
+    if (!assets)
+      catalogueMemo.set(
+        vocabulary,
+        (assets = applyArtworkTagOverrides(seed, vocabulary).assets),
+      );
+    return assets;
+  }
   let bySeed = memo.get(vocabulary);
   if (!bySeed) memo.set(vocabulary, (bySeed = new WeakMap()));
   let assets = bySeed.get(seed);

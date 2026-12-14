@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { parseCatalogue } from "../src/catalogue";
+import {
+  FROZEN_SEED_COUNT,
+  FROZEN_SEED_FINGERPRINT,
+  seedArtwork,
+} from "../src/catalogue/seed";
 import { isArtworkCue, normalizeArtworkCues } from "../src/cues";
+import { readyArtworkCatalogue } from "../src/demand-catalogue";
 
 const variant = {
   url: "https://assets.codexcryptica.com/adventure-artwork/forest.webp",
@@ -81,6 +87,28 @@ describe("artwork catalogue", () => {
       ]),
     ).toThrow();
     expect(() => parseCatalogue([{ ...asset, genres: ["unknown"] }])).toThrow();
+  });
+
+  it("freezes bundled seedArtwork count (138) and SHA-256 fingerprint", async () => {
+    expect(FROZEN_SEED_COUNT).toBe(138);
+    expect(FROZEN_SEED_FINGERPRINT).toBe(
+      "3a6d1c9bb3ec55c242ad04c282029f9926f95837946963992aa8845f933bfbf4",
+    );
+    expect(
+      seedArtwork.length,
+      `seed.ts is frozen (#5924): expected ${FROZEN_SEED_COUNT} entries, got ${seedArtwork.length}. Edit the catalogue in D1 instead of modifying seed.ts.`,
+    ).toBe(FROZEN_SEED_COUNT);
+    const ready = await readyArtworkCatalogue(
+      parseCatalogue(seedArtwork),
+      null,
+    );
+    expect(ready.status).toBe("ready");
+    if (ready.status === "ready") {
+      expect(
+        ready.catalogueVersion,
+        `seed.ts is frozen (#5924): expected SHA-256 ${FROZEN_SEED_FINGERPRINT}, got ${ready.catalogueVersion}. Edit the catalogue in D1 instead of modifying seed.ts.`,
+      ).toBe(FROZEN_SEED_FINGERPRINT);
+    }
   });
 });
 
@@ -200,5 +228,82 @@ it("rejects contradictory or misplaced NPC demographic metadata while accepting 
   }
   expect(() =>
     parseCatalogue([{ ...asset, demographicCues: ["adult"] }]),
+  ).toThrow();
+});
+
+it("keeps seedArtwork valid and strictly validates provenance.intendedComposition for NPCs only", () => {
+  expect(parseCatalogue(seedArtwork).length).toBe(seedArtwork.length);
+
+  const validNpc = {
+    ...asset,
+    id: "npc-cyberpunk-hacker-01",
+    type: "npc",
+    genres: ["cyberpunk"],
+    primaryCues: ["scholar"],
+    variants: {
+      preview: { ...variant, width: 240, height: 320 },
+      display: { ...variant, width: 768, height: 1024 },
+    },
+    provenance: {
+      ...asset.provenance,
+      intendedComposition: {
+        pose: "hunched-study",
+        framing: "environmental-medium",
+        cameraAngle: "low-angle",
+        expression: "focused-calm",
+        age: "young",
+        physique: "lean-wiry",
+        genderPresentation: "androgynous",
+        lightingMood: "underlit-glow",
+      },
+    },
+  };
+  const parsed = parseCatalogue([validNpc]);
+  expect(parsed[0]?.provenance.intendedComposition).toEqual(
+    validNpc.provenance.intendedComposition,
+  );
+
+  // Rejects unknown properties in intendedComposition (.strict())
+  expect(() =>
+    parseCatalogue([
+      {
+        ...validNpc,
+        provenance: {
+          ...validNpc.provenance,
+          intendedComposition: {
+            pose: "hunched-study",
+            extraAxis: "invalid",
+          },
+        },
+      },
+    ]),
+  ).toThrow();
+
+  // Rejects non-cue syntax in intendedComposition
+  expect(() =>
+    parseCatalogue([
+      {
+        ...validNpc,
+        provenance: {
+          ...validNpc.provenance,
+          intendedComposition: {
+            pose: "Hunched Study",
+          },
+        },
+      },
+    ]),
+  ).toThrow();
+
+  // Rejects intendedComposition on non-NPC assets
+  expect(() =>
+    parseCatalogue([
+      {
+        ...asset,
+        provenance: {
+          ...asset.provenance,
+          intendedComposition: { pose: "seated-command" },
+        },
+      },
+    ]),
   ).toThrow();
 });

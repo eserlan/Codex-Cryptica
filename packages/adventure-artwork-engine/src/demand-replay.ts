@@ -227,9 +227,12 @@ function parseHistorical(
   const row = parsed.data;
   const count = historicalCount(row);
   const vocabulary =
-    row.vocabularyVersion === null
-      ? getBundledArtworkVocabulary()
-      : vocabularies.get(row.vocabularyVersion);
+    row.vocabularyVersion !== null
+      ? vocabularies.get(row.vocabularyVersion)
+      : row.catalogueVersion !== null
+        ? (vocabularies.get(row.catalogueVersion) ??
+          getBundledArtworkVocabulary())
+        : getBundledArtworkVocabulary();
   if (count === undefined || !validHistoricalRow(row, vocabulary)) return null;
   return projectHistorical(
     row,
@@ -342,6 +345,13 @@ export function replayArtworkDemand(
   vocabularies: ReplayVocabularies = new Map(),
 ) {
   const ids = new Set([...historicAssetIds, ...catalogue.publicAssetIds]);
+  for (const vocab of vocabularies.values()) {
+    for (const asset of [...(vocab.catalogue ?? []), ...vocab.assets]) {
+      if (!asset.withdrawn && asset.review?.status === "approved") {
+        ids.add(asset.id);
+      }
+    }
+  }
   const { rows, rejected } = uniqueHistorical(inputs, ids, vocabularies);
   return {
     rows: rows.map((row) => replayCandidate(row, assets, catalogue)),

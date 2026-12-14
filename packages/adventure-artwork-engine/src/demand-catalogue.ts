@@ -31,19 +31,24 @@ export async function readyArtworkCatalogue(
   /** What `catalogueVersion` hashes. The bundled seed, even when `assets`
    * carry release tag overrides, so the released pair stays predictable. */
   fingerprintAssets: readonly ArtworkAsset[] = assets,
+  /** Explicit `catalogueVersion` for `#5924` full-catalogue releases. */
+  catalogueVersionOverride?: string,
 ): Promise<ArtworkCatalogueReadiness> {
-  const sorted = [...fingerprintAssets].sort((a, b) =>
-    a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
-  );
-  const bytes = new Uint8Array(
-    await crypto.subtle.digest(
-      "SHA-256",
-      new TextEncoder().encode(JSON.stringify(sorted)),
-    ),
-  );
-  const catalogueVersion = Array.from(bytes, (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
+  let catalogueVersion = catalogueVersionOverride;
+  if (!catalogueVersion) {
+    const sorted = [...fingerprintAssets].sort((a, b) =>
+      a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+    );
+    const bytes = new Uint8Array(
+      await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(JSON.stringify(sorted)),
+      ),
+    );
+    catalogueVersion = Array.from(bytes, (byte) =>
+      byte.toString(16).padStart(2, "0"),
+    ).join("");
+  }
   return {
     status: "ready",
     catalogueVersion,

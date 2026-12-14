@@ -1,4 +1,5 @@
 import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
+import { FROZEN_SEED_FINGERPRINT } from "@codex/adventure-artwork-engine/seed";
 import {
   compileArtworkVocabulary,
   getBundledArtworkVocabulary,
@@ -50,11 +51,14 @@ export interface VocabularyTagRow {
   updatedBy: string;
 }
 
-/** A studio artwork the next release adds to the catalogue. */
+export type VocabularyAssetSource = "seed" | "studio";
+
+/** A catalogue asset stored in D1 for the draft and next release. */
 export interface VocabularyAssetRow {
   assetId: string;
   version: number;
   asset: ArtworkAsset;
+  source?: VocabularyAssetSource;
   revision: number;
   updatedAt: string;
   updatedBy: string;
@@ -109,6 +113,8 @@ export interface VocabularyDraft {
   tags: VocabularyTagRow[];
   /** Absent from Workers older than the runtime catalogue. */
   assets?: VocabularyAssetRow[];
+  /** True once `seedArtwork` has been imported into D1 (`#5924`). */
+  seedImported?: boolean;
   entries: VocabularyEntryView[];
   retired: string[];
   document: ArtworkVocabularyDocumentV2;
@@ -235,10 +241,50 @@ export class ArtworkVocabularyService extends AdminConsoleService {
   /** Adds a published studio artwork to the draft. Repeating the same entry is harmless. */
   addAsset(token: string, asset: ArtworkAsset, input: WordInput) {
     return this.call<
-      { assetId: string; draftRevision: number; unchanged?: true } & Audited
+      {
+        assetId: string;
+        draftRevision: number;
+        revision?: number;
+        unchanged?: true;
+      } & Audited
     >(`${BASE}/assets/${enc(asset.id)}`, token, {
       method: "PUT",
       body: { ...input, asset },
+    });
+  }
+
+  /** Updates an existing catalogue asset in place (optimistically revision-locked). */
+  updateAsset(token: string, asset: ArtworkAsset, input: Required<WordInput>) {
+    return this.call<
+      {
+        assetId: string;
+        draftRevision: number;
+        revision?: number;
+        unchanged?: true;
+      } & Audited
+    >(`${BASE}/assets/${enc(asset.id)}`, token, {
+      method: "PUT",
+      body: { ...input, asset },
+    });
+  }
+
+  /** Marks a catalogue asset withdrawn in the draft. */
+  withdrawAsset(token: string, assetId: string, input: Required<WordInput>) {
+    return this.call<
+      { assetId: string; draftRevision: number; revision?: number } & Audited
+    >(`${BASE}/assets/${enc(assetId)}/withdraw`, token, {
+      method: "POST",
+      body: input,
+    });
+  }
+
+  /** Clears withdrawal on a catalogue asset in the draft. */
+  reinstateAsset(token: string, assetId: string, input: Required<WordInput>) {
+    return this.call<
+      { assetId: string; draftRevision: number; revision?: number } & Audited
+    >(`${BASE}/assets/${enc(assetId)}/reinstate`, token, {
+      method: "POST",
+      body: input,
     });
   }
 
@@ -323,8 +369,18 @@ export class ArtworkVocabularyService extends AdminConsoleService {
 export function rowVocabularyVersions(rows: readonly unknown[]): string[] {
   const seen = new Set<string>();
   for (const row of rows) {
-    const version = (row as { vocabularyVersion?: unknown })?.vocabularyVersion;
-    if (typeof version === "string") seen.add(version);
+    const record = row as {
+      vocabularyVersion?: unknown;
+      catalogueVersion?: unknown;
+    };
+    if (typeof record?.vocabularyVersion === "string")
+      seen.add(record.vocabularyVersion);
+    if (
+      typeof record?.catalogueVersion === "string" &&
+      record.catalogueVersion !== FROZEN_SEED_FINGERPRINT
+    ) {
+      seen.add(record.catalogueVersion);
+    }
   }
   return [...seen];
 }

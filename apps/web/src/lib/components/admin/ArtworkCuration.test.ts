@@ -15,6 +15,7 @@ import {
 import { ArtworkVocabularyService } from "#lib/services/admin/artwork-vocabulary.js";
 import {
   BUNDLED_ARTWORK_VOCABULARY,
+  buildArtworkRelease,
   compileArtworkVocabulary,
   getBundledArtworkVocabulary,
 } from "@codex/adventure-artwork-engine/vocabulary";
@@ -692,6 +693,10 @@ describe("artwork curation: studio", () => {
       await within(card).findByRole("button", { name: /Studio/ }),
     );
     const studio = within(screen.getByTestId("artwork-studio"));
+    expect(studio.queryByTestId("portrait-composition")).toBeNull();
+    expect(
+      studio.queryByRole("button", { name: /Vary composition/ }),
+    ).toBeNull();
     const promptInput = studio.getByLabelText(/Prompt/) as HTMLTextAreaElement;
     expect(promptInput.value).toContain("clear full-body silhouette");
     expect(promptInput.value).not.toContain("expressive bust or half-body");
@@ -807,6 +812,108 @@ describe("artwork curation: studio", () => {
     const [, asset] = addAsset.mock.calls[0];
     expect(asset.featureCues).toEqual(["scarred"]);
     expect(asset.provenance.model).toBe("gpt-image-1.5");
+  });
+
+  it("shows NPC composition chips, updates prompt and chips on Vary composition, and snapshots intendedComposition at generation time", async () => {
+    const { service, addAsset } = setup();
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-2",
+    });
+    vi.spyOn(service, "upload").mockImplementation(
+      async (_token, _id, variant) =>
+        variant === "display"
+          ? uploaded("display", 768, 1024)
+          : uploaded("preview", 240, 320),
+    );
+    const studio = await openStudio(service);
+    expect(studio.getByTestId("portrait-composition")).toBeTruthy();
+    const initialChips = studio
+      .getAllByTestId("portrait-composition-chip")
+      .map((el) => el.textContent?.trim());
+    expect(initialChips).toHaveLength(8);
+    const promptInput = studio.getByLabelText(/Prompt/) as HTMLTextAreaElement;
+    const initialPrompt = promptInput.value;
+    expect(initialPrompt).not.toContain("expressive bust or half-body");
+
+    const varyButton = studio.getByRole("button", { name: /Vary composition/ });
+    await fireEvent.click(varyButton);
+    const variedChips = studio
+      .getAllByTestId("portrait-composition-chip")
+      .map((el) => el.textContent?.trim());
+    expect(variedChips).not.toEqual(initialChips);
+    expect(promptInput.value).not.toBe(initialPrompt);
+
+    // Generate with variantIndex=1, then vary again before publish: published metadata keeps the generated snapshot.
+    await fireEvent.click(studio.getByRole("button", { name: /^Generate$/ }));
+    await studio.findByAltText("preview variant");
+    await fireEvent.click(varyButton);
+    const postGenChips = studio
+      .getAllByTestId("portrait-composition-chip")
+      .map((el) => el.textContent?.trim());
+    expect(postGenChips).not.toEqual(variedChips);
+
+    await fireEvent.click(studio.getByRole("button", { name: /^Publish$/ }));
+    await studio.findByTestId("catalogue-added");
+    const [, asset] = addAsset.mock.calls[0];
+    expect(asset.provenance.intendedComposition).toBeDefined();
+    expect(
+      Object.keys(asset.provenance.intendedComposition ?? {}).sort(),
+    ).toEqual([
+      "age",
+      "cameraAngle",
+      "expression",
+      "framing",
+      "genderPresentation",
+      "lightingMood",
+      "physique",
+      "pose",
+    ]);
+    // Matches variantIndex=1 (pose label in variedChips, not postGenChips)
+    expect(variedChips.join(" ")).not.toEqual(postGenChips.join(" "));
+    expect((varyButton as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("hides NPC composition controls and omits intendedComposition for non-NPC proposals", async () => {
+    const { service, addAsset } = setup();
+    vi.spyOn(service, "generate").mockResolvedValue({
+      image: btoa("png"),
+      model: "gpt-image-2",
+    });
+    vi.spyOn(service, "upload").mockImplementation(
+      async (_token, _id, variant) =>
+        variant === "display"
+          ? uploaded("display", 1280, 720)
+          : uploaded("preview", 320, 180),
+    );
+    const cards = await screen.findAllByTestId("artwork-proposal");
+    const atmoCard = cards.find((card) =>
+      card.textContent?.includes("atmosphere · pirate"),
+    );
+    expect(atmoCard).toBeTruthy();
+    await fireEvent.change(within(atmoCard!).getByRole("combobox"), {
+      target: { value: "approved" },
+    });
+    await fireEvent.click(
+      await within(atmoCard!).findByRole("button", { name: /Studio/ }),
+    );
+    const studio = within(screen.getByTestId("artwork-studio"));
+    expect(studio.queryByTestId("portrait-composition")).toBeNull();
+    expect(
+      studio.queryByRole("button", { name: /Vary composition/ }),
+    ).toBeNull();
+    expect((studio.getByLabelText(/Prompt/) as HTMLTextAreaElement).value).toBe(
+      "Painterly tabletop RPG environment illustration, wide 16:9 scene: dawn quiet, interior, town. Atmospheric lighting, cohesive pirate palette. No text, watermarks, borders or UI.",
+    );
+
+    await fireEvent.click(studio.getByRole("button", { name: /^Generate$/ }));
+    await fireEvent.click(
+      await studio.findByRole("button", { name: /^Publish$/ }),
+    );
+    await studio.findByTestId("catalogue-added");
+    expect(
+      addAsset.mock.calls[0][1].provenance.intendedComposition,
+    ).toBeUndefined();
   });
 });
 
@@ -2059,5 +2166,90 @@ describe("artwork curation: demand transparency and matcher filtering", () => {
       target: { value: String(ARTWORK_MATCHER_VERSION - 1) },
     });
     expect(summaryText()).toContain("0 generated · 5 encountered");
+  });
+
+  it("uses vocabulary.catalogue and release fingerprint for #5924 full-catalogue releases", async () => {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    const guard = structuredClone(
+      parseCatalogue(seedArtwork).find((a) => a.id === "npc-fantasy-guard-01")!,
+    );
+    const { document } = await buildArtworkRelease({
+      bundled: BUNDLED_ARTWORK_VOCABULARY,
+      words: [
+        {
+          word: "netrunner",
+          facets: ["specific-role"],
+          synonyms: [],
+          status: "active",
+          origin: "admin",
+          seq: 1,
+        },
+      ],
+      tags: [],
+      seed: seedArtwork,
+      catalogue: [guard],
+      release: 4,
+    });
+    const fullVocab = compileArtworkVocabulary(document);
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(
+      makeDraft({
+        seedImported: true,
+        environments: [
+          {
+            environment: "staging",
+            fingerprint: null,
+            release: null,
+            bundled: true,
+            recent: [],
+            healthy: true,
+          },
+          {
+            environment: "prod",
+            fingerprint: fullVocab.fingerprint,
+            release: 4,
+            bundled: false,
+            recent: [],
+            healthy: true,
+          },
+        ],
+      }),
+    );
+    const forRelease = vi
+      .spyOn(vocabularyService, "vocabularyFor")
+      .mockResolvedValue(fullVocab);
+    const vocabulariesFor = vi
+      .spyOn(vocabularyService, "vocabulariesFor")
+      .mockResolvedValue(new Map([[fullVocab.fingerprint, fullVocab]]));
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [
+        {
+          ...demandRow(),
+          signature: "e".repeat(64),
+          vocabularyVersion: fullVocab.fingerprint,
+          catalogueVersion: fullVocab.fingerprint,
+          genre: "cyberpunk",
+          knownCues: ["netrunner"],
+          demographicCues: ["female"],
+          observationCount: 15,
+        },
+      ],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+
+    render(ArtworkCuration, {
+      props: { service, token: "admin", vocabularyService },
+    });
+
+    const card = (await screen.findAllByTestId("artwork-proposal"))[0];
+    expect(card.textContent).toContain("npc · cyberpunk · netrunner");
+    expect(forRelease).toHaveBeenCalledWith("admin", fullVocab.fingerprint);
+    expect(vocabulariesFor).toHaveBeenCalledWith("admin", [
+      fullVocab.fingerprint,
+    ]);
   });
 });

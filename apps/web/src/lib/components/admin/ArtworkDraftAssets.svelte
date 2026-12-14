@@ -1,13 +1,24 @@
 <script lang="ts">
   /**
-   * Artwork the studio added to the draft. The next release ships it; removing
-   * it here only affects releases published after that.
+   * Editable catalogue assets in the draft. When `seedImported` is active, this
+   * holds the full D1 catalogue (`seed` and `studio` assets) that the next
+   * release ships in `document.catalogue`.
    */
+  import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
   import { AdminConsoleError } from "#lib/services/admin/admin-console.js";
+  import {
+    assetTypesAndGenres,
+    matchesDraftAssetFilter,
+  } from "#lib/services/admin/artwork-vocabulary-labels.js";
   import type {
     ArtworkVocabularyService,
+    VocabularyAssetRow,
     VocabularyDraft,
   } from "#lib/services/admin/artwork-vocabulary.js";
+  import ArtworkDraftAssetFilters from "./ArtworkDraftAssetFilters.svelte";
+  import ArtworkDraftAssetRow from "./ArtworkDraftAssetRow.svelte";
+
+  const PAGE_SIZE = 24;
 
   let {
     service,
@@ -23,73 +34,187 @@
     onchanged: () => void | Promise<void>;
   } = $props();
 
-  let removing = $state<string | null>(null);
+  let busy = $state<string | null>(null);
   let error = $state("");
+  let query = $state("");
+  let typeFilter = $state("");
+  let genreFilter = $state("");
+  let sourceFilter = $state<"" | "seed" | "studio">("");
+  let statusFilter = $state<"" | "active" | "withdrawn">("");
+  let page = $state(0);
+  let editingId = $state<string | null>(null);
+  let confirmRemoveId = $state<string | null>(null);
 
   const rows = $derived(draft.assets ?? []);
+  const filterMeta = $derived(
+    assetTypesAndGenres(rows.map((row) => row.asset)),
+  );
+  const hasSourceColumn = $derived(
+    Boolean(draft.seedImported) || rows.some((row) => Boolean(row.source)),
+  );
+  const filtered = $derived(
+    rows.filter((row) =>
+      matchesDraftAssetFilter(row, {
+        query,
+        type: typeFilter,
+        genre: genreFilter,
+        source: sourceFilter,
+        status: statusFilter,
+      }),
+    ),
+  );
+  const totalPages = $derived(
+    Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)),
+  );
+  const safePage = $derived(Math.min(page, totalPages - 1));
+  const paged = $derived(
+    filtered.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE),
+  );
+  const canWrite = $derived(busy === null && Boolean(reviewer.trim()));
+  const reviewerHint = $derived(
+    reviewer.trim() ? undefined : "Enter your reviewer name",
+  );
+  const introText = $derived(
+    draft.seedImported
+      ? "The full catalogue lives in D1. Edits, withdrawals and removals go into the next published release without redeploying the Worker."
+      : "Artwork published from the studio joins the catalogue with the next release. Removing it here leaves the images in place and only affects releases published afterwards.",
+  );
+  const emptyText = $derived(
+    draft.seedImported
+      ? "No catalogue artwork in this draft."
+      : "No new artwork in this draft.",
+  );
 
-  async function remove(assetId: string, revision: number) {
-    if (removing) return;
-    removing = assetId;
+  async function runAction(
+    assetId: string,
+    fallback: string,
+    work: () => Promise<unknown>,
+  ) {
+    if (busy) return;
+    busy = assetId;
     error = "";
     try {
-      await service.removeAsset(token, assetId, {
-        reviewer,
-        expectedRevision: revision,
-      });
+      await work();
       await onchanged();
     } catch (cause) {
-      error =
-        cause instanceof AdminConsoleError
-          ? cause.message
-          : "Could not remove the artwork.";
+      error = cause instanceof AdminConsoleError ? cause.message : fallback;
     } finally {
-      removing = null;
+      busy = null;
     }
+  }
+
+  function saveAsset(row: VocabularyAssetRow, nextAsset: ArtworkAsset) {
+    return runAction(row.assetId, "Could not update the artwork.", async () => {
+      await service.updateAsset(token, nextAsset, {
+        reviewer,
+        expectedRevision: row.revision,
+      });
+      editingId = null;
+    });
+  }
+
+  function toggleWithdraw(row: VocabularyAssetRow) {
+    confirmRemoveId = null;
+    const isWithdrawn = Boolean(row.asset.withdrawn);
+    const input = { reviewer, expectedRevision: row.revision };
+    return runAction(
+      row.assetId,
+      isWithdrawn
+        ? "Could not reinstate the artwork."
+        : "Could not withdraw the artwork.",
+      () =>
+        isWithdrawn
+          ? service.reinstateAsset(token, row.assetId, input)
+          : service.withdrawAsset(token, row.assetId, input),
+    );
+  }
+
+  function toggleEdit(row: VocabularyAssetRow) {
+    error = "";
+    confirmRemoveId = null;
+    editingId = editingId === row.assetId ? null : row.assetId;
+  }
+
+  function remove(row: VocabularyAssetRow) {
+    if (row.source === "seed" && confirmRemoveId !== row.assetId) {
+      confirmRemoveId = row.assetId;
+      return;
+    }
+    confirmRemoveId = null;
+    return runAction(row.assetId, "Could not remove the artwork.", () =>
+      service.removeAsset(token, row.assetId, {
+        reviewer,
+        expectedRevision: row.revision,
+      }),
+    );
   }
 </script>
 
 <section class="flex flex-col gap-2" data-testid="draft-assets">
-  <p>
-    Artwork published from the studio joins the catalogue with the next release.
-    Removing it here leaves the images in place and only affects releases
-    published afterwards.
-  </p>
+  <p>{introText}</p>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if rows.length === 0}
-    <p>No new artwork in this draft.</p>
-  {:else}
+    <p>{emptyText}</p>
+  {/if}
+  {#if rows.length > 0}
+    <ArtworkDraftAssetFilters
+      bind:query
+      bind:typeFilter
+      bind:genreFilter
+      bind:sourceFilter
+      bind:statusFilter
+      types={filterMeta.types}
+      genres={filterMeta.genres}
+      {hasSourceColumn}
+      onresetpage={() => (page = 0)}
+    />
+  {/if}
+  {#if rows.length > 0 && filtered.length === 0}
+    <p>No catalogue assets match the active filters.</p>
+  {/if}
+  {#if filtered.length > 0}
     <ul class="flex flex-col gap-2">
-      {#each rows as row (row.assetId)}
-        <li
-          class="flex items-center gap-3 rounded border border-theme-border p-2"
-        >
-          <img
-            src={row.asset.variants.preview.url}
-            alt={row.asset.alt}
-            class="h-16 w-auto rounded"
-            loading="lazy"
-          />
-          <div class="flex min-w-0 flex-col">
-            <span class="font-semibold">{row.assetId}</span>
-            <span>{row.asset.type} · {row.asset.genres.join(", ")}</span>
-            <span class="truncate">{row.asset.alt}</span>
-            <span>Added by {row.updatedBy} on {row.updatedAt.slice(0, 10)}</span
-            >
-          </div>
-          <button
-            type="button"
-            class="ml-auto inline-flex items-center gap-1 rounded border border-theme-text px-2 py-1 hover:underline disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={removing !== null || !reviewer.trim()}
-            title={reviewer.trim() ? undefined : "Enter your reviewer name"}
-            onclick={() => void remove(row.assetId, row.revision)}
-          >
-            <span class="icon-[lucide--trash-2] h-3 w-3" aria-hidden="true"
-            ></span>
-            {removing === row.assetId ? "Removing…" : "Remove"}
-          </button>
-        </li>
+      {#each paged as row (row.assetId)}
+        <ArtworkDraftAssetRow
+          {row}
+          editing={editingId === row.assetId}
+          confirmingRemove={confirmRemoveId === row.assetId}
+          busy={busy === row.assetId}
+          {canWrite}
+          {reviewerHint}
+          ontoggleedit={() => toggleEdit(row)}
+          ontogglewithdraw={() => void toggleWithdraw(row)}
+          onremove={() => void remove(row)}
+          oncancelremove={() => (confirmRemoveId = null)}
+          onsave={(nextAsset) => saveAsset(row, nextAsset)}
+          onvalidationerror={(message) => (error = message)}
+        />
       {/each}
     </ul>
+  {/if}
+  {#if totalPages > 1}
+    <div class="flex items-center justify-between pt-1">
+      <span>
+        Page {safePage + 1} of {totalPages} ({filtered.length} matching)
+      </span>
+      <div class="flex items-center gap-2">
+        <button
+          type="button"
+          class="rounded border border-theme-text px-2 py-1 disabled:opacity-50"
+          disabled={safePage <= 0}
+          onclick={() => (page = Math.max(0, safePage - 1))}
+        >
+          Previous
+        </button>
+        <button
+          type="button"
+          class="rounded border border-theme-text px-2 py-1 disabled:opacity-50"
+          disabled={safePage >= totalPages - 1}
+          onclick={() => (page = Math.min(totalPages - 1, safePage + 1))}
+        >
+          Next
+        </button>
+      </div>
+    </div>
   {/if}
 </section>

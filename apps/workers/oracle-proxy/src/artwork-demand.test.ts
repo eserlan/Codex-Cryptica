@@ -910,6 +910,115 @@ describe("origin demand v4", () => {
         expect((await send({ ...produced, ...change })).status).toBe(400);
       expect(rows(db)).toEqual({ n: 0 });
     });
+
+    it("admits #5924 full-catalogue releases across accepted matcher versions and resolves them on GET", async () => {
+      const studioId = "npc-fantasy-rogue-99";
+      const baseNpc = structuredClone(
+        seedArtwork.find((a) => a.type === "npc")!,
+      );
+      const studioNpc = {
+        ...baseNpc,
+        id: studioId,
+        primaryCues: ["kobold", "rogue"],
+        demographicCues: [],
+      };
+      const { document: fullDoc } = await buildArtworkRelease({
+        bundled: BUNDLED_ARTWORK_VOCABULARY,
+        words: [
+          {
+            word: "kobold",
+            facets: ["ancestry"],
+            synonyms: [],
+            status: "active",
+            origin: "admin",
+            seq: 1,
+          },
+        ],
+        tags: [],
+        seed: seedArtwork,
+        catalogue: [baseNpc, studioNpc],
+        release: 1,
+      });
+      const files: Record<string, unknown> = {
+        "artwork-vocabulary/active-staging.json": {
+          fingerprint: fullDoc.fingerprint,
+          recent: [],
+        },
+        [`artwork-vocabulary/snapshots/${fullDoc.fingerprint}.json`]: fullDoc,
+      };
+      const bucket = {
+        get: async (key: string) =>
+          key in files
+            ? { text: async () => JSON.stringify(files[key]) }
+            : null,
+      };
+      const { send, query, env: demandEnv } = setup([released], bucket);
+      const claim = {
+        ...produced,
+        type: "npc",
+        genre: "fantasy",
+        requestedGenre: "fantasy",
+        matchedGenre: "fantasy",
+        knownCues: ["kobold", "rogue"],
+        matchedAssetId: studioId,
+        resolutionStatus: "catalogue-match",
+        outcome: "exact",
+        gap: "none",
+        candidateQuality: "exact",
+        selectionSource: "catalogue",
+        selectedAssetType: "npc",
+        vocabularyVersion: fullDoc.fingerprint,
+        catalogueVersion: fullDoc.fingerprint,
+      };
+      // Current matcher + released production matcher are both accepted with release.fingerprint.
+      expect((await send(claim)).status).toBe(200);
+      expect(
+        (await send({ ...claim, matcherVersion: released.matcherVersion }))
+          .status,
+      ).toBe(200);
+      // Bundled seedHash as catalogueVersion is rejected for a #5924 full-catalogue release.
+      expect(
+        (await send({ ...claim, catalogueVersion: produced.catalogueVersion }))
+          .status,
+      ).toBe(400);
+      // Unknown matcher version is rejected.
+      expect(
+        (await send({ ...claim, matcherVersion: ARTWORK_MATCHER_VERSION + 99 }))
+          .status,
+      ).toBe(400);
+      // Assets removed/absent from fullDoc.catalogue are rejected.
+      expect(
+        (await send({ ...claim, matchedAssetId: seedArtwork[0]!.id })).status,
+      ).toBe(400);
+
+      // GET resolves historical vocabulary/catalogue snapshots so studioId stays verifiable.
+      const listed = await (await query("status=all")).json();
+      expect(listed.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            matchedAssetId: studioId,
+            catalogueVersion: fullDoc.fingerprint,
+          }),
+        ]),
+      );
+
+      // If the snapshot is gone from R2 in a fresh isolate, GET redacts the asset ID instead of trusting unverified IDs.
+      const redactedResponse = await handleArtworkDemandGet(
+        new Request(
+          "https://oracle-proxy.test/api/artwork-demand/v4?status=all",
+          { headers: { Origin: origin } },
+        ),
+        {
+          ...demandEnv,
+          BUCKET: { get: async () => null },
+        } as unknown as Env,
+      );
+      const redacted = await redactedResponse.json();
+      expect(redacted.items[0]).toMatchObject({
+        matchedAssetId: null,
+        resolutionStatus: "catalogue-match",
+      });
+    });
   });
   it("reconciles raw counts before limits and keeps v3 readers isolated", async () => {
     const { db, send, query } = setup();

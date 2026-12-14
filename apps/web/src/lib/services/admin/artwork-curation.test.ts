@@ -25,10 +25,16 @@ import {
   nextFreeId,
   opportunityToProposal,
   orientationFor,
+  planNpcHousePrompt,
   catalogueEntry,
   resolveVocabularyTarget,
   type PublishedVariant,
 } from "./artwork-curation";
+import { AdminConsoleError } from "./admin-console";
+import {
+  formatAdminFailure,
+  formatGenerationFailure,
+} from "./artwork-studio-errors";
 import {
   coverCrop,
   encodeVariants,
@@ -73,10 +79,29 @@ const published = (
 });
 
 describe("house prompt", () => {
-  it("uses the portrait format for NPCs", () => {
-    expect(housePrompt(proposal())).toBe(
-      "Painterly tabletop RPG character illustration, vertical 3:4 portrait, expressive bust or half-body: female smith. Atmospheric lighting, cohesive fantasy palette. No text, watermarks, borders or UI.",
+  it("uses the diversity-driven portrait format for NPCs without bust boilerplate", () => {
+    const npcPrompt = housePrompt(proposal());
+    expect(npcPrompt).toContain(
+      "Painterly tabletop RPG character illustration, vertical 3:4 portrait: female smith",
     );
+    expect(npcPrompt).toContain(
+      "cohesive fantasy palette. No text, watermarks, borders or UI.",
+    );
+    expect(npcPrompt).not.toContain("expressive bust or half-body");
+
+    const planned0 = planNpcHousePrompt(proposal(), {
+      catalogue: seedArtwork,
+      variantIndex: 0,
+    });
+    const planned1 = planNpcHousePrompt(proposal(), {
+      catalogue: seedArtwork,
+      variantIndex: 1,
+    });
+    expect(planned0.prompt).toBe(
+      housePrompt(proposal(), { catalogue: seedArtwork, variantIndex: 0 }),
+    );
+    expect(planned1.plan.composition).not.toEqual(planned0.plan.composition);
+    expect(planned1.prompt).not.toBe(planned0.prompt);
   });
 
   it("uses full-body creature framing for monsters instead of NPC bust copy", () => {
@@ -226,6 +251,64 @@ describe("seed entry", () => {
     });
     expect(monsterEntry.featureCues).toBeUndefined();
     expect(monsterEntry.settingCues).toEqual(["cave"]);
+  });
+
+  it("writes provenance.intendedComposition for NPC entries and omits it for non-NPCs", () => {
+    const intendedComposition = {
+      pose: "side-tinkering",
+      framing: "three-quarter",
+      cameraAngle: "low-angle",
+      expression: "weary-steely",
+      age: "middle-aged",
+      physique: "broad-stocky",
+      genderPresentation: "female",
+      lightingMood: "warm-ambient",
+    };
+    const npcEntry = catalogueEntry({
+      proposal: proposal(),
+      id: "npc-fantasy-smith-01",
+      alt: "Smith at forge.",
+      prompt: "the prompt",
+      intendedComposition,
+      date: "2026-12-07",
+      preview: published("preview", 240, 320),
+      display: published("display", 768, 1024),
+    });
+    expect(npcEntry.provenance.intendedComposition).toEqual(
+      intendedComposition,
+    );
+    expect(checkCatalogueEntry(npcEntry, seedArtwork)).toBeNull();
+
+    const monsterEntry = catalogueEntry({
+      proposal: proposal({
+        type: "monster",
+        archetype: "dragon",
+        requiredPrimary: ["dragon"],
+        requiredDemographic: [],
+      }),
+      id: "monster-fantasy-dragon-01",
+      alt: "Cave dragon.",
+      prompt: "the prompt",
+      intendedComposition,
+      date: "2026-12-07",
+      preview: published("preview", 240, 320),
+      display: published("display", 768, 1024),
+    });
+    expect(monsterEntry.provenance.intendedComposition).toBeUndefined();
+    expect(checkCatalogueEntry(monsterEntry, seedArtwork)).toBeNull();
+  });
+
+  it("formats Studio generation and admin failure fallbacks cleanly", () => {
+    expect(
+      formatGenerationFailure(
+        new AdminConsoleError("Timed out", 504, { code: "UPSTREAM_TIMEOUT" }),
+      ),
+    ).toMatch(/medium/);
+    expect(
+      formatGenerationFailure(new DOMException("Aborted", "AbortError")),
+    ).toMatch(/cancelled/i);
+    expect(formatGenerationFailure("unexpected")).toBe("Generation failed.");
+    expect(formatAdminFailure("unexpected", "Fallback")).toBe("Fallback");
   });
 
   it("records the provided model in provenance and falls back when omitted or blank", () => {

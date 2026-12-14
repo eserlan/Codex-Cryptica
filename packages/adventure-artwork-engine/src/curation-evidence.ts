@@ -77,15 +77,34 @@ function admissionPayload(row: History): ClassifiedArtworkDemand | null {
   return { ...row, unmappedCues: [] } as ClassifiedArtworkDemand;
 }
 
+type HistoricalAssetsByVersion = ReadonlyMap<
+  string,
+  ReadonlyMap<string, ArtworkAsset>
+>;
+
+function historicalAsset(
+  row: History,
+  catalogue: ReadyArtworkCatalogue,
+  historicalAssetsByVersion?: HistoricalAssetsByVersion,
+): ArtworkAsset | undefined {
+  if (!row.matchedAssetId) return undefined;
+  const version = row.vocabularyVersion ?? row.catalogueVersion;
+  const versionAssets = version
+    ? historicalAssetsByVersion?.get(version)
+    : undefined;
+  return versionAssets
+    ? versionAssets.get(row.matchedAssetId)
+    : catalogue.publicAssets?.get(row.matchedAssetId);
+}
+
 function validEvidence(
   row: History,
   catalogue: ReadyArtworkCatalogue,
+  historicalAssetsByVersion?: HistoricalAssetsByVersion,
 ): boolean {
   const payload = admissionPayload(row);
   if (!payload) return false;
-  const asset = row.matchedAssetId
-    ? catalogue.publicAssets?.get(row.matchedAssetId)
-    : undefined;
+  const asset = historicalAsset(row, catalogue, historicalAssetsByVersion);
   return validClassifiedDemand(payload, asset);
 }
 
@@ -165,6 +184,7 @@ function assess(
   row: ArtworkDemandReplayRow,
   identity: CurationIdentity | null,
   catalogue: ReadyArtworkCatalogue,
+  historicalAssetsByVersion?: HistoricalAssetsByVersion,
 ): CurationDisposition {
   const h = row.historical;
   if (h.displayStatus === "loaded" || h.displayStatus === "failed")
@@ -172,7 +192,7 @@ function assess(
   if (isPrivate(h)) return "private-or-override";
   if (isHistoric(h))
     return adequate(row) ? "historical-candidate" : "historical-review";
-  if (!validEvidence(h, catalogue))
+  if (!validEvidence(h, catalogue, historicalAssetsByVersion))
     return h.catalogueVersion === catalogue.catalogueVersion
       ? "invalid-evidence"
       : "historical-review";
@@ -205,10 +225,11 @@ export function curationEvidence(
   row: ArtworkDemandReplayRow,
   catalogue: ReadyArtworkCatalogue,
   assets: readonly ArtworkAsset[],
+  historicalAssetsByVersion?: HistoricalAssetsByVersion,
 ): CurationEvidence {
   const h = row.historical;
   const identity = curationIdentity(h.type, h.knownCues, h.demographicCues);
-  const initial = assess(row, identity, catalogue);
+  const initial = assess(row, identity, catalogue, historicalAssetsByVersion);
   const alternativeCandidateId = requiresArtReview(initial)
     ? alternateSuitable(row, assets)
     : null;

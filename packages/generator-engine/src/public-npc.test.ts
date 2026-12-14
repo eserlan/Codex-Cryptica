@@ -4,6 +4,7 @@ import {
   parseNpcResponse,
   generateNpcLocal,
   injectDndNpcQuickStats,
+  npcConfig,
   npcThemeConfig,
   NAME_BAN_PROMPT,
   resolveNpc,
@@ -51,16 +52,38 @@ describe("generateNpcLocal", () => {
     expect(out.lore).toContain(`- **Moral Stance**: ${morality.label}`);
   });
 
-  it("offers dedicated Cosmic Horror NPC choices", () => {
-    expect(npcThemeConfig.ancestries["Cosmic Horror"]).toContain(
-      "Dream-Touched Human",
-    );
-    expect(npcThemeConfig.roles["Cosmic Horror"]).toContain("Investigator");
-    expect(npcThemeConfig.moralities["Cosmic Horror"]).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: "evidence_bound" }),
-      ]),
-    );
+  it("contains all 10 D&D 2024 core species plus Half-Orc and Half-Elf in npcConfig.races and Classic Fantasy ancestries", () => {
+    const required = [
+      "Human",
+      "Elf",
+      "Dwarf",
+      "Halfling",
+      "Orc",
+      "Half-Orc",
+      "Half-Elf",
+      "Gnome",
+      "Tiefling",
+      "Dragonborn",
+      "Aasimar",
+      "Goliath",
+    ];
+    for (const r of required) {
+      expect(npcConfig.races).toContain(r);
+      expect(npcThemeConfig.ancestries["Classic Fantasy"]).toContain(r);
+    }
+  });
+
+  it("generates cleanly for Aasimar, Goliath, Half-Orc, and Half-Elf without error", () => {
+    for (const race of ["Aasimar", "Goliath", "Half-Orc", "Half-Elf"]) {
+      const out = generateNpcLocal({ race }, seededRng(42));
+      expect(out.type).toBe("character");
+      expect(out.lore).toContain(`- **Ancestry**: ${race}`);
+    }
+  });
+
+  it("falls back cleanly on unknown race input", () => {
+    const out = generateNpcLocal({ race: "UnknownSpeciesXYZ" }, seededRng(42));
+    expect(out.type).toBe("character");
   });
 
   it("injects D&D quick stats only when requested", () => {

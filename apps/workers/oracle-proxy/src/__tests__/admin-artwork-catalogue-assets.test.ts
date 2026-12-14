@@ -209,4 +209,189 @@ describe("catalogue assets in the vocabulary draft", () => {
     );
     expect(result.status).toBe(404);
   });
+
+  it("supports post-import D1 catalogue editing, withdraw/reinstate, tag cleanup on delete, and full-catalogue publish", async () => {
+    const f = setup();
+    expect((await draft(f)).seedImported).toBe(false);
+
+    // Import 2 seed rows + mark seed_imported = 1.
+    const seedSubset = structuredClone(seedArtwork.slice(0, 2));
+    for (const s of seedSubset) {
+      f.sqlite
+        .prepare(
+          `INSERT INTO artwork_catalogue_assets
+ (asset_id, asset_version, asset, source, revision, updated_at, updated_by)
+ VALUES (?, ?, ?, 'seed', 1, '2026-12-10T00:00:00.000Z', 'seed-import')`,
+        )
+        .run(s.id, s.version, JSON.stringify(s));
+    }
+    f.sqlite
+      .prepare(
+        "UPDATE artwork_vocabulary_meta SET value = 1 WHERE key = 'seed_imported'",
+      )
+      .run();
+
+    const imported = await draft(f);
+    expect(imported.seedImported).toBe(true);
+    expect(imported.assets).toHaveLength(2);
+    expect(imported.assets.every((a: any) => a.source === "seed")).toBe(true);
+    expect(imported.document.catalogue).toHaveLength(2);
+    expect("assets" in imported.document).toBe(false);
+
+    // Edit alt, genres, crop on a seed entry without re-checking R2 when variants match.
+    const target = seedSubset[0]!;
+    const updatedAsset = {
+      ...target,
+      alt: "Edited seed description.",
+      genres: ["fantasy", "horror"],
+      crop: { x: 0.4, y: 0.6 },
+    };
+    const staleEdit = await call(f.env, "PUT", `/assets/${target.id}`, {
+      asset: updatedAsset,
+      expectedRevision: 99,
+      reviewer: REVIEWER,
+    });
+    expect(staleEdit.status).toBe(409);
+
+    const immutableEdit = await call(f.env, "PUT", `/assets/${target.id}`, {
+      asset: { ...target, type: "npc" },
+      expectedRevision: 1,
+      reviewer: REVIEWER,
+    });
+    expect(immutableEdit.status).toBe(400);
+    expect(immutableEdit.body.error.code).toBe("immutable-field");
+
+    const edited = await call(f.env, "PUT", `/assets/${target.id}`, {
+      asset: updatedAsset,
+      expectedRevision: 1,
+      reviewer: REVIEWER,
+    });
+    expect(edited.status).toBe(200);
+    expect(edited.body).toMatchObject({ assetId: target.id, revision: 2 });
+    expect(auditEntries(f.bucket).at(-1)?.action).toBe(
+      "artwork.catalogue-update",
+    );
+
+    // Withdraw and reinstate with optimistic revision locking.
+    expect(
+      (
+        await call(f.env, "POST", `/assets/${target.id}/withdraw`, {
+          expectedRevision: 1,
+          reviewer: REVIEWER,
+        })
+      ).status,
+    ).toBe(409);
+
+    const withdrawn = await call(
+      f.env,
+      "POST",
+      `/assets/${target.id}/withdraw`,
+      {
+        expectedRevision: 2,
+        reviewer: REVIEWER,
+      },
+    );
+    expect(withdrawn.status).toBe(200);
+    expect(withdrawn.body.revision).toBe(3);
+    expect(auditEntries(f.bucket).at(-1)?.action).toBe(
+      "artwork.catalogue-withdraw",
+    );
+
+    expect(
+      (
+        await call(f.env, "POST", `/assets/${target.id}/withdraw`, {
+          expectedRevision: 3,
+          reviewer: REVIEWER,
+        })
+      ).body.error.code,
+    ).toBe("already-withdrawn");
+
+    const reinstated = await call(
+      f.env,
+      "POST",
+      `/assets/${target.id}/reinstate`,
+      {
+        expectedRevision: 3,
+        reviewer: REVIEWER,
+      },
+    );
+    expect(reinstated.status).toBe(200);
+    expect(reinstated.body.revision).toBe(4);
+    expect(auditEntries(f.bucket).at(-1)?.action).toBe(
+      "artwork.catalogue-reinstate",
+    );
+
+    expect(
+      (
+        await call(f.env, "POST", `/assets/${target.id}/reinstate`, {
+          expectedRevision: 4,
+          reviewer: REVIEWER,
+        })
+      ).body.error.code,
+    ).toBe("not-withdrawn");
+
+    expect(
+      (
+        await call(f.env, "POST", `/assets/missing-id/withdraw`, {
+          expectedRevision: 1,
+          reviewer: REVIEWER,
+        })
+      ).status,
+    ).toBe(404);
+
+    // Tag target, then delete target -> tag row is also removed and draftRevision still bumps.
+    await call(f.env, "PUT", `/tags/${target.id}`, {
+      version: target.version,
+      primaryCues: target.primaryCues,
+      settingCues: target.settingCues,
+      moodCues: ["ominous"],
+      timeCues: target.timeCues,
+      excludes: target.excludes,
+      reviewer: REVIEWER,
+    });
+    const beforeDelete = await draft(f);
+    expect(beforeDelete.tags).toHaveLength(1);
+    const deletedFirst = await call(f.env, "DELETE", `/assets/${target.id}`, {
+      expectedRevision: 4,
+      reviewer: REVIEWER,
+    });
+    expect(deletedFirst.status).toBe(200);
+    expect(deletedFirst.body.draftRevision).toBe(
+      beforeDelete.draftRevision + 1,
+    );
+    const afterFirstDelete = await draft(f);
+    expect(afterFirstDelete.tags).toEqual([]);
+
+    // Deleting second seed asset (which has NO tag overrides) also records change & bumps draftRevision.
+    const second = seedSubset[1]!;
+    const deletedSecond = await call(f.env, "DELETE", `/assets/${second.id}`, {
+      expectedRevision: 1,
+      reviewer: REVIEWER,
+    });
+    expect(deletedSecond.status).toBe(200);
+    expect(deletedSecond.body.draftRevision).toBe(
+      afterFirstDelete.draftRevision + 1,
+    );
+
+    // Add studio asset & publish -> document.catalogue (without document.assets).
+    const studio = entry(ID);
+    await upload(f, studio);
+    await add(f, studio);
+    const published = await call(f.env, "POST", "/publish", {
+      environment: "staging",
+      source: "draft",
+      expectedPointer: null,
+      reviewer: REVIEWER,
+    });
+    expect(published.status).toBe(200);
+    const snap = JSON.parse(
+      String(
+        f.bucket.store.get(
+          `artwork-vocabulary/snapshots/${published.body.fingerprint}.json`,
+        )!.body,
+      ),
+    );
+    expect(snap.catalogue.map((a: any) => a.id)).toEqual([ID]);
+    expect("assets" in snap).toBe(false);
+  });
 });

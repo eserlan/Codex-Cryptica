@@ -4,6 +4,7 @@ import {
   ARTWORK_MATCHER_VERSION,
   RELEASED_DEMAND_VERSIONS,
   acceptedDemandVersions,
+  acceptedMatcherVersions,
   isAcceptedDemandVersion,
   type DemandVersionPair,
   ORIGIN_DEMAND_PROTOCOL,
@@ -15,6 +16,7 @@ import {
 import {
   getBundledArtworkVocabulary,
   withArtworkVocabulary,
+  type ArtworkVocabulary,
 } from "@codex/adventure-artwork-engine/vocabulary";
 import { loadVocabularyRegistry } from "./artwork-vocabulary";
 import { jsonResponse, publicAssetFor } from "./artwork-demand-public";
@@ -165,7 +167,10 @@ async function parseReport(
   env: Env,
   parseBase: ParseBase,
   now: string,
-): Promise<{ payload: OriginDemand | null } | { unknownVocabulary: true }> {
+): Promise<
+  | { payload: OriginDemand | null; vocabulary?: ArtworkVocabulary }
+  | { unknownVocabulary: true }
+> {
   const named = namedVocabulary(body);
   if (!named) return { payload: null };
   const vocabulary =
@@ -177,6 +182,7 @@ async function parseReport(
     parse(body, parseBase),
   );
   return {
+    vocabulary,
     payload:
       parsed && !vocabulary.bundled
         ? { ...parsed, vocabularyVersion: vocabulary.fingerprint }
@@ -223,12 +229,29 @@ export async function postOriginDemand(
       { error: "Unknown artwork vocabulary" },
       400,
     );
-  const { payload } = read;
-  const accepted = acceptedDemandVersions(
-    { matcherVersion: ARTWORK_MATCHER_VERSION, catalogueVersion: version },
-    released,
-  );
-  if (!payload || !isAcceptedDemandVersion(accepted, payload))
+  const { payload, vocabulary } = read;
+  const fullCatalogueRelease =
+    vocabulary !== undefined &&
+    !vocabulary.bundled &&
+    vocabulary.catalogue !== null;
+  const acceptedVersion =
+    payload !== null &&
+    (fullCatalogueRelease
+      ? payload.catalogueVersion === vocabulary.fingerprint &&
+        acceptedMatcherVersions(ARTWORK_MATCHER_VERSION, released).has(
+          payload.matcherVersion,
+        )
+      : isAcceptedDemandVersion(
+          acceptedDemandVersions(
+            {
+              matcherVersion: ARTWORK_MATCHER_VERSION,
+              catalogueVersion: version,
+            },
+            released,
+          ),
+          payload,
+        ));
+  if (!payload || !acceptedVersion)
     return jsonResponse(
       request,
       env,

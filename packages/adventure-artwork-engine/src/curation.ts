@@ -15,7 +15,7 @@ export {
   type CurationReviewState,
 } from "./curation-proposals";
 export { curationIdentity, type CurationIdentity } from "./curation-identity";
-export { parseDemandReplayExport } from "./demand-replay";
+export { parseDemandReplayExport, replayArtworkDemand } from "./demand-replay";
 export { readyArtworkCatalogue } from "./demand-telemetry";
 export {
   DEFAULT_DEFICIENCY_FACTORS,
@@ -35,3 +35,28 @@ export {
   type DemandOrigin,
   type DemandPriorityFilters,
 } from "./demand-priority-rows";
+export {
+  PORTRAIT_AGES,
+  PORTRAIT_CAMERA_ANGLES,
+  PORTRAIT_EXPRESSIONS,
+  PORTRAIT_FRAMINGS,
+  PORTRAIT_GENDER_PRESENTATIONS,
+  PORTRAIT_LIGHTING_MOODS,
+  PORTRAIT_PHYSIQUES,
+  PORTRAIT_POSES,
+  extractExplicitPortraitConstraints,
+  formatNpcPortraitPrompt,
+  inspectPortraitCollectionCoverage,
+  planNpcPortraitComposition,
+  type ExplicitPortraitConstraints,
+  type GenreStyleBucket,
+  type PortraitAxisOption,
+  type PortraitCollectionCoverage,
+  type PortraitCompositionAxis,
+  type PortraitCompositionChip,
+  type PortraitCompositionOptions,
+  type PortraitCompositionPlan,
+  type PortraitLightingOption,
+  type PortraitPoseOption,
+  type PortraitProposalInput,
+} from "./portrait-diversity";
