@@ -30,7 +30,7 @@ export const THEME_GENERATOR_DEFAULTS: Record<
     dungeon: { purpose: "Research Facility", currentState: "Abandoned Ruins" },
   },
   modern: {
-    npc: { race: "Human", role: "Activist" },
+    npc: { role: "Activist" },
     settlement: { type: "City" },
     faction: { type: "Corporate Lobby" },
     "magic-item": { rarity: "Rare" },
@@ -46,7 +46,7 @@ export const THEME_GENERATOR_DEFAULTS: Record<
     dungeon: { purpose: "Tomb & Catacomb", currentState: "Cursed Ruin" },
   },
   cosmic_horror: {
-    npc: { race: "Human", role: "Investigator" },
+    npc: { role: "Investigator" },
     settlement: { type: "Remote Village" },
     faction: { type: "Research Society" },
     "magic-item": { rarity: "Rare" },

@@ -7,7 +7,10 @@ import { type OneShotProgressStep } from "generator-engine/one-shot-staged";
 import { resolvePlotTwistPremiseForGeneration } from "#lib/services/seo/generator-handoffs.js";
 import type { ValidSlug } from "./generator-page-meta";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
-import { generateLocally } from "./generator-page-local-generation.js";
+import {
+  generateLocally,
+  sanitizePublicNpcOptions,
+} from "./generator-page-local-generation.js";
 
 type GeneratorEngine =
   (typeof import("#lib/services/seo/generator-engine.js"))["generatorEngine"];
@@ -202,7 +205,10 @@ export function createGeneratorHandlers(
   };
   const handlers = {
     npc: (useAI) =>
-      engine.generateNPC({ ...(ctx.npc as object), useAI } as never),
+      engine.generateNPC({
+        ...sanitizePublicNpcOptions(ctx.npc),
+        useAI,
+      } as never),
     settlement: (useAI) =>
       engine.generateSettlement({
         ...(ctx.settlement as object),

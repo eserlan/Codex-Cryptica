@@ -1195,4 +1195,28 @@ describe("offline magic item wiring", () => {
     } as never);
     expect(output.lore).toContain("The Ash Court of Veyra");
   });
+
+  it("strips stale ancestry on human-only NPC themes in both AI handlers and local generation while preserving background", async () => {
+    const ctx = makeCtx();
+    ctx.npc = {
+      theme: "Modern Conspiracy",
+      ancestry: "Elf",
+      race: "Dwarf",
+      background: "Whistleblower",
+      role: "Investigator",
+    };
+    const handlers = createGeneratorHandlers(ctx);
+    await handlers.npc(true);
+    const call = (
+      (ctx as unknown as { _engine: ReturnType<typeof makeFakeEngine> })._engine
+        .generateNPC as ReturnType<typeof vi.fn>
+    ).mock.calls[0][0];
+    expect(call).not.toHaveProperty("ancestry");
+    expect(call).not.toHaveProperty("race");
+    expect(call.background).toBe("Whistleblower");
+
+    const local = await generateLocally("npc", ctx);
+    expect(local.lore).not.toContain("- **Ancestry**:");
+    expect(local.lore).toContain("- **Background**: Whistleblower");
+  });
 });

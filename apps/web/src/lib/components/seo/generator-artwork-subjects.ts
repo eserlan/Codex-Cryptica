@@ -2,6 +2,7 @@ import {
   extractCandidateWords,
   type GeneratedSubject,
 } from "@codex/adventure-artwork-engine";
+import { isHumanOnlyNpcTheme } from "generator-engine/public-npc-constants";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
 import type { ValidSlug } from "./generator-slugs";
 import type { GenerationContext } from "./generator-page-generation";
@@ -25,7 +26,15 @@ function single(genre: unknown, type: SubjectType, ...fields: unknown[]) {
 }
 // Only capture fields read by the generator. Some form choices map to the same UI theme.
 const adapters = {
-  npc: (f: Forms) => single(f.npc.theme, "npc", f.npc.role, f.npc.ancestry),
+  npc: (f: Forms) =>
+    single(
+      f.npc.theme,
+      "npc",
+      f.npc.role,
+      isHumanOnlyNpcTheme(String(f.npc.theme ?? ""))
+        ? undefined
+        : f.npc.ancestry,
+    ),
   "dnd-npc": (f: Forms) =>
     single("Fantasy", "npc", f.dndNpc.role, f.dndNpc.race),
   settlement: (f: Forms) =>

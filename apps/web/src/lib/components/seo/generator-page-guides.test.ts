@@ -78,6 +78,8 @@ describe("RPG NPC guide", () => {
     const guide = getGeneratorGuide("npc", "RPG NPC Generator");
     const tips = guide.tips.map((t) => t.detail).join(" ");
     for (const label of [
+      "Choose their background",
+      "Choose their ancestry",
       "Choose their role",
       "Choose their moral stance",
       "Common Good",
@@ -533,6 +535,7 @@ describe("generator guide distinctness", () => {
       "Full Dossier (Detailed Background)",
       "Choose their role",
       "Choose their ancestry",
+      "Choose their background",
       "Choose their morality",
       "Add campaign context",
       "Class / Archetype",

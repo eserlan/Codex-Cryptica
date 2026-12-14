@@ -139,3 +139,41 @@ it("drops cue words that match the title or text the visitor typed", () => {
     typed(npcOut({ visualCues: ["scarred", "hooded", "mara"] }))?.candidates,
   ).toEqual(["hooded"]);
 });
+
+it("handles omitted ancestry on human-only themes cleanly and keeps custom background out of demand and candidates", async () => {
+  const emptyReady = await readyArtworkCatalogue([]);
+  const seedReady = await readyArtworkCatalogue(seedArtwork);
+  const capture = captureGenerator(
+    "npc",
+    {
+      npc: {
+        theme: "Modern Conspiracy",
+        role: "Guard",
+        ancestry: "Elf",
+        background: "bearded weathered whistleblower",
+      },
+    } as never,
+    "Modern Conspiracy",
+  )!;
+  const batch = capture(
+    npcOut({
+      labels: ["guard", "elderly"],
+      visualCues: ["bearded", "hooded"],
+    }),
+  )!;
+  // Stale ancestry from another theme is ignored on human-only themes, and
+  // custom background text never leaks into fields, knownCues or candidates.
+  expect(batch.subjects[0]!.fields).not.toContain("Elf");
+  expect(batch.subjects[0]!.fields).not.toContain(
+    "bearded weathered whistleblower",
+  );
+  expect(batch.candidates).toEqual(["hooded"]);
+  const demand = generatorDemand(emptyReady, batch.genre, batch.subjects);
+  expect(demand).toHaveLength(1);
+  expect(demand[0]!.knownCues).toContain("guard");
+  expect(demand[0]!.knownCues).not.toContain("elf");
+  expect(demand[0]!.knownCues).not.toContain("bearded");
+  expect(JSON.stringify(demand)).not.toContain("whistleblower");
+  const seedDemand = generatorDemand(seedReady, batch.genre, batch.subjects);
+  expect(JSON.stringify(seedDemand)).not.toContain("whistleblower");
+});

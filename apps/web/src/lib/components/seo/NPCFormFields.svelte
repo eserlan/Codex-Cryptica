@@ -4,6 +4,7 @@
 
   let {
     race = $bindable(npcConfig.races[0]),
+    background = $bindable(""),
     role = $bindable(npcConfig.roles[0]),
     alignment = $bindable(npcConfig.alignments[0]),
     campaignContext = $bindable(""),
@@ -11,6 +12,7 @@
     onSurprise = undefined,
   }: {
     race: string;
+    background?: string;
     role: string;
     alignment: string;
     campaignContext: string;
@@ -34,6 +36,21 @@
   {labelClass}
   inputClass={selectClass}
   customPlaceholder="Enter a custom ancestry"
+/>
+
+<SelectWithCustomOption
+  id="npc-background-select"
+  name="npc_background"
+  label="Choose their background"
+  bind:value={background}
+  choices={[
+    { value: "", label: "Random / Any" },
+    ...npcConfig.backgrounds.map((b: string) => ({ value: b, label: b })),
+  ]}
+  className="flex flex-col gap-1.5"
+  {labelClass}
+  inputClass={selectClass}
+  customPlaceholder="Enter a custom background"
 />
 
 <SelectWithCustomOption
@@ -105,6 +122,10 @@
     onclick={() => {
       race =
         npcConfig.races[Math.floor(Math.random() * npcConfig.races.length)];
+      background =
+        npcConfig.backgrounds[
+          Math.floor(Math.random() * npcConfig.backgrounds.length)
+        ];
       role =
         npcConfig.roles[Math.floor(Math.random() * npcConfig.roles.length)];
       alignment =

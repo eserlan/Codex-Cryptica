@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { npcConfig, npcThemeConfig, DELVE_ROLES } from "./public-npc-constants";
+import {
+  DELVE_ROLES,
+  HUMAN_ONLY_NPC_THEMES,
+  isHumanOnlyNpcTheme,
+  npcConfig,
+  npcThemeConfig,
+} from "./public-npc-constants";
 import {
   buildNpcSchema,
   LOCAL_MANNERISMS,
@@ -8,6 +14,7 @@ import {
 } from "./public-npc-schema";
 import {
   NPC_ANCESTRY_TRAITS,
+  NPC_BACKGROUND_TRAITS,
   NPC_ROLE_TRAITS,
   NPC_ALIGNMENT_TRAITS,
   NPC_MANNERISM_TRAITS,
@@ -34,6 +41,7 @@ describe("npc trait annotations", () => {
     const vocab = new Set(NPC_TRAIT_VOCABULARY);
     const maps = [
       NPC_ANCESTRY_TRAITS,
+      NPC_BACKGROUND_TRAITS,
       NPC_ROLE_TRAITS,
       NPC_ALIGNMENT_TRAITS,
       NPC_MANNERISM_TRAITS,
@@ -64,6 +72,60 @@ describe("npc trait annotations", () => {
         ).toBeDefined();
       }
     }
+  });
+
+  it("annotates every background across all themes and core D&D 2024 backgrounds", () => {
+    const forbidden = new Set<string>(["feral", "fanatical"]);
+    for (const bg of npcConfig.backgrounds) {
+      expect(NPC_BACKGROUND_TRAITS[bg]).toBeDefined();
+    }
+    for (const theme of THEMES) {
+      const backgrounds = npcThemeConfig.backgrounds[theme] ?? [];
+      expect(backgrounds.length).toBeGreaterThan(0);
+      for (const bg of backgrounds) {
+        const traits = NPC_BACKGROUND_TRAITS[bg];
+        expect(
+          traits,
+          `Missing background trait annotation for '${theme} -> ${bg}'`,
+        ).toBeDefined();
+        for (const t of traits) {
+          expect(forbidden.has(t)).toBe(false);
+        }
+      }
+    }
+  });
+
+  it("keeps backgrounds non-overlapping with roles across core and all 14 themes", () => {
+    const coreOverlap = npcConfig.backgrounds.filter((bg) =>
+      npcConfig.roles.includes(bg),
+    );
+    expect(coreOverlap).toEqual([]);
+    for (const theme of THEMES) {
+      const roles = npcThemeConfig.roles[theme] ?? [];
+      const bgs = npcThemeConfig.backgrounds[theme] ?? [];
+      const overlap = bgs.filter((bg) => roles.includes(bg));
+      expect(
+        overlap,
+        `Overlap between backgrounds and roles in ${theme}`,
+      ).toEqual([]);
+    }
+  });
+
+  it("classifies human-only NPC themes accurately and normalises their ancestries to Human", () => {
+    expect([...HUMAN_ONLY_NPC_THEMES]).toEqual([
+      "Modern Conspiracy",
+      "Western / Frontier",
+      "Pirate",
+      "Cosmic Horror",
+    ]);
+    for (const theme of HUMAN_ONLY_NPC_THEMES) {
+      expect(isHumanOnlyNpcTheme(theme)).toBe(true);
+      expect(npcThemeConfig.ancestries[theme]).toEqual(["Human"]);
+    }
+    expect(isHumanOnlyNpcTheme("Classic Fantasy")).toBe(false);
+    expect(isHumanOnlyNpcTheme("Space Western")).toBe(false);
+    expect(isHumanOnlyNpcTheme(undefined)).toBe(false);
+    expect(isHumanOnlyNpcTheme("")).toBe(false);
   });
 
   it("annotates every role across all themes, base roles, and delve roles", () => {
@@ -126,19 +188,31 @@ describe("npc schema validation", () => {
 });
 
 describe("npc generation relaxation and coherence", () => {
-  it("never relaxes any constraint across all themes and seeds", () => {
+  it("never relaxes any constraint across all themes, ancestries, backgrounds, and seeds", () => {
     const schema = buildNpcSchema(false);
     for (const theme of THEMES) {
-      for (let seed = 1; seed <= 30; seed++) {
-        const result = resolveSmart(
-          schema,
-          { genre: theme },
-          seededRng(seed * 71),
-        );
-        expect(
-          result.relaxations,
-          `Relaxation occurred for theme '${theme}' on seed ${seed}`,
-        ).toEqual([]);
+      const ancestries = npcThemeConfig.ancestries[theme] ?? [];
+      const backgrounds = npcThemeConfig.backgrounds[theme] ?? [];
+      for (const ancestry of ancestries) {
+        for (const background of backgrounds) {
+          for (let seed = 1; seed <= 3; seed++) {
+            const result = resolveSmart(
+              schema,
+              {
+                genre: theme,
+                locked: {
+                  ancestry: { value: ancestry, source: "manual" },
+                  background: { value: background, source: "manual" },
+                },
+              },
+              seededRng(seed * 71),
+            );
+            expect(
+              result.relaxations,
+              `Relaxation occurred for '${theme}' (${ancestry} / ${background}) on seed ${seed}`,
+            ).toEqual([]);
+          }
+        }
       }
     }
   });

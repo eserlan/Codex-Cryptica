@@ -19,7 +19,7 @@ import {
 import { parseFencedJson } from "./llm-response-utils";
 import { visualCuesField } from "./visual-cues-field";
 import {
-  NAME_BAN_PROMPT,
+  isHumanOnlyNpcTheme,
   npcConfig,
   npcThemeConfig,
   dndNpcQuickStatsByRole,
@@ -45,11 +45,17 @@ import {
   buildTableCardSystemInstruction,
   generateNpcTableCardLocal,
 } from "./public-npc-table-card";
-import { generateNpcDossierLocal } from "./public-npc-dossier";
+import {
+  DELVE_DOSSIER_PROMPT_INSTRUCTION,
+  buildDossierSystemInstruction,
+  generateNpcDossierLocal,
+} from "./public-npc-dossier";
 
 export {
   BANNED_NAMES,
   NAME_BAN_PROMPT,
+  HUMAN_ONLY_NPC_THEMES,
+  isHumanOnlyNpcTheme,
   npcConfig,
   npcThemeConfig,
   DELVE_ROLES,
@@ -119,6 +125,7 @@ export type NpcMode = "dossier" | "table-card";
 export interface NpcGeneratorOptions {
   race?: string;
   ancestry?: string;
+  background?: string;
   role?: string;
   alignment?: string;
   campaignContext?: string;
@@ -147,6 +154,7 @@ export function isDelveContext(options: NpcGeneratorOptions): boolean {
 /** Resolved inputs shared by the prompt builder and the local fallback. */
 export interface ResolvedNpc {
   race: string;
+  background: string;
   role: string;
   alignment: string;
   motive: string;
@@ -162,6 +170,7 @@ export interface ResolvedNpc {
   name: string;
   moralityAnchor?: MoralityAnchor;
   isDelve: boolean;
+  isHumanOnly: boolean;
   traits: readonly string[];
   mode: NpcMode;
   immediateWant?: string;
@@ -171,24 +180,43 @@ export interface ResolvedNpc {
   knowledgeSecrets?: string;
 }
 
+function buildNpcLockedAxes(
+  options: NpcGeneratorOptions,
+  isHumanOnly: boolean,
+): Record<string, LockedValue> {
+  const locked: Record<string, LockedValue> = {};
+  const ancestry = isHumanOnly ? undefined : options.ancestry || options.race;
+  const entries: ReadonlyArray<[string, string | undefined]> = [
+    ["ancestry", ancestry],
+    ["background", options.background],
+    ["role", options.role],
+    ["alignment", options.alignment],
+  ];
+  for (const [axis, value] of entries) {
+    if (value) locked[axis] = { value, source: "manual" };
+  }
+  return locked;
+}
+
+function pickTableCardFields(mode: NpcMode, rng: Rng) {
+  if (mode !== "table-card") return {};
+  return {
+    immediateWant: pickFrom(LOCAL_IMMEDIATE_WANTS, rng),
+    contradiction: pickFrom(LOCAL_CONTRADICTIONS, rng),
+    relationshipHook: pickFrom(LOCAL_RELATIONSHIP_HOOKS, rng),
+    sensoryTag: pickFrom(LOCAL_SENSORY_TAGS, rng),
+    knowledgeSecrets: pickFrom(LOCAL_KNOWLEDGE_SECRETS, rng),
+  };
+}
+
 export function resolveNpc(
   options: NpcGeneratorOptions,
   rng: Rng,
 ): ResolvedNpc {
   const isDelve = isDelveContext(options);
   const theme = options.theme;
-  const locked: Record<string, LockedValue> = {};
-
-  const requestedRace = options.ancestry || options.race;
-  if (requestedRace) {
-    locked.ancestry = { value: requestedRace, source: "manual" };
-  }
-  if (options.role) {
-    locked.role = { value: options.role, source: "manual" };
-  }
-  if (options.alignment) {
-    locked.alignment = { value: options.alignment, source: "manual" };
-  }
+  const isHumanOnly = isHumanOnlyNpcTheme(theme);
+  const locked = buildNpcLockedAxes(options, isHumanOnly);
 
   const schema = buildNpcSchema(isDelve);
   const { values, traits } = resolveSmart(
@@ -197,20 +225,9 @@ export function resolveNpc(
     rng,
   );
 
-  const race = values.ancestry;
-  const role = values.role;
-  const alignment = values.alignment;
-  const motive = values.motive;
-  const mannerism = values.mannerism;
-  const secret = values.secret;
-  const faction = values.faction;
-  const factionStance = values.factionStance;
-  const leverage = values.leverage;
-  const plotHook = values.plotHook;
-
   const effectiveTheme = theme ?? "Classic Fantasy";
   const moralityAnchor = npcThemeConfig.moralities[effectiveTheme]?.find(
-    (m) => m.id === alignment,
+    (m) => m.id === values.alignment,
   );
 
   const mode: NpcMode =
@@ -218,47 +235,28 @@ export function resolveNpc(
       ? "table-card"
       : "dossier";
 
-  const isTableCard = mode === "table-card";
-  const immediateWant = isTableCard
-    ? pickFrom(LOCAL_IMMEDIATE_WANTS, rng)
-    : undefined;
-  const contradiction = isTableCard
-    ? pickFrom(LOCAL_CONTRADICTIONS, rng)
-    : undefined;
-  const relationshipHook = isTableCard
-    ? pickFrom(LOCAL_RELATIONSHIP_HOOKS, rng)
-    : undefined;
-  const sensoryTag = isTableCard
-    ? pickFrom(LOCAL_SENSORY_TAGS, rng)
-    : undefined;
-  const knowledgeSecrets = isTableCard
-    ? pickFrom(LOCAL_KNOWLEDGE_SECRETS, rng)
-    : undefined;
-
   return {
-    race,
-    role,
-    alignment,
-    motive,
-    mannerism,
-    secret,
-    faction,
-    factionStance,
-    leverage,
-    plotHook,
+    race: values.ancestry,
+    background: values.background,
+    role: values.role,
+    alignment: values.alignment,
+    motive: values.motive,
+    mannerism: values.mannerism,
+    secret: values.secret,
+    faction: values.faction,
+    factionStance: values.factionStance,
+    leverage: values.leverage,
+    plotHook: values.plotHook,
     campaignContext: options.campaignContext?.trim() || undefined,
     delveContext: options.delveContext,
     theme,
     name: generateName(rng),
     moralityAnchor,
     isDelve,
+    isHumanOnly,
     traits,
     mode,
-    immediateWant,
-    contradiction,
-    relationshipHook,
-    sensoryTag,
-    knowledgeSecrets,
+    ...pickTableCardFields(mode, rng),
   };
 }
 
@@ -303,6 +301,7 @@ export function buildNpcPrompt(
   const resolved = resolveNpc(options, rng);
   const {
     race,
+    background,
     role,
     theme,
     campaignContext,
@@ -310,61 +309,37 @@ export function buildNpcPrompt(
     moralityAnchor,
     alignment,
     isDelve,
+    isHumanOnly,
   } = resolved;
-  const voice = theme
-    ? (NPC_THEME_VOICE[theme] ?? "tabletop RPG")
-    : "tabletop RPG";
+  const voice = (theme && NPC_THEME_VOICE[theme]) || "tabletop RPG";
   const chosenNamingStyle = pickFrom(NPC_NAMING_STYLES, rng);
   const varianceSeed = Math.floor(rng() * 99991) + 10;
+  const delveInstruction = isDelve ? DELVE_DOSSIER_PROMPT_INSTRUCTION : "";
 
-  const delvePromptInstruction = isDelve
-    ? `\nDELVE / DUNGEON CONTEXT ACTIVE:
-This character is a Key NPC, Boss, Guardian, or Inhabitant of the specified Dungeon/Delve location.
-- '### Who they are': Establish their role, identity, and specific physical location or chamber inside the delve.
-- '### What they want': Their active objective, struggle, or agenda within the site.
-- '### Why they are useful': Key leverage, threat, or crucial knowledge they possess regarding the delve's sectors and secrets.
-- '### How to use them at the table': Room/encounter dynamics, environmental lair leverage, negotiation terms, and consequences if defeated or rescued.
-- In 'lore': In addition to standard fields:
-  - Under '### At a Glance', include: '- **Delve Sector / Lair**: <specific sector/room>', '- **Relation to Inhabitants**: <how they lead, hunt, or interact with other occupants>', '- **Tie to Central Secret**: <how they guard, exploit, or are cursed by the central mystery>'.
-  - Include a '### Alert & Lair Response' section with 3 escalating stages (Stage 1: Unaware/Routine, Stage 2: Alerted/Patrols & Hazard Arming, Stage 3: Direct Confrontation/Lair Defense).
-`
-    : "";
-
-  const isTableCard = resolved.mode === "table-card";
-
-  const systemInstruction = isTableCard
-    ? buildTableCardSystemInstruction(
-        voice,
-        delvePromptInstruction,
-        isDelve,
-        sessionContext,
-      )
-    : `You are an expert RPG campaign writer specialising in ${voice}. You generate detailed, original NPC drafts for that setting in JSON format.${delvePromptInstruction}
-
-OUTPUT FORMAT — return ONLY a valid JSON object, no markdown fences:
-{
-  "title": "NPC name (follow the naming directive in the user message)",
-  "summary": "One sentence: who this NPC is and what makes them interesting (e.g. 'A disgraced noble archivist who sells secrets to fund a private obsession.').",
-  "content": "Markdown. Use exactly these four section headers in order: '### Who they are', '### What they want', '### Why they are useful', '### How to use them at the table'. Each section: 2-4 tight sentences. Include campaign context if provided.",
-  "lore": "Markdown. Use EXACTLY this structure with ### headers and '- **Label**: Value' list items:\\n### At a Glance\\n- **Ancestry**: race and background\\n- **Role**: what they do\\n- **Mannerism / Vocal Tell**: distinctive physical habit, speech cadence, or behavioral quirk\\n- **Moral Stance**: behavioral anchor\\n- **Faction Stance & Biases**: sharp, biased opinion on relevant factions, institutions, or rival groups\\n- **Leverage & Price**: what buys their cooperation vs. what pressure point breaks them\\n- **Secret**: hidden truth that would change everything\\n- **Immediate Hook**: one-sentence GM hook${isDelve ? "\\n### Alert & Lair Response\\n- **Stage 1 (Unaware)**: routine in lair\\n- **Stage 2 (Alerted)**: defensive response\\n- **Stage 3 (Lair Defense / Confrontation)**: combat or negotiation leverage" : ""}\\n### Personality\\n- two distinct personality traits as bullet points\\n### Faction Connection\\none sentence on their organisational ties or lack thereof",
-  "labels": [${isDelve ? '"delve-boss", "dungeon-npc", ' : ""}"2-4 lowercase labels describing their role and traits, plus 'rpg-character', 'npc-generator', 'imported-draft'"],
-  "visualCues": ["3-8 short lowercase cues (one or two words each) that would help pick a portrait of this person: anything visually telling, for example presentation (female, male), apparent age (young, adult, elderly), ancestry, role, attire, or a striking feature (scarred, hooded, tattooed). Must agree with the content. No names."]
-}
-
-QUALITY RULES:
-- Every NPC must feel like a completely different person — avoid repeating names, archetypes, or backstory structures.
-- Give the NPC strong, opinionated stances rather than generic neutrality.
-- ${NAME_BAN_PROMPT}
-${sessionContext}
-- The secret should be genuinely surprising and table-usable, not a generic "dark past."
-- Before finalising, silently check for: name not on the forbidden list; mannerism is tangible and playable; faction stance and leverage are actionable for GM social encounters; secret is genuinely surprising and not contradicted by the stated role or faction connection; all four content sections are internally consistent (what they want should explain why they are useful; their secret should reframe who they are). Rewrite any section where a contradiction exists.`;
+  const systemInstruction =
+    resolved.mode === "table-card"
+      ? buildTableCardSystemInstruction(
+          voice,
+          delveInstruction,
+          isDelve,
+          sessionContext,
+          isHumanOnly,
+        )
+      : buildDossierSystemInstruction(
+          voice,
+          delveInstruction,
+          isDelve,
+          sessionContext,
+          isHumanOnly,
+        );
 
   const behavioralDirective = moralityAnchor?.aiPromptDirective ?? alignment;
   const moralityLabel = moralityAnchor?.label ?? alignment;
+  const themeLine = theme ? `- Genre/Theme: ${theme}\n` : "";
+  const ancestryLine = isHumanOnly ? "" : `- Ancestry/Race: ${race}\n`;
 
   const userMessage = `Generate an NPC. Variation seed: ${varianceSeed}.
-${theme ? `- Genre/Theme: ${theme}` : ""}
-- Ancestry/Race: ${race}
+${themeLine}${ancestryLine}- Background: ${background}
 - Role: ${role}
 - Moral Stance: ${moralityLabel}
 - Behavioral Directive: ${behavioralDirective}${formatCampaignContextBlock(campaignContext)}${formatDelveContextBlock(delveContext)}
@@ -375,6 +350,35 @@ ${theme ? `- Genre/Theme: ${theme}` : ""}
     userMessage: withPublicCreativeCue(userMessage, "character", rng),
     resolved,
   };
+}
+
+function normalizeNpcLabels(
+  rawLabels: unknown,
+  isDelve: boolean,
+  mode: NpcMode,
+): string[] {
+  const labels = Array.isArray(rawLabels)
+    ? [...rawLabels]
+    : ["rpg-character", "npc-generator", "imported-draft"];
+  if (isDelve) {
+    if (!labels.includes("delve-boss")) labels.unshift("delve-boss");
+    if (!labels.includes("dungeon-npc")) labels.unshift("dungeon-npc");
+  }
+  if (mode === "table-card" && !labels.includes("table-card")) {
+    labels.unshift("table-card");
+  }
+  return labels;
+}
+
+function buildNpcFallbackSummary(resolved: ResolvedNpc): string {
+  const morality = (
+    resolved.moralityAnchor?.label ?? resolved.alignment
+  ).toLowerCase();
+  const role = resolved.role.toLowerCase();
+  if (resolved.isHumanOnly) {
+    return `A ${morality} ${role} (${resolved.background.toLowerCase()}) with something to hide.`;
+  }
+  return `A ${morality} ${resolved.race.toLowerCase()} ${role} with something to hide.`;
 }
 
 /**
@@ -388,31 +392,17 @@ export function parseNpcResponse(
   resolved: ResolvedNpc,
 ): PublicGeneratorOutput {
   const data = parseFencedJson(text);
-  const { race, role, name, moralityAnchor, alignment, isDelve } = resolved;
-
-  const labels = Array.isArray(data.labels)
-    ? [...data.labels]
-    : ["rpg-character", "npc-generator", "imported-draft"];
-
-  if (isDelve) {
-    if (!labels.includes("delve-boss")) labels.unshift("delve-boss");
-    if (!labels.includes("dungeon-npc")) labels.unshift("dungeon-npc");
-  }
-  if (resolved.mode === "table-card" && !labels.includes("table-card")) {
-    labels.unshift("table-card");
-  }
+  const rawLore = data.lore || "";
 
   return {
     type: "character",
-    title: data.title || name,
-    summary:
-      data.summary ||
-      `A ${(moralityAnchor?.label ?? alignment).toLowerCase()} ${race.toLowerCase()} ${role.toLowerCase()} with something to hide.`,
+    title: data.title || resolved.name,
+    summary: data.summary || buildNpcFallbackSummary(resolved),
     content: data.content || "",
     lore: options.includeDndQuickStats
-      ? injectDndNpcQuickStats(data.lore || "", role)
-      : data.lore || "",
-    labels,
+      ? injectDndNpcQuickStats(rawLore, resolved.role)
+      : rawLore,
+    labels: normalizeNpcLabels(data.labels, resolved.isDelve, resolved.mode),
     ...visualCuesField(data.visualCues),
     status: "active",
   };

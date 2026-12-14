@@ -7,12 +7,15 @@ import {
   getVillainThreatScales,
   villainConfig,
 } from "generator-engine/public-villain";
+import { npcConfig, npcThemeConfig } from "generator-engine/public-npc";
 import { worldConfig } from "generator-engine/public-world";
 import {
   adventureArchetypesForTheme,
   adventureTonesForTheme,
   factionTypesForTheme,
   getGenerator,
+  isHumanOnlyNpcThemeId,
+  npcBackgroundsForTheme,
   npcRacesForTheme,
   npcRolesForTheme,
   settlementTypesForTheme,
@@ -31,6 +34,21 @@ const knownVillainThreatScales = Array.from(
     ...villainConfig.threatScales,
     ...Object.values(villainConfig.threatScalesByTheme).flat(),
   ]),
+);
+const knownNpcRaces = Array.from(
+  new Set([
+    ...npcConfig.races,
+    ...Object.values(npcThemeConfig.ancestries).flat(),
+  ]),
+);
+const knownNpcBackgrounds = Array.from(
+  new Set([
+    ...npcConfig.backgrounds,
+    ...Object.values(npcThemeConfig.backgrounds).flat(),
+  ]),
+);
+const knownNpcRoles = Array.from(
+  new Set([...npcConfig.roles, ...Object.values(npcThemeConfig.roles).flat()]),
 );
 
 export function stringOptionValue(values: OptionValues, id: string): string {
@@ -54,6 +72,7 @@ export function getThemedChoices(
   return {
     "world:campaignPressure": campaignPressures(values.genre),
     "npc:race": npcRacesForTheme(themeId),
+    "npc:background": npcBackgroundsForTheme(themeId),
     "npc:role": npcRolesForTheme(themeId),
     "faction:type": factionTypesForTheme(themeId),
     "settlement:type": settlementTypesForTheme(themeId),
@@ -101,10 +120,24 @@ export function getNextOptionValues(
   );
 }
 
+export interface OptionVisibilityContext {
+  generatorId?: GeneratorId;
+  themeId?: string;
+}
+
 export function isOptionVisible(
   option: GeneratorOptionDefinition,
   values: OptionValues,
+  context?: OptionVisibilityContext,
 ): boolean {
+  if (
+    context?.generatorId === "npc" &&
+    option.id === "race" &&
+    context.themeId &&
+    isHumanOnlyNpcThemeId(context.themeId)
+  ) {
+    return false;
+  }
   const condition = option.visibleWhen;
   if (!condition) return true;
   const current = stringOptionValue(values, condition.optionId);
@@ -119,6 +152,11 @@ interface ChoiceRule {
 }
 
 const themeRules: Partial<Record<GeneratorId, ChoiceRule[]>> = {
+  npc: [
+    { optionId: "race", known: knownNpcRaces, clear: true },
+    { optionId: "background", known: knownNpcBackgrounds, clear: true },
+    { optionId: "role", known: knownNpcRoles, clear: true },
+  ],
   dungeon: [
     { optionId: "purpose", known: dungeonConfig.purposes },
     { optionId: "currentState", known: dungeonConfig.currentStates },
@@ -147,10 +185,17 @@ export function reconcileOptionValues(
   id: GeneratorId,
   values: OptionValues,
   choices: ThemedChoices,
+  themeId?: string,
 ): OptionValues {
   let next = values;
   for (const rule of themeRules[id] ?? []) {
-    const available = choices[`${id}:${rule.optionId}`] ?? [];
+    const available =
+      id === "npc" &&
+      rule.optionId === "race" &&
+      themeId &&
+      isHumanOnlyNpcThemeId(themeId)
+        ? []
+        : (choices[`${id}:${rule.optionId}`] ?? []);
     const value = values[rule.optionId];
     // The villain effect has always left an empty scale untouched.
     if (id === "villain" && !value) continue;

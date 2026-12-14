@@ -55,6 +55,7 @@
 {:else if slug === "dnd-npc"}
   <NPCFormFields
     bind:race={dndNpc.race}
+    bind:background={dndNpc.background}
     bind:role={dndNpc.role}
     bind:alignment={dndNpc.alignment}
     bind:campaignContext={dndNpc.campaignContext}

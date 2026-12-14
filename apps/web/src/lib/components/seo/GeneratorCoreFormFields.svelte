@@ -52,6 +52,7 @@
   <RPGNPCFormFields
     bind:theme={activeTheme}
     bind:ancestry={npc.ancestry}
+    bind:background={npc.background}
     bind:role={npc.role}
     bind:alignment={npc.alignment}
     bind:campaignContext={npc.campaignContext}

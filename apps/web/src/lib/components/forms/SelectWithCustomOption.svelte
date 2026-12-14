@@ -51,6 +51,17 @@
     customSelected || (value.length > 0 && !builtInValues.includes(value)),
   );
 
+  $effect(() => {
+    if (
+      customSelected &&
+      value !== lastAcceptedCustomValue &&
+      builtInValues.includes(value)
+    ) {
+      customSelected = false;
+      lastAcceptedCustomValue = value;
+    }
+  });
+
   const selectValue = $derived(
     isCustom ? CUSTOM_VALUE : builtInValues.includes(value) ? value : "",
   );
