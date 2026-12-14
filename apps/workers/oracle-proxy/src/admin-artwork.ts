@@ -3,6 +3,8 @@ import {
   NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
   assembleNpcPortraitPrompt,
   buildNpcSubjectText,
+  planForNpcComposition,
+  validateNpcVisualIdentity,
 } from "@codex/adventure-artwork-engine/portrait-identity";
 import { ORIGIN_DEMAND_PROTOCOL } from "@codex/adventure-artwork-engine/demand";
 import {
@@ -429,6 +431,33 @@ async function resolveGenerateIdentity(
   | { readonly error: Response }
 > {
   if (input.visualIdentity) {
+    if (input.npcCandidate) {
+      const candidate = input.npcCandidate;
+      const proposal = {
+        type: "npc" as const,
+        genre: candidate.proposal.genre,
+        archetype: candidate.proposal.archetype,
+        requiredPrimary: candidate.proposal.requiredPrimary,
+        requiredDemographic: candidate.proposal.requiredDemographic,
+        optionalCues: candidate.proposal.optionalCues,
+      };
+      const validation = validateNpcVisualIdentity(
+        input.visualIdentity,
+        proposal,
+        planForNpcComposition(proposal, candidate.composition),
+      );
+      if (!validation.ok) {
+        return {
+          error: fail(
+            request,
+            "The supplied visual identity conflicts with the NPC proposal or composition.",
+            400,
+            env,
+            "INVALID_VISUAL_IDENTITY",
+          ),
+        };
+      }
+    }
     return {
       prompt: input.prompt,
       visualIdentity: input.visualIdentity,

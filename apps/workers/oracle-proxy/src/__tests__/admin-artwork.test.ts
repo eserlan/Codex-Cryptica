@@ -1198,6 +1198,28 @@ describe("admin artwork: generate", () => {
     });
     expect(reuseFetch).toHaveBeenCalledTimes(1);
 
+    const contradictoryFetch = vi.fn();
+    const contradictoryRes = await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        body: JSON.stringify({
+          ...valid,
+          npcCandidate,
+          visualIdentity: {
+            ...suppliedIdentity,
+            apparentAge: "youthful early twenties",
+          },
+        }),
+      }),
+      makeEnv(),
+      contradictoryFetch as unknown as typeof fetch,
+    );
+    expect(contradictoryRes.status).toBe(400);
+    expect(await contradictoryRes.json()).toMatchObject({
+      error: { code: "INVALID_VISUAL_IDENTITY" },
+    });
+    expect(contradictoryFetch).not.toHaveBeenCalled();
+
     // 2. npcCandidate without visualIdentity -> enriches inline via chat/completions then generates image
     const inlineEnv = makeEnv();
     const inlineFetch = vi.fn(async (url: RequestInfo | URL) => {
