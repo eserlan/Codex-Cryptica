@@ -2428,3 +2428,530 @@ describe("artwork curation: demand transparency and matcher filtering", () => {
     ]);
   });
 });
+
+describe("artwork curation: one-click publish to prod", () => {
+  const aheadDraft = (overrides: Partial<ReturnType<typeof makeDraft>> = {}) =>
+    makeDraft({
+      draftRevision: 4,
+      fingerprint: "d".repeat(64),
+      environments: [
+        {
+          environment: "staging",
+          fingerprint: "s".repeat(64),
+          release: 2,
+          bundled: false,
+          recent: [],
+          healthy: true,
+        },
+        {
+          environment: "prod",
+          fingerprint: "p".repeat(64),
+          release: 1,
+          bundled: false,
+          recent: [],
+          healthy: true,
+        },
+      ],
+      ...overrides,
+    });
+
+  const upToDateDraft = () =>
+    makeDraft({
+      draftRevision: 4,
+      fingerprint: "d".repeat(64),
+      environments: [
+        {
+          environment: "staging",
+          fingerprint: "d".repeat(64),
+          release: 3,
+          bundled: false,
+          recent: [],
+          healthy: true,
+        },
+        {
+          environment: "prod",
+          fingerprint: "d".repeat(64),
+          release: 3,
+          bundled: false,
+          recent: [],
+          healthy: true,
+        },
+      ],
+    });
+
+  it("shows the banner when draft is ahead of production across tabs and hides it when production is up to date", async () => {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    const draftSpy = vi
+      .spyOn(vocabularyService, "draft")
+      .mockResolvedValue(aheadDraft());
+    vi.spyOn(vocabularyService, "vocabularyFor").mockResolvedValue(
+      getBundledArtworkVocabulary(),
+    );
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [demandRow()],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+    vi.spyOn(service, "candidates").mockResolvedValue({
+      items: [],
+      threshold: { minDays: 1, minRuns: 1 },
+      truncated: false,
+    });
+
+    render(ArtworkCuration, {
+      props: {
+        service,
+        token: "admin",
+        vocabularyService,
+        storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+      },
+    });
+
+    const banner = await screen.findByTestId("artwork-publish-banner");
+    expect(banner.textContent).toContain("revision 4");
+    expect(banner.textContent).toContain("Production is on release 1");
+    expect(
+      within(banner).getByRole("button", { name: "Publish to Prod" }),
+    ).toBeTruthy();
+
+    // Remains visible across Unmet demand, Candidate words, and Vocabulary tabs.
+    await fireEvent.click(screen.getByRole("button", { name: "Unmet demand" }));
+    expect(screen.getByTestId("artwork-publish-banner")).toBeTruthy();
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Candidate words" }),
+    );
+    expect(screen.getByTestId("artwork-publish-banner")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Vocabulary" }));
+    expect(screen.getByTestId("artwork-publish-banner")).toBeTruthy();
+
+    // Hides when production matches the draft.
+    draftSpy.mockResolvedValue(upToDateDraft());
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Reload draft" }),
+    );
+    await vi.waitFor(() => {
+      expect(screen.queryByTestId("artwork-publish-banner")).toBeNull();
+    });
+
+    // Also stays hidden on an untouched draft with no production release yet.
+    draftSpy.mockResolvedValue(makeDraft({ draftRevision: 0 }));
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Reload draft" }),
+    );
+    await tick();
+    expect(screen.queryByTestId("artwork-publish-banner")).toBeNull();
+  });
+
+  it("publishes staging then production with progress labels, refreshes state, and hides the banner", async () => {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    const initialDraft = aheadDraft();
+    const publishedDraft = upToDateDraft();
+    const draftSpy = vi
+      .spyOn(vocabularyService, "draft")
+      .mockResolvedValueOnce(initialDraft)
+      .mockResolvedValue(publishedDraft);
+    const forRelease = vi
+      .spyOn(vocabularyService, "vocabularyFor")
+      .mockResolvedValue(getBundledArtworkVocabulary());
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [demandRow()],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+
+    let resolveStaging!: (value: {
+      environment: "staging";
+      release: number;
+      fingerprint: string;
+    }) => void;
+    let resolveProd!: (value: {
+      environment: "prod";
+      release: number;
+      fingerprint: string;
+    }) => void;
+
+    const publishSpy = vi
+      .spyOn(vocabularyService, "publish")
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveStaging = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveProd = resolve;
+          }),
+      );
+
+    render(ArtworkCuration, {
+      props: {
+        service,
+        token: "admin",
+        vocabularyService,
+        storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+      },
+    });
+
+    const banner = await screen.findByTestId("artwork-publish-banner");
+    const button = within(banner).getByRole("button", {
+      name: "Publish to Prod",
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+
+    await fireEvent.click(button);
+
+    // Progress label during staging publish, button disabled.
+    const stagingBtn = within(banner).getByRole("button", {
+      name: "Publishing to staging…",
+    }) as HTMLButtonElement;
+    expect(stagingBtn.disabled).toBe(true);
+    expect(publishSpy).toHaveBeenCalledTimes(1);
+    expect(publishSpy).toHaveBeenNthCalledWith(1, "admin", {
+      environment: "staging",
+      source: "draft",
+      expectedPointer: "s".repeat(64),
+      expectedDraftRevision: 4,
+      reviewer: "Mira",
+    });
+
+    resolveStaging({
+      environment: "staging",
+      release: 3,
+      fingerprint: "d".repeat(64),
+    });
+
+    // Progress label advances to production publish.
+    await vi.waitFor(() => {
+      const prodBtn = within(banner).getByRole("button", {
+        name: "Publishing to production…",
+      }) as HTMLButtonElement;
+      expect(prodBtn.disabled).toBe(true);
+    });
+    expect(publishSpy).toHaveBeenCalledTimes(2);
+    expect(publishSpy).toHaveBeenNthCalledWith(2, "admin", {
+      environment: "prod",
+      source: 3,
+      expectedPointer: "p".repeat(64),
+      reviewer: "Mira",
+    });
+
+    resolveProd({
+      environment: "prod",
+      release: 3,
+      fingerprint: "d".repeat(64),
+    });
+
+    await vi.waitFor(() => {
+      expect(screen.queryByTestId("artwork-publish-banner")).toBeNull();
+    });
+    expect(draftSpy).toHaveBeenCalledTimes(2);
+    expect(forRelease).toHaveBeenLastCalledWith("admin", "d".repeat(64));
+  });
+
+  it("disables Publish to Prod with guidance when reviewer name is missing and unlocks once entered", async () => {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(aheadDraft());
+    vi.spyOn(vocabularyService, "vocabularyFor").mockResolvedValue(
+      getBundledArtworkVocabulary(),
+    );
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [demandRow()],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+    const publishSpy = vi.spyOn(vocabularyService, "publish");
+
+    const storage = memoryStorage();
+    render(ArtworkCuration, {
+      props: { service, token: "admin", vocabularyService, storage },
+    });
+
+    const banner = await screen.findByTestId("artwork-publish-banner");
+    expect(banner.textContent).toContain(
+      "Enter your reviewer name to publish.",
+    );
+    const button = within(banner).getByRole("button", {
+      name: "Publish to Prod",
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(publishSpy).not.toHaveBeenCalled();
+
+    // Reviewer input is accessible right from the current tab.
+    const nameInput = screen.getByLabelText("Your name") as HTMLInputElement;
+    await fireEvent.input(nameInput, { target: { value: "Mira" } });
+    await fireEvent.change(nameInput);
+    expect(button.disabled).toBe(false);
+    expect(storage.store.get("codex-admin-reviewer-name")).toBe("Mira");
+  });
+
+  it("does not call production publish and surfaces an alert when staging publish fails", async () => {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(aheadDraft());
+    vi.spyOn(vocabularyService, "vocabularyFor").mockResolvedValue(
+      getBundledArtworkVocabulary(),
+    );
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [demandRow()],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+    const publishSpy = vi
+      .spyOn(vocabularyService, "publish")
+      .mockRejectedValue(
+        new AdminConsoleError(
+          "Someone else changed this. Reload the draft and try again.",
+          409,
+        ),
+      );
+
+    render(ArtworkCuration, {
+      props: {
+        service,
+        token: "admin",
+        vocabularyService,
+        storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+      },
+    });
+
+    const banner = await screen.findByTestId("artwork-publish-banner");
+    await fireEvent.click(
+      within(banner).getByRole("button", { name: "Publish to Prod" }),
+    );
+
+    const alert = await within(banner).findByRole("alert");
+    expect(alert.textContent).toContain("Someone else changed this.");
+    expect(publishSpy).toHaveBeenCalledTimes(1);
+    expect(publishSpy).toHaveBeenCalledWith(
+      "admin",
+      expect.objectContaining({ environment: "staging" }),
+    );
+    expect(
+      (
+        within(banner).getByRole("button", {
+          name: "Publish to Prod",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+  });
+
+  it("surfaces production publish errors and uses the updated staging pointer on retry", async () => {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    const draftSpy = vi
+      .spyOn(vocabularyService, "draft")
+      .mockResolvedValueOnce(aheadDraft())
+      .mockResolvedValue(upToDateDraft());
+    vi.spyOn(vocabularyService, "vocabularyFor").mockResolvedValue(
+      getBundledArtworkVocabulary(),
+    );
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [demandRow()],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+
+    const publishSpy = vi
+      .spyOn(vocabularyService, "publish")
+      .mockResolvedValueOnce({
+        environment: "staging",
+        release: 3,
+        fingerprint: "d".repeat(64),
+      })
+      .mockRejectedValueOnce(
+        new AdminConsoleError("Production pointer busy", 409),
+      )
+      .mockResolvedValueOnce({
+        environment: "staging",
+        release: 3,
+        fingerprint: "d".repeat(64),
+        unchanged: true,
+      })
+      .mockResolvedValueOnce({
+        environment: "prod",
+        release: 3,
+        fingerprint: "d".repeat(64),
+      });
+
+    render(ArtworkCuration, {
+      props: {
+        service,
+        token: "admin",
+        vocabularyService,
+        storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+      },
+    });
+
+    const banner = await screen.findByTestId("artwork-publish-banner");
+    await fireEvent.click(
+      within(banner).getByRole("button", { name: "Publish to Prod" }),
+    );
+
+    const alert = await within(banner).findByRole("alert");
+    expect(alert.textContent).toContain("Production pointer busy");
+    expect(publishSpy).toHaveBeenCalledTimes(2);
+
+    // Retry sends the updated staging pointer so staging does not 409.
+    await fireEvent.click(
+      within(banner).getByRole("button", { name: "Publish to Prod" }),
+    );
+
+    await vi.waitFor(() => {
+      expect(screen.queryByTestId("artwork-publish-banner")).toBeNull();
+    });
+    expect(publishSpy).toHaveBeenNthCalledWith(3, "admin", {
+      environment: "staging",
+      source: "draft",
+      expectedPointer: "d".repeat(64),
+      expectedDraftRevision: 4,
+      reviewer: "Mira",
+    });
+    expect(publishSpy).toHaveBeenNthCalledWith(4, "admin", {
+      environment: "prod",
+      source: 3,
+      expectedPointer: "p".repeat(64),
+      reviewer: "Mira",
+    });
+    expect(draftSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("disables Publish to Prod with validation guidance when the draft has errors", async () => {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    vi.spyOn(vocabularyService, "draft").mockResolvedValue(
+      aheadDraft({
+        valid: false,
+        issues: [
+          {
+            code: "synonym-is-word",
+            message: 'Synonym "forest" is also a word',
+            target: "forest",
+            severity: "error",
+          },
+        ],
+      }),
+    );
+    vi.spyOn(vocabularyService, "vocabularyFor").mockResolvedValue(
+      getBundledArtworkVocabulary(),
+    );
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [demandRow()],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+
+    render(ArtworkCuration, {
+      props: {
+        service,
+        token: "admin",
+        vocabularyService,
+        storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+      },
+    });
+
+    const banner = await screen.findByTestId("artwork-publish-banner");
+    expect(banner.textContent).toContain("Fix draft validation errors");
+    expect(banner.textContent).toContain('Synonym "forest" is also a word');
+    expect(
+      (
+        within(banner).getByRole("button", {
+          name: "Publish to Prod",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+  });
+
+  it("refreshes the Vocabulary tab release view when publishing from the top banner", async () => {
+    const service = new ArtworkCurationService(vi.fn(), "https://w.test");
+    const vocabularyService = new ArtworkVocabularyService(
+      vi.fn(),
+      "https://w.test",
+    );
+    const initialDraft = aheadDraft();
+    const publishedDraft = upToDateDraft();
+    vi.spyOn(vocabularyService, "draft")
+      .mockResolvedValueOnce(initialDraft)
+      .mockResolvedValueOnce(initialDraft)
+      .mockResolvedValue(publishedDraft);
+    vi.spyOn(vocabularyService, "vocabularyFor").mockResolvedValue(
+      getBundledArtworkVocabulary(),
+    );
+    vi.spyOn(vocabularyService, "vocabulariesFor").mockResolvedValue(new Map());
+    vi.spyOn(service, "demand").mockResolvedValue({
+      items: [demandRow()],
+      truncated: false,
+    });
+    vi.spyOn(service, "reviews").mockResolvedValue({ reviews: {} });
+    vi.spyOn(vocabularyService, "publish")
+      .mockResolvedValueOnce({
+        environment: "staging",
+        release: 3,
+        fingerprint: "d".repeat(64),
+      })
+      .mockResolvedValueOnce({
+        environment: "prod",
+        release: 3,
+        fingerprint: "d".repeat(64),
+      });
+
+    render(ArtworkCuration, {
+      props: {
+        service,
+        token: "admin",
+        vocabularyService,
+        storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+      },
+    });
+
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Vocabulary" }),
+    );
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Release" }),
+    );
+    expect(
+      (await screen.findByTestId("environment-prod")).textContent,
+    ).toContain("Release 1");
+
+    const banner = screen.getByTestId("artwork-publish-banner");
+    await fireEvent.click(
+      within(banner).getByRole("button", { name: "Publish to Prod" }),
+    );
+
+    await vi.waitFor(() => {
+      expect(screen.queryByTestId("artwork-publish-banner")).toBeNull();
+      expect(screen.getByTestId("environment-prod").textContent).toContain(
+        "Release 3",
+      );
+    });
+  });
+});

@@ -11,6 +11,7 @@
   import ArtworkDemandPriority from "./ArtworkDemandPriority.svelte";
   import ArtworkDemandStatusNotice from "./ArtworkDemandStatusNotice.svelte";
   import ArtworkProposalResults from "./ArtworkProposalResults.svelte";
+  import ArtworkPublishBanner from "./ArtworkPublishBanner.svelte";
   import ArtworkReviewerName from "./ArtworkReviewerName.svelte";
   import ArtworkStudio from "./ArtworkStudio.svelte";
   import ArtworkVocabularyView from "./ArtworkVocabularyView.svelte";
@@ -44,10 +45,15 @@
     ArtworkVocabularyService,
     rowVocabularyVersions,
     type EnvironmentState,
+    type VocabularyDraft,
     type VocabularyEnvironment,
   } from "#lib/services/admin/artwork-vocabulary.js";
   import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
-  import { readReviewerName } from "#lib/services/admin/artwork-vocabulary-labels.js";
+  import {
+    hasUnpublishedDraftChanges,
+    isReviewerName,
+    readReviewerName,
+  } from "#lib/services/admin/artwork-vocabulary-labels.js";
   import { browserStorage, type StorageLike } from "#lib/utils/runtime-deps.js";
 
   let {
@@ -74,7 +80,9 @@
   let totals = $state<ArtworkDemandTotals | undefined>();
   let view = $state<ArtworkCurationView>("proposals");
   // The selected release's tags, or the built-in ones when there is none.
+  let draft = $state<VocabularyDraft | null>(null);
   let environments = $state<EnvironmentState[]>([]);
+  let vocabularySyncVersion = $state(0);
   let preferredEnvironment = $state<VocabularyEnvironment | null>(null);
   let activeEnvironment = $state<VocabularyEnvironment>("prod");
   let switchingVocabulary = $state(false);
@@ -98,6 +106,8 @@
       (env) => env.environment === "staging" && Boolean(env.fingerprint),
     ),
   );
+  const hasUnpublishedChanges = $derived(hasUnpublishedDraftChanges(draft));
+  const reviewerValid = $derived(isReviewerName(reviewer));
   let readyCatalogue = $state<Extract<
     Awaited<ReturnType<typeof readyArtworkCatalogue>>,
     { status: "ready" }
@@ -113,6 +123,13 @@
   let genreFilter = $state("");
   let page = $state(0);
   let studio = $state<ArtProposal | null>(null);
+  const isDemandView = $derived(view === "proposals" || view === "priority");
+  const showReviewerName = $derived(
+    view === "candidates" ||
+      view === "vocabulary" ||
+      (isDemandView && Boolean(studio)) ||
+      (hasUnpublishedChanges && !reviewerValid),
+  );
 
   const failure = (cause: unknown, fallback: string) =>
     cause instanceof AdminConsoleError ? cause.message : fallback;
@@ -122,10 +139,11 @@
     const request = ++latestVocabularyRequest;
     liveNote = "";
     try {
-      const draft = await vocabularyService.draft(token);
+      const loadedDraft = await vocabularyService.draft(token);
       if (request !== latestVocabularyRequest) return false;
-      draftAssets = (draft.assets ?? []).map((row) => row.asset);
-      environments = draft.environments;
+      draft = loadedDraft;
+      draftAssets = (loadedDraft.assets ?? []).map((row) => row.asset);
+      environments = loadedDraft.environments;
       const target = resolveVocabularyTarget(
         environments,
         preferredEnvironment,
@@ -141,6 +159,7 @@
       liveNote = loaded.note;
     } catch {
       if (request !== latestVocabularyRequest) return false;
+      draft = null;
       environments = [];
       activeEnvironment = "prod";
       live = getBundledArtworkVocabulary();
@@ -282,6 +301,17 @@
     } catch {
       // Keep the locally added draft asset even if background refresh fails.
     }
+  }
+
+  function syncDraftFromVocabulary(nextDraft: VocabularyDraft) {
+    draft = nextDraft;
+    draftAssets = (nextDraft.assets ?? []).map((row) => row.asset);
+    environments = nextDraft.environments;
+  }
+
+  async function handleBannerPublished() {
+    vocabularySyncVersion += 1;
+    await load();
   }
 
   $effect(() => {
@@ -450,6 +480,8 @@
       {assets}
       {rows}
       {reviewer}
+      syncVersion={vocabularySyncVersion}
+      ondraftloaded={syncDraftFromVocabulary}
       onreleased={() => void load()}
     />
   {:else if view === "priority"}
@@ -477,13 +509,20 @@
     switchingDisabled={loading || switchingVocabulary}
     onswitchvocabulary={(env) => void switchVocabulary(env)}
   />
+  <ArtworkPublishBanner
+    service={vocabularyService}
+    {token}
+    {draft}
+    {reviewer}
+    onpublished={handleBannerPublished}
+  />
   {#if error}
     <p class="mt-3 text-theme-text" role="alert">{error}</p>
   {/if}
-  {#if liveNote && (view === "proposals" || view === "priority")}
+  {#if liveNote && isDemandView}
     <p class="mb-2 text-xs text-theme-text" role="status">{liveNote}</p>
   {/if}
-  {#if studio && (view === "proposals" || view === "priority")}
+  {#if studio && isDemandView}
     {#key studio.key}
       <ArtworkStudio
         {service}
@@ -498,7 +537,7 @@
       />
     {/key}
   {/if}
-  {#if view === "candidates" || view === "vocabulary" || ((view === "proposals" || view === "priority") && studio)}
+  {#if showReviewerName}
     <ArtworkReviewerName bind:name={reviewer} {storage} />
   {/if}
   {@render curationView()}
