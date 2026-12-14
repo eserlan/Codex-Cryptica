@@ -56,10 +56,27 @@ function makeEnv(overrides: Partial<AdminArtworkEnv> = {}) {
   } as AdminArtworkEnv & { BUCKET: Bucket };
 }
 
+function withWireSpeciesTraits(content: unknown) {
+  if (
+    content &&
+    typeof content === "object" &&
+    !Array.isArray(content) &&
+    "attireAndAccessories" in content &&
+    !("speciesTraits" in content)
+  ) {
+    return { ...content, speciesTraits: null };
+  }
+  return content;
+}
+
 function openAiJsonResponse(content: unknown, status = 200) {
   return new Response(
     JSON.stringify({
-      choices: [{ message: { content: JSON.stringify(content) } }],
+      choices: [
+        {
+          message: { content: JSON.stringify(withWireSpeciesTraits(content)) },
+        },
+      ],
       usage: { prompt_tokens: 10, completion_tokens: 20 },
     }),
     { status, headers: { "Content-Type": "application/json" } },
@@ -69,7 +86,13 @@ function openAiJsonResponse(content: unknown, status = 200) {
 function geminiJsonResponse(content: unknown, status = 200) {
   return new Response(
     JSON.stringify({
-      candidates: [{ content: { parts: [{ text: JSON.stringify(content) }] } }],
+      candidates: [
+        {
+          content: {
+            parts: [{ text: JSON.stringify(withWireSpeciesTraits(content)) }],
+          },
+        },
+      ],
       usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 20 },
     }),
     { status, headers: { "Content-Type": "application/json" } },
