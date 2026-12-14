@@ -42,39 +42,39 @@ test.describe("Generator Theme Hubs", () => {
     });
   }
 
-  test("fantasy hub has 43 cards including tavern and surprise me", async ({
+  test("fantasy hub has 44 cards including tavern and surprise me", async ({
     page,
   }) => {
     await page.goto("/generators/fantasy");
     const cards = page.locator("ul > li > a");
     await expect(cards.first()).toBeVisible();
-    expect(await cards.count()).toBe(43);
+    expect(await cards.count()).toBe(44);
     await expect(
       page.getByRole("link", { name: "Tavern Generator" }),
     ).toBeVisible();
     await expect(page.getByRole("link", { name: "Surprise Me" })).toBeVisible();
   });
 
-  test("non-fantasy hub has 39 cards including social hub and surprise me", async ({
+  test("non-fantasy hub has 40 cards including social hub and surprise me", async ({
     page,
   }) => {
     await page.goto("/generators/cyberpunk");
     const cards = page.locator("ul > li > a");
     await expect(cards.first()).toBeVisible();
-    expect(await cards.count()).toBe(39);
+    expect(await cards.count()).toBe(40);
     await expect(
       page.getByRole("link", { name: "Social Hub Generator" }),
     ).toBeVisible();
     await expect(page.getByRole("link", { name: "Surprise Me" })).toBeVisible();
   });
 
-  test("vampire hub has 35 cards including clan generator and surprise me", async ({
+  test("vampire hub has 36 cards including clan generator and surprise me", async ({
     page,
   }) => {
     await page.goto("/generators/vampire");
     const cards = page.locator("ul > li > a");
     await expect(cards.first()).toBeVisible();
-    expect(await cards.count()).toBe(35);
+    expect(await cards.count()).toBe(36);
     await expect(
       page.getByRole("link", { name: "Vampire Clan Generator" }),
     ).toBeVisible();
