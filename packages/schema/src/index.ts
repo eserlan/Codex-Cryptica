@@ -22,7 +22,6 @@ export * from "./migrations";
 export * from "./publishing";
 export * from "./admin-moderation";
 export * from "./admin-artwork";
-export * from "./npc-portrait-identity";
 export * from "./entity-template-listing";
 export * from "./entity-template-public";
 export * from "./generator-share";

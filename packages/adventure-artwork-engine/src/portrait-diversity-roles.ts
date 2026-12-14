@@ -1,7 +1,7 @@
 import {
   extractExplicitAncestry,
   PORTRAIT_ANCESTRY_TOKENS as ANCESTRY_TOKENS,
-} from "schema";
+} from "../../schema/src/npc-portrait-identity";
 
 export interface PortraitProposalInput {
   readonly key?: string;

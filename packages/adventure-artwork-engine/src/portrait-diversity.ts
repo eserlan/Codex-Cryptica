@@ -1,4 +1,4 @@
-import { assemblePortraitPromptText } from "schema";
+import { assemblePortraitPromptText } from "../../schema/src/npc-portrait-identity";
 import type { ArtworkAsset, IntendedPortraitComposition } from "./catalogue";
 import {
   inspectPortraitCollectionCoverage,

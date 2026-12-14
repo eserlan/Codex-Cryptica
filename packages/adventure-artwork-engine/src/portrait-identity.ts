@@ -8,7 +8,7 @@ import {
   type NpcIdentityCandidateData,
   type NpcIdentityLlmMessage,
   type NpcVisualIdentityValidationResult,
-} from "schema";
+} from "../../schema/src/npc-portrait-identity";
 import type { IntendedPortraitComposition } from "./catalogue";
 import {
   formatNpcPortraitPrompt,

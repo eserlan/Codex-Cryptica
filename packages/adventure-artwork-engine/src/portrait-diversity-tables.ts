@@ -1,4 +1,7 @@
-import { genreStyleBucket, type GenreStyleBucket } from "schema";
+import {
+  genreStyleBucket,
+  type GenreStyleBucket,
+} from "../../schema/src/npc-portrait-identity";
 export { genreStyleBucket, type GenreStyleBucket };
 
 export interface PortraitAxisOption<TPrompt = string> {

@@ -7,12 +7,12 @@ import type {
   ArtProposal,
   NpcVisualIdentity,
   NpcVisualIdentityProvenance,
+  PortraitCompositionPlan,
 } from "@codex/adventure-artwork-engine/curation";
 import {
   AdminNpcVisualIdentityMetaSchema,
   type AdminNpcVisualIdentityMeta,
   type NpcIdentityCandidateInput,
-  type PortraitPromptClauses,
 } from "schema";
 import type { StorageLike } from "#lib/utils/runtime-deps.js";
 
@@ -112,7 +112,7 @@ export function toNpcIdentityCandidate(
     | "optionalCues"
   >,
   composition: Required<IntendedPortraitComposition>,
-  clauses?: PortraitPromptClauses | null,
+  clauses?: PortraitCompositionPlan["clauses"] | null,
 ): NpcIdentityCandidateInput {
   return {
     proposal: {
