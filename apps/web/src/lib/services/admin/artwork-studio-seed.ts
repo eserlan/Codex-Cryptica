@@ -20,6 +20,7 @@ import {
 } from "@codex/adventure-artwork-engine/gaps-contract";
 import type { ArtworkOrientation, ProposalIdentityContextData } from "schema";
 import type { ArtworkGapRow } from "./artwork-gaps";
+import { listFacet, singleFacet } from "./artwork-studio-cultural-context";
 import {
   toIntendedIdentityProvenance,
   type StudioIdentityProposal,
@@ -100,34 +101,6 @@ export function parseStudioCrop(
     y <= 1
     ? { x, y }
     : undefined;
-}
-
-function listFacet(values: readonly string[] | undefined) {
-  return values?.length
-    ? {
-        requirement: "requested" as const,
-        values: [...values],
-        status: "explicit" as const,
-      }
-    : {
-        requirement: "unknown" as const,
-        values: [] as string[],
-        status: "unspecified" as const,
-      };
-}
-
-function singleFacet(value: string | undefined) {
-  return value
-    ? {
-        requirement: "requested" as const,
-        value,
-        status: "explicit" as const,
-      }
-    : {
-        requirement: "unknown" as const,
-        value: null,
-        status: "unspecified" as const,
-      };
 }
 
 function identityHintsToContext(

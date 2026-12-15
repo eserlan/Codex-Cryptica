@@ -435,6 +435,10 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
       "Primary cues",
     ) as HTMLInputElement;
     expect(primaryInput.value).toBe("farmer, human");
+    const culturalInput = screen.getByLabelText(
+      "Cultural context",
+    ) as HTMLInputElement;
+    expect(culturalInput.value).toBe("filipino");
     const idInput = screen.getByLabelText("Catalogue ID") as HTMLInputElement;
     expect(idInput.value).toBe("npc-fantasy-farmer-human-01");
 
@@ -1144,5 +1148,166 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
     expect(drawer.textContent).toContain(
       'Procedural fallback (validation-failed): Identity traits contradict ancestry "half-orc"; Prompt omits required role',
     );
+  });
+
+  it("pre-fills Cultural context from gap.identityHints and wires edited values into Studio identity enrichment and publish", async () => {
+    const heritageGap = makeGap({
+      gapKey: "gap-activist-01",
+      requestedCues: ["activist", "human"],
+      demographicCues: ["female", "adult"],
+      identityHints: {
+        culturalHeritage: ["turkish"],
+        nationality: ["canadian", "turkish"],
+      },
+    });
+    const services = makeServices([heritageGap]);
+    services.enrichIdentity.mockResolvedValue({
+      status: "ready",
+      prompt:
+        "Painterly tabletop RPG character illustration, vertical 3:4 portrait: An adult female Turkish and Canadian human activist in her thirties, sturdy build, dark brown eyes, wavy dark hair tied back, warm olive skin, utility jacket over sturdy boots, three-quarter framing, eye-level angle. Cohesive fantasy palette. No text, watermarks, borders or UI.",
+      identity: {
+        apparentAge: "early thirties",
+        physique: "sturdy build",
+        presentation: "female",
+        faceMorphology: "dark brown eyes, determined brow",
+        hairAndGrooming: "wavy dark hair tied back",
+        complexionAndMarks: "warm olive skin",
+        attireAndAccessories: "utility jacket over sturdy boots",
+      },
+      meta: {
+        schemaVersion: 1,
+        promptVersion: 4,
+        source: "llm",
+        model: "luna-fast",
+      },
+      auditFailed: false,
+    });
+
+    render(ArtworkCuration, {
+      props: {
+        token: "secret-token",
+        gapsService: services.gapsService,
+        catalogueService: services.catalogueService,
+        studioService: services.studioService,
+        aliasesService: services.aliasesService,
+        storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+        identityStorage: memoryStorage(),
+      },
+    });
+
+    await screen.findByTestId("gap-row");
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Generate in Studio" }),
+    );
+    await screen.findByTestId("artwork-studio-view");
+
+    // 1. Pre-filled from gap.identityHints (culturalHeritage + nationality, deduplicated)
+    const culturalInput = screen.getByLabelText(
+      "Cultural context",
+    ) as HTMLInputElement;
+    expect(culturalInput.value).toBe("turkish, canadian");
+    const drawer = screen.getByTestId("studio-identity-drawer");
+    expect(drawer.textContent).toContain("Nationality: canadian, turkish");
+    expect(drawer.textContent).toContain("Heritage: turkish");
+
+    // 2. Switch to blank Studio NPC, validate invalid/over-cap Cultural context, then set valid values
+    await fireEvent.click(screen.getByRole("button", { name: "New Artwork" }));
+    await fireEvent.input(screen.getByLabelText("Primary cues"), {
+      target: { value: "engineer" },
+    });
+    const blankCulturalInput = screen.getByLabelText(
+      "Cultural context",
+    ) as HTMLInputElement;
+    expect(blankCulturalInput.value).toBe("");
+
+    await fireEvent.input(blankCulturalInput, {
+      target: { value: "Bad!" },
+    });
+    expect(screen.getByRole("alert").textContent).toContain("bad!");
+
+    await fireEvent.input(blankCulturalInput, {
+      target: { value: "turkish, canadian, irish, french" },
+    });
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Enter no more than three cultural context values.",
+    );
+
+    await fireEvent.input(blankCulturalInput, {
+      target: { value: "turkish, canadian" },
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(drawer.textContent).toContain("Nationality: turkish, canadian");
+    expect(drawer.textContent).toContain("Heritage: turkish");
+    expect(
+      (screen.getByLabelText("Image prompt") as HTMLTextAreaElement).value,
+    ).toContain("Turkish and Canadian");
+
+    // 3. Enrich with AI + Generate + Publish wires identityContext and intendedIdentity
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Enrich with AI" }),
+    );
+    await waitFor(() =>
+      expect(services.enrichIdentity).toHaveBeenCalledTimes(1),
+    );
+    expect(
+      services.enrichIdentity.mock.calls[0]![1].proposal.identityContext
+        ?.facets,
+    ).toMatchObject({
+      nationality: {
+        requirement: "requested",
+        status: "explicit",
+        values: ["turkish", "canadian"],
+      },
+      culturalHeritage: {
+        requirement: "requested",
+        status: "explicit",
+        values: ["turkish"],
+      },
+    });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Generate Image" }),
+    );
+    await screen.findByTestId("studio-preview");
+
+    await fireEvent.input(blankCulturalInput, {
+      target: { value: "turkish, canadian, irish, french" },
+    });
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Publish to Catalogue",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    await fireEvent.input(blankCulturalInput, {
+      target: { value: "turkish, canadian" },
+    });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Publish to Catalogue" }),
+    );
+    await waitFor(() =>
+      expect(services.saveCatalogue).toHaveBeenCalledTimes(1),
+    );
+    const savedAsset = services.saveCatalogue.mock.calls[0]![1];
+    expect(savedAsset.provenance.intendedIdentity?.facets).toMatchObject({
+      nationality: {
+        requirement: "requested",
+        status: "explicit",
+        values: ["turkish", "canadian"],
+      },
+      culturalHeritage: {
+        requirement: "requested",
+        status: "explicit",
+        values: ["turkish"],
+      },
+    });
+
+    // 4. Non-NPC types hide Cultural context input
+    await fireEvent.change(screen.getByLabelText("Type"), {
+      target: { value: "location" },
+    });
+    expect(screen.queryByLabelText("Cultural context")).toBeNull();
   });
 });

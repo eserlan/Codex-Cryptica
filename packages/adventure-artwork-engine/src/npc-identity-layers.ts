@@ -33,6 +33,8 @@ const AMBIGUOUS_PATTERN =
   /\b(?:or|either|maybe|perhaps|possibly|unclear|ambiguous)\b|\//i;
 const NEGATION_PATTERN = /^(?:not|no|never)\s+/i;
 const TOKEN_RE = /[a-z][a-z'-]*/gi;
+const USER_TEXT_WORD_RE = /[A-Za-z]+(?:'[A-Za-z]+)?/g;
+const MAX_USER_TEXT_NGRAM_WORDS = 3;
 
 export function extractTokens(values: readonly unknown[]): Set<string> {
   const out = new Set<string>();
@@ -187,6 +189,79 @@ export function resolveLayer(
     unsupportedCount,
     options,
   );
+}
+
+function matchUserTextAtIndex(
+  tokens: readonly string[],
+  index: number,
+  resolveTerm: (item: string) => string | undefined,
+  blocked: ReadonlySet<string>,
+): { value: string; length: number } | null {
+  const maxWindow = Math.min(MAX_USER_TEXT_NGRAM_WORDS, tokens.length - index);
+  for (let len = maxWindow; len >= 1; len -= 1) {
+    const slice = tokens.slice(index, index + len);
+    // Skip lowercase English pronoun "us" while still matching uppercase "US".
+    if (len === 1 && slice[0] === "us") continue;
+    const phrase = slice.join(" ");
+    if (isBlockedToken(phrase, blocked)) continue;
+    const resolved = resolveTerm(phrase);
+    if (resolved) return { value: resolved, length: len };
+  }
+  return null;
+}
+
+function scanUserTextTokens(
+  text: string,
+  resolveTerm: (item: string) => string | undefined,
+  blocked: ReadonlySet<string>,
+  seen: Set<string>,
+  values: string[],
+  maxValues: number,
+): void {
+  const tokens = [...text.matchAll(USER_TEXT_WORD_RE)].map((m) => m[0]);
+  let index = 0;
+  while (index < tokens.length && values.length < maxValues) {
+    const match = matchUserTextAtIndex(tokens, index, resolveTerm, blocked);
+    if (!match) {
+      index += 1;
+      continue;
+    }
+    if (!seen.has(match.value)) {
+      seen.add(match.value);
+      values.push(match.value);
+    }
+    index += match.length;
+  }
+}
+
+/**
+ * Scans free-form explicit userText (`campaignContext`) strings for bounded
+ * identity vocabulary terms (including hyphenated compounds like
+ * `"Turkish-Canadian"` and multi-word entries like `"south korean"`), while
+ * respecting `piiBlocked` (names/locations) and skipping lowercase `"us"`.
+ */
+export function resolveUserTextDimensionLayer(
+  userStrings: readonly string[],
+  resolveTerm: (item: string) => string | undefined,
+  blocked: ReadonlySet<string>,
+  maxValues: number,
+): LayerResult {
+  if (userStrings.length === 0) return { kind: "empty", unsupportedCount: 0 };
+
+  const values: string[] = [];
+  const seen = new Set<string>();
+  for (const text of userStrings) {
+    scanUserTextTokens(text, resolveTerm, blocked, seen, values, maxValues);
+    if (values.length >= maxValues) break;
+  }
+
+  return values.length > 0
+    ? {
+        kind: "explicit",
+        values: values.slice(0, maxValues),
+        unsupportedCount: 0,
+      }
+    : { kind: "empty", unsupportedCount: 0 };
 }
 
 function sameValueSet(a: readonly string[], b: readonly string[]): boolean {

@@ -19,6 +19,11 @@ import {
   resolveStudioIdentity,
 } from "./artwork-studio-identity";
 import {
+  culturalContextFromIdentityContext,
+  mergeCulturalContextIntoIdentity,
+  parseCulturalContextInput,
+} from "./artwork-studio-cultural-context";
+import {
   blankStudioSeed,
   housePrompt,
   parseCueInput,
@@ -53,6 +58,7 @@ export interface StudioCueInputs {
   readonly mood: string;
   readonly time: string;
   readonly feature: string;
+  readonly culturalContext: string;
   readonly excludes: string;
 }
 
@@ -63,6 +69,7 @@ export const EMPTY_CUE_INPUTS: StudioCueInputs = {
   mood: "",
   time: "",
   feature: "",
+  culturalContext: "",
   excludes: "",
 };
 
@@ -74,6 +81,9 @@ export function cueInputsFromSeed(seed: StudioSeed): StudioCueInputs {
     mood: seed.moodCues.join(", "),
     time: seed.timeCues.join(", "),
     feature: seed.featureCues.join(", "),
+    culturalContext: culturalContextFromIdentityContext(
+      seed.identityContext,
+    ).join(", "),
     excludes: seed.excludes.join(", "),
   };
 }
@@ -83,7 +93,11 @@ export function deriveSeedFromInputs(
   type: ArtworkGapType,
   genre: ArtworkCatalogueGenre,
   inputs: StudioCueInputs,
-): { seed: StudioSeed; cueErrors: string[] } {
+): {
+  seed: StudioSeed;
+  cueErrors: string[];
+  culturalContextOverLimit: boolean;
+} {
   const parsed = {
     primary: parseCueInput(inputs.primary),
     demographic: parseCueInput(inputs.demographic),
@@ -93,8 +107,20 @@ export function deriveSeedFromInputs(
     feature: parseCueInput(inputs.feature),
     excludes: parseCueInput(inputs.excludes),
   };
+  const cultural =
+    type === "npc"
+      ? parseCulturalContextInput(inputs.culturalContext)
+      : { values: [], invalid: [], overLimit: false };
+  const identityContext =
+    type === "npc"
+      ? mergeCulturalContextIntoIdentity(base.identityContext, cultural.values)
+      : undefined;
   return {
-    cueErrors: Object.values(parsed).flatMap((f) => f.invalid),
+    cueErrors: [
+      ...Object.values(parsed).flatMap((f) => f.invalid),
+      ...cultural.invalid,
+    ],
+    culturalContextOverLimit: cultural.overLimit,
     seed: {
       key: base.key,
       ...(base.gapKey ? { gapKey: base.gapKey } : {}),
@@ -107,9 +133,7 @@ export function deriveSeedFromInputs(
       timeCues: parsed.time.cues,
       featureCues: type === "npc" ? parsed.feature.cues : [],
       excludes: parsed.excludes.cues,
-      ...(type === "npc" && base.identityContext
-        ? { identityContext: base.identityContext }
-        : {}),
+      ...(identityContext ? { identityContext } : {}),
     },
   };
 }

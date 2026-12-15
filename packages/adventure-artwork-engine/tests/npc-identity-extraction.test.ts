@@ -417,14 +417,77 @@ describe("explicit identity facets, mixed heritage, separation & edge resolution
 });
 
 describe("privacy, zero leakage, excluded origins & invariance", () => {
-  it("never leaks userText, custom Own option, names, locations, prose, or artwork tags", () => {
+  it("extracts explicit bounded nationality & culturalHeritage tokens from userText (including hyphenated and multi-word terms) without leaking locations, names, or prose", () => {
+    const extracted = extractExplicitNpcIdentity({
+      origin: "public-npc",
+      names: ["Leyla Demir"],
+      upbringingOrLocations: ["Ankara", "Toronto"],
+      userText: ["A Turkish-Canadian former combat engineer turned activist"],
+      prose: [
+        "She is a Filipino scholar with olive skin, curly black hair, raised in Manila.",
+      ],
+    })!;
+
+    expect(extracted.nationality).toEqual({
+      status: "explicit",
+      values: ["turkish", "canadian"],
+    });
+    expect(extracted.culturalHeritage).toEqual({
+      status: "explicit",
+      values: ["turkish"],
+    });
+    expect(extracted.visualAppearance).toEqual({
+      complexion: { status: "unspecified", value: null },
+      hairColour: { status: "unspecified", values: [] },
+      hairTexture: { status: "unspecified", value: null },
+    });
+
+    const handoff = projectApprovedNpcIdentityHandoff(extracted)!;
+    expect(handoff.nationality).toEqual({
+      status: "explicit",
+      values: ["turkish", "canadian"],
+    });
+    expect(handoff.culturalHeritage).toEqual({
+      status: "explicit",
+      values: ["turkish"],
+    });
+    const raw = JSON.stringify({ extracted, handoff });
+    expect(raw).not.toMatch(
+      /leyla|demir|ankara|toronto|manila|filipino|olive|engineer|activist/i,
+    );
+
+    const multiWord = extractExplicitNpcIdentity({
+      origin: "public-npc",
+      userText: ["A South Korean diplomat who helped us in the harbour"],
+    })!;
+    expect(multiWord.nationality).toEqual({
+      status: "explicit",
+      values: ["korean"],
+    });
+    expect(multiWord.culturalHeritage).toEqual({
+      status: "explicit",
+      values: ["korean"],
+    });
+
+    const explicitOverridesUserText = extractExplicitNpcIdentity({
+      origin: "public-npc",
+      curatedForm: { nationality: "Filipino" },
+      userText: ["A Turkish-Canadian former combat engineer"],
+    })!;
+    expect(explicitOverridesUserText.nationality).toEqual({
+      status: "explicit",
+      values: ["filipino"],
+    });
+    expect(explicitOverridesUserText.culturalHeritage).toEqual({
+      status: "explicit",
+      values: ["turkish"],
+    });
+  });
+
+  it("never leaks non-vocabulary userText, custom Own option, names, locations, prose, or artwork tags", () => {
     const extracted = extractExplicitNpcIdentity({
       origin: "public-npc",
       curatedForm: {
-        nationality: "Japanese",
-        isCustomNationality: true,
-        culturalHeritage: "Nordic",
-        isCustomCulturalHeritage: true,
         specificRole: "Shadow Auditor",
         isCustomRole: true,
         fantasyAncestry: "Starborn",
@@ -434,9 +497,14 @@ describe("privacy, zero leakage, excluded origins & invariance", () => {
         nationality: "Korean",
         specificRole: "Forensic Accountant",
       },
-      names: ["Kestrel Vale"],
-      upbringingOrLocations: ["New Manila", "Kyoto"],
-      userText: ["Korean accountant in Kyoto", "forensic", "accountant"],
+      names: ["Kestrel Vale", "Korean"],
+      upbringingOrLocations: ["New Manila", "Kyoto", "French Quarter"],
+      userText: [
+        "Korean accountant in Kyoto",
+        "French Quarter contact",
+        "forensic",
+        "accountant",
+      ],
       prose: [
         "She is a Filipino scholar with olive skin, curly black hair, raised in Manila.",
       ],
@@ -470,7 +538,7 @@ describe("privacy, zero leakage, excluded origins & invariance", () => {
     const handoff = projectApprovedNpcIdentityHandoff(extracted)!;
     const raw = JSON.stringify({ extracted, handoff });
     expect(raw).not.toMatch(
-      /japanese|korean|nordic|shadow-auditor|starborn|kestrel|vale|manila|kyoto|filipino|olive|forensic/i,
+      /korean|french|shadow-auditor|starborn|kestrel|vale|manila|kyoto|filipino|olive|forensic/i,
     );
   });
 
