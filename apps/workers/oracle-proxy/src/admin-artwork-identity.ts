@@ -24,6 +24,11 @@ import {
   withAudit,
   type AdminArtworkEnv,
 } from "./admin-artwork-http";
+import {
+  DEFAULT_FEATURE_FLAGS,
+  readFeatureFlags,
+  resolveFlagEnvironment,
+} from "./feature-flags";
 import { createProviderResolver } from "./llm/provider-resolver";
 import type { LlmMessage, LlmUsage } from "./llm/types";
 import { enforceAdminArtworkGenerateRateLimit } from "./rate-limiting";
@@ -77,6 +82,8 @@ export interface EnrichNpcIdentityDeps {
   readonly timeoutMs?: number;
   readonly now?: () => number;
   readonly onAttempt?: (telemetry: EnrichNpcIdentityAttemptTelemetry) => void;
+  readonly enforceAncestryConflicts?: boolean;
+  readonly request?: Request;
 }
 
 function fallbackResult(
@@ -383,6 +390,14 @@ export async function enrichNpcVisualIdentity(
     return fallbackResult("unconfigured");
   }
 
+  const enforceAncestryConflicts =
+    deps.enforceAncestryConflicts ??
+    (env.FEATURE_FLAGS
+      ? (await readFeatureFlags(env, resolveFlagEnvironment(deps.request)))
+          .npcAncestryConflicts
+      : DEFAULT_FEATURE_FLAGS.npcAncestryConflicts);
+  if (deps.signal?.aborted) return { status: "aborted" };
+
   const now = deps.now ?? Date.now;
   const totalBudgetMs = Math.max(1, deps.timeoutMs ?? IDENTITY_TIMEOUT_MS);
   const timeoutController = new AbortController();
@@ -423,6 +438,7 @@ export async function enrichNpcVisualIdentity(
         ...(candidate.preservedIdentity
           ? { preservedIdentity: candidate.preservedIdentity }
           : {}),
+        enforceAncestryConflicts,
       },
       onAttempt: deps.onAttempt,
     });
@@ -468,10 +484,12 @@ export async function handleAdminArtworkIdentity(
   }
 
   const input = parsed.data;
+  const flags = await readFeatureFlags(env, resolveFlagEnvironment(request));
   const result = await enrichNpcVisualIdentity(input, env, {
     fetchImpl,
     signal: request.signal,
     timeoutMs,
+    enforceAncestryConflicts: flags.npcAncestryConflicts,
   });
 
   if (result.status === "aborted") {

@@ -260,7 +260,9 @@ function checkAncestryCues(
   allText: string,
   ancestry: string | null,
   issues: string[],
+  enforceAncestryConflicts = true,
 ): void {
+  if (!enforceAncestryConflicts) return;
   if (ancestry) {
     if (ANCESTRY_CONFLICTS[ancestry]?.test(allText)) {
       issues.push(`Identity traits contradict ancestry "${ancestry}"`);
@@ -384,13 +386,20 @@ function checkCuesAndGenre(
   ancestry: string | null,
   tokens: ReadonlySet<string>,
   issues: string[],
+  enforceAncestryConflicts = true,
 ): void {
   const allText = Object.values(identity)
     .filter((value): value is string => typeof value === "string")
     .join(" ");
 
   checkFacialHairAndBeardCues(identity, allText, tokens, issues);
-  checkAncestryCues(identity, allText, ancestry, issues);
+  checkAncestryCues(
+    identity,
+    allText,
+    ancestry,
+    issues,
+    enforceAncestryConflicts,
+  );
 
   if (genreBucket === "historical" && HISTORICAL_TECH_GEAR_RE.test(allText)) {
     issues.push(
@@ -442,7 +451,14 @@ export function validateNpcVisualIdentity(
 
   checkFillerAndBoilerplate(parsed.data, issues);
   checkCompositionAlignment(parsed.data, context.composition, tokens, issues);
-  checkCuesAndGenre(parsed.data, genreBucket, ancestry, tokens, issues);
+  checkCuesAndGenre(
+    parsed.data,
+    genreBucket,
+    ancestry,
+    tokens,
+    issues,
+    context.enforceAncestryConflicts !== false,
+  );
   checkExplicitIdentityAppearance(parsed.data, identityContext, issues);
 
   return issues.length > 0
@@ -601,9 +617,13 @@ function checkPromptAncestryAndPrimary(
   proposal: PortraitProposalLike,
   ancestry: string | null,
   issues: string[],
+  enforceAncestryConflicts = true,
 ): void {
   if (ancestry) {
-    if (ANCESTRY_CONFLICTS[ancestry]?.test(prompt)) {
+    if (
+      enforceAncestryConflicts &&
+      ANCESTRY_CONFLICTS[ancestry]?.test(prompt)
+    ) {
       issues.push(`Prompt traits contradict ancestry "${ancestry}"`);
     }
     if (!hasAncestryMention(prompt, ancestry)) {
@@ -691,8 +711,15 @@ function checkPromptSourceRequirements(
   identityContext: ProposalIdentityContextData | undefined,
   tokens: ReadonlySet<string>,
   issues: string[],
+  enforceAncestryConflicts = true,
 ): void {
-  checkPromptAncestryAndPrimary(prompt, proposal, ancestry, issues);
+  checkPromptAncestryAndPrimary(
+    prompt,
+    proposal,
+    ancestry,
+    issues,
+    enforceAncestryConflicts,
+  );
   checkPromptRequestedContext(prompt, identityContext, issues);
   if (tokens.has("bearded") && CLEAN_SHAVEN_RE.test(prompt)) {
     issues.push('Prompt is clean-shaven despite explicit "bearded" cue');
@@ -1103,6 +1130,7 @@ export function validateNpcPortraitEnrichment(
     identityContext,
     tokens,
     issues,
+    context.enforceAncestryConflicts !== false,
   );
   checkPromptCompositionAndGenre(prompt, context, genreBucket, tokens, issues);
   if (identityResult.ok) {

@@ -1,11 +1,13 @@
 import type { D1DatabaseLike } from "./answer-aggregates";
 import { json } from "./cloud-backup-http";
 import type { CloudBackupEnv } from "./cloud-backup-storage";
+import type { KVNamespaceLike } from "./feature-flags";
 import type { RateLimiterBinding } from "./rate-limiting";
 
 export interface AdminArtworkEnv extends CloudBackupEnv {
   OPENAI_API_KEY?: string;
   GEMINI_API_KEY?: string;
+  FEATURE_FLAGS?: KVNamespaceLike;
   ANSWER_AGGREGATES?: D1DatabaseLike;
   ADMIN_ARTWORK_GENERATE_RATE_LIMITER?: RateLimiterBinding;
 }

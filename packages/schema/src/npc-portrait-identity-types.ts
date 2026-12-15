@@ -46,6 +46,8 @@ export interface NpcIdentityCandidateData {
   readonly previousSummary?: string;
   readonly collectionSummary?: string;
   readonly preservedIdentity?: AdminNpcVisualIdentity;
+  /** Enforce ANCESTRY_CONFLICTS checks (default: true when omitted). */
+  readonly enforceAncestryConflicts?: boolean;
 }
 
 export interface NpcIdentityLlmMessage {
@@ -83,6 +85,8 @@ export interface IdentityValidationContext {
     readonly identityContext?: ProposalIdentityContextData;
   };
   readonly preservedIdentity?: AdminNpcVisualIdentity;
+  /** Enforce ANCESTRY_CONFLICTS checks (default: true when omitted). */
+  readonly enforceAncestryConflicts?: boolean;
 }
 
 export interface BuildNpcSubjectTextOptions {
