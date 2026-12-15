@@ -153,7 +153,10 @@ describe("functions/share/[shareId] onRequest", () => {
     expect(mockFetch).toHaveBeenCalledWith(
       "https://oracle-proxy.espen-erlandsen.workers.dev/api/generator-shares/bbeg-kava-111222",
       expect.objectContaining({
-        headers: { Accept: "application/json" },
+        headers: {
+          Accept: "application/json",
+          "X-Codex-Share-Og": "1",
+        },
       }),
     );
     expect(html).toContain(
@@ -192,8 +195,56 @@ describe("functions/share/[shareId] onRequest", () => {
     );
   });
 
-  it("fails open with no-store/noindex when R2 object is missing or revoked (without hitting network)", async () => {
-    const mockFetch = vi.fn();
+  it("falls back to oracle-proxy with X-Codex-Share-Og: 1 on R2 miss so D1 shares get OG metadata", async () => {
+    const bucketGet = vi.fn().mockResolvedValue(null);
+    const mockFetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          shareId: "npc-d1-only-111222",
+          generatorId: "npc",
+          title: "Kaelen Voss",
+          metadata: {
+            description: "Harbor informant.",
+            portraitUrl: PORTRAIT_URL,
+            imageWidth: 768,
+            imageHeight: 1024,
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+    const handler = createOnRequest({
+      fetch: mockFetch as unknown as typeof fetch,
+    });
+    const { context } = makeContext({
+      shareId: "npc-d1-only-111222",
+      bucketGet,
+    });
+
+    const res = await handler(context as never);
+    const html = await res.text();
+
+    expect(bucketGet).toHaveBeenCalledWith(
+      "generator-shares/npc-d1-only-111222.json",
+    );
+    expect(mockFetch).toHaveBeenCalledWith(
+      "https://oracle-proxy.espen-erlandsen.workers.dev/api/generator-shares/npc-d1-only-111222",
+      expect.objectContaining({
+        headers: {
+          Accept: "application/json",
+          "X-Codex-Share-Og": "1",
+        },
+      }),
+    );
+    expect(html).toContain(
+      `<meta property="og:image" content="${PORTRAIT_URL}" />`,
+    );
+  });
+
+  it("fails open with no-store/noindex when R2 misses and oracle-proxy returns 404", async () => {
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValue(new Response("Not found", { status: 404 }));
     const bucketGet = vi.fn().mockResolvedValue(null);
     const handler = createOnRequest({
       fetch: mockFetch as unknown as typeof fetch,
@@ -207,7 +258,15 @@ describe("functions/share/[shareId] onRequest", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("x-robots-tag")).toBe("noindex, follow");
-    expect(mockFetch).not.toHaveBeenCalled();
+    expect(mockFetch).toHaveBeenCalledWith(
+      "https://oracle-proxy.espen-erlandsen.workers.dev/api/generator-shares/npc-revoked-000111",
+      expect.objectContaining({
+        headers: {
+          Accept: "application/json",
+          "X-Codex-Share-Og": "1",
+        },
+      }),
+    );
     expect(await res.text()).toBe(SHELL_HTML);
   });
 

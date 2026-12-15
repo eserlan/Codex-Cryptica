@@ -4,27 +4,44 @@ import {
   GeneratorShareSchema,
   type GeneratorShare,
 } from "../../../../packages/schema/src/generator-share";
+import type { D1DatabaseLike } from "./answer-aggregates";
+import { getCorsHeaders, isOriginAllowed } from "./cors";
+import type { Env } from "./env";
+import { enforcePublishRateLimit } from "./rate-limiting";
 import {
   hashOwnerToken as hashToken,
   readJson,
 } from "./template-directory-shared";
-import { getCorsHeaders, isOriginAllowed } from "./cors";
-import { enforcePublishRateLimit } from "./rate-limiting";
-import type { Env } from "./env";
 
 interface GeneratorShareEnv {
   BUCKET?: any;
+  ANSWER_AGGREGATES?: D1DatabaseLike;
+}
+
+interface ExecutionContextLike {
+  waitUntil(promise: Promise<unknown>): void;
 }
 
 interface GeneratorShareDependencies {
   randomBytes?: (length: number) => Uint8Array;
 }
 
+interface GeneratorShareRow {
+  share_id: string;
+  generator_id: string;
+  title: string;
+  content: string;
+  metadata_json: string;
+  created_at: string;
+  revoked_at: string | null;
+  management_token_hash: string;
+}
+
 const PREFIX = "generator-shares/";
 // Revocation must take effect for the next request. A public response cache
-// could otherwise continue serving a deleted snapshot after the R2 object is
-// gone.
+// could otherwise continue serving a deleted or revoked snapshot.
 const CACHE_CONTROL = "no-store";
+const OG_PREVIEW_HEADER = "X-Codex-Share-Og";
 
 export function getGeneratorShareKey(shareId: string): string {
   return `${PREFIX}${shareId}.json`;
@@ -42,10 +59,25 @@ function json(request: Request, body: unknown, status = 200) {
   });
 }
 
+function publicShareResponse(share: GeneratorShare): Response {
+  return new Response(JSON.stringify(share), {
+    headers: {
+      "Access-Control-Allow-Origin": "*",
+      "Content-Type": "application/json",
+      "Cache-Control": CACHE_CONTROL,
+      "X-Robots-Tag": "noindex, follow",
+    },
+  });
+}
+
 function tokenFromRequest(request: Request): string | null {
   const value = request.headers.get("Authorization");
   if (!value) return null;
   return value.startsWith("Bearer ") ? value.slice(7).trim() : value.trim();
+}
+
+export function normalizeShareTitleSearch(value: string): string {
+  return value.normalize("NFC").toLowerCase();
 }
 
 function slugify(text: string): string {
@@ -58,13 +90,19 @@ function slugify(text: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+const MAX_SHARE_ID_LENGTH = 256;
+
 function generateShareId(
   generatorId: string,
   title: string,
   randomSuffix: string,
 ): string {
   const generatorSlug = generatorId.replace("/", "-");
-  const titleSlug = slugify(title) || "result";
+  const rawTitleSlug = slugify(title) || "result";
+  const reserved = generatorSlug.length + randomSuffix.length + 2;
+  const maxTitleLen = Math.max(1, MAX_SHARE_ID_LENGTH - reserved);
+  const titleSlug =
+    rawTitleSlug.slice(0, maxTitleLen).replace(/-+$/, "") || "r";
   return [generatorSlug, titleSlug, randomSuffix].join("-");
 }
 
@@ -87,7 +125,52 @@ function randomToken(randomBytes: (length: number) => Uint8Array): string {
     .replaceAll("=", "");
 }
 
-async function readShare(
+async function readD1Share(
+  db: D1DatabaseLike,
+  shareId: string,
+): Promise<
+  | { status: "missing" }
+  | { status: "revoked" }
+  | {
+      status: "active";
+      share: GeneratorShare;
+      managementTokenHash: string;
+    }
+> {
+  const { results } = await db
+    .prepare(
+      `SELECT share_id, generator_id, title, content, metadata_json, created_at, revoked_at, management_token_hash
+       FROM generator_shares
+       WHERE share_id = ?1
+       LIMIT 1`,
+    )
+    .bind(shareId)
+    .all<GeneratorShareRow>();
+  const row = results[0];
+  if (!row) return { status: "missing" };
+  if (row.revoked_at !== null && row.revoked_at !== undefined) {
+    return { status: "revoked" };
+  }
+  try {
+    const share = GeneratorShareSchema.parse({
+      shareId: row.share_id,
+      generatorId: row.generator_id,
+      title: row.title,
+      content: row.content,
+      metadata: JSON.parse(row.metadata_json),
+      createdAt: row.created_at,
+    });
+    return {
+      status: "active",
+      share,
+      managementTokenHash: row.management_token_hash,
+    };
+  } catch {
+    return { status: "missing" };
+  }
+}
+
+async function readLegacyR2Share(
   env: GeneratorShareEnv,
   shareId: string,
 ): Promise<{ share: GeneratorShare; managementTokenHash: string } | null> {
@@ -103,6 +186,31 @@ async function readShare(
   }
 }
 
+async function recordD1View(
+  request: Request,
+  db: D1DatabaseLike,
+  shareId: string,
+  ctx?: ExecutionContextLike,
+): Promise<void> {
+  if (request.headers.get(OG_PREVIEW_HEADER) === "1") return;
+  const update = db
+    .prepare(
+      `UPDATE generator_shares
+       SET view_count = view_count + 1, last_viewed_at = ?1
+       WHERE share_id = ?2 AND revoked_at IS NULL`,
+    )
+    .bind(new Date().toISOString(), shareId)
+    .run()
+    .catch((error) => {
+      console.warn("[generator-shares] Failed to increment view count", error);
+    });
+  if (ctx?.waitUntil) {
+    ctx.waitUntil(update);
+  } else {
+    await update;
+  }
+}
+
 function constantTimeEqual(left: string, right: string): boolean {
   if (left.length !== right.length) return false;
   let difference = 0;
@@ -112,13 +220,29 @@ function constantTimeEqual(left: string, right: string): boolean {
   return difference === 0;
 }
 
-/** POST /api/generator-shares — creates an explicit, immutable share. */
+async function authorizeManagementToken(
+  request: Request,
+  token: string | null,
+  expectedHash: string,
+): Promise<Response | null> {
+  if (!token || !constantTimeEqual(expectedHash, await hashToken(token))) {
+    return json(
+      request,
+      { error: { message: "Invalid management token" } },
+      401,
+    );
+  }
+  return null;
+}
+
+/** POST /api/generator-shares — creates an explicit, immutable share in D1. */
 export async function handleCreateGeneratorShare(
   request: Request,
   env: GeneratorShareEnv,
   deps: GeneratorShareDependencies = {},
 ): Promise<Response> {
-  if (!env.BUCKET) {
+  const db = env.ANSWER_AGGREGATES;
+  if (!db) {
     return json(
       request,
       { error: { message: "Share storage is not configured" } },
@@ -126,6 +250,8 @@ export async function handleCreateGeneratorShare(
     );
   }
 
+  let share: GeneratorShare;
+  let managementToken: string;
   try {
     const randomBytes = deps.randomBytes ?? systemRandomBytes;
     const payload = GeneratorShareCreateSchema.parse(await request.json());
@@ -134,8 +260,8 @@ export async function handleCreateGeneratorShare(
       payload.title,
       randomSuffix(randomBytes),
     );
-    const managementToken = randomToken(randomBytes);
-    const share = GeneratorShareSchema.parse({
+    managementToken = randomToken(randomBytes);
+    share = GeneratorShareSchema.parse({
       shareId,
       ...payload,
       createdAt: new Date().toISOString(),
@@ -149,38 +275,103 @@ export async function handleCreateGeneratorShare(
         413,
       );
     }
-
-    await env.BUCKET.put(getGeneratorShareKey(shareId), serialised, {
-      httpMetadata: {
-        contentType: "application/json",
-        cacheControl: CACHE_CONTROL,
-      },
-      customMetadata: { managementTokenHash: await hashToken(managementToken) },
-    });
-
-    return json(request, { share, managementToken }, 201);
   } catch {
     return json(request, { error: { message: "Invalid share payload" } }, 400);
   }
+
+  try {
+    const managementTokenHash = await hashToken(managementToken);
+    await db
+      .prepare(
+        `INSERT INTO generator_shares (
+          share_id,
+          generator_id,
+          title,
+          title_search,
+          content,
+          metadata_json,
+          theme,
+          management_token_hash,
+          created_at,
+          view_count
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0)`,
+      )
+      .bind(
+        share.shareId,
+        share.generatorId,
+        share.title,
+        normalizeShareTitleSearch(share.title),
+        share.content,
+        JSON.stringify(share.metadata),
+        share.metadata.theme ?? null,
+        managementTokenHash,
+        share.createdAt,
+      )
+      .run();
+  } catch {
+    return json(
+      request,
+      { error: { message: "Share storage is unavailable" } },
+      500,
+    );
+  }
+
+  return json(request, { share, managementToken }, 201);
 }
 
-/** GET /api/generator-shares/:shareId — public read-only snapshot. */
+async function lookupActiveD1Share(
+  request: Request,
+  env: GeneratorShareEnv,
+  shareId: string,
+): Promise<
+  | { kind: "missing" }
+  | { kind: "response"; response: Response }
+  | {
+      kind: "active";
+      db: D1DatabaseLike;
+      share: GeneratorShare;
+      managementTokenHash: string;
+    }
+> {
+  const db = env.ANSWER_AGGREGATES;
+  if (!db) return { kind: "missing" };
+  const result = await readD1Share(db, shareId);
+  if (result.status === "revoked") {
+    return {
+      kind: "response",
+      response: json(request, { error: { message: "Share not found" } }, 404),
+    };
+  }
+  if (result.status === "active") {
+    return {
+      kind: "active",
+      db,
+      share: result.share,
+      managementTokenHash: result.managementTokenHash,
+    };
+  }
+  return { kind: "missing" };
+}
+
+/** GET /api/generator-shares/:shareId — public read-only snapshot (D1 first, R2 fallback). */
 export async function handleGetGeneratorShare(
   request: Request,
   env: GeneratorShareEnv,
   shareId: string,
+  ctx?: ExecutionContextLike,
 ): Promise<Response> {
-  const result = await readShare(env, shareId);
-  if (!result)
+  const d1 = await lookupActiveD1Share(request, env, shareId);
+  if (d1.kind === "response") return d1.response;
+  if (d1.kind === "active") {
+    await recordD1View(request, d1.db, shareId, ctx);
+    return publicShareResponse(d1.share);
+  }
+
+  const legacy = await readLegacyR2Share(env, shareId);
+  if (!legacy) {
     return json(request, { error: { message: "Share not found" } }, 404);
-  return new Response(JSON.stringify(result.share), {
-    headers: {
-      "Access-Control-Allow-Origin": "*",
-      "Content-Type": "application/json",
-      "Cache-Control": CACHE_CONTROL,
-      "X-Robots-Tag": "noindex, follow",
-    },
-  });
+  }
+  return publicShareResponse(legacy.share);
 }
 
 /** DELETE /api/generator-shares/:shareId — revokes a share with its private token. */
@@ -189,26 +380,45 @@ export async function handleDeleteGeneratorShare(
   env: GeneratorShareEnv,
   shareId: string,
 ): Promise<Response> {
-  if (!env.BUCKET)
+  if (!env.ANSWER_AGGREGATES && !env.BUCKET) {
     return json(
       request,
       { error: { message: "Share storage is not configured" } },
       500,
     );
-  const result = await readShare(env, shareId);
-  if (!result)
-    return json(request, { error: { message: "Share not found" } }, 404);
-  const token = tokenFromRequest(request);
-  if (
-    !token ||
-    !constantTimeEqual(result.managementTokenHash, await hashToken(token))
-  ) {
-    return json(
-      request,
-      { error: { message: "Invalid management token" } },
-      401,
-    );
   }
+
+  const token = tokenFromRequest(request);
+  const d1 = await lookupActiveD1Share(request, env, shareId);
+  if (d1.kind === "response") return d1.response;
+  if (d1.kind === "active") {
+    const authError = await authorizeManagementToken(
+      request,
+      token,
+      d1.managementTokenHash,
+    );
+    if (authError) return authError;
+    await d1.db
+      .prepare(
+        `UPDATE generator_shares
+       SET revoked_at = ?1
+       WHERE share_id = ?2 AND revoked_at IS NULL`,
+      )
+      .bind(new Date().toISOString(), shareId)
+      .run();
+    return json(request, { revoked: true });
+  }
+
+  const legacy = await readLegacyR2Share(env, shareId);
+  if (!legacy) {
+    return json(request, { error: { message: "Share not found" } }, 404);
+  }
+  const authError = await authorizeManagementToken(
+    request,
+    token,
+    legacy.managementTokenHash,
+  );
+  if (authError) return authError;
   await env.BUCKET.delete(getGeneratorShareKey(shareId));
   return json(request, { revoked: true });
 }
@@ -217,6 +427,7 @@ export async function handleGeneratorSharesRoute(
   request: Request,
   env: Env,
   pathname: string,
+  ctx?: ExecutionContextLike,
 ): Promise<Response | null> {
   if (
     pathname !== "/api/generator-shares" &&
@@ -249,12 +460,13 @@ export async function handleGeneratorSharesRoute(
     });
   }
 
-  const shareId = pathname.split("/")[3];
+  const parts = pathname.split("/");
+  const shareId = parts.length === 4 ? parts[3] : undefined;
   if (!shareId || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(shareId)) {
     return new Response("Not found", { status: 404 });
   }
   if (request.method === "GET")
-    return handleGetGeneratorShare(request, env, shareId);
+    return handleGetGeneratorShare(request, env, shareId, ctx);
   if (request.method === "DELETE")
     return handleDeleteGeneratorShare(request, env, shareId);
   return new Response("Method not allowed", {

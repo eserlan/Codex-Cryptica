@@ -200,6 +200,7 @@ export default {
       request,
       env,
       pathname,
+      ctx,
     );
     if (generatorSharesResponse) return generatorSharesResponse;
 

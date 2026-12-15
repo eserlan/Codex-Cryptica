@@ -31,6 +31,7 @@ import {
   handleAdminReportList,
   handleAdminReportStatus,
 } from "./admin-reports";
+import { handleAdminShareDelete, handleAdminSharesList } from "./admin-shares";
 import { json } from "./cloud-backup-http";
 import type { CloudBackupEnv } from "./cloud-backup-storage";
 
@@ -57,12 +58,16 @@ import type { CloudBackupEnv } from "./cloud-backup-storage";
  *   POST   /api/admin/artwork/prompt
  *   POST   /api/admin/artwork/generate
  *   PUT    /api/admin/artwork/assets/{id}/{variant}
+ *   GET    /api/admin/shares
+ *   DELETE /api/admin/shares/{shareId}
  *
  * The token is checked before the path is matched, so a wrong token and an
  * unknown path give the same 404.
  */
 
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+const SHARE_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/i;
+const MAX_SHARE_ID_LENGTH = 256;
 
 type Handler = () => Promise<Response>;
 
@@ -227,6 +232,32 @@ function routeReports(
   return notFound(request);
 }
 
+function routeShares(
+  request: Request,
+  env: AdminArtworkEnv,
+  id: string | undefined,
+  rest: readonly string[],
+) {
+  if (id === undefined && rest.length === 0) {
+    return byMethod(request, {
+      GET: () => handleAdminSharesList(request, env),
+    });
+  }
+  if (id !== undefined && rest.length === 0) {
+    return byMethod(request, {
+      DELETE: () => handleAdminShareDelete(request, env, id),
+    });
+  }
+  return notFound(request);
+}
+
+function isValidSectionId(section: string | undefined, id: string): boolean {
+  if (section === "shares") {
+    return id.length <= MAX_SHARE_ID_LENGTH && SHARE_ID_PATTERN.test(id);
+  }
+  return ID_PATTERN.test(id);
+}
+
 const SECTION_ROUTES = {
   audit: (request: Request, env: AdminArtworkEnv, id: string | undefined) =>
     id === undefined
@@ -254,6 +285,12 @@ const SECTION_ROUTES = {
     id !== undefined
       ? routePublished(request, env, id, rest)
       : notFound(request),
+  shares: (
+    request: Request,
+    env: AdminArtworkEnv,
+    id: string | undefined,
+    rest: readonly string[],
+  ) => routeShares(request, env, id, rest),
 } as const;
 
 async function dispatchAdminRoute(
@@ -268,7 +305,9 @@ async function dispatchAdminRoute(
   const [section, id, ...rest] = pathname
     .slice("/api/admin/".length)
     .split("/");
-  if (id !== undefined && !ID_PATTERN.test(id)) return notFound(request);
+  if (id !== undefined && !isValidSectionId(section, id)) {
+    return notFound(request);
+  }
 
   const route =
     section && Object.hasOwn(SECTION_ROUTES, section)

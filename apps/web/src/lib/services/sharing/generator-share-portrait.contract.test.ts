@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 import { render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { D1DatabaseLike } from "../../../../../../apps/workers/oracle-proxy/src/answer-aggregates";
 import { Bucket } from "../../../../../../apps/workers/oracle-proxy/src/__tests__/r2-memory-bucket";
 import {
   handleCreateGeneratorShare,
@@ -43,7 +44,92 @@ const BASE_HTML =
   "<!doctype html><html lang='en'><head><meta charset='utf-8' /></head><body><div id='app'></div></body></html>";
 const WORKER_ORIGIN = "https://oracle-proxy.espen-erlandsen.workers.dev";
 
-function createWorkerFetch(bucket: Bucket): typeof fetch {
+interface StoredShareRow {
+  share_id: string;
+  generator_id: string;
+  title: string;
+  content: string;
+  metadata_json: string;
+  theme: string | null;
+  management_token_hash: string;
+  created_at: string;
+  revoked_at: string | null;
+  view_count: number;
+  last_viewed_at: string | null;
+}
+
+function createMemorySharesDb(): {
+  db: D1DatabaseLike;
+  rows: Map<string, StoredShareRow>;
+} {
+  const rows = new Map<string, StoredShareRow>();
+  const db: D1DatabaseLike = {
+    prepare: (query: string) => ({
+      bind: (...values: unknown[]) => ({
+        run: async () => {
+          if (query.includes("INSERT INTO generator_shares")) {
+            const [
+              share_id,
+              generator_id,
+              title,
+              _title_search,
+              content,
+              metadata_json,
+              theme,
+              management_token_hash,
+              created_at,
+            ] = values as [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string | null,
+              string,
+              string,
+            ];
+            rows.set(share_id, {
+              share_id,
+              generator_id,
+              title,
+              content,
+              metadata_json,
+              theme,
+              management_token_hash,
+              created_at,
+              revoked_at: null,
+              view_count: 0,
+              last_viewed_at: null,
+            });
+          } else if (query.includes("view_count = view_count + 1")) {
+            const [last_viewed_at, share_id] = values as [string, string];
+            const row = rows.get(share_id);
+            if (row && !row.revoked_at) {
+              row.view_count += 1;
+              row.last_viewed_at = last_viewed_at;
+            }
+          } else if (query.includes("SET revoked_at")) {
+            const [revoked_at, share_id] = values as [string, string];
+            const row = rows.get(share_id);
+            if (row && !row.revoked_at) {
+              row.revoked_at = revoked_at;
+            }
+          }
+          return { success: true };
+        },
+        all: async <T>() => {
+          const share_id = values[0] as string;
+          const row = rows.get(share_id);
+          return { results: (row ? [row] : []) as T[] };
+        },
+      }),
+    }),
+  };
+  return { db, rows };
+}
+
+function createWorkerFetch(bucket: Bucket, db: D1DatabaseLike): typeof fetch {
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const req =
       input instanceof Request ? input : new Request(String(input), init);
@@ -53,7 +139,7 @@ function createWorkerFetch(bucket: Bucket): typeof fetch {
       headers.set("Origin", "https://codexcryptica.com");
     }
     const request = new Request(req, { headers });
-    const env = { BUCKET: bucket };
+    const env = { BUCKET: bucket, ANSWER_AGGREGATES: db };
 
     if (url.pathname === "/api/generator-shares" && request.method === "POST") {
       return handleCreateGeneratorShare(request, env, {
@@ -79,8 +165,10 @@ function createWorkerFetch(bucket: Bucket): typeof fetch {
 
 function setupContractHarness() {
   const bucket = new Bucket();
+  const { db, rows } = createMemorySharesDb();
+  const workerFetch = createWorkerFetch(bucket, db);
   const shareService = new GeneratorShareService({
-    fetch: createWorkerFetch(bucket),
+    fetch: workerFetch,
     baseUrl: WORKER_ORIGIN,
     storage: createMemoryStorage(),
   });
@@ -101,7 +189,7 @@ function setupContractHarness() {
     revokeShare: (id) => shareService.revoke(id),
     onShareCreated: vi.fn(),
   });
-  return { bucket, shareService, pageSharing };
+  return { bucket, db, rows, workerFetch, shareService, pageSharing };
 }
 
 describe("Generator share portrait cross-layer contract", () => {
@@ -116,7 +204,8 @@ describe("Generator share portrait cross-layer contract", () => {
   });
 
   it("flows a matched NPC portrait across sharing, Worker storage, Edge OG injection, and /share/[shareId]", async () => {
-    const { bucket, pageSharing } = setupContractHarness();
+    const { bucket, db, rows, workerFetch, pageSharing } =
+      setupContractHarness();
 
     const created = await pageSharing.prepareCurrentOutputShare({
       type: "character",
@@ -132,10 +221,11 @@ describe("Generator share portrait cross-layer contract", () => {
     const expectedPortrait =
       "https://assets.codexcryptica.com/adventure-artwork/npc-fantasy-traveller-02-display-ebc65926c657.webp";
 
-    // Layer 1 & 2: Worker stored allowlisted portrait metadata in R2
+    // Layer 1 & 2: Worker stored allowlisted portrait metadata in D1 (not R2)
+    expect(bucket.store.size).toBe(0);
     const workerGet = await handleGetGeneratorShare(
       new Request(`${WORKER_ORIGIN}/api/generator-shares/${shareId}`),
-      { BUCKET: bucket },
+      { BUCKET: bucket, ANSWER_AGGREGATES: db },
       shareId,
     );
     expect(workerGet.status).toBe(200);
@@ -148,9 +238,9 @@ describe("Generator share portrait cross-layer contract", () => {
       labels: ["npc", "ally"],
     });
 
-    // Layer 3: Cloudflare Pages Function injects portrait OG metadata into shell HTML
+    // Layer 3: Cloudflare Pages Function misses R2, falls back to oracle-proxy with X-Codex-Share-Og: 1
     const { html: shellHtml } = injectShellOg(BASE_HTML);
-    const edgeOnRequest = createShareOgMiddleware();
+    const edgeOnRequest = createShareOgMiddleware({ fetch: workerFetch });
     const edgeRes = await edgeOnRequest({
       request: new Request(`https://codexcryptica.com/share/${shareId}`),
       params: { shareId },
@@ -161,6 +251,8 @@ describe("Generator share portrait cross-layer contract", () => {
           headers: { "content-type": "text/html; charset=utf-8" },
         }),
     });
+    // Preview fetch should not increment view count beyond the 1 public read above.
+    expect(rows.get(shareId)?.view_count).toBe(1);
     const edgeHtml = await edgeRes.text();
     expect(edgeHtml).toContain(
       `<meta property="og:image" content="${expectedPortrait}" />`,
@@ -194,7 +286,8 @@ describe("Generator share portrait cross-layer contract", () => {
   });
 
   it("rejects forged URLs, handles revocation across Worker and Edge, and falls back for unmatched NPCs", async () => {
-    const { bucket, shareService, pageSharing } = setupContractHarness();
+    const { bucket, rows, workerFetch, shareService, pageSharing } =
+      setupContractHarness();
 
     // Negative 1: Forged URLs rejected with 400 and never persisted
     await expect(
@@ -209,6 +302,7 @@ describe("Generator share portrait cross-layer contract", () => {
       }),
     ).rejects.toThrow(/Invalid share payload/i);
     expect(bucket.store.size).toBe(0);
+    expect(rows.size).toBe(0);
 
     // Negative 2: Unmatched NPC omits portraitUrl, uses allowlisted ogImage and SilhouetteGlyph
     const unmatched = await pageSharing.prepareCurrentOutputShare({
@@ -229,13 +323,13 @@ describe("Generator share portrait cross-layer contract", () => {
         ?.getAttribute("content"),
     ).toBe("https://assets.codexcryptica.com/screenshots/generator-npc.jpg");
 
-    // Negative 3: Revoking removes R2 snapshot so Worker returns 404 and Edge fails open to shell HTML
+    // Negative 3: Revoking marks D1 snapshot revoked so Worker returns 404 and Edge fails open to shell HTML
     await unmatched.cleanup();
     const afterRevoke = await shareService.get(unmatchedId);
     expect(afterRevoke).toBeNull();
 
     const { html: shellHtml } = injectShellOg(BASE_HTML);
-    const edgeRes = await createShareOgMiddleware()({
+    const edgeRes = await createShareOgMiddleware({ fetch: workerFetch })({
       request: new Request(`https://codexcryptica.com/share/${unmatchedId}`),
       params: { shareId: unmatchedId },
       env: { BUCKET: bucket },
