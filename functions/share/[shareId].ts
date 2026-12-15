@@ -2,8 +2,10 @@
  * Cloudflare Pages Function for `/share/:shareId` Open Graph & Twitter metadata (#5966).
  *
  * Reads immutable public share snapshots from R2 (`env.BUCKET`) — or falls back
- * to the `oracle-proxy` worker API when no R2 binding is present — and rewrites
- * `<head>` social tags before returning the static SPA fallback HTML.
+ * to the `oracle-proxy` worker API (sending `X-Codex-Share-Og: 1` so preview
+ * fetches do not inflate D1 view counts) when no R2 binding is present or R2
+ * misses — and rewrites `<head>` social tags before returning the static SPA
+ * fallback HTML.
  *
  * Fail-open: any missing snapshot, timeout, malformed JSON, or upstream error
  * preserves the origin response untouched (with `no-store` and `noindex`).
@@ -89,13 +91,18 @@ async function loadShareSnapshot(
   fetcher: typeof fetch,
   proxyOrigin: string,
 ): Promise<ShareOgInput | null> {
-  try {
-    if (env.BUCKET) {
+  if (env.BUCKET) {
+    try {
       const object = await env.BUCKET.get(`${SHARE_KEY_PREFIX}${shareId}.json`);
-      if (!object) return null;
-      return parseShareSnapshot(JSON.parse(await object.text()));
+      if (object) {
+        return parseShareSnapshot(JSON.parse(await object.text()));
+      }
+    } catch {
+      // Fall through to oracle-proxy D1 lookup on R2 error or miss.
     }
+  }
 
+  try {
     const timeoutSignal =
       typeof AbortSignal !== "undefined" &&
       typeof AbortSignal.timeout === "function"
@@ -104,7 +111,10 @@ async function loadShareSnapshot(
     const res = await fetcher(
       `${proxyOrigin}/api/generator-shares/${encodeURIComponent(shareId)}`,
       {
-        headers: { Accept: "application/json" },
+        headers: {
+          Accept: "application/json",
+          "X-Codex-Share-Og": "1",
+        },
         ...(timeoutSignal ? { signal: timeoutSignal } : {}),
       },
     );

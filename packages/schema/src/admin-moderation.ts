@@ -33,6 +33,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "artwork.catalogue-withdraw",
   "artwork.catalogue-reinstate",
   "artwork.gap-status",
+  "share.revoke",
 ] as const;
 
 export type AdminAuditAction = (typeof ADMIN_AUDIT_ACTIONS)[number];
@@ -47,8 +48,8 @@ export type AdminModerationReason = (typeof ADMIN_MODERATION_REASONS)[number];
 
 export const AdminAuditTargetSchema = z
   .object({
-    kind: z.enum(["backup", "published", "report", "artwork"]),
-    id: z.string().trim().min(1).max(200),
+    kind: z.enum(["backup", "published", "report", "artwork", "share"]),
+    id: z.string().trim().min(1).max(256),
     title: z.string().max(300).optional(),
   })
   .strict();
@@ -95,3 +96,74 @@ export const ReportStatusSchema = z
   .strict();
 
 export type ReportStatus = z.infer<typeof ReportStatusSchema>;
+
+export const ADMIN_SHARE_STATUSES = ["active", "revoked", "all"] as const;
+
+export const AdminShareStatusSchema = z.enum(ADMIN_SHARE_STATUSES);
+
+export type AdminShareStatus = z.infer<typeof AdminShareStatusSchema>;
+
+export const AdminSharesQuerySchema = z
+  .object({
+    status: AdminShareStatusSchema.default("all"),
+    generatorId: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .regex(/^[a-z0-9][a-z0-9-]*$/)
+      .optional(),
+    q: z.string().trim().min(1).max(120).optional(),
+    cursor: z.string().trim().min(1).max(400).optional(),
+    limit: z
+      .union([z.number(), z.string().regex(/^\d+$/)])
+      .transform((value) => Number(value))
+      .pipe(z.number().int().min(1).max(100))
+      .default(50),
+  })
+  .strict();
+
+export type AdminSharesQuery = z.infer<typeof AdminSharesQuerySchema>;
+
+export const AdminShareListItemSchema = z
+  .object({
+    shareId: z
+      .string()
+      .min(1)
+      .max(256)
+      .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/i),
+    generatorId: z.string().min(1).max(80),
+    title: z.string().min(1).max(200),
+    theme: z.string().max(80).nullable(),
+    createdAt: z.string().datetime(),
+    revokedAt: z.string().datetime().nullable(),
+    viewCount: z.number().int().min(0),
+    lastViewedAt: z.string().datetime().nullable(),
+    status: z.enum(["active", "revoked"]),
+  })
+  .strict();
+
+export type AdminShareListItem = z.infer<typeof AdminShareListItemSchema>;
+
+export const AdminSharesResponseSchema = z
+  .object({
+    items: z.array(AdminShareListItemSchema),
+    cursor: z.string().nullable(),
+  })
+  .strict();
+
+export type AdminSharesResponse = z.infer<typeof AdminSharesResponseSchema>;
+
+export const AdminShareDeleteResponseSchema = z
+  .object({
+    revoked: z.literal(true),
+    alreadyRevoked: z.boolean().optional(),
+    revokedAt: z.string().datetime().nullable().optional(),
+    source: z.enum(["d1", "r2"]),
+    auditFailed: z.literal(true).optional(),
+  })
+  .strict();
+
+export type AdminShareDeleteResponse = z.infer<
+  typeof AdminShareDeleteResponseSchema
+>;
