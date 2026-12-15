@@ -233,6 +233,9 @@ export interface HousePromptOptions {
   readonly variantIndex?: number;
   readonly identity?: NpcVisualIdentity | null;
   readonly composition?: Required<IntendedPortraitComposition>;
+  readonly lockedAxes?: Partial<
+    Pick<IntendedPortraitComposition, "age" | "physique" | "genderPresentation">
+  >;
 }
 
 export function planNpcHousePrompt(

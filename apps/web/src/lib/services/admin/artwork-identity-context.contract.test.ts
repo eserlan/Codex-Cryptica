@@ -55,6 +55,9 @@ const FILIPINO_IDENTITY = {
   attireAndAccessories: "tailored charcoal blazer over crisp collar",
 };
 
+const FILIPINO_LLM_PROMPT =
+  "Painterly tabletop RPG character illustration, vertical 3:4 portrait: An adult female Filipino official in her early thirties, lean poised build, oval face, warm dark eyes, defined cheekbones, wavy black hair pinned at the nape, medium-brown skin with a faint chin mole, wearing a tailored charcoal blazer over a crisp collar, seated behind a desk, waist-up half-body framing, eye-level camera angle, focused expression, warm ambient lighting. Cohesive contemporary palette. No text, watermarks, borders or UI.";
+
 function requestedIdentityContext(
   facet: "nationality" | "complexion",
   value: string,
@@ -253,8 +256,11 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
               {
                 message: {
                   content: JSON.stringify({
-                    ...FILIPINO_IDENTITY,
-                    speciesTraits: null,
+                    prompt: FILIPINO_LLM_PROMPT,
+                    identity: {
+                      ...FILIPINO_IDENTITY,
+                      speciesTraits: null,
+                    },
                   }),
                 },
               },
@@ -310,16 +316,11 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
     expect(capturedUserPrompts[0]).toContain("Archetype: official");
     expect(capturedUserPrompts[0]).not.toMatch(/apolonia|dizon|manila/i);
 
-    const enrichedPlan = planNpcHousePrompt(seed, {
-      catalogue: [],
-      variantIndex: 0,
-      identity: enriched.identity!,
-      composition: planned.plan.composition,
-    });
-    expect(enrichedPlan.prompt).toContain("Filipino official");
+    const enrichedPrompt = enriched.prompt!;
+    expect(enrichedPrompt).toBe(FILIPINO_LLM_PROMPT);
 
     const generated = await studio.generate(ADMIN_TOKEN, {
-      prompt: enrichedPlan.prompt,
+      prompt: enrichedPrompt,
       orientation: "portrait",
       quality: "high",
       proposalKey: seed.key,
@@ -328,10 +329,7 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
       visualIdentityMeta: enriched.meta,
     });
     expect(generated.image).toBe("AQID");
-    expect(capturedImagePrompts[0]).toContain("Filipino official");
-    expect(capturedImagePrompts[0]).toContain(
-      "wavy black hair pinned at the nape",
-    );
+    expect(capturedImagePrompts[0]).toBe(FILIPINO_LLM_PROMPT);
 
     const assetId = nextFreeId(seed, new Set());
     const display = await studio.uploadVariant(
@@ -358,7 +356,7 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
       seed,
       id: assetId,
       alt: "Filipino official portrait.",
-      prompt: enrichedPlan.prompt,
+      prompt: enrichedPrompt,
       model: generated.model,
       intendedComposition: planned.plan.composition,
       intendedIdentity: toIntendedIdentityProvenance(seed.identityContext),
@@ -522,22 +520,30 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
     const repairFetch = vi.fn(async (url: string) => {
       if (url.endsWith("/chat/completions")) {
         attempt += 1;
-        const candidateIdentity =
+        const candidatePayload =
           attempt === 1
             ? {
-                ...FILIPINO_IDENTITY,
-                complexionAndMarks: "pale porcelain skin",
-                speciesTraits: null,
+                prompt:
+                  "Painterly tabletop RPG character illustration, vertical 3:4 portrait: An adult female elf British and Filipino official in her early thirties, pale porcelain skin, wavy black hair, tailored charcoal blazer, waist-up framing, eye-level camera angle, focused expression, warm ambient lighting. Cohesive fantasy palette. No text, watermarks, borders or UI.",
+                identity: {
+                  ...FILIPINO_IDENTITY,
+                  complexionAndMarks: "pale porcelain skin",
+                  speciesTraits: "delicate pointed elf ears",
+                },
               }
             : {
-                ...FILIPINO_IDENTITY,
-                complexionAndMarks: "warm olive skin with fine laugh lines",
-                speciesTraits: null,
+                prompt:
+                  "Painterly tabletop RPG character illustration, vertical 3:4 portrait: An adult female elf British and Filipino official in her early thirties, lean poised build, subtly pointed elf ears, oval face, warm dark eyes, wavy black hair pinned at the nape, warm olive skin with fine laugh lines, tailored charcoal blazer over crisp collar, waist-up framing, eye-level camera angle, focused expression, warm ambient lighting. Cohesive fantasy palette. No text, watermarks, borders or UI.",
+                identity: {
+                  ...FILIPINO_IDENTITY,
+                  complexionAndMarks: "warm olive skin with fine laugh lines",
+                  speciesTraits: "delicate pointed elf ears",
+                },
               };
         return new Response(
           JSON.stringify({
             choices: [
-              { message: { content: JSON.stringify(candidateIdentity) } },
+              { message: { content: JSON.stringify(candidatePayload) } },
             ],
           }),
           {
@@ -599,9 +605,13 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
               {
                 message: {
                   content: JSON.stringify({
-                    ...FILIPINO_IDENTITY,
-                    complexionAndMarks: "pale porcelain skin",
-                    speciesTraits: null,
+                    prompt:
+                      "Painterly tabletop RPG character illustration, vertical 3:4 portrait: An adult female elf British and Filipino official in her early thirties, pale porcelain skin, wavy black hair, tailored charcoal blazer, waist-up framing, eye-level angle, focused expression. Cohesive fantasy palette. No text, watermarks, borders or UI.",
+                    identity: {
+                      ...FILIPINO_IDENTITY,
+                      complexionAndMarks: "pale porcelain skin",
+                      speciesTraits: "delicate pointed elf ears",
+                    },
                   }),
                 },
               },

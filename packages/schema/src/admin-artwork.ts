@@ -42,11 +42,15 @@ const cue = z
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
   .max(64);
 export const NPC_VISUAL_IDENTITY_SCHEMA_VERSION = 1 as const;
-export const NPC_VISUAL_IDENTITY_SUPPORTED_PROMPT_VERSIONS = [1, 2] as const;
-export const NPC_VISUAL_IDENTITY_PROMPT_VERSION = 2 as const;
+export const NPC_VISUAL_IDENTITY_SUPPORTED_PROMPT_VERSIONS = [1, 2, 3] as const;
+export const NPC_VISUAL_IDENTITY_PROMPT_VERSION = 3 as const;
 export type NpcVisualIdentityPromptVersion =
   (typeof NPC_VISUAL_IDENTITY_SUPPORTED_PROMPT_VERSIONS)[number];
 export const NPC_VISUAL_IDENTITY_MAX_BYTES = 1200;
+export const NPC_PORTRAIT_PROMPT_MIN_CHARS = 120;
+export const NPC_PORTRAIT_PROMPT_MAX_CHARS = 1400;
+export const NPC_PREVIOUS_IDENTITY_SUMMARY_MAX_CHARS = 400;
+export const NPC_COLLECTION_SUMMARY_MAX_CHARS = 600;
 export const NPC_VISUAL_IDENTITY_SOURCES = ["llm", "fallback"] as const;
 export type NpcVisualIdentitySource =
   (typeof NPC_VISUAL_IDENTITY_SOURCES)[number];
@@ -91,7 +95,7 @@ export type AdminNpcVisualIdentity = z.infer<
 export const AdminNpcVisualIdentityMetaSchema = z
   .object({
     schemaVersion: z.literal(NPC_VISUAL_IDENTITY_SCHEMA_VERSION),
-    promptVersion: z.union([z.literal(1), z.literal(2)]),
+    promptVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     source: z.enum(NPC_VISUAL_IDENTITY_SOURCES),
     model: z.string().trim().min(1).max(120).optional(),
     fallbackReason: z.enum(NPC_VISUAL_IDENTITY_FALLBACK_REASONS).optional(),
@@ -129,12 +133,25 @@ export const NpcIdentityProposalSchema = z
   })
   .strict();
 
+export function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+const noControlChars = (value: string): boolean => !hasControlChars(value);
+
 export const NpcIdentityClausesSchema = z
   .object({
     pose: identityField(240),
     framing: identityField(160),
     cameraAngle: identityField(160),
     expression: identityField(160),
+    age: identityField(100).nullable().optional(),
+    physique: identityField(120).optional(),
+    genderPresentation: identityField(80).nullable().optional(),
     lightingMood: identityField(160).nullable().optional(),
   })
   .strict();
@@ -144,7 +161,22 @@ export const NpcIdentityCandidateSchema = z
     proposal: NpcIdentityProposalSchema,
     composition: NpcIdentityCompositionSchema,
     clauses: NpcIdentityClausesSchema.optional(),
-    previousIdentitySummary: z.string().trim().min(1).max(200).optional(),
+    previousIdentitySummary: z
+      .string()
+      .trim()
+      .min(1)
+      .max(NPC_PREVIOUS_IDENTITY_SUMMARY_MAX_CHARS)
+      .optional(),
+    collectionSummary: z
+      .string()
+      .trim()
+      .min(1)
+      .max(NPC_COLLECTION_SUMMARY_MAX_CHARS)
+      .refine(noControlChars, {
+        message: "Collection summary cannot contain control characters",
+      })
+      .optional(),
+    preservedIdentity: AdminNpcVisualIdentitySchema.optional(),
   })
   .strict();
 export type NpcIdentityCandidateInput = z.infer<
@@ -161,6 +193,7 @@ export type ArtworkIdentityRequest = z.infer<
 export const ArtworkGenerateRequestSchema = z
   .object({
     prompt: z.string().trim().min(1).max(4000),
+    promptEdited: z.boolean().optional(),
     orientation: z.enum(["portrait", "landscape"]),
     quality: z.enum(["medium", "high"]),
     proposalKey: z.string().trim().min(1).max(512),

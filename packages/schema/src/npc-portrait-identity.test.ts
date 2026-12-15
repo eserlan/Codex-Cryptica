@@ -4,6 +4,9 @@ import {
   assemblePortraitFromClauses,
   buildNpcSubjectText,
   buildNpcVisualIdentityMessages,
+  getNpcVisualIdentityJsonSchema,
+  summarizeNpcVisualIdentity,
+  validateNpcPortraitEnrichment,
   validateNpcVisualIdentity,
   type PortraitProposalLike,
 } from "./npc-portrait-identity";
@@ -286,5 +289,431 @@ describe("npc portrait identity messages, validation, and subject assembly (#596
       { includeExplicitAppearance: false },
     );
     expect(strippedSubject).toBe("Filipino official");
+  });
+});
+
+describe("v3 portrait enrichment schema, messages, summary, and validation (#5975)", () => {
+  const validPromptFor = (body: string, genre = "fantasy") =>
+    `Painterly tabletop RPG character illustration, vertical 3:4 portrait: ${body}. Cohesive ${genre} palette. No text, watermarks, borders or UI.`;
+
+  it("exposes an OpenAI-strict { prompt, identity } JSON schema without maxLength or $ref", () => {
+    const schema = getNpcVisualIdentityJsonSchema();
+    const serialized = JSON.stringify(schema);
+    expect(serialized).not.toContain("$ref");
+    expect(serialized).not.toContain("maxLength");
+    expect(schema.type).toBe("object");
+    expect(schema.additionalProperties).toBe(false);
+    expect(schema.required).toEqual(["prompt", "identity"]);
+    const idSchema = (
+      schema.properties as Record<string, Record<string, unknown>>
+    ).identity!;
+    expect(idSchema.additionalProperties).toBe(false);
+    expect(idSchema.required).toEqual([
+      "apparentAge",
+      "physique",
+      "presentation",
+      "faceMorphology",
+      "hairAndGrooming",
+      "complexionAndMarks",
+      "attireAndAccessories",
+      "speciesTraits",
+    ]);
+  });
+
+  it("summarizes all visual facets compactly within 400 chars and omits hardcoded exemplars in system prompt", () => {
+    const summary = summarizeNpcVisualIdentity(
+      makeIdentity({
+        apparentAge: "early forties",
+        faceMorphology:
+          "broad cheekbones, deep-set dark eyes, aquiline nose, determined chin, subtle crow's feet",
+        hairAndGrooming:
+          "thick silver-streaked black curls gathered in a loose low knot with brass pins",
+        complexionAndMarks:
+          "warm brown, unmarked skin with sun-weathered tone across the brow",
+        attireAndAccessories:
+          "waxed wool coat with brass buttons, leather satchel strap, and folded chart",
+      }),
+    );
+    expect(summary.length).toBeLessThanOrEqual(400);
+    expect(summary).toContain("age:");
+    expect(summary).toContain("face:");
+    expect(summary).toContain("hair:");
+    expect(summary).toContain("skin:");
+    expect(summary).toContain("gear:");
+    expect(summary).toContain("unmarked skin");
+
+    const messages = buildNpcVisualIdentityMessages({
+      genre: "fantasy",
+      archetype: "pirate+half-elf+rogue",
+      requiredPrimary: ["half-elf", "rogue", "pirate"],
+      requiredDemographic: ["female", "adult"],
+      optionalCues: ["cord", "knot", "cutlass"],
+      composition: {
+        ...BASE_COMPOSITION,
+        framing: "waist-up",
+      },
+      clauses: {
+        age: "adult",
+        genderPresentation: "female presentation",
+        physique: "lean, wiry build",
+        expression: "focused, composed expression",
+        pose: "leaning casually against a ship rail",
+        framing: "waist-up half-body framing",
+        cameraAngle: "eye-level camera angle",
+        lightingMood: "soft diffused overcast daylight",
+      },
+      collectionSummary:
+        "Collection NPCs (4, fantasy): overrepresented optional motifs to vary: facial scar (3/4).",
+    });
+    expect(messages[0]!.content).not.toMatch(
+      /\b(?:auburn|olive|amber|scar|braid|30s|sunburst)\b/i,
+    );
+    expect(messages[1]!.content).toContain(
+      "Required demographic cues: female, adult",
+    );
+    expect(messages[1]!.content).toContain(
+      "Required ancestry & role cues: half-elf, rogue, pirate",
+    );
+    expect(messages[1]!.content).toContain(
+      "Optional character, gear & setting cues",
+    );
+    expect(messages[1]!.content).toContain("Collection context");
+
+    const varyMessages = buildNpcVisualIdentityMessages({
+      genre: "fantasy",
+      archetype: "rogue",
+      requiredPrimary: ["rogue"],
+      requiredDemographic: ["female"],
+      optionalCues: [],
+      composition: { ...BASE_COMPOSITION, framing: "close-up" },
+      previousSummary: "should not appear when preservedIdentity is set",
+      collectionSummary: "should not appear when preservedIdentity is set",
+      preservedIdentity: makeIdentity(),
+    });
+    expect(varyMessages[1]!.content).toContain("Preserved character identity");
+    expect(varyMessages[1]!.content).not.toContain(
+      "Previous identity to avoid repeating",
+    );
+    expect(varyMessages[1]!.content).not.toContain("Collection context");
+  });
+
+  it("accepts #5975 halfling clerics A & B, dragonborn noble, ordinary unmarked skin, and natural cord/knot/cutlass prose", () => {
+    // Halfling Cleric A (standing, high-angle, three-quarter, boots without conflicting bare feet)
+    const clericAProposal: PortraitProposalLike = {
+      genre: "fantasy",
+      archetype: "halfling+cleric",
+      requiredPrimary: ["halfling", "cleric"],
+      requiredDemographic: ["female", "adult"],
+      optionalCues: ["lantern"],
+    };
+    const clericARes = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult female halfling cleric in her mid forties, sturdy build, rounded cheerful face with clear warm brown unmarked skin and dark cropped curls, wearing plain homespun vestments and sturdy leather boots while holding a hooded brass lantern, standing upright in three-quarter length framing from a subtle high-angle perspective, calm welcoming expression, soft warm lantern glow",
+        ),
+        identity: makeIdentity({
+          apparentAge: "mid forties",
+          physique: "sturdy, compact build",
+          faceMorphology: "rounded cheeks, warm brown eyes, broad bridge",
+          hairAndGrooming:
+            "short cropped dark curls tucked behind pointed ears",
+          complexionAndMarks: "warm brown, unmarked skin",
+          attireAndAccessories:
+            "homespun grey vestments, sturdy leather boots, brass lantern",
+          speciesTraits: "diminutive halfling stature and lightly pointed ears",
+        }),
+      },
+      clericAProposal,
+      {
+        composition: {
+          age: "adult",
+          genderPresentation: "female",
+          physique: "broad-stocky",
+          framing: "three-quarter",
+          cameraAngle: "high-angle",
+          lightingMood: "warm-ambient",
+        },
+      },
+    );
+    expect(clericARes.ok).toBe(true);
+
+    // Halfling Cleric B (working at a bench, side-profile, environmental framing)
+    const clericBProposal: PortraitProposalLike = {
+      genre: "fantasy",
+      archetype: "halfling+cleric",
+      requiredPrimary: ["halfling", "cleric"],
+      requiredDemographic: ["female", "adult"],
+      optionalCues: ["apron", "herbs", "bench"],
+    };
+    const clericBRes = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult female halfling cleric in her late fifties, weathered hands sorting dried herbs over a timber bench in a canvas apron over wool robes, silver-streaked black hair tied in a practical bun, ordinary clear olive skin, environmental three-quarter framing from an off-center side-profile camera angle, focused expression, diffused daylight",
+        ),
+        identity: makeIdentity({
+          apparentAge: "late fifties",
+          physique: "compact, steady build",
+          faceMorphology: "soft jaw, calm dark eyes, fine laugh lines",
+          hairAndGrooming: "silver-streaked black hair in a practical low bun",
+          complexionAndMarks: "ordinary clear olive skin",
+          attireAndAccessories:
+            "canvas apron over wool robes, bundles of herbs on timber bench",
+          speciesTraits: "halfling proportions",
+        }),
+      },
+      clericBProposal,
+      {
+        composition: {
+          age: "adult",
+          genderPresentation: "female",
+          physique: "average-build",
+          framing: "environmental-medium",
+          cameraAngle: "side-profile",
+          lightingMood: "overcast-soft",
+        },
+      },
+    );
+    expect(clericBRes.ok).toBe(true);
+
+    // Dragonborn noble
+    const dragonbornRes = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An aged male dragonborn noble in his late fifties, tall broad-shouldered scaled figure with burnished bronze snout, swept-back cranial ridges, and deep crimson silk mantle pinned with a tarnished family signet, seated at a carved timber table in waist-up half-body framing, eye-level camera angle, guarded gaze, rim lighting",
+        ),
+        identity: makeIdentity({
+          apparentAge: "late fifties",
+          physique: "broad-shouldered, imposing build",
+          presentation: "male",
+          faceMorphology:
+            "angular bronze-scaled muzzle, slit gold pupils, weathered brow ridges",
+          hairAndGrooming: "cleanly groomed cranial crests and horn-spurs",
+          complexionAndMarks:
+            "dull bronze scales with matte patina along the jaw",
+          attireAndAccessories:
+            "deep crimson velvet mantle, silver signet brooch, high collar",
+          speciesTraits:
+            "dragonborn scaled muzzle, sweeping cranial horns, clawed fingers",
+        }),
+      },
+      {
+        genre: "fantasy",
+        archetype: "dragonborn+noble",
+        requiredPrimary: ["dragonborn", "noble"],
+        requiredDemographic: ["male", "aged"],
+        optionalCues: [],
+      },
+      {
+        composition: {
+          age: "aged",
+          genderPresentation: "male",
+          physique: "broad-stocky",
+          framing: "waist-up",
+          cameraAngle: "eye-level",
+        },
+      },
+    );
+    expect(dragonbornRes.ok).toBe(true);
+
+    // Half-elf rogue with cord, knot, cutlass expressed in natural prose
+    const pirateRogueRes = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult female half-elf rogue in her twenties, lean wiry build, subtly pointed ears, dark brown wavy hair tucked under a salt-stained cap, ordinary unmarked tan skin, weathered canvas coat cinched with a knotted cord belt and curved cutlass at her hip, three-quarter framing, glancing over her shoulder, overcast daylight",
+        ),
+        identity: makeIdentity({
+          apparentAge: "mid twenties",
+          physique: "lean, wiry build",
+          faceMorphology: "narrow chin, alert grey eyes, straight nose",
+          hairAndGrooming:
+            "wavy dark brown hair tucked beneath a salt-stained cap",
+          complexionAndMarks: "ordinary unmarked tan skin",
+          attireAndAccessories:
+            "canvas coat with knotted cord sash and curved cutlass",
+          speciesTraits: "subtly tapered half-elf ears",
+        }),
+      },
+      {
+        genre: "pirate",
+        archetype: "half-elf+rogue",
+        requiredPrimary: ["half-elf", "rogue"],
+        requiredDemographic: ["female", "adult"],
+        optionalCues: ["cord", "knot", "cutlass"],
+      },
+      {
+        composition: {
+          age: "adult",
+          genderPresentation: "female",
+          physique: "lean-wiry",
+          framing: "three-quarter",
+          cameraAngle: "three-quarter-angle",
+        },
+      },
+    );
+    expect(pirateRogueRes.ok).toBe(true);
+  });
+
+  it("rejects punctuation artefacts, raw axis slugs, raw token dumps, out-of-crop feet/tails, and boots+bare-feet", () => {
+    const tieflingProposal: PortraitProposalLike = {
+      genre: "fantasy",
+      archetype: "tiefling+rogue",
+      requiredPrimary: ["tiefling", "rogue"],
+      requiredDemographic: ["androgynous", "adult"],
+      optionalCues: ["cord", "knot", "cutlass"],
+    };
+    const tieflingId = makeIdentity({
+      apparentAge: "early thirties",
+      physique: "lean, wiry build",
+      presentation: "androgynous",
+      speciesTraits: "curved horns and spade-tipped tail",
+    });
+
+    const badCloseUp = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "Adult, around 30., Androgynous tiefling rogue with focused-calm expression in tight close-up head-and-shoulders framing, bare furred feet in leather boots, long tail and coin pouch at waist, carrying cord knot cutlass",
+        ),
+        identity: tieflingId,
+      },
+      tieflingProposal,
+      {
+        composition: {
+          age: "adult",
+          genderPresentation: "androgynous",
+          physique: "lean-wiry",
+          framing: "close-up",
+          cameraAngle: "high-angle",
+          lightingMood: "overcast-soft",
+        },
+      },
+    );
+    expect(badCloseUp.ok).toBe(false);
+    if (!badCloseUp.ok) {
+      const joined = badCloseUp.issues.join("\n");
+      expect(joined).toContain("malformed punctuation");
+      expect(joined).toContain("internal composition axis slugs");
+      expect(joined).toContain("raw cue token dump");
+      expect(joined).toContain("boots and bare or furred feet");
+      expect(joined).toContain("out-of-frame");
+      expect(joined).toContain("tail");
+      expect(joined).toContain("coin pouch");
+    }
+
+    // Side-profile + front-facing conflict & overcast-soft + moonlit conflict
+    const conflictRes = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult androgynous tiefling rogue in waist-up framing, straight-on front-facing view under cold moonlit shadows, wearing knotted cord sash and steel cutlass",
+        ),
+        identity: tieflingId,
+      },
+      tieflingProposal,
+      {
+        composition: {
+          age: "adult",
+          genderPresentation: "androgynous",
+          physique: "lean-wiry",
+          framing: "waist-up",
+          cameraAngle: "side-profile",
+          lightingMood: "overcast-soft",
+        },
+      },
+    );
+    expect(conflictRes.ok).toBe(false);
+    if (!conflictRes.ok) {
+      expect(conflictRes.issues.join(" ")).toMatch(/side-profile/i);
+      expect(conflictRes.issues.join(" ")).toMatch(/overcast-soft/i);
+    }
+  });
+
+  it("enforces Apolonia nationality, explicit appearance facets, and preservedIdentity consistency across prompt and identity", () => {
+    const apoloniaContext = makeContext({
+      nationality: {
+        requirement: "requested",
+        values: ["filipino"],
+        status: "explicit",
+      },
+      complexion: {
+        requirement: "requested",
+        value: "dark-brown",
+        status: "explicit",
+      },
+      hairColour: {
+        requirement: "requested",
+        values: ["black"],
+        status: "explicit",
+      },
+    });
+    const apoloniaProposal: PortraitProposalLike = {
+      genre: "contemporary",
+      archetype: "forensic-accountant",
+      requiredPrimary: ["forensic-accountant"],
+      requiredDemographic: ["adult", "female"],
+      optionalCues: [],
+      identityContext: apoloniaContext,
+    };
+    const apoloniaId = makeIdentity({
+      complexionAndMarks: "rich dark-brown unmarked skin",
+      hairAndGrooming: "jet-black wavy hair pinned in a low chignon",
+      attireAndAccessories: "tailored charcoal blazer and audit lanyard",
+    });
+
+    // Missing nationality in prompt -> rejected
+    const missingNationality = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult female forensic accountant in her early thirties with rich dark-brown unmarked skin and jet-black hair, tailored charcoal blazer, medium close-up chest-up framing, eye-level camera angle",
+          "contemporary",
+        ),
+        identity: apoloniaId,
+      },
+      apoloniaProposal,
+      { composition: { ...BASE_COMPOSITION, framing: "medium-close" } },
+    );
+    expect(missingNationality.ok).toBe(false);
+
+    // Valid Apolonia prompt -> accepted
+    const validApolonia = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult female Filipino forensic accountant in her early thirties with rich dark-brown unmarked skin and jet-black wavy hair pinned in a low chignon, tailored charcoal blazer, medium close-up chest-up framing, eye-level camera angle",
+          "contemporary",
+        ),
+        identity: apoloniaId,
+      },
+      apoloniaProposal,
+      { composition: { ...BASE_COMPOSITION, framing: "medium-close" } },
+    );
+    expect(validApolonia.ok).toBe(true);
+
+    // Vary composition drift against preservedIdentity (on open visual facets) -> rejected
+    const openVisualProposal: PortraitProposalLike = {
+      ...apoloniaProposal,
+      identityContext: makeContext({
+        nationality: apoloniaContext.facets.nationality,
+      }),
+    };
+    const driftedVariation = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult female Filipino forensic accountant in her fifties with pale porcelain skin and blonde hair, tailored charcoal blazer, waist-up framing, low-angle perspective",
+          "contemporary",
+        ),
+        identity: makeIdentity({
+          apparentAge: "mid fifties",
+          complexionAndMarks: "pale porcelain skin",
+          hairAndGrooming: "shoulder-length blonde hair",
+        }),
+      },
+      openVisualProposal,
+      {
+        composition: { ...BASE_COMPOSITION, framing: "waist-up" },
+        preservedIdentity: apoloniaId,
+      },
+    );
+    expect(driftedVariation.ok).toBe(false);
+    if (!driftedVariation.ok) {
+      expect(driftedVariation.issues.join(" ")).toMatch(/preservedIdentity/i);
+    }
   });
 });

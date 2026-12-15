@@ -13,7 +13,7 @@ import {
   buildNpcVisualIdentityMessages,
   extractExplicitAncestry,
   getNpcVisualIdentityJsonSchema,
-  validateNpcVisualIdentity,
+  validateNpcPortraitEnrichment,
   type IdentityValidationContext,
   type NpcIdentityCandidateData,
 } from "../../../../packages/schema/src/npc-portrait-identity";
@@ -25,13 +25,13 @@ import {
   type AdminArtworkEnv,
 } from "./admin-artwork-http";
 import { createProviderResolver } from "./llm/provider-resolver";
-import type { LlmMessage } from "./llm/types";
+import type { LlmMessage, LlmUsage } from "./llm/types";
 import { enforceAdminArtworkGenerateRateLimit } from "./rate-limiting";
 
 export const IDENTITY_TIMEOUT_MS = 30_000;
 export const IDENTITY_PRIMARY_TIMEOUT_MS = 20_000;
 export const MAX_IDENTITY_ATTEMPTS = 2;
-const MAX_IDENTITY_BODY_BYTES = 8 * 1024;
+const MAX_IDENTITY_BODY_BYTES = 12 * 1024;
 const MIN_REPAIR_BUDGET_MS = 150;
 
 function providerAttemptTimeoutMs(
@@ -48,11 +48,13 @@ function providerAttemptTimeoutMs(
 export type EnrichNpcIdentityResult =
   | {
       readonly status: "ready";
+      readonly prompt: string;
       readonly identity: AdminNpcVisualIdentity;
       readonly meta: AdminNpcVisualIdentityMeta;
     }
   | {
       readonly status: "fallback";
+      readonly prompt: null;
       readonly identity: null;
       readonly meta: AdminNpcVisualIdentityMeta;
     }
@@ -60,11 +62,21 @@ export type EnrichNpcIdentityResult =
       readonly status: "aborted";
     };
 
+export interface EnrichNpcIdentityAttemptTelemetry {
+  readonly attempt: number;
+  readonly modelKey: string;
+  readonly usage?: LlmUsage;
+  readonly latencyMs: number;
+  readonly valid: boolean;
+  readonly issues?: readonly string[];
+}
+
 export interface EnrichNpcIdentityDeps {
   readonly fetchImpl?: typeof fetch;
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
   readonly now?: () => number;
+  readonly onAttempt?: (telemetry: EnrichNpcIdentityAttemptTelemetry) => void;
 }
 
 function fallbackResult(
@@ -72,6 +84,7 @@ function fallbackResult(
 ): EnrichNpcIdentityResult {
   return {
     status: "fallback",
+    prompt: null,
     identity: null,
     meta: {
       schemaVersion: NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
@@ -145,7 +158,10 @@ function toEngineCandidate(candidate: {
     identityContext?: ProposalIdentityContextData;
   };
   composition: NpcIdentityCandidateInput["composition"];
+  clauses?: NpcIdentityCandidateInput["clauses"];
   previousIdentitySummary?: string;
+  collectionSummary?: string;
+  preservedIdentity?: AdminNpcVisualIdentity;
 }): NpcIdentityCandidateData {
   return {
     genre: candidate.proposal.genre,
@@ -157,6 +173,16 @@ function toEngineCandidate(candidate: {
       ? { identityContext: candidate.proposal.identityContext }
       : {}),
     composition: candidate.composition,
+    ...(candidate.clauses ? { clauses: candidate.clauses } : {}),
+    ...(candidate.previousIdentitySummary
+      ? { previousSummary: candidate.previousIdentitySummary }
+      : {}),
+    ...(candidate.collectionSummary
+      ? { collectionSummary: candidate.collectionSummary }
+      : {}),
+    ...(candidate.preservedIdentity
+      ? { preservedIdentity: candidate.preservedIdentity }
+      : {}),
   };
 }
 
@@ -169,11 +195,11 @@ function buildRepairMessages(
     ...messages,
     {
       role: "assistant",
-      content: JSON.stringify(content).slice(0, 1400),
+      content: JSON.stringify(content).slice(0, 2800),
     },
     {
       role: "user",
-      content: `Your previous JSON failed visual-identity validation: ${issues.join("; ")}. Return a corrected JSON object matching all constraints and under 1,200 bytes.`,
+      content: `Your previous JSON failed portrait enrichment validation: ${issues.join("; ")}. Return a corrected JSON object with "prompt" (120-1,400 chars cohesive 3:4 portrait prose ending with "No text, watermarks, borders or UI.") and "identity" (under 1,200 bytes) matching all constraints.`,
     },
   ];
 }
@@ -207,12 +233,16 @@ async function attemptIdentityResolution(options: {
   readonly callerSignal: AbortSignal | undefined;
   readonly timeoutSignal: AbortSignal;
   readonly attemptTimeoutMs: number;
+  readonly attempt: number;
+  readonly now: () => number;
   readonly proposal: ReturnType<typeof toProposalInput>;
   readonly validationContext: IdentityValidationContext;
+  readonly onAttempt?: (telemetry: EnrichNpcIdentityAttemptTelemetry) => void;
 }): Promise<
   | { readonly kind: "done"; readonly result: EnrichNpcIdentityResult }
   | { readonly kind: "retry"; readonly repairMessages: LlmMessage[] }
 > {
+  const startedAt = options.now();
   const outcome = await options.resolver.resolve(
     {
       operation: "artwork-identity",
@@ -223,6 +253,7 @@ async function attemptIdentityResolution(options: {
     },
     "admin",
   );
+  const latencyMs = Math.max(0, options.now() - startedAt);
   if (!outcome.result.ok) {
     return {
       kind: "done",
@@ -234,22 +265,32 @@ async function attemptIdentityResolution(options: {
       ),
     };
   }
-  const validation = validateNpcVisualIdentity(
+  const modelKey = outcome.modelKey ?? outcome.result.response.modelKey;
+  const validation = validateNpcPortraitEnrichment(
     outcome.result.response.content,
     options.proposal,
     options.validationContext,
   );
+  options.onAttempt?.({
+    attempt: options.attempt,
+    modelKey,
+    usage: outcome.result.response.usage,
+    latencyMs,
+    valid: validation.ok,
+    ...(validation.ok ? {} : { issues: validation.issues }),
+  });
   if (validation.ok) {
     return {
       kind: "done",
       result: {
         status: "ready",
-        identity: validation.value,
+        prompt: validation.value.prompt,
+        identity: validation.value.identity,
         meta: {
           schemaVersion: NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
           promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
           source: "llm",
-          model: outcome.modelKey ?? outcome.result.response.modelKey,
+          model: modelKey,
         },
       },
     };
@@ -276,6 +317,7 @@ async function runIdentityAttempts(options: {
   readonly hasBothProviders: boolean;
   readonly proposal: ReturnType<typeof toProposalInput>;
   readonly validationContext: IdentityValidationContext;
+  readonly onAttempt?: (telemetry: EnrichNpcIdentityAttemptTelemetry) => void;
 }): Promise<EnrichNpcIdentityResult> {
   let messages = options.initialMessages;
   for (let attempt = 1; attempt <= MAX_IDENTITY_ATTEMPTS; attempt += 1) {
@@ -296,8 +338,11 @@ async function runIdentityAttempts(options: {
         remainingMs,
         options.hasBothProviders,
       ),
+      attempt,
+      now: options.now,
       proposal: options.proposal,
       validationContext: options.validationContext,
+      onAttempt: options.onAttempt,
     });
     if (step.kind === "done") return step.result;
     if (
@@ -364,7 +409,11 @@ export async function enrichNpcVisualIdentity(
             ? { identityContext: candidate.identityContext }
             : {}),
         },
+        ...(candidate.preservedIdentity
+          ? { preservedIdentity: candidate.preservedIdentity }
+          : {}),
       },
+      onAttempt: deps.onAttempt,
     });
   } finally {
     clearTimeout(budgetTimer);
@@ -438,6 +487,7 @@ export async function handleAdminArtworkIdentity(
     request,
     {
       status: result.status,
+      prompt: result.prompt,
       identity: result.identity,
       meta: result.meta,
     },

@@ -661,28 +661,38 @@ describe("admin artwork: generate", () => {
     });
     expect(contradictoryFetch).not.toHaveBeenCalled();
 
-    // 2. npcCandidate without visualIdentity -> enriches inline via chat/completions then generates image
+    // 2. npcCandidate without visualIdentity -> enriches inline via chat/completions and uses LLM prompt directly
+    const inlinePrompt =
+      "Painterly tabletop RPG character illustration, vertical 3:4 portrait: A middle-aged female smith in her late forties with a broad-shouldered sturdy build, square jaw, warm hazel eyes, chestnut braid with an iron pin, soot-smudged olive skin, wearing a waxed leather apron over rolled linen tunic, side view working at craft gear in three-quarter framing, subtle low-angle perspective, focused expression, warm ambient glow. Cohesive fantasy palette. No text, watermarks, borders or UI.";
     const inlineEnv = makeEnv();
-    const inlineFetch = vi.fn(async (url: RequestInfo | URL) => {
-      if (String(url).includes("/v1/chat/completions")) {
-        return new Response(
-          JSON.stringify({
-            choices: [
-              {
-                message: {
-                  content: JSON.stringify({
-                    ...suppliedIdentity,
-                    speciesTraits: null,
-                  }),
+    const inlineFetch = vi.fn(
+      async (url: RequestInfo | URL, init?: RequestInit) => {
+        if (String(url).includes("/v1/chat/completions")) {
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({
+                      prompt: inlinePrompt,
+                      identity: {
+                        ...suppliedIdentity,
+                        speciesTraits: null,
+                      },
+                    }),
+                  },
                 },
-              },
-            ],
-          }),
-          { status: 200 },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        expect(JSON.parse(String(init?.body ?? "{}")).prompt).toBe(
+          inlinePrompt,
         );
-      }
-      return new Response(JSON.stringify({ data: [{ b64_json: "BAUG" }] }));
-    });
+        return new Response(JSON.stringify({ data: [{ b64_json: "BAUG" }] }));
+      },
+    );
     const inlineRes = await handleAdminArtworkGenerate(
       new Request("https://example.test/api/admin/artwork/generate", {
         method: "POST",
@@ -700,14 +710,45 @@ describe("admin artwork: generate", () => {
     expect(inlineBody.visualIdentity).toEqual(suppliedIdentity);
     expect(inlineBody.identityMeta).toEqual({
       schemaVersion: 1,
-      promptVersion: 2,
+      promptVersion: 3,
       source: "llm",
       model: "luna-fast",
     });
-    expect(inlineBody.prompt).toContain("square jaw, warm hazel eyes");
+    expect(inlineBody.prompt).toBe(inlinePrompt);
     expect(inlineFetch).toHaveBeenCalledTimes(2);
     // Audit entry still omits identity/prompt prose
     expect(JSON.stringify(auditActions(inlineEnv))).not.toContain("square jaw");
+
+    // 2b. promptEdited: true skips inline LLM enrichment and preserves manual prompt verbatim
+    const editedEnv = makeEnv();
+    const editedFetch = vi.fn(
+      async (url: RequestInfo | URL, init?: RequestInit) => {
+        expect(String(url)).toContain("/v1/images/generations");
+        expect(JSON.parse(String(init?.body ?? "{}")).prompt).toBe(
+          "Operator custom hand-edited portrait prompt.",
+        );
+        return new Response(JSON.stringify({ data: [{ b64_json: "EDIT" }] }));
+      },
+    );
+    const editedRes = await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        body: JSON.stringify({
+          ...valid,
+          prompt: "Operator custom hand-edited portrait prompt.",
+          promptEdited: true,
+          npcCandidate,
+        }),
+      }),
+      editedEnv,
+      editedFetch as unknown as typeof fetch,
+    );
+    expect(editedRes.status).toBe(200);
+    expect(await editedRes.json()).toEqual({
+      image: "EDIT",
+      model: ARTWORK_IMAGE_MODEL,
+    });
+    expect(editedFetch).toHaveBeenCalledTimes(1);
 
     // 3. Inline enrichment failure never blocks gpt-image-2
     const fallbackEnv = makeEnv();
@@ -735,7 +776,7 @@ describe("admin artwork: generate", () => {
       visualIdentity: null,
       identityMeta: {
         schemaVersion: 1,
-        promptVersion: 2,
+        promptVersion: 3,
         source: "fallback",
         fallbackReason: "upstream-error",
       },

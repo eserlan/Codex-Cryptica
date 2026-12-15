@@ -220,10 +220,14 @@ function makeServices(
       return { ok: true, assetId, auditFailed: false };
     });
 
+  const LLM_ENRICHED_PROMPT =
+    "Painterly tabletop RPG character illustration, vertical 3:4 portrait: An adult female Filipino human farmer in her early thirties, sturdy build, warm dark eyes and weathered smile lines, braided black hair tucked under a woven sun hat, medium-brown sun-tanned unmarked skin, linen tunic and muddy leather apron, working outdoors in three-quarter framing, eye-level angle, diffused daylight. Cohesive fantasy palette. No text, watermarks, borders or UI.";
+
   const enrichIdentity = vi
     .spyOn(studioService, "enrichIdentity")
     .mockResolvedValue({
       status: "ready",
+      prompt: LLM_ENRICHED_PROMPT,
       identity: {
         apparentAge: "early thirties",
         physique: "sturdy build",
@@ -235,7 +239,7 @@ function makeServices(
       },
       meta: {
         schemaVersion: 1,
-        promptVersion: 2,
+        promptVersion: 3,
         source: "llm",
         model: "luna-fast",
       },
@@ -398,7 +402,9 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
     });
 
     // Vary composition & Enrich with AI
-    await fireEvent.click(screen.getByRole("button", { name: "Vary" }));
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Vary composition" }),
+    );
     await fireEvent.click(
       screen.getByRole("button", { name: "Enrich with AI" }),
     );
@@ -406,13 +412,21 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
       expect(services.enrichIdentity).toHaveBeenCalledTimes(1);
     });
     expect(drawer.textContent).toContain("luna-fast");
+    const promptInput = screen.getByLabelText(
+      "Image prompt",
+    ) as HTMLTextAreaElement;
+    expect(promptInput.value).toContain("weathered smile lines");
+    expect(screen.getByRole("button", { name: "New identity" })).toBeTruthy();
 
-    // 2-click Generate -> Publish
+    // 2-click Generate -> Regenerate Image -> Publish
     await fireEvent.click(
       screen.getByRole("button", { name: "Generate Image" }),
     );
     await screen.findByTestId("studio-preview");
     expect(services.generate).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole("button", { name: "Regenerate Image" }),
+    ).toBeTruthy();
 
     // Invalid catalogue ID blocks publish
     await fireEvent.input(idInput, { target: { value: "bad id" } });
@@ -553,5 +567,160 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
         { reviewer: "Mira", expectedRevision: 4 },
       );
     });
+  });
+
+  it("sends previousSummary & collectionSummary on New identity, preserves identity on Vary composition, preserves manual edits, and reuses prompt on Regenerate Image (#5975)", async () => {
+    const services = makeServices([makeGap()]);
+    const variedPrompt =
+      "Painterly tabletop RPG character illustration, vertical 3:4 portrait: The same Filipino human farmer in her early thirties, sturdy build, braided black hair under a woven sun hat, medium-brown skin, linen tunic and muddy apron, seated by a wooden fence in waist-up framing, low-angle perspective, warm afternoon glow. Cohesive fantasy palette. No text, watermarks, borders or UI.";
+    const secondIdentityPrompt =
+      "Painterly tabletop RPG character illustration, vertical 3:4 portrait: A distinct adult female Filipino human farmer in her late forties, lean build, short grey-streaked dark curls, clear warm brown unmarked skin, rough wool vest and woven basket, three-quarter framing, eye-level angle. Cohesive fantasy palette. No text, watermarks, borders or UI.";
+
+    services.enrichIdentity
+      .mockResolvedValueOnce({
+        status: "ready",
+        prompt:
+          "Painterly tabletop RPG character illustration, vertical 3:4 portrait: Initial Filipino human farmer in her early thirties, sturdy build, braided black hair, medium-brown skin, muddy apron, standing outdoors in three-quarter framing, eye-level angle. Cohesive fantasy palette. No text, watermarks, borders or UI.",
+        identity: {
+          apparentAge: "early thirties",
+          physique: "sturdy build",
+          presentation: "female",
+          faceMorphology: "warm dark eyes, round chin",
+          hairAndGrooming: "braided black hair tucked under a sun hat",
+          complexionAndMarks: "medium-brown sun-tanned skin",
+          attireAndAccessories: "linen tunic and muddy leather apron",
+        },
+        meta: {
+          schemaVersion: 1,
+          promptVersion: 3,
+          source: "llm",
+          model: "luna-fast",
+        },
+        auditFailed: false,
+      })
+      .mockResolvedValueOnce({
+        status: "ready",
+        prompt: variedPrompt,
+        identity: {
+          apparentAge: "early thirties",
+          physique: "sturdy build",
+          presentation: "female",
+          faceMorphology: "warm dark eyes, round chin",
+          hairAndGrooming: "braided black hair tucked under a sun hat",
+          complexionAndMarks: "medium-brown sun-tanned skin",
+          attireAndAccessories: "linen tunic and muddy leather apron",
+        },
+        meta: {
+          schemaVersion: 1,
+          promptVersion: 3,
+          source: "llm",
+          model: "luna-fast",
+        },
+        auditFailed: false,
+      })
+      .mockResolvedValueOnce({
+        status: "ready",
+        prompt: secondIdentityPrompt,
+        identity: {
+          apparentAge: "late forties",
+          physique: "lean, wiry build",
+          presentation: "female",
+          faceMorphology: "sharp cheekbones, hazel eyes",
+          hairAndGrooming: "short grey-streaked dark curls",
+          complexionAndMarks: "clear warm brown unmarked skin",
+          attireAndAccessories: "rough wool vest and woven basket",
+        },
+        meta: {
+          schemaVersion: 1,
+          promptVersion: 3,
+          source: "llm",
+          model: "luna-fast",
+        },
+        auditFailed: false,
+      });
+
+    render(ArtworkCuration, {
+      props: {
+        token: "secret-token",
+        gapsService: services.gapsService,
+        catalogueService: services.catalogueService,
+        studioService: services.studioService,
+        storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+        identityStorage: memoryStorage(),
+      },
+    });
+
+    await screen.findByTestId("gap-row");
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Generate in Studio" }),
+    );
+    await screen.findByTestId("artwork-studio-view");
+
+    // 1. Enrich with AI
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Enrich with AI" }),
+    );
+    await waitFor(() => {
+      expect(services.enrichIdentity).toHaveBeenCalledTimes(1);
+    });
+    const promptInput = screen.getByLabelText(
+      "Image prompt",
+    ) as HTMLTextAreaElement;
+    expect(promptInput.value).toContain("Initial Filipino human farmer");
+
+    // 2. Vary composition preserves identity and sends preservedIdentity
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Vary composition" }),
+    );
+    await waitFor(() => {
+      expect(services.enrichIdentity).toHaveBeenCalledTimes(2);
+    });
+    const varyReq = services.enrichIdentity.mock.calls[1]![1];
+    expect(varyReq.preservedIdentity).toMatchObject({
+      apparentAge: "early thirties",
+    });
+    expect(varyReq.clauses).toBeDefined();
+    expect(promptInput.value).toBe(variedPrompt);
+
+    // 3. New identity sends previousIdentitySummary + collectionSummary
+    await fireEvent.click(screen.getByRole("button", { name: "New identity" }));
+    await waitFor(() => {
+      expect(services.enrichIdentity).toHaveBeenCalledTimes(3);
+    });
+    const newIdReq = services.enrichIdentity.mock.calls[2]![1];
+    expect(newIdReq.previousIdentitySummary).toContain("age: early thirties");
+    expect(newIdReq.collectionSummary).toContain("Collection NPCs");
+    expect(promptInput.value).toBe(secondIdentityPrompt);
+
+    // 4. Manual edit + Regenerate Image preserves edited prompt verbatim
+    await fireEvent.input(promptInput, {
+      target: { value: "Operator custom manual prompt override." },
+    });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Generate Image" }),
+    );
+    await screen.findByTestId("studio-preview");
+    expect(services.generate).toHaveBeenLastCalledWith(
+      "secret-token",
+      expect.objectContaining({
+        prompt: "Operator custom manual prompt override.",
+        promptEdited: true,
+      }),
+      expect.any(AbortSignal),
+    );
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Regenerate Image" }),
+    );
+    await waitFor(() => {
+      expect(services.generate).toHaveBeenCalledTimes(2);
+    });
+    expect(services.enrichIdentity).toHaveBeenCalledTimes(3);
+    expect(services.generate).toHaveBeenLastCalledWith(
+      "secret-token",
+      expect.objectContaining({
+        prompt: "Operator custom manual prompt override.",
+      }),
+      expect.any(AbortSignal),
+    );
   });
 });
