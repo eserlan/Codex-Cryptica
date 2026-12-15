@@ -136,6 +136,42 @@ describe("nextFreeId", () => {
       nextFreeId({ type: "npc", genre: "fantasy", primaryCues: [] }, new Set()),
     ).toBe("npc-fantasy-artwork-01");
   });
+
+  it("derives a bounded, valid, unoccupied ID when all 99 suffixes are occupied", () => {
+    const seed = makeMonsterSeed("fantasy");
+    const first = nextFreeId(seed, new Set());
+    const base = first.slice(0, -3);
+    const existing = new Set<string>();
+    for (let n = 1; n < 100; n++) {
+      existing.add(`${base}-${String(n).padStart(2, "0")}`);
+    }
+
+    const fallback = nextFreeId(seed, existing);
+    expect(existing.has(fallback)).toBe(false);
+    expect(fallback.length).toBeLessThanOrEqual(MAX_CATALOGUE_ID_LENGTH);
+    expect(ARTWORK_ID_PATTERN.test(fallback)).toBe(true);
+    expect(studioIdProblem(fallback, existing)).toBe("");
+
+    // Also verify when the primary ID already hits the exact 100-char limit.
+    const maxCue = `${"a".repeat(80)}-bbbb`;
+    const maxSeed: StudioSeed = {
+      ...blankStudioSeed("npc", "fantasy"),
+      primaryCues: [maxCue],
+    };
+    const maxFirst = nextFreeId(maxSeed, new Set());
+    expect(maxFirst.length).toBe(MAX_CATALOGUE_ID_LENGTH);
+    const maxBase = maxFirst.slice(0, -3);
+    const maxExisting = new Set<string>();
+    for (let n = 1; n < 100; n++) {
+      maxExisting.add(`${maxBase}-${String(n).padStart(2, "0")}`);
+    }
+
+    const maxFallback = nextFreeId(maxSeed, maxExisting);
+    expect(maxExisting.has(maxFallback)).toBe(false);
+    expect(maxFallback.length).toBeLessThanOrEqual(MAX_CATALOGUE_ID_LENGTH);
+    expect(ARTWORK_ID_PATTERN.test(maxFallback)).toBe(true);
+    expect(studioIdProblem(maxFallback, maxExisting)).toBe("");
+  });
 });
 
 describe("studioIdProblem", () => {
