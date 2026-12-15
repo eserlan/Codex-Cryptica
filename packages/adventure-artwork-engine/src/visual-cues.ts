@@ -11,15 +11,13 @@ import {
   isTimeCue,
   isTransientArtworkCue,
   isNpcPersonCue,
+  lookupArtworkAlias,
   normalizeArtworkCues,
   resolveArtworkSynonym,
+  type ArtworkAliases,
 } from "./cues";
 import { isCreatureCue, normalizeCreatureCue } from "./creature-cues";
-import {
-  ARTWORK_ALIASES,
-  ARTWORK_PHRASE_PATTERN,
-  KNOWN_ROLE_CUES,
-} from "./static-lexicon";
+import { ARTWORK_PHRASE_PATTERN, KNOWN_ROLE_CUES } from "./static-lexicon";
 
 const framing = new Set([
   "interior",
@@ -51,6 +49,7 @@ function isLocationCue(cue: string): boolean {
 /** Extract cue tokens from already visible text, preserving known compounds. */
 export function extractVisualCueTokens(
   sources: readonly (string | undefined)[],
+  aliases?: ArtworkAliases,
 ): string[] {
   const tokens: string[] = [];
   for (const source of sources) {
@@ -60,8 +59,8 @@ export function extractVisualCueTokens(
       .replace(ARTWORK_PHRASE_PATTERN, (match) => {
         const normalized = match.replace(/[\s-]+/g, " ");
         tokens.push(
-          ARTWORK_ALIASES.get(match) ??
-            ARTWORK_ALIASES.get(normalized) ??
+          lookupArtworkAlias(match, aliases) ??
+            lookupArtworkAlias(normalized, aliases) ??
             match,
         );
         return " ";
@@ -72,7 +71,9 @@ export function extractVisualCueTokens(
       if (
         !isKnownArtworkCue(token) &&
         parts.length > 1 &&
-        parts.every((part) => isKnownArtworkCue(resolveArtworkSynonym(part)))
+        parts.every((part) =>
+          isKnownArtworkCue(resolveArtworkSynonym(part, aliases)),
+        )
       ) {
         tokens.push(...parts);
       } else {
@@ -97,8 +98,9 @@ export interface TypedVisualCues {
 export function partitionVisualCues(
   type: ArtworkAsset["type"],
   values: readonly string[],
+  aliases?: ArtworkAliases,
 ): TypedVisualCues {
-  const known = normalizeArtworkCues(values, 128);
+  const known = normalizeArtworkCues(values, 128, aliases);
   if (type === "monster") {
     return {
       primaryCues: [...new Set(values.flatMap(normalizeCreatureCue))].slice(

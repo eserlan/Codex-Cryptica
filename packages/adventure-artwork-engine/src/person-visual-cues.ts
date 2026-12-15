@@ -1,4 +1,5 @@
 import {
+  isArtworkCue,
   isKnownArtworkCue,
   isNpcAgeCue,
   isNpcAncestryCue,
@@ -6,12 +7,13 @@ import {
   isNpcGenericRoleCue,
   isNpcPersonCue,
   isSettingCue,
+  lookupArtworkAlias,
+  NON_CUE_META_LABELS,
   normalizeArtworkCue,
-  normalizeArtworkCues,
   normalizeKnownArtworkCue,
   normalizeKnownArtworkCues,
+  type ArtworkAliases,
 } from "./cues";
-import { ARTWORK_ALIASES } from "./static-lexicon";
 import {
   extractVisualCueTokens,
   partitionVisualCues,
@@ -43,13 +45,18 @@ function isKnownPersonCompound(
   );
 }
 
-function normalizeCompoundLabel(collapsed: string): string[] | undefined {
+function normalizeCompoundLabel(
+  collapsed: string,
+  aliases?: ArtworkAliases,
+): string[] | undefined {
   if (!/\s/.test(collapsed)) return undefined;
   if (!/^[a-z -]+$/.test(collapsed)) return [];
-  const words = extractVisualCueTokens([collapsed]);
-  const known = words.map(normalizeKnownArtworkCue);
+  const words = extractVisualCueTokens([collapsed], aliases);
+  const known = words.map((word) => normalizeKnownArtworkCue(word, aliases));
   if (known.every((cue) => cue !== undefined)) {
-    return isKnownPersonCompound(known) ? words : [];
+    return isKnownPersonCompound(known)
+      ? known.filter((cue): cue is string => cue !== undefined)
+      : [];
   }
   const hasSettingWithoutPerson =
     known.some((cue) => cue !== undefined && isSettingCue(cue)) &&
@@ -57,17 +64,22 @@ function normalizeCompoundLabel(collapsed: string): string[] | undefined {
   return hasSettingWithoutPerson ? [] : undefined;
 }
 
-function normalizeStructuredLabel(label: string): string[] {
+function normalizeStructuredLabel(
+  label: string,
+  aliases?: ArtworkAliases,
+): string[] {
   const collapsed = label.trim().toLowerCase().replace(/\s+/g, " ");
   if (!collapsed) return [];
-  const aliased = ARTWORK_ALIASES.get(collapsed);
-  if (aliased) {
-    const normalized = normalizeArtworkCue(aliased);
-    return normalized ? [normalized] : [];
+  const aliased = lookupArtworkAlias(collapsed, aliases);
+  if (aliased !== undefined) {
+    const target = aliased.trim().toLowerCase();
+    return isArtworkCue(target) && !NON_CUE_META_LABELS.has(target)
+      ? [target]
+      : [];
   }
-  const compound = normalizeCompoundLabel(collapsed);
+  const compound = normalizeCompoundLabel(collapsed, aliases);
   if (compound) return compound;
-  const exact = normalizeArtworkCue(collapsed);
+  const exact = normalizeArtworkCue(collapsed, aliases);
   return exact ? [exact] : [];
 }
 
@@ -77,29 +89,46 @@ function normalizeStructuredLabel(label: string): string[] {
  * space-separated setting phrases ("old road", "dark forest") that contain no
  * known person cue.
  */
-function structuredLabelCues(labels: readonly string[]): string[] {
-  return normalizeArtworkCues(labels.flatMap(normalizeStructuredLabel), 100);
+function structuredLabelCues(
+  labels: readonly string[],
+  aliases?: ArtworkAliases,
+): string[] {
+  return [
+    ...new Set(
+      labels.flatMap((label) => normalizeStructuredLabel(label, aliases)),
+    ),
+  ].slice(0, 100);
 }
 
 /** Untrusted UI/Vault labels only retain known lexicon descriptors. */
-function knownLabelCues(labels: readonly string[]): string[] {
+function knownLabelCues(
+  labels: readonly string[],
+  aliases?: ArtworkAliases,
+): string[] {
   const tokens = labels.flatMap((label) => {
-    const exact = normalizeKnownArtworkCue(label);
+    const exact = normalizeKnownArtworkCue(label, aliases);
     if (exact) return [exact];
     if (!/^[a-z -]+$/i.test(label.trim())) return [];
-    const words = extractVisualCueTokens([label]);
-    return isKnownPersonCompound(words.map(normalizeKnownArtworkCue))
-      ? words
+    const words = extractVisualCueTokens([label], aliases);
+    const knownWords = words.map((word) =>
+      normalizeKnownArtworkCue(word, aliases),
+    );
+    return isKnownPersonCompound(knownWords)
+      ? knownWords.filter((cue): cue is string => cue !== undefined)
       : [];
   });
-  return normalizeKnownArtworkCues(tokens, 100);
+  return [...new Set(tokens)].slice(0, 100);
 }
 
 /** An unrecognised explicit descriptor is not a licence to substitute another role.
  * Return only a boolean; raw player-visible cue text is never added to matcher inputs. */
-export function hasUnmappedPersonCue(labels: readonly string[]): boolean {
+export function hasUnmappedPersonCue(
+  labels: readonly string[],
+  aliases?: ArtworkAliases,
+): boolean {
   return labels.some(
-    (label) => label.trim() && structuredLabelCues([label]).length === 0,
+    (label) =>
+      label.trim() && structuredLabelCues([label], aliases).length === 0,
   );
 }
 
@@ -127,6 +156,7 @@ export function projectPersonVisualCues(input: {
   labels?: readonly string[];
   names?: readonly (string | undefined)[];
   facts?: readonly string[];
+  aliases?: ArtworkAliases;
 }): TypedVisualCues {
   const blockedNameAliases = new Set(
     (input.names ?? [])
@@ -139,19 +169,26 @@ export function projectPersonVisualCues(input: {
       )
       .filter((slug) => slug.length > 0 && !isKnownArtworkCue(slug)),
   );
-  const structured = structuredLabelCues(input.structuredCues ?? []).filter(
-    (cue) => !blockedNameAliases.has(cue),
-  );
-  const labels = knownLabelCues(input.labels ?? []);
+  const structured = structuredLabelCues(
+    input.structuredCues ?? [],
+    input.aliases,
+  ).filter((cue) => !blockedNameAliases.has(cue));
+  const labels = knownLabelCues(input.labels ?? [], input.aliases);
   const names = normalizeKnownArtworkCues(
     extractVisualCueTokens(
       (input.names ?? []).map((name) => name && ownDescription(name)),
+      input.aliases,
     ),
     100,
+    input.aliases,
   );
   const facts = normalizeKnownArtworkCues(
-    extractVisualCueTokens((input.facts ?? []).map(ownDescription)),
+    extractVisualCueTokens(
+      (input.facts ?? []).map(ownDescription),
+      input.aliases,
+    ),
     100,
+    input.aliases,
   );
   const levels = [structured, labels, names, facts];
   const all = [...new Set(levels.flat())];

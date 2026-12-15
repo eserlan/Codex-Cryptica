@@ -16,6 +16,10 @@
   } from "@codex/adventure-artwork-engine/gaps-contract";
   import { AdminConsoleError } from "#lib/services/admin/admin-console.js";
   import {
+    ArtworkAliasesService,
+    type ArtworkCueAliasRow,
+  } from "#lib/services/admin/artwork-aliases.js";
+  import {
     ArtworkCatalogueService,
     type CatalogueAssetRow,
   } from "#lib/services/admin/artwork-catalogue.js";
@@ -38,6 +42,7 @@
     type StorageLike,
   } from "#lib/utils/runtime-deps.js";
   import ArtworkCatalogueView from "./ArtworkCatalogueView.svelte";
+  import ArtworkCueAliasesCard from "./ArtworkCueAliasesCard.svelte";
   import ArtworkGapsView from "./ArtworkGapsView.svelte";
   import ArtworkStudioView from "./ArtworkStudioView.svelte";
 
@@ -48,6 +53,7 @@
     gapsService = new ArtworkGapsService(),
     catalogueService = new ArtworkCatalogueService(),
     studioService = new ArtworkStudioService(),
+    aliasesService = new ArtworkAliasesService(),
     storage = browserStorage,
     identityStorage = browserSessionStorage,
   }: {
@@ -55,6 +61,7 @@
     gapsService?: ArtworkGapsService;
     catalogueService?: ArtworkCatalogueService;
     studioService?: ArtworkStudioService;
+    aliasesService?: ArtworkAliasesService;
     storage?: StorageLike | null;
     identityStorage?: StorageLike | null;
   } = $props();
@@ -67,9 +74,13 @@
   let gapItems = $state<ArtworkGapRow[]>([]);
   let gapTotals = $state({ openCount: 0, openHits: 0 });
   let catalogueItems = $state<CatalogueAssetRow[]>([]);
+  let aliasItems = $state<ArtworkCueAliasRow[]>([]);
   let loadingGaps = $state(false);
   let loadingCatalogue = $state(false);
+  let loadingAliases = $state(false);
   let loadError = $state("");
+  let aliasLoadError = $state("");
+  let aliasListGeneration = 0;
 
   let studioSeed = $state<StudioSeed>(blankStudioSeed("npc", "fantasy"));
   let lastFilters: {
@@ -124,9 +135,29 @@
     }
   }
 
+  async function refreshAliases() {
+    const generation = ++aliasListGeneration;
+    loadingAliases = true;
+    aliasLoadError = "";
+    try {
+      const res = await aliasesService.list(token);
+      if (generation === aliasListGeneration) aliasItems = res.items;
+    } catch (cause) {
+      if (generation === aliasListGeneration) {
+        aliasLoadError =
+          cause instanceof AdminConsoleError
+            ? cause.message
+            : "Could not load cue aliases.";
+      }
+    } finally {
+      if (generation === aliasListGeneration) loadingAliases = false;
+    }
+  }
+
   $effect(() => {
     void refreshGaps();
     void refreshCatalogue();
+    void refreshAliases();
   });
 
   function commitReviewer() {
@@ -234,6 +265,15 @@
       loading={loadingGaps}
       onopenstudio={openGapInStudio}
       onrefresh={refreshGaps}
+    />
+    <ArtworkCueAliasesCard
+      {aliasesService}
+      {token}
+      {reviewer}
+      items={aliasItems}
+      loading={loadingAliases}
+      loadError={aliasLoadError}
+      onrefresh={refreshAliases}
     />
   {:else if activeTab === "studio"}
     <ArtworkStudioView

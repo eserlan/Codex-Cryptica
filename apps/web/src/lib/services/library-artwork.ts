@@ -23,6 +23,12 @@ export async function libraryCatalogue() {
   return (await defaultArtworkCatalogue.get()) ?? [];
 }
 
+async function libraryAliases(): Promise<Readonly<Record<string, string>>> {
+  const { defaultArtworkCatalogue } =
+    await import("./adventure/artwork/default-artwork-catalogue");
+  return (await defaultArtworkCatalogue.getAliases?.()) ?? {};
+}
+
 // Generator route slugs can describe a place without using the vault category.
 function glyphSubject(subject: LibrarySubject) {
   const type = subject.type?.replace(/^dnd-|-generator$/g, "");
@@ -74,13 +80,14 @@ export async function resolveLibraryArt(
   )
     return fallback;
   try {
-    const [assets, { selectIllustration }] = await Promise.all([
+    const [assets, aliases, { selectIllustration }] = await Promise.all([
       libraryCatalogue(),
+      libraryAliases(),
       import("@codex/adventure-artwork-engine"),
     ]);
     const asset = subject.illustrationId
       ? assets.find((a) => a.id === subject.illustrationId)
-      : selectIllustration(assets, subject, theme);
+      : selectIllustration(assets, subject, theme, aliases);
     return asset ? { asset, ...fallback } : fallback;
   } catch {
     return fallback;

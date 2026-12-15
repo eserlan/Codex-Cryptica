@@ -1,5 +1,6 @@
 import {
   buildArtworkCatalogueReadiness,
+  parseArtworkAliases,
   parseCatalogue,
   type ArtworkAsset,
   type ReadyArtworkCatalogue,
@@ -13,6 +14,7 @@ interface LoadedCatalogue {
   assets: unknown;
   fingerprintAssets?: unknown;
   catalogueVersion?: string;
+  aliases?: unknown;
 }
 
 const isLoaded = (raw: unknown): raw is LoadedCatalogue =>
@@ -21,6 +23,7 @@ const isLoaded = (raw: unknown): raw is LoadedCatalogue =>
 /** Lazily loads reviewed metadata; invalid or unavailable data is retryable. */
 export class ArtworkCatalogueService {
   private cached: readonly ArtworkAsset[] | null = null;
+  private cachedAliases: Readonly<Record<string, string>> | null = null;
   private fingerprint: readonly ArtworkAsset[] | null = null;
   private catalogueVersionOverride: string | undefined = undefined;
   private inFlight: Promise<readonly ArtworkAsset[] | null> | null = null;
@@ -28,6 +31,15 @@ export class ArtworkCatalogueService {
 
   peek(): readonly ArtworkAsset[] | null {
     return this.cached;
+  }
+
+  peekAliases(): Readonly<Record<string, string>> | null {
+    return this.cachedAliases;
+  }
+
+  async getAliases(): Promise<Readonly<Record<string, string>>> {
+    await this.get();
+    return this.cachedAliases ?? {};
   }
 
   get(): Promise<readonly ArtworkAsset[] | null> {
@@ -40,6 +52,7 @@ export class ArtworkCatalogueService {
             ? raw
             : { assets: raw, fingerprintAssets: undefined };
           const parsed = parseCatalogue(loaded.assets);
+          const aliases = isLoaded(raw) ? parseArtworkAliases(raw.aliases) : {};
           this.catalogueVersionOverride =
             typeof loaded.catalogueVersion === "string" &&
             loaded.catalogueVersion.trim()
@@ -49,6 +62,7 @@ export class ArtworkCatalogueService {
             loaded.fingerprintAssets === undefined
               ? parsed
               : parseCatalogue(loaded.fingerprintAssets);
+          this.cachedAliases = aliases;
           this.cached = parsed;
           return parsed;
         })
@@ -67,6 +81,7 @@ export class ArtworkCatalogueService {
     return buildArtworkCatalogueReadiness(assets, {
       fingerprintAssets: this.fingerprint ?? assets,
       catalogueVersion: this.catalogueVersionOverride,
+      aliases: this.cachedAliases ?? {},
     });
   }
 }

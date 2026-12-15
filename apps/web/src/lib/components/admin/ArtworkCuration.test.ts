@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenCatalogueAsset } from "@codex/adventure-artwork-engine/gaps-contract";
 import type { StorageLike } from "#lib/utils/runtime-deps.js";
 import {
+  ArtworkAliasesService,
+  type ArtworkCueAliasRow,
+} from "#lib/services/admin/artwork-aliases.js";
+import {
   ArtworkCatalogueService,
   type CatalogueAssetRow,
 } from "#lib/services/admin/artwork-catalogue.js";
@@ -142,6 +146,32 @@ function makeServices(
     "https://w.test",
   );
   const studioService = new ArtworkStudioService(vi.fn(), "https://w.test");
+  const aliasesService = new ArtworkAliasesService(vi.fn(), "https://w.test");
+  let aliases: ArtworkCueAliasRow[] = [];
+
+  const listAliases = vi
+    .spyOn(aliasesService, "list")
+    .mockImplementation(async () => ({ items: [...aliases] }));
+  const upsertAlias = vi
+    .spyOn(aliasesService, "upsert")
+    .mockImplementation(async (_token, alias, canonicalCue, reviewer) => {
+      const item: ArtworkCueAliasRow = {
+        alias,
+        canonicalCue,
+        updatedAt: "2026-12-15T10:00:00.000Z",
+        updatedBy: reviewer ?? null,
+      };
+      aliases = [...aliases.filter((row) => row.alias !== alias), item].sort(
+        (a, b) => (a.alias < b.alias ? -1 : a.alias > b.alias ? 1 : 0),
+      );
+      return { ok: true, item, auditFailed: false };
+    });
+  const removeAlias = vi
+    .spyOn(aliasesService, "remove")
+    .mockImplementation(async (_token, alias) => {
+      aliases = aliases.filter((row) => row.alias !== alias);
+      return { ok: true, alias, auditFailed: false };
+    });
 
   const listGaps = vi
     .spyOn(gapsService, "list")
@@ -282,11 +312,15 @@ function makeServices(
     gapsService,
     catalogueService,
     studioService,
+    aliasesService,
     listGaps,
     setGapStatus,
     listCatalogue,
     saveCatalogue,
     removeCatalogue,
+    listAliases,
+    upsertAlias,
+    removeAlias,
     enrichIdentity,
     enhancePrompt,
     generate,
@@ -306,6 +340,7 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
       gapsService,
       catalogueService,
       studioService,
+      aliasesService,
       listGaps,
       setGapStatus,
     } = makeServices([
@@ -325,6 +360,7 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
         gapsService,
         catalogueService,
         studioService,
+        aliasesService,
         storage,
         identityStorage: memoryStorage(),
       },
@@ -382,6 +418,7 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
         gapsService: services.gapsService,
         catalogueService: services.catalogueService,
         studioService: services.studioService,
+        aliasesService: services.aliasesService,
         storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
         identityStorage: memoryStorage(),
       },
@@ -510,6 +547,7 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
         gapsService: services.gapsService,
         catalogueService: services.catalogueService,
         studioService: services.studioService,
+        aliasesService: services.aliasesService,
         storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
         identityStorage: memoryStorage(),
       },
@@ -659,6 +697,7 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
         gapsService: services.gapsService,
         catalogueService: services.catalogueService,
         studioService: services.studioService,
+        aliasesService: services.aliasesService,
         storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
         identityStorage: memoryStorage(),
       },
@@ -785,6 +824,7 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
         gapsService: services.gapsService,
         catalogueService: services.catalogueService,
         studioService: services.studioService,
+        aliasesService: services.aliasesService,
         storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
         identityStorage: memoryStorage(),
       },
@@ -947,5 +987,115 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
       promptEdited: true,
     });
     expect(services.generate.mock.calls[3]![1].promptCandidate).toBeUndefined();
+  });
+
+  it("lists, validates, adds, and deletes cue aliases inside the Cue Aliases card (#5991)", async () => {
+    const services = makeServices();
+    render(ArtworkCuration, {
+      props: {
+        token: "secret-token",
+        gapsService: services.gapsService,
+        catalogueService: services.catalogueService,
+        studioService: services.studioService,
+        aliasesService: services.aliasesService,
+        storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+        identityStorage: memoryStorage(),
+      },
+    });
+
+    await screen.findByTestId("artwork-cue-aliases-card");
+    expect(
+      screen.getByText("No custom cue aliases configured yet."),
+    ).toBeTruthy();
+
+    const aliasInput = screen.getByLabelText("Alias cue") as HTMLInputElement;
+    const canonicalInput = screen.getByLabelText(
+      "Canonical cue",
+    ) as HTMLInputElement;
+
+    // Inline validation rejects self-aliases and meta labels without calling backend
+    await fireEvent.input(aliasInput, { target: { value: "guard" } });
+    await fireEvent.input(canonicalInput, { target: { value: "guard" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Save alias" }));
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Alias and canonical cue must differ",
+    );
+    expect(services.upsertAlias).not.toHaveBeenCalled();
+
+    await fireEvent.input(aliasInput, { target: { value: "swashbuckler" } });
+    await fireEvent.input(canonicalInput, { target: { value: "pirate" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Save alias" }));
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Canonical cue cannot be a meta label",
+    );
+    expect(services.upsertAlias).not.toHaveBeenCalled();
+
+    // Valid alias saves, lists, and deletes
+    await fireEvent.input(aliasInput, { target: { value: "warrior" } });
+    await fireEvent.input(canonicalInput, { target: { value: "fighter" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Save alias" }));
+
+    const row = await screen.findByTestId("cue-alias-row");
+    expect(row.textContent).toContain("warrior");
+    expect(row.textContent).toContain("fighter");
+    expect(row.textContent).toContain("by Mira");
+    expect(services.upsertAlias).toHaveBeenCalledWith(
+      "secret-token",
+      "warrior",
+      "fighter",
+      "Mira",
+    );
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Delete alias warrior" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("cue-alias-row")).toBeNull(),
+    );
+    expect(services.removeAlias).toHaveBeenCalledWith(
+      "secret-token",
+      "warrior",
+      "Mira",
+    );
+  });
+
+  it("keeps the post-save alias list when the initial list request resolves late", async () => {
+    const services = makeServices();
+    let resolveInitial!: (value: { items: ArtworkCueAliasRow[] }) => void;
+    services.listAliases.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveInitial = resolve;
+        }),
+    );
+    render(ArtworkCuration, {
+      props: {
+        token: "secret-token",
+        gapsService: services.gapsService,
+        catalogueService: services.catalogueService,
+        studioService: services.studioService,
+        aliasesService: services.aliasesService,
+        storage: memoryStorage(),
+        identityStorage: memoryStorage(),
+      },
+    });
+
+    await screen.findByTestId("artwork-cue-aliases-card");
+    await fireEvent.input(screen.getByLabelText("Alias cue"), {
+      target: { value: "warrior" },
+    });
+    await fireEvent.input(screen.getByLabelText("Canonical cue"), {
+      target: { value: "fighter" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Save alias" }));
+
+    const savedRow = await screen.findByTestId("cue-alias-row");
+    expect(savedRow.textContent).toContain("warrior");
+    resolveInitial({ items: [] });
+    await waitFor(() =>
+      expect(screen.getByTestId("cue-alias-row").textContent).toContain(
+        "warrior",
+      ),
+    );
   });
 });
