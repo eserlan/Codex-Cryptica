@@ -5,17 +5,11 @@ import {
   RULE_REQUIRED_WORDS,
   artworkWordUsage,
   buildArtworkRelease,
-  compareArtworkReleaseImpact,
-  compareTestSubject,
-  getBundledArtworkVocabulary,
   parseArtworkVocabulary,
   resetActiveArtworkVocabulary,
   type ArtworkTagRow,
   type ArtworkWordRow,
 } from "../src/vocabulary";
-import { readyArtworkCatalogue } from "../src/demand-catalogue";
-import { ARTWORK_MATCHER_VERSION } from "../src/demand-telemetry";
-import { compiled, scarredRelease } from "./release-fixtures";
 
 afterEach(() => resetActiveArtworkVocabulary());
 
@@ -53,13 +47,6 @@ const freeWord = [
   ...guard.moodCues,
   ...guard.timeCues,
 ].find((w) => !(w in RULE_REQUIRED_WORDS))!;
-/** An ancestry word no seed asset carries. */
-const unusedAncestry = bundled.entries.find(
-  (e) =>
-    e.facets.includes("ancestry") &&
-    !(e.word in RULE_REQUIRED_WORDS) &&
-    !seedArtwork.some((a) => a.primaryCues.includes(e.word)),
-)!.word;
 const build = (
   words: ArtworkWordRow[] = [],
   tags: ArtworkTagRow[] = [],
@@ -298,118 +285,5 @@ describe("buildArtworkRelease", () => {
       guardTags({ primaryCues: ["merchant"] }),
     ]);
     expect(moved.get("guard")).toBe(usage.get("guard")! - 1);
-  });
-});
-
-describe("release impact", () => {
-  const demandRow = (
-    knownCues: string[],
-    vocabularyVersion: string | null,
-    extra: Record<string, unknown> = {},
-  ) => ({
-    signature: "a".repeat(64),
-    type: "npc",
-    genre: "fantasy",
-    knownCues,
-    demographicCues: [],
-    matchedAssetId: null,
-    catalogueVersion: "b".repeat(64),
-    matcherVersion: ARTWORK_MATCHER_VERSION,
-    resolutionStatus: "no-match",
-    outcome: "catalogue-gap",
-    gap: "catalogue-gap",
-    candidateQuality: "none",
-    selectionSource: "none",
-    selectedAssetType: null,
-    displayStatus: "not-observed",
-    observationCount: 5,
-    lastSeenAt: "2026-01-01T00:00:00.000Z",
-    ...(vocabularyVersion ? { vocabularyVersion } : {}),
-    ...extra,
-  });
-
-  it("lists a demand subject whose candidate changes, most observed first", async () => {
-    const to = compiled(await scarredRelease(["npc-fantasy-guard-03"]));
-    const from = getBundledArtworkVocabulary();
-    const rows = [
-      demandRow(["guard", "scarred"], to.fingerprint),
-      demandRow(["merchant"], null, {
-        signature: "c".repeat(64),
-        observationCount: 2,
-      }),
-    ];
-    const impact = await compareArtworkReleaseImpact(
-      rows,
-      seedArtwork,
-      from,
-      to,
-      new Map([[to.fingerprint, to]]),
-    );
-    expect(impact.changed).toHaveLength(1);
-    expect(impact.changed[0]).toMatchObject({
-      hits: 5,
-      before: { candidateId: "npc-fantasy-guard-01" },
-      after: { candidateId: "npc-fantasy-guard-03" },
-    });
-    expect(impact.unchanged).toBe(1);
-  });
-
-  it("gives an empty diff for an unchanged release", async () => {
-    const same = getBundledArtworkVocabulary();
-    const impact = await compareArtworkReleaseImpact(
-      [demandRow(["guard"], null)],
-      seedArtwork,
-      same,
-      same,
-    );
-    expect(impact).toEqual({ changed: [], retiredCues: [], unchanged: 1 });
-  });
-
-  it("lists a row that names a cue the new release retired, and does not score it", async () => {
-    const { document } = await build([
-      {
-        word: unusedAncestry,
-        facets: ["ancestry"],
-        synonyms: [],
-        status: "retired",
-        origin: "bundled",
-        seq: 0,
-      },
-    ]);
-    const to = compiled(document);
-    const impact = await compareArtworkReleaseImpact(
-      [demandRow([unusedAncestry], null)],
-      seedArtwork,
-      getBundledArtworkVocabulary(),
-      to,
-    );
-    expect(impact.retiredCues).toEqual([
-      { signature: "a".repeat(64), cues: [unusedAncestry], hits: 5 },
-    ]);
-  });
-
-  it("compares a hand-made test subject under two releases", async () => {
-    const to = compiled(await scarredRelease(["npc-fantasy-guard-03"]));
-    const subject = {
-      type: "npc" as const,
-      genre: "fantasy" as const,
-      primaryCues: ["guard"],
-      featureCues: ["scarred"],
-    };
-    const result = compareTestSubject(
-      subject,
-      seedArtwork,
-      getBundledArtworkVocabulary(),
-      to,
-    );
-    expect(result.before.candidateId).toBe("npc-fantasy-guard-01");
-    expect(result.after.candidateId).toBe("npc-fantasy-guard-03");
-  });
-
-  it("keeps the catalogue version of the seed across both sides", async () => {
-    const to = compiled(await scarredRelease());
-    const plain = await readyArtworkCatalogue(seedArtwork);
-    expect(plain.status).toBe("ready");
-    expect(to.bundled).toBe(false);
   });
 });

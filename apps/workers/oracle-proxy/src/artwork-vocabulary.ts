@@ -17,7 +17,7 @@ import type { Env } from "./env";
  */
 const VOCABULARY_ENVIRONMENTS = ["prod", "staging"] as const;
 
-export const VOCABULARY_PREFIX = "artwork-vocabulary/";
+const VOCABULARY_PREFIX = "artwork-vocabulary/";
 const PREFIX = VOCABULARY_PREFIX;
 const REGISTRY_TTL_MS = 60_000;
 const SNAPSHOT_CACHE_CONTROL = "public, max-age=300";
@@ -28,7 +28,7 @@ interface BucketObject {
 interface VocabularyBucket {
   get(key: string): Promise<BucketObject | null>;
 }
-export interface Recent {
+interface Recent {
   fingerprint: string;
   acceptUntil: string;
 }
@@ -37,13 +37,13 @@ export interface Recent {
  * back to bundled while `recent` releases stay accepted. `recent` is newest
  * first. Pointers written by #5883 have only `previous`.
  */
-export interface Pointer {
+interface Pointer {
   fingerprint: string | null;
   bundled?: true;
   recent: Recent[];
 }
 /** More recent entries than this are never read. */
-export const MAX_RECENT = 5;
+const MAX_RECENT = 5;
 /** Historical snapshots one request may load. */
 export const MAX_HISTORICAL_SNAPSHOTS = 32;
 
@@ -58,7 +58,7 @@ async function readJson(bucket: VocabularyBucket, key: string) {
   }
 }
 
-export const isFingerprint = (value: unknown): value is string =>
+const isFingerprint = (value: unknown): value is string =>
   typeof value === "string" && fingerprintPattern.test(value);
 
 function parseRecent(raw: unknown): Recent | undefined {
@@ -70,7 +70,7 @@ function parseRecent(raw: unknown): Recent | undefined {
     : undefined;
 }
 
-export function parsePointer(raw: unknown): Pointer | null {
+function parsePointer(raw: unknown): Pointer | null {
   const { fingerprint, bundled, previous, recent } = (raw ?? {}) as Record<
     string,
     unknown

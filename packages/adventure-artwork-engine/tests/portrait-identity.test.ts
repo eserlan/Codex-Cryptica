@@ -15,14 +15,45 @@ import {
   formatNpcPortraitPrompt,
   getNpcVisualIdentityJsonSchema,
   planNpcPortraitComposition,
-  requestedIdentityContext,
   summarizeNpcVisualIdentity,
   toIntendedPortraitIdentity,
   validateNpcVisualIdentity,
   type NpcVisualIdentity,
   type PortraitProposalInput,
+  type ProposalIdentityContext,
 } from "../src/curation";
 import * as rootExports from "../src/index";
+
+function requestedNationalityContext(value: string): ProposalIdentityContext {
+  const unspecifiedList = {
+    requirement: "unknown" as const,
+    values: [] as string[],
+    status: "unspecified" as const,
+  };
+  const unspecifiedSingle = {
+    requirement: "unknown" as const,
+    value: null,
+    status: "unspecified" as const,
+  };
+  return {
+    version: 1,
+    variantMode: "requested-identity",
+    signalOrigin: "public-generator",
+    representativeVariantSuggested: false,
+    nonDeterministicContext: true,
+    facets: {
+      nationality: {
+        requirement: "requested",
+        values: [value],
+        status: "explicit",
+      },
+      culturalHeritage: unspecifiedList,
+      complexion: unspecifiedSingle,
+      hairColour: unspecifiedList,
+      hairTexture: unspecifiedSingle,
+    },
+  };
+}
 
 const makeProposal = (
   overrides: Partial<PortraitProposalInput> = {},
@@ -135,6 +166,7 @@ describe("portrait visual identity schema & exports", () => {
       "hairAndGrooming",
       "complexionAndMarks",
       "attireAndAccessories",
+      "speciesTraits",
     ]);
   });
 });
@@ -381,7 +413,7 @@ describe("buildNpcVisualIdentityMessages & assembleNpcPortraitPrompt", () => {
   });
 
   it("preserves Apolonia Filipino context and specific role in both enriched and fallback prompts without leaking PII", () => {
-    const apoloniaContext = requestedIdentityContext("nationality", "filipino");
+    const apoloniaContext = requestedNationalityContext("filipino");
     const apoloniaProposal = makeProposal({
       key: "npc:contemporary:forensic-accountant:nationality:filipino",
       genre: "contemporary",
@@ -431,7 +463,7 @@ describe("buildNpcVisualIdentityMessages & assembleNpcPortraitPrompt", () => {
   });
 
   it("compacts intendedIdentity and rejects ethnicity/nationality on ReviewedPortraitIdentitySchema", () => {
-    const apoloniaContext = requestedIdentityContext("nationality", "filipino");
+    const apoloniaContext = requestedNationalityContext("filipino");
     const intended = toIntendedPortraitIdentity(apoloniaContext)!;
     expect(IntendedPortraitIdentitySchema.parse(intended)).toEqual(intended);
     expect(Object.keys(intended.facets)).toEqual(["nationality"]);

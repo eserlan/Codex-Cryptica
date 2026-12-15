@@ -5,9 +5,7 @@
  * one-shot-adventure-generator, business) -> captureGenerator ->
  * GeneratorArtworkReporter (identityEnabled flag + privacy gates) ->
  * Worker handleArtworkDemandRoute (/api/artwork-demand/v4) backed by SQLite
- * with production migrations 0002-0012 applied ->
- * Worker handleAdminRoutes (/api/admin/artwork/demand and /demand/identity) +
- * ArtworkCurationService -> replayArtworkDemand parity.
+ * with production migrations 0002-0012 applied -> private Vault precedence.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
@@ -28,9 +26,7 @@ import {
   publicArtworkIds,
   validateDemandCatalogue,
 } from "@codex/adventure-artwork-engine/demand";
-import { evaluateIdentityDemandCoverage } from "@codex/adventure-artwork-engine/curation";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
-import { replayArtworkDemand } from "../../../../../../packages/adventure-artwork-engine/src/demand-replay";
 import { selectPresentNpcPortrait } from "#lib/services/adventure/artwork/npc-portrait-selection";
 import { handleAdminRoutes } from "../../../../../workers/oracle-proxy/src/admin-routes";
 import type { AdminArtworkEnv } from "../../../../../workers/oracle-proxy/src/admin-artwork";
@@ -38,7 +34,6 @@ import { handleArtworkDemandRoute } from "../../../../../workers/oracle-proxy/sr
 import { Bucket } from "../../../../../workers/oracle-proxy/src/__tests__/r2-memory-bucket";
 import type { D1DatabaseLike } from "../../../../../workers/oracle-proxy/src/answer-aggregates";
 import type { Env } from "../../../../../workers/oracle-proxy/src/env";
-import { ArtworkCurationService } from "#lib/services/admin/artwork-curation";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
 import { captureGenerator } from "./generator-artwork-subjects";
 import {
@@ -182,20 +177,7 @@ function createHarness(options: {
     },
   });
 
-  const adminFetch: typeof fetch = async (input, init) => {
-    const req = input instanceof Request ? input : new Request(input, init);
-    const url = new URL(req.url);
-    const res = await handleAdminRoutes(req, env, url.pathname, {
-      now: () => new Date("2026-12-14T00:00:00.000Z"),
-    });
-    return res ?? new Response("Not found", { status: 404 });
-  };
-  const curationService = new ArtworkCurationService(
-    adminFetch,
-    "https://worker.test",
-  );
-
-  return { db, env, reporter, curationService, postedV4Bodies };
+  return { db, env, reporter, postedV4Bodies };
 }
 
 function makeForms(
@@ -270,11 +252,10 @@ describe("public generator identity demand cross-layer D1 contract", () => {
   it("strips npcIdentity when identityEnabled is false, preserves v4 signature continuity when enabled, and keeps public GET identity-free", async () => {
     let identityEnabled = false;
     let now = "2026-12-10T10:00:00.000Z";
-    const { db, env, reporter, curationService, postedV4Bodies } =
-      createHarness({
-        identityEnabled: () => identityEnabled,
-        clock: () => now,
-      });
+    const { db, env, reporter, postedV4Bodies } = createHarness({
+      identityEnabled: () => identityEnabled,
+      clock: () => now,
+    });
 
     // 1. Default rollout state (`identityDemandTelemetry = false`): capture attaches identity locally, reporter strips it.
     const preFlag = buildParsedNpc({
@@ -348,7 +329,10 @@ describe("public generator identity demand cross-layer D1 contract", () => {
       env,
       "/api/artwork-demand/v4",
     );
-    expect(publicBadFilter?.status).toBe(400);
+    expect(publicBadFilter?.status).toBe(200);
+    const publicBadText = await publicBadFilter!.text();
+    expect(publicBadText).not.toContain("filipino");
+    expect(publicBadText).not.toContain("nationality");
 
     // Unauthenticated admin access returns 404.
     const unauthAdmin = await handleAdminRoutes(
@@ -358,22 +342,22 @@ describe("public generator identity demand cross-layer D1 contract", () => {
     );
     expect(unauthAdmin?.status).toBe(404);
 
-    // Authenticated admin shows 1 explicit vs 1 historicalUnknown observation.
-    const identityReport = await curationService.identityDemand(ADMIN_TOKEN);
-    expect(identityReport.coverage).toEqual({
-      explicit: 1,
-      unspecified: 0,
-      ambiguous: 0,
-      contradictory: 0,
-      historicalUnknown: 1,
-    });
-    expect(identityReport.suppressed).toEqual({ cells: 1, observations: 1 });
+    const identityRows = db.sqlite
+      .prepare("SELECT facet, value, hit_count FROM artwork_identity_demand")
+      .all() as Array<{
+      facet: string;
+      value: string;
+      hit_count: number;
+    }>;
+    expect(identityRows).toEqual([
+      { facet: "nationality", value: "filipino", hit_count: 1 },
+    ]);
   });
 
-  it("reconciles multi-generator identity demand, thresholds, residual coarseItems, coverage units, GPC opt-out, and replayArtworkDemand parity", async () => {
+  it("reconciles multi-generator identity demand and GPC opt-out in D1", async () => {
     let allowed = true;
     let now = "2026-12-10T09:00:00.000Z";
-    const { db, reporter, curationService, postedV4Bodies } = createHarness({
+    const { db, reporter, postedV4Bodies } = createHarness({
       allowed: () => allowed,
       identityEnabled: () => true,
       clock: () => now,
@@ -511,85 +495,17 @@ describe("public generator identity demand cross-layer D1 contract", () => {
     );
     expect(postedV4Bodies).toHaveLength(sentBeforeOptOut);
 
-    // Verify Admin combined endpoint and dedicated identity endpoint through ArtworkCurationService.
-    const combined = await curationService.demand(ADMIN_TOKEN);
-    const identity = await curationService.identityDemand(ADMIN_TOKEN);
-    expect(combined.identityDemand).toEqual(identity);
-
-    expect(identity.protocolVersion).toBe(1);
-    expect(identity.countUnit).toBe("facet-observations");
-    expect(identity.coverageCountUnit).toBe("observations");
-
-    // Observations: 5 fantasyGuard (explicit) + 3 fantasyDndScholar (explicit) + 2 oneShotRogue (explicit) = 10 explicit;
-    // 5 fantasyAmbiguousHair (ambiguous); 1 businessGuard (contradictory). Total = 16 public NPCs.
-    expect(identity.coverage).toEqual({
-      explicit: 10,
-      unspecified: 0,
-      ambiguous: 5,
-      contradictory: 1,
-      historicalUnknown: 0,
-    });
-
-    // Fine items meeting >=5 obs across >=2 days: fantasy/guard nationality=filipino, hairColour=black, hairColour=white (note multi-value counts 5 each in facet-observations).
-    expect(identity.items).toEqual([
-      {
-        requestedGenre: "fantasy",
-        roleCue: "guard",
-        facet: "hairColour",
-        value: "black",
-        outcomeBucket: "fallback",
-        observationCount: 5,
-        distinctDays: 2,
-      },
-      {
-        requestedGenre: "fantasy",
-        roleCue: "guard",
-        facet: "hairColour",
-        value: "white",
-        outcomeBucket: "fallback",
-        observationCount: 5,
-        distinctDays: 2,
-      },
-      {
-        requestedGenre: "fantasy",
-        roleCue: "guard",
-        facet: "nationality",
-        value: "filipino",
-        outcomeBucket: "fallback",
-        observationCount: 5,
-        distinctDays: 2,
-      },
+    const coverageRows = db.sqlite
+      .prepare(
+        "SELECT status, SUM(hit_count) AS total FROM artwork_identity_coverage GROUP BY status ORDER BY status",
+      )
+      .all() as Array<{ status: string; total: number }>;
+    expect(coverageRows).toEqual([
+      { status: "ambiguous", total: 5 },
+      { status: "contradictory", total: 1 },
+      { status: "explicit", total: 10 },
     ]);
 
-    // Differencing-safe coarseItems: excludes the 5 fantasy/guard observations and rolls up the residual 3 scholar + 2 rogue = 5 across 2 days!
-    expect(identity.coarseItems).toEqual([
-      {
-        facet: "nationality",
-        value: "filipino",
-        observationCount: 5,
-        distinctDays: 2,
-      },
-    ]);
-
-    expect(identity.statusSummary).toEqual([
-      {
-        facet: "hairColour",
-        resolution: "ambiguous",
-        observationCount: 5,
-        distinctDays: 2,
-      },
-    ]);
-
-    // Suppressed residual cells: complexion=olive (3 obs) and contradictory hairTexture (1 obs) -> 2 cells, 4 observations.
-    expect(identity.suppressed).toEqual({
-      cells: 2,
-      observations: 4,
-    });
-
-    // Replay parity on the Worker demand export (`combined` uses public v4 item shape + dimensions).
-    const ready = await validateDemandCatalogue(seedArtwork);
-    const replay = replayArtworkDemand(combined.items, seedArtwork, ready);
-    expect(replay.rejected).toBe(0);
     const dbTotalHits = db.sqlite
       .prepare(
         "SELECT COALESCE(SUM(hit_count), 0) AS total FROM artwork_cue_demand_v4",
@@ -770,20 +686,6 @@ describe("public generator identity demand cross-layer D1 contract", () => {
     );
     expect(v11Res?.status).toBe(200);
 
-    const adminFetch: typeof fetch = async (input, init) => {
-      const req = input instanceof Request ? input : new Request(input, init);
-      const url = new URL(req.url);
-      const res = await handleAdminRoutes(req, env, url.pathname, {
-        now: () => new Date("2026-12-14T00:00:00.000Z"),
-      });
-      return res ?? new Response("Not found", { status: 404 });
-    };
-    const curationService = new ArtworkCurationService(
-      adminFetch,
-      "https://worker.test",
-    );
-    const identityExport = await curationService.identityDemand(ADMIN_TOKEN);
-
     const v12Rows = db.sqlite
       .prepare(
         "SELECT matched_asset_id, matcher_version, outcome FROM artwork_cue_demand_v4 WHERE matcher_version = ?",
@@ -795,23 +697,6 @@ describe("public generator identity demand cross-layer D1 contract", () => {
     }>;
     expect(v12Rows).toHaveLength(1);
     expect(v12Rows[0]!.matched_asset_id).toBe(filipinoGuard.id);
-
-    // Against extended catalogue -> matchedIdentity; against frozen seed -> genericFallback.
-    const covered = evaluateIdentityDemandCoverage(
-      identityExport,
-      extendedCatalogue,
-      extendedReady,
-    )!;
-    expect(covered.byFacet.nationality.matchedIdentity).toBe(5);
-    expect(covered.byFacet.complexion.matchedIdentity).toBe(5);
-
-    const legacy = evaluateIdentityDemandCoverage(
-      identityExport,
-      seedArtwork,
-      seedReady,
-    )!;
-    expect(legacy.byFacet.nationality.matchedIdentity).toBe(0);
-    expect(legacy.byFacet.nationality.genericFallback).toBe(5);
 
     // Private Vault entity.image strictly outranks identity-reviewed catalogue portraits.
     const privatePortrait = selectPresentNpcPortrait(

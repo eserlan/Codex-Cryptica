@@ -4,7 +4,6 @@ import {
   AdminNpcVisualIdentityMetaSchema,
   ArtworkGenerateRequestSchema,
   ArtworkIdentityRequestSchema,
-  CurationReviewsSchema,
   NPC_VISUAL_IDENTITY_PROMPT_VERSION,
   NpcIdentityCandidateSchema,
   ProposalIdentityContextSchema,
@@ -17,18 +16,24 @@ import {
 } from "./npc-portrait-identity";
 
 describe("admin artwork contract", () => {
-  it("accepts review maps keyed by proposal key", () => {
+  it("accepts open kebab-case archetypes on NpcIdentityProposalSchema", () => {
+    const valid = {
+      key: "npc:fantasy:guild-auditor",
+      genre: "fantasy",
+      archetype: "human+guild-auditor",
+      requiredPrimary: ["guild-auditor"],
+      requiredDemographic: ["female"],
+      optionalCues: ["spectacles"],
+    };
     expect(
-      CurationReviewsSchema.parse({
-        "npc:fantasy:official:human+official": "approved",
-      }),
-    ).toEqual({ "npc:fantasy:official:human+official": "approved" });
+      NpcIdentityCandidateSchema.shape.proposal.parse(valid).archetype,
+    ).toBe("human+guild-auditor");
     expect(
-      CurationReviewsSchema.safeParse({ "Bad Key": "approved" }).success,
+      NpcIdentityCandidateSchema.shape.proposal.safeParse({
+        ...valid,
+        archetype: "Bad Archetype!",
+      }).success,
     ).toBe(false);
-    expect(CurationReviewsSchema.safeParse({ key: "maybe" }).success).toBe(
-      false,
-    );
   });
 
   it("checks catalogue ids and their orientation", () => {

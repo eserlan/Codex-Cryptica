@@ -1,83 +1,8 @@
 /**
- * Demand-ranked curation for operator tools: the backlog builder and the
- * parser for the anonymous demand export it reads. Kept off the package root
- * so the play-time bundle does not carry it.
+ * Portrait composition diversity and visual-identity helpers for Studio (#5977).
+ * Kept off the package root so play-time bundles do not carry Studio helpers.
  */
-export {
-  CURATION_ACTIONS,
-  buildArtworkBacklog,
-  parseCurationReviews,
-  type ArtworkBacklogOptions,
-  type ArtworkBacklogReport,
-  type CurationAction,
-  type CurationMatcherExclusion,
-} from "./curation-backlog";
-export {
-  CURATION_REVIEW_STATES,
-  identityGapToProposal,
-  type ArtProposal,
-  type CurationReviewState,
-  type ProposalIdentityEvidenceSummary,
-} from "./curation-proposals";
-export {
-  assetReviewedIdentity,
-  buildIdentityContextSummary,
-  curationIdentity,
-  legacyUnknownIdentityContext,
-  representativeIdentityContext,
-  requestedIdentityContext,
-  type CurationIdentity,
-  type ProposalIdentityAppearanceHint,
-  type ProposalIdentityContext,
-  type ProposalIdentityFacetList,
-  type ProposalIdentityFacetSingle,
-  type ProposalIdentityFacetStatus,
-  type ProposalIdentityRequirement,
-  type ProposalIdentityVariantMode,
-  type ReviewedAssetIdentity,
-} from "./curation-identity";
-export {
-  FACET_LABELS,
-  curationIdentityEvidence,
-  identityProposalKey,
-  replayIdentityDemand,
-  type AdminIdentityDemandExport,
-  type IdentityCurationDisposition,
-  type IdentityCurationEvidence,
-  type IdentityDemandGap,
-  type IdentityDemandGapReport,
-  type IdentityDemandSummary,
-} from "./curation-identity-demand";
-export {
-  parseDemandExport,
-  parseDemandReplayExport,
-  replayArtworkDemand,
-} from "./demand-replay";
-export {
-  evaluateIdentityDemandCoverage,
-  type EvaluatedIdentityDemandItem,
-  type FacetCoverageSummary,
-  type IdentityDemandCoverageReport,
-} from "./identity-demand-replay";
-export { readyArtworkCatalogue } from "./demand-telemetry";
-export {
-  DEFAULT_DEFICIENCY_FACTORS,
-  DEFAULT_DEMAND_WEIGHTS,
-  DEMAND_WEIGHT_RATIONALE,
-  MAX_DEMAND_WEIGHT,
-  type DemandOpportunity,
-  type DemandWeights,
-  type DeficiencyFactors,
-  type UnmetQuality,
-} from "./demand-priority";
-export {
-  DEMAND_DIAGNOSTICS,
-  prepareArtworkDemand,
-  rankPreparedDemand,
-  type DemandMatcherBreakdown,
-  type DemandOrigin,
-  type DemandPriorityFilters,
-} from "./demand-priority-rows";
+export type { ProposalIdentityContextData as ProposalIdentityContext } from "schema";
 export {
   PORTRAIT_AGES,
   PORTRAIT_CAMERA_ANGLES,

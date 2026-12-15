@@ -8,7 +8,9 @@
 
 import { handleStarterTileDecksRoute } from "./starter-tile-decks";
 import { handleFeatureFlagsRequest } from "./feature-flags";
+import { handleArtworkCatalogueRoute } from "./artwork-catalogue";
 import { handleArtworkDemandRoute } from "./artwork-demand";
+import { handleArtworkGapsRoute } from "./artwork-gaps";
 import { handleArtworkVocabularyRoute } from "./artwork-vocabulary";
 import { handleListPublicListings } from "./directory";
 import { handleCopyrightReport } from "./reports";
@@ -151,6 +153,20 @@ export default {
       pathname,
     );
     if (vocabularyResponse) return vocabularyResponse;
+
+    const artworkCatalogueResponse = await handleArtworkCatalogueRoute(
+      request,
+      env,
+      pathname,
+    );
+    if (artworkCatalogueResponse) return artworkCatalogueResponse;
+
+    const artworkGapsResponse = await handleArtworkGapsRoute(
+      request,
+      env,
+      pathname,
+    );
+    if (artworkGapsResponse) return artworkGapsResponse;
 
     if (pathname.startsWith("/api/starter-tile-decks/")) {
       return handleStarterTileDecksRoute(request, env, pathname);

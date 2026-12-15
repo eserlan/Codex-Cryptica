@@ -4,11 +4,6 @@ import {
   type ArtworkAsset,
 } from "../src/catalogue";
 import { seedArtwork } from "../src/catalogue/seed";
-import { buildArtworkBacklog } from "../src/curation-backlog";
-import {
-  ARTWORK_MATCHER_VERSION,
-  readyArtworkCatalogue,
-} from "../src/demand-telemetry";
 import {
   PORTRAIT_AGES,
   PORTRAIT_CAMERA_ANGLES,
@@ -325,40 +320,5 @@ describe("portrait diversity engine", () => {
 
     const emptySubject = formatNpcPortraitPrompt(prop, "   ");
     expect(emptySubject.prompt).toContain("fixer");
-  });
-
-  it("removes hardcoded expressive bust or half-body boilerplate from curation-proposals briefs", async () => {
-    const ready = await readyArtworkCatalogue([]);
-    if (ready.status !== "ready") throw new Error("catalogue");
-    const report = buildArtworkBacklog(
-      [
-        {
-          signature: "1".repeat(64),
-          type: "npc",
-          genre: "cyberpunk",
-          knownCues: ["human", "informant"],
-          unmappedCues: [],
-          demographicCues: ["female"],
-          matchedAssetId: null,
-          catalogueVersion: ready.catalogueVersion,
-          matcherVersion: ARTWORK_MATCHER_VERSION,
-          resolutionStatus: "no-match",
-          outcome: "catalogue-gap",
-          gap: "catalogue-gap",
-          candidateQuality: "none",
-          selectionSource: "none",
-          selectedAssetType: null,
-          displayStatus: "not-observed",
-          observationCount: 8,
-        },
-      ],
-      [],
-      ready,
-    );
-    const briefPrompt = report.proposals[0]?.brief?.prompt;
-    expect(briefPrompt).toContain(
-      "painterly tabletop RPG character portrait, vertical 3:4",
-    );
-    expect(briefPrompt).not.toContain("expressive bust or half-body");
   });
 });

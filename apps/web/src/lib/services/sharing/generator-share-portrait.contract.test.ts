@@ -215,8 +215,8 @@ describe("Generator share portrait cross-layer contract", () => {
       type: "character",
       title: "Rhogar Flamecaller",
       labels: ["npc"],
-      visualCues: ["dragonborn", "noble"],
-      content: "Bronze scales shimmer in court.",
+      visualCues: ["tiefling", "noble"],
+      content: "Obsidian horns gleam in court.",
     });
     const unmatchedId = unmatched.url.split("/").pop()!;
 

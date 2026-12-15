@@ -12,7 +12,7 @@ import {
 
 const QUALITIES = [0.86, 0.8, 0.74, 0.68, 0.6, 0.52, 0.44, 0.36];
 
-export class WebpUnsupportedError extends Error {
+class WebpUnsupportedError extends Error {
   constructor() {
     super(
       "This browser cannot encode WebP. Use a current Chrome, Edge or Firefox.",
@@ -29,7 +29,7 @@ export interface EncodedVariant {
 }
 
 /** The centred source rectangle that covers `target` without distortion. */
-export function coverCrop(
+function coverCrop(
   sourceWidth: number,
   sourceHeight: number,
   targetWidth: number,
@@ -50,7 +50,7 @@ export function coverCrop(
 }
 
 /** The best quality whose output fits `budget`; throws when none does. */
-export async function encodeWithinBudget(
+async function encodeWithinBudget(
   encode: (quality: number) => Promise<Blob | null>,
   budget: number,
 ): Promise<{ blob: Blob; quality: number }> {

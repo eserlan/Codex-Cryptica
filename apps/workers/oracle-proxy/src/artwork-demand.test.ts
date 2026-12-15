@@ -15,7 +15,6 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import {
-  handleArtworkDemandGet,
   handleArtworkDemandPost,
   handleArtworkDemandRoute,
   parseArtworkDemandPayload,
@@ -96,11 +95,12 @@ function post(
     { now },
   );
 }
-async function get(db: D1DatabaseLike, query: string) {
-  return handleArtworkDemandGet(
-    new Request(`https://oracle-proxy.test/api/artwork-demand?${query}`),
+async function getDeprecated(db: D1DatabaseLike) {
+  return (await handleArtworkDemandRoute(
+    new Request("https://oracle-proxy.test/api/artwork-demand/v3?limit=1"),
     { ANSWER_AGGREGATES: db, GEMINI_API_KEY: "test" } as Env,
-  );
+    "/api/artwork-demand/v3",
+  ))!;
 }
 
 describe("artwork demand", () => {
@@ -144,28 +144,10 @@ describe("artwork demand", () => {
       );
     db.sqlite.exec(migration("0003_artwork_demand_versions.sql"));
     db.sqlite.exec(migration("0004_artwork_demand_outcomes.sql"));
-    const historical = (await (
-      await get(db, "source=legacy&status=missing")
-    ).json()) as {
-      items: unknown[];
-      unmappedSummary: unknown[];
-      countUnit: string;
-    };
-    expect(historical.items).toEqual([
-      expect.objectContaining({
-        signature: "historic",
-        catalogueVersion: null,
-        matcherVersion: null,
-        resolutionStatus: "legacy",
-        hitCount: 25,
-        observationCount: 25,
-      }),
-    ]);
-    expect(historical.unmappedSummary).toEqual([]);
-    expect(historical.items[0]).toMatchObject({
-      outcome: "unclassified",
-      displayStatus: null,
-      unmappedCues: [],
+    expect(await (await getDeprecated(db)).json()).toEqual({
+      protocolVersion: 3,
+      items: [],
+      deprecated: true,
     });
     expect(
       db.sqlite
@@ -174,20 +156,19 @@ describe("artwork demand", () => {
         )
         .get(),
     ).toEqual({ unmapped_cues: '["salt garden"]' });
-    expect(historical.countUnit).toBe("observations");
     expect((await post(db, legacy))?.status).toBe(200);
     expect((await post(db, v2, true))?.status).toBe(200);
-    const current = (await (
-      await get(db, "source=versioned&status=missing")
-    ).json()) as { items: unknown[] };
-    expect(current.items).toEqual([
-      expect.objectContaining({
-        catalogueVersion: v2.catalogueVersion,
-        matcherVersion: 1,
-        resolutionStatus: "no-match",
-        observationCount: 1,
-      }),
-    ]);
+    const versionedRow = db.sqlite
+      .prepare(
+        "SELECT catalogue_version, matcher_version, resolution_status, hit_count FROM artwork_cue_demand WHERE resolution_status = 'no-match'",
+      )
+      .get();
+    expect(versionedRow).toEqual({
+      catalogue_version: v2.catalogueVersion,
+      matcher_version: 1,
+      resolution_status: "no-match",
+      hit_count: 1,
+    });
   });
 
   it("aggregates only identical versioned tuples; separates versions and selection types", async () => {
@@ -217,24 +198,17 @@ describe("artwork demand", () => {
         )
       )?.status,
     ).toBe(200);
-    const result = (await (
-      await get(
-        db,
-        `source=versioned&status=all&catalogueVersion=${v2.catalogueVersion}&matcherVersion=1`,
+    const rows = db.sqlite
+      .prepare(
+        `SELECT resolution_status, hit_count FROM artwork_cue_demand
+         WHERE catalogue_version = ? AND matcher_version = 1
+         ORDER BY resolution_status ASC`,
       )
-    ).json()) as { items: unknown[] };
-    expect(result.items).toEqual([
-      expect.objectContaining({
-        resolutionStatus: "no-match",
-        observationCount: 2,
-      }),
-      expect.objectContaining({
-        resolutionStatus: "private",
-        observationCount: 1,
-      }),
+      .all(v2.catalogueVersion);
+    expect(rows).toEqual([
+      { resolution_status: "no-match", hit_count: 2 },
+      { resolution_status: "private", hit_count: 1 },
     ]);
-    expect((await get(db, "matcherVersion=1x")).status).toBe(400);
-    expect((await get(db, "catalogueVersion=private-id")).status).toBe(400);
   });
 
   it("rejects ambiguous and private versioned payloads without writes", async () => {
@@ -399,22 +373,23 @@ it("keeps v2 observations unclassified, supports true gaps, scene fallbacks, and
     expect((await post(db, { ...exact, ...invalid }, 3))?.status).toBe(400);
   const failure = { ...exact, displayStatus: "failed" };
   expect((await post(db, failure, 3))?.status).toBe(200);
-  for (const [query, expected] of [
-    ["outcome=unclassified", "unclassified"],
-    ["outcome=catalogue-gap&type=location&genre=fantasy", "catalogue-gap"],
-    ["outcome=fallback&type=scene&genre=fantasy", "fallback"],
-    ["gap=catalogue-gap&type=scene", "fallback"],
-    ["outcome=exact&displayStatus=failed", "exact"],
-  ]) {
-    const result = (await (await get(db, query!)).json()) as {
-      items: unknown[];
-    };
-    expect(result.items).toEqual([
-      expect.objectContaining({ outcome: expected, observationCount: 1 }),
-    ]);
-  }
-  expect((await get(db, "outcome=imaginary")).status).toBe(400);
-  expect((await get(db, "displayStatus=pending")).status).toBe(400);
+  const outcomes = db.sqlite
+    .prepare(
+      "SELECT outcome, display_status, hit_count FROM artwork_cue_demand",
+    )
+    .all();
+  expect(outcomes).toEqual(
+    expect.arrayContaining([
+      { outcome: "unclassified", display_status: null, hit_count: 1 },
+      {
+        outcome: "catalogue-gap",
+        display_status: "not-observed",
+        hit_count: 1,
+      },
+      { outcome: "fallback", display_status: "not-observed", hit_count: 1 },
+      { outcome: "exact", display_status: "failed", hit_count: 1 },
+    ]),
+  );
 });
 
 it("rejects private or contradictory classified tuples, but accepts anonymous unresolved vocabulary", async () => {
@@ -487,22 +462,6 @@ it("leaves pre-0004 versioned rows and signatures intact and does not expose his
       "catalogue-match",
     );
   db.sqlite.exec(migration("0004_artwork_demand_outcomes.sql"));
-  const body = (await (
-    await get(db, "outcome=unclassified&type=scene")
-  ).json()) as { items: unknown[] };
-  expect(body.items).toEqual([
-    expect.objectContaining({
-      signature: "old-v2",
-      observationCount: 18,
-      outcome: "unclassified",
-      gap: null,
-      displayStatus: null,
-      resolutionStatus: "catalogue-match",
-      knownCues: ["forest"],
-      unmappedCues: [],
-    }),
-  ]);
-  expect(JSON.stringify(body)).not.toMatch(/Zerrel Nox|secret pact/);
   expect(
     db.sqlite
       .prepare(
@@ -647,15 +606,11 @@ describe("origin demand v4", () => {
 
     it("accepts a known vocabulary, stores its fingerprint and keeps bundled rows unchanged", async () => {
       const doc = await remoteDoc();
-      const { send, db, query } = setup([], bucketWith(doc));
+      const { send, db } = setup([], bucketWith(doc));
       const report = { ...npc("kobold"), vocabularyVersion: doc.fingerprint };
       expect((await send(report)).status).toBe(200);
       const [row] = stored(db);
       expect(row).toMatchObject({ v: doc.fingerprint, k: '["kobold"]' });
-      expect((await (await query()).json()).items[0]).toMatchObject({
-        knownCues: ["kobold"],
-        vocabularyVersion: doc.fingerprint,
-      });
       // A bundled report is stored with no vocabulary and the old signature.
       const bundled = setup([]);
       expect((await bundled.send(npc("wizard"))).status).toBe(200);
@@ -952,7 +907,7 @@ describe("origin demand v4", () => {
             ? { text: async () => JSON.stringify(files[key]) }
             : null,
       };
-      const { send, query, env: demandEnv } = setup([released], bucket);
+      const { send, db } = setup([released], bucket);
       const claim = {
         ...produced,
         type: "npc",
@@ -990,34 +945,19 @@ describe("origin demand v4", () => {
       expect(
         (await send({ ...claim, matchedAssetId: seedArtwork[0]!.id })).status,
       ).toBe(400);
-
-      // GET resolves historical vocabulary/catalogue snapshots so studioId stays verifiable.
-      const listed = await (await query("status=all")).json();
-      expect(listed.items).toEqual(
+      const rows = db.sqlite
+        .prepare(
+          "SELECT matched_asset_id, catalogue_version FROM artwork_cue_demand_v4",
+        )
+        .all();
+      expect(rows).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({
-            matchedAssetId: studioId,
-            catalogueVersion: fullDoc.fingerprint,
-          }),
+          {
+            matched_asset_id: studioId,
+            catalogue_version: fullDoc.fingerprint,
+          },
         ]),
       );
-
-      // If the snapshot is gone from R2 in a fresh isolate, GET redacts the asset ID instead of trusting unverified IDs.
-      const redactedResponse = await handleArtworkDemandGet(
-        new Request(
-          "https://oracle-proxy.test/api/artwork-demand/v4?status=all",
-          { headers: { Origin: origin } },
-        ),
-        {
-          ...demandEnv,
-          BUCKET: { get: async () => null },
-        } as unknown as Env,
-      );
-      const redacted = await redactedResponse.json();
-      expect(redacted.items[0]).toMatchObject({
-        matchedAssetId: null,
-        resolutionStatus: "catalogue-match",
-      });
     });
   });
   it("reconciles raw counts before limits and keeps v3 readers isolated", async () => {
@@ -1042,57 +982,28 @@ describe("origin demand v4", () => {
       displayStatus: "loaded",
     };
     expect((await send(delivery)).status).toBe(200);
-    const data = await (await query("limit=1")).json();
-    const loads = await (await query("displayStatus=loaded")).json();
-    expect(loads.totals).toMatchObject({ encountered: 0, delivered: 1 });
-    expect(data).toMatchObject({
-      protocolVersion: 4,
-      // The default filter leaves delivery rows out before totals are taken.
-      totals: {
-        generated: 2,
-        encountered: 1,
-        unknown: 1,
-        attributed: 3,
-        delivered: 0,
+    expect(await (await query()).json()).toMatchObject({
+      protocolVersion: 3,
+      items: [],
+      deprecated: true,
+    });
+    const v4Rows = db.sqlite
+      .prepare(
+        "SELECT origin, display_status, hit_count FROM artwork_cue_demand_v4 ORDER BY hit_count DESC, display_status DESC",
+      )
+      .all();
+    expect(v4Rows).toEqual([
+      {
+        origin: "public-generator",
+        display_status: "not-observed",
+        hit_count: 2,
       },
-      items: [
-        {
-          origin: "public-generator",
-          observationCount: 2,
-          effectiveQuality: "missing",
-        },
-      ],
-    });
-    expect(await (await query("origin=unknown")).json()).toMatchObject({
-      items: [
-        {
-          origin: null,
-          signalKind: null,
-          requestedGenre: null,
-          effectiveQuality: "excluded",
-        },
-      ],
-    });
-    expect(
-      await (
-        await query(
-          "signalKind=generated&requestedGenre=fantasy&matchedGenre=unknown&source=versioned",
-        )
-      ).json(),
-    ).toMatchObject({ items: [{ hitCount: 2 }] });
-    expect(
-      await (
-        await query(
-          "origin=adventure&matchedGenre=fantasy&displayStatus=loaded",
-        )
-      ).json(),
-    ).toMatchObject({ items: [{ effectiveQuality: "excluded", hitCount: 1 }] });
-    expect(await (await get(db, "status=all")).json()).toMatchObject({
-      items: [{ hitCount: 1 }],
-    });
+      { origin: "adventure", display_status: "not-observed", hit_count: 1 },
+      { origin: "adventure", display_status: "loaded", hit_count: 1 },
+    ]);
   });
-  it("rejects invalid tuples and filters without echoing or persisting sensitive input", async () => {
-    const { send, query, db } = setup();
+  it("rejects invalid tuples without echoing or persisting sensitive input", async () => {
+    const { send, db } = setup();
     for (const change of [
       { origin: "adventure" },
       { signalKind: "exported" },
@@ -1111,17 +1022,6 @@ describe("origin demand v4", () => {
       expect(response.status).toBe(400);
       expect(await response.text()).not.toContain("sensitive");
     }
-    for (const q of [
-      "origin=abc",
-      "signalKind=saved",
-      "matchedGenre=xxx",
-      "requestedGenre=xxx",
-      "origin=adventure&signalKind=generated",
-      "limit=-1",
-      "origin=unknown&origin=adventure",
-      "name=secret",
-    ])
-      expect((await query(q)).status).toBe(400);
     expect((await send([produced])).status).toBe(400);
     expect((await send(" ".repeat(8193))).status).toBe(413);
     expect(
@@ -1131,7 +1031,7 @@ describe("origin demand v4", () => {
     ).toEqual({ n: 0 });
   });
   it("separates direct and broader requests for the same city", async () => {
-    const { send, query } = setup();
+    const { send, db } = setup();
     const city = {
       ...produced,
       genre: "science-fiction",
@@ -1145,10 +1045,9 @@ describe("origin demand v4", () => {
       gap: "none",
       resolutionStatus: "catalogue-match",
     };
-    // A themed request is classified under its own genre; a sci-fi stand-in is partial.
-    for (const [requestedGenre, effectiveQuality, outcome] of [
-      ["cyberpunk", "partial", "partial"],
-      ["science-fiction", "exact", "exact"],
+    for (const [requestedGenre, outcome] of [
+      ["cyberpunk", "partial"],
+      ["science-fiction", "exact"],
     ]) {
       const row = {
         ...city,
@@ -1159,35 +1058,44 @@ describe("origin demand v4", () => {
         knownCues: ["city"],
       };
       expect((await send(row)).status).toBe(200);
-      expect(
-        await (await query("requestedGenre=" + requestedGenre)).json(),
-      ).toMatchObject({
-        items: [
-          {
-            outcome,
-            effectiveQuality,
-            requestedGenre,
-            matchedGenre: "science-fiction",
-            observationCount: 1,
-          },
-        ],
-      });
     }
-    expect(await (await query()).json()).toMatchObject({
-      totals: { generated: 2 },
-    });
+    expect(
+      db.sqlite
+        .prepare(
+          "SELECT requested_genre, matched_genre, outcome FROM artwork_cue_demand_v4 ORDER BY requested_genre",
+        )
+        .all(),
+    ).toEqual([
+      {
+        requested_genre: "cyberpunk",
+        matched_genre: "science-fiction",
+        outcome: "partial",
+      },
+      {
+        requested_genre: "science-fiction",
+        matched_genre: "science-fiction",
+        outcome: "exact",
+      },
+    ]);
   });
   it("records demand under a themed genre and rejects an unknown one", async () => {
-    const { send, query } = setup();
+    const { send, db } = setup();
     for (const genre of ["steampunk", "pirate", "mecha"]) {
       expect(
         (await send({ ...produced, genre, requestedGenre: genre })).status,
       ).toBe(200);
     }
-    const response = await query("requestedGenre=steampunk");
-    expect(await response.json()).toMatchObject({
-      items: [{ genre: "steampunk", requestedGenre: "steampunk" }],
-    });
+    expect(
+      db.sqlite
+        .prepare(
+          "SELECT genre, requested_genre FROM artwork_cue_demand_v4 ORDER BY genre",
+        )
+        .all(),
+    ).toEqual([
+      { genre: "mecha", requested_genre: "mecha" },
+      { genre: "pirate", requested_genre: "pirate" },
+      { genre: "steampunk", requested_genre: "steampunk" },
+    ]);
     expect(
       (
         await send({
@@ -1199,23 +1107,23 @@ describe("origin demand v4", () => {
     ).toBe(400);
   });
   it("includes staging runs and separates their server-assigned environment", async () => {
-    const { send, query } = setup();
+    const { send, db } = setup();
     for (const from of [
       origin,
       "https://codexcryptica.com",
       "https://staging.codex-cryptica.pages.dev",
     ])
       expect((await send(produced, from)).status).toBe(200);
-    expect(await (await query()).json()).toMatchObject({
-      totals: { generated: 3 },
-      items: [
-        { environment: "staging", hitCount: 2 },
-        { environment: "production", hitCount: 1 },
-      ],
-    });
-    expect(await (await query("environment=staging")).json()).toMatchObject({
-      totals: { generated: 2 },
-    });
+    expect(
+      db.sqlite
+        .prepare(
+          "SELECT environment, hit_count FROM artwork_cue_demand_v4 ORDER BY hit_count DESC",
+        )
+        .all(),
+    ).toEqual([
+      { environment: "staging", hit_count: 2 },
+      { environment: "production", hit_count: 1 },
+    ]);
   });
   it("fails closed on environment, rollout and limiter failures", async () => {
     const { env, send } = setup();
@@ -1433,12 +1341,11 @@ describe("origin demand v4", () => {
         .all();
       expect(coverageRows).toEqual([{ status: "explicit", hit_count: 1 }]);
 
-      // Public GET exposes zero identity fields and rejects identity query filters.
+      // Public GET deprecation shim exposes zero identity fields.
       const publicBody = await (await query()).text();
       expect(publicBody).not.toMatch(
         /filipino|korean|olive|identityDemand|npcIdentity/i,
       );
-      expect((await query("facet=nationality")).status).toBe(400);
     });
 
     it("rejects unknown terms, ineligible origins/types, and malformed npcIdentity with 400 without writing demand or candidates", async () => {

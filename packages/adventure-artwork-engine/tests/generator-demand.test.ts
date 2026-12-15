@@ -5,7 +5,6 @@ import {
   effectiveQuality,
 } from "../src/demand-telemetry";
 import { generatorDemand } from "../src/generator-demand";
-import { replayArtworkDemand } from "../src/demand-replay";
 import type { ArtworkAsset } from "../src/catalogue";
 const portrait: ArtworkAsset = {
   ...seedArtwork.find((a) => a.type === "npc")!,
@@ -136,7 +135,7 @@ it("resolves theme ids including workspace and preserves moodCues/timeCues throu
     requestedGenre: "neutral",
   });
 
-  // Location mood/time cues stay in knownCues so replay reproduces "partial", not "exact".
+  // Location mood/time cues stay in knownCues so outcome remains "partial", not "exact".
   const [locRow] = generatorDemand(ready, "fantasy", [
     { type: "location", fields: ["tavern", "ominous", "night"] },
   ]);
@@ -144,15 +143,8 @@ it("resolves theme ids including workspace and preserves moodCues/timeCues throu
   expect(locRow.knownCues).toEqual(
     expect.arrayContaining(["tavern", "ominous", "night"]),
   );
-  const locReplay = replayArtworkDemand(
-    [{ ...locRow, signature: "a".repeat(64), observationCount: 1 }],
-    [tavern],
-    ready,
-  );
-  expect(locReplay.rejected).toBe(0);
-  expect(locReplay.rows[0]?.current.candidateQuality).toBe("partial");
 
-  // NPC mood/time cues stay in knownCues so replay reproduces "partial", not "exact".
+  // NPC mood/time cues stay in knownCues so outcome remains "partial", not "exact".
   const npcAsset: ArtworkAsset = {
     ...portrait,
     genres: ["fantasy"],
@@ -168,27 +160,13 @@ it("resolves theme ids including workspace and preserves moodCues/timeCues throu
   expect(npcRow.knownCues).toEqual(
     expect.arrayContaining(["innkeeper", "ominous", "night"]),
   );
-  const npcReplay = replayArtworkDemand(
-    [{ ...npcRow, signature: "c".repeat(64), observationCount: 1 }],
-    [npcAsset],
-    readyWithNpc,
-  );
-  expect(npcReplay.rejected).toBe(0);
-  expect(npcReplay.rows[0]?.current.candidateQuality).toBe("partial");
 
-  // Monster clears mood/time cues during live projection so live matches replay.
+  // Monster clears mood/time cues during live projection.
   const [monRow] = generatorDemand(ready, "fantasy", [
     { type: "monster", fields: ["wolf", "forest", "ominous", "night"] },
   ]);
   expect(monRow.outcome).toBe("exact");
   expect(monRow.knownCues).toEqual(["forest", "wolf"]);
-  const monReplay = replayArtworkDemand(
-    [{ ...monRow, signature: "b".repeat(64), observationCount: 1 }],
-    [monster],
-    ready,
-  );
-  expect(monReplay.rejected).toBe(0);
-  expect(monReplay.rows[0]?.current.candidateQuality).toBe("exact");
 });
 
 it("preserves npcIdentity on npc subjects, strips it from location/monster, and distinguishes distinct identities", async () => {

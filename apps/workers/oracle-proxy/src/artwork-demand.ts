@@ -29,8 +29,6 @@ import {
   parseMatch,
   publicAssetFor,
 } from "./artwork-demand-public";
-import { handleArtworkDemandGet } from "./artwork-demand-query";
-export { handleArtworkDemandGet } from "./artwork-demand-query";
 
 type LegacyPayload = Omit<
   VersionedArtworkDemand,
@@ -392,7 +390,13 @@ export async function handleArtworkDemandRoute(
       headers: getCorsHeaders(request.headers, env),
     });
   }
-  if (request.method === "GET") return handleArtworkDemandGet(request, env);
+  if (request.method === "GET") {
+    return jsonResponse(request, env, {
+      protocolVersion: 3,
+      items: [],
+      deprecated: true,
+    });
+  }
   if (request.method === "POST") {
     if (attributed)
       return postOriginDemand(
