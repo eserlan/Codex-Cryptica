@@ -2,6 +2,7 @@
 // props (`theme`, `canonicalPath`, `eyebrow`). Kept separate from
 // SEOGeneratorLayout.svelte so these lookups can be unit tested without a
 // component harness.
+import { THEMES, type WorldThemeId } from "schema";
 import { themeIdToLabel } from "generator-engine/theme-id-labels";
 
 export const THEME_TO_WORLD_ID: Record<string, string> = {
@@ -21,8 +22,49 @@ export const THEME_TO_WORLD_ID: Record<string, string> = {
   "Superhero / Comic Book": "superhero",
 };
 
+const SHARE_THEME_LOOKUP: ReadonlyMap<string, WorldThemeId> = (() => {
+  const map = new Map<string, WorldThemeId>();
+  for (const [id, template] of Object.entries(THEMES) as [
+    WorldThemeId,
+    (typeof THEMES)[WorldThemeId],
+  ][]) {
+    map.set(id.toLowerCase(), id);
+    map.set(template.name.toLowerCase(), id);
+  }
+  for (const [id, label] of Object.entries(themeIdToLabel)) {
+    const baseId = id.replace(/_(light|dark)$/, "");
+    if (Object.prototype.hasOwnProperty.call(THEMES, baseId)) {
+      map.set(label.toLowerCase(), baseId as WorldThemeId);
+    }
+  }
+  for (const [label, id] of Object.entries(THEME_TO_WORLD_ID)) {
+    if (Object.prototype.hasOwnProperty.call(THEMES, id)) {
+      map.set(label.toLowerCase(), id as WorldThemeId);
+    }
+  }
+  map.set("space opera resistance", "space-opera-resistance");
+  return map;
+})();
+
 export function resolveWorldThemeId(theme: string): string {
   return THEME_TO_WORLD_ID[theme] || "workspace";
+}
+
+/**
+ * Resolve a share snapshot's theme metadata (theme ID, light/dark variant ID,
+ * or case-insensitive display label) to a canonical WorldThemeId, or null when
+ * missing or unrecognized.
+ */
+export function resolveShareThemeId(
+  theme: string | null | undefined,
+): WorldThemeId | null {
+  if (!theme) return null;
+  const normalized = theme.trim().toLowerCase();
+  if (!normalized) return null;
+  const direct = SHARE_THEME_LOOKUP.get(normalized);
+  if (direct) return direct;
+  const withoutVariant = normalized.replace(/_(light|dark)$/, "");
+  return SHARE_THEME_LOOKUP.get(withoutVariant) ?? null;
 }
 
 /**

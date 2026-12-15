@@ -1,6 +1,8 @@
 /** @vitest-environment jsdom */
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { publicThemeStore } from "#lib/stores/public-theme.svelte.js";
+import * as libraryArtwork from "#lib/services/library-artwork.js";
 import Page from "./+page.svelte";
 
 const getShareMock = vi.hoisted(() => vi.fn());
@@ -41,10 +43,14 @@ const PORTRAIT_URL =
 describe("Public share page (/share/[shareId])", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    sessionStorage.clear();
+    publicThemeStore.clear();
     document.head.innerHTML = "";
   });
 
   afterEach(() => {
+    sessionStorage.clear();
+    publicThemeStore.clear();
     document.head.innerHTML = "";
   });
 
@@ -198,4 +204,98 @@ describe("Public share page (/share/[shareId])", () => {
       "https://assets.codexcryptica.com/screenshots/living-lore-graph.png",
     );
   });
+
+  it("applies the shared result theme when metadata.theme is a theme ID", async () => {
+    const setThemeSpy = vi.spyOn(publicThemeStore, "setTheme");
+    getShareMock.mockResolvedValue({
+      shareId: "npc-id-theme-123456",
+      generatorId: "npc",
+      title: "Elara Vance",
+      createdAt: "2026-12-14T12:00:00Z",
+      content: "A wandering mage.",
+      metadata: {
+        description: "A wandering mage.",
+        theme: "fantasy",
+        labels: ["npc"],
+        generatorPath: "/generators/npc",
+      },
+    });
+
+    render(Page, { props: { data: { shareId: "npc-id-theme-123456" } } });
+    await screen.findByRole("heading", { name: "Elara Vance" });
+
+    await waitFor(() => {
+      expect(setThemeSpy).toHaveBeenCalledWith("fantasy");
+      expect(publicThemeStore.themeId).toBe("fantasy");
+    });
+    setThemeSpy.mockRestore();
+  });
+
+  it("resolves and applies the shared result theme when metadata.theme is a display label", async () => {
+    const setThemeSpy = vi.spyOn(publicThemeStore, "setTheme");
+    const resolveArtSpy = vi.spyOn(libraryArtwork, "resolveLibraryArt");
+    getShareMock.mockResolvedValue({
+      shareId: "tavern-label-theme-123456",
+      generatorId: "tavern",
+      title: "The Rusty Flagon",
+      createdAt: "2026-12-14T12:00:00Z",
+      content: "A lantern-lit tavern.",
+      metadata: {
+        description: "A lantern-lit tavern.",
+        theme: "Classic Fantasy",
+        labels: ["tavern"],
+        generatorPath: "/generators/tavern",
+        illustrationId: "loc-fantasy-castle-02",
+        silhouette: "location",
+      },
+    });
+
+    render(Page, { props: { data: { shareId: "tavern-label-theme-123456" } } });
+    await screen.findByRole("heading", { name: "The Rusty Flagon" });
+
+    await waitFor(() => {
+      expect(setThemeSpy).toHaveBeenCalledWith("fantasy");
+      expect(publicThemeStore.themeId).toBe("fantasy");
+      expect(resolveArtSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ illustrationId: "loc-fantasy-castle-02" }),
+        "fantasy",
+        "illustrations-first",
+      );
+    });
+    resolveArtSpy.mockRestore();
+    setThemeSpy.mockRestore();
+  });
+
+  it.each([
+    { label: "missing", theme: undefined },
+    { label: "unknown", theme: "Not A Real Theme" },
+  ])(
+    "does not crash or apply an invalid theme when metadata.theme is $label",
+    async ({ theme }) => {
+      publicThemeStore.setTheme("pirate");
+      const setThemeSpy = vi.spyOn(publicThemeStore, "setTheme");
+      getShareMock.mockResolvedValue({
+        shareId: "npc-fallback-theme-123456",
+        generatorId: "npc",
+        title: "Nameless Guide",
+        createdAt: "2026-12-14T12:00:00Z",
+        content: "Body",
+        metadata: {
+          description: "Body",
+          ...(theme !== undefined ? { theme } : {}),
+          labels: ["npc"],
+          generatorPath: "/generators/npc",
+        },
+      });
+
+      render(Page, {
+        props: { data: { shareId: "npc-fallback-theme-123456" } },
+      });
+      await screen.findByRole("heading", { name: "Nameless Guide" });
+
+      expect(setThemeSpy).not.toHaveBeenCalled();
+      expect(publicThemeStore.themeId).toBe("pirate");
+      setThemeSpy.mockRestore();
+    },
+  );
 });

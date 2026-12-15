@@ -14,7 +14,9 @@
   import ShareArtwork from "./ShareArtwork.svelte";
   import { renderGeneratorMarkdown } from "#lib/components/seo/markdown-renderers.js";
   import { parseGeneratorShareMarkdown } from "#lib/components/seo/generator-copy.js";
+  import { resolveShareThemeId } from "#lib/components/seo/generator-page-identity.js";
   import { buildAbsoluteUrl } from "#lib/seo/site.js";
+  import { publicThemeStore } from "#lib/stores/public-theme.svelte.js";
   import { resolveEntitySilhouette } from "@codex/adventure-artwork-engine/silhouettes";
   import {
     generatorShareService,
@@ -61,15 +63,19 @@
   const parsedShare = $derived(
     share ? parseGeneratorShareMarkdown(share.content) : null,
   );
+  const resolvedThemeId = $derived(resolveShareThemeId(share?.metadata.theme));
   const silhouette = $derived(
     share
-      ? resolveEntitySilhouette({
-          silhouette: share.metadata.silhouette,
-          type: share.generatorId,
-          title: share.title,
-          labels: share.metadata.labels,
-          content: share.content,
-        })
+      ? resolveEntitySilhouette(
+          {
+            silhouette: share.metadata.silhouette,
+            type: share.generatorId,
+            title: share.title,
+            labels: share.metadata.labels,
+            content: share.content,
+          },
+          resolvedThemeId ? { worldTheme: resolvedThemeId } : undefined,
+        )
       : null,
   );
   const displayContent = $derived(
@@ -114,6 +120,14 @@
     return () => {
       active = false;
     };
+  });
+
+  // Apply the shared result's theme to the public browsing context; the
+  // marketing layout owns the DOM preview and cleanup across routes.
+  $effect(() => {
+    if (resolvedThemeId) {
+      publicThemeStore.setTheme(resolvedThemeId);
+    }
   });
 
   async function revokeShare() {
