@@ -681,6 +681,8 @@ export const npcThemeConfig = {
       "Gang Lieutenant",
       "Medtech",
       "Journalist",
+      "Nomad",
+      "Rockerboy",
     ],
     "Vampire / Gothic Noir": [
       "Vampire Hunter",
@@ -717,6 +719,10 @@ export const npcThemeConfig = {
       "Activist",
       "Corporate Operative",
       "Private Investigator",
+      "Detective",
+      "Doctor",
+      "Hacker",
+      "Academic",
     ],
     "Post-Apocalyptic": [
       "Scavenger",
