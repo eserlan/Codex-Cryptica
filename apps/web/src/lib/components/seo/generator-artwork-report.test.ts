@@ -513,3 +513,42 @@ it("normalizes aliases, deduplicates categorized NPC cues, truncates >4 features
     outcome: "missing",
   });
 });
+
+it("caps categorized cues before matching so an unpersisted 5th cue does not trigger a partial gap report", async () => {
+  const nomadAsset = {
+    ...seedArtwork.find((a) => a.type === "npc")!,
+    id: "npc-cyberpunk-nomad-4settings",
+    genres: ["cyberpunk" as const],
+    primaryCues: ["nomad"],
+    demographicCues: [],
+    featureCues: [],
+    settingCues: ["alley", "culvert", "market", "neon-street"],
+    moodCues: [],
+    timeCues: [],
+  };
+  const post = vi.fn(async () => Response.json({ ok: true, key: "gap-1" }));
+  const reporter = new GeneratorArtworkReporter({
+    enabled: async () => true,
+    catalogue: async () => [nomadAsset],
+    post,
+    url: () => "https://worker.test",
+    wait: async () => {},
+  });
+
+  await reporter.report(
+    {},
+    {
+      genre: "Cyberpunk / Corporate",
+      subjects: [
+        {
+          type: "npc",
+          cues: ["nomad"],
+          demographicCues: [],
+          settingCues: ["alley", "culvert", "market", "neon-street", "rooftop"],
+        },
+      ],
+    },
+    new AbortController().signal,
+  );
+  expect(post).not.toHaveBeenCalled();
+});

@@ -51,34 +51,7 @@ function resolveEffectiveCues(
   return normalized.length ? normalized : subject.cues.slice(0, 16);
 }
 
-const OPTIONAL_SUBJECT_CATEGORIES = [
-  "featureCues",
-  "settingCues",
-  "moodCues",
-  "timeCues",
-] as const;
-
 const CATEGORY_MAX = 4;
-
-function optionalCategoryCues(
-  subject: PublicGeneratorSubject,
-  aliases: ArtworkAliases | undefined,
-): Partial<
-  Pick<
-    PublicGeneratorSubject,
-    "featureCues" | "settingCues" | "moodCues" | "timeCues"
-  >
-> {
-  const extra: Record<string, string[]> = {};
-  for (const key of OPTIONAL_SUBJECT_CATEGORIES) {
-    if (key === "featureCues" && subject.type !== "npc") continue;
-    const values = subject[key];
-    if (!values?.length) continue;
-    const normalized = normalizeArtworkCues(values, 16, aliases);
-    if (normalized.length) extra[key] = normalized;
-  }
-  return extra;
-}
 
 type PartitionedCategories = Partial<
   Record<"settingCues" | "moodCues" | "timeCues", readonly string[]>
@@ -152,15 +125,22 @@ function classifyGapOutcome(
   genre: string,
   subject: PublicGeneratorSubject,
   primaryCues: readonly string[],
+  categorized: ReturnType<typeof normalizeSubjectCategories>,
   assets: readonly ArtworkAsset[],
-  aliases: ArtworkAliases | undefined,
 ): { outcome: "exact" | GapOutcome; matchedAssetId: string | null } {
   const match = matchArtworkWithEvidence(assets, {
     type: subject.type,
     genre: genre as Parameters<typeof matchArtworkWithEvidence>[1]["genre"],
     primaryCues,
     demographicCues: subject.demographicCues,
-    ...optionalCategoryCues(subject, aliases),
+    ...(subject.type === "npc" && categorized.featureCues.length
+      ? { featureCues: categorized.featureCues }
+      : {}),
+    ...(categorized.settingCues.length
+      ? { settingCues: categorized.settingCues }
+      : {}),
+    ...(categorized.moodCues.length ? { moodCues: categorized.moodCues } : {}),
+    ...(categorized.timeCues.length ? { timeCues: categorized.timeCues } : {}),
     npcIdentity: subject.npcIdentity,
   });
   if (!match) {
@@ -193,15 +173,6 @@ function buildGapReport(
 ): ArtworkGapReport | null {
   if (!isArtworkGenre(genre) || subject.cues.length === 0) return null;
   const effectiveCues = resolveEffectiveCues(subject, aliases);
-  const { outcome, matchedAssetId } = classifyGapOutcome(
-    genre,
-    subject,
-    effectiveCues,
-    assets,
-    aliases,
-  );
-  if (outcome === "exact") return null;
-
   const { requestedCues, extra } = partitionLocationGapCues(
     subject.type,
     effectiveCues,
@@ -213,6 +184,14 @@ function buildGapReport(
     aliases,
     extra,
   );
+  const { outcome, matchedAssetId } = classifyGapOutcome(
+    genre,
+    subject,
+    requestedCues,
+    categorized,
+    assets,
+  );
+  if (outcome === "exact") return null;
 
   const raw: Record<string, unknown> = {
     genre,
