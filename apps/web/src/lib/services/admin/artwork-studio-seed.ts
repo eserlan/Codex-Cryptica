@@ -302,41 +302,70 @@ export function suggestedAlt(seed: StudioSeed): string {
   );
 }
 
+export const MAX_CATALOGUE_ID_LENGTH = 100;
+
 const slug = (value: string) =>
   value
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
-function trimIdBase(rawBase: string, max = 97): string {
-  if (rawBase.length <= max) return rawBase;
-  const prefix = rawBase.slice(0, max);
-  const firstHyphen = rawBase.indexOf("-");
-  const secondHyphen =
-    firstHyphen >= 0 ? rawBase.indexOf("-", firstHyphen + 1) : -1;
-  const lastHyphen = prefix.lastIndexOf("-");
-  const trimmed =
-    lastHyphen > secondHyphen ? prefix.slice(0, lastHyphen) : prefix;
-  return trimmed.replace(/-+$/, "") || "artwork";
+function truncateSlugAtHyphen(value: string, maxLength: number): string {
+  if (value.length <= maxLength) return value;
+  const cut = value.slice(0, maxLength + 1).lastIndexOf("-");
+  return cut > 0 ? value.slice(0, cut) : value.slice(0, maxLength);
+}
+
+function findFreeSuffix(
+  base: string,
+  existingIds: ReadonlySet<string>,
+): string | null {
+  for (let n = 1; n < 100; n++) {
+    const id = `${base}-${String(n).padStart(2, "0")}`;
+    if (!existingIds.has(id)) return id;
+  }
+  return null;
 }
 
 export function nextFreeId(
   seed: Pick<StudioSeed, "type" | "genre" | "primaryCues">,
   existingIds: ReadonlySet<string>,
 ): string {
-  const base = trimIdBase(
-    [
-      ID_PREFIX[seed.type],
-      slug(seed.genre),
-      slug(seed.primaryCues.join("-")) || "artwork",
-    ].join("-"),
-    97,
+  const prefix = ID_PREFIX[seed.type];
+  const maxGenreLength = MAX_CATALOGUE_ID_LENGTH - prefix.length - 6;
+  const genreSlug = truncateSlugAtHyphen(
+    slug(seed.genre) || "neutral",
+    maxGenreLength,
   );
-  for (let n = 1; n < 100; n++) {
-    const id = `${base}-${String(n).padStart(2, "0")}`;
-    if (!existingIds.has(id)) return id;
+  const head = `${prefix}-${genreSlug}`;
+  const maxCueLength = MAX_CATALOGUE_ID_LENGTH - head.length - 4;
+  const rawCueSlug = slug(seed.primaryCues.join("-")) || "artwork";
+  const cueSlug = truncateSlugAtHyphen(rawCueSlug, maxCueLength);
+  const primary = findFreeSuffix(`${head}-${cueSlug}`, existingIds);
+  if (primary) return primary;
+
+  for (let group = 2; ; group++) {
+    const tag = String(group);
+    let disambiguatedCue: string;
+    if (maxCueLength >= tag.length + 2) {
+      const trimmedCue = truncateSlugAtHyphen(
+        rawCueSlug,
+        maxCueLength - tag.length - 1,
+      );
+      disambiguatedCue = `${trimmedCue}-${tag}`;
+    } else {
+      const compactTag = group.toString(36);
+      if (compactTag.length > maxCueLength) {
+        throw new Error(`No free catalogue ID available for "${head}".`);
+      }
+      disambiguatedCue = compactTag;
+    }
+    const candidate = findFreeSuffix(
+      `${head}-${disambiguatedCue}`,
+      existingIds,
+    );
+    if (candidate) return candidate;
   }
-  return `${base}-99`;
 }
 
 export interface BuildCatalogueAssetInput {

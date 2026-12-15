@@ -440,6 +440,7 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
     ) as HTMLInputElement;
     expect(culturalInput.value).toBe("filipino");
     const idInput = screen.getByLabelText("Catalogue ID") as HTMLInputElement;
+    expect(idInput.maxLength).toBe(100);
     expect(idInput.value).toBe("npc-fantasy-farmer-human-01");
 
     // Drawer displays identity hints from gap

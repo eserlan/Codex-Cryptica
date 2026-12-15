@@ -350,6 +350,8 @@ export const NPC_ROLE_TRAITS: TraitMap = {
   "Gang Lieutenant": ["criminal", "underclass", "martial", "ruthless"],
   Medtech: ["medical", "technical", "weary"],
   Journalist: ["social", "scholarly", "reputation", "guarded"],
+  Nomad: ["frontier", "survival", "technical", "loyalty"],
+  Rockerboy: ["social", "rebellious", "intense", "reputation"],
 
   // Vampire / Gothic Noir
   "Vampire Hunter": ["martial", "fanatical", "intense", "zealous"],
@@ -386,6 +388,10 @@ export const NPC_ROLE_TRAITS: TraitMap = {
   Activist: ["social", "rebellious", "altruistic", "zealous"],
   "Corporate Operative": ["corporate", "covert", "ruthless", "formal"],
   "Private Investigator": ["covert", "cynical", "weary"],
+  Detective: ["lawful", "covert", "guarded", "weary"],
+  Doctor: ["medical", "scholarly", "altruistic", "formal"],
+  Hacker: ["technical", "covert", "rebellious", "paranoid"],
+  Academic: ["academic", "scholarly", "formal", "guarded"],
 
   // Post-Apocalyptic
   Scavenger: ["survival", "underclass", "pragmatic", "rough"],

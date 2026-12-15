@@ -26,6 +26,7 @@ import {
 import {
   blankStudioSeed,
   housePrompt,
+  MAX_CATALOGUE_ID_LENGTH,
   parseCueInput,
   planNpcHousePrompt,
   studioSeedToProposal,
@@ -146,8 +147,8 @@ export function studioIdProblem(
   if (!ARTWORK_ID_PATTERN.test(trimmed)) {
     return "ID must match <prefix>-<genre>-<name>-NN.";
   }
-  if (trimmed.length > 100) {
-    return "ID must be at most 100 characters.";
+  if (trimmed.length > MAX_CATALOGUE_ID_LENGTH) {
+    return `ID must be ${MAX_CATALOGUE_ID_LENGTH} characters or fewer.`;
   }
   if (existingIds.has(trimmed)) {
     return `"${trimmed}" already exists in catalogue.`;

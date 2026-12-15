@@ -9,6 +9,7 @@
     type ArtworkGapType,
   } from "@codex/adventure-artwork-engine/gaps-contract";
   import type { StudioCueInputs } from "#lib/services/admin/artwork-studio-flow.js";
+  import { MAX_CATALOGUE_ID_LENGTH } from "#lib/services/admin/artwork-studio-seed.js";
 
   let {
     type = $bindable(),
@@ -101,6 +102,7 @@
     <span>Catalogue ID</span>
     <input
       bind:value={id}
+      maxlength={MAX_CATALOGUE_ID_LENGTH}
       disabled={disabled || idLocked}
       class="rounded border border-theme-text bg-theme-bg px-2 py-1 font-mono text-theme-text"
     />

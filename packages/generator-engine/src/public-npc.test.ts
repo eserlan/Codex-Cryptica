@@ -11,6 +11,7 @@ import {
   NAME_BAN_PROMPT,
   resolveNpc,
 } from "./public-npc";
+import { NPC_ROLE_TRAITS, NPC_TRAIT_VOCABULARY } from "./public-npc-traits";
 
 // Deterministic rng (LCG) so prompt/local output is stable across runs.
 function seededRng(seed = 1): () => number {
@@ -605,5 +606,71 @@ describe("NPC background field and theme-aware ancestry (Option B)", () => {
     expect(summary).not.toContain("human");
     expect(summary).toContain("journalist");
     expect(summary).toContain("whistleblower");
+  });
+
+  it("includes Nomad and Rockerboy under Cyberpunk / Corporate with valid trait definitions", () => {
+    const vocab = new Set<string>(NPC_TRAIT_VOCABULARY);
+    const roles = npcThemeConfig.roles["Cyberpunk / Corporate"];
+    for (const role of ["Nomad", "Rockerboy"] as const) {
+      expect(roles).toContain(role);
+      const traits = NPC_ROLE_TRAITS[role];
+      expect(traits?.length).toBeGreaterThan(0);
+      for (const trait of traits ?? []) {
+        expect(vocab.has(trait)).toBe(true);
+      }
+
+      const resolved = resolveNpc(
+        { theme: "Cyberpunk / Corporate", role },
+        seededRng(17),
+      );
+      expect(resolved.role).toBe(role);
+
+      const local = generateNpcLocal(
+        { theme: "Cyberpunk / Corporate", role },
+        seededRng(17),
+      );
+      expect(local.lore).toContain(`- **Role**: ${role}`);
+
+      const prompt = buildNpcPrompt(
+        { theme: "Cyberpunk / Corporate", role },
+        "",
+        seededRng(17),
+      );
+      expect(prompt.userMessage).toContain(`- Role: ${role}`);
+    }
+  });
+
+  it("includes Detective, Doctor, Hacker, and Academic under Modern Conspiracy with valid trait definitions", () => {
+    const vocab = new Set<string>(NPC_TRAIT_VOCABULARY);
+    const roles = npcThemeConfig.roles["Modern Conspiracy"];
+    for (const role of ["Detective", "Doctor", "Hacker", "Academic"] as const) {
+      expect(roles).toContain(role);
+      const traits = NPC_ROLE_TRAITS[role];
+      expect(traits?.length).toBeGreaterThan(0);
+      for (const trait of traits ?? []) {
+        expect(vocab.has(trait)).toBe(true);
+      }
+
+      const resolved = resolveNpc(
+        { theme: "Modern Conspiracy", role },
+        seededRng(23),
+      );
+      expect(resolved.role).toBe(role);
+      expect(resolved.isHumanOnly).toBe(true);
+
+      const local = generateNpcLocal(
+        { theme: "Modern Conspiracy", role },
+        seededRng(23),
+      );
+      expect(local.lore).toContain(`- **Role**: ${role}`);
+      expect(local.lore).not.toContain("- **Ancestry**:");
+
+      const prompt = buildNpcPrompt(
+        { theme: "Modern Conspiracy", role },
+        "",
+        seededRng(23),
+      );
+      expect(prompt.userMessage).toContain(`- Role: ${role}`);
+    }
   });
 });
