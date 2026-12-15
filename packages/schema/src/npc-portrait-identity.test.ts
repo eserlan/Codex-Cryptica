@@ -848,6 +848,59 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
       expect(conflictRes.issues.join(" ")).toMatch(/side-profile/i);
       expect(conflictRes.issues.join(" ")).toMatch(/overcast-soft/i);
     }
+
+    // Front-facing succeeds with viewer-facing prose (even when lit from behind) and flags side-profile/facing-away conflicts
+    const frontFacingValid = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult androgynous tiefling rogue in waist-up framing, front-facing portrait oriented toward the viewer, lit from behind under overcast soft daylight, wearing knotted cord sash and steel cutlass",
+        ),
+        identity: tieflingId,
+      },
+      tieflingProposal,
+      {
+        composition: {
+          age: "adult",
+          genderPresentation: "androgynous",
+          physique: "lean-wiry",
+          framing: "waist-up",
+          cameraAngle: "front-facing",
+          lightingMood: "overcast-soft",
+        },
+      },
+    );
+    expect(frontFacingValid.ok).toBe(true);
+
+    for (const badAnglePhrase of [
+      "off-center side-profile camera angle",
+      "profile view",
+      "facing away",
+      "viewed from behind",
+    ]) {
+      const frontFacingConflict = validateNpcPortraitEnrichment(
+        {
+          prompt: validPromptFor(
+            `An adult androgynous tiefling rogue in waist-up framing, ${badAnglePhrase} under overcast soft daylight, wearing knotted cord sash and steel cutlass`,
+          ),
+          identity: tieflingId,
+        },
+        tieflingProposal,
+        {
+          composition: {
+            age: "adult",
+            genderPresentation: "androgynous",
+            physique: "lean-wiry",
+            framing: "waist-up",
+            cameraAngle: "front-facing",
+            lightingMood: "overcast-soft",
+          },
+        },
+      );
+      expect(frontFacingConflict.ok).toBe(false);
+      if (!frontFacingConflict.ok) {
+        expect(frontFacingConflict.issues.join(" ")).toMatch(/front-facing/i);
+      }
+    }
   });
 
   it("enforces Apolonia nationality, explicit appearance facets, and preservedIdentity consistency across prompt and identity", () => {

@@ -827,6 +827,11 @@ const CAMERA_ANGLE_CONFLICTS: Record<
     pattern: /\bfront[- ]facing\b|\bstraight[- ]on\b/i,
     message: 'Prompt conflicts with "side-profile" camera perspective',
   },
+  "front-facing": {
+    pattern:
+      /\bside[- ]profile\b|\bprofile\s+view\b|\bfacing\s+away\b|\b(?:viewed|seen|shot)\s+from\s+behind\b/i,
+    message: 'Prompt conflicts with "front-facing" camera perspective',
+  },
 };
 
 const GENRE_GEAR_CONFLICTS: Partial<

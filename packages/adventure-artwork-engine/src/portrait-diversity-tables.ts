@@ -77,8 +77,8 @@ export const PORTRAIT_POSES: readonly PortraitPoseOption[] = [
     label: "Side work",
     incompatibleFramings: ["close-up"],
     prompt: {
-      tech: "working on exposed machinery, viewed from the side",
-      historical: "working on craft gear at a bench, viewed from the side",
+      tech: "working on exposed machinery at a bench, angled toward the viewer",
+      historical: "working on craft gear at a bench, angled toward the viewer",
     },
   },
   {
@@ -94,9 +94,9 @@ export const PORTRAIT_POSES: readonly PortraitPoseOption[] = [
     id: "glancing-over-shoulder",
     label: "Over-shoulder glance",
     prompt: {
-      tech: "turned three-quarters away, glancing sharply back over one shoulder",
+      tech: "turned partially away while glancing back over one shoulder toward the viewer",
       historical:
-        "turned three-quarters away, glancing sharply back over one shoulder",
+        "turned partially away while glancing back over one shoulder toward the viewer",
     },
   },
   {
@@ -189,12 +189,12 @@ export const PORTRAIT_CAMERA_ANGLES: readonly PortraitAxisOption[] = [
   {
     id: "three-quarter-angle",
     label: "Three-quarter angle",
-    prompt: "angled three-quarter side perspective",
+    prompt: "three-quarter perspective turned toward the viewer",
   },
   {
-    id: "side-profile",
-    label: "Side profile",
-    prompt: "off-center side-profile camera angle",
+    id: "front-facing",
+    label: "Front-facing",
+    prompt: "front-facing portrait oriented toward the viewer",
   },
 ] as const;
 
