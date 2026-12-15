@@ -3,6 +3,11 @@ import {
   ADMIN_AUDIT_ACTIONS,
   AdminAuditEntrySchema,
   AdminAuditWriteEntrySchema,
+  AdminShareDeleteResponseSchema,
+  AdminShareListItemSchema,
+  AdminSharesQuerySchema,
+  AdminSharesResponseSchema,
+  AdminShareStatusSchema,
   ReportStatusSchema,
 } from "./admin-moderation";
 
@@ -16,9 +21,10 @@ const entry = {
 };
 
 describe("AdminAuditEntrySchema", () => {
-  it("accepts every known action including artwork.identity and artwork.prompt", () => {
+  it("accepts every known action including artwork.identity, artwork.prompt, and artwork.alias", () => {
     expect(ADMIN_AUDIT_ACTIONS).toContain("artwork.identity");
     expect(ADMIN_AUDIT_ACTIONS).toContain("artwork.prompt");
+    expect(ADMIN_AUDIT_ACTIONS).toContain("artwork.alias");
     for (const action of ADMIN_AUDIT_ACTIONS) {
       expect(
         AdminAuditEntrySchema.safeParse({ ...entry, action }).success,
@@ -110,6 +116,118 @@ describe("ReportStatusSchema", () => {
   it("rejects any other status", () => {
     expect(
       ReportStatusSchema.safeParse({ ...status, status: "deleted" }).success,
+    ).toBe(false);
+  });
+});
+
+describe("Admin share moderation schemas", () => {
+  it("accepts share.revoke audit entries with up to 256-char share target ids", () => {
+    expect(ADMIN_AUDIT_ACTIONS).toContain("share.revoke");
+    const longShareId = `npc-${"a".repeat(245)}-123456`;
+    expect(
+      AdminAuditWriteEntrySchema.safeParse({
+        schemaVersion: 1,
+        id: "audit-share-1",
+        at: "2026-12-15T10:00:00.000Z",
+        action: "share.revoke",
+        target: { kind: "share", id: longShareId },
+      }).success,
+    ).toBe(true);
+    expect(
+      AdminAuditWriteEntrySchema.safeParse({
+        schemaVersion: 1,
+        id: "audit-share-2",
+        at: "2026-12-15T10:00:00.000Z",
+        action: "share.revoke",
+        target: { kind: "share", id: "a".repeat(257) },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("applies defaults and validates AdminSharesQuerySchema strictly", () => {
+    expect(AdminSharesQuerySchema.parse({})).toEqual({
+      status: "all",
+      limit: 50,
+    });
+    expect(
+      AdminSharesQuerySchema.parse({
+        status: "active",
+        generatorId: "npc",
+        q: "Mara",
+        cursor: "2026-12-15T10:00:00.000Z|npc-mara-123456",
+        limit: "25",
+      }),
+    ).toEqual({
+      status: "active",
+      generatorId: "npc",
+      q: "Mara",
+      cursor: "2026-12-15T10:00:00.000Z|npc-mara-123456",
+      limit: 25,
+    });
+    expect(AdminShareStatusSchema.safeParse("deleted").success).toBe(false);
+    expect(AdminSharesQuerySchema.safeParse({ limit: 0 }).success).toBe(false);
+    expect(AdminSharesQuerySchema.safeParse({ limit: 101 }).success).toBe(
+      false,
+    );
+    expect(AdminSharesQuerySchema.safeParse({ limit: "abc" }).success).toBe(
+      false,
+    );
+    expect(AdminSharesQuerySchema.safeParse({ extra: true }).success).toBe(
+      false,
+    );
+  });
+
+  it("rejects content or managementTokenHash on AdminShareListItemSchema and validates response schemas", () => {
+    const validItem = {
+      shareId: "npc-mara-venn-abc123",
+      generatorId: "npc",
+      title: "Mara Venn",
+      theme: "fantasy",
+      createdAt: "2026-12-15T10:00:00.000Z",
+      revokedAt: null,
+      viewCount: 3,
+      lastViewedAt: "2026-12-15T11:00:00.000Z",
+      status: "active" as const,
+    };
+    expect(AdminShareListItemSchema.safeParse(validItem).success).toBe(true);
+    expect(
+      AdminShareListItemSchema.safeParse({
+        ...validItem,
+        content: "# Secret",
+      }).success,
+    ).toBe(false);
+    expect(
+      AdminShareListItemSchema.safeParse({
+        ...validItem,
+        managementTokenHash: "hash",
+      }).success,
+    ).toBe(false);
+    expect(
+      AdminSharesResponseSchema.safeParse({
+        items: [validItem],
+        cursor: null,
+      }).success,
+    ).toBe(true);
+    expect(
+      AdminShareDeleteResponseSchema.safeParse({
+        revoked: true,
+        alreadyRevoked: false,
+        revokedAt: "2026-12-15T12:00:00.000Z",
+        source: "d1",
+      }).success,
+    ).toBe(true);
+    expect(
+      AdminShareDeleteResponseSchema.safeParse({
+        revoked: true,
+        source: "r2",
+        auditFailed: true,
+      }).success,
+    ).toBe(true);
+    expect(
+      AdminShareDeleteResponseSchema.safeParse({
+        revoked: false,
+        source: "d1",
+      }).success,
     ).toBe(false);
   });
 });

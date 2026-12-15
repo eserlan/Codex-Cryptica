@@ -14,11 +14,14 @@
   import BackupDetailPanel from "./BackupDetailPanel.svelte";
   import PublishedWorldPanel from "./PublishedWorldPanel.svelte";
   import ReportsInbox from "./ReportsInbox.svelte";
+  import SharedResultsView from "./SharedResultsView.svelte";
   import VaultInventoryTable from "./VaultInventoryTable.svelte";
   import {
     AdminConsoleService,
     type SuspensionMode,
   } from "#lib/services/admin/admin-console.js";
+  import { AdminSharesService } from "#lib/services/admin/admin-shares.js";
+  import { ArtworkAliasesService } from "#lib/services/admin/artwork-aliases.js";
   import { ArtworkCatalogueService } from "#lib/services/admin/artwork-catalogue.js";
   import { ArtworkGapsService } from "#lib/services/admin/artwork-gaps.js";
   import { ArtworkStudioService } from "#lib/services/admin/artwork-studio.js";
@@ -34,18 +37,22 @@
   let {
     service = new VaultInventoryService(),
     consoleService = new AdminConsoleService(),
+    sharesService = new AdminSharesService(),
     gapsService = new ArtworkGapsService(),
     catalogueService = new ArtworkCatalogueService(),
     studioService = new ArtworkStudioService(),
+    aliasesService = new ArtworkAliasesService(),
   }: {
     service?: VaultInventoryService;
     consoleService?: AdminConsoleService;
+    sharesService?: AdminSharesService;
     gapsService?: ArtworkGapsService;
     catalogueService?: ArtworkCatalogueService;
     studioService?: ArtworkStudioService;
+    aliasesService?: ArtworkAliasesService;
   } = $props();
 
-  type Tab = VaultInventoryKind | "reports" | "artwork" | "log";
+  type Tab = VaultInventoryKind | "shares" | "reports" | "artwork" | "log";
 
   const tabs: { id: Tab; label: string; icon: string }[] = [
     {
@@ -54,6 +61,11 @@
       icon: "icon-[lucide--hard-drive]",
     },
     { id: "published", label: "Published", icon: "icon-[lucide--globe]" },
+    {
+      id: "shares",
+      label: "Shared Results",
+      icon: "icon-[lucide--share-2]",
+    },
     { id: "reports", label: "Reports", icon: "icon-[lucide--flag]" },
     { id: "artwork", label: "Artwork", icon: "icon-[lucide--image]" },
     { id: "log", label: "Log", icon: "icon-[lucide--scroll-text]" },
@@ -268,6 +280,38 @@
   {/if}
 {/snippet}
 
+{#snippet activeSection()}
+  {#if inventoryTab}
+    {@render inventory(inventoryTab)}
+  {:else if loaded && activeTab === "shares"}
+    <SharedResultsView
+      service={sharesService}
+      token={activeToken}
+      onbusychange={setPanelBusy}
+    />
+  {:else if loaded && activeTab === "reports"}
+    {#if notice}
+      <p class="mt-2 text-theme-text" role="status">{notice}</p>
+    {/if}
+    <ReportsInbox
+      service={consoleService}
+      token={activeToken}
+      onopenworld={openWorld}
+      onbusychange={setPanelBusy}
+    />
+  {:else if loaded && activeTab === "artwork"}
+    <ArtworkCuration
+      {gapsService}
+      {catalogueService}
+      {studioService}
+      {aliasesService}
+      token={activeToken}
+    />
+  {:else if loaded && activeTab === "log"}
+    <AdminAuditLog service={consoleService} token={activeToken} />
+  {/if}
+{/snippet}
+
 <div class="mx-auto max-w-5xl px-4 py-12 font-mono text-sm text-theme-text">
   <h1 class="mb-1 text-lg font-bold tracking-wide">Vault Inventory</h1>
   <p class="mb-6 text-xs text-theme-text">
@@ -287,27 +331,6 @@
 
   {#if loaded || loading}
     {@render tabBar()}
-    {#if inventoryTab}
-      {@render inventory(inventoryTab)}
-    {:else if loaded && activeTab === "reports"}
-      {#if notice}
-        <p class="mt-2 text-theme-text" role="status">{notice}</p>
-      {/if}
-      <ReportsInbox
-        service={consoleService}
-        token={activeToken}
-        onopenworld={openWorld}
-        onbusychange={setPanelBusy}
-      />
-    {:else if loaded && activeTab === "artwork"}
-      <ArtworkCuration
-        {gapsService}
-        {catalogueService}
-        {studioService}
-        token={activeToken}
-      />
-    {:else if loaded && activeTab === "log"}
-      <AdminAuditLog service={consoleService} token={activeToken} />
-    {/if}
+    {@render activeSection()}
   {/if}
 </div>

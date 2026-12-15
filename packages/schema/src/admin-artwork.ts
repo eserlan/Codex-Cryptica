@@ -114,6 +114,7 @@ export const AdminNpcVisualIdentityMetaSchema = z
     schemaVersion: z.literal(NPC_VISUAL_IDENTITY_SCHEMA_VERSION),
     promptVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     ...adminArtworkMetaTrailerFields,
+    fallbackDetails: z.array(z.string().min(1)).optional(),
   })
   .strict();
 export type AdminNpcVisualIdentityMeta = z.infer<
@@ -270,6 +271,32 @@ export const ArtworkGenerateRequestSchema = z
   });
 export type ArtworkGenerateRequest = z.infer<
   typeof ArtworkGenerateRequestSchema
+>;
+
+export const ArtworkCueSlugSchema = z
+  .string()
+  .min(2)
+  .max(64)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Cue must be 2-64 char kebab-case");
+
+export const AdminArtworkAliasUpsertSchema = z
+  .object({
+    alias: ArtworkCueSlugSchema,
+    canonicalCue: ArtworkCueSlugSchema,
+    reviewer: z.string().max(200).optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.alias === data.canonicalCue) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["canonicalCue"],
+        message: "Alias and canonical cue must differ",
+      });
+    }
+  });
+export type AdminArtworkAliasUpsert = z.infer<
+  typeof AdminArtworkAliasUpsertSchema
 >;
 
 /** Normalizes an optional operator/reviewer name to a single-line <=64-char audit actor. */

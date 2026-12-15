@@ -436,7 +436,7 @@ describe("admin artwork identity enrichment", () => {
       meta: { source: "fallback", fallbackReason: "timeout" },
     });
 
-    // 3. Exhausted semantic retries -> validation-failed
+    // 3. Exhausted semantic retries -> validation-failed with fallbackDetails
     const badFetch = vi.fn(async () =>
       openAiJsonResponse({
         ...VALID_IDENTITY,
@@ -455,6 +455,10 @@ describe("admin artwork identity enrichment", () => {
         promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
         source: "fallback",
         fallbackReason: "validation-failed",
+        fallbackDetails: [
+          'apparentAge conflicts with age axis "middle-aged"',
+          'Prompt conflicts with age axis "middle-aged"',
+        ],
       },
     });
     expect(badFetch).toHaveBeenCalledTimes(MAX_IDENTITY_ATTEMPTS);
@@ -620,6 +624,10 @@ describe("admin artwork identity enrichment", () => {
     );
     expect(fallbackRes.status).toBe("fallback");
     expect(fallbackRes.meta.fallbackReason).toBe("validation-failed");
+    expect(fallbackRes.meta.fallbackDetails).toEqual([
+      'complexionAndMarks overrides explicit requested complexion "dark-brown"',
+      'Prompt overrides explicit requested complexion "dark-brown"',
+    ]);
     expect(overrideFetch).toHaveBeenCalledTimes(MAX_IDENTITY_ATTEMPTS);
 
     // Rejects PII/prose in identityContext with 400 INVALID_REQUEST
@@ -716,5 +724,101 @@ describe("admin artwork identity enrichment", () => {
       String((fetchImpl.mock.calls[1] as [unknown, RequestInit])[1].body),
     );
     expect(repairReq.messages[3].content).toContain("focused-calm");
+  });
+
+  it("gates ANCESTRY_CONFLICTS behind FEATURE_FLAGS.npcAncestryConflicts (off by default, enforced when true)", async () => {
+    const halfOrcCandidate = {
+      proposal: {
+        key: "npc:fantasy:half-orc+warrior:adult:female",
+        genre: "fantasy",
+        archetype: "half-orc+warrior",
+        requiredPrimary: ["half-orc", "warrior"],
+        requiredDemographic: ["adult", "female"],
+        optionalCues: [],
+      },
+      composition: {
+        ...CANDIDATE.composition,
+        age: "adult",
+        physique: "broad-stocky",
+      },
+    };
+    const elvenEarsIdentity = {
+      ...VALID_IDENTITY,
+      apparentAge: "late twenties",
+      complexionAndMarks: "olive-grey skin",
+      attireAndAccessories: "boiled leather armor",
+      speciesTraits: "delicate elven ears",
+    };
+    const elvenEarsPrompt =
+      "Painterly tabletop RPG character illustration, vertical 3:4 portrait: An adult female half-orc warrior in her late twenties with a broad-shouldered build, delicate elven ears, olive-grey skin, thick chestnut braid, wearing boiled leather armor, three-quarter framing, low-angle perspective, focused expression, warm ambient glow. Cohesive fantasy palette. No text, watermarks, borders or UI.";
+
+    const makeIdentityRequest = (
+      origin = "https://staging.codexcryptica.com",
+    ) =>
+      new Request("https://example.test/api/admin/artwork/identity", {
+        method: "POST",
+        headers: { Origin: origin },
+        body: JSON.stringify(halfOrcCandidate),
+      });
+
+    // 1. Unset FEATURE_FLAGS -> npcAncestryConflicts defaults to false -> elven ears accepted
+    const unsetRes = await handleAdminArtworkIdentity(
+      makeIdentityRequest(),
+      makeEnv(),
+      vi.fn(async () =>
+        openAiJsonResponse({
+          prompt: elvenEarsPrompt,
+          identity: elvenEarsIdentity,
+        }),
+      ) as unknown as typeof fetch,
+    );
+    expect(unsetRes.status).toBe(200);
+    expect((await unsetRes.json()).status).toBe("ready");
+
+    // 2. FEATURE_FLAGS with npcAncestryConflicts: false -> elven ears accepted
+    const falseFlagEnv = makeEnv({
+      FEATURE_FLAGS: {
+        get: async () => JSON.stringify({ npcAncestryConflicts: false }),
+      },
+    });
+    const falseFlagRes = await handleAdminArtworkIdentity(
+      makeIdentityRequest(),
+      falseFlagEnv,
+      vi.fn(async () =>
+        openAiJsonResponse({
+          prompt: elvenEarsPrompt,
+          identity: elvenEarsIdentity,
+        }),
+      ) as unknown as typeof fetch,
+    );
+    expect(falseFlagRes.status).toBe(200);
+    expect((await falseFlagRes.json()).status).toBe("ready");
+
+    // 3. FEATURE_FLAGS with npcAncestryConflicts: true for staging -> enforced and surfaces fallbackDetails
+    const kvGet = vi.fn(async (key: string) =>
+      key === "flags:staging"
+        ? JSON.stringify({ npcAncestryConflicts: true })
+        : null,
+    );
+    const trueFlagEnv = makeEnv({ FEATURE_FLAGS: { get: kvGet } });
+    const trueFlagRes = await handleAdminArtworkIdentity(
+      makeIdentityRequest("https://staging.codexcryptica.com"),
+      trueFlagEnv,
+      vi.fn(async () =>
+        openAiJsonResponse({
+          prompt: elvenEarsPrompt,
+          identity: elvenEarsIdentity,
+        }),
+      ) as unknown as typeof fetch,
+    );
+    expect(kvGet).toHaveBeenCalledWith("flags:staging");
+    expect(trueFlagRes.status).toBe(200);
+    const trueBody = await trueFlagRes.json();
+    expect(trueBody.status).toBe("fallback");
+    expect(trueBody.meta.fallbackReason).toBe("validation-failed");
+    expect(trueBody.meta.fallbackDetails).toEqual([
+      'Identity traits contradict ancestry "half-orc"',
+      'Prompt traits contradict ancestry "half-orc"',
+    ]);
   });
 });

@@ -1054,6 +1054,83 @@ describe("admin artwork: generate", () => {
     });
     expect(fallbackFetch).toHaveBeenCalledTimes(2);
   });
+
+  it("gates ANCESTRY_CONFLICTS on supplied visualIdentity in generate via FEATURE_FLAGS.npcAncestryConflicts", async () => {
+    const halfOrcCandidate = {
+      proposal: {
+        key: "npc:fantasy:half-orc+warrior:adult:female",
+        genre: "fantasy",
+        archetype: "half-orc+warrior",
+        requiredPrimary: ["half-orc", "warrior"],
+        requiredDemographic: ["adult", "female"],
+        optionalCues: [],
+      },
+      composition: {
+        pose: "standing-alert",
+        framing: "waist-up",
+        cameraAngle: "eye-level",
+        expression: "focused-calm",
+        age: "adult",
+        physique: "broad-stocky",
+        genderPresentation: "female",
+        lightingMood: "warm-ambient",
+      },
+    };
+    const payload = {
+      prompt:
+        "Painterly tabletop RPG character illustration, vertical 3:4 portrait: An adult female half-orc warrior with elven ears in boiled leather armor.",
+      orientation: "portrait",
+      quality: "medium",
+      proposalKey: halfOrcCandidate.proposal.key,
+      npcCandidate: halfOrcCandidate,
+      visualIdentity: {
+        apparentAge: "late twenties",
+        physique: "broad-shouldered build",
+        presentation: "female",
+        faceMorphology: "strong jaw, amber eyes",
+        hairAndGrooming: "dark braided hair",
+        complexionAndMarks: "olive-grey skin",
+        attireAndAccessories: "boiled leather armor",
+        speciesTraits: "delicate elven ears",
+      },
+    };
+
+    // Off by default when FEATURE_FLAGS is unset
+    const defaultRes = await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+      makeEnv(),
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ data: [{ b64_json: "AQID" }] })),
+      ) as unknown as typeof fetch,
+    );
+    expect(defaultRes.status).toBe(200);
+
+    // Enforced when FEATURE_FLAGS enables npcAncestryConflicts
+    const enforcedEnv = makeEnv({
+      FEATURE_FLAGS: {
+        get: async (key: string) =>
+          key === "flags:prod"
+            ? JSON.stringify({ npcAncestryConflicts: true })
+            : null,
+      },
+    });
+    const enforcedRes = await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+      enforcedEnv,
+      vi.fn() as unknown as typeof fetch,
+    );
+    expect(enforcedRes.status).toBe(400);
+    expect(await enforcedRes.json()).toMatchObject({
+      error: { code: "INVALID_VISUAL_IDENTITY" },
+    });
+  });
 });
 
 describe("admin artwork: upload", () => {

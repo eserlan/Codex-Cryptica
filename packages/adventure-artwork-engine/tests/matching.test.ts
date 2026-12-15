@@ -1256,3 +1256,85 @@ describe("identity-aware matching (#5964)", () => {
     );
   });
 });
+
+describe("seeded tie-breaking (#5989)", () => {
+  const tiedNpc = (id: string, extraCues: string[] = []): ArtworkAsset =>
+    asset(id, {
+      type: "npc",
+      genres: ["fantasy"],
+      primaryCues: ["half-elf", "rogue", ...extraCues],
+      moodCues: [],
+      demographicCues: ["adult", "female"],
+    });
+
+  const pool = [
+    tiedNpc("npc-half-elf-rogue-03"),
+    tiedNpc("npc-half-elf-rogue-01"),
+    tiedNpc("npc-half-elf-rogue-04"),
+    tiedNpc("npc-half-elf-rogue-02"),
+  ];
+
+  const baseQuery = {
+    type: "npc" as const,
+    genre: "fantasy" as const,
+    primaryCues: ["half-elf", "rogue"],
+    demographicCues: ["adult", "female"],
+  };
+
+  it("rotates across tied top-scoring matches for different seeds while ignoring lower-scoring candidates", () => {
+    const lowerScored = tiedNpc("npc-half-elf-rogue-00-extra", ["hooded"]);
+    const candidates = [...pool, lowerScored];
+    const seeds = [
+      "Tavi Orsani",
+      "Lyra Vance",
+      "Kaelen Dusk",
+      "Mira Thorne",
+      "Sera Flint",
+      "Nyx Vane",
+      "Bram Mercer",
+      "Orin Ash",
+    ];
+    const pickedIds = new Set(
+      seeds.map((seed) => matchArtwork(candidates, { ...baseQuery, seed })?.id),
+    );
+    expect(pickedIds.size).toBeGreaterThan(1);
+    expect(pickedIds.has(lowerScored.id)).toBe(false);
+    for (const id of pickedIds) {
+      expect(pool.map((a) => a.id)).toContain(id);
+    }
+  });
+
+  it("selects the exact same portrait for the same seed regardless of asset array order", () => {
+    const forward = matchArtworkWithEvidence(pool, {
+      ...baseQuery,
+      seed: "Tavi Orsani",
+    });
+    const reversed = matchArtworkWithEvidence([...pool].reverse(), {
+      ...baseQuery,
+      seed: "Tavi Orsani",
+    });
+    const rotated = matchArtworkWithEvidence(
+      [pool[2]!, pool[0]!, pool[3]!, pool[1]!],
+      { ...baseQuery, seed: "Tavi Orsani" },
+    );
+    const padded = matchArtworkWithEvidence(pool, {
+      ...baseQuery,
+      seed: "  Tavi Orsani  ",
+    });
+
+    expect(forward?.asset.id).toBeDefined();
+    expect(reversed?.asset.id).toBe(forward?.asset.id);
+    expect(rotated?.asset.id).toBe(forward?.asset.id);
+    expect(padded?.asset.id).toBe(forward?.asset.id);
+  });
+
+  it("preserves lowest-asset.id deterministic tie-breaking when seed is missing or empty", () => {
+    expect(matchArtwork(pool, baseQuery)?.id).toBe("npc-half-elf-rogue-01");
+    expect(matchArtwork(pool, { ...baseQuery, seed: "" })?.id).toBe(
+      "npc-half-elf-rogue-01",
+    );
+    expect(matchArtwork(pool, { ...baseQuery, seed: "   \t " })?.id).toBe(
+      "npc-half-elf-rogue-01",
+    );
+  });
+});

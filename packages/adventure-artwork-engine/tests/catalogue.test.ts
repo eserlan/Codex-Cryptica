@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { computeCatalogueVersion, parseCatalogue } from "../src/catalogue";
+import {
+  buildArtworkCatalogueReadiness,
+  computeCatalogueVersion,
+  parseCatalogue,
+} from "../src/catalogue";
 import {
   FROZEN_SEED_COUNT,
   FROZEN_SEED_FINGERPRINT,
@@ -462,4 +466,21 @@ it("accepts separated intendedIdentity and identityReview on NPC assets and reje
       },
     ]),
   ).toThrow();
+});
+
+it("changes computeCatalogueVersion and readiness digest when runtime aliases change (#5991)", async () => {
+  const parsed = parseCatalogue([asset]);
+  const vBase = await computeCatalogueVersion(parsed);
+  const vEmpty = await computeCatalogueVersion(parsed, {});
+  const vAliasA = await computeCatalogueVersion(parsed, { warrior: "fighter" });
+  const vAliasB = await computeCatalogueVersion(parsed, { warrior: "guard" });
+
+  expect(vEmpty).toBe(vBase);
+  expect(vAliasA).not.toBe(vBase);
+  expect(vAliasB).not.toBe(vAliasA);
+
+  const ready = await buildArtworkCatalogueReadiness(parsed, {
+    aliases: { warrior: "fighter" },
+  });
+  expect(ready.catalogueVersion).toBe(vAliasA);
 });

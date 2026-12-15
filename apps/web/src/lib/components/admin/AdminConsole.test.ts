@@ -8,6 +8,10 @@ import {
   type PublishedDetail,
 } from "#lib/services/admin/admin-console.js";
 import {
+  AdminSharesService,
+  type AdminShareListItem,
+} from "#lib/services/admin/admin-shares.js";
+import {
   VaultInventoryService,
   type VaultInventoryRow,
 } from "#lib/services/admin/vault-inventory.js";
@@ -52,12 +56,17 @@ function setup() {
     },
   );
   const console = new AdminConsoleService(vi.fn(), "https://w.test");
-  return { inventory, console };
+  const shares = new AdminSharesService(vi.fn(), "https://w.test");
+  return { inventory, console, shares };
 }
 
 async function loadConsole(services: ReturnType<typeof setup>) {
   render(VaultInventory, {
-    props: { service: services.inventory, consoleService: services.console },
+    props: {
+      service: services.inventory,
+      consoleService: services.console,
+      sharesService: services.shares,
+    },
   });
   await fireEvent.input(screen.getByLabelText("Admin token"), {
     target: { value: "admin" },
@@ -412,6 +421,14 @@ describe("admin console: reports and log", () => {
           action: "artwork.upload",
           target: { kind: "artwork", id: "asset:x" },
         },
+        {
+          schemaVersion: 1,
+          id: "3",
+          at,
+          action: "artwork.alias",
+          target: { kind: "artwork", id: "alias:warrior" },
+          actor: "Mira",
+        },
       ],
       cursor: null,
     });
@@ -425,6 +442,7 @@ describe("admin console: reports and log", () => {
       "by Mira",
     );
     expect(within(rows[1]).queryByTestId("audit-actor")).toBeNull();
+    expect(rows[2].textContent).toContain("Updated artwork cue alias");
   });
 
   const report: AdminReport = {
@@ -582,5 +600,190 @@ describe("admin console: reports and log", () => {
 
     resolveStatus({ status: "resolved" });
     await vi.waitFor(() => expect(logTab.disabled).toBe(false));
+  });
+});
+
+describe("admin console: shared results", () => {
+  const shareItem = (
+    overrides: Partial<AdminShareListItem> = {},
+  ): AdminShareListItem => ({
+    shareId: "npc-mara-venn-abc123",
+    generatorId: "npc",
+    title: "Mara Venn",
+    theme: "fantasy",
+    createdAt: "2026-12-15T10:00:00.000Z",
+    revokedAt: null,
+    viewCount: 12,
+    lastViewedAt: "2026-12-15T11:00:00.000Z",
+    status: "active",
+    ...overrides,
+  });
+
+  it("renders metadata rows, filters, paginates with LoadMore, and opens external share links", async () => {
+    const services = setup();
+    const listShares = vi
+      .spyOn(services.shares, "list")
+      .mockResolvedValueOnce({
+        items: [shareItem()],
+        cursor: "2026-12-15T10:00:00.000Z|npc-mara-venn-abc123",
+      })
+      .mockResolvedValueOnce({
+        items: [
+          shareItem(),
+          shareItem({
+            shareId: "dungeon-ash-999111",
+            generatorId: "dungeon",
+            title: "Ash Vault",
+            theme: null,
+            viewCount: 0,
+            status: "revoked",
+            revokedAt: "2026-12-15T12:00:00.000Z",
+          }),
+        ],
+        cursor: null,
+      })
+      .mockResolvedValueOnce({
+        items: [
+          shareItem({
+            shareId: "dungeon-ash-999111",
+            generatorId: "dungeon",
+            title: "Ash Vault",
+            theme: null,
+            viewCount: 0,
+            status: "revoked",
+            revokedAt: "2026-12-15T12:00:00.000Z",
+          }),
+        ],
+        cursor: null,
+      });
+
+    await loadConsole(services);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Shared Results" }),
+    );
+
+    const rows = await screen.findAllByTestId("shared-result-row");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain("Mara Venn");
+    expect(rows[0].textContent).toContain("npc-mara-venn-abc123");
+    expect(rows[0].textContent).toContain("fantasy");
+    expect(rows[0].textContent).toContain("2026-12-15 10:00");
+    expect(rows[0].textContent).toContain("12");
+    expect(rows[0].textContent).toContain("Active");
+    const link = within(rows[0]).getByRole("link", {
+      name: "Open Mara Venn share page",
+    });
+    expect(link.getAttribute("href")).toBe("/share/npc-mara-venn-abc123");
+    expect(link.getAttribute("target")).toBe("_blank");
+
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Load more" }),
+    );
+    await vi.waitFor(() =>
+      expect(screen.getAllByTestId("shared-result-row")).toHaveLength(2),
+    );
+    expect(listShares).toHaveBeenNthCalledWith(2, "admin", {
+      status: "all",
+      generatorId: "",
+      q: "",
+      cursor: "2026-12-15T10:00:00.000Z|npc-mara-venn-abc123",
+    });
+
+    await fireEvent.change(screen.getByLabelText("Status"), {
+      target: { value: "revoked" },
+    });
+    await vi.waitFor(() =>
+      expect(screen.getAllByTestId("shared-result-row")).toHaveLength(1),
+    );
+    expect(listShares).toHaveBeenLastCalledWith("admin", {
+      status: "revoked",
+      generatorId: "",
+      q: "",
+      cursor: null,
+    });
+  });
+
+  it("confirms revoke, locks tab switching in flight, updates status badge, and warns on audit failure", async () => {
+    const services = setup();
+    vi.spyOn(services.shares, "list").mockResolvedValue({
+      items: [shareItem()],
+      cursor: null,
+    });
+    let resolveRevoke!: (value: {
+      revoked: true;
+      alreadyRevoked: false;
+      revokedAt: string;
+      source: "d1";
+      auditFailed?: true;
+    }) => void;
+    const revokeSpy = vi.spyOn(services.shares, "revoke").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRevoke = resolve;
+        }),
+    );
+
+    await loadConsole(services);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Shared Results" }),
+    );
+
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Revoke" }),
+    );
+    expect(screen.getByTestId("share-revoke-confirmation")).toBeTruthy();
+    expect(revokeSpy).not.toHaveBeenCalled();
+
+    await fireEvent.click(
+      within(screen.getByTestId("share-revoke-confirmation")).getByRole(
+        "button",
+        { name: "Cancel" },
+      ),
+    );
+    expect(revokeSpy).not.toHaveBeenCalled();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    await fireEvent.click(
+      within(screen.getByTestId("share-revoke-confirmation")).getByRole(
+        "button",
+        { name: "Confirm" },
+      ),
+    );
+
+    expect(revokeSpy).toHaveBeenCalledWith("admin", "npc-mara-venn-abc123");
+    const logTab = screen.getByRole("button", {
+      name: "Log",
+    }) as HTMLButtonElement;
+    expect(logTab.disabled).toBe(true);
+
+    resolveRevoke({
+      revoked: true,
+      alreadyRevoked: false,
+      revokedAt: "2026-12-15T12:00:00.000Z",
+      source: "d1",
+      auditFailed: true,
+    });
+    await vi.waitFor(() => expect(logTab.disabled).toBe(false));
+    expect(
+      await screen.findByText("Done, but the audit log could not record it."),
+    ).toBeTruthy();
+    expect(screen.getByTestId("shared-result-row").textContent).toContain(
+      "Revoked",
+    );
+    expect(screen.queryByRole("button", { name: "Revoke" })).toBeNull();
+  });
+
+  it("displays an error when listing or revoking shares fails", async () => {
+    const services = setup();
+    vi.spyOn(services.shares, "list").mockRejectedValueOnce(
+      new AdminConsoleError("Could not reach the worker."),
+    );
+
+    await loadConsole(services);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Shared Results" }),
+    );
+    expect(await screen.findByText("Could not reach the worker.")).toBeTruthy();
+    expect(screen.queryByText(/No shared results/)).toBeNull();
   });
 });

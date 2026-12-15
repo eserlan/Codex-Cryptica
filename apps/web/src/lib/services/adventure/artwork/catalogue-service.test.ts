@@ -80,4 +80,27 @@ describe("readiness", () => {
     if (ready?.status !== "ready") throw new Error("not ready");
     expect(ready.catalogueVersion).toBe(releaseFp);
   });
+
+  it("exposes peekAliases/getAliases and changes readiness catalogueVersion when aliases change (#5991)", async () => {
+    const bare = new ArtworkCatalogueService(async () => ({
+      assets: seedArtwork,
+    }));
+    expect(bare.peekAliases()).toBeNull();
+    expect(await bare.getAliases()).toEqual({});
+    expect(bare.peekAliases()).toEqual({});
+    const baseReady = await bare.readiness();
+
+    const withAliases = new ArtworkCatalogueService(async () => ({
+      assets: seedArtwork,
+      aliases: { warrior: "fighter", bad: "fantasy" },
+    }));
+    expect(await withAliases.getAliases()).toEqual({ warrior: "fighter" });
+    expect(withAliases.peekAliases()).toEqual({ warrior: "fighter" });
+    const aliasReady = await withAliases.readiness();
+
+    if (baseReady?.status !== "ready" || aliasReady?.status !== "ready") {
+      throw new Error("not ready");
+    }
+    expect(aliasReady.catalogueVersion).not.toBe(baseReady.catalogueVersion);
+  });
 });

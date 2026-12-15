@@ -27,6 +27,12 @@ interface TagOverrideRow {
   tags: string;
 }
 
+interface AliasRow {
+  alias: string;
+  canonical_cue: string;
+  updated_at?: string;
+}
+
 export async function readSeedImported(db: D1DatabaseLike): Promise<boolean> {
   try {
     const { results } = await db
@@ -171,6 +177,40 @@ async function loadEffectiveCatalogueAssets(
   return { assets, updatedAt };
 }
 
+async function readCueAliases(db: D1DatabaseLike | undefined): Promise<{
+  aliases: Record<string, string>;
+  updatedAt: string | null;
+}> {
+  if (!db) return { aliases: {}, updatedAt: null };
+  try {
+    const { results } = await db
+      .prepare(
+        "SELECT alias, canonical_cue, updated_at FROM artwork_cue_aliases ORDER BY alias ASC",
+      )
+      .bind()
+      .all<AliasRow>();
+    const sorted = [...results].sort((a, b) =>
+      a.alias < b.alias ? -1 : a.alias > b.alias ? 1 : 0,
+    );
+    const aliases: Record<string, string> = {};
+    let updatedAt: string | null = null;
+    for (const row of sorted) {
+      if (
+        typeof row.alias === "string" &&
+        typeof row.canonical_cue === "string"
+      ) {
+        aliases[row.alias] = row.canonical_cue;
+      }
+      if (row.updated_at && (!updatedAt || row.updated_at > updatedAt)) {
+        updatedAt = row.updated_at;
+      }
+    }
+    return { aliases, updatedAt };
+  } catch {
+    return { aliases: {}, updatedAt: null };
+  }
+}
+
 export async function handleArtworkCatalogueRoute(
   request: Request,
   env: Env,
@@ -190,14 +230,25 @@ export async function handleArtworkCatalogueRoute(
     });
   }
 
-  const { assets, updatedAt } = await loadEffectiveCatalogueAssets(
-    env.ANSWER_AGGREGATES,
-  );
+  const [
+    { assets, updatedAt: assetsUpdatedAt },
+    { aliases, updatedAt: aliasesUpdatedAt },
+  ] = await Promise.all([
+    loadEffectiveCatalogueAssets(env.ANSWER_AGGREGATES),
+    readCueAliases(env.ANSWER_AGGREGATES),
+  ]);
+  const updatedAt =
+    assetsUpdatedAt && aliasesUpdatedAt
+      ? assetsUpdatedAt > aliasesUpdatedAt
+        ? assetsUpdatedAt
+        : aliasesUpdatedAt
+      : (assetsUpdatedAt ?? aliasesUpdatedAt);
   const bodyText = JSON.stringify({
     ok: true,
     count: assets.length,
     updatedAt,
     assets,
+    aliases,
   });
   const etag = await computeEtag(bodyText);
   const headers = {

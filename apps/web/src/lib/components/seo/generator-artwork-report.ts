@@ -2,6 +2,8 @@ import {
   artworkGenreForTheme,
   isArtworkGenre,
   matchArtworkWithEvidence,
+  normalizeArtworkCues,
+  type ArtworkAliases,
   type ArtworkAsset,
 } from "@codex/adventure-artwork-engine";
 import {
@@ -20,20 +22,33 @@ import type {
 interface Dependencies {
   enabled: (signal: AbortSignal) => Promise<boolean>;
   catalogue: () => Promise<readonly ArtworkAsset[] | null>;
+  aliases?: () => Promise<ArtworkAliases | undefined>;
   post: (url: string, init: RequestInit) => Promise<Response>;
   url: () => string;
   wait: (signal: AbortSignal) => Promise<void>;
 }
 
+function resolveEffectiveCues(
+  subject: PublicGeneratorSubject,
+  aliases: ArtworkAliases | undefined,
+): string[] {
+  if (subject.type === "monster" || !aliases) {
+    return subject.cues.slice(0, 16);
+  }
+  const normalized = normalizeArtworkCues(subject.cues, 16, aliases);
+  return normalized.length ? normalized : subject.cues.slice(0, 16);
+}
+
 function classifyGapOutcome(
   genre: string,
   subject: PublicGeneratorSubject,
+  primaryCues: readonly string[],
   assets: readonly ArtworkAsset[],
 ): { outcome: "exact" | GapOutcome; matchedAssetId: string | null } {
   const match = matchArtworkWithEvidence(assets, {
     type: subject.type,
     genre: genre as Parameters<typeof matchArtworkWithEvidence>[1]["genre"],
-    primaryCues: subject.cues,
+    primaryCues,
     demographicCues: subject.demographicCues,
     npcIdentity: subject.npcIdentity,
   });
@@ -62,11 +77,14 @@ function buildGapReport(
   genre: string,
   subject: PublicGeneratorSubject,
   assets: readonly ArtworkAsset[],
+  aliases?: ArtworkAliases,
 ): ArtworkGapReport | null {
   if (!isArtworkGenre(genre) || subject.cues.length === 0) return null;
+  const effectiveCues = resolveEffectiveCues(subject, aliases);
   const { outcome, matchedAssetId } = classifyGapOutcome(
     genre,
     subject,
+    effectiveCues,
     assets,
   );
   if (outcome === "exact") return null;
@@ -74,7 +92,7 @@ function buildGapReport(
   const raw: Record<string, unknown> = {
     genre,
     type: subject.type,
-    requestedCues: subject.cues.slice(0, 16),
+    requestedCues: effectiveCues,
     matchedAssetId,
     outcome,
   };
@@ -100,10 +118,13 @@ export class GeneratorArtworkReporter {
       if (!(await this.deps.enabled(signal)) || signal.aborted) return;
       const genre = artworkGenreForTheme(batch.genre);
       if (!isArtworkGenre(genre)) return;
-      const assets = await this.deps.catalogue();
+      const [assets, aliases] = await Promise.all([
+        this.deps.catalogue(),
+        this.deps.aliases ? this.deps.aliases() : Promise.resolve(undefined),
+      ]);
       if (!assets || signal.aborted) return;
       const reports = batch.subjects
-        .map((subject) => buildGapReport(genre, subject, assets))
+        .map((subject) => buildGapReport(genre, subject, assets, aliases))
         .filter((row): row is ArtworkGapReport => row !== null);
       if (!reports.length) return;
       await Promise.allSettled(reports.map((row) => this.send(row, signal)));
@@ -209,6 +230,7 @@ export function browserReporter() {
       (await ensureFlags(signal)) &&
       featureFlags.isEnabled("artworkDemandTelemetry"),
     catalogue: () => defaultArtworkCatalogue.get(),
+    aliases: () => defaultArtworkCatalogue.getAliases(),
     url: resolveOracleProxyUrl,
     post: (url, init) => fetch(url, init),
     wait,

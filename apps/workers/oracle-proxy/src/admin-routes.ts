@@ -5,6 +5,11 @@ import {
   type AdminArtworkEnv,
 } from "./admin-artwork";
 import {
+  handleAdminArtworkAliasDelete,
+  handleAdminArtworkAliasesList,
+  handleAdminArtworkAliasPut,
+} from "./admin-artwork-aliases";
+import {
   handleAdminArtworkCatalogueDelete,
   handleAdminArtworkCatalogueList,
   handleAdminArtworkCataloguePut,
@@ -26,6 +31,7 @@ import {
   handleAdminReportList,
   handleAdminReportStatus,
 } from "./admin-reports";
+import { handleAdminShareDelete, handleAdminSharesList } from "./admin-shares";
 import { json } from "./cloud-backup-http";
 import type { CloudBackupEnv } from "./cloud-backup-storage";
 
@@ -42,6 +48,9 @@ import type { CloudBackupEnv } from "./cloud-backup-storage";
  *   DELETE /api/admin/published/{publishId}/suspension
  *   GET    /api/admin/artwork/gaps
  *   PATCH  /api/admin/artwork/gaps/{gapKey}
+ *   GET    /api/admin/artwork/aliases
+ *   PUT    /api/admin/artwork/aliases
+ *   DELETE /api/admin/artwork/aliases/{alias}
  *   GET    /api/admin/artwork/catalogue/assets
  *   PUT    /api/admin/artwork/catalogue/assets/{id}
  *   DELETE /api/admin/artwork/catalogue/assets/{id}
@@ -49,12 +58,16 @@ import type { CloudBackupEnv } from "./cloud-backup-storage";
  *   POST   /api/admin/artwork/prompt
  *   POST   /api/admin/artwork/generate
  *   PUT    /api/admin/artwork/assets/{id}/{variant}
+ *   GET    /api/admin/shares
+ *   DELETE /api/admin/shares/{shareId}
  *
  * The token is checked before the path is matched, so a wrong token and an
  * unknown path give the same 404.
  */
 
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+const SHARE_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/i;
+const MAX_SHARE_ID_LENGTH = 256;
 
 type Handler = () => Promise<Response>;
 
@@ -114,6 +127,21 @@ function routeGaps(request: Request, env: AdminArtworkEnv, rest: string[]) {
   return notFound(request);
 }
 
+function routeAliases(request: Request, env: AdminArtworkEnv, rest: string[]) {
+  if (rest.length === 0) {
+    return byMethod(request, {
+      GET: () => handleAdminArtworkAliasesList(request, env),
+      PUT: () => handleAdminArtworkAliasPut(request, env),
+    });
+  }
+  if (rest.length === 1) {
+    return byMethod(request, {
+      DELETE: () => handleAdminArtworkAliasDelete(request, env, rest[0]),
+    });
+  }
+  return notFound(request);
+}
+
 function routeCatalogue(
   request: Request,
   env: AdminArtworkEnv,
@@ -141,6 +169,7 @@ function routeArtwork(
   deps?: AdminRouteDeps,
 ) {
   if (id === "gaps") return routeGaps(request, env, rest);
+  if (id === "aliases") return routeAliases(request, env, rest);
   if (id === "catalogue") return routeCatalogue(request, env, rest);
   if (id === "assets" && rest.length === 2) {
     return byMethod(request, {
@@ -203,6 +232,32 @@ function routeReports(
   return notFound(request);
 }
 
+function routeShares(
+  request: Request,
+  env: AdminArtworkEnv,
+  id: string | undefined,
+  rest: readonly string[],
+) {
+  if (id === undefined && rest.length === 0) {
+    return byMethod(request, {
+      GET: () => handleAdminSharesList(request, env),
+    });
+  }
+  if (id !== undefined && rest.length === 0) {
+    return byMethod(request, {
+      DELETE: () => handleAdminShareDelete(request, env, id),
+    });
+  }
+  return notFound(request);
+}
+
+function isValidSectionId(section: string | undefined, id: string): boolean {
+  if (section === "shares") {
+    return id.length <= MAX_SHARE_ID_LENGTH && SHARE_ID_PATTERN.test(id);
+  }
+  return ID_PATTERN.test(id);
+}
+
 const SECTION_ROUTES = {
   audit: (request: Request, env: AdminArtworkEnv, id: string | undefined) =>
     id === undefined
@@ -230,6 +285,12 @@ const SECTION_ROUTES = {
     id !== undefined
       ? routePublished(request, env, id, rest)
       : notFound(request),
+  shares: (
+    request: Request,
+    env: AdminArtworkEnv,
+    id: string | undefined,
+    rest: readonly string[],
+  ) => routeShares(request, env, id, rest),
 } as const;
 
 async function dispatchAdminRoute(
@@ -244,7 +305,9 @@ async function dispatchAdminRoute(
   const [section, id, ...rest] = pathname
     .slice("/api/admin/".length)
     .split("/");
-  if (id !== undefined && !ID_PATTERN.test(id)) return notFound(request);
+  if (id !== undefined && !isValidSectionId(section, id)) {
+    return notFound(request);
+  }
 
   const route =
     section && Object.hasOwn(SECTION_ROUTES, section)

@@ -17,6 +17,7 @@ import {
   IDENTITY_TIMEOUT_MS,
   enrichNpcVisualIdentity,
 } from "./admin-artwork-identity";
+import { readFeatureFlags, resolveFlagEnvironment } from "./feature-flags";
 
 export type ResolvedGenerateIdentity =
   | {
@@ -70,6 +71,10 @@ export async function resolveGenerateIdentity(
 ): Promise<ResolvedGenerateIdentity> {
   if (input.visualIdentity) {
     if (input.npcCandidate) {
+      const flags = await readFeatureFlags(
+        env,
+        resolveFlagEnvironment(request),
+      );
       const proposal = input.npcCandidate.proposal;
       const validation = validateNpcVisualIdentity(
         input.visualIdentity,
@@ -82,6 +87,7 @@ export async function resolveGenerateIdentity(
               ? { identityContext: proposal.identityContext }
               : {}),
           },
+          enforceAncestryConflicts: flags.npcAncestryConflicts,
         },
       );
       if (!validation.ok) {
@@ -125,11 +131,13 @@ export async function resolveGenerateIdentity(
     };
   }
 
+  const flags = await readFeatureFlags(env, resolveFlagEnvironment(request));
   const startedAt = Date.now();
   const enrichment = await enrichNpcVisualIdentity(input.npcCandidate, env, {
     fetchImpl,
     signal: request.signal,
     timeoutMs: Math.min(IDENTITY_TIMEOUT_MS, timeoutMs),
+    enforceAncestryConflicts: flags.npcAncestryConflicts,
   });
   if (enrichment.status === "aborted") {
     return {

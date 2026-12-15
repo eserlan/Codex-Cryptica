@@ -207,3 +207,26 @@ it("suppresses reporting under Global Privacy Control, webdriver, offline, or no
     ),
   ).toBe(false);
 });
+
+it("resolves runtime aliases before reporting gaps so mapped synonyms count as matched (#5991)", async () => {
+  const post = vi.fn(async () => Response.json({ ok: true, key: "gap-1" }));
+  const reporter = new GeneratorArtworkReporter({
+    enabled: async () => true,
+    catalogue: async () => seedArtwork,
+    aliases: async () => ({ watchman: "guard" }),
+    post,
+    url: () => "https://worker.test",
+    wait: async () => {},
+  });
+  await reporter.report(
+    {},
+    {
+      genre: "Fantasy",
+      subjects: [
+        { type: "npc", cues: ["watchman", "human"], demographicCues: [] },
+      ],
+    },
+    new AbortController().signal,
+  );
+  expect(post).not.toHaveBeenCalled();
+});
