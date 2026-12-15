@@ -11,8 +11,8 @@ import {
 } from "./visual-cues-field";
 
 describe("visual-cues-field", () => {
-  it("keeps parseVisualCues and visualCuesField unchanged for NPC and non-creature generators (8 cues, 24 chars, <= 2 words)", () => {
-    expect(MAX_VISUAL_CUES).toBe(8);
+  it("accepts up to 16 bounded visual cues (<= 24 chars, <= 2 words) for NPC and non-creature generators", () => {
+    expect(MAX_VISUAL_CUES).toBe(16);
     expect(
       parseVisualCues([
         " scarred ",
@@ -26,7 +26,14 @@ describe("visual-cues-field", () => {
         "bearded",
         "young",
         "noble",
-        "ninth-cue",
+        "female",
+        "lantern",
+        "rainy",
+        "night",
+        "cloak",
+        "leather",
+        "tense",
+        "seventeenth-cue",
       ]),
     ).toEqual([
       "scarred",
@@ -37,6 +44,14 @@ describe("visual-cues-field", () => {
       "hooded",
       "bearded",
       "young",
+      "noble",
+      "female",
+      "lantern",
+      "rainy",
+      "night",
+      "cloak",
+      "leather",
+      "tense",
     ]);
     expect(visualCuesField(["bad:cue"])).toEqual({});
     expect(visualCuesField(["scarred"])).toEqual({ visualCues: ["scarred"] });

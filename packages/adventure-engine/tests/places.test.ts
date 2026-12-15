@@ -593,7 +593,7 @@ describe("what the model and the player see", () => {
         ...base,
         moveTo: {
           name: "Too Many Cues",
-          cues: ["a", "b", "c", "d", "e", "f", "g", "h", "i"],
+          cues: Array.from({ length: 17 }, (_, i) => `cue-${i}`),
         },
       }),
     ).toThrow();
