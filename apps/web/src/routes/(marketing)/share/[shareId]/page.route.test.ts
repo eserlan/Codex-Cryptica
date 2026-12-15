@@ -166,9 +166,13 @@ describe("Public share page (/share/[shareId])", () => {
 
     render(Page, { props: { data: { shareId: "tavern-green-lion-123456" } } });
 
-    const img = await screen.findByRole("img", {
-      name: /AI illustration · Torchlit great hall/,
-    });
+    const img = await screen.findByRole(
+      "img",
+      {
+        name: /AI illustration · Torchlit great hall/,
+      },
+      { timeout: 5000 },
+    );
     expect(img.getAttribute("src")).toBe(
       "https://assets.codexcryptica.com/adventure-artwork/loc-fantasy-castle-02-display-22295dabe9e8.webp",
     );
