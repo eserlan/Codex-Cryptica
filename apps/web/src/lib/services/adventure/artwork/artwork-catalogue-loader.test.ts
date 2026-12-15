@@ -79,4 +79,30 @@ describe("ArtworkCatalogueLoader (#5977)", () => {
     });
     expect((await loaderTimeout.resolve()).source).toBe("seed");
   });
+
+  it("retains valid runtime aliases from remote catalogue and filters invalid entries (#5991)", async () => {
+    const npcSeed = seedArtwork.find((a) => a.type === "npc")!;
+    const loader = new ArtworkCatalogueLoader({
+      url: () => "https://proxy.test",
+      fetchFn: (async () =>
+        new Response(
+          JSON.stringify({
+            ok: true,
+            count: 1,
+            assets: [npcSeed],
+            aliases: {
+              warrior: "fighter",
+              "Bad Key": "guard",
+              same: "same",
+              meta: "table-card",
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        )) as typeof fetch,
+    });
+
+    const resolved = await loader.resolve();
+    expect(resolved.source).toBe("remote");
+    expect(resolved.aliases).toEqual({ warrior: "fighter" });
+  });
 });

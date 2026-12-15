@@ -1,4 +1,5 @@
 import {
+  parseArtworkAliases,
   parseCatalogue,
   type ArtworkAsset,
 } from "@codex/adventure-artwork-engine";
@@ -7,6 +8,7 @@ import { resolveOracleProxyUrl } from "#lib/config/oracle-proxy.js";
 export interface ResolvedCatalogue {
   source: "remote" | "seed";
   assets: readonly ArtworkAsset[];
+  aliases?: Readonly<Record<string, string>>;
 }
 
 export interface ArtworkCatalogueLoaderDeps {
@@ -66,7 +68,7 @@ export class ArtworkCatalogueLoader {
         return { source: "seed", assets: await loadSeedAssets() };
       }
       const payload = (await response.json()) as
-        | { assets?: unknown }
+        | { assets?: unknown; aliases?: unknown }
         | unknown[]
         | null;
       const rawAssets = Array.isArray(payload) ? payload : payload?.assets;
@@ -74,7 +76,12 @@ export class ArtworkCatalogueLoader {
       if (assets.length === 0) {
         return { source: "seed", assets: await loadSeedAssets() };
       }
-      return { source: "remote", assets };
+      const aliases = Array.isArray(payload)
+        ? {}
+        : parseArtworkAliases(payload?.aliases);
+      return Object.keys(aliases).length > 0
+        ? { source: "remote", assets, aliases }
+        : { source: "remote", assets };
     } catch {
       return { source: "seed", assets: await loadSeedAssets() };
     } finally {

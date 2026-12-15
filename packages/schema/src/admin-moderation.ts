@@ -33,6 +33,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "artwork.catalogue-withdraw",
   "artwork.catalogue-reinstate",
   "artwork.gap-status",
+  "artwork.alias",
   "share.revoke",
 ] as const;
 

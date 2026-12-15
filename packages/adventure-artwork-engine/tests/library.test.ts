@@ -169,4 +169,136 @@ describe("selectIllustration creature, monster, and structured cues", () => {
       ),
     ).toBeNull();
   });
+
+  test("resolves runtime aliases in selectIllustration ahead of ARTWORK_ALIASES (#5991)", () => {
+    const watchman = selectIllustration(
+      seedArtwork,
+      { type: "npc", title: "Kael", cues: ["watchman"] },
+      "fantasy",
+      { watchman: "guard" },
+    );
+    expect(watchman?.type).toBe("npc");
+    expect(watchman?.primaryCues).toContain("guard");
+
+    const tavernAlias = selectIllustration(
+      seedArtwork,
+      { type: "location", title: "Rusty Tankard", cues: ["alehouse"] },
+      "fantasy",
+      new Map([["alehouse", "tavern"]]),
+    );
+    expect(tavernAlias?.type).toBe("location");
+    expect(tavernAlias?.primaryCues).toContain("tavern");
+  });
+});
+
+describe("selectIllustration tied-portrait rotation (#5989)", () => {
+  const makeTiedRogue = (id: string): ArtworkAsset => ({
+    ...npcFixture,
+    id,
+    type: "npc",
+    genres: ["fantasy"],
+    primaryCues: ["half-elf", "rogue"],
+    settingCues: [],
+    moodCues: [],
+    timeCues: [],
+    demographicCues: ["adult", "female"],
+    excludes: [],
+  });
+
+  const roguePool = [
+    makeTiedRogue("npc-fantasy-half-elf-rogue-03"),
+    makeTiedRogue("npc-fantasy-half-elf-rogue-01"),
+    makeTiedRogue("npc-fantasy-half-elf-rogue-04"),
+    makeTiedRogue("npc-fantasy-half-elf-rogue-02"),
+  ];
+  const cues = ["adult", "female", "half-elf", "rogue"];
+
+  test("different character titles select different tied portraits with identical cues", () => {
+    const titles = [
+      "Tavi Orsani",
+      "Lyra Vance",
+      "Kaelen Dusk",
+      "Mira Thorne",
+      "Sera Flint",
+      "Nyx Vane",
+      "Vespera Vale",
+      "Rowan Pike",
+    ];
+    const picks = new Set(
+      titles.map(
+        (title) =>
+          selectIllustration(
+            roguePool,
+            { type: "character", title, cues },
+            "fantasy",
+          )?.id,
+      ),
+    );
+    expect(picks.size).toBeGreaterThan(1);
+    for (const id of picks) {
+      expect(roguePool.map((a) => a.id)).toContain(id);
+    }
+  });
+
+  test("same title selects the exact same portrait regardless of catalogue array order", () => {
+    const first = selectIllustration(
+      roguePool,
+      { type: "character", title: "Tavi Orsani", cues },
+      "fantasy",
+    );
+    const reversed = selectIllustration(
+      [...roguePool].reverse(),
+      { type: "character", title: "Tavi Orsani", cues },
+      "fantasy",
+    );
+    const rotated = selectIllustration(
+      [roguePool[2]!, roguePool[0]!, roguePool[3]!, roguePool[1]!],
+      { type: "character", title: "Tavi Orsani", cues },
+      "fantasy",
+    );
+    expect(first?.id).toBeDefined();
+    expect(reversed?.id).toBe(first?.id);
+    expect(rotated?.id).toBe(first?.id);
+  });
+
+  test("missing or blank title preserves lowest-asset.id tie-breaking and respects explicit seed", () => {
+    expect(
+      selectIllustration(roguePool, { type: "character", cues }, "fantasy")?.id,
+    ).toBe("npc-fantasy-half-elf-rogue-01");
+    expect(
+      selectIllustration(
+        roguePool,
+        { type: "character", title: "   ", cues },
+        "fantasy",
+      )?.id,
+    ).toBe("npc-fantasy-half-elf-rogue-01");
+
+    const seededPool = ["seed-a", "seed-b", "seed-c", "seed-d", "seed-e"].map(
+      (seed) =>
+        selectIllustration(
+          roguePool,
+          { type: "character", title: "", seed, cues },
+          "fantasy",
+        )?.id,
+    );
+    expect(new Set(seededPool).size).toBeGreaterThan(1);
+    expect(
+      selectIllustration(
+        roguePool,
+        {
+          type: "character",
+          title: "Tavi Orsani",
+          seed: "seed-override",
+          cues,
+        },
+        "fantasy",
+      )?.id,
+    ).toBe(
+      selectIllustration(
+        [...roguePool].reverse(),
+        { type: "character", title: "", seed: "seed-override", cues },
+        "fantasy",
+      )?.id,
+    );
+  });
 });

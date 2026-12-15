@@ -55,3 +55,34 @@ it("distinguishes unmapped structured person labels from open kebab-case descrip
     ]),
   ).toBe(true);
 });
+
+it("resolves runtime aliases in projectPersonVisualCues and hasUnmappedPersonCue (#5991)", () => {
+  const aliases = {
+    warrior: "fighter",
+    "town-watchman": "guard",
+    "bad-meta": "table-card",
+  };
+  expect(
+    projectPersonVisualCues({
+      structuredCues: ["Warrior"],
+      aliases,
+    }).primaryCues,
+  ).toEqual(["fighter"]);
+
+  expect(
+    projectPersonVisualCues({
+      labels: ["Town Watchman"],
+      aliases,
+    }).primaryCues,
+  ).toEqual(["guard"]);
+
+  expect(
+    projectPersonVisualCues({
+      facts: ["A warrior awaits at the gate."],
+      aliases,
+    }).primaryCues,
+  ).toEqual(["fighter"]);
+
+  expect(hasUnmappedPersonCue(["Town Watchman"], aliases)).toBe(false);
+  expect(hasUnmappedPersonCue(["bad-meta"], aliases)).toBe(true);
+});

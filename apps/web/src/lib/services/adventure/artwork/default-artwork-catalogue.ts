@@ -7,6 +7,9 @@ import { artworkCatalogueLoader } from "./artwork-catalogue-loader";
  * page load with automatic offline fallback to `seedArtwork`.
  */
 export const defaultArtworkCatalogue = new ArtworkCatalogueService(async () => {
-  const { assets } = await artworkCatalogueLoader.resolve();
-  return assets;
+  const { assets, aliases } = await artworkCatalogueLoader.resolve();
+  return {
+    assets,
+    ...(aliases ? { aliases } : {}),
+  };
 });

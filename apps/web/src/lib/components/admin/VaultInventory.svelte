@@ -21,6 +21,7 @@
     type SuspensionMode,
   } from "#lib/services/admin/admin-console.js";
   import { AdminSharesService } from "#lib/services/admin/admin-shares.js";
+  import { ArtworkAliasesService } from "#lib/services/admin/artwork-aliases.js";
   import { ArtworkCatalogueService } from "#lib/services/admin/artwork-catalogue.js";
   import { ArtworkGapsService } from "#lib/services/admin/artwork-gaps.js";
   import { ArtworkStudioService } from "#lib/services/admin/artwork-studio.js";
@@ -40,6 +41,7 @@
     gapsService = new ArtworkGapsService(),
     catalogueService = new ArtworkCatalogueService(),
     studioService = new ArtworkStudioService(),
+    aliasesService = new ArtworkAliasesService(),
   }: {
     service?: VaultInventoryService;
     consoleService?: AdminConsoleService;
@@ -47,6 +49,7 @@
     gapsService?: ArtworkGapsService;
     catalogueService?: ArtworkCatalogueService;
     studioService?: ArtworkStudioService;
+    aliasesService?: ArtworkAliasesService;
   } = $props();
 
   type Tab = VaultInventoryKind | "shares" | "reports" | "artwork" | "log";
@@ -301,6 +304,7 @@
       {gapsService}
       {catalogueService}
       {studioService}
+      {aliasesService}
       token={activeToken}
     />
   {:else if loaded && activeTab === "log"}

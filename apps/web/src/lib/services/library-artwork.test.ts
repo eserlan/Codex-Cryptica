@@ -1,5 +1,9 @@
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { resolveLibraryArt } from "./library-artwork";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 const subject = { type: "location", title: "Tavern" };
 it("respects manual choices, off, missing matches and order", async () => {
   const art = await resolveLibraryArt(
@@ -82,4 +86,26 @@ it("shows a silhouette, not a human portrait, for an ancestry without art", asyn
     "illustrations-first",
   );
   expect(human.asset?.primaryCues).toContain("noble");
+});
+
+it("applies loaded runtime aliases inside resolveLibraryArt and falls back cleanly offline (#5991)", async () => {
+  const { defaultArtworkCatalogue } =
+    await import("./adventure/artwork/default-artwork-catalogue");
+  vi.spyOn(defaultArtworkCatalogue, "getAliases").mockResolvedValue({
+    watchman: "guard",
+  });
+  const matched = await resolveLibraryArt(
+    { type: "npc", title: "Bram", cues: ["watchman"] },
+    "fantasy",
+    "illustrations-only",
+  );
+  expect(matched.asset?.primaryCues).toContain("guard");
+
+  vi.spyOn(defaultArtworkCatalogue, "getAliases").mockResolvedValue({});
+  const unmapped = await resolveLibraryArt(
+    { type: "npc", title: "Bram", cues: ["watchman"] },
+    "fantasy",
+    "illustrations-only",
+  );
+  expect(unmapped.asset).toBeUndefined();
 });

@@ -272,6 +272,32 @@ export type ArtworkGenerateRequest = z.infer<
   typeof ArtworkGenerateRequestSchema
 >;
 
+export const ArtworkCueSlugSchema = z
+  .string()
+  .min(2)
+  .max(64)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Cue must be 2-64 char kebab-case");
+
+export const AdminArtworkAliasUpsertSchema = z
+  .object({
+    alias: ArtworkCueSlugSchema,
+    canonicalCue: ArtworkCueSlugSchema,
+    reviewer: z.string().max(200).optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.alias === data.canonicalCue) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["canonicalCue"],
+        message: "Alias and canonical cue must differ",
+      });
+    }
+  });
+export type AdminArtworkAliasUpsert = z.infer<
+  typeof AdminArtworkAliasUpsertSchema
+>;
+
 /** Normalizes an optional operator/reviewer name to a single-line <=64-char audit actor. */
 export function normalizeAdminActor(
   ...candidates: unknown[]

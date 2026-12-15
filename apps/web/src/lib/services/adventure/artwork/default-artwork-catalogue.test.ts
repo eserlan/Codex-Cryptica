@@ -62,4 +62,22 @@ describe("default artwork catalogue (#5977)", () => {
       expect(ready.publicAssetIds.size).toBe(seedArtwork.length);
     }
   });
+
+  it("forwards remote aliases from artworkCatalogueLoader into getAliases and readiness (#5991)", async () => {
+    resolve.mockResolvedValue({
+      source: "remote",
+      assets: seedArtwork,
+      aliases: { watchman: "guard" },
+    });
+    const catalogue = await load();
+    expect(await catalogue.getAliases()).toEqual({ watchman: "guard" });
+    const ready = await catalogue.readiness();
+    const baseVersion = await computeCatalogueVersion(
+      parseCatalogue(seedArtwork),
+    );
+    expect(ready?.status).toBe("ready");
+    if (ready?.status === "ready") {
+      expect(ready.catalogueVersion).not.toBe(baseVersion);
+    }
+  });
 });

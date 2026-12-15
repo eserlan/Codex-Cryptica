@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   ARTWORK_ID_PATTERN,
+  AdminArtworkAliasUpsertSchema,
   AdminArtworkPromptMetaSchema,
   AdminNpcVisualIdentityMetaSchema,
+  ArtworkCueSlugSchema,
   ArtworkGenerateRequestSchema,
   ArtworkIdentityRequestSchema,
   ArtworkPromptEnhanceRequestSchema,
@@ -434,6 +436,35 @@ describe("admin artwork contract", () => {
           complexionAndMarks: "olive skin",
           attireAndAccessories: "leather apron",
         },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates ArtworkCueSlugSchema and AdminArtworkAliasUpsertSchema (#5991)", () => {
+    expect(ArtworkCueSlugSchema.safeParse("warrior").success).toBe(true);
+    expect(ArtworkCueSlugSchema.safeParse("town-watchman").success).toBe(true);
+    expect(ArtworkCueSlugSchema.safeParse("a").success).toBe(false);
+    expect(ArtworkCueSlugSchema.safeParse("a".repeat(65)).success).toBe(false);
+    expect(ArtworkCueSlugSchema.safeParse("Not Valid").success).toBe(false);
+
+    expect(
+      AdminArtworkAliasUpsertSchema.safeParse({
+        alias: "warrior",
+        canonicalCue: "fighter",
+        reviewer: "Mira",
+      }).success,
+    ).toBe(true);
+    expect(
+      AdminArtworkAliasUpsertSchema.safeParse({
+        alias: "fighter",
+        canonicalCue: "fighter",
+      }).success,
+    ).toBe(false);
+    expect(
+      AdminArtworkAliasUpsertSchema.safeParse({
+        alias: "warrior",
+        canonicalCue: "fighter",
+        extra: true,
       }).success,
     ).toBe(false);
   });

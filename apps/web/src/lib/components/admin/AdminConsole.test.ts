@@ -421,6 +421,14 @@ describe("admin console: reports and log", () => {
           action: "artwork.upload",
           target: { kind: "artwork", id: "asset:x" },
         },
+        {
+          schemaVersion: 1,
+          id: "3",
+          at,
+          action: "artwork.alias",
+          target: { kind: "artwork", id: "alias:warrior" },
+          actor: "Mira",
+        },
       ],
       cursor: null,
     });
@@ -434,6 +442,7 @@ describe("admin console: reports and log", () => {
       "by Mira",
     );
     expect(within(rows[1]).queryByTestId("audit-actor")).toBeNull();
+    expect(rows[2].textContent).toContain("Updated artwork cue alias");
   });
 
   const report: AdminReport = {
