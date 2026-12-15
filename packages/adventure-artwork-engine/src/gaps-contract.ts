@@ -12,6 +12,7 @@ import {
   NpcVisualIdentityProvenanceSchema,
   ReviewedPortraitIdentitySchema,
 } from "./portrait-identity-schema";
+import { FEATURE_CUES, KNOWN_ARTWORK_CUES } from "./static-lexicon";
 
 /**
  * Shared public-generator gap & direct-catalogue validation contract (#5977).
@@ -368,6 +369,26 @@ export const OpenCatalogueAssetSchema = z
         code: "custom",
         message: "featureCues is only valid for npc assets",
       });
+    } else if (asset.type === "npc") {
+      const elsewhere = [
+        ...asset.primaryCues,
+        ...asset.settingCues,
+        ...asset.moodCues,
+        ...asset.timeCues,
+        ...(asset.demographicCues ?? []),
+        ...asset.excludes,
+      ];
+      if (
+        features.some(
+          (value) => KNOWN_ARTWORK_CUES.has(value) && !FEATURE_CUES.has(value),
+        ) ||
+        elsewhere.some((value) => FEATURE_CUES.has(value))
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Invalid NPC feature cues (features belong in featureCues)",
+        });
+      }
     }
 
     if (new Set(asset.genres).size !== asset.genres.length) {

@@ -3,6 +3,7 @@ import {
   buildArtworkCatalogueReadiness,
   computeCatalogueVersion,
   parseCatalogue,
+  parseCatalogueResilient,
 } from "../src/catalogue";
 import {
   FROZEN_SEED_COUNT,
@@ -483,4 +484,21 @@ it("changes computeCatalogueVersion and readiness digest when runtime aliases ch
     aliases: { warrior: "fighter" },
   });
   expect(ready.catalogueVersion).toBe(vAliasA);
+});
+
+it("retains valid assets in parseCatalogueResilient while skipping invalid or duplicate rows", () => {
+  const validNpc = seedArtwork.find((a) => a.type === "npc")!;
+  const badNpc = {
+    ...structuredClone(validNpc),
+    id: "npc-fantasy-half-orc-scarred-warrior-01",
+    primaryCues: ["half-orc", "scarred", "warrior"],
+  };
+  const duplicateNpc = { ...structuredClone(validNpc) };
+
+  const result = parseCatalogueResilient([validNpc, badNpc, duplicateNpc]);
+  expect(result.assets.map((entry) => entry.id)).toEqual([validNpc.id]);
+  expect(result.skipped).toBe(2);
+  expect(() => parseCatalogueResilient({ not: "an-array" })).toThrow(
+    "Invalid catalogue array",
+  );
 });
