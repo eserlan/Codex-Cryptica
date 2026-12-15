@@ -6,6 +6,7 @@ import {
   type NonNpcPromptCandidate,
   type NonNpcPromptCandidateInput,
 } from "./admin-artwork";
+import { collectMonsterAnatomyIssues } from "./monster-prompt-validation";
 
 export const NON_NPC_PROMPT_SUFFIX = "No text, watermarks, borders or UI.";
 
@@ -16,7 +17,7 @@ export interface NonNpcPromptLlmMessage {
 
 const TYPE_DIRECTIONS: Readonly<Record<NonNpcArtworkType, string>> = {
   monster:
-    "Author a painterly tabletop RPG creature illustration prompt for gpt-image-2. Specify vertical 3:4 portrait framing with a clear full-body silhouette, rich anatomy, tactile surface textures (scales, hide, chitin, fur, feathers, or bone as fitting), a characteristic action or stance, a grounded lair or terrain anchor, and atmospheric lighting.",
+    "Author a painterly tabletop RPG creature illustration prompt for gpt-image-2. Specify vertical 3:4 portrait framing with a clear full-body silhouette, rich anatomy, tactile surface textures (scales, hide, chitin, fur, feathers, or bone as fitting), a characteristic action or stance, a grounded lair or terrain anchor, and atmospheric lighting. Anatomical fidelity rule: every entry in 'Required anatomy (authoritative)' is exact and overrides broad classification defaults (such as chimera or hydra). Preserve exact head and limb counts, body plans, and exact head/appendage placements; never add unrequested heads, wings, or horns, never substitute different species heads, and never relocate features onto other body parts. Render preferred surface traits, signature effects, and temperament naturally without forcing active breath attacks or snarling aggression onto calm or sapient creatures.",
   location:
     "Author a painterly tabletop RPG environment illustration prompt for gpt-image-2. Specify wide 16:9 composition with foreground, midground, and background spatial depth, architectural or natural landmarks, environmental storytelling details, weather or time-of-day atmosphere, and cohesive lighting.",
   scene:
@@ -37,47 +38,65 @@ const formatCues = (cues: readonly string[]): string =>
 const escapeRegex = (value: string): string =>
   value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Builds system and user messages for non-NPC artwork prompt enhancement. */
-export function buildNonNpcPromptMessages(
+function appendOptionalCueLine(
+  lines: string[],
+  label: string,
+  cues: readonly string[] | undefined,
+): void {
+  if (cues?.length) lines.push(`${label}: ${formatCues(cues)}`);
+}
+
+function buildPromptUserLines(
   candidate: NonNpcPromptCandidateInput,
-): NonNpcPromptLlmMessage[] {
-  const settingCues = candidate.settingCues ?? [];
-  const moodCues = candidate.moodCues ?? [];
-  const timeCues = candidate.timeCues ?? [];
-  const excludes = candidate.excludes ?? [];
+  genreLabel: string,
+): string[] {
   const framing =
     candidate.type === "monster"
       ? "vertical 3:4 portrait, clear full-body silhouette"
       : "wide 16:9 composition";
-  const genreLabel = candidate.genre.replaceAll("-", " ");
   const lines = [
     `Type: ${candidate.type}`,
     `Framing: ${framing}`,
     `Genre: ${genreLabel}`,
   ];
-  if (candidate.primaryCues.length) {
-    lines.push(`Primary cues: ${formatCues(candidate.primaryCues)}`);
-  }
-  if (settingCues.length) {
-    lines.push(`Setting cues: ${formatCues(settingCues)}`);
-  }
-  if (moodCues.length) {
-    lines.push(`Mood cues: ${formatCues(moodCues)}`);
-  }
-  if (timeCues.length) {
-    lines.push(`Time cues: ${formatCues(timeCues)}`);
-  }
-  if (excludes.length) {
-    lines.push(
-      `Excluded motifs (omit completely; do not mention even negatively): ${formatCues(excludes)}`,
+  if (candidate.type === "monster" && candidate.requiredAnatomyCues?.length) {
+    appendOptionalCueLine(
+      lines,
+      "Required anatomy (authoritative)",
+      candidate.requiredAnatomyCues,
     );
+    appendOptionalCueLine(
+      lines,
+      "Preferred traits & effects",
+      candidate.preferredCues,
+    );
+  } else {
+    appendOptionalCueLine(lines, "Primary cues", candidate.primaryCues);
   }
-  if (candidate.currentPrompt?.trim()) {
+  appendOptionalCueLine(lines, "Setting cues", candidate.settingCues);
+  appendOptionalCueLine(lines, "Mood cues", candidate.moodCues);
+  appendOptionalCueLine(lines, "Time cues", candidate.timeCues);
+  appendOptionalCueLine(
+    lines,
+    "Excluded motifs (omit completely; do not mention even negatively)",
+    candidate.excludes,
+  );
+  const draft = candidate.currentPrompt?.trim();
+  if (draft) {
     const label = candidate.promptEdited
       ? "Operator draft to refine (preserve core creative intent and concrete details)"
       : "Base prompt";
-    lines.push(`${label}: ${candidate.currentPrompt.trim()}`);
+    lines.push(`${label}: ${draft}`);
   }
+  return lines;
+}
+
+/** Builds system and user messages for non-NPC artwork prompt enhancement. */
+export function buildNonNpcPromptMessages(
+  candidate: NonNpcPromptCandidateInput,
+): NonNpcPromptLlmMessage[] {
+  const genreLabel = candidate.genre.replaceAll("-", " ");
+  const lines = buildPromptUserLines(candidate, genreLabel);
 
   return [
     {
@@ -160,10 +179,16 @@ function collectProseAndExclusionIssues(
   }
 }
 
-/** Validates an LLM `{ prompt }` payload against length, framing, exclusion, and cleanliness rules. */
+/** Validates an LLM `{ prompt }` payload against length, framing, exclusion, anatomical, and cleanliness rules. */
 export function validateEnhancedNonNpcPrompt(
   raw: unknown,
-  candidate: Pick<NonNpcPromptCandidate, "type" | "excludes">,
+  candidate: Pick<NonNpcPromptCandidate, "type" | "excludes"> &
+    Partial<
+      Pick<
+        NonNpcPromptCandidate,
+        "primaryCues" | "requiredAnatomyCues" | "preferredCues"
+      >
+    >,
 ):
   | { readonly ok: true; readonly prompt: string }
   | { readonly ok: false; readonly issues: readonly string[] } {
@@ -172,6 +197,9 @@ export function validateEnhancedNonNpcPrompt(
   const issues: string[] = [];
   collectLengthAndFramingIssues(extracted.prompt, candidate.type, issues);
   collectProseAndExclusionIssues(extracted.prompt, candidate.excludes, issues);
+  if (candidate.type === "monster") {
+    collectMonsterAnatomyIssues(extracted.prompt, candidate, issues);
+  }
   return issues.length > 0
     ? { ok: false, issues }
     : { ok: true, prompt: extracted.prompt };

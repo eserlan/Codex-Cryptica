@@ -103,7 +103,8 @@
           "packages/adventure-artwork-engine/src/catalogue/seed.ts",
           "packages/adventure-artwork-engine/src/genres.ts",
           "packages/adventure-artwork-engine/src/portrait-identity-schema.ts",
-          "packages/adventure-artwork-engine/src/gaps-contract.ts"
+          "packages/adventure-artwork-engine/src/gaps-contract.ts",
+          "packages/adventure-artwork-engine/src/monster-anatomy.ts"
         ]
       },
       {
@@ -119,7 +120,8 @@
           "!packages/adventure-artwork-engine/src/catalogue/seed.ts",
           "!packages/adventure-artwork-engine/src/genres.ts",
           "!packages/adventure-artwork-engine/src/portrait-identity-schema.ts",
-          "!packages/adventure-artwork-engine/src/gaps-contract.ts"
+          "!packages/adventure-artwork-engine/src/gaps-contract.ts",
+          "!packages/adventure-artwork-engine/src/monster-anatomy.ts"
         ]
       },
       {

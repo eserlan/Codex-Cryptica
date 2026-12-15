@@ -2,58 +2,80 @@ import {
   isCreatureAnchor,
   isCreatureCue,
   isCreatureFamily,
-  isCreatureForm,
   isCreatureSize,
   isCreatureSpecies,
 } from "./creature-cues";
-import { isArtworkCue, isKnownArtworkCue } from "./cues";
+import {
+  classifyMonsterCue,
+  hasMonsterConflict,
+  isOpenMonsterCue,
+  monsterAnatomySignature,
+  signaturesCompatible,
+} from "./monster-anatomy";
 
 const specificFamily = (cue: string) =>
   isCreatureFamily(cue) && cue !== "creature";
 
-const isOpenMonsterCue = (cue: string) =>
-  isArtworkCue(cue) && !isKnownArtworkCue(cue) && !isCreatureCue(cue);
-
-export function validMonsterIdentity(cues: readonly string[]): boolean {
-  return (
-    cues.every((cue) => isCreatureCue(cue) || isOpenMonsterCue(cue)) &&
-    cues.some(
-      (cue) =>
-        (isCreatureAnchor(cue) && cue !== "creature") || isOpenMonsterCue(cue),
-    ) &&
-    cues.filter(isCreatureSpecies).length <= 1 &&
-    cues.filter(specificFamily).length <= 1 &&
-    cues.filter(isCreatureSize).length <= 1
+function hasRequiredMonsterAnchor(cues: readonly string[]): boolean {
+  return cues.some(
+    (cue) =>
+      (isCreatureAnchor(cue) && cue !== "creature") ||
+      (isOpenMonsterCue(cue) && classifyMonsterCue(cue) === "required"),
   );
 }
 
-/** An unknown species must never be replaced by an arbitrary member of its family. */
+export function validMonsterIdentity(cues: readonly string[]): boolean {
+  if (!cues.every((cue) => isCreatureCue(cue) || isOpenMonsterCue(cue))) {
+    return false;
+  }
+  if (!hasRequiredMonsterAnchor(cues)) return false;
+  if (
+    cues.filter(isCreatureSpecies).length > 1 ||
+    cues.filter(specificFamily).length > 1 ||
+    cues.filter(isCreatureSize).length > 1
+  ) {
+    return false;
+  }
+  return !hasMonsterConflict(monsterAnatomySignature(cues));
+}
+
+/** An unknown species or relational anatomy must never be replaced by an arbitrary member of its family or wrong counts/placements. */
 export function compatibleMonsterIdentity(
   requested: readonly string[],
   available: readonly string[],
   unmapped?: boolean,
 ): boolean {
-  if (!validMonsterIdentity(requested) || !validMonsterIdentity(available))
+  if (!validMonsterIdentity(requested) || !validMonsterIdentity(available)) {
     return false;
+  }
   if (unmapped) return false;
+
   const species = requested.find(isCreatureSpecies);
   const family = requested.find(specificFamily);
   const assetSpecies = available.find(isCreatureSpecies);
   const assetFamily = available.find(specificFamily);
   if (species !== assetSpecies) return false;
-  const openRequested = requested.filter(isOpenMonsterCue);
-  const openAvailable = available.filter(isOpenMonsterCue);
+  if (family && assetFamily !== family) return false;
+
+  const reqSig = monsterAnatomySignature(requested);
+  const availSig = monsterAnatomySignature(available);
+  if (!signaturesCompatible(reqSig, availSig)) return false;
+
   if (
-    openRequested.length > 0 &&
-    !openRequested.every((cue) => available.includes(cue))
+    !species &&
+    reqSig.requiredOpenCues.length === 0 &&
+    availSig.requiredOpenCues.length > 0
   ) {
     return false;
   }
-  if (!species && openRequested.length === 0 && openAvailable.length > 0) {
-    return false;
-  }
-  if (family && assetFamily !== family) return false;
+
   return requested
-    .filter((cue) => isCreatureSize(cue) || isCreatureForm(cue))
+    .filter(
+      (cue) =>
+        cue !== "creature" &&
+        !isCreatureSpecies(cue) &&
+        !specificFamily(cue) &&
+        classifyMonsterCue(cue) === "required",
+    )
     .every((cue) => available.includes(cue));
 }

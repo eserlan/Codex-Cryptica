@@ -1,22 +1,18 @@
 import type { ArtworkAsset } from "./catalogue";
 import {
-  isNpcAgeCue,
   isNpcAncestryCue,
-  isNpcGenderCue,
-  isNpcGenericRoleCue,
   isNpcFeatureCue,
-  isNpcPersonCue,
   isKnownArtworkCue,
   normalizeArtworkCues,
-  isDaypartCue,
-  isWeatherCue,
-  isSeasonCue,
-  isSettingCue,
 } from "./cues";
 import { partitionVisualCues } from "./visual-cues";
-import { genreFallbackAllows, type ArtworkGenreOrUnmapped } from "./genres";
-
-import { compatibleMonsterIdentity } from "./monster-matching";
+import { type ArtworkGenreOrUnmapped } from "./genres";
+import {
+  compatibleGenre,
+  compatibleSubject,
+  isSpecificRole,
+  type QuerySets,
+} from "./matching-compatibility";
 import { scoreEvidence } from "./matching-score";
 import {
   evaluateNpcIdentity,
@@ -55,6 +51,10 @@ export interface ArtworkMatchEvidence {
   matchedPrimary: readonly string[];
   missingPrimary: readonly string[];
   additionalPrimary: readonly string[];
+  /** Monster preferred aesthetic/effect/temperament matches (empty for non-monster subjects). */
+  matchedPreferred: readonly string[];
+  /** Monster preferred aesthetic/effect/temperament omissions (empty for non-monster subjects). */
+  missingPreferred: readonly string[];
   matchedSetting: readonly string[];
   missingSetting: readonly string[];
   matchedMood: readonly string[];
@@ -92,90 +92,11 @@ function missing(
   return [...set].filter((cue) => !available.has(cue)).sort();
 }
 
-function explicitConflict(
-  query: ReadonlySet<string>,
-  asset: readonly string[],
-  predicate: (cue: string) => boolean,
-): boolean {
-  const requested = [...query].filter(predicate);
-  const described = asset.filter(predicate);
-  // Ambiguous input and unlabelled assets do not prove an identity conflict.
-  return (
-    requested.length === 1 &&
-    described.length > 0 &&
-    !described.includes(requested[0]!)
-  );
-}
-
-function isSpecificRole(cue: string): boolean {
-  return (
-    isNpcPersonCue(cue) && !isNpcAncestryCue(cue) && !isNpcGenericRoleCue(cue)
-  );
-}
-
-function roleConflict(
-  query: ReadonlySet<string>,
-  asset: readonly string[],
-): boolean {
-  const requested = [...query].filter(isSpecificRole);
-  const described = asset.filter(isSpecificRole);
-  return requested.length > 0 && !described.some((role) => query.has(role));
-}
-
-/**
- * A portrait without an ancestry tag shows a human in practice, so it may stand
- * in for an unspecified or human subject but never a named non-human ancestry:
- * showing nothing (and so a silhouette) is better than the wrong people.
- */
-function untaggedAncestryConflict(
-  query: ReadonlySet<string>,
-  asset: readonly string[],
-): boolean {
-  const requested = [...query].filter(isNpcAncestryCue);
-  return (
-    requested.length === 1 &&
-    requested[0] !== "human" &&
-    !asset.some(isNpcAncestryCue)
-  );
-}
-
-function conflictsWithNpc(asset: ArtworkAsset, sets: QuerySets): boolean {
-  const demographics = asset.demographicCues ?? [];
-  return (
-    explicitConflict(sets.primary, asset.primaryCues, isNpcAncestryCue) ||
-    untaggedAncestryConflict(sets.primary, asset.primaryCues) ||
-    roleConflict(sets.primary, asset.primaryCues) ||
-    explicitConflict(sets.demographic, demographics, isNpcGenderCue) ||
-    explicitConflict(sets.demographic, demographics, isNpcAgeCue)
-  );
-}
-
 const GENRE_RANK: Record<ArtworkMatchEvidence["genre"], number> = {
   exact: 0,
   "reviewed-fallback": 1,
   "neutral-fallback": 2,
 };
-
-function compatibleGenre(
-  asset: ArtworkAsset,
-  genre: ArtworkGenre,
-  type: ArtworkAsset["type"],
-  explicit: boolean,
-): ArtworkMatchEvidence["genre"] | null {
-  if (
-    genre !== "unsupported" &&
-    genre !== "unknown" &&
-    asset.genres.includes(genre)
-  )
-    return "exact";
-  // A query that names no genre has not asked for a reviewed stand-in.
-  if (explicit && genreFallbackAllows(genre, asset.genres, type))
-    return "reviewed-fallback";
-  // Only reviewed genre-neutral atmospheres are safe across styles.
-  if (asset.type === "atmosphere" && asset.genres.includes("neutral"))
-    return "neutral-fallback";
-  return null;
-}
 
 /** NPC features the query asks for. No other subject has any. */
 function featureSet(
@@ -191,9 +112,16 @@ function featureSet(
   ]);
 }
 
-function querySets(cues: ArtworkCues) {
+function querySets(cues: ArtworkCues): QuerySets {
   const typed = partitionVisualCues(cues.type, cues.primaryCues);
-  const primary = new Set(typed.primaryCues);
+  const preferred =
+    cues.type === "monster"
+      ? new Set(typed.preferredCues ?? [])
+      : new Set<string>();
+  const primary =
+    cues.type === "monster"
+      ? new Set(typed.primaryCues.filter((cue) => !preferred.has(cue)))
+      : new Set(typed.primaryCues);
   const setting = new Set([
     ...typed.settingCues,
     ...normalizeArtworkCues(cues.settingCues ?? []),
@@ -216,15 +144,22 @@ function querySets(cues: ArtworkCues) {
   }
   return {
     primary,
+    preferred,
     setting,
     mood,
     time,
     demographic,
     feature,
-    all: new Set([...primary, ...setting, ...mood, ...time, ...demographic]),
+    all: new Set([
+      ...primary,
+      ...preferred,
+      ...setting,
+      ...mood,
+      ...time,
+      ...demographic,
+    ]),
   };
 }
-type QuerySets = ReturnType<typeof querySets>;
 
 function isReviewedType(
   asset: ArtworkAsset,
@@ -237,83 +172,6 @@ function isReviewedType(
   );
 }
 
-const SCENE_CONTEXT = new Set([
-  "town",
-  "village",
-  "city",
-  "interior",
-  "exterior",
-  "urban",
-  "rural",
-  "wilderness",
-]);
-const isSpecificSetting = (cue: string) =>
-  isSettingCue(cue) && !SCENE_CONTEXT.has(cue);
-const isFraming = (cue: string) => cue === "interior" || cue === "exterior";
-
-function conflictsWithEnvironment(
-  asset: ArtworkAsset,
-  sets: QuerySets,
-): boolean {
-  const context = [
-    ...asset.primaryCues,
-    ...asset.settingCues,
-    ...asset.timeCues,
-  ];
-  return (
-    sceneSettingConflict(asset, sets, context) ||
-    atmosphericConflict(sets, context)
-  );
-}
-
-function sceneSettingConflict(
-  asset: ArtworkAsset,
-  sets: QuerySets,
-  context: string[],
-): boolean {
-  const requested = [...sets.setting].filter(isSpecificSetting);
-  const described = context.filter(isSpecificSetting);
-  return (
-    asset.type === "scene" &&
-    requested.length > 0 &&
-    described.length > 0 &&
-    !requested.some((cue) => described.includes(cue))
-  );
-}
-
-function atmosphericConflict(sets: QuerySets, context: string[]): boolean {
-  return (
-    explicitConflict(sets.setting, context, isFraming) ||
-    explicitConflict(sets.time, context, isDaypartCue) ||
-    explicitConflict(sets.time, context, isWeatherCue) ||
-    explicitConflict(sets.time, context, isSeasonCue) ||
-    (sets.time.has("sunlit") && context.includes("moonlit")) ||
-    (sets.time.has("moonlit") && context.includes("sunlit"))
-  );
-}
-
-function compatibleSubject(
-  asset: ArtworkAsset,
-  cues: ArtworkCues,
-  sets: QuerySets,
-): boolean {
-  switch (asset.type) {
-    case "monster":
-      return compatibleMonsterIdentity(
-        [...sets.primary],
-        asset.primaryCues,
-        cues.hasUnmappedCreatureCue,
-      );
-    case "npc":
-      return !conflictsWithNpc(asset, sets);
-    case "scene":
-    case "atmosphere":
-      return !conflictsWithEnvironment(asset, sets);
-    default:
-      return true;
-  }
-}
-
 function eligibleGenre(
   asset: ArtworkAsset,
   cues: ArtworkCues,
@@ -321,7 +179,7 @@ function eligibleGenre(
 ): ArtworkMatchEvidence["genre"] | null {
   if (!isReviewedType(asset, cues.type)) return null;
   if (asset.excludes.some((cue) => sets.all.has(cue))) return null;
-  if (!compatibleSubject(asset, cues, sets)) return null;
+  if (!compatibleSubject(asset, cues.hasUnmappedCreatureCue, sets)) return null;
   return compatibleGenre(
     asset,
     cues.genre ?? "neutral",
@@ -351,12 +209,19 @@ function collectEvidence(
   const moodEvidence = [...new Set([...asset.primaryCues, ...asset.moodCues])];
   const timeEvidence = [...new Set([...asset.primaryCues, ...asset.timeCues])];
   const demographics = asset.demographicCues ?? [];
+  const isMonster = asset.type === "monster";
   return {
     matchedPrimary,
     missingPrimary: missing(sets.primary, primaryEvidence),
     additionalPrimary: asset.primaryCues
       .filter((cue) => !sets.all.has(cue))
       .sort(),
+    matchedPreferred: isMonster
+      ? overlap(asset.primaryCues, sets.preferred)
+      : [],
+    missingPreferred: isMonster
+      ? missing(sets.preferred, asset.primaryCues)
+      : [],
     matchedSetting: overlap(assetContext, sets.setting),
     missingSetting: missing(sets.setting, assetContext),
     matchedMood: overlap(moodEvidence, sets.mood),
@@ -393,6 +258,7 @@ function coverageOf(
   if (genre !== "exact") return "partial";
   const missingDimensions = [
     evidence.missingPrimary,
+    evidence.missingPreferred,
     evidence.missingDemographic,
     evidence.missingSetting,
     evidence.missingMood,

@@ -70,4 +70,98 @@ describe("sanitizePublicGeneratorCues (#5977)", () => {
       }),
     ).toEqual([{ word: "forensic-accountant", source: "role" }]);
   });
+
+  it("normalises monster multi-word anatomy, preserves curatedFields across markdown headings, enforces priority budgeting, and blocks compound proper names (#6002)", () => {
+    const cues = sanitizePublicGeneratorCues({
+      type: "monster",
+      curatedFields: [
+        "Magical Beast / Chimera",
+        "Large / Steed-sized",
+        "Deserts & Arid Badlands",
+      ],
+      visualCues: [
+        "monster-generator",
+        "creature-generator",
+        "ominous",
+        "night",
+        "tawny-fur",
+        "pebbled-flanks",
+        "heat-shimmer",
+        "sapient",
+        "three-heads-total",
+        "lioness main head",
+        "ibex shoulder head",
+        "serpent headed tail",
+        "feline-forebody",
+        "Split Hind Hooves",
+        "pale-feathered-spine",
+        "Alaric-horned-chimera",
+        "3-heads",
+        "quiet",
+        "dusk",
+        "mysterious",
+        "extra-preferred-aura",
+      ],
+      title: "Mirage Cantor",
+      blockedNames: ["Alaric"],
+      userText: ["oasis-secret"],
+      generatedText: [
+        "### At a Glance\n- **Classification**: Magical Beast / Chimera\n- **Habitat**: Deserts & Arid Badlands\n### Appearance & Anatomy\nA desert chimera.",
+      ],
+      limit: 16,
+    });
+
+    // Curated "chimera", "large", and "desert" survive markdown headings
+    expect(cues).toContain("chimera");
+    expect(cues).toContain("large");
+    expect(cues).toContain("desert");
+    // Safe multi-word phrases normalize to kebab-case
+    expect(cues).toContain("lioness-main-head");
+    expect(cues).toContain("ibex-shoulder-head");
+    expect(cues).toContain("serpent-headed-tail");
+    expect(cues).toContain("split-hind-hooves");
+    expect(cues).toContain("pale-feathered-spine");
+    // Meta labels, blocked compound tokens, and digits are scrubbed
+    expect(cues).not.toContain("monster-generator");
+    expect(cues).not.toContain("creature-generator");
+    expect(cues).not.toContain("alaric-horned-chimera");
+    expect(cues).not.toContain("3-heads");
+    // Budgeted to 16 with required anatomy + setting + preferred ahead of optional mood/time
+    expect(cues).toHaveLength(16);
+    expect(cues.indexOf("three-heads-total")).toBeLessThan(
+      cues.indexOf("tawny-fur"),
+    );
+    expect(cues.indexOf("pale-feathered-spine")).toBeLessThan(
+      cues.indexOf("ominous"),
+    );
+    expect(cues).not.toContain("night");
+    expect(cues).not.toContain("quiet");
+    expect(cues).not.toContain("dusk");
+
+    const withOptionalRoom = sanitizePublicGeneratorCues({
+      type: "monster",
+      curatedFields: ["Magical Beast / Chimera"],
+      visualCues: ["ominous", "pale-feathered-spine", "tawny-fur"],
+    });
+    expect(withOptionalRoom).toEqual([
+      "chimera",
+      "pale-feathered-spine",
+      "tawny-fur",
+      "ominous",
+    ]);
+  });
+
+  it("preserves explicit conflicting monster cues rather than silently dropping one", () => {
+    const cues = sanitizePublicGeneratorCues({
+      type: "monster",
+      curatedFields: ["Magical Beast / Chimera"],
+      visualCues: ["two-heads-total", "three-heads-total", "quadruped"],
+    });
+    expect(cues).toEqual([
+      "chimera",
+      "two-heads-total",
+      "three-heads-total",
+      "quadruped",
+    ]);
+  });
 });

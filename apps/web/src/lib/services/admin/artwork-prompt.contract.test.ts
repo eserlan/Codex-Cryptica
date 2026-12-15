@@ -20,10 +20,13 @@ import {
   ArtworkStudioService,
   buildNonNpcPromptCandidate,
   buildStudioCatalogueAsset,
+  gapToStudioSeed,
   housePrompt,
   nextFreeId,
+  suggestedAlt,
   type StudioSeed,
 } from "./artwork-studio";
+import { studioIdProblem } from "./artwork-studio-flow";
 
 const ADMIN_TOKEN = "contract-admin-token";
 const OPENAI_KEY = "sk-contract-test";
@@ -440,6 +443,157 @@ describe("Non-NPC prompt enhancement cross-layer contract (#5983)", () => {
     );
     abortController.abort();
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    sqlite.close();
+  });
+
+  it("partitions Mirage Cantor monster gap into Studio seed, bounds id/alt, separates authoritative anatomy, and repairs/publishes cleanly (#6002)", async () => {
+    const { env, sqlite } = makeEnv();
+    const validMiragePrompt =
+      "Painterly tabletop RPG creature illustration, vertical 3:4 portrait with a clear full-body silhouette: A large sapient desert chimera standing alert on windswept sandstone, feline forebody with tawny fur and pebbled flanks, split hind hooves gripping desert stone, a pale feathered spine running down its back, three heads in total — a keen-eyed lioness main head, an ibex head emerging from its shoulder, and a serpent-headed tail coiled upward — enveloped by desert heat shimmer. Cohesive fantasy palette. No text, watermarks, borders or UI.";
+    const badMiragePrompt = validMiragePrompt.replace(
+      "three heads in total",
+      "four heads in total",
+    );
+
+    const upstreamFetch = vi.fn(
+      async (url: RequestInfo | URL, init?: RequestInit) => {
+        if (String(url).includes("/v1/chat/completions")) {
+          const body = JSON.parse(String(init?.body ?? "{}"));
+          const isRepair = body.messages.some(
+            (m: { role: string }) => m.role === "assistant",
+          );
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({
+                      prompt: isRepair ? validMiragePrompt : badMiragePrompt,
+                    }),
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ data: [{ b64_json: "AQID" }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+    );
+
+    const corsFetch = browserCorsFetch(env, {
+      fetchImpl: upstreamFetch as unknown as typeof fetch,
+    });
+    const studioService = new ArtworkStudioService(corsFetch, WORKER_BASE);
+    const catalogueService = new ArtworkCatalogueService(
+      corsFetch,
+      WORKER_BASE,
+    );
+
+    const seed = gapToStudioSeed({
+      gapKey: "gap-mirage-cantor",
+      environment: "production",
+      genre: "fantasy",
+      type: "monster",
+      requestedCues: [
+        "chimera",
+        "large",
+        "quadruped",
+        "three-heads-total",
+        "lioness-main-head",
+        "ibex-shoulder-head",
+        "serpent-headed-tail",
+        "feline-forebody",
+        "split-hind-hooves",
+        "pale-feathered-spine",
+        "desert",
+        "tawny-fur",
+        "pebbled-flanks",
+        "heat-shimmer",
+        "sapient",
+      ],
+      demographicCues: [],
+      matchedAssetId: null,
+      outcome: "missing",
+      hits: 1,
+      status: "open",
+      firstSeenAt: "2026-12-15T12:00:00.000Z",
+      lastSeenAt: "2026-12-15T12:00:00.000Z",
+    });
+
+    expect(seed.settingCues).toEqual(["desert"]);
+    expect(seed.primaryCues).not.toContain("desert");
+    expect(seed.primaryCues).toContain("three-heads-total");
+    expect(seed.primaryCues).toContain("tawny-fur");
+
+    const id = nextFreeId(seed, new Set());
+    expect(id.length).toBeLessThanOrEqual(100);
+    expect(studioIdProblem(id, new Set())).toBe("");
+    expect(
+      studioIdProblem(`monster-fantasy-${"a".repeat(90)}-01`, new Set()),
+    ).not.toBe("");
+
+    const alt = suggestedAlt(seed);
+    expect(alt.length).toBeGreaterThan(0);
+    expect(alt.length).toBeLessThanOrEqual(240);
+
+    const candidate = buildNonNpcPromptCandidate(
+      seed,
+      housePrompt(seed),
+      false,
+    )!;
+    expect(candidate.requiredAnatomyCues).toEqual([
+      "chimera",
+      "large",
+      "quadruped",
+      "three-heads-total",
+      "lioness-main-head",
+      "ibex-shoulder-head",
+      "serpent-headed-tail",
+      "feline-forebody",
+      "split-hind-hooves",
+      "pale-feathered-spine",
+    ]);
+    expect(candidate.preferredCues).toEqual([
+      "tawny-fur",
+      "pebbled-flanks",
+      "heat-shimmer",
+      "sapient",
+    ]);
+
+    const enhanced = await studioService.enhancePrompt(ADMIN_TOKEN, candidate);
+    expect(enhanced).toEqual({
+      status: "ready",
+      prompt: validMiragePrompt,
+      meta: { promptVersion: 1, source: "llm", model: "luna-fast" },
+    });
+
+    const preview = await studioService.uploadVariant(
+      ADMIN_TOKEN,
+      id,
+      "preview",
+      makeWebp(240, 320),
+    );
+    const display = await studioService.uploadVariant(
+      ADMIN_TOKEN,
+      id,
+      "display",
+      makeWebp(768, 1024),
+    );
+    const asset = buildStudioCatalogueAsset({
+      seed,
+      id,
+      alt,
+      prompt: enhanced.prompt!,
+      date: "2026-12-15",
+      preview,
+      display,
+    });
+    expect(parseCatalogue([asset])).toHaveLength(1);
+    await catalogueService.save(ADMIN_TOKEN, asset);
     sqlite.close();
   });
 });

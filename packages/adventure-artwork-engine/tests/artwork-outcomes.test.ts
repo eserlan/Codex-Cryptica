@@ -162,4 +162,66 @@ describe("artwork outcome classification", () => {
     });
     expect(result).toMatchObject({ outcome: "exact", displayStatus: "failed" });
   });
+
+  it("treats missing monster preferred traits as partial (optional-missing) rather than fallback, and recognises specific creature families & open anchors (#6002)", () => {
+    const partialMonster = classifyArtworkOutcome({
+      ...base,
+      type: "monster",
+      primaryCues: ["chimera", "three-heads-total"],
+      selection: {
+        source: "catalogue",
+        assetType: "monster",
+        evidence: {
+          score: 30,
+          genre: "exact",
+          coverage: "partial",
+          matchedPrimary: ["chimera", "three-heads-total"],
+          missingPrimary: [],
+          additionalPrimary: [],
+          matchedPreferred: [],
+          missingPreferred: ["tawny-fur", "heat-shimmer"],
+          matchedSetting: [],
+          missingSetting: ["desert"],
+          matchedMood: [],
+          missingMood: [],
+          matchedTime: [],
+          missingTime: [],
+          matchedDemographic: [],
+          missingDemographic: [],
+          matchedFeature: [],
+          matchedVisualIdentity: [],
+          missingVisualIdentity: [],
+          matchedCulturalContext: [],
+          missingCulturalContext: [],
+          identityCoverage: "not-requested",
+        },
+      },
+    });
+    expect(partialMonster).toMatchObject({
+      outcome: "partial",
+      reason: "optional-missing",
+      gap: "none",
+      candidateQuality: "none",
+    });
+
+    expect(
+      classifyArtworkOutcome({
+        ...base,
+        type: "monster",
+        primaryCues: ["basilisk"],
+        unmapped: false,
+        selection: { source: "none" },
+      }).outcome,
+    ).toBe("catalogue-gap");
+
+    expect(
+      classifyArtworkOutcome({
+        ...base,
+        type: "monster",
+        primaryCues: ["chimera"],
+        unmapped: false,
+        selection: { source: "none" },
+      }).outcome,
+    ).toBe("catalogue-gap");
+  });
 });

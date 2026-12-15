@@ -27,6 +27,7 @@
     "./gaps-contract": "./src/gaps-contract.ts",
     "./silhouettes": "./src/silhouettes.ts",
     "./entity-classification": "./src/entity-classification.ts",
-    "./npc-identity": "./src/npc-identity.ts"
+    "./npc-identity": "./src/npc-identity.ts",
+    "./monster-anatomy": "./src/monster-anatomy.ts"
   }
 }

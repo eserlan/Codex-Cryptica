@@ -126,4 +126,101 @@ describe("monster matching", () => {
     expect(choose(["wolf"], [{ ...wolf, withdrawn: true }])).toBeUndefined();
     expect(choose(["wolf"], [wolf], "horror")).toBeUndefined();
   });
+
+  it("supports relational hybrid anatomy without single-species violations and rejects count/placement/unlabelled mismatches (#6002)", () => {
+    const mirageCantor = creature(
+      "monster-fantasy-mirage-cantor-01",
+      [
+        "chimera",
+        "large",
+        "quadruped",
+        "three-heads-total",
+        "lioness-main-head",
+        "ibex-shoulder-head",
+        "serpent-headed-tail",
+        "feline-forebody",
+        "split-hind-hooves",
+        "pale-feathered-spine",
+        "tawny-fur",
+        "pebbled-flanks",
+        "heat-shimmer",
+        "sapient",
+      ],
+      {
+        settingCues: ["desert"],
+      },
+    );
+    const wrongCount = creature("monster-fantasy-two-head-chimera-01", [
+      "chimera",
+      "large",
+      "quadruped",
+      "two-heads-total",
+      "lioness-main-head",
+      "ibex-shoulder-head",
+    ]);
+    const wrongPlacement = creature("monster-fantasy-ibex-main-chimera-01", [
+      "chimera",
+      "large",
+      "quadruped",
+      "three-heads-total",
+      "ibex-main-head",
+      "lioness-shoulder-head",
+      "serpent-headed-tail",
+      "feline-forebody",
+      "split-hind-hooves",
+      "pale-feathered-spine",
+    ]);
+    const genericChimera = creature("monster-fantasy-chimera-01", ["chimera"]);
+
+    // Mirage Cantor asset parses cleanly under OpenCatalogueAsset/parseCatalogue rules
+    expect(parseCatalogue([mirageCantor])).toHaveLength(1);
+
+    // Rejects conflicting internal counts or body plans on catalogue assets
+    expect(() =>
+      parseCatalogue([
+        creature("bad-count", [
+          "chimera",
+          "two-heads-total",
+          "three-heads-total",
+        ]),
+      ]),
+    ).toThrow();
+    expect(() =>
+      parseCatalogue([
+        creature("bad-plan", ["chimera", "quadruped", "serpentine"]),
+      ]),
+    ).toThrow();
+
+    const mirageQuery = [
+      "chimera",
+      "large",
+      "quadruped",
+      "three-heads-total",
+      "lioness-main-head",
+      "ibex-shoulder-head",
+      "serpent-headed-tail",
+      "feline-forebody",
+      "split-hind-hooves",
+      "pale-feathered-spine",
+    ];
+    expect(
+      choose(mirageQuery, [
+        genericChimera,
+        wrongCount,
+        wrongPlacement,
+        mirageCantor,
+      ]),
+    ).toBe(mirageCantor.id);
+
+    // Wrong head count, wrong placement, generic unlabelled asset, or conflicting query all abstain
+    expect(
+      choose(mirageQuery, [wrongCount, wrongPlacement, genericChimera]),
+    ).toBeUndefined();
+    expect(
+      choose(
+        ["chimera", "two-heads-total", "three-heads-total"],
+        [mirageCantor],
+      ),
+    ).toBeUndefined();
+  });
 });
