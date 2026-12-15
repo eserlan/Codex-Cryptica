@@ -1000,4 +1000,126 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
       expect(driftedVariation.issues.join(" ")).toMatch(/preservedIdentity/i);
     }
   });
+
+  it("allows hyphenated year-old ages and inanimate old props for young portraits while rejecting genuinely aged descriptors", () => {
+    const youngFemaleProposal: PortraitProposalLike = {
+      genre: "fantasy",
+      archetype: "courier",
+      requiredPrimary: ["courier"],
+      requiredDemographic: ["female", "young"],
+      optionalCues: [],
+    };
+    const youngComposition = {
+      ...BASE_COMPOSITION,
+      age: "young" as const,
+      framing: "three-quarter" as const,
+    };
+
+    for (const [apparentAge, promptBody] of [
+      [
+        "22-year-old",
+        "A young female courier, a 22-year-old woman in an old leather coat leaning against an old stone archway, lean wiry build, waist-up three-quarter framing, eye-level angle",
+      ],
+      [
+        "19-year-old",
+        "A young 19-year-old female courier wearing an old leather coat and old boots beside old stone steps, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+    ] as const) {
+      const res = validateNpcPortraitEnrichment(
+        {
+          prompt: validPromptFor(promptBody),
+          identity: makeIdentity({
+            apparentAge,
+            attireAndAccessories: "old leather coat and worn leather boots",
+          }),
+        },
+        youngFemaleProposal,
+        { composition: youngComposition },
+      );
+      expect(res.ok).toBe(true);
+    }
+
+    const youngMaleProposal: PortraitProposalLike = {
+      genre: "fantasy",
+      archetype: "courier",
+      requiredPrimary: ["courier"],
+      requiredDemographic: ["male", "young"],
+      optionalCues: [],
+    };
+
+    for (const [apparentAge, phrase, proposal, presentation] of [
+      [
+        "elderly",
+        "An elderly female courier in an old coat, lean wiry build, three-quarter framing, eye-level angle",
+        youngFemaleProposal,
+        "female",
+      ],
+      [
+        "old man",
+        "An old man working as a courier in a leather coat, lean wiry build, three-quarter framing, eye-level angle",
+        youngMaleProposal,
+        "male",
+      ],
+      [
+        "early twenties",
+        "A young female courier in her fifties wearing a leather coat, lean wiry build, three-quarter framing, eye-level angle",
+        youngFemaleProposal,
+        "female",
+      ],
+      [
+        "early twenties",
+        "A young female courier in her sixties wearing a leather coat, lean wiry build, three-quarter framing, eye-level angle",
+        youngFemaleProposal,
+        "female",
+      ],
+      [
+        "aged face",
+        "A young female courier with an aged face wearing a leather coat, lean wiry build, three-quarter framing, eye-level angle",
+        youngFemaleProposal,
+        "female",
+      ],
+      [
+        "early twenties",
+        "An old woman working as a courier wearing a leather coat, lean wiry build, three-quarter framing, eye-level angle",
+        youngFemaleProposal,
+        "female",
+      ],
+      [
+        "early twenties",
+        "An old person working as a courier wearing a leather coat, lean wiry build, three-quarter framing, eye-level angle",
+        youngFemaleProposal,
+        "female",
+      ],
+      [
+        "early twenties",
+        "A young female courier among old folk wearing a leather coat, lean wiry build, three-quarter framing, eye-level angle",
+        youngFemaleProposal,
+        "female",
+      ],
+      [
+        "early twenties",
+        "A courier with old skin wearing a leather coat, lean wiry build, three-quarter framing, eye-level angle",
+        youngFemaleProposal,
+        "female",
+      ],
+    ] as const) {
+      const rejected = validateNpcPortraitEnrichment(
+        {
+          prompt: validPromptFor(phrase),
+          identity: makeIdentity({ apparentAge, presentation }),
+        },
+        proposal,
+        {
+          composition: {
+            ...youngComposition,
+            genderPresentation: presentation,
+          },
+        },
+      );
+      expect(rejected.ok).toBe(false);
+      if (!rejected.ok) {
+        expect(rejected.issues.join(" ")).toContain('age axis "young"');
+      }
+    }
+  });
 });
