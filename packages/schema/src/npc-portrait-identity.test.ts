@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { AdminNpcVisualIdentity } from "./admin-artwork";
 import {
+  PORTRAIT_ANCESTRY_TOKENS,
   assemblePortraitFromClauses,
   buildNpcSubjectText,
   buildNpcVisualIdentityMessages,
+  extractExplicitAncestry,
   getNpcVisualIdentityJsonSchema,
   summarizeNpcVisualIdentity,
   validateNpcPortraitEnrichment,
@@ -397,7 +399,55 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
     expect(varyMessages[1]!.content).not.toContain("Collection context");
   });
 
-  it("includes non-human ancestry visual readability guidance and aasimar celestial cues for buildNpcVisualIdentityMessages", () => {
+  it("recognizes all ANCESTRY_CUES including aasimar and goliath in PORTRAIT_ANCESTRY_TOKENS and extractExplicitAncestry", () => {
+    for (const ancestry of [
+      "human",
+      "elf",
+      "dwarf",
+      "halfling",
+      "half-elf",
+      "half-orc",
+      "orc",
+      "tiefling",
+      "dragonborn",
+      "aasimar",
+      "goliath",
+      "gnome",
+      "goblin",
+    ]) {
+      expect(PORTRAIT_ANCESTRY_TOKENS.has(ancestry)).toBe(true);
+    }
+
+    expect(
+      extractExplicitAncestry({
+        genre: "fantasy",
+        archetype: "aasimar+smith",
+        requiredPrimary: ["smith", "aasimar"],
+        requiredDemographic: ["adult", "male"],
+        optionalCues: [],
+      }),
+    ).toBe("aasimar");
+
+    expect(
+      extractExplicitAncestry({
+        genre: "fantasy",
+        archetype: "goliath+guard",
+        requiredPrimary: ["guard", "goliath"],
+        requiredDemographic: ["adult", "female"],
+        optionalCues: [],
+      }),
+    ).toBe("goliath");
+
+    expect(
+      buildNpcSubjectText({
+        requiredDemographic: ["adult", "male"],
+        requiredPrimary: ["smith", "aasimar"],
+        optionalCues: [],
+      }),
+    ).toBe("adult male aasimar smith");
+  });
+
+  it("includes non-human ancestry visual readability guidance across all fantasy ancestries in buildNpcVisualIdentityMessages", () => {
     const messages = buildNpcVisualIdentityMessages({
       genre: "fantasy",
       archetype: "aasimar+smith",
@@ -421,13 +471,15 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
     expect(system).toContain("identity.speciesTraits");
     expect(system).toContain("2-3 clear visual signals");
     expect(system).toContain("drowned out by role or setting grit");
-    expect(system).toContain("aasimar");
-    expect(system).toContain("2-3 visible celestial cues");
-    expect(system).toContain("luminous pale-gold/silver eyes");
-    expect(system).toContain("faint glowing skin/temple markings");
-    expect(system).toContain("metallic-gold or silver-white hair highlights");
-    expect(system).toContain("soft radiant rim/aura");
     expect(system).toContain("grounded in their role");
+    expect(system).toContain("aasimar: luminous pale-gold/silver eyes");
+    expect(system).toContain("elf/half-elf: tapered/pointed ears");
+    expect(system).toContain("tiefling: horns");
+    expect(system).toContain("orc/half-orc: lower tusks");
+    expect(system).toContain("goliath: towering build, stone-toned skin");
+    expect(system).toContain("dwarf/halfling/gnome: unmistakable stature");
+    expect(system).toContain("dragonborn: draconic snout/crest");
+    expect(system).toContain("goblin: pointed ears");
     expect(user).toContain("Required ancestry & role cues: aasimar, smith");
   });
 
