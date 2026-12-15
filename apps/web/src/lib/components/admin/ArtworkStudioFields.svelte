@@ -20,6 +20,7 @@
     disabled = false,
     idLocked = false,
     idProblem = "",
+    primaryProblem = "",
     onsync,
   }: {
     type: ArtworkGapType;
@@ -30,6 +31,7 @@
     disabled?: boolean;
     idLocked?: boolean;
     idProblem?: string;
+    primaryProblem?: string;
     onsync: () => void;
   } = $props();
 
@@ -120,16 +122,21 @@
   </label>
   {#each cueFields as field (field.key)}
     {#if !field.npcOnly || type === "npc"}
-      <label class="flex flex-col gap-1">
-        <span>{field.label}</span>
-        <input
-          bind:value={cueInputs[field.key]}
-          oninput={onsync}
-          placeholder={field.placeholder}
-          {disabled}
-          class="rounded border border-theme-text bg-theme-bg px-2 py-1 font-mono text-theme-text"
-        />
-      </label>
+      <div class="flex flex-col gap-1">
+        <label class="flex flex-col gap-1">
+          <span>{field.label}</span>
+          <input
+            bind:value={cueInputs[field.key]}
+            oninput={onsync}
+            placeholder={field.placeholder}
+            {disabled}
+            class="rounded border border-theme-text bg-theme-bg px-2 py-1 font-mono text-theme-text"
+          />
+        </label>
+        {#if field.key === "primary" && primaryProblem}
+          <span class="font-medium text-theme-text">{primaryProblem}</span>
+        {/if}
+      </div>
     {/if}
   {/each}
 </div>

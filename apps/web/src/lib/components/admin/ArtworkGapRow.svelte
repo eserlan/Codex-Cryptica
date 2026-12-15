@@ -25,6 +25,48 @@
           .join(" · ")
       : "",
   );
+
+  const cuePills = $derived([
+    ...gap.requestedCues.map((cue) => ({
+      key: `req:${cue}`,
+      text: cue,
+      mono: true,
+    })),
+    ...gap.demographicCues.map((demo) => ({
+      key: `demo:${demo}`,
+      text: demo,
+      mono: false,
+    })),
+    ...(gap.featureCues ?? []).map((cue) => ({
+      key: `feature:${cue}`,
+      text: `feature: ${cue}`,
+      mono: false,
+    })),
+    ...(gap.settingCues ?? []).map((cue) => ({
+      key: `setting:${cue}`,
+      text: `setting: ${cue}`,
+      mono: false,
+    })),
+    ...(gap.moodCues ?? []).map((cue) => ({
+      key: `mood:${cue}`,
+      text: `mood: ${cue}`,
+      mono: false,
+    })),
+    ...(gap.timeCues ?? []).map((cue) => ({
+      key: `time:${cue}`,
+      text: `time: ${cue}`,
+      mono: false,
+    })),
+  ]);
+
+  const STATUS_OPTIONS: readonly { status: GapStatus; label: string }[] = [
+    { status: "resolved", label: "Resolve" },
+    { status: "ignored", label: "Ignore" },
+    { status: "open", label: "Reopen" },
+  ];
+  const statusActions = $derived(
+    STATUS_OPTIONS.filter((opt) => opt.status !== gap.status),
+  );
 </script>
 
 <li
@@ -50,18 +92,13 @@
     </div>
 
     <div class="flex flex-wrap items-center gap-1">
-      {#each gap.requestedCues as cue (cue)}
+      {#each cuePills as pill (pill.key)}
         <span
-          class="rounded border border-theme-border bg-theme-bg px-1.5 py-0.5 font-mono text-theme-text"
+          class="rounded border border-theme-border bg-theme-bg px-1.5 py-0.5 text-theme-text {pill.mono
+            ? 'font-mono'
+            : ''}"
         >
-          {cue}
-        </span>
-      {/each}
-      {#each gap.demographicCues as demo (demo)}
-        <span
-          class="rounded border border-theme-border bg-theme-bg px-1.5 py-0.5 text-theme-text"
-        >
-          {demo}
+          {pill.text}
         </span>
       {/each}
     </div>
@@ -88,35 +125,15 @@
       ></span>
       Generate in Studio
     </button>
-    {#if gap.status !== "resolved"}
+    {#each statusActions as action (action.status)}
       <button
         type="button"
         disabled={busy}
-        onclick={() => onstatus(gap, "resolved")}
+        onclick={() => onstatus(gap, action.status)}
         class="rounded border border-theme-text px-2 py-1 text-theme-text hover:underline disabled:cursor-not-allowed"
       >
-        Resolve
+        {action.label}
       </button>
-    {/if}
-    {#if gap.status !== "ignored"}
-      <button
-        type="button"
-        disabled={busy}
-        onclick={() => onstatus(gap, "ignored")}
-        class="rounded border border-theme-text px-2 py-1 text-theme-text hover:underline disabled:cursor-not-allowed"
-      >
-        Ignore
-      </button>
-    {/if}
-    {#if gap.status !== "open"}
-      <button
-        type="button"
-        disabled={busy}
-        onclick={() => onstatus(gap, "open")}
-        class="rounded border border-theme-text px-2 py-1 text-theme-text hover:underline disabled:cursor-not-allowed"
-      >
-        Reopen
-      </button>
-    {/if}
+    {/each}
   </div>
 </li>

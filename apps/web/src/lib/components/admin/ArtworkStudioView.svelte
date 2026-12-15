@@ -133,10 +133,33 @@
       : null,
   );
   const idProblem = $derived(studioIdProblem(id, existingIds));
+  const primaryProblem = $derived(
+    currentSeed.primaryCues.length === 0
+      ? "Enter at least one primary cue before publishing."
+      : "",
+  );
+  const totalCueCount = $derived(
+    currentSeed.primaryCues.length +
+      currentSeed.demographicCues.length +
+      currentSeed.settingCues.length +
+      currentSeed.moodCues.length +
+      currentSeed.timeCues.length +
+      currentSeed.featureCues.length +
+      currentSeed.excludes.length,
+  );
+  const cueBudgetProblem = $derived(
+    totalCueCount > 24
+      ? `Too many cues (${totalCueCount}/24 max). Remove ${totalCueCount - 24} cue(s) before publishing.`
+      : type === "npc" && currentSeed.featureCues.length > 4
+        ? `Too many feature cues (${currentSeed.featureCues.length}/4 max). Remove ${currentSeed.featureCues.length - 4} feature cue(s) before publishing.`
+        : "",
+  );
   const studioBusy = $derived(generating || publishing || promptEnhancing);
   const canPublish = $derived(
     !studioBusy &&
       !idProblem &&
+      !primaryProblem &&
+      !cueBudgetProblem &&
       cueErrors.length === 0 &&
       !culturalContextOverLimit &&
       Boolean(alt.trim()) &&
@@ -428,10 +451,11 @@
     disabled={studioBusy}
     idLocked={Boolean(publishedId)}
     {idProblem}
+    {primaryProblem}
     onsync={syncPromptFromFields}
   />
 
-  {#if cueErrors.length > 0 || culturalContextOverLimit}<p
+  {#if cueErrors.length > 0 || culturalContextOverLimit || cueBudgetProblem}<p
       class="text-xs font-medium text-theme-text"
       role="alert"
     >
@@ -440,6 +464,9 @@
       {/if}
       {#if culturalContextOverLimit}
         <span>Enter no more than three cultural context values.</span>
+      {/if}
+      {#if cueBudgetProblem}
+        <span>{cueBudgetProblem}</span>
       {/if}
     </p>{/if}
   {#if type === "npc" && npcPlan}

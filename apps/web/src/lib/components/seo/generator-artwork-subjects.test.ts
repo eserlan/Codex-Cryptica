@@ -513,3 +513,65 @@ it("routes categorized NPC visualCueGroups cleanly so Nomad survives userText/pr
   expect(projected.moodCues).toEqual(["tense"]);
   expect(projected.timeCues).toEqual(["night"]);
 });
+
+it("deduplicates partial compound tokens on NPC primary cues and normalises 2-word categorized cues while scrubbing proper names", () => {
+  const capture = captureGenerator(
+    "npc",
+    {
+      ...forms,
+      npc: {
+        theme: "Cyberpunk / Corporate",
+        role: "Corporate Agent",
+        ancestry: "Corporate Clone",
+      },
+      curatedSelections: { npc: { role: true, ancestry: true } },
+    } as never,
+    "Cyberpunk / Corporate",
+  )!;
+
+  const batch = capture({
+    title: "Toma Zoric",
+    summary: "A corporate agent clone.",
+    content: "Toma Zoric meets the syndicate.",
+    labels: ["corporate-agent"],
+    visualCueGroups: {
+      primary: ["corporate-agent", "agent", "corporate-clone", "clone"],
+      demographics: ["female", "adult"],
+      features: ["wire glasses", "Toma Zoric"],
+      setting: ["alley wall"],
+      mood: ["neon lit"],
+      time: ["night"],
+    },
+  } as unknown as GeneratorOutput)!;
+
+  const subject = batch.subjects[0]!;
+  expect(subject.cues).toEqual(["corporate-agent", "corporate-clone"]);
+  expect(subject.display?.subject.cues).toEqual([
+    "corporate-agent",
+    "corporate-clone",
+  ]);
+  expect(subject.featureCues).toEqual(["wire-glasses"]);
+  expect(subject.settingCues).toEqual(["alley-wall"]);
+  expect(subject.moodCues).toEqual(["neon-lit"]);
+  expect(subject.timeCues).toEqual(["night"]);
+  const { display: _d, ...telemetry } = subject;
+  expect(JSON.stringify(telemetry)).not.toMatch(/toma|zoric/i);
+
+  const halfElfCapture = captureGenerator(
+    "npc",
+    {
+      ...forms,
+      npc: { theme: "Classic Fantasy", role: "Rogue", ancestry: "Half-Elf" },
+      curatedSelections: { npc: { role: true, ancestry: true } },
+    } as never,
+    "Classic Fantasy",
+  )!;
+  const halfElfBatch = halfElfCapture({
+    title: "Lyra",
+    summary: "A half-elf rogue.",
+    content: "Lyra patrols the woods.",
+    labels: ["rogue"],
+    visualCues: ["half-elf", "elf", "rogue"],
+  } as unknown as GeneratorOutput)!;
+  expect(halfElfBatch.subjects[0]?.cues).toEqual(["rogue", "half-elf"]);
+});

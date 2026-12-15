@@ -12,6 +12,7 @@ import {
   NpcVisualIdentityProvenanceSchema,
   ReviewedPortraitIdentitySchema,
 } from "./portrait-identity-schema";
+import { FEATURE_CUES, KNOWN_ARTWORK_CUES } from "./static-lexicon";
 
 /**
  * Shared public-generator gap & direct-catalogue validation contract (#5977).
@@ -113,6 +114,10 @@ export const ArtworkGapReportSchema = z
     type: z.enum(ARTWORK_GAP_TYPES),
     requestedCues: z.array(cueSchema).min(1).max(16),
     demographicCues: z.array(demographicCueSchema).max(6).default([]),
+    featureCues: z.array(cueSchema).max(4).default([]),
+    settingCues: z.array(cueSchema).max(4).default([]),
+    moodCues: z.array(cueSchema).max(4).default([]),
+    timeCues: z.array(cueSchema).max(4).default([]),
     matchedAssetId: z
       .string()
       .regex(ARTWORK_ID_PATTERN)
@@ -139,6 +144,12 @@ export const ArtworkGapReportSchema = z
       ctx.addIssue({
         code: "custom",
         message: "demographicCues is only valid for npc gap reports",
+      });
+    }
+    if (report.type !== "npc" && report.featureCues.length > 0) {
+      ctx.addIssue({
+        code: "custom",
+        message: "featureCues is only valid for npc gap reports",
       });
     }
   });
@@ -178,15 +189,77 @@ export function canonicalizeIdentityHints(
     : undefined;
 }
 
+function takeUniqueCategorized(
+  values: readonly string[] | undefined,
+  seen: Set<string>,
+): string[] {
+  const out: string[] = [];
+  for (const cue of sortedUnique(values ?? [])) {
+    if (seen.has(cue)) continue;
+    seen.add(cue);
+    out.push(cue);
+  }
+  return out;
+}
+
+function normalizeGapCues(input: {
+  readonly requestedCues: readonly string[];
+  readonly demographicCues?: readonly string[];
+  readonly featureCues?: readonly string[];
+  readonly settingCues?: readonly string[];
+  readonly moodCues?: readonly string[];
+  readonly timeCues?: readonly string[];
+}) {
+  const requestedCues = sortedUnique(input.requestedCues);
+  const seen = new Set<string>(requestedCues);
+  const rawDemographics = sortedUnique(input.demographicCues ?? []);
+  const disjointDemographics = takeUniqueCategorized(
+    input.demographicCues,
+    seen,
+  );
+  const featureCues = takeUniqueCategorized(input.featureCues, seen);
+  const settingCues = takeUniqueCategorized(input.settingCues, seen);
+  const moodCues = takeUniqueCategorized(input.moodCues, seen);
+  const timeCues = takeUniqueCategorized(input.timeCues, seen);
+  const hasCategorized =
+    featureCues.length > 0 ||
+    settingCues.length > 0 ||
+    moodCues.length > 0 ||
+    timeCues.length > 0;
+  return {
+    requestedCues,
+    demographicCues: (hasCategorized
+      ? disjointDemographics
+      : rawDemographics) as DemographicCue[],
+    featureCues,
+    settingCues,
+    moodCues,
+    timeCues,
+    hasCategorized,
+  };
+}
+
 export function canonicalizeGapReport(
   report: ArtworkGapReport,
 ): ArtworkGapReport {
   const identityHints = canonicalizeIdentityHints(report.identityHints);
+  const {
+    requestedCues,
+    demographicCues,
+    featureCues,
+    settingCues,
+    moodCues,
+    timeCues,
+  } = normalizeGapCues(report);
   return {
     genre: report.genre,
     type: report.type,
-    requestedCues: sortedUnique(report.requestedCues),
-    demographicCues: sortedUnique(report.demographicCues) as DemographicCue[],
+    requestedCues,
+    demographicCues,
+    featureCues,
+    settingCues,
+    moodCues,
+    timeCues,
     matchedAssetId: report.matchedAssetId ?? null,
     outcome: report.outcome,
     ...(identityHints ? { identityHints } : {}),
@@ -199,28 +272,46 @@ export interface GapKeyInput {
   readonly type: ArtworkGapType;
   readonly requestedCues: readonly string[];
   readonly demographicCues?: readonly string[];
+  readonly featureCues?: readonly string[];
+  readonly settingCues?: readonly string[];
+  readonly moodCues?: readonly string[];
+  readonly timeCues?: readonly string[];
   readonly matchedAssetId?: string | null;
   readonly outcome: GapOutcome;
   readonly identityHints?: IdentityHints;
 }
 
 export async function computeGapKey(input: GapKeyInput): Promise<string> {
-  const sortedRequested = sortedUnique(input.requestedCues).join(",");
-  const sortedDemographics = sortedUnique(input.demographicCues ?? []).join(
-    ",",
-  );
+  const {
+    requestedCues,
+    demographicCues,
+    featureCues,
+    settingCues,
+    moodCues,
+    timeCues,
+    hasCategorized,
+  } = normalizeGapCues(input);
   const hints = canonicalizeIdentityHints(input.identityHints);
   const canonicalHints = hints ? JSON.stringify(hints) : "";
-  const canonical = [
+  const parts = [
     input.environment,
     input.genre,
     input.type,
-    sortedRequested,
-    sortedDemographics,
+    requestedCues.join(","),
+    demographicCues.join(","),
     input.matchedAssetId ?? "",
     input.outcome,
     canonicalHints,
-  ].join("|");
+  ];
+  if (hasCategorized) {
+    parts.push(
+      featureCues.join(","),
+      settingCues.join(","),
+      moodCues.join(","),
+      timeCues.join(","),
+    );
+  }
+  const canonical = parts.join("|");
   const digest = await globalThis.crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(canonical),
@@ -343,10 +434,13 @@ export const OpenCatalogueAssetSchema = z
     if (new Set(allCues).size !== allCues.length) {
       ctx.addIssue({ code: "custom", message: "Duplicate cue across fields" });
     }
-    if (asset.type === "monster" && asset.primaryCues.length < 1) {
+    if (asset.primaryCues.length < 1) {
       ctx.addIssue({
         code: "custom",
-        message: "Monster assets require at least one primaryCue",
+        message:
+          asset.type === "monster"
+            ? "Monster assets require at least one primaryCue"
+            : "Assets require at least one primaryCue",
       });
     }
 
@@ -368,6 +462,26 @@ export const OpenCatalogueAssetSchema = z
         code: "custom",
         message: "featureCues is only valid for npc assets",
       });
+    } else if (asset.type === "npc") {
+      const elsewhere = [
+        ...asset.primaryCues,
+        ...asset.settingCues,
+        ...asset.moodCues,
+        ...asset.timeCues,
+        ...(asset.demographicCues ?? []),
+        ...asset.excludes,
+      ];
+      if (
+        features.some(
+          (value) => KNOWN_ARTWORK_CUES.has(value) && !FEATURE_CUES.has(value),
+        ) ||
+        elsewhere.some((value) => FEATURE_CUES.has(value))
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Invalid NPC feature cues (features belong in featureCues)",
+        });
+      }
     }
 
     if (new Set(asset.genres).size !== asset.genres.length) {

@@ -1,6 +1,6 @@
 import {
   parseArtworkAliases,
-  parseCatalogue,
+  parseCatalogueResilient,
   type ArtworkAsset,
 } from "@codex/adventure-artwork-engine";
 import { resolveOracleProxyUrl } from "#lib/config/oracle-proxy.js";
@@ -72,7 +72,7 @@ export class ArtworkCatalogueLoader {
         | unknown[]
         | null;
       const rawAssets = Array.isArray(payload) ? payload : payload?.assets;
-      const assets = parseCatalogue(rawAssets);
+      const { assets } = parseCatalogueResilient(rawAssets);
       if (assets.length === 0) {
         return { source: "seed", assets: await loadSeedAssets() };
       }

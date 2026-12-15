@@ -9,12 +9,17 @@ const ADMIN_TOKEN = "admin-secret";
 
 function createEnv() {
   const sqlite = new DatabaseSync(":memory:");
-  sqlite.exec(
-    readFileSync(
-      new URL("../../migrations/0013_artwork_gaps.sql", import.meta.url),
-      "utf8",
-    ),
-  );
+  for (const name of [
+    "0013_artwork_gaps.sql",
+    "0017_artwork_gap_cue_categories.sql",
+  ]) {
+    sqlite.exec(
+      readFileSync(
+        new URL(`../../migrations/${name}`, import.meta.url),
+        "utf8",
+      ),
+    );
+  }
   const db = {
     prepare: (query: string) => ({
       bind: (...values: unknown[]) => ({
@@ -48,8 +53,9 @@ describe("admin artwork gaps (/api/admin/artwork/gaps)", () => {
         .prepare(
           `INSERT INTO artwork_gaps (
             gap_key, environment, genre, type, requested_cues, demographic_cues,
+            feature_cues, setting_cues, mood_cues, time_cues,
             matched_asset_id, outcome, identity_hints, status, hits, first_seen_at, last_seen_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           k1,
@@ -58,6 +64,10 @@ describe("admin artwork gaps (/api/admin/artwork/gaps)", () => {
           "npc",
           '["farmer"]',
           '["female"]',
+          '["wire-glasses"]',
+          '["alley-wall"]',
+          '["tense"]',
+          '["night"]',
           null,
           "missing",
           '{"nationality":["filipino"]}',
@@ -107,8 +117,25 @@ describe("admin artwork gaps (/api/admin/artwork/gaps)", () => {
       expect(listBody.items[0]).toMatchObject({
         gapKey: k1,
         hits: 12,
+        featureCues: ["wire-glasses"],
+        settingCues: ["alley-wall"],
+        moodCues: ["tense"],
+        timeCues: ["night"],
         identityHints: { nationality: ["filipino"] },
       });
+
+      const searchByFeature = await handleAdminRoutes(
+        new Request(
+          "https://worker.test/api/admin/artwork/gaps?status=open&q=wire-glasses",
+          { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+        ),
+        env,
+        "/api/admin/artwork/gaps",
+      );
+      expect(searchByFeature?.status).toBe(200);
+      expect(
+        ((await searchByFeature!.json()) as { items: unknown[] }).items,
+      ).toHaveLength(1);
 
       const patchRes = await handleAdminRoutes(
         new Request(`https://worker.test/api/admin/artwork/gaps/${k1}`, {

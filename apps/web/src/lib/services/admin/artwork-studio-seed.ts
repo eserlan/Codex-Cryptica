@@ -1,5 +1,9 @@
 import {
   classifyMonsterCues,
+  isKnownArtworkCue,
+  isNpcAgeCue,
+  isNpcFeatureCue,
+  isNpcGenderCue,
   partitionVisualCues,
   type IntendedPortraitComposition,
   type IntendedPortraitIdentity,
@@ -125,36 +129,112 @@ function identityHintsToContext(
   };
 }
 
-export function gapToStudioSeed(gap: ArtworkGapRow): StudioSeed {
-  if (gap.type === "monster") {
-    const partitioned = partitionVisualCues("monster", gap.requestedCues);
-    return {
-      key: `gap:${gap.gapKey}`,
-      gapKey: gap.gapKey,
-      type: gap.type,
-      genre: gap.genre,
-      primaryCues: partitioned.primaryCues,
-      demographicCues: [],
-      settingCues: partitioned.settingCues,
-      moodCues: partitioned.moodCues,
-      timeCues: partitioned.timeCues,
-      featureCues: [],
-      excludes: [],
-    };
+function mergeNpcDemographicCues(
+  persisted: readonly string[],
+  partitioned: readonly string[],
+  excluded: ReadonlySet<string>,
+): string[] {
+  const out: string[] = [];
+  let hasGender = false;
+  let hasAge = false;
+  for (const cue of [...persisted, ...partitioned]) {
+    if (excluded.has(cue)) continue;
+    if (isNpcGenderCue(cue)) {
+      if (hasGender) continue;
+      hasGender = true;
+      out.push(cue);
+    } else if (isNpcAgeCue(cue)) {
+      if (hasAge) continue;
+      hasAge = true;
+      out.push(cue);
+    }
   }
-  const identityContext =
-    gap.type === "npc" ? identityHintsToContext(gap.identityHints) : undefined;
+  return out;
+}
+
+export function gapToStudioSeed(gap: ArtworkGapRow): StudioSeed {
+  const isNpc = gap.type === "npc";
+  const partitioned = partitionVisualCues(gap.type, gap.requestedCues);
+  // OpenCatalogueAssetSchema forbids FEATURE_CUES in npc primaryCues (they must route to featureCues).
+  const primaryCues =
+    partitioned.primaryCues.length > 0
+      ? partitioned.primaryCues
+      : isNpc
+        ? gap.requestedCues.filter((cue) => !isNpcFeatureCue(cue))
+        : [...gap.requestedCues];
+
+  const seen = new Set<string>(primaryCues);
+  const demographicCues = isNpc
+    ? mergeNpcDemographicCues(
+        gap.demographicCues,
+        partitioned.demographicCues,
+        seen,
+      )
+    : [];
+  for (const cue of demographicCues) seen.add(cue);
+
+  const takeDisjoint = (
+    persisted: readonly string[] | undefined,
+    fallback: readonly string[],
+    categoryCap: number,
+    allowCue?: (cue: string) => boolean,
+  ): string[] => {
+    const out: string[] = [];
+    for (const cue of [...(persisted ?? []), ...fallback]) {
+      if (out.length >= categoryCap) break;
+      if (seen.has(cue) || (allowCue && !allowCue(cue))) continue;
+      seen.add(cue);
+      out.push(cue);
+    }
+    return out;
+  };
+
+  const validNpcFeature = (cue: string) =>
+    isNpcFeatureCue(cue) || !isKnownArtworkCue(cue);
+  const notNpcFeature = (cue: string) => !isNpc || !isNpcFeatureCue(cue);
+  const optionalCap = isNpc ? 4 : 24;
+
+  const featureCues = isNpc
+    ? takeDisjoint(
+        gap.featureCues,
+        partitioned.featureCues ?? [],
+        4,
+        validNpcFeature,
+      )
+    : [];
+  const settingCues = takeDisjoint(
+    gap.settingCues,
+    partitioned.settingCues,
+    optionalCap,
+    notNpcFeature,
+  );
+  const moodCues = takeDisjoint(
+    gap.moodCues,
+    partitioned.moodCues,
+    optionalCap,
+    notNpcFeature,
+  );
+  const timeCues = takeDisjoint(
+    gap.timeCues,
+    partitioned.timeCues,
+    optionalCap,
+    notNpcFeature,
+  );
+  const identityContext = isNpc
+    ? identityHintsToContext(gap.identityHints)
+    : undefined;
+
   return {
     key: `gap:${gap.gapKey}`,
     gapKey: gap.gapKey,
     type: gap.type,
     genre: gap.genre,
-    primaryCues: [...gap.requestedCues],
-    demographicCues: gap.type === "npc" ? [...gap.demographicCues] : [],
-    settingCues: [],
-    moodCues: [],
-    timeCues: [],
-    featureCues: [],
+    primaryCues,
+    demographicCues,
+    settingCues,
+    moodCues,
+    timeCues,
+    featureCues,
     excludes: [],
     ...(identityContext ? { identityContext } : {}),
   };
