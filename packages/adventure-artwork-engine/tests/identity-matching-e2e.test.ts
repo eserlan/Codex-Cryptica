@@ -122,7 +122,7 @@ describe("end-to-end identity-aware matching pipeline (#5964)", () => {
       },
       names: ["Apolonia Dizon"],
       upbringingOrLocations: ["Manila"],
-      userText: ["Secret korean ally"],
+      userText: ["Secret syndicate ally"],
     })!;
     expect(extracted.nationality).toEqual({
       status: "explicit",
@@ -134,7 +134,7 @@ describe("end-to-end identity-aware matching pipeline (#5964)", () => {
     });
     const handoff = projectApprovedNpcIdentityHandoff(extracted)!;
     expect(JSON.stringify(handoff)).not.toMatch(
-      /Apolonia|Dizon|Manila|korean/i,
+      /Apolonia|Dizon|Manila|syndicate|ally/i,
     );
 
     // 2. Against legacy seedArtwork, Apolonia matches female adult guard with missing identity coverage (never exact).

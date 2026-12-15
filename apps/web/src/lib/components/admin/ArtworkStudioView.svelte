@@ -439,7 +439,7 @@
       {identityState}
       identity={acceptedIdentity}
       meta={identityMeta}
-      identityContext={seed.identityContext}
+      identityContext={currentSeed.identityContext}
       disabled={studioBusy}
       onvary={() => void varyComposition()}
       onenrich={() => void enrichWithAi()}

@@ -295,6 +295,37 @@ it("projects local-only approved NPC identity handoffs and bounded identityHints
   expect(JSON.stringify(telemetry)).not.toMatch(
     /apolonia|dizon|manila|korean/i,
   );
+
+  const campaignContextBatch = captureGenerator(
+    "npc",
+    {
+      ...forms,
+      npc: {
+        theme: "Modern Conspiracy",
+        role: "Guard",
+        location: "Ankara",
+        campaignContext:
+          "A Turkish-Canadian former combat engineer turned activist",
+      },
+      curatedSelections: { npc: { role: true } },
+    } as never,
+    "Modern Conspiracy",
+  )!({
+    ...result,
+    title: "Leyla Demir",
+    content: "Organizes the dockworkers.",
+  } as unknown as GeneratorOutput)!;
+
+  expect(campaignContextBatch.subjects[0]?.identityHints).toEqual({
+    nationality: ["canadian", "turkish"],
+    culturalHeritage: ["turkish"],
+  });
+  const campaignTelemetry = campaignContextBatch.subjects.map(
+    ({ display: _d, ...rest }) => rest,
+  );
+  expect(JSON.stringify(campaignTelemetry)).not.toMatch(
+    /leyla|demir|ankara|engineer|activist/i,
+  );
 });
 
 it("handles Svelte-style Proxy objects in curatedSelections without throwing DataCloneError", () => {
