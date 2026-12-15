@@ -43,6 +43,8 @@ export interface ArtworkCues {
   /** An explicit structured person descriptor is outside the reviewed vocabulary. */
   hasUnmappedPersonCue?: boolean;
   hasUnmappedCreatureCue?: boolean;
+  /** Optional deterministic tie-break seed (e.g. character title) for equally-scored matches. */
+  seed?: string;
 }
 
 export interface ArtworkMatchEvidence {
@@ -447,40 +449,79 @@ function evaluateCandidate(
   };
 }
 
-function betterMatch(
+function anchorCount(match: ArtworkMatch): number {
+  return match.evidence.matchedPrimary.filter((cue) =>
+    match.asset.primaryCues.includes(cue),
+  ).length;
+}
+
+function compareAtmosphereTier(
+  candidate: ArtworkMatch,
+  best: ArtworkMatch,
+): number {
+  const missingDiff =
+    best.evidence.missingPrimary.length -
+    candidate.evidence.missingPrimary.length;
+  if (missingDiff !== 0) return missingDiff;
+  return anchorCount(candidate) - anchorCount(best);
+}
+
+function compareGenreStandIn(
+  candidate: ArtworkMatchEvidence["genre"],
+  best: ArtworkMatchEvidence["genre"],
+): number {
+  if (candidate === best) return 0;
+  // A reviewed stand-in only fills gaps: it never displaces an exact-genre asset,
+  // whatever the atmosphere cue coverage says.
+  if (candidate !== "reviewed-fallback" && best !== "reviewed-fallback")
+    return 0;
+  if (candidate === "exact") return 1;
+  if (best === "exact") return -1;
+  return 0;
+}
+
+function compareMatchTier(
   type: ArtworkAsset["type"],
   candidate: ArtworkMatch,
   best: ArtworkMatch,
-): boolean {
-  const { asset, evidence } = candidate;
-  // A reviewed stand-in only fills gaps: it never displaces an exact-genre asset,
-  // whatever the atmosphere cue coverage says.
-  const standIn = [evidence.genre, best.evidence.genre].includes(
-    "reviewed-fallback",
-  );
-  if (standIn && evidence.genre !== best.evidence.genre)
-    return evidence.genre === "exact";
-  if (
-    type === "atmosphere" &&
-    evidence.missingPrimary.length !== best.evidence.missingPrimary.length
-  )
-    return evidence.missingPrimary.length < best.evidence.missingPrimary.length;
+): number {
+  const { evidence } = candidate;
+  const standIn = compareGenreStandIn(evidence.genre, best.evidence.genre);
+  if (standIn !== 0) return standIn;
   if (type === "atmosphere") {
-    const anchors = (match: ArtworkMatch) =>
-      match.evidence.matchedPrimary.filter((cue) =>
-        match.asset.primaryCues.includes(cue),
-      ).length;
-    const difference = anchors(candidate) - anchors(best);
-    if (difference !== 0) return difference > 0;
+    const atmosphereDiff = compareAtmosphereTier(candidate, best);
+    if (atmosphereDiff !== 0) return atmosphereDiff;
   }
-  if (evidence.genre !== best.evidence.genre)
-    return GENRE_RANK[evidence.genre] < GENRE_RANK[best.evidence.genre];
+  const genreDiff =
+    GENRE_RANK[best.evidence.genre] - GENRE_RANK[evidence.genre];
+  if (genreDiff !== 0) return genreDiff;
   const core = npcCoreSatisfactionComparison(type, evidence, best.evidence);
-  if (core !== null) return core;
-  return (
-    evidence.score > best.evidence.score ||
-    (evidence.score === best.evidence.score && asset.id < best.asset.id)
+  if (core !== null) return core ? 1 : -1;
+  return evidence.score - best.evidence.score;
+}
+
+function hashSeed(seed: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+function pickTiedMatch(
+  tied: ArtworkMatch[],
+  seed: string | undefined,
+): ArtworkMatch | null {
+  if (!tied.length) return null;
+  if (tied.length === 1) return tied[0]!;
+  // Sort by asset.id first so seeded selection is independent of catalogue order.
+  tied.sort((a, b) =>
+    a.asset.id < b.asset.id ? -1 : a.asset.id > b.asset.id ? 1 : 0,
   );
+  const normalizedSeed = seed?.trim();
+  if (!normalizedSeed) return tied[0]!;
+  return tied[hashSeed(normalizedSeed) % tied.length]!;
 }
 
 /** Deterministic winner and local evidence; a generic fallback is not an exact match. */
@@ -495,15 +536,23 @@ export function matchArtworkWithEvidence(
     [...sets.primary].every(isNpcAncestryCue)
   )
     return null;
-  let best: ArtworkMatch | null = null;
+  let tied: ArtworkMatch[] = [];
   for (const asset of assets) {
     const evidence = evaluateCandidate(asset, cues, sets);
     if (!evidence) continue;
-    if (!best || betterMatch(cues.type, { asset, evidence }, best)) {
-      best = { asset, evidence };
+    const candidate: ArtworkMatch = { asset, evidence };
+    if (!tied.length) {
+      tied = [candidate];
+      continue;
+    }
+    const comparison = compareMatchTier(cues.type, candidate, tied[0]!);
+    if (comparison > 0) {
+      tied = [candidate];
+    } else if (comparison === 0) {
+      tied.push(candidate);
     }
   }
-  return best;
+  return pickTiedMatch(tied, cues.seed);
 }
 
 export function matchArtwork(
