@@ -76,6 +76,10 @@ function tokenFromRequest(request: Request): string | null {
   return value.startsWith("Bearer ") ? value.slice(7).trim() : value.trim();
 }
 
+export function normalizeShareTitleSearch(value: string): string {
+  return value.normalize("NFC").toLowerCase();
+}
+
 function slugify(text: string): string {
   return text
     .toLowerCase()
@@ -283,18 +287,20 @@ export async function handleCreateGeneratorShare(
           share_id,
           generator_id,
           title,
+          title_search,
           content,
           metadata_json,
           theme,
           management_token_hash,
           created_at,
           view_count
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)`,
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0)`,
       )
       .bind(
         share.shareId,
         share.generatorId,
         share.title,
+        normalizeShareTitleSearch(share.title),
         share.content,
         JSON.stringify(share.metadata),
         share.metadata.theme ?? null,

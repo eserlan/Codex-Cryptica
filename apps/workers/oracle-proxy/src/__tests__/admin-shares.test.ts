@@ -10,6 +10,7 @@ import { handleAdminRoutes } from "../admin-routes";
 import {
   getGeneratorShareKey,
   handleGetGeneratorShare,
+  normalizeShareTitleSearch,
 } from "../generator-shares";
 import { Bucket } from "./r2-memory-bucket";
 
@@ -66,14 +67,15 @@ function seedShare(
   sqlite
     .prepare(
       `INSERT INTO generator_shares (
-        share_id, generator_id, title, content, metadata_json, theme,
+        share_id, generator_id, title, title_search, content, metadata_json, theme,
         management_token_hash, created_at, revoked_at, view_count, last_viewed_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       row.shareId,
       row.generatorId,
       row.title,
+      normalizeShareTitleSearch(row.title),
       row.content,
       JSON.stringify({
         generatorPath: `/generators/${row.generatorId}`,
@@ -232,7 +234,33 @@ describe("admin shares routes (/api/admin/shares)", () => {
         ),
       ).toEqual(["dungeon-c-333333"]);
 
-      // Case-insensitive search + LIKE wildcard escaping
+      // Case-insensitive search + LIKE wildcard escaping + Unicode case folding
+      seedShare(sqlite, {
+        shareId: "npc-eowyn-555555",
+        title: "Éowyn of Rohan",
+        createdAt: "2026-12-15T10:05:00.000Z",
+      });
+      const byUnicodeLower = await call(
+        env,
+        "GET",
+        `/api/admin/shares?q=${encodeURIComponent("éowyn")}`,
+      );
+      expect(
+        AdminSharesResponseSchema.parse(byUnicodeLower.body).items.map(
+          (i) => i.shareId,
+        ),
+      ).toEqual(["npc-eowyn-555555"]);
+      const byUnicodeDecomposed = await call(
+        env,
+        "GET",
+        `/api/admin/shares?q=${encodeURIComponent("E\u0301OWYN")}`,
+      );
+      expect(
+        AdminSharesResponseSchema.parse(byUnicodeDecomposed.body).items.map(
+          (i) => i.shareId,
+        ),
+      ).toEqual(["npc-eowyn-555555"]);
+
       const byTitle = await call(env, "GET", "/api/admin/shares?q=alaric");
       expect(
         AdminSharesResponseSchema.parse(byTitle.body).items.map(

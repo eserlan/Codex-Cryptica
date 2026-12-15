@@ -5,6 +5,7 @@ CREATE TABLE generator_shares (
   share_id TEXT PRIMARY KEY,
   generator_id TEXT NOT NULL,
   title TEXT NOT NULL,
+  title_search TEXT NOT NULL DEFAULT '',
   content TEXT NOT NULL,
   metadata_json TEXT NOT NULL,
   theme TEXT,

@@ -7,7 +7,10 @@ import { fail, withAudit, type AdminArtworkEnv } from "./admin-artwork-http";
 import { appendAuditEntry } from "./admin-audit";
 import type { D1DatabaseLike } from "./answer-aggregates";
 import { json } from "./cloud-backup-http";
-import { getGeneratorShareKey } from "./generator-shares";
+import {
+  getGeneratorShareKey,
+  normalizeShareTitleSearch,
+} from "./generator-shares";
 
 /**
  * Operator moderation of public generator result shares (#5985).
@@ -108,9 +111,10 @@ export async function handleAdminSharesList(
     bindings.push(generatorId);
   }
   if (q) {
-    const pattern = `%${escapeLike(q.toLowerCase())}%`;
+    const folded = normalizeShareTitleSearch(q);
+    const pattern = `%${escapeLike(folded)}%`;
     clauses.push(
-      "(LOWER(title) LIKE ? ESCAPE '\\' OR LOWER(share_id) LIKE ? ESCAPE '\\')",
+      "(title_search LIKE ? ESCAPE '\\' OR LOWER(share_id) LIKE ? ESCAPE '\\')",
     );
     bindings.push(pattern, pattern);
   }
