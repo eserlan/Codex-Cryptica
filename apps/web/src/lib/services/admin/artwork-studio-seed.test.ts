@@ -7,8 +7,10 @@ import {
   buildStudioCatalogueAsset,
   checkStudioAsset,
   gapToStudioSeed,
+  housePrompt,
   MAX_CATALOGUE_ID_LENGTH,
   nextFreeId,
+  suggestedAlt,
   type StudioSeed,
 } from "./artwork-studio-seed";
 
@@ -419,5 +421,30 @@ describe("NPC feature cue placement", () => {
     expect(monster.moodCues).toEqual(["ominous"]);
     expect(monster.timeCues).toEqual(["dusk"]);
     expect(monster.featureCues).toEqual([]);
+
+    const featureOnlyNpc = gapToStudioSeed({
+      ...baseGap,
+      gapKey: "gap-npc-feature-only",
+      type: "npc",
+      requestedCues: ["scarred"],
+    });
+    expect(featureOnlyNpc.primaryCues).toEqual([]);
+    expect(featureOnlyNpc.featureCues).toEqual(["scarred"]);
+    expect(suggestedAlt(featureOnlyNpc)).toBe("Portrait of cyberpunk scarred.");
+    expect(housePrompt(featureOnlyNpc)).toContain("scarred");
+    expect(housePrompt(featureOnlyNpc)).not.toContain(": ,");
+    const featureOnlyNpcId = nextFreeId(featureOnlyNpc, new Set());
+    expect(
+      validateOpenCatalogueAsset(
+        buildStudioCatalogueAsset({
+          seed: featureOnlyNpc,
+          id: featureOnlyNpcId,
+          alt: suggestedAlt(featureOnlyNpc),
+          prompt: housePrompt(featureOnlyNpc),
+          date: "2026-12-15",
+          ...makePreviewDisplay(featureOnlyNpcId, "portrait"),
+        }),
+      ).ok,
+    ).toBe(true);
   });
 });

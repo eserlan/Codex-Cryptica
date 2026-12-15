@@ -155,6 +155,7 @@ function mergeNpcDemographicCues(
 export function gapToStudioSeed(gap: ArtworkGapRow): StudioSeed {
   const isNpc = gap.type === "npc";
   const partitioned = partitionVisualCues(gap.type, gap.requestedCues);
+  // OpenCatalogueAssetSchema forbids FEATURE_CUES in npc primaryCues (they must route to featureCues).
   const primaryCues =
     partitioned.primaryCues.length > 0
       ? partitioned.primaryCues
