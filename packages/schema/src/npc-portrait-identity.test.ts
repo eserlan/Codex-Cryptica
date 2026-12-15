@@ -397,6 +397,40 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
     expect(varyMessages[1]!.content).not.toContain("Collection context");
   });
 
+  it("includes non-human ancestry visual readability guidance and aasimar celestial cues for buildNpcVisualIdentityMessages", () => {
+    const messages = buildNpcVisualIdentityMessages({
+      genre: "fantasy",
+      archetype: "aasimar+smith",
+      requiredPrimary: ["aasimar", "smith"],
+      requiredDemographic: ["adult", "male"],
+      optionalCues: ["leather-apron", "hammer"],
+      composition: {
+        ...BASE_COMPOSITION,
+        genderPresentation: "male",
+        physique: "broad-stocky",
+        framing: "waist-up",
+        lightingMood: "warm-forge-glow",
+      },
+    });
+
+    const system = messages[0]?.content ?? "";
+    const user = messages[1]?.content ?? "";
+
+    expect(messages).toHaveLength(2);
+    expect(system).toContain("non-human fantasy ancestry");
+    expect(system).toContain("identity.speciesTraits");
+    expect(system).toContain("2-3 clear visual signals");
+    expect(system).toContain("drowned out by role or setting grit");
+    expect(system).toContain("aasimar");
+    expect(system).toContain("2-3 visible celestial cues");
+    expect(system).toContain("luminous pale-gold/silver eyes");
+    expect(system).toContain("faint glowing skin/temple markings");
+    expect(system).toContain("metallic-gold or silver-white hair highlights");
+    expect(system).toContain("soft radiant rim/aura");
+    expect(system).toContain("grounded in their role");
+    expect(user).toContain("Required ancestry & role cues: aasimar, smith");
+  });
+
   it("accepts #5975 halfling clerics A & B, dragonborn noble, ordinary unmarked skin, and natural cord/knot/cutlass prose", () => {
     // Halfling Cleric A (standing, high-angle, three-quarter, boots without conflicting bare feet)
     const clericAProposal: PortraitProposalLike = {
