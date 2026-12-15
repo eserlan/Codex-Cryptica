@@ -1282,7 +1282,7 @@ describe("seeded tie-breaking (#5989)", () => {
   };
 
   it("rotates across tied top-scoring matches for different seeds while ignoring lower-scoring candidates", () => {
-    const lowerScored = tiedNpc("npc-half-elf-rogue-00-extra", ["hooded"]);
+    const lowerScored = tiedNpc("npc-half-elf-rogue-00-extra", ["traveller"]);
     const candidates = [...pool, lowerScored];
     const seeds = [
       "Tavi Orsani",
@@ -1336,5 +1336,97 @@ describe("seeded tie-breaking (#5989)", () => {
     expect(matchArtwork(pool, { ...baseQuery, seed: "   \t " })?.id).toBe(
       "npc-half-elf-rogue-01",
     );
+  });
+
+  it("ties plain NPC queries across portraits with extra non-identity props/flavor cues and rotates by seed", () => {
+    const plain = tiedNpc("npc-half-elf-rogue-plain");
+    const cutlass = tiedNpc("npc-half-elf-rogue-cutlass", [
+      "cutlass",
+      "weathered",
+    ]);
+    const lockpicks = tiedNpc("npc-half-elf-rogue-lockpicks", [
+      "lockpicks",
+      "sea-worn",
+      "cord-knot",
+      "deckcoat",
+      "salt-stained",
+    ]);
+    const propPool = [plain, cutlass, lockpicks];
+    const seeds = [
+      "Tavi Orsani",
+      "Lyra Vance",
+      "Kaelen Dusk",
+      "Mira Thorne",
+      "Sera Flint",
+      "Nyx Vane",
+      "Bram Mercer",
+      "Orin Ash",
+    ];
+    const plainScore = matchArtworkWithEvidence([plain], baseQuery)?.evidence
+      .score;
+    expect(matchArtworkWithEvidence([cutlass], baseQuery)?.evidence.score).toBe(
+      plainScore,
+    );
+    expect(
+      matchArtworkWithEvidence([lockpicks], baseQuery)?.evidence.score,
+    ).toBe(plainScore);
+
+    const pickedIds = new Set(
+      seeds.map((seed) => matchArtwork(propPool, { ...baseQuery, seed })?.id),
+    );
+    expect(pickedIds.size).toBeGreaterThan(1);
+    expect(pickedIds.has(cutlass.id)).toBe(true);
+    for (const id of pickedIds) {
+      expect(propPool.map((a) => a.id)).toContain(id);
+    }
+  });
+
+  it("deterministically prefers the portrait carrying a requested prop cue", () => {
+    const plain = tiedNpc("npc-half-elf-rogue-plain");
+    const cutlass = tiedNpc("npc-half-elf-rogue-cutlass", [
+      "cutlass",
+      "weathered",
+    ]);
+    const lockpicks = tiedNpc("npc-half-elf-rogue-lockpicks", [
+      "lockpicks",
+      "sea-worn",
+    ]);
+    const propPool = [plain, cutlass, lockpicks];
+    const cutlassQuery = {
+      ...baseQuery,
+      primaryCues: ["half-elf", "rogue", "cutlass"],
+    };
+
+    for (const seed of ["", "Tavi Orsani", "Lyra Vance", "Orin Ash"]) {
+      expect(matchArtwork(propPool, { ...cutlassQuery, seed })?.id).toBe(
+        cutlass.id,
+      );
+      expect(
+        matchArtwork([...propPool].reverse(), { ...cutlassQuery, seed })?.id,
+      ).toBe(cutlass.id);
+    }
+  });
+
+  it("retains the unmatched-primary penalty for non-NPC assets", () => {
+    const exactForest = asset("loc-forest-exact", {
+      type: "location",
+      primaryCues: ["forest"],
+    });
+    const extraForest = asset("loc-forest-extra", {
+      type: "location",
+      primaryCues: ["forest", "coast"],
+    });
+    const picked = new Set(
+      ["seed-1", "seed-2", "seed-3", "seed-4"].map(
+        (seed) =>
+          matchArtwork([extraForest, exactForest], {
+            type: "location",
+            genre: "fantasy",
+            primaryCues: ["forest"],
+            seed,
+          })?.id,
+      ),
+    );
+    expect([...picked]).toEqual([exactForest.id]);
   });
 });
