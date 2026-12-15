@@ -436,7 +436,7 @@ describe("admin artwork identity enrichment", () => {
       meta: { source: "fallback", fallbackReason: "timeout" },
     });
 
-    // 3. Exhausted semantic retries -> validation-failed
+    // 3. Exhausted semantic retries -> validation-failed with fallbackDetails
     const badFetch = vi.fn(async () =>
       openAiJsonResponse({
         ...VALID_IDENTITY,
@@ -455,6 +455,10 @@ describe("admin artwork identity enrichment", () => {
         promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
         source: "fallback",
         fallbackReason: "validation-failed",
+        fallbackDetails: [
+          'apparentAge conflicts with age axis "middle-aged"',
+          'Prompt conflicts with age axis "middle-aged"',
+        ],
       },
     });
     expect(badFetch).toHaveBeenCalledTimes(MAX_IDENTITY_ATTEMPTS);
@@ -620,6 +624,10 @@ describe("admin artwork identity enrichment", () => {
     );
     expect(fallbackRes.status).toBe("fallback");
     expect(fallbackRes.meta.fallbackReason).toBe("validation-failed");
+    expect(fallbackRes.meta.fallbackDetails).toEqual([
+      'complexionAndMarks overrides explicit requested complexion "dark-brown"',
+      'Prompt overrides explicit requested complexion "dark-brown"',
+    ]);
     expect(overrideFetch).toHaveBeenCalledTimes(MAX_IDENTITY_ATTEMPTS);
 
     // Rejects PII/prose in identityContext with 400 INVALID_REQUEST

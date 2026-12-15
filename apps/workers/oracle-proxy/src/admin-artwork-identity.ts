@@ -81,6 +81,7 @@ export interface EnrichNpcIdentityDeps {
 
 function fallbackResult(
   fallbackReason: NpcVisualIdentityFallbackReason,
+  fallbackDetails?: readonly string[],
 ): EnrichNpcIdentityResult {
   return {
     status: "fallback",
@@ -91,6 +92,9 @@ function fallbackResult(
       promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
       source: "fallback",
       fallbackReason,
+      ...(fallbackDetails && fallbackDetails.length > 0
+        ? { fallbackDetails: [...fallbackDetails] }
+        : {}),
     },
   };
 }
@@ -240,7 +244,11 @@ async function attemptIdentityResolution(options: {
   readonly onAttempt?: (telemetry: EnrichNpcIdentityAttemptTelemetry) => void;
 }): Promise<
   | { readonly kind: "done"; readonly result: EnrichNpcIdentityResult }
-  | { readonly kind: "retry"; readonly repairMessages: LlmMessage[] }
+  | {
+      readonly kind: "retry";
+      readonly repairMessages: LlmMessage[];
+      readonly issues: readonly string[];
+    }
 > {
   const startedAt = options.now();
   const outcome = await options.resolver.resolve(
@@ -302,6 +310,7 @@ async function attemptIdentityResolution(options: {
       outcome.result.response.content,
       validation.issues,
     ),
+    issues: validation.issues,
   };
 }
 
@@ -320,6 +329,7 @@ async function runIdentityAttempts(options: {
   readonly onAttempt?: (telemetry: EnrichNpcIdentityAttemptTelemetry) => void;
 }): Promise<EnrichNpcIdentityResult> {
   let messages = options.initialMessages;
+  let lastIssues: readonly string[] | undefined;
   for (let attempt = 1; attempt <= MAX_IDENTITY_ATTEMPTS; attempt += 1) {
     const remainingMs = options.deadline - options.now();
     if (options.callerSignal?.aborted) return { status: "aborted" };
@@ -345,15 +355,16 @@ async function runIdentityAttempts(options: {
       onAttempt: options.onAttempt,
     });
     if (step.kind === "done") return step.result;
+    lastIssues = step.issues;
     if (
       attempt >= MAX_IDENTITY_ATTEMPTS ||
       options.deadline - options.now() <= MIN_REPAIR_BUDGET_MS
     ) {
-      return fallbackResult("validation-failed");
+      return fallbackResult("validation-failed", lastIssues);
     }
     messages = step.repairMessages;
   }
-  return fallbackResult("validation-failed");
+  return fallbackResult("validation-failed", lastIssues);
 }
 
 /**

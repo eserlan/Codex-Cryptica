@@ -94,9 +94,9 @@ const ANCESTRY_CONFLICTS: Readonly<Record<string, RegExp>> = {
     /\b(?:tusks?|orc tusks?|demon(?:ic)? horns?|ram horns?|dragonborn|reptilian scales?)\b/i,
   dwarf:
     /\b(?:pointed ears?|elven ears?|tusks?|orc tusks?|demon(?:ic)? horns?|reptilian scales?|prehensile tail)\b/i,
-  orc: /\b(?:elven ears?|pointed ears?|demon(?:ic)? horns?|dragonborn|reptilian scales?)\b/i,
+  orc: /\b(?:elven ears?|demon(?:ic)? horns?|dragonborn|reptilian scales?)\b/i,
   "half-orc":
-    /\b(?:elven ears?|pointed ears?|demon(?:ic)? horns?|dragonborn|reptilian scales?)\b/i,
+    /\b(?:elven ears?|demon(?:ic)? horns?|dragonborn|reptilian scales?)\b/i,
   tiefling: /\b(?:orc tusks?|dragonborn|reptilian scales?|elven ears?)\b/i,
   dragonborn: /\b(?:elven ears?|pointed ears?|orc tusks?)\b/i,
 };

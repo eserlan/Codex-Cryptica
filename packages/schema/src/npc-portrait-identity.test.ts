@@ -553,6 +553,73 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
     expect(pirateRogueRes.ok).toBe(true);
   });
 
+  it("allows pointed ears on half-orc and orc while still blocking elven ears", () => {
+    const halfOrcProposal: PortraitProposalLike = {
+      genre: "fantasy",
+      archetype: "half-orc+warrior",
+      requiredPrimary: ["half-orc", "warrior"],
+      requiredDemographic: ["adult", "female"],
+      optionalCues: ["scarred"],
+    };
+    const halfOrcIdentity = makeIdentity({
+      apparentAge: "late twenties",
+      physique: "broad-shouldered, muscular build",
+      faceMorphology: "strong jaw, small lower tusks, amber eyes, heavy brow",
+      hairAndGrooming: "dark braided hair shaved at the temples",
+      complexionAndMarks: "muted olive-grey skin with a healed brow scar",
+      attireAndAccessories: "dented steel pauldrons over boiled leather armor",
+      speciesTraits: "pointed ears and subtle lower tusks",
+    });
+
+    const accepted = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult female half-orc warrior in her late twenties, broad-shouldered muscular build, pointed ears, subtle lower tusks, olive-grey skin with a healed scar across her brow, dark braided hair, wearing dented steel pauldrons over boiled leather armor, waist-up framing, eye-level angle, focused gaze, warm torchlight",
+        ),
+        identity: halfOrcIdentity,
+      },
+      halfOrcProposal,
+      {
+        composition: {
+          age: "adult",
+          genderPresentation: "female",
+          physique: "broad-stocky",
+          framing: "waist-up",
+          cameraAngle: "eye-level",
+        },
+      },
+    );
+    expect(accepted.ok).toBe(true);
+
+    const elvenEarsRejected = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult female half-orc warrior in her late twenties, broad-shouldered muscular build, long elven ears, subtle lower tusks, olive-grey skin with a healed scar across her brow, dark braided hair, wearing dented steel pauldrons over boiled leather armor, waist-up framing, eye-level angle, focused gaze",
+        ),
+        identity: {
+          ...halfOrcIdentity,
+          speciesTraits: "long elven ears and subtle lower tusks",
+        },
+      },
+      halfOrcProposal,
+      {
+        composition: {
+          age: "adult",
+          genderPresentation: "female",
+          physique: "broad-stocky",
+          framing: "waist-up",
+          cameraAngle: "eye-level",
+        },
+      },
+    );
+    expect(elvenEarsRejected.ok).toBe(false);
+    if (!elvenEarsRejected.ok) {
+      expect(elvenEarsRejected.issues.join(" ")).toContain(
+        'contradict ancestry "half-orc"',
+      );
+    }
+  });
+
   it("rejects punctuation artefacts, raw axis slugs, raw token dumps, out-of-crop feet/tails, and boots+bare-feet", () => {
     const tieflingProposal: PortraitProposalLike = {
       genre: "fantasy",
