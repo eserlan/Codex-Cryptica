@@ -86,13 +86,19 @@ function slugify(text: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+const MAX_SHARE_ID_LENGTH = 256;
+
 function generateShareId(
   generatorId: string,
   title: string,
   randomSuffix: string,
 ): string {
   const generatorSlug = generatorId.replace("/", "-");
-  const titleSlug = slugify(title) || "result";
+  const rawTitleSlug = slugify(title) || "result";
+  const reserved = generatorSlug.length + randomSuffix.length + 2;
+  const maxTitleLen = Math.max(1, MAX_SHARE_ID_LENGTH - reserved);
+  const titleSlug =
+    rawTitleSlug.slice(0, maxTitleLen).replace(/-+$/, "") || "r";
   return [generatorSlug, titleSlug, randomSuffix].join("-");
 }
 

@@ -238,4 +238,63 @@ describe("Admin shares cross-layer contract (#5985)", () => {
       sqlite.close();
     }
   });
+
+  it("caps generated shareId at 256 chars so max-length generatorId + title still paginate and revoke", async () => {
+    const { sqlite, env } = createContractEnv();
+    try {
+      const sharesService = new AdminSharesService(
+        browserCorsFetch(ALLOWED_ORIGIN, env),
+        WORKER_BASE,
+      );
+
+      const maxGeneratorId = "g".repeat(80);
+      const maxTitle = "Long Title ".repeat(18).slice(0, 200);
+      const createShare = async (suffix: string) => {
+        const res = await handleCreateGeneratorShare(
+          new Request(`${WORKER_BASE}/api/generator-shares`, {
+            method: "POST",
+            headers: {
+              Origin: ALLOWED_ORIGIN,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              generatorId: maxGeneratorId,
+              title: maxTitle,
+              content: `# Body ${suffix}`,
+              metadata: {
+                description: `Description ${suffix}`,
+                theme: "fantasy",
+                generatorPath: "/generators/npc",
+              },
+            }),
+          }),
+          env,
+        );
+        expect(res.status).toBe(201);
+        const body = (await res.json()) as { share: { shareId: string } };
+        return body.share.shareId;
+      };
+
+      const firstId = await createShare("first");
+      expect(firstId.length).toBeLessThanOrEqual(256);
+
+      const secondId = await createShare("second");
+      expect(secondId.length).toBeLessThanOrEqual(256);
+
+      const page1 = await sharesService.list(ADMIN_TOKEN, { limit: 1 });
+      expect(page1.items).toHaveLength(1);
+      expect(page1.cursor).toBeTruthy();
+
+      const page2 = await sharesService.list(ADMIN_TOKEN, {
+        limit: 1,
+        cursor: page1.cursor,
+      });
+      expect(page2.items).toHaveLength(1);
+
+      const revoked = await sharesService.revoke(ADMIN_TOKEN, firstId);
+      expect(revoked.revoked).toBe(true);
+    } finally {
+      sqlite.close();
+    }
+  });
 });
