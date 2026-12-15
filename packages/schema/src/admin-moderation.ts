@@ -17,6 +17,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "report.resolve",
   "report.reopen",
   "artwork.identity",
+  "artwork.prompt",
   "artwork.generate",
   "artwork.upload",
   "artwork.candidate-ignore",

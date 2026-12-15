@@ -9,13 +9,14 @@
     ArtworkGapType,
     OpenCatalogueAsset,
   } from "@codex/adventure-artwork-engine/gaps-contract";
-  import type { AdminNpcVisualIdentityMeta } from "schema";
+  import type {
+    AdminArtworkPromptMeta,
+    AdminNpcVisualIdentityMeta,
+  } from "schema";
   import type { ArtworkCatalogueService } from "#lib/services/admin/artwork-catalogue.js";
   import type { ArtworkGapsService } from "#lib/services/admin/artwork-gaps.js";
   import {
-    blankStudioSeed,
     createObjectUrlTracker,
-    executeStudioGeneration,
     housePrompt,
     nextFreeId,
     orientationFor,
@@ -24,21 +25,18 @@
     type ArtworkQuality,
     type ArtworkStudioService,
     type StudioGeneratedMeta,
+    type StudioGenerationOutcome,
     type StudioSeed,
   } from "#lib/services/admin/artwork-studio.js";
-  import {
-    formatAdminFailure,
-    formatGenerationFailure,
-  } from "#lib/services/admin/artwork-studio-errors.js";
+  import { createArtworkStudioActions } from "#lib/services/admin/artwork-studio-actions.js";
   import {
     EMPTY_CUE_INPUTS,
-    clearStudioSeedIdentityCache,
     cueInputsFromSeed,
     deriveSeedFromInputs,
-    executeStudioPublish,
     lockIdentityAxes,
+    prepareBlankStudioSeed,
+    resolveNpcVaryStep,
     resolveStudioSeedInitialState,
-    runStudioCompositionVariation,
     runStudioIdentityEnrichment,
     studioIdProblem,
     type LockedIdentityAxes,
@@ -98,6 +96,8 @@
   let acceptedIdentity = $state<NpcVisualIdentity | null>(null);
   let identityMeta = $state<AdminNpcVisualIdentityMeta | null>(null);
   let lockedIdentityAxes = $state<LockedIdentityAxes | null>(null);
+  let promptMeta = $state<AdminArtworkPromptMeta | null>(null);
+  let promptEnhancing = $state(false);
   let generating = $state(false);
   let publishing = $state(false);
   let error = $state("");
@@ -111,7 +111,6 @@
   let identityReview = $state<ReviewedPortraitIdentity | null>(null);
   let publishedId = $state<string | null>(null);
 
-  let controller: AbortController | null = null;
   let identityController: AbortController | null = null;
   let disposed = false;
   const tracker = createObjectUrlTracker(() => disposed);
@@ -131,9 +130,9 @@
       : null,
   );
   const idProblem = $derived(studioIdProblem(id, existingIds));
+  const studioBusy = $derived(generating || publishing || promptEnhancing);
   const canPublish = $derived(
-    !publishing &&
-      !generating &&
+    !studioBusy &&
       !idProblem &&
       cueErrors.length === 0 &&
       Boolean(alt.trim()) &&
@@ -150,9 +149,13 @@
     publishedId = null;
   }
 
-  function applySeed(next: StudioSeed) {
-    controller?.abort();
+  function abortAllControllers() {
+    actions.abortAll();
     identityController?.abort();
+  }
+
+  function applySeed(next: StudioSeed) {
+    abortAllControllers();
     clearGenerated();
     type = next.type;
     genre = next.genre;
@@ -169,6 +172,7 @@
     identityMeta = init.identityMeta;
     lockedIdentityAxes = init.lockedIdentityAxes;
     identityState = init.identityState;
+    promptMeta = null;
     promptDirty = init.promptDirty;
     prompt = init.prompt;
     error = "";
@@ -184,65 +188,60 @@
   });
   $effect(() => () => {
     disposed = true;
-    controller?.abort();
-    identityController?.abort();
+    abortAllControllers();
     tracker.revokeAll();
   });
 
   function resetToBlank() {
-    clearStudioSeedIdentityCache(
+    const next = prepareBlankStudioSeed(
       identityStorage,
       currentSeed,
       catalogue,
       npcPlan ? $state.snapshot(npcPlan.plan.composition) : null,
     );
-    const next = blankStudioSeed("npc", "fantasy");
-    clearStudioSeedIdentityCache(identityStorage, next, catalogue);
     lockedIdentityAxes = null;
     onnewartwork(next);
     lastSeedKey = next.key;
     applySeed(next);
   }
 
+  function resetIdentityState() {
+    acceptedIdentity = null;
+    identityMeta = null;
+    lockedIdentityAxes = null;
+    identityState = "idle";
+  }
+
   function syncPromptFromFields() {
-    if (
-      acceptedIdentity ||
-      identityMeta ||
-      lockedIdentityAxes ||
-      identityState !== "idle"
-    ) {
-      acceptedIdentity = null;
-      identityMeta = null;
-      lockedIdentityAxes = null;
-      identityState = "idle";
-    }
+    actions.cancelPromptEnhance();
+    promptMeta = null;
+    resetIdentityState();
     if (!promptDirty) {
-      prompt = housePrompt(currentSeed, {
-        catalogue,
-        variantIndex,
-      });
+      prompt = housePrompt(currentSeed, { catalogue, variantIndex });
     }
     if (!seed.alt) alt = suggestedAlt(currentSeed);
     if (!publishedId) id = nextFreeId(currentSeed, existingIds);
   }
 
-  function startNpcIdentityAbort(): AbortController {
+  type IdentityOutcome = {
+    readonly identity: NpcVisualIdentity | null;
+    readonly meta: AdminNpcVisualIdentityMeta | null;
+    readonly status: StudioIdentityState;
+    readonly prompt: string;
+    readonly notice?: string;
+    readonly lockedAxes?: LockedIdentityAxes | null;
+  };
+
+  async function runNpcIdentity(
+    fn: (signal: AbortSignal) => Promise<IdentityOutcome | null>,
+  ) {
     identityController?.abort();
     const req = new AbortController();
     identityController = req;
     identityState = "loading";
     notice = "";
-    return req;
-  }
-
-  function applyIdentityOutcome(res: {
-    readonly identity: NpcVisualIdentity | null;
-    readonly meta: AdminNpcVisualIdentityMeta | null;
-    readonly status: "ready" | "fallback";
-    readonly prompt: string;
-    readonly notice?: string;
-    readonly lockedAxes?: LockedIdentityAxes | null;
-  }) {
+    const res = await fn(req.signal);
+    if (!res || disposed || req.signal.aborted) return;
     acceptedIdentity = res.identity;
     identityMeta = res.meta ?? identityMeta;
     identityState = res.status;
@@ -252,17 +251,16 @@
     if (res.notice !== undefined) notice = res.notice;
   }
 
-  function isNpcIdentityActionBlocked(): boolean {
-    return generating || publishing || type !== "npc";
-  }
-
   async function varyComposition() {
-    if (isNpcIdentityActionBlocked()) return;
+    if (generating || publishing || type !== "npc") return;
     variantIndex += 1;
     const lockedAxes = lockedIdentityAxes
       ? $state.snapshot(lockedIdentityAxes)
       : null;
-    if (!acceptedIdentity) {
+    const preserved = acceptedIdentity
+      ? $state.snapshot(acceptedIdentity)
+      : null;
+    if (!preserved) {
       promptDirty = false;
       prompt = planNpcHousePrompt(currentSeed, {
         catalogue,
@@ -271,50 +269,46 @@
       }).prompt;
       return;
     }
-    const preserved = $state.snapshot(acceptedIdentity);
-    const req = startNpcIdentityAbort();
-    const outcome = await runStudioCompositionVariation({
-      service: studioService,
-      storage: identityStorage,
-      token,
-      seed: currentSeed,
-      catalogue,
-      variantIndex,
-      lockedAxes,
-      preservedIdentity: preserved,
-      reviewer,
-      signal: req.signal,
-    });
-    if (outcome && !disposed && !req.signal.aborted) {
-      applyIdentityOutcome({ ...outcome, status: "ready" });
-    }
+    await runNpcIdentity((signal) =>
+      resolveNpcVaryStep({
+        service: studioService,
+        storage: identityStorage,
+        token,
+        seed: currentSeed,
+        catalogue,
+        variantIndex,
+        lockedAxes,
+        preservedIdentity: preserved,
+        reviewer,
+        signal,
+      }),
+    );
   }
 
   async function enrichWithAi() {
-    if (isNpcIdentityActionBlocked()) return;
+    if (generating || publishing || type !== "npc") return;
     const previousIdentity = acceptedIdentity
       ? $state.snapshot(acceptedIdentity)
       : null;
-    const req = startNpcIdentityAbort();
     lockedIdentityAxes = null;
-    const outcome = await runStudioIdentityEnrichment({
-      service: studioService,
-      storage: identityStorage,
-      token,
-      seed: currentSeed,
-      catalogue,
-      variantIndex,
-      previousIdentity,
-      reviewer,
-      signal: req.signal,
-    });
-    if (outcome && !disposed && !req.signal.aborted) {
-      applyIdentityOutcome(outcome);
-    }
+    await runNpcIdentity((signal) =>
+      runStudioIdentityEnrichment({
+        service: studioService,
+        storage: identityStorage,
+        token,
+        seed: currentSeed,
+        catalogue,
+        variantIndex,
+        previousIdentity,
+        reviewer,
+        signal,
+      }),
+    );
   }
 
   function applyGenerationOutcome(
-    outcome: NonNullable<Awaited<ReturnType<typeof executeStudioGeneration>>>,
+    outcome: StudioGenerationOutcome,
+    statusNotice: string,
   ) {
     if (outcome.resolvedIdentity) {
       acceptedIdentity = outcome.resolvedIdentity.identity;
@@ -327,6 +321,7 @@
         lockedIdentityAxes = lockIdentityAxes(outcome.meta.composition);
       }
     }
+    if (outcome.resolvedPromptMeta) promptMeta = outcome.resolvedPromptMeta;
     if (outcome.updatedPrompt) {
       prompt = outcome.updatedPrompt;
       promptDirty = false;
@@ -336,67 +331,34 @@
     variantUrls = outcome.variantUrls;
     generatedMeta = outcome.meta;
     identityReview = outcome.defaultReview;
-    if (outcome.auditFailed) {
-      notice = "Generated, but the audit log could not record it.";
-    }
+    if (statusNotice) notice = statusNotice;
   }
 
-  function buildGenerationArgs(signal: AbortSignal) {
-    const plan = npcPlan?.plan;
-    return {
-      service: studioService,
-      storage: identityStorage,
+  const actions = createArtworkStudioActions(
+    () => ({
+      studioService,
+      catalogueService,
+      gapsService,
+      identityStorage,
       tracker,
       isDisposed: () => disposed,
-      token,
-      seed: currentSeed,
-      catalogue,
-      quality,
-      reviewer,
-      prompt,
-      promptDirty,
-      composition: plan ? $state.snapshot(plan.composition) : null,
-      chips: plan ? $state.snapshot(plan.chips) : null,
-      identity: acceptedIdentity ? $state.snapshot(acceptedIdentity) : null,
-      identityMeta: identityMeta ? $state.snapshot(identityMeta) : null,
-      planClauses: plan ? $state.snapshot(plan.clauses) : null,
-      signal,
-    };
-  }
-
-  async function generateImage() {
-    if (generating || publishing || !prompt.trim()) return;
-    clearGenerated();
-    generating = true;
-    error = "";
-    notice = "";
-    controller = new AbortController();
-    try {
-      const outcome = await executeStudioGeneration(
-        buildGenerationArgs(controller.signal),
-      );
-      if (outcome) applyGenerationOutcome(outcome);
-    } catch (cause) {
-      error = formatGenerationFailure(cause);
-    } finally {
-      generating = false;
-      controller = null;
-    }
-  }
-
-  async function publish() {
-    if (!canPublish || !variants || !generatedMeta) return;
-    publishing = true;
-    error = "";
-    notice = "";
-    try {
-      const res = await executeStudioPublish({
-        studioService,
-        catalogueService,
-        gapsService,
-        identityStorage,
+    }),
+    () => {
+      const plan = npcPlan?.plan ?? null;
+      return {
         token,
         seed: currentSeed,
+        catalogue,
+        quality,
+        reviewer,
+        prompt,
+        promptDirty,
+        promptMeta: promptMeta ? $state.snapshot(promptMeta) : null,
+        plan: plan ? $state.snapshot(plan) : null,
+        acceptedIdentity: acceptedIdentity
+          ? $state.snapshot(acceptedIdentity)
+          : null,
+        identityMeta: identityMeta ? $state.snapshot(identityMeta) : null,
         id,
         alt,
         cropX,
@@ -404,25 +366,36 @@
         variants,
         meta: generatedMeta,
         identityReview,
-        reviewer,
         existingIds,
-      });
-      if (!res.ok) {
-        if (res.error) error = res.error;
-        return;
-      }
-      publishedId = res.asset.id;
-      notice = res.notice;
-      await onpublished(res.asset, res.gapResolved);
-    } catch (cause) {
-      error = formatAdminFailure(
-        cause,
-        "Could not publish artwork to catalogue.",
-      );
-    } finally {
-      publishing = false;
-    }
-  }
+        busy: studioBusy,
+        canPublish,
+      };
+    },
+    {
+      setBusy: (patch) => {
+        if (patch.generating !== undefined) generating = patch.generating;
+        if (patch.publishing !== undefined) publishing = patch.publishing;
+        if (patch.promptEnhancing !== undefined)
+          promptEnhancing = patch.promptEnhancing;
+      },
+      setFeedback: (nextError, nextNotice) => {
+        error = nextError;
+        notice = nextNotice;
+      },
+      clearGenerated,
+      onPromptEnhanced: (res) => {
+        promptMeta = res.meta;
+        if (res.prompt) prompt = res.prompt;
+        if (res.notice) notice = res.notice;
+      },
+      onGenerated: applyGenerationOutcome,
+      onPublished: async (asset, gapResolved, publishNotice) => {
+        publishedId = asset.id;
+        notice = publishNotice;
+        await onpublished(asset, gapResolved);
+      },
+    },
+  );
 </script>
 
 <section class="mt-4 flex flex-col gap-3" data-testid="artwork-studio-view">
@@ -433,7 +406,7 @@
     </p>
     <button
       type="button"
-      disabled={generating || publishing}
+      disabled={studioBusy}
       onclick={resetToBlank}
       class="inline-flex items-center gap-1 rounded border border-theme-text px-2.5 py-1 text-xs font-bold text-theme-text hover:underline disabled:cursor-not-allowed"
     >
@@ -448,7 +421,7 @@
     bind:id
     bind:alt
     bind:cueInputs
-    disabled={generating || publishing}
+    disabled={studioBusy}
     idLocked={Boolean(publishedId)}
     {idProblem}
     onsync={syncPromptFromFields}
@@ -467,7 +440,7 @@
       identity={acceptedIdentity}
       meta={identityMeta}
       identityContext={seed.identityContext}
-      disabled={generating || publishing}
+      disabled={studioBusy}
       onvary={() => void varyComposition()}
       onenrich={() => void enrichWithAi()}
     />
@@ -481,6 +454,9 @@
     {alt}
     {generating}
     {publishing}
+    canEnhancePrompt={type !== "npc"}
+    enhancingPrompt={promptEnhancing}
+    {promptMeta}
     hasVariants={Boolean(variants)}
     {canPublish}
     published={Boolean(publishedId)}
@@ -489,9 +465,14 @@
     {variantUrls}
     {error}
     {notice}
-    onpromptinput={() => (promptDirty = true)}
-    ongenerate={() => void generateImage()}
-    oncancel={() => controller?.abort()}
-    onpublish={() => void publish()}
+    onpromptinput={() => {
+      promptDirty = true;
+      promptMeta = null;
+    }}
+    onenhanceprompt={() => void actions.enhancePrompt()}
+    oncancelenhance={() => actions.cancelPromptEnhance()}
+    ongenerate={() => void actions.generate()}
+    oncancel={() => actions.cancelGenerate()}
+    onpublish={() => void actions.publish()}
   />
 </section>

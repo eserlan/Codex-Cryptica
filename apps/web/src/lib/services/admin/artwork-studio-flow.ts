@@ -4,7 +4,6 @@ import {
   summarizeNpcVisualIdentity,
   type NpcVisualIdentity,
 } from "@codex/adventure-artwork-engine/curation";
-import type { ReviewedPortraitIdentity } from "@codex/adventure-artwork-engine";
 import type {
   ArtworkCatalogueGenre,
   ArtworkGapType,
@@ -12,14 +11,7 @@ import type {
 } from "@codex/adventure-artwork-engine/gaps-contract";
 import { ARTWORK_ID_PATTERN, type AdminNpcVisualIdentityMeta } from "schema";
 import type { StorageLike } from "#lib/utils/runtime-deps.js";
-import {
-  publishStudioToCatalogue,
-  validateStudioDraftForPublish,
-  type ArtworkStudioService,
-  type StudioGeneratedMeta,
-} from "./artwork-studio";
-import type { ArtworkCatalogueService } from "./artwork-catalogue";
-import type { ArtworkGapsService } from "./artwork-gaps";
+import type { ArtworkStudioService } from "./artwork-studio";
 import {
   clearStoredStudioIdentity,
   readStoredStudioIdentity,
@@ -27,14 +19,32 @@ import {
   resolveStudioIdentity,
 } from "./artwork-studio-identity";
 import {
+  blankStudioSeed,
   housePrompt,
   parseCueInput,
-  parseStudioCrop,
   planNpcHousePrompt,
   studioSeedToProposal,
   type StudioSeed,
 } from "./artwork-studio-seed";
-import type { EncodedVariant } from "./webp-variants";
+
+export function prepareBlankStudioSeed(
+  storage: StorageLike | null | undefined,
+  currentSeed: StudioSeed,
+  catalogue: readonly OpenCatalogueAsset[],
+  currentComposition?: Required<IntendedPortraitComposition> | null,
+): StudioSeed {
+  clearStudioSeedIdentityCache(
+    storage,
+    currentSeed,
+    catalogue,
+    currentComposition,
+  );
+  const next = blankStudioSeed("npc", "fantasy");
+  clearStudioSeedIdentityCache(storage, next, catalogue);
+  return next;
+}
+
+export * from "./artwork-studio-prompt";
 
 export interface StudioCueInputs {
   readonly primary: string;
@@ -185,7 +195,7 @@ export function resolveStudioSeedInitialState(
   };
 }
 
-export function clearStudioSeedIdentityCache(
+function clearStudioSeedIdentityCache(
   storage: StorageLike | null | undefined,
   seed: StudioSeed,
   catalogue: readonly OpenCatalogueAsset[],
@@ -279,7 +289,7 @@ export async function runStudioIdentityEnrichment(opts: {
   };
 }
 
-export async function runStudioCompositionVariation(opts: {
+async function runStudioCompositionVariation(opts: {
   readonly service: Pick<ArtworkStudioService, "enrichIdentity">;
   readonly storage: StorageLike | null | undefined;
   readonly token: string;
@@ -335,63 +345,33 @@ export async function runStudioCompositionVariation(opts: {
   };
 }
 
-export async function executeStudioPublish(opts: {
-  readonly studioService: ArtworkStudioService;
-  readonly catalogueService: ArtworkCatalogueService;
-  readonly gapsService: ArtworkGapsService;
-  readonly identityStorage: StorageLike | null | undefined;
+export async function resolveNpcVaryStep(opts: {
+  readonly service: Pick<ArtworkStudioService, "enrichIdentity">;
+  readonly storage: StorageLike | null | undefined;
   readonly token: string;
   readonly seed: StudioSeed;
-  readonly id: string;
-  readonly alt: string;
-  readonly cropX: string;
-  readonly cropY: string;
-  readonly variants: Record<"preview" | "display", EncodedVariant> | null;
-  readonly meta: StudioGeneratedMeta | null;
-  readonly identityReview: ReviewedPortraitIdentity | null;
+  readonly catalogue: readonly OpenCatalogueAsset[];
+  readonly variantIndex: number;
+  readonly lockedAxes: LockedIdentityAxes | null;
+  readonly preservedIdentity: NpcVisualIdentity | null;
   readonly reviewer: string;
-  readonly existingIds: ReadonlySet<string>;
-  readonly busy?: boolean;
-  readonly blocked?: boolean;
-}): Promise<
-  | { readonly ok: false; readonly error: string | null }
-  | {
-      readonly ok: true;
-      readonly asset: OpenCatalogueAsset;
-      readonly gapResolved: boolean;
-      readonly notice: string;
-    }
-> {
-  if (!opts.variants || !opts.meta || opts.busy || opts.blocked) {
-    return { ok: false, error: null };
+  readonly signal: AbortSignal;
+}) {
+  if (!opts.preservedIdentity) {
+    return {
+      identity: null,
+      meta: null,
+      status: "idle" as const,
+      prompt: planNpcHousePrompt(opts.seed, {
+        catalogue: opts.catalogue,
+        variantIndex: opts.variantIndex,
+        ...(opts.lockedAxes ? { lockedAxes: opts.lockedAxes } : {}),
+      }).prompt,
+    };
   }
-  const crop = parseStudioCrop(opts.cropX, opts.cropY);
-  const baseDraft = {
-    seed: opts.seed,
-    id: opts.id.trim(),
-    alt: opts.alt.trim(),
-    variants: opts.variants,
-    meta: opts.meta,
-    identityReview: opts.identityReview,
-    crop,
-    reviewer: opts.reviewer,
-  };
-  const problem = validateStudioDraftForPublish({
-    ...baseDraft,
-    existingIds: opts.existingIds,
+  const outcome = await runStudioCompositionVariation({
+    ...opts,
+    preservedIdentity: opts.preservedIdentity,
   });
-  if (problem) return { ok: false, error: problem };
-
-  const result = await publishStudioToCatalogue({
-    ...baseDraft,
-    studioService: opts.studioService,
-    catalogueService: opts.catalogueService,
-    gapsService: opts.gapsService,
-    identityStorage: opts.identityStorage,
-    token: opts.token,
-  });
-  const notice = result.gapResolved
-    ? `Published ${result.asset.id} to D1 catalogue and resolved gap.`
-    : `Published ${result.asset.id} to D1 catalogue.`;
-  return { ok: true, ...result, notice };
+  return outcome ? { ...outcome, status: "ready" as const } : null;
 }

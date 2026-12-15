@@ -25,6 +25,7 @@
     "report.resolve": "Resolved report",
     "report.reopen": "Reopened report",
     "artwork.identity": "Enriched portrait identity",
+    "artwork.prompt": "Enhanced artwork prompt",
     "artwork.generate": "Generated artwork",
     "artwork.upload": "Published artwork",
     "artwork.candidate-ignore": "Ignored candidate word",
