@@ -114,6 +114,23 @@ describe("artwork-identity operation", () => {
   });
 });
 
+describe("artwork-prompt operation", () => {
+  it("resolves luna-fast primary and gemini-flash-lite fallback for admin context only", () => {
+    const adminDefaults = getOperationDefaults("artwork-prompt", "admin");
+    expect(adminDefaults).toEqual({
+      operation: "artwork-prompt",
+      context: "admin",
+      defaultModelKey: "luna-fast",
+      fallbackModelKey: "gemini-flash-lite",
+      reasoningEffort: "low",
+    });
+    expect(getOperationDefaults("artwork-prompt", "public")).toBeUndefined();
+    expect(
+      getOperationDefaults("artwork-prompt", "authenticated"),
+    ).toBeUndefined();
+  });
+});
+
 describe("getModel", () => {
   it("returns the matching entry", () => {
     expect(getModel("gemini-flash-lite")?.provider).toBe("gemini");

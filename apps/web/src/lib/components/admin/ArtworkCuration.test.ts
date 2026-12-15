@@ -246,6 +246,19 @@ function makeServices(
       auditFailed: false,
     });
 
+  const enhancePrompt = vi
+    .spyOn(studioService, "enhancePrompt")
+    .mockResolvedValue({
+      status: "ready",
+      prompt:
+        "Painterly tabletop RPG environment illustration, wide 16:9 composition: A mist-shrouded stone crypt beneath ancient yews at midnight, iron gate ajar, flickering lantern light across wet moss and cracked flagstones. Cohesive horror palette. No text, watermarks, borders or UI.",
+      meta: {
+        promptVersion: 1,
+        source: "llm",
+        model: "luna-fast",
+      },
+    });
+
   const generate = vi.spyOn(studioService, "generate").mockResolvedValue({
     image: btoa("fake-png-bytes"),
     model: "gpt-image-2",
@@ -275,6 +288,7 @@ function makeServices(
     saveCatalogue,
     removeCatalogue,
     enrichIdentity,
+    enhancePrompt,
     generate,
     uploadVariant,
   };
@@ -722,5 +736,216 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
       }),
       expect.any(AbortSignal),
     );
+  });
+
+  it("supports Enhance with AI, Cancel, fallback notice, manual refinement, inline generate, Regenerate reuse, and cloned prompts for non-NPC seeds (#5983)", async () => {
+    const locationGap = makeGap({
+      gapKey: "gap-loc-crypt",
+      type: "location",
+      genre: "horror",
+      requestedCues: ["crypt"],
+      demographicCues: [],
+      identityHints: undefined,
+    });
+    const services = makeServices(
+      [locationGap],
+      [
+        {
+          assetId: "mon-fantasy-wyvern-01",
+          source: "studio",
+          revision: 1,
+          updatedAt: "2026-12-14T00:00:00.000Z",
+          updatedBy: "Mira",
+          asset: makeAsset("monster-fantasy-wyvern-01", {
+            type: "monster",
+            genres: ["fantasy"],
+            primaryCues: ["wyvern"],
+            demographicCues: undefined,
+            featureCues: undefined,
+            alt: "Fantasy wyvern portrait.",
+            provenance: {
+              tool: "OpenAI image generation",
+              model: "gpt-image-2",
+              generatedAt: "2026-12-14",
+              prompt:
+                "Cloned wyvern vertical 3:4 portrait prompt. No text, watermarks, borders or UI.",
+              creator: "Codex Cryptica Team",
+              distributionBasis: "First-party team-generated artwork",
+              referencePermissions: "None required",
+              attribution: "Codex Cryptica Team (AI-assisted)",
+            },
+          }),
+        },
+      ],
+    );
+
+    render(ArtworkCuration, {
+      props: {
+        token: "secret-token",
+        gapsService: services.gapsService,
+        catalogueService: services.catalogueService,
+        studioService: services.studioService,
+        storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+        identityStorage: memoryStorage(),
+      },
+    });
+
+    // NPC default Studio hides Enhance with AI
+    await fireEvent.click(screen.getByRole("tab", { name: /^Studio$/ }));
+    await screen.findByTestId("artwork-studio-view");
+    expect(
+      screen.queryByRole("button", { name: "Enhance with AI" }),
+    ).toBeNull();
+
+    // Open non-NPC gap in Studio -> Enhance with AI is visible
+    await fireEvent.click(screen.getByRole("tab", { name: /Missing Gaps/ }));
+    await screen.findByTestId("gap-row");
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Generate in Studio" }),
+    );
+    await screen.findByTestId("artwork-studio-view");
+    expect(
+      screen.getByRole("button", { name: "Enhance with AI" }),
+    ).toBeTruthy();
+
+    const promptInput = screen.getByLabelText(
+      "Image prompt",
+    ) as HTMLTextAreaElement;
+    const basePrompt = promptInput.value;
+
+    // 1. Inline Generate Image attaches promptCandidate, updates textarea, and Regenerate sends promptMeta
+    const inlineEnhancedPrompt =
+      "Painterly tabletop RPG environment illustration, wide 16:9 composition: A sunken stone crypt beneath gnarled yew roots, iron grate rusted open, chill mist drifting across wet flagstones. Cohesive horror palette. No text, watermarks, borders or UI.";
+    services.generate.mockResolvedValueOnce({
+      image: btoa("fake-png-bytes"),
+      model: "gpt-image-2",
+      prompt: inlineEnhancedPrompt,
+      promptMeta: { promptVersion: 1, source: "llm", model: "luna-fast" },
+    });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Generate Image" }),
+    );
+    await screen.findByTestId("studio-preview");
+    expect(services.generate.mock.calls[0]![1]).toMatchObject({
+      prompt: basePrompt,
+      orientation: "landscape",
+      promptCandidate: expect.objectContaining({
+        key: "gap:gap-loc-crypt",
+        type: "location",
+        genre: "horror",
+        primaryCues: ["crypt"],
+      }),
+    });
+    expect(services.generate.mock.calls[0]![1].promptEdited).toBeUndefined();
+    expect(promptInput.value).toBe(inlineEnhancedPrompt);
+
+    // Regenerate skips promptCandidate and reuses promptMeta
+    services.generate.mockResolvedValueOnce({
+      image: btoa("fake-png-bytes"),
+      model: "gpt-image-2",
+      promptMeta: { promptVersion: 1, source: "llm", model: "luna-fast" },
+    });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Regenerate Image" }),
+    );
+    await waitFor(() => expect(services.generate).toHaveBeenCalledTimes(2));
+    expect(services.generate.mock.calls[1]![1]).toMatchObject({
+      prompt: inlineEnhancedPrompt,
+      promptMeta: { promptVersion: 1, source: "llm", model: "luna-fast" },
+    });
+    expect(services.generate.mock.calls[1]![1].promptCandidate).toBeUndefined();
+
+    // 2. Enhance with AI loading + Cancel keeps existing prompt untouched
+    let rejectCancelled!: (reason?: unknown) => void;
+    services.enhancePrompt.mockImplementationOnce(
+      (_token, _input, signal) =>
+        new Promise((_resolve, reject) => {
+          rejectCancelled = reject;
+          signal?.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          );
+        }),
+    );
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Enhance with AI" }),
+    );
+    expect(screen.getByRole("button", { name: "Enhancing…" })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Enhance with AI" }),
+      ).toBeTruthy(),
+    );
+    expect(promptInput.value).toBe(inlineEnhancedPrompt);
+    void rejectCancelled;
+
+    // 3. Fallback notice keeps existing prompt untouched
+    services.enhancePrompt.mockResolvedValueOnce({
+      status: "fallback",
+      prompt: null,
+      meta: {
+        promptVersion: 1,
+        source: "fallback",
+        fallbackReason: "upstream-error",
+      },
+    });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Enhance with AI" }),
+    );
+    await waitFor(() => {
+      expect(screen.getByRole("status").textContent).toContain("unavailable");
+    });
+    expect(promptInput.value).toBe(inlineEnhancedPrompt);
+
+    // 4. Manual edit + Enhance with AI sends promptEdited: true & currentPrompt, then Generate sends verbatim
+    await fireEvent.input(promptInput, {
+      target: { value: "Operator rough draft of flooded crypt." },
+    });
+    const refinedPrompt =
+      "Painterly tabletop RPG environment illustration, wide 16:9 composition: Operator rough draft of a flooded stone crypt expanded with shimmering black water and moss-slick arches. Cohesive horror palette. No text, watermarks, borders or UI.";
+    services.enhancePrompt.mockResolvedValueOnce({
+      status: "ready",
+      prompt: refinedPrompt,
+      meta: { promptVersion: 1, source: "llm", model: "luna-fast" },
+    });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Enhance with AI" }),
+    );
+    await waitFor(() => expect(promptInput.value).toBe(refinedPrompt));
+    expect(services.enhancePrompt).toHaveBeenLastCalledWith(
+      "secret-token",
+      expect.objectContaining({
+        currentPrompt: "Operator rough draft of flooded crypt.",
+        promptEdited: true,
+      }),
+      expect.any(AbortSignal),
+    );
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Regenerate Image" }),
+    );
+    await waitFor(() => expect(services.generate).toHaveBeenCalledTimes(3));
+    expect(services.generate.mock.calls[2]![1]).toMatchObject({
+      prompt: refinedPrompt,
+      promptEdited: true,
+    });
+    expect(services.generate.mock.calls[2]![1].promptCandidate).toBeUndefined();
+
+    // 5. Cloned non-NPC asset sends promptEdited: true verbatim with zero promptCandidate
+    await fireEvent.click(
+      screen.getByRole("tab", { name: /Catalogue Assets/ }),
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Clone" }));
+    await screen.findByTestId("artwork-studio-view");
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Generate Image" }),
+    );
+    await waitFor(() => expect(services.generate).toHaveBeenCalledTimes(4));
+    expect(services.generate.mock.calls[3]![1]).toMatchObject({
+      prompt:
+        "Cloned wyvern vertical 3:4 portrait prompt. No text, watermarks, borders or UI.",
+      promptEdited: true,
+    });
+    expect(services.generate.mock.calls[3]![1].promptCandidate).toBeUndefined();
   });
 });

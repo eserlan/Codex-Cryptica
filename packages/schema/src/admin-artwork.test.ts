@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
   ARTWORK_ID_PATTERN,
+  AdminArtworkPromptMetaSchema,
   AdminNpcVisualIdentityMetaSchema,
   ArtworkGenerateRequestSchema,
   ArtworkIdentityRequestSchema,
+  ArtworkPromptEnhanceRequestSchema,
+  NON_NPC_ARTWORK_TYPES,
+  NON_NPC_PROMPT_VERSION,
   NPC_COLLECTION_SUMMARY_MAX_CHARS,
   NPC_PREVIOUS_IDENTITY_SUMMARY_MAX_CHARS,
   NPC_VISUAL_IDENTITY_PROMPT_VERSION,
   NPC_VISUAL_IDENTITY_SUPPORTED_PROMPT_VERSIONS,
+  NonNpcPromptCandidateSchema,
   NpcIdentityCandidateSchema,
   ProposalIdentityContextSchema,
   artworkOrientationForId,
@@ -295,5 +300,141 @@ describe("admin artwork contract", () => {
         }).success,
       ).toBe(false);
     }
+  });
+
+  it("validates non-NPC prompt enhancement schemas and enforces generate mutual exclusion (#5983)", () => {
+    expect(NON_NPC_ARTWORK_TYPES).toEqual([
+      "monster",
+      "location",
+      "scene",
+      "atmosphere",
+    ]);
+    for (const type of NON_NPC_ARTWORK_TYPES) {
+      const candidate = NonNpcPromptCandidateSchema.parse({
+        key: `new:${type}:fantasy`,
+        type,
+        genre: "fantasy",
+        primaryCues: ["dragon"],
+      });
+      expect(candidate).toEqual({
+        key: `new:${type}:fantasy`,
+        type,
+        genre: "fantasy",
+        primaryCues: ["dragon"],
+        settingCues: [],
+        moodCues: [],
+        timeCues: [],
+        excludes: [],
+      });
+    }
+
+    expect(
+      NonNpcPromptCandidateSchema.safeParse({
+        key: "new:npc:fantasy",
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: ["smith"],
+      }).success,
+    ).toBe(false);
+    expect(
+      NonNpcPromptCandidateSchema.safeParse({
+        key: "new:monster:fantasy",
+        type: "monster",
+        genre: "fantasy",
+        primaryCues: ["Bad Cue!"],
+      }).success,
+    ).toBe(false);
+    expect(
+      ArtworkPromptEnhanceRequestSchema.parse({
+        key: "gap:abc123",
+        type: "location",
+        genre: "horror",
+        primaryCues: ["crypt"],
+        settingCues: ["underground"],
+        moodCues: ["eerie"],
+        timeCues: ["night"],
+        excludes: ["modern-tech"],
+        currentPrompt: "  Base location prompt  ",
+        promptEdited: true,
+        reviewer: "Mira Voss",
+      }),
+    ).toMatchObject({
+      type: "location",
+      currentPrompt: "Base location prompt",
+      promptEdited: true,
+      reviewer: "Mira Voss",
+    });
+
+    const promptMeta = AdminArtworkPromptMetaSchema.parse({
+      promptVersion: NON_NPC_PROMPT_VERSION,
+      source: "llm",
+      model: "luna-fast",
+    });
+    expect(promptMeta.promptVersion).toBe(1);
+    expect(
+      AdminArtworkPromptMetaSchema.safeParse({
+        promptVersion: 2,
+        source: "llm",
+      }).success,
+    ).toBe(false);
+
+    const validNonNpcGenerate = {
+      prompt: "Painterly tabletop RPG environment illustration...",
+      orientation: "landscape" as const,
+      quality: "high" as const,
+      proposalKey: "gap:abc123",
+      promptCandidate: {
+        key: "gap:abc123",
+        type: "location" as const,
+        genre: "horror",
+        primaryCues: ["crypt"],
+      },
+      promptMeta,
+    };
+    expect(
+      ArtworkGenerateRequestSchema.safeParse(validNonNpcGenerate).success,
+    ).toBe(true);
+
+    // Rejects combining promptCandidate with npcCandidate or visualIdentity
+    const npcCandidate = {
+      proposal: {
+        key: "npc:fantasy:smith",
+        genre: "fantasy",
+        archetype: "smith",
+        requiredPrimary: ["smith"],
+        requiredDemographic: ["female"],
+        optionalCues: [],
+      },
+      composition: {
+        pose: "side-tinkering",
+        framing: "three-quarter",
+        cameraAngle: "low-angle",
+        expression: "focused-calm",
+        age: "middle-aged",
+        physique: "broad-stocky",
+        genderPresentation: "female",
+        lightingMood: "warm-ambient",
+      },
+    };
+    expect(
+      ArtworkGenerateRequestSchema.safeParse({
+        ...validNonNpcGenerate,
+        npcCandidate,
+      }).success,
+    ).toBe(false);
+    expect(
+      ArtworkGenerateRequestSchema.safeParse({
+        ...validNonNpcGenerate,
+        visualIdentity: {
+          apparentAge: "late forties",
+          physique: "broad-shouldered",
+          presentation: "female",
+          faceMorphology: "square jaw",
+          hairAndGrooming: "chestnut braid",
+          complexionAndMarks: "olive skin",
+          attireAndAccessories: "leather apron",
+        },
+      }).success,
+    ).toBe(false);
   });
 });

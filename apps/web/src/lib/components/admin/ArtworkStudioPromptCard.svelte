@@ -3,6 +3,7 @@
    * Prompt editor, quality/crop options, generate/publish action bar, and
    * variant preview cards for ArtworkStudioView (#5977).
    */
+  import type { AdminArtworkPromptMeta } from "schema";
   import type { ArtworkQuality } from "#lib/services/admin/artwork-studio.js";
   import type { EncodedVariant } from "#lib/services/admin/webp-variants.js";
 
@@ -14,6 +15,9 @@
     alt,
     generating = false,
     publishing = false,
+    canEnhancePrompt = false,
+    enhancingPrompt = false,
+    promptMeta = null,
     hasVariants = false,
     canPublish = false,
     published = false,
@@ -23,6 +27,8 @@
     error = "",
     notice = "",
     onpromptinput,
+    onenhanceprompt,
+    oncancelenhance,
     ongenerate,
     oncancel,
     onpublish,
@@ -34,6 +40,9 @@
     alt: string;
     generating?: boolean;
     publishing?: boolean;
+    canEnhancePrompt?: boolean;
+    enhancingPrompt?: boolean;
+    promptMeta?: AdminArtworkPromptMeta | null;
     hasVariants?: boolean;
     canPublish?: boolean;
     published?: boolean;
@@ -43,12 +52,14 @@
     error?: string;
     notice?: string;
     onpromptinput: () => void;
+    onenhanceprompt?: () => void;
+    oncancelenhance?: () => void;
     ongenerate: () => void;
     oncancel: () => void;
     onpublish: () => void;
   } = $props();
 
-  const busy = $derived(generating || publishing);
+  const busy = $derived(generating || publishing || enhancingPrompt);
   const generateLabel = $derived(
     generating
       ? "Generating…"
@@ -74,9 +85,18 @@
   class="flex flex-col gap-2 rounded border border-theme-border bg-theme-surface p-3 text-xs"
 >
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <label class="font-bold text-theme-text" for="studio-prompt-input"
-      >Image prompt</label
-    >
+    <div class="flex items-center gap-2">
+      <label class="font-bold text-theme-text" for="studio-prompt-input"
+        >Image prompt</label
+      >
+      {#if canEnhancePrompt && promptMeta?.source === "llm" && promptMeta.model}
+        <span
+          class="rounded border border-theme-border bg-theme-bg px-1.5 py-0.5 text-theme-text"
+        >
+          {promptMeta.model}
+        </span>
+      {/if}
+    </div>
     <label class="inline-flex items-center gap-1">
       <span>Quality</span>
       <select
@@ -131,10 +151,24 @@
       ></span>
       {generateLabel}
     </button>
-    {#if generating}
+    {#if canEnhancePrompt}
       <button
         type="button"
-        onclick={oncancel}
+        disabled={busy}
+        onclick={onenhanceprompt}
+        class="inline-flex items-center gap-1 rounded border border-theme-text bg-theme-bg px-3 py-1.5 font-bold text-theme-text hover:underline disabled:cursor-not-allowed"
+      >
+        <span
+          class="icon-[lucide--wand-sparkles] h-3.5 w-3.5"
+          aria-hidden="true"
+        ></span>
+        {enhancingPrompt ? "Enhancing…" : "Enhance with AI"}
+      </button>
+    {/if}
+    {#if generating || enhancingPrompt}
+      <button
+        type="button"
+        onclick={enhancingPrompt ? oncancelenhance : oncancel}
         class="rounded border border-theme-text px-2.5 py-1 text-theme-text hover:underline"
       >
         Cancel

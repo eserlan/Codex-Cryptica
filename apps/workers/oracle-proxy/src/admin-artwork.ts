@@ -1,4 +1,5 @@
 import { resolveGenerateIdentity } from "./admin-artwork-generate-identity";
+import { resolveGeneratePrompt } from "./admin-artwork-prompt";
 import {
   fail,
   readBoundedBody,
@@ -274,13 +275,16 @@ export async function handleAdminArtworkGenerate(
   if ("error" in parsedInput) return parsedInput.error;
   const { input } = parsedInput;
 
-  const resolved = await resolveGenerateIdentity(
-    request,
-    env,
-    input,
-    fetchImpl,
-    timeoutMs,
-  );
+  const resolved =
+    input.promptCandidate || input.promptMeta
+      ? await resolveGeneratePrompt(request, env, input, fetchImpl, timeoutMs)
+      : await resolveGenerateIdentity(
+          request,
+          env,
+          input,
+          fetchImpl,
+          timeoutMs,
+        );
   if ("error" in resolved) return resolved.error;
   const effectiveInput: ArtworkGenerateRequest = {
     ...input,
@@ -319,10 +323,15 @@ export async function handleAdminArtworkGenerate(
     {
       image,
       model: ARTWORK_IMAGE_MODEL,
-      ...(resolved.visualIdentity !== undefined
+      ...("visualIdentity" in resolved && resolved.visualIdentity !== undefined
         ? { visualIdentity: resolved.visualIdentity }
         : {}),
-      ...(resolved.identityMeta ? { identityMeta: resolved.identityMeta } : {}),
+      ...("identityMeta" in resolved && resolved.identityMeta
+        ? { identityMeta: resolved.identityMeta }
+        : {}),
+      ...("promptMeta" in resolved && resolved.promptMeta
+        ? { promptMeta: resolved.promptMeta }
+        : {}),
       ...(resolved.promptOverridden ? { prompt: resolved.prompt } : {}),
     },
     audited,

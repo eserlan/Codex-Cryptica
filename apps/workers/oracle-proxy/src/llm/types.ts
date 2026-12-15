@@ -13,7 +13,9 @@ export type LlmOperation =
   // the public operation list in handle-operation-request.ts (#3427).
   | "help-answer"
   // Server-internal: only admin artwork identity enrichment calls it (#5955).
-  | "artwork-identity";
+  | "artwork-identity"
+  // Server-internal: only admin non-NPC artwork prompt enhancement calls it (#5983).
+  | "artwork-prompt";
 
 export type LlmProvider = "gemini" | "openai";
 
