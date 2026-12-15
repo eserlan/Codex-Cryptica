@@ -1,9 +1,13 @@
+import {
+  ImportHandoff,
+  importFailure,
+  toFailedResult,
+} from "./import-handoff.js";
 import { ImportEntities } from "./import-entities.js";
 import { ImportConnections } from "./import-connections.js";
 import { ImportAttachments } from "./import-attachments.js";
 import {
   ImportProgressJournal,
-  PENDING_IMPORT_PROGRESS_KEY,
   fingerprintOf,
   type ImportProgress,
   type VaultEntity,
@@ -33,27 +37,8 @@ import {
   entityMapLinkingService,
   type EntityMapLinkingService,
 } from "#lib/services/entity-map-linking.js";
-import {
-  classifyStorageError,
-  formatImportStorageError,
-  strictLocalStorage,
-  type BrowserStorageFailureKind,
-} from "./storage-errors.js";
-import {
-  PENDING_IMPORT_KEY,
-  PendingImportClaimCoordinator,
-} from "./pending-import-claim.js";
-
-function toFailedResult(
-  failureKind: BrowserStorageFailureKind,
-  message: string,
-): PendingImportResult {
-  return {
-    status: "failed",
-    ...(failureKind !== "unknown" ? { failureKind } : {}),
-    message,
-  };
-}
+import { strictLocalStorage } from "./storage-errors.js";
+import { PendingImportClaimCoordinator } from "./pending-import-claim.js";
 
 function buildVaultSelectionResult(
   drafts: ImportDraft[],
@@ -71,6 +56,7 @@ function buildVaultSelectionResult(
 }
 
 export class SeoImportService {
+  private readonly handoff: ImportHandoff;
   private readonly entities: ImportEntities;
   private readonly connections: ImportConnections;
   private readonly journal: ImportProgressJournal;
@@ -83,9 +69,9 @@ export class SeoImportService {
     private vaultStore = vault,
     registryStore = vaultRegistry,
     private storage: StorageLike = strictLocalStorage,
-    mapLinker: EntityMapLinkingService = entityMapLinkingService,
+    private mapLinker: EntityMapLinkingService = entityMapLinkingService,
     private win: any = typeof window !== "undefined" ? window : undefined,
-    private doc: any = typeof document !== "undefined" ? document : undefined,
+    doc: any = typeof document !== "undefined" ? document : undefined,
     options: SeoImportOptions = {},
   ) {
     this.entities = new ImportEntities(
@@ -100,32 +86,12 @@ export class SeoImportService {
       () => this.storage,
       options,
     );
+    this.handoff = new ImportHandoff(storage, this.claims, win, doc);
   }
 
   /** Removes the pending draft, its progress record, and any active claim. */
   discardPendingImport(): DiscardPendingImportResult {
-    if (!this.storage) return { ok: true };
-    try {
-      this.storage.removeItem(PENDING_IMPORT_KEY);
-    } catch (err) {
-      const failureKind = classifyStorageError(err);
-      return {
-        ok: false,
-        failureKind,
-        message: formatImportStorageError(
-          failureKind,
-          err instanceof Error ? err.message : undefined,
-        ),
-      };
-    }
-    try {
-      this.storage.removeItem(PENDING_IMPORT_PROGRESS_KEY);
-      this.claims.clear();
-    } catch {
-      // Best-effort cleanup of auxiliary keys once the payload itself is gone.
-    }
-    this.claims.broadcastOutcome({ type: "discarded" });
-    return { ok: true };
+    return this.handoff.discardPendingImport();
   }
 
   /**
@@ -141,57 +107,6 @@ export class SeoImportService {
     return this.inFlight;
   }
 
-  private hasHandoffQuery(): boolean {
-    const search = this.win?.location?.search;
-    if (typeof search !== "string" || !search) return false;
-    const params = new URLSearchParams(search);
-    const medium = params.get("utm_medium");
-    const source = params.get("utm_source") ?? "";
-    return (
-      medium === "save-to-vault" ||
-      medium === "save-all" ||
-      source.startsWith("generator-") ||
-      source.startsWith("importer-")
-    );
-  }
-
-  private readPendingPayload(
-    options: CheckPendingImportOptions,
-    hadHandoffQuery: boolean,
-  ):
-    | { status: "ok"; payload: string }
-    | { status: "stop"; result: PendingImportResult } {
-    try {
-      const payload = this.storage.getItem(PENDING_IMPORT_KEY);
-      return payload
-        ? { status: "ok", payload }
-        : { status: "stop", result: { status: "none" } };
-    } catch (err) {
-      const failureKind = classifyStorageError(err);
-      const isColdVisitBlockedStorage =
-        !hadHandoffQuery &&
-        !options.isRetry &&
-        !options.targetVaultId &&
-        this.storage === strictLocalStorage &&
-        failureKind === "storage_blocked";
-      if (isColdVisitBlockedStorage) {
-        // Do not surface a false pending-draft alert on normal visits to `/`
-        // in browsers that block site storage globally.
-        return { status: "stop", result: { status: "none" } };
-      }
-      return {
-        status: "stop",
-        result: toFailedResult(
-          failureKind,
-          formatImportStorageError(
-            failureKind,
-            err instanceof Error ? err.message : undefined,
-          ),
-        ),
-      };
-    }
-  }
-
   private async run(
     options: CheckPendingImportOptions,
   ): Promise<PendingImportResult> {
@@ -199,10 +114,10 @@ export class SeoImportService {
       return { status: "none" };
     }
 
-    const hadHandoffQuery = this.hasHandoffQuery();
-    this.cleanAddressBar();
+    const hadHandoffQuery = this.handoff.hasHandoffQuery();
+    this.handoff.cleanAddressBar();
 
-    const pending = this.readPendingPayload(options, hadHandoffQuery);
+    const pending = this.handoff.readPendingPayload(options, hadHandoffQuery);
     if (pending.status === "stop") return pending.result;
 
     const drafts = parseDrafts(pending.payload);
@@ -248,26 +163,12 @@ export class SeoImportService {
       );
     } catch (err) {
       console.error("Failed to import pending SEO draft:", err);
-      const failureKind = classifyStorageError(err);
-      return toFailedResult(
-        failureKind,
-        formatImportStorageError(
-          failureKind,
-          err instanceof Error ? err.message : "Import failed",
-        ),
-      );
+      const { failureKind, message } = importFailure(err, "Import failed");
+      return toFailedResult(failureKind, message);
     } finally {
       if (claimed) {
         this.claims.release(fingerprint);
       }
-    }
-  }
-
-  /** Removes UTM query parameters from the address bar if present. */
-  private cleanAddressBar(): void {
-    if (this.win.history && this.win.location?.search?.includes("utm_source")) {
-      const cleanUrl = this.win.location.pathname + this.win.location.hash;
-      this.win.history.replaceState({}, this.doc?.title || "", cleanUrl);
     }
   }
 
@@ -368,6 +269,15 @@ export class SeoImportService {
 
     await this.connections.wireDrafts(drafts, titleToId);
 
+    return this.finishImport(drafts, progress, isFirstRunVault);
+  }
+
+  private async finishImport(
+    drafts: ImportDraft[],
+    progress: ImportProgress,
+    isFirstRunVault: boolean,
+  ): Promise<PendingImportResult> {
+    const fingerprint = progress.fingerprint;
     const rootIndex = pickRootIndex(drafts);
     const root = progress.created[rootIndex];
     const sourceGeneratorType =

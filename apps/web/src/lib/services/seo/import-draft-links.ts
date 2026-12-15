@@ -6,24 +6,7 @@ import type { ImportDraft } from "./import-draft.js";
  */
 export function pickRootIndex(drafts: ImportDraft[]): number {
   if (drafts.length === 1) return 0;
-  const titles = new Map<string, number>();
-  drafts.forEach((d, i) => titles.set(d.title.toLowerCase(), i));
-  const linked = drafts.map(() => new Set<number>());
-  drafts.forEach((draft, i) => {
-    const link = (title: string | undefined) => {
-      const target = title ? titles.get(title.toLowerCase()) : undefined;
-      if (target !== undefined && target !== i) linked[i].add(target);
-    };
-    draft.relationships?.forEach((r) => link(r.title));
-    draft.references?.forEach(link);
-    for (const match of draft.content.matchAll(/\[\[([^\]]+)\]\]/g)) {
-      link(match[1]);
-    }
-    if (draft.parentReference) {
-      const parent = titles.get(draft.parentReference.toLowerCase());
-      if (parent !== undefined && parent !== i) linked[parent].add(i);
-    }
-  });
+  const linked = indexDraftLinks(drafts);
   let best = -1;
   let bestCount = -1;
   drafts.forEach((draft, i) => {
@@ -34,6 +17,32 @@ export function pickRootIndex(drafts: ImportDraft[]): number {
     }
   });
   return best === -1 ? 0 : best;
+}
+
+function* referenceTitles(draft: ImportDraft): Iterable<string> {
+  yield* draft.references ?? [];
+  for (const match of draft.content.matchAll(/\[\[([^\]]+)\]\]/g)) {
+    yield match[1];
+  }
+}
+
+function indexDraftLinks(drafts: ImportDraft[]): Set<number>[] {
+  const titles = new Map<string, number>();
+  drafts.forEach((d, i) => titles.set(d.title.toLowerCase(), i));
+  const linked = drafts.map(() => new Set<number>());
+  drafts.forEach((draft, i) => {
+    const link = (title: string | undefined) => {
+      const target = title ? titles.get(title.toLowerCase()) : undefined;
+      if (target !== undefined && target !== i) linked[i].add(target);
+    };
+    draft.relationships?.forEach((r) => link(r.title));
+    for (const title of referenceTitles(draft)) link(title);
+    if (draft.parentReference) {
+      const parent = titles.get(draft.parentReference.toLowerCase());
+      if (parent !== undefined && parent !== i) linked[parent].add(i);
+    }
+  });
+  return linked;
 }
 
 interface ConnectionSpec {
@@ -57,9 +66,6 @@ export function collectConnections(
   for (const r of draft.relationships ?? []) {
     queue(r.title, r.type ?? "references", r.label ?? r.title);
   }
-  for (const ref of draft.references ?? []) queue(ref, "references", ref);
-  for (const match of draft.content.matchAll(/\[\[([^\]]+)\]\]/g)) {
-    queue(match[1], "references", match[1]);
-  }
+  for (const title of referenceTitles(draft)) queue(title, "references", title);
   return found.values();
 }
