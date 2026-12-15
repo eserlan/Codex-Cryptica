@@ -1,6 +1,9 @@
 import {
+  ARTWORK_GENRES,
   artworkGenreForThemeId,
   extractVisualCueTokens,
+  normalizeArtworkCues,
+  normalizeKnownArtworkCues,
   partitionVisualCues,
   projectPersonVisualCues,
   hasUnmappedPersonCue,
@@ -10,7 +13,8 @@ import {
   type ArtworkGenre,
   type TypedVisualCues,
 } from "@codex/adventure-artwork-engine";
-import type { ArtworkDemandGenre } from "@codex/adventure-artwork-engine/demand";
+
+export type ArtworkCatalogueGenre = (typeof ARTWORK_GENRES)[number];
 
 /** The vault's semantic world theme (not display/preview appearance).
  * A themed style with no reviewed art of its own is not neutral: it keeps its genre.
@@ -20,7 +24,7 @@ export function artworkGenreForTheme(theme: string | undefined): ArtworkGenre {
 }
 
 /** Explicit offline genre input uses the same semantic theme mapping as live. */
-export const artworkThemeForGenre: Record<ArtworkDemandGenre, string> = {
+export const artworkThemeForGenre: Record<ArtworkCatalogueGenre, string> = {
   neutral: "workspace",
   fantasy: "fantasy",
   contemporary: "modern",
@@ -81,7 +85,10 @@ export function describeVisiblePlace(
   | (ArtworkCues & { subject: { kind: "entity" | "place"; id: string } })
   | null {
   if (!place?.id) return null;
-  const tokens = extractVisualCueTokens([...(place.cues ?? []), place.name]);
+  const tokens = [
+    ...normalizeArtworkCues(place.cues ?? []),
+    ...normalizeKnownArtworkCues(extractVisualCueTokens([place.name])),
+  ];
   const fields = partitionVisualCues(
     "location",
     applyCurrentVisualContext(

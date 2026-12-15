@@ -11,11 +11,6 @@ import {
   type PortraitProposalInput,
 } from "../src/curation";
 import {
-  effectiveQuality,
-  readyArtworkCatalogue,
-} from "../src/demand-telemetry";
-import { generatorDemand } from "../src/generator-demand";
-import {
   npcIdentityQueryFromDemand,
   readApprovedAssetIdentity,
 } from "../src/identity-matching";
@@ -24,7 +19,6 @@ import {
   extractExplicitNpcIdentity,
   projectApprovedNpcIdentityHandoff,
 } from "../src/npc-identity";
-import { toNpcIdentityDemand } from "../src/vocabulary/identity-demand";
 
 const baseNpc = seedArtwork.find(
   (asset) => asset.id === "npc-contemporary-guard-01",
@@ -139,24 +133,20 @@ describe("end-to-end identity-aware matching pipeline (#5964)", () => {
       value: null,
     });
     const handoff = projectApprovedNpcIdentityHandoff(extracted)!;
-    const wireDemand = toNpcIdentityDemand(handoff)!;
-    expect(JSON.stringify(wireDemand)).not.toMatch(
+    expect(JSON.stringify(handoff)).not.toMatch(
       /Apolonia|Dizon|Manila|korean/i,
     );
 
-    // 2. Against legacy seedArtwork, Apolonia matches female adult guard as partial fallback (never exact).
-    const legacySeedReady = await readyArtworkCatalogue(seedArtwork);
-    const [legacyRow] = generatorDemand(legacySeedReady, "Modern", [
-      {
-        type: "npc",
-        fields: ["guard", "human", "female", "adult"],
-        npcIdentity: wireDemand,
-      },
-    ]);
-    expect(legacyRow).toBeDefined();
-    expect(legacyRow.matchedAssetId).toBe("npc-contemporary-guard-01");
-    expect(legacyRow.outcome).toBe("fallback");
-    expect(effectiveQuality(legacyRow)).toBe("fallback");
+    // 2. Against legacy seedArtwork, Apolonia matches female adult guard with missing identity coverage (never exact).
+    const legacyMatch = matchArtworkWithEvidence(seedArtwork, {
+      type: "npc",
+      genre: "contemporary",
+      primaryCues: ["guard", "human"],
+      demographicCues: ["female", "adult"],
+      npcIdentity: npcIdentityQueryFromDemand(handoff),
+    });
+    expect(legacyMatch?.asset.id).toBe("npc-contemporary-guard-01");
+    expect(legacyMatch?.evidence.identityCoverage).toBe("unlabelled");
 
     // 3. Studio proposal with explicit nationality identity context.
     const unspecifiedList = {
@@ -271,7 +261,7 @@ describe("end-to-end identity-aware matching pipeline (#5964)", () => {
       genre: "contemporary",
       primaryCues: ["guard"],
       demographicCues: ["adult", "female"],
-      npcIdentity: npcIdentityQueryFromDemand(wireDemand),
+      npcIdentity: npcIdentityQueryFromDemand(handoff),
     });
     expect(match?.asset.id).toBe("npc-contemporary-guard-filipino-01");
     expect(match?.evidence.coverage).toBe("complete");

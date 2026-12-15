@@ -8,7 +8,7 @@ import {
   resolveSubjectArtwork,
   partitionVisualCues,
   normalizeCreatureCue,
-  normalizeArtworkCue,
+  normalizeKnownArtworkCue,
   projectCreatureSubject,
   isNonPresentCharacterFact,
   type CreatureSubjectProjection,
@@ -462,7 +462,8 @@ function resolveMonsterSubject(
     ...partitionVisualCues("monster", subject.category.cues),
     hasUnmappedCreatureCue: facts.some((fact) =>
       fact.cues?.some(
-        (cue) => !normalizeCreatureCue(cue).length && !normalizeArtworkCue(cue),
+        (cue) =>
+          !normalizeCreatureCue(cue).length && !normalizeKnownArtworkCue(cue),
       ),
     ),
   };

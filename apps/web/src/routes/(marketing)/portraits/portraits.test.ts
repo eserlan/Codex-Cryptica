@@ -10,14 +10,6 @@ import {
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
-import {
-  BUNDLED_ARTWORK_VOCABULARY,
-  buildArtworkRelease,
-  compileArtworkVocabulary,
-  effectiveArtworkAssets,
-  resetActiveArtworkVocabulary,
-  setActiveArtworkVocabulary,
-} from "@codex/adventure-artwork-engine/vocabulary";
 import * as portraitGallery from "#lib/components/portraits/portrait-gallery";
 
 const mockGetCatalogue = vi.hoisted(() => vi.fn());
@@ -81,7 +73,6 @@ describe(
   () => {
     beforeEach(() => {
       vi.restoreAllMocks();
-      resetActiveArtworkVocabulary();
       mockGetCatalogue.mockReset();
       mockGetCatalogue.mockResolvedValue(seedArtwork);
       if (!globalThis.URL.createObjectURL) {
@@ -96,7 +87,6 @@ describe(
 
     afterEach(() => {
       document.head.innerHTML = "";
-      resetActiveArtworkVocabulary();
       vi.unstubAllGlobals();
     });
 
@@ -460,32 +450,17 @@ describe(
         alt: "Newly published Studio portrait of a bone dragon.",
       };
 
-      const { document: releaseDoc, issues } = await buildArtworkRelease({
-        bundled: BUNDLED_ARTWORK_VOCABULARY,
-        words: [],
-        tags: [
-          {
-            assetId: baseGuard.id,
-            version: baseGuard.version,
-            tags: {
-              ...baseGuard,
-              primaryCues: ["dwarf", "noble"],
-            },
-          },
-        ],
-        assets: [studioNpc, studioMonster],
-        seed: seedArtwork,
-        release: 1,
-      });
-      expect(issues).toEqual([]);
+      const effectiveAssets: ArtworkAsset[] = [
+        ...seedArtwork.map((asset) =>
+          asset.id === baseGuard.id
+            ? { ...asset, primaryCues: ["dwarf", "noble"] }
+            : asset,
+        ),
+        studioNpc,
+        studioMonster,
+      ];
 
-      const vocabulary = compileArtworkVocabulary(releaseDoc);
-      const effectiveAssets = effectiveArtworkAssets(seedArtwork, vocabulary);
-
-      mockGetCatalogue.mockImplementationOnce(async () => {
-        setActiveArtworkVocabulary(vocabulary);
-        return deferred.promise;
-      });
+      mockGetCatalogue.mockImplementationOnce(async () => deferred.promise);
 
       const { container } = render(Page);
 
@@ -551,42 +526,16 @@ describe(
         alt: "Aasimar paladin wearing gilded plate.",
       };
 
-      const { document: releaseDoc, issues } = await buildArtworkRelease({
-        bundled: BUNDLED_ARTWORK_VOCABULARY,
-        words: [
-          {
-            word: "aasimar",
-            facets: ["ancestry"],
-            synonyms: [],
-            status: "active",
-            origin: "admin",
-            seq: 1,
-          },
-        ],
-        tags: [
-          {
-            assetId: targetAsset.id,
-            version: targetAsset.version,
-            tags: {
-              ...targetAsset,
-              primaryCues: ["human", "scholar"],
-            },
-          },
-        ],
-        assets: [studioAasimar],
-        seed: seedArtwork,
-        release: 1,
-      });
-      expect(issues).toEqual([]);
+      const effectiveAssets: ArtworkAsset[] = [
+        ...seedArtwork.map((asset) =>
+          asset.id === targetAsset.id
+            ? { ...asset, primaryCues: ["human", "scholar"] }
+            : asset,
+        ),
+        studioAasimar,
+      ];
 
-      const vocabulary = compileArtworkVocabulary(releaseDoc);
-      const effectiveAssets = effectiveArtworkAssets(seedArtwork, vocabulary);
-
-      mockGetCatalogue.mockImplementationOnce(async () => {
-        const assets = await deferred.promise;
-        setActiveArtworkVocabulary(vocabulary);
-        return assets;
-      });
+      mockGetCatalogue.mockImplementationOnce(async () => deferred.promise);
 
       const { container } = render(Page);
 

@@ -1,4 +1,6 @@
-# Demand-ranked adventure artwork curation (#5399)
+# Demand-ranked adventure artwork curation (#5977 / #5399)
+
+> **#5977 update:** Live gap triage now uses `GET /api/admin/artwork/gaps` (populated exclusively from public generator misses/fallbacks/partials via `POST /api/artwork-gaps`) and direct Studio publishing to D1 (`artwork_catalogue_assets`), replacing vocabulary draft releases and `/api/artwork-demand/v4` writes.
 
 The backlog is a read-only developer tool over reviewed anonymous demand, not a generator, a live dashboard or a popularity ranking. It does not use AI, fetch images, call a worker, write observations, create issues or upload to R2.
 

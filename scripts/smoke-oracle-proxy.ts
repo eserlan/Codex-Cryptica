@@ -38,8 +38,8 @@ async function fetchJson(
 }
 
 /**
- * Verifies read-only live oracle-proxy endpoints (including D1-backed
- * `/api/artwork-demand/v3`) after a worker deploy.
+ * Verifies read-only live oracle-proxy endpoints (`/api/flags` and
+ * `/api/artwork-catalogue`) after a worker deploy.
  */
 export async function runOracleProxySmokeCheck(
   options: SmokeCheckOptions = {},
@@ -60,19 +60,19 @@ export async function runOracleProxySmokeCheck(
     throw new Error(`Missing flags object from ${flagsUrl}`);
   }
 
-  const demandUrl = `${baseUrl}/api/artwork-demand/v3?limit=1`;
-  const demandRes = await fetchJson(demandUrl, fetchFn);
-  if (demandRes.body.protocolVersion !== 3) {
+  const catalogueUrl = `${baseUrl}/api/artwork-catalogue`;
+  const catalogueRes = await fetchJson(catalogueUrl, fetchFn);
+  if (!Array.isArray(catalogueRes.body.assets)) {
     throw new Error(
-      `Unexpected protocolVersion from ${demandUrl}: ${String(demandRes.body.protocolVersion)}`,
+      `Missing assets array from ${catalogueUrl}: ${String(typeof catalogueRes.body.assets)}`,
     );
   }
 
   return [
     { endpoint: "/api/flags?env=staging", status: flagsRes.status, ok: true },
     {
-      endpoint: "/api/artwork-demand/v3?limit=1",
-      status: demandRes.status,
+      endpoint: "/api/artwork-catalogue",
+      status: catalogueRes.status,
       ok: true,
     },
   ];

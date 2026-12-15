@@ -8,7 +8,6 @@ export interface KVNamespaceLike {
 export const DEFAULT_FEATURE_FLAGS = {
   adventureArtwork: false,
   artworkDemandTelemetry: false,
-  identityDemandTelemetry: false,
 } as const;
 
 type FeatureFlagName = keyof typeof DEFAULT_FEATURE_FLAGS;

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { runOracleProxySmokeCheck } from "./smoke-oracle-proxy";
 
 describe("runOracleProxySmokeCheck", () => {
-  it("passes when flags and artwork-demand v3 endpoints return expected 200 JSON", async () => {
+  it("passes when /api/flags and /api/artwork-catalogue return expected 200 JSON", async () => {
     const fetchFn = async (input: string) => {
       if (input.includes("/api/flags")) {
         return new Response(
@@ -13,11 +13,14 @@ describe("runOracleProxySmokeCheck", () => {
           },
         );
       }
-      if (input.includes("/api/artwork-demand/v3")) {
-        return new Response(JSON.stringify({ items: [], protocolVersion: 3 }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
+      if (input.includes("/api/artwork-catalogue")) {
+        return new Response(
+          JSON.stringify({ ok: true, count: 0, assets: [] }),
+          {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          },
+        );
       }
       return new Response("not found", { status: 404 });
     };
@@ -30,15 +33,14 @@ describe("runOracleProxySmokeCheck", () => {
     expect(results.every((r) => r.ok)).toBe(true);
   });
 
-  it("throws with endpoint details when D1-backed artwork-demand v3 returns 500 (negative)", async () => {
+  it("throws with endpoint details when /api/artwork-catalogue returns 500 (negative)", async () => {
     const fetchFn = async (input: string) => {
       if (input.includes("/api/flags")) {
         return new Response(JSON.stringify({ flags: {} }), { status: 200 });
       }
-      return new Response(
-        JSON.stringify({ error: "Artwork demand unavailable" }),
-        { status: 500 },
-      );
+      return new Response(JSON.stringify({ error: "Catalogue unavailable" }), {
+        status: 500,
+      });
     };
 
     await expect(
@@ -46,7 +48,7 @@ describe("runOracleProxySmokeCheck", () => {
         baseUrl: "https://oracle-proxy.test",
         fetchFn,
       }),
-    ).rejects.toThrow(/\/api\/artwork-demand\/v3.*500/);
+    ).rejects.toThrow(/\/api\/artwork-catalogue.*500/);
   });
 
   it("rejects a successful non-200 response (negative)", async () => {
@@ -54,7 +56,7 @@ describe("runOracleProxySmokeCheck", () => {
       if (input.includes("/api/flags")) {
         return new Response(JSON.stringify({ flags: {} }), { status: 201 });
       }
-      return new Response(JSON.stringify({ items: [], protocolVersion: 3 }), {
+      return new Response(JSON.stringify({ assets: [] }), {
         status: 200,
       });
     };
@@ -72,7 +74,7 @@ describe("runOracleProxySmokeCheck", () => {
       if (input.includes("/api/flags")) {
         return new Response(JSON.stringify({ flags: [] }), { status: 200 });
       }
-      return new Response(JSON.stringify({ items: [], protocolVersion: 3 }), {
+      return new Response(JSON.stringify({ assets: [] }), {
         status: 200,
       });
     };
@@ -85,12 +87,12 @@ describe("runOracleProxySmokeCheck", () => {
     ).rejects.toThrow(/Missing flags object/);
   });
 
-  it("throws when artwork-demand v3 returns an unexpected protocolVersion (negative)", async () => {
+  it("throws when /api/artwork-catalogue returns a non-array assets field (negative)", async () => {
     const fetchFn = async (input: string) => {
       if (input.includes("/api/flags")) {
         return new Response(JSON.stringify({ flags: {} }), { status: 200 });
       }
-      return new Response(JSON.stringify({ items: [], protocolVersion: 2 }), {
+      return new Response(JSON.stringify({ ok: true, assets: null }), {
         status: 200,
       });
     };
@@ -100,6 +102,6 @@ describe("runOracleProxySmokeCheck", () => {
         baseUrl: "https://oracle-proxy.test",
         fetchFn,
       }),
-    ).rejects.toThrow(/protocolVersion/i);
+    ).rejects.toThrow(/Missing assets array/);
   });
 });

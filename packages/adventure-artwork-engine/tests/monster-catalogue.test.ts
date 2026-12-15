@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseCatalogue, type ArtworkAsset } from "../src/catalogue";
 import { seedArtwork } from "../src/catalogue/seed";
-import {
-  validClassifiedDemand,
-  type ClassifiedArtworkDemand,
-} from "../src/demand-telemetry";
 import { matchArtwork } from "../src/matching";
 import { collectionDigestInput, validateCollection } from "../src/collections";
 
@@ -130,40 +126,4 @@ describe("monster matching", () => {
     expect(choose(["wolf"], [{ ...wolf, withdrawn: true }])).toBeUndefined();
     expect(choose(["wolf"], [wolf], "horror")).toBeUndefined();
   });
-});
-
-it("admits only suitable reviewed creature catalogue claims on the classified protocol", () => {
-  const claim: ClassifiedArtworkDemand = {
-    type: "monster",
-    genre: "fantasy",
-    knownCues: ["medium", "quadruped", "wolf"],
-    unmappedCues: [],
-    demographicCues: [],
-    matchedAssetId: wolf.id,
-    catalogueVersion: "a".repeat(64),
-    matcherVersion: 8,
-    resolutionStatus: "catalogue-match",
-    outcome: "exact",
-    gap: "none",
-    candidateQuality: "exact",
-    selectionSource: "catalogue",
-    selectedAssetType: "monster",
-    displayStatus: "not-observed",
-  };
-  expect(validClassifiedDemand(claim, wolf)).toBe(true);
-  expect(validClassifiedDemand({ ...claim, matcherVersion: 7 }, wolf)).toBe(
-    false,
-  );
-  expect(
-    validClassifiedDemand({ ...claim, knownCues: ["spider", "giant"] }, wolf),
-  ).toBe(false);
-  expect(
-    validClassifiedDemand(
-      { ...claim, matchedAssetId: portrait.id, selectedAssetType: "npc" },
-      portrait,
-    ),
-  ).toBe(false);
-  expect(validClassifiedDemand(claim, { ...wolf, withdrawn: true })).toBe(
-    false,
-  );
 });

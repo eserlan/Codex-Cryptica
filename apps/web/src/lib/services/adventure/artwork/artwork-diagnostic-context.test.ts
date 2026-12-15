@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
-import { readyArtworkCatalogue } from "@codex/adventure-artwork-engine/demand";
-import { collectArtworkDemandPayloads } from "@codex/adventure-artwork-engine";
+import { ArtworkCatalogueService } from "./catalogue-service";
 import { exampleSession } from "../test-fixtures/adventure-review";
 import {
   adventureDiagnosticDeltaJson,
@@ -10,12 +9,14 @@ import {
 import { diagnosticState } from "../adventure-diagnostic-state";
 import { captureArtworkDiagnosticContext } from "./artwork-diagnostic-context";
 import { replayDiagnosticSnapshot } from "./artwork-diagnostic-replay";
-import { summarizeArtworkCues } from "./artwork-cue-summary";
 
 describe("full diagnostic artwork context", () => {
   it("preserves linked identity and private choice without copying unrelated entities or paths", async () => {
-    const catalogue = await readyArtworkCatalogue(seedArtwork);
-    if (catalogue.status !== "ready") throw new Error("fixture catalogue");
+    const catalogue = await new ArtworkCatalogueService(
+      async () => seedArtwork,
+    ).readiness();
+    if (!catalogue || catalogue.status !== "ready")
+      throw new Error("fixture catalogue");
     const session = exampleSession();
     session.places = [{ id: "place-1", name: "Temple", cues: ["temple"] }];
     session.currentPlaceId = "place-1";
@@ -88,29 +89,12 @@ describe("full diagnostic artwork context", () => {
     const full = JSON.parse(
       adventureDiagnosticJson(session, { artworkContext: context }),
     );
-    const live = summarizeArtworkCues(
-      session,
-      session.vaultId,
-      entities,
-      true,
-      "fantasy_dark",
-      seedArtwork,
-    );
     const replay = replayDiagnosticSnapshot(full, seedArtwork, catalogue);
     expect(replay.status).toBe("ready");
-    expect(replay.payloads).toEqual(
-      collectArtworkDemandPayloads(live, catalogue),
-    );
-    expect(replay.payloads).toEqual(
+    expect(replay.candidates).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          type: "monster",
-          matchedAssetId: "vault-custom",
-          outcome: "private",
-        }),
-        expect.objectContaining({
           type: "location",
-          matchedAssetId: "vault-custom",
           outcome: "private",
         }),
       ]),
@@ -129,12 +113,15 @@ describe("full diagnostic artwork context", () => {
     expect(delta).not.toHaveProperty("artworkContext");
     expect(
       replayDiagnosticSnapshot(delta, seedArtwork, catalogue),
-    ).toMatchObject({ status: "delta-needs-full", payloads: [] });
+    ).toMatchObject({ status: "delta-needs-full", candidates: [] });
   });
 
   it("preserves disabled/unavailable and opaque state rather than reporting a gap", async () => {
-    const catalogue = await readyArtworkCatalogue(seedArtwork);
-    if (catalogue.status !== "ready") throw new Error("fixture catalogue");
+    const catalogue = await new ArtworkCatalogueService(
+      async () => seedArtwork,
+    ).readiness();
+    if (!catalogue || catalogue.status !== "ready")
+      throw new Error("fixture catalogue");
     const session = exampleSession();
     session.artwork = { version: 2, privateField: "private data" };
     const context = captureArtworkDiagnosticContext(
@@ -155,6 +142,6 @@ describe("full diagnostic artwork context", () => {
     );
     expect(
       replayDiagnosticSnapshot(full, seedArtwork, catalogue),
-    ).toMatchObject({ status: "catalogue-unavailable", payloads: [] });
+    ).toMatchObject({ status: "catalogue-unavailable", candidates: [] });
   });
 });

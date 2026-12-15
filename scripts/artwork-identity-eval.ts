@@ -1,26 +1,30 @@
 import { readFileSync } from "node:fs";
 import {
+  computeCatalogueVersion,
   parseCatalogue,
   type ArtworkAsset,
 } from "../packages/adventure-artwork-engine/src/catalogue";
 import { seedArtwork } from "../packages/adventure-artwork-engine/src/catalogue/seed";
-import {
-  ARTWORK_MATCHER_VERSION,
-  readyArtworkCatalogue,
-  type ArtworkDemandGenre,
-} from "../packages/adventure-artwork-engine/src/demand-telemetry";
+import type { ArtworkCatalogueGenre } from "../packages/adventure-artwork-engine/src/genres";
 import type { NpcIdentityQuery } from "../packages/adventure-artwork-engine/src/identity-matching";
 import { matchArtworkWithEvidence } from "../packages/adventure-artwork-engine/src/matching";
-import {
-  IDENTITY_DEMAND_FACETS,
-  type IdentityDemandCoverage,
-  type IdentityDemandFacet,
-} from "../packages/adventure-artwork-engine/src/vocabulary/identity-demand";
 import { evaluateArtworkCorpus } from "./artwork-eval";
 import {
   IDENTITY_EVALUATION_FIXTURES,
   type IdentityEvaluationFixture,
 } from "./artwork-identity-fixtures";
+
+export const ARTWORK_MATCHER_VERSION = 12;
+const IDENTITY_DEMAND_FACETS = [
+  "nationality",
+  "culturalHeritage",
+  "complexion",
+  "hairColour",
+  "hairTexture",
+] as const;
+type IdentityDemandFacet = (typeof IDENTITY_DEMAND_FACETS)[number];
+type IdentityDemandCoverage = Record<string, number>;
+type ArtworkDemandGenre = ArtworkCatalogueGenre;
 
 export interface FacetCoverageSummary {
   readonly totalObservations: number;
@@ -311,8 +315,9 @@ export async function buildIdentityCoverageReport(
   } = {},
 ): Promise<IdentityCoverageReport> {
   const catalogue = options.catalogue ?? seedArtwork;
-  const ready = await readyArtworkCatalogue(catalogue);
-  if (ready.status !== "ready") throw new Error("Catalogue unavailable");
+  const catalogueVersion = await computeCatalogueVersion(
+    parseCatalogue(catalogue),
+  );
 
   const baseline = evaluateArtworkCorpus(undefined, seedArtwork);
   const scenarios = IDENTITY_EVALUATION_FIXTURES.map(evaluateFixture);
@@ -321,7 +326,7 @@ export async function buildIdentityCoverageReport(
 
   return {
     matcherVersion: ARTWORK_MATCHER_VERSION,
-    catalogueVersion: ready.catalogueVersion,
+    catalogueVersion,
     scope: "approved-aggregate-and-synthetic",
     catalogueInventory: summarizeCatalogueInventory(catalogue),
     baselineParity: {

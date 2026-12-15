@@ -1,7 +1,6 @@
 import type { ArtworkAsset } from "./catalogue";
 import { isCreatureAnchor, normalizeCreatureCue } from "./creature-cues";
-import { normalizeArtworkCue } from "./cues";
-import { GENERATOR_FIELD_ALIASES } from "./generator-aliases";
+import { normalizeArtworkCue, normalizeKnownArtworkCues } from "./cues";
 import { artworkGenreForTheme } from "./genres";
 import {
   matchArtwork,
@@ -33,13 +32,12 @@ function normalizeStructuredCues(
 ): string[] {
   if (!values?.length) return [];
   return values.slice(0, 24).flatMap((raw) => {
-    const lower = raw.slice(0, 120).trim().toLowerCase().replace(/\s+/g, " ");
-    if (!lower) return [];
-    const aliased = GENERATOR_FIELD_ALIASES.get(lower) ?? lower;
-    const creature = normalizeCreatureCue(aliased);
+    const trimmed = raw.slice(0, 120).trim();
+    if (!trimmed) return [];
+    const creature = normalizeCreatureCue(trimmed);
     if (creature.length) return creature;
-    const artwork = normalizeArtworkCue(aliased);
-    return artwork ? [artwork] : [aliased];
+    const artwork = normalizeArtworkCue(trimmed);
+    return artwork ? [artwork] : [];
   });
 }
 
@@ -58,7 +56,7 @@ export function selectIllustration(
     subject.labels?.slice(0, 24).map((label) => label.slice(0, 120)) ?? [];
   const structuredCues = normalizeStructuredCues(subject.cues);
   const title = subject.title?.slice(0, 240);
-  if (["character", "npc", "person", "villain"].includes(type)) {
+  if (["character", "npc", "person", "villain", "bbeg"].includes(type)) {
     return matchArtwork(assets, {
       type: "npc",
       genre,
@@ -97,12 +95,16 @@ export function selectIllustration(
       "temple",
       "forest",
       "region",
+      "social-hub",
+      "ship",
     ].includes(type)
   )
     return null;
   const cues = partitionVisualCues("location", [
     ...structuredCues,
-    ...extractVisualCueTokens([type, title, ...labels]),
+    ...normalizeKnownArtworkCues(
+      extractVisualCueTokens([type, title, ...labels]),
+    ),
   ]);
   return matchArtwork(assets, { type: "location", genre, ...cues });
 }
