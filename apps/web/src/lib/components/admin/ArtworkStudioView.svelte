@@ -87,7 +87,7 @@
   let id = $state("");
   let alt = $state("");
   let prompt = $state("");
-  let quality = $state<ArtworkQuality>("high");
+  let quality = $state<ArtworkQuality>("medium");
   let cropX = $state("");
   let cropY = $state("");
   let variantIndex = $state(0);
