@@ -6,6 +6,7 @@ import { createRawSnippet, tick, type Snippet } from "svelte";
 import SEOGeneratorLayout from "./SEOGeneratorLayout.svelte";
 import { themeStore } from "#lib/stores/theme.svelte.js";
 import { publicThemeStore } from "#lib/stores/public-theme.svelte.js";
+import * as libraryArtwork from "#lib/services/library-artwork";
 import { runShellCtaHandler } from "./marketing-shell";
 
 const noopSnippet = (() => {}) as unknown as Snippet;
@@ -2235,6 +2236,101 @@ describe("SEOGeneratorLayout Theming Sync", () => {
           "https://assets.codexcryptica.com/adventure-artwork/npc-fantasy-traveller-02-display-ebc65926c657.webp",
         );
       });
+    });
+
+    it("does not flash or re-resolve LibraryPicture when curatedCues update before the next Generate (#5997)", async () => {
+      const resolveSpy = vi.spyOn(libraryArtwork, "resolveLibraryArt");
+      const baseResult = {
+        type: "character" as const,
+        summary: "A sharp-eyed merchant.",
+        content: "Keeps a meticulous ledger.",
+        lore: "",
+        labels: ["npc"],
+        visualCues: ["male", "adult"],
+        status: "draft" as const,
+      };
+      const generate = vi
+        .fn()
+        // Initial on-mount seed draft (example draft, LibraryPicture hidden)
+        .mockResolvedValueOnce({ ...baseResult, title: "Seed Merchant" })
+        // Explicit generation #1
+        .mockResolvedValueOnce({ ...baseResult, title: "Kaelen Vance" })
+        // Explicit generation #2
+        .mockResolvedValueOnce({
+          ...baseResult,
+          title: "Lyra Thorne",
+          summary: "An arcane scholar.",
+          content: "Carries a glowing astrolabe.",
+          visualCues: ["female", "adult"],
+        })
+        // Explicit generation #3
+        .mockResolvedValue({ ...baseResult, title: "Bramwell Ash" });
+
+      const baseProps = {
+        canonicalPath: "/generators/npc",
+        theme: "Classic Fantasy",
+        curatedCues: ["merchant"],
+        generate,
+        formFields: noopSnippet,
+      };
+
+      try {
+        const { rerender } = render(SEOGeneratorLayout, { props: baseProps });
+
+        await vi.waitFor(() => {
+          expect(
+            document
+              .querySelector("#generate-button")
+              ?.hasAttribute("disabled"),
+          ).toBe(false);
+        });
+        await fireEvent.click(document.querySelector("#generate-button")!);
+
+        await vi.waitFor(() => {
+          expect(document.querySelector("img")).not.toBeNull();
+        });
+        const firstImg = document.querySelector("img");
+        expect(resolveSpy).toHaveBeenCalledTimes(1);
+        expect(resolveSpy).toHaveBeenLastCalledWith(
+          expect.objectContaining({ cues: ["merchant"] }),
+          "Classic Fantasy",
+          "illustrations-first",
+        );
+
+        // Simulate keystrokes in campaignContext producing a fresh curatedCues array,
+        // and changing form cues before clicking Generate again.
+        await rerender({ ...baseProps, curatedCues: ["merchant"] });
+        await rerender({ ...baseProps, curatedCues: ["wizard"] });
+        await tick();
+
+        expect(resolveSpy).toHaveBeenCalledTimes(1);
+        expect(document.querySelector("img")).toBe(firstImg);
+
+        // Clicking Generate again picks up the new curatedCues.
+        await fireEvent.click(document.querySelector("#generate-button")!);
+
+        await vi.waitFor(() => {
+          expect(resolveSpy).toHaveBeenCalledTimes(2);
+        });
+        expect(resolveSpy).toHaveBeenLastCalledWith(
+          expect.objectContaining({ cues: ["wizard"] }),
+          "Classic Fantasy",
+          "illustrations-first",
+        );
+
+        // Empty curatedCues omit cues from subject and still do not re-resolve on re-render.
+        await rerender({ ...baseProps, curatedCues: [] });
+        await tick();
+        expect(resolveSpy).toHaveBeenCalledTimes(2);
+
+        await fireEvent.click(document.querySelector("#generate-button")!);
+        await vi.waitFor(() => {
+          expect(resolveSpy).toHaveBeenCalledTimes(3);
+        });
+        expect(resolveSpy.mock.calls[2][0]).not.toHaveProperty("cues");
+      } finally {
+        resolveSpy.mockRestore();
+      }
     });
   });
 });

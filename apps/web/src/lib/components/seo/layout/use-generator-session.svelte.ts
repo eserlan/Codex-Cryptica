@@ -1,5 +1,5 @@
 import { getCalendarTwistHandoffLayout as getGeneratorHandoffLayout } from "../generator-calendar-twist-handoff";
-import { tick } from "svelte";
+import { tick, untrack } from "svelte";
 import { browser } from "$app/env";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
 import { onlineStatus } from "#lib/stores/online.svelte.js";
@@ -39,6 +39,7 @@ export interface GeneratorSessionInputs {
   getDocumentLayout: () => DocumentLayout;
   getContextSelection: () => ContextSelection;
   getOutputCard: () => HTMLElement | null;
+  getCuratedCues?: () => readonly string[];
   generate: (opts: {
     useAI: boolean;
     onPreview?: (preview: GeneratorOutput) => void;
@@ -65,6 +66,7 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
   // finishes. Keep the loading overlay only until that first preview arrives.
   let hasStreamedPreview = $state(false);
   let generatedData = $state<GeneratorOutput | null>(null);
+  let generatedCues = $state.raw<readonly string[]>([]);
   let isExampleDraft = $state(false);
   let errorMessage = $state<string | null>(null);
   let useAI = $state(inputs.getInitialUseAI?.() ?? true);
@@ -86,11 +88,16 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
   const isBusy = $derived(isGenerating || isAutoDrafting);
   const showOutputLoading = $derived(isBusy && !hasStreamedPreview);
 
+  function snapshotCuratedCues(): readonly string[] {
+    return untrack(() => [...(inputs.getCuratedCues?.() ?? [])]);
+  }
+
   function applyInitialDraftState(
     draft: GeneratorOutput | null,
     isUserGenerated: boolean,
   ) {
     generatedData = draft;
+    generatedCues = draft && isUserGenerated ? snapshotCuratedCues() : [];
     userGenerated = isUserGenerated;
     userGenerationSucceeded = isUserGenerated;
     isExampleDraft = !isUserGenerated;
@@ -263,6 +270,7 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
   async function handleGenerate(options: RunOptions = {}) {
     if (isGenerating) return;
     const report = beginObservation(options, inputs.beginDemand);
+    const runCues = snapshotCuratedCues();
     const requestId = ++generationRunId;
     const requestPath = inputs.getCanonicalPath();
     const isCurrentRequest = () =>
@@ -286,6 +294,7 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
       const onPreview = (preview: GeneratorOutput) => {
         if (!isCurrentRequest()) return;
         generatedData = preview;
+        generatedCues = runCues;
         isExampleDraft = false;
         hasStreamedPreview = true;
       };
@@ -304,6 +313,7 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
 
       if (!isCurrentRequest()) return;
       generatedData = result;
+      generatedCues = runCues;
       userGenerationSucceeded = true;
       isExampleDraft = false;
       resultVersion += 1;
@@ -342,6 +352,9 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
     },
     get generatedData() {
       return generatedData;
+    },
+    get generatedCues() {
+      return generatedCues;
     },
     get isExampleDraft() {
       return isExampleDraft;

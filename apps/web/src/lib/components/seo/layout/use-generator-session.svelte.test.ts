@@ -38,16 +38,24 @@ function setup(
     supportsStreaming?: boolean;
     generatorType?: string;
     documentLayout?: { content: string; lore: string };
+    curatedCues?: string[];
+    initialDraft?: typeof output | null;
+    initialDraftIsUserGenerated?: boolean;
   } = {},
 ) {
   const generate = options.generate ?? vi.fn(async () => output);
   let canonicalPath = $state("/generators/npc");
+  let curatedCues = $state(options.curatedCues ?? []);
+  let initialDraft = $state<typeof output | null>(options.initialDraft ?? null);
+  let initialDraftIsUserGenerated = $state(
+    options.initialDraftIsUserGenerated ?? false,
+  );
   let session!: ReturnType<typeof useGeneratorSession>;
   const cleanup = $effect.root(() => {
     session = useGeneratorSession({
       getCanonicalPath: () => canonicalPath,
-      getInitialDraft: () => null,
-      getInitialDraftIsUserGenerated: () => false,
+      getInitialDraft: () => initialDraft,
+      getInitialDraftIsUserGenerated: () => initialDraftIsUserGenerated,
       getAutoGenerateExplicit: () => options.autoGenerateExplicit ?? true,
       getAiModeRequired: () => options.aiModeRequired ?? false,
       getSupportsStreaming: () => options.supportsStreaming ?? false,
@@ -57,6 +65,7 @@ function setup(
         options.documentLayout ?? { content: "Body", lore: "Lore" },
       getContextSelection: () => ({ entities: [], trimmed: false }) as never,
       getOutputCard: () => null,
+      getCuratedCues: () => curatedCues,
       beginDemand: options.beginDemand,
       generate: generate as never,
     });
@@ -68,6 +77,15 @@ function setup(
     cleanup,
     setCanonicalPath(path: string) {
       canonicalPath = path;
+      flushSync();
+    },
+    setCuratedCues(cues: string[]) {
+      curatedCues = cues;
+      flushSync();
+    },
+    setInitialDraft(draft: typeof output | null, isUserGenerated: boolean) {
+      initialDraft = draft;
+      initialDraftIsUserGenerated = isUserGenerated;
       flushSync();
     },
   };
@@ -570,6 +588,73 @@ describe("useGeneratorSession", () => {
         visualCues: ["female", "ranger", "young"],
       }),
     );
+  });
+
+  it("snapshots curatedCues on generation and ignores cue changes until the next Generate (#5997)", async () => {
+    const generate = vi
+      .fn()
+      .mockResolvedValueOnce(output)
+      .mockRejectedValueOnce(new Error("network error"))
+      .mockResolvedValueOnce({ ...output, title: "Second" });
+    const ctx = setup({
+      generate,
+      curatedCues: ["merchant", "elf"],
+    });
+    cleanup = ctx.cleanup;
+
+    await ctx.session.handleGenerate();
+    expect(ctx.session.generatedCues).toEqual(["merchant", "elf"]);
+
+    // Subsequent edits to form cues or replaceOutput must not mutate frozen cues.
+    ctx.setCuratedCues(["blacksmith", "dwarf"]);
+    expect(ctx.session.generatedCues).toEqual(["merchant", "elf"]);
+
+    ctx.session.replaceOutput({ ...output, title: "Edited" });
+    expect(ctx.session.generatedCues).toEqual(["merchant", "elf"]);
+
+    // A failed retry before any preview leaves the displayed result's cues intact.
+    await ctx.session.handleGenerate();
+    expect(ctx.session.generatedCues).toEqual(["merchant", "elf"]);
+
+    // The next successful generation picks up the updated cues.
+    await ctx.session.handleGenerate();
+    expect(ctx.session.generatedCues).toEqual(["blacksmith", "dwarf"]);
+  });
+
+  it("snapshots curatedCues on streaming previews and user-generated initial drafts without tracking later cue edits (#5997)", async () => {
+    let previewCues: readonly string[] = [];
+    const ctx = setup({
+      supportsStreaming: true,
+      curatedCues: ["assassin"],
+      initialDraft: { ...output, title: "Example" },
+      initialDraftIsUserGenerated: false,
+      generate: vi.fn(
+        async (opts: { onPreview?: (p: typeof output) => void }) => {
+          opts.onPreview?.({ ...output, title: "Preview" });
+          previewCues = [...ctx.session.generatedCues];
+          return { ...output, title: "Final" };
+        },
+      ),
+    });
+    cleanup = ctx.cleanup;
+
+    expect(ctx.session.generatedCues).toEqual([]);
+
+    // Async user-generated draft (e.g. remix) snapshots cues at that moment.
+    ctx.setInitialDraft({ ...output, title: "Remixed" }, true);
+    expect(ctx.session.generatedCues).toEqual(["assassin"]);
+
+    ctx.setCuratedCues(["wizard", "human"]);
+    expect(ctx.session.generatedCues).toEqual(["assassin"]);
+
+    await ctx.session.handleGenerate();
+    expect(previewCues).toEqual(["wizard", "human"]);
+    expect(ctx.session.generatedCues).toEqual(["wizard", "human"]);
+
+    // Navigating to a new page with an example draft resets generatedCues.
+    ctx.setInitialDraft({ ...output, title: "Next Example" }, false);
+    ctx.setCanonicalPath("/generators/tavern");
+    expect(ctx.session.generatedCues).toEqual([]);
   });
 });
 
