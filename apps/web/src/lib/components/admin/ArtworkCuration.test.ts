@@ -1380,4 +1380,72 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
       expect.any(AbortSignal),
     );
   });
+
+  it("preserves all categorized cues on dense (>24-cue) gaps and blocks publish until trimmed", async () => {
+    const services = makeServices([
+      {
+        gapKey: "gap-dense-34",
+        environment: "production",
+        genre: "cyberpunk",
+        type: "npc",
+        requestedCues: Array.from(
+          { length: 16 },
+          (_, i) => `role-variant-${i}`,
+        ),
+        demographicCues: ["female", "adult"],
+        featureCues: ["wire-glasses", "scarred", "hooded", "cyber-arm"],
+        settingCues: ["alley-wall", "culvert", "market", "neon-street"],
+        moodCues: ["neon-lit", "tense", "ominous", "quiet"],
+        timeCues: ["night", "rain", "foggy", "midnight"],
+        matchedAssetId: null,
+        outcome: "missing",
+        hits: 1,
+        status: "open",
+        firstSeenAt: "2026-12-15T00:00:00Z",
+        lastSeenAt: "2026-12-15T00:00:00Z",
+      },
+    ]);
+    render(ArtworkCuration, {
+      props: {
+        token: "secret-token",
+        gapsService: services.gapsService,
+        catalogueService: services.catalogueService,
+        studioService: services.studioService,
+        aliasesService: services.aliasesService,
+        storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+        identityStorage: memoryStorage(),
+      },
+    });
+
+    await screen.findByTestId("gap-row");
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Generate in Studio" }),
+    );
+    await screen.findByTestId("artwork-studio-view");
+
+    expect((screen.getByLabelText("Mood cues") as HTMLInputElement).value).toBe(
+      "neon-lit, tense, ominous, quiet",
+    );
+    expect((screen.getByLabelText("Time cues") as HTMLInputElement).value).toBe(
+      "night, rain, foggy, midnight",
+    );
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Too many cues (34/24 max)",
+    );
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Generate Image" }),
+    );
+    await screen.findByTestId("studio-preview");
+    const publishBtn = screen.getByRole("button", {
+      name: "Publish to Catalogue",
+    }) as HTMLButtonElement;
+    expect(publishBtn.disabled).toBe(true);
+
+    await fireEvent.input(screen.getByLabelText("Primary cues"), {
+      target: { value: "role-variant-0, role-variant-1" },
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(publishBtn.disabled).toBe(false);
+  });
 });

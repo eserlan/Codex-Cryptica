@@ -173,7 +173,6 @@ export function gapToStudioSeed(gap: ArtworkGapRow): StudioSeed {
     : [];
   for (const cue of demographicCues) seen.add(cue);
 
-  let remaining = Math.max(0, 24 - seen.size);
   const takeDisjoint = (
     persisted: readonly string[] | undefined,
     fallback: readonly string[],
@@ -181,14 +180,12 @@ export function gapToStudioSeed(gap: ArtworkGapRow): StudioSeed {
     allowCue?: (cue: string) => boolean,
   ): string[] => {
     const out: string[] = [];
-    const cap = Math.min(categoryCap, remaining);
     for (const cue of [...(persisted ?? []), ...fallback]) {
-      if (out.length >= cap) break;
+      if (out.length >= categoryCap) break;
       if (seen.has(cue) || (allowCue && !allowCue(cue))) continue;
       seen.add(cue);
       out.push(cue);
     }
-    remaining -= out.length;
     return out;
   };
 

@@ -465,5 +465,39 @@ describe("NPC feature cue placement", () => {
         }),
       ).ok,
     ).toBe(true);
+
+    // Dense >24-cue gap preserves all persisted categories instead of dropping mood/time cues
+    const denseNpc = gapToStudioSeed({
+      ...baseGap,
+      gapKey: "gap-npc-dense",
+      type: "npc",
+      requestedCues: Array.from({ length: 16 }, (_, i) => `role-variant-${i}`),
+      demographicCues: ["female", "adult"],
+      featureCues: ["wire-glasses", "scarred", "hooded", "cyber-arm"],
+      settingCues: ["alley-wall", "culvert", "market", "neon-street"],
+      moodCues: ["neon-lit", "tense", "ominous", "quiet"],
+      timeCues: ["night", "rain", "foggy", "midnight"],
+    });
+    expect(denseNpc.moodCues).toEqual([
+      "neon-lit",
+      "tense",
+      "ominous",
+      "quiet",
+    ]);
+    expect(denseNpc.timeCues).toEqual(["night", "rain", "foggy", "midnight"]);
+    const denseNpcId = nextFreeId(denseNpc, new Set());
+    expect(
+      checkStudioAsset(
+        buildStudioCatalogueAsset({
+          seed: denseNpc,
+          id: denseNpcId,
+          alt: suggestedAlt(denseNpc),
+          prompt: housePrompt(denseNpc),
+          date: "2026-12-15",
+          ...makePreviewDisplay(denseNpcId, "portrait"),
+        }),
+        new Set(),
+      ),
+    ).toContain("Too many cues");
   });
 });
