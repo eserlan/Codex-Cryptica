@@ -1,20 +1,17 @@
 /**
- * Cross-layer contract test (#5963): wires Studio helpers + ArtworkCurationService
- * + ArtworkVocabularyService through CORS preflight & handleAdminRoutes
- * (`/identity`, `/generate`, `/assets`, `/vocabulary/assets`) into node:sqlite D1.
+ * Cross-layer contract test (#5963): wires Studio helpers + ArtworkStudioService
+ * + ArtworkCatalogueService through CORS preflight & handleAdminRoutes
+ * (`/identity`, `/generate`, `/assets`, `/catalogue/assets`) into node:sqlite D1.
  */
 import { readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
+import type { ProposalIdentityContextData } from "schema";
 import {
   NPC_VISUAL_IDENTITY_PROMPT_VERSION,
   matchArtwork,
   parseCatalogue,
 } from "@codex/adventure-artwork-engine";
-import {
-  requestedIdentityContext,
-  type ArtProposal,
-} from "@codex/adventure-artwork-engine/curation";
 import {
   handleAdminRoutes,
   type AdminRouteDeps,
@@ -22,29 +19,30 @@ import {
 import type { AdminArtworkEnv } from "../../../../../workers/oracle-proxy/src/admin-artwork";
 import { handleCorsPreflight } from "../../../../../workers/oracle-proxy/src/cors";
 import { Bucket } from "../../../../../workers/oracle-proxy/src/__tests__/r2-memory-bucket";
+import { ArtworkCatalogueService } from "./artwork-catalogue";
 import {
-  ArtworkCurationService,
-  catalogueEntry,
+  ArtworkStudioService,
+  buildStudioCatalogueAsset,
   nextFreeId,
   planNpcHousePrompt,
-} from "./artwork-curation";
+  studioSeedToProposal,
+  type StudioSeed,
+} from "./artwork-studio";
 import {
   defaultIdentityReview,
   toIntendedIdentityProvenance,
   toNpcIdentityCandidate,
   toVisualIdentityProvenance,
 } from "./artwork-studio-identity";
-import { ArtworkVocabularyService } from "./artwork-vocabulary";
 
 const ADMIN_TOKEN = "contract-admin-token";
 const WORKER_BASE = "https://oracle-proxy.test";
 const ORIGIN = "https://staging.codexcryptica.com";
 const MIGRATIONS = [
-  "0006_artwork_candidate_words.sql",
   "0008_artwork_vocabulary_admin.sql",
   "0009_artwork_catalogue_assets.sql",
   "0010_artwork_catalogue_source.sql",
-  "0011_artwork_candidate_source.sql",
+  "0013_artwork_gaps.sql",
 ];
 
 const FILIPINO_IDENTITY = {
@@ -57,26 +55,56 @@ const FILIPINO_IDENTITY = {
   attireAndAccessories: "tailored charcoal blazer over crisp collar",
 };
 
-function apoloniaProposal(): ArtProposal {
+function requestedIdentityContext(
+  facet: "nationality" | "complexion",
+  value: string,
+): ProposalIdentityContextData {
+  return {
+    version: 1,
+    variantMode: "requested-identity",
+    signalOrigin: "public-generator",
+    representativeVariantSuggested: false,
+    nonDeterministicContext: true,
+    facets: {
+      nationality:
+        facet === "nationality"
+          ? { requirement: "requested", values: [value], status: "explicit" }
+          : { requirement: "unknown", values: [], status: "unspecified" },
+      culturalHeritage: {
+        requirement: "unknown",
+        values: [],
+        status: "unspecified",
+      },
+      complexion:
+        facet === "complexion"
+          ? { requirement: "requested", value, status: "explicit" }
+          : { requirement: "unknown", value: null, status: "unspecified" },
+      hairColour: {
+        requirement: "unknown",
+        values: [],
+        status: "unspecified",
+      },
+      hairTexture: {
+        requirement: "unknown",
+        value: null,
+        status: "unspecified",
+      },
+    },
+  };
+}
+
+function apoloniaSeed(): StudioSeed {
   return {
     key: "npc:contemporary:official:nationality:filipino",
     type: "npc",
     genre: "contemporary",
-    archetype: "official",
-    action: "generate",
-    review: "pending",
-    unmetObservations: 10,
-    coverableObservations: 10,
-    remainingObservations: 10,
-    distinctSignatures: 3,
-    lastSeenAt: "2026-12-14T00:00:00.000Z",
-    requiredPrimary: ["official"],
-    requiredDemographic: ["adult", "female"],
-    optionalCues: ["brass"],
-    evidenceSignatures: ["npc|contemporary|official|adult|female"],
-    existingArchetypeAssetIds: [],
-    variantSearchLimited: false,
-    brief: null,
+    primaryCues: ["official"],
+    demographicCues: ["adult", "female"],
+    settingCues: [],
+    moodCues: [],
+    timeCues: [],
+    featureCues: [],
+    excludes: [],
     identityContext: requestedIdentityContext("nationality", "filipino"),
   };
 }
@@ -222,7 +250,14 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
         return new Response(
           JSON.stringify({
             choices: [
-              { message: { content: JSON.stringify(FILIPINO_IDENTITY) } },
+              {
+                message: {
+                  content: JSON.stringify({
+                    ...FILIPINO_IDENTITY,
+                    speciesTraits: null,
+                  }),
+                },
+              },
             ],
             usage: { prompt_tokens: 18, completion_tokens: 24 },
           }),
@@ -243,11 +278,12 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
     const fetcher = browserCorsFetch(env, {
       fetchImpl: openAiFetch as unknown as typeof fetch,
     });
-    const curation = new ArtworkCurationService(fetcher, WORKER_BASE);
-    const vocabulary = new ArtworkVocabularyService(fetcher, WORKER_BASE);
+    const studio = new ArtworkStudioService(fetcher, WORKER_BASE);
+    const catalogue = new ArtworkCatalogueService(fetcher, WORKER_BASE);
 
-    const proposal = apoloniaProposal();
-    const planned = planNpcHousePrompt(proposal, {
+    const seed = apoloniaSeed();
+    const proposal = studioSeedToProposal(seed);
+    const planned = planNpcHousePrompt(seed, {
       catalogue: [],
       variantIndex: 0,
     });
@@ -262,7 +298,7 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
       candidate.proposal.identityContext?.facets.nationality?.values,
     ).toEqual(["filipino"]);
 
-    const enriched = await curation.enrichIdentity(ADMIN_TOKEN, {
+    const enriched = await studio.enrichIdentity(ADMIN_TOKEN, {
       ...candidate,
       reviewer: "mira",
     });
@@ -274,7 +310,7 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
     expect(capturedUserPrompts[0]).toContain("Archetype: official");
     expect(capturedUserPrompts[0]).not.toMatch(/apolonia|dizon|manila/i);
 
-    const enrichedPlan = planNpcHousePrompt(proposal, {
+    const enrichedPlan = planNpcHousePrompt(seed, {
       catalogue: [],
       variantIndex: 0,
       identity: enriched.identity!,
@@ -282,11 +318,11 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
     });
     expect(enrichedPlan.prompt).toContain("Filipino official");
 
-    const generated = await curation.generate(ADMIN_TOKEN, {
+    const generated = await studio.generate(ADMIN_TOKEN, {
       prompt: enrichedPlan.prompt,
       orientation: "portrait",
       quality: "high",
-      proposalKey: proposal.key,
+      proposalKey: seed.key,
       reviewer: "mira",
       visualIdentity: enriched.identity!,
       visualIdentityMeta: enriched.meta,
@@ -297,15 +333,15 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
       "wavy black hair pinned at the nape",
     );
 
-    const assetId = nextFreeId(proposal, new Set());
-    const display = await curation.upload(
+    const assetId = nextFreeId(seed, new Set());
+    const display = await studio.uploadVariant(
       ADMIN_TOKEN,
       assetId,
       "display",
       makeWebp(768, 1024),
       "mira",
     );
-    const preview = await curation.upload(
+    const preview = await studio.uploadVariant(
       ADMIN_TOKEN,
       assetId,
       "preview",
@@ -318,14 +354,14 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
       false,
     );
 
-    const entry = catalogueEntry({
-      proposal,
+    const entry = buildStudioCatalogueAsset({
+      seed,
       id: assetId,
       alt: "Filipino official portrait.",
       prompt: enrichedPlan.prompt,
       model: generated.model,
       intendedComposition: planned.plan.composition,
-      intendedIdentity: toIntendedIdentityProvenance(proposal.identityContext),
+      intendedIdentity: toIntendedIdentityProvenance(seed.identityContext),
       visualIdentity: toVisualIdentityProvenance(
         generated.visualIdentity!,
         generated.identityMeta!,
@@ -346,7 +382,7 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
       display,
     });
 
-    await vocabulary.addAsset(ADMIN_TOKEN, entry, { reviewer: "mira" });
+    await catalogue.save(ADMIN_TOKEN, entry, { reviewer: "mira" });
 
     const row = sqlite
       .prepare("SELECT asset FROM artwork_catalogue_assets WHERE asset_id = ?")
@@ -404,10 +440,11 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
     const fetcher = browserCorsFetch(env, {
       fetchImpl: openAiFetch as unknown as typeof fetch,
     });
-    const curation = new ArtworkCurationService(fetcher, WORKER_BASE);
-    const vocabulary = new ArtworkVocabularyService(fetcher, WORKER_BASE);
-    const proposal = apoloniaProposal();
-    const planned = planNpcHousePrompt(proposal, {
+    const studio = new ArtworkStudioService(fetcher, WORKER_BASE);
+    const catalogue = new ArtworkCatalogueService(fetcher, WORKER_BASE);
+    const seed = apoloniaSeed();
+    const proposal = studioSeedToProposal(seed);
+    const planned = planNpcHousePrompt(seed, {
       catalogue: [],
       variantIndex: 1,
     });
@@ -417,11 +454,11 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
       planned.plan.clauses,
     );
 
-    const generated = await curation.generate(ADMIN_TOKEN, {
+    const generated = await studio.generate(ADMIN_TOKEN, {
       prompt: planned.prompt,
       orientation: "portrait",
       quality: "high",
-      proposalKey: proposal.key,
+      proposalKey: seed.key,
       npcCandidate: candidate,
     });
     expect(generated.visualIdentity).toBeNull();
@@ -429,31 +466,29 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
     expect(generated.prompt).toContain("Filipino official");
     expect(capturedImagePrompts[0]).toContain("Filipino official");
 
-    const assetId = nextFreeId(proposal, new Set());
-    const display = await curation.upload(
+    const assetId = nextFreeId(seed, new Set());
+    const display = await studio.uploadVariant(
       ADMIN_TOKEN,
       assetId,
       "display",
       makeWebp(768, 1024),
     );
-    const preview = await curation.upload(
+    const preview = await studio.uploadVariant(
       ADMIN_TOKEN,
       assetId,
       "preview",
       makeWebp(240, 320),
     );
-    await vocabulary.addAsset(
+    await catalogue.save(
       ADMIN_TOKEN,
-      catalogueEntry({
-        proposal,
+      buildStudioCatalogueAsset({
+        seed,
         id: assetId,
         alt: "Filipino official fallback portrait.",
         prompt: generated.prompt!,
         model: generated.model,
         intendedComposition: planned.plan.composition,
-        intendedIdentity: toIntendedIdentityProvenance(
-          proposal.identityContext,
-        ),
+        intendedIdentity: toIntendedIdentityProvenance(seed.identityContext),
         visualIdentity: toVisualIdentityProvenance(
           null,
           generated.identityMeta!,
@@ -492,10 +527,12 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
             ? {
                 ...FILIPINO_IDENTITY,
                 complexionAndMarks: "pale porcelain skin",
+                speciesTraits: null,
               }
             : {
                 ...FILIPINO_IDENTITY,
                 complexionAndMarks: "warm olive skin with fine laugh lines",
+                speciesTraits: null,
               };
         return new Response(
           JSON.stringify({
@@ -511,18 +548,18 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
       }
       throw new Error(`Unexpected upstream URL: ${url}`);
     });
-    const curation = new ArtworkCurationService(
+    const studio = new ArtworkStudioService(
       browserCorsFetch(env, {
         fetchImpl: repairFetch as unknown as typeof fetch,
       }),
       WORKER_BASE,
     );
 
-    const explicitProposal: ArtProposal = {
-      ...apoloniaProposal(),
+    const explicitSeed: StudioSeed = {
+      ...apoloniaSeed(),
       key: "npc:fantasy:elf+official:complexion:olive",
       genre: "fantasy",
-      requiredPrimary: ["elf", "official"],
+      primaryCues: ["elf", "official"],
       identityContext: {
         ...requestedIdentityContext("complexion", "olive"),
         facets: {
@@ -535,7 +572,7 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
         },
       },
     };
-    const planned = planNpcHousePrompt(explicitProposal, {
+    const planned = planNpcHousePrompt(explicitSeed, {
       catalogue: [],
       variantIndex: 0,
     });
@@ -543,12 +580,12 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
       "adult female elf British and Filipino official",
     );
     const candidate = toNpcIdentityCandidate(
-      explicitProposal,
+      studioSeedToProposal(explicitSeed),
       planned.plan.composition,
       planned.plan.clauses,
     );
 
-    const repaired = await curation.enrichIdentity(ADMIN_TOKEN, candidate);
+    const repaired = await studio.enrichIdentity(ADMIN_TOKEN, candidate);
     expect(repaired.status).toBe("ready");
     expect(repaired.identity?.complexionAndMarks).toContain("olive");
     expect(repairFetch).toHaveBeenCalledTimes(2);
@@ -564,6 +601,7 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
                   content: JSON.stringify({
                     ...FILIPINO_IDENTITY,
                     complexionAndMarks: "pale porcelain skin",
+                    speciesTraits: null,
                   }),
                 },
               },
@@ -572,22 +610,22 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
           { status: 200, headers: { "Content-Type": "application/json" } },
         ),
     );
-    const badCuration = new ArtworkCurationService(
+    const badStudio = new ArtworkStudioService(
       browserCorsFetch(env, { fetchImpl: badFetch as unknown as typeof fetch }),
       WORKER_BASE,
     );
-    const unresolved = await badCuration.enrichIdentity(ADMIN_TOKEN, candidate);
+    const unresolved = await badStudio.enrichIdentity(ADMIN_TOKEN, candidate);
     expect(unresolved).toMatchObject({
       status: "fallback",
       identity: null,
       meta: { source: "fallback", fallbackReason: "validation-failed" },
     });
     await expect(
-      badCuration.generate(ADMIN_TOKEN, {
+      badStudio.generate(ADMIN_TOKEN, {
         prompt: planned.prompt,
         orientation: "portrait",
         quality: "high",
-        proposalKey: explicitProposal.key,
+        proposalKey: explicitSeed.key,
         npcCandidate: candidate,
         visualIdentity: {
           ...FILIPINO_IDENTITY,
@@ -599,7 +637,7 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
 
     // Direct PII / freeform prose inside identityContext is rejected with 400 INVALID_REQUEST
     await expect(
-      curation.enrichIdentity(ADMIN_TOKEN, {
+      studio.enrichIdentity(ADMIN_TOKEN, {
         ...candidate,
         proposal: {
           ...candidate.proposal,
@@ -612,12 +650,16 @@ describe("identity-context enrichment & reviewed catalogue metadata cross-layer 
     ).rejects.toMatchObject({ status: 400 });
 
     // Legacy promptVersion: 1 NPC catalogue entry parses cleanly alongside #5963 entries
-    const legacyPlan = planNpcHousePrompt(
-      { ...apoloniaProposal(), identityContext: undefined },
-      { catalogue: [], variantIndex: 0 },
-    );
-    const legacyEntry = catalogueEntry({
-      proposal: { ...apoloniaProposal(), identityContext: undefined },
+    const legacySeed: StudioSeed = {
+      ...apoloniaSeed(),
+      identityContext: undefined,
+    };
+    const legacyPlan = planNpcHousePrompt(legacySeed, {
+      catalogue: [],
+      variantIndex: 0,
+    });
+    const legacyEntry = buildStudioCatalogueAsset({
+      seed: legacySeed,
       id: "npc-contemporary-official-99",
       alt: "Legacy NPC portrait.",
       prompt: legacyPlan.prompt,

@@ -15,6 +15,7 @@ import { ARTWORK_GENRES } from "./genres";
 import { validMonsterIdentity } from "./monster-matching";
 import {
   INTENDED_IDENTITY_MAX_BYTES,
+  IntendedPortraitCompositionSchema,
   IntendedPortraitIdentitySchema,
   NPC_VISUAL_IDENTITY_FALLBACK_REASONS,
   NPC_VISUAL_IDENTITY_MAX_BYTES,
@@ -28,6 +29,7 @@ import {
   REVIEWED_IDENTITY_STATES,
   ReviewedIdentityVisibleFeaturesSchema,
   ReviewedPortraitIdentitySchema,
+  type IntendedPortraitComposition,
   type IntendedPortraitIdentity,
   type NpcVisualIdentity,
   type NpcVisualIdentityFallbackReason,
@@ -41,6 +43,7 @@ import {
 
 export {
   INTENDED_IDENTITY_MAX_BYTES,
+  IntendedPortraitCompositionSchema,
   IntendedPortraitIdentitySchema,
   NPC_VISUAL_IDENTITY_FALLBACK_REASONS,
   NPC_VISUAL_IDENTITY_MAX_BYTES,
@@ -54,6 +57,7 @@ export {
   REVIEWED_IDENTITY_STATES,
   ReviewedIdentityVisibleFeaturesSchema,
   ReviewedPortraitIdentitySchema,
+  type IntendedPortraitComposition,
   type IntendedPortraitIdentity,
   type NpcVisualIdentity,
   type NpcVisualIdentityFallbackReason,
@@ -247,21 +251,7 @@ function validateDisplayVariant(
   }
 }
 
-export const IntendedPortraitCompositionSchema = z
-  .object({
-    pose: cue.optional(),
-    framing: cue.optional(),
-    cameraAngle: cue.optional(),
-    expression: cue.optional(),
-    age: cue.optional(),
-    physique: cue.optional(),
-    genderPresentation: cue.optional(),
-    lightingMood: cue.optional(),
-  })
-  .strict();
-export type IntendedPortraitComposition = z.infer<
-  typeof IntendedPortraitCompositionSchema
->;
+// IntendedPortraitCompositionSchema imported from ./portrait-identity-schema
 
 function validateNpcIdentityMetadata(
   asset: {

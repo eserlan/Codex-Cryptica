@@ -1,8 +1,8 @@
 /**
- * Cross-layer contract test (#5955): wires real `@codex/adventure-artwork-engine/curation`
- * + real `ArtworkCurationService` + `ArtworkVocabularyService` + `catalogueEntry`
- * through CORS preflight & `handleAdminRoutes` (`/identity`, `/generate`, `/assets`,
- * `/vocabulary/assets`) backed by in-memory R2 and `node:sqlite` D1.
+ * Cross-layer contract test (#5955): wires Studio helpers + `ArtworkStudioService`
+ * + `ArtworkCatalogueService` through CORS preflight & `handleAdminRoutes`
+ * (`/identity`, `/generate`, `/assets`, `/catalogue/assets`) backed by
+ * in-memory R2 and `node:sqlite` D1.
  */
 import { readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
@@ -11,7 +11,6 @@ import {
   NPC_VISUAL_IDENTITY_PROMPT_VERSION,
   parseCatalogue,
 } from "@codex/adventure-artwork-engine";
-import type { ArtProposal } from "@codex/adventure-artwork-engine/curation";
 import {
   handleAdminRoutes,
   type AdminRouteDeps,
@@ -19,49 +18,42 @@ import {
 import type { AdminArtworkEnv } from "../../../../../workers/oracle-proxy/src/admin-artwork";
 import { handleCorsPreflight } from "../../../../../workers/oracle-proxy/src/cors";
 import { Bucket } from "../../../../../workers/oracle-proxy/src/__tests__/r2-memory-bucket";
+import { ArtworkCatalogueService } from "./artwork-catalogue";
 import {
-  ArtworkCurationService,
-  catalogueEntry,
+  ArtworkStudioService,
+  buildStudioCatalogueAsset,
   nextFreeId,
   planNpcHousePrompt,
-} from "./artwork-curation";
+  studioSeedToProposal,
+  type StudioSeed,
+} from "./artwork-studio";
 import {
   toNpcIdentityCandidate,
   toVisualIdentityProvenance,
 } from "./artwork-studio-identity";
-import { ArtworkVocabularyService } from "./artwork-vocabulary";
 
 const ADMIN_TOKEN = "contract-admin-token";
 const OPENAI_KEY = "sk-contract-test";
 const WORKER_BASE = "https://oracle-proxy.test";
 const ORIGIN = "https://staging.codexcryptica.com";
 const MIGRATIONS = [
-  "0006_artwork_candidate_words.sql",
   "0008_artwork_vocabulary_admin.sql",
   "0009_artwork_catalogue_assets.sql",
   "0010_artwork_catalogue_source.sql",
-  "0011_artwork_candidate_source.sql",
+  "0013_artwork_gaps.sql",
 ];
 
-const PIRATE_PROPOSAL: ArtProposal = {
+const PIRATE_SEED: StudioSeed = {
   key: "npc:pirate:official",
   type: "npc",
   genre: "pirate",
-  archetype: "official",
-  action: "generate",
-  review: "pending",
-  unmetObservations: 5,
-  coverableObservations: 5,
-  remainingObservations: 5,
-  distinctSignatures: 2,
-  lastSeenAt: "2026-04-01T00:00:00.000Z",
-  requiredPrimary: ["official"],
-  requiredDemographic: [],
-  optionalCues: ["brass"],
-  evidenceSignatures: ["npc|pirate|official|brass"],
-  existingArchetypeAssetIds: [],
-  variantSearchLimited: false,
-  brief: null,
+  primaryCues: ["official"],
+  demographicCues: [],
+  settingCues: [],
+  moodCues: [],
+  timeCues: [],
+  featureCues: [],
+  excludes: [],
 };
 
 const VALID_IDENTITY = {
@@ -249,7 +241,16 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
       if (url.endsWith("/chat/completions")) {
         return new Response(
           JSON.stringify({
-            choices: [{ message: { content: JSON.stringify(VALID_IDENTITY) } }],
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    ...VALID_IDENTITY,
+                    speciesTraits: null,
+                  }),
+                },
+              },
+            ],
             usage: { prompt_tokens: 10, completion_tokens: 20 },
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
@@ -267,20 +268,20 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
     const fetcher = browserCorsFetch(env, {
       fetchImpl: openAiFetch as unknown as typeof fetch,
     });
-    const curation = new ArtworkCurationService(fetcher, WORKER_BASE);
-    const vocabulary = new ArtworkVocabularyService(fetcher, WORKER_BASE);
+    const studio = new ArtworkStudioService(fetcher, WORKER_BASE);
+    const catalogue = new ArtworkCatalogueService(fetcher, WORKER_BASE);
 
-    const planned = planNpcHousePrompt(PIRATE_PROPOSAL, {
+    const planned = planNpcHousePrompt(PIRATE_SEED, {
       catalogue: [],
       variantIndex: 0,
     });
     const candidate = toNpcIdentityCandidate(
-      PIRATE_PROPOSAL,
+      studioSeedToProposal(PIRATE_SEED),
       planned.plan.composition,
       planned.plan.clauses,
     );
 
-    const enriched = await curation.enrichIdentity(ADMIN_TOKEN, {
+    const enriched = await studio.enrichIdentity(ADMIN_TOKEN, {
       ...candidate,
       reviewer: "alice",
     });
@@ -295,17 +296,17 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
       },
     });
 
-    const enrichedPlan = planNpcHousePrompt(PIRATE_PROPOSAL, {
+    const enrichedPlan = planNpcHousePrompt(PIRATE_SEED, {
       catalogue: [],
       variantIndex: 0,
       identity: enriched.identity!,
       composition: planned.plan.composition,
     });
-    const generated = await curation.generate(ADMIN_TOKEN, {
+    const generated = await studio.generate(ADMIN_TOKEN, {
       prompt: enrichedPlan.prompt,
       orientation: "portrait",
       quality: "high",
-      proposalKey: PIRATE_PROPOSAL.key,
+      proposalKey: PIRATE_SEED.key,
       reviewer: "alice",
       visualIdentity: enriched.identity!,
       visualIdentityMeta: enriched.meta,
@@ -325,15 +326,15 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
       ),
     ).toHaveLength(1);
 
-    const assetId = nextFreeId(PIRATE_PROPOSAL, new Set());
-    const display = await curation.upload(
+    const assetId = nextFreeId(PIRATE_SEED, new Set());
+    const display = await studio.uploadVariant(
       ADMIN_TOKEN,
       assetId,
       "display",
       makeWebp(768, 1024),
       "alice",
     );
-    const preview = await curation.upload(
+    const preview = await studio.uploadVariant(
       ADMIN_TOKEN,
       assetId,
       "preview",
@@ -341,8 +342,8 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
       "alice",
     );
 
-    const entry = catalogueEntry({
-      proposal: PIRATE_PROPOSAL,
+    const entry = buildStudioCatalogueAsset({
+      seed: PIRATE_SEED,
       id: assetId,
       alt: "Harbourmaster portrait",
       prompt: enrichedPlan.prompt,
@@ -357,7 +358,7 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
       display,
     });
 
-    const added = await vocabulary.addAsset(ADMIN_TOKEN, entry, {
+    const added = await catalogue.save(ADMIN_TOKEN, entry, {
       reviewer: "alice",
     });
     expect(added.assetId).toBe(assetId);
@@ -403,47 +404,50 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
     const fetcher = browserCorsFetch(env, {
       fetchImpl: openAiFetch as unknown as typeof fetch,
     });
-    const curation = new ArtworkCurationService(fetcher, WORKER_BASE);
-    const vocabulary = new ArtworkVocabularyService(fetcher, WORKER_BASE);
+    const studio = new ArtworkStudioService(fetcher, WORKER_BASE);
+    const catalogue = new ArtworkCatalogueService(fetcher, WORKER_BASE);
 
-    const planned = planNpcHousePrompt(PIRATE_PROPOSAL, {
+    const planned = planNpcHousePrompt(PIRATE_SEED, {
       catalogue: [],
       variantIndex: 1,
     });
-    const enriched = await curation.enrichIdentity(
+    const enriched = await studio.enrichIdentity(
       ADMIN_TOKEN,
-      toNpcIdentityCandidate(PIRATE_PROPOSAL, planned.plan.composition),
+      toNpcIdentityCandidate(
+        studioSeedToProposal(PIRATE_SEED),
+        planned.plan.composition,
+      ),
     );
     expect(enriched.status).toBe("fallback");
     expect(enriched.identity).toBeNull();
     expect(enriched.meta.source).toBe("fallback");
     expect(enriched.meta.fallbackReason).toBe("upstream-error");
 
-    const generated = await curation.generate(ADMIN_TOKEN, {
+    const generated = await studio.generate(ADMIN_TOKEN, {
       prompt: planned.prompt,
       orientation: "portrait",
       quality: "high",
-      proposalKey: PIRATE_PROPOSAL.key,
+      proposalKey: PIRATE_SEED.key,
       visualIdentityMeta: enriched.meta,
     });
     expect(generated.identityMeta).toEqual(enriched.meta);
     expect(generated.visualIdentity ?? null).toBeNull();
 
-    const assetId = nextFreeId(PIRATE_PROPOSAL, new Set());
-    const display = await curation.upload(
+    const assetId = nextFreeId(PIRATE_SEED, new Set());
+    const display = await studio.uploadVariant(
       ADMIN_TOKEN,
       assetId,
       "display",
       makeWebp(768, 1024),
     );
-    const preview = await curation.upload(
+    const preview = await studio.uploadVariant(
       ADMIN_TOKEN,
       assetId,
       "preview",
       makeWebp(240, 320),
     );
-    const entry = catalogueEntry({
-      proposal: PIRATE_PROPOSAL,
+    const entry = buildStudioCatalogueAsset({
+      seed: PIRATE_SEED,
       id: assetId,
       alt: "Harbourmaster fallback portrait",
       prompt: planned.prompt,
@@ -454,7 +458,7 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
       preview,
       display,
     });
-    await vocabulary.addAsset(ADMIN_TOKEN, entry, { reviewer: "alice" });
+    await catalogue.save(ADMIN_TOKEN, entry, { reviewer: "alice" });
 
     const row = sqlite
       .prepare("SELECT asset FROM artwork_catalogue_assets WHERE asset_id = ?")
@@ -475,7 +479,16 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
       if (url.endsWith("/chat/completions")) {
         return new Response(
           JSON.stringify({
-            choices: [{ message: { content: JSON.stringify(VALID_IDENTITY) } }],
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    ...VALID_IDENTITY,
+                    speciesTraits: null,
+                  }),
+                },
+              },
+            ],
             usage: { prompt_tokens: 10, completion_tokens: 20 },
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
@@ -499,50 +512,50 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
       throw new Error(`Unexpected URL: ${url}`);
     });
 
-    const curation = new ArtworkCurationService(
+    const studio = new ArtworkStudioService(
       browserCorsFetch(env, {
         fetchImpl: openAiFetch as unknown as typeof fetch,
       }),
       WORKER_BASE,
     );
-    const planned = planNpcHousePrompt(PIRATE_PROPOSAL, {
+    const planned = planNpcHousePrompt(PIRATE_SEED, {
       catalogue: [],
       variantIndex: 0,
     });
     const candidate = toNpcIdentityCandidate(
-      PIRATE_PROPOSAL,
+      studioSeedToProposal(PIRATE_SEED),
       planned.plan.composition,
       planned.plan.clauses,
     );
 
     // Direct inline /generate on first attempt when image fails with 502
     await expect(
-      curation.generate(ADMIN_TOKEN, {
+      studio.generate(ADMIN_TOKEN, {
         prompt: planned.prompt,
         orientation: "portrait",
         quality: "high",
-        proposalKey: PIRATE_PROPOSAL.key,
+        proposalKey: PIRATE_SEED.key,
         npcCandidate: candidate,
       }),
     ).rejects.toMatchObject({ status: 502 });
 
     // Second attempt succeeds and returns identity when sent npcCandidate or pre-rolled identity
-    const second = await curation.generate(ADMIN_TOKEN, {
+    const second = await studio.generate(ADMIN_TOKEN, {
       prompt: planned.prompt,
       orientation: "portrait",
       quality: "high",
-      proposalKey: PIRATE_PROPOSAL.key,
+      proposalKey: PIRATE_SEED.key,
       npcCandidate: candidate,
     });
     expect(second.visualIdentity).toEqual(VALID_IDENTITY);
     expect(second.prompt).toContain("sharp cheekbones");
 
     // Reusing the returned identity skips LLM enrichment
-    const third = await curation.generate(ADMIN_TOKEN, {
+    const third = await studio.generate(ADMIN_TOKEN, {
       prompt: second.prompt!,
       orientation: "portrait",
       quality: "high",
-      proposalKey: PIRATE_PROPOSAL.key,
+      proposalKey: PIRATE_SEED.key,
       visualIdentity: second.visualIdentity!,
       visualIdentityMeta: second.identityMeta!,
     });
@@ -569,12 +582,12 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
         }),
     );
 
-    const planned = planNpcHousePrompt(PIRATE_PROPOSAL, {
+    const planned = planNpcHousePrompt(PIRATE_SEED, {
       catalogue: [],
       variantIndex: 0,
     });
     const candidate = toNpcIdentityCandidate(
-      PIRATE_PROPOSAL,
+      studioSeedToProposal(PIRATE_SEED),
       planned.plan.composition,
       planned.plan.clauses,
     );
@@ -599,7 +612,7 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
     expect(await listAuditEntries(bucket)).toHaveLength(0);
 
     const clientAbort = new AbortController();
-    const curation = new ArtworkCurationService(
+    const studio = new ArtworkStudioService(
       browserCorsFetch(env, {
         fetchImpl: vi.fn(
           (_url: string, init: RequestInit) =>
@@ -612,7 +625,7 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
       }),
       WORKER_BASE,
     );
-    const pending = curation.enrichIdentity(
+    const pending = studio.enrichIdentity(
       ADMIN_TOKEN,
       candidate,
       clientAbort.signal,

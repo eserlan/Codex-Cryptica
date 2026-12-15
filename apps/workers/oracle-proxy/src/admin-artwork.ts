@@ -12,8 +12,6 @@ import {
   ARTWORK_ID_PATTERN,
   ARTWORK_VARIANT_SIZES,
   ArtworkGenerateRequestSchema,
-  CurationReviewsSchema,
-  type CurationReviewState,
   type ArtworkGenerateRequest,
   artworkOrientationForId,
   normalizeAdminActor,
@@ -22,14 +20,11 @@ import {
 import { enforceAdminArtworkGenerateRateLimit } from "./rate-limiting";
 import { webpDimensions } from "./webp-dimensions";
 
-export { readJson, type AdminArtworkEnv };
+export type { AdminArtworkEnv };
 
 /**
- * Operator artwork curation (docs/plans/admin-artwork-curation.mini-spec.md).
+ * Operator artwork studio & upload (#5977).
  *
- *   GET  /api/admin/artwork/demand                 legacy + attributed rows, v4 export shape
- *   GET  /api/admin/artwork/reviews                review decisions
- *   PUT  /api/admin/artwork/reviews                replace review decisions
  *   POST /api/admin/artwork/generate               gpt-image-2, returns the image
  *   PUT  /api/admin/artwork/assets/{id}/{variant}  publish one WebP variant
  *
@@ -41,138 +36,8 @@ export const ARTWORK_IMAGE_MODEL = "gpt-image-2";
 /** Keep below Cloudflare's ~100 s edge response timeout so timeouts return CORS JSON instead of a 524 page. */
 export const GENERATE_TIMEOUT_MS = 85_000;
 const IMMUTABLE = "public, max-age=31536000, immutable";
-const REVIEWS_KEY = "admin/artwork-curation/reviews.json";
-const MAX_REVIEWS_BYTES = 256 * 1024;
-const MAX_REVIEW_BODY_BYTES = MAX_REVIEWS_BYTES + 16 * 1024;
 const MAX_GENERATE_BODY_BYTES = 16 * 1024;
-const MAX_REVIEW_WRITE_ATTEMPTS = 5;
 const OPENAI_IMAGES_URL = "https://api.openai.com/v1/images/generations";
-
-type ReviewMap = Record<string, CurationReviewState>;
-
-function parseReviewMap(input: unknown): ReviewMap | null {
-  const result = CurationReviewsSchema.safeParse(input);
-  return result.success ? result.data : null;
-}
-
-function reviewChanges(base: ReviewMap, requested: ReviewMap) {
-  const changes = new Map<string, CurationReviewState | undefined>();
-  for (const key of new Set([
-    ...Object.keys(base),
-    ...Object.keys(requested),
-  ])) {
-    if (base[key] !== requested[key]) changes.set(key, requested[key]);
-  }
-  return changes;
-}
-
-function mergeReviewChanges(
-  current: ReviewMap,
-  changes: Map<string, CurationReviewState | undefined>,
-) {
-  for (const [key, state] of changes) {
-    if (state === undefined) delete current[key];
-    else current[key] = state;
-  }
-  return current;
-}
-
-async function readStoredReviewMap(
-  object: Awaited<ReturnType<AdminArtworkEnv["BUCKET"]["get"]>>,
-): Promise<ReviewMap> {
-  if (!object) return {};
-  try {
-    return CurationReviewsSchema.parse(JSON.parse(await object.text()));
-  } catch {
-    return {};
-  }
-}
-
-async function saveReviewChanges(
-  env: AdminArtworkEnv,
-  changes: Map<string, CurationReviewState | undefined>,
-): Promise<
-  | { kind: "saved"; reviews: ReviewMap }
-  | { kind: "invalid" | "too-many" | "conflict" }
-> {
-  for (let attempt = 0; attempt < MAX_REVIEW_WRITE_ATTEMPTS; attempt++) {
-    const currentObject = await env.BUCKET.get(REVIEWS_KEY);
-    const current = await readStoredReviewMap(currentObject);
-    const merged = parseReviewMap(mergeReviewChanges(current, changes));
-    if (!merged) return { kind: "invalid" };
-    const text = JSON.stringify(merged);
-    if (new TextEncoder().encode(text).length > MAX_REVIEWS_BYTES) {
-      return { kind: "too-many" };
-    }
-    const onlyIf = currentObject
-      ? { etagMatches: currentObject.etag }
-      : { etagDoesNotMatch: "*" };
-    const saved = await env.BUCKET.put(REVIEWS_KEY, text, {
-      httpMetadata: { contentType: "application/json" },
-      onlyIf,
-    });
-    if (saved) return { kind: "saved", reviews: merged };
-  }
-  return { kind: "conflict" };
-}
-
-/** GET /api/admin/artwork/reviews */
-export async function handleAdminArtworkReviewsGet(
-  request: Request,
-  env: AdminArtworkEnv,
-): Promise<Response> {
-  const object = await env.BUCKET.get(REVIEWS_KEY);
-  if (!object) return json(request, { reviews: {} }, 200, {}, env);
-  try {
-    return json(
-      request,
-      {
-        reviews: CurationReviewsSchema.parse(JSON.parse(await object.text())),
-      },
-      200,
-      {},
-      env,
-    );
-  } catch {
-    // A damaged file must not block curation; it is replaced on next save.
-    return json(request, { reviews: {}, damaged: true }, 200, {}, env);
-  }
-}
-
-/** PUT /api/admin/artwork/reviews — body `{ reviews }`. */
-export async function handleAdminArtworkReviewsPut(
-  request: Request,
-  env: AdminArtworkEnv,
-): Promise<Response> {
-  const body = await readJson(request, MAX_REVIEW_BODY_BYTES);
-  if ("error" in body) {
-    return fail(
-      request,
-      body.error === "too-large" ? "Review body too large" : "Invalid reviews",
-      body.error === "too-large" ? 413 : 400,
-      env,
-    );
-  }
-  const input = body.value as
-    | { reviews?: unknown; baseReviews?: unknown }
-    | undefined;
-  const requested = parseReviewMap(input?.reviews);
-  const base = parseReviewMap(input?.baseReviews ?? {});
-  if (!requested || !base) return fail(request, "Invalid reviews", 400, env);
-  const result = await saveReviewChanges(env, reviewChanges(base, requested));
-  if (result.kind === "saved")
-    return json(request, { reviews: result.reviews }, 200, {}, env);
-  if (result.kind === "too-many")
-    return fail(request, "Too many reviews", 400, env);
-  if (result.kind === "invalid")
-    return fail(request, "Invalid reviews", 400, env);
-  return fail(
-    request,
-    "Review changed concurrently; reload and try again",
-    409,
-    env,
-  );
-}
 
 function isTimeoutFailure(timeoutSignal: AbortSignal, cause: unknown): boolean {
   return (

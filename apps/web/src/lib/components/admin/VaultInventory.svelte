@@ -19,8 +19,9 @@
     AdminConsoleService,
     type SuspensionMode,
   } from "#lib/services/admin/admin-console.js";
-  import { ArtworkCurationService } from "#lib/services/admin/artwork-curation.js";
-  import { ArtworkVocabularyService } from "#lib/services/admin/artwork-vocabulary.js";
+  import { ArtworkCatalogueService } from "#lib/services/admin/artwork-catalogue.js";
+  import { ArtworkGapsService } from "#lib/services/admin/artwork-gaps.js";
+  import { ArtworkStudioService } from "#lib/services/admin/artwork-studio.js";
   import {
     VaultInventoryError,
     VaultInventoryService,
@@ -33,13 +34,15 @@
   let {
     service = new VaultInventoryService(),
     consoleService = new AdminConsoleService(),
-    artworkService = new ArtworkCurationService(),
-    vocabularyService = new ArtworkVocabularyService(),
+    gapsService = new ArtworkGapsService(),
+    catalogueService = new ArtworkCatalogueService(),
+    studioService = new ArtworkStudioService(),
   }: {
     service?: VaultInventoryService;
     consoleService?: AdminConsoleService;
-    artworkService?: ArtworkCurationService;
-    vocabularyService?: ArtworkVocabularyService;
+    gapsService?: ArtworkGapsService;
+    catalogueService?: ArtworkCatalogueService;
+    studioService?: ArtworkStudioService;
   } = $props();
 
   type Tab = VaultInventoryKind | "reports" | "artwork" | "log";
@@ -298,8 +301,9 @@
       />
     {:else if loaded && activeTab === "artwork"}
       <ArtworkCuration
-        service={artworkService}
-        {vocabularyService}
+        {gapsService}
+        {catalogueService}
+        {studioService}
         token={activeToken}
       />
     {:else if loaded && activeTab === "log"}

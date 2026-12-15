@@ -33,6 +33,27 @@ export {
 export const INTENDED_IDENTITY_MAX_BYTES = 600;
 export const REVIEWED_IDENTITY_MAX_BYTES = 600;
 
+const compositionCue = z
+  .string()
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+  .max(64);
+
+export const IntendedPortraitCompositionSchema = z
+  .object({
+    pose: compositionCue.optional(),
+    framing: compositionCue.optional(),
+    cameraAngle: compositionCue.optional(),
+    expression: compositionCue.optional(),
+    age: compositionCue.optional(),
+    physique: compositionCue.optional(),
+    genderPresentation: compositionCue.optional(),
+    lightingMood: compositionCue.optional(),
+  })
+  .strict();
+export type IntendedPortraitComposition = z.infer<
+  typeof IntendedPortraitCompositionSchema
+>;
+
 export const REVIEWED_IDENTITY_STATES = [
   "approved",
   "adjusted",

@@ -1,17 +1,14 @@
-import {
-  NpcVisualIdentityProvenanceSchema,
-  NpcVisualIdentitySchema,
-  type IntendedPortraitComposition,
-  type IntendedPortraitIdentity,
-  type ReviewedPortraitIdentity,
+import type {
+  IntendedPortraitComposition,
+  IntendedPortraitIdentity,
+  NpcVisualIdentityProvenance,
+  ReviewedPortraitIdentity,
 } from "@codex/adventure-artwork-engine";
 import {
   toIntendedPortraitIdentity,
-  type ArtProposal,
   type NpcVisualIdentity,
-  type NpcVisualIdentityProvenance,
   type PortraitCompositionPlan,
-  type ProposalIdentityContext,
+  type PortraitProposalInput,
 } from "@codex/adventure-artwork-engine/curation";
 import {
   AdminNpcVisualIdentityMetaSchema,
@@ -20,8 +17,13 @@ import {
   ProposalIdentityContextSchema,
   type AdminNpcVisualIdentityMeta,
   type NpcIdentityCandidateInput,
+  type ProposalIdentityContextData,
 } from "schema";
 import type { StorageLike } from "#lib/utils/runtime-deps.js";
+
+export type StudioIdentityProposal = PortraitProposalInput & {
+  readonly key: string;
+};
 
 /**
  * Session persistence, candidate-mapping, and review-default helpers for NPC
@@ -45,8 +47,13 @@ function digestDjb2Hex(value: string): string {
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
-export function identityContextDigest(
-  identityContext: ProposalIdentityContext | undefined,
+import {
+  NpcVisualIdentityProvenanceSchema,
+  NpcVisualIdentitySchema,
+} from "@codex/adventure-artwork-engine";
+
+function identityContextDigest(
+  identityContext: ProposalIdentityContextData | undefined,
 ): string {
   return identityContext
     ? digestDjb2Hex(JSON.stringify(identityContext))
@@ -71,16 +78,16 @@ function compositionKey(
 function identityStorageKey(
   proposalKey: string,
   composition: Required<IntendedPortraitComposition>,
-  identityContext?: ProposalIdentityContext,
+  identityContext?: ProposalIdentityContextData,
 ): string {
   return `${IDENTITY_STORAGE_PREFIX}${proposalKey}:${compositionKey(composition)}:${identityContextDigest(identityContext)}`;
 }
 
-export function readStoredStudioIdentity(
+function readStoredStudioIdentity(
   storage: StorageLike | null | undefined,
   proposalKey: string,
   composition: Required<IntendedPortraitComposition>,
-  identityContext?: ProposalIdentityContext,
+  identityContext?: ProposalIdentityContextData,
 ): StoredStudioIdentity | null {
   if (!storage) return null;
   const raw = storage.getItem(
@@ -111,7 +118,7 @@ export function writeStoredStudioIdentity(
   proposalKey: string,
   composition: Required<IntendedPortraitComposition>,
   value: StoredStudioIdentity,
-  identityContext?: ProposalIdentityContext,
+  identityContext?: ProposalIdentityContextData,
 ): void {
   if (!storage) return;
   storage.setItem(
@@ -124,7 +131,7 @@ export function clearStoredStudioIdentity(
   storage: StorageLike | null | undefined,
   proposalKey: string,
   composition: Required<IntendedPortraitComposition>,
-  identityContext?: ProposalIdentityContext,
+  identityContext?: ProposalIdentityContextData,
 ): void {
   if (!storage) return;
   storage.removeItem(
@@ -135,7 +142,7 @@ export function clearStoredStudioIdentity(
 /** Extracts ONLY controlled candidate cues, identityContext, and composition axes (zero vault/campaign/operator text). */
 export function toNpcIdentityCandidate(
   proposal: Pick<
-    ArtProposal,
+    StudioIdentityProposal,
     | "key"
     | "genre"
     | "archetype"
@@ -181,7 +188,7 @@ export function toNpcIdentityCandidate(
 }
 
 export function toIntendedIdentityProvenance(
-  identityContext: ProposalIdentityContext | undefined,
+  identityContext: ProposalIdentityContextData | undefined,
 ): IntendedPortraitIdentity | undefined {
   return toIntendedPortraitIdentity(identityContext);
 }
@@ -245,22 +252,21 @@ export function toVisualIdentityProvenance(
 }
 
 export interface ResolveStudioIdentityOptions {
-  readonly service: Pick<
-    import("./artwork-curation.js").ArtworkCurationService,
-    "enrichIdentity"
-  >;
+  readonly service: {
+    enrichIdentity: (
+      token: string,
+      input: import("schema").ArtworkIdentityRequest,
+      signal?: AbortSignal,
+      actor?: string,
+    ) => Promise<{
+      status: "ready" | "fallback";
+      identity: NpcVisualIdentity | null;
+      meta: AdminNpcVisualIdentityMeta;
+    }>;
+  };
   readonly storage: StorageLike | null | undefined;
   readonly token: string;
-  readonly proposal: Pick<
-    ArtProposal,
-    | "key"
-    | "genre"
-    | "archetype"
-    | "requiredPrimary"
-    | "requiredDemographic"
-    | "optionalCues"
-    | "identityContext"
-  >;
+  readonly proposal: StudioIdentityProposal;
   readonly composition: Required<IntendedPortraitComposition>;
   readonly reviewer?: string;
   readonly forceRoll?: boolean;

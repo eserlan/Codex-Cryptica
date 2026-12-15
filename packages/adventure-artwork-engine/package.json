@@ -28,6 +28,7 @@
     "./candidate-words": "./src/candidate-words.ts",
     "./generator-vocab-drift": "./src/generator-vocab-drift.ts",
     "./cues": "./src/cues.ts",
+    "./gaps-contract": "./src/gaps-contract.ts",
     "./vocabulary": "./src/vocabulary/index.ts",
     "./silhouettes": "./src/silhouettes.ts",
     "./entity-classification": "./src/entity-classification.ts",

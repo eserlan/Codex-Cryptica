@@ -39,6 +39,7 @@
     "artwork.catalogue-withdraw": "Withdrew artwork in the catalogue draft",
     "artwork.catalogue-reinstate": "Reinstated artwork in the catalogue draft",
     "artwork.catalogue-remove": "Removed artwork from the catalogue draft",
+    "artwork.gap-status": "Updated artwork gap status",
   };
 
   async function load(next: string | null) {

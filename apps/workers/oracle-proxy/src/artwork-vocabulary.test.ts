@@ -12,7 +12,6 @@ import {
   loadHistoricalVocabularies,
   loadVocabularyRegistry,
 } from "./artwork-vocabulary";
-import { registryForRows } from "./artwork-demand-query";
 import type { Env } from "./env";
 
 const origin = "https://staging.codexcryptica.com";
@@ -378,10 +377,6 @@ describe("loadHistoricalVocabularies", () => {
     expect(
       (await loadVocabularyRegistry(env, Date.now())).has(dropped.fingerprint),
     ).toBe(false);
-    const rows = await registryForRows(env, [
-      { vocabulary_version: old.fingerprint } as never,
-    ]);
-    expect(rows?.has(old.fingerprint)).toBe(true);
   });
 
   it("ignores missing, tampered or malformed fingerprints and never throws", async () => {
