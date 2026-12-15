@@ -1,9 +1,6 @@
-import {
-  isCandidateWordShape,
-  isKnownArtworkWord,
-  type CandidateEntry,
-} from "./candidate-words";
-import { GENERATOR_FIELD_ALIASES } from "./generator-aliases";
+import { isKnownArtworkCue } from "./cues";
+import type { RoleCandidateEntry } from "./public-generator-cues";
+import { ARTWORK_ALIASES } from "./static-lexicon";
 import type {
   ArtworkCueLookup,
   IdentityFacetResolution,
@@ -231,13 +228,16 @@ export function toSingleFacet(result: {
   };
 }
 
+const ROLE_CANDIDATE_SHAPE = /^[a-z](?:[a-z]|['-](?=[a-z])){2,23}$/;
+const ROLE_STOPLIST = new Set(["the", "and", "with", "none", "unknown"]);
+
 export function resolveArtworkFacet(
   raw: string,
   lookup: ArtworkCueLookup,
   predicate: (cue: string) => boolean,
 ): string | undefined {
   const lower = normalizeIdentityToken(raw);
-  const aliased = GENERATOR_FIELD_ALIASES.get(lower) ?? lower;
+  const aliased = ARTWORK_ALIASES.get(lower) ?? lower;
   const cue =
     lookup.normalizeCue(aliased) ??
     lookup.normalizeCue(aliased.replace(/ /g, "-"));
@@ -245,14 +245,15 @@ export function resolveArtworkFacet(
 }
 
 export function sanitizeRoleCandidates(
-  entries: readonly CandidateEntry[],
+  entries: readonly RoleCandidateEntry[],
 ): Array<{ word: string; source: "role" }> {
   return entries
     .filter(
       (entry): entry is { word: string; source: "role" } =>
         entry.source === "role" &&
-        isCandidateWordShape(entry.word) &&
-        !isKnownArtworkWord(entry.word),
+        ROLE_CANDIDATE_SHAPE.test(entry.word) &&
+        !ROLE_STOPLIST.has(entry.word) &&
+        !isKnownArtworkCue(entry.word),
     )
     .slice(0, 4);
 }

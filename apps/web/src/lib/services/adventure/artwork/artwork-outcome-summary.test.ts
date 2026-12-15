@@ -30,7 +30,7 @@ describe("artwork quality in the visible diagnostic projection", () => {
       },
     });
     expect(result.npcs[0]?.assessment?.outcome).toBe("catalogue-gap");
-    expect(result.place?.assessment?.outcome).toBe("vocabulary-gap");
+    expect(result.place?.assessment?.outcome).toBe("catalogue-gap");
   });
   it("distinguishes a town hall catalogue gap from an unrelated workshop candidate", () => {
     const result = summary(place(["town-hall", "town", "interior"]));

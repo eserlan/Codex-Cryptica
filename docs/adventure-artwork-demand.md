@@ -1,4 +1,6 @@
-# Artwork demand telemetry: versioned observations (#5390)
+# Artwork gap telemetry & open catalogue (#5977, superseding #5390)
+
+> **#5977 KISS architecture note:** Dynamic vocabulary releases (`GET /api/artwork-vocabulary`), versioned Adventure demand (`POST /api/artwork-demand*`), and candidate-word queues (`POST /api/artwork-demand/candidates`) are retired and replaced by 200 OK deprecation shims. Public generators now resolve against `GET /api/artwork-catalogue` (2.5s timeout, seed fallback) using open kebab-case cue tags + `static-lexicon.ts`, and report non-`exact` misses/fallbacks/partials to `POST /api/artwork-gaps` (D1 `artwork_gaps`). Solo Adventure Mode and private Vaults emit zero network telemetry.
 
 The artwork view can display private images when the public catalogue is loading or unavailable. Demand is only evaluated after reviewed catalogue metadata has loaded and its SHA-256 fingerprint is ready. An empty _successfully validated_ catalogue is real readiness; an unsuccessful load is not an empty catalogue. Disabled, read-only, stale/unresolved, dismissed and unavailable saved selections do not count as missing catalogue images. A catalogue selection does not imply successful image delivery or appropriate visual quality.
 

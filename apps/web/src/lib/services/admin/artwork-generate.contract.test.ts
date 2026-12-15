@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { AdminConsoleError } from "./admin-console";
-import { ArtworkCurationService } from "./artwork-curation";
+import { ArtworkStudioService } from "./artwork-studio";
 import {
   handleAdminRoutes,
   type AdminRouteDeps,
@@ -124,7 +124,7 @@ describe("Artwork generation cross-layer contract (#5926)", () => {
           headers: { "Content-Type": "application/json" },
         }),
     );
-    const service = new ArtworkCurationService(
+    const service = new ArtworkStudioService(
       browserCorsFetch("https://staging.codexcryptica.com", env, {
         fetchImpl: openAiFetch as unknown as typeof fetch,
       }),
@@ -148,7 +148,7 @@ describe("Artwork generation cross-layer contract (#5926)", () => {
           });
         }),
     );
-    const service = new ArtworkCurationService(
+    const service = new ArtworkStudioService(
       browserCorsFetch("https://staging.codexcryptica.com", env, {
         fetchImpl: stalledOpenAiFetch as unknown as typeof fetch,
         generateTimeoutMs: 20,
@@ -177,7 +177,7 @@ describe("Artwork generation cross-layer contract (#5926)", () => {
         headers: { "Content-Type": "application/json" },
       });
     });
-    const service = new ArtworkCurationService(
+    const service = new ArtworkStudioService(
       browserCorsFetch("https://staging.codexcryptica.com", env, {
         fetchImpl: slowBodyOpenAiFetch as unknown as typeof fetch,
         generateTimeoutMs: 20,
@@ -205,7 +205,7 @@ describe("Artwork generation cross-layer contract (#5926)", () => {
           { status: 400, headers: { "Content-Type": "application/json" } },
         ),
     );
-    const service = new ArtworkCurationService(
+    const service = new ArtworkStudioService(
       browserCorsFetch("https://staging.codexcryptica.com", env, {
         fetchImpl: failingOpenAiFetch as unknown as typeof fetch,
       }),
@@ -289,7 +289,7 @@ describe("Artwork generation cross-layer contract (#5926)", () => {
     });
 
     const clientController = new AbortController();
-    const service = new ArtworkCurationService(
+    const service = new ArtworkStudioService(
       browserCorsFetch("https://staging.codexcryptica.com", env, {
         fetchImpl: vi.fn(
           (_url: string, init: RequestInit) =>
@@ -323,7 +323,7 @@ describe("Artwork generation cross-layer contract (#5926)", () => {
         },
       },
     });
-    const service = new ArtworkCurationService(
+    const service = new ArtworkStudioService(
       browserCorsFetch("https://staging.codexcryptica.com", env),
       WORKER_BASE,
     );
@@ -344,7 +344,7 @@ describe("Artwork generation cross-layer contract (#5926)", () => {
     const env = makeEnv({
       ADMIN_ARTWORK_GENERATE_RATE_LIMITER: { limit },
     });
-    const service = new ArtworkCurationService(
+    const service = new ArtworkStudioService(
       browserCorsFetch("https://staging.codexcryptica.com", env, {
         fetchImpl: openAiFetch as unknown as typeof fetch,
       }),
@@ -372,7 +372,7 @@ describe("Artwork generation cross-layer contract (#5926)", () => {
           headers: { "Content-Type": "application/json" },
         }),
     );
-    const service = new ArtworkCurationService(
+    const service = new ArtworkStudioService(
       browserCorsFetch("https://staging.codexcryptica.com", env, {
         fetchImpl: openAiFetch as unknown as typeof fetch,
       }),
@@ -398,7 +398,7 @@ describe("Artwork generation cross-layer contract (#5926)", () => {
     webp[29] = (1024 >> 8) & 0x3f;
     webp[30] = 0x01;
 
-    const uploaded = await service.upload(
+    const uploaded = await service.uploadVariant(
       ADMIN_TOKEN,
       "npc-pirate-official-01",
       "display",

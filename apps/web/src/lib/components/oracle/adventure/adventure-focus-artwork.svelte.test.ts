@@ -1,7 +1,6 @@
 import { flushSync } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AdventureSession } from "@codex/adventure-engine";
-import { ArtworkDemandReporter } from "#lib/services/adventure/artwork/artwork-demand-reporter";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import { assessArtworkSummary } from "#lib/services/adventure/artwork/artwork-cue-assessment";
 import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
@@ -37,12 +36,12 @@ function setup(
       status: "ready" as const,
       catalogueVersion: "a".repeat(64),
       publicAssetIds: new Set<string>(),
+      publicAssets: new Map(),
     }),
     selectPortrait,
     resolveImage,
     isEnabled: () => true,
     summarize: vi.fn().mockReturnValue(null),
-    report: vi.fn(),
     ...overrides,
   };
   let artwork!: AdventureFocusArtwork;
@@ -188,7 +187,6 @@ describe("AdventureFocusArtwork", () => {
     expect(dependencies.getCatalogue).not.toHaveBeenCalled();
     expect(dependencies.createDisplay).not.toHaveBeenCalled();
     expect(dependencies.selectPortrait).not.toHaveBeenCalled();
-    expect(dependencies.report).not.toHaveBeenCalled();
   });
 
   it("updates matching when the device illustration preference changes", () => {
@@ -223,113 +221,42 @@ describe("AdventureFocusArtwork", () => {
   });
 });
 
-it("keeps artwork visible in read-only mode without reporting demand until writable", async () => {
-  let readOnly = $state(true);
-  const summary = { genre: "fantasy", place: null, npcs: [] };
-  const { artwork, dependencies } = setup(
-    {
-      selectPortrait: () => privatePortrait,
-      summarize: () => summary,
-      getCatalogue: async () => [],
-    },
-    () => readOnly,
-  );
-  await vi.waitFor(() => expect(artwork.portrait?.src).toBe("vault:portrait"));
-  expect(artwork.cueSummary).toMatchObject(summary);
-  expect(dependencies.report).not.toHaveBeenCalled();
-  readOnly = false;
-  flushSync();
-  expect(dependencies.report).toHaveBeenCalledWith(
-    expect.objectContaining(summary),
-    null,
-    expect.objectContaining({ status: "ready" }),
-  );
-});
-
-it("emits exactly one eligible matched observation after a deferred catalogue load", async () => {
-  let resolve!: (assets: readonly ArtworkAsset[]) => void;
-  const asset = seedArtwork.find(
-    (asset) => asset.id === "loc-fantasy-forest-01",
-  )!;
-  const fetchFn = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
-    async () => new Response(JSON.stringify({ ok: true, protocolVersion: 4 })),
-  );
-  const reporter = new ArtworkDemandReporter({
-    fetchFn,
-    isOnline: () => true,
-    isEnabled: () => true,
-    resolveProxyUrl: () => "https://test",
-  });
-  const { artwork, dispose } = setup(
-    {
-      getCatalogue: () =>
-        new Promise((done) => {
-          resolve = done;
-        }),
-      versionCatalogue: async () => ({
-        status: "ready",
-        catalogueVersion: "a".repeat(64),
-        publicAssetIds: new Set([asset.id]),
-        publicAssets: new Map([[asset.id, asset]]),
-      }),
-      summarize: (...args) =>
-        assessArtworkSummary(
-          {
-            genre: "fantasy",
-            place: {
-              name: "Private forest name",
-              cues: ["forest"],
-              match: args[5].length ? asset.id : null,
-            },
-            npcs: [],
-          },
-          "fantasy",
-          args[5],
-          true,
-        ),
-      report: (...args) => reporter.reportFromSummary(...args),
-    },
-    () => false,
-    { id: "private-session" } as AdventureSession,
-  );
-  expect(artwork.cueSummary?.catalogueStatus).toBe("loading");
-  expect(fetchFn).not.toHaveBeenCalled();
-  resolve([asset]);
-  await vi.waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1));
-  expect(artwork.cueSummary?.catalogueStatus).toBe("ready");
-  expect(JSON.parse(String(fetchFn.mock.calls[0]?.[1]?.body))).toMatchObject({
-    matchedAssetId: asset.id,
-    resolutionStatus: "catalogue-match",
-  });
-  expect(JSON.stringify(fetchFn.mock.calls)).not.toContain("private-session");
-  window.dispatchEvent(new Event("online"));
-  expect(fetchFn).toHaveBeenCalledTimes(1);
-  dispose();
-  window.dispatchEvent(new Event("online"));
-  expect(fetchFn).toHaveBeenCalledTimes(1);
-});
-
-it("reports neither a failed catalogue nor a failed version calculation; private previews remain available", async () => {
-  const summary = {
-    genre: "fantasy",
-    place: { name: "Forest", cues: ["forest"], match: null },
-    npcs: [],
-  };
-  for (const getCatalogue of [async () => null, async () => []]) {
-    const { artwork, dependencies, dispose } = setup({
-      getCatalogue,
-      versionCatalogue: async () => {
-        throw new Error("hash unavailable");
+it("never emits Adventure network telemetry while loading or matching private Vault sessions (#5977)", async () => {
+  const fetchSpy = vi.fn();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = fetchSpy as unknown as typeof fetch;
+  try {
+    const asset = seedArtwork.find((a) => a.id === "loc-fantasy-forest-01")!;
+    const summary = assessArtworkSummary(
+      {
+        genre: "fantasy",
+        place: {
+          name: "Private forest name",
+          cues: ["forest"],
+          match: asset.id,
+        },
+        npcs: [],
       },
-      summarize: () => summary,
-      selectPortrait: () => privatePortrait,
-    });
+      "fantasy",
+      [asset],
+      true,
+    );
+    const { artwork } = setup(
+      {
+        getCatalogue: async () => [asset],
+        summarize: () => summary,
+        selectPortrait: () => privatePortrait,
+      },
+      () => false,
+      { id: "private-session" } as AdventureSession,
+    );
     await vi.waitFor(() => {
-      expect(artwork.cueSummary?.catalogueStatus).toBe("failed");
+      expect(artwork.cueSummary?.catalogueStatus).toBe("ready");
       expect(artwork.portrait?.src).toBe("vault:portrait");
     });
-    expect(dependencies.report).not.toHaveBeenCalled();
-    dispose();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });
 

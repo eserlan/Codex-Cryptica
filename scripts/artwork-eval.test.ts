@@ -136,7 +136,6 @@ describe("artwork evaluation corpus", () => {
     ["location-town-hall", null],
     ["location-fantasy-market", "loc-fantasy-market-01"],
     ["location-unknown-theme", null],
-    ["location-unsupported-pirate", null],
     ["atmosphere-neutral-fog", "atmo-neutral-fog-01"],
   ])("replays the real seed for %s", (id, selected) => {
     expect(evaluateArtworkFixture(fixture(id))).toMatchObject({
@@ -145,6 +144,20 @@ describe("artwork evaluation corpus", () => {
       selectionCorrect: true,
       missingRequired: [],
       genreResolutionCorrect: true,
+      diagnosticDisagreement: false,
+    });
+  });
+
+  it("replays pirate theme against current genre mapping without substituting unreviewed art", () => {
+    expect(
+      evaluateArtworkFixture(fixture("location-unsupported-pirate")),
+    ).toMatchObject({
+      selected: null,
+      hardConflict: false,
+      selectionCorrect: true,
+      missingRequired: [],
+      resolvedGenre: "pirate",
+      observedGap: "catalogue-gap",
       diagnosticDisagreement: false,
     });
   });
@@ -313,12 +326,12 @@ it.each([
   },
 );
 
-it("reports the vocabulary gap without substituting an ancestry-only portrait", () => {
+it("reports the catalogue gap for an open kebab-case role cue without substituting an ancestry-only portrait", () => {
   const result = evaluateArtworkFixture(fixture("npc-unmapped-smuggler"));
   expect(result).toMatchObject({
     selected: null,
     outcome: "abstained",
     selectionCorrect: true,
-    observedGap: "vocabulary-gap",
+    observedGap: "catalogue-gap",
   });
 });

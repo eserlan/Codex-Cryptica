@@ -1,0 +1,419 @@
+// @vitest-environment node
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { selectIllustration } from "@codex/adventure-artwork-engine";
+import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
+import { ArtworkCatalogueLoader } from "#lib/services/adventure/artwork/artwork-catalogue-loader";
+import {
+  GeneratorArtworkReporter,
+  reportingAllowed,
+} from "./generator-artwork-report";
+import {
+  captureGenerator,
+  curatedArtworkCues,
+} from "./generator-artwork-subjects";
+import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
+import worker from "../../../../../workers/oracle-proxy/src/index";
+import type { Env } from "../../../../../workers/oracle-proxy/src/env";
+import { Bucket } from "../../../../../workers/oracle-proxy/src/__tests__/r2-memory-bucket";
+
+const ADMIN_TOKEN = "contract-admin-secret";
+const ORIGIN = "https://codexcryptica.com";
+const MIGRATIONS_DIR = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../../../workers/oracle-proxy/migrations",
+);
+
+function createWorkerHarness() {
+  const sqlite = new DatabaseSync(":memory:");
+  for (const name of [
+    "0008_artwork_vocabulary_admin.sql",
+    "0009_artwork_catalogue_assets.sql",
+    "0010_artwork_catalogue_source.sql",
+    "0013_artwork_gaps.sql",
+  ]) {
+    sqlite.exec(readFileSync(join(MIGRATIONS_DIR, name), "utf8"));
+  }
+  const db = {
+    prepare: (query: string) => ({
+      bind: (...values: unknown[]) => ({
+        run: async () => {
+          const res = sqlite.prepare(query).run(...(values as SQLInputValue[]));
+          return { success: true, meta: { changes: Number(res.changes) } };
+        },
+        all: async <T>() => ({
+          results: sqlite
+            .prepare(query)
+            .all(...(values as SQLInputValue[])) as T[],
+        }),
+      }),
+    }),
+  };
+  const bucket = new Bucket();
+  const env = {
+    BUCKET: bucket,
+    CLOUD_BACKUP_ADMIN_TOKEN: ADMIN_TOKEN,
+    ANSWER_AGGREGATES: db,
+    ALLOWED_ORIGINS: ORIGIN,
+  } as unknown as Env;
+  const ctx = {
+    waitUntil: () => {},
+    passThroughOnException: () => {},
+    props: {},
+  } as unknown as ExecutionContext;
+
+  const fetchThroughWorker: typeof fetch = async (input, init) => {
+    const req = new Request(String(input), init);
+    if (!req.headers.has("Origin")) {
+      const headers = new Headers(req.headers);
+      headers.set("Origin", ORIGIN);
+      return worker.fetch(new Request(req, { headers }), env, ctx);
+    }
+    return worker.fetch(req, env, ctx);
+  };
+
+  return { sqlite, bucket, env, ctx, fetchThroughWorker };
+}
+
+describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () => {
+  it("runs Generator miss -> POST /api/artwork-gaps -> D1 -> Studio publish & resolve -> GET /api/artwork-catalogue -> exact match", async () => {
+    const { sqlite, bucket, fetchThroughWorker } = createWorkerHarness();
+    try {
+      // 1. Initial catalogue fetch returns seedArtwork (no farmer yet).
+      const initialLoader = new ArtworkCatalogueLoader({
+        fetchFn: fetchThroughWorker,
+        url: () => "https://proxy.test",
+      });
+      const initialCatalogue = await initialLoader.resolve();
+      expect(initialCatalogue.source).toBe("remote");
+      expect(
+        initialCatalogue.assets.some((a) => a.id === "npc-fantasy-farmer-01"),
+      ).toBe(false);
+
+      // 2. Public NPC generator produces Farmer + Human with curated provenance.
+      const forms = {
+        npc: { theme: "Fantasy", role: "Farmer", ancestry: "Human" },
+        curatedSelections: { npc: { role: true, ancestry: true } },
+      } as never;
+      const cues = curatedArtworkCues("npc", forms);
+      expect(cues).toEqual(["farmer", "human"]);
+
+      const batch = captureGenerator("npc", forms, "Fantasy")!({
+        title: "Old Barnaby",
+        summary: "A weathered turnip farmer.",
+        content: "Old Barnaby tends the lower fields.",
+        labels: ["farmer"],
+        visualCues: ["human", "farmer"],
+      } as unknown as GeneratorOutput)!;
+
+      // 3. GeneratorArtworkReporter detects missing match and reports to POST /api/artwork-gaps.
+      const postedUrls: string[] = [];
+      const reporter = new GeneratorArtworkReporter({
+        enabled: async () => true,
+        catalogue: async () => initialCatalogue.assets,
+        url: () => "https://proxy.test",
+        wait: async () => {},
+        post: async (url, init) => {
+          postedUrls.push(url);
+          expect(init.credentials).toBe("omit");
+          expect(init.referrerPolicy).toBe("no-referrer");
+          return fetchThroughWorker(url, init);
+        },
+      });
+      await reporter.report({}, batch, new AbortController().signal);
+      expect(postedUrls).toEqual(["https://proxy.test/api/artwork-gaps"]);
+
+      // 4. Admin lists open gaps and sees the farmer+human gap with 1 hit.
+      const listRes = await fetchThroughWorker(
+        "https://proxy.test/api/admin/artwork/gaps?status=open&q=farmer",
+        { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+      );
+      expect(listRes.status).toBe(200);
+      const listJson = (await listRes.json()) as {
+        items: Array<{
+          gapKey: string;
+          requestedCues: string[];
+          hits: number;
+          status: string;
+        }>;
+      };
+      expect(listJson.items).toHaveLength(1);
+      expect(listJson.items[0]?.requestedCues).toEqual(["farmer", "human"]);
+      expect(listJson.items[0]?.hits).toBe(1);
+      const gapKey = listJson.items[0]!.gapKey;
+
+      // 5. Studio uploads variants to R2, publishes npc-fantasy-farmer-01, and resolves gap.
+      const previewKey =
+        "adventure-artwork/npc-fantasy-farmer-01-preview-aaaaaaaaaaaa.webp";
+      const displayKey =
+        "adventure-artwork/npc-fantasy-farmer-01-display-bbbbbbbbbbbb.webp";
+      await bucket.put(previewKey, new Uint8Array(1200));
+      await bucket.put(displayKey, new Uint8Array(4000));
+
+      const baseNpc = seedArtwork.find((a) => a.type === "npc")!;
+      const farmerAsset = {
+        ...structuredClone(baseNpc),
+        id: "npc-fantasy-farmer-01",
+        genres: ["fantasy"],
+        primaryCues: ["human", "farmer"],
+        demographicCues: [],
+        alt: "A fantasy human farmer leaning on a pitchfork.",
+        variants: {
+          preview: {
+            url: `https://assets.codexcryptica.com/${previewKey}`,
+            mime: "image/webp" as const,
+            width: 240,
+            height: 320,
+            bytes: 1200,
+            sha256: "a".repeat(64),
+          },
+          display: {
+            url: `https://assets.codexcryptica.com/${displayKey}`,
+            mime: "image/webp" as const,
+            width: 768,
+            height: 1024,
+            bytes: 4000,
+            sha256: "b".repeat(64),
+          },
+        },
+      };
+
+      const putRes = await fetchThroughWorker(
+        "https://proxy.test/api/admin/artwork/catalogue/assets/npc-fantasy-farmer-01",
+        {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${ADMIN_TOKEN}`,
+            "Content-Type": "application/json",
+            "X-Admin-Actor": "curie",
+          },
+          body: JSON.stringify({ asset: farmerAsset }),
+        },
+      );
+      expect(putRes.status).toBe(200);
+
+      const patchRes = await fetchThroughWorker(
+        `https://proxy.test/api/admin/artwork/gaps/${gapKey}`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${ADMIN_TOKEN}`,
+            "Content-Type": "application/json",
+            "X-Admin-Actor": "curie",
+          },
+          body: JSON.stringify({ status: "resolved" }),
+        },
+      );
+      expect(patchRes.status).toBe(200);
+
+      // 6. Fresh client catalogue load sees npc-fantasy-farmer-01, LibraryPicture matches it, and reporter stays silent!
+      const freshLoader = new ArtworkCatalogueLoader({
+        fetchFn: fetchThroughWorker,
+        url: () => "https://proxy.test",
+      });
+      const freshCatalogue = await freshLoader.resolve();
+      const matched = selectIllustration(
+        freshCatalogue.assets,
+        { type: "npc", title: "Old Barnaby", cues },
+        "Fantasy",
+      );
+      expect(matched?.id).toBe("npc-fantasy-farmer-01");
+
+      const followupPosts: string[] = [];
+      const freshReporter = new GeneratorArtworkReporter({
+        enabled: async () => true,
+        catalogue: async () => freshCatalogue.assets,
+        url: () => "https://proxy.test",
+        wait: async () => {},
+        post: async (url, init) => {
+          followupPosts.push(url);
+          return fetchThroughWorker(url, init);
+        },
+      });
+      await freshReporter.report({}, batch, new AbortController().signal);
+      expect(followupPosts).toEqual([]);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("enforces privacy, validation, admin auth, R2 upload, optimistic concurrency, and rollout shims", async () => {
+    const { sqlite, bucket, env, ctx, fetchThroughWorker } =
+      createWorkerHarness();
+    try {
+      // 1. GPC & webdriver suppression.
+      expect(
+        reportingAllowed(
+          { onLine: true, webdriver: false, globalPrivacyControl: true },
+          ORIGIN,
+        ),
+      ).toBe(false);
+      expect(
+        reportingAllowed(
+          { onLine: true, webdriver: true, globalPrivacyControl: false },
+          ORIGIN,
+        ),
+      ).toBe(false);
+
+      // 2. Custom PII and prompt text never enter cues or gap reports.
+      const piiForms = {
+        npc: {
+          theme: "Fantasy",
+          role: "Alaric Vance",
+          campaignContext: "Secret informant",
+        },
+        curatedSelections: { npc: { role: false } },
+      } as never;
+      const piiBatch = captureGenerator("npc", piiForms, "Fantasy")!({
+        title: "Alaric Vance",
+        content: "Informant.",
+        labels: [],
+        visualCues: ["alaric", "secret", "informant", "scarred"],
+      } as unknown as GeneratorOutput)!;
+      expect(piiBatch.subjects[0]?.cues).toEqual(["scarred"]);
+
+      // 3. Disallowed Origin -> 403, invalid payload -> 400.
+      const badOrigin = await worker.fetch(
+        new Request("https://proxy.test/api/artwork-gaps", {
+          method: "POST",
+          headers: {
+            Origin: "https://evil.example",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({}),
+        }),
+        env,
+        ctx,
+      );
+      expect(badOrigin.status).toBe(403);
+
+      const badPayload = await fetchThroughWorker(
+        "https://proxy.test/api/artwork-gaps",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ genre: "fantasy", type: "npc" }),
+        },
+      );
+      expect(badPayload.status).toBe(400);
+
+      // 4. Unauthenticated admin -> 404, missing R2 -> 400, stale revision -> 409.
+      const unauthAdmin = await fetchThroughWorker(
+        "https://proxy.test/api/admin/artwork/gaps",
+      );
+      expect(unauthAdmin.status).toBe(404);
+
+      const baseNpc = seedArtwork.find((a) => a.type === "npc")!;
+      const missingR2Res = await fetchThroughWorker(
+        "https://proxy.test/api/admin/artwork/catalogue/assets/npc-fantasy-missing-01",
+        {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${ADMIN_TOKEN}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            asset: {
+              ...structuredClone(baseNpc),
+              id: "npc-fantasy-missing-01",
+              variants: {
+                preview: {
+                  ...baseNpc.variants.preview,
+                  url: "https://assets.codexcryptica.com/adventure-artwork/nope-p.webp",
+                },
+                display: {
+                  ...baseNpc.variants.display,
+                  url: "https://assets.codexcryptica.com/adventure-artwork/nope-d.webp",
+                },
+              },
+            },
+          }),
+        },
+      );
+      expect(missingR2Res.status).toBe(400);
+
+      const revPreviewKey =
+        "adventure-artwork/npc-fantasy-rev-01-preview-aaaaaaaaaaaa.webp";
+      const revDisplayKey =
+        "adventure-artwork/npc-fantasy-rev-01-display-bbbbbbbbbbbb.webp";
+      await bucket.put(revPreviewKey, new Uint8Array(1200));
+      await bucket.put(revDisplayKey, new Uint8Array(4000));
+      const revAsset = {
+        ...structuredClone(baseNpc),
+        id: "npc-fantasy-rev-01",
+        variants: {
+          preview: {
+            url: `https://assets.codexcryptica.com/${revPreviewKey}`,
+            mime: "image/webp" as const,
+            width: 240,
+            height: 320,
+            bytes: 1200,
+            sha256: "a".repeat(64),
+          },
+          display: {
+            url: `https://assets.codexcryptica.com/${revDisplayKey}`,
+            mime: "image/webp" as const,
+            width: 768,
+            height: 1024,
+            bytes: 4000,
+            sha256: "b".repeat(64),
+          },
+        },
+      };
+      const firstPut = await fetchThroughWorker(
+        "https://proxy.test/api/admin/artwork/catalogue/assets/npc-fantasy-rev-01",
+        {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${ADMIN_TOKEN}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ asset: revAsset }),
+        },
+      );
+      expect(firstPut.status).toBe(200);
+
+      const stalePut = await fetchThroughWorker(
+        "https://proxy.test/api/admin/artwork/catalogue/assets/npc-fantasy-rev-01",
+        {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${ADMIN_TOKEN}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ asset: revAsset, expectedRevision: 99 }),
+        },
+      );
+      expect(stalePut.status).toBe(409);
+
+      // 5. Rollout deprecation shims return 200 OK with CORS and zero D1 writes.
+      const beforeGaps = sqlite
+        .prepare("SELECT COUNT(*) AS count FROM artwork_gaps")
+        .all() as Array<{ count: number }>;
+      for (const [method, path] of [
+        ["GET", "/api/artwork-vocabulary?env=staging"],
+        ["POST", "/api/artwork-demand"],
+        ["POST", "/api/artwork-demand/v2"],
+        ["POST", "/api/artwork-demand/v3"],
+        ["POST", "/api/artwork-demand/v4"],
+        ["POST", "/api/artwork-demand/candidates"],
+      ] as const) {
+        const res = await fetchThroughWorker(`https://proxy.test${path}`, {
+          method,
+          body: method === "POST" ? JSON.stringify({}) : undefined,
+        });
+        expect(res.status, path).toBe(200);
+        expect(res.headers.get("Access-Control-Allow-Origin")).toBe(ORIGIN);
+      }
+      const afterGaps = sqlite
+        .prepare("SELECT COUNT(*) AS count FROM artwork_gaps")
+        .all() as Array<{ count: number }>;
+      expect(afterGaps[0]?.count).toBe(beforeGaps[0]?.count);
+    } finally {
+      sqlite.close();
+    }
+  });
+});

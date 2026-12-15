@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { seedArtwork } from "../packages/adventure-artwork-engine/src/catalogue/seed";
-import { ARTWORK_MATCHER_VERSION } from "../packages/adventure-artwork-engine/src/demand-telemetry";
-import { buildIdentityCoverageReport } from "./artwork-identity-eval";
+import {
+  ARTWORK_MATCHER_VERSION,
+  buildIdentityCoverageReport,
+} from "./artwork-identity-eval";
 import { SYNTHETIC_IDENTITY_CATALOGUE } from "./artwork-identity-fixtures";
 
 describe("artwork identity evaluation harness (#5964)", () => {
@@ -31,10 +33,10 @@ describe("artwork identity evaluation harness (#5964)", () => {
     });
     expect(first.baselineParity).toMatchObject({
       fixtures: 40,
-      selectionDecisionAccuracy: { numerator: 37, denominator: 40 },
+      selectionDecisionAccuracy: { numerator: 38, denominator: 40 },
       directAssetReuse: { numerator: 16, denominator: 16 },
-      hardConflicts: { numerator: 0, denominator: 23 },
-      gapReasonAccuracy: { numerator: 37, denominator: 40 },
+      hardConflicts: { numerator: 0, denominator: 22 },
+      gapReasonAccuracy: { numerator: 36, denominator: 40 },
     });
     expect(first.syntheticFixtures.total).toBe(7);
     expect(first.syntheticFixtures.passed).toBe(7);

@@ -1,19 +1,20 @@
 import { z } from "zod";
 import { adventureSessionSchema } from "@codex/adventure-engine";
 import {
-  isCatalogueVersion,
-  type ArtworkCatalogueReadiness,
-} from "@codex/adventure-artwork-engine/demand";
-import {
   ArtworkAssociationSchema,
   artworkDataUnchanged,
   readAdventureArtworkState,
 } from "schema";
+import type { ArtworkCatalogueReadiness } from "./catalogue-service";
 import {
   presentCharacterSourceIds,
   type ArtworkNpcEntity,
   type ArtworkNpcSession,
 } from "./npc-portrait-selection";
+
+const CATALOGUE_VERSION_RE = /^[a-f0-9]{64}$/;
+const isCatalogueVersion = (value: string): boolean =>
+  CATALOGUE_VERSION_RE.test(value);
 
 const entitySchema = z.object({
   id: z.string().min(1).max(160),

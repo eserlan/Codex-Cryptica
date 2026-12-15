@@ -1,15 +1,14 @@
 import type { ComponentProps } from "svelte";
 import {
-  readyArtworkCatalogue,
-  type ArtworkCatalogueReadiness,
-} from "@codex/adventure-artwork-engine/demand";
-import {
   contextualArtworkSummary,
   type ArtworkDisplayObservation,
 } from "#lib/services/adventure/artwork/artwork-cue-assessment.js";
-import type {
-  ArtworkDisplayStatus,
-  ArtworkAsset,
+import type { ArtworkCatalogueReadiness } from "#lib/services/adventure/artwork/catalogue-service.js";
+import {
+  computeCatalogueVersion,
+  publicArtworkIds,
+  type ArtworkDisplayStatus,
+  type ArtworkAsset,
 } from "@codex/adventure-artwork-engine";
 import type { AdventureSession } from "@codex/adventure-engine";
 import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
@@ -18,7 +17,6 @@ import { artworkPreferences } from "#lib/services/adventure/artwork/artwork-pref
 import { createDisplayService } from "#lib/services/adventure/artwork/create-display-service.js";
 import { defaultArtworkCatalogue } from "#lib/services/adventure/artwork/default-artwork-catalogue.js";
 import { summarizeArtworkCues } from "#lib/services/adventure/artwork/artwork-cue-summary.js";
-import { artworkDemandReporter } from "#lib/services/adventure/artwork/artwork-demand-reporter.js";
 import {
   selectPresentNpcPortrait,
   type ArtworkNpcEntity,
@@ -29,21 +27,34 @@ import type { ArtworkBlobHandle } from "#lib/services/adventure/artwork/ports.js
 import { captureArtworkDiagnosticContext } from "#lib/services/adventure/artwork/artwork-diagnostic-context";
 import type AdventureArtworkFeature from "./artwork/AdventureArtworkFeature.svelte";
 
+async function fallbackReadiness(
+  assets: readonly ArtworkAsset[],
+): Promise<ArtworkCatalogueReadiness> {
+  return {
+    status: "ready",
+    catalogueVersion: await computeCatalogueVersion(assets),
+    publicAssetIds: publicArtworkIds(assets),
+    publicAssets: new Map(
+      assets
+        .filter(
+          (asset) => !asset.withdrawn && asset.review.status === "approved",
+        )
+        .map((asset) => [asset.id, asset]),
+    ),
+  };
+}
+
 const defaultDependencies = {
   preferences: artworkPreferences,
-  suspend: () => artworkDemandReporter.suspend(),
   createDisplay: createDisplayService,
   getCatalogue: () => defaultArtworkCatalogue.get(),
   versionCatalogue: async (assets: readonly ArtworkAsset[]) =>
     (await defaultArtworkCatalogue.readiness()) ??
-    (await readyArtworkCatalogue(assets)),
+    (await fallbackReadiness(assets)),
   isEnabled: () => featureFlags.isEnabled("adventureArtwork"),
   selectPortrait: selectPresentNpcPortrait,
   summarize: summarizeArtworkCues,
   resolveImage: (path: string) => vault.resolveImageUrl(path),
-  report: (
-    ...args: Parameters<typeof artworkDemandReporter.reportFromSummary>
-  ) => artworkDemandReporter.reportFromSummary(...args),
 };
 
 interface ArtworkContext {
@@ -104,12 +115,6 @@ export class AdventureFocusArtwork {
       });
     });
     $effect(() => this.loadResources());
-    $effect(() => this.reportDemand());
-    $effect(() => {
-      const onOnline = () => this.reportDemand();
-      window.addEventListener("online", onOnline);
-      return () => window.removeEventListener("online", onOnline);
-    });
     $effect(() => this.loadPortrait());
   }
 
@@ -161,24 +166,6 @@ export class AdventureFocusArtwork {
   ): void {
     if (sessionId !== this.getContext().session?.id) return;
     this.locationObservation = { ...observation, sessionId };
-  }
-
-  private reportDemand(): void {
-    const { readOnly, session } = this.getContext();
-    if (
-      readOnly ||
-      !this.flagEnabled ||
-      !this.enabled ||
-      this.catalogueReadiness.status !== "ready"
-    ) {
-      this.dependencies.suspend();
-      return;
-    }
-    this.dependencies.report(
-      this.cueSummary,
-      session?.id ?? null,
-      this.catalogueReadiness,
-    );
   }
 
   private loadResources(): (() => void) | undefined {

@@ -111,11 +111,11 @@ describe("generator page sharing", () => {
 
     await sharing.prepareCurrentOutputShare({
       title: "Rhogar Flamecaller",
-      summary: "Dragonborn envoy.",
+      summary: "Tiefling envoy.",
       labels: ["npc"],
-      visualCues: ["dragonborn", "noble"],
+      visualCues: ["tiefling", "noble"],
       type: "character",
-      content: "Scales glint with gold.",
+      content: "Horns glint with gold.",
     });
 
     const input = deps.createShare.mock.calls[0][0];

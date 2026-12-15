@@ -141,8 +141,8 @@ describe("feature flags worker endpoint (/api/flags)", () => {
     });
   });
 
-  it("defaults identityDemandTelemetry to false and ignores malformed KV values", async () => {
-    expect(DEFAULT_FEATURE_FLAGS.identityDemandTelemetry).toBe(false);
+  it("safely ignores retired KV flags such as identityDemandTelemetry", async () => {
+    expect("identityDemandTelemetry" in DEFAULT_FEATURE_FLAGS).toBe(false);
     const resp = await handleFeatureFlagsRequest(
       new Request("https://oracle-proxy.test/api/flags?env=staging"),
       makeEnv({
@@ -161,7 +161,6 @@ describe("feature flags worker endpoint (/api/flags)", () => {
       flags: {
         ...DEFAULT_FEATURE_FLAGS,
         artworkDemandTelemetry: true,
-        identityDemandTelemetry: true,
       },
       source: "kv",
     });

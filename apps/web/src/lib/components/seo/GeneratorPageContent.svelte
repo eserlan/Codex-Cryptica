@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createDemandObserver } from "./generator-demand-observer";
+  import { curatedArtworkCues } from "./generator-artwork-subjects";
   import { mountGeneratorPage } from "./generator-page-mount";
   import { createCharacterDefaults } from "./generator-page-character-defaults";
   import { createSettingDefaults } from "./generator-page-setting-defaults";
@@ -172,6 +173,12 @@
     dndNpc: { role: false, race: false },
     villain: { archetype: false },
   });
+  const artworkCues = $derived(
+    curatedArtworkCues(slug, {
+      ...$state.snapshot(forms),
+      curatedSelections: $state.snapshot(curatedSelections),
+    }),
+  );
 
   function handleCustomSelectionChange(
     group: "npc" | "dndNpc" | "villain",
@@ -490,6 +497,7 @@
       },
       activeTheme,
     )}
+  curatedCues={artworkCues}
   {generate}
   progressSteps={showsStagedProgress(slug) ? oneShotProgress : null}
   {initialDraft}

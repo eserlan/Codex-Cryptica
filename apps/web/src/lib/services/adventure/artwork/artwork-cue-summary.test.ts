@@ -51,7 +51,8 @@ describe("summarizeArtworkCues", () => {
     );
 
     expect(summary?.place?.unmappedCues).toEqual(["salt garden"]);
-    expect(summary?.npcs[0]?.unmappedCues).toEqual(["ledger-keeper"]);
+    expect(summary?.npcs[0]?.unmappedCues).toEqual([]);
+    expect(summary?.npcs[0]?.cues).toEqual(["ledger-keeper", "traveller"]);
   });
 
   it("omits a name cue embedded in a longer visible fact", () => {
@@ -76,7 +77,8 @@ describe("summarizeArtworkCues", () => {
       [],
     );
 
-    expect(summary?.npcs[0]?.unmappedCues).toEqual(["ledger-keeper"]);
+    expect(summary?.npcs[0]?.unmappedCues).toEqual([]);
+    expect(summary?.npcs[0]?.cues).toEqual(["ledger-keeper"]);
   });
 
   it("reports place and NPC cues with their catalogue match or missing status", () => {

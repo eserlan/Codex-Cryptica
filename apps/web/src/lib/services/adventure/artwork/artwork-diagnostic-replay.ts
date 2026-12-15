@@ -4,24 +4,29 @@ import {
   CURRENT_ADVENTURE_SCHEMA_VERSION,
 } from "@codex/adventure-engine";
 import {
-  collectArtworkDemandPayloads,
-  getArtworkDemandSlots,
+  ARTWORK_GENRES,
   type ArtworkAsset,
-  type ReadyArtworkCatalogue,
 } from "@codex/adventure-artwork-engine";
-import {
-  isDemandGenre,
-  type ClassifiedArtworkDemand,
-} from "@codex/adventure-artwork-engine/demand";
 import {
   artworkDiagnosticContextSchema,
   type ArtworkDiagnosticContext,
 } from "./artwork-diagnostic-context";
-import { artworkGenreForTheme, artworkThemeForGenre } from "./artwork-resolver";
+import type { ArtworkCatalogueReadiness } from "./catalogue-service";
+import {
+  artworkGenreForTheme,
+  artworkThemeForGenre,
+  type ArtworkCatalogueGenre,
+} from "./artwork-resolver";
 import {
   summarizeArtworkCues,
   type ArtworkCueIndicator,
 } from "./artwork-cue-summary";
+
+type ReadyCatalogue = Extract<ArtworkCatalogueReadiness, { status: "ready" }>;
+
+const isKnownGenre = (genre: unknown): genre is ArtworkCatalogueGenre =>
+  typeof genre === "string" &&
+  (ARTWORK_GENRES as readonly string[]).includes(genre);
 
 const visible = adventureSessionSchema.shape.visibleState.pick({
   situation: true,
@@ -61,18 +66,31 @@ type Status =
 function emptyReport(status: Status) {
   return {
     status,
-    payloads: [] as ClassifiedArtworkDemand[],
     candidates: [] as ReturnType<typeof currentCandidates>,
   };
 }
 
 function currentCandidates(
   summary: ArtworkCueIndicator | null,
-  catalogue: ReadyArtworkCatalogue,
+  catalogue: ReadyCatalogue,
   limited: boolean,
 ) {
   if (!summary) return [];
-  return getArtworkDemandSlots(summary).flatMap(({ type, slot }) => {
+  const slots = [
+    ...(summary.place
+      ? [{ type: "location" as const, slot: summary.place }]
+      : []),
+    ...(summary.scene ? [{ type: "scene" as const, slot: summary.scene }] : []),
+    ...(summary.atmosphere
+      ? [{ type: "atmosphere" as const, slot: summary.atmosphere }]
+      : []),
+    ...summary.npcs.map((slot) => ({ type: "npc" as const, slot })),
+    ...(summary.monsters ?? []).map((slot) => ({
+      type: "monster" as const,
+      slot,
+    })),
+  ];
+  return slots.flatMap(({ type, slot }) => {
     if (!slot?.assessment) return [];
     const candidateId =
       slot.candidateId && catalogue.publicAssetIds.has(slot.candidateId)
@@ -135,7 +153,7 @@ function snapshotTheme(
 ): string | undefined {
   if (explicitTheme !== undefined) return explicitTheme;
   if (data.theme) return data.theme;
-  return isDemandGenre(data.genre)
+  return isKnownGenre(data.genre)
     ? artworkThemeForGenre[data.genre]
     : undefined;
 }
@@ -144,7 +162,7 @@ type ParsedState = z.infer<typeof stateSchema>;
 type ParsedEnvelope = z.infer<typeof snapshotSchema>;
 
 function checkContext(captured: ArtworkDiagnosticContext): Status | null {
-  if (!isDemandGenre(artworkGenreForTheme(captured.theme ?? undefined)))
+  if (!isKnownGenre(artworkGenreForTheme(captured.theme ?? undefined)))
     return "unknown-genre";
   if (!captured.enabled) return "disabled";
   if (captured.catalogueStatus !== "ready") return "catalogue-unavailable";
@@ -166,14 +184,13 @@ function replaySession(
 
 function resolvedReport(
   summary: ArtworkCueIndicator | null,
-  catalogue: ReadyArtworkCatalogue,
+  catalogue: ReadyCatalogue,
   captured?: ArtworkDiagnosticContext,
 ) {
   return {
     status: captured ? ("ready" as const) : ("limited-context" as const),
     catalogueVersion: catalogue.catalogueVersion,
     capturedCatalogueVersion: captured?.catalogueVersion ?? null,
-    payloads: captured ? collectArtworkDemandPayloads(summary, catalogue) : [],
     candidates: currentCandidates(summary, catalogue, !captured),
   };
 }
@@ -181,7 +198,7 @@ function resolvedReport(
 function resolveState(
   state: ParsedState,
   assets: readonly ArtworkAsset[],
-  catalogue: ReadyArtworkCatalogue,
+  catalogue: ReadyCatalogue,
   theme: string | undefined,
   captured?: ArtworkDiagnosticContext,
 ) {
@@ -200,11 +217,11 @@ function resolveState(
 function resolveLegacy(
   state: ParsedState,
   assets: readonly ArtworkAsset[],
-  catalogue: ReadyArtworkCatalogue,
+  catalogue: ReadyCatalogue,
   theme?: string,
 ) {
   if (!theme) return emptyReport("missing-context");
-  if (!isDemandGenre(artworkGenreForTheme(theme)))
+  if (!isKnownGenre(artworkGenreForTheme(theme)))
     return emptyReport("unknown-genre");
   return resolveState(state, assets, catalogue, theme);
 }
@@ -213,7 +230,7 @@ function resolveSnapshot(
   state: ParsedState,
   data: ParsedEnvelope,
   assets: readonly ArtworkAsset[],
-  catalogue: ReadyArtworkCatalogue,
+  catalogue: ReadyCatalogue,
   explicitTheme?: string,
 ) {
   const raw = data.artworkContext;
@@ -245,7 +262,7 @@ function resolveSnapshot(
 export function replayDiagnosticSnapshot(
   input: unknown,
   assets: readonly ArtworkAsset[],
-  catalogue: ReadyArtworkCatalogue,
+  catalogue: ReadyCatalogue,
   explicitTheme?: string,
 ) {
   const parsed = snapshotSchema.safeParse(input);

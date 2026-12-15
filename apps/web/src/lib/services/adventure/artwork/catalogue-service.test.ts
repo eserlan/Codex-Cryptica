@@ -1,5 +1,8 @@
+import {
+  computeCatalogueVersion,
+  parseCatalogue,
+} from "@codex/adventure-artwork-engine";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
-import { validateDemandCatalogue } from "@codex/adventure-artwork-engine/demand";
 import { describe, expect, it, vi } from "vitest";
 import { ArtworkCatalogueService } from "./catalogue-service";
 describe("artwork catalogue service", () => {
@@ -43,23 +46,24 @@ describe("readiness", () => {
       assets: effective,
       fingerprintAssets: seedArtwork,
     }));
-    const [plain, ready] = [
-      await validateDemandCatalogue(seedArtwork),
+    const [plainVersion, ready] = [
+      await computeCatalogueVersion(parseCatalogue(seedArtwork)),
       await service.readiness(),
     ];
-    if (plain.status !== "ready" || ready?.status !== "ready")
-      throw new Error("not ready");
-    expect(ready.catalogueVersion).toBe(plain.catalogueVersion);
+    if (ready?.status !== "ready") throw new Error("not ready");
+    expect(ready.catalogueVersion).toBe(plainVersion);
     expect((await service.get())?.length).toBe(seedArtwork.length);
   });
 
   it("hashes the assets themselves for a bare array and is null when unavailable", async () => {
     const bare = new ArtworkCatalogueService(async () => seedArtwork);
-    const plain = await validateDemandCatalogue(seedArtwork);
+    const plainVersion = await computeCatalogueVersion(
+      parseCatalogue(seedArtwork),
+    );
     const ready = await bare.readiness();
     expect(
-      ready?.status === "ready" && plain.status === "ready"
-        ? ready.catalogueVersion === plain.catalogueVersion
+      ready?.status === "ready"
+        ? ready.catalogueVersion === plainVersion
         : false,
     ).toBe(true);
     const failing = new ArtworkCatalogueService(async () => [{ id: "x" }]);

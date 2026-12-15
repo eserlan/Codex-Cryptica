@@ -1,0 +1,402 @@
+import type {
+  IntendedPortraitComposition,
+  IntendedPortraitIdentity,
+  NpcVisualIdentityProvenance,
+  ReviewedPortraitIdentity,
+} from "@codex/adventure-artwork-engine";
+import {
+  assembleNpcPortraitPrompt,
+  buildNpcSubjectText,
+  type NpcVisualIdentity,
+  type PortraitCompositionPlan,
+} from "@codex/adventure-artwork-engine/curation";
+import {
+  isArtworkCue,
+  validateOpenCatalogueAsset,
+  type ArtworkCatalogueGenre,
+  type ArtworkGapType,
+  type IdentityHints,
+  type OpenCatalogueAsset,
+} from "@codex/adventure-artwork-engine/gaps-contract";
+import type { ArtworkOrientation, ProposalIdentityContextData } from "schema";
+import type { ArtworkGapRow } from "./artwork-gaps";
+import {
+  toIntendedIdentityProvenance,
+  type StudioIdentityProposal,
+} from "./artwork-studio-identity";
+
+const ARTWORK_MODEL = "gpt-image-2";
+
+const ID_PREFIX: Record<ArtworkGapType, string> = {
+  npc: "npc",
+  location: "loc",
+  scene: "scene",
+  atmosphere: "atmo",
+  monster: "monster",
+};
+
+export interface PublishedVariant {
+  readonly key: string;
+  readonly url: string;
+  readonly sha256: string;
+  readonly bytes: number;
+  readonly width: number;
+  readonly height: number;
+  readonly existed: boolean;
+}
+
+export interface StudioSeed {
+  readonly key: string;
+  readonly gapKey?: string;
+  readonly type: ArtworkGapType;
+  readonly genre: ArtworkCatalogueGenre;
+  readonly primaryCues: readonly string[];
+  readonly demographicCues: readonly string[];
+  readonly settingCues: readonly string[];
+  readonly moodCues: readonly string[];
+  readonly timeCues: readonly string[];
+  readonly featureCues: readonly string[];
+  readonly excludes: readonly string[];
+  readonly identityContext?: ProposalIdentityContextData;
+  readonly alt?: string;
+  readonly prompt?: string;
+}
+
+export function orientationFor(type: ArtworkGapType): ArtworkOrientation {
+  return type === "npc" || type === "monster" ? "portrait" : "landscape";
+}
+
+export function parseCueInput(raw: string): {
+  cues: string[];
+  invalid: string[];
+} {
+  const cues: string[] = [];
+  const invalid: string[] = [];
+  const seen = new Set<string>();
+  for (const token of raw
+    .split(/[\s,]+/)
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean)) {
+    if (seen.has(token)) continue;
+    seen.add(token);
+    if (isArtworkCue(token)) cues.push(token);
+    else invalid.push(token);
+  }
+  return { cues, invalid };
+}
+
+export function parseStudioCrop(
+  xRaw: string,
+  yRaw: string,
+): { x: number; y: number } | undefined {
+  if (!xRaw.trim() && !yRaw.trim()) return undefined;
+  const x = Number(xRaw);
+  const y = Number(yRaw);
+  return Number.isFinite(x) &&
+    Number.isFinite(y) &&
+    x >= 0 &&
+    x <= 1 &&
+    y >= 0 &&
+    y <= 1
+    ? { x, y }
+    : undefined;
+}
+
+function listFacet(values: readonly string[] | undefined) {
+  return values?.length
+    ? {
+        requirement: "requested" as const,
+        values: [...values],
+        status: "explicit" as const,
+      }
+    : {
+        requirement: "unknown" as const,
+        values: [] as string[],
+        status: "unspecified" as const,
+      };
+}
+
+function singleFacet(value: string | undefined) {
+  return value
+    ? {
+        requirement: "requested" as const,
+        value,
+        status: "explicit" as const,
+      }
+    : {
+        requirement: "unknown" as const,
+        value: null,
+        status: "unspecified" as const,
+      };
+}
+
+function identityHintsToContext(
+  hints: IdentityHints | null | undefined,
+): ProposalIdentityContextData | undefined {
+  if (!hints) return undefined;
+  return {
+    version: 1,
+    variantMode: "requested-identity",
+    signalOrigin: "public-generator",
+    representativeVariantSuggested: false,
+    nonDeterministicContext: true,
+    facets: {
+      nationality: listFacet(hints.nationality),
+      culturalHeritage: listFacet(hints.culturalHeritage),
+      complexion: singleFacet(hints.complexion),
+      hairColour: listFacet(hints.hairColour),
+      hairTexture: singleFacet(hints.hairTexture),
+    },
+  };
+}
+
+export function gapToStudioSeed(gap: ArtworkGapRow): StudioSeed {
+  const identityContext =
+    gap.type === "npc" ? identityHintsToContext(gap.identityHints) : undefined;
+  return {
+    key: `gap:${gap.gapKey}`,
+    gapKey: gap.gapKey,
+    type: gap.type,
+    genre: gap.genre,
+    primaryCues: [...gap.requestedCues],
+    demographicCues: gap.type === "npc" ? [...gap.demographicCues] : [],
+    settingCues: [],
+    moodCues: [],
+    timeCues: [],
+    featureCues: [],
+    excludes: [],
+    ...(identityContext ? { identityContext } : {}),
+  };
+}
+
+export function assetToStudioSeed(asset: OpenCatalogueAsset): StudioSeed {
+  return {
+    key: `clone:${asset.id}`,
+    type: asset.type,
+    genre: asset.genres[0] ?? "fantasy",
+    primaryCues: [...asset.primaryCues],
+    demographicCues: [...(asset.demographicCues ?? [])],
+    settingCues: [...asset.settingCues],
+    moodCues: [...asset.moodCues],
+    timeCues: [...asset.timeCues],
+    featureCues: [...(asset.featureCues ?? [])],
+    excludes: [...asset.excludes],
+    ...(asset.provenance.intendedIdentity
+      ? {
+          identityContext: asset.provenance
+            .intendedIdentity as ProposalIdentityContextData,
+        }
+      : {}),
+    alt: asset.alt,
+    prompt: asset.provenance.prompt,
+  };
+}
+
+export function blankStudioSeed(
+  type: ArtworkGapType = "npc",
+  genre: ArtworkCatalogueGenre = "fantasy",
+): StudioSeed {
+  return {
+    key: `new:${type}:${genre}`,
+    type,
+    genre,
+    primaryCues: [],
+    demographicCues: [],
+    settingCues: [],
+    moodCues: [],
+    timeCues: [],
+    featureCues: [],
+    excludes: [],
+  };
+}
+
+export function studioSeedToProposal(seed: StudioSeed): StudioIdentityProposal {
+  return {
+    key: seed.key,
+    type: seed.type,
+    genre: seed.genre,
+    archetype: seed.primaryCues.join("+") || seed.type,
+    requiredPrimary: [...seed.primaryCues],
+    requiredDemographic: [...seed.demographicCues],
+    optionalCues: [
+      ...seed.settingCues,
+      ...seed.moodCues,
+      ...seed.timeCues,
+      ...seed.featureCues,
+    ],
+    ...(seed.identityContext ? { identityContext: seed.identityContext } : {}),
+  };
+}
+
+export interface HousePromptOptions {
+  readonly catalogue?: readonly OpenCatalogueAsset[];
+  readonly variantIndex?: number;
+  readonly identity?: NpcVisualIdentity | null;
+  readonly composition?: Required<IntendedPortraitComposition>;
+}
+
+export function planNpcHousePrompt(
+  seed: StudioSeed,
+  options: HousePromptOptions = {},
+): { prompt: string; plan: PortraitCompositionPlan } {
+  const proposal = studioSeedToProposal(seed);
+  return assembleNpcPortraitPrompt(
+    proposal,
+    buildNpcSubjectText(proposal, {
+      includeExplicitAppearance: !options.identity,
+    }),
+    options as never,
+  );
+}
+
+export function housePrompt(
+  seed: StudioSeed,
+  options: HousePromptOptions = {},
+): string {
+  if (seed.type === "npc") return planNpcHousePrompt(seed, options).prompt;
+  const subject =
+    buildNpcSubjectText(studioSeedToProposal(seed)).trim() || seed.type;
+  const tail = `Atmospheric lighting, cohesive ${seed.genre.replaceAll("-", " ")} palette. No text, watermarks, borders or UI.`;
+  return seed.type === "monster"
+    ? `Painterly tabletop RPG creature illustration, vertical 3:4 portrait, clear full-body silhouette: ${subject}. ${tail}`
+    : `Painterly tabletop RPG environment illustration, wide 16:9 scene: ${subject}. ${tail}`;
+}
+
+export function suggestedAlt(seed: StudioSeed): string {
+  const subject = buildNpcSubjectText(studioSeedToProposal(seed)).trim();
+  const genre = seed.genre.replaceAll("-", " ").trim();
+  if (!subject) return "";
+  const prefix =
+    orientationFor(seed.type) === "portrait" ? "Portrait of" : "Scene of";
+  return `${prefix} ${genre ? `${genre} ${subject}` : subject}.`;
+}
+
+const slug = (value: string) =>
+  value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+export function nextFreeId(
+  seed: Pick<StudioSeed, "type" | "genre" | "primaryCues">,
+  existingIds: ReadonlySet<string>,
+): string {
+  const base = [
+    ID_PREFIX[seed.type],
+    slug(seed.genre),
+    slug(seed.primaryCues.join("-")) || "artwork",
+  ].join("-");
+  for (let n = 1; n < 100; n++) {
+    const id = `${base}-${String(n).padStart(2, "0")}`;
+    if (!existingIds.has(id)) return id;
+  }
+  return `${base}-99`;
+}
+
+export interface BuildCatalogueAssetInput {
+  readonly seed: StudioSeed;
+  readonly id: string;
+  readonly alt: string;
+  readonly prompt: string;
+  readonly model?: string | null;
+  readonly reviewer?: string;
+  readonly date: string;
+  readonly preview: PublishedVariant;
+  readonly display: PublishedVariant;
+  readonly crop?: { x: number; y: number };
+  readonly intendedComposition?: IntendedPortraitComposition | null;
+  readonly intendedIdentity?: IntendedPortraitIdentity | null;
+  readonly visualIdentity?: NpcVisualIdentityProvenance | null;
+  readonly identityReview?: ReviewedPortraitIdentity | null;
+}
+
+const variantOf = (p: PublishedVariant) => ({
+  url: p.url,
+  mime: "image/webp" as const,
+  width: p.width,
+  height: p.height,
+  bytes: p.bytes,
+  sha256: p.sha256,
+});
+
+function buildStudioProvenance(input: BuildCatalogueAssetInput, model: string) {
+  const { seed } = input;
+  const isNpc = seed.type === "npc";
+  const intendedIdentity = isNpc
+    ? (input.intendedIdentity ??
+      toIntendedIdentityProvenance(seed.identityContext))
+    : undefined;
+  return {
+    tool: "OpenAI image generation",
+    model,
+    generatedAt: input.date,
+    prompt: input.prompt.trim(),
+    creator: "Codex Cryptica Team",
+    distributionBasis: "First-party team-generated artwork",
+    referencePermissions: "None required",
+    attribution: "Codex Cryptica Team (AI-assisted)",
+    ...(isNpc && input.intendedComposition
+      ? { intendedComposition: input.intendedComposition }
+      : {}),
+    ...(intendedIdentity ? { intendedIdentity } : {}),
+    ...(isNpc && input.visualIdentity
+      ? { visualIdentity: input.visualIdentity }
+      : {}),
+  };
+}
+
+export function buildStudioCatalogueAsset(
+  input: BuildCatalogueAssetInput,
+): OpenCatalogueAsset {
+  const { seed } = input;
+  const reviewer = input.reviewer?.trim() || "Codex Cryptica Team";
+  const model =
+    typeof input.model === "string" && input.model.trim()
+      ? input.model.trim()
+      : ARTWORK_MODEL;
+  const isNpc = seed.type === "npc";
+  return {
+    id: input.id.trim(),
+    version: 1,
+    type: seed.type,
+    genres: [seed.genre],
+    primaryCues: [...seed.primaryCues],
+    settingCues: [...seed.settingCues],
+    moodCues: [...seed.moodCues],
+    timeCues: [...seed.timeCues],
+    ...(isNpc && seed.demographicCues.length
+      ? { demographicCues: [...seed.demographicCues] }
+      : {}),
+    ...(isNpc && seed.featureCues.length
+      ? { featureCues: [...seed.featureCues] }
+      : {}),
+    excludes: [...seed.excludes],
+    alt: input.alt.trim(),
+    variants: {
+      preview: variantOf(input.preview),
+      display: variantOf(input.display),
+    },
+    ...(input.crop ? { crop: input.crop } : {}),
+    origin: "team-generated-ai",
+    provenance: buildStudioProvenance(input, model),
+    review: {
+      status: "approved",
+      reviewer,
+      date: input.date,
+      notes: "Published from Studio.",
+      ...(isNpc && input.identityReview
+        ? { identityReview: input.identityReview }
+        : {}),
+    },
+  };
+}
+
+export function checkStudioAsset(
+  asset: OpenCatalogueAsset,
+  existingIds: ReadonlySet<string>,
+): string | null {
+  if (existingIds.has(asset.id))
+    return `Duplicate artwork asset id: ${asset.id}`;
+  const validated = validateOpenCatalogueAsset(asset);
+  return validated.ok ? null : validated.message;
+}

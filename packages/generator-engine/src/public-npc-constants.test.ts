@@ -1,45 +1,56 @@
 import { describe, expect, it } from "vitest";
-import { auditGeneratorVocab } from "@codex/adventure-artwork-engine/generator-vocab-drift";
 import {
-  buildGeneratorVocabAuditInput,
-  KNOWN_UNMAPPED_GENERATOR_VOCAB,
-} from "./public-npc-vocab-baseline";
+  isArtworkCue,
+  sanitizePublicGeneratorCues,
+} from "@codex/adventure-artwork-engine";
+import { npcConfig, npcThemeConfig } from "./public-npc-constants";
 
-describe("public-npc-constants artwork vocabulary coverage", () => {
-  it("has no new unmapped generator roles or ancestries outside the baseline ratchet", () => {
-    const input = buildGeneratorVocabAuditInput();
-    const report = auditGeneratorVocab(input, {
-      acknowledged: KNOWN_UNMAPPED_GENERATOR_VOCAB,
-    });
+function collectNpcCuratedOptions(): string[] {
+  const all = new Set<string>([
+    ...npcConfig.races,
+    ...npcConfig.roles,
+    ...npcConfig.backgrounds,
+  ]);
+  for (const list of Object.values(npcThemeConfig.ancestries)) {
+    for (const item of list) all.add(item);
+  }
+  for (const list of Object.values(npcThemeConfig.roles)) {
+    for (const item of list) all.add(item);
+  }
+  for (const list of Object.values(npcThemeConfig.backgrounds)) {
+    for (const item of list) all.add(item);
+  }
+  return [...all];
+}
 
-    expect(report.unacknowledgedMissing).toEqual([]);
-    expect(report.staleAcknowledged).toEqual([]);
-    expect(report.aliasNeeded.map((item) => item.normalized)).toEqual([
-      "cybernetic-collective-escapee",
-      "human-(united-earth)",
-      "comp/con-handler",
-      "manipulator-/-infiltrator",
-    ]);
+describe("public-npc-constants open artwork cue normalization (#5977)", () => {
+  it("normalizes every curated race, role, and background option into a valid kebab-case cue", () => {
+    const options = collectNpcCuratedOptions();
+    expect(options.length).toBeGreaterThan(20);
+    for (const option of options) {
+      const cues = sanitizePublicGeneratorCues({
+        curatedFields: [option],
+      });
+      expect(cues, `Option "${option}" failed normalization`).toHaveLength(1);
+      expect(isArtworkCue(cues[0]!)).toBe(true);
+    }
   });
 
-  it("flags any newly introduced unmapped role or ancestry immediately", () => {
-    const base = buildGeneratorVocabAuditInput();
-    const report = auditGeneratorVocab(
-      {
-        ...base,
-        roles: {
-          ...base.roles,
-          "Classic Fantasy": [
-            ...(base.roles["Classic Fantasy"] ?? []),
-            "Guild Auditor",
-          ],
-        },
-      },
-      { acknowledged: KNOWN_UNMAPPED_GENERATOR_VOCAB },
-    );
-
-    expect(report.unacknowledgedMissing.map((item) => item.normalized)).toEqual(
-      ["guild-auditor"],
-    );
+  it("maps tricky punctuation/slash options to clean canonical cues", () => {
+    expect(
+      sanitizePublicGeneratorCues({
+        curatedFields: [
+          "Human (United Earth)",
+          "Comp/Con Handler",
+          "Manipulator / Infiltrator",
+          "Cybernetic Collective Escapee",
+        ],
+      }),
+    ).toEqual([
+      "human",
+      "comp-con-handler",
+      "infiltrator",
+      "cybernetic-collective-escapee",
+    ]);
   });
 });

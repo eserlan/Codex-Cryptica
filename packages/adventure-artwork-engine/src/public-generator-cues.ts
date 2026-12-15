@@ -1,0 +1,220 @@
+import {
+  isKnownArtworkCue,
+  normalizeArtworkCue,
+  normalizeKnownArtworkCue,
+} from "./cues";
+import { normalizeCreatureCue } from "./creature-cues";
+
+const WORD = /[A-Za-z][A-Za-z'-]*/g;
+const OPENERS = /^[*_"'([]+$/;
+const LINE_TOKEN = /([A-Za-z][A-Za-z'-]*)|([.!?:]+\s*)|\S/g;
+const ROLE_CANDIDATE_SHAPE = /^[a-z](?:[a-z]|['-](?=[a-z])){2,23}$/;
+const ROLE_STOPLIST = new Set(["the", "and", "with", "none", "unknown"]);
+
+function extractWordTokens(text: unknown): string[] {
+  if (typeof text !== "string") return [];
+  const out: string[] = [];
+  for (const match of text.matchAll(WORD)) {
+    const token = match[0].toLowerCase().replace(/^['-]+|['-]+$/g, "");
+    if (!token) continue;
+    out.push(token);
+    for (const part of token.split(/['-]/)) if (part) out.push(part);
+  }
+  return out;
+}
+
+function collectLineNameTokens(line: string, found: Set<string>): void {
+  const body = line.replace(/^[\s#*>\-+]+/, "");
+  let atStart = true;
+  for (const [raw, word, stop] of body.matchAll(LINE_TOKEN)) {
+    if (stop) atStart = true;
+    else if (!word) atStart &&= OPENERS.test(raw);
+    else {
+      if (!atStart && /^[A-Z]/.test(word)) {
+        for (const token of extractWordTokens(word)) found.add(token);
+      }
+      atStart = false;
+    }
+  }
+}
+
+/**
+ * Lowercased tokens that appear capitalised somewhere other than the start of a
+ * sentence, line, heading, list item or bold label. Conservative on purpose.
+ */
+export function capitalisedNameTokens(text: unknown): string[] {
+  if (typeof text !== "string") return [];
+  const found = new Set<string>();
+  for (const line of text.split(/\r?\n/)) collectLineNameTokens(line, found);
+  return [...found];
+}
+
+function isBlockedCue(cue: string, blocked: ReadonlySet<string>): boolean {
+  return (
+    blocked.has(cue) ||
+    cue.split(/['-]/).some((part) => part.length > 0 && blocked.has(part))
+  );
+}
+
+export interface RoleCandidateInput {
+  readonly curatedRoles?: readonly unknown[];
+  readonly roles?: readonly unknown[];
+  readonly blockedNames?: readonly unknown[];
+  readonly generatedText?: readonly unknown[];
+  readonly userText?: readonly unknown[];
+}
+
+export interface RoleCandidateEntry {
+  readonly word: string;
+  readonly source: "role";
+}
+
+function isValidRoleCandidateWord(word: unknown): word is string {
+  return (
+    typeof word === "string" &&
+    ROLE_CANDIDATE_SHAPE.test(word) &&
+    !ROLE_STOPLIST.has(word)
+  );
+}
+
+function normalizeRoleCandidateWord(
+  raw: unknown,
+  blocked: ReadonlySet<string>,
+  seen: ReadonlySet<string>,
+): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const word = raw.trim().toLowerCase().replace(/\s+/g, "-");
+  if (!isValidRoleCandidateWord(word)) return undefined;
+  if (normalizeKnownArtworkCue(word) !== undefined || isKnownArtworkCue(word)) {
+    return undefined;
+  }
+  if (isBlockedCue(word, blocked) || seen.has(word)) return undefined;
+  return word;
+}
+
+function appendRoleCandidates(
+  entries: RoleCandidateEntry[],
+  seen: Set<string>,
+  items: readonly unknown[] | undefined,
+  blocked: ReadonlySet<string>,
+): void {
+  for (const raw of items ?? []) {
+    if (entries.length >= 4) return;
+    const word = normalizeRoleCandidateWord(raw, blocked, seen);
+    if (!word) continue;
+    seen.add(word);
+    entries.push({ word, source: "role" });
+  }
+}
+
+/**
+ * Extracts bounded unknown role candidate words for `NpcIdentityExtractor`,
+ * stripping anything present in userText, blockedNames, or capitalised names.
+ */
+export function extractRoleCandidateEntries(
+  input: RoleCandidateInput,
+): RoleCandidateEntry[] {
+  const userBlocked = new Set(
+    (input.userText ?? []).flatMap(extractWordTokens),
+  );
+  const roleBlocked = new Set([
+    ...(input.blockedNames ?? []).flatMap(extractWordTokens),
+    ...(input.generatedText ?? []).flatMap(capitalisedNameTokens),
+    ...userBlocked,
+  ]);
+  const entries: RoleCandidateEntry[] = [];
+  const seen = new Set<string>();
+  appendRoleCandidates(entries, seen, input.curatedRoles, userBlocked);
+  appendRoleCandidates(entries, seen, input.roles, roleBlocked);
+  return entries;
+}
+
+export interface PublicGeneratorCueInput {
+  /** Curated dropdown/preset fields (e.g. role, ancestry, venueType, purpose, category, size). */
+  readonly curatedFields?: readonly unknown[];
+  /** Model-reported visual cues / labels (scrubbed of names, userText, title tokens). */
+  readonly visualCues?: readonly unknown[];
+  /** User-typed form inputs / custom text to scrub. */
+  readonly userText?: readonly unknown[];
+  /** Generated title (tokens scrubbed from untrusted visualCues). */
+  readonly title?: unknown;
+  /** Explicit blocked names (e.g. NPC/staff names) to scrub from untrusted visualCues. */
+  readonly blockedNames?: readonly unknown[];
+  /** Generated prose (capitalised proper names scrubbed from untrusted visualCues). */
+  readonly generatedText?: readonly unknown[];
+  /** Maximum number of cues returned (default 16). */
+  readonly limit?: number;
+}
+
+function resolveGeneratorCue(
+  raw: string,
+  allowSpaceToKebab: boolean,
+): string | undefined {
+  const direct = normalizeArtworkCue(raw);
+  if (direct) return direct;
+  if (!allowSpaceToKebab) return undefined;
+  const trimmed = raw.trim();
+  if (!/^[a-zA-Z0-9-]+(?:\s+[a-zA-Z0-9-]+)*$/.test(trimmed)) {
+    return undefined;
+  }
+  return normalizeArtworkCue(trimmed.toLowerCase().replace(/\s+/g, "-"));
+}
+
+function normalizeGeneratorField(
+  raw: unknown,
+  blocked: ReadonlySet<string>,
+  allowSpaceToKebab = false,
+): string[] {
+  if (typeof raw !== "string" || raw.length > 64 || /\d/.test(raw)) return [];
+  const creature = normalizeCreatureCue(raw);
+  if (creature.length > 0) {
+    return creature.filter((cue) => !isBlockedCue(cue, blocked));
+  }
+  const cue = resolveGeneratorCue(raw, allowSpaceToKebab);
+  if (!cue || /\d/.test(cue) || isBlockedCue(cue, blocked)) return [];
+  return [cue];
+}
+
+/**
+ * Privacy & hygiene filter for public generator cues (#5977).
+ * Curated preset fields and model-reported `visualCues` normalize to clean
+ * kebab-case cues while stripping `userText`, `title` tokens, proper names,
+ * digits, punctuation, and administrative meta-labels.
+ */
+export function sanitizePublicGeneratorCues(
+  input: PublicGeneratorCueInput,
+): string[] {
+  const limit = input.limit ?? 16;
+  const userBlocked = new Set(
+    (input.userText ?? []).flatMap(extractWordTokens),
+  );
+  const untrustedBlocked = new Set([
+    ...userBlocked,
+    ...extractWordTokens(input.title),
+    ...(input.blockedNames ?? []).flatMap(extractWordTokens),
+    ...(input.generatedText ?? []).flatMap(capitalisedNameTokens),
+  ]);
+
+  const cues = new Set<string>();
+  const addFrom = (
+    values: readonly unknown[] | undefined,
+    blocked: ReadonlySet<string>,
+    allowSpaceToKebab: boolean,
+  ) => {
+    for (const raw of values ?? []) {
+      if (cues.size >= limit) return;
+      for (const cue of normalizeGeneratorField(
+        raw,
+        blocked,
+        allowSpaceToKebab,
+      )) {
+        cues.add(cue);
+        if (cues.size >= limit) return;
+      }
+    }
+  };
+
+  addFrom(input.curatedFields, untrustedBlocked, true);
+  addFrom(input.visualCues, untrustedBlocked, false);
+  return [...cues];
+}

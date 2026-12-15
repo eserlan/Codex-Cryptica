@@ -6,6 +6,7 @@ import {
   isNpcGenericRoleCue,
   isNpcFeatureCue,
   isNpcPersonCue,
+  isKnownArtworkCue,
   normalizeArtworkCues,
   isDaypartCue,
   isWeatherCue,
@@ -116,11 +117,7 @@ function roleConflict(
 ): boolean {
   const requested = [...query].filter(isSpecificRole);
   const described = asset.filter(isSpecificRole);
-  return (
-    requested.length > 0 &&
-    described.length > 0 &&
-    !described.some((role) => query.has(role))
-  );
+  return requested.length > 0 && !described.some((role) => query.has(role));
 }
 
 /**
@@ -186,7 +183,9 @@ function featureSet(
   if (cues.type !== "npc") return new Set();
   return new Set([
     ...(typed ?? []),
-    ...normalizeArtworkCues(cues.featureCues ?? []).filter(isNpcFeatureCue),
+    ...normalizeArtworkCues(cues.featureCues ?? []).filter(
+      (cue) => isNpcFeatureCue(cue) || !isKnownArtworkCue(cue),
+    ),
   ]);
 }
 

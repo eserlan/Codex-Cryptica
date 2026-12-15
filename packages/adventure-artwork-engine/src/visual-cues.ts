@@ -1,20 +1,25 @@
 import type { ArtworkAsset } from "./catalogue";
 import {
-  resolveArtworkSynonym,
-  isArtworkCue,
+  isKnownArtworkCue,
   isMoodCue,
-  isTimeCue,
-  isTransientArtworkCue,
+  isNpcAncestryCue,
   isNpcDemographicCue,
   isNpcFeatureCue,
-  isNpcPersonCue,
-  isSettingCue,
+  isNpcGenericRoleCue,
   isSceneCue,
+  isSettingCue,
+  isTimeCue,
+  isTransientArtworkCue,
+  isNpcPersonCue,
   normalizeArtworkCues,
+  resolveArtworkSynonym,
 } from "./cues";
-
 import { isCreatureCue, normalizeCreatureCue } from "./creature-cues";
-import { getActiveArtworkVocabulary } from "./vocabulary/active";
+import {
+  ARTWORK_ALIASES,
+  ARTWORK_PHRASE_PATTERN,
+  KNOWN_ROLE_CUES,
+} from "./static-lexicon";
 
 const framing = new Set([
   "interior",
@@ -25,27 +30,49 @@ const framing = new Set([
 ]);
 const settlements = new Set(["village", "town", "city"]);
 
-/** Extract only reviewed vocabulary from already visible text, preserving compounds. */
+const NON_LOCATION_PREDICATES: readonly ((cue: string) => boolean)[] = [
+  isTimeCue,
+  isMoodCue,
+  isSceneCue,
+  isCreatureCue,
+  isNpcDemographicCue,
+  isNpcFeatureCue,
+  isNpcAncestryCue,
+  isNpcGenericRoleCue,
+  (cue) => KNOWN_ROLE_CUES.has(cue),
+];
+
+function isLocationCue(cue: string): boolean {
+  if (isSettingCue(cue)) return !isTimeCue(cue);
+  if (NON_LOCATION_PREDICATES.some((matches) => matches(cue))) return false;
+  return !isKnownArtworkCue(cue);
+}
+
+/** Extract cue tokens from already visible text, preserving known compounds. */
 export function extractVisualCueTokens(
   sources: readonly (string | undefined)[],
 ): string[] {
-  const { phrasePattern, artworkSynonyms: synonyms } =
-    getActiveArtworkVocabulary();
   const tokens: string[] = [];
   for (const source of sources) {
     if (!source) continue;
-    const text = source.toLowerCase().replace(phrasePattern, (match) => {
-      const normalized = match.replace(/[\s-]+/g, " ");
-      tokens.push(synonyms.get(match) ?? synonyms.get(normalized) ?? match);
-      return " ";
-    });
+    const text = source
+      .toLowerCase()
+      .replace(ARTWORK_PHRASE_PATTERN, (match) => {
+        const normalized = match.replace(/[\s-]+/g, " ");
+        tokens.push(
+          ARTWORK_ALIASES.get(match) ??
+            ARTWORK_ALIASES.get(normalized) ??
+            match,
+        );
+        return " ";
+      });
     for (const token of text.match(/[a-z]+(?:-[a-z]+)*/g) ?? []) {
       const parts = token.split("-");
       // Split only entirely recognised compounds; dwarf-friend is not a dwarf.
       if (
-        !isArtworkCue(token) &&
+        !isKnownArtworkCue(token) &&
         parts.length > 1 &&
-        parts.every((part) => isArtworkCue(resolveArtworkSynonym(part)))
+        parts.every((part) => isKnownArtworkCue(resolveArtworkSynonym(part)))
       ) {
         tokens.push(...parts);
       } else {
@@ -71,11 +98,8 @@ export function partitionVisualCues(
   type: ArtworkAsset["type"],
   values: readonly string[],
 ): TypedVisualCues {
-  const known = normalizeArtworkCues(
-    values,
-    getActiveArtworkVocabulary().words.length,
-  );
-  if (type === "monster")
+  const known = normalizeArtworkCues(values, 128);
+  if (type === "monster") {
     return {
       primaryCues: [...new Set(values.flatMap(normalizeCreatureCue))].slice(
         0,
@@ -90,12 +114,15 @@ export function partitionVisualCues(
       timeCues: known.filter(isTimeCue).slice(0, 24),
       demographicCues: [],
     };
+  }
   const featureCues =
     type === "npc" ? known.filter(isNpcFeatureCue).slice(0, 4) : [];
-  const moodCues = known.filter((cue) => isMoodCue(cue));
-  const timeCues = known.filter((cue) => isTimeCue(cue));
+  const moodCues = known.filter(isMoodCue);
+  const timeCues = known.filter(isTimeCue);
   const locationCues = known.filter(
-    (cue) => isSettingCue(cue) && !isTimeCue(cue),
+    type === "location"
+      ? isLocationCue
+      : (cue) => isSettingCue(cue) && !isTimeCue(cue),
   );
   const specific = locationCues.some(
     (cue) => !framing.has(cue) && !settlements.has(cue),

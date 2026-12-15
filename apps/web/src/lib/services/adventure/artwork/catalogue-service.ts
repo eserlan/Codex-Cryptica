@@ -1,21 +1,14 @@
 import {
+  buildArtworkCatalogueReadiness,
   parseCatalogue,
   type ArtworkAsset,
+  type ReadyArtworkCatalogue,
 } from "@codex/adventure-artwork-engine";
-import {
-  readyArtworkCatalogue,
-  type ArtworkCatalogueReadiness,
-} from "@codex/adventure-artwork-engine/demand";
-import {
-  getBundledArtworkVocabulary,
-  withArtworkVocabulary,
-} from "@codex/adventure-artwork-engine/vocabulary";
 
-/**
- * What a loader may return. A bare array is the catalogue itself. An object
- * names the effective assets and either the seed they came from (`#5923`) or
- * an explicit `catalogueVersion` (`#5924` full-catalogue releases).
- */
+export type ArtworkCatalogueReadiness =
+  | ReadyArtworkCatalogue
+  | { status: "loading" | "failed" | "disabled" };
+
 interface LoadedCatalogue {
   assets: unknown;
   fingerprintAssets?: unknown;
@@ -23,11 +16,7 @@ interface LoadedCatalogue {
 }
 
 const isLoaded = (raw: unknown): raw is LoadedCatalogue =>
-  !!raw &&
-  typeof raw === "object" &&
-  !Array.isArray(raw) &&
-  "assets" in raw &&
-  ("fingerprintAssets" in raw || "catalogueVersion" in raw);
+  !!raw && typeof raw === "object" && !Array.isArray(raw) && "assets" in raw;
 
 /** Lazily loads reviewed metadata; invalid or unavailable data is retryable. */
 export class ArtworkCatalogueService {
@@ -36,9 +25,11 @@ export class ArtworkCatalogueService {
   private catalogueVersionOverride: string | undefined = undefined;
   private inFlight: Promise<readonly ArtworkAsset[] | null> | null = null;
   constructor(private readonly loadMetadata: () => Promise<unknown>) {}
+
   peek(): readonly ArtworkAsset[] | null {
     return this.cached;
   }
+
   get(): Promise<readonly ArtworkAsset[] | null> {
     if (this.cached) return Promise.resolve(this.cached);
     if (!this.inFlight) {
@@ -49,8 +40,6 @@ export class ArtworkCatalogueService {
             ? raw
             : { assets: raw, fingerprintAssets: undefined };
           const parsed = parseCatalogue(loaded.assets);
-          // The version hashes the seed as the bundled vocabulary reads it, so
-          // release tags can never change the pair production released.
           this.catalogueVersionOverride =
             typeof loaded.catalogueVersion === "string" &&
             loaded.catalogueVersion.trim()
@@ -59,9 +48,7 @@ export class ArtworkCatalogueService {
           this.fingerprint =
             loaded.fingerprintAssets === undefined
               ? parsed
-              : withArtworkVocabulary(getBundledArtworkVocabulary(), () =>
-                  parseCatalogue(loaded.fingerprintAssets),
-                );
+              : parseCatalogue(loaded.fingerprintAssets);
           this.cached = parsed;
           return parsed;
         })
@@ -72,15 +59,14 @@ export class ArtworkCatalogueService {
     }
     return this.inFlight;
   }
-  /** The catalogue's readiness: the effective assets, and the active catalogue version. */
+
+  /** The catalogue's readiness: active assets and deterministic catalogue digest. */
   async readiness(): Promise<ArtworkCatalogueReadiness | null> {
     const assets = await this.get();
     if (!assets) return null;
-    return readyArtworkCatalogue(
-      assets,
-      undefined,
-      this.fingerprint ?? assets,
-      this.catalogueVersionOverride,
-    );
+    return buildArtworkCatalogueReadiness(assets, {
+      fingerprintAssets: this.fingerprint ?? assets,
+      catalogueVersion: this.catalogueVersionOverride,
+    });
   }
 }

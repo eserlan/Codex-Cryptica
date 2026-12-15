@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { seedArtwork } from "../src/catalogue/seed";
-import { isArtworkCue } from "../src/cues";
-import { ARTWORK_MATCHER_VERSION } from "../src/demand-telemetry";
+import { isKnownArtworkCue } from "../src/cues";
 import { matchArtwork } from "../src/matching";
 import {
   ApprovedNpcIdentityHandoffSchema,
@@ -24,11 +23,13 @@ import {
 import { projectPersonVisualCues } from "../src/person-visual-cues";
 import { partitionVisualCues } from "../src/visual-cues";
 import {
-  BUNDLED_ARTWORK_VOCABULARY,
-  BUNDLED_ARTWORK_VOCABULARY_FINGERPRINT,
-  compileArtworkVocabulary,
-  withArtworkVocabulary,
-} from "../src/vocabulary";
+  isNpcAgeCue,
+  isNpcAncestryCue,
+  isNpcGenderCue,
+  isNpcGenericRoleCue,
+  isNpcPersonCue,
+  normalizeKnownArtworkCue,
+} from "../src/cues";
 
 describe("npc identity vocabulary governance & bounds", () => {
   it("keeps the initial reviewed lexicon compact (<= 120 canonical entries) and separate from bundled artwork vocabulary", () => {
@@ -171,30 +172,28 @@ describe("Apolonia Dizon reference fixture", () => {
     expect(serializedHandoff).not.toMatch(/apolonia|dizon|manila/i);
   });
 
-  it("promotes forensic-accountant into specificRole when an active vocabulary release defines it", () => {
-    const releaseDoc = {
-      ...BUNDLED_ARTWORK_VOCABULARY,
-      entries: [
-        ...BUNDLED_ARTWORK_VOCABULARY.entries,
-        {
-          word: "forensic-accountant",
-          facets: ["specific-role" as const],
-          synonyms: ["forensic accountant"],
-        },
-      ],
-    };
-    const compiled = compileArtworkVocabulary(releaseDoc);
-    withArtworkVocabulary(compiled, () => {
-      const extracted = extractExplicitNpcIdentity(apoloniaInput)!;
-      expect(extracted.specificRole).toEqual({
-        status: "explicit",
-        value: "forensic-accountant",
-      });
-      expect(extracted.roleCandidates).toEqual([]);
-      expect(extracted.nationality).toEqual({
-        status: "explicit",
-        values: ["filipino"],
-      });
+  it("promotes forensic-accountant into specificRole when injected lookup defines it", () => {
+    const extracted = extractExplicitNpcIdentity(apoloniaInput, {
+      artworkCueLookup: {
+        normalizeCue: (raw) =>
+          raw.trim().toLowerCase() === "forensic accountant"
+            ? "forensic-accountant"
+            : normalizeKnownArtworkCue(raw),
+        isAncestryCue: isNpcAncestryCue,
+        isGenericRoleCue: isNpcGenericRoleCue,
+        isGenderCue: isNpcGenderCue,
+        isAgeCue: isNpcAgeCue,
+        isPersonCue: (cue) => isNpcPersonCue(cue),
+      },
+    })!;
+    expect(extracted.specificRole).toEqual({
+      status: "explicit",
+      value: "forensic-accountant",
+    });
+    expect(extracted.roleCandidates).toEqual([]);
+    expect(extracted.nationality).toEqual({
+      status: "explicit",
+      values: ["filipino"],
     });
   });
 });
@@ -496,13 +495,9 @@ describe("privacy, zero leakage, excluded origins & invariance", () => {
     }
   });
 
-  it("leaves cues.ts, partitionVisualCues, projectPersonVisualCues, and bundled vocab constants invariant", () => {
-    expect(ARTWORK_MATCHER_VERSION).toBe(12);
-    expect(BUNDLED_ARTWORK_VOCABULARY_FINGERPRINT).toBe(
-      "7978b55d1c32cf5db7fa5834a334d81225d29d2fa25f267d5536436d59bba59a",
-    );
-    expect(isArtworkCue("filipino")).toBe(false);
-    expect(isArtworkCue("medium-brown")).toBe(false);
+  it("leaves cues.ts, partitionVisualCues, projectPersonVisualCues, and bundled lexicon invariants intact", () => {
+    expect(isKnownArtworkCue("filipino")).toBe(false);
+    expect(isKnownArtworkCue("medium-brown")).toBe(false);
 
     const beforeCues = projectPersonVisualCues({
       structuredCues: ["human", "guard", "female", "adult"],

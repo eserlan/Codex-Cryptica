@@ -1,21 +1,19 @@
-import {
-  handleAdminArtworkCandidateDecision,
-  handleAdminArtworkCandidates,
-} from "./admin-artwork-candidates";
 import { checkAdminAccess, runAdminHandler } from "./admin-access";
 import {
   handleAdminArtworkGenerate,
-  handleAdminArtworkReviewsGet,
-  handleAdminArtworkReviewsPut,
   handleAdminArtworkUpload,
   type AdminArtworkEnv,
 } from "./admin-artwork";
 import {
-  handleAdminArtworkDemand,
-  handleAdminArtworkDemandIdentity,
-} from "./admin-artwork-demand";
+  handleAdminArtworkCatalogueDelete,
+  handleAdminArtworkCatalogueList,
+  handleAdminArtworkCataloguePut,
+} from "./admin-artwork-catalogue";
+import {
+  handleAdminArtworkGapUpdate,
+  handleAdminArtworkGapsList,
+} from "./admin-artwork-gaps";
 import { handleAdminArtworkIdentity } from "./admin-artwork-identity";
-import { routeArtworkVocabulary } from "./admin-artwork-vocabulary";
 import { handleAdminAuditList } from "./admin-audit";
 import {
   handleAdminPublishedDelete,
@@ -41,8 +39,14 @@ import type { CloudBackupEnv } from "./cloud-backup-storage";
  *   DELETE /api/admin/published/{publishId}
  *   PUT    /api/admin/published/{publishId}/suspension
  *   DELETE /api/admin/published/{publishId}/suspension
- *   /api/admin/artwork/*  (see admin-artwork.ts)
- *   /api/admin/artwork/vocabulary/*  (see admin-artwork-vocabulary.ts)
+ *   GET    /api/admin/artwork/gaps
+ *   PATCH  /api/admin/artwork/gaps/{gapKey}
+ *   GET    /api/admin/artwork/catalogue/assets
+ *   PUT    /api/admin/artwork/catalogue/assets/{id}
+ *   DELETE /api/admin/artwork/catalogue/assets/{id}
+ *   POST   /api/admin/artwork/identity
+ *   POST   /api/admin/artwork/generate
+ *   PUT    /api/admin/artwork/assets/{id}/{variant}
  *
  * The token is checked before the path is matched, so a wrong token and an
  * unknown path give the same 404.
@@ -87,39 +91,40 @@ function routePublished(
   return notFound(request);
 }
 
-function routeCandidates(
-  request: Request,
-  env: AdminArtworkEnv,
-  rest: string[],
-) {
-  if (rest.length === 0) {
-    return byMethod(request, {
-      GET: () => handleAdminArtworkCandidates(request, env),
-    });
-  }
-  if (rest.length === 1 && rest[0] === "decision") {
-    return byMethod(request, {
-      PUT: () => handleAdminArtworkCandidateDecision(request, env),
-    });
-  }
-  return notFound(request);
-}
-
 export interface AdminRouteDeps {
   fetchImpl?: typeof fetch;
   generateTimeoutMs?: number;
   identityTimeoutMs?: number;
 }
 
-function routeDemand(request: Request, env: AdminArtworkEnv, rest: string[]) {
+function routeGaps(request: Request, env: AdminArtworkEnv, rest: string[]) {
   if (rest.length === 0) {
     return byMethod(request, {
-      GET: () => handleAdminArtworkDemand(request, env),
+      GET: () => handleAdminArtworkGapsList(request, env),
     });
   }
-  if (rest.length === 1 && rest[0] === "identity") {
+  if (rest.length === 1) {
     return byMethod(request, {
-      GET: () => handleAdminArtworkDemandIdentity(request, env),
+      PATCH: () => handleAdminArtworkGapUpdate(request, env, rest[0]),
+    });
+  }
+  return notFound(request);
+}
+
+function routeCatalogue(
+  request: Request,
+  env: AdminArtworkEnv,
+  rest: string[],
+) {
+  if (rest.length === 1 && rest[0] === "assets") {
+    return byMethod(request, {
+      GET: () => handleAdminArtworkCatalogueList(request, env),
+    });
+  }
+  if (rest.length === 2 && rest[0] === "assets") {
+    return byMethod(request, {
+      PUT: () => handleAdminArtworkCataloguePut(request, env, rest[1]),
+      DELETE: () => handleAdminArtworkCatalogueDelete(request, env, rest[1]),
     });
   }
   return notFound(request);
@@ -132,21 +137,14 @@ function routeArtwork(
   rest: string[],
   deps?: AdminRouteDeps,
 ) {
-  if (id === "candidates") return routeCandidates(request, env, rest);
-  if (id === "vocabulary") return routeArtworkVocabulary(request, env, rest);
-  if (id === "demand") return routeDemand(request, env, rest);
+  if (id === "gaps") return routeGaps(request, env, rest);
+  if (id === "catalogue") return routeCatalogue(request, env, rest);
   if (id === "assets" && rest.length === 2) {
     return byMethod(request, {
       PUT: () => handleAdminArtworkUpload(request, env, rest[0], rest[1]),
     });
   }
   if (rest.length !== 0) return notFound(request);
-  if (id === "reviews") {
-    return byMethod(request, {
-      GET: () => handleAdminArtworkReviewsGet(request, env),
-      PUT: () => handleAdminArtworkReviewsPut(request, env),
-    });
-  }
   if (id === "identity") {
     return byMethod(request, {
       POST: () =>

@@ -5,23 +5,9 @@ export * from "./proposal-identity-context";
 
 /**
  * Contract shared by the admin artwork routes (oracle-proxy) and the operator
- * console (docs/plans/admin-artwork-curation.mini-spec.md). Sizes and budgets
- * mirror what the artwork catalogue accepts for each variant.
+ * console (#5977). Sizes and budgets mirror what the artwork catalogue accepts
+ * for each variant.
  */
-
-export const CURATION_REVIEW_STATES = [
-  "pending",
-  "approved",
-  "deferred",
-  "rejected",
-] as const;
-export type CurationReviewState = (typeof CURATION_REVIEW_STATES)[number];
-
-/** Review decisions keyed by anonymous proposal key. */
-export const CurationReviewsSchema = z.record(
-  z.string().regex(/^[a-z0-9:+-]{1,512}$/),
-  z.enum(CURATION_REVIEW_STATES),
-);
 
 export type ArtworkOrientation = "portrait" | "landscape";
 export type ArtworkVariantName = "preview" | "display";
@@ -132,7 +118,10 @@ export const NpcIdentityProposalSchema = z
   .object({
     key: z.string().regex(/^[a-z0-9:+_-]{1,512}$/),
     genre: cue,
-    archetype: z.string().regex(/^[a-z0-9+-]{1,128}$/),
+    archetype: z
+      .string()
+      .regex(/^[a-z0-9]+(?:[+_-][a-z0-9]+)*$/)
+      .max(128),
     requiredPrimary: z.array(cue).max(8),
     requiredDemographic: z.array(cue).max(4),
     optionalCues: z.array(cue).max(16),

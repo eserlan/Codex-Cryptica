@@ -179,42 +179,29 @@ describe("FeatureFlagsStore", () => {
     expect(store.isEnabled("adventureArtwork")).toBe(false);
   });
 
-  it("defaults identityDemandTelemetry to false and supports build env and URL overrides", async () => {
-    const storage = createMemoryStorage();
-    const buildEnv = { buildIdentity: undefined as string | undefined };
+  it("ignores retired remote flags such as identityDemandTelemetry safely", async () => {
     const store = new FeatureFlagsStore({
       fetchFn: vi.fn(
         async () =>
           new Response(
             JSON.stringify({
               flags: {
+                adventureArtwork: true,
                 artworkDemandTelemetry: true,
-                identityDemandTelemetry: false,
+                identityDemandTelemetry: true,
               },
             }),
             { status: 200 },
           ),
       ),
-      storage,
+      storage: createMemoryStorage(),
       resolveProxyUrl: () => "https://proxy.test",
       isStaging: () => true,
       isOnline: () => true,
-      readBuildEnv: (key) =>
-        key === "VITE_IDENTITY_DEMAND_TELEMETRY"
-          ? buildEnv.buildIdentity
-          : undefined,
+      readBuildEnv: () => undefined,
     });
-
-    expect(DEFAULT_FEATURE_FLAGS.identityDemandTelemetry).toBe(false);
-    expect(store.isEnabled("identityDemandTelemetry")).toBe(false);
-
     await store.refresh();
-    expect(store.isEnabled("identityDemandTelemetry")).toBe(false);
-
-    store.applyUrlOverrides("?flag=identityDemandTelemetry:1");
-    expect(store.isEnabled("identityDemandTelemetry")).toBe(true);
-
-    buildEnv.buildIdentity = "false";
-    expect(store.isEnabled("identityDemandTelemetry")).toBe(false);
+    expect(store.isEnabled("artworkDemandTelemetry")).toBe(true);
+    expect("identityDemandTelemetry" in DEFAULT_FEATURE_FLAGS).toBe(false);
   });
 });

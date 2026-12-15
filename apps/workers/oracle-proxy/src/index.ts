@@ -8,8 +8,8 @@
 
 import { handleStarterTileDecksRoute } from "./starter-tile-decks";
 import { handleFeatureFlagsRequest } from "./feature-flags";
-import { handleArtworkDemandRoute } from "./artwork-demand";
-import { handleArtworkVocabularyRoute } from "./artwork-vocabulary";
+import { handleArtworkCatalogueRoute } from "./artwork-catalogue";
+import { handleArtworkGapsRoute } from "./artwork-gaps";
 import { handleListPublicListings } from "./directory";
 import { handleCopyrightReport } from "./reports";
 import { handleFeedbackReport } from "./feedback-reports";
@@ -145,12 +145,34 @@ export default {
       return handleFeatureFlagsRequest(request, env);
     }
 
-    const vocabularyResponse = await handleArtworkVocabularyRoute(
+    if (pathname === "/api/artwork-vocabulary") {
+      return new Response(
+        JSON.stringify({ ok: true, deprecated: true, bundled: true }),
+        {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": "public, max-age=300",
+            Vary: "Origin",
+            ...getCorsHeaders(request.headers, env),
+          },
+        },
+      );
+    }
+
+    const artworkCatalogueResponse = await handleArtworkCatalogueRoute(
       request,
       env,
       pathname,
     );
-    if (vocabularyResponse) return vocabularyResponse;
+    if (artworkCatalogueResponse) return artworkCatalogueResponse;
+
+    const artworkGapsResponse = await handleArtworkGapsRoute(
+      request,
+      env,
+      pathname,
+    );
+    if (artworkGapsResponse) return artworkGapsResponse;
 
     if (pathname.startsWith("/api/starter-tile-decks/")) {
       return handleStarterTileDecksRoute(request, env, pathname);
@@ -286,12 +308,22 @@ export default {
       return handleFeedbackReport(request, env);
     }
 
-    const artworkDemandResponse = await handleArtworkDemandRoute(
-      request,
-      env,
-      pathname,
-    );
-    if (artworkDemandResponse) return artworkDemandResponse;
+    if (
+      pathname === "/api/artwork-demand" ||
+      pathname === "/api/artwork-demand/v2" ||
+      pathname === "/api/artwork-demand/v3" ||
+      pathname === "/api/artwork-demand/v4" ||
+      pathname === "/api/artwork-demand/candidates"
+    ) {
+      return new Response(JSON.stringify({ ok: true, deprecated: true }), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          Vary: "Origin",
+          ...getCorsHeaders(request.headers, env),
+        },
+      });
+    }
 
     const copyrightReportResponse = await handleCopyrightReportRoute(
       request,

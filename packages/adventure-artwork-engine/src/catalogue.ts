@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   isArtworkCue,
+  isKnownArtworkCue,
   isSettingCue,
   isMoodCue,
   isTimeCue,
@@ -15,6 +16,7 @@ import { ARTWORK_GENRES } from "./genres";
 import { validMonsterIdentity } from "./monster-matching";
 import {
   INTENDED_IDENTITY_MAX_BYTES,
+  IntendedPortraitCompositionSchema,
   IntendedPortraitIdentitySchema,
   NPC_VISUAL_IDENTITY_FALLBACK_REASONS,
   NPC_VISUAL_IDENTITY_MAX_BYTES,
@@ -28,6 +30,7 @@ import {
   REVIEWED_IDENTITY_STATES,
   ReviewedIdentityVisibleFeaturesSchema,
   ReviewedPortraitIdentitySchema,
+  type IntendedPortraitComposition,
   type IntendedPortraitIdentity,
   type NpcVisualIdentity,
   type NpcVisualIdentityFallbackReason,
@@ -41,6 +44,7 @@ import {
 
 export {
   INTENDED_IDENTITY_MAX_BYTES,
+  IntendedPortraitCompositionSchema,
   IntendedPortraitIdentitySchema,
   NPC_VISUAL_IDENTITY_FALLBACK_REASONS,
   NPC_VISUAL_IDENTITY_MAX_BYTES,
@@ -54,6 +58,7 @@ export {
   REVIEWED_IDENTITY_STATES,
   ReviewedIdentityVisibleFeaturesSchema,
   ReviewedPortraitIdentitySchema,
+  type IntendedPortraitComposition,
   type IntendedPortraitIdentity,
   type NpcVisualIdentity,
   type NpcVisualIdentityFallbackReason,
@@ -124,19 +129,37 @@ function validateAssetCues(
     ...(asset.featureCues ?? []),
     ...asset.excludes,
   ];
+  const badCues = cues.filter(
+    (value) =>
+      !isArtworkCue(value) &&
+      !(asset.type === "monster" && isCreatureCue(value)),
+  );
   if (
     cues.length > 24 ||
     new Set(cues).size !== cues.length ||
-    cues.some(
-      (value) =>
-        !isArtworkCue(value) &&
-        !(asset.type === "monster" && isCreatureCue(value)),
-    )
+    badCues.length > 0
   ) {
-    ctx.addIssue({ code: "custom", message: "Invalid cues" });
+    const detail = badCues.length
+      ? `: ${[...new Set(badCues)].join(", ")}`
+      : new Set(cues).size !== cues.length
+        ? " (duplicate cue)"
+        : " (too many cues)";
+    ctx.addIssue({ code: "custom", message: `Invalid cues${detail}` });
   }
   if (asset.type === "monster" && !validMonsterMetadata(asset)) {
     ctx.addIssue({ code: "custom", message: "Invalid monster metadata" });
+  }
+}
+
+function validateNonMonsterCues(
+  asset: { type: string; primaryCues: readonly string[] },
+  ctx: z.RefinementCtx,
+): void {
+  if (asset.type === "npc" && asset.primaryCues.some(isCreatureCue)) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Creature cue cannot be used on NPC primaryCues",
+    });
   }
 }
 
@@ -149,10 +172,17 @@ function validMonsterMetadata(asset: {
   return (
     validMonsterIdentity(asset.primaryCues) &&
     asset.settingCues.every(
-      (cue) => isSettingCue(cue) && !isCreatureCue(cue),
+      (cue) =>
+        isArtworkCue(cue) &&
+        !isCreatureCue(cue) &&
+        (!isKnownArtworkCue(cue) || isSettingCue(cue)),
     ) &&
-    asset.moodCues.every(isMoodCue) &&
-    asset.timeCues.every(isTimeCue)
+    asset.moodCues.every(
+      (cue) => isArtworkCue(cue) && (!isKnownArtworkCue(cue) || isMoodCue(cue)),
+    ) &&
+    asset.timeCues.every(
+      (cue) => isArtworkCue(cue) && (!isKnownArtworkCue(cue) || isTimeCue(cue)),
+    )
   );
 }
 
@@ -196,7 +226,11 @@ function validateFeatures(
   ];
   if (
     (asset.type !== "npc" && features.length > 0) ||
-    features.some((value) => !isNpcFeatureCue(value)) ||
+    features.some(
+      (value) =>
+        !isArtworkCue(value) ||
+        (isKnownArtworkCue(value) && !isNpcFeatureCue(value)),
+    ) ||
     elsewhere.some(isNpcFeatureCue)
   ) {
     ctx.addIssue({ code: "custom", message: "Invalid NPC feature cues" });
@@ -241,21 +275,7 @@ function validateDisplayVariant(
   }
 }
 
-export const IntendedPortraitCompositionSchema = z
-  .object({
-    pose: cue.optional(),
-    framing: cue.optional(),
-    cameraAngle: cue.optional(),
-    expression: cue.optional(),
-    age: cue.optional(),
-    physique: cue.optional(),
-    genderPresentation: cue.optional(),
-    lightingMood: cue.optional(),
-  })
-  .strict();
-export type IntendedPortraitComposition = z.infer<
-  typeof IntendedPortraitCompositionSchema
->;
+// IntendedPortraitCompositionSchema imported from ./portrait-identity-schema
 
 function validateNpcIdentityMetadata(
   asset: {
@@ -348,6 +368,7 @@ const assetSchema = z
   // fallow-ignore-next-line complexity -- Adventure artwork orchestration; branches are validation and fallback guards covered by feature tests.
   .superRefine((asset, ctx) => {
     validateAssetCues(asset, ctx);
+    validateNonMonsterCues(asset, ctx);
     validateDemographics(asset, ctx);
     validateFeatures(asset, ctx);
     validateAssetGenres(asset, ctx);
@@ -373,4 +394,64 @@ export function parseCatalogue(input: unknown): ArtworkAsset[] {
   if (new Set(assets.map((asset) => asset.id)).size !== assets.length)
     throw new Error("Duplicate asset ID");
   return assets;
+}
+
+export function publicArtworkIds(
+  assets: readonly ArtworkAsset[],
+): ReadonlySet<string> {
+  return new Set(
+    assets
+      .filter((asset) => !asset.withdrawn && asset.review.status === "approved")
+      .map((asset) => asset.id),
+  );
+}
+
+/** Deterministic SHA-256 fingerprint of public catalogue assets. */
+export async function computeCatalogueVersion(
+  assets: readonly ArtworkAsset[],
+): Promise<string> {
+  const sorted = [...assets].sort((a, b) =>
+    a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+  );
+  const bytes = new Uint8Array(
+    await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(JSON.stringify(sorted)),
+    ),
+  );
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(
+    "",
+  );
+}
+
+export interface ReadyArtworkCatalogue {
+  status: "ready";
+  catalogueVersion: string;
+  publicAssetIds: ReadonlySet<string>;
+  publicAssets: ReadonlyMap<string, ArtworkAsset>;
+}
+
+/** Build deterministic readiness metadata for an already-parsed asset list. */
+export async function buildArtworkCatalogueReadiness(
+  assets: readonly ArtworkAsset[],
+  options: {
+    readonly fingerprintAssets?: readonly ArtworkAsset[];
+    readonly catalogueVersion?: string;
+  } = {},
+): Promise<ReadyArtworkCatalogue> {
+  const catalogueVersion =
+    options.catalogueVersion ??
+    (await computeCatalogueVersion(options.fingerprintAssets ?? assets));
+  const publicAssetIds = publicArtworkIds(assets);
+  const publicAssets = new Map(
+    assets
+      .filter((asset) => !asset.withdrawn && asset.review.status === "approved")
+      .map((asset) => [asset.id, asset]),
+  );
+  return {
+    status: "ready",
+    catalogueVersion,
+    publicAssetIds,
+    publicAssets,
+  };
 }

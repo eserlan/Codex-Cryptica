@@ -2,8 +2,9 @@ import {
   isTransientArtworkCue,
   isSceneCue,
   MAX_VISUAL_CUES,
-  normalizeArtworkCue,
   normalizeArtworkCues,
+  normalizeKnownArtworkCue,
+  normalizeKnownArtworkCues,
 } from "./cues";
 import {
   extractVisualCueTokens,
@@ -98,10 +99,10 @@ function legacyEvent(text: string | undefined): string | undefined {
 function eventOf(fact: EnvironmentFact): string | undefined {
   if (fact.sceneEvent !== undefined) {
     const event = fact.sceneEvent?.trim().toLowerCase();
-    const known = event && normalizeArtworkCue(event);
+    const known = event && normalizeKnownArtworkCue(event);
     return event && (!known || isSceneCue(known)) ? event : undefined;
   }
-  const tagged = normalizeArtworkCues(fact.cues ?? []).find(isSceneCue);
+  const tagged = normalizeKnownArtworkCues(fact.cues ?? []).find(isSceneCue);
   return tagged ?? legacyEvent(fact.text);
 }
 
@@ -115,7 +116,7 @@ function legacyAtmosphere(fact: EnvironmentFact | undefined): string[] {
     /\b(?:not|no|never|might|could|would|if|rumou?r)\b/.test(text)
   )
     return [];
-  return normalizeArtworkCues(extractVisualCueTokens([text])).filter(
+  return normalizeKnownArtworkCues(extractVisualCueTokens([text])).filter(
     isTransientArtworkCue,
   );
 }
@@ -129,7 +130,7 @@ function atmosphereRaw(
   if (explicit !== undefined) {
     return explicit
       .filter((raw) => {
-        const cue = normalizeArtworkCue(raw);
+        const cue = normalizeKnownArtworkCue(raw);
         return !cue || isTransientArtworkCue(cue);
       })
       .slice(0, MAX_VISUAL_CUES);
@@ -153,13 +154,17 @@ export function projectEnvironmentVisualCues(
 } {
   const situation = currentFact(place?.id, state?.situation);
   const location = currentFact(place?.id, state?.location);
-  const setting = normalizeArtworkCues(
-    extractVisualCueTokens([place?.name, ...(place?.cues ?? [])]),
-  ).filter((cue) => !isTransientArtworkCue(cue) && !isSceneCue(cue));
+  const placeNameCues = normalizeKnownArtworkCues(
+    extractVisualCueTokens([place?.name]),
+  );
+  const placeStructuredCues = normalizeArtworkCues(place?.cues ?? []);
+  const setting = [
+    ...new Set([...placeStructuredCues, ...placeNameCues]),
+  ].filter((cue) => !isTransientArtworkCue(cue) && !isSceneCue(cue));
   const rawCues = atmosphereRaw(place, situation, location);
-  const context = [...normalizeArtworkCues(rawCues), ...setting];
+  const context = [...normalizeKnownArtworkCues(rawCues), ...setting];
   const event = situation && eventOf(situation);
-  const knownEvent = event && normalizeArtworkCue(event);
+  const knownEvent = event && normalizeKnownArtworkCue(event);
   return {
     ...(event
       ? {

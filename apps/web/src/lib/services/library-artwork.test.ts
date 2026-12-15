@@ -68,14 +68,14 @@ it("prefers a relevant silhouette over stock, then tries an illustration for a g
 });
 
 it("shows a silhouette, not a human portrait, for an ancestry without art", async () => {
-  // The catalogue has an untagged (human) noble but no dragonborn noble.
-  const dragonborn = await resolveLibraryArt(
-    { type: "dnd-npc", title: "Kava", labels: ["dragonborn", "noble"] },
+  // The catalogue has an untagged (human) noble and a tiefling warlock, but no tiefling noble.
+  const tiefling = await resolveLibraryArt(
+    { type: "dnd-npc", title: "Kava", labels: ["tiefling", "noble"] },
     "fantasy",
     "illustrations-first",
   );
-  expect(dragonborn.asset).toBeUndefined();
-  expect(dragonborn.glyph?.tags).toContain("noble");
+  expect(tiefling.asset).toBeUndefined();
+  expect(tiefling.glyph?.tags).toContain("noble");
   const human = await resolveLibraryArt(
     { type: "dnd-npc", title: "Kava", labels: ["human", "noble"] },
     "fantasy",

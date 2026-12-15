@@ -1,5 +1,8 @@
 import { z } from "zod";
-import type { CandidateEntry, CandidateWordInput } from "./candidate-words";
+import type {
+  RoleCandidateEntry,
+  RoleCandidateInput,
+} from "./public-generator-cues";
 import type { CompiledNpcIdentityVocabulary } from "./npc-identity-vocabulary";
 
 export const ELIGIBLE_NPC_IDENTITY_ORIGINS = [
@@ -205,5 +208,7 @@ export interface ArtworkCueLookup {
 export interface NpcIdentityExtractorDeps {
   readonly vocabulary?: CompiledNpcIdentityVocabulary;
   readonly artworkCueLookup?: ArtworkCueLookup;
-  readonly extractCandidates?: (input: CandidateWordInput) => CandidateEntry[];
+  readonly extractCandidates?: (
+    input: RoleCandidateInput,
+  ) => RoleCandidateEntry[];
 }

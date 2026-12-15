@@ -99,6 +99,7 @@
     inputHint = undefined,
     backHref = undefined,
     backLabel = undefined,
+    curatedCues = [],
     onGeneratePlotTwist = undefined,
     onGenerateRoster = undefined,
     onOpenMemberAsCharacter = undefined,
@@ -201,6 +202,7 @@
     }) => void;
     backHref?: string;
     backLabel?: string;
+    curatedCues?: readonly string[];
   } = $props();
 
   // The Quick Names lead changes DOM position at the same breakpoint as the
@@ -573,6 +575,7 @@
                 ...session.generatedData.labels,
                 ...(session.generatedData.visualCues ?? []),
               ],
+              ...(curatedCues.length ? { cues: [...curatedCues] } : {}),
             }}
           />
         {/if}

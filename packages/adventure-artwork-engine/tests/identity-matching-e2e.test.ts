@@ -3,23 +3,13 @@ import type { ArtworkAsset } from "../src/catalogue";
 import { seedArtwork } from "../src/catalogue/seed";
 import {
   assembleNpcPortraitPrompt,
-  buildArtworkBacklog,
   buildNpcSubjectText,
   buildNpcVisualIdentityMessages,
-  evaluateIdentityDemandCoverage,
   planNpcPortraitComposition,
-  replayArtworkDemand,
   toIntendedPortraitIdentity,
   validateNpcVisualIdentity,
-  type AdminIdentityDemandExport,
+  type PortraitProposalInput,
 } from "../src/curation";
-import { curationEvidence } from "../src/curation-evidence";
-import {
-  ARTWORK_MATCHER_VERSION,
-  effectiveQuality,
-  readyArtworkCatalogue,
-} from "../src/demand-telemetry";
-import { generatorDemand } from "../src/generator-demand";
 import {
   npcIdentityQueryFromDemand,
   readApprovedAssetIdentity,
@@ -29,7 +19,6 @@ import {
   extractExplicitNpcIdentity,
   projectApprovedNpcIdentityHandoff,
 } from "../src/npc-identity";
-import { toNpcIdentityDemand } from "../src/vocabulary/identity-demand";
 
 const baseNpc = seedArtwork.find(
   (asset) => asset.id === "npc-contemporary-guard-01",
@@ -119,34 +108,8 @@ function makeEnrichedNpc(
   };
 }
 
-function makeIdentityExport(
-  items: AdminIdentityDemandExport["items"],
-  overrides: Partial<AdminIdentityDemandExport> = {},
-): AdminIdentityDemandExport {
-  return {
-    protocolVersion: 1,
-    countUnit: "facet-observations",
-    coverageCountUnit: "observations",
-    thresholds: { minObservations: 5, minDays: 2 },
-    retentionDays: 180,
-    coverage: {
-      explicit: 10,
-      unspecified: 4,
-      ambiguous: 0,
-      contradictory: 0,
-      historicalUnknown: 0,
-    },
-    items,
-    coarseItems: [],
-    statusSummary: [],
-    suppressed: { cells: 0, observations: 0 },
-    truncated: false,
-    ...overrides,
-  };
-}
-
 describe("end-to-end identity-aware matching pipeline (#5964)", () => {
-  it("Scenario 1 (Apolonia Dizon): flows from extraction -> aggregate -> proposal -> enrichment/reviewed metadata -> matcher & coverage", async () => {
+  it("Scenario 1 (Apolonia Dizon): flows from extraction -> proposal -> enrichment/reviewed metadata -> matcher", async () => {
     // 1. #5959 extraction from public generator (location/name/userText excluded).
     const extracted = extractExplicitNpcIdentity({
       origin: "public-npc",
@@ -170,51 +133,59 @@ describe("end-to-end identity-aware matching pipeline (#5964)", () => {
       value: null,
     });
     const handoff = projectApprovedNpcIdentityHandoff(extracted)!;
-    const wireDemand = toNpcIdentityDemand(handoff)!;
-    expect(JSON.stringify(wireDemand)).not.toMatch(
+    expect(JSON.stringify(handoff)).not.toMatch(
       /Apolonia|Dizon|Manila|korean/i,
     );
 
-    // 2. Against legacy seedArtwork, Apolonia matches female adult guard as partial fallback (never exact).
-    const legacySeedReady = await readyArtworkCatalogue(seedArtwork);
-    const [legacyRow] = generatorDemand(legacySeedReady, "Modern", [
-      {
-        type: "npc",
-        fields: ["guard", "human", "female", "adult"],
-        npcIdentity: wireDemand,
-      },
-    ]);
-    expect(legacyRow).toBeDefined();
-    expect(legacyRow.matchedAssetId).toBe("npc-contemporary-guard-01");
-    expect(legacyRow.outcome).toBe("fallback");
-    expect(effectiveQuality(legacyRow)).toBe("fallback");
+    // 2. Against legacy seedArtwork, Apolonia matches female adult guard with missing identity coverage (never exact).
+    const legacyMatch = matchArtworkWithEvidence(seedArtwork, {
+      type: "npc",
+      genre: "contemporary",
+      primaryCues: ["guard", "human"],
+      demographicCues: ["female", "adult"],
+      npcIdentity: npcIdentityQueryFromDemand(handoff),
+    });
+    expect(legacyMatch?.asset.id).toBe("npc-contemporary-guard-01");
+    expect(legacyMatch?.evidence.identityCoverage).toBe("unlabelled");
 
-    // 3. #5960 aggregate -> #5961 proposal.
-    const identityExport = makeIdentityExport([
-      {
-        requestedGenre: "contemporary",
-        roleCue: "guard",
-        facet: "nationality",
-        value: "filipino",
-        outcomeBucket: "partial",
-        observationCount: 8,
-        distinctDays: 3,
+    // 3. Studio proposal with explicit nationality identity context.
+    const unspecifiedList = {
+      requirement: "unknown" as const,
+      values: [] as string[],
+      status: "unspecified" as const,
+    };
+    const unspecifiedSingle = {
+      requirement: "unknown" as const,
+      value: null,
+      status: "unspecified" as const,
+    };
+    const proposal: PortraitProposalInput = {
+      key: "npc:contemporary:guard:guard:any:id-nationality-filipino",
+      type: "npc",
+      genre: "contemporary",
+      archetype: "guard",
+      requiredPrimary: ["guard"],
+      requiredDemographic: [],
+      optionalCues: [],
+      identityContext: {
+        version: 1,
+        variantMode: "requested-identity",
+        signalOrigin: "public-generator",
+        representativeVariantSuggested: false,
+        nonDeterministicContext: true,
+        facets: {
+          nationality: {
+            requirement: "requested",
+            values: ["filipino"],
+            status: "explicit",
+          },
+          culturalHeritage: unspecifiedList,
+          complexion: unspecifiedSingle,
+          hairColour: unspecifiedList,
+          hairTexture: unspecifiedSingle,
+        },
       },
-    ]);
-    const backlog = buildArtworkBacklog([], seedArtwork, legacySeedReady, {
-      identityDemand: identityExport,
-    });
-    const proposal = backlog.proposals.find(
-      (p) =>
-        p.key === "npc:contemporary:guard:guard:any:id-nationality-filipino",
-    )!;
-    expect(proposal).toBeDefined();
-    expect(proposal.action).toBe("vary");
-    expect(proposal.identityContext?.facets.nationality).toEqual({
-      requirement: "requested",
-      values: ["filipino"],
-      status: "explicit",
-    });
+    };
 
     // 4. #5963 enrichment + fallback + reviewed metadata.
     const plan = planNpcPortraitComposition(proposal);
@@ -283,31 +254,18 @@ describe("end-to-end identity-aware matching pipeline (#5964)", () => {
       },
     };
 
-    // 5. #5964 matcher + evaluation coverage report.
+    // 5. #5964 matcher.
     const enrichedCatalogue = [...seedArtwork, reviewedFilPortrait];
-    const enrichedReady = await readyArtworkCatalogue(enrichedCatalogue);
     const match = matchArtworkWithEvidence(enrichedCatalogue, {
       type: "npc",
       genre: "contemporary",
       primaryCues: ["guard"],
       demographicCues: ["adult", "female"],
-      npcIdentity: npcIdentityQueryFromDemand(wireDemand),
+      npcIdentity: npcIdentityQueryFromDemand(handoff),
     });
     expect(match?.asset.id).toBe("npc-contemporary-guard-filipino-01");
     expect(match?.evidence.coverage).toBe("complete");
     expect(match?.evidence.identityCoverage).toBe("complete");
-
-    const coverageReport = evaluateIdentityDemandCoverage(
-      identityExport,
-      enrichedCatalogue,
-      enrichedReady,
-    )!;
-    expect(coverageReport.byFacet.nationality).toEqual({
-      totalObservations: 8,
-      matchedIdentity: 8,
-      genericFallback: 0,
-      abstentionOrGap: 0,
-    });
   });
 
   it("Scenario 2 (Nationality distinct from heritage): never infers complexion from nationality and abstains on reviewed visual conflicts", () => {
@@ -433,34 +391,9 @@ describe("end-to-end identity-aware matching pipeline (#5964)", () => {
     expect(match?.asset.id).toBe("npc-unverified-only");
     expect(match?.evidence.coverage).toBe("partial");
     expect(match?.evidence.identityCoverage).toBe("unlabelled");
-
-    // Aggregate evaluation against unlabelled/unverified seed reports genericFallback, never matchedIdentity.
-    const identityExport = makeIdentityExport([
-      {
-        requestedGenre: "contemporary",
-        roleCue: "guard",
-        facet: "nationality",
-        value: "filipino",
-        outcomeBucket: "partial",
-        observationCount: 6,
-        distinctDays: 2,
-      },
-    ]);
-    const ready = await readyArtworkCatalogue([unverified]);
-    const report = evaluateIdentityDemandCoverage(
-      identityExport,
-      [unverified],
-      ready,
-    )!;
-    expect(report.byFacet.nationality).toEqual({
-      totalObservations: 6,
-      matchedIdentity: 0,
-      genericFallback: 6,
-      abstentionOrGap: 0,
-    });
   });
 
-  it("Scenario 5 (Fantasy ancestry & curation guard): respects orc/dwarf gates and prevents false resolver-review flags", async () => {
+  it("Scenario 5 (Fantasy ancestry & privacy): respects orc/dwarf gates and excludes private origins", () => {
     const humanWithComplexion = makeEnrichedNpc("npc-human-smith", {
       genres: ["fantasy"],
       primaryCues: ["human", "smith"],
@@ -482,113 +415,6 @@ describe("end-to-end identity-aware matching pipeline (#5964)", () => {
         },
       }),
     ).toBeNull();
-
-    // Curation evidence must not misclassify a matcher >= 12 NPC catalogue-gap
-    // row as resolver-review when the unfiltered v4 candidate has reviewed visibleFeatures.
-    const ready = await readyArtworkCatalogue([humanWithComplexion]);
-    const gapRow = {
-      signature: "a".repeat(64),
-      type: "npc",
-      genre: "fantasy",
-      knownCues: ["human", "smith"],
-      demographicCues: ["adult", "female"],
-      unmappedCues: [],
-      matchedAssetId: null,
-      catalogueVersion: ready.catalogueVersion,
-      matcherVersion: ARTWORK_MATCHER_VERSION,
-      resolutionStatus: "no-match",
-      outcome: "catalogue-gap",
-      gap: "catalogue-gap",
-      candidateQuality: "none",
-      selectionSource: "none",
-      selectedAssetType: null,
-      displayStatus: "not-observed",
-      observationCount: 7,
-      hitCount: 7,
-      lastSeenAt: "2026-12-14T10:00:00.000Z",
-    };
-    const replayed = replayArtworkDemand(
-      [gapRow],
-      [humanWithComplexion],
-      ready,
-    );
-    const evidence = curationEvidence(replayed.rows[0]!, ready, [
-      humanWithComplexion,
-    ]);
-    expect(evidence.disposition).toBe("art-gap");
-    expect(evidence.alternativeCandidateId).toBeNull();
-  });
-
-  it("Scenario 6 (Replay parity & privacy): handles legacy rows, identity replay, invalid rejection, and excluded origins", async () => {
-    const filPortrait = makeEnrichedNpc("npc-filipino-guard", {
-      genres: ["fantasy"],
-      primaryCues: ["guard"],
-      demographicCues: ["female", "adult"],
-      nationality: ["filipino"],
-      reviewState: "approved",
-      visibleFeatures: { complexion: "medium-brown" },
-    });
-    const assets = [...seedArtwork, filPortrait];
-    const ready = await readyArtworkCatalogue(assets);
-
-    const legacyRow = {
-      signature: "1".repeat(64),
-      type: "npc",
-      genre: "fantasy",
-      knownCues: ["guard"],
-      demographicCues: ["adult", "female"],
-      unmappedCues: [],
-      matchedAssetId: "npc-fantasy-guard-03",
-      catalogueVersion: ready.catalogueVersion,
-      matcherVersion: 11,
-      resolutionStatus: "catalogue-match",
-      outcome: "exact",
-      gap: "none",
-      candidateQuality: "exact",
-      selectionSource: "catalogue",
-      selectedAssetType: "npc",
-      displayStatus: "not-observed",
-      observationCount: 5,
-    };
-
-    const identityRow = {
-      ...legacyRow,
-      signature: "2".repeat(64),
-      matcherVersion: ARTWORK_MATCHER_VERSION,
-      matchedAssetId: filPortrait.id,
-      npcIdentity: {
-        version: 1,
-        nationality: { status: "explicit", values: ["filipino"] },
-        culturalHeritage: { status: "unspecified", values: [] },
-        complexion: { status: "explicit", value: "medium-brown" },
-        hairColour: { status: "unspecified", values: [] },
-        hairTexture: { status: "unspecified", value: null },
-      },
-    };
-
-    const invalidIdentityRow = {
-      ...legacyRow,
-      signature: "3".repeat(64),
-      npcIdentity: {
-        version: 1,
-        nationality: { status: "explicit", values: ["apolonia-manila-prose"] },
-        culturalHeritage: { status: "unspecified", values: [] },
-        complexion: { status: "unspecified", value: null },
-        hairColour: { status: "unspecified", values: [] },
-        hairTexture: { status: "unspecified", value: null },
-      },
-    };
-
-    const replay = replayArtworkDemand(
-      [legacyRow, identityRow, invalidIdentityRow],
-      assets,
-      ready,
-    );
-    expect(replay.rejected).toBe(1);
-    expect(replay.rows).toHaveLength(2);
-    expect(replay.rows[0]!.current).not.toHaveProperty("identityCoverage");
-    expect(replay.rows[1]!.current.candidateId).toBe(filPortrait.id);
-    expect(replay.rows[1]!.current.identityCoverage).toBe("complete");
 
     // Excluded origins (Solo Adventure, private Vault, in-app campaign) never extract identity telemetry.
     for (const origin of [
