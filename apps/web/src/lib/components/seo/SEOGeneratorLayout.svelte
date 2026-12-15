@@ -313,6 +313,7 @@
     getDocumentLayout: () => documentLayout,
     getContextSelection: () => contextSelection,
     getOutputCard: () => outputCard,
+    getCuratedCues: () => curatedCues,
     beginDemand: () => beginDemand?.(),
     generate: (opts) => generate(opts),
   });
@@ -575,7 +576,9 @@
                 ...session.generatedData.labels,
                 ...(session.generatedData.visualCues ?? []),
               ],
-              ...(curatedCues.length ? { cues: [...curatedCues] } : {}),
+              ...(session.generatedCues.length
+                ? { cues: [...session.generatedCues] }
+                : {}),
             }}
           />
         {/if}
