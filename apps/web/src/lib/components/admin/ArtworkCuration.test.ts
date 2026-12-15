@@ -1229,7 +1229,7 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
       target: { value: "turkish, canadian, irish, french" },
     });
     expect(screen.getByRole("alert").textContent).toContain(
-      "max-3-cultural-context",
+      "Enter no more than three cultural context values.",
     );
 
     await fireEvent.input(blankCulturalInput, {
@@ -1269,6 +1269,20 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
       screen.getByRole("button", { name: "Generate Image" }),
     );
     await screen.findByTestId("studio-preview");
+
+    await fireEvent.input(blankCulturalInput, {
+      target: { value: "turkish, canadian, irish, french" },
+    });
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Publish to Catalogue",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    await fireEvent.input(blankCulturalInput, {
+      target: { value: "turkish, canadian" },
+    });
 
     await fireEvent.click(
       screen.getByRole("button", { name: "Publish to Catalogue" }),

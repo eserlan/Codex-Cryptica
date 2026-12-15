@@ -55,6 +55,7 @@ export function culturalContextFromIdentityContext(
 export function parseCulturalContextInput(raw: string): {
   values: string[];
   invalid: string[];
+  overLimit: boolean;
 } {
   const values: string[] = [];
   const invalid: string[] = [];
@@ -76,13 +77,13 @@ export function parseCulturalContextInput(raw: string): {
     values.push(candidate);
   }
   if (values.length > MAX_CULTURAL_HERITAGE_VALUES) {
-    invalid.push("max-3-cultural-context");
     return {
       values: values.slice(0, MAX_CULTURAL_HERITAGE_VALUES),
       invalid,
+      overLimit: true,
     };
   }
-  return { values, invalid };
+  return { values, invalid, overLimit: false };
 }
 
 function sameListOrder(a: readonly string[], b: readonly string[]): boolean {

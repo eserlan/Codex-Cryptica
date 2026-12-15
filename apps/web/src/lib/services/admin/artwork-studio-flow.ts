@@ -93,7 +93,11 @@ export function deriveSeedFromInputs(
   type: ArtworkGapType,
   genre: ArtworkCatalogueGenre,
   inputs: StudioCueInputs,
-): { seed: StudioSeed; cueErrors: string[] } {
+): {
+  seed: StudioSeed;
+  cueErrors: string[];
+  culturalContextOverLimit: boolean;
+} {
   const parsed = {
     primary: parseCueInput(inputs.primary),
     demographic: parseCueInput(inputs.demographic),
@@ -106,7 +110,7 @@ export function deriveSeedFromInputs(
   const cultural =
     type === "npc"
       ? parseCulturalContextInput(inputs.culturalContext)
-      : { values: [], invalid: [] };
+      : { values: [], invalid: [], overLimit: false };
   const identityContext =
     type === "npc"
       ? mergeCulturalContextIntoIdentity(base.identityContext, cultural.values)
@@ -116,6 +120,7 @@ export function deriveSeedFromInputs(
       ...Object.values(parsed).flatMap((f) => f.invalid),
       ...cultural.invalid,
     ],
+    culturalContextOverLimit: cultural.overLimit,
     seed: {
       key: base.key,
       ...(base.gapKey ? { gapKey: base.gapKey } : {}),

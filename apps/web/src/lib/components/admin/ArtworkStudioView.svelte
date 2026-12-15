@@ -119,6 +119,9 @@
     deriveSeedFromInputs(seed, type, genre, cueInputs),
   );
   const cueErrors = $derived(derivedSeed.cueErrors);
+  const culturalContextOverLimit = $derived(
+    derivedSeed.culturalContextOverLimit,
+  );
   const currentSeed = $derived(derivedSeed.seed);
   const npcPlan = $derived(
     type === "npc"
@@ -135,6 +138,7 @@
     !studioBusy &&
       !idProblem &&
       cueErrors.length === 0 &&
+      !culturalContextOverLimit &&
       Boolean(alt.trim()) &&
       !publishedId,
   );
@@ -427,11 +431,16 @@
     onsync={syncPromptFromFields}
   />
 
-  {#if cueErrors.length > 0}<p
+  {#if cueErrors.length > 0 || culturalContextOverLimit}<p
       class="text-xs font-medium text-theme-text"
       role="alert"
     >
-      Invalid cue token(s): {cueErrors.join(", ")}
+      {#if cueErrors.length > 0}
+        <span>Invalid cue token(s): {cueErrors.join(", ")}</span>
+      {/if}
+      {#if culturalContextOverLimit}
+        <span>Enter no more than three cultural context values.</span>
+      {/if}
     </p>{/if}
   {#if type === "npc" && npcPlan}
     <ArtworkStudioIdentityDrawer
