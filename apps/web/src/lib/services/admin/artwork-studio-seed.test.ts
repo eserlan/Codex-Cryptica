@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import { validateOpenCatalogueAsset } from "@codex/adventure-artwork-engine/gaps-contract";
+import { ARTWORK_ID_PATTERN } from "schema";
+import { studioIdProblem } from "./artwork-studio-flow";
+import {
+  blankStudioSeed,
+  buildStudioCatalogueAsset,
+  MAX_CATALOGUE_ID_LENGTH,
+  nextFreeId,
+  type StudioSeed,
+} from "./artwork-studio-seed";
+
+const EIGHT_CUE_MONSTER_CUES = [
+  "cavern-dwelling",
+  "crystal-tapping",
+  "large",
+  "mineral-plated",
+  "mutant-beast",
+  "six-limbed",
+  "steed-sized",
+  "throat-belled",
+] as const;
+
+function makeMonsterSeed(
+  genre: StudioSeed["genre"] = "fantasy",
+  primaryCues: readonly string[] = EIGHT_CUE_MONSTER_CUES,
+): StudioSeed {
+  return {
+    ...blankStudioSeed("monster", genre),
+    key: "gap:monster-test",
+    primaryCues: [...primaryCues],
+  };
+}
+
+describe("nextFreeId", () => {
+  it("caps an 8-cue monster gap ID at <= 100 chars on a hyphen boundary and passes validateOpenCatalogueAsset", () => {
+    const seed = makeMonsterSeed("fantasy");
+    const id = nextFreeId(seed, new Set());
+
+    expect(id.length).toBeLessThanOrEqual(MAX_CATALOGUE_ID_LENGTH);
+    expect(id).toBe(
+      "monster-fantasy-cavern-dwelling-crystal-tapping-large-mineral-plated-mutant-beast-six-limbed-01",
+    );
+    expect(id.endsWith("-01")).toBe(true);
+    expect(id).not.toContain("--");
+    expect(ARTWORK_ID_PATTERN.test(id)).toBe(true);
+
+    const asset = buildStudioCatalogueAsset({
+      seed,
+      id,
+      alt: "Six-limbed crystal-tapping mutant beast in a cavern.",
+      prompt:
+        "Painterly tabletop RPG creature illustration, vertical 3:4 portrait, clear full-body silhouette.",
+      date: "2026-12-15",
+      preview: {
+        key: `adventure-artwork/${id}-preview.webp`,
+        url: `https://assets.codexcryptica.com/adventure-artwork/${id}-preview.webp`,
+        sha256: "a".repeat(64),
+        bytes: 12000,
+        width: 240,
+        height: 320,
+        existed: false,
+      },
+      display: {
+        key: `adventure-artwork/${id}-display.webp`,
+        url: `https://assets.codexcryptica.com/adventure-artwork/${id}-display.webp`,
+        sha256: "b".repeat(64),
+        bytes: 80000,
+        width: 768,
+        height: 1024,
+        existed: false,
+      },
+    });
+
+    const result = validateOpenCatalogueAsset(asset);
+    expect(result.ok).toBe(true);
+  });
+
+  it("preserves prefix-genre-...-NN when incrementing past existing IDs and for long genres", () => {
+    const fantasySeed = makeMonsterSeed("fantasy");
+    const first = nextFreeId(fantasySeed, new Set());
+    const second = nextFreeId(fantasySeed, new Set([first]));
+    expect(second).toBe(first.replace(/-01$/, "-02"));
+    expect(second.length).toBeLessThanOrEqual(MAX_CATALOGUE_ID_LENGTH);
+    expect(ARTWORK_ID_PATTERN.test(second)).toBe(true);
+
+    const postApocSeed = makeMonsterSeed("post-apocalyptic");
+    const postApocId = nextFreeId(postApocSeed, new Set());
+    expect(postApocId.length).toBeLessThanOrEqual(MAX_CATALOGUE_ID_LENGTH);
+    expect(postApocId.startsWith("monster-post-apocalyptic-")).toBe(true);
+    expect(postApocId.endsWith("-01")).toBe(true);
+    expect(ARTWORK_ID_PATTERN.test(postApocId)).toBe(true);
+  });
+
+  it("keeps a segment whose trailing hyphen falls immediately after the cue budget", () => {
+    // prefix "npc-fantasy" (11) + "-" (1) + "-01" (3) = 15 chars -> 85 char cue budget.
+    const exactFitPrefix = `${"a".repeat(80)}-bbbb`; // 85 chars
+    const id = nextFreeId(
+      {
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: [exactFitPrefix, "extra"],
+      },
+      new Set(),
+    );
+
+    expect(id).toBe(`npc-fantasy-${exactFitPrefix}-01`);
+    expect(id.length).toBe(MAX_CATALOGUE_ID_LENGTH);
+    expect(ARTWORK_ID_PATTERN.test(id)).toBe(true);
+  });
+
+  it("hard-caps an unhyphenated cue exceeding the remaining budget", () => {
+    const id = nextFreeId(
+      {
+        type: "monster",
+        genre: "fantasy",
+        primaryCues: ["x".repeat(120)],
+      },
+      new Set(),
+    );
+
+    expect(id.length).toBe(MAX_CATALOGUE_ID_LENGTH);
+    expect(id.endsWith("-01")).toBe(true);
+    expect(ARTWORK_ID_PATTERN.test(id)).toBe(true);
+  });
+
+  it("keeps short cue IDs intact and falls back to artwork when cues are empty", () => {
+    expect(
+      nextFreeId(
+        { type: "location", genre: "fantasy", primaryCues: ["tavern"] },
+        new Set(),
+      ),
+    ).toBe("loc-fantasy-tavern-01");
+
+    expect(
+      nextFreeId({ type: "npc", genre: "fantasy", primaryCues: [] }, new Set()),
+    ).toBe("npc-fantasy-artwork-01");
+  });
+});
+
+describe("studioIdProblem", () => {
+  it("accepts a 100-char valid ID and rejects >100-char, malformed, or duplicate IDs", () => {
+    const ok100 = `npc-fantasy-${"a".repeat(85)}-01`;
+    expect(ok100.length).toBe(100);
+    expect(studioIdProblem(ok100, new Set())).toBe("");
+
+    const over100 = `npc-fantasy-${"a".repeat(86)}-01`;
+    expect(over100.length).toBe(101);
+    expect(studioIdProblem(over100, new Set())).toBe(
+      "ID must be 100 characters or fewer.",
+    );
+
+    expect(studioIdProblem("bad-id", new Set())).toBe(
+      "ID must match <prefix>-<genre>-<name>-NN.",
+    );
+    expect(studioIdProblem(ok100, new Set([ok100]))).toBe(
+      `"${ok100}" already exists in catalogue.`,
+    );
+  });
+});

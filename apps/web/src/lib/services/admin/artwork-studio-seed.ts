@@ -247,21 +247,37 @@ export function suggestedAlt(seed: StudioSeed): string {
   return `${prefix} ${genre ? `${genre} ${subject}` : subject}.`;
 }
 
+export const MAX_CATALOGUE_ID_LENGTH = 100;
+
 const slug = (value: string) =>
   value
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
+function truncateSlugAtHyphen(value: string, maxLength: number): string {
+  if (value.length <= maxLength) return value;
+  const cut = value.slice(0, maxLength + 1).lastIndexOf("-");
+  return cut > 0 ? value.slice(0, cut) : value.slice(0, maxLength);
+}
+
 export function nextFreeId(
   seed: Pick<StudioSeed, "type" | "genre" | "primaryCues">,
   existingIds: ReadonlySet<string>,
 ): string {
-  const base = [
-    ID_PREFIX[seed.type],
-    slug(seed.genre),
+  const prefix = ID_PREFIX[seed.type];
+  const maxGenreLength = MAX_CATALOGUE_ID_LENGTH - prefix.length - 6;
+  const genreSlug = truncateSlugAtHyphen(
+    slug(seed.genre) || "neutral",
+    maxGenreLength,
+  );
+  const head = `${prefix}-${genreSlug}`;
+  const maxCueLength = MAX_CATALOGUE_ID_LENGTH - head.length - 4;
+  const cueSlug = truncateSlugAtHyphen(
     slug(seed.primaryCues.join("-")) || "artwork",
-  ].join("-");
+    maxCueLength,
+  );
+  const base = `${head}-${cueSlug}`;
   for (let n = 1; n < 100; n++) {
     const id = `${base}-${String(n).padStart(2, "0")}`;
     if (!existingIds.has(id)) return id;
