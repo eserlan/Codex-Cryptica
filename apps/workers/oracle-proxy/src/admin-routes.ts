@@ -14,6 +14,7 @@ import {
   handleAdminArtworkGapsList,
 } from "./admin-artwork-gaps";
 import { handleAdminArtworkIdentity } from "./admin-artwork-identity";
+import { handleAdminArtworkPrompt } from "./admin-artwork-prompt";
 import { handleAdminAuditList } from "./admin-audit";
 import {
   handleAdminPublishedDelete,
@@ -45,6 +46,7 @@ import type { CloudBackupEnv } from "./cloud-backup-storage";
  *   PUT    /api/admin/artwork/catalogue/assets/{id}
  *   DELETE /api/admin/artwork/catalogue/assets/{id}
  *   POST   /api/admin/artwork/identity
+ *   POST   /api/admin/artwork/prompt
  *   POST   /api/admin/artwork/generate
  *   PUT    /api/admin/artwork/assets/{id}/{variant}
  *
@@ -95,6 +97,7 @@ export interface AdminRouteDeps {
   fetchImpl?: typeof fetch;
   generateTimeoutMs?: number;
   identityTimeoutMs?: number;
+  promptTimeoutMs?: number;
 }
 
 function routeGaps(request: Request, env: AdminArtworkEnv, rest: string[]) {
@@ -156,6 +159,17 @@ function routeArtwork(
         ),
     });
   }
+  if (id === "prompt") {
+    return byMethod(request, {
+      POST: () =>
+        handleAdminArtworkPrompt(
+          request,
+          env,
+          deps?.fetchImpl,
+          deps?.promptTimeoutMs,
+        ),
+    });
+  }
   if (id === "generate") {
     return byMethod(request, {
       POST: () =>
@@ -189,6 +203,35 @@ function routeReports(
   return notFound(request);
 }
 
+const SECTION_ROUTES = {
+  audit: (request: Request, env: AdminArtworkEnv, id: string | undefined) =>
+    id === undefined
+      ? byMethod(request, { GET: () => handleAdminAuditList(request, env) })
+      : notFound(request),
+  reports: (
+    request: Request,
+    env: AdminArtworkEnv,
+    id: string | undefined,
+    rest: readonly string[],
+  ) => routeReports(request, env, id, rest),
+  artwork: (
+    request: Request,
+    env: AdminArtworkEnv,
+    id: string | undefined,
+    rest: readonly string[],
+    deps?: AdminRouteDeps,
+  ) => routeArtwork(request, env, id, rest, deps),
+  published: (
+    request: Request,
+    env: AdminArtworkEnv,
+    id: string | undefined,
+    rest: readonly string[],
+  ) =>
+    id !== undefined
+      ? routePublished(request, env, id, rest)
+      : notFound(request),
+} as const;
+
 async function dispatchAdminRoute(
   request: Request,
   env: AdminArtworkEnv,
@@ -203,15 +246,11 @@ async function dispatchAdminRoute(
     .split("/");
   if (id !== undefined && !ID_PATTERN.test(id)) return notFound(request);
 
-  if (section === "audit" && id === undefined) {
-    return byMethod(request, { GET: () => handleAdminAuditList(request, env) });
-  }
-  if (section === "reports") return routeReports(request, env, id, rest);
-  if (section === "artwork") return routeArtwork(request, env, id, rest, deps);
-  if (section === "published" && id !== undefined) {
-    return routePublished(request, env, id, rest);
-  }
-  return notFound(request);
+  const route =
+    section && section in SECTION_ROUTES
+      ? SECTION_ROUTES[section as keyof typeof SECTION_ROUTES]
+      : undefined;
+  return route ? route(request, env, id, rest, deps) : notFound(request);
 }
 
 export async function handleAdminRoutes(

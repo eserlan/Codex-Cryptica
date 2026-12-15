@@ -886,6 +886,174 @@ describe("admin artwork: generate", () => {
       "dark brown complexion",
     );
   });
+
+  it("handles inline non-NPC prompt enhancement, promptMeta reuse, promptEdited verbatim pass-through, and fallback (#5983)", async () => {
+    const promptCandidate = {
+      key: "gap:monster-wyvern",
+      type: "monster" as const,
+      genre: "fantasy",
+      primaryCues: ["wyvern"],
+      settingCues: ["basalt-crag"],
+      moodCues: ["fierce"],
+      timeCues: ["dusk"],
+      excludes: ["saddle"],
+    };
+    const enhancedPrompt =
+      "Painterly tabletop RPG creature illustration, vertical 3:4 portrait with a clear full-body silhouette: A ragged slate-scaled wyvern perched on a jagged basalt crag at dusk, barbed tail coiled, tattered leathery wings spread wide for balance, scarred hide and fierce amber eyes, rim-lit by dying embers. Cohesive fantasy palette. No text, watermarks, borders or UI.";
+    const basePrompt =
+      "Painterly tabletop RPG creature illustration, vertical 3:4 portrait, clear full-body silhouette: wyvern. Atmospheric lighting, cohesive fantasy palette. No text, watermarks, borders or UI.";
+
+    // 1. Inline enhancement on generate when promptCandidate is attached
+    const inlineEnv = makeEnv();
+    const inlineFetch = vi.fn(
+      async (url: RequestInfo | URL, init?: RequestInit) => {
+        if (String(url).includes("/v1/chat/completions")) {
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({ prompt: enhancedPrompt }),
+                  },
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        expect(JSON.parse(String(init?.body ?? "{}")).prompt).toBe(
+          enhancedPrompt,
+        );
+        return new Response(JSON.stringify({ data: [{ b64_json: "WYVN" }] }));
+      },
+    );
+    const inlineRes = await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        body: JSON.stringify({
+          prompt: basePrompt,
+          orientation: "portrait",
+          quality: "high",
+          proposalKey: promptCandidate.key,
+          promptCandidate,
+        }),
+      }),
+      inlineEnv,
+      inlineFetch as unknown as typeof fetch,
+    );
+    expect(inlineRes.status).toBe(200);
+    expect(await inlineRes.json()).toEqual({
+      image: "WYVN",
+      model: ARTWORK_IMAGE_MODEL,
+      prompt: enhancedPrompt,
+      promptMeta: {
+        promptVersion: 1,
+        source: "llm",
+        model: "luna-fast",
+      },
+    });
+    expect(inlineFetch).toHaveBeenCalledTimes(2);
+
+    // 2. Subsequent regenerate with promptMeta skips LLM call completely
+    const regenFetch = vi.fn(
+      async (url: RequestInfo | URL, init?: RequestInit) => {
+        expect(String(url)).toContain("/v1/images/generations");
+        expect(JSON.parse(String(init?.body ?? "{}")).prompt).toBe(
+          enhancedPrompt,
+        );
+        return new Response(JSON.stringify({ data: [{ b64_json: "RGN2" }] }));
+      },
+    );
+    const regenRes = await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        body: JSON.stringify({
+          prompt: enhancedPrompt,
+          orientation: "portrait",
+          quality: "high",
+          proposalKey: promptCandidate.key,
+          promptMeta: { promptVersion: 1, source: "llm", model: "luna-fast" },
+        }),
+      }),
+      makeEnv(),
+      regenFetch as unknown as typeof fetch,
+    );
+    expect(regenRes.status).toBe(200);
+    expect(await regenRes.json()).toEqual({
+      image: "RGN2",
+      model: ARTWORK_IMAGE_MODEL,
+      promptMeta: { promptVersion: 1, source: "llm", model: "luna-fast" },
+    });
+    expect(regenFetch).toHaveBeenCalledTimes(1);
+
+    // 3. promptEdited: true skips LLM and uses operator prompt verbatim
+    const editedFetch = vi.fn(
+      async (url: RequestInfo | URL, init?: RequestInit) => {
+        expect(String(url)).toContain("/v1/images/generations");
+        expect(JSON.parse(String(init?.body ?? "{}")).prompt).toBe(
+          "Operator custom monster prompt.",
+        );
+        return new Response(JSON.stringify({ data: [{ b64_json: "EDMN" }] }));
+      },
+    );
+    const editedRes = await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        body: JSON.stringify({
+          prompt: "Operator custom monster prompt.",
+          promptEdited: true,
+          orientation: "portrait",
+          quality: "high",
+          proposalKey: promptCandidate.key,
+          promptCandidate,
+        }),
+      }),
+      makeEnv(),
+      editedFetch as unknown as typeof fetch,
+    );
+    expect(editedRes.status).toBe(200);
+    expect(await editedRes.json()).toEqual({
+      image: "EDMN",
+      model: ARTWORK_IMAGE_MODEL,
+    });
+    expect(editedFetch).toHaveBeenCalledTimes(1);
+
+    // 4. Inline LLM failure falls back cleanly to housePrompt() without blocking gpt-image-2
+    const fallbackFetch = vi.fn(
+      async (url: RequestInfo | URL, init?: RequestInit) => {
+        if (String(url).includes("/v1/chat/completions")) {
+          return new Response("down", { status: 502 });
+        }
+        expect(JSON.parse(String(init?.body ?? "{}")).prompt).toBe(basePrompt);
+        return new Response(JSON.stringify({ data: [{ b64_json: "FLBK" }] }));
+      },
+    );
+    const fallbackRes = await handleAdminArtworkGenerate(
+      new Request("https://example.test/api/admin/artwork/generate", {
+        method: "POST",
+        body: JSON.stringify({
+          prompt: basePrompt,
+          orientation: "portrait",
+          quality: "high",
+          proposalKey: promptCandidate.key,
+          promptCandidate,
+        }),
+      }),
+      makeEnv(),
+      fallbackFetch as unknown as typeof fetch,
+    );
+    expect(fallbackRes.status).toBe(200);
+    expect(await fallbackRes.json()).toEqual({
+      image: "FLBK",
+      model: ARTWORK_IMAGE_MODEL,
+      promptMeta: {
+        promptVersion: 1,
+        source: "fallback",
+        fallbackReason: "upstream-error",
+      },
+    });
+    expect(fallbackFetch).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("admin artwork: upload", () => {

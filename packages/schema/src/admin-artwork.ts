@@ -30,6 +30,17 @@ export const ARTWORK_VARIANT_SIZES: Record<
 export const ARTWORK_ID_PATTERN =
   /^(npc|loc|scene|atmo|monster)-[a-z0-9]+(?:-[a-z0-9]+)*-\d{2}$/;
 
+export const NON_NPC_ARTWORK_TYPES = [
+  "monster",
+  "location",
+  "scene",
+  "atmosphere",
+] as const;
+export type NonNpcArtworkType = (typeof NON_NPC_ARTWORK_TYPES)[number];
+export const NON_NPC_PROMPT_VERSION = 1 as const;
+export const NON_NPC_PROMPT_MIN_CHARS = 100;
+export const NON_NPC_PROMPT_MAX_CHARS = 1500;
+
 /** People and creatures are portraits; places and moods are landscapes. */
 export function artworkOrientationForId(id: string): ArtworkOrientation {
   return id.startsWith("npc-") || id.startsWith("monster-")
@@ -92,13 +103,17 @@ export type AdminNpcVisualIdentity = z.infer<
   typeof AdminNpcVisualIdentitySchema
 >;
 
+const adminArtworkMetaTrailerFields = {
+  source: z.enum(NPC_VISUAL_IDENTITY_SOURCES),
+  model: z.string().trim().min(1).max(120).optional(),
+  fallbackReason: z.enum(NPC_VISUAL_IDENTITY_FALLBACK_REASONS).optional(),
+} as const;
+
 export const AdminNpcVisualIdentityMetaSchema = z
   .object({
     schemaVersion: z.literal(NPC_VISUAL_IDENTITY_SCHEMA_VERSION),
     promptVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]),
-    source: z.enum(NPC_VISUAL_IDENTITY_SOURCES),
-    model: z.string().trim().min(1).max(120).optional(),
-    fallbackReason: z.enum(NPC_VISUAL_IDENTITY_FALLBACK_REASONS).optional(),
+    ...adminArtworkMetaTrailerFields,
   })
   .strict();
 export type AdminNpcVisualIdentityMeta = z.infer<
@@ -190,6 +205,46 @@ export type ArtworkIdentityRequest = z.infer<
   typeof ArtworkIdentityRequestSchema
 >;
 
+export const NonNpcPromptCandidateSchema = z
+  .object({
+    key: z.string().regex(/^[a-z0-9:+_-]{1,512}$/),
+    type: z.enum(NON_NPC_ARTWORK_TYPES),
+    genre: cue,
+    primaryCues: z.array(cue).max(16),
+    settingCues: z.array(cue).max(16).default([]),
+    moodCues: z.array(cue).max(16).default([]),
+    timeCues: z.array(cue).max(16).default([]),
+    excludes: z.array(cue).max(16).default([]),
+    currentPrompt: z.string().trim().min(1).max(4000).optional(),
+    promptEdited: z.boolean().optional(),
+  })
+  .strict();
+export type NonNpcPromptCandidate = z.infer<typeof NonNpcPromptCandidateSchema>;
+export type NonNpcPromptCandidateInput = z.input<
+  typeof NonNpcPromptCandidateSchema
+>;
+
+export const ArtworkPromptEnhanceRequestSchema =
+  NonNpcPromptCandidateSchema.extend({
+    reviewer: z.string().max(200).optional(),
+  }).strict();
+export type ArtworkPromptEnhanceRequest = z.infer<
+  typeof ArtworkPromptEnhanceRequestSchema
+>;
+export type ArtworkPromptEnhanceRequestInput = z.input<
+  typeof ArtworkPromptEnhanceRequestSchema
+>;
+
+export const AdminArtworkPromptMetaSchema = z
+  .object({
+    promptVersion: z.literal(NON_NPC_PROMPT_VERSION),
+    ...adminArtworkMetaTrailerFields,
+  })
+  .strict();
+export type AdminArtworkPromptMeta = z.infer<
+  typeof AdminArtworkPromptMetaSchema
+>;
+
 export const ArtworkGenerateRequestSchema = z
   .object({
     prompt: z.string().trim().min(1).max(4000),
@@ -201,8 +256,18 @@ export const ArtworkGenerateRequestSchema = z
     npcCandidate: NpcIdentityCandidateSchema.optional(),
     visualIdentity: AdminNpcVisualIdentitySchema.optional(),
     visualIdentityMeta: AdminNpcVisualIdentityMetaSchema.optional(),
+    promptCandidate: NonNpcPromptCandidateSchema.optional(),
+    promptMeta: AdminArtworkPromptMetaSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.promptCandidate && (data.npcCandidate || data.visualIdentity)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "promptCandidate cannot be combined with NPC identity fields",
+      });
+    }
+  });
 export type ArtworkGenerateRequest = z.infer<
   typeof ArtworkGenerateRequestSchema
 >;

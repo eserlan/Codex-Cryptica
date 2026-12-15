@@ -1,7 +1,5 @@
 import type {
   IntendedPortraitComposition,
-  IntendedPortraitIdentity,
-  NpcVisualIdentityProvenance,
   ReviewedPortraitIdentity,
 } from "@codex/adventure-artwork-engine";
 import {
@@ -13,27 +11,26 @@ import {
 import type { OpenCatalogueAsset } from "@codex/adventure-artwork-engine/gaps-contract";
 import {
   normalizeAdminActor,
+  type AdminArtworkPromptMeta,
   type AdminNpcVisualIdentityMeta,
   type ArtworkIdentityRequest,
   type ArtworkOrientation,
+  type ArtworkPromptEnhanceRequestInput,
   type ArtworkVariantName,
+  type NonNpcPromptCandidateInput,
   type NpcIdentityCandidateInput,
 } from "schema";
 import type { StorageLike } from "#lib/utils/runtime-deps.js";
 import { AdminConsoleService, type Audited } from "./admin-console";
-import type { ArtworkCatalogueService } from "./artwork-catalogue";
-import type { ArtworkGapsService } from "./artwork-gaps";
 import {
-  clearStoredStudioIdentity,
   defaultIdentityReview,
   toIntendedIdentityProvenance,
   toNpcIdentityCandidate,
   toVisualIdentityProvenance,
   writeStoredStudioIdentity,
 } from "./artwork-studio-identity";
+import type { StudioGeneratedMeta } from "./artwork-studio-publish";
 import {
-  buildStudioCatalogueAsset,
-  checkStudioAsset,
   orientationFor,
   studioSeedToProposal,
   type PublishedVariant,
@@ -41,23 +38,16 @@ import {
 } from "./artwork-studio-seed";
 import { encodeVariants, type EncodedVariant } from "./webp-variants";
 
+export * from "./artwork-studio-publish";
 export * from "./artwork-studio-seed";
 
 export type ArtworkQuality = "medium" | "high";
 
 const GENERATE_CLIENT_TIMEOUT_MS = 95_000;
 const IDENTITY_CLIENT_TIMEOUT_MS = 35_000;
+const PROMPT_ENHANCE_CLIENT_TIMEOUT_MS = 25_000;
 const REVIEWER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 .'-]{0,63}$/;
 const REVIEWER_KEY = "codex-admin-reviewer-name";
-
-export interface StudioGeneratedMeta {
-  readonly prompt: string;
-  readonly model: string | null;
-  readonly composition: Required<IntendedPortraitComposition> | null;
-  readonly chips: readonly PortraitCompositionChip[] | null;
-  readonly visualIdentity: NpcVisualIdentityProvenance | null;
-  readonly intendedIdentity: IntendedPortraitIdentity | null;
-}
 
 export interface StudioGenerationOutcome {
   readonly auditFailed: boolean;
@@ -66,6 +56,7 @@ export interface StudioGenerationOutcome {
     readonly meta: AdminNpcVisualIdentityMeta;
     readonly status: "ready" | "fallback";
   };
+  readonly resolvedPromptMeta?: AdminArtworkPromptMeta;
   readonly defaultReview: ReviewedPortraitIdentity | null;
   readonly updatedPrompt?: string;
   readonly sourceUrl: string;
@@ -161,6 +152,28 @@ export class ArtworkStudioService extends AdminConsoleService {
     });
   }
 
+  enhancePrompt(
+    token: string,
+    input: ArtworkPromptEnhanceRequestInput,
+    signal?: AbortSignal,
+    actor?: string,
+  ) {
+    const headers = actorHeaders(actor ?? input.reviewer);
+    return this.call<
+      {
+        status: "ready" | "fallback";
+        prompt: string | null;
+        meta: AdminArtworkPromptMeta;
+      } & Audited
+    >("/api/admin/artwork/prompt", token, {
+      method: "POST",
+      body: input,
+      ...(headers ? { headers } : {}),
+      signal,
+      timeoutMs: PROMPT_ENHANCE_CLIENT_TIMEOUT_MS,
+    });
+  }
+
   generate(
     token: string,
     input: {
@@ -173,6 +186,8 @@ export class ArtworkStudioService extends AdminConsoleService {
       npcCandidate?: NpcIdentityCandidateInput;
       visualIdentity?: NpcVisualIdentity;
       visualIdentityMeta?: AdminNpcVisualIdentityMeta;
+      promptCandidate?: NonNpcPromptCandidateInput;
+      promptMeta?: AdminArtworkPromptMeta;
     },
     signal?: AbortSignal,
     actor?: string,
@@ -184,6 +199,7 @@ export class ArtworkStudioService extends AdminConsoleService {
         model?: string;
         visualIdentity?: NpcVisualIdentity | null;
         identityMeta?: AdminNpcVisualIdentityMeta;
+        promptMeta?: AdminArtworkPromptMeta;
         prompt?: string;
       } & Audited
     >("/api/admin/artwork/generate", token, {
@@ -211,47 +227,25 @@ export class ArtworkStudioService extends AdminConsoleService {
   }
 }
 
-export function validateStudioDraftForPublish(opts: {
-  readonly seed: StudioSeed;
-  readonly id: string;
-  readonly alt: string;
-  readonly variants: Record<ArtworkVariantName, EncodedVariant>;
-  readonly meta: StudioGeneratedMeta;
-  readonly identityReview: ReviewedPortraitIdentity | null;
-  readonly crop?: { x: number; y: number };
-  readonly reviewer: string;
-  readonly existingIds: ReadonlySet<string>;
-}): string | null {
-  const placeholder = (
-    name: ArtworkVariantName,
-    v: EncodedVariant,
-  ): PublishedVariant => ({
-    key: `adventure-artwork/${opts.id}-${name}-000000000000.webp`,
-    url: `https://assets.codexcryptica.com/adventure-artwork/${opts.id}-${name}-000000000000.webp`,
-    sha256: "0".repeat(64),
-    bytes: v.bytes,
-    width: v.width,
-    height: v.height,
-    existed: false,
-  });
-  return checkStudioAsset(
-    buildStudioCatalogueAsset({
-      seed: opts.seed,
-      id: opts.id,
-      alt: opts.alt,
-      prompt: opts.meta.prompt,
-      model: opts.meta.model,
-      reviewer: opts.reviewer,
-      date: new Date().toISOString().slice(0, 10),
-      preview: placeholder("preview", opts.variants.preview),
-      display: placeholder("display", opts.variants.display),
-      crop: opts.crop,
-      intendedComposition: opts.meta.composition,
-      visualIdentity: opts.meta.visualIdentity,
-      identityReview: opts.identityReview,
-    }),
-    opts.existingIds,
-  );
+export function buildNonNpcPromptCandidate(
+  seed: StudioSeed,
+  currentPrompt?: string,
+  promptDirty?: boolean,
+): NonNpcPromptCandidateInput | undefined {
+  if (seed.type === "npc") return undefined;
+  const trimmedPrompt = currentPrompt?.trim();
+  return {
+    key: seed.key,
+    type: seed.type,
+    genre: seed.genre,
+    primaryCues: [...seed.primaryCues],
+    settingCues: [...seed.settingCues],
+    moodCues: [...seed.moodCues],
+    timeCues: [...seed.timeCues],
+    excludes: [...seed.excludes],
+    ...(trimmedPrompt ? { currentPrompt: trimmedPrompt } : {}),
+    ...(promptDirty ? { promptEdited: true } : {}),
+  };
 }
 
 export interface ExecuteStudioGenerationOptions {
@@ -266,6 +260,7 @@ export interface ExecuteStudioGenerationOptions {
   readonly reviewer: string;
   readonly prompt: string;
   readonly promptDirty: boolean;
+  readonly promptMeta?: AdminArtworkPromptMeta | null;
   readonly composition: Required<IntendedPortraitComposition> | null;
   readonly chips: readonly PortraitCompositionChip[] | null;
   readonly identity: NpcVisualIdentity | null;
@@ -342,8 +337,28 @@ function buildStudioNpcCandidate(
   };
 }
 
-function buildStudioGeneratePayload(opts: ExecuteStudioGenerationOptions) {
+function buildOptionalIdentityFields(opts: ExecuteStudioGenerationOptions) {
   const npcCandidate = buildStudioNpcCandidate(opts);
+  return {
+    ...(npcCandidate ? { npcCandidate } : {}),
+    ...(opts.identity ? { visualIdentity: opts.identity } : {}),
+    ...(opts.identityMeta ? { visualIdentityMeta: opts.identityMeta } : {}),
+  };
+}
+
+function buildOptionalNonNpcPromptFields(opts: ExecuteStudioGenerationOptions) {
+  if (opts.seed.type === "npc") return {};
+  if (opts.promptMeta) return { promptMeta: opts.promptMeta };
+  if (opts.promptDirty) return {};
+  const promptCandidate = buildNonNpcPromptCandidate(
+    opts.seed,
+    opts.prompt,
+    opts.promptDirty,
+  );
+  return promptCandidate ? { promptCandidate } : {};
+}
+
+function buildStudioGeneratePayload(opts: ExecuteStudioGenerationOptions) {
   const actor = opts.reviewer.trim();
   return {
     prompt: opts.prompt.trim(),
@@ -352,9 +367,8 @@ function buildStudioGeneratePayload(opts: ExecuteStudioGenerationOptions) {
     quality: opts.quality,
     proposalKey: opts.seed.key,
     ...(actor ? { reviewer: actor } : {}),
-    ...(npcCandidate ? { npcCandidate } : {}),
-    ...(opts.identity ? { visualIdentity: opts.identity } : {}),
-    ...(opts.identityMeta ? { visualIdentityMeta: opts.identityMeta } : {}),
+    ...buildOptionalIdentityFields(opts),
+    ...buildOptionalNonNpcPromptFields(opts),
   };
 }
 
@@ -379,6 +393,7 @@ export async function executeStudioGeneration(
   const sentPrompt = updatedPrompt ?? opts.prompt.trim();
   const effectiveIdentity = result.visualIdentity ?? opts.identity;
   const effectiveMeta = result.identityMeta ?? opts.identityMeta;
+  const resolvedPromptMeta = result.promptMeta ?? opts.promptMeta ?? undefined;
   const previewUrl = opts.tracker.track(variants.preview.blob);
   const displayUrl = opts.tracker.track(variants.display.blob);
 
@@ -390,6 +405,7 @@ export async function executeStudioGeneration(
       result.identityMeta,
       result.prompt ?? sentPrompt,
     ),
+    ...(resolvedPromptMeta ? { resolvedPromptMeta } : {}),
     defaultReview:
       opts.seed.type === "npc"
         ? defaultIdentityReview(
@@ -411,89 +427,6 @@ export async function executeStudioGeneration(
       result.model,
       effectiveIdentity,
       effectiveMeta,
-    ),
-  };
-}
-
-export interface PublishToCatalogueOptions {
-  readonly studioService: Pick<ArtworkStudioService, "uploadVariant">;
-  readonly catalogueService: Pick<ArtworkCatalogueService, "save">;
-  readonly gapsService?: Pick<ArtworkGapsService, "setStatus">;
-  readonly identityStorage?: StorageLike | null;
-  readonly token: string;
-  readonly seed: StudioSeed;
-  readonly id: string;
-  readonly alt: string;
-  readonly variants: Record<ArtworkVariantName, EncodedVariant>;
-  readonly meta: StudioGeneratedMeta;
-  readonly identityReview: ReviewedPortraitIdentity | null;
-  readonly crop?: { x: number; y: number };
-  readonly reviewer: string;
-  readonly date?: string;
-}
-
-export async function publishStudioToCatalogue(
-  opts: PublishToCatalogueOptions,
-) {
-  const actor = opts.reviewer.trim() || "Codex Cryptica Team";
-  const [preview, display] = await Promise.all([
-    opts.studioService.uploadVariant(
-      opts.token,
-      opts.id,
-      "preview",
-      opts.variants.preview.blob,
-      actor,
-    ),
-    opts.studioService.uploadVariant(
-      opts.token,
-      opts.id,
-      "display",
-      opts.variants.display.blob,
-      actor,
-    ),
-  ]);
-  const asset = buildStudioCatalogueAsset({
-    seed: opts.seed,
-    id: opts.id,
-    alt: opts.alt,
-    prompt: opts.meta.prompt,
-    model: opts.meta.model,
-    reviewer: actor,
-    date: opts.date ?? new Date().toISOString().slice(0, 10),
-    preview,
-    display,
-    ...(opts.crop ? { crop: opts.crop } : {}),
-    intendedComposition: opts.meta.composition,
-    visualIdentity: opts.meta.visualIdentity,
-    identityReview: opts.identityReview,
-  });
-  const saved = await opts.catalogueService.save(opts.token, asset, {
-    reviewer: actor,
-  });
-  if (opts.seed.type === "npc" && opts.meta.composition) {
-    clearStoredStudioIdentity(
-      opts.identityStorage,
-      opts.seed.key,
-      opts.meta.composition,
-      opts.seed.identityContext,
-    );
-  }
-  let gapResolved = false;
-  if (opts.seed.gapKey && opts.gapsService) {
-    await opts.gapsService.setStatus(
-      opts.token,
-      opts.seed.gapKey,
-      "resolved",
-      actor,
-    );
-    gapResolved = true;
-  }
-  return {
-    asset,
-    revision: saved.revision,
-    gapResolved,
-    auditFailed: Boolean(
-      preview.auditFailed || display.auditFailed || saved.auditFailed,
     ),
   };
 }
