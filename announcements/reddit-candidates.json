@@ -1,16 +1,6 @@
 {
-  "updated_at": 1797372305,
+  "updated_at": 1797373535,
   "candidates": [
-    {
-      "id": "reddit-48851580784-quick-note-see-when-entity-creation-is-r",
-      "title": "Quick Note: See when entity creation is running",
-      "body": "When I turn a Quick Note into an entity, I want to know the request started before I click again. Codex Cryptica now shows the creation status and holds the action until it finishes. [Open Codex Cryptica](https://codexcryptica.com/app)\n\n- The action stays disabled while the request runs\n- Repeat requests are prevented\n- Assistive technology can read the status update\n\nWhen you promote a note into an entity, what tells you that the action has started?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/og/sandbox-campaigns.jpg)",
-      "url": "",
-      "image_url": "https://assets.codexcryptica.com/og/sandbox-campaigns.jpg",
-      "source_id": "48851580784",
-      "status": "approved",
-      "created_at": 1797027918
-    },
     {
       "id": "reddit-49108560749-a-blank-generator-page-is-a-hard-place-t",
       "title": "A blank generator page is a hard place to start",
