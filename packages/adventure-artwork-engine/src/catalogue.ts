@@ -9,7 +9,6 @@ import {
   isNpcDemographicCue,
   isNpcGenderCue,
   isNpcFeatureCue,
-  type ArtworkAliases,
 } from "./cues";
 
 import { isCreatureCue } from "./creature-cues";
@@ -406,80 +405,37 @@ export function parseCatalogue(input: unknown): ArtworkAsset[] {
   return assets;
 }
 
-export function publicArtworkIds(
-  assets: readonly ArtworkAsset[],
-): ReadonlySet<string> {
-  return new Set(
-    assets
-      .filter((asset) => !asset.withdrawn && asset.review.status === "approved")
-      .map((asset) => asset.id),
-  );
+/** Validates remote catalogue entries individually so one bad row never drops the whole remote catalogue. */
+export function parseCatalogueResilient(input: unknown): {
+  assets: ArtworkAsset[];
+  skipped: number;
+} {
+  if (!Array.isArray(input) || input.length > MAX_CATALOGUE_ASSETS) {
+    throw new Error("Invalid catalogue array");
+  }
+  if (
+    new TextEncoder().encode(JSON.stringify(input)).length > MAX_CATALOGUE_BYTES
+  ) {
+    throw new Error("Catalogue exceeds budget");
+  }
+  const assets: ArtworkAsset[] = [];
+  const seenIds = new Set<string>();
+  let skipped = 0;
+  for (const entry of input) {
+    const parsed = assetSchema.safeParse(entry);
+    if (!parsed.success || seenIds.has(parsed.data.id)) {
+      skipped++;
+      continue;
+    }
+    seenIds.add(parsed.data.id);
+    assets.push(parsed.data);
+  }
+  return { assets, skipped };
 }
 
-function sortedAliasPairs(
-  aliases: ArtworkAliases | undefined,
-): Array<[string, string]> {
-  if (!aliases) return [];
-  const entries =
-    aliases instanceof Map
-      ? [...aliases.entries()]
-      : Object.entries(aliases as Readonly<Record<string, string>>);
-  return entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-}
-
-/** Deterministic SHA-256 fingerprint of public catalogue assets (and optional runtime aliases). */
-export async function computeCatalogueVersion(
-  assets: readonly ArtworkAsset[],
-  aliases?: ArtworkAliases,
-): Promise<string> {
-  const sorted = [...assets].sort((a, b) =>
-    a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
-  );
-  const aliasPairs = sortedAliasPairs(aliases);
-  const payload =
-    aliasPairs.length > 0
-      ? JSON.stringify({ assets: sorted, aliases: aliasPairs })
-      : JSON.stringify(sorted);
-  const bytes = new Uint8Array(
-    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payload)),
-  );
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(
-    "",
-  );
-}
-
-export interface ReadyArtworkCatalogue {
-  status: "ready";
-  catalogueVersion: string;
-  publicAssetIds: ReadonlySet<string>;
-  publicAssets: ReadonlyMap<string, ArtworkAsset>;
-}
-
-/** Build deterministic readiness metadata for an already-parsed asset list. */
-export async function buildArtworkCatalogueReadiness(
-  assets: readonly ArtworkAsset[],
-  options: {
-    readonly fingerprintAssets?: readonly ArtworkAsset[];
-    readonly catalogueVersion?: string;
-    readonly aliases?: ArtworkAliases;
-  } = {},
-): Promise<ReadyArtworkCatalogue> {
-  const catalogueVersion =
-    options.catalogueVersion ??
-    (await computeCatalogueVersion(
-      options.fingerprintAssets ?? assets,
-      options.aliases,
-    ));
-  const publicAssetIds = publicArtworkIds(assets);
-  const publicAssets = new Map(
-    assets
-      .filter((asset) => !asset.withdrawn && asset.review.status === "approved")
-      .map((asset) => [asset.id, asset]),
-  );
-  return {
-    status: "ready",
-    catalogueVersion,
-    publicAssetIds,
-    publicAssets,
-  };
-}
+export {
+  buildArtworkCatalogueReadiness,
+  computeCatalogueVersion,
+  publicArtworkIds,
+  type ReadyArtworkCatalogue,
+} from "./catalogue-readiness";

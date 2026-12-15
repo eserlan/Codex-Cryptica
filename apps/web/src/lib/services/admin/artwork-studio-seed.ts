@@ -1,5 +1,6 @@
 import {
   classifyMonsterCues,
+  isNpcFeatureCue,
   partitionVisualCues,
   type IntendedPortraitComposition,
   type IntendedPortraitIdentity,
@@ -144,17 +145,22 @@ export function gapToStudioSeed(gap: ArtworkGapRow): StudioSeed {
   }
   const identityContext =
     gap.type === "npc" ? identityHintsToContext(gap.identityHints) : undefined;
+  const isNpc = gap.type === "npc";
   return {
     key: `gap:${gap.gapKey}`,
     gapKey: gap.gapKey,
     type: gap.type,
     genre: gap.genre,
-    primaryCues: [...gap.requestedCues],
-    demographicCues: gap.type === "npc" ? [...gap.demographicCues] : [],
+    primaryCues: isNpc
+      ? gap.requestedCues.filter((cue) => !isNpcFeatureCue(cue))
+      : [...gap.requestedCues],
+    demographicCues: isNpc ? [...gap.demographicCues] : [],
     settingCues: [],
     moodCues: [],
     timeCues: [],
-    featureCues: [],
+    featureCues: isNpc
+      ? gap.requestedCues.filter((cue) => isNpcFeatureCue(cue)).slice(0, 4)
+      : [],
     excludes: [],
     ...(identityContext ? { identityContext } : {}),
   };

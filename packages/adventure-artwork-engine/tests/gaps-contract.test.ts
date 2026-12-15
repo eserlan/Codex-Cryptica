@@ -197,5 +197,41 @@ describe("gaps-contract (#5977)", () => {
       primaryCues: ["Guild Auditor!"],
     };
     expect(validateOpenCatalogueAsset(badAsset).ok).toBe(false);
+
+    const misplacedFeatureNpc = {
+      ...structuredClone(npcSeed),
+      id: "npc-fantasy-half-orc-scarred-warrior-01",
+      primaryCues: ["half-orc", "scarred", "warrior"],
+      featureCues: undefined,
+    };
+    expect(validateOpenCatalogueAsset(misplacedFeatureNpc).ok).toBe(false);
+
+    const invalidFeatureSlotNpc = {
+      ...structuredClone(npcSeed),
+      id: "npc-fantasy-guild-auditor-02",
+      primaryCues: ["human", "warrior"],
+      featureCues: ["warrior"],
+    };
+    expect(validateOpenCatalogueAsset(invalidFeatureSlotNpc).ok).toBe(false);
+
+    const scarredMonster = {
+      ...structuredClone(npcSeed),
+      id: "monster-fantasy-scarred-chimera-01",
+      type: "monster" as const,
+      primaryCues: ["chimera", "scarred"],
+      demographicCues: undefined,
+      featureCues: undefined,
+      provenance: {
+        ...structuredClone(npcSeed.provenance),
+        intendedComposition: undefined,
+        intendedIdentity: undefined,
+        visualIdentity: undefined,
+      },
+      review: {
+        ...structuredClone(npcSeed.review),
+        identityReview: undefined,
+      },
+    };
+    expect(validateOpenCatalogueAsset(scarredMonster).ok).toBe(true);
   });
 });

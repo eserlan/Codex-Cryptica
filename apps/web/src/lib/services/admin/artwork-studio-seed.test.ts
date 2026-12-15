@@ -5,6 +5,8 @@ import { studioIdProblem } from "./artwork-studio-flow";
 import {
   blankStudioSeed,
   buildStudioCatalogueAsset,
+  checkStudioAsset,
+  gapToStudioSeed,
   MAX_CATALOGUE_ID_LENGTH,
   nextFreeId,
   type StudioSeed,
@@ -192,5 +194,52 @@ describe("studioIdProblem", () => {
     expect(studioIdProblem(ok100, new Set([ok100]))).toBe(
       `"${ok100}" already exists in catalogue.`,
     );
+  });
+});
+
+describe("NPC feature cue placement", () => {
+  it("routes NPC feature cues from gapToStudioSeed into featureCues and blocks misplaced features in checkStudioAsset", () => {
+    const seed = gapToStudioSeed({
+      gapKey: "gap-npc-scarred",
+      environment: "production",
+      genre: "fantasy",
+      type: "npc",
+      requestedCues: ["half-orc", "scarred", "warrior"],
+      demographicCues: ["adult", "female"],
+      hits: 1,
+      status: "open",
+      firstSeenAt: "2026-12-15T00:00:00Z",
+      lastSeenAt: "2026-12-15T00:00:00Z",
+    });
+
+    expect(seed.primaryCues).toEqual(["half-orc", "warrior"]);
+    expect(seed.featureCues).toEqual(["scarred"]);
+
+    const invalidAsset = buildStudioCatalogueAsset({
+      seed: {
+        ...seed,
+        primaryCues: ["half-orc", "scarred", "warrior"],
+        featureCues: [],
+      },
+      id: "npc-fantasy-half-orc-scarred-warrior-01",
+      alt: "Scarred half-orc warrior.",
+      prompt: "Painterly fantasy portrait of a scarred half-orc warrior.",
+      date: "2026-12-15",
+      preview: {
+        url: "https://assets.codexcryptica.com/adventure-artwork/npc-fantasy-half-orc-scarred-warrior-01-preview-aaaaaaaaaaaaaaaa.webp",
+        width: 240,
+        height: 320,
+        bytes: 12000,
+        sha256: "a".repeat(64),
+      },
+      display: {
+        url: "https://assets.codexcryptica.com/adventure-artwork/npc-fantasy-half-orc-scarred-warrior-01-display-bbbbbbbbbbbbbbbb.webp",
+        width: 768,
+        height: 1024,
+        bytes: 90000,
+        sha256: "b".repeat(64),
+      },
+    });
+    expect(checkStudioAsset(invalidAsset, new Set())).toContain("featureCues");
   });
 });

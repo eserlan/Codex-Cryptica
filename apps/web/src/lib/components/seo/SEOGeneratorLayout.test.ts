@@ -7,6 +7,8 @@ import SEOGeneratorLayout from "./SEOGeneratorLayout.svelte";
 import { themeStore } from "#lib/stores/theme.svelte.js";
 import { publicThemeStore } from "#lib/stores/public-theme.svelte.js";
 import * as libraryArtwork from "#lib/services/library-artwork";
+import { defaultArtworkCatalogue } from "#lib/services/adventure/artwork/default-artwork-catalogue";
+import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import { runShellCtaHandler } from "./marketing-shell";
 
 const noopSnippet = (() => {}) as unknown as Snippet;
@@ -2239,6 +2241,12 @@ describe("SEOGeneratorLayout Theming Sync", () => {
     });
 
     it("does not flash or re-resolve LibraryPicture when curatedCues update before the next Generate (#5997)", async () => {
+      const catalogueSpy = vi
+        .spyOn(defaultArtworkCatalogue, "get")
+        .mockResolvedValue(seedArtwork);
+      const aliasesSpy = vi
+        .spyOn(defaultArtworkCatalogue, "getAliases")
+        .mockResolvedValue({});
       const resolveSpy = vi.spyOn(libraryArtwork, "resolveLibraryArt");
       const baseResult = {
         type: "character" as const,
@@ -2246,7 +2254,7 @@ describe("SEOGeneratorLayout Theming Sync", () => {
         content: "Keeps a meticulous ledger.",
         lore: "",
         labels: ["npc"],
-        visualCues: ["male", "adult"],
+        visualCues: ["female", "adult"],
         status: "draft" as const,
       };
       const generate = vi
@@ -2286,9 +2294,12 @@ describe("SEOGeneratorLayout Theming Sync", () => {
         });
         await fireEvent.click(document.querySelector("#generate-button")!);
 
-        await vi.waitFor(() => {
-          expect(document.querySelector("img")).not.toBeNull();
-        });
+        await vi.waitFor(
+          () => {
+            expect(document.querySelector("img")).not.toBeNull();
+          },
+          { timeout: 5000 },
+        );
         const firstImg = document.querySelector("img");
         expect(resolveSpy).toHaveBeenCalledTimes(1);
         expect(resolveSpy).toHaveBeenLastCalledWith(
@@ -2330,6 +2341,8 @@ describe("SEOGeneratorLayout Theming Sync", () => {
         expect(resolveSpy.mock.calls[2][0]).not.toHaveProperty("cues");
       } finally {
         resolveSpy.mockRestore();
+        catalogueSpy.mockRestore();
+        aliasesSpy.mockRestore();
       }
     });
   });

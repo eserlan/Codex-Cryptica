@@ -105,4 +105,39 @@ describe("ArtworkCatalogueLoader (#5977)", () => {
     expect(resolved.source).toBe("remote");
     expect(resolved.aliases).toEqual({ warrior: "fighter" });
   });
+
+  it("retains valid remote assets when one remote entry fails schema validation", async () => {
+    const npcSeed = seedArtwork.find((a) => a.type === "npc")!;
+    const validRemote = {
+      ...structuredClone(npcSeed),
+      id: "npc-fantasy-merchant-05",
+      primaryCues: ["merchant"],
+      demographicCues: undefined,
+    };
+    const invalidRemote = {
+      ...structuredClone(npcSeed),
+      id: "npc-fantasy-half-orc-scarred-warrior-01",
+      primaryCues: ["half-orc", "scarred", "warrior"],
+      featureCues: undefined,
+    };
+
+    const loader = new ArtworkCatalogueLoader({
+      url: () => "https://proxy.test",
+      fetchFn: (async () =>
+        new Response(
+          JSON.stringify({
+            ok: true,
+            count: 2,
+            assets: [validRemote, invalidRemote],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        )) as typeof fetch,
+    });
+
+    const resolved = await loader.resolve();
+    expect(resolved.source).toBe("remote");
+    expect(resolved.assets.map((asset) => asset.id)).toEqual([
+      "npc-fantasy-merchant-05",
+    ]);
+  });
 });
