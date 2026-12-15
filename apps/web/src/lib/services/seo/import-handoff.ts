@@ -1,0 +1,123 @@
+import type { StorageLike } from "#lib/utils/runtime-deps.js";
+import {
+  classifyStorageError,
+  formatImportStorageError,
+  strictLocalStorage,
+  type BrowserStorageFailureKind,
+} from "./storage-errors.js";
+import {
+  PENDING_IMPORT_KEY,
+  type PendingImportClaimCoordinator,
+} from "./pending-import-claim.js";
+import { PENDING_IMPORT_PROGRESS_KEY } from "./import-progress.js";
+import type {
+  CheckPendingImportOptions,
+  PendingImportResult,
+  DiscardPendingImportResult,
+} from "./import-types.js";
+
+export function importFailure(error: unknown, fallback?: string) {
+  const failureKind = classifyStorageError(error);
+  return {
+    failureKind,
+    message: formatImportStorageError(
+      failureKind,
+      error instanceof Error ? error.message : fallback,
+    ),
+  };
+}
+
+export function toFailedResult(
+  failureKind: BrowserStorageFailureKind,
+  message: string,
+): PendingImportResult {
+  return {
+    status: "failed",
+    ...(failureKind !== "unknown" ? { failureKind } : {}),
+    message,
+  };
+}
+
+export class ImportHandoff {
+  constructor(
+    private storage: StorageLike,
+    private claims: PendingImportClaimCoordinator,
+    private win: any,
+    private doc: any,
+  ) {}
+  /** Removes the pending draft, its progress record, and any active claim. */
+  discardPendingImport(): DiscardPendingImportResult {
+    if (!this.storage) return { ok: true };
+    try {
+      this.storage.removeItem(PENDING_IMPORT_KEY);
+    } catch (err) {
+      const { failureKind, message } = importFailure(err);
+      return {
+        ok: false,
+        failureKind,
+        message,
+      };
+    }
+    try {
+      this.storage.removeItem(PENDING_IMPORT_PROGRESS_KEY);
+      this.claims.clear();
+    } catch {
+      // Best-effort cleanup of auxiliary keys once the payload itself is gone.
+    }
+    this.claims.broadcastOutcome({ type: "discarded" });
+    return { ok: true };
+  }
+
+  hasHandoffQuery(): boolean {
+    const search = this.win?.location?.search;
+    if (typeof search !== "string" || !search) return false;
+    const params = new URLSearchParams(search);
+    const medium = params.get("utm_medium");
+    const source = params.get("utm_source") ?? "";
+    return (
+      medium === "save-to-vault" ||
+      medium === "save-all" ||
+      source.startsWith("generator-") ||
+      source.startsWith("importer-")
+    );
+  }
+
+  readPendingPayload(
+    options: CheckPendingImportOptions,
+    hadHandoffQuery: boolean,
+  ):
+    | { status: "ok"; payload: string }
+    | { status: "stop"; result: PendingImportResult } {
+    try {
+      const payload = this.storage.getItem(PENDING_IMPORT_KEY);
+      return payload
+        ? { status: "ok", payload }
+        : { status: "stop", result: { status: "none" } };
+    } catch (err) {
+      const { failureKind, message } = importFailure(err);
+      const isColdVisitBlockedStorage =
+        !hadHandoffQuery &&
+        !options.isRetry &&
+        !options.targetVaultId &&
+        this.storage === strictLocalStorage &&
+        failureKind === "storage_blocked";
+      if (isColdVisitBlockedStorage) {
+        // Do not surface a false pending-draft alert on normal visits to `/`
+        // in browsers that block site storage globally.
+        return { status: "stop", result: { status: "none" } };
+      }
+      return {
+        status: "stop",
+        result: toFailedResult(failureKind, message),
+      };
+    }
+  }
+
+  /** Removes UTM query parameters from the address bar if present. */
+  cleanAddressBar(): void {
+    if (this.win.history && this.win.location?.search?.includes("utm_source")) {
+      const cleanUrl = this.win.location.pathname + this.win.location.hash;
+      this.win.history.replaceState({}, this.doc?.title || "", cleanUrl);
+    }
+  }
+}
