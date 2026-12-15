@@ -156,6 +156,10 @@ export function projectPersonVisualCues(input: {
   labels?: readonly string[];
   names?: readonly (string | undefined)[];
   facts?: readonly string[];
+  featureCues?: readonly string[];
+  settingCues?: readonly string[];
+  moodCues?: readonly string[];
+  timeCues?: readonly string[];
   aliases?: ArtworkAliases;
 }): TypedVisualCues {
   const blockedNameAliases = new Set(
@@ -199,7 +203,7 @@ export function projectPersonVisualCues(input: {
     ...preferFacet(levels, isNpcGenderCue),
     ...preferFacet(levels, isNpcAgeCue),
   ]);
-  return partitionVisualCues(
+  const projected = partitionVisualCues(
     "npc",
     all.filter(
       (cue) =>
@@ -207,4 +211,36 @@ export function projectPersonVisualCues(input: {
         (!isNpcPersonCue(cue) && !isNpcGenderCue(cue) && !isNpcAgeCue(cue)),
     ),
   );
+  const normalizeExtra = (
+    values: readonly string[] | undefined,
+    limit: number,
+  ) =>
+    values?.length
+      ? structuredLabelCues(values, input.aliases).slice(0, limit)
+      : [];
+  const featureCues = [
+    ...new Set([
+      ...(projected.featureCues ?? []),
+      ...normalizeExtra(input.featureCues, 16),
+    ]),
+  ].slice(0, 16);
+  const settingCues = [
+    ...new Set([
+      ...projected.settingCues,
+      ...normalizeExtra(input.settingCues, 24),
+    ]),
+  ].slice(0, 24);
+  const moodCues = [
+    ...new Set([...projected.moodCues, ...normalizeExtra(input.moodCues, 24)]),
+  ].slice(0, 24);
+  const timeCues = [
+    ...new Set([...projected.timeCues, ...normalizeExtra(input.timeCues, 24)]),
+  ].slice(0, 24);
+  return {
+    ...projected,
+    settingCues,
+    moodCues,
+    timeCues,
+    ...(featureCues.length ? { featureCues } : {}),
+  };
 }

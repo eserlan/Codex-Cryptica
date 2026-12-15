@@ -11,6 +11,9 @@ import type {
   ConstellationInterpretation,
   NightSkyData,
 } from "./public-constellation";
+import type { VisualCueGroups } from "./visual-cues-field";
+
+export type { VisualCueGroups };
 
 /**
  * Structured canonical facts behind a generated tome. The prose is derived
@@ -52,6 +55,8 @@ export interface PublicGeneratorOutput {
    * vocabulary from them. Never saved as vault labels.
    */
   visualCues?: string[];
+  /** Categorized portrait cues when reported by the NPC generator. */
+  visualCueGroups?: VisualCueGroups;
   status: "active" | "draft";
   /** The model was unavailable and the engine fell back to local tables. */
   aiFallback?: boolean;

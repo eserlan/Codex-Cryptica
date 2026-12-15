@@ -1,6 +1,7 @@
 import type { ArtworkAsset } from "./catalogue";
 import { isCreatureAnchor, normalizeCreatureCue } from "./creature-cues";
 import {
+  isNpcDemographicCue,
   normalizeArtworkCue,
   normalizeKnownArtworkCue,
   normalizeKnownArtworkCues,
@@ -22,6 +23,11 @@ export interface LibrarySubject {
   seed?: string;
   labels?: readonly string[];
   cues?: readonly string[];
+  demographicCues?: readonly string[];
+  featureCues?: readonly string[];
+  settingCues?: readonly string[];
+  moodCues?: readonly string[];
+  timeCues?: readonly string[];
   illustrationId?: string;
   silhouette?: string;
   image?: string;
@@ -75,15 +81,29 @@ export function selectIllustration(
   const title = subject.title?.slice(0, 240);
   const seed = subject.seed?.trim() || title?.trim() || undefined;
   if (["character", "npc", "person", "villain", "bbeg"].includes(type)) {
+    const projected = projectPersonVisualCues({
+      structuredCues,
+      labels,
+      names: [title],
+      featureCues: subject.featureCues,
+      settingCues: subject.settingCues,
+      moodCues: subject.moodCues,
+      timeCues: subject.timeCues,
+      aliases,
+    });
+    const demographicCues = [
+      ...new Set([
+        ...projected.demographicCues,
+        ...normalizeStructuredCues(subject.demographicCues, aliases).filter(
+          isNpcDemographicCue,
+        ),
+      ]),
+    ].slice(0, 24);
     return matchArtwork(assets, {
       type: "npc",
       genre,
-      ...projectPersonVisualCues({
-        structuredCues,
-        labels,
-        names: [title],
-        aliases,
-      }),
+      ...projected,
+      demographicCues,
       ...(subject.npcIdentity ? { npcIdentity: subject.npcIdentity } : {}),
       ...(seed ? { seed } : {}),
     });

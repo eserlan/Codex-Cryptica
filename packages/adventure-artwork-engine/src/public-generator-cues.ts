@@ -166,32 +166,52 @@ function resolveGeneratorCue(
   return normalizeArtworkCue(trimmed.toLowerCase().replace(/\s+/g, "-"));
 }
 
+function isBlockedVisualCue(
+  cue: string,
+  blocked: ReadonlySet<string>,
+  proseNameTokens?: ReadonlySet<string>,
+): boolean {
+  if (isBlockedCue(cue, blocked)) return true;
+  if (!proseNameTokens || isKnownArtworkCue(cue)) return false;
+  return isBlockedCue(cue, proseNameTokens);
+}
+
 function normalizeGeneratorField(
   raw: unknown,
   blocked: ReadonlySet<string>,
   allowSpaceToKebab = false,
   isMonster = false,
+  proseNameTokens?: ReadonlySet<string>,
 ): string[] {
   if (typeof raw !== "string" || raw.length > 64 || /\d/.test(raw)) return [];
   if (isMonster) {
     return normalizeMonsterCue(raw).filter(
-      (cue) => !isBlockedCue(cue, blocked),
+      (cue) => !isBlockedVisualCue(cue, blocked, proseNameTokens),
     );
   }
   const creature = normalizeCreatureCue(raw);
   if (creature.length > 0) {
-    return creature.filter((cue) => !isBlockedCue(cue, blocked));
+    return creature.filter(
+      (cue) => !isBlockedVisualCue(cue, blocked, proseNameTokens),
+    );
   }
   const cue = resolveGeneratorCue(raw, allowSpaceToKebab);
-  if (!cue || /\d/.test(cue) || isBlockedCue(cue, blocked)) return [];
+  if (
+    !cue ||
+    /\d/.test(cue) ||
+    isBlockedVisualCue(cue, blocked, proseNameTokens)
+  ) {
+    return [];
+  }
   return [cue];
 }
 
 /**
  * Privacy & hygiene filter for public generator cues (#5977).
- * Curated preset fields and model-reported `visualCues` normalize to clean
- * kebab-case cues while stripping `userText`, `title` tokens, proper names,
- * digits, punctuation, and administrative meta-labels.
+ * Curated preset fields are only blocked by `title` and `blockedNames` (never
+ * `userText` or `capitalisedNameTokens`). Model-reported `visualCues` also
+ * scrub `userText` and unmapped capitalised prose names while preserving known
+ * artwork cues (`isKnownArtworkCue`).
  */
 export function sanitizePublicGeneratorCues(
   input: PublicGeneratorCueInput,
@@ -199,14 +219,16 @@ export function sanitizePublicGeneratorCues(
   const limit = input.limit ?? 16;
   const isMonster = input.type === "monster";
   const curatedBlocked = new Set([
-    ...(input.userText ?? []).flatMap(extractWordTokens),
     ...extractWordTokens(input.title),
     ...(input.blockedNames ?? []).flatMap(extractWordTokens),
   ]);
-  const untrustedBlocked = new Set([
+  const visualBlocked = new Set([
     ...curatedBlocked,
-    ...(input.generatedText ?? []).flatMap(capitalisedNameTokens),
+    ...(input.userText ?? []).flatMap(extractWordTokens),
   ]);
+  const proseNameTokens = new Set(
+    (input.generatedText ?? []).flatMap(capitalisedNameTokens),
+  );
 
   const cues = new Set<string>();
   const addFrom = (
@@ -214,6 +236,7 @@ export function sanitizePublicGeneratorCues(
     blocked: ReadonlySet<string>,
     allowSpaceToKebab: boolean,
     enforceLimit: boolean,
+    nameTokens?: ReadonlySet<string>,
   ) => {
     for (const raw of values ?? []) {
       if (enforceLimit && cues.size >= limit) return;
@@ -222,6 +245,7 @@ export function sanitizePublicGeneratorCues(
         blocked,
         allowSpaceToKebab,
         isMonster,
+        nameTokens,
       )) {
         cues.add(cue);
         if (enforceLimit && cues.size >= limit) return;
@@ -229,13 +253,14 @@ export function sanitizePublicGeneratorCues(
     }
   };
 
+  addFrom(input.curatedFields, curatedBlocked, true, !isMonster);
   addFrom(
-    input.curatedFields,
-    isMonster ? curatedBlocked : untrustedBlocked,
-    true,
+    input.visualCues,
+    visualBlocked,
+    isMonster,
     !isMonster,
+    proseNameTokens,
   );
-  addFrom(input.visualCues, untrustedBlocked, isMonster, !isMonster);
   if (!isMonster) return [...cues];
   return [...cues].sort(compareMonsterCuePriority).slice(0, limit);
 }

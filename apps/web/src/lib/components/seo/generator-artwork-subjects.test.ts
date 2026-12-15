@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { expect, it } from "vitest";
+import { projectPersonVisualCues } from "@codex/adventure-artwork-engine";
 import { GENERATOR_SLUGS } from "./generator-slugs";
 import {
   captureGenerator,
@@ -436,4 +437,79 @@ it("projects curated creature habitats and preserves Mirage Cantor relational an
     "heat-shimmer",
     "sapient",
   ]);
+});
+
+it("routes categorized NPC visualCueGroups cleanly so Nomad survives userText/prose and oil-stained/culvert do not pollute primaryCues", () => {
+  const capture = captureGenerator(
+    "npc",
+    {
+      ...forms,
+      npc: {
+        theme: "Cyberpunk / Corporate",
+        role: "Nomad",
+        background: "Nomad Convoy Kid",
+        campaignContext: "Smuggles grease through storm drains",
+      },
+      curatedSelections: { npc: { role: true } },
+    } as never,
+    "Cyberpunk / Corporate",
+  )!;
+
+  const batch = capture({
+    title: "Toma Zoric",
+    summary: "A culvert-running Cyberpunk Nomad.",
+    content:
+      "Toma Zoric is a Nomad who knows every culvert under Sector 4. His jacket is oil-stained.",
+    lore: "### At a Glance\n- **Role**: Nomad",
+    labels: ["nomad", "npc-generator"],
+    visualCues: [
+      "nomad",
+      "male",
+      "adult",
+      "oil-stained",
+      "scarred",
+      "culvert",
+      "alley",
+      "tense",
+      "night",
+    ],
+    visualCueGroups: {
+      primary: ["nomad"],
+      demographics: ["male", "adult"],
+      features: ["oil-stained", "scarred", "grease"],
+      setting: ["culvert", "alley"],
+      mood: ["tense"],
+      time: ["night"],
+    },
+  } as unknown as GeneratorOutput)!;
+
+  const subject = batch.subjects[0]!;
+  expect(subject.cues).toEqual(["nomad"]);
+  expect(subject.demographicCues).toEqual(["male", "adult"]);
+  // "grease" was in campaignContext (userText) so it is scrubbed from featureCues
+  expect(subject.featureCues).toEqual(["oil-stained", "scarred"]);
+  expect(subject.settingCues).toEqual(["culvert", "alley"]);
+  expect(subject.moodCues).toEqual(["tense"]);
+  expect(subject.timeCues).toEqual(["night"]);
+
+  const displaySubject = subject.display!.subject;
+  expect(displaySubject.cues).toEqual(["nomad"]);
+  expect(displaySubject.featureCues).toEqual(["oil-stained", "scarred"]);
+  expect(displaySubject.settingCues).toEqual(["culvert", "alley"]);
+
+  const projected = projectPersonVisualCues({
+    structuredCues: displaySubject.cues,
+    labels: displaySubject.labels,
+    names: [displaySubject.title],
+    featureCues: displaySubject.featureCues,
+    settingCues: displaySubject.settingCues,
+    moodCues: displaySubject.moodCues,
+    timeCues: displaySubject.timeCues,
+  });
+  expect(projected.primaryCues).toEqual(["nomad"]);
+  expect(projected.demographicCues).toEqual(["male", "adult"]);
+  expect(projected.featureCues).toEqual(["oil-stained", "scarred"]);
+  expect(projected.settingCues).toEqual(["culvert", "alley"]);
+  expect(projected.moodCues).toEqual(["tense"]);
+  expect(projected.timeCues).toEqual(["night"]);
 });

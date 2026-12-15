@@ -16,10 +16,10 @@ export function isHumanOnlyNpcTheme(theme?: string): boolean {
   return !!theme && HUMAN_ONLY_NPC_THEMES.has(theme);
 }
 
-/** Shared NPC `visualCues` prompt instruction covering all portrait categories. */
+/** Shared NPC `visualCues` prompt instruction covering categorized portrait cues. */
 export function buildNpcVisualCuesInstruction(isHumanOnly: boolean): string {
-  const ancestryClause = isHumanOnly ? "" : "ancestry (if non-human), ";
-  return `as many short lowercase cues (1–2 words each) as needed to help pick a portrait of this person across each relevant category: presentation (female, male), apparent age (young, adult, elderly), ${ancestryClause}role, observable physical features (scarred, hooded, bearded, tattooed, glasses, etc.), attire/props, and setting/mood/time/lighting when relevant. Must agree with the content. No names.`;
+  const ancestryClause = isHumanOnly ? "" : "ancestry (if non-human) and ";
+  return `{ "primary": ["1–2 word lowercase cues for ${ancestryClause}role/occupation (e.g. nomad, scholar, ranger)"], "demographics": ["presentation and apparent age (e.g. female, male, androgynous, young, adult, aged)"], "features": ["observable physical traits and attire/props (e.g. scarred, oil-stained, hooded, bearded, glasses)"], "setting": ["environment cues when relevant (e.g. culvert, alley, tavern, market)"], "mood": ["tone cues when relevant (e.g. quiet, tense, ominous)"], "time": ["time, lighting, or weather cues when relevant (e.g. night, candlelit, rain) — emit as many short lowercase cues (1–2 words each) as needed in each relevant category, must agree with the content, no names"] }`;
 }
 
 export const npcConfig = {

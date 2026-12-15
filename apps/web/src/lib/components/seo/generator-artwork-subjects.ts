@@ -38,6 +38,10 @@ export interface PublicGeneratorSubject {
   demographicCues: Array<
     "female" | "male" | "androgynous" | "young" | "adult" | "aged"
   >;
+  featureCues?: string[];
+  settingCues?: string[];
+  moodCues?: string[];
+  timeCues?: string[];
   identityHints?: IdentityHints;
   npcIdentity?: NpcIdentityQuery;
   display?: {
@@ -46,6 +50,11 @@ export interface PublicGeneratorSubject {
       title: string;
       labels: string[];
       cues: string[];
+      demographicCues?: string[];
+      featureCues?: string[];
+      settingCues?: string[];
+      moodCues?: string[];
+      timeCues?: string[];
     };
     theme: string;
   };
@@ -252,6 +261,28 @@ function scrubCuratedAndVisual(
   });
 }
 
+function projectBusinessSubject(
+  type: PublicSubjectType,
+  roleOrType: unknown,
+  output: GeneratorOutput,
+  userText: readonly string[],
+  blockedNames: readonly unknown[],
+  demographicCues: PublicGeneratorSubject["demographicCues"],
+): PublicGeneratorSubject {
+  return {
+    type,
+    cues: scrubCuratedAndVisual(
+      type,
+      [],
+      [roleOrType, ...(output.visualCues ?? [])],
+      output,
+      userText,
+      blockedNames,
+    ),
+    demographicCues,
+  };
+}
+
 function projectBusinessSubjects(
   output: GeneratorOutput,
   userText: readonly string[],
@@ -266,29 +297,24 @@ function projectBusinessSubjects(
     ...staff.map((m) => m?.name),
     ...relationships.map((r) => r?.name),
   ];
-  const locCues = scrubCuratedAndVisual(
-    "location",
-    [business.identity?.type],
-    output.visualCues,
-    output,
-    userText,
-    blockedNames,
-  );
-  const npcCues = scrubCuratedAndVisual(
-    "npc",
-    [business.leadership?.role],
-    output.visualCues,
-    output,
-    userText,
-    blockedNames,
-  );
+  const demographicCues = extractDemographicCues(output.visualCues ?? []);
   return [
-    { type: "location", cues: locCues, demographicCues: [] },
-    {
-      type: "npc",
-      cues: npcCues,
-      demographicCues: extractDemographicCues(output.visualCues ?? []),
-    },
+    projectBusinessSubject(
+      "location",
+      business.identity?.type,
+      output,
+      userText,
+      blockedNames,
+      [],
+    ),
+    projectBusinessSubject(
+      "npc",
+      business.leadership?.role,
+      output,
+      userText,
+      blockedNames,
+      demographicCues,
+    ),
   ];
 }
 
@@ -302,14 +328,84 @@ function projectOneShotSubjects(
     type: "npc" as const,
     cues: scrubCuratedAndVisual(
       "npc",
-      [npc?.role],
-      output.visualCues,
+      [],
+      [npc?.role, ...(output.visualCues ?? [])],
       output,
       userText,
       blockedNames,
     ),
     demographicCues: extractDemographicCues(output.visualCues ?? []),
   }));
+}
+
+type CategorizedCueFields = Pick<
+  PublicGeneratorSubject,
+  "featureCues" | "settingCues" | "moodCues" | "timeCues"
+>;
+
+const CATEGORIZED_FIELD_PAIRS = [
+  ["features", "featureCues"],
+  ["setting", "settingCues"],
+  ["mood", "moodCues"],
+  ["time", "timeCues"],
+] as const;
+
+function collectCategorizedFields(
+  type: PublicSubjectType,
+  groups: GeneratorOutput["visualCueGroups"],
+  output: GeneratorOutput,
+  userText: readonly string[],
+): CategorizedCueFields {
+  if (!groups) return {};
+  const result: CategorizedCueFields = {};
+  for (const [groupKey, subjectKey] of CATEGORIZED_FIELD_PAIRS) {
+    const values = groups[groupKey];
+    if (!values?.length) continue;
+    const scrubbed = scrubCuratedAndVisual(
+      type,
+      [],
+      values,
+      output,
+      userText,
+      [],
+    ).filter((cue) => normalizeArtworkCue(cue) !== undefined);
+    if (scrubbed.length) result[subjectKey] = scrubbed;
+  }
+  return result;
+}
+
+function filterSubjectCues(
+  type: PublicSubjectType,
+  rawCues: readonly string[],
+): string[] {
+  return rawCues.filter((cue) => {
+    if (normalizeArtworkCue(cue) === undefined) return false;
+    return type !== "npc" || (!isNpcGenderCue(cue) && !isNpcAgeCue(cue));
+  });
+}
+
+function buildDisplaySubject(
+  slug: ValidSlug,
+  output: GeneratorOutput,
+  labels: string[],
+  cues: string[],
+  demographicCues: PublicGeneratorSubject["demographicCues"],
+  categorizedFields: CategorizedCueFields,
+  hasGroups: boolean,
+  theme: string,
+): PublicGeneratorSubject["display"] {
+  if (!DISPLAY_SLUGS.has(slug)) return undefined;
+  return {
+    subject: {
+      type: slug,
+      title: output.title,
+      labels,
+      cues,
+      ...(hasGroups && demographicCues.length ? { demographicCues } : {}),
+      ...categorizedFields,
+    },
+    theme,
+  };
 }
 
 function projectSingleSubject(
@@ -320,44 +416,51 @@ function projectSingleSubject(
   userText: readonly string[],
   theme: string,
 ): PublicGeneratorSubject {
-  const labels = [...output.labels, ...(output.visualCues ?? [])]
+  const groups = type === "npc" ? output.visualCueGroups : undefined;
+  const primaryVisualCues = groups
+    ? [...(groups.primary ?? []), ...(groups.demographics ?? [])]
+    : output.visualCues;
+  const labels = [...output.labels, ...(primaryVisualCues ?? [])]
     .slice(0, 24)
     .filter((l): l is string => typeof l === "string" && l.length <= 48);
-  const cues = scrubCuratedAndVisual(
+  const rawCues = scrubCuratedAndVisual(
     type,
     curatedFields,
-    output.visualCues,
+    primaryVisualCues,
     output,
     userText,
     [],
   );
+  const cues = filterSubjectCues(type, rawCues);
   const demographicCues =
     type === "npc"
-      ? extractDemographicCues([...(output.visualCues ?? []), ...labels])
+      ? extractDemographicCues([
+          ...(groups?.demographics ?? []),
+          ...(primaryVisualCues ?? []),
+          ...labels,
+        ])
       : [];
-  const display = DISPLAY_SLUGS.has(slug)
-    ? {
-        subject: {
-          type: slug,
-          title: output.title,
-          labels,
-          cues,
-        },
-        theme,
-      }
-    : undefined;
+  const categorizedFields = collectCategorizedFields(
+    type,
+    groups,
+    output,
+    userText,
+  );
+  const display = buildDisplaySubject(
+    slug,
+    output,
+    labels,
+    groups ? cues : rawCues,
+    demographicCues,
+    categorizedFields,
+    Boolean(groups),
+    theme,
+  );
   return {
     type,
-    cues:
-      type === "npc"
-        ? cues.filter(
-            (cue) =>
-              normalizeArtworkCue(cue) !== undefined &&
-              !isNpcGenderCue(cue) &&
-              !isNpcAgeCue(cue),
-          )
-        : cues.filter((cue) => normalizeArtworkCue(cue) !== undefined),
+    cues,
     demographicCues,
+    ...categorizedFields,
     display,
   };
 }

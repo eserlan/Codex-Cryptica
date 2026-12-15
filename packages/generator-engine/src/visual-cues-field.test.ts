@@ -5,6 +5,7 @@ import {
   MAX_CREATURE_VISUAL_CUES,
   MAX_VISUAL_CUES,
   creatureVisualCuesField,
+  parseCategorizedVisualCues,
   parseCreatureVisualCues,
   parseVisualCues,
   visualCuesField,
@@ -55,6 +56,86 @@ describe("visual-cues-field", () => {
     ]);
     expect(visualCuesField(["bad:cue"])).toEqual({});
     expect(visualCuesField(["scarred"])).toEqual({ visualCues: ["scarred"] });
+  });
+
+  it("parses categorized NPC visualCues objects into visualCueGroups and flattened deduplicated visualCues", () => {
+    const raw = {
+      primary: [" Nomad ", "human", "nomad", "bad:cue", 42],
+      demographics: ["Male", "adult"],
+      features: ["oil-stained", "scarred", "Toma Zoric of the Culverts"],
+      setting: ["culvert", "alley"],
+      mood: ["tense"],
+      time: ["night", "rain"],
+      unknownCategory: ["ignored"],
+    };
+
+    expect(parseCategorizedVisualCues(raw)).toEqual({
+      primary: ["nomad", "human"],
+      demographics: ["male", "adult"],
+      features: ["oil-stained", "scarred"],
+      setting: ["culvert", "alley"],
+      mood: ["tense"],
+      time: ["night", "rain"],
+    });
+
+    expect(parseVisualCues(raw)).toEqual([
+      "nomad",
+      "human",
+      "male",
+      "adult",
+      "oil-stained",
+      "scarred",
+      "culvert",
+      "alley",
+      "tense",
+      "night",
+      "rain",
+    ]);
+
+    expect(visualCuesField(raw)).toEqual({
+      visualCues: [
+        "nomad",
+        "human",
+        "male",
+        "adult",
+        "oil-stained",
+        "scarred",
+        "culvert",
+        "alley",
+        "tense",
+        "night",
+        "rain",
+      ],
+      visualCueGroups: {
+        primary: ["nomad", "human"],
+        demographics: ["male", "adult"],
+        features: ["oil-stained", "scarred"],
+        setting: ["culvert", "alley"],
+        mood: ["tense"],
+        time: ["night", "rain"],
+      },
+    });
+  });
+
+  it("caps flattened categorized visualCues at 16, deduplicates across groups, and omits empty/invalid objects", () => {
+    expect(parseCategorizedVisualCues(["flat"])).toBeUndefined();
+    expect(
+      parseCategorizedVisualCues({ primary: [], features: [123, "bad:cue"] }),
+    ).toBeUndefined();
+    expect(visualCuesField({ primary: ["bad:cue"], setting: [] })).toEqual({});
+
+    const capped = visualCuesField({
+      primary: ["nomad", "courier", "scout", "driver"],
+      demographics: ["male", "adult"],
+      features: ["oil-stained", "scarred", "hooded", "goggles", "nomad"],
+      setting: ["culvert", "alley", "highway", "garage"],
+      mood: ["tense", "gritty"],
+      time: ["night", "rain"],
+    });
+    expect(capped.visualCues).toHaveLength(16);
+    expect(capped.visualCues).toContain("nomad");
+    expect(capped.visualCues).not.toContain("rain");
+    expect(capped.visualCueGroups?.time).toEqual(["night", "rain"]);
   });
 
   it("supports 6-16 compact lowercase kebab-case relational creature cues up to 64 chars and 6 words", () => {

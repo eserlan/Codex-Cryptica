@@ -50,6 +50,29 @@ function resolveEffectiveCues(
   return normalized.length ? normalized : subject.cues.slice(0, 16);
 }
 
+const OPTIONAL_SUBJECT_CATEGORIES = [
+  "featureCues",
+  "settingCues",
+  "moodCues",
+  "timeCues",
+] as const;
+
+function optionalCategoryCues(
+  subject: PublicGeneratorSubject,
+): Partial<
+  Pick<
+    PublicGeneratorSubject,
+    "featureCues" | "settingCues" | "moodCues" | "timeCues"
+  >
+> {
+  const extra: Record<string, string[]> = {};
+  for (const key of OPTIONAL_SUBJECT_CATEGORIES) {
+    const values = subject[key];
+    if (values?.length) extra[key] = values;
+  }
+  return extra;
+}
+
 function classifyGapOutcome(
   genre: string,
   subject: PublicGeneratorSubject,
@@ -61,6 +84,7 @@ function classifyGapOutcome(
     genre: genre as Parameters<typeof matchArtworkWithEvidence>[1]["genre"],
     primaryCues,
     demographicCues: subject.demographicCues,
+    ...optionalCategoryCues(subject),
     npcIdentity: subject.npcIdentity,
   });
   if (!match) {

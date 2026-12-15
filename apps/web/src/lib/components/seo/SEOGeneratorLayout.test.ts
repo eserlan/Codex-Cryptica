@@ -2246,7 +2246,7 @@ describe("SEOGeneratorLayout Theming Sync", () => {
         content: "Keeps a meticulous ledger.",
         lore: "",
         labels: ["npc"],
-        visualCues: ["male", "adult"],
+        visualCues: ["female", "adult"],
         status: "draft" as const,
       };
       const generate = vi
@@ -2261,7 +2261,7 @@ describe("SEOGeneratorLayout Theming Sync", () => {
           title: "Lyra Thorne",
           summary: "An arcane scholar.",
           content: "Carries a glowing astrolabe.",
-          visualCues: ["female", "adult"],
+          visualCues: ["male", "adult"],
         })
         // Explicit generation #3
         .mockResolvedValue({ ...baseResult, title: "Bramwell Ash" });
@@ -2328,6 +2328,76 @@ describe("SEOGeneratorLayout Theming Sync", () => {
           expect(resolveSpy).toHaveBeenCalledTimes(3);
         });
         expect(resolveSpy.mock.calls[2][0]).not.toHaveProperty("cues");
+      } finally {
+        resolveSpy.mockRestore();
+      }
+    });
+
+    it("forwards categorized visualCueGroups to LibraryPicture without polluting labels with features/setting", async () => {
+      const resolveSpy = vi.spyOn(libraryArtwork, "resolveLibraryArt");
+      try {
+        render(SEOGeneratorLayout, {
+          props: {
+            canonicalPath: "/generators/npc",
+            theme: "Cyberpunk / Corporate",
+            curatedCues: ["nomad"],
+            generate: vi.fn().mockResolvedValue({
+              type: "character" as const,
+              title: "Toma Zoric",
+              summary: "A culvert-running Nomad.",
+              content: "Toma Zoric works the culverts.",
+              lore: "",
+              labels: ["nomad"],
+              visualCues: [
+                "nomad",
+                "male",
+                "adult",
+                "oil-stained",
+                "culvert",
+                "tense",
+                "night",
+              ],
+              visualCueGroups: {
+                primary: ["nomad"],
+                demographics: ["male", "adult"],
+                features: ["oil-stained"],
+                setting: ["culvert"],
+                mood: ["tense"],
+                time: ["night"],
+              },
+              status: "draft" as const,
+            }),
+            formFields: noopSnippet,
+          },
+        });
+
+        await vi.waitFor(() => {
+          expect(
+            document
+              .querySelector("#generate-button")
+              ?.hasAttribute("disabled"),
+          ).toBe(false);
+        });
+        await fireEvent.click(document.querySelector("#generate-button")!);
+
+        await vi.waitFor(() => {
+          expect(resolveSpy).toHaveBeenCalledTimes(1);
+        });
+        expect(resolveSpy).toHaveBeenLastCalledWith(
+          {
+            type: "character",
+            title: "Toma Zoric",
+            labels: ["nomad", "nomad", "male", "adult"],
+            cues: ["nomad"],
+            demographicCues: ["male", "adult"],
+            featureCues: ["oil-stained"],
+            settingCues: ["culvert"],
+            moodCues: ["tense"],
+            timeCues: ["night"],
+          },
+          "Cyberpunk / Corporate",
+          "illustrations-first",
+        );
       } finally {
         resolveSpy.mockRestore();
       }
