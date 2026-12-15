@@ -291,6 +291,13 @@ describe("npc portrait identity messages, validation, and subject assembly (#596
       { includeExplicitAppearance: false },
     );
     expect(strippedSubject).toBe("Filipino official");
+
+    const optionalOnlySubject = buildNpcSubjectText({
+      requiredDemographic: [],
+      requiredPrimary: [],
+      optionalCues: ["scarred"],
+    });
+    expect(optionalOnlySubject).toBe("scarred");
   });
 });
 

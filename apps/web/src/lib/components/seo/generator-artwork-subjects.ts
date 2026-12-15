@@ -9,6 +9,7 @@ import {
   normalizeArtworkCue,
   normalizeKnownArtworkCue,
   sanitizePublicGeneratorCues,
+  suppressCoveredComponentCues,
   type NpcIdentityQuery,
 } from "@codex/adventure-artwork-engine";
 import type { ApprovedNpcIdentityHandoff } from "@codex/adventure-artwork-engine/npc-identity";
@@ -249,6 +250,7 @@ function scrubCuratedAndVisual(
   output: GeneratorOutput,
   userText: readonly string[],
   blockedNames: readonly unknown[],
+  allowSpaceToKebab = false,
 ): string[] {
   return sanitizePublicGeneratorCues({
     type,
@@ -258,6 +260,7 @@ function scrubCuratedAndVisual(
     blockedNames,
     generatedText: [output.title, output.summary, output.content, output.lore],
     userText,
+    ...(allowSpaceToKebab ? { allowSpaceToKebab } : {}),
   });
 }
 
@@ -368,6 +371,7 @@ function collectCategorizedFields(
       output,
       userText,
       [],
+      true,
     ).filter((cue) => normalizeArtworkCue(cue) !== undefined);
     if (scrubbed.length) result[subjectKey] = scrubbed;
   }
@@ -408,6 +412,13 @@ function buildDisplaySubject(
   };
 }
 
+function dedupeNonMonsterCues(
+  type: PublicSubjectType,
+  cues: readonly string[],
+): string[] {
+  return type === "monster" ? [...cues] : suppressCoveredComponentCues(cues);
+}
+
 function projectSingleSubject(
   slug: ValidSlug,
   type: PublicGeneratorSubject["type"],
@@ -430,8 +441,9 @@ function projectSingleSubject(
     output,
     userText,
     [],
+    type === "npc",
   );
-  const cues = filterSubjectCues(type, rawCues);
+  const cues = dedupeNonMonsterCues(type, filterSubjectCues(type, rawCues));
   const demographicCues =
     type === "npc"
       ? extractDemographicCues([
@@ -446,11 +458,12 @@ function projectSingleSubject(
     output,
     userText,
   );
+  const displayCues = groups ? cues : dedupeNonMonsterCues(type, rawCues);
   const display = buildDisplaySubject(
     slug,
     output,
     labels,
-    groups ? cues : rawCues,
+    displayCues,
     demographicCues,
     categorizedFields,
     Boolean(groups),

@@ -39,6 +39,7 @@ const MIGRATIONS = [
   "0009_artwork_catalogue_assets.sql",
   "0010_artwork_catalogue_source.sql",
   "0013_artwork_gaps.sql",
+  "0017_artwork_gap_cue_categories.sql",
 ];
 
 const openDbs: DatabaseSync[] = [];
@@ -426,7 +427,7 @@ describe("KISS artwork gaps, Studio publish & D1 catalogue cross-layer contract 
     );
     expect(badOriginRes?.status).toBe(403);
 
-    // 413 oversized body (> 2048 bytes)
+    // 413 oversized body (> 4096 bytes)
     const oversizedRes = await handleArtworkGapsRoute(
       new Request(`${WORKER_BASE}/api/artwork-gaps`, {
         method: "POST",
@@ -434,7 +435,7 @@ describe("KISS artwork gaps, Studio publish & D1 catalogue cross-layer contract 
         body: JSON.stringify({
           type: "npc",
           genre: "fantasy",
-          requestedCues: ["a".repeat(2500)],
+          requestedCues: ["a".repeat(4200)],
           outcome: "missing",
         }),
       }),

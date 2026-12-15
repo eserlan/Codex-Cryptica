@@ -31,6 +31,10 @@ interface GapRow {
   type: string;
   requested_cues: string;
   demographic_cues: string;
+  feature_cues: string;
+  setting_cues: string;
+  mood_cues: string;
+  time_cues: string;
   matched_asset_id: string | null;
   outcome: string;
   identity_hints: string | null;
@@ -117,9 +121,9 @@ function applySearchFilter(
   if (!queryText) return null;
   const pattern = `%${escapeLike(queryText)}%`;
   clauses.push(
-    "(requested_cues LIKE ? ESCAPE '\\' OR COALESCE(matched_asset_id, '') LIKE ? ESCAPE '\\')",
+    "(requested_cues LIKE ? ESCAPE '\\' OR feature_cues LIKE ? ESCAPE '\\' OR setting_cues LIKE ? ESCAPE '\\' OR mood_cues LIKE ? ESCAPE '\\' OR time_cues LIKE ? ESCAPE '\\' OR COALESCE(matched_asset_id, '') LIKE ? ESCAPE '\\')",
   );
-  bindings.push(pattern, pattern);
+  bindings.push(pattern, pattern, pattern, pattern, pattern, pattern);
   return null;
 }
 
@@ -164,6 +168,10 @@ function formatGapRow(row: GapRow) {
     type: row.type,
     requestedCues: parseJsonArray(row.requested_cues),
     demographicCues: parseJsonArray(row.demographic_cues),
+    featureCues: parseJsonArray(row.feature_cues),
+    settingCues: parseJsonArray(row.setting_cues),
+    moodCues: parseJsonArray(row.mood_cues),
+    timeCues: parseJsonArray(row.time_cues),
     matchedAssetId: row.matched_asset_id,
     outcome: row.outcome,
     identityHints: parseHints(row.identity_hints),
@@ -201,6 +209,7 @@ export async function handleAdminArtworkGapsList(
     db
       .prepare(
         `SELECT gap_key, environment, genre, type, requested_cues, demographic_cues,
+                feature_cues, setting_cues, mood_cues, time_cues,
                 matched_asset_id, outcome, identity_hints, status, hits,
                 first_seen_at, last_seen_at
          FROM artwork_gaps

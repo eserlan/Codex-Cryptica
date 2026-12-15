@@ -138,6 +138,47 @@ describe("visual-cues-field", () => {
     expect(capped.visualCueGroups?.time).toEqual(["night", "rain"]);
   });
 
+  it("normalises safe 2-word cues to kebab-case while rejecting apostrophes, digits, and >2 words, and prunes covered primary tokens", () => {
+    expect(
+      parseVisualCues([
+        "wire glasses",
+        "alley wall",
+        "neon lit",
+        "Alaric's horn",
+        "guard 2",
+        "too many words",
+      ]),
+    ).toEqual(["wire-glasses", "alley-wall", "neon-lit"]);
+
+    const parsed = parseCategorizedVisualCues({
+      primary: [
+        "corporate agent",
+        "agent",
+        "corporate-clone",
+        "clone",
+        "half-elf",
+        "elf",
+        "reagent",
+        "elf-ranger",
+      ],
+      features: ["wire glasses", "Alaric's ring", "three word phrase"],
+      setting: ["alley wall"],
+      mood: ["neon lit"],
+    });
+    expect(parsed).toEqual({
+      primary: [
+        "corporate-agent",
+        "corporate-clone",
+        "half-elf",
+        "reagent",
+        "elf-ranger",
+      ],
+      features: ["wire-glasses"],
+      setting: ["alley-wall"],
+      mood: ["neon-lit"],
+    });
+  });
+
   it("supports 6-16 compact lowercase kebab-case relational creature cues up to 64 chars and 6 words", () => {
     expect(MAX_CREATURE_VISUAL_CUES).toBe(16);
     expect(MAX_CREATURE_VISUAL_CUE_CHARS).toBe(64);

@@ -43,6 +43,7 @@ const MIGRATIONS = [
   "0009_artwork_catalogue_assets.sql",
   "0010_artwork_catalogue_source.sql",
   "0013_artwork_gaps.sql",
+  "0017_artwork_gap_cue_categories.sql",
 ];
 
 const FILIPINO_IDENTITY = {

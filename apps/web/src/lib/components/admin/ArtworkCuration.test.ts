@@ -411,7 +411,14 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
   });
 
   it("opens a gap in Studio, validates cues/ID, enriches NPC identity, generates, and publishes with gap resolution", async () => {
-    const services = makeServices([makeGap()]);
+    const services = makeServices([
+      makeGap({
+        featureCues: ["scarred"],
+        settingCues: ["alley"],
+        moodCues: ["tense"],
+        timeCues: ["night"],
+      }),
+    ]);
     render(ArtworkCuration, {
       props: {
         token: "secret-token",
@@ -424,7 +431,11 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
       },
     });
 
-    await screen.findByTestId("gap-row");
+    const gapRow = await screen.findByTestId("gap-row");
+    expect(gapRow.textContent).toContain("feature: scarred");
+    expect(gapRow.textContent).toContain("setting: alley");
+    expect(gapRow.textContent).toContain("mood: tense");
+    expect(gapRow.textContent).toContain("time: night");
     await fireEvent.click(
       screen.getByRole("button", { name: "Generate in Studio" }),
     );
@@ -484,13 +495,25 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
       screen.getByRole("button", { name: "Regenerate Image" }),
     ).toBeTruthy();
 
-    // Invalid catalogue ID blocks publish
+    // Invalid catalogue ID or missing primary cue blocks publish
     await fireEvent.input(idInput, { target: { value: "bad id" } });
     const publishBtn = screen.getByRole("button", {
       name: "Publish to Catalogue",
     }) as HTMLButtonElement;
     expect(publishBtn.disabled).toBe(true);
 
+    await fireEvent.input(idInput, {
+      target: { value: "npc-fantasy-farmer-human-01" },
+    });
+    expect(publishBtn.disabled).toBe(false);
+
+    await fireEvent.input(primaryInput, { target: { value: "" } });
+    expect(studio.textContent).toContain(
+      "Enter at least one primary cue before publishing.",
+    );
+    expect(publishBtn.disabled).toBe(true);
+
+    await fireEvent.input(primaryInput, { target: { value: "farmer, human" } });
     await fireEvent.input(idInput, {
       target: { value: "npc-fantasy-farmer-human-01" },
     });
@@ -1356,5 +1379,73 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
       expect.objectContaining({ quality: "high" }),
       expect.any(AbortSignal),
     );
+  });
+
+  it("preserves all categorized cues on dense (>24-cue) gaps and blocks publish until trimmed", async () => {
+    const services = makeServices([
+      {
+        gapKey: "gap-dense-34",
+        environment: "production",
+        genre: "cyberpunk",
+        type: "npc",
+        requestedCues: Array.from(
+          { length: 16 },
+          (_, i) => `role-variant-${i}`,
+        ),
+        demographicCues: ["female", "adult"],
+        featureCues: ["wire-glasses", "scarred", "hooded", "cyber-arm"],
+        settingCues: ["alley-wall", "culvert", "market", "neon-street"],
+        moodCues: ["neon-lit", "tense", "ominous", "quiet"],
+        timeCues: ["night", "rain", "foggy", "midnight"],
+        matchedAssetId: null,
+        outcome: "missing",
+        hits: 1,
+        status: "open",
+        firstSeenAt: "2026-12-15T00:00:00Z",
+        lastSeenAt: "2026-12-15T00:00:00Z",
+      },
+    ]);
+    render(ArtworkCuration, {
+      props: {
+        token: "secret-token",
+        gapsService: services.gapsService,
+        catalogueService: services.catalogueService,
+        studioService: services.studioService,
+        aliasesService: services.aliasesService,
+        storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+        identityStorage: memoryStorage(),
+      },
+    });
+
+    await screen.findByTestId("gap-row");
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Generate in Studio" }),
+    );
+    await screen.findByTestId("artwork-studio-view");
+
+    expect((screen.getByLabelText("Mood cues") as HTMLInputElement).value).toBe(
+      "neon-lit, tense, ominous, quiet",
+    );
+    expect((screen.getByLabelText("Time cues") as HTMLInputElement).value).toBe(
+      "night, rain, foggy, midnight",
+    );
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Too many cues (34/24 max)",
+    );
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Generate Image" }),
+    );
+    await screen.findByTestId("studio-preview");
+    const publishBtn = screen.getByRole("button", {
+      name: "Publish to Catalogue",
+    }) as HTMLButtonElement;
+    expect(publishBtn.disabled).toBe(true);
+
+    await fireEvent.input(screen.getByLabelText("Primary cues"), {
+      target: { value: "role-variant-0, role-variant-1" },
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(publishBtn.disabled).toBe(false);
   });
 });

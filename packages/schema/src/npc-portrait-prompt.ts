@@ -363,6 +363,7 @@ export function buildNpcSubjectText(
     ...appearanceContext,
     ...words(proposal.optionalCues),
   ];
+  if (!required.length) return context.join(", ");
   return context.length
     ? `${required.join(" ")}, ${context.join(", ")}`
     : required.join(" ");

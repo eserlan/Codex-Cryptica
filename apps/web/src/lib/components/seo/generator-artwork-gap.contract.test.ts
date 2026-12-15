@@ -5,6 +5,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { selectIllustration } from "@codex/adventure-artwork-engine";
+import { validateOpenCatalogueAsset } from "@codex/adventure-artwork-engine/gaps-contract";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import { ArtworkCatalogueLoader } from "#lib/services/adventure/artwork/artwork-catalogue-loader";
 import {
@@ -46,6 +47,7 @@ function createWorkerHarness() {
     "0009_artwork_catalogue_assets.sql",
     "0010_artwork_catalogue_source.sql",
     "0013_artwork_gaps.sql",
+    "0017_artwork_gap_cue_categories.sql",
   ]) {
     sqlite.exec(readFileSync(join(MIGRATIONS_DIR, name), "utf8"));
   }
@@ -633,6 +635,190 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
           cues: batch.subjects[0]!.cues,
         },
         "Classic Fantasy",
+      );
+      expect(matched?.id).toBe(assetId);
+
+      const followupPosts: string[] = [];
+      const freshReporter = new GeneratorArtworkReporter({
+        enabled: async () => true,
+        catalogue: async () => freshCatalogue.assets,
+        url: () => "https://proxy.test",
+        wait: async () => {},
+        post: async (url, init) => {
+          followupPosts.push(url);
+          return fetchThroughWorker(url, init);
+        },
+      });
+      await freshReporter.report({}, batch, new AbortController().signal);
+      expect(followupPosts).toEqual([]);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("propagates categorized NPC cues and compound-deduped primaries end-to-end: capture -> report -> D1 0017 -> admin list -> Studio seed -> publish -> exact match", async () => {
+    const { sqlite, bucket, fetchThroughWorker } = createWorkerHarness();
+    try {
+      const initialCatalogue = await new ArtworkCatalogueLoader({
+        fetchFn: fetchThroughWorker,
+        url: () => "https://proxy.test",
+      }).resolve();
+
+      const forms = {
+        npc: {
+          theme: "Cyberpunk / Corporate",
+          role: "Corporate Agent",
+          ancestry: "Corporate Clone",
+        },
+        curatedSelections: { npc: { role: true, ancestry: true } },
+      } as never;
+
+      const batch = captureGenerator("npc", forms, "Cyberpunk / Corporate")!({
+        title: "Toma Zoric",
+        summary: "A corporate agent clone.",
+        content: "Toma Zoric meets a contact in a neon-lit alley.",
+        labels: ["corporate-agent"],
+        visualCueGroups: {
+          primary: ["corporate-agent", "agent", "corporate-clone", "clone"],
+          demographics: ["female", "adult"],
+          features: ["wire glasses", "scarred", "Toma Zoric"],
+          setting: ["alley wall"],
+          mood: ["neon lit"],
+          time: ["night"],
+        },
+      } as unknown as GeneratorOutput)!;
+
+      expect(batch.subjects[0]?.cues).toEqual([
+        "corporate-agent",
+        "corporate-clone",
+      ]);
+
+      const reporter = new GeneratorArtworkReporter({
+        enabled: async () => true,
+        catalogue: async () => initialCatalogue.assets,
+        url: () => "https://proxy.test",
+        wait: async () => {},
+        post: (url, init) => fetchThroughWorker(url, init),
+      });
+      await reporter.report({}, batch, new AbortController().signal);
+
+      const listRes = await fetchThroughWorker(
+        "https://proxy.test/api/admin/artwork/gaps?status=open&q=wire-glasses",
+        { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+      );
+      expect(listRes.status).toBe(200);
+      const listJson = (await listRes.json()) as {
+        items: Array<{
+          gapKey: string;
+          environment: "production" | "staging";
+          genre: "cyberpunk";
+          type: "npc";
+          requestedCues: string[];
+          demographicCues: string[];
+          featureCues: string[];
+          settingCues: string[];
+          moodCues: string[];
+          timeCues: string[];
+          matchedAssetId: string | null;
+          outcome: "missing" | "fallback" | "partial";
+          identityHints: null;
+          status: "open" | "resolved" | "ignored";
+          hits: number;
+          firstSeenAt: string;
+          lastSeenAt: string;
+        }>;
+      };
+      expect(listJson.items).toHaveLength(1);
+      const gap = listJson.items[0]!;
+      expect(gap.requestedCues).toEqual(["corporate-agent", "corporate-clone"]);
+      expect(gap.demographicCues).toEqual(["adult", "female"]);
+      expect(gap.featureCues).toEqual(["scarred", "wire-glasses"]);
+      expect(gap.settingCues).toEqual(["alley-wall"]);
+      expect(gap.moodCues).toEqual(["neon-lit"]);
+      expect(gap.timeCues).toEqual(["night"]);
+
+      const seed = gapToStudioSeed(gap);
+      expect(seed.primaryCues).toEqual(["corporate-agent", "corporate-clone"]);
+      expect(seed.featureCues).toEqual(["scarred", "wire-glasses"]);
+      expect(seed.settingCues).toEqual(["alley-wall"]);
+      expect(seed.moodCues).toEqual(["neon-lit"]);
+      expect(seed.timeCues).toEqual(["night"]);
+
+      const assetId = nextFreeId(seed, new Set());
+      const previewKey = `adventure-artwork/${assetId}-preview-aaaaaaaaaaaa.webp`;
+      const displayKey = `adventure-artwork/${assetId}-display-bbbbbbbbbbbb.webp`;
+      await bucket.put(previewKey, new Uint8Array(1200));
+      await bucket.put(displayKey, new Uint8Array(4000));
+
+      const asset = buildStudioCatalogueAsset({
+        seed,
+        id: assetId,
+        alt: "Female corporate agent clone wearing wire glasses in a neon-lit alley at night.",
+        prompt: "Painterly cyberpunk portrait of a corporate agent clone.",
+        date: "2026-12-15",
+        preview: {
+          key: previewKey,
+          url: `https://assets.codexcryptica.com/${previewKey}`,
+          width: 240,
+          height: 320,
+          bytes: 1200,
+          sha256: "a".repeat(64),
+          existed: false,
+        },
+        display: {
+          key: displayKey,
+          url: `https://assets.codexcryptica.com/${displayKey}`,
+          width: 768,
+          height: 1024,
+          bytes: 4000,
+          sha256: "b".repeat(64),
+          existed: false,
+        },
+      });
+      expect(validateOpenCatalogueAsset(asset).ok).toBe(true);
+
+      const putRes = await fetchThroughWorker(
+        `https://proxy.test/api/admin/artwork/catalogue/assets/${assetId}`,
+        {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${ADMIN_TOKEN}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ asset }),
+        },
+      );
+      expect(putRes.status).toBe(200);
+
+      const patchRes = await fetchThroughWorker(
+        `https://proxy.test/api/admin/artwork/gaps/${gap.gapKey}`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${ADMIN_TOKEN}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ status: "resolved" }),
+        },
+      );
+      expect(patchRes.status).toBe(200);
+
+      const freshCatalogue = await new ArtworkCatalogueLoader({
+        fetchFn: fetchThroughWorker,
+        url: () => "https://proxy.test",
+      }).resolve();
+      const matched = selectIllustration(
+        freshCatalogue.assets,
+        {
+          type: "npc",
+          title: batch.subjects[0]!.display!.subject.title,
+          cues: batch.subjects[0]!.cues,
+          featureCues: batch.subjects[0]!.featureCues,
+          settingCues: batch.subjects[0]!.settingCues,
+          moodCues: batch.subjects[0]!.moodCues,
+          timeCues: batch.subjects[0]!.timeCues,
+        },
+        "Cyberpunk / Corporate",
       );
       expect(matched?.id).toBe(assetId);
 

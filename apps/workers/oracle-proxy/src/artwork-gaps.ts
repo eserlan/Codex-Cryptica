@@ -15,7 +15,7 @@ import { enforcePublishRateLimit } from "./rate-limiting";
  * sessions never post here.
  */
 
-const MAX_BODY_BYTES = 2048;
+const MAX_BODY_BYTES = 4096;
 
 const ORIGIN_TO_ENV = new Map<string, GapEnvironment>([
   ["https://codexcryptica.com", "production"],
@@ -100,9 +100,11 @@ export async function handleArtworkGapsRoute(
     .prepare(
       `INSERT INTO artwork_gaps (
         gap_key, environment, genre, type,
-        requested_cues, demographic_cues, matched_asset_id, outcome, identity_hints,
+        requested_cues, demographic_cues,
+        feature_cues, setting_cues, mood_cues, time_cues,
+        matched_asset_id, outcome, identity_hints,
         status, hits, first_seen_at, last_seen_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', 1, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', 1, ?, ?)
       ON CONFLICT(gap_key) DO UPDATE SET
         hits = artwork_gaps.hits + 1,
         last_seen_at = excluded.last_seen_at`,
@@ -114,6 +116,10 @@ export async function handleArtworkGapsRoute(
       canonical.type,
       JSON.stringify(canonical.requestedCues),
       JSON.stringify(canonical.demographicCues),
+      JSON.stringify(canonical.featureCues),
+      JSON.stringify(canonical.settingCues),
+      JSON.stringify(canonical.moodCues),
+      JSON.stringify(canonical.timeCues),
       canonical.matchedAssetId,
       canonical.outcome,
       canonical.identityHints ? JSON.stringify(canonical.identityHints) : null,

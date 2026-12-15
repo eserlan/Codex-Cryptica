@@ -91,6 +91,10 @@ it("posts ONLY gaps (missing/fallback/partial) to /api/artwork-gaps and skips ex
     type: "npc",
     requestedCues: ["farmer", "human"],
     demographicCues: [],
+    featureCues: [],
+    settingCues: [],
+    moodCues: [],
+    timeCues: [],
     matchedAssetId: null,
     outcome: "missing",
   });
@@ -119,6 +123,10 @@ it("includes bounded identityHints on NPC partial/missing reports", async () => 
     type: "npc",
     requestedCues: ["guard"],
     demographicCues: [],
+    featureCues: [],
+    settingCues: [],
+    moodCues: [],
+    timeCues: [],
     matchedAssetId: "npc-contemporary-guard-01",
     outcome: "partial",
     identityHints: { nationality: ["filipino"] },
@@ -403,7 +411,144 @@ it("keeps categorized NPC feature/setting/mood/time cues out of requestedCues wh
     type: "npc",
     requestedCues: ["nomad"],
     demographicCues: ["male", "adult"],
+    featureCues: ["oil-stained"],
+    settingCues: ["alley"],
+    moodCues: [],
+    timeCues: [],
     matchedAssetId: "npc-cyberpunk-nomad-01",
     outcome: "partial",
   });
+});
+
+it("normalizes aliases, deduplicates categorized NPC cues, truncates >4 features, and partitions location cues safely", async () => {
+  const post = vi.fn(async () => Response.json({ ok: true, key: "gap-1" }));
+  const reporter = new GeneratorArtworkReporter({
+    enabled: async () => true,
+    catalogue: async () => [],
+    aliases: async () => ({
+      "wire-specs": "wire-glasses",
+      "back-alley": "alley",
+    }),
+    post,
+    url: () => "https://worker.test",
+    wait: async () => {},
+  });
+
+  await reporter.report(
+    {},
+    {
+      genre: "Cyberpunk / Corporate",
+      subjects: [
+        {
+          type: "npc",
+          cues: ["corporate-agent"],
+          demographicCues: ["female", "adult"],
+          featureCues: [
+            "corporate-agent",
+            "wire-specs",
+            "scarred",
+            "hooded",
+            "bearded",
+            "tattoos",
+          ],
+          settingCues: ["back-alley", "scarred"],
+          moodCues: ["neon-lit"],
+          timeCues: ["night"],
+        },
+        {
+          type: "location",
+          cues: ["tavern", "interior", "ominous", "night"],
+          demographicCues: [],
+        },
+        {
+          type: "location",
+          cues: ["urban", "night"],
+          demographicCues: [],
+        },
+      ],
+    },
+    new AbortController().signal,
+  );
+
+  expect(post).toHaveBeenCalledTimes(3);
+  const npcBody = JSON.parse(String(post.mock.calls[0]![1].body));
+  expect(npcBody).toEqual({
+    genre: "cyberpunk",
+    type: "npc",
+    requestedCues: ["corporate-agent"],
+    demographicCues: ["female", "adult"],
+    featureCues: ["wire-glasses", "scarred", "hooded", "bearded"],
+    settingCues: ["alley"],
+    moodCues: ["neon-lit"],
+    timeCues: ["night"],
+    matchedAssetId: null,
+    outcome: "missing",
+  });
+
+  const tavernBody = JSON.parse(String(post.mock.calls[1]![1].body));
+  expect(tavernBody).toEqual({
+    genre: "cyberpunk",
+    type: "location",
+    requestedCues: ["tavern"],
+    demographicCues: [],
+    featureCues: [],
+    settingCues: ["interior"],
+    moodCues: ["ominous"],
+    timeCues: ["night"],
+    matchedAssetId: null,
+    outcome: "missing",
+  });
+
+  const urbanNightBody = JSON.parse(String(post.mock.calls[2]![1].body));
+  expect(urbanNightBody).toEqual({
+    genre: "cyberpunk",
+    type: "location",
+    requestedCues: ["urban", "night"],
+    demographicCues: [],
+    featureCues: [],
+    settingCues: [],
+    moodCues: [],
+    timeCues: [],
+    matchedAssetId: null,
+    outcome: "missing",
+  });
+});
+
+it("caps categorized cues before matching so an unpersisted 5th cue does not trigger a partial gap report", async () => {
+  const nomadAsset = {
+    ...seedArtwork.find((a) => a.type === "npc")!,
+    id: "npc-cyberpunk-nomad-4settings",
+    genres: ["cyberpunk" as const],
+    primaryCues: ["nomad"],
+    demographicCues: [],
+    featureCues: [],
+    settingCues: ["alley", "culvert", "market", "neon-street"],
+    moodCues: [],
+    timeCues: [],
+  };
+  const post = vi.fn(async () => Response.json({ ok: true, key: "gap-1" }));
+  const reporter = new GeneratorArtworkReporter({
+    enabled: async () => true,
+    catalogue: async () => [nomadAsset],
+    post,
+    url: () => "https://worker.test",
+    wait: async () => {},
+  });
+
+  await reporter.report(
+    {},
+    {
+      genre: "Cyberpunk / Corporate",
+      subjects: [
+        {
+          type: "npc",
+          cues: ["nomad"],
+          demographicCues: [],
+          settingCues: ["alley", "culvert", "market", "neon-street", "rooftop"],
+        },
+      ],
+    },
+    new AbortController().signal,
+  );
+  expect(post).not.toHaveBeenCalled();
 });
