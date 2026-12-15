@@ -169,4 +169,24 @@ describe("selectIllustration creature, monster, and structured cues", () => {
       ),
     ).toBeNull();
   });
+
+  test("resolves runtime aliases in selectIllustration ahead of ARTWORK_ALIASES (#5991)", () => {
+    const watchman = selectIllustration(
+      seedArtwork,
+      { type: "npc", title: "Kael", cues: ["watchman"] },
+      "fantasy",
+      { watchman: "guard" },
+    );
+    expect(watchman?.type).toBe("npc");
+    expect(watchman?.primaryCues).toContain("guard");
+
+    const tavernAlias = selectIllustration(
+      seedArtwork,
+      { type: "location", title: "Rusty Tankard", cues: ["alehouse"] },
+      "fantasy",
+      new Map([["alehouse", "tavern"]]),
+    );
+    expect(tavernAlias?.type).toBe("location");
+    expect(tavernAlias?.primaryCues).toContain("tavern");
+  });
 });

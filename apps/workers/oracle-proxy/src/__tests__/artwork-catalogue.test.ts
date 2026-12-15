@@ -98,9 +98,11 @@ describe("GET /api/artwork-catalogue (#5977)", () => {
         count: number;
         updatedAt: string | null;
         assets: { id: string }[];
+        aliases: Record<string, string>;
       };
       expect(body.ok).toBe(true);
       expect(body.count).toBe(seedArtwork.length + 1);
+      expect(body.aliases).toEqual({});
       expect(body.assets.some((a) => a.id === "npc-fantasy-farmer-01")).toBe(
         true,
       );
@@ -150,5 +152,84 @@ describe("GET /api/artwork-catalogue (#5977)", () => {
       "/api/artwork-catalogue",
     );
     expect(res?.status).toBe(405);
+  });
+
+  it("includes sorted aliases from artwork_cue_aliases and invalidates ETag on alias updates (#5991)", async () => {
+    const { sqlite, db } = createDb();
+    try {
+      sqlite.exec(
+        readFileSync(
+          new URL(
+            "../../migrations/0015_artwork_cue_aliases.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      );
+      const env: Env = {
+        GEMINI_API_KEY: "test",
+        ANSWER_AGGREGATES: db,
+      };
+
+      const initialRes = await handleArtworkCatalogueRoute(
+        new Request("https://worker.test/api/artwork-catalogue"),
+        env,
+        "/api/artwork-catalogue",
+      );
+      const initialEtag = initialRes!.headers.get("ETag")!;
+      const initialBody = (await initialRes!.json()) as {
+        aliases: Record<string, string>;
+        updatedAt: string | null;
+      };
+      expect(initialBody.aliases).toEqual({});
+
+      sqlite
+        .prepare(
+          `INSERT INTO artwork_cue_aliases (alias, canonical_cue, updated_at, updated_by)
+           VALUES (?, ?, ?, ?), (?, ?, ?, ?)`,
+        )
+        .run(
+          "warrior",
+          "fighter",
+          "2026-12-15T01:00:00.000Z",
+          "Mira",
+          "alehouse",
+          "tavern",
+          "2026-12-15T02:00:00.000Z",
+          "Mira",
+        );
+
+      const updatedRes = await handleArtworkCatalogueRoute(
+        new Request("https://worker.test/api/artwork-catalogue", {
+          headers: { "If-None-Match": initialEtag },
+        }),
+        env,
+        "/api/artwork-catalogue",
+      );
+      expect(updatedRes?.status).toBe(200);
+      const updatedEtag = updatedRes!.headers.get("ETag")!;
+      expect(updatedEtag).not.toBe(initialEtag);
+      const updatedBody = (await updatedRes!.json()) as {
+        aliases: Record<string, string>;
+        updatedAt: string | null;
+      };
+      expect(Object.keys(updatedBody.aliases)).toEqual(["alehouse", "warrior"]);
+      expect(updatedBody.aliases).toEqual({
+        alehouse: "tavern",
+        warrior: "fighter",
+      });
+      expect(updatedBody.updatedAt).toBe("2026-12-15T02:00:00.000Z");
+
+      const notModified = await handleArtworkCatalogueRoute(
+        new Request("https://worker.test/api/artwork-catalogue", {
+          headers: { "If-None-Match": updatedEtag },
+        }),
+        env,
+        "/api/artwork-catalogue",
+      );
+      expect(notModified?.status).toBe(304);
+    } finally {
+      sqlite.close();
+    }
   });
 });

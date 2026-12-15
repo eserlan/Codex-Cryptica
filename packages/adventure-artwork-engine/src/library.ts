@@ -1,6 +1,11 @@
 import type { ArtworkAsset } from "./catalogue";
 import { isCreatureAnchor, normalizeCreatureCue } from "./creature-cues";
-import { normalizeArtworkCue, normalizeKnownArtworkCues } from "./cues";
+import {
+  normalizeArtworkCue,
+  normalizeArtworkCues,
+  normalizeKnownArtworkCues,
+  type ArtworkAliases,
+} from "./cues";
 import { artworkGenreForTheme } from "./genres";
 import {
   matchArtwork,
@@ -29,6 +34,7 @@ function genreFor(theme: string): ArtworkGenre {
 
 function normalizeStructuredCues(
   values: readonly string[] | undefined,
+  aliases?: ArtworkAliases,
 ): string[] {
   if (!values?.length) return [];
   return values.slice(0, 24).flatMap((raw) => {
@@ -36,7 +42,7 @@ function normalizeStructuredCues(
     if (!trimmed) return [];
     const creature = normalizeCreatureCue(trimmed);
     if (creature.length) return creature;
-    const artwork = normalizeArtworkCue(trimmed);
+    const artwork = normalizeArtworkCue(trimmed, aliases);
     return artwork ? [artwork] : [];
   });
 }
@@ -46,6 +52,7 @@ export function selectIllustration(
   assets: readonly ArtworkAsset[],
   subject: LibrarySubject,
   theme: string,
+  aliases?: ArtworkAliases,
 ) {
   const type = (subject.type?.toLowerCase() ?? "").replace(
     /^dnd-|-generator$/g,
@@ -54,21 +61,30 @@ export function selectIllustration(
   const genre = genreFor(theme);
   const labels =
     subject.labels?.slice(0, 24).map((label) => label.slice(0, 120)) ?? [];
-  const structuredCues = normalizeStructuredCues(subject.cues);
+  const structuredCues = normalizeStructuredCues(subject.cues, aliases);
   const title = subject.title?.slice(0, 240);
   if (["character", "npc", "person", "villain", "bbeg"].includes(type)) {
     return matchArtwork(assets, {
       type: "npc",
       genre,
-      ...projectPersonVisualCues({ structuredCues, labels, names: [title] }),
+      ...projectPersonVisualCues({
+        structuredCues,
+        labels,
+        names: [title],
+        aliases,
+      }),
       ...(subject.npcIdentity ? { npcIdentity: subject.npcIdentity } : {}),
     });
   }
   if (["creature", "monster", "alien-race"].includes(type)) {
     const cues = partitionVisualCues("monster", [
       ...structuredCues,
-      ...normalizeStructuredCues(labels),
-      ...extractVisualCueTokens([title, ...labels]),
+      ...normalizeStructuredCues(labels, aliases),
+      ...normalizeArtworkCues(
+        extractVisualCueTokens([title, ...labels], aliases),
+        24,
+        aliases,
+      ),
     ]);
     if (
       !cues.primaryCues.some(
@@ -103,7 +119,9 @@ export function selectIllustration(
   const cues = partitionVisualCues("location", [
     ...structuredCues,
     ...normalizeKnownArtworkCues(
-      extractVisualCueTokens([type, title, ...labels]),
+      extractVisualCueTokens([type, title, ...labels], aliases),
+      24,
+      aliases,
     ),
   ]);
   return matchArtwork(assets, { type: "location", genre, ...cues });

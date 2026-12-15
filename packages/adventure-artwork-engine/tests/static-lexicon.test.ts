@@ -3,8 +3,12 @@ import { seedArtwork } from "../src/catalogue/seed";
 import {
   isArtworkCue,
   isKnownArtworkCue,
+  lookupArtworkAlias,
   normalizeArtworkCue,
+  normalizeArtworkCues,
   normalizeKnownArtworkCue,
+  parseArtworkAliases,
+  resolveArtworkSynonym,
 } from "../src/cues";
 import { matchArtworkWithEvidence } from "../src/matching";
 import {
@@ -64,5 +68,43 @@ describe("static-lexicon & open kebab-case cues (#5977)", () => {
       primaryCues: ["human", "farmer"],
     });
     expect(match).toBeNull();
+  });
+
+  it("layers runtime aliases above ARTWORK_ALIASES with single-hop and meta-label safety (#5991)", () => {
+    const runtime = {
+      warrior: "fighter",
+      blacksmith: "armourer",
+      "town-watchman": "guard",
+      "meta-bad": "table-card",
+      hop1: "hop2",
+      hop2: "guard",
+    };
+    const runtimeMap = new Map(Object.entries(runtime));
+
+    expect(lookupArtworkAlias("Warrior", runtime)).toBe("fighter");
+    expect(lookupArtworkAlias("Town Watchman", runtimeMap)).toBe("guard");
+    expect(resolveArtworkSynonym("Blacksmith", runtime)).toBe("armourer");
+    expect(normalizeArtworkCue("Warrior", runtime)).toBe("fighter");
+    expect(normalizeArtworkCue("Town Watchman", runtimeMap)).toBe("guard");
+    expect(normalizeKnownArtworkCue("Warrior", runtime)).toBe("fighter");
+    // Runtime alias overrides static ARTWORK_ALIASES ("blacksmith" -> "smith")
+    expect(normalizeArtworkCue("Blacksmith", runtime)).toBe("armourer");
+    // Meta-label targets are rejected safely
+    expect(normalizeArtworkCue("meta-bad", runtime)).toBeUndefined();
+    // Single-hop lookup does not recursively follow hop1 -> hop2 -> guard
+    expect(normalizeArtworkCue("hop1", runtime)).toBe("hop2");
+    expect(
+      normalizeArtworkCues(["warrior", "hop1", "meta-bad"], 24, runtime),
+    ).toEqual(["fighter", "hop2"]);
+
+    expect(
+      parseArtworkAliases({
+        z: "guard",
+        warrior: "fighter",
+        self: "self",
+        meta: "fantasy",
+        badKey: "guard",
+      }),
+    ).toEqual({ warrior: "fighter" });
   });
 });

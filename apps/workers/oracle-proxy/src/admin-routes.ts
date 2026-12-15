@@ -5,6 +5,11 @@ import {
   type AdminArtworkEnv,
 } from "./admin-artwork";
 import {
+  handleAdminArtworkAliasDelete,
+  handleAdminArtworkAliasesList,
+  handleAdminArtworkAliasPut,
+} from "./admin-artwork-aliases";
+import {
   handleAdminArtworkCatalogueDelete,
   handleAdminArtworkCatalogueList,
   handleAdminArtworkCataloguePut,
@@ -42,6 +47,9 @@ import type { CloudBackupEnv } from "./cloud-backup-storage";
  *   DELETE /api/admin/published/{publishId}/suspension
  *   GET    /api/admin/artwork/gaps
  *   PATCH  /api/admin/artwork/gaps/{gapKey}
+ *   GET    /api/admin/artwork/aliases
+ *   PUT    /api/admin/artwork/aliases
+ *   DELETE /api/admin/artwork/aliases/{alias}
  *   GET    /api/admin/artwork/catalogue/assets
  *   PUT    /api/admin/artwork/catalogue/assets/{id}
  *   DELETE /api/admin/artwork/catalogue/assets/{id}
@@ -114,6 +122,21 @@ function routeGaps(request: Request, env: AdminArtworkEnv, rest: string[]) {
   return notFound(request);
 }
 
+function routeAliases(request: Request, env: AdminArtworkEnv, rest: string[]) {
+  if (rest.length === 0) {
+    return byMethod(request, {
+      GET: () => handleAdminArtworkAliasesList(request, env),
+      PUT: () => handleAdminArtworkAliasPut(request, env),
+    });
+  }
+  if (rest.length === 1) {
+    return byMethod(request, {
+      DELETE: () => handleAdminArtworkAliasDelete(request, env, rest[0]),
+    });
+  }
+  return notFound(request);
+}
+
 function routeCatalogue(
   request: Request,
   env: AdminArtworkEnv,
@@ -141,6 +164,7 @@ function routeArtwork(
   deps?: AdminRouteDeps,
 ) {
   if (id === "gaps") return routeGaps(request, env, rest);
+  if (id === "aliases") return routeAliases(request, env, rest);
   if (id === "catalogue") return routeCatalogue(request, env, rest);
   if (id === "assets" && rest.length === 2) {
     return byMethod(request, {

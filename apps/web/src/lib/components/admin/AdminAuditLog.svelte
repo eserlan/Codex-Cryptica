@@ -41,6 +41,7 @@
     "artwork.catalogue-reinstate": "Reinstated artwork in the catalogue draft",
     "artwork.catalogue-remove": "Removed artwork from the catalogue draft",
     "artwork.gap-status": "Updated artwork gap status",
+    "artwork.alias": "Updated artwork cue alias",
   };
 
   async function load(next: string | null) {

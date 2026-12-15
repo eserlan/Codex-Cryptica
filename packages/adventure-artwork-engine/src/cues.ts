@@ -29,11 +29,77 @@ export const MAX_PLACE_VISUAL_CUE_CHARS = 32;
 export const ARTWORK_CUES: readonly string[] = [...KNOWN_ARTWORK_CUES];
 
 export { ARTWORK_CUE_PATTERN, isArtworkCue };
+export { NON_CUE_META_LABELS };
+
+export type ArtworkAliases =
+  | ReadonlyMap<string, string>
+  | Readonly<Record<string, string>>;
+
+function readRuntimeAlias(
+  aliases: ArtworkAliases,
+  key: string,
+): string | undefined {
+  if (aliases instanceof Map) {
+    return aliases.get(key);
+  }
+  if (typeof (aliases as ReadonlyMap<string, string>).get === "function") {
+    return (aliases as ReadonlyMap<string, string>).get(key);
+  }
+  const record = aliases as Readonly<Record<string, string>>;
+  return Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
+/** Looks up a cue in optional runtime aliases (collapsed & slug forms) before static ARTWORK_ALIASES. */
+export function lookupArtworkAlias(
+  value: string,
+  aliases?: ArtworkAliases,
+): string | undefined {
+  const collapsed = value.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!collapsed) return undefined;
+  if (aliases && typeof aliases === "object") {
+    const slug = collapsed.replace(/ /g, "-");
+    const runtimeHit =
+      readRuntimeAlias(aliases, collapsed) ??
+      (slug !== collapsed ? readRuntimeAlias(aliases, slug) : undefined);
+    if (runtimeHit !== undefined) return runtimeHit;
+  }
+  return ARTWORK_ALIASES.get(collapsed);
+}
+
+/** Filters an untrusted object into sorted, single-hop kebab-case cue aliases. */
+export function parseArtworkAliases(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const entries: Array<[string, string]> = [];
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value !== "string") continue;
+    if (
+      isArtworkCue(key) &&
+      isArtworkCue(value) &&
+      key !== value &&
+      !NON_CUE_META_LABELS.has(value)
+    ) {
+      entries.push([key, value]);
+    }
+  }
+  entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const result: Record<string, string> = {};
+  for (const [alias, target] of entries) {
+    result[alias] = target;
+  }
+  return result;
+}
 
 /** Maps a lower-cased label to its canonical alias, or returns it unchanged. */
-export function resolveArtworkSynonym(value: string): string {
-  const collapsed = value.trim().toLowerCase().replace(/\s+/g, " ");
-  return ARTWORK_ALIASES.get(collapsed) ?? value;
+export function resolveArtworkSynonym(value: string): string;
+export function resolveArtworkSynonym(
+  value: string,
+  aliases: ArtworkAliases | undefined,
+): string;
+export function resolveArtworkSynonym(
+  value: string,
+  aliases?: ArtworkAliases,
+): string {
+  return lookupArtworkAlias(value, aliases) ?? value;
 }
 
 export const isKnownArtworkCue = (value: string): boolean =>
@@ -82,29 +148,55 @@ export const isNpcPersonCue = (value: string): boolean =>
   !NON_CUE_META_LABELS.has(value);
 
 /** Normalize a structured cue or asset tag into open kebab-case. */
-export function normalizeArtworkCue(raw: string): string | undefined {
+export function normalizeArtworkCue(raw: string): string | undefined;
+export function normalizeArtworkCue(
+  raw: string,
+  aliases: ArtworkAliases | undefined,
+): string | undefined;
+export function normalizeArtworkCue(
+  raw: string,
+  aliases?: ArtworkAliases,
+): string | undefined {
   const collapsed = raw.trim().toLowerCase().replace(/\s+/g, " ");
   if (!collapsed) return undefined;
-  const aliased = ARTWORK_ALIASES.get(collapsed);
-  if (aliased) {
-    return NON_CUE_META_LABELS.has(aliased) ? undefined : aliased;
+  const aliased = lookupArtworkAlias(collapsed, aliases);
+  if (aliased !== undefined) {
+    const target = aliased.trim().toLowerCase();
+    return !isArtworkCue(target) || NON_CUE_META_LABELS.has(target)
+      ? undefined
+      : target;
   }
   if (/\s/.test(collapsed)) return undefined;
-  const finalSlug = ARTWORK_ALIASES.get(collapsed) ?? collapsed;
-  if (!isArtworkCue(finalSlug) || NON_CUE_META_LABELS.has(finalSlug)) {
+  if (!isArtworkCue(collapsed) || NON_CUE_META_LABELS.has(collapsed)) {
     return undefined;
   }
-  return finalSlug;
+  return collapsed;
 }
 
 /** Strict static-lexicon normalization for noisy prose, names, and untrusted UI labels. */
-export function normalizeKnownArtworkCue(raw: string): string | undefined {
-  const cue = normalizeArtworkCue(raw);
+export function normalizeKnownArtworkCue(raw: string): string | undefined;
+export function normalizeKnownArtworkCue(
+  raw: string,
+  aliases: ArtworkAliases | undefined,
+): string | undefined;
+export function normalizeKnownArtworkCue(
+  raw: string,
+  aliases?: ArtworkAliases,
+): string | undefined {
+  const cue = normalizeArtworkCue(raw, aliases);
   return cue !== undefined && KNOWN_ARTWORK_CUES.has(cue) ? cue : undefined;
 }
 
-export function isTransientArtworkCue(raw: string): boolean {
-  const cue = normalizeArtworkCue(raw);
+export function isTransientArtworkCue(raw: string): boolean;
+export function isTransientArtworkCue(
+  raw: string,
+  aliases: ArtworkAliases | undefined,
+): boolean;
+export function isTransientArtworkCue(
+  raw: string,
+  aliases?: ArtworkAliases,
+): boolean {
+  const cue = normalizeArtworkCue(raw, aliases);
   return cue !== undefined && (isMoodCue(cue) || isTimeCue(cue));
 }
 
@@ -126,16 +218,26 @@ function collectNormalizedCues(
 export function normalizeArtworkCues(
   values: readonly string[],
   limit = 24,
+  aliases?: ArtworkAliases,
 ): string[] {
-  return collectNormalizedCues(values, normalizeArtworkCue, limit);
+  return collectNormalizedCues(
+    values,
+    (raw) => normalizeArtworkCue(raw, aliases),
+    limit,
+  );
 }
 
 /** Bound and filter cues against the static known lexicon (for prose/names/untrusted labels). */
 export function normalizeKnownArtworkCues(
   values: readonly string[],
   limit = 24,
+  aliases?: ArtworkAliases,
 ): string[] {
-  return collectNormalizedCues(values, normalizeKnownArtworkCue, limit);
+  return collectNormalizedCues(
+    values,
+    (raw) => normalizeKnownArtworkCue(raw, aliases),
+    limit,
+  );
 }
 
 export {
