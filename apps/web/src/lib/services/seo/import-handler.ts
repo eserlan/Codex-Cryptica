@@ -1,4 +1,20 @@
-import { z } from "zod";
+import { parseDrafts, type ImportDraft } from "./import-draft.js";
+import { pickRootIndex, collectConnections } from "./import-draft-links.js";
+import type {
+  CheckPendingImportOptions,
+  DiscardPendingImportResult,
+  PendingImportResult,
+  SeoImportOptions,
+  VaultPickerOption,
+} from "./import-types.js";
+export { ImportDraftSchema, type ImportDraft } from "./import-draft.js";
+export type {
+  CheckPendingImportOptions,
+  DiscardPendingImportResult,
+  PendingImportResult,
+  SeoImportOptions,
+  VaultPickerOption,
+} from "./import-types.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
 import type { StorageLike } from "#lib/utils/runtime-deps.js";
@@ -16,105 +32,7 @@ import {
 import {
   PENDING_IMPORT_KEY,
   PendingImportClaimCoordinator,
-  type PendingImportClaimOptions,
 } from "./pending-import-claim.js";
-
-export const ImportDraftSchema = z.object({
-  type: z.enum([
-    "character",
-    "creature",
-    "location",
-    "item",
-    "event",
-    "faction",
-    "quest",
-    "species",
-    "note",
-  ]),
-  /** Vault entity sub-kind (e.g. "language" on notes), used by vault scans. */
-  kind: z.string().optional(),
-  title: z.string().min(1),
-  content: z.string().default(""),
-  lore: z.string().optional(),
-  labels: z.array(z.string()).default(["imported-draft"]),
-  status: z.enum(["active", "draft"]).default("active"),
-  references: z.array(z.string()).optional(),
-  relationships: z
-    .array(
-      z.object({
-        title: z.string().min(1),
-        type: z.string().optional(),
-        label: z.string().optional(),
-      }),
-    )
-    .optional(),
-  parentReference: z.string().optional(),
-  assets: z
-    .array(
-      z.object({
-        originalName: z.string().min(1),
-        mimeType: z.string().min(1),
-        dataUrl: z.string().startsWith("data:"),
-      }),
-    )
-    .optional(),
-  discoverySource: z.string().optional(),
-  /** Transient handoff hint from public generators; never persisted to OPFS. */
-  sourceGeneratorType: z.string().optional(),
-  systemId: z.string().optional(),
-  metadata: z.record(z.string(), z.unknown()).optional(),
-  /**
-   * A rasterized diagram (e.g. the star-system generator's orbital diagram)
-   * as a `data:image/png` URL, linked to the created entity's Map tab on
-   * import (#1935 follow-up). localStorage can only hold strings, hence the
-   * data-URL encoding rather than passing a Blob/File directly.
-   */
-  mapImageDataUrl: z.string().startsWith("data:image/").optional(),
-});
-
-export type ImportDraft = z.infer<typeof ImportDraftSchema>;
-
-export interface VaultPickerOption {
-  id: string;
-  name: string;
-  entityCount?: number;
-  lastOpenedAt?: number;
-}
-
-export type PendingImportResult =
-  | { status: "none" }
-  | { status: "claimed" }
-  | {
-      status: "needs_vault_selection";
-      vaults: VaultPickerOption[];
-      draftSummary: { count: number; rootTitle: string };
-    }
-  | {
-      status: "imported";
-      rootId: string;
-      count: number;
-      vaultName: string;
-      rootTitle: string;
-      sourceGeneratorType: string | null;
-      isFirstRunVault: boolean;
-    }
-  | { status: "invalid" }
-  | {
-      status: "failed";
-      message: string;
-      failureKind?: BrowserStorageFailureKind;
-    };
-
-export type DiscardPendingImportResult =
-  | { ok: true }
-  | { ok: false; failureKind: BrowserStorageFailureKind; message: string };
-
-export type SeoImportOptions = PendingImportClaimOptions;
-
-export interface CheckPendingImportOptions {
-  targetVaultId?: string;
-  isRetry?: boolean;
-}
 
 const PENDING_IMPORT_PROGRESS_KEY = "__codex_pending_import_progress";
 
@@ -180,70 +98,6 @@ async function fingerprintOf(payload: string): Promise<string> {
 
 const importMarker = (fingerprint: string, index: number) =>
   `__codex_pending_import:${fingerprint}:${index}`;
-
-/**
- * Picks the batch root: the draft without a `parentReference` that links to
- * the most other batch drafts (earliest wins ties).
- */
-function pickRootIndex(drafts: ImportDraft[]): number {
-  if (drafts.length === 1) return 0;
-  const titles = new Map<string, number>();
-  drafts.forEach((d, i) => titles.set(d.title.toLowerCase(), i));
-  const linked = drafts.map(() => new Set<number>());
-  drafts.forEach((draft, i) => {
-    const link = (title: string | undefined) => {
-      const target = title ? titles.get(title.toLowerCase()) : undefined;
-      if (target !== undefined && target !== i) linked[i].add(target);
-    };
-    draft.relationships?.forEach((r) => link(r.title));
-    draft.references?.forEach(link);
-    for (const match of draft.content.matchAll(/\[\[([^\]]+)\]\]/g)) {
-      link(match[1]);
-    }
-    if (draft.parentReference) {
-      const parent = titles.get(draft.parentReference.toLowerCase());
-      if (parent !== undefined && parent !== i) linked[parent].add(i);
-    }
-  });
-  let best = -1;
-  let bestCount = -1;
-  drafts.forEach((draft, i) => {
-    if (draft.parentReference) return;
-    if (linked[i].size > bestCount) {
-      best = i;
-      bestCount = linked[i].size;
-    }
-  });
-  return best === -1 ? 0 : best;
-}
-
-interface ConnectionSpec {
-  targetId: string;
-  type: string;
-  label: string;
-}
-
-/** Relationships, explicit references and [[wiki links]] of one draft. */
-function collectConnections(
-  draft: ImportDraft,
-  sourceId: string,
-  titleToId: Map<string, string>,
-): Iterable<ConnectionSpec> {
-  const found = new Map<string, ConnectionSpec>();
-  const queue = (title: string, type: string, label: string) => {
-    const targetId = titleToId.get(title.toLowerCase());
-    if (!targetId || targetId === sourceId) return;
-    found.set(`${targetId}|${type}|${label}`, { targetId, type, label });
-  };
-  for (const r of draft.relationships ?? []) {
-    queue(r.title, r.type ?? "references", r.label ?? r.title);
-  }
-  for (const ref of draft.references ?? []) queue(ref, "references", ref);
-  for (const match of draft.content.matchAll(/\[\[([^\]]+)\]\]/g)) {
-    queue(match[1], "references", match[1]);
-  }
-  return found.values();
-}
 
 export class SeoImportService {
   private inFlight: Promise<PendingImportResult> | null = null;
@@ -378,7 +232,7 @@ export class SeoImportService {
     const pending = this.readPendingPayload(options, hadHandoffQuery);
     if (pending.status === "stop") return pending.result;
 
-    const drafts = this.parseDrafts(pending.payload);
+    const drafts = parseDrafts(pending.payload);
     if (!drafts) {
       this.discardPendingImport();
       return { status: "invalid" };
@@ -621,19 +475,6 @@ export class SeoImportService {
     return created;
   }
 
-  private parseDrafts(payload: string): ImportDraft[] | null {
-    try {
-      const rawData = JSON.parse(payload);
-      const drafts = Array.isArray(rawData)
-        ? z.array(ImportDraftSchema).parse(rawData)
-        : [ImportDraftSchema.parse(rawData)];
-      return drafts.length > 0 ? drafts : null;
-    } catch (err) {
-      console.error("Failed to parse pending SEO draft:", err);
-      return null;
-    }
-  }
-
   private async ensureVaultInitialized(): Promise<EnsureVaultOutcome | null> {
     if (this.vaultStore.isInitialized) return null;
     await this.vaultStore.init();
@@ -842,7 +683,7 @@ export class SeoImportService {
 
   private async addConnections(
     sourceId: string,
-    connections: Iterable<ConnectionSpec>,
+    connections: ReturnType<typeof collectConnections>,
   ): Promise<void> {
     for (const connection of connections) {
       const existing = this.vaultStore.entities?.[sourceId]?.connections;
