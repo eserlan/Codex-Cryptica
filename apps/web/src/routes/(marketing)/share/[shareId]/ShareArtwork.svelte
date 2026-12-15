@@ -6,6 +6,7 @@
     type GeneratorShare,
     type SilhouetteDefinition,
   } from "schema";
+  import { resolveShareThemeId } from "#lib/components/seo/generator-page-identity.js";
   import LibraryPicture from "#lib/components/ui/LibraryPicture.svelte";
   import SilhouetteGlyph from "#lib/components/ui/SilhouetteGlyph.svelte";
 
@@ -31,6 +32,9 @@
       ? share.metadata.portraitUrl
       : undefined,
   );
+  const resolvedThemeId = $derived(
+    resolveShareThemeId(share.metadata.theme) ?? "workspace",
+  );
 </script>
 
 {#if portraitUrl && !portraitLoadFailed}
@@ -54,7 +58,7 @@
   <LibraryPicture
     large
     mode="illustrations-first"
-    theme={share.metadata.theme ?? "workspace"}
+    theme={resolvedThemeId}
     subject={{
       illustrationId: share.metadata.illustrationId,
       type: share.generatorId,

@@ -3,6 +3,7 @@ import { slugMeta } from "./generator-page-meta";
 import {
   resolveWorldThemeId,
   resolveGeneratorShareTheme,
+  resolveShareThemeId,
   resolveGeneratorType,
   resolveGeneratedNoun,
   resolveGeneratedSingular,
@@ -30,6 +31,40 @@ describe("resolveGeneratorShareTheme", () => {
 
   it("rejects unknown public metadata", () => {
     expect(resolveGeneratorShareTheme("Not A Real Theme")).toBeUndefined();
+  });
+});
+
+describe("resolveShareThemeId", () => {
+  it("resolves canonical theme IDs and light/dark variants", () => {
+    expect(resolveShareThemeId("fantasy")).toBe("fantasy");
+    expect(resolveShareThemeId("FANTASY")).toBe("fantasy");
+    expect(resolveShareThemeId("fantasy_dark")).toBe("fantasy");
+    expect(resolveShareThemeId("cosmic_horror")).toBe("cosmic_horror");
+    expect(resolveShareThemeId("space-western")).toBe("space-western");
+    expect(resolveShareThemeId("workspace")).toBe("workspace");
+  });
+
+  it("resolves display labels and template names case-insensitively", () => {
+    expect(resolveShareThemeId("Classic Fantasy")).toBe("fantasy");
+    expect(resolveShareThemeId("  classic fantasy  ")).toBe("fantasy");
+    expect(resolveShareThemeId("Cyberpunk / Corporate")).toBe("cyberpunk");
+    expect(resolveShareThemeId("Sci-Fi / Space Opera")).toBe("scifi");
+    expect(resolveShareThemeId("Star Wars")).toBe("starwars");
+    expect(resolveShareThemeId("Space Western")).toBe("space-western");
+    expect(resolveShareThemeId("Space Opera Resistance")).toBe(
+      "space-opera-resistance",
+    );
+    expect(resolveShareThemeId("Ancient Parchment")).toBe("fantasy");
+  });
+
+  it("returns null for missing, empty, or unknown theme metadata", () => {
+    expect(resolveShareThemeId(undefined)).toBeNull();
+    expect(resolveShareThemeId(null)).toBeNull();
+    expect(resolveShareThemeId("")).toBeNull();
+    expect(resolveShareThemeId("   ")).toBeNull();
+    expect(resolveShareThemeId("Not A Real Theme")).toBeNull();
+    expect(resolveShareThemeId("__proto__")).toBeNull();
+    expect(resolveShareThemeId("constructor")).toBeNull();
   });
 });
 
