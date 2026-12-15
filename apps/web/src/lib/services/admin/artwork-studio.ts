@@ -1,6 +1,7 @@
-import type {
-  IntendedPortraitComposition,
-  ReviewedPortraitIdentity,
+import {
+  classifyMonsterCues,
+  type IntendedPortraitComposition,
+  type ReviewedPortraitIdentity,
 } from "@codex/adventure-artwork-engine";
 import {
   buildPortraitCollectionSummary,
@@ -234,11 +235,19 @@ export function buildNonNpcPromptCandidate(
 ): NonNpcPromptCandidateInput | undefined {
   if (seed.type === "npc") return undefined;
   const trimmedPrompt = currentPrompt?.trim();
+  const monsterClassification =
+    seed.type === "monster" ? classifyMonsterCues(seed.primaryCues) : null;
   return {
     key: seed.key,
     type: seed.type,
     genre: seed.genre,
     primaryCues: [...seed.primaryCues],
+    ...(monsterClassification
+      ? {
+          requiredAnatomyCues: monsterClassification.required,
+          preferredCues: monsterClassification.preferred,
+        }
+      : {}),
     settingCues: [...seed.settingCues],
     moodCues: [...seed.moodCues],
     timeCues: [...seed.timeCues],

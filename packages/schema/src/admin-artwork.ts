@@ -213,29 +213,58 @@ export type ArtworkIdentityRequest = z.infer<
   typeof ArtworkIdentityRequestSchema
 >;
 
+const nonNpcPromptCandidateShape = {
+  key: z.string().regex(/^[a-z0-9:+_-]{1,512}$/),
+  type: z.enum(NON_NPC_ARTWORK_TYPES),
+  genre: cue,
+  primaryCues: z.array(cue).max(16),
+  requiredAnatomyCues: z.array(cue).max(16).optional(),
+  preferredCues: z.array(cue).max(16).optional(),
+  settingCues: z.array(cue).max(16).default([]),
+  moodCues: z.array(cue).max(16).default([]),
+  timeCues: z.array(cue).max(16).default([]),
+  excludes: z.array(cue).max(16).default([]),
+  currentPrompt: z.string().trim().min(1).max(4000).optional(),
+  promptEdited: z.boolean().optional(),
+} as const;
+
+function validateNonNpcPromptCandidate(
+  candidate: {
+    type: NonNpcArtworkType;
+    requiredAnatomyCues?: readonly string[];
+    preferredCues?: readonly string[];
+  },
+  ctx: z.RefinementCtx,
+): void {
+  if (
+    candidate.type !== "monster" &&
+    (candidate.requiredAnatomyCues !== undefined ||
+      candidate.preferredCues !== undefined)
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      message:
+        "requiredAnatomyCues and preferredCues are only valid for monster prompt candidates",
+    });
+  }
+}
+
 export const NonNpcPromptCandidateSchema = z
-  .object({
-    key: z.string().regex(/^[a-z0-9:+_-]{1,512}$/),
-    type: z.enum(NON_NPC_ARTWORK_TYPES),
-    genre: cue,
-    primaryCues: z.array(cue).max(16),
-    settingCues: z.array(cue).max(16).default([]),
-    moodCues: z.array(cue).max(16).default([]),
-    timeCues: z.array(cue).max(16).default([]),
-    excludes: z.array(cue).max(16).default([]),
-    currentPrompt: z.string().trim().min(1).max(4000).optional(),
-    promptEdited: z.boolean().optional(),
-  })
-  .strict();
+  .object(nonNpcPromptCandidateShape)
+  .strict()
+  .superRefine(validateNonNpcPromptCandidate);
 export type NonNpcPromptCandidate = z.infer<typeof NonNpcPromptCandidateSchema>;
 export type NonNpcPromptCandidateInput = z.input<
   typeof NonNpcPromptCandidateSchema
 >;
 
-export const ArtworkPromptEnhanceRequestSchema =
-  NonNpcPromptCandidateSchema.extend({
+export const ArtworkPromptEnhanceRequestSchema = z
+  .object({
+    ...nonNpcPromptCandidateShape,
     reviewer: z.string().max(200).optional(),
-  }).strict();
+  })
+  .strict()
+  .superRefine(validateNonNpcPromptCandidate);
 export type ArtworkPromptEnhanceRequest = z.infer<
   typeof ArtworkPromptEnhanceRequestSchema
 >;

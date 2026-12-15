@@ -15,7 +15,19 @@ import {
   captureGenerator,
   curatedArtworkCues,
 } from "./generator-artwork-subjects";
+import {
+  parseCreatureResponse,
+  resolveCreature,
+} from "generator-engine/public-creature";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
+import {
+  buildNonNpcPromptCandidate,
+  buildStudioCatalogueAsset,
+  gapToStudioSeed,
+  housePrompt,
+  nextFreeId,
+  suggestedAlt,
+} from "#lib/services/admin/artwork-studio";
 import worker from "../../../../../workers/oracle-proxy/src/index";
 import type { Env } from "../../../../../workers/oracle-proxy/src/env";
 import { Bucket } from "../../../../../workers/oracle-proxy/src/__tests__/r2-memory-bucket";
@@ -412,6 +424,231 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
         .prepare("SELECT COUNT(*) AS count FROM artwork_gaps")
         .all() as Array<{ count: number }>;
       expect(afterGaps[0]?.count).toBe(beforeGaps[0]?.count);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("closes end-to-end Mirage Cantor monster loop: parseCreatureResponse -> gap report -> Studio seed -> publish -> exact match (#6002)", async () => {
+    const { sqlite, bucket, fetchThroughWorker } = createWorkerHarness();
+    try {
+      const initialCatalogue = await new ArtworkCatalogueLoader({
+        fetchFn: fetchThroughWorker,
+        url: () => "https://proxy.test",
+      }).resolve();
+
+      const resolvedCreature = resolveCreature({
+        genre: "Classic Fantasy",
+        category: "Magical Beast / Chimera",
+        size: "Large / Steed-sized",
+        habitat: "Deserts & Arid Badlands",
+        temperament: "Fully Sapient / Cultured",
+      });
+      const parsed = parseCreatureResponse(
+        JSON.stringify({
+          title: "Mirage Cantor",
+          summary: "A sapient desert chimera with three distinct heads.",
+          content:
+            "### At a Glance\n- **Classification**: Magical Beast / Chimera\n- **Habitat**: Deserts & Arid Badlands\n### Appearance & Anatomy\nThree heads, feline forebody, split hind hooves, pale feathered spine.",
+          lore: "### True Origin\nAncient desert singer.",
+          labels: ["creature", "monster-generator"],
+          visualCues: [
+            "chimera",
+            "large",
+            "quadruped",
+            "three-heads-total",
+            "Lioness Main Head",
+            "ibex shoulder head",
+            "serpent headed tail",
+            "feline-forebody",
+            "Split Hind Hooves",
+            "pale-feathered-spine",
+            "desert",
+            "tawny-fur",
+            "pebbled-flanks",
+            "heat-shimmer",
+            "sapient",
+          ],
+        }),
+        resolvedCreature,
+      );
+
+      const forms = {
+        creature: {
+          genre: "Classic Fantasy",
+          category: "Magical Beast / Chimera",
+          size: "Large / Steed-sized",
+          habitat: "Deserts & Arid Badlands",
+          temperament: "Fully Sapient / Cultured",
+        },
+      } as never;
+      const batch = captureGenerator("creature", forms, "Classic Fantasy")!(
+        parsed as unknown as GeneratorOutput,
+      )!;
+      expect(batch.subjects[0]?.cues).toHaveLength(15);
+
+      const reporter = new GeneratorArtworkReporter({
+        enabled: async () => true,
+        catalogue: async () => initialCatalogue.assets,
+        url: () => "https://proxy.test",
+        wait: async () => {},
+        post: (url, init) => fetchThroughWorker(url, init),
+      });
+      await reporter.report({}, batch, new AbortController().signal);
+
+      const gapsRes = await fetchThroughWorker(
+        "https://proxy.test/api/admin/artwork/gaps?status=open&type=monster",
+        { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+      );
+      expect(gapsRes.status).toBe(200);
+      const gapsJson = (await gapsRes.json()) as {
+        items: Array<{
+          gapKey: string;
+          environment: "production" | "staging";
+          genre: "fantasy";
+          type: "monster";
+          requestedCues: string[];
+          demographicCues: [];
+          matchedAssetId: null;
+          outcome: "missing";
+          hits: number;
+          status: "open";
+          firstSeenAt: string;
+          lastSeenAt: string;
+        }>;
+      };
+      expect(gapsJson.items).toHaveLength(1);
+      const gap = gapsJson.items[0]!;
+      expect(gap.requestedCues).toEqual(
+        expect.arrayContaining([
+          "chimera",
+          "large",
+          "quadruped",
+          "three-heads-total",
+          "lioness-main-head",
+          "ibex-shoulder-head",
+          "serpent-headed-tail",
+          "feline-forebody",
+          "split-hind-hooves",
+          "pale-feathered-spine",
+          "desert",
+          "tawny-fur",
+          "pebbled-flanks",
+          "heat-shimmer",
+          "sapient",
+        ]),
+      );
+
+      const seed = gapToStudioSeed(gap);
+      expect(seed.settingCues).toEqual(["desert"]);
+      expect(seed.primaryCues).not.toContain("desert");
+
+      const candidate = buildNonNpcPromptCandidate(
+        seed,
+        housePrompt(seed),
+        false,
+      )!;
+      expect(candidate.requiredAnatomyCues).toHaveLength(10);
+      expect(candidate.preferredCues).toEqual(
+        expect.arrayContaining([
+          "tawny-fur",
+          "pebbled-flanks",
+          "heat-shimmer",
+          "sapient",
+        ]),
+      );
+
+      const assetId = nextFreeId(seed, new Set());
+      expect(assetId.length).toBeLessThanOrEqual(100);
+      const alt = suggestedAlt(seed);
+      expect(alt.length).toBeLessThanOrEqual(240);
+
+      const previewKey = `adventure-artwork/${assetId}-preview-aaaaaaaaaaaa.webp`;
+      const displayKey = `adventure-artwork/${assetId}-display-bbbbbbbbbbbb.webp`;
+      await bucket.put(previewKey, new Uint8Array(1200));
+      await bucket.put(displayKey, new Uint8Array(4000));
+
+      const asset = buildStudioCatalogueAsset({
+        seed,
+        id: assetId,
+        alt,
+        prompt:
+          "Painterly tabletop RPG creature illustration, vertical 3:4 portrait with a clear full-body silhouette: A large sapient desert chimera with a feline forebody, tawny fur, pebbled flanks, split hind hooves, pale feathered spine, three heads in total (lioness main head, ibex shoulder head, serpent-headed tail), heat shimmer. Cohesive fantasy palette. No text, watermarks, borders or UI.",
+        date: "2026-12-15",
+        preview: {
+          key: previewKey,
+          url: `https://assets.codexcryptica.com/${previewKey}`,
+          width: 240,
+          height: 320,
+          bytes: 1200,
+          sha256: "a".repeat(64),
+          existed: false,
+        },
+        display: {
+          key: displayKey,
+          url: `https://assets.codexcryptica.com/${displayKey}`,
+          width: 768,
+          height: 1024,
+          bytes: 4000,
+          sha256: "b".repeat(64),
+          existed: false,
+        },
+      });
+
+      const putRes = await fetchThroughWorker(
+        `https://proxy.test/api/admin/artwork/catalogue/assets/${assetId}`,
+        {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${ADMIN_TOKEN}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ asset }),
+        },
+      );
+      expect(putRes.status).toBe(200);
+
+      const patchRes = await fetchThroughWorker(
+        `https://proxy.test/api/admin/artwork/gaps/${gap.gapKey}`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${ADMIN_TOKEN}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ status: "resolved" }),
+        },
+      );
+      expect(patchRes.status).toBe(200);
+
+      const freshCatalogue = await new ArtworkCatalogueLoader({
+        fetchFn: fetchThroughWorker,
+        url: () => "https://proxy.test",
+      }).resolve();
+      const matched = selectIllustration(
+        freshCatalogue.assets,
+        {
+          type: "creature",
+          title: "Mirage Cantor",
+          cues: batch.subjects[0]!.cues,
+        },
+        "Classic Fantasy",
+      );
+      expect(matched?.id).toBe(assetId);
+
+      const followupPosts: string[] = [];
+      const freshReporter = new GeneratorArtworkReporter({
+        enabled: async () => true,
+        catalogue: async () => freshCatalogue.assets,
+        url: () => "https://proxy.test",
+        wait: async () => {},
+        post: async (url, init) => {
+          followupPosts.push(url);
+          return fetchThroughWorker(url, init);
+        },
+      });
+      await freshReporter.report({}, batch, new AbortController().signal);
+      expect(followupPosts).toEqual([]);
     } finally {
       sqlite.close();
     }

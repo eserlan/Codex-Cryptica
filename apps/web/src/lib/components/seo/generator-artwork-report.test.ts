@@ -230,3 +230,81 @@ it("resolves runtime aliases before reporting gaps so mapped synonyms count as m
   );
   expect(post).not.toHaveBeenCalled();
 });
+
+it("classifies monster matches missing preferred or setting cues as partial and keeps runtime aliases without collapsing anatomy (#6002)", async () => {
+  const mirageAsset = {
+    ...seedArtwork.find((a) => a.type === "npc")!,
+    id: "monster-fantasy-mirage-01",
+    type: "monster" as const,
+    genres: ["fantasy" as const],
+    primaryCues: [
+      "chimera",
+      "large",
+      "quadruped",
+      "three-heads-total",
+      "lioness-main-head",
+      "ibex-shoulder-head",
+      "serpent-headed-tail",
+      "feline-forebody",
+      "split-hind-hooves",
+      "pale-feathered-spine",
+      "amber-fur",
+    ],
+    settingCues: ["badlands"],
+    moodCues: [],
+    timeCues: [],
+    demographicCues: [],
+    featureCues: undefined,
+    excludes: [],
+  };
+
+  const post = vi.fn(async () => Response.json({ ok: true, key: "gap-1" }));
+  const reporter = new GeneratorArtworkReporter({
+    enabled: async () => true,
+    catalogue: async () => [mirageAsset],
+    aliases: async () => ({ "arid-desert": "desert" }),
+    post,
+    url: () => "https://worker.test",
+    wait: async () => {},
+  });
+
+  await reporter.report(
+    {},
+    {
+      genre: "Classic Fantasy",
+      subjects: [
+        {
+          type: "monster",
+          cues: [
+            "chimera",
+            "large",
+            "quadruped",
+            "three-heads-total",
+            "lioness-main-head",
+            "ibex-shoulder-head",
+            "serpent-headed-tail",
+            "feline-forebody",
+            "split-hind-hooves",
+            "pale-feathered-spine",
+            "arid-desert",
+            "tawny-fur",
+            "heat-shimmer",
+          ],
+          demographicCues: [],
+        },
+      ],
+    },
+    new AbortController().signal,
+  );
+
+  expect(post).toHaveBeenCalledTimes(1);
+  const body = JSON.parse(String(post.mock.calls[0]![1].body));
+  expect(body).toMatchObject({
+    type: "monster",
+    genre: "fantasy",
+    matchedAssetId: "monster-fantasy-mirage-01",
+    outcome: "partial",
+  });
+  expect(body.requestedCues).toContain("desert");
+  expect(body.requestedCues).toContain("three-heads-total");
+});

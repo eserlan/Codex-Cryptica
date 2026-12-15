@@ -1,8 +1,10 @@
-import type {
-  IntendedPortraitComposition,
-  IntendedPortraitIdentity,
-  NpcVisualIdentityProvenance,
-  ReviewedPortraitIdentity,
+import {
+  classifyMonsterCues,
+  partitionVisualCues,
+  type IntendedPortraitComposition,
+  type IntendedPortraitIdentity,
+  type NpcVisualIdentityProvenance,
+  type ReviewedPortraitIdentity,
 } from "@codex/adventure-artwork-engine";
 import {
   assembleNpcPortraitPrompt,
@@ -124,6 +126,22 @@ function identityHintsToContext(
 }
 
 export function gapToStudioSeed(gap: ArtworkGapRow): StudioSeed {
+  if (gap.type === "monster") {
+    const partitioned = partitionVisualCues("monster", gap.requestedCues);
+    return {
+      key: `gap:${gap.gapKey}`,
+      gapKey: gap.gapKey,
+      type: gap.type,
+      genre: gap.genre,
+      primaryCues: partitioned.primaryCues,
+      demographicCues: [],
+      settingCues: partitioned.settingCues,
+      moodCues: partitioned.moodCues,
+      timeCues: partitioned.timeCues,
+      featureCues: [],
+      excludes: [],
+    };
+  }
   const identityContext =
     gap.type === "npc" ? identityHintsToContext(gap.identityHints) : undefined;
   return {
@@ -225,26 +243,63 @@ export function planNpcHousePrompt(
   );
 }
 
+function formatMonsterSubject(seed: StudioSeed): string {
+  const { required, preferred } = classifyMonsterCues(seed.primaryCues);
+  return [
+    ...required,
+    ...preferred,
+    ...seed.settingCues,
+    ...seed.moodCues,
+    ...seed.timeCues,
+  ]
+    .map((cue) => cue.replaceAll("-", " "))
+    .join(", ")
+    .trim();
+}
+
+function clampAltText(text: string, max = 240): string {
+  if (text.length <= max) return text;
+  const budget = max - 1;
+  const slice = text.slice(0, budget);
+  const lastSpace = slice.lastIndexOf(" ");
+  const cut = lastSpace > 24 ? slice.slice(0, lastSpace) : slice;
+  return `${cut.replace(/[,;\s-]+$/g, "")}.`;
+}
+
 export function housePrompt(
   seed: StudioSeed,
   options: HousePromptOptions = {},
 ): string {
   if (seed.type === "npc") return planNpcHousePrompt(seed, options).prompt;
+  const tail = `Atmospheric lighting, cohesive ${seed.genre.replaceAll("-", " ")} palette. No text, watermarks, borders or UI.`;
+  if (seed.type === "monster") {
+    const subject = formatMonsterSubject(seed) || seed.type;
+    return `Painterly tabletop RPG creature illustration, vertical 3:4 portrait, clear full-body silhouette: ${subject}. ${tail}`;
+  }
   const subject =
     buildNpcSubjectText(studioSeedToProposal(seed)).trim() || seed.type;
-  const tail = `Atmospheric lighting, cohesive ${seed.genre.replaceAll("-", " ")} palette. No text, watermarks, borders or UI.`;
-  return seed.type === "monster"
-    ? `Painterly tabletop RPG creature illustration, vertical 3:4 portrait, clear full-body silhouette: ${subject}. ${tail}`
-    : `Painterly tabletop RPG environment illustration, wide 16:9 scene: ${subject}. ${tail}`;
+  return `Painterly tabletop RPG environment illustration, wide 16:9 scene: ${subject}. ${tail}`;
 }
 
 export function suggestedAlt(seed: StudioSeed): string {
-  const subject = buildNpcSubjectText(studioSeedToProposal(seed)).trim();
+  const subject =
+    seed.type === "monster"
+      ? (() => {
+          const { required, preferred } = classifyMonsterCues(seed.primaryCues);
+          return [...required, ...preferred, ...seed.settingCues]
+            .map((cue) => cue.replaceAll("-", " "))
+            .join(", ")
+            .trim();
+        })()
+      : buildNpcSubjectText(studioSeedToProposal(seed)).trim();
   const genre = seed.genre.replaceAll("-", " ").trim();
   if (!subject) return "";
   const prefix =
     orientationFor(seed.type) === "portrait" ? "Portrait of" : "Scene of";
-  return `${prefix} ${genre ? `${genre} ${subject}` : subject}.`;
+  return clampAltText(
+    `${prefix} ${genre ? `${genre} ${subject}` : subject}.`,
+    240,
+  );
 }
 
 export const MAX_CATALOGUE_ID_LENGTH = 100;

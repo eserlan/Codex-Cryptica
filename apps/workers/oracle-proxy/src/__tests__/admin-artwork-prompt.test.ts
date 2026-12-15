@@ -408,4 +408,126 @@ describe("admin non-NPC artwork prompt enhancement (#5983)", () => {
     );
     expect(aborted.status).toBe(499);
   });
+
+  it("keeps authoritative monster anatomy separate, validates count/placement/limb contradictions, and triggers bounded repair (#6002)", async () => {
+    const mirageCandidate = {
+      key: "gap:mirage-cantor",
+      type: "monster" as const,
+      genre: "fantasy",
+      primaryCues: [
+        "chimera",
+        "large",
+        "quadruped",
+        "three-heads-total",
+        "lioness-main-head",
+        "ibex-shoulder-head",
+        "serpent-headed-tail",
+        "feline-forebody",
+        "split-hind-hooves",
+        "pale-feathered-spine",
+        "tawny-fur",
+        "pebbled-flanks",
+        "heat-shimmer",
+        "sapient",
+      ],
+      requiredAnatomyCues: [
+        "chimera",
+        "large",
+        "quadruped",
+        "three-heads-total",
+        "lioness-main-head",
+        "ibex-shoulder-head",
+        "serpent-headed-tail",
+        "feline-forebody",
+        "split-hind-hooves",
+        "pale-feathered-spine",
+      ],
+      preferredCues: ["tawny-fur", "pebbled-flanks", "heat-shimmer", "sapient"],
+      settingCues: ["desert"],
+      moodCues: [],
+      timeCues: [],
+      excludes: ["wings"],
+    };
+
+    const msgs = buildNonNpcPromptMessages(mirageCandidate);
+    expect(msgs[0]?.content).toContain("authoritative");
+    expect(msgs[1]?.content).toContain("Required anatomy (authoritative):");
+    expect(msgs[1]?.content).toContain("Preferred traits & effects:");
+
+    const validMiragePrompt =
+      "Painterly tabletop RPG creature illustration, vertical 3:4 portrait with a clear full-body silhouette: A large sapient desert chimera standing alert on sunlit sandstone, feline forebody with tawny fur and pebbled flanks, cloven hind hooves planted firmly in sand, a pale feathered spine along its back, three heads in total — a lioness main head, an ibex head emerging from its shoulder, and a snake-headed tail — framed by subtle heat shimmer. Cohesive fantasy palette. No text, watermarks, borders or UI.";
+    expect(
+      validateEnhancedNonNpcPrompt(
+        { prompt: validMiragePrompt },
+        mirageCandidate,
+      ),
+    ).toEqual({ ok: true, prompt: validMiragePrompt });
+
+    // Counterexample table of objectively contradictory / incomplete monster prompts
+    const badMiragePrompts = [
+      // Wrong head count (4 instead of 3)
+      validMiragePrompt.replace("three heads in total", "four heads in total"),
+      // Relocated ibex horns onto lioness head
+      validMiragePrompt.replace(
+        "a lioness main head, an ibex head emerging from its shoulder",
+        "a horned lioness main head with curved ibex horns, a second shoulder head",
+      ),
+      // Wrong hind foot anatomy
+      validMiragePrompt.replace("cloven hind hooves", "heavy feline hind paws"),
+      // Omitted pale feathered spine
+      validMiragePrompt.replace("a pale feathered spine along its back, ", ""),
+      // Wrong body plan (serpentine instead of quadruped)
+      validMiragePrompt.replace("feline forebody", "serpentine legless body"),
+      // Winged contradiction when wingless required
+      validMiragePrompt,
+    ];
+    for (const bad of badMiragePrompts.slice(0, 5)) {
+      expect(
+        validateEnhancedNonNpcPrompt({ prompt: bad }, mirageCandidate).ok,
+      ).toBe(false);
+    }
+    expect(
+      validateEnhancedNonNpcPrompt(
+        {
+          prompt: validMiragePrompt.replace(
+            "tawny fur",
+            "tawny fur and feathered wings",
+          ),
+        },
+        {
+          ...mirageCandidate,
+          requiredAnatomyCues: [
+            ...mirageCandidate.requiredAnatomyCues,
+            "wingless",
+          ],
+          excludes: [],
+        },
+      ).ok,
+    ).toBe(false);
+
+    // Worker-side classification fallback + single repair loop when caller omits requiredAnatomyCues
+    const {
+      requiredAnatomyCues: _r,
+      preferredCues: _p,
+      ...flatCandidate
+    } = mirageCandidate;
+    const env = makeEnv();
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(openAiPromptResponse(badMiragePrompts[0]))
+      .mockResolvedValueOnce(openAiPromptResponse(validMiragePrompt));
+    const repaired = await enhanceNonNpcPrompt(flatCandidate, env, {
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(repaired).toEqual({
+      status: "ready",
+      prompt: validMiragePrompt,
+      meta: {
+        promptVersion: NON_NPC_PROMPT_VERSION,
+        source: "llm",
+        model: "luna-fast",
+      },
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
 });

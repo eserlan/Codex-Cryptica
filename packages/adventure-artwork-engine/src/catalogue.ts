@@ -15,6 +15,7 @@ import {
 import { isCreatureCue } from "./creature-cues";
 import { ARTWORK_GENRES } from "./genres";
 import { validMonsterIdentity } from "./monster-matching";
+import { classifyMonsterCue } from "./monster-anatomy";
 import {
   INTENDED_IDENTITY_MAX_BYTES,
   IntendedPortraitCompositionSchema,
@@ -232,7 +233,15 @@ function validateFeatures(
         !isArtworkCue(value) ||
         (isKnownArtworkCue(value) && !isNpcFeatureCue(value)),
     ) ||
-    elsewhere.some(isNpcFeatureCue)
+    elsewhere.some(
+      (value) =>
+        isNpcFeatureCue(value) &&
+        !(
+          asset.type === "monster" &&
+          asset.primaryCues.includes(value) &&
+          classifyMonsterCue(value) === "preferred"
+        ),
+    )
   ) {
     ctx.addIssue({ code: "custom", message: "Invalid NPC feature cues" });
   }

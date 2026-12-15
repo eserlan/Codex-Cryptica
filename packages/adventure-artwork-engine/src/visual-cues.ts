@@ -16,7 +16,12 @@ import {
   resolveArtworkSynonym,
   type ArtworkAliases,
 } from "./cues";
-import { isCreatureCue, normalizeCreatureCue } from "./creature-cues";
+import { isCreatureCue } from "./creature-cues";
+import {
+  classifyMonsterCue,
+  compareMonsterCuePriority,
+  normalizeMonsterCue,
+} from "./monster-anatomy";
 import { ARTWORK_PHRASE_PATTERN, KNOWN_ROLE_CUES } from "./static-lexicon";
 
 const framing = new Set([
@@ -92,6 +97,47 @@ export interface TypedVisualCues {
   demographicCues: string[];
   /** NPC visual features such as "scarred". Present only when there are any. */
   featureCues?: string[];
+  /** Monster preferred aesthetic/effect/temperament cues. Present only when there are any. */
+  preferredCues?: string[];
+}
+
+function partitionMonsterVisualCues(
+  values: readonly string[],
+  aliases?: ArtworkAliases,
+): TypedVisualCues {
+  const normalized = [
+    ...new Set(values.flatMap((value) => normalizeMonsterCue(value, aliases))),
+  ];
+  const settingCues = normalized
+    .filter(
+      (cue) => isSettingCue(cue) && !isCreatureCue(cue) && !isTimeCue(cue),
+    )
+    .slice(0, 24);
+  const moodCues = normalized.filter(isMoodCue).slice(0, 24);
+  const timeCues = normalized.filter(isTimeCue).slice(0, 24);
+  const primaryCues = normalized
+    .filter(
+      (cue) =>
+        !isSettingCue(cue) &&
+        !isMoodCue(cue) &&
+        !isTimeCue(cue) &&
+        (!isKnownArtworkCue(cue) ||
+          isCreatureCue(cue) ||
+          classifyMonsterCue(cue) === "preferred"),
+    )
+    .sort(compareMonsterCuePriority)
+    .slice(0, 24);
+  const preferredCues = primaryCues.filter(
+    (cue) => classifyMonsterCue(cue) === "preferred",
+  );
+  return {
+    primaryCues,
+    settingCues,
+    moodCues,
+    timeCues,
+    demographicCues: [],
+    ...(preferredCues.length ? { preferredCues } : {}),
+  };
 }
 
 /** Atmosphere has mood/weather anchors; elsewhere those cues only describe context. */
@@ -100,23 +146,10 @@ export function partitionVisualCues(
   values: readonly string[],
   aliases?: ArtworkAliases,
 ): TypedVisualCues {
-  const known = normalizeArtworkCues(values, 128, aliases);
   if (type === "monster") {
-    return {
-      primaryCues: [...new Set(values.flatMap(normalizeCreatureCue))].slice(
-        0,
-        24,
-      ),
-      settingCues: known
-        .filter(
-          (cue) => isSettingCue(cue) && !isCreatureCue(cue) && !isTimeCue(cue),
-        )
-        .slice(0, 24),
-      moodCues: known.filter(isMoodCue).slice(0, 24),
-      timeCues: known.filter(isTimeCue).slice(0, 24),
-      demographicCues: [],
-    };
+    return partitionMonsterVisualCues(values, aliases);
   }
+  const known = normalizeArtworkCues(values, 128, aliases);
   const featureCues =
     type === "npc" ? known.filter(isNpcFeatureCue).slice(0, 4) : [];
   const moodCues = known.filter(isMoodCue);

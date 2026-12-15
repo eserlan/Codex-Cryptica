@@ -17,3 +17,4 @@ export * from "./environment-visual-cues";
 export * from "./library";
 export * from "./static-lexicon";
 export * from "./public-generator-cues";
+export * from "./monster-anatomy";
