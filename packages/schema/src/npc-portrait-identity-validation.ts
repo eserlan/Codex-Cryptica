@@ -29,7 +29,7 @@ const BOILERPLATE_RE =
 const AGE_CONFLICTS: Readonly<Record<string, RegExp>> = {
   aged: /\b(?:young|youth|youthful|teen|teenage|adolescent|child|boyish|girlish|twenties|20s|thirties|30s)\b/i,
   young:
-    /\b(?:elder|elderly|old|aged|wizened|middle-aged|fifties|50s|sixties|60s|seventies|70s|eighties|80s|geriatric)\b/i,
+    /\b(?:elder|elderly|aged|wizened|middle-aged|fifties|50s|sixties|60s|seventies|70s|eighties|80s|geriatric)\b|(?<!-)\bold\s+(?:man|woman|person|folk|face|skin)\b/i,
   "middle-aged":
     /\b(?:teen|teenage|adolescent|child|twenties|20s|elderly|eighties|80s|nineties|90s|geriatric)\b/i,
   adult:
