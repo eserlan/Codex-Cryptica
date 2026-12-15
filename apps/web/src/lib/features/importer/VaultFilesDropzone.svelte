@@ -54,7 +54,7 @@
   <p class="drop-label">Drag files (or a folder) here</p>
   <button
     type="button"
-    class="choose-btn"
+    class="choose-btn focus-visible:outline-2 focus-visible:outline-theme-primary focus-visible:outline-offset-2"
     onclick={() => fileInputRef?.click()}
   >
     Choose Files
