@@ -1,0 +1,116 @@
+import { describe, expect, it } from "vitest";
+import {
+  MAX_CREATURE_VISUAL_CUE_CHARS,
+  MAX_CREATURE_VISUAL_CUE_WORDS,
+  MAX_CREATURE_VISUAL_CUES,
+  MAX_VISUAL_CUES,
+  creatureVisualCuesField,
+  parseCreatureVisualCues,
+  parseVisualCues,
+  visualCuesField,
+} from "./visual-cues-field";
+
+describe("visual-cues-field", () => {
+  it("keeps parseVisualCues and visualCuesField unchanged for NPC and non-creature generators (8 cues, 24 chars, <= 2 words)", () => {
+    expect(MAX_VISUAL_CUES).toBe(8);
+    expect(
+      parseVisualCues([
+        " scarred ",
+        "tavern",
+        "half-elf",
+        "three-heads-total",
+        "x".repeat(25),
+        "too many words",
+        "guard",
+        "hooded",
+        "bearded",
+        "young",
+        "noble",
+        "ninth-cue",
+      ]),
+    ).toEqual([
+      "scarred",
+      "tavern",
+      "half-elf",
+      "three-heads-total",
+      "guard",
+      "hooded",
+      "bearded",
+      "young",
+    ]);
+    expect(visualCuesField(["bad:cue"])).toEqual({});
+    expect(visualCuesField(["scarred"])).toEqual({ visualCues: ["scarred"] });
+  });
+
+  it("supports 6-16 compact lowercase kebab-case relational creature cues up to 64 chars and 6 words", () => {
+    expect(MAX_CREATURE_VISUAL_CUES).toBe(16);
+    expect(MAX_CREATURE_VISUAL_CUE_CHARS).toBe(64);
+    expect(MAX_CREATURE_VISUAL_CUE_WORDS).toBe(6);
+
+    const mirageInput = [
+      "chimera",
+      "large",
+      "quadruped",
+      "three-heads-total",
+      "Lioness Main Head",
+      "ibex shoulder head",
+      "serpent headed tail",
+      "feline-forebody",
+      "Split Hind Hooves",
+      "pale-feathered-spine",
+      "desert",
+      "tawny-fur",
+      "pebbled-flanks",
+      "heat-shimmer",
+      "sapient",
+      "observant",
+      "seventeenth-cue-overflow",
+    ];
+
+    const parsed = parseCreatureVisualCues(mirageInput);
+    expect(parsed).toEqual([
+      "chimera",
+      "large",
+      "quadruped",
+      "three-heads-total",
+      "lioness-main-head",
+      "ibex-shoulder-head",
+      "serpent-headed-tail",
+      "feline-forebody",
+      "split-hind-hooves",
+      "pale-feathered-spine",
+      "desert",
+      "tawny-fur",
+      "pebbled-flanks",
+      "heat-shimmer",
+      "sapient",
+      "observant",
+    ]);
+    expect(parsed).toHaveLength(16);
+  });
+
+  it("drops digits, punctuation, >6 words, >64 chars, duplicates, and non-strings in parseCreatureVisualCues", () => {
+    expect(
+      parseCreatureVisualCues([
+        "3-heads-total",
+        "two 2 heads",
+        "one two three four five six seven",
+        "a".repeat(65),
+        "x",
+        "Alaric's horn",
+        "bad:punct",
+        "",
+        "   ",
+        42,
+        null,
+        "split-hind-hooves",
+        "Split Hind Hooves",
+        "a".repeat(64),
+      ]),
+    ).toEqual(["split-hind-hooves", "a".repeat(64)]);
+    expect(creatureVisualCuesField(["3-heads", "bad:punct"])).toEqual({});
+    expect(creatureVisualCuesField(["wolf", "quadruped"])).toEqual({
+      visualCues: ["wolf", "quadruped"],
+    });
+  });
+});

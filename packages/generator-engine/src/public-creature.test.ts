@@ -201,53 +201,80 @@ describe("Public Creature generator", () => {
     expect(output).not.toHaveProperty("visualCues");
   });
 
-  it("asks for and validates bounded visualCues on AI responses while omitting invalid ones", () => {
+  it("asks for and validates up to 16 relational visualCues (<=64 chars, zero digits) on AI responses while omitting invalid ones", () => {
     const prompt = buildCreaturePrompt({}, "", fixedRng);
     expect(prompt.userMessage).toContain('"visualCues"');
+    expect(prompt.userMessage).toContain("6-16");
+    expect(prompt.userMessage).toContain("three-heads-total");
+    expect(prompt.userMessage).toContain(
+      "no proper names, digits, or secret lore",
+    );
     const resolved = prompt.resolved;
     const valid = parseCreatureResponse(
       JSON.stringify({
-        title: "Silk-Stalker",
-        summary: "A cave arachnid.",
-        content: "### At a Glance\nChitinous.",
+        title: "Mirage Cantor",
+        summary: "A desert chimera with three distinct heads.",
+        content:
+          "### At a Glance\nChimera.\n### Appearance & Anatomy\nThree heads.",
         lore: "### True Origin\nAncient.",
-        labels: ["beast"],
+        labels: ["chimera"],
         visualCues: [
-          " Chitinous ",
-          "bioluminescent",
-          "chitinous",
-          "too many words in cue",
-          "x".repeat(25),
+          "chimera",
+          "large",
+          "quadruped",
+          "three-heads-total",
+          "Lioness Main Head",
+          "ibex shoulder head",
+          "serpent headed tail",
+          "feline-forebody",
+          "Split Hind Hooves",
+          "pale-feathered-spine",
+          "desert",
+          "tawny-fur",
+          "pebbled-flanks",
+          "heat-shimmer",
+          "sapient",
+          "observant",
+          "extra-seventeenth",
+          "3-heads",
+          "too many words in this single monster cue",
+          "x".repeat(65),
           42,
-          "cave",
-          "horned",
-          "multi-limbed",
-          "giant",
-          "aquatic",
-          "blind",
-          "extra-ninth",
         ],
       }),
       resolved,
     );
     expect(valid.visualCues).toEqual([
-      "chitinous",
-      "bioluminescent",
-      "cave",
-      "horned",
-      "multi-limbed",
-      "giant",
-      "aquatic",
-      "blind",
+      "chimera",
+      "large",
+      "quadruped",
+      "three-heads-total",
+      "lioness-main-head",
+      "ibex-shoulder-head",
+      "serpent-headed-tail",
+      "feline-forebody",
+      "split-hind-hooves",
+      "pale-feathered-spine",
+      "desert",
+      "tawny-fur",
+      "pebbled-flanks",
+      "heat-shimmer",
+      "sapient",
+      "observant",
     ]);
-    expect(valid.labels).toEqual(["creature", "beast", "monster-generator"]);
+    expect(valid.labels).toEqual(["creature", "chimera", "monster-generator"]);
 
     const invalidOnly = parseCreatureResponse(
       JSON.stringify({
         title: "Silk-Stalker",
         content: "x",
         lore: "y",
-        visualCues: ["too many words here", 123, "bad:punct"],
+        visualCues: [
+          "3-heads",
+          "too many words in one single invalid cue",
+          123,
+          "bad:punct",
+        ],
       }),
       resolved,
     );

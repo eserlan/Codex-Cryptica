@@ -1,8 +1,10 @@
 import {
   artworkGenreForTheme,
+  compareMonsterCuePriority,
   isArtworkGenre,
   matchArtworkWithEvidence,
   normalizeArtworkCues,
+  normalizeMonsterCue,
   type ArtworkAliases,
   type ArtworkAsset,
 } from "@codex/adventure-artwork-engine";
@@ -32,7 +34,16 @@ function resolveEffectiveCues(
   subject: PublicGeneratorSubject,
   aliases: ArtworkAliases | undefined,
 ): string[] {
-  if (subject.type === "monster" || !aliases) {
+  if (subject.type === "monster") {
+    const normalized = [
+      ...new Set(
+        subject.cues.flatMap((cue) => normalizeMonsterCue(cue, aliases)),
+      ),
+    ];
+    const effective = normalized.length ? normalized : [...subject.cues];
+    return [...new Set(effective)].sort(compareMonsterCuePriority).slice(0, 16);
+  }
+  if (!aliases) {
     return subject.cues.slice(0, 16);
   }
   const normalized = normalizeArtworkCues(subject.cues, 16, aliases);
@@ -64,6 +75,7 @@ function classifyGapOutcome(
     evidence.identityCoverage !== "not-requested" &&
     evidence.identityCoverage !== "complete";
   if (
+    evidence.coverage !== "complete" ||
     evidence.missingPrimary.length > 0 ||
     evidence.missingDemographic.length > 0 ||
     incompleteIdentity

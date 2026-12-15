@@ -4,6 +4,10 @@ import {
   normalizeKnownArtworkCue,
 } from "./cues";
 import { normalizeCreatureCue } from "./creature-cues";
+import {
+  compareMonsterCuePriority,
+  normalizeMonsterCue,
+} from "./monster-anatomy";
 
 const WORD = /[A-Za-z][A-Za-z'-]*/g;
 const OPENERS = /^[*_"'([]+$/;
@@ -130,6 +134,8 @@ export function extractRoleCandidateEntries(
 }
 
 export interface PublicGeneratorCueInput {
+  /** Subject type controls monster relational anatomy handling vs NPC/location defaults. */
+  readonly type?: "npc" | "monster" | "location";
   /** Curated dropdown/preset fields (e.g. role, ancestry, venueType, purpose, category, size). */
   readonly curatedFields?: readonly unknown[];
   /** Model-reported visual cues / labels (scrubbed of names, userText, title tokens). */
@@ -164,8 +170,14 @@ function normalizeGeneratorField(
   raw: unknown,
   blocked: ReadonlySet<string>,
   allowSpaceToKebab = false,
+  isMonster = false,
 ): string[] {
   if (typeof raw !== "string" || raw.length > 64 || /\d/.test(raw)) return [];
+  if (isMonster) {
+    return normalizeMonsterCue(raw).filter(
+      (cue) => !isBlockedCue(cue, blocked),
+    );
+  }
   const creature = normalizeCreatureCue(raw);
   if (creature.length > 0) {
     return creature.filter((cue) => !isBlockedCue(cue, blocked));
@@ -185,13 +197,14 @@ export function sanitizePublicGeneratorCues(
   input: PublicGeneratorCueInput,
 ): string[] {
   const limit = input.limit ?? 16;
-  const userBlocked = new Set(
-    (input.userText ?? []).flatMap(extractWordTokens),
-  );
-  const untrustedBlocked = new Set([
-    ...userBlocked,
+  const isMonster = input.type === "monster";
+  const curatedBlocked = new Set([
+    ...(input.userText ?? []).flatMap(extractWordTokens),
     ...extractWordTokens(input.title),
     ...(input.blockedNames ?? []).flatMap(extractWordTokens),
+  ]);
+  const untrustedBlocked = new Set([
+    ...curatedBlocked,
     ...(input.generatedText ?? []).flatMap(capitalisedNameTokens),
   ]);
 
@@ -200,21 +213,29 @@ export function sanitizePublicGeneratorCues(
     values: readonly unknown[] | undefined,
     blocked: ReadonlySet<string>,
     allowSpaceToKebab: boolean,
+    enforceLimit: boolean,
   ) => {
     for (const raw of values ?? []) {
-      if (cues.size >= limit) return;
+      if (enforceLimit && cues.size >= limit) return;
       for (const cue of normalizeGeneratorField(
         raw,
         blocked,
         allowSpaceToKebab,
+        isMonster,
       )) {
         cues.add(cue);
-        if (cues.size >= limit) return;
+        if (enforceLimit && cues.size >= limit) return;
       }
     }
   };
 
-  addFrom(input.curatedFields, untrustedBlocked, true);
-  addFrom(input.visualCues, untrustedBlocked, false);
-  return [...cues];
+  addFrom(
+    input.curatedFields,
+    isMonster ? curatedBlocked : untrustedBlocked,
+    true,
+    !isMonster,
+  );
+  addFrom(input.visualCues, untrustedBlocked, isMonster, !isMonster);
+  if (!isMonster) return [...cues];
+  return [...cues].sort(compareMonsterCuePriority).slice(0, limit);
 }

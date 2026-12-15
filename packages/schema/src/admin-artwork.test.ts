@@ -468,4 +468,42 @@ describe("admin artwork contract", () => {
       }).success,
     ).toBe(false);
   });
+
+  it("supports monster-only requiredAnatomyCues and preferredCues on NonNpcPromptCandidateSchema (#6002)", () => {
+    const monsterWithAnatomy = NonNpcPromptCandidateSchema.parse({
+      key: "gap:mirage-cantor",
+      type: "monster",
+      genre: "fantasy",
+      primaryCues: ["chimera", "three-heads-total", "tawny-fur"],
+      requiredAnatomyCues: ["chimera", "three-heads-total"],
+      preferredCues: ["tawny-fur"],
+      settingCues: ["desert"],
+    });
+    expect(monsterWithAnatomy.requiredAnatomyCues).toEqual([
+      "chimera",
+      "three-heads-total",
+    ]);
+    expect(monsterWithAnatomy.preferredCues).toEqual(["tawny-fur"]);
+
+    for (const nonMonster of ["location", "scene", "atmosphere"] as const) {
+      expect(
+        NonNpcPromptCandidateSchema.safeParse({
+          key: `new:${nonMonster}:fantasy`,
+          type: nonMonster,
+          genre: "fantasy",
+          primaryCues: ["forest"],
+          requiredAnatomyCues: ["forest"],
+        }).success,
+      ).toBe(false);
+      expect(
+        ArtworkPromptEnhanceRequestSchema.safeParse({
+          key: `new:${nonMonster}:fantasy`,
+          type: nonMonster,
+          genre: "fantasy",
+          primaryCues: ["forest"],
+          preferredCues: ["misty"],
+        }).success,
+      ).toBe(false);
+    }
+  });
 });

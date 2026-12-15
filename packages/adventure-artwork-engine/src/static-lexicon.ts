@@ -9,6 +9,16 @@
  * - `NON_CUE_META_LABELS` so administrative/UI/genre labels never become cues.
  */
 
+export {
+  CREATURE_ALIASES,
+  CREATURE_ANCHOR_CUES,
+  CREATURE_CUES,
+  CREATURE_FAMILY_CUES,
+  CREATURE_FORM_CUES,
+  CREATURE_SIZE_CUES,
+  CREATURE_SPECIES_CUES,
+} from "./creature-lexicon";
+
 export const ARTWORK_ALIASES: ReadonlyMap<string, string> = new Map([
   // Environment / setting synonyms
   ["forests", "forest"],
@@ -54,6 +64,17 @@ export const ARTWORK_ALIASES: ReadonlyMap<string, string> = new Map([
   ["imperial officers' club", "imperial-officers-club"],
   ["smuggler's speakeasy", "smuggler-speakeasy"],
   ["scrappers' gambling den", "scrappers-gambling-den"],
+  // Generator creature habitat aliases
+  ["subterranean / caverns", "cave"],
+  ["dense forest / deep jungle", "forest"],
+  ["mountain peaks / cliffs", "mountain"],
+  ["swamps & murky wetlands", "swamp"],
+  ["deserts & arid badlands", "desert"],
+  ["oceans & deep waters", "ocean"],
+  ["urban sewers & ruins", "ruins"],
+  ["derelict spacecraft & void", "derelict-spacecraft"],
+  ["radioactive / blighted wastes", "blighted-wastes"],
+  ["astral & ethereal planes", "astral-plane"],
 
   // NPC ancestry & role synonyms
   ["travelers", "traveller"],
@@ -189,6 +210,7 @@ export const SETTING_CUES: ReadonlySet<string> = new Set([
   "hills",
   "plains",
   "desert",
+  "badlands",
   "swamp",
   "river",
   "coast",
@@ -211,6 +233,9 @@ export const SETTING_CUES: ReadonlySet<string> = new Set([
   "farm",
   "space-station",
   "starship",
+  "derelict-spacecraft",
+  "blighted-wastes",
+  "astral-plane",
   "laboratory",
   "industrial",
   "urban",
@@ -382,6 +407,8 @@ export const NON_CUE_META_LABELS: ReadonlySet<string> = new Set([
   "note",
   "imported-draft",
   "npc-generator",
+  "monster-generator",
+  "creature-generator",
   "dnd-npc",
   "table-card",
   "delve-boss",
@@ -411,125 +438,4 @@ export const NON_CUE_META_LABELS: ReadonlySet<string> = new Set([
   "mecha",
   "space-western",
   "neutral",
-]);
-
-export const CREATURE_SPECIES_CUES: ReadonlySet<string> = new Set([
-  "wolf",
-  "spider",
-  "troll",
-  "ooze",
-  "dragon",
-  "skeleton",
-  "zombie",
-  "ghost",
-  "bear",
-  "boar",
-  "rat",
-  "bat",
-  "snake",
-  "scorpion",
-  "lizard",
-  "wyvern",
-  "golem",
-  "demon",
-  "devil",
-  "hydra",
-  "worm",
-  "insect",
-]);
-
-export const CREATURE_FAMILY_CUES: ReadonlySet<string> = new Set([
-  "creature",
-  "beast",
-  "undead",
-  "aberration",
-  "fiend",
-  "construct",
-  "elemental",
-  "monstrosity",
-  "plant",
-]);
-
-export const CREATURE_SIZE_CUES: ReadonlySet<string> = new Set([
-  "tiny",
-  "small",
-  "medium",
-  "large",
-  "huge",
-  "giant",
-  "gargantuan",
-]);
-
-export const CREATURE_FORM_CUES: ReadonlySet<string> = new Set([
-  "winged",
-  "quadruped",
-  "serpentine",
-  "many-legged",
-  "amorphous",
-  "skeletal",
-  "armoured",
-  "aquatic",
-  "flying",
-  "swarm",
-]);
-
-export const CREATURE_ANCHOR_CUES: ReadonlySet<string> = new Set([
-  ...CREATURE_SPECIES_CUES,
-  ...CREATURE_FAMILY_CUES,
-]);
-
-export const CREATURE_CUES: ReadonlySet<string> = new Set([
-  ...CREATURE_SPECIES_CUES,
-  ...CREATURE_FAMILY_CUES,
-  ...CREATURE_SIZE_CUES,
-  ...CREATURE_FORM_CUES,
-]);
-
-export const CREATURE_ALIASES: ReadonlyMap<string, string> = new Map([
-  ["wolves", "wolf"],
-  ["spiders", "spider"],
-  ["trolls", "troll"],
-  ["oozes", "ooze"],
-  ["slime", "ooze"],
-  ["slimes", "ooze"],
-  ["dragons", "dragon"],
-  ["skeletons", "skeleton"],
-  ["zombies", "zombie"],
-  ["ghosts", "ghost"],
-  ["bears", "bear"],
-  ["boars", "boar"],
-  ["rats", "rat"],
-  ["bats", "bat"],
-  ["snakes", "snake"],
-  ["scorpions", "scorpion"],
-  ["lizards", "lizard"],
-  ["wyverns", "wyvern"],
-  ["golems", "golem"],
-  ["demons", "demon"],
-  ["devils", "devil"],
-  ["hydras", "hydra"],
-  ["worms", "worm"],
-  ["insects", "insect"],
-  ["creatures", "creature"],
-  ["monster", "creature"],
-  ["monsters", "creature"],
-  ["animal", "beast"],
-  ["animals", "beast"],
-  ["beasts", "beast"],
-  ["natural beast", "beast"],
-  ["aberrations", "aberration"],
-  ["aberration / eldritch horror", "aberration"],
-  ["fiends", "fiend"],
-  ["constructs", "construct"],
-  ["construct / artificial life", "construct"],
-  ["elementals", "elemental"],
-  ["monstrosities", "monstrosity"],
-  ["undead / reanimated", "undead"],
-  ["enormous", "huge"],
-  ["armored", "armoured"],
-  ["tiny / diminutive", "tiny"],
-  ["medium / human-sized", "medium"],
-  ["large / steed-sized", "large"],
-  ["huge / wagon-sized", "huge"],
-  ["gargantuan / titanic", "gargantuan"],
 ]);

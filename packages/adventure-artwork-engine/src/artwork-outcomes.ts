@@ -3,6 +3,7 @@ import type { ArtworkGenre, ArtworkMatchEvidence } from "./matching";
 import type { ArtworkSelectionReason } from "./subject-resolution";
 import { isCreatureAnchor } from "./creature-cues";
 import { isNpcAncestryCue, isNpcGenericRoleCue } from "./cues";
+import { classifyMonsterCue, isOpenMonsterCue } from "./monster-anatomy";
 
 /** Deterministic assessment of reviewed metadata, never a probability or image inspection. */
 export const ARTWORK_OUTCOMES = [
@@ -93,7 +94,7 @@ export interface ArtworkAssessment {
 }
 
 /** All explicit identity/subject and demographic cues are required; setting,
- * mood and time are optional except when projected as atmosphere anchors. */
+ * mood, time, and monster preferred traits are optional except when projected as atmosphere anchors. */
 export function qualityOfEvidence(
   evidence: ArtworkMatchEvidence | null | undefined,
 ): ArtworkCandidateQuality {
@@ -128,11 +129,13 @@ function coverageOfEvidence(
     requiredMatched,
     requiredMissing,
     optionalMatched: distinct([
+      ...(evidence.matchedPreferred ?? []),
       ...evidence.matchedSetting,
       ...evidence.matchedMood,
       ...evidence.matchedTime,
     ]).filter((cue) => !required.has(cue)),
     optionalMissing: distinct([
+      ...(evidence.missingPreferred ?? []),
       ...evidence.missingSetting,
       ...evidence.missingMood,
       ...evidence.missingTime,
@@ -153,7 +156,9 @@ const broadPlace = new Set([
 function hasSubjectAnchor(input: ArtworkOutcomeInput): boolean {
   if (input.type === "monster")
     return input.primaryCues.some(
-      (cue) => cue !== "creature" && isCreatureAnchor(cue),
+      (cue) =>
+        (cue !== "creature" && isCreatureAnchor(cue)) ||
+        (isOpenMonsterCue(cue) && classifyMonsterCue(cue) === "required"),
     );
   if (!input.unmapped) return input.primaryCues.length > 0;
   // A settlement or generic role may be context for an unresolved explicit

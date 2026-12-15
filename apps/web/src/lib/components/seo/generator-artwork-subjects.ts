@@ -12,41 +12,23 @@ import {
   type NpcIdentityQuery,
 } from "@codex/adventure-artwork-engine";
 import type { ApprovedNpcIdentityHandoff } from "@codex/adventure-artwork-engine/npc-identity";
-import { creatureConfig } from "generator-engine/public-creature";
-import { dungeonConfig } from "generator-engine/public-dungeon-constants";
-import {
-  isHumanOnlyNpcTheme,
-  npcConfig,
-  npcThemeConfig,
-} from "generator-engine/public-npc-constants";
-import { settlementConfig } from "generator-engine/public-settlement-constants";
-import { socialHubConfig } from "generator-engine/public-social-hub-config";
-import { villainConfig } from "generator-engine/public-villain";
+import { isHumanOnlyNpcTheme } from "generator-engine/public-npc-constants";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
+import {
+  DISPLAY_SLUGS,
+  IDENTITY_PROVENANCE_KEYS,
+  SLUG_FORM_KEY,
+  curatedFormSelections,
+  type GeneratorSubjectForms,
+} from "./curated-artwork-specs";
 import {
   buildPublicNpcIdentityCapture,
   type PublicNpcGeneratorOutput,
   type PublicNpcIdentityForms,
 } from "./generator-npc-identity";
 import type { ValidSlug } from "./generator-slugs";
-import type { GenerationContext } from "./generator-page-generation";
-import type { CuratedSelectionProvenance } from "./generator-page-form-props";
 
-type Forms = Pick<
-  GenerationContext,
-  | "npc"
-  | "dndNpc"
-  | "settlement"
-  | "creature"
-  | "socialHub"
-  | "ship"
-  | "dungeon"
-  | "villain"
-  | "oneShot"
-  | "business"
-> & {
-  curatedSelections?: CuratedSelectionProvenance;
-};
+type Forms = GeneratorSubjectForms;
 
 export type PublicSubjectType = "npc" | "monster" | "location";
 
@@ -101,7 +83,13 @@ const adapters = {
   "social-hub": (f: Forms) =>
     single(f.socialHub.genre, "location", f.socialHub.venueType),
   creature: (f: Forms) =>
-    single(f.creature.genre, "monster", f.creature.category, f.creature.size),
+    single(
+      f.creature.genre,
+      "monster",
+      f.creature.category,
+      f.creature.size,
+      f.creature.habitat,
+    ),
   "dungeon-generator": (f: Forms) =>
     single(f.dungeon.genre, "location", f.dungeon.purpose),
   "bbeg-generator": (f: Forms, theme: string) =>
@@ -126,231 +114,6 @@ const adapters = {
   Record<ValidSlug, (forms: Forms, theme: string) => ReturnType<typeof single>>
 >;
 
-const SLUG_FORM_KEY: Partial<Record<ValidSlug, keyof Forms>> = {
-  npc: "npc",
-  "dnd-npc": "dndNpc",
-  settlement: "settlement",
-  "social-hub": "socialHub",
-  creature: "creature",
-  "dungeon-generator": "dungeon",
-  "bbeg-generator": "villain",
-  "ship-generator": "ship",
-  business: "business",
-  "one-shot-adventure-generator": "oneShot",
-};
-
-const VILLAIN_CURATED_ARCHETYPES = villainConfig.archetypes.filter(
-  (archetype) => archetype !== "Random",
-);
-
-const ALL_SETTLEMENT_SIZES = Object.values(
-  settlementConfig.sizesByGenre,
-).flatMap((entries) => entries.map((entry) => entry.name));
-
-const ALL_SETTLEMENT_ENVIRONMENTS = Object.values(
-  settlementConfig.environmentsByGenre,
-).flat();
-
-const ALL_SOCIAL_HUB_VENUES = Object.values(
-  socialHubConfig.venueTypesByGenre,
-).flat();
-
-interface CuratedFormSelections {
-  fields: string[];
-  skipKeys: Set<string>;
-}
-
-function pickConfirmedCurated(
-  value: unknown,
-  allowed: readonly string[],
-  key: string,
-  confirmedBuiltIn: boolean | undefined,
-  out: string[],
-  skipKeys: Set<string>,
-) {
-  if (
-    confirmedBuiltIn === true &&
-    typeof value === "string" &&
-    allowed.includes(value)
-  ) {
-    out.push(value);
-    skipKeys.add(key);
-  }
-}
-
-function pickAllowlistedCurated(
-  value: unknown,
-  allowed: readonly string[],
-  key: string,
-  confirmedBuiltIn: boolean | undefined,
-  out: string[],
-  skipKeys: Set<string>,
-) {
-  if (
-    confirmedBuiltIn !== false &&
-    typeof value === "string" &&
-    allowed.includes(value)
-  ) {
-    out.push(value);
-    skipKeys.add(key);
-  }
-}
-
-function curatedNpcSelections(
-  form: NonNullable<Forms["npc"]>,
-  provenance: CuratedSelectionProvenance["npc"],
-  fields: string[],
-  skipKeys: Set<string>,
-) {
-  const theme = String(form.theme ?? "");
-  const allowedRoles = [
-    ...(npcThemeConfig.roles[theme] ?? npcConfig.roles),
-    ...(npcThemeConfig.backgrounds[theme] ?? npcConfig.backgrounds),
-  ];
-  const allowedAncestries = isHumanOnlyNpcTheme(theme)
-    ? []
-    : (npcThemeConfig.ancestries[theme] ?? npcConfig.races);
-  pickConfirmedCurated(
-    form.role,
-    allowedRoles,
-    "role",
-    provenance?.role,
-    fields,
-    skipKeys,
-  );
-  pickConfirmedCurated(
-    form.ancestry,
-    allowedAncestries,
-    "ancestry",
-    provenance?.ancestry,
-    fields,
-    skipKeys,
-  );
-}
-
-const SCI_FI_SHIP_GENRES = new Set([
-  "Sci-Fi",
-  "Space Opera",
-  "Optimistic Exploration Sci-Fi",
-  "Space Opera Resistance",
-]);
-
-function collectAllowlistedSpecs(
-  record: Record<string, unknown> | undefined,
-  specs: ReadonlyArray<readonly [string, readonly string[]]>,
-  fields: string[],
-  skipKeys: Set<string>,
-) {
-  if (!record) return;
-  for (const [key, allowed] of specs) {
-    pickAllowlistedCurated(
-      record[key],
-      allowed,
-      key,
-      undefined,
-      fields,
-      skipKeys,
-    );
-  }
-}
-
-function curatedDndOrVillainSelections(
-  slug: ValidSlug,
-  forms: Partial<Forms>,
-  fields: string[],
-  skipKeys: Set<string>,
-) {
-  if (slug === "dnd-npc" && forms.dndNpc) {
-    pickConfirmedCurated(
-      forms.dndNpc.role,
-      npcConfig.roles,
-      "role",
-      forms.curatedSelections?.dndNpc?.role,
-      fields,
-      skipKeys,
-    );
-    pickConfirmedCurated(
-      forms.dndNpc.race,
-      npcConfig.races,
-      "race",
-      forms.curatedSelections?.dndNpc?.race,
-      fields,
-      skipKeys,
-    );
-  } else if (slug === "bbeg-generator" && forms.villain) {
-    pickConfirmedCurated(
-      forms.villain.archetype,
-      VILLAIN_CURATED_ARCHETYPES,
-      "archetype",
-      forms.curatedSelections?.villain?.archetype,
-      fields,
-      skipKeys,
-    );
-  }
-}
-
-const WORLD_CURATED_SPECS: Partial<
-  Record<
-    ValidSlug,
-    readonly [keyof Forms, ReadonlyArray<readonly [string, readonly string[]]>]
-  >
-> = {
-  settlement: [
-    "settlement",
-    [
-      ["size", ALL_SETTLEMENT_SIZES],
-      ["environment", ALL_SETTLEMENT_ENVIRONMENTS],
-    ],
-  ],
-  "social-hub": ["socialHub", [["venueType", ALL_SOCIAL_HUB_VENUES]]],
-  creature: [
-    "creature",
-    [
-      ["category", creatureConfig.categories],
-      ["size", creatureConfig.sizes],
-    ],
-  ],
-  "dungeon-generator": ["dungeon", [["purpose", dungeonConfig.purposes]]],
-};
-
-function curatedFormSelections(
-  slug: ValidSlug,
-  forms: Partial<Forms>,
-): CuratedFormSelections {
-  const fields: string[] = [];
-  const skipKeys = new Set<string>();
-
-  if (slug === "npc" && forms.npc) {
-    curatedNpcSelections(
-      forms.npc,
-      forms.curatedSelections?.npc,
-      fields,
-      skipKeys,
-    );
-    return { fields, skipKeys };
-  }
-  curatedDndOrVillainSelections(slug, forms, fields, skipKeys);
-  const worldSpec = WORLD_CURATED_SPECS[slug];
-  if (worldSpec) {
-    const [formKey, specs] = worldSpec;
-    collectAllowlistedSpecs(
-      forms[formKey] as Record<string, unknown> | undefined,
-      specs,
-      fields,
-      skipKeys,
-    );
-  } else if (slug === "tavern") {
-    fields.push("tavern");
-  } else if (
-    slug === "ship-generator" &&
-    SCI_FI_SHIP_GENRES.has(String(forms.ship?.genre))
-  ) {
-    fields.push("starship");
-  }
-
-  return { fields, skipKeys };
-}
-
 /** Returns sanitized curated cues for `LibraryPicture.subject.cues` (#5977). */
 export function curatedArtworkCues(
   slug: ValidSlug,
@@ -358,6 +121,7 @@ export function curatedArtworkCues(
 ): string[] {
   const curated = curatedFormSelections(slug, forms);
   return sanitizePublicGeneratorCues({
+    ...(slug === "creature" ? { type: "monster" as const } : {}),
     curatedFields: curated.fields,
   });
 }
@@ -446,20 +210,6 @@ function toNpcIdentityQuery(
   };
 }
 
-const IDENTITY_PROVENANCE_KEYS: Partial<
-  Record<
-    ValidSlug,
-    readonly [
-      keyof NonNullable<PublicNpcIdentityForms["curatedSelections"]>,
-      readonly string[],
-    ]
-  >
-> = {
-  npc: ["npc", ["nationality", "culturalHeritage", "background"]],
-  "dnd-npc": ["dndNpc", ["nationality", "culturalHeritage"]],
-  "bbeg-generator": ["villain", ["nationality", "culturalHeritage"]],
-};
-
 /**
  * Local-only identity projection for eligible public NPC generators (#5959).
  */
@@ -483,16 +233,8 @@ export function capturePublicNpcIdentity(
   return buildPublicNpcIdentityCapture(slug, forms, userText);
 }
 
-const DISPLAY_SLUGS = new Set<string>([
-  "npc",
-  "dnd-npc",
-  "settlement",
-  "tavern",
-  "dungeon-generator",
-]);
-
 function scrubCuratedAndVisual(
-  _type: PublicSubjectType,
+  type: PublicSubjectType,
   curatedFields: readonly unknown[],
   visualCues: readonly unknown[] | undefined,
   output: GeneratorOutput,
@@ -500,6 +242,7 @@ function scrubCuratedAndVisual(
   blockedNames: readonly unknown[],
 ): string[] {
   return sanitizePublicGeneratorCues({
+    type,
     curatedFields,
     visualCues,
     title: output.title,
@@ -605,12 +348,15 @@ function projectSingleSubject(
     : undefined;
   return {
     type,
-    cues: cues.filter(
-      (cue) =>
-        normalizeArtworkCue(cue) !== undefined &&
-        !isNpcGenderCue(cue) &&
-        !isNpcAgeCue(cue),
-    ),
+    cues:
+      type === "npc"
+        ? cues.filter(
+            (cue) =>
+              normalizeArtworkCue(cue) !== undefined &&
+              !isNpcGenderCue(cue) &&
+              !isNpcAgeCue(cue),
+          )
+        : cues.filter((cue) => normalizeArtworkCue(cue) !== undefined),
     demographicCues,
     display,
   };

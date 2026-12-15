@@ -359,3 +359,81 @@ it("handles Svelte-style Proxy objects in curatedSelections without throwing Dat
   expect(batch?.subjects[0]?.cues).toEqual(["guard", "half-elf"]);
   expect(batch?.subjects[0]?.demographicCues).toEqual(["female", "adult"]);
 });
+
+it("projects curated creature habitats and preserves Mirage Cantor relational anatomy while scrubbing Random and custom habitats (#6002)", () => {
+  expect(
+    curatedArtworkCues("creature", {
+      creature: {
+        genre: "Classic Fantasy",
+        category: "Magical Beast / Chimera",
+        size: "Large / Steed-sized",
+        habitat: "Deserts & Arid Badlands",
+      },
+    } as never),
+  ).toEqual(["chimera", "large", "desert"]);
+
+  expect(
+    curatedArtworkCues("creature", {
+      creature: {
+        genre: "Classic Fantasy",
+        category: "Magical Beast / Chimera",
+        size: "Large / Steed-sized",
+        habitat: "Random",
+      },
+    } as never),
+  ).toEqual(["chimera", "large"]);
+
+  const capture = captureGenerator(
+    "creature",
+    {
+      ...forms,
+      creature: {
+        genre: "Classic Fantasy",
+        category: "Magical Beast / Chimera",
+        size: "Large / Steed-sized",
+        habitat: "Deserts & Arid Badlands",
+        temperament: "Fully Sapient / Cultured",
+      },
+    } as never,
+    "Classic Fantasy",
+  )!;
+
+  const mirageBatch = capture({
+    title: "Mirage Cantor",
+    summary: "A sapient three-headed desert chimera.",
+    content:
+      "### At a Glance\n- **Classification**: Magical Beast / Chimera\n- **Size & Form**: Large / Steed-sized\n- **Habitat**: Deserts & Arid Badlands\n### Appearance & Anatomy\nFeline forebody, split hind hooves, pale feathered spine.",
+    lore: "### True Origin\nAncient desert guardian.",
+    labels: ["creature", "monster-generator"],
+    visualCues: [
+      "three-heads-total",
+      "lioness main head",
+      "ibex shoulder head",
+      "serpent headed tail",
+      "feline-forebody",
+      "Split Hind Hooves",
+      "pale-feathered-spine",
+      "tawny-fur",
+      "pebbled-flanks",
+      "heat-shimmer",
+      "sapient",
+    ],
+  } as unknown as GeneratorOutput)!;
+
+  expect(mirageBatch.subjects[0]?.cues).toEqual([
+    "chimera",
+    "large",
+    "three-heads-total",
+    "lioness-main-head",
+    "ibex-shoulder-head",
+    "serpent-headed-tail",
+    "feline-forebody",
+    "split-hind-hooves",
+    "pale-feathered-spine",
+    "desert",
+    "tawny-fur",
+    "pebbled-flanks",
+    "heat-shimmer",
+    "sapient",
+  ]);
+});

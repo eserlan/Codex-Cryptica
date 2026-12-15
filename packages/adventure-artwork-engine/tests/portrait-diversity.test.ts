@@ -16,6 +16,7 @@ import {
   extractExplicitPortraitConstraints,
   formatNpcPortraitPrompt,
   inspectPortraitCollectionCoverage,
+  planForNpcComposition,
   planNpcPortraitComposition,
   type PortraitProposalInput,
 } from "../src/curation";
@@ -354,5 +355,96 @@ describe("portrait diversity engine", () => {
     }
     expect(seenPoses.size).toBeGreaterThanOrEqual(2);
     expect(seenFramings.size).toBeGreaterThanOrEqual(2);
+  });
+
+  it("uses viewer-facing camera angles and poses without selecting side-profile, while preserving legacy side-profile compatibility", () => {
+    const angleIds = PORTRAIT_CAMERA_ANGLES.map((angle) => angle.id);
+    expect(angleIds).not.toContain("side-profile");
+    expect(angleIds).toEqual([
+      "eye-level",
+      "low-angle",
+      "high-angle",
+      "three-quarter-angle",
+      "front-facing",
+    ]);
+
+    const frontFacing = PORTRAIT_CAMERA_ANGLES.find(
+      (angle) => angle.id === "front-facing",
+    );
+    const threeQuarter = PORTRAIT_CAMERA_ANGLES.find(
+      (angle) => angle.id === "three-quarter-angle",
+    );
+    expect(frontFacing?.prompt).toContain("toward the viewer");
+    expect(threeQuarter?.prompt).toContain("toward the viewer");
+
+    for (const pose of PORTRAIT_POSES) {
+      for (const clause of [pose.prompt.tech, pose.prompt.historical]) {
+        expect(clause).not.toMatch(/viewed from the side|side[- ]profile/i);
+        if (pose.id === "glancing-over-shoulder") {
+          expect(clause).toContain("toward the viewer");
+        }
+      }
+    }
+
+    const legacyAsset = makePublishedNpc("npc-fantasy-legacy-01", "fantasy", {
+      pose: "side-tinkering",
+      framing: "environmental-medium",
+      cameraAngle: "side-profile",
+      expression: "focused-calm",
+      age: "adult",
+      physique: "average-build",
+      genderPresentation: "female",
+      lightingMood: "overcast-soft",
+    });
+    expect(
+      IntendedPortraitCompositionSchema.parse(
+        legacyAsset.provenance.intendedComposition,
+      ).cameraAngle,
+    ).toBe("side-profile");
+
+    const coverage = inspectPortraitCollectionCoverage(
+      [legacyAsset],
+      "fantasy",
+    );
+    expect(coverage.cameraAngleCounts["side-profile"]).toBe(1);
+
+    const legacyPlan = planForNpcComposition(
+      makeProposal({
+        key: "npc:fantasy:cleric:cleric:female",
+        genre: "fantasy",
+        archetype: "cleric",
+        requiredPrimary: ["cleric"],
+      }),
+      {
+        pose: "side-tinkering",
+        framing: "environmental-medium",
+        cameraAngle: "side-profile",
+        expression: "focused-calm",
+        age: "adult",
+        physique: "average-build",
+        genderPresentation: "female",
+        lightingMood: "overcast-soft",
+      },
+    );
+    expect(legacyPlan.composition.cameraAngle).toBe("side-profile");
+    expect(legacyPlan.clauses.cameraAngle).toBe("side profile");
+
+    const seenAngles = new Set<string>();
+    const proposal = makeProposal({
+      key: "npc:fantasy:scholar:scholar:any",
+      genre: "fantasy",
+      archetype: "scholar",
+      requiredPrimary: ["scholar"],
+    });
+    for (let variantIndex = 0; variantIndex < 20; variantIndex += 1) {
+      const plan = planNpcPortraitComposition(proposal, {
+        catalogue: [legacyAsset],
+        variantIndex,
+      });
+      expect(plan.composition.cameraAngle).not.toBe("side-profile");
+      expect(angleIds).toContain(plan.composition.cameraAngle);
+      seenAngles.add(plan.composition.cameraAngle);
+    }
+    expect(seenAngles).toEqual(new Set(angleIds));
   });
 });

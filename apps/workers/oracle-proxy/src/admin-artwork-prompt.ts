@@ -1,3 +1,4 @@
+import { classifyMonsterCues } from "@codex/adventure-artwork-engine/monster-anatomy";
 import {
   ArtworkPromptEnhanceRequestSchema,
   NON_NPC_PROMPT_MAX_CHARS,
@@ -157,6 +158,22 @@ function buildRepairMessages(
 function normalizePromptCandidate(
   raw: NonNpcPromptCandidateInput,
 ): NonNpcPromptCandidate {
+  if (raw.type === "monster") {
+    const classified =
+      raw.requiredAnatomyCues === undefined || raw.preferredCues === undefined
+        ? classifyMonsterCues(raw.primaryCues)
+        : null;
+    return {
+      ...raw,
+      requiredAnatomyCues:
+        raw.requiredAnatomyCues ?? classified?.required ?? [],
+      preferredCues: raw.preferredCues ?? classified?.preferred ?? [],
+      settingCues: raw.settingCues ?? [],
+      moodCues: raw.moodCues ?? [],
+      timeCues: raw.timeCues ?? [],
+      excludes: raw.excludes ?? [],
+    };
+  }
   return {
     ...raw,
     settingCues: raw.settingCues ?? [],

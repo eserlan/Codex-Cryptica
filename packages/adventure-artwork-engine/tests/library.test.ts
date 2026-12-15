@@ -170,6 +170,68 @@ describe("selectIllustration creature, monster, and structured cues", () => {
     ).toBeNull();
   });
 
+  test("retains structured open monster anatomy cues without leaking arbitrary title tokens (#6002)", () => {
+    const mirageAsset = makeMonster(
+      "monster-mirage-cantor-01",
+      [
+        "chimera",
+        "large",
+        "quadruped",
+        "three-heads-total",
+        "lioness-main-head",
+        "ibex-shoulder-head",
+        "serpent-headed-tail",
+        "feline-forebody",
+        "split-hind-hooves",
+        "pale-feathered-spine",
+        "tawny-fur",
+      ],
+      {
+        settingCues: ["desert"],
+      },
+    );
+    const catalogue = [...monsterCatalogue, mirageAsset];
+
+    // Title words "Mirage Cantor" must not leak into primaryCues
+    expect(
+      selectIllustration(
+        catalogue,
+        {
+          type: "creature",
+          title: "Mirage Cantor",
+          cues: [
+            "chimera",
+            "large",
+            "quadruped",
+            "three-heads-total",
+            "lioness-main-head",
+            "ibex-shoulder-head",
+            "serpent-headed-tail",
+            "feline-forebody",
+            "split-hind-hooves",
+            "pale-feathered-spine",
+            "tawny-fur",
+            "desert",
+          ],
+        },
+        "fantasy",
+      )?.id,
+    ).toBe("monster-mirage-cantor-01");
+
+    // Arbitrary title tokens on an open species must not block wolf match either
+    expect(
+      selectIllustration(
+        catalogue,
+        {
+          type: "creature",
+          title: "Dire Fang",
+          cues: ["wolf", "forest"],
+        },
+        "fantasy",
+      )?.id,
+    ).toBe("monster-wolf");
+  });
+
   test("resolves runtime aliases in selectIllustration ahead of ARTWORK_ALIASES (#5991)", () => {
     const watchman = selectIllustration(
       seedArtwork,

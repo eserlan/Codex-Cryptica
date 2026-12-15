@@ -2,7 +2,7 @@ import type { ArtworkAsset } from "./catalogue";
 import { isCreatureAnchor, normalizeCreatureCue } from "./creature-cues";
 import {
   normalizeArtworkCue,
-  normalizeArtworkCues,
+  normalizeKnownArtworkCue,
   normalizeKnownArtworkCues,
   type ArtworkAliases,
 } from "./cues";
@@ -12,6 +12,7 @@ import {
   type ArtworkGenre,
   type NpcIdentityQuery,
 } from "./matching";
+import { classifyMonsterCue, isOpenMonsterCue } from "./monster-anatomy";
 import { projectPersonVisualCues } from "./person-visual-cues";
 import { extractVisualCueTokens, partitionVisualCues } from "./visual-cues";
 
@@ -48,6 +49,14 @@ function normalizeStructuredCues(
   });
 }
 
+function hasSpecificMonsterAnchor(cues: readonly string[]): boolean {
+  return cues.some(
+    (cue) =>
+      (isCreatureAnchor(cue) && cue !== "creature") ||
+      (isOpenMonsterCue(cue) && classifyMonsterCue(cue) === "required"),
+  );
+}
+
 /** Only structured, visible identity cues. Never extract subjects from lore. */
 export function selectIllustration(
   assets: readonly ArtworkAsset[],
@@ -80,21 +89,25 @@ export function selectIllustration(
     });
   }
   if (["creature", "monster", "alien-race"].includes(type)) {
-    const cues = partitionVisualCues("monster", [
-      ...structuredCues,
-      ...normalizeStructuredCues(labels, aliases),
-      ...normalizeArtworkCues(
-        extractVisualCueTokens([title, ...labels], aliases),
-        24,
-        aliases,
-      ),
-    ]);
-    if (
-      !cues.primaryCues.some(
-        (cue) => isCreatureAnchor(cue) && cue !== "creature",
-      )
-    )
-      return null;
+    const extracted = extractVisualCueTokens(
+      [title, ...labels],
+      aliases,
+    ).flatMap((token) => {
+      const creature = normalizeCreatureCue(token);
+      if (creature.length) return creature;
+      const known = normalizeKnownArtworkCue(token, aliases);
+      return known ? [known] : [];
+    });
+    const cues = partitionVisualCues(
+      "monster",
+      [
+        ...structuredCues,
+        ...normalizeStructuredCues(labels, aliases),
+        ...extracted,
+      ],
+      aliases,
+    );
+    if (!hasSpecificMonsterAnchor(cues.primaryCues)) return null;
     return matchArtwork(assets, {
       type: "monster",
       genre,
