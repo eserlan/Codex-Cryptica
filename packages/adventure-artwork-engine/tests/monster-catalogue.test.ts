@@ -39,6 +39,19 @@ describe("monster catalogue contract", () => {
     );
   });
 
+  it("accepts known preferred visual cues on monster catalogue assets", () => {
+    const scarredWolf = creature("fixture-scarred-wolf", [
+      "wolf",
+      "beast",
+      "medium",
+      "quadruped",
+      "scarred",
+    ]);
+    expect(parseCatalogue([...seedArtwork, scarredWolf])).toContainEqual(
+      scarredWolf,
+    );
+  });
+
   it.each([
     { primaryCues: ["creature"] },
     { primaryCues: ["wolf", "spider"] },

@@ -121,7 +121,9 @@ function partitionMonsterVisualCues(
         !isSettingCue(cue) &&
         !isMoodCue(cue) &&
         !isTimeCue(cue) &&
-        (!isKnownArtworkCue(cue) || isCreatureCue(cue)),
+        (!isKnownArtworkCue(cue) ||
+          isCreatureCue(cue) ||
+          classifyMonsterCue(cue) === "preferred"),
     )
     .sort(compareMonsterCuePriority)
     .slice(0, 24);

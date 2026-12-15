@@ -3,6 +3,7 @@ import { matchArtwork, matchArtworkWithEvidence } from "../src/matching";
 import { readApprovedAssetIdentity } from "../src/identity-matching";
 import type { ArtworkAsset } from "../src/catalogue";
 import { seedArtwork } from "../src/catalogue/seed";
+import { partitionVisualCues } from "../src/visual-cues";
 const asset = (
   id: string,
   overrides: Partial<ArtworkAsset> = {},
@@ -1518,5 +1519,40 @@ describe("relational monster matching and preferred vs required evidence (#6002)
     });
     expect(match?.asset.id).toBe("monster-basilisk");
     expect(match?.evidence.coverage).toBe("complete");
+  });
+
+  it("retains known preferred cues through partitioning and reports their coverage", () => {
+    const scarred = monsterAsset("monster-scarred-wolf", [
+      "wolf",
+      "beast",
+      "medium",
+      "quadruped",
+      "scarred",
+    ]);
+    const typed = partitionVisualCues("monster", [
+      "wolf",
+      "medium",
+      "quadruped",
+      "scarred",
+    ]);
+    expect(typed.primaryCues).toContain("scarred");
+    expect(typed.preferredCues).toContain("scarred");
+
+    const exact = matchArtworkWithEvidence([scarred], {
+      type: "monster",
+      genre: "fantasy",
+      primaryCues: ["wolf", "medium", "quadruped", "scarred"],
+    });
+    expect(exact?.asset.id).toBe(scarred.id);
+    expect(exact?.evidence.matchedPreferred).toContain("scarred");
+    expect(exact?.evidence.coverage).toBe("complete");
+
+    const partial = matchArtworkWithEvidence([scarred], {
+      type: "monster",
+      genre: "fantasy",
+      primaryCues: ["wolf", "medium", "quadruped", "scarred", "weathered"],
+    });
+    expect(partial?.evidence.missingPreferred).toContain("weathered");
+    expect(partial?.evidence.coverage).toBe("partial");
   });
 });

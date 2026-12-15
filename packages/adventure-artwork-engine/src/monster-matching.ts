@@ -25,7 +25,14 @@ function hasRequiredMonsterAnchor(cues: readonly string[]): boolean {
 }
 
 export function validMonsterIdentity(cues: readonly string[]): boolean {
-  if (!cues.every((cue) => isCreatureCue(cue) || isOpenMonsterCue(cue))) {
+  if (
+    !cues.every(
+      (cue) =>
+        isCreatureCue(cue) ||
+        isOpenMonsterCue(cue) ||
+        classifyMonsterCue(cue) === "preferred",
+    )
+  ) {
     return false;
   }
   if (!hasRequiredMonsterAnchor(cues)) return false;
